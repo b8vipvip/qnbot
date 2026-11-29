@@ -718,7 +718,7 @@ def test_numeric_condition_and_claim_relation_guards():
     assert "TryEvaluateNumericCondition" in semantics
     assert "observed.Count != 1" in semantics
     assert "UncertainCondition" in semantics
-    assert "EvaluateConditionAtom(query.Original, term) == true" in semantics
+    assert "EvaluateConditionAtom(conditionEvidence, term) == true" in semantics
     validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
     assert "SameNumericClaim(candidate, clause, number)" in validator
     assert "NumericRelation(source, candidate) == relation" in validator
