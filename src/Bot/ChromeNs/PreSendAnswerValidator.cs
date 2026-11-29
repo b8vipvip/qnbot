@@ -666,7 +666,8 @@ namespace Bot.ChromeNs
         {
             var requested = RequestedProducts(question, evidence);
             var mentioned = ExplicitProducts(answer);
-            if (requested.Count == 0 && mentioned.Count == 0) return false;
+            if (requested.Count == 0 && mentioned.Count == 0
+                && NamedObjects(question).Count == 0 && NamedObjects(answer).Count == 0) return false;
             var blocks = ApprovedFacts(evidence);
             foreach (var clause in FactClauses(answer))
             {
@@ -678,8 +679,26 @@ namespace Bot.ChromeNs
                 var features = CapabilityFeatures(clause);
                 // For an omitted object, derive it separately for each
                 // product, not from a concatenated multi-product question.
-                if (directions.Count != 1 || scope.Count == 0
-                    || (requested.Count > 0 && scope.Any(id => !requested.Contains(id, StringComparer.OrdinalIgnoreCase)))
+                if (directions.Count != 1) return true;
+                if (scope.Count == 0)
+                {
+                    // Explicit model/specification claims without numeric product
+                    // IDs still require their own unbound approved evidence.
+                    var objectFeatures = features.Count > 0 ? features : CapabilityFeatures(question);
+                    if (!blocks.Any(block => block.Products.Count == 0
+                        && ExplicitProducts(block.Answer).Count == 0
+                        && FactClauses(block.Answer).Any(approved =>
+                        {
+                            var polarity = ProductAssertionPolarities(approved).Distinct().ToList();
+                            return polarity.Count == 1 && polarity[0] == directions[0]
+                                && NamedObjectScopeCompatible(clause, approved, question,
+                                    NamedObjects(block.Answer).Count == 0 ? block.Question : string.Empty)
+                                && CapabilityFeaturesMatch(objectFeatures, approved, block.Question)
+                                && QualifiersCompatible(clause, approved + "；" + block.Conditions, question);
+                        }))) return true;
+                    continue;
+                }
+                if ((requested.Count > 0 && scope.Any(id => !requested.Contains(id, StringComparer.OrdinalIgnoreCase)))
                     || !scope.All(id => blocks.Any(block =>
                         block.Products.Contains(id, StringComparer.OrdinalIgnoreCase)
                         && FactClauses(block.Answer).Any(approved =>
