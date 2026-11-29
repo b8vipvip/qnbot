@@ -18,6 +18,9 @@ def test_ai_final_send_rechecks_committed_context_and_current_business_policy():
     assert "BuyerReplyOutputGuard.TryNormalizeForBuyer" in guard
     assert "PreSendAnswerValidator.Validate(" in guard
     assert "validation.Action != AnswerValidationAction.Pass" in guard
+    windows = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "separate conjunctive conclusions may use separate approved facts" in windows
+    assert "one approved premise cannot prove a second conjunctive conclusion" in windows
     assert "preSendGuard" in code[end:code.index("catch (OperationCanceledException)", end)]
     bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
     method = bridge[bridge.index("internal static bool IsContextKnowledgeCurrent"):bridge.index("private static string SafeContext")]
@@ -246,6 +249,7 @@ def test_generated_causal_and_status_conclusions_need_direct_scoped_evidence():
     assert "(?=$|[，,。；;！？!?\\s])" in val
     assert "InferenceConnector" in val
     assert "ExtractConclusionClauses" in val
+    assert 'Regex.Split(candidate, @"(?:并且|而且|以及|同时|且)")' in val
     assert "HasDirectConclusionEvidence" in val
     assert "ClauseOwnsProduct(fact, candidate, productId)" in val
     assert "NamedObjectScopeCompatible(claim, candidate, scopedQuestion" in val
