@@ -390,6 +390,9 @@ def test_generated_search_aliases_must_be_real_buyer_questions_with_equivalent_h
     )[0]
 
     assert "TryCreateVerifiedNewKnowledgeCandidate(" in discovery
+    assert "sourceParsed.ProductEvidenceConflict" in discovery
+    assert "sourceParsed.ObjectEvidenceConflict" in discovery
+    assert "aliasParsed.ObjectEvidenceConflict" in discovery
     assert "IsBotTurn(x, cards)" in discovery
     assert "TextSimilarity(sourceAnswer, verifiedPair.Answer) < 0.92" in discovery
     assert "KnowledgeEngineV2Service.AnswerFactsCompatible(sourceAnswer, verifiedPair.Answer)" in discovery
