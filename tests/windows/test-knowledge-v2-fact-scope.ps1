@@ -565,6 +565,17 @@ $unpaidFacts = $extractFacts.Invoke($null,@('订单未付款',$factQuery,$null,[
 Assert-Equal ($unpaidFacts[0].Value) $false 'order payment negative polarity'
 $unsupportedFacts = $extractFacts.Invoke($null,@('设备不兼容',$factQuery,$null,[DateTime]::Now))
 Assert-Equal ($unsupportedFacts[0].Value) $false 'device compatibility negative polarity'
+$boundFacts = $extractFacts.Invoke($null,@('账号已绑定',$factQuery,$null,[DateTime]::Now))
+$unboundFacts = $extractFacts.Invoke($null,@('账号已解绑',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($boundFacts[0].Predicate) 'binding' 'binding lifecycle predicate'
+Assert-Equal ($boundFacts[0].Value) $true 'bound account state'
+Assert-Equal ($unboundFacts[0].Value) $false 'unbind invalidates prior binding state'
+$loginFacts = $extractFacts.Invoke($null,@('账号已登录',$factQuery,$null,[DateTime]::Now))
+$logoutFacts = $extractFacts.Invoke($null,@('账号已登出',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($loginFacts[0].Value) $true 'login state'
+Assert-Equal ($logoutFacts[0].Value) $false 'logout invalidates login state'
+$disabledFacts = $extractFacts.Invoke($null,@('会员已停用',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($disabledFacts[0].Value) $false 'disabled membership invalidates activation state'
 $conflictingFacts = $extractFacts.Invoke($null,@('会员已开通，但会员未开通',$factQuery,$null,[DateTime]::Now))
 Assert-Equal ($conflictingFacts.Count) 1 'same-turn fact key coalesced'
 Assert-Equal ($conflictingFacts[0].IsConflicted) $true 'contradictory same-turn facts fail closed'
