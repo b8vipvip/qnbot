@@ -389,13 +389,25 @@ namespace Bot.Knowledge
             if (!Working.TryGetValue(WorkingKey(shopKey, seller, buyer), out memory) || memory == null) return null;
             lock (memory)
             {
-                if (memory.UpdatedAt < DateTime.Now.AddMinutes(-45)) return null;
+                var now = DateTime.Now;
+                if (memory.UpdatedAt < now.AddMinutes(-45)) return null;
+                var facts = (memory.FactStates ?? new List<KnowledgeV2ConversationFact>())
+                    .Where(x => x != null && x.ObservedAt >= now.AddMinutes(-45))
+                    .OrderByDescending(x => x.ObservedAt)
+                    .Take(32)
+                    .Select(x => new KnowledgeV2ConversationFact
+                    {
+                        ProductId = x.ProductId, Subject = x.Subject, Predicate = x.Predicate,
+                        Value = x.Value, NumericValue = x.NumericValue, Unit = x.Unit,
+                        Evidence = x.Evidence, ObservedAt = x.ObservedAt, IsConflicted = x.IsConflicted
+                    }).ToList();
                 return new KnowledgeV2WorkingMemory
                 {
                     Seller = memory.Seller, Buyer = memory.Buyer, Subject = memory.Subject,
                     Predicate = memory.Predicate, Intent = memory.Intent, UpdatedAt = memory.UpdatedAt,
                     Entities = (memory.Entities ?? new List<string>()).ToList(),
-                    ProductEvidenceConflict = memory.ProductEvidenceConflict
+                    ProductEvidenceConflict = memory.ProductEvidenceConflict,
+                    FactStates = facts
                 };
             }
         }
@@ -412,14 +424,21 @@ namespace Bot.Knowledge
             });
             lock (current)
             {
-                if (!query.ContextDependent || current.UpdatedAt < DateTime.Now.AddMinutes(-45))
+                var now = DateTime.Now;
+                if (current.FactStates == null) current.FactStates = new List<KnowledgeV2ConversationFact>();
+                current.FactStates = current.FactStates
+                    .Where(x => x != null && x.ObservedAt >= now.AddMinutes(-45))
+                    .ToList();
+                if (!query.ContextDependent || current.UpdatedAt < now.AddMinutes(-45))
                 {
-                    // A standalone/new turn starts a new context, including empty fields.
-                    // A timed-out object's previous product/intent must not be revived.
+                    // A standalone/new turn starts a new semantic context, including
+                    // empty fields. Explicit fact states remain individually scoped and
+                    // expire independently rather than being silently renewed.
                     current.Subject = query.Subject ?? string.Empty;
                     current.Predicate = query.Predicate ?? "general";
                     current.Intent = query.Intent ?? "general";
                     current.Entities = (query.Entities ?? new List<string>()).OrderByDescending(KnowledgeEngineV2Semantics.IsProductEntity).Take(10).ToList();
+                    if (current.UpdatedAt < now.AddMinutes(-45)) current.FactStates.Clear();
                 }
                 else
                 {
@@ -429,8 +448,23 @@ namespace Bot.Knowledge
                     if (query.Entities != null && query.Entities.Count > 0)
                         current.Entities = query.Entities.OrderByDescending(KnowledgeEngineV2Semantics.IsProductEntity).Take(10).ToList();
                 }
+
+                var newFacts = KnowledgeEngineV2Semantics.ExtractConversationFacts(
+                    query.Original, query, current, now);
+                foreach (var fact in newFacts)
+                {
+                    var key = KnowledgeEngineV2Semantics.FactStateKey(fact);
+                    current.FactStates.RemoveAll(existing =>
+                        string.Equals(KnowledgeEngineV2Semantics.FactStateKey(existing), key,
+                            StringComparison.OrdinalIgnoreCase));
+                    current.FactStates.Add(fact);
+                }
+                current.FactStates = current.FactStates
+                    .OrderByDescending(x => x.ObservedAt)
+                    .Take(32)
+                    .ToList();
                 current.ProductEvidenceConflict = query.ProductEvidenceConflict;
-                current.UpdatedAt = DateTime.Now;
+                current.UpdatedAt = now;
             }
             SweepExpiredWorkingMemoryIfDue();
         }
