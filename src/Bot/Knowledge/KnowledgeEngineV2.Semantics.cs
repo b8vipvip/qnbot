@@ -1270,8 +1270,8 @@ namespace Bot.Knowledge
                         && !query.ProductEvidenceConflict)
                         productIds.AddRange((query.Entities ?? new List<string>()).Where(IsProductEntity)
                             .Select(x => x.Substring("product:".Length)).Take(1));
-                    if (productIds.Count == 0 && !query.ProductEvidenceConflict
-                        && memoryProducts.Count == 1
+                    if (productIds.Count == 0 && query.ContextDependent
+                        && !query.ProductEvidenceConflict && memoryProducts.Count == 1
                         && IsProductScopedConversationFact(numericSubject, numericPredicate))
                         productIds.Add(memoryProducts[0]);
                     var numericScopes = productIds.Count == 0
@@ -1408,8 +1408,8 @@ namespace Bot.Knowledge
                     && !query.ProductEvidenceConflict)
                     productIds.AddRange((query.Entities ?? new List<string>()).Where(IsProductEntity)
                         .Select(x => x.Substring("product:".Length)).Take(1));
-                if (productIds.Count == 0 && !query.ProductEvidenceConflict
-                    && memoryProducts.Count == 1
+                if (productIds.Count == 0 && query.ContextDependent
+                    && !query.ProductEvidenceConflict && memoryProducts.Count == 1
                     && IsProductScopedConversationFact(subject, predicate))
                     productIds.Add(memoryProducts[0]);
                 var scopes = productIds.Count == 0
