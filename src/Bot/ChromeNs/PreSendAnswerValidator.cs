@@ -863,11 +863,15 @@ namespace Bot.ChromeNs
                     var claim = NormalizeDerivedConclusion(conclusion);
                     if (claim.Length < 2
                         || (!DerivedStateClaim.IsMatch(claim) && !StandaloneBusinessStateClaim.IsMatch(claim))) continue;
-                    var productIds = ExplicitProducts(claim);
-                    if (productIds.Count == 0) productIds = requestedProducts;
-                    var explicitlyClaimedProducts = ExplicitProducts(claim);
-                    if (explicitlyClaimedProducts.Count > 1 && !HasCollectiveScope(claim))
+                    // Normalization removes product labels from the business text.
+                    // Read ownership from the original fragment before that step.
+                    var explicitlyClaimedProducts = ExplicitProducts(conclusion);
+                    if (explicitlyClaimedProducts.Any(id => !requestedProducts.Contains(id, StringComparer.OrdinalIgnoreCase)))
                         return true;
+                    if (explicitlyClaimedProducts.Count > 1 && !HasCollectiveScope(conclusion))
+                        return true;
+                    var productIds = explicitlyClaimedProducts.Count > 0
+                        ? explicitlyClaimedProducts : requestedProducts;
                     if (productIds.Count > 1)
                     {
                         // Even a collective word such as "都" must be backed by
@@ -972,7 +976,7 @@ namespace Bot.ChromeNs
                 foreach (var fact in approved ?? new List<ApprovedFact>())
                 {
                     if (!fact.Products.Contains(productId, StringComparer.OrdinalIgnoreCase)) continue;
-                    foreach (var candidate in FactClauses(fact.Answer))
+                    foreach (var candidate in ConclusionEvidenceClauses(fact.Answer))
                     {
                         if (!ClauseOwnsProduct(fact, candidate, productId)) continue;
                         if (!ContainsNormalizedConclusion(candidate, normalizedClaim)) continue;
@@ -991,7 +995,7 @@ namespace Bot.ChromeNs
             foreach (var fact in approved ?? new List<ApprovedFact>())
             {
                 if (fact.Products.Count > 0) continue;
-                foreach (var candidate in FactClauses(fact.Answer))
+                foreach (var candidate in ConclusionEvidenceClauses(fact.Answer))
                 {
                     if (!ContainsNormalizedConclusion(candidate, normalizedClaim)) continue;
                     if (!NamedObjectScopeCompatible(claim, candidate, question,
@@ -1008,11 +1012,41 @@ namespace Bot.ChromeNs
                 && NamedObjectScopeCompatible(claim, nonKnowledgeEvidence, question, string.Empty);
         }
 
+        private static IEnumerable<string> ConclusionEvidenceClauses(string evidence)
+        {
+            // Keep the question marker and the hypothetical scope across comma
+            // clauses. They cannot establish a current business state.
+            foreach (Match sentence in Regex.Matches(evidence ?? string.Empty,
+                @"[^。；;！？!?\r\n]+[！？!?]?"))
+            {
+                var text = sentence.Value.Trim();
+                if (NonAssertiveConclusion.IsMatch(text)
+                    || Regex.IsMatch(text, @"如果|假如|假设|假定|万一|只要|只有|一旦|可能|也许|或许|疑似|大概|估计|听说|据说|不确定|未必|不一定|并非|不是|不代表|不意味着|无法确认|不能确认|没有证据|是否")) continue;
+                foreach (var candidate in FactClauses(text))
+                    if (!NonAssertiveConclusion.IsMatch(candidate.Trim()))
+                        yield return candidate.Trim();
+            }
+        }
+
         private static bool ContainsNormalizedConclusion(string evidence, string normalizedClaim)
         {
-            var normalizedEvidence = KnowledgeEngineV2Semantics.Compact(
-                (evidence ?? string.Empty).Replace("已经", "已").Replace("尚未", "未"));
-            return normalizedClaim.Length > 0 && normalizedEvidence.Contains(normalizedClaim);
+            if (string.IsNullOrWhiteSpace(normalizedClaim)) return false;
+            foreach (var clause in ConclusionEvidenceClauses(evidence))
+            {
+                var normalizedEvidence = KnowledgeEngineV2Semantics.Compact(NormalizeDerivedConclusion(clause));
+                if (string.Equals(normalizedEvidence, normalizedClaim, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                // Permit a subject-omitted result such as "已开通" to match
+                // "会员已开通", but not arbitrary substring/negated/quoted matches.
+                if (normalizedEvidence.EndsWith(normalizedClaim, StringComparison.OrdinalIgnoreCase))
+                {
+                    var prefix = normalizedEvidence.Substring(0, normalizedEvidence.Length - normalizedClaim.Length);
+                    if (Regex.IsMatch(prefix,
+                        @"^(?:您的?|本人的?|买家的?|当前|该)?(?:会员|账号|账户|订单|付款|支付|商品|设备|服务|功能|型号|规格|库存|物流|权益|资格|状态|套餐|会员卡|应用|软件|手机|电脑|电视)?(?:状态)?$"))
+                        return true;
+                }
+            }
+            return false;
         }
 
         private static int DetectPolarity(string value)

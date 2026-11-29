@@ -583,11 +583,21 @@ $productActivation = @(
 ) -join [char]10
 Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',$productActivation,'会员已开通'))) $false 'same product status evidence'
 Assert-Equal ($derived.Invoke($null,@('商品ID:87654321 会员状态','会员已开通',$productActivation,'会员已开通'))) $true 'product A cannot prove product B status'
+Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','商品ID:87654321 会员已开通',$productActivation,'会员已开通'))) $true 'explicit foreign product claim must not be relabelled'
+Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','商品ID:12345678 会员已开通',$productActivation,'会员已开通'))) $false 'explicit matching product state is allowed'
+$conditionalActivation = $productActivation.Replace('答案：会员已开通','答案：如果付款成功，会员已开通')
+Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',$conditionalActivation,''))) $true 'hypothetical evidence is not actual activation'
+$questionActivation = $productActivation.Replace('答案：会员已开通','答案：会员已开通？')
+Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',$questionActivation,''))) $true 'question evidence is not actual activation'
+$deniedActivation = $productActivation.Replace('答案：会员已开通','答案：并非会员已开通')
+Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',$deniedActivation,''))) $true 'negated proposition is not affirmative activation'
 $twoProductActivation = $productActivation.Replace('商品ID：12345678','商品ID：12345678；87654321').Replace('商品ID=product:12345678','商品ID=product:12345678')
 $twoProductActivation = $twoProductActivation.Replace('答案：会员已开通','答案：商品ID:12345678 会员已开通，商品ID:87654321 会员已开通')
 $twoProductQuestion = '商品ID:12345678 会员状态，商品ID:87654321 会员状态'
 Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'都已开通',$twoProductActivation,'都已开通'))) $false 'collective conclusion needs proof for each product'
 Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'都已开通',$productActivation,'都已开通'))) $true 'one product fact cannot prove collective status'
+Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'商品ID:12345678 会员已开通',$productActivation,''))) $false 'separately labelled claim checks only its own product'
+Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'商品ID:12345678 商品ID:87654321 会员已开通',$twoProductActivation,''))) $true 'multiple explicit IDs require collective scope'
 
 
 $derivedRegex = $validator.GetField('DerivedStateClaim', $flags).GetValue($null)
