@@ -411,6 +411,7 @@ namespace Bot.Knowledge
                     Entities = (memory.Entities ?? new List<string>()).ToList(),
                     ObjectReferences = (memory.ObjectReferences ?? new List<string>()).ToList(),
                     ProductEvidenceConflict = memory.ProductEvidenceConflict,
+                    ProductReferenceOverflow = memory.ProductReferenceOverflow,
                     ObjectEvidenceConflict = memory.ObjectEvidenceConflict,
                     ObjectReferenceOverflow = memory.ObjectReferenceOverflow,
                     FactStates = facts
@@ -522,6 +523,7 @@ namespace Bot.Knowledge
                     .Take(32)
                     .ToList();
                 current.ProductEvidenceConflict = query.ProductEvidenceConflict;
+                current.ProductReferenceOverflow = query.ProductReferenceOverflow;
                 current.ObjectEvidenceConflict = query.ObjectEvidenceConflict;
                 current.ObjectReferenceOverflow = query.ObjectReferenceOverflow;
                 current.LastObservedAt = eventTime > current.LastObservedAt ? eventTime : current.LastObservedAt;
