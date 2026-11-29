@@ -639,6 +639,19 @@ namespace Bot.Knowledge
                 return false;
             }
             var requestedObjects = new HashSet<string>(questionObjects ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            if (requestedObjects.Count > 1)
+            {
+                reason = "一个自动学习候选只能绑定一个型号/规格对象；多对象问答必须依据独立买家问法和真人回复拆分。";
+                return false;
+            }
+            var answerObjectRefs = KnowledgeV2Semantics.ExtractNamedObjectReferences(answer);
+            if (answerObjectRefs.GroupBy(x => x.Split(':')[0], StringComparer.OrdinalIgnoreCase)
+                .Any(g => g.Select(x => x.Substring(x.IndexOf(':') + 1))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1))
+            {
+                reason = "真人答案同时覆盖多个同类型号/规格，必须按独立证据对拆分候选。";
+                return false;
+            }
             var assertions = new Dictionary<string, Tuple<int, string>>(StringComparer.OrdinalIgnoreCase);
             var coveredObjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var assertionCount = 0;
