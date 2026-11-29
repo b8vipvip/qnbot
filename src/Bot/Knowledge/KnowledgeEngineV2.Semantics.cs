@@ -696,6 +696,7 @@ namespace Bot.Knowledge
                 if (label == "购买次数") label = "次数";
                 if (label == "注册天数" || label == "注册") label = "注册时长";
                 if (label == "会员天数" || label == "会员" || label == "入会") label = "会员时长";
+                if (label == "账号天数" || label == "账号") label = "账号时长";
                 if (label == "账号天数") label = "账号时长";
                 if (label.Length == 0)
                 {
@@ -992,7 +993,7 @@ namespace Bot.Knowledge
                 var membershipDuration = Regex.Match(clause,
                     @"(?:我|本人|用户)?(?:已经|已)?(?:成为会员|开通会员|入会|会员)(?:时间|时长)?(?:了|至今|已经|已满|满|已)?(?<value>\d{1,5})(?<unit>工作日|天|日|个月|月|年)");
                 var labeledNumeric = Regex.Match(clause,
-                    @"(?<label>订单金额|购买数量|购买次数|会员等级|年龄|数量|件数|等级|余额|金额|积分|版本|人数|次数)\s*(?:为|是|有|达到|剩余|还有|目前|现在|[:：=])?\s*(?<value>\d+(?:,\d{3})*(?:\.\d+)?)\s*(?<unit>岁|件|个|台|张|份|套|元|美元|积分|级|次|人|GB|TB|%)?",
+                    @"(?<label>订单金额|购买数量|购买次数|会员等级|年龄|数量|件数|等级|余额|金额|积分|版本|人数|次数|注册时长|注册天数|会员时长|会员天数|账号时长|账号天数|累计消费|累计充值|累计购买金额)\s*(?:为|是|有|达到|剩余|还有|目前|现在|[:：=])?\s*(?<value>\d+(?:,\d{3})*(?:\.\d+)?)\s*(?<unit>工作日|个月|分钟|小时|天|日|月|年|岁|件|个|台|张|份|套|元|美元|积分|级|次|人|GB|TB|%)?",
                     RegexOptions.IgnoreCase);
                 var unitNumeric = Regex.Match(clause,
                     @"(?:(?:我|本人|用户)?(?:有|还有|剩余|目前|现在)?)(?<value>\d+(?:,\d{3})*(?:\.\d+)?)(?<unit>积分|元|级|次|人|GB|TB)",
