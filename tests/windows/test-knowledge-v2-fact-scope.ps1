@@ -445,6 +445,7 @@ Test-Applicable '未激活，已启用' $false 'contradictory synonyms fail clos
 Test-Applicable '已激活，未激活，已启用' $false 'conflict within one synonym cannot be hidden by another'
 Test-Applicable '如果购买了就激活' $false 'hypothetical is not activation'
 Test-Applicable '因为付款成功，所以已激活' $false 'causal inference is not activation evidence'
+$record.ProductIds = [System.Collections.Generic.List[string]]@('12345678','87654321')
 $record.RequiredContext = [System.Collections.Generic.List[string]]@('expr: on:12345678:syn:激活/启用 && on:87654321:数量>=3件')
 Test-Applicable '商品ID:12345678 已启用，商品ID:87654321 数量3件' $true 'separate product facts'
 Test-Applicable '商品ID:87654321 已启用，商品ID:12345678 数量3件' $false 'cross-product premise transfer'
