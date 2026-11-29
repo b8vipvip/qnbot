@@ -637,8 +637,9 @@ namespace Bot.Knowledge
         private static string NormalizeNaturalConditionAtom(string value)
         {
             var atom = Regex.Replace(value ?? string.Empty, @"\s+", string.Empty).Trim();
+            atom = atom.Trim('、', '，', ',', ';', '；', '。');
             atom = Regex.Replace(atom, @"^(?:当前买家|当前用户|买家|用户|客户|订单|该用户|此用户)+", string.Empty);
-            atom = Regex.Replace(atom, @"^(?:需要|必须|先|已经要求|已要求)+", string.Empty);
+            atom = Regex.Replace(atom, @"^(?:需要|必须|先|已经要求|已要求|和|与|以及|并且|都|均|全部|各自)+", string.Empty);
             atom = Regex.Replace(atom, @"(?:的情况下|的前提下|时|情况下)$", string.Empty);
             if (atom.Length < 2 || atom.Length > 100 || IsUnsafeNaturalCondition(atom)) return null;
 
