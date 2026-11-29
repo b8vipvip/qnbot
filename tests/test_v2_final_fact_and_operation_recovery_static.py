@@ -253,6 +253,7 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
                   models.index("internal sealed class KnowledgeV2WorkingMemory")]
     assert "public decimal? NumericValue" in fact and "public string Unit" in fact
     assert "public bool IsConflicted" in fact
+    assert "public string ObjectId" in fact
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     extract = semantics[semantics.index("internal static List<KnowledgeV2ConversationFact> ExtractConversationFacts"):
                         semantics.index("internal static bool? ExplicitConditionEvidence")]
@@ -270,6 +271,12 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
     assert "updatedFactKeys.Contains(FactStateKey(x))" in parse
     assert "activeFacts.Concat(currentFacts)" in parse
     assert "ResolveOrdinalProductIndex" in parse
+    assert "ExtractNamedObjectReferences(message)" in parse
+    assert "memoryObjects.Count > 1" in parse and "query.ObjectEvidenceConflict = true" in parse
+    assert "query.ResolvedObjectReference = memoryObjects[objectIndex]" in parse
+    assert "requestedObjects.Contains(x.ObjectId" in parse
+    assert "ObjectId = latest.ObjectId" in semantics
+    assert "Compact(fact.ObjectId)" in semantics
     assert "memoryProducts.Count > 1" in parse and "query.ProductEvidenceConflict = true" in parse
     assert "CombinedConditionEvidence(query)" in semantics
     assert "EvaluateConditionAtom(conditionEvidence, term)" in semantics
@@ -311,6 +318,8 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "ParseWithObservationTime(message, memory, observedAt)" in public
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     assert "LastObservedAt = memory.LastObservedAt" in index
+    assert "ObjectReferences = (memory.ObjectReferences ?? new List<string>()).ToList()" in index
+    assert "current.ObjectEvidenceConflict = query.ObjectEvidenceConflict" in index
     assert "eventTime < current.LastObservedAt" in index
     assert "Two different assertions with indistinguishable source times" in index
     assert "existing.NumericValue.HasValue != fact.NumericValue.HasValue" in index
@@ -362,3 +371,37 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "natural conjunction matches explicit facts" in ps
     assert "natural condition cannot cross product ownership" in ps
     assert "unsupported causal requirement fails closed" in ps
+
+
+def test_multi_object_pronouns_and_fact_relations_are_scoped_end_to_end():
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    query = models[models.index("internal sealed class KnowledgeV2Query"):
+                   models.index("internal sealed class KnowledgeV2Match")]
+    memory = models[models.index("internal sealed class KnowledgeV2WorkingMemory"):]
+    assert "ObjectEvidenceConflict" in query
+    assert "IsOrdinalObjectReference" in query
+    assert "ResolvedObjectReference" in query
+    assert "List<string> ObjectReferences" in query
+    assert "ObjectEvidenceConflict" in memory
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    assert "NamedObjectReference" in semantics
+    assert "ExtractNamedObjectReferences(message)" in semantics
+    assert "ExtractNamedObjectReferences(clause)" in semantics
+    assert "query.IsOrdinalObjectReference" in semantics
+    assert "memoryObjects.Count == 1" in semantics
+    assert "query.ObjectEvidenceConflict = true" in semantics
+    assert "ObjectId = objectId" in semantics
+    assert "Compact(fact.ObjectId)" in semantics
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "query.ProductEvidenceConflict || query.ObjectEvidenceConflict" in public
+    assert "买家使用了多个型号/规格对象的代词" in public
+    validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
+    assert "decision.Query.ObjectReferences" in validator
+    bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+    assert "对象范围=" in bridge
+    assert "买家在本会话中明确陈述的对象事实" in bridge
+    ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "ambiguous it across two models fails closed" in ps
+    assert "first object reference resolved" in ps
+    assert "numeric fact stores exact model ownership" in ps
+    assert "ordinal followup preserves original object order" in ps
