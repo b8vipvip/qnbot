@@ -367,7 +367,7 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "syn:付款成功/已付款/已支付" in semantics
     assert "syn:已开通/已激活/已启用" in semantics
     scope_start = semantics.index("private static bool ScopeTermMatches")
-    scope_end = semantics.index("\\n        private static", scope_start + 50)
+    scope_end = semantics.index("\n        private static", scope_start + 50)
     scope = semantics[scope_start:scope_end]
     assert "TryExtractNaturalConditionExpression(term)" in scope
     assert "naturalValue == true" in scope
