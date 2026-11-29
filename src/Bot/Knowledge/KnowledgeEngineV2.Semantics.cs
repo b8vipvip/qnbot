@@ -134,6 +134,10 @@ namespace Bot.Knowledge
             }
             if (query.Entities.Where(IsProductEntity).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 10)
                 query.ProductEvidenceConflict = true;
+            if ((query.ObjectReferences ?? new List<string>()).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 10)
+                query.ObjectEvidenceConflict = true;
+            query.ObjectReferences = (query.ObjectReferences ?? new List<string>())
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(10).ToList();
             var queryEntities = query.Entities ?? new List<string>();
             query.Entities = queryEntities.Where(IsProductEntity)
                 .Concat(query.ObjectReferences ?? new List<string>())
