@@ -704,10 +704,30 @@ namespace Bot.Knowledge
                 return "syn:缺货/售罄/无库存";
             if (Regex.IsMatch(atom, @"^(?:有货|现货|库存充足)$"))
                 return "syn:有货/现货/库存充足";
-            if (Regex.IsMatch(atom, @"^(?:已取消|已撤销|订单关闭)$"))
-                return "syn:已取消/已撤销/订单关闭/取消/撤销";
-            if (Regex.IsMatch(atom, @"^(?:未取消|未撤销|订单未关闭)$"))
-                return "!syn:已取消/已撤销/订单关闭/取消/撤销";
+            if (Regex.IsMatch(atom, @"^(?:未退款|尚未退款|没有退款|未退回)$"))
+                return "!syn:已退款/退款成功/已退回/退款/退回";
+            if (Regex.IsMatch(atom, @"^(?:已退款|退款成功|已退回)$"))
+                return "syn:已退款/退款成功/已退回/退款/退回";
+            if (Regex.IsMatch(atom, @"^(?:未发货|尚未发货|没有发货|未配送)$"))
+                return "!syn:已发货/发货成功/已配送/发货/配送";
+            if (Regex.IsMatch(atom, @"^(?:已发货|发货成功|已配送)$"))
+                return "syn:已发货/发货成功/已配送/发货/配送";
+            if (Regex.IsMatch(atom, @"^(?:未到账|尚未到账|没有到账)$"))
+                return "!syn:已到账/到账成功/到账/入账";
+            if (Regex.IsMatch(atom, @"^(?:已到账|到账成功|已入账)$"))
+                return "syn:已到账/到账成功/到账/入账";
+            if (Regex.IsMatch(atom, @"^(?:未过期|尚未过期|仍有效|没有过期)$"))
+                return "!syn:已过期/已失效/已到期/过期/失效";
+            if (Regex.IsMatch(atom, @"^(?:已过期|已失效|已到期)$"))
+                return "syn:已过期/已失效/已到期/过期/失效";
+            if (Regex.IsMatch(atom, @"^(?:未完成|尚未完成|没有完成)$"))
+                return "!syn:已完成/完成成功/完成";
+            if (Regex.IsMatch(atom, @"^(?:已完成|完成成功)$"))
+                return "syn:已完成/完成成功/完成";
+            if (Regex.IsMatch(atom, @"^(?:已取消|已撤销|订单关闭|已关闭订单)$"))
+                return "syn:已取消/已撤销/订单关闭/取消/撤销/关闭";
+            if (Regex.IsMatch(atom, @"^(?:未取消|未撤销|订单未关闭|未关闭订单)$"))
+                return "!syn:已取消/已撤销/订单关闭/取消/撤销/关闭";
             return atom;
         }
 
