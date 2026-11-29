@@ -16,7 +16,7 @@ namespace Bot.Knowledge
             @"^(?:这个|那个|这款|那款|这种|那种|它|这样|那样|上面|前面|刚才|然后呢|那呢|这个呢|那个呢|第(?:一|二|三|四|五|1|2|3|4|5)(?:个|款|件)|前者|后者|最后一个|另一个|其中一个)|^(?:可以吗|行吗|对吗|是不是|怎么弄|怎么办)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ConversationFactSubject = new Regex(
-            @"会员账号|支付方式|付款方式|会员卡|优惠券|订单金额|购买数量|购买次数|会员等级|订单|会员|账号|账户|设备|商品|电视机?|手机|电脑|平板|应用|软件|套餐|库存|物流|网络|权益|资格|余额|积分|年龄|数量|件数|等级|系统|版本|地区|国家|平台|微信|支付宝|抖音|快手|酷狗|QQ|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|发货|付款|支付|退款|登录|绑定|激活",
+            @"会员账号|支付方式|付款方式|会员卡|优惠券|订单金额|购买数量|购买次数|会员等级|订单|会员|账号|账户|设备|商品|电视机?|手机|电脑|平板|应用|软件|套餐|库存|物流|网络|权益|资格|余额|积分|年龄|数量|件数|等级|系统|版本|地区|国家|平台|微信|支付宝|抖音|快手|酷狗|QQ|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|Mac|苹果|iPhone|发货|付款|支付|退款|登录|绑定|激活",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex SensitiveConversationFact = new Regex(
             @"(?<!\d)1[3-9]\d{9}(?!\d)|(?<!\d)\d{8,15}(?!\d)|(?<!\d)\d{17}[0-9Xx](?!\d)|(?<!\d)\d{16,19}(?!\d)|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}",
@@ -812,7 +812,11 @@ namespace Bot.Knowledge
                 var predicate = InferConversationFactPredicate(evidenceText, subject);
                 bool contradictory;
                 var value = ReadConditionEvidence(evidenceText, subject, out contradictory);
-                if (predicate == "validity")
+                if (predicate == "cancellation")
+                {
+                    if (Regex.IsMatch(evidenceText, @"取消|撤销|关闭订单")) value = true;
+                }
+                else if (predicate == "validity")
                 {
                     if (Regex.IsMatch(evidenceText, @"过期|失效|已取消|已到期")) value = false;
                     else if (Regex.IsMatch(evidenceText, @"有效|未过期|正常使用")) value = true;
@@ -830,8 +834,16 @@ namespace Bot.Knowledge
                 else if (predicate == "platform")
                 {
                     if (Regex.IsMatch(evidenceText, @"不使用|不用|不是|没有|未安装|不支持")) value = false;
-                    else if (Regex.IsMatch(evidenceText, @"使用|用的是|系统是|平台是")) value = true;
+                    else if (Regex.IsMatch(evidenceText, @"使用|用的是|系统是|平台是|切换到|改用")) value = true;
                 }
+                else if (predicate == "activation" && Regex.IsMatch(evidenceText, @"停用|禁用|未激活|未开通"))
+                    value = false;
+                else if (predicate == "binding" && Regex.IsMatch(evidenceText, @"解绑|已解绑"))
+                    value = false;
+                else if (predicate == "login" && Regex.IsMatch(evidenceText, @"登出|已登出"))
+                    value = false;
+                else if (predicate == "installation" && Regex.IsMatch(evidenceText, @"卸载|已卸载"))
+                    value = false;
                 if (!value.HasValue && !contradictory) continue;
 
                 if (productIds.Count == 0 && query.IsOrdinalProductReference
@@ -893,8 +905,8 @@ namespace Bot.Knowledge
             if (subject.Equals("购买次数", StringComparison.OrdinalIgnoreCase)) return "次数";
             if (subject.Equals("会员等级", StringComparison.OrdinalIgnoreCase)) return "等级";
             if (subject.Equals("电视机", StringComparison.OrdinalIgnoreCase)) return "电视";
-            if (Regex.IsMatch(subject, @"^(?:微信|支付宝|抖音|快手|酷狗|QQ)$", RegexOptions.IgnoreCase)) return "平台";
-            if (Regex.IsMatch(subject, @"^(?:安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS)$", RegexOptions.IgnoreCase))
+            if (Regex.IsMatch(subject, @"^(?:微信|支付宝|抖音|快手|酷狗|QQ|Mac|苹果|iPhone)$", RegexOptions.IgnoreCase)) return "平台";
+            if (Regex.IsMatch(subject, @"^(?:安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|Mac|苹果|iPhone)$", RegexOptions.IgnoreCase))
                 return "平台";
             return subject;
         }
@@ -905,9 +917,10 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(value, @"退款|退货|退款成功")) return "refund";
             if (Regex.IsMatch(value, @"兼容|不兼容|支持|不支持|适配|不适配")) return "compatibility";
             if (Regex.IsMatch(value, @"付款|支付|已付|未付")) return "payment";
-            if (Regex.IsMatch(value, @"开通|激活|启用")) return "activation";
+            if (Regex.IsMatch(value, @"开通|激活|启用|停用|禁用")) return "activation";
             if (Regex.IsMatch(value, @"绑定|解绑")) return "binding";
             if (Regex.IsMatch(value, @"登录|登出")) return "login";
+            if (Regex.IsMatch(value, @"取消|撤销|关闭订单")) return "cancellation";
             if (Regex.IsMatch(value, @"购买|买了|下单|订购|持有")) return "ownership";
             if (Regex.IsMatch(value, @"过期|失效|到期|有效")) return "validity";
             if (Regex.IsMatch(value, @"缺货|售罄|有货|现货|库存")) return "availability";
@@ -919,7 +932,7 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(value, @"等级|级")) return "level";
             if (Regex.IsMatch(value, @"次数|人数")) return "count";
             if (Regex.IsMatch(value, @"余额|金额|积分")) return "amount";
-            if (Regex.IsMatch(value, @"版本|系统|平台|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux")) return "platform";
+            if (Regex.IsMatch(value, @"版本|系统|平台|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|Mac|苹果|iPhone|切换到|改用")) return "platform";
             if (Regex.IsMatch(value, @"地区|国家|省份|城市|在.{1,8}(?:美国|中国|日本|加拿大|英国)")) return "region";
             return string.IsNullOrWhiteSpace(subject) ? "statement" : "state";
         }
@@ -964,7 +977,7 @@ namespace Bot.Knowledge
                     if (Regex.IsMatch(prefix, @"(?:朋友|同事|家人|别人|其他人|其他用户|对方)(?:的|有|是|已|没有|不是|开通|购买|使用){0,5}$"))
                         continue;
                     if (Regex.IsMatch(prefix, @"(?:并非|不是|没有|尚未|未曾|不含|不具备|不支持|不使用|不需要|未|无|非|没|不)(?:有|开通|安装|购买|启用|绑定|激活|满足|拥有)?$")
-                        || Regex.IsMatch(suffix, @"^(?:还|尚|仍|现在|目前)?(?:没有|尚未|未开通|未购买|未安装|未启用|未绑定|未激活|未完成|未付款|未支付|未发货|未登录|未授权|未使用|不具备|不存在|已取消|已失效|已过期|不支持|不兼容|不适用|不可以|不能|无法|不可用|不允许|不提供|缺货|售罄)"))
+                        || Regex.IsMatch(suffix, @"^(?:还|尚|仍|现在|目前)?(?:没有|尚未|未开通|未购买|未安装|未启用|未绑定|未激活|未完成|未付款|未支付|未发货|未登录|未授权|未使用|未关闭|未满足|不具备|不存在|已解绑|解绑|已登出|登出|已停用|停用|已禁用|禁用|已卸载|卸载|已失效|已过期|不支持|不兼容|不适用|不可以|不能|无法|不可用|不允许|不提供|缺货|售罄)"))
                     {
                         // Double negation and negated reports are ambiguous.
                         if (Regex.IsMatch(prefix, @"(?:不是没有|并非没有|不是不|并非不|不能说|不代表|不确定)")) continue;
@@ -1116,7 +1129,7 @@ namespace Bot.Knowledge
                 // Suffix negation and uncertainty are also evidence of absence,
                 // not proof of a positive condition. Restrict to the same clause.
                 var suffix = source.Substring(occurrence.Index + occurrence.Length);
-                if (Regex.IsMatch(suffix, @"^(?:还|尚|仍|现在|目前)?(?:没有|尚未|未开通|未购买|未安装|未启用|未绑定|未激活|未完成|未满足|未付款|未支付|未发货|未登录|未授权|未使用|不具备|不存在|已取消|已失效|已过期|不支持|不兼容|不适用|不可用)", RegexOptions.IgnoreCase))
+                if (Regex.IsMatch(suffix, @"^(?:还|尚|仍|现在|目前)?(?:没有|尚未|未开通|未购买|未安装|未启用|未绑定|未激活|未完成|未满足|未付款|未支付|未发货|未登录|未授权|未使用|未关闭|未满足|不具备|不存在|已解绑|解绑|已登出|登出|已停用|停用|已禁用|禁用|已卸载|卸载|已失效|已过期|不支持|不兼容|不适用|不可用)", RegexOptions.IgnoreCase))
                     return false;
                 if (Regex.IsMatch(prefix, @"(?:是否|有没有|能否|假如|假设|如果|不确定|不知道|想确认)(?:[\u4e00-\u9fffA-Za-z0-9]{0,3})$", RegexOptions.IgnoreCase))
                     return false;
