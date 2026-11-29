@@ -1384,7 +1384,7 @@ namespace Bot.Knowledge
         private static bool HasCollectiveConversationFactScope(string clause)
         {
             return Regex.IsMatch(clause ?? string.Empty,
-                @"(?:都|均|全部|各自|分别|每(?:款|件|个)).{0,20}(?:支持|不支持|兼容|不兼容|开通|激活|绑定|付款|支付|退款|发货|已|未|价格|售价|费用|金额|多少钱|多少|多久|时效|有效期|库存|数量|多少件)");
+                @"(?:都|均|全部|各自|分别|每(?:款|件|个)).{0,20}(?:支持|不支持|兼容|不兼容|适配|可以使用|可以用|能用|可用|开通|激活|绑定|付款|支付|退款|发货|已|未|价格|售价|费用|金额|多少钱|多少|多久|时效|有效期|库存|数量|多少件)");
         }
 
         internal static string FactStateKey(KnowledgeV2ConversationFact fact)
