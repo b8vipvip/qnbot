@@ -682,17 +682,6 @@ $correctedFact = $parseFact.Invoke($null,@('这个会员未开通',$factMemory))
 Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员未开通')) $true 'latest buyer correction enters condition evidence'
 Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员已开通')) $false 'superseded positive state removed from same-turn evidence'
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$correctedFact,$true))) $false 'latest negative state overrides old positive state'
-$rewrittenOnly = $parseObserved.Invoke($null,@('我已开通会员',$null,$eventNow.AddSeconds(2)))
-$rewrittenOnly.UserOriginal = '有会员吗'
-$updateMemory.Invoke($null,@($eventShop,$eventSeller,'rewritten-only-buyer',$rewrittenOnly)) | Out-Null
-$rewrittenOnlyMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,'rewritten-only-buyer'))
-Assert-Equal ($rewrittenOnlyMemory.FactStates.Count) 0 'contextual rewrite cannot create a buyer fact absent from the original message'
-Assert-Equal ($currentConditionEvidenceProperty.GetValue($rewrittenOnly,$null)) '' 'condition evidence is sourced from the original buyer message'
-$tooOldEvent = $parseObserved.Invoke($null,@('我已开通会员',$null,$eventNow.AddHours(-1)))
-$updateMemory.Invoke($null,@($eventShop,$eventSeller,'too-old-buyer',$tooOldEvent)) | Out-Null
-$tooOldMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,'too-old-buyer'))
-Assert-Equal ($null -eq $tooOldMemory) $true 'too-old event cannot create a falsely fresh working-memory entry'
-Assert-Equal ($currentConditionEvidenceProperty.GetValue($tooOldEvent,$null)) '' 'too-old event contributes no current condition evidence'
 $questionOnlyMembership = $parseFact.Invoke($null,@('有会员吗',$null))
 Assert-Equal ($currentConditionEvidenceProperty.GetValue($questionOnlyMembership,$null)) '' 'membership question is not affirmative condition evidence'
 Assert-Equal ($scopeTerm.Invoke($null,@('会员',$questionOnlyMembership,$true))) $false 'question cannot satisfy a positive membership condition'
@@ -793,6 +782,17 @@ $eventNow = [DateTime]::Now
 $eventSeller = 'fact-event-seller'
 $eventBuyer = 'fact-event-buyer'
 $eventShop = 'fact-event-shop'
+$rewrittenOnly = $parseObserved.Invoke($null,@('我已开通会员',$null,$eventNow.AddSeconds(2)))
+$rewrittenOnly.UserOriginal = '有会员吗'
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,'rewritten-only-buyer',$rewrittenOnly)) | Out-Null
+$rewrittenOnlyMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,'rewritten-only-buyer'))
+Assert-Equal ($rewrittenOnlyMemory.FactStates.Count) 0 'contextual rewrite cannot create a buyer fact absent from the original message'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($rewrittenOnly,$null)) '' 'condition evidence is sourced from the original buyer message'
+$tooOldEvent = $parseObserved.Invoke($null,@('我已开通会员',$null,$eventNow.AddHours(-1)))
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,'too-old-buyer',$tooOldEvent)) | Out-Null
+$tooOldMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,'too-old-buyer'))
+Assert-Equal ($null -eq $tooOldMemory) $true 'too-old event cannot create a falsely fresh working-memory entry'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($tooOldEvent,$null)) '' 'too-old event contributes no current condition evidence'
 $newer = $parseObserved.Invoke($null,@('我已开通会员',$null,$eventNow))
 $updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$newer)) | Out-Null
 $eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
