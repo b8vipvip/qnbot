@@ -852,6 +852,19 @@ $objectMemoryAfterOrdinal = $getMemory.Invoke($null,@($objectShop,$objectSeller,
 Assert-Equal ($objectMemoryAfterOrdinal.ObjectReferences.Count) 2 'ordinal followup preserves original object order'
 
 
+# Human-evidence synonym discovery may bridge only bounded capability wording variants.
+$learningType = $assembly.GetType('Bot.ChromeNs.ConversationSessionLearningService', $true)
+$equivalentQuestions = $learningType.GetMethod('AreQuestionSemanticsEquivalent', $flags)
+$canUseQuestion = $parse.Invoke($null,@('电视能不能用吗',$null))
+$supportQuestion = $parse.Invoke($null,@('电视支持吗',$null))
+Assert-Equal ($equivalentQuestions.Invoke($null,@('电视能不能用吗','电视支持吗',$canUseQuestion,$supportQuestion))) $true 'verified capability paraphrases can share an alias family'
+$canUseWithoutMark = $parse.Invoke($null,@('电视可以用',$null))
+Assert-Equal ($equivalentQuestions.Invoke($null,@('电视能不能用吗','电视可以用',$canUseQuestion,$canUseWithoutMark))) $true 'explicit capability statements without punctuation remain equivalent'
+$priceQuestion = $parse.Invoke($null,@('电视多少钱',$null))
+Assert-Equal ($equivalentQuestions.Invoke($null,@('电视能不能用吗','电视多少钱',$canUseQuestion,$priceQuestion))) $false 'capability wording cannot alias a price question'
+$diagnosticQuestion = $parse.Invoke($null,@('为什么电视不能用',$null))
+Assert-Equal ($equivalentQuestions.Invoke($null,@('电视能不能用吗','为什么电视不能用',$canUseQuestion,$diagnosticQuestion))) $false 'capability wording cannot alias troubleshooting'
+
 # Automatic learning refuses mixed product/object facts and contradictory clauses.
 $repoType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
 $bundleValidator = $repoType.GetMethod('TryValidateAutomaticFactBundle', $flags)
