@@ -585,6 +585,7 @@ $extractFacts = $semantics.GetMethod('ExtractConversationFacts', $flags)
 $factType = $assembly.GetType('Bot.Knowledge.KnowledgeV2ConversationFact', $true)
 $instanceFlags = [System.Reflection.BindingFlags]'Instance,Public,NonPublic'
 $currentConditionEvidenceProperty = $queryType.GetProperty('CurrentConditionEvidence', $instanceFlags)
+$factProductIdProperty = $factType.GetProperty('ProductId', $instanceFlags)
 $contextFactsProperty = $queryType.GetProperty('ContextFacts', $instanceFlags)
 $conditionEvidenceProperty = $queryType.GetProperty('ConditionEvidence', $instanceFlags)
 $productConflictProperty = $queryType.GetProperty('ProductEvidenceConflict', $instanceFlags)
@@ -674,7 +675,7 @@ $genericFactList.Add($genericPositive[0])
 $genericMemory.FactStates = $genericFactList
 $genericFollow = $parseFact.Invoke($null,@('这个呢',$genericMemory))
 $genericFollowFacts = $contextFactsProperty.GetValue($genericFollow,$null)
-Assert-Equal ($genericFollowFacts[0].ProductId) '' 'buyer-level identity fact is not rebound to a product'
+Assert-Equal ($factProductIdProperty.GetValue($genericFollowFacts[0],$null)) '' 'buyer-level identity fact is not rebound to a product'
 $correctedFact = $parseFact.Invoke($null,@('这个会员未开通',$factMemory))
 Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员未开通')) $true 'latest buyer correction enters condition evidence'
 Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员已开通')) $false 'superseded positive state removed from same-turn evidence'
