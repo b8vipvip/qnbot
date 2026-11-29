@@ -1152,6 +1152,13 @@ namespace Bot.Knowledge
                 @"会员|账号|账户|订单|商品|产品|套餐|权益|资格|设备|型号|版本|系统|订阅|充值|服务|数量|件数|次数|金额|价格|库存");
         }
 
+        internal static bool IsObjectScopedConversationFact(string subject, string predicate)
+        {
+            var normalized = Compact(NormalizeConversationFactSubject(subject));
+            return Regex.IsMatch(normalized,
+                @"设备|型号|版本|系统|平台|颜色|尺寸|规格|配置|部件|功能|对象|接口|端口|屏幕");
+        }
+
         private static KnowledgeV2ConversationFact CopyConversationFactWithProductScope(
             KnowledgeV2ConversationFact fact, string productId)
         {
