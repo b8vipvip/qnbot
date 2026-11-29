@@ -491,6 +491,7 @@ namespace Bot.ChromeNs
             var explicitIds = ExplicitProducts(clause);
             if (explicitIds.Count > 0)
                 return explicitIds.Contains(id, StringComparer.OrdinalIgnoreCase)
+                    && explicitIds.All(x => fact.Products.Contains(x, StringComparer.OrdinalIgnoreCase))
                     && (explicitIds.Count == 1 || HasCollectiveScope(clause));
             var answerIds = ExplicitProducts(fact.Answer);
             var questionIds = ExplicitProducts(fact.Question);
@@ -504,6 +505,39 @@ namespace Bot.ChromeNs
         private static bool HasCollectiveScope(string clause)
         {
             return Regex.IsMatch(clause ?? string.Empty, @"均(?:支持|不支持|为|是|可|需)|都(?:支持|不支持|为|是|可|需)|全部(?:支持|不支持|为|是|可|需)|统一(?:价格|售价|为|是)|每(?:款|件|个)(?:均|都|为|是)");
+        }
+
+        private static readonly Regex NamedObjectLabel = new Regex(
+            @"(?<key>对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务)\s*[:：=]\s*(?<value>[^:\s：=，,。；;！？!?]{1,48}?)(?=\s|[，,。；;！？!?]|价格|售价|费用|收费|不支持|支持|兼容|不兼容|数量|发货|退款|到账|有效期|$)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        private static List<Tuple<string, string>> NamedObjects(string text)
+        {
+            return NamedObjectLabel.Matches(text ?? string.Empty).Cast<Match>()
+                .Select(m => Tuple.Create(m.Groups["key"].Value, m.Groups["value"].Value.Trim().ToLowerInvariant()))
+                .Distinct().ToList();
+        }
+
+        private static bool NamedObjectScopeCompatible(string claim, string candidate, string question, string title)
+        {
+            var requested = NamedObjects(question);
+            var asserted = NamedObjects(claim);
+            var owned = NamedObjects(candidate);
+            if (owned.Count == 0) owned = NamedObjects(title);
+            // A generated unlabelled fact cannot be attached to a particular
+            // model or colour without matching explicit evidence.
+            if (asserted.GroupBy(x => x.Item1).Any(g => g.Count() > 1)
+                || owned.GroupBy(x => x.Item1).Any(g => g.Count() > 1)) return false;
+            if (asserted.Any(x => !owned.Contains(x))) return false;
+            if (asserted.Any(x => requested.Any(y => y.Item1 == x.Item1) && !requested.Contains(x))) return false;
+            foreach (var fact in owned)
+            {
+                if (asserted.Contains(fact)) continue;
+                if (requested.Count(x => x.Item1 == fact.Item1) != 1 || !requested.Contains(fact)) return false;
+            }
+            if (requested.Any(x => !asserted.Any(y => y.Item1 == x.Item1)
+                && !owned.Any(y => y.Item1 == x.Item1))) return false;
+            return true;
         }
 
         private static readonly string[] FactQualifiers =
@@ -579,22 +613,23 @@ namespace Bot.ChromeNs
                     if (!NumericAssertionAffirmative(clause, number))
                         return true;
                     var kind = NumericKind(clause, number.Value);
-                    Func<string, string, Func<string, bool>, bool> matches = (source, conditions, owns) => FactClauses(source).Any(candidate =>
+                    Func<string, string, string, Func<string, bool>, bool> matches = (source, conditions, title, owns) => FactClauses(source).Any(candidate =>
                         owns(candidate)
                         && SameNumericClaim(candidate, clause, number)
                         && NumericKind(candidate, number.Value) == kind
+                        && NamedObjectScopeCompatible(clause, candidate, question, title)
                         && QualifiersCompatible(clause, candidate + "；" + conditions, question));
                     if (scope.Count > 0)
                     {
                         if (requested.Count > 0 && scope.Any(id => !requested.Contains(id, StringComparer.OrdinalIgnoreCase)))
                             return true;
                         if (!scope.All(id => approved.Any(fact => fact.Products.Contains(id, StringComparer.OrdinalIgnoreCase)
-                            && matches(fact.Answer, fact.Conditions, candidate => ClauseOwnsProduct(fact, candidate, id))))) return true;
+                            && matches(fact.Answer, fact.Conditions, fact.Question, candidate => ClauseOwnsProduct(fact, candidate, id))))) return true;
                     }
                     else if (!approved.Any(fact => fact.Products.Count == 0
                         && ExplicitProducts(fact.Answer).Count == 0
-                        && matches(fact.Answer, fact.Conditions, _ => true))
-                        && !matches(storeFacts, string.Empty, _ => true)) return true;
+                        && matches(fact.Answer, fact.Conditions, fact.Question, _ => true))
+                        && !matches(storeFacts, string.Empty, string.Empty, _ => true)) return true;
                 }
             }
             return false;
@@ -624,6 +659,7 @@ namespace Bot.ChromeNs
                             var polarity = ProductAssertionPolarities(approved).Distinct().ToList();
                             return ClauseOwnsProduct(block, approved, id)
                                 && polarity.Count == 1 && polarity[0] == directions[0]
+                                && NamedObjectScopeCompatible(clause, approved, question, block.Question)
                                 && CapabilityFeaturesMatch(features, approved, block.Question)
                                 && QualifiersCompatible(clause, approved + "；" + block.Conditions, question);
                         }))))
