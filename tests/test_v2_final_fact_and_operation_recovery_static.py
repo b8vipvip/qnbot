@@ -253,6 +253,7 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
                   models.index("internal sealed class KnowledgeV2WorkingMemory")]
     assert "public decimal? NumericValue" in fact and "public string Unit" in fact
     assert "public bool IsConflicted" in fact
+    assert "public string TextValue" in fact
     assert "public string ObjectId" in fact
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     extract = semantics[semantics.index("internal static List<KnowledgeV2ConversationFact> ExtractConversationFacts"):
@@ -293,6 +294,8 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
     assert "fact.ObservedAt < existing.ObservedAt" in update
     assert "fact.ObservedAt > existing.ObservedAt" in update
     assert "existing.IsConflicted || fact.IsConflicted" in update
+    assert "existing.TextValue, fact.TextValue" in update
+    assert "existing.TextValue = null" in update
     assert "Take(32)" in update
     assert "!query.IsOrdinalProductReference" in update
     ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
@@ -405,3 +408,18 @@ def test_multi_object_pronouns_and_fact_relations_are_scoped_end_to_end():
     assert "first object reference resolved" in ps
     assert "numeric fact stores exact model ownership" in ps
     assert "ordinal followup preserves original object order" in ps
+
+
+def test_same_time_categorical_buyer_facts_conflict_and_later_values_supersede():
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    assert 'TextValue = region.Groups["value"].Value' in semantics
+    assert "ExtractConversationFactTextValue(clause, subject, predicate)" in semantics
+    assert "textValues.Count > 1" in semantics
+    assert "TextValue = null" in semantics
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    assert "TextValue = x.TextValue" in index
+    assert "!string.Equals(existing.TextValue, fact.TextValue" in index
+    assert "existing.TextValue = fact.TextValue" in index
+    ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "same-time region disagreement is unknown" in ps
+    assert "latest categorical region value retained" in ps
