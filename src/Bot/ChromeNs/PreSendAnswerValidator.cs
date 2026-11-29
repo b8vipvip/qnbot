@@ -91,6 +91,7 @@ namespace Bot.ChromeNs
             if (decision != null && decision.Query != null)
                 scopedQuestion += " " + string.Join(" ", (decision.Query.Entities ?? new List<string>())
                     .Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                    .Where(id => !ExplicitProducts(question).Contains(id, StringComparer.OrdinalIgnoreCase))
                     .Select(id => "商品ID:" + id.Substring("product:".Length)));
 
             if (MachinePhrases.Any(x => compactAnswer.Contains(Compact(x))))
@@ -508,6 +509,19 @@ namespace Bot.ChromeNs
             return Regex.IsMatch(clause ?? string.Empty, @"均(?:支持|不支持|为|是|可|需)|都(?:支持|不支持|为|是|可|需)|全部(?:支持|不支持|为|是|可|需)|统一(?:价格|售价|为|是)|每(?:款|件|个)(?:均|都|为|是)");
         }
 
+        private static string QuestionForProduct(string question, string id)
+        {
+            if (string.IsNullOrEmpty(id) || ExplicitProducts(question).Count <= 1) return question;
+            // Only the named product's own clause can supply omitted
+            // qualifiers or feature references. Never borrow another clause.
+            var clauses = FactClauses(question).Where(clause =>
+            {
+                var ids = ExplicitProducts(clause);
+                return ids.Count == 1 && ids[0] == id;
+            });
+            return string.Join("；", clauses);
+        }
+
         private static readonly Regex NamedObjectLabel = new Regex(
             @"(?<key>对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务)\s*[:：=]\s*(?<value>[^:\s：=，,。；;！？!?]{1,48}?)(?=\s|[，,。；;！？!?]|价格|售价|费用|收费|不支持|支持|兼容|不兼容|数量|发货|退款|到账|有效期|$)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -625,23 +639,24 @@ namespace Bot.ChromeNs
                     // but the existing global number validator still applies.
                     if (!NumericAssertionAffirmative(clause, number))
                         return true;
-                    Func<string, string, string, Func<string, bool>, bool> matches = (source, conditions, title, owns) => FactClauses(source).Any(candidate =>
+                    Func<string, string, string, string, Func<string, bool>, bool> matches = (source, conditions, title, scopedQuestion, owns) => FactClauses(source).Any(candidate =>
                         owns(candidate)
                         && SameNumericClaim(candidate, clause, number)
-                        && NamedObjectScopeCompatible(clause, candidate, question,
+                        && NamedObjectScopeCompatible(clause, candidate, scopedQuestion,
                             NamedObjects(source).Count == 0 ? title : string.Empty)
-                        && QualifiersCompatible(clause, candidate + "；" + conditions, question));
+                        && QualifiersCompatible(clause, candidate + "；" + conditions, scopedQuestion));
                     if (scope.Count > 0)
                     {
                         if (requested.Count > 0 && scope.Any(id => !requested.Contains(id, StringComparer.OrdinalIgnoreCase)))
                             return true;
                         if (!scope.All(id => approved.Any(fact => fact.Products.Contains(id, StringComparer.OrdinalIgnoreCase)
-                            && matches(fact.Answer, fact.Conditions, fact.Question, candidate => ClauseOwnsProduct(fact, candidate, id))))) return true;
+                            && matches(fact.Answer, fact.Conditions, fact.Question, QuestionForProduct(question, id),
+                                candidate => ClauseOwnsProduct(fact, candidate, id))))) return true;
                     }
                     else if (!approved.Any(fact => fact.Products.Count == 0
                         && ExplicitProducts(fact.Answer).Count == 0
-                        && matches(fact.Answer, fact.Conditions, fact.Question, _ => true))
-                        && !matches(storeFacts, string.Empty, string.Empty, _ => true)) return true;
+                        && matches(fact.Answer, fact.Conditions, fact.Question, question, _ => true))
+                        && !matches(storeFacts, string.Empty, string.Empty, question, _ => true)) return true;
                 }
             }
             return false;
@@ -661,7 +676,8 @@ namespace Bot.ChromeNs
                 var scope = ExplicitProducts(clause);
                 if (scope.Count == 0) scope = requested.Count > 0 ? requested : mentioned;
                 var features = CapabilityFeatures(clause);
-                if (features.Count == 0) features = CapabilityFeatures(question);
+                // For an omitted object, derive it separately for each
+                // product, not from a concatenated multi-product question.
                 if (directions.Count != 1 || scope.Count == 0
                     || (requested.Count > 0 && scope.Any(id => !requested.Contains(id, StringComparer.OrdinalIgnoreCase)))
                     || !scope.All(id => blocks.Any(block =>
@@ -669,12 +685,14 @@ namespace Bot.ChromeNs
                         && FactClauses(block.Answer).Any(approved =>
                         {
                             var polarity = ProductAssertionPolarities(approved).Distinct().ToList();
+                            var scopedQuestion = QuestionForProduct(question, id);
+                            var scopedFeatures = features.Count > 0 ? features : CapabilityFeatures(scopedQuestion);
                             return ClauseOwnsProduct(block, approved, id)
                                 && polarity.Count == 1 && polarity[0] == directions[0]
-                                && NamedObjectScopeCompatible(clause, approved, question,
+                                && NamedObjectScopeCompatible(clause, approved, scopedQuestion,
                                     NamedObjects(block.Answer).Count == 0 ? block.Question : string.Empty)
-                                && CapabilityFeaturesMatch(features, approved, block.Question)
-                                && QualifiersCompatible(clause, approved + "；" + block.Conditions, question);
+                                && CapabilityFeaturesMatch(scopedFeatures, approved, block.Question)
+                                && QualifiersCompatible(clause, approved + "；" + block.Conditions, scopedQuestion);
                         }))))
                     return true;
             }
