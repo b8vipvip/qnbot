@@ -893,26 +893,36 @@ namespace Bot.ChromeNs
         private static List<string> ExtractConclusionClauses(string clause)
         {
             var result = new List<string>();
-            var matches = InferenceConnector.Matches(clause ?? string.Empty);
+            var source = clause ?? string.Empty;
+            var matches = InferenceConnector.Matches(source);
+            var candidates = new List<string>();
             if (matches.Count == 0)
+                candidates.Add(source);
+            else
             {
-                result.Add(clause);
-                return result;
+                var last = matches.Cast<Match>().Last();
+                var tail = source.Substring(last.Index + last.Length).Trim();
+                if (tail.Length > 0) candidates.Add(tail);
+                // "因为A，所以B" and "既然A，B" can put the connector before
+                // the premise; inspect only the clause after the explicit delimiter.
+                if ((source.Contains("既然") || source.Contains("因为") || source.Contains("由于"))
+                    && (source.Contains("，") || source.Contains(",")))
+                {
+                    var delimiter = Math.Max(source.LastIndexOf('，'), source.LastIndexOf(','));
+                    if (delimiter >= 0 && delimiter + 1 < source.Length)
+                        candidates.Add(source.Substring(delimiter + 1).Trim());
+                }
             }
-            var last = matches.Cast<Match>().Last();
-            var tail = clause.Substring(last.Index + last.Length).Trim();
-            if (tail.Length > 0) result.Add(tail);
-            // "因为A，所以B" and "既然A，B" can put the connector before
-            // the premise; inspect only the clause after the explicit delimiter.
-            if ((clause.Contains("既然") || clause.Contains("因为") || clause.Contains("由于"))
-                && (clause.Contains("，") || clause.Contains(",")))
+            // A single natural sentence can assert several independent facts.
+            // Validate each conjunction separately so separate approved records
+            // may support each fact without allowing one premise to prove another.
+            foreach (var candidate in candidates)
+            foreach (var part in Regex.Split(candidate, @"(?:并且|而且|以及|同时|且)"))
             {
-                var delimiter = Math.Max(clause.LastIndexOf('，'), clause.LastIndexOf(','));
-                if (delimiter >= 0 && delimiter + 1 < clause.Length)
-                    result.Add(clause.Substring(delimiter + 1).Trim());
+                var value = part.Trim();
+                if (value.Length > 0) result.Add(value);
             }
-            return result.Where(x => x.Length > 0)
-                .Distinct(StringComparer.Ordinal).ToList();
+            return result.Distinct(StringComparer.Ordinal).ToList();
         }
 
         private static string NormalizeDerivedConclusion(string value)
