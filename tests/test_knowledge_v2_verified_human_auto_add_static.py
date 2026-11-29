@@ -586,6 +586,10 @@ def test_auto_learning_persists_product_scope_and_rejects_mixed_fact_bundles():
     assert "ProductIds = factProductIds" in method
     assert "ProductIds = record.ProductIds.ToList()" in method
     assert "Concat(factObjectRefs)" in method
+    assert "priorProductIds.Count > 1" in method
+    assert "previousScope = FromRow(ToRow(priorEvidence))" in method
+    assert ";scope-migration" in method
+    assert "migrated.ProductIds" in method
     validator = repository.split("private static bool TryValidateAutomaticFactBundle(", 1)[1].split(
         "public static bool TryCreateVerifiedSessionKnowledge(", 1
     )[0]
