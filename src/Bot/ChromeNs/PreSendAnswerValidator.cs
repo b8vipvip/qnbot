@@ -999,13 +999,74 @@ namespace Bot.ChromeNs
                 + match.Groups["action"].Value;
         }
 
+        // Causation is an additional assertion, not the conjunction of two
+        // true facts. Require an explicitly stated directed relation from one
+        // approved record. Never synthesize an edge across separate records.
+        private static readonly Regex ExplicitCausalLink = new Regex(
+            @"因为|由于|所以|因此|因而|故而|从而|进而|以致|导致|造成|使得|原因(?:在于|是)|由此可见|这说明|这意味着|意味着|证明|既然|才会|才可以|只要|如果|假如|除非|于是|可见|足以证明|可以判断",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        private static string CanonicalCausalSentence(string value)
+        {
+            // Normalize only presentation, not direction, negation or numbers.
+            return Regex.Replace((value ?? "").Replace("已经", "已").Replace("尚未", "未"),
+                @"[\s，,。；;！!]+", "");
+        }
+
+        private static bool HasDirectCausalEvidence(string sentence, string question,
+            List<ApprovedFact> approved, List<string> requestedProducts)
+        {
+            var claimProducts = ExplicitProducts(sentence);
+            if (claimProducts.Any(x => !requestedProducts.Contains(x, StringComparer.OrdinalIgnoreCase)))
+                return false;
+            var scope = claimProducts.Count > 0 ? claimProducts : requestedProducts;
+            // A multi-product causal claim requires an explicit relationship
+            // between those objects; an unqualified collective is not a proof.
+            if (scope.Count > 1 && claimProducts.Count != scope.Count) return false;
+            var canonical = CanonicalCausalSentence(sentence);
+            if (canonical.Length == 0 || Regex.IsMatch(sentence,
+                @"^(?:所以|因此|从而|因而|于是|由此可见|可见|这说明|这意味着)")) return false;
+            foreach (var fact in approved)
+            {
+                if (scope.Count == 0 ? fact.Products.Count != 0
+                    : scope.Any(id => !fact.Products.Contains(id, StringComparer.OrdinalIgnoreCase))) continue;
+                foreach (Match candidate in Regex.Matches(fact.Answer ?? "", @"[^。；;！？!?\r\n]+[！？!?]?"))
+                {
+                    var source = candidate.Value.Trim();
+                    if (!ExplicitCausalLink.IsMatch(source) || NonAssertiveConclusion.IsMatch(source)
+                        || Regex.IsMatch(source, @"可能|也许|听说|不确定|不代表|不意味着|并非|不是因为")) continue;
+                    if (!string.Equals(canonical, CanonicalCausalSentence(source), StringComparison.OrdinalIgnoreCase)) continue;
+                    if (scope.Count > 0 && scope.Any(id => !ClauseOwnsProduct(fact, source, id))) continue;
+                    if (!NamedObjectScopeCompatible(sentence, source, question,
+                        NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)) continue;
+                    if (!ConflictQualifiersCompatible(sentence, source, fact.Conditions, question)) continue;
+                    return true;
+                }
+            }
+            return false;
+        }
+
         internal static bool HasUnverifiedDerivedConclusions(
             string question, string answer, string approvedV2ContextEvidence, string authoritativeEvidence)
         {
             if (string.IsNullOrWhiteSpace(answer)) return false;
             var approved = ApprovedFacts(approvedV2ContextEvidence);
             var requestedProducts = RequestedProducts(question, approvedV2ContextEvidence);
-            foreach (var raw in FactClauses(answer))
+            // Keep comma-separated premise and outcome together. The older
+            // per-clause check remains for non-causal independent assertions.
+            var independent = new List<string>();
+            foreach (Match match in Regex.Matches(answer, @"[^。；;！？!?\r\n]+[！？!?]?"))
+            {
+                var sentence = match.Value.Trim();
+                if (ExplicitCausalLink.IsMatch(sentence))
+                {
+                    if (NonAssertiveConclusion.IsMatch(sentence) && !Regex.IsMatch(sentence, @"但|不过|然而|并且|同时")) continue;
+                    if (!HasDirectCausalEvidence(sentence, question, approved, requestedProducts)) return true;
+                    continue;
+                }
+                independent.Add(sentence);
+            }
+            foreach (var raw in independent.SelectMany(FactClauses))
             {
                 var clause = raw.Trim();
                 if (clause.Length == 0

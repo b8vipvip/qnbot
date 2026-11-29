@@ -728,6 +728,10 @@ namespace Bot.Knowledge
             }
             if (Regex.IsMatch(source, @"除非|但不包括|但排除|除外条件|否则")) return null;
 
+            // Chinese punctuation followed by an explicit conjunction is one
+            // separator, not two adjacent binary operators.
+            source = Regex.Replace(source, @"[，,；;]\s*(?=同时满足|并且|而且|以及|同时|且|或者|或)", "");
+
             // Parenthesized natural expressions preserve explicit grouping.
             // Do not silently drop an unmatched bracket or guess an operator.
             if (source.IndexOfAny(new[] { '(', ')', '（', '）' }) >= 0)

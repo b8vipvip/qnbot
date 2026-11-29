@@ -568,7 +568,8 @@ $paymentOnly = @(
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功，因此会员已开通',$paymentOnly,'付款成功'))) $true 'payment premise cannot imply activation'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','所以会员已经开通',$paymentOnly,'付款成功'))) $true 'implicit state conclusion rejected'
 $activationEvidence = $paymentOnly.Replace('问题：付款是否成功','问题：会员是否开通').Replace('答案：付款成功','答案：会员已开通')
-Assert-Equal ($derived.Invoke($null,@('会员状态是什么','因此会员已经开通',$activationEvidence,'会员已开通'))) $false 'direct approved conclusion accepted'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已经开通',$activationEvidence,'会员已开通'))) $false 'direct approved conclusion accepted'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','因此会员已经开通',$activationEvidence,'会员已开通'))) $true 'dangling causal link is not a direct assertion'
 $bothApprovedEvidence = $paymentOnly + [char]10 + $activationEvidence
 Assert-Equal ($derived.Invoke($null,@('会员和付款状态','付款成功并且会员已开通',$bothApprovedEvidence,'付款成功'))) $false 'separate conjunctive conclusions may use separate approved facts'
 Assert-Equal ($derived.Invoke($null,@('会员和付款状态','付款成功并且会员已开通',$paymentOnly,'付款成功'))) $true 'one approved premise cannot prove a second conjunctive conclusion'
@@ -583,7 +584,11 @@ Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通�
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通是因为付款成功',$paymentOnly,'付款成功'))) $true 'copular causal result cannot hide unsupported activation'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通的原因是付款成功',$paymentOnly,'付款成功'))) $true 'reason-clause result must be independently grounded'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功所以会员已开通',$paymentOnly,'付款成功'))) $true 'unpunctuated causal result must be independently grounded'
-Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通因为付款成功',$bothApprovedEvidence,'付款成功；会员已开通'))) $false 'both sides of causal statement pass with independent approved evidence'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通因为付款成功',$bothApprovedEvidence,'付款成功；会员已开通'))) $true 'independent facts do not prove a causal relationship'
+$explicitCauseEvidence = $paymentOnly.Replace('答案：付款成功','答案：付款成功，因此会员已开通')
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功，因此会员已开通',$explicitCauseEvidence,''))) $false 'explicit directed relation in one approved answer is accepted'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通，因此付款成功',$explicitCauseEvidence,''))) $true 'reverse causal direction not inferred'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功，因此会员已开通',$bothApprovedEvidence,''))) $true 'comma does not hide unsupported causal link'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通因为付款成功',$activationEvidence,'会员已开通'))) $true 'approved outcome cannot authorize an unsupported causal premise'
 
 $productActivation = @(
