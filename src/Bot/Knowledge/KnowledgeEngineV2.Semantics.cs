@@ -69,13 +69,19 @@ namespace Bot.Knowledge
                     .Where(IsProductEntity).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (currentProducts.Count == 0)
                 {
-                    if (memory.ProductEvidenceConflict)
+                    if (memory.ProductReferenceOverflow)
                     {
+                        // The original product list was truncated. An ordinal cannot
+                        // safely address an item whose position may have been dropped.
                         query.ProductEvidenceConflict = true;
+                        query.ProductReferenceOverflow = true;
                         query.Entities.AddRange(memoryProducts);
                     }
                     else if (memoryProducts.Count > 1)
                     {
+                        // A previous "it/this one" may have set ProductEvidenceConflict.
+                        // A later explicit ordinal is sufficient to resolve that
+                        // ambiguity, provided the complete ordered list was retained.
                         var ordinalIndex = ResolveOrdinalProductIndex(query.Normalized, memoryProducts.Count);
                         if (ordinalIndex >= 0 && ordinalIndex < memoryProducts.Count)
                         {
@@ -85,10 +91,14 @@ namespace Bot.Knowledge
                         }
                         else
                         {
-                            // "它/这个/另一个" cannot choose among multiple products.
                             query.ProductEvidenceConflict = true;
                             query.Entities.AddRange(memoryProducts);
                         }
+                    }
+                    else if (memory.ProductEvidenceConflict)
+                    {
+                        query.ProductEvidenceConflict = true;
+                        query.Entities.AddRange(memoryProducts);
                     }
                     else if (memory.Entities != null)
                     {
@@ -139,7 +149,10 @@ namespace Bot.Knowledge
                     query.WorkingMemoryReason = "当前消息缺少完整主体，仅补全最近明确业务对象";
             }
             if (query.Entities.Where(IsProductEntity).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 10)
+            {
+                query.ProductReferenceOverflow = true;
                 query.ProductEvidenceConflict = true;
+            }
             if ((query.ObjectReferences ?? new List<string>()).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 10)
             {
                 query.ObjectReferenceOverflow = true;
@@ -198,9 +211,14 @@ namespace Bot.Knowledge
         {
             if (count < 2) return -1;
             var value = normalized ?? string.Empty;
-            if (count == 2 && value.StartsWith("前者", StringComparison.Ordinal)) return 0;
-            if (count == 2 && value.StartsWith("后者", StringComparison.Ordinal)) return 1;
-            if (value.StartsWith("最后一个", StringComparison.Ordinal)) return count - 1;
+            if (count == 2 && (value.StartsWith("前者", StringComparison.Ordinal)
+                || value.StartsWith("前一个", StringComparison.Ordinal)
+                || value.StartsWith("前面那个", StringComparison.Ordinal))) return 0;
+            if (count == 2 && (value.StartsWith("后者", StringComparison.Ordinal)
+                || value.StartsWith("后一个", StringComparison.Ordinal)
+                || value.StartsWith("后面那个", StringComparison.Ordinal))) return 1;
+            if (value.StartsWith("最后一个", StringComparison.Ordinal)
+                || value.StartsWith("最后一款", StringComparison.Ordinal)) return count - 1;
             var match = Regex.Match(value, @"^第(?<index>[一二三四五12345])(?:个|款|件)");
             if (!match.Success) return -1;
             var token = match.Groups["index"].Value;
