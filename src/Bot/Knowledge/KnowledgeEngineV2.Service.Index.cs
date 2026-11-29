@@ -442,6 +442,7 @@ namespace Bot.Knowledge
                     // into the current answer even though persistence correctly
                     // rejects the out-of-order event.
                     query.ContextFacts = new List<KnowledgeV2ConversationFact>();
+                    query.CurrentConditionEvidence = string.Empty;
                     query.ConditionEvidence = string.Empty;
                     return;
                 }
@@ -557,6 +558,14 @@ namespace Bot.Knowledge
                     .OrderByDescending(x => x.ObservedAt)
                     .Take(32)
                     .ToList();
+                var conflictedCurrentKeys = new HashSet<string>(
+                    current.FactStates.Where(x => x != null && x.IsConflicted)
+                        .Select(KnowledgeEngineV2Semantics.FactStateKey),
+                    StringComparer.OrdinalIgnoreCase);
+                query.CurrentConditionEvidence = newFacts.Any(x =>
+                    conflictedCurrentKeys.Contains(KnowledgeEngineV2Semantics.FactStateKey(x)))
+                    ? string.Empty
+                    : (query.Original ?? string.Empty);
                 query.ContextFacts = relevantFacts.Select(x => new KnowledgeV2ConversationFact
                 {
                     ProductId = x.ProductId,
