@@ -215,7 +215,8 @@ namespace Bot.Knowledge
             var parseSw = Stopwatch.StartNew();
             var shop = ResolveShopRequired(seller);
             var memory = GetWorkingMemory(shop.ShopKey, seller, buyer);
-            var query = KnowledgeEngineV2Semantics.Parse(message, memory);
+            var observedAt = ResolveBuyerMessageObservedAt(seller, buyer, shop.ShopKey, message);
+            var query = KnowledgeEngineV2Semantics.Parse(message, memory, observedAt);
             if (commerce != null && commerce.HasStructuredOrder)
                 query.VerifiedCommerceScope = CommerceContextService.BuildPolicyScopeToken(commerce);
             // Persist only buyer-authored query semantics. OCR/menu labels must never
@@ -416,6 +417,47 @@ namespace Bot.Knowledge
 
         // Only explicit, separately labelled questions are decomposed. Never
         // infer which product a pronoun or an unlabeled follow-up refers to.
+        private static DateTime ResolveBuyerMessageObservedAt(
+            string seller, string buyer, string shopKey, string message)
+        {
+            var now = DateTime.Now;
+            var normalized = KnowledgeEngineV2Semantics.Compact(message);
+            if (normalized.Length == 0) return now;
+            try
+            {
+                // Use the message's source timestamp rather than processing time.
+                // This protects state updates when several asynchronous reply jobs
+                // reach the knowledge engine out of chronological order.
+                var turns = ConversationContextStore.GetRecentTurns(
+                    seller, buyer, string.Empty, 24, shopKey);
+                var turn = (turns ?? new List<ConversationContextTurn>())
+                    .Where(x => x != null && x.Role == "user" && !x.Withdrawn
+                        && KnowledgeEngineV2Semantics.Compact(x.Text) == normalized)
+                    .OrderByDescending(x => x.PreciseTimeTicks > DateTime.MinValue.Ticks
+                        ? x.PreciseTimeTicks
+                        : (x.Timestamp == DateTime.MinValue ? 0 : x.Timestamp.Ticks))
+                    .FirstOrDefault();
+                if (turn == null) return now;
+                DateTime observed;
+                if (turn.PreciseTimeTicks > DateTime.MinValue.Ticks
+                    && turn.PreciseTimeTicks <= DateTime.MaxValue.Ticks)
+                    observed = new DateTime(turn.PreciseTimeTicks, DateTimeKind.Local);
+                else if (turn.Timestamp != DateTime.MinValue)
+                    observed = turn.Timestamp.Kind == DateTimeKind.Utc
+                        ? turn.Timestamp.ToLocalTime()
+                        : turn.Timestamp;
+                else
+                    return now;
+                // Future timestamps are usually a platform clock anomaly; do not
+                // poison the buyer's memory with a future-dated event.
+                return observed > now.AddMinutes(2) ? now : observed;
+            }
+            catch
+            {
+                return now;
+            }
+        }
+
         internal static List<KnowledgeV2Query> SplitIndependentProductQuestions(KnowledgeV2Query parent)
         {
             var empty = new List<KnowledgeV2Query>();
