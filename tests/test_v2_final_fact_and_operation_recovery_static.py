@@ -274,6 +274,8 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
     assert "ResolveOrdinalProductIndex" in parse
     assert "ExtractNamedObjectReferences(message)" in parse
     assert "memoryObjects.Count > 1" in parse and "query.ObjectEvidenceConflict = true" in parse
+    assert "memory.ObjectReferenceOverflow" in parse
+    assert "query.ObjectReferenceOverflow = true" in parse
     assert "query.ResolvedObjectReference = memoryObjects[objectIndex]" in parse
     assert "requestedObjects.Contains(x.ObjectId" in parse
     assert "ObjectId = latest.ObjectId" in semantics
@@ -323,6 +325,7 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "LastObservedAt = memory.LastObservedAt" in index
     assert "ObjectReferences = (memory.ObjectReferences ?? new List<string>()).ToList()" in index
     assert "current.ObjectEvidenceConflict = query.ObjectEvidenceConflict" in index
+    assert "current.ObjectReferenceOverflow = query.ObjectReferenceOverflow" in index
     assert "eventTime < current.LastObservedAt" in index
     assert "Two different assertions with indistinguishable source times" in index
     assert "existing.NumericValue.HasValue != fact.NumericValue.HasValue" in index
@@ -384,6 +387,7 @@ def test_multi_object_pronouns_and_fact_relations_are_scoped_end_to_end():
                    models.index("internal sealed class KnowledgeV2Match")]
     memory = models[models.index("internal sealed class KnowledgeV2WorkingMemory"):]
     assert "ObjectEvidenceConflict" in query
+    assert "ObjectReferenceOverflow" in query
     assert "IsOrdinalObjectReference" in query
     assert "ResolvedObjectReference" in query
     assert "List<string> ObjectReferences" in query
