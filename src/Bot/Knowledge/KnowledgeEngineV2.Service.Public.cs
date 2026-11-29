@@ -246,7 +246,7 @@ namespace Bot.Knowledge
                 UpdateWorkingMemory(shop.ShopKey, seller, buyer, query);
             if (hasEvidence)
             {
-                var buyerMessageHasProductId = KnowledgeEngineV2Semantics.ExtractEntities(message)
+                var buyerMessageHasProductId = KnowledgeEngineV2Semantics.ExtractEntities(buyerAuthoredMessage)
                     .Any(x => (x ?? string.Empty).StartsWith("product:", StringComparison.OrdinalIgnoreCase));
                 var evidenceEntities = KnowledgeEngineV2Semantics.ExtractEntities(evidenceText)
                     .Where(x => !string.IsNullOrWhiteSpace(x))
@@ -262,7 +262,7 @@ namespace Bot.Knowledge
                 var evidenceHasProductId = actualProducts.Count > 0;
                 if (actualProducts.Count > 10)
                     query.ProductEvidenceConflict = true;
-                var buyerProducts = KnowledgeEngineV2Semantics.ExtractEntities(message)
+                var buyerProducts = KnowledgeEngineV2Semantics.ExtractEntities(buyerAuthoredMessage)
                     .Where(x => x.StartsWith("product:", StringComparison.OrdinalIgnoreCase)).ToList();
                 if (buyerMessageHasProductId && evidenceHasProductId &&
                     !new HashSet<string>(buyerProducts, StringComparer.OrdinalIgnoreCase).SetEquals(actualProducts))
