@@ -859,6 +859,10 @@ $twoModels = [System.Collections.Generic.List[string]]@('型号:a','型号:b')
 $oneModel = [System.Collections.Generic.List[string]]@('型号:a')
 $bundleArgs = [object[]]@('型号:A是否支持防水','型号:A支持防水',$noObjects,$oneModel,'')
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'single object fact candidate accepted'
+$bundleArgs = [object[]]@('是否支持防水','型号:B支持防水',$noObjects,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'human answer cannot invent an unasked model scope'
+$bundleArgs = [object[]]@('型号:A是否支持防水','型号:B支持防水',$noObjects,$oneModel,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'human answer cannot transfer fact to another model'
 $compositeObject = [System.Collections.Generic.List[string]]@('型号:a','颜色:红色')
 $bundleArgs = [object[]]@('型号:A 颜色:红色价格多少','价格10元',$noObjects,$compositeObject,'')
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'multiple attributes can describe one composite object'
