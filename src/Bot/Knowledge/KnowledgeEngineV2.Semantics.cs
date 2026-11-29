@@ -519,6 +519,158 @@ namespace Bot.Knowledge
                 .Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
+        // Bounded natural-language condition compiler. It deliberately handles
+        // explicit declarative predicates, numeric thresholds and conjunctions;
+        // causal/hypothetical prose is never converted into a fact expression.
+        internal static string TryExtractNaturalConditionExpression(string condition)
+        {
+            var source = (condition ?? string.Empty).Trim();
+            if (source.Length < 2 || source.Length > 300
+                || source.StartsWith("expr:", StringComparison.OrdinalIgnoreCase)
+                || Regex.IsMatch(source, @"^(?:intent|predicate|subject|entity|product|syn|on|commerce_scope)[:=]", RegexOptions.IgnoreCase)
+                || IsUnsafeNaturalCondition(source)) return null;
+
+            source = Regex.Replace(source,
+                @"^(?:适用条件(?:为|是)?|必要条件(?:为|是)?|条件(?:为|是)?|用户需要|买家需要|买家必须|用户必须|必须满足|必须|仅限于|仅限|只有|当且仅当)\s*",
+                string.Empty, RegexOptions.IgnoreCase).Trim();
+            source = Regex.Replace(source, @"(?:才能使用|才可以使用|才可使用|方可使用|即可使用|方可|才可以|才能)$", string.Empty).Trim();
+            if (source.Length < 2) return null;
+
+            var pieces = Regex.Split(source, @"(同时满足|并且|而且|以及|且|或者|或)");
+            if (pieces.Length == 0 || pieces.Length > 15) return null;
+            var output = new List<string>();
+            string pendingOperator = null;
+            foreach (var raw in pieces)
+            {
+                var part = (raw ?? string.Empty).Trim();
+                if (part.Length == 0) continue;
+                if (part == "同时满足" || part == "并且" || part == "而且" || part == "以及" || part == "且")
+                {
+                    if (output.Count == 0 || pendingOperator != null) return null;
+                    pendingOperator = "&&";
+                    continue;
+                }
+                if (part == "或者" || part == "或")
+                {
+                    if (output.Count == 0 || pendingOperator != null) return null;
+                    pendingOperator = "||";
+                    continue;
+                }
+
+                var ids = ExtractProductIds(part);
+                if (ids.Count > 1 && !HasCollectiveConversationFactScope(part)) return null;
+                var clean = Regex.Replace(part,
+                    @"(?i)(?:(?:商品|产品|宝贝)\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[:：=#]?\s*\d{8,20}",
+                    string.Empty).Trim();
+                var atom = NormalizeNaturalConditionAtom(clean);
+                if (string.IsNullOrWhiteSpace(atom)) return null;
+                if (ids.Count > 1)
+                    atom = string.Join(" && ", ids.Select(id => "on:" + id + ":" + atom));
+                else if (ids.Count == 1)
+                    atom = "on:" + ids[0] + ":" + atom;
+
+                if (output.Count > 0)
+                {
+                    if (pendingOperator == null) return null;
+                    output.Add(pendingOperator);
+                    pendingOperator = null;
+                }
+                output.Add(atom);
+            }
+            if (output.Count == 0 || pendingOperator != null) return null;
+            return string.Join(" ", output);
+        }
+
+        private static bool IsUnsafeNaturalCondition(string value)
+        {
+            return Regex.IsMatch(value ?? string.Empty,
+                @"如果|假如|假设|假定|万一|倘若|假若|因为|由于|所以|因此|导致|意味着|推断|推测|应该|可能|也许|听说|据说|朋友说|别人说|不确定|不知道|计划|打算|希望|想要|准备",
+                RegexOptions.IgnoreCase);
+        }
+
+        private static string NormalizeNaturalConditionAtom(string value)
+        {
+            var atom = Regex.Replace(value ?? string.Empty, @"\s+", string.Empty).Trim();
+            atom = Regex.Replace(atom, @"^(?:当前买家|当前用户|买家|用户|客户|订单|该用户|此用户)+", string.Empty);
+            atom = Regex.Replace(atom, @"^(?:需要|必须|先|已经要求|已要求)+", string.Empty);
+            atom = Regex.Replace(atom, @"(?:的情况下|的前提下|时|情况下)$", string.Empty);
+            if (atom.Length < 2 || atom.Length > 100 || IsUnsafeNaturalCondition(atom)) return null;
+
+            var numeric = Regex.Match(atom,
+                @"(?<label>购买数量|订单金额|会员等级|年龄|数量|件数|购买次数|次数|人数|等级|余额|金额|积分|版本)\s*(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)\s*(?<value>\d+(?:\.\d+)?)\s*(?<unit>岁|件|个|台|张|份|套|元|级|次|人|积分|GB|TB|%)?",
+                RegexOptions.IgnoreCase);
+            if (!numeric.Success)
+                numeric = Regex.Match(atom,
+                    @"^(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)\s*(?<value>\d+(?:\.\d+)?)\s*(?<unit>岁|件|个|台|张|份|套|元|级|次|人|积分|GB|TB|%)$",
+                    RegexOptions.IgnoreCase);
+            if (numeric.Success)
+            {
+                var label = numeric.Groups["label"].Value;
+                var unit = numeric.Groups["unit"].Value;
+                var op = numeric.Groups["op"].Value;
+                if (label == "购买数量" || label == "件数") label = "数量";
+                if (label == "订单金额" || label == "余额") label = "金额";
+                if (label == "会员等级") label = "等级";
+                if (label == "购买次数" || label == "人数") label = "次数";
+                if (label.Length == 0)
+                {
+                    label = unit == "岁" ? "年龄"
+                        : unit == "元" ? "金额"
+                        : unit == "级" ? "等级"
+                        : unit == "次" ? "次数"
+                        : unit == "积分" ? "积分"
+                        : (unit == "件" || unit == "个" || unit == "台" || unit == "张" || unit == "份" || unit == "套") ? "数量"
+                        : string.Empty;
+                }
+                if (label.Length == 0) return null;
+                if (unit.Length == 0)
+                    unit = label == "年龄" ? "岁"
+                        : label == "金额" ? "元"
+                        : label == "等级" ? "级"
+                        : label == "次数" ? "次" : string.Empty;
+                var symbol = Regex.IsMatch(op, @"^(不少于|至少|不低于|达到|满)$") ? ">="
+                    : Regex.IsMatch(op, @"^(大于|超过|高于)$") ? ">"
+                    : Regex.IsMatch(op, @"^(不超过|至多|最多|不多于)$") ? "<="
+                    : Regex.IsMatch(op, @"^(低于|小于|少于)$") ? "<"
+                    : "==";
+                return label + symbol + numeric.Groups["value"].Value + unit;
+            }
+
+            if (Regex.IsMatch(atom, @"^(?:非会员|不是会员|并非会员|不属于会员|没有会员|未成为会员)$"))
+                return "!syn:会员/会员用户";
+            if (Regex.IsMatch(atom, @"^(?:会员|会员用户|是会员)$"))
+                return "syn:会员/会员用户";
+            if (Regex.IsMatch(atom, @"^(?:未付款|未支付|没有付款|尚未付款|尚未支付|未付)$"))
+                return "!syn:付款成功/已付款/已支付/已付";
+            if (Regex.IsMatch(atom, @"^(?:已付款|付款成功|已支付|已付|支付成功)$"))
+                return "syn:付款成功/已付款/已支付/已付/支付成功";
+            if (Regex.IsMatch(atom, @"^(?:未开通|未激活|未启用|尚未开通|尚未激活|没有开通)$"))
+                return "!syn:已开通/已激活/已启用/开通成功/激活成功";
+            if (Regex.IsMatch(atom, @"^(?:已开通|已激活|已启用|开通成功|激活成功)$"))
+                return "syn:已开通/已激活/已启用/开通成功/激活成功";
+            if (Regex.IsMatch(atom, @"^(?:未绑定|已解绑|没有绑定|尚未绑定)$"))
+                return "!syn:已绑定/绑定成功/已关联";
+            if (Regex.IsMatch(atom, @"^(?:已绑定|绑定成功|已关联)$"))
+                return "syn:已绑定/绑定成功/已关联";
+            if (Regex.IsMatch(atom, @"^(?:未登录|没有登录|尚未登录|已登出)$"))
+                return "!syn:已登录/登录成功/已登入";
+            if (Regex.IsMatch(atom, @"^(?:已登录|登录成功|已登入)$"))
+                return "syn:已登录/登录成功/已登入";
+            if (Regex.IsMatch(atom, @"^(?:不支持|不兼容|不适配|不能使用|不能用|不可用)$"))
+                return "!syn:支持/兼容/适配/可以使用/能用/可用";
+            if (Regex.IsMatch(atom, @"^(?:支持|兼容|适配|可以使用|能用|可用)$"))
+                return "syn:支持/兼容/适配/可以使用/能用/可用";
+            if (Regex.IsMatch(atom, @"^(?:缺货|售罄|无库存)$"))
+                return "!syn:有货/现货/库存充足";
+            if (Regex.IsMatch(atom, @"^(?:有货|现货|库存充足)$"))
+                return "syn:有货/现货/库存充足";
+            if (Regex.IsMatch(atom, @"^(?:已取消|已撤销|订单关闭)$"))
+                return "syn:已取消/已撤销/订单关闭";
+            if (Regex.IsMatch(atom, @"^(?:未取消|未撤销|订单未关闭)$"))
+                return "!syn:已取消/已撤销/订单关闭";
+            return atom;
+        }
+
         // Explicit, bounded condition grammar. Existing flat lists keep their
         // OR (Conditions) / AND (RequiredContext) / deny (Exclusions) semantics.
         // Unknown is not false, so "!X" requires explicit evidence of absence.
@@ -1078,6 +1230,18 @@ namespace Bot.Knowledge
             if (IsCommerceScope(term))
                 return !string.IsNullOrWhiteSpace(query.VerifiedCommerceScope)
                     && string.Equals(term, query.VerifiedCommerceScope, StringComparison.OrdinalIgnoreCase);
+
+            if (!Regex.IsMatch(term, @"^(?:intent|predicate|subject|entity|product|syn|on)[:=]", RegexOptions.IgnoreCase))
+            {
+                var naturalExpression = TryExtractNaturalConditionExpression(term);
+                if (!string.IsNullOrWhiteSpace(naturalExpression))
+                {
+                    var naturalValue = new ScopeExpressionParser(naturalExpression, query).Evaluate();
+                    return requireAffirmative ? naturalValue == true : naturalValue != false;
+                }
+                if (IsUnsafeNaturalCondition(term))
+                    return !requireAffirmative;
+            }
 
             var lower = term.ToLowerInvariant();
             if (lower.StartsWith("intent:") || lower.StartsWith("intent="))
