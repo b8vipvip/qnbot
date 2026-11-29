@@ -714,6 +714,16 @@ $ageMemory.UpdatedAt = [DateTime]::Now
 $ageMemory.FactStates = [Activator]::CreateInstance($factListType)
 $ageMemory.FactStates.Add($ageFacts[0])
 $ageFollow = $parseFact.Invoke($null,@('年龄条件',$ageMemory))
+$ageFollowFacts = $contextFactsProperty.GetValue($ageFollow,$null)
+Assert-Equal ($ageFollowFacts.Count) 1 'cross-turn age fact hydrated into query context'
+Assert-Equal ([string]$ageFollowFacts[0].Subject) '年龄' 'cross-turn age fact subject preserved'
+Assert-Equal ($ageFollowFacts[0].NumericValue) ([decimal]20) 'cross-turn age fact numeric value preserved'
+Assert-Equal ([string]$ageFollowFacts[0].Unit) '岁' 'cross-turn age fact unit preserved'
+$numericFactMethod = $semantics.GetMethod('TryEvaluateNumericFactCondition', $flags)
+$numericFactArgs = @($ageFollow,'年龄>=18岁','',$null)
+$numericFactHandled = $numericFactMethod.Invoke($null,$numericFactArgs)
+Assert-Equal ($numericFactHandled) $true 'typed numeric fact evaluator recognizes cross-turn condition'
+Assert-Equal ($numericFactArgs[3]) $true 'typed numeric fact evaluator compares the persisted value'
 Assert-Equal ($scopeTerm.Invoke($null,@('年龄>=18岁',$ageFollow,$true))) $true 'cross-turn natural numeric condition evaluated'
 $scopedAgeFact = $ageFacts[0]
 $scopedAgeFact.ProductId = '12345678'
