@@ -239,6 +239,7 @@ namespace Bot.Knowledge
                 if (observedOverflow || !new HashSet<string>(buyerObjects, StringComparer.OrdinalIgnoreCase)
                     .SetEquals(observedObjects))
                     query.ObjectEvidenceConflict = true;
+                if (observedOverflow) query.ObjectReferenceOverflow = true;
                 return;
             }
 
@@ -253,10 +254,12 @@ namespace Bot.Knowledge
             query.ResolvedObjectReference = observedObjects.Count == 1 && !query.ObjectEvidenceConflict
                 ? observedObjects[0] : null;
             query.ObjectReferences = observedObjects.Take(10).ToList();
-            query.Entities = (query.Entities ?? new List<string>())
-                .Where(x => !previousObjects.Contains(x))
+            var remainingEntities = (query.Entities ?? new List<string>())
+                .Where(x => !previousObjects.Contains(x) && !string.IsNullOrWhiteSpace(x))
+                .ToList();
+            query.Entities = remainingEntities.Where(KnowledgeEngineV2Semantics.IsProductEntity)
                 .Concat(query.ObjectReferences)
-                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Concat(remainingEntities.Where(x => !KnowledgeEngineV2Semantics.IsProductEntity(x)))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Take(10)
                 .ToList();
