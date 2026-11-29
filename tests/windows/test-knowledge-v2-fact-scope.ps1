@@ -838,6 +838,8 @@ $bundleArgs = [object[]]@('型号:B价格多少','型号:B价格20元',$noObject
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'second object can be learned from its own evidence pair'
 $bundleArgs = [object[]]@('售价和退款金额','售价10元退款5元',$noObjects,[System.Collections.Generic.List[string]]::new(),'')
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'mixed sale and refund amounts require splitting'
+$bundleArgs = [object[]]@('商品价格和有效期','价格10元有效期30天',$noObjects,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'mixed price and validity values require splitting'
 $bundleArgs = [object[]]@('型号:A和型号:B是否支持防水','都支持防水',$noObjects,$twoModels,'')
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'unlabeled collective answer cannot be auto-learned'
 
