@@ -575,3 +575,27 @@ def test_bot_turns_are_not_merged_into_human_reply_bundle():
     assert "&& !IsBotTurn(x, cards)" in candidate
     assert "while (bundleStart > 0 && isHumanReply(replyWindow[bundleStart - 1]))" in candidate
     assert "while (bundleEnd + 1 < replyWindow.Count && isHumanReply(replyWindow[bundleEnd + 1]))" in candidate
+
+
+def test_auto_learning_persists_product_scope_and_rejects_mixed_fact_bundles():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    method = repository.split("public static bool TryCreateVerifiedSessionKnowledge(", 1)[1].split(
+        "private static bool IsSafeAutomaticNewKnowledge(", 1
+    )[0]
+    assert "factProductIds = KnowledgeV2Semantics.ExtractEntities(question + " in method
+    assert "TryValidateAutomaticFactBundle(question, answer, factProductIds, factObjectRefs" in method
+    assert "ProductIds = factProductIds" in method
+    assert "ProductIds = record.ProductIds.ToList()" in method
+    assert "Concat(factObjectRefs)" in method
+    validator = repository.split("private static bool TryValidateAutomaticFactBundle(", 1)[1].split(
+        "public static bool TryCreateVerifiedSessionKnowledge(", 1
+    )[0]
+    assert "requestedProducts.Count > 1" in validator
+    assert "clauseProducts.Any(x => !requestedProducts.Contains(x))" in validator
+    assert "requestedObjects.Count > 1 && clauseObjects.Count == 0" in validator
+    assert "coveredObjects" in validator
+    assert "polarities.Count > 1" in validator
+    assert "assertions.TryGetValue(key, out previous)" in validator
+    assert "numericValues" in validator
+    assert "混合售价与退款" in validator
+    assert "requestedObjects.All(coveredObjects.Contains)" in validator
