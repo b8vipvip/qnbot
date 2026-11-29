@@ -62,8 +62,11 @@ namespace Bot.ChromeNs
         // sentence is still an assertion and must be grounded by the same explicit
         // conclusion in approved evidence, not merely by its preceding premise.
         private static readonly Regex DerivedStateClaim = new Regex(
-            @"(?:(?:已(?:经)?|未|尚未|还没|没有|无法|不能|不可以|可以|可正常|正常|异常|免费|收费|有货|现货|缺货|售罄|不支持|支持|不兼容|兼容|不可用|可用|不通用|通用|无需|不需要|成功|失败|会|将|即将|就会|就能|就可|即可|能够|能|可).{0,10}(?:完成|付款|支付|退款|退货|发货|配送|到账|激活|开通|绑定|登录|解封|审核|充值|取消|关闭|授权|验证|同步|生效|过期|失效|使用|运行|访问|补偿|赔偿|库存|会员|账号|订单|功能|服务|型号|规格|手机|电脑|电视|设备|微信|支付宝|应用|软件|物流|商品|权益|资格|状态|接口|网络))"
-            + @"|(?:(?:会员|账号|账户|订单|付款|支付|退款|商品|设备|服务|功能|型号|规格|库存|物流|权益|资格|状态|授权|链接|应用|软件|手机|电脑|电视|套餐|商品|会员卡|优惠|活动).{0,6}(?:已(?:经)?|未|尚未|还没|没有|无法|不能|不可以|不支持|支持|不兼容|兼容|不可用|可用|不通用|通用|正常|异常|免费|收费|有货|缺货|成功|失败|会|将|即将|就会|就能|就可|即可|可以|能够|能|可).{0,8}(?:完成|付款|支付|退款|退货|发货|配送|到账|激活|开通|绑定|登录|解封|审核|充值|取消|关闭|授权|验证|同步|生效|过期|失效|使用|运行|访问|补偿|赔偿)?)",
+            @"(?:(?:已(?:经)?|未|尚未|还没|没有|无法|不能|不可以|可以|可正常|正常|异常|免费|收费|有货|现货|缺货|售罄|不支持|支持|不兼容|兼容|不可用|可用|不通用|通用|无需|不需要|成功|失败|会|将|即将|就会|就能|就可|就|可能|也许|疑似|大概|估计|应该|即可|能够|能|可).{0,10}(?:完成|付款|支付|退款|退货|发货|配送|到账|激活|开通|绑定|登录|解封|审核|充值|取消|关闭|授权|验证|同步|生效|过期|失效|使用|运行|访问|补偿|赔偿|库存|会员|账号|订单|功能|服务|型号|规格|手机|电脑|电视|设备|微信|支付宝|应用|软件|物流|商品|权益|资格|状态|接口|网络|安卓|鸿蒙|Android|iOS|iPad|iPhone|Windows|macOS|Linux|HarmonyOS))"
+            + @"|(?:(?:会员|账号|账户|订单|付款|支付|退款|商品|设备|服务|功能|型号|规格|库存|物流|权益|资格|状态|授权|链接|应用|软件|手机|电脑|电视|套餐|商品|会员卡|优惠|活动).{0,6}(?:已(?:经)?|未|尚未|还没|没有|无法|不能|不可以|不支持|支持|不兼容|兼容|不可用|可用|不通用|通用|正常|异常|免费|收费|有货|缺货|成功|失败|会|将|即将|就会|就能|就可|就|可能|也许|疑似|大概|估计|应该|即可|可以|能够|能|可).{0,8}(?:完成|付款|支付|退款|退货|发货|配送|到账|激活|开通|绑定|登录|解封|审核|充值|取消|关闭|授权|验证|同步|生效|过期|失效|使用|运行|访问|补偿|赔偿)?)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex StandaloneBusinessStateClaim = new Regex(
+            @"(?:免费|收费|有货|现货|缺货|售罄|可用|不可用|正常|异常|成功|失败)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex InferenceConnector = new Regex(
             @"(?:由此可见|这说明|这意味着|也就是说|可以判断|足以证明|因此|所以|故而|可见|说明|意味着|代表|证明|既然|因为|由于|既然如此|那么|则)",
@@ -842,14 +845,16 @@ namespace Bot.ChromeNs
             foreach (var raw in FactClauses(answer))
             {
                 var clause = raw.Trim();
-                if (clause.Length == 0 || !DerivedStateClaim.IsMatch(clause)) continue;
+                if (clause.Length == 0
+                    || (!DerivedStateClaim.IsMatch(clause) && !StandaloneBusinessStateClaim.IsMatch(clause))) continue;
                 if (NonAssertiveConclusion.IsMatch(clause)) continue;
 
                 var conclusions = ExtractConclusionClauses(clause);
                 foreach (var conclusion in conclusions)
                 {
                     var claim = NormalizeDerivedConclusion(conclusion);
-                    if (claim.Length < 2 || !DerivedStateClaim.IsMatch(claim)) continue;
+                    if (claim.Length < 2
+                        || (!DerivedStateClaim.IsMatch(claim) && !StandaloneBusinessStateClaim.IsMatch(claim))) continue;
                     var productIds = ExplicitProducts(claim);
                     if (productIds.Count == 0) productIds = requestedProducts;
                     var explicitlyClaimedProducts = ExplicitProducts(claim);
