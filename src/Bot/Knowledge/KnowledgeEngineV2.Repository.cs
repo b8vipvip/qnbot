@@ -633,6 +633,16 @@ namespace Bot.Knowledge
         {
             reason = string.Empty;
             var requestedProducts = new HashSet<string>(productIds ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            var answerProducts = new HashSet<string>(
+                KnowledgeEngineV2Semantics.ExtractEntities(answer ?? string.Empty)
+                    .Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                    .Select(x => x.Substring("product:".Length)),
+                StringComparer.OrdinalIgnoreCase);
+            if (answerProducts.Any(x => !requestedProducts.Contains(x)))
+            {
+                reason = "真人答案引入了买家问题未明确指定的商品ID，不能将客服补充或猜测的商品范围作为买家授权范围。";
+                return false;
+            }
             if (requestedProducts.Count > 1)
             {
                 reason = "同一买家问题涉及多个商品ID，自动学习必须先按商品拆分，禁止保存为无商品范围的混合知识。";
@@ -684,7 +694,11 @@ namespace Bot.Knowledge
                     var kind = x.Split(':')[0];
                     var requestedOfKind = requestedObjects.Where(y =>
                         string.Equals(y.Split(':')[0], kind, StringComparison.OrdinalIgnoreCase)).ToList();
-                    return requestedOfKind.Count > 0 && !requestedOfKind.Contains(x, StringComparer.OrdinalIgnoreCase);
+                    // A seller answer may not silently create a new model/SKU scope
+                    // that the buyer did not ask about. Learn it from its own
+                    // independently verified buyer-question / human-answer pair.
+                    return requestedOfKind.Count == 0
+                        || !requestedOfKind.Contains(x, StringComparer.OrdinalIgnoreCase);
                 }))
                 {
                     reason = "答案引用了买家问题中同类型的另一个型号/规格对象。";
@@ -866,7 +880,10 @@ namespace Bot.Knowledge
                 result = "买家问题缺少独立业务主体，不能建立无条件自动直答。";
                 return false;
             }
-            var factProductIds = KnowledgeEngineV2Semantics.ExtractEntities(question + " " + answer)
+            // Production scope is derived from the buyer's own question only.
+            // The human answer is checked against this scope below; it cannot
+            // introduce an otherwise unrequested product ID.
+            var factProductIds = KnowledgeEngineV2Semantics.ExtractEntities(question)
                 .Where(KnowledgeEngineV2Semantics.IsProductEntity)
                 .Select(x => x.Substring("product:".Length))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
