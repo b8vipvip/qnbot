@@ -800,6 +800,7 @@ Assert-Equal ($finalProductIds -contains '87654321') $true 'final OCR product sc
 Assert-Equal ($finalProductIds -contains '12345678') $false 'final OCR product scope removes stale product facts'
 Assert-Equal ($conditionEvidenceProperty.GetValue($finalScopeQuery,$null).Contains('商品ID:12345678')) $false 'final condition evidence drops stale product identifier'
 Assert-Equal ($conditionEvidenceProperty.GetValue($finalScopeQuery,$null).Contains('年龄20岁')) $true 'final condition evidence retains buyer-level facts'
+Assert-Equal ($scopeTerm.Invoke($null,@('on:87654321:年龄>=18岁',$finalScopeQuery,$true))) $true 'product-scoped numeric condition may use buyer-level age evidence'
 $expired = $openedFacts[0]
 $expired.ObservedAt = [DateTime]::Now.AddMinutes(-46)
 $expiredMemory = [Activator]::CreateInstance($memoryType)
