@@ -210,8 +210,12 @@ namespace Bot.Knowledge
         // Populated only from the verified order ledger, never buyer/OCR text.
         internal string VerifiedCommerceScope { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
+        internal bool ObjectEvidenceConflict { get; set; }
         internal bool RecallBudgetAmbiguous { get; set; }
         internal bool IsOrdinalProductReference { get; set; }
+        internal bool IsOrdinalObjectReference { get; set; }
+        internal string ResolvedObjectReference { get; set; }
+        internal List<string> ObjectReferences { get; set; }
         // Current buyer text plus explicitly reported, still-live buyer facts
         // from this same ShopKey/buyer conversation. Never verified commerce state.
         internal string ConditionEvidence { get; set; }
@@ -231,6 +235,7 @@ namespace Bot.Knowledge
         public KnowledgeV2Query()
         {
             Entities = new List<string>();
+            ObjectReferences = new List<string>();
             ContextFacts = new List<KnowledgeV2ConversationFact>();
         }
     }
@@ -323,6 +328,7 @@ namespace Bot.Knowledge
     internal sealed class KnowledgeV2ConversationFact
     {
         public string ProductId { get; set; }
+        public string ObjectId { get; set; }
         public string Subject { get; set; }
         public string Predicate { get; set; }
         public bool? Value { get; set; }
@@ -346,11 +352,14 @@ namespace Bot.Knowledge
         // delayed/out-of-order messages from overwriting a newer buyer fact.
         public DateTime LastObservedAt { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
+        internal bool ObjectEvidenceConflict { get; set; }
+        public List<string> ObjectReferences { get; set; }
         public List<KnowledgeV2ConversationFact> FactStates { get; set; }
 
         public KnowledgeV2WorkingMemory()
         {
             Entities = new List<string>();
+            ObjectReferences = new List<string>();
             FactStates = new List<KnowledgeV2ConversationFact>();
         }
     }
