@@ -499,6 +499,8 @@ def test_multi_object_pronouns_and_fact_relations_are_scoped_end_to_end():
     assert "Compact(fact.ObjectId)" in semantics
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     assert "query.ProductEvidenceConflict || query.ObjectEvidenceConflict" in public
+    assert "RestrictQueryContextFactsToCurrentScope(query)" in public
+    assert public.index("RestrictQueryContextFactsToCurrentScope(query)") < public.index("decision.Query = query")
     assert "买家使用了多个型号/规格对象的代词" in public
     validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
     assert "decision.Query.ObjectReferences" in validator
