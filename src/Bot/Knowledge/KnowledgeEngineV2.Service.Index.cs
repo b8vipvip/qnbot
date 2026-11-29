@@ -635,7 +635,7 @@ namespace Bot.Knowledge
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var sameSingleProductScope = prior.Count == 1 && requested.Count == 1
                 && string.Equals(prior[0], requested[0], StringComparison.OrdinalIgnoreCase);
-            if (requested.Count == 0 || sameSingleProductScope) return;
+            if ((prior.Count == 0 && requested.Count == 0) || sameSingleProductScope) return;
 
             foreach (var fact in (memory.FactStates ?? new List<KnowledgeV2ConversationFact>())
                 .Where(x => x != null && string.IsNullOrWhiteSpace(x.ProductId)
