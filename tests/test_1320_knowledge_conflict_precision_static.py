@@ -43,7 +43,8 @@ def test_conflict_resolution_keeps_nonconflicting_neighbors_and_numeric_question
 def test_working_memory_resets_on_standalone_or_expired_turn_and_never_shares_empty_buyer():
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
-    assert "if (!query.ContextDependent || current.UpdatedAt < now.AddMinutes(-45))" in index
+    assert "var memoryExpired = lastObservedAt < now.AddMinutes(-45)" in index
+    assert "if (!query.ContextDependent || memoryExpired)" in index
     assert 'current.Predicate = query.Predicate ?? "general"' in index
     assert "current.Entities = (query.Entities ?? new List<string>()).OrderByDescending(KnowledgeEngineV2Semantics.IsProductEntity).Take(10).ToList()" in index
     assert "if (string.IsNullOrWhiteSpace(buyer)) return null;" in index
