@@ -390,6 +390,10 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "query.CurrentConditionEvidence = newFacts.Any(" in index
     assert "ScopeConversationFactsToQueryContext" in index
     assert "var priorProductIds = (current.Entities" in index
+    assert "sameSingleProductScope" in index
+    assert "IsProductScopedConversationFact(x.Subject, x.Predicate)" in index
+    assert "fact.IsConflicted = true" in index
+    assert "canInheritSingleProduct && !fact.IsConflicted" in semantics
     assert "memoryExpired ? new List<string>() : priorProductIds" in index
     assert "ScopeConversationFactsToQueryContext" in semantics
     assert "query.ContextDependent" in semantics
