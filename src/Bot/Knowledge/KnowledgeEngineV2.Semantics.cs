@@ -609,7 +609,10 @@ namespace Bot.Knowledge
             source = Regex.Replace(source, @"(?:才能使用|才可以使用|才可使用|方可使用|即可使用|方可|才可以|才能)$", string.Empty).Trim();
             if (source.Length < 2) return null;
 
-            var pieces = Regex.Split(source, @"(同时满足|并且|而且|以及|且|或者|或)");
+            // In condition fields, explicit comma/semicolon-separated clauses
+            // are conjunctive. Keep numeric thousands separators intact.
+            var pieces = Regex.Split(source,
+                @"(同时满足|并且|而且|以及|同时|且|或者|或|(?<!\d)[，,；;]|[，,；;](?!\d))");
             if (pieces.Length == 0 || pieces.Length > 15) return null;
             var output = new List<string>();
             string pendingOperator = null;
@@ -617,7 +620,8 @@ namespace Bot.Knowledge
             {
                 var part = (raw ?? string.Empty).Trim();
                 if (part.Length == 0) continue;
-                if (part == "同时满足" || part == "并且" || part == "而且" || part == "以及" || part == "且")
+                if (part == "同时满足" || part == "并且" || part == "而且" || part == "以及"
+                    || part == "同时" || part == "且" || part == "，" || part == "," || part == "；" || part == ";")
                 {
                     if (output.Count == 0 || pendingOperator != null) return null;
                     pendingOperator = "&&";
@@ -666,7 +670,7 @@ namespace Bot.Knowledge
             var atom = Regex.Replace(value ?? string.Empty, @"\s+", string.Empty).Trim();
             atom = atom.Trim('、', '，', ',', ';', '；', '。');
             atom = Regex.Replace(atom, @"^(?:当前买家|当前用户|买家|用户|客户|订单|该用户|此用户)+", string.Empty);
-            atom = Regex.Replace(atom, @"^(?:需要|必须|先|已经要求|已要求|和|与|以及|并且|都|均|全部|各自)+", string.Empty);
+            atom = Regex.Replace(atom, @"^(?:需要|必须|先|已经要求|已要求|和|与|以及|并且|同时|都|均|全部|各自)+", string.Empty);
             atom = Regex.Replace(atom, @"(?:的情况下|的前提下|时|情况下)$", string.Empty);
             if (atom.Length < 2 || atom.Length > 100 || IsUnsafeNaturalCondition(atom)) return null;
 
