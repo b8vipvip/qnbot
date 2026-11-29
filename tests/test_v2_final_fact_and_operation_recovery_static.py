@@ -358,6 +358,9 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "current.ObjectReferenceOverflow = query.ObjectReferenceOverflow" in index
     assert "eventTime < current.LastObservedAt" in index
     assert "Two different assertions with indistinguishable source times" in index
+    assert "query.ContextFacts = new List<KnowledgeV2ConversationFact>()" in index
+    assert "query.ContextFacts = relevantFacts.Select(" in index
+    assert "query.ConditionEvidence = string.Join" in index
     assert "existing.NumericValue.HasValue != fact.NumericValue.HasValue" in index
 
 
