@@ -639,9 +639,11 @@ namespace Bot.Knowledge
                 return false;
             }
             var requestedObjects = new HashSet<string>(questionObjects ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
-            if (requestedObjects.Count > 1)
+            var requestedObjectGroups = requestedObjects.GroupBy(x => x.Split(':')[0], StringComparer.OrdinalIgnoreCase).ToList();
+            if (requestedObjectGroups.Any(g => g.Select(x => x.Substring(x.IndexOf(':') + 1))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1))
             {
-                reason = "一个自动学习候选只能绑定一个型号/规格对象；多对象问答必须依据独立买家问法和真人回复拆分。";
+                reason = "一个自动学习候选只能绑定一个型号/规格对象；多个同类型号必须依据独立买家问法和真人回复拆分。";
                 return false;
             }
             var answerObjectRefs = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(answer);
@@ -653,7 +655,6 @@ namespace Bot.Knowledge
                 return false;
             }
             var assertions = new Dictionary<string, Tuple<int, string>>(StringComparer.OrdinalIgnoreCase);
-            var coveredObjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var assertionCount = 0;
             var clauses = Regex.Split(answer ?? string.Empty, @"[，,。；;！？!?\r\n]+")
                 .Select(x => x.Trim()).Where(x => x.Length > 1).ToList();
@@ -678,9 +679,15 @@ namespace Bot.Knowledge
                 }
 
                 var clauseObjects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(clause);
-                if (clauseObjects.Any(x => requestedObjects.Count > 0 && !requestedObjects.Contains(x)))
+                if (clauseObjects.Any(x =>
                 {
-                    reason = "答案引用了买家问题未涉及的型号/规格对象。";
+                    var kind = x.Split(':')[0];
+                    var requestedOfKind = requestedObjects.Where(y =>
+                        string.Equals(y.Split(':')[0], kind, StringComparison.OrdinalIgnoreCase)).ToList();
+                    return requestedOfKind.Count > 0 && !requestedOfKind.Contains(x, StringComparer.OrdinalIgnoreCase);
+                }))
+                {
+                    reason = "答案引用了买家问题中同类型的另一个型号/规格对象。";
                     return false;
                 }
                 var repeatedKind = clauseObjects.Select(x => x.Split(':')[0])
@@ -723,15 +730,7 @@ namespace Bot.Knowledge
                     || Regex.IsMatch(clause, @"退款|退货|价格|售价|金额|发货|到账|有效期|库存|会员等级|数量");
                 if (!isAssertion) continue;
                 assertionCount++;
-                foreach (var objectId in clauseObjects) coveredObjects.Add(objectId);
-
-                if (requestedObjects.Count > 1 && clauseObjects.Count == 0)
-                {
-                    reason = "问题涉及多个型号/规格，但答案事实没有标注具体对象，不能自动学习为共享结论。";
-                    return false;
-                }
-
-                var kind = Regex.IsMatch(clause, @"退款|退回|赔偿|补偿") ? "refund"
+                 var kind = Regex.IsMatch(clause, @"退款|退回|赔偿|补偿") ? "refund"
                     : Regex.IsMatch(clause, @"发货|配送|物流") ? "shipping"
                     : Regex.IsMatch(clause, @"有效期|期限|到期|过期|失效") ? "validity"
                     : Regex.IsMatch(clause, @"价格|售价|金额|收费|费用") ? "price"
@@ -777,12 +776,7 @@ namespace Bot.Knowledge
                 reason = "真人回复中没有可独立验证的业务事实，不能自动新增生产知识。";
                 return false;
             }
-            if (requestedObjects.Count > 1 && !requestedObjects.All(coveredObjects.Contains))
-            {
-                reason = "真人回复没有分别覆盖买家咨询的全部型号/规格对象，自动学习拒绝发布。";
-                return false;
-            }
-            return true;
+             return true;
         }
 
         public static bool TryCreateVerifiedSessionKnowledge(
