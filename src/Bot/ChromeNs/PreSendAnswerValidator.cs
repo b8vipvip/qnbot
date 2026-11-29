@@ -482,6 +482,30 @@ namespace Bot.ChromeNs
                 .Where(x => !string.IsNullOrWhiteSpace(x));
         }
 
+        // Explicit product ownership in each clause overrides a record's
+        // broad product list. Unlabelled clauses inside a mixed record cannot
+        // be copied to every product merely because the record is bound to them.
+        private static bool ClauseOwnsProduct(ApprovedFact fact, string clause, string id)
+        {
+            if (!fact.Products.Contains(id, StringComparer.OrdinalIgnoreCase)) return false;
+            var explicitIds = ExplicitProducts(clause);
+            if (explicitIds.Count > 0)
+                return explicitIds.Contains(id, StringComparer.OrdinalIgnoreCase)
+                    && (explicitIds.Count == 1 || HasCollectiveScope(clause));
+            var answerIds = ExplicitProducts(fact.Answer);
+            var questionIds = ExplicitProducts(fact.Question);
+            if (answerIds.Count > 0)
+                return fact.Products.Count == 1 && answerIds.All(x => x == id);
+            if (questionIds.Count > 0)
+                return questionIds.Count == 1 && questionIds[0] == id;
+            return fact.Products.Count == 1 || HasCollectiveScope(clause);
+        }
+
+        private static bool HasCollectiveScope(string clause)
+        {
+            return Regex.IsMatch(clause ?? string.Empty, @"均(?:支持|不支持|为|是|可|需)|都(?:支持|不支持|为|是|可|需)|全部(?:支持|不支持|为|是|可|需)|统一(?:价格|售价|为|是)|每(?:款|件|个)(?:均|都|为|是)");
+        }
+
         private static readonly string[] FactQualifiers =
         {
             "首单", "续费", "新用户", "老用户", "首次", "复购", "限时", "活动", "优惠券",
@@ -522,7 +546,17 @@ namespace Bot.ChromeNs
                 var inClaim = claim.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
                 var inEvidence = evidence.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
                 if (inClaim && !inEvidence) return false;
-                if (inEvidence && !inClaim && !KnowledgeEngineV2Semantics.HasAffirmativeTerm(question, term))
+                if (!inEvidence) continue;
+                // Negated qualifier is not interchangeable with the positive
+                // one (e.g. 非会员价 vs 会员价).
+                var evidenceValue = KnowledgeEngineV2Semantics.ExplicitConditionEvidence(evidence, term);
+                var claimValue = KnowledgeEngineV2Semantics.ExplicitConditionEvidence(claim, term);
+                var questionValue = KnowledgeEngineV2Semantics.ExplicitConditionEvidence(question, term);
+                if (inClaim)
+                {
+                    if (!evidenceValue.HasValue || claimValue != evidenceValue) return false;
+                }
+                else if (!evidenceValue.HasValue || questionValue != evidenceValue)
                     return false;
             }
             return true;
@@ -539,24 +573,28 @@ namespace Bot.ChromeNs
                 if (scope.Count == 0) scope = requested.Count > 0 ? requested : mentioned;
                 foreach (Match number in ConcreteNumberRegex.Matches(clause))
                 {
+                    if (ExplicitProducts(clause).Count > 1 && !HasCollectiveScope(clause)) return true;
                     // Questions/uncertainty are not new factual assertions,
                     // but the existing global number validator still applies.
                     if (!NumericAssertionAffirmative(clause, number))
                         return true;
                     var kind = NumericKind(clause, number.Value);
-                    Func<string, string, bool> matches = (source, conditions) => FactClauses(source).Any(candidate =>
-                        SameNumericClaim(candidate, clause, number)
+                    Func<string, string, Func<string, bool>, bool> matches = (source, conditions, owns) => FactClauses(source).Any(candidate =>
+                        owns(candidate)
+                        && SameNumericClaim(candidate, clause, number)
                         && NumericKind(candidate, number.Value) == kind
-                        && QualifiersCompatible(clause, candidate + " " + conditions, question));
+                        && QualifiersCompatible(clause, candidate + "；" + conditions, question));
                     if (scope.Count > 0)
                     {
                         if (requested.Count > 0 && scope.Any(id => !requested.Contains(id, StringComparer.OrdinalIgnoreCase)))
                             return true;
                         if (!scope.All(id => approved.Any(fact => fact.Products.Contains(id, StringComparer.OrdinalIgnoreCase)
-                            && matches(fact.Answer, fact.Conditions)))) return true;
+                            && matches(fact.Answer, fact.Conditions, candidate => ClauseOwnsProduct(fact, candidate, id))))) return true;
                     }
-                    else if (!approved.Any(fact => fact.Products.Count == 0 && matches(fact.Answer, fact.Conditions))
-                        && !matches(storeFacts, string.Empty)) return true;
+                    else if (!approved.Any(fact => fact.Products.Count == 0
+                        && ExplicitProducts(fact.Answer).Count == 0
+                        && matches(fact.Answer, fact.Conditions, _ => true))
+                        && !matches(storeFacts, string.Empty, _ => true)) return true;
                 }
             }
             return false;
@@ -572,6 +610,7 @@ namespace Bot.ChromeNs
             {
                 var directions = ProductAssertionPolarities(clause).Distinct().ToList();
                 if (directions.Count == 0) continue;
+                if (ExplicitProducts(clause).Count > 1 && !HasCollectiveScope(clause)) return true;
                 var scope = ExplicitProducts(clause);
                 if (scope.Count == 0) scope = requested.Count > 0 ? requested : mentioned;
                 var features = CapabilityFeatures(clause);
@@ -583,9 +622,10 @@ namespace Bot.ChromeNs
                         && FactClauses(block.Answer).Any(approved =>
                         {
                             var polarity = ProductAssertionPolarities(approved).Distinct().ToList();
-                            return polarity.Count == 1 && polarity[0] == directions[0]
+                            return ClauseOwnsProduct(block, approved, id)
+                                && polarity.Count == 1 && polarity[0] == directions[0]
                                 && CapabilityFeaturesMatch(features, approved, block.Question)
-                                && QualifiersCompatible(clause, approved + " " + block.Conditions, question);
+                                && QualifiersCompatible(clause, approved + "；" + block.Conditions, question);
                         }))))
                     return true;
             }
@@ -594,10 +634,31 @@ namespace Bot.ChromeNs
 
         private static List<string> CapabilityFeatures(string value)
         {
-            return KnowledgeEngineV2Semantics.ExtractEntities(value)
+            var features = KnowledgeEngineV2Semantics.ExtractEntities(value)
                 .Where(x => !KnowledgeEngineV2Semantics.IsProductEntity(x))
-                .Select(x => string.Equals(x, "TV", StringComparison.OrdinalIgnoreCase) ? "电视" : x)
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                .Select(x => string.Equals(x, "TV", StringComparison.OrdinalIgnoreCase) ? "电视" : x).ToList();
+            // Retain arbitrary explicitly named objects in addition to the
+            // existing generic entity list. Never infer equivalence between
+            // unknown features from a shared support verb.
+            foreach (var clause in FactClauses(value))
+            {
+                var clean = Regex.Replace(clause, @"(?i)(?:(?:商品|产品|宝贝)\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[:：=#]?\s*\d{8,20}", "");
+                clean = Regex.Replace(clean, @"^(?:请问|想问|这款|这个|该商品|该产品|它|您|你好|是否|能否|可否|能不能|可不可以)\s*", "");
+                var match = Regex.Match(clean, @"(?<left>.*?)\s*(?:不支持|不兼容|不能使用|不可以使用|不能用|不可用|不通用|无法使用|支持|兼容|可以使用|能够使用|可以用|能用|可用|通用)\s*(?<right>.*)$");
+                if (!match.Success) continue;
+                foreach (var part in new[] { match.Groups["left"].Value, match.Groups["right"].Value })
+                {
+                    var feature = Regex.Replace(part.Trim(), @"^(?:是否|能否|可否|均|都|全部|可以|能够|不能|不可以)+|(?:是否|能否|可否|吗|么|呢|的|功能)$", "").Trim();
+                    if (feature.Length == 0 || feature.Length > 80 || Regex.IsMatch(feature, @"^(?:这款|这个|该商品|该产品|它|您|你好|是|均|都|全部|使用|操作)$")) continue;
+                    foreach (var item in Regex.Split(feature, @"以及|并且|和|与|、"))
+                    {
+                        var normalized = KnowledgeEngineV2Semantics.Compact(item);
+                        if (normalized == "tv" || normalized == "电视机") normalized = "电视";
+                        if (normalized.Length > 0) features.Add(normalized);
+                    }
+                }
+            }
+            return features.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         private static bool CapabilityFeaturesMatch(List<string> requested, string approvedAnswer, string approvedQuestion)
