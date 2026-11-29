@@ -400,6 +400,7 @@ namespace Bot.Knowledge
                         ProductId = x.ProductId, ObjectId = x.ObjectId,
                         Subject = x.Subject, Predicate = x.Predicate,
                         Value = x.Value, NumericValue = x.NumericValue, Unit = x.Unit,
+                        TextValue = x.TextValue,
                         Evidence = x.Evidence, ObservedAt = x.ObservedAt, IsConflicted = x.IsConflicted
                     }).ToList();
                 return new KnowledgeV2WorkingMemory
@@ -490,16 +491,25 @@ namespace Bot.Knowledge
                         || existing.Value != fact.Value
                         || (existing.NumericValue.HasValue != fact.NumericValue.HasValue)
                         || (existing.NumericValue.HasValue && fact.NumericValue.HasValue
-                            && existing.NumericValue.Value != fact.NumericValue.Value);
+                            && existing.NumericValue.Value != fact.NumericValue.Value)
+                        || (!string.IsNullOrWhiteSpace(existing.TextValue)
+                            && !string.IsNullOrWhiteSpace(fact.TextValue)
+                            && !string.Equals(existing.TextValue, fact.TextValue, StringComparison.OrdinalIgnoreCase));
                     if (conflict)
                     {
                         existing.Value = null;
                         existing.NumericValue = null;
+                        existing.TextValue = null;
                         existing.IsConflicted = true;
                         existing.Evidence = string.Join("；", new[] { existing.Evidence, fact.Evidence }
                             .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal));
                     }
-                    else if (!string.IsNullOrWhiteSpace(fact.Evidence)
+                    else
+                    {
+                        if (string.IsNullOrWhiteSpace(existing.TextValue) && !string.IsNullOrWhiteSpace(fact.TextValue))
+                            existing.TextValue = fact.TextValue;
+                    }
+                    if (!existing.IsConflicted && !string.IsNullOrWhiteSpace(fact.Evidence)
                         && (existing.Evidence ?? string.Empty).IndexOf(fact.Evidence, StringComparison.Ordinal) < 0)
                     {
                         existing.Evidence = string.Join("；", new[] { existing.Evidence, fact.Evidence }
