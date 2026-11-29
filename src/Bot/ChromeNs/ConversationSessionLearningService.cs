@@ -1363,30 +1363,25 @@ namespace Bot.ChromeNs
                 return false;
             }
 
+            var buyerMessageIds = new HashSet<string>((turns ?? new List<ConversationContextTurn>())
+                .Where(x => x != null && x.Role == "user" && !x.Withdrawn)
+                .SelectMany(GetTurnMessageIds), StringComparer.Ordinal);
+            var humanMessageIds = new HashSet<string>((turns ?? new List<ConversationContextTurn>())
+                .Where(x => x != null && x.Role == "assistant" && !x.Withdrawn && !IsBotTurn(x, cards))
+                .SelectMany(GetTurnMessageIds), StringComparer.Ordinal);
             if (!TryCreateVerifiedNewKnowledgeCandidate(
-                session.Seller,
-                candidate.EvidenceMessageIds[0],
-                candidate.EvidenceMessageIds[1],
-                candidate.Confidence,
-                candidate.Reason,
-                analysis.SourceFingerprint,
-                turns,
-                cards,
-                new HashSet<string>((turns ?? new List<ConversationContextTurn>())
-                    .Where(x => x != null && x.Role == "user" && !x.Withdrawn)
-                    .SelectMany(GetTurnMessageIds), StringComparer.Ordinal),
-                new HashSet<string>((turns ?? new List<ConversationContextTurn>())
-                    .Where(x => x != null && x.Role == "assistant" && !x.Withdrawn && !IsBotTurn(x, cards))
-                    .SelectMany(GetTurnMessageIds), StringComparer.Ordinal),
-                out verified,
-                out rejection))
+                session.Seller, candidate.EvidenceMessageIds[0], candidate.EvidenceMessageIds[1],
+                candidate.Confidence, candidate.Reason, analysis.SourceFingerprint,
+                turns, cards, buyerMessageIds, humanMessageIds, out verified, out rejection))
                 return false;
-
+            var verifiedAliases = FindVerifiedBuyerQuestionAliases(
+                session.Seller, verified, analysis.SourceFingerprint, turns, cards,
+                buyerMessageIds, humanMessageIds);
             if (!ApplyAiGeneratedKnowledgeContent(
                 verified, candidate.Question, candidate.Answer,
                 candidate.Category, candidate.Aliases, (candidate.Keywords ?? string.Empty)
                     .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries),
-                out rejection))
+                verifiedAliases, out rejection))
             {
                 verified = null;
                 return false;
@@ -1917,27 +1912,23 @@ namespace Bot.ChromeNs
                             Suggestion restored;
                             string rejection;
                             if (!TryCreateVerifiedNewKnowledgeCandidate(
-                                session.Seller,
-                                savedCandidate.EvidenceMessageIds[0],
-                                savedCandidate.EvidenceMessageIds[1],
-                                savedCandidate.Confidence,
-                                savedCandidate.Reason,
-                                result.SourceFingerprint,
-                                turns,
-                                cards,
-                                buyerMessageIds,
-                                humanMessageIds,
-                                out restored,
-                                out rejection)
-                                || !ApplyAiGeneratedKnowledgeContent(
-                                    restored,
-                                    savedCandidate.Question,
-                                    savedCandidate.Answer,
-                                    savedCandidate.Category,
-                                    savedCandidate.Aliases,
-                                    (savedCandidate.Keywords ?? string.Empty)
-                                        .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries),
-                                    out rejection))
+                                session.Seller, savedCandidate.EvidenceMessageIds[0],
+                                savedCandidate.EvidenceMessageIds[1], savedCandidate.Confidence,
+                                savedCandidate.Reason, result.SourceFingerprint, turns, cards,
+                                buyerMessageIds, humanMessageIds, out restored, out rejection))
+                            {
+                                result.NewCandidateEvidenceRejected++;
+                                continue;
+                            }
+                            var verifiedAliases = FindVerifiedBuyerQuestionAliases(
+                                session.Seller, restored, result.SourceFingerprint, turns, cards,
+                                buyerMessageIds, humanMessageIds);
+                            if (!ApplyAiGeneratedKnowledgeContent(
+                                restored, savedCandidate.Question, savedCandidate.Answer,
+                                savedCandidate.Category, savedCandidate.Aliases,
+                                (savedCandidate.Keywords ?? string.Empty)
+                                    .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries),
+                                verifiedAliases, out rejection))
                             {
                                 result.NewCandidateEvidenceRejected++;
                                 continue;
