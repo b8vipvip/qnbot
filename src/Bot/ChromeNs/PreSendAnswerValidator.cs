@@ -170,7 +170,7 @@ namespace Bot.ChromeNs
                 result.Issues.Add("生成答案与高可信知识或事实约束的支持/不支持结论相反");
             }
             if (HasUnverifiedDerivedConclusions(
-                question, answer, approvedV2ContextEvidence, authoritativeEvidence))
+                scopedQuestion, answer, approvedV2ContextEvidence, authoritativeEvidence))
                 result.Issues.Add("生成答案包含知识证据未直接证明的状态、因果或隐含业务结论");
 
             var unsupportedRisk = HasHighRiskUnsupportedClaim(answer, authoritativeEvidence);
