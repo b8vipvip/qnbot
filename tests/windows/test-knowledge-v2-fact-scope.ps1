@@ -759,4 +759,52 @@ Assert-Equal ($scopeTerm.Invoke($null,@('商品ID:87654321已付款',$paidProduc
 Assert-Equal ($scopeTerm.Invoke($null,@('如果付款成功就会开通',$paidAndOpened,$true))) $false 'unsupported causal requirement fails closed'
 Assert-Equal ($scopeTerm.Invoke($null,@('如果付款成功就会开通',$paidAndOpened,$false))) $true 'unsupported exclusion fails closed'
 
+
+# Multi-object references are explicit, ordered, and never guessed from "it".
+$objectExtractor = $semantics.GetMethod('ExtractNamedObjectReferences', $flags)
+$objectRefs = $objectExtractor.Invoke($null,@('型号:A 颜色:红色'))
+Assert-Equal $objectRefs.Count 2 'extract model and color object references'
+Assert-Equal $objectRefs[0] '型号:a' 'normalize first object reference'
+$objectConflictProperty = $queryType.GetProperty('ObjectEvidenceConflict',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$objectRefsProperty = $queryType.GetProperty('ObjectReferences',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$ordinalObjectProperty = $queryType.GetProperty('IsOrdinalObjectReference',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$resolvedObjectProperty = $queryType.GetProperty('ResolvedObjectReference',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$objectMemory = [Activator]::CreateInstance($memoryType)
+$objectMemory.UpdatedAt = [DateTime]::Now
+$objectMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a','型号:b')
+$ambiguousObject = $parse.Invoke($null,@('它呢',$objectMemory))
+Assert-Equal ($objectConflictProperty.GetValue($ambiguousObject,$null)) $true 'ambiguous it across two models fails closed'
+$firstObject = $parse.Invoke($null,@('前者呢',$objectMemory))
+Assert-Equal ($objectConflictProperty.GetValue($firstObject,$null)) $false 'explicit first object resolves ambiguity'
+Assert-Equal ($ordinalObjectProperty.GetValue($firstObject,$null)) $true 'first object resolution is marked ordinal'
+Assert-Equal ($resolvedObjectProperty.GetValue($firstObject,$null)) '型号:a' 'first object reference resolved'
+$secondObject = $parse.Invoke($null,@('第二个多少钱',$objectMemory))
+Assert-Equal ($resolvedObjectProperty.GetValue($secondObject,$null)) '型号:b' 'second object reference resolved'
+$singleObjectMemory = [Activator]::CreateInstance($memoryType)
+$singleObjectMemory.UpdatedAt = [DateTime]::Now
+$singleObjectMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a')
+$singleObject = $parse.Invoke($null,@('它呢',$singleObjectMemory))
+Assert-Equal ($objectConflictProperty.GetValue($singleObject,$null)) $false 'single object pronoun resolves safely'
+Assert-Equal ($objectRefsProperty.GetValue($singleObject,$null)[0]) '型号:a' 'single object scope inherited'
+
+$objectFactQuery = $parse.Invoke($null,@('型号:A 价格10元',$null))
+Assert-Equal ($objectFactQuery.ContextFacts.Count) 1 'numeric fact extracted for named model'
+Assert-Equal ($objectFactQuery.ContextFacts[0].ObjectId) '型号:a' 'numeric fact stores exact model ownership'
+Assert-Equal ($objectFactQuery.ConditionEvidence.Contains('型号:a')) $true 'model ownership is retained in condition evidence'
+$twoObjectFacts = $parse.Invoke($null,@('型号:A 价格10元，型号:B 价格20元',$null))
+Assert-Equal ($twoObjectFacts.ContextFacts.Count) 2 'two model facts remain separate'
+Assert-Equal (($twoObjectFacts.ContextFacts | Where-Object { $_.ObjectId -eq '型号:a' }).Count) 1 'first model has its own fact'
+Assert-Equal (($twoObjectFacts.ContextFacts | Where-Object { $_.ObjectId -eq '型号:b' }).Count) 1 'second model has its own fact'
+
+$objectSeller = 'object-memory-seller'
+$objectBuyer = 'object-memory-buyer'
+$objectShop = 'object-memory-shop'
+$objectSeed = $parse.Invoke($null,@('型号:A 型号:B',$null))
+$updateMemory.Invoke($null,@($objectShop,$objectSeller,$objectBuyer,$objectSeed)) | Out-Null
+$storedObjectMemory = $getMemory.Invoke($null,@($objectShop,$objectSeller,$objectBuyer))
+$ordinalObjectTurn = $parse.Invoke($null,@('前者呢',$storedObjectMemory))
+$updateMemory.Invoke($null,@($objectShop,$objectSeller,$objectBuyer,$ordinalObjectTurn)) | Out-Null
+$objectMemoryAfterOrdinal = $getMemory.Invoke($null,@($objectShop,$objectSeller,$objectBuyer))
+Assert-Equal ($objectMemoryAfterOrdinal.ObjectReferences.Count) 2 'ordinal followup preserves original object order'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
