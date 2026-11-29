@@ -530,10 +530,16 @@ namespace Bot.Knowledge
             // Quotes and examples are not assertions of the buyer's own current
             // state. Keep comma/decimal punctuation intact inside numeric values.
             var source = Regex.Replace(text ?? string.Empty, @"[“「『《""][^”」』》""]*[”」』》""]", " ");
-            foreach (Match sentence in Regex.Matches(source, @"(?:\d[,.]\d|[^，,。；;！？!?\r\n])+[！？!?]?"))
+            foreach (Match sentence in Regex.Matches(source, @"[^。；;！？!?\r\n]+[！？!?]?"))
             {
-                var clause = Regex.Replace(sentence.Value, @"\s+", string.Empty);
-                if (!UncertainCondition.IsMatch(clause)) yield return clause;
+                // A hypothetical antecedent also governs the following comma
+                // clause: "如果买了，会员已开通" is not a current state.
+                if (Regex.IsMatch(sentence.Value, @"如果|假如|假设|假定|万一|假使|倘若|假若")) continue;
+                foreach (Match part in Regex.Matches(sentence.Value, @"(?:\d[,.]\d|[^，,！？!?])+[！？!?]?"))
+                {
+                    var clause = Regex.Replace(part.Value, @"\s+", string.Empty);
+                    if (clause.Length > 0 && !UncertainCondition.IsMatch(clause)) yield return clause;
+                }
             }
         }
 
