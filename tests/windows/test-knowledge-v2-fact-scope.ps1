@@ -577,6 +577,14 @@ $untrustedFacts = $extractFacts.Invoke($null,@('如果我开通会员就能使�
 Assert-Equal ($untrustedFacts.Count) 0 'hypothetical is not a stored fact'
 $questionFacts = $extractFacts.Invoke($null,@('会员开通了吗？',$factQuery,$null,[DateTime]::Now))
 Assert-Equal ($questionFacts.Count) 0 'question is not a stored fact'
+$genericPositive = $extractFacts.Invoke($null,@('我目前是学生',$factQuery,$null,[DateTime]::Now))
+$genericNegative = $extractFacts.Invoke($null,@('我不是学生',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($genericPositive[0].Subject) '自述:学生' 'generic identity condition normalized'
+Assert-Equal ($genericPositive[0].Value) $true 'generic positive self fact'
+Assert-Equal ($genericNegative[0].Value) $false 'generic negative self fact'
+$memberFact = $extractFacts.Invoke($null,@('我有会员',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($memberFact[0].Subject) '会员' 'known business subject takes precedence over generic identity'
+
 
 $factMemory = [Activator]::CreateInstance($memoryType)
 $factMemory.Seller = 'fact-seller'
@@ -648,5 +656,19 @@ $storedOrdinal = $parseFact.Invoke($null,@('第二个呢',$storedMemory))
 $updateMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer',$storedOrdinal)) | Out-Null
 $storedAfterOrdinal = $getMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer'))
 Assert-Equal (($storedAfterOrdinal.Entities | Where-Object { $_ -like 'product:*' }).Count) 2 'ordinal follow-up preserves original multi-product order'
+$identityQuery = [Activator]::CreateInstance($queryType, $true)
+$identityQuery.Original = '我不是学生'
+$identityQuery.Entities = [System.Collections.Generic.List[string]]::new()
+$identityQuery.ContextDependent = $false
+$identityQuery.Subject = ''
+$identityQuery.Predicate = 'general'
+$identityQuery.Intent = 'general'
+$updateMemory.Invoke($null,@('fact-identity-shop','fact-identity-seller','fact-identity-buyer',$identityQuery)) | Out-Null
+$identityQuery.Original = '我是学生'
+$updateMemory.Invoke($null,@('fact-identity-shop','fact-identity-seller','fact-identity-buyer',$identityQuery)) | Out-Null
+$identityMemory = $getMemory.Invoke($null,@('fact-identity-shop','fact-identity-seller','fact-identity-buyer'))
+Assert-Equal ($identityMemory.FactStates.Count) 1 'new explicit identity supersedes old state'
+Assert-Equal ($identityMemory.FactStates[0].Value) $true 'latest identity state replaces prior negative'
+
 
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
