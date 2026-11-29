@@ -1037,6 +1037,9 @@ namespace Bot.Knowledge
             atom = (atom ?? string.Empty).Trim();
             if (atom.Length == 0 || atom.Length > 256) return null;
 
+            if (atom.StartsWith("cmp:", StringComparison.OrdinalIgnoreCase))
+                return EvaluateProductComparison(query, atom);
+
             var originalAtom = atom;
             var requiredProductId = string.Empty;
             var scoped = Regex.Match(atom, @"^on:(?<id>\d{8,20}):(?<fact>.+)$", RegexOptions.IgnoreCase);
@@ -1055,6 +1058,50 @@ namespace Bot.Knowledge
             // Keep the original on:<productId>: wrapper for non-numeric
             // fallback evaluation; stripping it would pool another product's facts.
             return EvaluateConditionAtom(CombinedConditionEvidence(query), originalAtom);
+        }
+
+        // Explicit relation atom: cmp:<left product>:<subject>:<unit>:<op>:<right product>.
+        // No inferred object, unit conversion, pooled text or cross-product value.
+        private static bool? EvaluateProductComparison(KnowledgeV2Query query, string atom)
+        {
+            var match = Regex.Match(atom ?? string.Empty,
+                @"^cmp:(?<left>\d{8,20}):(?<subject>[\p{L}\p{N}_]{1,40}):(?<unit>[\p{L}%]{1,12}):(?<op>>=|<=|==|!=|>|<):(?<right>\d{8,20})$",
+                RegexOptions.IgnoreCase);
+            if (!match.Success || query == null || query.ProductEvidenceConflict || query.ObjectEvidenceConflict)
+                return null;
+            var left = match.Groups["left"].Value;
+            var right = match.Groups["right"].Value;
+            if (left == right) return null;
+            var products = NormalizeProductIds(query.Entities);
+            if (!products.Contains(left, StringComparer.OrdinalIgnoreCase)
+                || !products.Contains(right, StringComparer.OrdinalIgnoreCase)) return null;
+            var subject = NormalizeConversationFactSubject(match.Groups["subject"].Value);
+            var unit = match.Groups["unit"].Value;
+            var objects = query.ObjectReferences ?? new List<string>();
+            Func<string, decimal?> read = product =>
+            {
+                var facts = (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>())
+                    .Where(f => f != null && string.Equals(f.ProductId, product, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(NormalizeConversationFactSubject(f.Subject), subject, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(f.Unit, unit, StringComparison.OrdinalIgnoreCase)
+                        && IsConversationFactObjectApplicable(f, objects, false)
+                        && (objects.Count == 0 || !string.IsNullOrWhiteSpace(f.ObjectId))).ToList();
+                if (facts.Count == 0 || facts.Any(f => f.IsConflicted || !f.NumericValue.HasValue)) return null;
+                var values = facts.Select(f => f.NumericValue.Value).Distinct().ToList();
+                return values.Count == 1 ? (decimal?)values[0] : null;
+            };
+            var a = read(left);
+            var b = read(right);
+            if (!a.HasValue || !b.HasValue) return null;
+            switch (match.Groups["op"].Value)
+            {
+                case ">=": return a.Value >= b.Value;
+                case "<=": return a.Value <= b.Value;
+                case ">": return a.Value > b.Value;
+                case "<": return a.Value < b.Value;
+                case "!=": return a.Value != b.Value;
+                default: return a.Value == b.Value;
+            }
         }
 
         private static bool TryEvaluateNumericFactCondition(
@@ -1742,6 +1789,11 @@ namespace Bot.Knowledge
             term = (term ?? string.Empty).Trim();
             if (term.Length == 0 || query == null) return false;
 
+            if (term.StartsWith("cmp:", StringComparison.OrdinalIgnoreCase))
+            {
+                var comparisonValue = EvaluateProductComparison(query, term);
+                return requireAffirmative ? comparisonValue == true : comparisonValue != false;
+            }
             if (term.StartsWith("expr:", StringComparison.OrdinalIgnoreCase)
                 || Regex.IsMatch(term, @"&&|\|\||并且|而且|以及|或者|\s且\s|\s或\s|^(?:同时满足|必须满足|仅当|仅限于)"))
             {

@@ -1097,6 +1097,11 @@ Assert-Equal ($scopeTerm.Invoke($null,@('年龄至少18岁，除非会员',$grou
 $unknownException = $parse.Invoke($null,@('我今年20岁',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('年龄至少18岁，除非会员',$unknownException,$true))) $false 'unknown exception does not authorize the rule'
 Assert-Equal ($naturalCompiler.Invoke($null,@('（年龄至少18岁且会员'))) $null 'unbalanced condition rejected'
+$comparisonQuery = $parse.Invoke($null,@('商品ID:12345678 数量3件，商品ID:87654321 数量2件',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('cmp:12345678:数量:件:>:87654321',$comparisonQuery,$true))) $true 'comparison reads distinct product-owned numeric facts'
+Assert-Equal ($scopeTerm.Invoke($null,@('cmp:87654321:数量:件:>:12345678',$comparisonQuery,$true))) $false 'comparison direction is not symmetric'
+Assert-Equal ($scopeTerm.Invoke($null,@('cmp:12345678:数量:台:>:87654321',$comparisonQuery,$true))) $false 'comparison cannot infer unit conversions'
+Assert-Equal ($scopeTerm.Invoke($null,@('cmp:12345678:数量:件:>:99999999',$comparisonQuery,$true))) $false 'comparison cannot use unobserved product'
 $unsafeExpression = $naturalCompiler.Invoke($null,@('如果付款成功就会开通'))
 Assert-Equal $unsafeExpression $null 'causal hypothetical is not compiled'
 $paidAndOpened = $parse.Invoke($null,@('我已付款，会员已开通',$null))
