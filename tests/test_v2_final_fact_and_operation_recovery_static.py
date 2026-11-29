@@ -355,6 +355,13 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "query.ObservedAt >= DateTime.Now.AddMinutes(-45)" in semantics
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     assert "ResolveBuyerMessageObservedAt(seller, buyer, shop.ShopKey, message)" in public
+    assert "sourceObservedAt.HasValue" in public
+    assert "query.UserOriginal = buyerAuthoredMessage" in public
+    assert "buyerAuthoredMessage" in index
+    bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+    assert "ResolveBurstObservedAt(burst)" in bridge
+    assert "sourceObservedAt, originalBuyerMessage" in bridge
+    assert "UserOriginal = originalBuyerMessage" in bridge
     assert "GetRecentTurns(" in public
     assert "PreciseTimeTicks" in public and "turn.Timestamp" in public
     assert "ParseWithObservationTime(message, memory, observedAt)" in public
