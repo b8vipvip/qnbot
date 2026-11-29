@@ -822,16 +822,20 @@ $bundleArgs = [object[]]@('两个商品是否支持电视','商品ID:12345678 �
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'combined multi-product auto-learn requires splitting'
 
 $twoModels = [System.Collections.Generic.List[string]]@('型号:a','型号:b')
+$oneModel = [System.Collections.Generic.List[string]]@('型号:a')
+$bundleArgs = [object[]]@('型号:A是否支持防水','型号:A支持防水',$noObjects,$oneModel,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'single object fact candidate accepted'
 $bundleArgs = [object[]]@('型号:A和型号:B是否支持防水','型号:A支持防水，型号:B不支持防水',$noObjects,$twoModels,'')
-Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'separately labeled object facts accepted'
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'multi-object bundle must be split into independent evidence pairs'
 $bundleArgs = [object[]]@('型号:A和型号:B是否支持防水','型号:A支持防水',$noObjects,$twoModels,'')
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'every requested object must be covered'
 $bundleArgs = [object[]]@('型号:A是否支持防水','型号:A支持防水，型号:A不支持防水',$noObjects,[System.Collections.Generic.List[string]]@('型号:a'),'')
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'same object opposite capability clauses rejected'
 $bundleArgs = [object[]]@('型号:A价格多少','型号:A价格10元，型号:A价格20元',$noObjects,[System.Collections.Generic.List[string]]@('型号:a'),'')
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'same object conflicting prices rejected'
-$bundleArgs = [object[]]@('型号:A和型号:B价格多少','型号:A价格10元，型号:B价格20元',$noObjects,$twoModels,'')
-Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'different object prices remain separate'
+$oneModelB = [System.Collections.Generic.List[string]]@('型号:b')
+$bundleArgs = [object[]]@('型号:B价格多少','型号:B价格20元',$noObjects,$oneModelB,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'second object can be learned from its own evidence pair'
 $bundleArgs = [object[]]@('售价和退款金额','售价10元退款5元',$noObjects,[System.Collections.Generic.List[string]]::new(),'')
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'mixed sale and refund amounts require splitting'
 $bundleArgs = [object[]]@('型号:A和型号:B是否支持防水','都支持防水',$noObjects,$twoModels,'')
