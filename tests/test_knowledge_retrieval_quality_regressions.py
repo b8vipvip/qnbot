@@ -88,7 +88,10 @@ def test_ocr_evidence_enriches_knowledge_recall_without_rewriting_buyer_query_or
     assert 'StartsWith("product:", StringComparison.OrdinalIgnoreCase)' in internal
     assert "if (buyerMessageHasProductId)" in internal
     assert "else if (evidenceHasProductId)" in internal
-    assert "current image supersedes a stale product" in internal
+    assert "A single labeled product ID in the current image supersedes an" in internal
+    assert "if (actualProducts.Count == 1)" in internal
+    assert "ApplyObservedObjectScope(query, buyerAuthoredMessage, observedEvidenceText ?? evidenceText)" in internal
+    assert "RestrictQueryContextFactsToCurrentScope(query)" in internal
     assert "OrderByDescending(x => x.StartsWith(\"product:\"" in internal
     assert "query.Entities = (query.Entities ?? new List<string>())" in internal
     assert "query.Subject = string.IsNullOrWhiteSpace(query.Subject)" in internal
