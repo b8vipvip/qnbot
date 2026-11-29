@@ -772,12 +772,18 @@ $eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
 Assert-Equal ($eventMemory.FactStates.Count) 1 'stale event does not add a second fact state'
 Assert-Equal ($eventMemory.FactStates[0].Value) $true 'out-of-order old negative cannot overwrite newer positive'
 Assert-Equal ($eventMemory.LastObservedAt) $eventNow 'last observed event time remains monotonic'
+Assert-Equal ($stale.ContextFacts.Count) 0 'late stale event cannot leak its fact into the current answer context'
+Assert-Equal ($stale.ConditionEvidence) '' 'late stale event clears current condition evidence'
 
 $equalTimeNegative = $parseObserved.Invoke($null,@('我未开通会员',$eventMemory,$eventNow))
 $updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$equalTimeNegative)) | Out-Null
 $eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
 Assert-Equal ($eventMemory.FactStates[0].IsConflicted) $true 'same-time contradictory events fail closed'
 Assert-Equal ($eventMemory.FactStates[0].Value) $null 'same-time conflict has no selected polarity'
+Assert-Equal ($equalTimeNegative.ContextFacts.Count) 1 'same-time event refreshes query from merged memory'
+Assert-Equal ($equalTimeNegative.ContextFacts[0].IsConflicted) $true 'same-time query snapshot carries persisted conflict'
+Assert-Equal ($equalTimeNegative.ContextFacts[0].Value) $null 'same-time query snapshot has no selected polarity'
+Assert-Equal ($equalTimeNegative.ConditionEvidence) '' 'conflicted fact is excluded from answer condition evidence'
 
 $laterNegative = $parseObserved.Invoke($null,@('我未开通会员',$eventMemory,$eventNow.AddSeconds(1)))
 $updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$laterNegative)) | Out-Null
@@ -785,6 +791,8 @@ $eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
 Assert-Equal ($eventMemory.FactStates[0].IsConflicted) $false 'later explicit event resolves same-time conflict'
 Assert-Equal ($eventMemory.FactStates[0].Value) $false 'later negative state supersedes conflicted state'
 Assert-Equal ($eventMemory.LastObservedAt) $eventNow.AddSeconds(1) 'latest source event time persisted'
+Assert-Equal ($laterNegative.ContextFacts[0].IsConflicted) $false 'later query snapshot observes resolved fact state'
+Assert-Equal ($laterNegative.ContextFacts[0].Value) $false 'later query snapshot uses the explicit correction'
 
 $expiredEvent = $parseObserved.Invoke($null,@('我已开通会员',$null,[DateTime]::Now.AddMinutes(-46)))
 Assert-Equal ($expiredEvent.ContextFacts.Count) 0 'historical event outside live window is not current evidence'
