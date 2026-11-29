@@ -74,7 +74,7 @@ namespace Bot.ChromeNs
             + @".{0,6}(?:(?:开通|激活|绑定|登录|付款|支付|退款|退货|发货|到账|取消|关闭|授权|验证|同步|生效|过期|失效|使用|运行|访问|配送|完成)(?:了|成功|失败|中)?|正常|异常|有效|无效|充足|不足|售罄|缺货|现货|有货|支持|不支持|兼容|不兼容|可用|不可用|成功|失败)(?=$|[，,。；;！？!?\s])",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex InferenceConnector = new Regex(
-            @"(?:由此可见|这说明|这意味着|也就是说|可以判断|足以证明|因此|所以|故而|可见|说明|意味着|代表|证明|既然|因为|由于|既然如此|那么|则)",
+            @"(?:由此可见|这说明|这意味着|也就是说|可以判断|足以证明|原因在于|原因是|是因为|是由于|既然如此|因此|所以|故而|因而|从而|进而|以致|导致|造成|使得|才会|于是|可见|说明|意味着|代表|证明|既然|因为|由于|那么|则)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex NonAssertiveConclusion = new Regex(
             @"^(?:请问|请确认|需要确认|需要核实|无法确认|目前无法确认|暂时无法确认|不确定|是否|能否|可否|请提供|请补充)"
@@ -897,32 +897,48 @@ namespace Bot.ChromeNs
             var matches = InferenceConnector.Matches(source);
             var candidates = new List<string>();
             if (matches.Count == 0)
-                candidates.Add(source);
+            {
+                var whole = NormalizeInferenceFragment(source);
+                if (whole.Length > 0) candidates.Add(whole);
+            }
             else
             {
-                var last = matches.Cast<Match>().Last();
-                var tail = source.Substring(last.Index + last.Length).Trim();
-                if (tail.Length > 0) candidates.Add(tail);
-                // "因为A，所以B" and "既然A，B" can put the connector before
-                // the premise; inspect only the clause after the explicit delimiter.
-                if ((source.Contains("既然") || source.Contains("因为") || source.Contains("由于"))
-                    && (source.Contains("，") || source.Contains(",")))
+                // Validate every assertion on both sides of a causal connector.
+                // Checking only the tail is unsafe: "会员已开通因为付款成功"
+                // could otherwise borrow the supported payment premise and skip
+                // the unsupported membership outcome.
+                var cursor = 0;
+                foreach (Match match in matches)
                 {
-                    var delimiter = Math.Max(source.LastIndexOf('，'), source.LastIndexOf(','));
-                    if (delimiter >= 0 && delimiter + 1 < source.Length)
-                        candidates.Add(source.Substring(delimiter + 1).Trim());
+                    var segment = NormalizeInferenceFragment(
+                        source.Substring(cursor, match.Index - cursor));
+                    if (segment.Length > 0) candidates.Add(segment);
+                    cursor = match.Index + match.Length;
                 }
+                var tail = NormalizeInferenceFragment(source.Substring(cursor));
+                if (tail.Length > 0) candidates.Add(tail);
             }
+
             // A single natural sentence can assert several independent facts.
-            // Validate each conjunction separately so separate approved records
-            // may support each fact without allowing one premise to prove another.
+            // Validate each premise, result and conjunction separately so one
+            // approved fact can never authorize a different business conclusion.
             foreach (var candidate in candidates)
             foreach (var part in Regex.Split(candidate, @"(?:并且|而且|以及|同时|且)"))
             {
-                var value = part.Trim();
+                var value = NormalizeInferenceFragment(part);
                 if (value.Length > 0) result.Add(value);
             }
             return result.Distinct(StringComparer.Ordinal).ToList();
+        }
+
+        private static string NormalizeInferenceFragment(string value)
+        {
+            var text = (value ?? string.Empty).Trim()
+                .Trim('，', ',', '。', '；', ';', '：', ':', ' ');
+            // Remove connective residue around clauses such as
+            // "会员已开通的原因是付款成功".
+            text = Regex.Replace(text, @"(?:的原因(?:在于)?|原因(?:在于|是)|是|的)$", string.Empty);
+            return text.Trim().Trim('，', ',', '。', '；', ';', '：', ':', ' ');
         }
 
         private static string NormalizeDerivedConclusion(string value)
