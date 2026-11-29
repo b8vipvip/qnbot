@@ -519,7 +519,9 @@ def test_split_human_reply_bubbles_are_merged_and_all_native_ids_are_persisted()
     assert "verified.EvidenceMessageIds.Skip(1)" in apply
     assert "IEnumerable<string> answerMessageIds" in save
     assert 'string.Join(",", normalizedAnswerMessageIds)' in save
-    assert 'MessageRecordId = "session-human-evidence:" + questionMessageId + "," + string.Join' in save
+    assert 'MessageRecordId = "session-human-evidence:" + questionMessageId + ","' in save
+    assert 'string.Join(",", normalizedAnswerMessageIds)' in save
+    assert '";alias-evidence:" + string.Join("|", normalizedAliasEvidenceRefs)' in save
 
 
 
