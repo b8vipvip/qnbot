@@ -97,28 +97,31 @@ namespace Bot.Knowledge
                 .ToList();
             // Hydrate scoped, non-conflicted facts only after ordinal pronouns have
             // been resolved and the final product scope is known.
-            if (memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45))
-            {
-                var activeFacts = (memory.FactStates ?? new List<KnowledgeV2ConversationFact>())
-                    .Where(x => x != null && x.ObservedAt >= DateTime.Now.AddMinutes(-45))
-                    .ToList();
-                var requestedProductIds = query.Entities.Where(IsProductEntity)
-                    .Select(x => x.Substring("product:".Length))
-                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                var relevantFacts = activeFacts.Where(x =>
-                    string.IsNullOrWhiteSpace(x.ProductId)
-                    || (!query.ProductEvidenceConflict && requestedProductIds.Count == 1
-                        && string.Equals(x.ProductId, requestedProductIds[0], StringComparison.OrdinalIgnoreCase)))
-                    .OrderByDescending(x => x.ObservedAt)
-                    .Take(32)
-                    .ToList();
-                query.ContextFacts = relevantFacts;
-                query.ConditionEvidence = string.Join("；", relevantFacts
-                    .Where(x => !x.IsConflicted && !string.IsNullOrWhiteSpace(x.Evidence))
-                    .Select(x => string.IsNullOrWhiteSpace(x.ProductId)
-                        ? x.Evidence
-                        : "商品ID:" + x.ProductId + " " + x.Evidence));
-            }
+            var currentFacts = ExtractConversationFacts(message, query, memory, query.ObservedAt);
+            var updatedFactKeys = new HashSet<string>(
+                currentFacts.Select(FactStateKey), StringComparer.OrdinalIgnoreCase);
+            var activeFacts = memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45)
+                ? (memory.FactStates ?? new List<KnowledgeV2ConversationFact>())
+                    .Where(x => x != null && x.ObservedAt >= DateTime.Now.AddMinutes(-45)
+                        && !updatedFactKeys.Contains(FactStateKey(x)))
+                    .ToList()
+                : new List<KnowledgeV2ConversationFact>();
+            var requestedProductIds = query.Entities.Where(IsProductEntity)
+                .Select(x => x.Substring("product:".Length))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var relevantFacts = activeFacts.Concat(currentFacts).Where(x =>
+                string.IsNullOrWhiteSpace(x.ProductId)
+                || (!query.ProductEvidenceConflict && requestedProductIds.Count == 1
+                    && string.Equals(x.ProductId, requestedProductIds[0], StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(x => x.ObservedAt)
+                .Take(32)
+                .ToList();
+            query.ContextFacts = relevantFacts;
+            query.ConditionEvidence = string.Join("；", relevantFacts
+                .Where(x => !x.IsConflicted && !string.IsNullOrWhiteSpace(x.Evidence))
+                .Select(x => string.IsNullOrWhiteSpace(x.ProductId)
+                    ? x.Evidence
+                    : "商品ID:" + x.ProductId + " " + x.Evidence));
             return query;
         }
 
