@@ -79,15 +79,25 @@ namespace Bot.Knowledge
                     }
                     else if (memoryProducts.Count > 1)
                     {
-                        // A previous "it/this one" may have set ProductEvidenceConflict.
-                        // A later explicit ordinal is sufficient to resolve that
-                        // ambiguity, provided the complete ordered list was retained.
+                        // If both product and model lists are ambiguous, an
+                        // unqualified "first one" cannot choose which dimension.
+                        var objectScopeAmbiguous = HasMultipleObjectValuesPerKind(memory.ObjectReferences);
+                        var explicitlyTargetsProduct = HasExplicitOrdinalTarget(query.Normalized,
+                            @"商品|产品|宝贝");
                         var ordinalIndex = ResolveOrdinalProductIndex(query.Normalized, memoryProducts.Count);
-                        if (ordinalIndex >= 0 && ordinalIndex < memoryProducts.Count)
+                        if (!objectScopeAmbiguous || explicitlyTargetsProduct)
                         {
-                            query.Entities.Add(memoryProducts[ordinalIndex]);
-                            query.IsOrdinalProductReference = true;
-                            query.WorkingMemoryReason = "按会话中明确的序号指代解析商品范围";
+                            if (ordinalIndex >= 0 && ordinalIndex < memoryProducts.Count)
+                            {
+                                query.Entities.Add(memoryProducts[ordinalIndex]);
+                                query.IsOrdinalProductReference = true;
+                                query.WorkingMemoryReason = "按会话中明确的商品序号指代解析范围";
+                            }
+                            else
+                            {
+                                query.ProductEvidenceConflict = true;
+                                query.Entities.AddRange(memoryProducts);
+                            }
                         }
                         else
                         {
@@ -111,33 +121,52 @@ namespace Bot.Knowledge
                     var memoryObjects = (memory.ObjectReferences ?? new List<string>())
                         .Where(x => !string.IsNullOrWhiteSpace(x))
                         .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    var objectGroups = memoryObjects.GroupBy(x => x.Split(':')[0],
+                        StringComparer.OrdinalIgnoreCase).ToList();
+                    var ambiguousObjectGroups = objectGroups.Where(g => g.Count() > 1).ToList();
                     if (memory.ObjectReferenceOverflow)
                     {
                         query.ObjectReferenceOverflow = true;
                         query.ObjectEvidenceConflict = true;
                         query.ObjectReferences.AddRange(memoryObjects);
                     }
-                    else if (memoryObjects.Count == 1)
+                    else if (ambiguousObjectGroups.Count == 0 && memoryObjects.Count > 0)
                     {
-                        query.ObjectReferences.Add(memoryObjects[0]);
-                        query.ResolvedObjectReference = memoryObjects[0];
-                        query.WorkingMemoryReason = "按会话中唯一明确的型号/规格对象补全指代";
+                        // One value per attribute kind (e.g. model A + red + 55-inch)
+                        // is one composite object, not three alternatives.
+                        query.ObjectReferences.AddRange(memoryObjects);
+                        if (memoryObjects.Count == 1)
+                            query.ResolvedObjectReference = memoryObjects[0];
+                        query.WorkingMemoryReason = "按会话中唯一的复合型号/规格对象补全指代";
                     }
-                    else if (memoryObjects.Count > 1)
+                    else if (ambiguousObjectGroups.Count == 1 && objectGroups.Count == 1)
                     {
-                        var objectIndex = ResolveOrdinalProductIndex(query.Normalized, memoryObjects.Count);
-                        if (objectIndex >= 0 && objectIndex < memoryObjects.Count)
+                        var explicitlyTargetsObject = HasExplicitOrdinalTarget(query.Normalized,
+                            @"型号|规格|颜色|尺寸|版本|款式|配置|套餐|部件|对象");
+                        var productScopeAmbiguous = (memory.Entities ?? new List<string>())
+                            .Where(IsProductEntity).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
+                        var objectIndex = ResolveOrdinalProductIndex(query.Normalized,
+                            ambiguousObjectGroups[0].Count());
+                        if ((!productScopeAmbiguous || explicitlyTargetsObject)
+                            && objectIndex >= 0 && objectIndex < ambiguousObjectGroups[0].Count())
                         {
-                            query.ObjectReferences.Add(memoryObjects[objectIndex]);
-                            query.ResolvedObjectReference = memoryObjects[objectIndex];
+                            query.ResolvedObjectReference = ambiguousObjectGroups[0].ElementAt(objectIndex);
+                            query.ObjectReferences.Add(query.ResolvedObjectReference);
                             query.IsOrdinalObjectReference = true;
-                            query.WorkingMemoryReason = "按会话中明确的序号指代解析型号/规格对象";
+                            query.WorkingMemoryReason = "按会话中明确的型号/规格序号指代解析对象";
                         }
                         else
                         {
                             query.ObjectEvidenceConflict = true;
                             query.ObjectReferences.AddRange(memoryObjects);
                         }
+                    }
+                    else if (memoryObjects.Count > 0)
+                    {
+                        // Multiple competing values across several attribute kinds
+                        // have no reliable pairing; do not guess a composite object.
+                        query.ObjectEvidenceConflict = true;
+                        query.ObjectReferences.AddRange(memoryObjects);
                     }
                     else if (memory.ObjectEvidenceConflict)
                         query.ObjectEvidenceConflict = true;
@@ -207,10 +236,28 @@ namespace Bot.Knowledge
             return query;
         }
 
+        private static bool HasMultipleObjectValuesPerKind(IEnumerable<string> objectReferences)
+        {
+            return (objectReferences ?? Enumerable.Empty<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .GroupBy(x => x.Split(':')[0], StringComparer.OrdinalIgnoreCase)
+                .Any(g => g.Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1);
+        }
+
+        private static bool HasExplicitOrdinalTarget(string normalized, string targetPattern)
+        {
+            var ordinal = @"(?:第(?:一|二|三|四|五|1|2|3|4|5)(?:个|款|件)?|前者|后者|前一个|后一个|前面那个|后面那个|最后一个|最后一款)";
+            return Regex.IsMatch(normalized ?? string.Empty,
+                    @"(?:" + targetPattern + @").{0,4}" + ordinal, RegexOptions.IgnoreCase)
+                || Regex.IsMatch(normalized ?? string.Empty,
+                    ordinal + @".{0,4}(?:" + targetPattern + @")", RegexOptions.IgnoreCase);
+        }
+
         private static int ResolveOrdinalProductIndex(string normalized, int count)
         {
             if (count < 2) return -1;
-            var value = normalized ?? string.Empty;
+            var value = Regex.Replace(normalized ?? string.Empty,
+                @"^(?:商品|产品|宝贝|型号|规格|颜色|尺寸|版本|款式|配置|套餐|部件|对象)+", string.Empty);
             if (count == 2 && (value.StartsWith("前者", StringComparison.Ordinal)
                 || value.StartsWith("前一个", StringComparison.Ordinal)
                 || value.StartsWith("前面那个", StringComparison.Ordinal))) return 0;
