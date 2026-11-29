@@ -1443,10 +1443,16 @@ namespace Bot.ChromeNs
                     return new JObject { ["applied"] = true };
                 case "conflict_list":
                     var records = KnowledgeEngineV2Repository.LoadAll(seller);
+                    var conflicts = KnowledgeEngineV2Service.GetConflictsForRecords(records);
+                    // Always include incomplete review markers before ordinary
+                    // groups, otherwise the 100-group transport limit hides them.
                     return new JObject { ["fingerprint"] = KnowledgeEngineV2Repository.ComputeCloudSyncFingerprint(records),
-                        ["items"] = JArray.FromObject(KnowledgeEngineV2Service.GetConflictsForRecords(records).Take(100)
-                            .Select(x => new { x.FactKey, x.Subject, x.Predicate, x.RequiresScopeReview, x.ReviewIncomplete, x.ResolutionMode,
-                                Records = x.Records.Select(y => new { y.Id, y.Title, y.Answer, y.ProductIds, y.Conditions, y.RequiredContext, y.Exclusions }) })) };
+                        ["total_groups"] = conflicts.Count, ["preview_truncated"] = conflicts.Count > 100 || conflicts.Any(x => x.Records.Count > 20),
+                        ["review_incomplete"] = conflicts.Any(x => x.ReviewIncomplete),
+                        ["items"] = JArray.FromObject(conflicts.OrderByDescending(x => x.ReviewIncomplete).Take(100)
+                            .Select(x => new { x.FactKey, x.Subject, x.Predicate, RequiresScopeReview = x.RequiresScopeReview || x.Records.Count > 20,
+                                x.ReviewIncomplete, x.ResolutionMode, TotalRecords = x.Records.Count, PreviewTruncated = x.Records.Count > 20,
+                                Records = x.Records.Take(20).Select(y => new { y.Id, y.Title, y.Answer, y.ProductIds, y.Conditions, y.RequiredContext, y.Exclusions }) })) };
                 case "conflict_resolve":
                     if (!KnowledgeEngineV2Service.TryResolveConflict(seller, (string)payload["fingerprint"],
                         (string)payload["fact_key"], (string)payload["knowledge_id"], (string)payload["reason"] == "candidate",
