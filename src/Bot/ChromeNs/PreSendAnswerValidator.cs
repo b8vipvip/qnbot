@@ -561,8 +561,8 @@ namespace Bot.ChromeNs
         {
             var requested = NamedObjects(question);
             var asserted = NamedObjects(claim);
-            var owned = NamedObjects(candidate);
-            if (owned.Count == 0) owned = NamedObjects(title);
+            var owned = NamedObjects(candidate).Concat(NamedObjects(title))
+                .Distinct().ToList();
             // A generated unlabelled fact cannot be attached to a particular
             // model or colour without matching explicit evidence.
             if (asserted.GroupBy(x => x.Item1).Any(g => g.Count() > 1)
