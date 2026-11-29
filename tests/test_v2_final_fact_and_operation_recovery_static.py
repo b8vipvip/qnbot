@@ -382,6 +382,10 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "syn:已开通/已激活/已启用" in semantics
     assert 'if (label == "购买次数") label = "次数";' in semantics
     assert 'label == "人数" ? "人"' in semantics
+    assert "var registrationDuration = Regex.Match(clause" in semantics
+    assert "var membershipDuration = Regex.Match(clause" in semantics
+    assert 'numericSubject == "注册时长" || numericSubject == "会员时长"' in semantics
+    assert 'label == "注册") label = "注册时长"' in semantics
     scope_start = semantics.index("private static bool ScopeTermMatches")
     scope_end = semantics.index("\n        private static", scope_start + 50)
     scope = semantics[scope_start:scope_end]
@@ -401,6 +405,8 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "comma-separated natural conditions compile as conjunction" in ps
     assert "comma condition rejects if either conjunct is false" in ps
     assert "natural condition cannot cross product ownership" in ps
+    assert "registration duration threshold compiles" in ps
+    assert "membership duration threshold evaluates against buyer fact" in ps
     assert "unsupported causal requirement fails closed" in ps
 
 
