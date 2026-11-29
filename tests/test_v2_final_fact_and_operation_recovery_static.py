@@ -389,6 +389,7 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "var membershipDuration = Regex.Match(clause" in semantics
     assert 'numericSubject == "注册时长" || numericSubject == "会员时长"' in semantics
     assert 'label == "注册") label = "注册时长"' in semantics
+    assert "|可能|也许|或许|听说" in semantics
     scope_start = semantics.index("private static bool ScopeTermMatches")
     scope_end = semantics.index("\n        private static", scope_start + 50)
     scope = semantics[scope_start:scope_end]
@@ -409,6 +410,8 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "comma condition rejects if either conjunct is false" in ps
     assert "natural condition cannot cross product ownership" in ps
     assert "registration duration threshold compiles" in ps
+    assert "registration time phrasing compiles to the same duration fact" in ps
+    assert "uncertain duration claim is not compiled" in ps
     assert "membership duration threshold evaluates against buyer fact" in ps
     assert "unsupported causal requirement fails closed" in ps
 
