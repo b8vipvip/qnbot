@@ -321,7 +321,9 @@ namespace Bot.Knowledge
             {
                 decision.HasConflict = true;
                 decision.Reason = query.ObjectEvidenceConflict
-                    ? "买家使用了多个型号/规格对象的代词，但当前指代无法唯一确定，禁止跨对象采用知识答案"
+                    ? (query.ObjectReferenceOverflow
+                        ? "当前会话中的型号/规格对象超过安全解析上限，禁止截断后猜测指代"
+                        : "买家使用了多个型号/规格对象的代词，但当前指代无法唯一确定，禁止跨对象采用知识答案")
                     : "买家问题、当前图片或已核验订单商品不一致，禁止自动采用知识答案";
                 decision.TotalMs = total.ElapsedMilliseconds;
                 return decision;
