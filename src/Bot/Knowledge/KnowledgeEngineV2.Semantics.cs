@@ -30,6 +30,32 @@ namespace Bot.Knowledge
                 WorkingMemoryReason = string.Empty
             };
             query.Subject = ResolveSubject(message, query.Entities);
+            query.ObservedAt = DateTime.Now;
+            // Reuse only still-live facts from this buyer's current ShopKey working
+            // memory. Product-scoped facts are exposed only when the query resolves
+            // to that one product; multi-product queries must use explicit on: scopes.
+            if (memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45))
+            {
+                var activeFacts = (memory.FactStates ?? new List<KnowledgeV2ConversationFact>())
+                    .Where(x => x != null && x.ObservedAt >= DateTime.Now.AddMinutes(-45))
+                    .ToList();
+                var requestedProductIds = query.Entities.Where(IsProductEntity)
+                    .Select(x => x.Substring("product:".Length))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var relevantFacts = activeFacts.Where(x =>
+                    string.IsNullOrWhiteSpace(x.ProductId)
+                    || (!query.ProductEvidenceConflict && requestedProductIds.Count == 1
+                        && string.Equals(x.ProductId, requestedProductIds[0], StringComparison.OrdinalIgnoreCase)))
+                    .OrderByDescending(x => x.ObservedAt)
+                    .Take(32)
+                    .ToList();
+                query.ContextFacts = relevantFacts;
+                query.ConditionEvidence = string.Join("；", relevantFacts
+                    .Where(x => !x.IsConflicted && !string.IsNullOrWhiteSpace(x.Evidence))
+                    .Select(x => string.IsNullOrWhiteSpace(x.ProductId)
+                        ? x.Evidence
+                        : "商品ID:" + x.ProductId + " " + x.Evidence));
+            }
             // A generic device/feature mentioned in a demonstrative follow-up
             // does not independently identify the product being discussed.
             if (memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45)
