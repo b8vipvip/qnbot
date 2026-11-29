@@ -860,6 +860,23 @@ $serviceType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true
 $updateMemory = $serviceType.GetMethod('UpdateWorkingMemory', $flags)
 $getMemory = $serviceType.GetMethod('GetWorkingMemory', $flags)
 $quarantineProductFacts = $serviceType.GetMethod('QuarantineUnscopedProductFactsForScopeChange', $flags)
+$quarantineObjectFacts = $serviceType.GetMethod('QuarantineUnscopedObjectFactsForScopeChange', $flags)
+$objectFactMemory = [Activator]::CreateInstance($memoryType)
+$objectFactMemory.FactStates = [Activator]::CreateInstance($factListType)
+$unscopedModelFact = [Activator]::CreateInstance($factType)
+$unscopedModelFact.Subject = '型号'
+$unscopedModelFact.Predicate = 'model'
+$unscopedModelFact.Value = $true
+$unscopedModelFact.Evidence = '型号A'
+$unscopedModelFact.ObservedAt = [DateTime]::Now
+$objectFactMemory.FactStates.Add($unscopedModelFact)
+$objectFactMemory.FactStates.Add($ageFacts[0])
+$priorObjectScope = [System.Collections.Generic.List[string]]@('型号:a')
+$requestedObjectScope = [System.Collections.Generic.List[string]]@('型号:b')
+$quarantineObjectFacts.Invoke($null,@($objectFactMemory,$false,$false,$priorObjectScope,$requestedObjectScope)) | Out-Null
+Assert-Equal ($objectFactMemory.FactStates[0].IsConflicted) $true 'object switch quarantines unlabelled model facts'
+Assert-Equal ($objectFactMemory.FactStates[1].IsConflicted) $false 'object switch preserves buyer-level age facts'
+
 $priorProductScope = [System.Collections.Generic.List[string]]@('12345678')
 $requestedProductScope = [System.Collections.Generic.List[string]]@('87654321')
 $quarantineMemory = [Activator]::CreateInstance($memoryType)
