@@ -455,6 +455,7 @@ namespace Bot.Knowledge
             return record != null && query != null
                 && !string.IsNullOrWhiteSpace(query.IndependentProductId)
                 && !string.IsNullOrWhiteSpace(query.IndependentQuestion)
+                && KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds).Count == 1
                 && KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds)
                     .Contains(query.IndependentProductId.Substring("product:".Length), StringComparer.OrdinalIgnoreCase)
                 && (record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
