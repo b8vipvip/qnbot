@@ -745,7 +745,9 @@ $conditionEvidenceProperty.SetValue($finalScopeQuery,'商品ID:12345678 会员�
 $restrictQueryFacts.Invoke($null,@($finalScopeQuery)) | Out-Null
 $finalFacts = $contextFactsProperty.GetValue($finalScopeQuery,$null)
 Assert-Equal ($finalFacts.Count) 2 'final OCR product scope retains only current product and buyer facts'
-Assert-Equal ([string]$factProductIdProperty.GetValue($finalFacts[0],$null)) '87654321' 'final OCR product scope removes stale product facts'
+$finalProductIds = @($finalFacts | ForEach-Object { [string]$factProductIdProperty.GetValue($_,$null) })
+Assert-Equal ($finalProductIds -contains '87654321') $true 'final OCR product scope retains current product facts'
+Assert-Equal ($finalProductIds -contains '12345678') $false 'final OCR product scope removes stale product facts'
 Assert-Equal ($conditionEvidenceProperty.GetValue($finalScopeQuery,$null).Contains('商品ID:12345678')) $false 'final condition evidence drops stale product identifier'
 Assert-Equal ($conditionEvidenceProperty.GetValue($finalScopeQuery,$null).Contains('年龄20岁')) $true 'final condition evidence retains buyer-level facts'
 $expired = $openedFacts[0]
