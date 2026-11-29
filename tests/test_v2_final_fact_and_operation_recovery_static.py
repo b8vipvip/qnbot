@@ -436,6 +436,9 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "string.Join(pendingOperator" not in compiler
     assert "private static bool IsUnsafeNaturalCondition" in semantics
     assert "TryEvaluateNumericCondition" in semantics
+    assert "TryEvaluateNumericFactCondition" in semantics
+    assert "query.ContextFacts" in semantics
+    assert "EvaluateConditionAtom(query, atom)" in semantics
     assert "syn:付款成功/已付款/已支付" in semantics
     assert "syn:已开通/已激活/已启用" in semantics
     assert 'if (label == "购买次数") label = "次数";' in semantics
