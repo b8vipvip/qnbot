@@ -1020,8 +1020,8 @@ namespace Bot.Knowledge
             var matchingFacts = subjectFacts.Where(fact =>
                 string.IsNullOrWhiteSpace(requiredProductId)
                     ? (string.IsNullOrWhiteSpace(fact.ProductId)
-                        ? (requestedProducts.Count == 0
-                            || !IsProductScopedConversationFact(fact.Subject, fact.Predicate))
+                        ? (!IsProductScopedConversationFact(fact.Subject, fact.Predicate)
+                            || (requestedProducts.Count == 0 && !query.ProductEvidenceConflict))
                         : (!query.ProductEvidenceConflict && requestedProducts.Count == 1
                             && string.Equals(fact.ProductId, requestedProducts[0], StringComparison.OrdinalIgnoreCase)))
                     : (string.IsNullOrWhiteSpace(fact.ProductId)
