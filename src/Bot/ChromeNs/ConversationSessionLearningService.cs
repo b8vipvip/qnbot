@@ -2702,8 +2702,14 @@ namespace Bot.ChromeNs
             KnowledgeV2Query sourceParsed, KnowledgeV2Query aliasParsed)
         {
             if (sourceParsed == null || aliasParsed == null) return false;
-            if (string.Equals(sourceParsed.Intent, aliasParsed.Intent, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(sourceParsed.Predicate, aliasParsed.Predicate, StringComparison.OrdinalIgnoreCase))
+            var sameIntent = string.Equals(sourceParsed.Intent, aliasParsed.Intent, StringComparison.OrdinalIgnoreCase);
+            var samePredicate = string.Equals(sourceParsed.Predicate, aliasParsed.Predicate, StringComparison.OrdinalIgnoreCase);
+            var hasSpecificSemanticLabel =
+                !string.Equals(sourceParsed.Intent ?? "general", "general", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(sourceParsed.Predicate ?? "general", "general", StringComparison.OrdinalIgnoreCase);
+            // "general/general" means the parser found no reliable intent boundary.
+            // Identical fallback labels alone must not turn unrelated questions into aliases.
+            if (sameIntent && samePredicate && hasSpecificSemanticLabel)
                 return true;
 
             Func<string, bool> isCapabilityQuestion = value =>
