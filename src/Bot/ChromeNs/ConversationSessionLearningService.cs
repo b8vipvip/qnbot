@@ -2756,12 +2756,14 @@ namespace Bot.ChromeNs
                         continue;
                     var aliasParsed = KnowledgeEngineV2Semantics.Parse(aliasQuestion, null);
                     if (aliasParsed.ContextDependent || string.IsNullOrWhiteSpace(aliasParsed.Subject)) continue;
-                    if (sourceParsed.Intent != "general" && aliasParsed.Intent != "general"
-                        && !string.Equals(sourceParsed.Intent, aliasParsed.Intent, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (sourceParsed.Predicate != "general" && aliasParsed.Predicate != "general"
-                        && !string.Equals(sourceParsed.Predicate, aliasParsed.Predicate, StringComparison.OrdinalIgnoreCase)) continue;
+                    // A shared subject and identical human answer are not enough:
+                    // different predicates (e.g. price vs availability) are not synonyms.
+                    // Require the parser's full intent/predicate pair to agree.
+                    if (!string.Equals(sourceParsed.Intent, aliasParsed.Intent, StringComparison.OrdinalIgnoreCase)
+                        || !string.Equals(sourceParsed.Predicate, aliasParsed.Predicate, StringComparison.OrdinalIgnoreCase)) continue;
                     if (KnowledgeEngineV2Semantics.TextSimilarity(
                         sourceParsed.Subject, aliasParsed.Subject) < 0.82) continue;
+                    if (KnowledgeEngineV2Semantics.TextSimilarity(sourceQuestion, aliasQuestion) < 0.45) continue;
                     var aliasProducts = new HashSet<string>(
                         (aliasParsed.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity),
                         StringComparer.OrdinalIgnoreCase);
@@ -2888,14 +2890,23 @@ namespace Bot.ChromeNs
             var verifiedAliasItems = (verifiedBuyerAliases ?? Enumerable.Empty<Tuple<string, string>>())
                 .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Item1)
                     && !string.IsNullOrWhiteSpace(x.Item2))
-                .OrderByDescending(x => proposedAliasHints.Select(hint =>
-                    KnowledgeEngineV2Semantics.TextSimilarity(x.Item1, hint)).DefaultIfEmpty(0).Max())
+                .Select(x => new
+                {
+                    Alias = x.Item1,
+                    Evidence = x.Item2,
+                    HintSimilarity = proposedAliasHints.Select(hint =>
+                        KnowledgeEngineV2Semantics.TextSimilarity(x.Item1, hint)).DefaultIfEmpty(0).Max()
+                })
+                // AI may nominate candidate synonyms, but only a matching real buyer
+                // question with its own human answer can become a persisted alias.
+                .Where(x => proposedAliasHints.Count > 0 && x.HintSimilarity >= 0.45)
+                .OrderByDescending(x => x.HintSimilarity)
                 .ToList();
             var aliasEvidenceRefs = new List<string>();
             foreach (var verifiedAlias in verifiedAliasItems)
             {
                 if (aliases.Count >= 6) break;
-                var value = Redact(Clean(verifiedAlias.Item1, 200));
+                var value = Redact(Clean(verifiedAlias.Alias, 200));
                 if (value.Length < 5 || KnowledgeEngineV2Semantics.IsContextDependent(value)
                     || KnowledgeEngineV2Semantics.IsHighRisk(value)
                     || ContainsHighRisk(value)
@@ -2912,7 +2923,7 @@ namespace Bot.ChromeNs
                         KnowledgeEngineV2Semantics.Compact(value), StringComparison.Ordinal)))
                     continue;
                 aliases.Add(value);
-                aliasEvidenceRefs.Add(verifiedAlias.Item2);
+                aliasEvidenceRefs.Add(verifiedAlias.Evidence);
             }
 
             var sourceEntities = new HashSet<string>(
