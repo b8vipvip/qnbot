@@ -354,8 +354,14 @@ def test_auto_synonym_discovery_uses_verified_human_pairs_without_model_hint_gat
     assert "GetTurnMessageIds(humanTurn)" in helper
     assert "TryCreateVerifiedNewKnowledgeCandidate(" in helper
     assert "AnswerFactsCompatible(sourceAnswer, verifiedPair.Answer)" in helper
-    assert "sourceParsed.Intent, aliasParsed.Intent" in helper
-    assert "sourceParsed.Predicate, aliasParsed.Predicate" in helper
+    assert "AreQuestionSemanticsEquivalent(sourceQuestion, aliasQuestion" in helper
+    equivalence = learning[learning.index("private static bool AreQuestionSemanticsEquivalent"):
+                          learning.index("private static List<Tuple<string, string>> FindVerifiedBuyerQuestionAliases")]
+    assert "sourceParsed.Intent" in equivalence and "aliasParsed.Intent" in equivalence
+    assert "sourceParsed.Predicate" in equivalence and "aliasParsed.Predicate" in equivalence
+    assert "capabilityIntents.Contains" in equivalence
+    assert "capabilityPredicates.Contains" in equivalence
+    assert "为什么|怎么解决|如何修复" in equivalence
     assert "sourceProducts.SetEquals(aliasProducts)" in helper
     assert "TextSimilarity(sourceQuestion, aliasQuestion) < 0.45" not in helper
     apply = learning[learning.index("private static bool ApplyAiGeneratedKnowledgeContent"):
