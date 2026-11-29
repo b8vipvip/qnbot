@@ -721,7 +721,7 @@ def test_numeric_condition_and_claim_relation_guards():
     assert "observed.Count != 1" in semantics
     assert "TryEvaluateNumericFactCondition" in semantics
     assert "fact.NumericValue" in semantics
-    assert "fact.IsConflicted || !fact.NumericValue.HasValue" in semantics
+    assert "matchingFacts.Any(x => x.IsConflicted || !x.NumericValue.HasValue)" in semantics
     assert "UncertainCondition" in semantics
     assert "EvaluateConditionAtom(conditionEvidence, term) == true" in semantics
     validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
