@@ -211,6 +211,7 @@ namespace Bot.Knowledge
         internal string VerifiedCommerceScope { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
         internal bool RecallBudgetAmbiguous { get; set; }
+        internal bool IsOrdinalProductReference { get; set; }
         // Current buyer text plus explicitly reported, still-live buyer facts
         // from this same ShopKey/buyer conversation. Never verified commerce state.
         internal string ConditionEvidence { get; set; }
