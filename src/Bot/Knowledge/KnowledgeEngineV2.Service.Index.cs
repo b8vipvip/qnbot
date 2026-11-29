@@ -444,6 +444,10 @@ namespace Bot.Knowledge
             });
             lock (current)
             {
+                var priorProductIds = (current.Entities ?? new List<string>())
+                    .Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                    .Select(x => x.Substring("product:".Length))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 // Ignore out-of-order worker jobs. They must not overwrite newer
                 // state or extend its source-time freshness window.
                 if (current.LastObservedAt != DateTime.MinValue && eventTime < current.LastObservedAt)
@@ -572,8 +576,7 @@ namespace Bot.Knowledge
                             || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
                                 && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase)))),
                     query, requestedProductIds,
-                    (current.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity)
-                        .Select(x => x.Substring("product:".Length)).ToList())
+                    memoryExpired ? new List<string>() : priorProductIds)
                     .OrderByDescending(x => x.ObservedAt)
                     .Take(32)
                     .ToList();
