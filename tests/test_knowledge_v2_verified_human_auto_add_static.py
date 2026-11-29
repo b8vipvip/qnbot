@@ -397,6 +397,9 @@ def test_generated_search_aliases_must_be_real_buyer_questions_with_equivalent_h
     assert "sourceParsed.Intent" in equivalence and "sourceParsed.Predicate" in equivalence
     assert "sourceParsed.Subject, aliasParsed.Subject" in discovery
     assert "sourceProducts.SetEquals(aliasProducts)" in discovery
+    assert "sourceEntities.SetEquals(aliasEntities)" in discovery
+    assert "sourceObjects.SetEquals(aliasObjects)" in discovery
+    assert "aliasParsed.ObjectEvidenceConflict" in discovery
     assert 'var evidenceRef = "alias-evidence:"' in discovery
     assert "verifiedBuyerAliases" in generated
     assert "var proposedAliasHints" in generated
