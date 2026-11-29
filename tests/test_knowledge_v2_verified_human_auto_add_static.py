@@ -409,6 +409,8 @@ def test_generated_search_aliases_must_be_real_buyer_questions_with_equivalent_h
     assert ".Where(x => proposedAliasHints.Count > 0" not in generated
     assert ".OrderByDescending(x => x.HintSimilarity)" in generated
     assert "HasUnverifiedKnowledgeAnchors(sourceText, value)" not in generated
+    assert "hasSpecificSemanticLabel" in equivalence
+    assert "sameIntent && samePredicate && hasSpecificSemanticLabel" in equivalence
     assert "capabilityIntents.Contains(sourceParsed.Intent" in equivalence
     assert "capabilityPredicates.Contains(sourceParsed.Predicate" in equivalence
     assert "为什么|怎么解决|如何修复" in equivalence
