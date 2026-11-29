@@ -373,9 +373,16 @@ namespace Bot.Knowledge
                     query.ProductEvidenceConflict = true;
                 var buyerProducts = KnowledgeEngineV2Semantics.ExtractEntities(buyerAuthoredMessage)
                     .Where(x => x.StartsWith("product:", StringComparison.OrdinalIgnoreCase)).ToList();
-                if (buyerMessageHasProductId && evidenceHasProductId &&
-                    !new HashSet<string>(buyerProducts, StringComparer.OrdinalIgnoreCase).SetEquals(actualProducts))
-                    query.ProductEvidenceConflict = true;
+                if (buyerMessageHasProductId && evidenceHasProductId)
+                {
+                    if (!new HashSet<string>(buyerProducts, StringComparer.OrdinalIgnoreCase).SetEquals(actualProducts))
+                        query.ProductEvidenceConflict = true;
+                    else if (actualProducts.Count == 1)
+                    {
+                        query.ProductEvidenceConflict = false;
+                        query.ProductReferenceOverflow = false;
+                    }
+                }
                 if (buyerMessageHasProductId)
                 {
                     // The current buyer-authored product ID is authoritative over OCR.
