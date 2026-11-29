@@ -315,10 +315,12 @@ namespace Bot.Knowledge
             }
             decision.Query = query;
             decision.ParseMs = parseSw.ElapsedMilliseconds;
-            if (query.ProductEvidenceConflict)
+            if (query.ProductEvidenceConflict || query.ObjectEvidenceConflict)
             {
                 decision.HasConflict = true;
-                decision.Reason = "买家问题、当前图片或已核验订单商品不一致，禁止自动采用知识答案";
+                decision.Reason = query.ObjectEvidenceConflict
+                    ? "买家使用了多个型号/规格对象的代词，但当前指代无法唯一确定，禁止跨对象采用知识答案"
+                    : "买家问题、当前图片或已核验订单商品不一致，禁止自动采用知识答案";
                 decision.TotalMs = total.ElapsedMilliseconds;
                 return decision;
             }
