@@ -326,10 +326,15 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
     update = index[index.index("private static void UpdateWorkingMemory"):
                    index.index("private static void SweepExpiredWorkingMemoryIfDue")]
     assert "FactStates = facts" in get
+    assert "memory.LastObservedAt == DateTime.MinValue" in get
+    assert "if (lastObservedAt < now.AddMinutes(-45)) return null" in get
     assert "ObservedAt >= now.AddMinutes(-45)" in get
-    assert "ExtractConversationFacts(" in update and "query.Original, query, current, eventTime" in update
+    assert "ExtractConversationFacts(" in update and "buyerAuthoredMessage, query, current, eventTime" in update
+    assert "BuildCurrentConditionEvidence(buyerAuthoredMessage)" in update
     assert "FactStateKey(x)" in update
     assert "current.LastObservedAt" in update
+    sweep = index[index.index("private static void SweepExpiredWorkingMemoryIfDue"):]
+    assert "var idle = now - lastObservedAt" in sweep
     assert "fact.ObservedAt < existing.ObservedAt" in update
     assert "fact.ObservedAt > existing.ObservedAt" in update
     assert "existing.IsConflicted || fact.IsConflicted" in update
