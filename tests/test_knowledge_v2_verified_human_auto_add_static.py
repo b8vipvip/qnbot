@@ -448,7 +448,7 @@ def test_auto_published_human_evidence_answers_strongly_similar_questions_withou
     assert "Where(x => IsEligibleProductionMatch(x, query))" in production
     assert "IsApprovedProductionMatch(match)" in eligibility
     assert "IsAutoPublishedHumanEvidenceSource(match.Record.SourceType)" in eligibility
-    assert "exactAlias || IsStrongAutoPublishedHumanEvidenceSimilarMatch(match, query)" in eligibility
+    assert "exactAlias || IsIndependentExactMatch(match.Record, query)" in eligibility
     assert "IsStrongAutoPublishedHumanEvidenceSimilarMatch(x, query)" in selection
     assert "IsAutoPublishedHumanEvidenceSource(match.Record.SourceType)" in helper
     assert "match.Score < 0.82" in helper
