@@ -363,6 +363,7 @@ namespace Bot.ChromeNs
             return ConcreteNumberRegex.Matches(source).Cast<Match>().Any(candidate =>
                 string.Equals(NormalizeNumericClaim(candidate.Value), expected, StringComparison.OrdinalIgnoreCase)
                 && NumericRelation(source, candidate) == relation
+                && NumericKindAt(source, candidate) == NumericKindAt(claim, number)
                 && NumericAssertionAffirmative(source, candidate));
         }
 
@@ -570,6 +571,18 @@ namespace Bot.ChromeNs
             return "quantity";
         }
 
+        private static string NumericKindAt(string clause, Match number)
+        {
+            var prefix = clause.Substring(0, number.Index);
+            var earlier = ConcreteNumberRegex.Matches(prefix).Cast<Match>().LastOrDefault();
+            var local = earlier == null ? prefix : prefix.Substring(earlier.Index + earlier.Length);
+            // A range endpoint inherits the first endpoint's category. Other
+            // values belong to their own local business cue.
+            if (earlier != null && Regex.IsMatch(local, @"^\s*(?:至|到|~|～|—|–|-)\s*$"))
+                return NumericKindAt(clause, earlier);
+            return NumericKind(local, number.Value);
+        }
+
         private static bool QualifiersCompatible(string claim, string evidence, string question)
         {
             // Reject transfer of a conditional number from one scenario to
@@ -612,12 +625,11 @@ namespace Bot.ChromeNs
                     // but the existing global number validator still applies.
                     if (!NumericAssertionAffirmative(clause, number))
                         return true;
-                    var kind = NumericKind(clause, number.Value);
                     Func<string, string, string, Func<string, bool>, bool> matches = (source, conditions, title, owns) => FactClauses(source).Any(candidate =>
                         owns(candidate)
                         && SameNumericClaim(candidate, clause, number)
-                        && NumericKind(candidate, number.Value) == kind
-                        && NamedObjectScopeCompatible(clause, candidate, question, title)
+                        && NamedObjectScopeCompatible(clause, candidate, question,
+                            NamedObjects(source).Count == 0 ? title : string.Empty)
                         && QualifiersCompatible(clause, candidate + "；" + conditions, question));
                     if (scope.Count > 0)
                     {
@@ -659,7 +671,8 @@ namespace Bot.ChromeNs
                             var polarity = ProductAssertionPolarities(approved).Distinct().ToList();
                             return ClauseOwnsProduct(block, approved, id)
                                 && polarity.Count == 1 && polarity[0] == directions[0]
-                                && NamedObjectScopeCompatible(clause, approved, question, block.Question)
+                                && NamedObjectScopeCompatible(clause, approved, question,
+                                    NamedObjects(block.Answer).Count == 0 ? block.Question : string.Empty)
                                 && CapabilityFeaturesMatch(features, approved, block.Question)
                                 && QualifiersCompatible(clause, approved + "；" + block.Conditions, question);
                         }))))
