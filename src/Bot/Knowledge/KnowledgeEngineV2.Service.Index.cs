@@ -468,9 +468,9 @@ namespace Bot.Knowledge
                     query.Original, query, current, eventTime);
                 foreach (var fact in newFacts)
                 {
-                    var key = KnowledgeEngineV2Semantics.FactStateKey(fact);
+                    var factKey = KnowledgeEngineV2Semantics.FactStateKey(fact);
                     var existing = current.FactStates.FirstOrDefault(x =>
-                        string.Equals(KnowledgeEngineV2Semantics.FactStateKey(x), key,
+                        string.Equals(KnowledgeEngineV2Semantics.FactStateKey(x), factKey,
                             StringComparison.OrdinalIgnoreCase));
                     if (existing == null)
                     {
