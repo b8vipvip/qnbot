@@ -424,21 +424,29 @@ namespace Bot.Knowledge
         private static void UpdateWorkingMemory(string shopKey, string seller, string buyer, KnowledgeV2Query query)
         {
             if (query == null || string.IsNullOrWhiteSpace(buyer)) return;
+            var now = DateTime.Now;
+            var eventTime = query.ObservedAt == DateTime.MinValue ? now : query.ObservedAt;
+            // Reject replayed history before creating a cache entry; otherwise an
+            // old task for a new buyer leaves behind an empty, falsely fresh record.
+            if (eventTime < now.AddMinutes(-45) || eventTime > now.AddMinutes(2))
+            {
+                query.ContextFacts = new List<KnowledgeV2ConversationFact>();
+                query.CurrentConditionEvidence = string.Empty;
+                query.ConditionEvidence = string.Empty;
+                return;
+            }
             var key = WorkingKey(shopKey, seller, buyer);
             var current = Working.GetOrAdd(key, _ => new KnowledgeV2WorkingMemory
             {
                 Seller = seller ?? string.Empty,
                 Buyer = buyer ?? string.Empty,
-                UpdatedAt = DateTime.Now
+                UpdatedAt = now
             });
             lock (current)
             {
-                var now = DateTime.Now;
-                var eventTime = query.ObservedAt == DateTime.MinValue ? now : query.ObservedAt;
-                // Ignore replayed history and out-of-order worker jobs. They must
-                // not overwrite newer state or extend its freshness window.
-                if (eventTime < now.AddMinutes(-45) || eventTime > now.AddMinutes(2)
-                    || (current.LastObservedAt != DateTime.MinValue && eventTime < current.LastObservedAt))
+                // Ignore out-of-order worker jobs. They must not overwrite newer
+                // state or extend its source-time freshness window.
+                if (current.LastObservedAt != DateTime.MinValue && eventTime < current.LastObservedAt)
                 {
                     // A late worker job must not feed its stale standalone facts
                     // into the current answer even though persistence correctly
@@ -452,7 +460,10 @@ namespace Bot.Knowledge
                 current.FactStates = current.FactStates
                     .Where(x => x != null && x.ObservedAt >= now.AddMinutes(-45))
                     .ToList();
-                if (!query.ContextDependent || current.UpdatedAt < now.AddMinutes(-45))
+                var lastObservedAt = current.LastObservedAt == DateTime.MinValue
+                    ? current.UpdatedAt : current.LastObservedAt;
+                var memoryExpired = lastObservedAt < now.AddMinutes(-45);
+                if (!query.ContextDependent || memoryExpired)
                 {
                     // A standalone/new turn starts a new semantic context, including
                     // empty fields. Explicit fact states remain individually scoped and
@@ -461,7 +472,7 @@ namespace Bot.Knowledge
                     current.Predicate = query.Predicate ?? "general";
                     current.Intent = query.Intent ?? "general";
                     current.Entities = (query.Entities ?? new List<string>()).OrderByDescending(KnowledgeEngineV2Semantics.IsProductEntity).Take(10).ToList();
-                    if (current.UpdatedAt < now.AddMinutes(-45)) current.FactStates.Clear();
+                    if (memoryExpired) current.FactStates.Clear();
                     current.ObjectReferences = (query.ObjectReferences ?? new List<string>()).ToList();
                 }
                 else
