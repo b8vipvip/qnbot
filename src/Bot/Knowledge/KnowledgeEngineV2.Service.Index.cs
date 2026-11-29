@@ -397,7 +397,8 @@ namespace Bot.Knowledge
                     .Take(32)
                     .Select(x => new KnowledgeV2ConversationFact
                     {
-                        ProductId = x.ProductId, Subject = x.Subject, Predicate = x.Predicate,
+                        ProductId = x.ProductId, ObjectId = x.ObjectId,
+                        Subject = x.Subject, Predicate = x.Predicate,
                         Value = x.Value, NumericValue = x.NumericValue, Unit = x.Unit,
                         Evidence = x.Evidence, ObservedAt = x.ObservedAt, IsConflicted = x.IsConflicted
                     }).ToList();
@@ -407,7 +408,11 @@ namespace Bot.Knowledge
                     Predicate = memory.Predicate, Intent = memory.Intent, UpdatedAt = memory.UpdatedAt,
                     LastObservedAt = memory.LastObservedAt,
                     Entities = (memory.Entities ?? new List<string>()).ToList(),
+                    ObjectReferences = (memory.ObjectReferences ?? new List<string>()).ToList(),
                     ProductEvidenceConflict = memory.ProductEvidenceConflict,
+                    ObjectEvidenceConflict = memory.ObjectEvidenceConflict,
+                    ObjectEvidenceConflict = memory.ObjectEvidenceConflict,
+                    ObjectReferences = (memory.ObjectReferences ?? new List<string>()).ToList(),
                     FactStates = facts
                 };
             }
@@ -446,10 +451,13 @@ namespace Bot.Knowledge
                     current.Intent = query.Intent ?? "general";
                     current.Entities = (query.Entities ?? new List<string>()).OrderByDescending(KnowledgeEngineV2Semantics.IsProductEntity).Take(10).ToList();
                     if (current.UpdatedAt < now.AddMinutes(-45)) current.FactStates.Clear();
+                    current.ObjectReferences = (query.ObjectReferences ?? new List<string>()).ToList();
                 }
                 else
                 {
                     if (!string.IsNullOrWhiteSpace(query.Subject)) current.Subject = query.Subject;
+                    if (!query.IsOrdinalObjectReference && query.ObjectReferences != null && query.ObjectReferences.Count > 0)
+                        current.ObjectReferences = query.ObjectReferences.ToList();
                     if (query.Predicate != "general") current.Predicate = query.Predicate;
                     if (query.Intent != "general") current.Intent = query.Intent;
                     if (!query.IsOrdinalProductReference && query.Entities != null && query.Entities.Count > 0)
@@ -505,6 +513,7 @@ namespace Bot.Knowledge
                     .Take(32)
                     .ToList();
                 current.ProductEvidenceConflict = query.ProductEvidenceConflict;
+                current.ObjectEvidenceConflict = query.ObjectEvidenceConflict;
                 current.LastObservedAt = eventTime > current.LastObservedAt ? eventTime : current.LastObservedAt;
                 current.UpdatedAt = now;
             }
