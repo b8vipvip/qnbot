@@ -666,6 +666,9 @@ Assert-Equal ($productConflictProperty.GetValue($ordinalFollow,$null)) $false 'e
 Assert-Equal (($ordinalFollow.Entities | Where-Object { $_ -like 'product:*' }).Count) 1 'ordinal maps to exactly one product'
 Assert-Equal ($ordinalFollow.Entities.Contains('product:87654321')) $true 'second ordinal maps to second product'
 Assert-Equal ($conditionEvidenceProperty.GetValue($ordinalFollow,$null).Contains('商品ID:87654321')) $true 'ordinal follow-up gets only second product facts'
+$ordinalNumeric = $parseFact.Invoke($null,@('第二个的年龄是20岁',$multiMemory))
+Assert-Equal ($ordinalReferenceProperty.GetValue($ordinalNumeric,$null)) $true 'ordinal numeric statement keeps explicit object reference'
+Assert-Equal ($conditionEvidenceProperty.GetValue($ordinalNumeric,$null).Contains('商品ID:87654321')) $true 'ordinal numeric condition is scoped to the second product'
 
 $serviceType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
 $updateMemory = $serviceType.GetMethod('UpdateWorkingMemory', $flags)
