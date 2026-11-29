@@ -627,6 +627,117 @@ namespace Bot.Knowledge
         /// The expected corpus fingerprint is checked under the same shop database
         /// lock as the insert; the returned fingerprint chains subsequent writes.
         /// </summary>
+        private static bool TryValidateAutomaticFactBundle(
+            string question, string answer, List<string> productIds,
+            List<string> questionObjects, out string reason)
+        {
+            reason = string.Empty;
+            var requestedProducts = new HashSet<string>(productIds ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            if (requestedProducts.Count > 1)
+            {
+                reason = "同一买家问题涉及多个商品ID，自动学习必须先按商品拆分，禁止保存为无商品范围的混合知识。";
+                return false;
+            }
+            var requestedObjects = new HashSet<string>(questionObjects ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            var assertions = new Dictionary<string, Tuple<int, string>>(StringComparer.OrdinalIgnoreCase);
+            var clauses = Regex.Split(answer ?? string.Empty, @"[，,。；;！？!?\r\n]+")
+                .Select(x => x.Trim()).Where(x => x.Length > 1).ToList();
+            var assertionPattern = new Regex(
+                @"(?<negative>不支持|不兼容|不适配|不能使用|不能用|不可用|未开通|未激活|未付款|未支付|未绑定|未登录|缺货|售罄|无库存|已过期|已失效|未发货|未退款)|(?<positive>支持|兼容|适配|可以使用|能用|可用|已开通|已激活|已付款|已支付|已绑定|已登录|有货|现货|已发货|有效|正常)",
+                RegexOptions.Compiled | RegexOptions.IgnoreCase);
+            foreach (var clause in clauses)
+            {
+                var clauseProducts = KnowledgeV2Semantics.ExtractEntities(clause)
+                    .Where(KnowledgeV2Semantics.IsProductEntity)
+                    .Select(x => x.Substring("product:".Length))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (clauseProducts.Any(x => !requestedProducts.Contains(x)))
+                {
+                    reason = "答案中出现了买家问题未绑定的商品ID，自动学习拒绝跨商品归属。";
+                    return false;
+                }
+                if (clauseProducts.Count > 1)
+                {
+                    reason = "单个答案分句同时声明多个商品，尚未形成可独立验证的商品事实。";
+                    return false;
+                }
+
+                var clauseObjects = KnowledgeV2Semantics.ExtractNamedObjectReferences(clause);
+                if (clauseObjects.Any(x => requestedObjects.Count > 0 && !requestedObjects.Contains(x)))
+                {
+                    reason = "答案引用了买家问题未涉及的型号/规格对象。";
+                    return false;
+                }
+                var repeatedKind = clauseObjects.Select(x => x.Split(':')[0])
+                    .GroupBy(x => x, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1);
+                if (repeatedKind)
+                {
+                    reason = "一个答案分句混合了多个同类型号/规格对象，必须先拆成独立事实。";
+                    return false;
+                }
+
+                var polarityMatches = assertionPattern.Matches(clause).Cast<Match>().ToList();
+                var polarities = polarityMatches.Select(x => x.Groups["negative"].Success ? -1 : 1)
+                    .Distinct().ToList();
+                if (polarities.Count > 1)
+                {
+                    reason = "同一答案分句同时包含相反业务结论，无法确定事实边界。";
+                    return false;
+                }
+                var isNumeric = Regex.IsMatch(clause, @"\d+(?:[.,]\d+)?\s*(?:元|块|美元|天|日|小时|分钟|秒|个月|年|月|件|个|台|张|份|套|级|次|人|GB|MB|TB|%)",
+                    RegexOptions.IgnoreCase);
+                var isAssertion = polarities.Count > 0 || isNumeric
+                    || Regex.IsMatch(clause, @"退款|退货|价格|售价|金额|发货|到账|有效期|库存|会员等级|数量");
+                if (!isAssertion) continue;
+
+                if (requestedObjects.Count > 1 && clauseObjects.Count == 0)
+                {
+                    reason = "问题涉及多个型号/规格，但答案事实没有标注具体对象，不能自动学习为共享结论。";
+                    return false;
+                }
+
+                var kind = Regex.IsMatch(clause, @"退款|退回|赔偿|补偿") ? "refund"
+                    : Regex.IsMatch(clause, @"发货|配送|物流") ? "shipping"
+                    : Regex.IsMatch(clause, @"有效期|期限|到期|过期|失效") ? "validity"
+                    : Regex.IsMatch(clause, @"价格|售价|金额|收费|费用") ? "price"
+                    : Regex.IsMatch(clause, @"不支持|支持|兼容|适配|不能使用|可用|能用") ? "capability"
+                    : Regex.IsMatch(clause, @"付款|支付") ? "payment"
+                    : Regex.IsMatch(clause, @"开通|激活|启用") ? "activation"
+                    : Regex.IsMatch(clause, @"绑定|登录") ? "account_state"
+                    : Regex.IsMatch(clause, @"库存|有货|缺货|售罄") ? "availability"
+                    : "business_fact";
+                var feature = clause;
+                feature = Regex.Replace(feature,
+                    @"(?i)(?:(?:商品|产品|宝贝)\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[:：=#]?\s*\d{8,20}",
+                    string.Empty);
+                foreach (var obj in clauseObjects)
+                    feature = feature.Replace(obj, string.Empty);
+                feature = assertionPattern.Replace(feature, string.Empty);
+                feature = Regex.Replace(feature, @"\d+(?:[.,]\d+)?", string.Empty);
+                feature = Regex.Replace(feature,
+                    @"(?:该商品|该产品|这个商品|这款|商品|产品|价格|售价|金额|费用|收费|退款|退回|发货|配送|到账|有效期|库存|均|都|全部|分别|可以|能够|目前|现在|已|未|不|的|为|是)",
+                    string.Empty);
+                feature = KnowledgeV2Semantics.Compact(feature);
+                if (feature.Length > 48) feature = feature.Substring(0, 48);
+                var scope = string.Join("|", clauseProducts.Count > 0 ? clauseProducts : requestedProducts)
+                    + "|" + string.Join("|", clauseObjects.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+                var key = scope + "|" + kind + "|" + feature;
+                var numericValues = string.Join(",", Regex.Matches(clause, @"[+\-−]?\d+(?:[.,]\d+)*")
+                    .Cast<Match>().Select(x => x.Value));
+                var polarity = polarities.Count == 0 ? 0 : polarities[0];
+                Tuple<int, string> previous;
+                if (assertions.TryGetValue(key, out previous)
+                    && (previous.Item1 != polarity && previous.Item1 != 0 && polarity != 0
+                        || !string.Equals(previous.Item2, numericValues, StringComparison.Ordinal)))
+                {
+                    reason = "同一商品/对象的答案事实存在相反极性或数值冲突，自动学习拒绝发布。";
+                    return false;
+                }
+                assertions[key] = Tuple.Create(polarity, numericValues);
+            }
+            return true;
+        }
+
         public static bool TryCreateVerifiedSessionKnowledge(
             string seller,
             string expectedShopKey,
@@ -709,6 +820,17 @@ namespace Bot.Knowledge
             if (parsed.ContextDependent || string.IsNullOrWhiteSpace(parsed.Subject))
             {
                 result = "买家问题缺少独立业务主体，不能建立无条件自动直答。";
+                return false;
+            }
+            var factProductIds = KnowledgeEngineV2Semantics.ExtractEntities(question + " " + answer)
+                .Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                .Select(x => x.Substring("product:".Length))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var factObjectRefs = parsed.ObjectReferences ?? new List<string>();
+            string factBundleRejection;
+            if (!TryValidateAutomaticFactBundle(question, answer, factProductIds, factObjectRefs, out factBundleRejection))
+            {
+                result = factBundleRejection;
                 return false;
             }
 
@@ -844,7 +966,7 @@ namespace Bot.Knowledge
                     Intent = parsed.Intent,
                     Subject = parsed.Subject,
                     Predicate = parsed.Predicate,
-                    Entities = (parsed.Entities ?? new List<string>()).Concat(normalizedKeywords)
+                    Entities = (parsed.Entities ?? new List<string>()).Concat(factObjectRefs).Concat(normalizedKeywords)
                         .Distinct(StringComparer.OrdinalIgnoreCase).Take(24).ToList(),
                     Aliases = new[] { question }.Concat(normalizedAliases)
                         .GroupBy(KnowledgeEngineV2Semantics.Compact, StringComparer.Ordinal)
@@ -854,7 +976,7 @@ namespace Bot.Knowledge
                     Conditions = new List<string>(),
                     Exclusions = new List<string>(),
                     RequiredContext = new List<string>(),
-                    ProductIds = new List<string>(),
+                    ProductIds = factProductIds,
                     RiskLevel = "normal",
                     SourceType = "ai_auto_learned_human_evidence",
                     SourceId = sourceId,
@@ -885,7 +1007,7 @@ namespace Bot.Knowledge
                     Conditions = new List<string>(),
                     Exclusions = new List<string>(),
                     RequiredContext = new List<string>(),
-                    ProductIds = new List<string>(),
+                    ProductIds = record.ProductIds.ToList(),
                     RiskLevel = record.RiskLevel,
                     SourceType = record.SourceType,
                     SourceId = record.SourceId,
