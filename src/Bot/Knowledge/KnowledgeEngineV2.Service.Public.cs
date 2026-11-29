@@ -365,6 +365,11 @@ namespace Bot.Knowledge
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 var evidenceHasProductId = actualProducts.Count > 0;
                 if (actualProducts.Count > 10)
+                {
+                    query.ProductEvidenceConflict = true;
+                    query.ProductReferenceOverflow = true;
+                }
+                else if (!buyerMessageHasProductId && actualProducts.Count > 1)
                     query.ProductEvidenceConflict = true;
                 var buyerProducts = KnowledgeEngineV2Semantics.ExtractEntities(buyerAuthoredMessage)
                     .Where(x => x.StartsWith("product:", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -380,8 +385,15 @@ namespace Bot.Knowledge
                 }
                 else if (evidenceHasProductId)
                 {
-                    // A labeled product ID in the current image supersedes a stale product
-                    // inherited from working memory; keep memory only when OCR has no product ID.
+                    // A single labeled product ID in the current image supersedes an
+                    // inherited ambiguous/stale product scope. Multiple IDs remain ambiguous.
+                    if (actualProducts.Count == 1)
+                    {
+                        query.ProductEvidenceConflict = false;
+                        query.ProductReferenceOverflow = false;
+                    }
+                    else if (actualProducts.Count > 1)
+                        query.ProductEvidenceConflict = true;
                     query.Entities = (query.Entities ?? new List<string>())
                         .Where(x => !(x ?? string.Empty).StartsWith("product:", StringComparison.OrdinalIgnoreCase))
                         .ToList();
