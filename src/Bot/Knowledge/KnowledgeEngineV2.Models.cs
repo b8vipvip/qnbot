@@ -222,6 +222,8 @@ namespace Bot.Knowledge
         internal List<string> ObjectReferences { get; set; }
         // Current buyer text plus explicitly reported, still-live buyer facts
         // from this same ShopKey/buyer conversation. Never verified commerce state.
+        // Current-turn buyer wording is separate from accepted, non-conflicted evidence.
+        internal string CurrentConditionEvidence { get; set; }
         internal string ConditionEvidence { get; set; }
         internal List<KnowledgeV2ConversationFact> ContextFacts { get; set; }
         internal DateTime ObservedAt { get; set; }
