@@ -719,6 +719,9 @@ def test_numeric_condition_and_claim_relation_guards():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     assert "TryEvaluateNumericCondition" in semantics
     assert "observed.Count != 1" in semantics
+    assert "TryEvaluateNumericFactCondition" in semantics
+    assert "fact.NumericValue" in semantics
+    assert "fact.IsConflicted || !fact.NumericValue.HasValue" in semantics
     assert "UncertainCondition" in semantics
     assert "EvaluateConditionAtom(conditionEvidence, term) == true" in semantics
     validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
