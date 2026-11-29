@@ -298,7 +298,7 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
     assert "BuildCurrentConditionEvidence" in semantics
     assert "!staleObservation" in parse
     assert "query.CurrentConditionEvidence" in semantics
-    assert "query.CurrentConditionEvidence ?? query.Original" in semantics
+    assert "query.CurrentConditionEvidence ?? BuildCurrentConditionEvidence(query.Original)" in semantics
     assert "query.CurrentConditionEvidence" in semantics[semantics.index("private static string CombinedConditionEvidence"):semantics.index("private static bool ScopeTermMatches")]
     assert "currentFacts.Select(FactStateKey)" in parse
     assert "updatedFactKeys.Contains(FactStateKey(x))" in parse
@@ -365,7 +365,7 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "ResolveBuyerMessageObservedAt(seller, buyer, shop.ShopKey, message)" in public
     assert "sourceObservedAt.HasValue" in public
     assert "query.UserOriginal = buyerAuthoredMessage" in public
-    assert "buyerAuthoredMessage" in index
+    assert "buyerAuthoredMessage" in read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
     assert "ResolveBurstObservedAt(burst)" in bridge
     assert "ReceivedAt" in bridge
