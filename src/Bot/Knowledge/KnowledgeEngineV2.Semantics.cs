@@ -622,7 +622,7 @@ namespace Bot.Knowledge
                         : (unit == "件" || unit == "个" || unit == "台" || unit == "张" || unit == "份" || unit == "套") ? "数量"
                         : string.Empty;
                 }
-                if (label.Length == 0) return null;
+                if (label.Length == 0 || (label == "数量" && unit.Length == 0)) return null;
                 if (unit.Length == 0)
                     unit = label == "年龄" ? "岁"
                         : label == "金额" ? "元"
@@ -641,33 +641,33 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(atom, @"^(?:会员|会员用户|是会员)$"))
                 return "syn:会员/会员用户";
             if (Regex.IsMatch(atom, @"^(?:未付款|未支付|没有付款|尚未付款|尚未支付|未付)$"))
-                return "!syn:付款成功/已付款/已支付/已付";
+                return "!syn:付款成功/已付款/已支付/已付/付款/支付";
             if (Regex.IsMatch(atom, @"^(?:已付款|付款成功|已支付|已付|支付成功)$"))
-                return "syn:付款成功/已付款/已支付/已付/支付成功";
-            if (Regex.IsMatch(atom, @"^(?:未开通|未激活|未启用|尚未开通|尚未激活|没有开通)$"))
-                return "!syn:已开通/已激活/已启用/开通成功/激活成功";
-            if (Regex.IsMatch(atom, @"^(?:已开通|已激活|已启用|开通成功|激活成功)$"))
-                return "syn:已开通/已激活/已启用/开通成功/激活成功";
+                return "syn:付款成功/已付款/已支付/已付/支付成功/付款/支付";
+            if (Regex.IsMatch(atom, @"^(?:未开通|未激活|未启用|尚未开通|尚未激活|没有开通|未开通会员|会员未开通)$"))
+                return "!syn:已开通/已激活/已启用/开通成功/激活成功/开通/激活/启用";
+            if (Regex.IsMatch(atom, @"^(?:(?:会员)?(?:已开通|已激活|已启用|开通成功|激活成功)(?:会员)?)$"))
+                return "syn:已开通/已激活/已启用/开通成功/激活成功/开通/激活/启用";
             if (Regex.IsMatch(atom, @"^(?:未绑定|已解绑|没有绑定|尚未绑定)$"))
-                return "!syn:已绑定/绑定成功/已关联";
+                return "!syn:已绑定/绑定成功/已关联/绑定";
             if (Regex.IsMatch(atom, @"^(?:已绑定|绑定成功|已关联)$"))
-                return "syn:已绑定/绑定成功/已关联";
+                return "syn:已绑定/绑定成功/已关联/绑定";
             if (Regex.IsMatch(atom, @"^(?:未登录|没有登录|尚未登录|已登出)$"))
-                return "!syn:已登录/登录成功/已登入";
+                return "!syn:已登录/登录成功/已登入/登录";
             if (Regex.IsMatch(atom, @"^(?:已登录|登录成功|已登入)$"))
-                return "syn:已登录/登录成功/已登入";
+                return "syn:已登录/登录成功/已登入/登录";
             if (Regex.IsMatch(atom, @"^(?:不支持|不兼容|不适配|不能使用|不能用|不可用)$"))
                 return "!syn:支持/兼容/适配/可以使用/能用/可用";
             if (Regex.IsMatch(atom, @"^(?:支持|兼容|适配|可以使用|能用|可用)$"))
                 return "syn:支持/兼容/适配/可以使用/能用/可用";
             if (Regex.IsMatch(atom, @"^(?:缺货|售罄|无库存)$"))
-                return "!syn:有货/现货/库存充足";
+                return "syn:缺货/售罄/无库存";
             if (Regex.IsMatch(atom, @"^(?:有货|现货|库存充足)$"))
                 return "syn:有货/现货/库存充足";
             if (Regex.IsMatch(atom, @"^(?:已取消|已撤销|订单关闭)$"))
-                return "syn:已取消/已撤销/订单关闭";
+                return "syn:已取消/已撤销/订单关闭/取消/撤销";
             if (Regex.IsMatch(atom, @"^(?:未取消|未撤销|订单未关闭)$"))
-                return "!syn:已取消/已撤销/订单关闭";
+                return "!syn:已取消/已撤销/订单关闭/取消/撤销";
             return atom;
         }
 
