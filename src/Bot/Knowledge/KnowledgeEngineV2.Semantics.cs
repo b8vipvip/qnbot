@@ -729,7 +729,7 @@ namespace Bot.Knowledge
 
         private static string NormalizeConversationFactSubject(string value)
         {
-            var subject = Regex.Replace(value ?? string.Empty, @"\\s+", string.Empty).Trim();
+            var subject = Regex.Replace(value ?? string.Empty, @"\s+", string.Empty).Trim();
             if (subject.Equals("会员账号", StringComparison.OrdinalIgnoreCase)) return "账号";
             if (subject.Equals("电视机", StringComparison.OrdinalIgnoreCase)) return "电视";
             if (Regex.IsMatch(subject, @"^(?:安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS)$", RegexOptions.IgnoreCase))
@@ -753,7 +753,7 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(value, @"安装|卸载")) return "installation";
             if (Regex.IsMatch(value, @"使用|运行|能用|不能用")) return "usage";
             if (Regex.IsMatch(value, @"年龄|岁")) return "age";
-            if (Regex.IsMatch(value, @"数量|件数|\\d+\\s*(?:件|个|台|张|份|套)")) return "quantity";
+            if (Regex.IsMatch(value, @"数量|件数|\d+\s*(?:件|个|台|张|份|套)")) return "quantity";
             if (Regex.IsMatch(value, @"余额|金额|积分")) return "amount";
             if (Regex.IsMatch(value, @"版本|系统|平台|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux")) return "platform";
             if (Regex.IsMatch(value, @"地区|国家|省份|城市|在.{1,8}(?:美国|中国|日本|加拿大|英国)")) return "region";
