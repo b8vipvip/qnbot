@@ -319,6 +319,10 @@ namespace Bot.ChromeNs
                 if (lowerUnit.Length > 0 && lowerUnit != unit) return "ambiguous-range:" + prefix;
                 return "range:" + NormalizeNumericClaim(range.Groups["lower"].Value + unit);
             }
+            var followingRange = Regex.Match(suffix,
+                @"^(?:至|到|~|～|—|–|-)\s*(?<upper>(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万]+)\s*(?:工作日|个月|小时|分钟|元|块|天|秒|次|台|个|件|年|月|%|折))");
+            if (followingRange.Success)
+                return "range-to:" + NormalizeNumericClaim(followingRange.Groups["upper"].Value);
             var before = BoundPrefix.Match(prefix).Groups["relation"].Value;
             var after = BoundSuffix.Match(suffix).Groups["relation"].Value;
             Func<string, string> classify = value =>
