@@ -971,7 +971,7 @@ namespace Bot.Knowledge
             if (atom.Length == 0 || atom.Length > 256) return null;
 
             var requiredProductId = string.Empty;
-            var scoped = Regex.Match(atom, @"^on:(?<id>\\d{8,20}):(?<fact>.+)$", RegexOptions.IgnoreCase);
+            var scoped = Regex.Match(atom, @"^on:(?<id>\d{8,20}):(?<fact>.+)$", RegexOptions.IgnoreCase);
             if (scoped.Success)
             {
                 requiredProductId = scoped.Groups["id"].Value;
