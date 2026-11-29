@@ -210,6 +210,9 @@ namespace Bot.Knowledge
         // Populated only from the verified order ledger, never buyer/OCR text.
         internal string VerifiedCommerceScope { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
+        // Distinguishes truncated (>10) product scope from a resolvable
+        // multi-product ambiguity. An ordinal reference may clear the latter.
+        internal bool ProductReferenceOverflow { get; set; }
         internal bool ObjectEvidenceConflict { get; set; }
         internal bool ObjectReferenceOverflow { get; set; }
         internal bool RecallBudgetAmbiguous { get; set; }
@@ -355,6 +358,7 @@ namespace Bot.Knowledge
         // delayed/out-of-order messages from overwriting a newer buyer fact.
         public DateTime LastObservedAt { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
+        internal bool ProductReferenceOverflow { get; set; }
         internal bool ObjectEvidenceConflict { get; set; }
         internal bool ObjectReferenceOverflow { get; set; }
         public List<string> ObjectReferences { get; set; }
