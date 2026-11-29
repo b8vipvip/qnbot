@@ -25,8 +25,13 @@ namespace Bot.Knowledge
             @"^(?:我|本人|用户|买家)?(?:目前|现在|当前|一直)?(?:(?<negative>不是|并非|没有|不|没|未)(?:是|有|属于|为|使用|在)?|(?:就是|属于|是|有|为|算是|使用|用的是|在))(?<term>[\p{L}\p{N}]{2,24})$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-        public static KnowledgeV2Query Parse(
-            string message, KnowledgeV2WorkingMemory memory, DateTime? observedAt = null)
+        public static KnowledgeV2Query Parse(string message, KnowledgeV2WorkingMemory memory)
+        {
+            return ParseWithObservationTime(message, memory, null);
+        }
+
+        internal static KnowledgeV2Query ParseWithObservationTime(
+            string message, KnowledgeV2WorkingMemory memory, DateTime? observedAt)
         {
             message = (message ?? string.Empty).Trim();
             var observationTime = observedAt ?? DateTime.Now;
