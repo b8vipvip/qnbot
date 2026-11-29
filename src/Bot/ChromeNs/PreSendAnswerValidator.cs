@@ -910,12 +910,17 @@ namespace Bot.ChromeNs
         private static string NormalizeDerivedConclusion(string value)
         {
             var text = (value ?? string.Empty).Trim();
+            // Product labels select evidence ownership; they are not part of
+            // the business conclusion that must match the approved answer clause.
+            text = Regex.Replace(text,
+                @"(?i)(?:(?:商品|产品|宝贝)\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[:：=#]?\s*\d{8,20}",
+                string.Empty);
             text = Regex.Replace(text,
                 @"^(?:那么|因此|所以|则|就|由此可见|这说明|这意味着|也就是说|可见|说明|意味着|代表|证明|既然如此)+",
                 string.Empty, RegexOptions.IgnoreCase).Trim();
             text = text.Replace("已经", "已").Replace("尚未", "未")
                 .Replace("就已", "已").Replace("就未", "未");
-            text = Regex.Replace(text, @"^(?:所有(?:商品|产品)?|全部(?:商品|产品)?|各个(?:商品|产品)?|都|均|各自)+", string.Empty);
+            text = Regex.Replace(text, @"^(?:(?:所有|全部|各个)(?:商品|产品)?|都|均|各自|和|与|以及|并且|及)+", string.Empty);
             text = Regex.Replace(text, @"^(?:其实|实际上|显然|肯定|一定|应该|必然)+", string.Empty);
             text = Regex.Replace(text, @"(?:了|啦|呢|哦|呀|吧|的)$", string.Empty);
             return text;
