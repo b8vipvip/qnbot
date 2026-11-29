@@ -211,6 +211,11 @@ namespace Bot.Knowledge
         internal string VerifiedCommerceScope { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
         internal bool RecallBudgetAmbiguous { get; set; }
+        // Current buyer text plus explicitly reported, still-live buyer facts
+        // from this same ShopKey/buyer conversation. Never verified commerce state.
+        internal string ConditionEvidence { get; set; }
+        internal List<KnowledgeV2ConversationFact> ContextFacts { get; set; }
+        internal DateTime ObservedAt { get; set; }
         // Set only by the bounded explicit multi-product question splitter.
         internal string IndependentProductId { get; set; }
         internal string IndependentQuestion { get; set; }
@@ -225,6 +230,7 @@ namespace Bot.Knowledge
         public KnowledgeV2Query()
         {
             Entities = new List<string>();
+            ContextFacts = new List<KnowledgeV2ConversationFact>();
         }
     }
 
@@ -313,6 +319,17 @@ namespace Bot.Knowledge
         public double MinConfidence { get; set; }
     }
 
+    internal sealed class KnowledgeV2ConversationFact
+    {
+        public string ProductId { get; set; }
+        public string Subject { get; set; }
+        public string Predicate { get; set; }
+        public bool? Value { get; set; }
+        public string Evidence { get; set; }
+        public DateTime ObservedAt { get; set; }
+        public bool IsConflicted { get; set; }
+    }
+
     internal sealed class KnowledgeV2WorkingMemory
     {
         public string Seller { get; set; }
@@ -323,10 +340,12 @@ namespace Bot.Knowledge
         public List<string> Entities { get; set; }
         public DateTime UpdatedAt { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
+        public List<KnowledgeV2ConversationFact> FactStates { get; set; }
 
         public KnowledgeV2WorkingMemory()
         {
             Entities = new List<string>();
+            FactStates = new List<KnowledgeV2ConversationFact>();
         }
     }
 }
