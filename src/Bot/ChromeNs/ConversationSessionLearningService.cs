@@ -2723,7 +2723,7 @@ namespace Bot.ChromeNs
             foreach (var buyerTurn in ordered.Where(x => x.Role == "user" && !x.Withdrawn))
             {
                 if (result.Count >= 5) break;
-                var buyerId = (buyerTurn.NativeAliases ?? new string[0])
+                var buyerId = GetTurnMessageIds(buyerTurn)
                     .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x) && buyerMessageIds.Contains(x));
                 if (string.IsNullOrWhiteSpace(buyerId)
                     || string.Equals(buyerId, sourceQuestionId, StringComparison.Ordinal)) continue;
@@ -2734,7 +2734,7 @@ namespace Bot.ChromeNs
                 foreach (var humanTurn in replyWindow.Where(x =>
                     x.Role == "assistant" && !x.Withdrawn && !IsBotTurn(x, cards)))
                 {
-                    var humanId = (humanTurn.NativeAliases ?? new string[0])
+                    var humanId = GetTurnMessageIds(humanTurn)
                         .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x) && humanMessageIds.Contains(x));
                     if (string.IsNullOrWhiteSpace(humanId)) continue;
                     Suggestion verifiedPair;
@@ -2763,7 +2763,10 @@ namespace Bot.ChromeNs
                         || !string.Equals(sourceParsed.Predicate, aliasParsed.Predicate, StringComparison.OrdinalIgnoreCase)) continue;
                     if (KnowledgeEngineV2Semantics.TextSimilarity(
                         sourceParsed.Subject, aliasParsed.Subject) < 0.82) continue;
-                    if (KnowledgeEngineV2Semantics.TextSimilarity(sourceQuestion, aliasQuestion) < 0.45) continue;
+                    // Semantic equivalence is established by the same exact parsed
+                    // intent/predicate, subject, product/entity scope and an independently
+                    // verified human answer. Surface n-gram similarity is not required:
+                    // that would systematically hide the very synonyms being discovered.
                     var aliasProducts = new HashSet<string>(
                         (aliasParsed.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity),
                         StringComparer.OrdinalIgnoreCase);
@@ -2897,9 +2900,8 @@ namespace Bot.ChromeNs
                     HintSimilarity = proposedAliasHints.Select(hint =>
                         KnowledgeEngineV2Semantics.TextSimilarity(x.Item1, hint)).DefaultIfEmpty(0).Max()
                 })
-                // AI may nominate candidate synonyms, but only a matching real buyer
-                // question with its own human answer can become a persisted alias.
-                .Where(x => proposedAliasHints.Count > 0 && x.HintSimilarity >= 0.45)
+                // AI hints only affect ordering. A verified buyer/human pair is
+                // sufficient evidence even when the model failed to nominate the alias.
                 .OrderByDescending(x => x.HintSimilarity)
                 .ToList();
             var aliasEvidenceRefs = new List<string>();
@@ -2917,7 +2919,9 @@ namespace Bot.ChromeNs
                     || HasDifferentKnowledgeNumbers(sourceQuestion, value)
                     || HasKnowledgeQualifierMismatch(sourceQuestion, value)
                     || Regex.IsMatch(value, @"(?<!\d)1[3-9]\d{9}(?!\d)|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|https?://|www\.", RegexOptions.IgnoreCase)
-                    || KnowledgeEngineV2Semantics.TextSimilarity(question, value) < 0.35
+                    // This alias is an actual buyer question with a verified human
+                    // reply, not an AI paraphrase. Do not require lexical similarity to
+                    // the canonical question or true synonyms could never enter the index.
                     || aliases.Any(x => string.Equals(
                         KnowledgeEngineV2Semantics.Compact(x),
                         KnowledgeEngineV2Semantics.Compact(value), StringComparison.Ordinal)))
