@@ -547,7 +547,7 @@ namespace Bot.ChromeNs
         }
 
         private static readonly Regex NamedObjectLabel = new Regex(
-            @"(?<key>对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务)\s*[:：=]\s*(?<value>[^:\s：=，,。；;！？!?]{1,48}?)(?=\s|[，,。；;！？!?]|价格|售价|费用|收费|不支持|支持|兼容|不兼容|数量|发货|退款|到账|有效期|$)",
+            @"(?<key>对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务)\s*[:：=]\s*(?<value>[^:\s：=，,。；;！？!?]{1,48}?)(?=\s|[，,。；;！？!?]|价格|售价|金额|费用|收费|不支持|支持|兼容|不兼容|数量|库存|发货|退款|到账|有效期|$)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private static List<Tuple<string, string>> NamedObjects(string text)
