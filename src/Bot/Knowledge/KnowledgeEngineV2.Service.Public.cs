@@ -131,15 +131,20 @@ namespace Bot.Knowledge
             }
         }
 
-        public static KnowledgeV2Decision Resolve(string seller, string buyer, string message)
+        public static KnowledgeV2Decision Resolve(
+            string seller, string buyer, string message,
+            DateTime? sourceObservedAt = null, string originalBuyerMessage = null)
         {
-            return ResolveInternal(seller, buyer, message, false, string.Empty, string.Empty, false);
+            return ResolveInternal(seller, buyer, message, false, string.Empty, string.Empty, false,
+                null, null, sourceObservedAt, originalBuyerMessage);
         }
 
         internal static KnowledgeV2Decision ResolveWithCommerceContext(
-            string seller, string buyer, string message, CommerceContextSnapshot commerce)
+            string seller, string buyer, string message, CommerceContextSnapshot commerce,
+            DateTime? sourceObservedAt = null, string originalBuyerMessage = null)
         {
-            return ResolveInternal(seller, buyer, message, false, string.Empty, string.Empty, false, commerce);
+            return ResolveInternal(seller, buyer, message, false, string.Empty, string.Empty, false,
+                commerce, null, sourceObservedAt, originalBuyerMessage);
         }
 
         // Visual/OCR evidence enriches entity recall without becoming the buyer's question.
@@ -150,9 +155,12 @@ namespace Bot.Knowledge
             string buyer,
             string message,
             string evidenceText,
-            string evidenceSubject)
+            string evidenceSubject,
+            DateTime? sourceObservedAt = null,
+            string originalBuyerMessage = null)
         {
-            return ResolveInternal(seller, buyer, message, false, evidenceText, evidenceSubject, false);
+            return ResolveInternal(seller, buyer, message, false, evidenceText, evidenceSubject, false,
+                null, null, sourceObservedAt, originalBuyerMessage);
         }
 
         // A ShopKey-scoped, operator-curated image match may complete a short visual
@@ -165,13 +173,15 @@ namespace Bot.Knowledge
             string evidenceText,
             string evidenceSubject,
             CommerceContextSnapshot commerce = null,
-            string observedEvidenceText = null)
+            string observedEvidenceText = null,
+            DateTime? sourceObservedAt = null,
+            string originalBuyerMessage = null)
         {
             var hasCuratedImageKnowledge = !string.IsNullOrWhiteSpace(evidenceText)
                 && evidenceText.IndexOf("【已命中本店人工维护的图片知识】", StringComparison.Ordinal) >= 0;
             return ResolveInternal(
                 seller, buyer, message, false, evidenceText, evidenceSubject, hasCuratedImageKnowledge, commerce,
-                observedEvidenceText ?? string.Empty);
+                observedEvidenceText ?? string.Empty, sourceObservedAt, originalBuyerMessage);
         }
 
         // Simulator-specific safety evaluation: retain every knowledge, conflict,
@@ -191,7 +201,9 @@ namespace Bot.Knowledge
             string evidenceSubject,
             bool curatedImageEvidence,
             CommerceContextSnapshot commerce = null,
-            string observedEvidenceText = null)
+            string observedEvidenceText = null,
+            DateTime? sourceObservedAt = null,
+            string originalBuyerMessage = null)
         {
             var total = Stopwatch.StartNew();
             var settings = GetSettings(seller);
@@ -203,6 +215,8 @@ namespace Bot.Knowledge
                 return decision;
             }
             message = (message ?? string.Empty).Trim();
+            var buyerAuthoredMessage = string.IsNullOrWhiteSpace(originalBuyerMessage)
+                ? message : originalBuyerMessage.Trim();
             var hasEvidence = !string.IsNullOrWhiteSpace(evidenceText);
             if (IsMediaPlaceholder(message)) message = string.Empty;
             if (message.Length == 0 && !hasEvidence)
@@ -215,8 +229,13 @@ namespace Bot.Knowledge
             var parseSw = Stopwatch.StartNew();
             var shop = ResolveShopRequired(seller);
             var memory = GetWorkingMemory(shop.ShopKey, seller, buyer);
-            var observedAt = ResolveBuyerMessageObservedAt(seller, buyer, shop.ShopKey, message);
+            var observedAt = sourceObservedAt.HasValue && sourceObservedAt.Value != DateTime.MinValue
+                ? sourceObservedAt.Value
+                : ResolveBuyerMessageObservedAt(seller, buyer, shop.ShopKey, message);
+            if (observedAt.Kind == DateTimeKind.Utc) observedAt = observedAt.ToLocalTime();
+            if (observedAt > DateTime.Now.AddMinutes(2)) observedAt = DateTime.Now;
             var query = KnowledgeEngineV2Semantics.ParseWithObservationTime(message, memory, observedAt);
+            query.UserOriginal = buyerAuthoredMessage;
             if (commerce != null && commerce.HasStructuredOrder)
                 query.VerifiedCommerceScope = CommerceContextService.BuildPolicyScopeToken(commerce);
             // Persist only buyer-authored query semantics. OCR/menu labels must never
