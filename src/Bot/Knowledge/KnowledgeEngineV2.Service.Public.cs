@@ -973,6 +973,7 @@ namespace Bot.Knowledge
                 }
             }
             var scopedBudget = 100000;
+            AddAtomicScopeConflictReviews(approved, conflicts, ref scopedBudget);
 
             // Different applicability signatures can conflict for a subset of
             // products/conditions. Surface these for scope editing, not the
@@ -1055,6 +1056,53 @@ namespace Bot.Knowledge
                 }
             }
             return conflicts;
+        }
+
+        // Index explicit product/model atomic facts across record titles and
+        // applicability signatures. Conflicts here are advisory scope reviews,
+        // never permission to disable an entire record with unrelated facts.
+        private static void AddAtomicScopeConflictReviews(List<KnowledgeV2Record> records,
+            List<KnowledgeV2Conflict> conflicts, ref int budget)
+        {
+            var index = new Dictionary<string, Dictionary<string, List<KnowledgeV2Record>>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var record in records.OrderBy(x => x.Id, StringComparer.Ordinal))
+            foreach (var atom in PreSendAnswerValidator.ComparableFactAtoms(record.Title, record.Answer, record.ProductIds, true))
+            foreach (var value in atom.Value)
+            {
+                if (budget-- <= 0)
+                {
+                    conflicts.Add(IncompleteScopeReview("atomic-index", records));
+                    return;
+                }
+                Dictionary<string, List<KnowledgeV2Record>> values;
+                if (!index.TryGetValue(atom.Key, out values))
+                    index[atom.Key] = values = new Dictionary<string, List<KnowledgeV2Record>>(StringComparer.OrdinalIgnoreCase);
+                List<KnowledgeV2Record> owners;
+                if (!values.TryGetValue(value, out owners)) values[value] = owners = new List<KnowledgeV2Record>();
+                owners.Add(record);
+            }
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in index.Where(x => x.Value.Count > 1))
+            {
+                var values = entry.Value.Values.ToList();
+                for (var i = 0; i < values.Count; i++)
+                for (var j = i + 1; j < values.Count; j++)
+                foreach (var left in values[i])
+                foreach (var right in values[j])
+                {
+                    if (budget-- <= 0 || seen.Count >= 200)
+                    {
+                        conflicts.Add(IncompleteScopeReview("atomic-conflicts", records));
+                        return;
+                    }
+                    if (left.Id == right.Id) continue;
+                    var key = "atomic-scope-review:" + string.Join("|", new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal));
+                    if (!seen.Add(key)) continue;
+                    conflicts.Add(new KnowledgeV2Conflict { FactKey = key, Subject = left.Subject,
+                        Predicate = left.Predicate, RequiresScopeReview = true,
+                        Records = new List<KnowledgeV2Record> { left, right } });
+                }
+            }
         }
 
         private static void AddScopedConflictIndex(Dictionary<Tuple<string, int>, List<int>> index,

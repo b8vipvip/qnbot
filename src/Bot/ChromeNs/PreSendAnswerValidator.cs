@@ -899,6 +899,82 @@ namespace Bot.ChromeNs
             return false;
         }
 
+        // Extract comparable atomic facts from exact human/approved answer text.
+        // Keep source clauses intact in the record; the atom index is derived,
+        // never an AI-rewritten answer or an independent source of authority.
+        internal static Dictionary<string, HashSet<string>> ComparableFactAtoms(
+            string question, string answer, IEnumerable<string> productIds, bool requireExplicitScope)
+        {
+            var result = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            var products = KnowledgeEngineV2Semantics.NormalizeProductIds(productIds);
+            var questionObjects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(question);
+            var questionScope = string.Join("|", questionObjects.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+            if (questionObjects.GroupBy(x => x.Split(':')[0]).Any(g => g.Count() > 1))
+                return result;
+            // Do not strip the antecedent from conditional or hypothetical facts.
+            foreach (var sentence in ConclusionEvidenceClauses(answer).Take(64))
+            {
+                var clauses = Regex.Split(sentence, @"并且|而且|以及|同时|且");
+                foreach (var raw in clauses)
+                {
+                    var clause = raw.Trim();
+                    if (clause.Length == 0 || Regex.IsMatch(clause, @"仅限|仅当|只有|才可以|除非|除外|但不包括|否则")) continue;
+                    var ownProducts = ExplicitProducts(clause).Select(x => x.Substring("product:".Length)).ToList();
+                    if (ownProducts.Any(id => !products.Contains(id, StringComparer.OrdinalIgnoreCase))) continue;
+                    if (ownProducts.Count == 0 && products.Count == 1) ownProducts = products.ToList();
+                    if (ownProducts.Count > 1 && !HasCollectiveScope(clause)
+                        || ownProducts.Count == 0 && products.Count > 1) continue;
+                    var objects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(clause);
+                    if (objects.GroupBy(x => x.Split(':')[0]).Any(g => g.Count() > 1)
+                        || objects.Any(x => questionObjects.Any(y => y.Split(':')[0] == x.Split(':')[0]) && !questionObjects.Contains(x)))
+                        continue;
+                    var objectScope = objects.Count == 0 ? questionScope
+                        : string.Join("|", questionObjects.Concat(objects).Distinct(StringComparer.OrdinalIgnoreCase)
+                            .OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+                    if (requireExplicitScope && ownProducts.Count == 0 && objectScope.Length == 0) continue;
+                    var owners = ownProducts.Count == 0 ? new List<string> { "" } : ownProducts;
+                    var qualifier = string.Join("|", FactQualifiers.Where(x => clause.Contains(x))
+                        .OrderBy(x => x, StringComparer.Ordinal));
+                    var clean = Regex.Replace(clause,
+                        @"(?i)(?:(?:商品|产品|宝贝)\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[:：=#]?\s*\d{8,20}", "");
+                    clean = NamedObjectLabel.Replace(clean, "").Trim();
+                    Action<string, string> add = (kind, value) =>
+                    {
+                        foreach (var owner in owners)
+                        {
+                            var key = owner + "\u001f" + objectScope + "\u001f" + qualifier + "\u001f" + kind;
+                            HashSet<string> values;
+                            if (!result.TryGetValue(key, out values))
+                                result[key] = values = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            values.Add(value);
+                        }
+                    };
+                    var directions = ProductAssertionPolarities(clean).Distinct().ToList();
+                    var features = CapabilityFeatures(clean);
+                    if (directions.Count == 1 && features.Count == 1)
+                        add("capability:" + features[0], directions[0].ToString());
+                    var state = KnowledgeEngineV2Semantics.Compact(NormalizeDerivedConclusion(clean));
+                    var stateMatch = Regex.Match(state, @"^(?<subject>会员|账号|账户|订单|服务|设备|商品|付款|支付)(?<state>已|未)(?<action>开通|激活|绑定|登录|付款|支付|取消|关闭|发货|到账|退款|完成|生效)$");
+                    if (stateMatch.Success)
+                        add("state:" + stateMatch.Groups["subject"].Value + ":" + stateMatch.Groups["action"].Value,
+                            stateMatch.Groups["state"].Value);
+                    // Exact amounts only. Different business categories, units
+                    // and bounds are not interchangeable.
+                    foreach (Match number in ConcreteNumberRegex.Matches(clean))
+                    {
+                        if (NumericRelation(clean, number) != "exact" || !NumericAssertionAffirmative(clean, number)) continue;
+                        var value = NormalizeNumericClaim(number.Value);
+                        var unit = Regex.Replace(value, @"^[+\-−]?\d+(?:\.\d+)?", "");
+                        if (unit == value) continue;
+                        var kind = NumericKindAt(clean, number);
+                        if (kind == "quantity" && !Regex.IsMatch(clean, @"数量|件数|购买数量|库存")) continue;
+                        add("numeric:" + kind + ":" + unit, value);
+                    }
+                }
+            }
+            return result;
+        }
+
         private static string OppositeStateClaim(string claim)
         {
             var value = KnowledgeEngineV2Semantics.Compact(NormalizeDerivedConclusion(claim));

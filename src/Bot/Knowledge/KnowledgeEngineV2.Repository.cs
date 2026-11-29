@@ -664,6 +664,19 @@ namespace Bot.Knowledge
                 reason = "真人答案同时覆盖多个同类型号/规格，必须按独立证据对拆分候选。";
                 return false;
             }
+            // Explicit conditional answers must not be promoted as unconditional
+            // production facts. Keep the verified source pair for scoped review.
+            if (Regex.IsMatch(answer ?? string.Empty, @"如果|假如|假设|除非|但不包括|仅限|仅当|只有|否则|有条件|视情况"))
+            {
+                reason = "真人回复包含条件或例外，必须先确定适用范围，禁止作为无条件生产知识发布。";
+                return false;
+            }
+            if (PreSendAnswerValidator.ComparableFactAtoms(question, answer, productIds, false)
+                .Any(x => x.Value.Count > 1))
+            {
+                reason = "独立事实分句在相同商品、对象和业务类别下存在矛盾，拒绝自动发布。";
+                return false;
+            }
             var assertions = new Dictionary<string, Tuple<int, string>>(StringComparer.OrdinalIgnoreCase);
             var assertionCount = 0;
             var clauses = Regex.Split(answer ?? string.Empty, @"[，,。；;！？!?\r\n]+")

@@ -455,7 +455,7 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
                          semantics.index("private static bool IsUnsafeNaturalCondition")]
     assert "ExtractProductIds(part)" in compiler
     assert "HasCollectiveConversationFactScope(part)" in compiler
-    assert '"on:" + ids[0] + ":" + atom' in compiler
+    assert '"on:" + id + ":" + inner' in compiler
     assert "NormalizeNaturalConditionAtom(clean)" in compiler
     assert "(?<!\\d)[，,；;]|[，,；;](?!\\d)" in compiler
     assert 'part == "同时"' in compiler

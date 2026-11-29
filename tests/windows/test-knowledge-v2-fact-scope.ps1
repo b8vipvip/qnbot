@@ -1254,6 +1254,16 @@ $bundleArgs = [object[]]@('商品价格和有效期','价格10元有效期30天'
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'mixed price and validity values require splitting'
 $bundleArgs = [object[]]@('型号:A和型号:B是否支持防水','都支持防水',$noObjects,$twoModels,'')
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'unlabeled collective answer cannot be auto-learned'
+$bundleArgs = [object[]]@('商品ID:12345678 价格多少','价格10元，并且价格20元',$oneProduct,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'independent price atoms detect conflicting conjunction'
+$bundleArgs = [object[]]@('商品ID:12345678 是否支持电视','如果是会员，支持电视',$oneProduct,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'conditional human reply cannot become unconditional fact'
+$atomExtractor = $validator.GetMethod('ComparableFactAtoms',$flags)
+$atomicMap = $atomExtractor.Invoke($null,@('商品ID:12345678 价格和退款','价格10元，退款5元',$oneProduct,$true))
+Assert-Equal ($atomicMap.Count) 2 'different numeric business categories become separate atoms'
+$atomicMap = $atomExtractor.Invoke($null,@('商品ID:12345678 价格','价格10元，价格20元',$oneProduct,$true))
+Assert-Equal ($atomicMap.Count) 1 'same factual scope has one atom key'
+Assert-Equal (@($atomicMap.Values)[0].Count) 2 'same factual scope records both contradictory values'
 
 
 # Categorical buyer facts (region/platform) conflict on value, not only boolean polarity.
