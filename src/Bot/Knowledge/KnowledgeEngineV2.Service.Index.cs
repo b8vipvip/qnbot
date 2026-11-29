@@ -571,7 +571,9 @@ namespace Bot.Knowledge
                         && (string.IsNullOrWhiteSpace(x.ObjectId)
                             || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
                                 && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase)))),
-                    query, requestedProductIds)
+                    query, requestedProductIds,
+                    (current.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                        .Select(x => x.Substring("product:".Length)).ToList())
                     .OrderByDescending(x => x.ObservedAt)
                     .Take(32)
                     .ToList();
