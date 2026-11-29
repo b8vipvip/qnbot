@@ -595,10 +595,9 @@ def test_auto_learning_persists_product_scope_and_rejects_mixed_fact_bundles():
     )[0]
     assert "requestedProducts.Count > 1" in validator
     assert "requestedObjectGroups.Any" in validator
+    assert "requestedOfKind.Count > 0 && !requestedOfKind.Contains(x" in validator
     assert "answerObjectRefs.GroupBy" in validator
     assert "clauseProducts.Any(x => !requestedProducts.Contains(x))" in validator
-    assert "requestedObjects.Count > 1 && clauseObjects.Count == 0" in validator
-    assert "coveredObjects" in validator
     assert "polarities.Count > 1" in validator
     assert "assertions.TryGetValue(key, out previous)" in validator
     assert "numericValues" in validator
