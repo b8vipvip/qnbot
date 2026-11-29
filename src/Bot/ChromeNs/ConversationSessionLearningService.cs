@@ -2697,6 +2697,37 @@ namespace Bot.ChromeNs
             return true;
         }
 
+        private static bool AreQuestionSemanticsEquivalent(
+            string sourceQuestion, string aliasQuestion,
+            KnowledgeV2Query sourceParsed, KnowledgeV2Query aliasParsed)
+        {
+            if (sourceParsed == null || aliasParsed == null) return false;
+            if (string.Equals(sourceParsed.Intent, aliasParsed.Intent, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(sourceParsed.Predicate, aliasParsed.Predicate, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            Func<string, bool> isCapabilityQuestion = value =>
+                !Regex.IsMatch(value ?? string.Empty,
+                    @"为什么|怎么解决|如何修复|失败|报错|异常|没反应|没到账|多少钱|价格|费用|收费|多久|时效|退款|退货|订单",
+                    RegexOptions.IgnoreCase)
+                && Regex.IsMatch(value ?? string.Empty,
+                    @"(?:能不能|能否|可不可以|可以不可以|支不支持|不支持吗|支持吗|兼容吗|不兼容吗|适配吗|能用吗|不能用吗|可用吗|能用|支持|兼容|适配|可用)(?:.{0,8})(?:吗|呢|么|？|\?|$)",
+                    RegexOptions.IgnoreCase);
+            if (!isCapabilityQuestion(sourceQuestion) || !isCapabilityQuestion(aliasQuestion))
+                return false;
+
+            var capabilityIntents = new HashSet<string>(
+                new[] { "general", "capability", "troubleshoot" },
+                StringComparer.OrdinalIgnoreCase);
+            var capabilityPredicates = new HashSet<string>(
+                new[] { "general", "device_support", "feature_support", "troubleshooting" },
+                StringComparer.OrdinalIgnoreCase);
+            return capabilityIntents.Contains(sourceParsed.Intent ?? "general")
+                && capabilityIntents.Contains(aliasParsed.Intent ?? "general")
+                && capabilityPredicates.Contains(sourceParsed.Predicate ?? "general")
+                && capabilityPredicates.Contains(aliasParsed.Predicate ?? "general");
+        }
+
         private static List<Tuple<string, string>> FindVerifiedBuyerQuestionAliases(
             string seller,
             Suggestion sourceCandidate,
@@ -2759,10 +2790,13 @@ namespace Bot.ChromeNs
                     var aliasParsed = KnowledgeEngineV2Semantics.Parse(aliasQuestion, null);
                     if (aliasParsed.ContextDependent || string.IsNullOrWhiteSpace(aliasParsed.Subject)) continue;
                     // A shared subject and identical human answer are not enough:
-                    // different predicates (e.g. price vs availability) are not synonyms.
-                    // Require the parser's full intent/predicate pair to agree.
-                    if (!string.Equals(sourceParsed.Intent, aliasParsed.Intent, StringComparison.OrdinalIgnoreCase)
-                        || !string.Equals(sourceParsed.Predicate, aliasParsed.Predicate, StringComparison.OrdinalIgnoreCase)) continue;
+                    // different business intents (e.g. price vs availability) are not synonyms.
+                    // Allow only narrowly equivalent support/capability phrasings where
+                    // the deterministic parser's labels differ because of wording such
+                    // as "不能用吗" vs "支持吗"; diagnostic, price and how-to questions
+                    // never enter this equivalence family.
+                    if (!AreQuestionSemanticsEquivalent(sourceQuestion, aliasQuestion,
+                        sourceParsed, aliasParsed)) continue;
                     if (KnowledgeEngineV2Semantics.TextSimilarity(
                         sourceParsed.Subject, aliasParsed.Subject) < 0.82) continue;
                     // Semantic equivalence is established by the same exact parsed
