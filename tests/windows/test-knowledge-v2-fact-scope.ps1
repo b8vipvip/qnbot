@@ -788,6 +788,18 @@ $ageExpression = $naturalCompiler.Invoke($null,@('年龄至少18岁'))
 Assert-Equal $ageExpression '年龄>=18岁' 'natural age threshold compiles to numeric expression'
 $peopleExpression = $naturalCompiler.Invoke($null,@('人数至少3人'))
 Assert-Equal $peopleExpression '人数>=3人' 'natural people-count threshold retains the correct subject'
+$registrationExpression = $naturalCompiler.Invoke($null,@('注册超过30天'))
+Assert-Equal $registrationExpression '注册时长>30天' 'registration duration threshold compiles'
+$membershipDurationExpression = $naturalCompiler.Invoke($null,@('会员时长不少于1年'))
+Assert-Equal $membershipDurationExpression '会员时长>=1年' 'membership duration threshold compiles'
+$registered35 = $parse.Invoke($null,@('我已经注册35天',$null))
+Assert-Equal (($registered35.ContextFacts | Where-Object { $_.Subject -eq '注册时长' }).Count) 1 'buyer registration duration is extracted as a structured fact'
+Assert-Equal ($scopeTerm.Invoke($null,@('注册超过30天',$registered35,$true))) $true 'registration duration threshold evaluates against buyer fact'
+$registered20 = $parse.Invoke($null,@('我已经注册20天',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('注册超过30天',$registered20,$true))) $false 'registration duration threshold rejects insufficient duration'
+$memberTwoYears = $parse.Invoke($null,@('我成为会员已经2年了',$null))
+Assert-Equal (($memberTwoYears.ContextFacts | Where-Object { $_.Subject -eq '会员时长' }).Count) 1 'buyer membership duration is extracted'
+Assert-Equal ($scopeTerm.Invoke($null,@('会员时长不少于1年',$memberTwoYears,$true))) $true 'membership duration threshold evaluates against buyer fact'
 $peopleQuery = $parse.Invoke($null,@('我们人数5人',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('人数至少3人',$peopleQuery,$true))) $true 'people-count threshold uses people count, not frequency'
 $combinedExpression = $naturalCompiler.Invoke($null,@('已付款且已开通会员'))
