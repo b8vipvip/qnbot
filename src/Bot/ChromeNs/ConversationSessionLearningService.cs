@@ -157,6 +157,9 @@ namespace Bot.ChromeNs
             public string SourceFingerprint;
             public int CorpusBatchIndex;
             public List<string> EvidenceMessageIds = new List<string>();
+            // Durable provenance for aliases discovered from separate verified
+            // buyer-question / human-answer pairs in this same session.
+            public List<string> AliasEvidenceRefs = new List<string>();
         }
 
         private sealed class KnowledgeCorpusAnalysisResult
@@ -1272,6 +1275,7 @@ namespace Bot.ChromeNs
                         (verified.Keywords ?? string.Empty).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries),
                         verified.EvidenceMessageIds[0],
                         verified.EvidenceMessageIds.Skip(1),
+                        verified.AliasEvidenceRefs,
                         verified.Confidence,
                         expectedCurrentFingerprint,
                         out applyMessage,
@@ -2687,13 +2691,111 @@ namespace Bot.ChromeNs
                 out evidenceCandidate, out rejection))
                 return false;
 
+            var verifiedAliases = FindVerifiedBuyerQuestionAliases(
+                seller, evidenceCandidate, sourceFingerprint, turns, cards,
+                buyerMessageIds, humanMessageIds);
             if (!ApplyAiGeneratedKnowledgeContent(
                 evidenceCandidate, generatedQuestion, generatedAnswer,
-                generatedCategory, generatedAliases, generatedKeywords, out rejection))
+                generatedCategory, generatedAliases, generatedKeywords,
+                verifiedAliases, out rejection))
                 return false;
 
             candidate = evidenceCandidate;
             return true;
+        }
+
+        private static List<Tuple<string, string>> FindVerifiedBuyerQuestionAliases(
+            string seller,
+            Suggestion sourceCandidate,
+            string sourceFingerprint,
+            List<ConversationContextTurn> turns,
+            List<BotConversationHistoryEntity> cards,
+            HashSet<string> buyerMessageIds,
+            HashSet<string> humanMessageIds)
+        {
+            var result = new List<Tuple<string, string>>();
+            if (sourceCandidate == null || turns == null || cards == null
+                || buyerMessageIds == null || humanMessageIds == null) return result;
+            var sourceQuestion = Redact(Clean(sourceCandidate.Question, 400));
+            var sourceAnswer = StripAi(Redact(Clean(sourceCandidate.Answer, 1200)));
+            var sourceParsed = KnowledgeEngineV2Semantics.Parse(sourceQuestion, null);
+            if (sourceParsed.ContextDependent || string.IsNullOrWhiteSpace(sourceParsed.Subject)) return result;
+            var sourceProducts = new HashSet<string>(
+                (sourceParsed.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity),
+                StringComparer.OrdinalIgnoreCase);
+            var ordered = turns.Where(x => x != null)
+                .OrderBy(x => x.PreciseTimeTicks > 0 ? x.PreciseTimeTicks : x.Timestamp.Ticks)
+                .ToList();
+            var sourceQuestionId = sourceCandidate.EvidenceMessageIds == null
+                ? string.Empty : sourceCandidate.EvidenceMessageIds.FirstOrDefault() ?? string.Empty;
+
+            foreach (var buyerTurn in ordered.Where(x => x.Role == "user" && !x.Withdrawn))
+            {
+                if (result.Count >= 5) break;
+                var buyerId = (buyerTurn.NativeAliases ?? new string[0])
+                    .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x) && buyerMessageIds.Contains(x));
+                if (string.IsNullOrWhiteSpace(buyerId)
+                    || string.Equals(buyerId, sourceQuestionId, StringComparison.Ordinal)) continue;
+                var buyerIndex = ordered.IndexOf(buyerTurn);
+                if (buyerIndex < 0) continue;
+                var replyWindow = ordered.Skip(buyerIndex + 1)
+                    .TakeWhile(x => x.Role != "user" || x.Withdrawn).ToList();
+                foreach (var humanTurn in replyWindow.Where(x =>
+                    x.Role == "assistant" && !x.Withdrawn && !IsBotTurn(x, cards)))
+                {
+                    var humanId = (humanTurn.NativeAliases ?? new string[0])
+                        .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x) && humanMessageIds.Contains(x));
+                    if (string.IsNullOrWhiteSpace(humanId)) continue;
+                    Suggestion verifiedPair;
+                    string ignored;
+                    if (!TryCreateVerifiedNewKnowledgeCandidate(
+                        seller, buyerId, humanId, Math.Max(0.90, Math.Min(1.0, sourceCandidate.Confidence)),
+                        "同一完整会话中独立验证的买家问法与真人回复",
+                        sourceFingerprint, turns, cards, buyerMessageIds, humanMessageIds,
+                        out verifiedPair, out ignored)) continue;
+                    if (verifiedPair == null
+                        || KnowledgeEngineV2Semantics.TextSimilarity(sourceAnswer, verifiedPair.Answer) < 0.92
+                        || !KnowledgeEngineV2Service.AnswerFactsCompatible(sourceAnswer, verifiedPair.Answer))
+                        continue;
+
+                    var aliasQuestion = Redact(Clean(verifiedPair.Question, 400));
+                    if (aliasQuestion.Length < 5
+                        || string.Equals(KnowledgeEngineV2Semantics.Compact(aliasQuestion),
+                            KnowledgeEngineV2Semantics.Compact(sourceQuestion), StringComparison.Ordinal))
+                        continue;
+                    var aliasParsed = KnowledgeEngineV2Semantics.Parse(aliasQuestion, null);
+                    if (aliasParsed.ContextDependent || string.IsNullOrWhiteSpace(aliasParsed.Subject)) continue;
+                    if (sourceParsed.Intent != "general" && aliasParsed.Intent != "general"
+                        && !string.Equals(sourceParsed.Intent, aliasParsed.Intent, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (sourceParsed.Predicate != "general" && aliasParsed.Predicate != "general"
+                        && !string.Equals(sourceParsed.Predicate, aliasParsed.Predicate, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (KnowledgeEngineV2Semantics.TextSimilarity(
+                        sourceParsed.Subject, aliasParsed.Subject) < 0.82) continue;
+                    var aliasProducts = new HashSet<string>(
+                        (aliasParsed.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity),
+                        StringComparer.OrdinalIgnoreCase);
+                    if (!sourceProducts.SetEquals(aliasProducts)) continue;
+                    var sourceEntities = new HashSet<string>(
+                        (sourceParsed.Entities ?? new List<string>()).Where(x => !KnowledgeEngineV2Semantics.IsProductEntity(x)),
+                        StringComparer.OrdinalIgnoreCase);
+                    var aliasEntities = new HashSet<string>(
+                        (aliasParsed.Entities ?? new List<string>()).Where(x => !KnowledgeEngineV2Semantics.IsProductEntity(x)),
+                        StringComparer.OrdinalIgnoreCase);
+                    if (sourceEntities.Count > 0 && aliasEntities.Count > 0
+                        && !sourceEntities.Overlaps(aliasEntities)) continue;
+
+                    var evidenceIds = (verifiedPair.EvidenceMessageIds ?? new List<string>())
+                        .Skip(1).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+                    if (evidenceIds.Count == 0) continue;
+                    var evidenceRef = "alias-evidence:"
+                        + KnowledgeEngineV2Semantics.Compact(aliasQuestion) + ":"
+                        + buyerId + ":" + string.Join(",", evidenceIds);
+                    result.Add(Tuple.Create(aliasQuestion, evidenceRef));
+                    // One verified human answer bundle per buyer question is enough.
+                    break;
+                }
+            }
+            return result;
         }
 
         private static bool ApplyAiGeneratedKnowledgeContent(
@@ -2703,6 +2805,7 @@ namespace Bot.ChromeNs
             string generatedCategory,
             IEnumerable<string> generatedAliases,
             IEnumerable<string> generatedKeywords,
+            IEnumerable<Tuple<string, string>> verifiedBuyerAliases,
             out string rejection)
         {
             rejection = string.Empty;
@@ -2789,10 +2892,19 @@ namespace Bot.ChromeNs
                 && KnowledgeEngineV2Semantics.TextSimilarity(question, sourceQuestion) >= 0.45)
                 aliases.Add(sourceQuestion);
 
-            foreach (var alias in generatedAliases ?? Enumerable.Empty<string>())
+            var proposedAliasHints = (generatedAliases ?? Enumerable.Empty<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+            var verifiedAliasItems = (verifiedBuyerAliases ?? Enumerable.Empty<Tuple<string, string>>())
+                .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Item1)
+                    && !string.IsNullOrWhiteSpace(x.Item2))
+                .OrderByDescending(x => proposedAliasHints.Select(hint =>
+                    KnowledgeEngineV2Semantics.TextSimilarity(x.Item1, hint)).DefaultIfEmpty(0).Max())
+                .ToList();
+            var aliasEvidenceRefs = new List<string>();
+            foreach (var verifiedAlias in verifiedAliasItems)
             {
-                if (aliases.Count >= 5) break;
-                var value = Redact(Clean(alias, 200));
+                if (aliases.Count >= 6) break;
+                var value = Redact(Clean(verifiedAlias.Item1, 200));
                 if (value.Length < 5 || KnowledgeEngineV2Semantics.IsContextDependent(value)
                     || KnowledgeEngineV2Semantics.IsHighRisk(value)
                     || ContainsHighRisk(value)
@@ -2801,13 +2913,13 @@ namespace Bot.ChromeNs
                     || HasDifferentKnowledgeNumbers(sourceQuestion, value)
                     || HasKnowledgeQualifierMismatch(sourceQuestion, value)
                     || Regex.IsMatch(value, @"(?<!\d)1[3-9]\d{9}(?!\d)|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|https?://|www\.", RegexOptions.IgnoreCase)
-                    || KnowledgeEngineV2Semantics.TextSimilarity(question, value) < 0.45
+                    || KnowledgeEngineV2Semantics.TextSimilarity(question, value) < 0.35
                     || aliases.Any(x => string.Equals(
                         KnowledgeEngineV2Semantics.Compact(x),
                         KnowledgeEngineV2Semantics.Compact(value), StringComparison.Ordinal)))
                     continue;
                 aliases.Add(value);
-                if (aliases.Count >= 5) break;
+                aliasEvidenceRefs.Add(verifiedAlias.Item2);
             }
 
             var sourceEntities = new HashSet<string>(
@@ -2844,6 +2956,7 @@ namespace Bot.ChromeNs
             evidenceCandidate.Answer = answer;
             evidenceCandidate.Category = category;
             evidenceCandidate.Aliases = aliases;
+            evidenceCandidate.AliasEvidenceRefs = aliasEvidenceRefs;
             evidenceCandidate.Keywords = string.Join(",", keywords);
             evidenceCandidate.Evidence = "AI自动整理的知识内容已通过真实买家问题与非Bot人工客服回复的来源校验；无法充分验证的改写自动回退至人工原文。";
             evidenceCandidate.Reason = Redact(Clean(evidenceCandidate.Reason, 500));
