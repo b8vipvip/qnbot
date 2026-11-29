@@ -720,6 +720,8 @@ def test_numeric_condition_and_claim_relation_guards():
     assert "TryEvaluateNumericCondition" in semantics
     assert "observed.Count != 1" in semantics
     assert "TryEvaluateNumericFactCondition" in semantics
+    assert "subjectFacts.Count > 0" in semantics
+    assert "originalAtom" in semantics
     assert "fact.NumericValue" in semantics
     assert "matchingFacts.Any(x => x.IsConflicted || !x.NumericValue.HasValue)" in semantics
     assert "UncertainCondition" in semantics
