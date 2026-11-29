@@ -670,11 +670,13 @@ $scopeTerm = $semantics.GetMethod('ScopeTermMatches', $flags)
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$followFact,$true))) $true 'cross-turn scoped fact satisfies required condition'
 $genericMemory = [Activator]::CreateInstance($memoryType)
 $genericMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$genericMemory.UpdatedAt = [DateTime]::Now
 $genericFactList = [Activator]::CreateInstance($factListType)
 $genericFactList.Add($genericPositive[0])
 $genericMemory.FactStates = $genericFactList
 $genericFollow = $parseFact.Invoke($null,@('这个呢',$genericMemory))
 $genericFollowFacts = $contextFactsProperty.GetValue($genericFollow,$null)
+Assert-Equal ($genericFollowFacts.Count) 1 'buyer-level identity fact remains available in context'
 Assert-Equal ([string]$factProductIdProperty.GetValue($genericFollowFacts[0],$null)) '' 'buyer-level identity fact is not rebound to a product'
 $correctedFact = $parseFact.Invoke($null,@('这个会员未开通',$factMemory))
 Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员未开通')) $true 'latest buyer correction enters condition evidence'
