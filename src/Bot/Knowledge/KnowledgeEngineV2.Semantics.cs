@@ -101,7 +101,13 @@ namespace Bot.Knowledge
                     var memoryObjects = (memory.ObjectReferences ?? new List<string>())
                         .Where(x => !string.IsNullOrWhiteSpace(x))
                         .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                    if (memoryObjects.Count == 1)
+                    if (memory.ObjectReferenceOverflow)
+                    {
+                        query.ObjectReferenceOverflow = true;
+                        query.ObjectEvidenceConflict = true;
+                        query.ObjectReferences.AddRange(memoryObjects);
+                    }
+                    else if (memoryObjects.Count == 1)
                     {
                         query.ObjectReferences.Add(memoryObjects[0]);
                         query.ResolvedObjectReference = memoryObjects[0];
@@ -135,7 +141,10 @@ namespace Bot.Knowledge
             if (query.Entities.Where(IsProductEntity).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 10)
                 query.ProductEvidenceConflict = true;
             if ((query.ObjectReferences ?? new List<string>()).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 10)
+            {
+                query.ObjectReferenceOverflow = true;
                 query.ObjectEvidenceConflict = true;
+            }
             query.ObjectReferences = (query.ObjectReferences ?? new List<string>())
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(10).ToList();
             var queryEntities = query.Entities ?? new List<string>();
