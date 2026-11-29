@@ -134,10 +134,12 @@ namespace Bot.Knowledge
             }
             if (query.Entities.Where(IsProductEntity).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 10)
                 query.ProductEvidenceConflict = true;
-            query.Entities = query.Entities
+            var queryEntities = query.Entities ?? new List<string>();
+            query.Entities = queryEntities.Where(IsProductEntity)
+                .Concat(query.ObjectReferences ?? new List<string>())
+                .Concat(queryEntities.Where(x => !IsProductEntity(x)))
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderByDescending(IsProductEntity)
                 .Take(10)
                 .ToList();
             // Hydrate scoped, non-conflicted facts only after ordinal pronouns have
