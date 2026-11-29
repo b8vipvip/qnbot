@@ -715,6 +715,24 @@ namespace Bot.Knowledge
             source = Regex.Replace(source, @"(?:才能使用|才可以使用|才可使用|方可使用|即可使用|方可|才可以|才能)$", string.Empty).Trim();
             if (source.Length < 2) return null;
 
+            // A single explicit exception has lower precedence than the entire
+            // eligibility expression. Unknown exceptions do not authorize a reply.
+            var exception = Regex.Match(source, @"^(?<base>.+?)[，,；;]\s*(?:但不包括|但排除|除非|除外条件[:：])\s*(?<deny>.+)$");
+            if (exception.Success)
+            {
+                var eligible = TryExtractNaturalConditionExpression(exception.Groups["base"].Value);
+                var deny = TryExtractNaturalConditionExpression(exception.Groups["deny"].Value);
+                return string.IsNullOrWhiteSpace(eligible) || string.IsNullOrWhiteSpace(deny)
+                    || Regex.IsMatch(exception.Groups["deny"].Value, @"除非|但不包括|但排除|除外条件")
+                    ? null : "(" + eligible + ") && !(" + deny + ")";
+            }
+            if (Regex.IsMatch(source, @"除非|但不包括|但排除|除外条件|否则")) return null;
+
+            // Parenthesized natural expressions preserve explicit grouping.
+            // Do not silently drop an unmatched bracket or guess an operator.
+            if (source.IndexOfAny(new[] { '(', ')', '（', '）' }) >= 0)
+                return CompileGroupedNaturalCondition(source);
+
             // In condition fields, explicit comma/semicolon-separated clauses
             // are conjunctive. Keep numeric thousands separators intact.
             var pieces = Regex.Split(source,
@@ -747,10 +765,13 @@ namespace Bot.Knowledge
                     string.Empty).Trim();
                 var atom = NormalizeNaturalConditionAtom(clean);
                 if (string.IsNullOrWhiteSpace(atom)) return null;
-                if (ids.Count > 1)
-                    atom = string.Join(" && ", ids.Select(id => "on:" + id + ":" + atom));
-                else if (ids.Count == 1)
-                    atom = "on:" + ids[0] + ":" + atom;
+                if (ids.Count > 0)
+                {
+                    var negative = atom.StartsWith("!", StringComparison.Ordinal);
+                    var inner = negative ? atom.Substring(1) : atom;
+                    var scopedAtoms = ids.Select(id => (negative ? "!" : "") + "on:" + id + ":" + inner);
+                    atom = ids.Count > 1 ? "(" + string.Join(" && ", scopedAtoms) + ")" : scopedAtoms.First();
+                }
 
                 if (output.Count > 0)
                 {
@@ -762,6 +783,45 @@ namespace Bot.Knowledge
             }
             if (output.Count == 0 || pendingOperator != null) return null;
             return string.Join(" ", output);
+        }
+
+        private static string CompileGroupedNaturalCondition(string source)
+        {
+            var parts = Regex.Split(source.Replace('（', '(').Replace('）', ')'),
+                @"(\(|\)|同时满足|并且|而且|以及|同时|且|或者|或|(?<!\d)[，,；;]|[，,；;](?!\d))")
+                .Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+            if (parts.Count > 48) return null;
+            var output = new List<string>();
+            var depth = 0;
+            var needOperand = true;
+            foreach (var part in parts)
+            {
+                if (part == "(")
+                {
+                    if (!needOperand || ++depth > 8) return null;
+                    output.Add("(");
+                }
+                else if (part == ")")
+                {
+                    if (needOperand || --depth < 0) return null;
+                    output.Add(")");
+                }
+                else if (Regex.IsMatch(part, @"^(?:同时满足|并且|而且|以及|同时|且|或者|或|[，,；;])$"))
+                {
+                    if (needOperand) return null;
+                    output.Add(part == "或" || part == "或者" ? "||" : "&&");
+                    needOperand = true;
+                }
+                else
+                {
+                    if (!needOperand) return null;
+                    var atom = TryExtractNaturalConditionExpression(part);
+                    if (string.IsNullOrWhiteSpace(atom)) return null;
+                    output.Add(atom);
+                    needOperand = false;
+                }
+            }
+            return depth == 0 && !needOperand ? string.Join(" ", output) : null;
         }
 
         private static bool IsUnsafeNaturalCondition(string value)
@@ -1685,7 +1745,10 @@ namespace Bot.Knowledge
             if (term.StartsWith("expr:", StringComparison.OrdinalIgnoreCase)
                 || Regex.IsMatch(term, @"&&|\|\||并且|而且|以及|或者|\s且\s|\s或\s|^(?:同时满足|必须满足|仅当|仅限于)"))
             {
-                var expression = term.StartsWith("expr:", StringComparison.OrdinalIgnoreCase) ? term.Substring(5) : term;
+                var explicitExpression = term.StartsWith("expr:", StringComparison.OrdinalIgnoreCase);
+                var expression = explicitExpression ? term.Substring(5)
+                    : Regex.IsMatch(term, @"&&|\|\|") ? term : TryExtractNaturalConditionExpression(term);
+                if (string.IsNullOrWhiteSpace(expression)) return !requireAffirmative;
                 var value = new ScopeExpressionParser(expression, query).Evaluate();
                 // Exclusion is fail-closed even when its expression is unknown.
                 return requireAffirmative ? value == true : value != false;
@@ -1711,7 +1774,7 @@ namespace Bot.Knowledge
                     .GroupBy(x => x, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1);
                 if (repeatedObjectKind && !HasCollectiveConversationFactScope(term))
                     return !requireAffirmative;
-                if (IsUnsafeNaturalCondition(term))
+                if (IsUnsafeNaturalCondition(term) || Regex.IsMatch(term, @"[()（）]|除非|但不包括|但排除|除外条件|否则"))
                     return !requireAffirmative;
             }
 

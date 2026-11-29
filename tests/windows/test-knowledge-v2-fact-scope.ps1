@@ -1089,6 +1089,14 @@ $commaBuyer = $parse.Invoke($null,@('我是新用户，购买了3件商品',$nul
 Assert-Equal ($scopeTerm.Invoke($null,@('新用户，购买数量至少3件',$commaBuyer,$true))) $true 'comma condition requires and matches both buyer facts'
 $commaBuyerMismatch = $parse.Invoke($null,@('我是老用户，购买了2件商品',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('新用户，购买数量至少3件',$commaBuyerMismatch,$true))) $false 'comma condition rejects if either conjunct is false'
+$groupedAge = $parse.Invoke($null,@('我是会员，我今年20岁，我未付款',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('（年龄至少18岁且会员）或者已付款',$groupedAge,$true))) $true 'nested natural group preserves numeric threshold and conjunction'
+Assert-Equal ($scopeTerm.Invoke($null,@('（年龄至少21岁且会员）或者已付款',$groupedAge,$true))) $false 'nested natural group rejects unmet alternatives'
+Assert-Equal ($scopeTerm.Invoke($null,@('年龄至少18岁，除非已付款',$groupedAge,$true))) $true 'explicit false exception permits qualifying rule'
+Assert-Equal ($scopeTerm.Invoke($null,@('年龄至少18岁，除非会员',$groupedAge,$true))) $false 'exception overrides eligible base condition'
+$unknownException = $parse.Invoke($null,@('我今年20岁',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('年龄至少18岁，除非会员',$unknownException,$true))) $false 'unknown exception does not authorize the rule'
+Assert-Equal ($naturalCompiler.Invoke($null,@('（年龄至少18岁且会员'))) $null 'unbalanced condition rejected'
 $unsafeExpression = $naturalCompiler.Invoke($null,@('如果付款成功就会开通'))
 Assert-Equal $unsafeExpression $null 'causal hypothetical is not compiled'
 $paidAndOpened = $parse.Invoke($null,@('我已付款，会员已开通',$null))
