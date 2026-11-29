@@ -375,6 +375,9 @@ def test_operator_delete_is_persisted_as_a_suppression_tombstone_for_future_auto
 
 def test_generated_search_aliases_must_be_real_buyer_questions_with_equivalent_human_answers():
     service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    equivalence = service.split("private static bool AreQuestionSemanticsEquivalent(", 1)[1].split(
+        "private static List<Tuple<string, string>> FindVerifiedBuyerQuestionAliases(", 1
+    )[0]
     discovery = service.split("private static List<Tuple<string, string>> FindVerifiedBuyerQuestionAliases(", 1)[1].split(
         "private static bool ApplyAiGeneratedKnowledgeContent(", 1
     )[0]
@@ -390,7 +393,8 @@ def test_generated_search_aliases_must_be_real_buyer_questions_with_equivalent_h
     assert "IsBotTurn(x, cards)" in discovery
     assert "TextSimilarity(sourceAnswer, verifiedPair.Answer) < 0.92" in discovery
     assert "KnowledgeEngineV2Service.AnswerFactsCompatible(sourceAnswer, verifiedPair.Answer)" in discovery
-    assert "sourceParsed.Intent" in discovery and "sourceParsed.Predicate" in discovery
+    assert "AreQuestionSemanticsEquivalent(sourceQuestion, aliasQuestion" in discovery
+    assert "sourceParsed.Intent" in equivalence and "sourceParsed.Predicate" in equivalence
     assert "sourceParsed.Subject, aliasParsed.Subject" in discovery
     assert "sourceProducts.SetEquals(aliasProducts)" in discovery
     assert 'var evidenceRef = "alias-evidence:"' in discovery
@@ -399,8 +403,9 @@ def test_generated_search_aliases_must_be_real_buyer_questions_with_equivalent_h
     assert ".Where(x => proposedAliasHints.Count > 0" not in generated
     assert ".OrderByDescending(x => x.HintSimilarity)" in generated
     assert "HasUnverifiedKnowledgeAnchors(sourceText, value)" not in generated
-    assert "sourceParsed.Intent, aliasParsed.Intent" in discovery
-    assert "sourceParsed.Predicate, aliasParsed.Predicate" in discovery
+    assert "capabilityIntents.Contains(sourceParsed.Intent" in equivalence
+    assert "capabilityPredicates.Contains(sourceParsed.Predicate" in equivalence
+    assert "为什么|怎么解决|如何修复" in equivalence
     assert "TextSimilarity(sourceQuestion, aliasQuestion) < 0.45" not in discovery
     assert "GetTurnMessageIds(buyerTurn)" in discovery
     assert "GetTurnMessageIds(humanTurn)" in discovery
