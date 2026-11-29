@@ -701,6 +701,18 @@ namespace Bot.Knowledge
                 }
                 var isNumeric = Regex.IsMatch(clause, @"\d+(?:[.,]\d+)?\s*(?:元|块|美元|天|日|小时|分钟|秒|个月|年|月|件|个|台|张|份|套|级|次|人|GB|MB|TB|%)",
                     RegexOptions.IgnoreCase);
+                var numericKinds = new List<string>();
+                if (Regex.IsMatch(clause, @"售价|价格|金额|收费|费用")) numericKinds.Add("price");
+                if (Regex.IsMatch(clause, @"退款|退回|赔偿|补偿")) numericKinds.Add("refund");
+                if (Regex.IsMatch(clause, @"发货|配送|物流|到账")) numericKinds.Add("shipping_or_settlement");
+                if (Regex.IsMatch(clause, @"有效期|期限|到期|过期|失效")) numericKinds.Add("validity");
+                if (Regex.IsMatch(clause, @"数量|件数|购买数量")) numericKinds.Add("quantity");
+                if (Regex.IsMatch(clause, @"时长|使用时间|耗时|持续时间")) numericKinds.Add("duration");
+                if (isNumeric && numericKinds.Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
+                {
+                    reason = "同一分句混合了不同业务类别的数值事实，必须先拆分后再自动学习。";
+                    return false;
+                }
                 if (isNumeric && Regex.IsMatch(clause, @"(?:售价|价格|金额)") && Regex.IsMatch(clause, @"(?:退款|退回|赔偿|补偿)"))
                 {
                     reason = "同一分句混合售价与退款等不同金额类型，必须先拆分事实。";
