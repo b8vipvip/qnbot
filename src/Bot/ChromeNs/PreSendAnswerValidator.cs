@@ -59,7 +59,7 @@ namespace Bot.ChromeNs
         };
 
         private static readonly Regex ConcreteNumberRegex = new Regex(
-            @"(?<![\d.,])[-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:工作日|个月|小时|分钟|元|块|天|秒|次|台|个|件|年|月|%|折)(?![\dA-Za-z])",
+            @"(?<![\d.,零〇一二两三四五六七八九十百千万])(?:[-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二三四五六七八九]+)?)\s*(?:工作日|个月|小时|分钟|元|块|天|秒|次|台|个|件|年|月|%|折)(?![\dA-Za-z])",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public static AnswerValidationResult Validate(
@@ -250,12 +250,110 @@ namespace Bot.ChromeNs
             var token = NormalizeNumericClaim(expected.Value);
             return ConcreteNumberRegex.Matches(evidence ?? string.Empty).Cast<Match>()
                 .Any(x => string.Equals(NormalizeNumericClaim(x.Value), token, StringComparison.OrdinalIgnoreCase)
-                    && KnowledgeEngineV2Semantics.HasAffirmativeTerm(evidence, x.Value));
+                    && NumericAssertionAffirmative(evidence, x));
         }
 
         private static string NormalizeNumericClaim(string value)
         {
-            return Regex.Replace(value ?? string.Empty, @"[\s,]+", string.Empty).Replace('−', '-');
+            var text = Regex.Replace(value ?? string.Empty, @"[\s,]+", string.Empty).Replace('−', '-');
+            var chinese = Regex.Match(text, @"^(?<number>[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二三四五六七八九]+)?)(?<unit>.+)$");
+            if (!chinese.Success) return text;
+            var parts = chinese.Groups["number"].Value.Split('点');
+            var digits = "零一二三四五六七八九";
+            long total = 0, section = 0, digit = 0, previousScale = 10000;
+            bool hasDigit = false;
+            foreach (var ch in parts[0])
+            {
+                var n = ch == '〇' ? 0 : ch == '两' ? 2 : digits.IndexOf(ch);
+                if (n >= 0)
+                {
+                    // Ambiguous adjacent digits (一二天) are not 12 days.
+                    if (hasDigit && digit != 0) return text;
+                    digit = n; hasDigit = true; continue;
+                }
+                var scale = ch == '十' ? 10 : ch == '百' ? 100 : ch == '千' ? 1000 : ch == '万' ? 10000 : 0;
+                if (scale == 0 || (scale != 10000 && scale >= previousScale)) return text;
+                if (scale == 10000)
+                {
+                    total += (section + (hasDigit ? digit : 0)) * scale;
+                    section = 0; previousScale = 10000;
+                }
+                else
+                {
+                    section += (hasDigit ? digit : 1) * scale;
+                    previousScale = scale;
+                }
+                digit = 0; hasDigit = false;
+            }
+            total += section + digit;
+            var normalized = total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (parts.Length == 2)
+                normalized += "." + string.Concat(parts[1].Select(ch => (ch == '〇' ? 0 : digits.IndexOf(ch)).ToString()));
+            return normalized + chinese.Groups["unit"].Value;
+        }
+
+        private static readonly Regex BoundPrefix = new Regex(
+            @"(?<relation>不超过|不高于|不多于|最多|至多|不晚于|不迟于|不低于|不少于|至少|最少|超过|高于|大于|早于|低于|小于|少于|约为|大约|约|预计|最早|最晚|起价)$",
+            RegexOptions.Compiled);
+        private static readonly Regex BoundSuffix = new Regex(
+            @"^(?<relation>以内|以下|之内|内|以上|及以上|起|左右|上下|不等)", RegexOptions.Compiled);
+        private static readonly Regex RangePrefix = new Regex(
+            @"(?<lower>\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万]+)(?<unit>工作日|个月|小时|分钟|元|块|天|秒|次|台|个|件|年|月|%|折)?(?:至|到|~|～|—|–|-)$",
+            RegexOptions.Compiled);
+
+        private static string NumericRelation(string clause, Match number)
+        {
+            var prefix = (clause ?? string.Empty).Substring(0, number.Index).TrimEnd();
+            var suffix = clause.Substring(number.Index + number.Length).TrimStart();
+            var range = RangePrefix.Match(prefix);
+            // The regex treats a hyphen adjacent to the upper value as its
+            // sign. Reattach it for range detection rather than treating the
+            // upper endpoint as an independent negative number.
+            if (!range.Success && number.Value.StartsWith("-", StringComparison.Ordinal))
+                range = RangePrefix.Match(prefix + "-");
+            if (range.Success)
+            {
+                var upper = NormalizeNumericClaim(number.Value).TrimStart('-');
+                var unit = Regex.Match(upper, @"(?:工作日|个月|小时|分钟|元|块|天|秒|次|台|个|件|年|月|%|折)$").Value;
+                var lowerUnit = range.Groups["unit"].Value;
+                if (lowerUnit.Length > 0 && lowerUnit != unit) return "ambiguous-range:" + prefix;
+                return "range:" + NormalizeNumericClaim(range.Groups["lower"].Value + unit);
+            }
+            var before = BoundPrefix.Match(prefix).Groups["relation"].Value;
+            var after = BoundSuffix.Match(suffix).Groups["relation"].Value;
+            Func<string, string> classify = value =>
+            {
+                if (Regex.IsMatch(value, @"^(不超过|不高于|不多于|最多|至多|不晚于|不迟于|最晚|以内|以下|之内|内)$")) return "max";
+                if (Regex.IsMatch(value, @"^(不低于|不少于|至少|最少|最早|以上|及以上|起|起价)$")) return "min";
+                if (Regex.IsMatch(value, @"^(超过|高于|大于)$")) return "gt";
+                if (Regex.IsMatch(value, @"^(低于|小于|少于|早于)$")) return "lt";
+                if (Regex.IsMatch(value, @"^(约为|大约|约|预计|左右|上下|不等)$")) return "approx";
+                return string.Empty;
+            };
+            var b = classify(before);
+            var a = classify(after);
+            return b.Length > 0 && a.Length > 0 && b != a ? "ambiguous"
+                : b.Length > 0 ? b : a.Length > 0 ? a : "exact";
+        }
+
+        private static bool NumericAssertionAffirmative(string text, Match number)
+        {
+            var prefix = text.Substring(0, number.Index);
+            // "不超过" is a bound, not a denial that the number occurs.
+            // Remove only the immediately attached bound; outer negation stays.
+            var normalized = BoundPrefix.Replace(prefix, string.Empty) + text.Substring(number.Index);
+            return KnowledgeEngineV2Semantics.HasAffirmativeTerm(normalized, number.Value);
+        }
+
+        private static bool SameNumericClaim(string source, string claim, Match number)
+        {
+            var expected = NormalizeNumericClaim(number.Value);
+            var relation = NumericRelation(claim, number);
+            if (relation.StartsWith("ambiguous", StringComparison.Ordinal)) return false;
+            return ConcreteNumberRegex.Matches(source).Cast<Match>().Any(candidate =>
+                string.Equals(NormalizeNumericClaim(candidate.Value), expected, StringComparison.OrdinalIgnoreCase)
+                && NumericRelation(source, candidate) == relation
+                && NumericAssertionAffirmative(source, candidate));
         }
 
         private static ConversationStateSnapshot BuildState(string seller, string buyer, string question)
@@ -433,11 +531,11 @@ namespace Bot.ChromeNs
                 {
                     // Questions/uncertainty are not new factual assertions,
                     // but the existing global number validator still applies.
-                    if (!KnowledgeEngineV2Semantics.HasAffirmativeTerm(clause, number.Value))
+                    if (!NumericAssertionAffirmative(clause, number))
                         return true;
                     var kind = NumericKind(clause, number.Value);
                     Func<string, string, bool> matches = (source, conditions) => FactClauses(source).Any(candidate =>
-                        ContainsNumericEvidence(candidate, number.Value)
+                        SameNumericClaim(candidate, clause, number)
                         && NumericKind(candidate, number.Value) == kind
                         && QualifiersCompatible(clause, candidate + " " + conditions, question));
                     if (scope.Count > 0)
