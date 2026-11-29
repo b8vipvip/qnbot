@@ -704,7 +704,8 @@ namespace Bot.Knowledge
                 var numericKinds = new List<string>();
                 if (Regex.IsMatch(clause, @"售价|价格|金额|收费|费用")) numericKinds.Add("price");
                 if (Regex.IsMatch(clause, @"退款|退回|赔偿|补偿")) numericKinds.Add("refund");
-                if (Regex.IsMatch(clause, @"发货|配送|物流|到账")) numericKinds.Add("shipping_or_settlement");
+                if (Regex.IsMatch(clause, @"发货|配送|物流")) numericKinds.Add("shipping");
+                if (Regex.IsMatch(clause, @"到账|入账")) numericKinds.Add("settlement");
                 if (Regex.IsMatch(clause, @"有效期|期限|到期|过期|失效")) numericKinds.Add("validity");
                 if (Regex.IsMatch(clause, @"数量|件数|购买数量")) numericKinds.Add("quantity");
                 if (Regex.IsMatch(clause, @"时长|使用时间|耗时|持续时间")) numericKinds.Add("duration");
