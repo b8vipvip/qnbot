@@ -500,6 +500,8 @@ def test_multi_object_pronouns_and_fact_relations_are_scoped_end_to_end():
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     assert "query.ProductEvidenceConflict || query.ObjectEvidenceConflict" in public
     assert "RestrictQueryContextFactsToCurrentScope(query)" in public
+    assert "ApplyObservedObjectScope(query, buyerAuthoredMessage, observedEvidenceText ?? evidenceText)" in public
+    assert "query.ObjectEvidenceConflict = true" in public[public.index("private static void ApplyObservedObjectScope"):public.index("private static void RestrictQueryContextFactsToCurrentScope")]
     assert public.index("RestrictQueryContextFactsToCurrentScope(query)") < public.index("decision.Query = query")
     assert "买家使用了多个型号/规格对象的代词" in public
     validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
