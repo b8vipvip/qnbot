@@ -523,6 +523,9 @@ $activationEvidence = $paymentOnly.Replace('问题：付款是否成功','问题
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','因此会员已经开通',$activationEvidence,'会员已开通'))) $false 'direct approved conclusion accepted'
 $negativeActivation = $activationEvidence.Replace('答案：会员已开通','答案：会员未开通')
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通',$negativeActivation,'会员未开通'))) $true 'opposite status polarity rejected'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员开通了',$paymentOnly,'付款成功'))) $true 'subject-first activation cannot be inferred from payment'
+$colloquialActivation = $activationEvidence.Replace('答案：会员已开通','答案：会员开通了')
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员开通了',$colloquialActivation,'会员开通了'))) $false 'direct colloquial state evidence accepted'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','目前无法确认是否已开通',$paymentOnly,'付款成功'))) $false 'clarification is not an assertion'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','如果付款成功就会开通',$paymentOnly,'付款成功'))) $true 'unsupported conditional result rejected'
 
@@ -558,6 +561,10 @@ Assert-Equal ($derivedRegex.IsMatch('设备不兼容')) $true 'noun-first compat
 Assert-Equal ($derivedRegex.IsMatch('如果付款成功就会开通会员')) $true 'conditional future outcome detected'
 Assert-Equal ($derivedRegex.IsMatch('可能已经绑定账号')) $true 'hedged state inference detected'
 Assert-Equal ($standaloneStateRegex.IsMatch('不支持')) $true 'standalone compatibility assertion detected'
+Assert-Equal ($standaloneStateRegex.IsMatch('会员开通了')) $true 'subject-first implicit activation assertion detected'
+Assert-Equal ($standaloneStateRegex.IsMatch('会员开通教程')) $false 'procedure title is not treated as a current state assertion'
+Assert-Equal ($standaloneStateRegex.IsMatch('账号绑定成功')) $true 'subject-first binding success assertion detected'
+Assert-Equal ($standaloneStateRegex.IsMatch('订单关闭了')) $true 'subject-first order closure assertion detected'
 
 
 # Cross-turn facts are buyer-authored, scoped, conflict-aware and expire independently.
