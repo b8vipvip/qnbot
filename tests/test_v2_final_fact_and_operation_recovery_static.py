@@ -398,7 +398,7 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "var priorProductIds = (current.Entities" in index
     assert "sameSingleProductScope" in index
     assert "QuarantineUnscopedProductFactsForScopeChange(" in index
-    assert "requested.Count == 0 || sameSingleProductScope" in index
+    assert "(prior.Count == 0 && requested.Count == 0) || sameSingleProductScope" in index
     assert "fact.IsConflicted = true" in index
     assert "IsProductScopedConversationFact(x.Subject, x.Predicate)" in index
     assert "fact.IsConflicted = true" in index
