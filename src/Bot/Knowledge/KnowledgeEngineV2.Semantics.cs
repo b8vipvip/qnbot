@@ -855,7 +855,9 @@ namespace Bot.Knowledge
                 var owned = CurrentConditionClauses(text).Where(clause =>
                 {
                     var ids = ExtractProductIds(clause);
-                    return ids.Count == 1 && ids[0] == product;
+                    return (ids.Count == 1 && ids[0] == product)
+                        || (ids.Contains(product, StringComparer.OrdinalIgnoreCase)
+                            && HasCollectiveConversationFactScope(clause));
                 });
                 var scopedText = string.Join("；", owned);
                 if (scopedText.Length == 0) return null;
