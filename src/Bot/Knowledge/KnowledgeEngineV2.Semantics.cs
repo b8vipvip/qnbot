@@ -960,8 +960,82 @@ namespace Bot.Knowledge
                         : string.Equals(atom, query.VerifiedCommerceScope, StringComparison.OrdinalIgnoreCase);
                 if (Regex.IsMatch(atom, @"^(?:intent|predicate|subject|entity|product)[:=]", RegexOptions.IgnoreCase))
                     return ScopeTermMatches(atom, query, true) ? (bool?)true : null;
-                return EvaluateConditionAtom(CombinedConditionEvidence(query), atom);
+                return EvaluateConditionAtom(query, atom);
             }
+        }
+
+        private static bool? EvaluateConditionAtom(KnowledgeV2Query query, string atom)
+        {
+            if (query == null) return null;
+            atom = (atom ?? string.Empty).Trim();
+            if (atom.Length == 0 || atom.Length > 256) return null;
+
+            var requiredProductId = string.Empty;
+            var scoped = Regex.Match(atom, @"^on:(?<id>\\d{8,20}):(?<fact>.+)$", RegexOptions.IgnoreCase);
+            if (scoped.Success)
+            {
+                requiredProductId = scoped.Groups["id"].Value;
+                atom = scoped.Groups["fact"].Value.Trim();
+                if (atom.StartsWith("on:", StringComparison.OrdinalIgnoreCase)
+                    || atom.StartsWith("expr:", StringComparison.OrdinalIgnoreCase)) return null;
+            }
+
+            bool? numericResult;
+            if (TryEvaluateNumericFactCondition(query, atom, requiredProductId, out numericResult))
+                return numericResult;
+
+            return EvaluateConditionAtom(CombinedConditionEvidence(query), atom);
+        }
+
+        private static bool TryEvaluateNumericFactCondition(
+            KnowledgeV2Query query, string atom, string requiredProductId, out bool? result)
+        {
+            result = null;
+            var condition = NumericCondition.Match(atom ?? string.Empty);
+            if (!condition.Success) return false;
+
+            decimal target;
+            if (!decimal.TryParse(condition.Groups["value"].Value, NumberStyles.Number,
+                CultureInfo.InvariantCulture, out target)) return true;
+
+            var label = NormalizeConversationFactSubject(condition.Groups["label"].Value);
+            var unit = condition.Groups["unit"].Value;
+            var requestedProducts = (query.Entities ?? new List<string>())
+                .Where(IsProductEntity)
+                .Select(x => x.Substring("product:".Length))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var matchingFacts = (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>())
+                .Where(fact => fact != null
+                    && string.Equals(NormalizeConversationFactSubject(fact.Subject), label,
+                        StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(fact.Unit ?? string.Empty, unit, StringComparison.OrdinalIgnoreCase)
+                    && (string.IsNullOrWhiteSpace(requiredProductId)
+                        ? (string.IsNullOrWhiteSpace(fact.ProductId)
+                            || (!query.ProductEvidenceConflict && requestedProducts.Count == 1
+                                && string.Equals(fact.ProductId, requestedProducts[0], StringComparison.OrdinalIgnoreCase)))
+                        : string.Equals(fact.ProductId, requiredProductId, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+
+            if (matchingFacts.Count == 0) return false;
+            if (matchingFacts.Any(x => x.IsConflicted || !x.NumericValue.HasValue))
+                return true;
+
+            var observed = matchingFacts.Select(x => x.NumericValue.Value).Distinct().ToList();
+            if (observed.Count != 1) return true;
+
+            var actual = observed[0];
+            switch (condition.Groups["op"].Value)
+            {
+                case ">=": case "≥": case "不少于": case "不低于": case "至少": result = actual >= target; break;
+                case "<=": case "≤": case "不超过": case "至多": case "最多": result = actual <= target; break;
+                case ">": case "大于": result = actual > target; break;
+                case "<": case "小于": result = actual < target; break;
+                case "!=": result = actual != target; break;
+                default: result = actual == target; break;
+            }
+            return true;
         }
 
         // Record-local synonyms are explicit configuration, not inferred from
