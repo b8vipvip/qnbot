@@ -482,6 +482,7 @@ namespace Bot.Knowledge
                     // timestamped message resolves it; never pick whichever job won.
                     var conflict = existing.IsConflicted || fact.IsConflicted
                         || existing.Value != fact.Value
+                        || (existing.NumericValue.HasValue != fact.NumericValue.HasValue)
                         || (existing.NumericValue.HasValue && fact.NumericValue.HasValue
                             && existing.NumericValue.Value != fact.NumericValue.Value);
                     if (conflict)
@@ -493,7 +494,7 @@ namespace Bot.Knowledge
                             .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal));
                     }
                     else if (!string.IsNullOrWhiteSpace(fact.Evidence)
-                        && !(existing.Evidence ?? string.Empty).Contains(fact.Evidence, StringComparison.Ordinal))
+                        && (existing.Evidence ?? string.Empty).IndexOf(fact.Evidence, StringComparison.Ordinal) < 0)
                     {
                         existing.Evidence = string.Join("；", new[] { existing.Evidence, fact.Evidence }
                             .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal));
