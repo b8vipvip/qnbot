@@ -238,6 +238,9 @@ def test_generated_causal_and_status_conclusions_need_direct_scoped_evidence():
                    val.index("public static string BuildEvidenceText")]
     assert "HasUnverifiedDerivedConclusions(" in validate
     assert "DerivedStateClaim" in val
+    assert "StandaloneBusinessStateClaim" in val
+    assert "会员开通" in val
+    assert "(?=$|[，,。；;！？!?\\s])" in val
     assert "InferenceConnector" in val
     assert "ExtractConclusionClauses" in val
     assert "HasDirectConclusionEvidence" in val
