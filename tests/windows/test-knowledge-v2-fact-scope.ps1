@@ -84,6 +84,9 @@ Assert-Equal ($firstAfterAmbiguity.Entities.Contains('product:12345678')) $true 
 Assert-Equal ($firstAfterAmbiguity.Entities.Contains('product:87654321')) $false 'later ordinal excludes other product'
 $firstAlias = $parse.Invoke($null,@('前一个呢',$memory))
 Assert-Equal ($conflictProperty.GetValue($firstAlias,$null)) $false 'front ordinal resolves two-product ambiguity'
+$frontProductQuestion = $parse.Invoke($null,@('前一个支持手机吗',$memory))
+Assert-Equal ($ordinalReferenceProperty.GetValue($frontProductQuestion,$null)) $true 'long front ordinal question is context-dependent'
+Assert-Equal ($frontProductQuestion.Entities.Contains('product:12345678')) $true 'long front ordinal resolves first product'
 $lastAlias = $parse.Invoke($null,@('后一个呢',$memory))
 Assert-Equal ($conflictProperty.GetValue($lastAlias,$null)) $false 'back ordinal resolves two-product ambiguity'
 $productOverflow.SetValue($memory,$true,$null)
@@ -847,6 +850,9 @@ $ambiguousObject = $parse.Invoke($null,@('它呢',$objectMemory))
 Assert-Equal ($objectConflictProperty.GetValue($ambiguousObject,$null)) $true 'ambiguous it across two models fails closed'
 $firstObject = $parse.Invoke($null,@('前者呢',$objectMemory))
 Assert-Equal ($objectConflictProperty.GetValue($firstObject,$null)) $false 'explicit first object resolves ambiguity'
+$frontObjectQuestion = $parse.Invoke($null,@('前一个支持防水吗',$objectMemory))
+Assert-Equal ($ordinalObjectProperty.GetValue($frontObjectQuestion,$null)) $true 'long front ordinal object question is context-dependent'
+Assert-Equal ($frontObjectQuestion.ObjectReferences.Contains('型号:a')) $true 'long front ordinal resolves first model'
 Assert-Equal ($ordinalObjectProperty.GetValue($firstObject,$null)) $true 'first object resolution is marked ordinal'
 Assert-Equal ($resolvedObjectProperty.GetValue($firstObject,$null)) '型号:a' 'first object reference resolved'
 $secondObject = $parse.Invoke($null,@('第二个多少钱',$objectMemory))
