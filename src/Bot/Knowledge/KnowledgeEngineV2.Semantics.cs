@@ -1411,6 +1411,16 @@ namespace Bot.Knowledge
                 .Take(max).Select(x => x.Length + ":" + x));
         }
 
+        private static List<string> ExtractNamedObjectReferences(string text)
+        {
+            return NamedObjectReference.Matches(text ?? string.Empty).Cast<Match>()
+                .Select(x => x.Groups["key"].Value.Trim() + ":"
+                    + x.Groups["value"].Value.Trim().ToLowerInvariant())
+                .Where(x => x.Length > 2 && x.Length <= 64)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
         private static List<string> ExtractProductIds(string text)
         {
             text = text ?? string.Empty;
