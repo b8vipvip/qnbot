@@ -30,6 +30,7 @@ Assert-Equal ($scope.Invoke($null, @('版本1.50', '版本1.5'))) $false 'numeri
 
 $recordType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
 $queryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Query', $true)
+$currentConditionEvidenceProperty = $queryType.GetProperty('CurrentConditionEvidence', $flags)
 $record = [Activator]::CreateInstance($recordType)
 $query = [Activator]::CreateInstance($queryType, $true)
 $query.Original = '商品ID:12345678 商品ID:87654321'
@@ -662,7 +663,7 @@ $parseFact = $semantics.GetMethod('Parse', $flags)
 $followFact = $parseFact.Invoke($null,@('这个会员呢',$factMemory))
 Assert-Equal ($followFact.Entities.Contains('product:12345678')) $true 'single-product pronoun preserves product scope'
 Assert-Equal ($contextFactsProperty.GetValue($followFact,$null).Count) 1 'live fact copied into follow-up query'
-Assert-Equal ($followFact.CurrentConditionEvidence) '' 'follow-up question particle is not current fact evidence'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($followFact,$null)) '' 'follow-up question particle is not current fact evidence'
 Assert-Equal ($conditionEvidenceProperty.GetValue($followFact,$null).Contains('商品ID:12345678')) $true 'fact evidence keeps exact product scope'
 $scopeTerm = $semantics.GetMethod('ScopeTermMatches', $flags)
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$followFact,$true))) $true 'cross-turn scoped fact satisfies required condition'
@@ -675,14 +676,14 @@ $rewrittenOnly.UserOriginal = '有会员吗'
 $updateMemory.Invoke($null,@($eventShop,$eventSeller,'rewritten-only-buyer',$rewrittenOnly)) | Out-Null
 $rewrittenOnlyMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,'rewritten-only-buyer'))
 Assert-Equal ($rewrittenOnlyMemory.FactStates.Count) 0 'contextual rewrite cannot create a buyer fact absent from the original message'
-Assert-Equal ($rewrittenOnly.CurrentConditionEvidence) '' 'condition evidence is sourced from the original buyer message'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($rewrittenOnly,$null)) '' 'condition evidence is sourced from the original buyer message'
 $tooOldEvent = $parseObserved.Invoke($null,@('我已开通会员',$null,$eventNow.AddHours(-1)))
 $updateMemory.Invoke($null,@($eventShop,$eventSeller,'too-old-buyer',$tooOldEvent)) | Out-Null
 $tooOldMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,'too-old-buyer'))
 Assert-Equal ($null -eq $tooOldMemory) $true 'too-old event cannot create a falsely fresh working-memory entry'
-Assert-Equal ($tooOldEvent.CurrentConditionEvidence) '' 'too-old event contributes no current condition evidence'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($tooOldEvent,$null)) '' 'too-old event contributes no current condition evidence'
 $questionOnlyMembership = $parseFact.Invoke($null,@('有会员吗',$null))
-Assert-Equal ($questionOnlyMembership.CurrentConditionEvidence) '' 'membership question is not affirmative condition evidence'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($questionOnlyMembership,$null)) '' 'membership question is not affirmative condition evidence'
 Assert-Equal ($scopeTerm.Invoke($null,@('会员',$questionOnlyMembership,$true))) $false 'question cannot satisfy a positive membership condition'
 $currentAge = $parseFact.Invoke($null,@('我今年20岁',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('年龄>=18岁',$currentAge,$true))) $true 'current natural numeric fact normalized before condition evaluation'
@@ -792,7 +793,7 @@ Assert-Equal ($eventMemory.FactStates[0].Value) $true 'out-of-order old negative
 Assert-Equal ($eventMemory.LastObservedAt) $eventNow 'last observed event time remains monotonic'
 Assert-Equal ($stale.ContextFacts.Count) 0 'late stale event cannot leak its fact into the current answer context'
 Assert-Equal ($stale.ConditionEvidence) '' 'late stale event clears current condition evidence'
-Assert-Equal ($stale.CurrentConditionEvidence) '' 'late stale event cannot use raw buyer text as condition evidence'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($stale,$null)) '' 'late stale event cannot use raw buyer text as condition evidence'
 $combinedConditionEvidence = $semantics.GetMethod('CombinedConditionEvidence', $flags)
 Assert-Equal ($combinedConditionEvidence.Invoke($null,@($stale)).Contains('会员未开通')) $false 'stale raw message is excluded from combined condition evidence'
 
@@ -805,7 +806,7 @@ Assert-Equal ($equalTimeNegative.ContextFacts.Count) 1 'same-time event refreshe
 Assert-Equal ($equalTimeNegative.ContextFacts[0].IsConflicted) $true 'same-time query snapshot carries persisted conflict'
 Assert-Equal ($equalTimeNegative.ContextFacts[0].Value) $null 'same-time query snapshot has no selected polarity'
 Assert-Equal ($equalTimeNegative.ConditionEvidence) '' 'conflicted fact is excluded from answer condition evidence'
-Assert-Equal ($equalTimeNegative.CurrentConditionEvidence) '' 'same-time conflict disables current raw fact wording'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($equalTimeNegative,$null)) '' 'same-time conflict disables current raw fact wording'
 Assert-Equal ($combinedConditionEvidence.Invoke($null,@($equalTimeNegative)).Contains('会员未开通')) $false 'same-time raw message cannot bypass the conflict gate'
 
 $laterNegative = $parseObserved.Invoke($null,@('我未开通会员',$eventMemory,$eventNow.AddSeconds(1)))
@@ -816,7 +817,7 @@ Assert-Equal ($eventMemory.FactStates[0].Value) $false 'later negative state sup
 Assert-Equal ($eventMemory.LastObservedAt) $eventNow.AddSeconds(1) 'latest source event time persisted'
 Assert-Equal ($laterNegative.ContextFacts[0].IsConflicted) $false 'later query snapshot observes resolved fact state'
 Assert-Equal ($laterNegative.ContextFacts[0].Value) $false 'later query snapshot uses the explicit correction'
-Assert-Equal ($laterNegative.CurrentConditionEvidence.Contains('我未开通会员')) $true 'later explicit correction restores current condition evidence'
+Assert-Equal (($currentConditionEvidenceProperty.GetValue($laterNegative,$null)).Contains('我未开通会员')) $true 'later explicit correction restores current condition evidence'
 Assert-Equal ($combinedConditionEvidence.Invoke($null,@($laterNegative)).Contains('我未开通会员')) $true 'later correction is visible to condition evaluation'
 
 $expiredEvent = $parseObserved.Invoke($null,@('我已开通会员',$null,[DateTime]::Now.AddMinutes(-46)))
