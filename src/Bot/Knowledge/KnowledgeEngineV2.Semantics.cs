@@ -746,33 +746,35 @@ namespace Bot.Knowledge
                     continue;
                 }
 
-                var genericFact = GenericSelfFact.Match(clause);
-                if (genericFact.Success)
-                {
-                    var genericTerm = Compact(genericFact.Groups["term"].Value);
-                    if (genericTerm.Length >= 2)
-                    {
-                        var genericScopes = productIds.Count == 0
-                            ? new List<string> { string.Empty }
-                            : productIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                        foreach (var productId in genericScopes)
-                            extracted.Add(new KnowledgeV2ConversationFact
-                            {
-                                ProductId = productId,
-                                Subject = "自述:" + genericTerm,
-                                Predicate = "identity",
-                                Value = !genericFact.Groups["negative"].Success,
-                                Evidence = clause,
-                                ObservedAt = observedAt
-                            });
-                    }
-                    continue;
-                }
-
                 var subjectMatches = ConversationFactSubject.Matches(clause).Cast<Match>()
                     .Where(x => !(string.Equals(x.Value, "商品", StringComparison.OrdinalIgnoreCase)
                         && Regex.IsMatch(clause.Substring(x.Index + x.Length), @"^(?:ID|编号|编码)", RegexOptions.IgnoreCase)))
                     .OrderBy(x => x.Index).ThenByDescending(x => x.Length).ToList();
+                if (subjectMatches.Count == 0)
+                {
+                    var genericFact = GenericSelfFact.Match(clause);
+                    if (genericFact.Success)
+                    {
+                        var genericTerm = Compact(genericFact.Groups["term"].Value);
+                        if (genericTerm.Length >= 2)
+                        {
+                            var genericScopes = productIds.Count == 0
+                                ? new List<string> { string.Empty }
+                                : productIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                            foreach (var productId in genericScopes)
+                                extracted.Add(new KnowledgeV2ConversationFact
+                                {
+                                    ProductId = productId,
+                                    Subject = "自述:" + genericTerm,
+                                    Predicate = "identity",
+                                    Value = !genericFact.Groups["negative"].Success,
+                                    Evidence = clause,
+                                    ObservedAt = observedAt
+                                });
+                        }
+                        continue;
+                    }
+                }
                 string subject = subjectMatches.Count > 0
                     ? NormalizeConversationFactSubject(subjectMatches[0].Value)
                     : string.Empty;
