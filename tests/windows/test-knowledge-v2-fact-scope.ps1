@@ -432,4 +432,48 @@ Assert-Equal (@($denseResult | Where-Object {-not $_.RequiresScopeReview}).Count
 Write-Host ("Knowledge V2 dense governance benchmark: records=10000; complete_dense_ms={0:N1}; scoped_dense_ms={1:N1}; budget_dense_ms={2:N1}" -f $denseMs,$scopedMs,$budgetMs)
 Assert-Equal ($denseMs -lt 10000 -and $scopedMs -lt 10000 -and $budgetMs -lt 30000) $true 'dense time budget'
 
+
+# Explicit record-local synonyms and nested subject-bound conditions.
+$record = [Activator]::CreateInstance($recordType)
+$record.RequiredContext = [System.Collections.Generic.List[string]]@('expr: (syn:激活/启用 && 数量>=3件) 或者 syn:已注册/已登记')
+Test-Applicable '已启用，数量3件' $true 'explicit configured synonym and count'
+Test-Applicable '已启用，数量2件' $false 'missing conjunct'
+Test-Applicable '已经登记' $false 'unconfigured paraphrase is not inferred'
+Test-Applicable '已登记' $true 'alternative configured branch'
+$record.RequiredContext = [System.Collections.Generic.List[string]]@('syn:激活/启用')
+Test-Applicable '未激活，已启用' $false 'contradictory synonyms fail closed'
+Test-Applicable '已激活，未激活，已启用' $false 'conflict within one synonym cannot be hidden by another'
+Test-Applicable '如果购买了就激活' $false 'hypothetical is not activation'
+Test-Applicable '因为付款成功，所以已激活' $false 'causal inference is not activation evidence'
+$record.RequiredContext = [System.Collections.Generic.List[string]]@('expr: on:12345678:syn:激活/启用 && on:87654321:数量>=3件')
+Test-Applicable '商品ID:12345678 已启用，商品ID:87654321 数量3件' $true 'separate product facts'
+Test-Applicable '商品ID:87654321 已启用，商品ID:12345678 数量3件' $false 'cross-product premise transfer'
+Test-Applicable '商品ID:12345678 已启用，数量3件' $false 'unlabelled quantity cannot satisfy other product'
+
+# Explicit decomposition never invents the scope of an unlabeled clause.
+$split = $service.GetMethod('SplitIndependentProductQuestions',$flags)
+$parsed = $parse.Invoke($null,[object[]]@('商品ID:12345678 是否支持防水，商品ID:87654321 是否支持耐热',$null))
+$parts = $split.Invoke($null,[object[]]@($parsed))
+Assert-Equal ($parts.Count) 2 'two independently labelled questions'
+$independent = $queryType.GetProperty('IndependentProductId',[Reflection.BindingFlags]'Instance,NonPublic')
+Assert-Equal ($independent.GetValue($parts[0],$null)) 'product:12345678' 'first product ownership'
+$parsed = $parse.Invoke($null,[object[]]@('商品ID:12345678和商品ID:87654321 是否支持防水',$null))
+Assert-Equal (($split.Invoke($null,[object[]]@($parsed))).Count) 0 'joint ambiguous query not decomposed'
+
+$multiQuestion = '商品ID:12345678 是否支持防水，商品ID:87654321 是否支持耐热'
+$multiFact = @('V2知识1：','问题：分别支持哪些功能','答案：商品ID:12345678 支持防水，商品ID:87654321 支持耐热','商品ID：12345678；87654321','') -join [char]10
+Assert-Equal ($unverified.Invoke($null,@($multiQuestion,'商品ID:12345678 支持防水，商品ID:87654321 支持耐热',$multiFact))) $false 'per-clause feature and product evidence'
+Assert-Equal ($unverified.Invoke($null,@($multiQuestion,'商品ID:87654321 支持防水',$multiFact))) $true 'feature cannot move to another product'
+Assert-Equal ($unverified.Invoke($null,@($multiQuestion,'商品ID:12345678 支持耐热',$multiFact))) $true 'unlisted feature rejected'
+$multiPrice = @('V2知识1：','问题：价格多少','答案：商品ID:12345678 价格10元，商品ID:87654321 价格20元','商品ID：12345678；87654321','') -join [char]10
+$multiPriceQuestion = '商品ID:12345678 多少钱，商品ID:87654321 多少钱'
+Assert-Equal ($scopedNumbers.Invoke($null,@($multiPriceQuestion,'商品ID:12345678 价格10元，商品ID:87654321 价格20元',$multiPrice,''))) $false 'independent product amounts'
+Assert-Equal ($scopedNumbers.Invoke($null,@($multiPriceQuestion,'商品ID:87654321 价格10元',$multiPrice,''))) $true 'cross-product amount blocked'
+$objectPrice = @('V2知识1：','问题：不同规格价格','答案：规格:A 价格10元，规格:B 价格20元','商品ID：12345678','') -join [char]10
+Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 规格:A 多少钱','规格:A 价格10元',$objectPrice,''))) $false 'exact model value'
+Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 规格:B 多少钱','规格:B 价格10元',$objectPrice,''))) $true 'cross-specification amount'
+$twoKinds = @('V2知识1：','问题：售价和退款金额','答案：价格10元退款5元','商品ID：12345678','') -join [char]10
+Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 售价和退款金额','价格10元退款5元',$twoKinds,''))) $false 'separate local money categories'
+Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 售价和退款金额','价格5元退款10元',$twoKinds,''))) $true 'swapped local monetary categories'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
