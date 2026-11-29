@@ -231,7 +231,7 @@ namespace Bot.Knowledge
                     && (string.IsNullOrWhiteSpace(x.ObjectId)
                         || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
                             && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase)))),
-                query, requestedProductIds)
+                query, requestedProductIds, memoryProducts)
                 .OrderByDescending(x => x.ObservedAt)
                 .Take(32)
                 .ToList();
@@ -1018,11 +1018,13 @@ namespace Bot.Knowledge
             var matchingFacts = subjectFacts.Where(fact =>
                 string.IsNullOrWhiteSpace(requiredProductId)
                     ? (string.IsNullOrWhiteSpace(fact.ProductId)
-                        || (!query.ProductEvidenceConflict && requestedProducts.Count == 1
+                        ? (requestedProducts.Count == 0
+                            || !IsProductScopedConversationFact(fact.Subject, fact.Predicate))
+                        : (!query.ProductEvidenceConflict && requestedProducts.Count == 1
                             && string.Equals(fact.ProductId, requestedProducts[0], StringComparison.OrdinalIgnoreCase)))
                     : (string.IsNullOrWhiteSpace(fact.ProductId)
-                    ? !IsProductScopedConversationFact(fact.Subject, fact.Predicate)
-                    : string.Equals(fact.ProductId, requiredProductId, StringComparison.OrdinalIgnoreCase)))
+                        ? !IsProductScopedConversationFact(fact.Subject, fact.Predicate)
+                        : string.Equals(fact.ProductId, requiredProductId, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
 
             // If a fact for this numeric subject exists but belongs to another
@@ -1145,7 +1147,7 @@ namespace Bot.Knowledge
         {
             var normalized = Compact(NormalizeConversationFactSubject(subject));
             return Regex.IsMatch(normalized,
-                @"会员|账号|账户|订单|商品|产品|套餐|权益|资格|设备|型号|版本|系统|订阅|充值|服务");
+                @"会员|账号|账户|订单|商品|产品|套餐|权益|资格|设备|型号|版本|系统|订阅|充值|服务|数量|件数|次数|金额|价格|库存");
         }
 
         private static KnowledgeV2ConversationFact CopyConversationFactWithProductScope(
@@ -1170,17 +1172,24 @@ namespace Bot.Knowledge
         internal static List<KnowledgeV2ConversationFact> ScopeConversationFactsToQueryContext(
             IEnumerable<KnowledgeV2ConversationFact> facts,
             KnowledgeV2Query query,
-            IList<string> requestedProductIds)
+            IList<string> requestedProductIds,
+            IList<string> memoryProductIds)
         {
             var productIds = (requestedProductIds ?? new List<string>())
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var priorProducts = (memoryProductIds ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var canInheritSingleProduct = query != null && query.ContextDependent
+                && !query.ProductEvidenceConflict && productIds.Count == 1
+                && priorProducts.Count == 1
+                && string.Equals(productIds[0], priorProducts[0], StringComparison.OrdinalIgnoreCase);
             var result = new List<KnowledgeV2ConversationFact>();
             foreach (var fact in facts ?? Enumerable.Empty<KnowledgeV2ConversationFact>())
             {
                 if (fact == null) continue;
-                if (query != null && !query.ProductEvidenceConflict && productIds.Count == 1
-                    && string.IsNullOrWhiteSpace(fact.ProductId)
+                if (canInheritSingleProduct && string.IsNullOrWhiteSpace(fact.ProductId)
                     && IsProductScopedConversationFact(fact.Subject, fact.Predicate))
                     result.Add(CopyConversationFactWithProductScope(fact, productIds[0]));
                 else
