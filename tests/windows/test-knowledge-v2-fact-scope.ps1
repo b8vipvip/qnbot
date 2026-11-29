@@ -807,4 +807,34 @@ $updateMemory.Invoke($null,@($objectShop,$objectSeller,$objectBuyer,$ordinalObje
 $objectMemoryAfterOrdinal = $getMemory.Invoke($null,@($objectShop,$objectSeller,$objectBuyer))
 Assert-Equal ($objectMemoryAfterOrdinal.ObjectReferences.Count) 2 'ordinal followup preserves original object order'
 
+
+# Automatic learning refuses mixed product/object facts and contradictory clauses.
+$repoType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
+$bundleValidator = $repoType.GetMethod('TryValidateAutomaticFactBundle', $flags)
+$oneProduct = [System.Collections.Generic.List[string]]@('12345678')
+$noObjects = [System.Collections.Generic.List[string]]::new()
+$bundleArgs = [object[]]@('商品ID:12345678 是否支持电视','商品ID:12345678 支持电视',$oneProduct,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'single product fact bundle accepted'
+$bundleArgs = [object[]]@('商品ID:12345678 是否支持电视','商品ID:87654321 支持电视',$oneProduct,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'answer cannot introduce another product'
+$twoProducts = [System.Collections.Generic.List[string]]@('12345678','87654321')
+$bundleArgs = [object[]]@('两个商品是否支持电视','商品ID:12345678 支持电视，商品ID:87654321 不支持电视',$twoProducts,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'combined multi-product auto-learn requires splitting'
+
+$twoModels = [System.Collections.Generic.List[string]]@('型号:a','型号:b')
+$bundleArgs = [object[]]@('型号:A和型号:B是否支持防水','型号:A支持防水，型号:B不支持防水',$noObjects,$twoModels,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'separately labeled object facts accepted'
+$bundleArgs = [object[]]@('型号:A和型号:B是否支持防水','型号:A支持防水',$noObjects,$twoModels,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'every requested object must be covered'
+$bundleArgs = [object[]]@('型号:A是否支持防水','型号:A支持防水，型号:A不支持防水',$noObjects,[System.Collections.Generic.List[string]]@('型号:a'),'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'same object opposite capability clauses rejected'
+$bundleArgs = [object[]]@('型号:A价格多少','型号:A价格10元，型号:A价格20元',$noObjects,[System.Collections.Generic.List[string]]@('型号:a'),'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'same object conflicting prices rejected'
+$bundleArgs = [object[]]@('型号:A和型号:B价格多少','型号:A价格10元，型号:B价格20元',$noObjects,$twoModels,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'different object prices remain separate'
+$bundleArgs = [object[]]@('售价和退款金额','售价10元退款5元',$noObjects,[System.Collections.Generic.List[string]]::new(),'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'mixed sale and refund amounts require splitting'
+$bundleArgs = [object[]]@('型号:A和型号:B是否支持防水','都支持防水',$noObjects,$twoModels,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'unlabeled collective answer cannot be auto-learned'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
