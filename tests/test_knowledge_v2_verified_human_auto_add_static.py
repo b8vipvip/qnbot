@@ -396,6 +396,11 @@ def test_generated_search_aliases_must_be_real_buyer_questions_with_equivalent_h
     assert 'var evidenceRef = "alias-evidence:"' in discovery
     assert "verifiedBuyerAliases" in generated
     assert "var proposedAliasHints" in generated
+    assert "proposedAliasHints.Count > 0 && x.HintSimilarity >= 0.45" in generated
+    assert "sourceParsed.Intent, aliasParsed.Intent" in discovery
+    assert "sourceParsed.Predicate, aliasParsed.Predicate" in discovery
+    assert "TextSimilarity(sourceQuestion, aliasQuestion) < 0.45" in discovery
+    assert "AliasEvidenceRefs" in service
     assert "HasUnverifiedKnowledgeAnchors(sourceText, value)" in generated
     assert "evidenceCandidate.AliasEvidenceRefs = aliasEvidenceRefs" in generated
     assert "verified.AliasEvidenceRefs" in service
