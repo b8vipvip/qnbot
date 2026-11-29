@@ -670,6 +670,12 @@ $correctedFact = $parseFact.Invoke($null,@('这个会员未开通',$factMemory))
 Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员未开通')) $true 'latest buyer correction enters condition evidence'
 Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员已开通')) $false 'superseded positive state removed from same-turn evidence'
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$correctedFact,$true))) $false 'latest negative state overrides old positive state'
+$rewrittenOnly = $parseObserved.Invoke($null,@('我已开通会员',$null,$eventNow.AddSeconds(2)))
+$rewrittenOnly.UserOriginal = '有会员吗'
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,'rewritten-only-buyer',$rewrittenOnly)) | Out-Null
+$rewrittenOnlyMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,'rewritten-only-buyer'))
+Assert-Equal ($rewrittenOnlyMemory.FactStates.Count) 0 'contextual rewrite cannot create a buyer fact absent from the original message'
+Assert-Equal ($rewrittenOnly.CurrentConditionEvidence) '' 'condition evidence is sourced from the original buyer message'
 $questionOnlyMembership = $parseFact.Invoke($null,@('有会员吗',$null))
 Assert-Equal ($questionOnlyMembership.CurrentConditionEvidence) '' 'membership question is not affirmative condition evidence'
 Assert-Equal ($scopeTerm.Invoke($null,@('会员',$questionOnlyMembership,$true))) $false 'question cannot satisfy a positive membership condition'
