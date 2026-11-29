@@ -38,7 +38,8 @@ def test_v2_context_memory_is_shop_scoped_and_does_not_reactivate_v1_retrieval()
     assert "ConversationStateService.Build(" in router
     assert "ContextualQueryRewriteService.Resolve(" in router
     assert "retrievalQuestion = contextualResolution.ResolvedQuery;" in runtime
-    assert "decision.Query.UserOriginal = currentQuestion;" in runtime
+    assert "UserOriginal = originalBuyerMessage" in runtime
+    assert "originalBuyerMessage = burst.CombinedQuestion" in runtime
     assert "KnowledgeLearningService.TryFindLocalAnswer" not in state
     assert "KnowledgeMemoryEngine" not in state
 
