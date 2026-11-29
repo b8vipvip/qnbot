@@ -644,7 +644,7 @@ namespace Bot.Knowledge
                 reason = "一个自动学习候选只能绑定一个型号/规格对象；多对象问答必须依据独立买家问法和真人回复拆分。";
                 return false;
             }
-            var answerObjectRefs = KnowledgeV2Semantics.ExtractNamedObjectReferences(answer);
+            var answerObjectRefs = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(answer);
             if (answerObjectRefs.GroupBy(x => x.Split(':')[0], StringComparer.OrdinalIgnoreCase)
                 .Any(g => g.Select(x => x.Substring(x.IndexOf(':') + 1))
                     .Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1))
@@ -662,8 +662,8 @@ namespace Bot.Knowledge
                 RegexOptions.Compiled | RegexOptions.IgnoreCase);
             foreach (var clause in clauses)
             {
-                var clauseProducts = KnowledgeV2Semantics.ExtractEntities(clause)
-                    .Where(KnowledgeV2Semantics.IsProductEntity)
+                var clauseProducts = KnowledgeEngineV2Semantics.ExtractEntities(clause)
+                    .Where(KnowledgeEngineV2Semantics.IsProductEntity)
                     .Select(x => x.Substring("product:".Length))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (clauseProducts.Any(x => !requestedProducts.Contains(x)))
@@ -677,7 +677,7 @@ namespace Bot.Knowledge
                     return false;
                 }
 
-                var clauseObjects = KnowledgeV2Semantics.ExtractNamedObjectReferences(clause);
+                var clauseObjects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(clause);
                 if (clauseObjects.Any(x => requestedObjects.Count > 0 && !requestedObjects.Contains(x)))
                 {
                     reason = "答案引用了买家问题未涉及的型号/规格对象。";
@@ -752,7 +752,7 @@ namespace Bot.Knowledge
                 feature = Regex.Replace(feature,
                     @"(?:该商品|该产品|这个商品|这款|商品|产品|价格|售价|金额|费用|收费|退款|退回|发货|配送|到账|有效期|库存|均|都|全部|分别|可以|能够|目前|现在|已|未|不|的|为|是)",
                     string.Empty);
-                feature = KnowledgeV2Semantics.Compact(feature);
+                feature = KnowledgeEngineV2Semantics.Compact(feature);
                 if (feature.Length > 48) feature = feature.Substring(0, 48);
                 IEnumerable<string> scopeProducts = clauseProducts.Count > 0
                     ? (IEnumerable<string>)clauseProducts : requestedProducts;
