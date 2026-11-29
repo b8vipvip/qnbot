@@ -950,8 +950,12 @@ namespace Bot.ChromeNs
                     return true;
                 }
             }
-            return ContainsNormalizedConclusion(authoritativeEvidence, normalizedClaim)
-                && NamedObjectScopeCompatible(claim, authoritativeEvidence, question, string.Empty);
+            var nonKnowledgeEvidence = authoritativeEvidence ?? string.Empty;
+            foreach (var fact in approved ?? new List<ApprovedFact>())
+                if (!string.IsNullOrWhiteSpace(fact.Answer))
+                    nonKnowledgeEvidence = nonKnowledgeEvidence.Replace(fact.Answer, string.Empty);
+            return ContainsNormalizedConclusion(nonKnowledgeEvidence, normalizedClaim)
+                && NamedObjectScopeCompatible(claim, nonKnowledgeEvidence, question, string.Empty);
         }
 
         private static bool ContainsNormalizedConclusion(string evidence, string normalizedClaim)
