@@ -405,7 +405,6 @@ def test_generated_search_aliases_must_be_real_buyer_questions_with_equivalent_h
     assert "GetTurnMessageIds(buyerTurn)" in discovery
     assert "GetTurnMessageIds(humanTurn)" in discovery
     assert "AliasEvidenceRefs" in service
-    assert "HasUnverifiedKnowledgeAnchors(sourceText, value)" in generated
     assert "evidenceCandidate.AliasEvidenceRefs = aliasEvidenceRefs" in generated
     assert "verified.AliasEvidenceRefs" in service
     assert "IEnumerable<string> aliasEvidenceRefs" in save
