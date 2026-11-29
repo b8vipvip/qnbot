@@ -293,7 +293,9 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
                       semantics.index("internal static bool IsProductEntity")]
     assert "FactStates" in parse and "ObservedAt >= DateTime.Now.AddMinutes(-45)" in parse
     assert "query.ConditionEvidence" in parse and "query.ContextFacts" in parse
-    assert "CurrentConditionEvidence = staleObservation ? string.Empty : message" in parse
+    assert "CurrentConditionEvidence = staleObservation ? string.Empty : BuildCurrentConditionEvidence(message)" in parse
+    assert "呢[！!]?$" in semantics
+    assert "BuildCurrentConditionEvidence" in semantics
     assert "!staleObservation" in parse
     assert "query.CurrentConditionEvidence" in semantics
     assert "query.CurrentConditionEvidence ?? query.Original" in semantics
@@ -369,6 +371,7 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "query.CurrentConditionEvidence = string.Empty" in index
     assert "conflictedCurrentKeys" in index
     assert "query.CurrentConditionEvidence = newFacts.Any(" in index
+    assert "BuildCurrentConditionEvidence(query.Original)" in index
     assert "existing.NumericValue.HasValue != fact.NumericValue.HasValue" in index
 
 
