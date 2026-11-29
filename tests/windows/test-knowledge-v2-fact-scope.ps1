@@ -741,6 +741,10 @@ Assert-Equal ($expiredEventMemory.FactStates.Count) 0 'historical event cannot r
 $naturalCompiler = $semantics.GetMethod('TryExtractNaturalConditionExpression', $flags)
 $ageExpression = $naturalCompiler.Invoke($null,@('年龄至少18岁'))
 Assert-Equal $ageExpression '年龄>=18岁' 'natural age threshold compiles to numeric expression'
+$peopleExpression = $naturalCompiler.Invoke($null,@('人数至少3人'))
+Assert-Equal $peopleExpression '人数>=3人' 'natural people-count threshold retains the correct subject'
+$peopleQuery = $parse.Invoke($null,@('我们人数5人',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('人数至少3人',$peopleQuery,$true))) $true 'people-count threshold uses people count, not frequency'
 $combinedExpression = $naturalCompiler.Invoke($null,@('已付款且已开通会员'))
 Assert-Equal $combinedExpression 'syn:付款成功/已付款/已支付/已付/支付成功/付款/支付 && syn:已开通/已激活/已启用/开通成功/激活成功/开通/激活/启用' 'payment and activation conjunction compiles'
 $unsafeExpression = $naturalCompiler.Invoke($null,@('如果付款成功就会开通'))
