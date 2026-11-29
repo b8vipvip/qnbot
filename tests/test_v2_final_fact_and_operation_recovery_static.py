@@ -320,7 +320,8 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
     assert "query.ObjectReferenceOverflow = true" in parse
     assert "ambiguousObjectGroups[0].ElementAt(objectIndex)" in parse
     assert "query.ObjectReferences.AddRange(memoryObjects)" in parse
-    assert "requestedObjects.Contains(x.ObjectId" in parse
+    assert "IsConversationFactObjectApplicable(x, requestedObjects, query.ObjectEvidenceConflict)" in parse
+    assert "fact.CompositeObjectScope.Split" in semantics
     assert "ObjectId = latest.ObjectId" in semantics
     assert "Compact(fact.ObjectId)" in semantics
     assert "memoryProducts.Count > 1" in parse and "query.ProductEvidenceConflict = true" in parse

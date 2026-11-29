@@ -177,7 +177,8 @@ namespace Bot.ChromeNs
             if (HasUnverifiedProductConclusion(scopedQuestion, answer, approvedV2ContextEvidence))
                 result.Issues.Add("商品支持/不支持结论缺少明确适用的Knowledge V2证据");
 
-            if (HasKnowledgeContradiction(answer, approvedV2ContextEvidence))
+            if (HasKnowledgeContradiction(answer, approvedV2ContextEvidence)
+                || HasContradictoryScopedEvidence(scopedQuestion, answer, approvedV2ContextEvidence))
             {
                 result.Issues.Add("生成答案与高可信知识或事实约束的支持/不支持结论相反");
             }
@@ -202,7 +203,8 @@ namespace Bot.ChromeNs
             var highRisk = unsupportedAbsolute.Count > 0
                 || unsupportedStatus.Count > 0
                 || unsupportedRisk || unauthorizedTransaction
-                || HasKnowledgeContradiction(answer, approvedV2ContextEvidence);
+                || HasKnowledgeContradiction(answer, approvedV2ContextEvidence)
+                || HasContradictoryScopedEvidence(scopedQuestion, answer, approvedV2ContextEvidence);
             if (highRisk || secondAttempt)
             {
                 result.Action = AnswerValidationAction.Manual;
@@ -842,6 +844,68 @@ namespace Bot.ChromeNs
                 .Distinct().ToList();
             if (expected.Count != 1) return false;
             return ProductAssertionPolarities(answer).Any(x => x != expected[0]);
+        }
+
+        // Supporting evidence is not sufficient when another applicable record
+        // explicitly contradicts the same claim. Compare only the same product,
+        // model, feature, numerical kind and qualifiers; do not pool all answers.
+        internal static bool HasContradictoryScopedEvidence(string question, string answer, string evidence)
+        {
+            var blocks = ApprovedFacts(evidence);
+            if (blocks.Count == 0) return false;
+            var requested = RequestedProducts(question, evidence);
+            foreach (var claim in FactClauses(answer))
+            {
+                var scope = ExplicitProducts(claim);
+                if (scope.Count == 0) scope = requested;
+                var owners = scope.Count == 0 ? new List<string> { null } : scope;
+                var directions = ProductAssertionPolarities(claim).Distinct().ToList();
+                foreach (var id in owners)
+                {
+                    var scopedQuestion = id == null ? question : QuestionForProduct(question, id);
+                    var features = CapabilityFeatures(claim);
+                    if (features.Count == 0) features = CapabilityFeatures(scopedQuestion);
+                    foreach (var fact in blocks)
+                    foreach (var candidate in ConclusionEvidenceClauses(fact.Answer))
+                    {
+                        if (id == null ? fact.Products.Count != 0 || ExplicitProducts(candidate).Count != 0
+                            : !ClauseOwnsProduct(fact, candidate, id)) continue;
+                        if (!NamedObjectScopeCompatible(claim, candidate, scopedQuestion,
+                            NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)
+                            || !QualifiersCompatible(claim, candidate + "；" + fact.Conditions, scopedQuestion)) continue;
+                        var actual = ProductAssertionPolarities(candidate).Distinct().ToList();
+                        if (directions.Count == 1 && actual.Count == 1
+                            && directions[0] != actual[0]
+                            && features.Count > 0 && CapabilityFeaturesMatch(features, candidate, fact.Question))
+                            return true;
+                        foreach (Match number in ConcreteNumberRegex.Matches(claim))
+                        foreach (Match other in ConcreteNumberRegex.Matches(candidate))
+                        {
+                            if (NumericRelation(claim, number) != "exact" || NumericRelation(candidate, other) != "exact"
+                                || NumericKindAt(claim, number) != NumericKindAt(candidate, other)
+                                || !NumericAssertionAffirmative(claim, number) || !NumericAssertionAffirmative(candidate, other)) continue;
+                            var expected = NormalizeNumericClaim(number.Value);
+                            var observed = NormalizeNumericClaim(other.Value);
+                            if (Regex.Replace(expected, @"^[+\-−]?\d+(?:\.\d+)?", string.Empty)
+                                != Regex.Replace(observed, @"^[+\-−]?\d+(?:\.\d+)?", string.Empty)) continue;
+                            if (!string.Equals(expected, observed, StringComparison.OrdinalIgnoreCase)) return true;
+                        }
+                        var opposite = OppositeStateClaim(claim);
+                        if (!string.IsNullOrEmpty(opposite) && ContainsNormalizedConclusion(candidate, opposite))
+                            return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static string OppositeStateClaim(string claim)
+        {
+            var value = KnowledgeEngineV2Semantics.Compact(NormalizeDerivedConclusion(claim));
+            var match = Regex.Match(value, @"^(?<subject>会员|账号|账户|订单|服务|设备|商品|付款|支付)(?<state>已|未)(?<action>开通|激活|绑定|登录|付款|支付|取消|关闭|发货|到账|退款|完成|生效)$");
+            if (!match.Success) return null;
+            return match.Groups["subject"].Value + (match.Groups["state"].Value == "已" ? "未" : "已")
+                + match.Groups["action"].Value;
         }
 
         internal static bool HasUnverifiedDerivedConclusions(
