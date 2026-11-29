@@ -1191,7 +1191,8 @@ namespace Bot.Knowledge
             foreach (var fact in facts ?? Enumerable.Empty<KnowledgeV2ConversationFact>())
             {
                 if (fact == null) continue;
-                if (canInheritSingleProduct && string.IsNullOrWhiteSpace(fact.ProductId)
+                if (canInheritSingleProduct && !fact.IsConflicted
+                    && string.IsNullOrWhiteSpace(fact.ProductId)
                     && IsProductScopedConversationFact(fact.Subject, fact.Predicate))
                     result.Add(CopyConversationFactWithProductScope(fact, productIds[0]));
                 else
