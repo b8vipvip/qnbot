@@ -25,9 +25,15 @@ namespace Bot.Knowledge
             @"^(?:我|本人|用户|买家)?(?:目前|现在|当前|一直)?(?:(?<negative>不是|并非|没有|不|没|未)(?:是|有|属于|为|使用|在)?|(?:就是|属于|是|有|为|算是|使用|用的是|在))(?<term>[\p{L}\p{N}]{2,24})$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-        public static KnowledgeV2Query Parse(string message, KnowledgeV2WorkingMemory memory)
+        public static KnowledgeV2Query Parse(
+            string message, KnowledgeV2WorkingMemory memory, DateTime? observedAt = null)
         {
             message = (message ?? string.Empty).Trim();
+            var observationTime = observedAt ?? DateTime.Now;
+            // A delayed event must not borrow newer conversation state. It is
+            // still parsed as a standalone message, but cannot regress working memory.
+            if (memory != null && memory.LastObservedAt > observationTime)
+                memory = null;
             var query = new KnowledgeV2Query
             {
                 Original = message,
@@ -39,7 +45,7 @@ namespace Bot.Knowledge
                 WorkingMemoryReason = string.Empty
             };
             query.Subject = ResolveSubject(message, query.Entities);
-            query.ObservedAt = DateTime.Now;
+            query.ObservedAt = observationTime;
             // A generic device/feature mentioned in a demonstrative follow-up
             // does not independently identify the product being discussed.
             if (memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45)
@@ -97,7 +103,10 @@ namespace Bot.Knowledge
                 .ToList();
             // Hydrate scoped, non-conflicted facts only after ordinal pronouns have
             // been resolved and the final product scope is known.
-            var currentFacts = ExtractConversationFacts(message, query, memory, query.ObservedAt);
+            var currentFacts = query.ObservedAt >= DateTime.Now.AddMinutes(-45)
+                && query.ObservedAt <= DateTime.Now.AddMinutes(2)
+                ? ExtractConversationFacts(message, query, memory, query.ObservedAt)
+                : new List<KnowledgeV2ConversationFact>();
             var updatedFactKeys = new HashSet<string>(
                 currentFacts.Select(FactStateKey), StringComparer.OrdinalIgnoreCase);
             var activeFacts = memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45)
