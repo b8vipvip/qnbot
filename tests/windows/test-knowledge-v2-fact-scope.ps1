@@ -887,4 +887,8 @@ $overflowProperty.SetValue($overflowMemory,$true,$null)
 $overflowMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a','型号:b','型号:c','型号:d','型号:e','型号:f','型号:g','型号:h','型号:i','型号:j')
 $overflowOrdinal = $parse.Invoke($null,@('第一个多少钱',$overflowMemory))
 Assert-Equal ($objectConflictProperty.GetValue($overflowOrdinal,$null)) $true 'ordinal cannot resolve against truncated object memory'
+
+$objectScopeValidator = $validator.GetMethod('NamedObjectScopeCompatible',$flags)
+Assert-Equal ($objectScopeValidator.Invoke($null,@('型号:A支持防水','支持防水','型号:A 颜色:红色','型号:A 颜色:红色'))) $true 'composite object attributes can ground a scoped capability claim'
+Assert-Equal ($objectScopeValidator.Invoke($null,@('型号:B支持防水','支持防水','型号:A 颜色:红色','型号:A 颜色:红色'))) $false 'a different model cannot borrow composite object evidence'
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
