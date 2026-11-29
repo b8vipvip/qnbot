@@ -477,4 +477,53 @@ $twoKinds = @('V2知识1：','问题：售价和退款金额','答案：价格10
 Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 售价和退款金额','价格10元退款5元',$twoKinds,''))) $false 'separate local money categories'
 Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 售价和退款金额','价格5元退款10元',$twoKinds,''))) $true 'swapped local monetary categories'
 
+
+# AI-generated causal/status conclusions must be directly stated in approved evidence.
+$derived = $validator.GetMethod('HasUnverifiedDerivedConclusions', $flags)
+$paymentOnly = @(
+    '【Knowledge Center V2已批准知识：仅作为上下文证据】',
+    'V2知识1：',
+    '问题：付款是否成功',
+    '答案：付款成功',
+    'Subject：账号；Intent：general；Predicate：general',
+    'Entities：账号',
+    'Aliases：付款状态',
+    '商品ID：',
+    '适用条件：',
+    '必要上下文：',
+    '排除条件：',
+    ''
+) -join [char]10
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功，因此会员已开通',$paymentOnly,'付款成功'))) $true 'payment premise cannot imply activation'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','所以会员已经开通',$paymentOnly,'付款成功'))) $true 'implicit state conclusion rejected'
+$activationEvidence = $paymentOnly.Replace('问题：付款是否成功','问题：会员是否开通').Replace('答案：付款成功','答案：会员已开通')
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','因此会员已经开通',$activationEvidence,'会员已开通'))) $false 'direct approved conclusion accepted'
+$negativeActivation = $activationEvidence.Replace('答案：会员已开通','答案：会员未开通')
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通',$negativeActivation,'会员未开通'))) $true 'opposite status polarity rejected'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','目前无法确认是否已开通',$paymentOnly,'付款成功'))) $false 'clarification is not an assertion'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','如果付款成功就会开通',$paymentOnly,'付款成功'))) $true 'unsupported conditional result rejected'
+
+$productActivation = @(
+    '【Knowledge Center V2已批准知识：仅作为上下文证据】',
+    '结构化解析：subject=会员；intent=general；predicate=general；entities=product:12345678',
+    'V2知识1：',
+    '问题：商品会员状态',
+    '答案：会员已开通',
+    'Subject：会员；Intent：general；Predicate：general',
+    'Entities：会员',
+    'Aliases：会员状态',
+    '商品ID：12345678',
+    '适用条件：',
+    '必要上下文：',
+    '排除条件：',
+    ''
+) -join [char]10
+Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',$productActivation,'会员已开通'))) $false 'same product status evidence'
+Assert-Equal ($derived.Invoke($null,@('商品ID:87654321 会员状态','会员已开通',$productActivation,'会员已开通'))) $true 'product A cannot prove product B status'
+$twoProductActivation = $productActivation.Replace('商品ID：12345678','商品ID：12345678；87654321').Replace('商品ID=product:12345678','商品ID=product:12345678')
+$twoProductActivation = $twoProductActivation.Replace('答案：会员已开通','答案：商品ID:12345678 会员已开通，商品ID:87654321 会员已开通')
+$twoProductQuestion = '商品ID:12345678 会员状态，商品ID:87654321 会员状态'
+Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'都已开通',$twoProductActivation,'都已开通'))) $false 'collective conclusion needs proof for each product'
+Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'都已开通',$productActivation,'都已开通'))) $true 'one product fact cannot prove collective status'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
