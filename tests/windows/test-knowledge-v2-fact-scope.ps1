@@ -524,6 +524,9 @@ Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功，�
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','所以会员已经开通',$paymentOnly,'付款成功'))) $true 'implicit state conclusion rejected'
 $activationEvidence = $paymentOnly.Replace('问题：付款是否成功','问题：会员是否开通').Replace('答案：付款成功','答案：会员已开通')
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','因此会员已经开通',$activationEvidence,'会员已开通'))) $false 'direct approved conclusion accepted'
+$bothApprovedEvidence = $paymentOnly + [char]10 + $activationEvidence
+Assert-Equal ($derived.Invoke($null,@('会员和付款状态','付款成功并且会员已开通',$bothApprovedEvidence,'付款成功'))) $false 'separate conjunctive conclusions may use separate approved facts'
+Assert-Equal ($derived.Invoke($null,@('会员和付款状态','付款成功并且会员已开通',$paymentOnly,'付款成功'))) $true 'one approved premise cannot prove a second conjunctive conclusion'
 $negativeActivation = $activationEvidence.Replace('答案：会员已开通','答案：会员未开通')
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通',$negativeActivation,'会员未开通'))) $true 'opposite status polarity rejected'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员开通了',$paymentOnly,'付款成功'))) $true 'subject-first activation cannot be inferred from payment'
