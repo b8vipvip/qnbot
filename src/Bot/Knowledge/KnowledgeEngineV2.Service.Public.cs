@@ -974,6 +974,8 @@ namespace Bot.Knowledge
             }
             var scopedBudget = 100000;
             AddAtomicScopeConflictReviews(approved, conflicts, ref scopedBudget);
+            if (scopedBudget <= 0 || conflicts.Any(c => c.FactKey.StartsWith("scope-budget-review:atomic-", StringComparison.Ordinal)))
+                return conflicts;
 
             // Different applicability signatures can conflict for a subset of
             // products/conditions. Surface these for scope editing, not the
@@ -1084,12 +1086,26 @@ namespace Bot.Knowledge
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var entry in index.Where(x => x.Value.Count > 1))
             {
-                var values = entry.Value.Values.ToList();
+                // Same-title records are already handled by the original
+                // conflict governance. Partition before enumerating pairs so
+                // dense same-title groups do not consume the atomic budget.
+                var values = entry.Value.Values.Select(list => list.GroupBy(r =>
+                    KnowledgeEngineV2Semantics.Compact(r.Title) + "|" + string.Join(",", NumericTokens(r.Title)))
+                    .ToList()).ToList();
                 for (var i = 0; i < values.Count; i++)
                 for (var j = i + 1; j < values.Count; j++)
-                foreach (var left in values[i])
-                foreach (var right in values[j])
+                foreach (var leftGroup in values[i])
+                foreach (var rightGroup in values[j])
                 {
+                    if (budget-- <= 0)
+                    {
+                        conflicts.Add(IncompleteScopeReview("atomic-conflicts", records));
+                        return;
+                    }
+                    if (leftGroup.Key == rightGroup.Key) continue;
+                    foreach (var left in leftGroup)
+                    foreach (var right in rightGroup)
+                    {
                     if (budget-- <= 0 || seen.Count >= 200)
                     {
                         conflicts.Add(IncompleteScopeReview("atomic-conflicts", records));
@@ -1101,6 +1117,7 @@ namespace Bot.Knowledge
                     conflicts.Add(new KnowledgeV2Conflict { FactKey = key, Subject = left.Subject,
                         Predicate = left.Predicate, RequiresScopeReview = true,
                         Records = new List<KnowledgeV2Record> { left, right } });
+                    }
                 }
             }
         }

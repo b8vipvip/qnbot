@@ -401,6 +401,26 @@ $result = $govern.Invoke($null, $governArgs)
 Assert-Equal (@($result | Where-Object {$_.RequiresScopeReview}).Count) 1 'overlapping contradictory scope retained'
 Write-Host ("Knowledge V2 conflict benchmark: records={0}; disjoint_ms={1:N1}; overlap_ms={2:N1}" -f $governRecords.Count,$disjointMs,$watch.Elapsed.TotalMilliseconds)
 Assert-Equal ($disjointMs -lt 10000) $true '10k disjoint governance budget'
+$atomRecords = [Activator]::CreateInstance($listType)
+$atomLeft = New-CloudRecord '价格10元，退款5元'
+$atomLeft.Id = 'atom-left'
+$atomLeft.Title = '这个商品的售价是多少'
+$atomLeft.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$atomLeft.Conditions = [System.Collections.Generic.List[string]]@('新用户')
+$atomRight = New-CloudRecord '价格20元'
+$atomRight.Id = 'atom-right'
+$atomRight.Title = '买一件需要支付多少钱'
+$atomRight.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$atomRight.Conditions = [System.Collections.Generic.List[string]]@('数量>=1件')
+$atomRecords.Add($atomLeft)
+$atomRecords.Add($atomRight)
+$atomArgs = [object[]]::new(1)
+$atomArgs[0] = $atomRecords
+$atomReview = $govern.Invoke($null,$atomArgs)
+Assert-Equal (@($atomReview | Where-Object { $_.FactKey -like 'atomic-scope-review:*' -and $_.RequiresScopeReview }).Count) 1 'different titles and conditions with contradictory product price atoms require scope review'
+$atomRight.ProductIds = [System.Collections.Generic.List[string]]@('87654321')
+$atomReview = $govern.Invoke($null,$atomArgs)
+Assert-Equal (@($atomReview | Where-Object { $_.FactKey -like 'atomic-scope-review:*' }).Count) 0 'different product atoms never conflict'
 
 
 # Current facts and numeric comparisons: past, third-party and hypothetical
