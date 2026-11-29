@@ -154,6 +154,7 @@ def test_followups_preserve_product_scope_and_overflow_and_compact_tombstones():
     assert "memory.ProductEvidenceConflict" in semantics
     assert "memory.ProductReferenceOverflow" in semantics
     assert "query.ProductReferenceOverflow = true" in semantics
+    assert "前一个|后一个|前面那个|后面那个" in semantics
     assert "else if (memoryProducts.Count > 1)" in semantics
     assert "memory.Entities.Where(IsProductEntity)" in semantics
     assert "queryEntities.Where(IsProductEntity)" in semantics
@@ -163,6 +164,8 @@ def test_followups_preserve_product_scope_and_overflow_and_compact_tombstones():
     assert "current.ProductReferenceOverflow = query.ProductReferenceOverflow" in index
     windows = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
     assert "later ordinal resolves previous pronoun ambiguity" in windows
+    assert "long front ordinal question is context-dependent" in windows
+    assert "long front ordinal object question is context-dependent" in windows
     assert "ordinal cannot resolve truncated product memory" in windows
     incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
     assert "ShouldCompactSnapshot(next)" in incremental
