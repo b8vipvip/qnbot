@@ -691,9 +691,9 @@ namespace Bot.Knowledge
                 var clauseObjects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(clause);
                 if (clauseObjects.Any(x =>
                 {
-                    var kind = x.Split(':')[0];
+                    var objectKind = x.Split(':')[0];
                     var requestedOfKind = requestedObjects.Where(y =>
-                        string.Equals(y.Split(':')[0], kind, StringComparison.OrdinalIgnoreCase)).ToList();
+                        string.Equals(y.Split(':')[0], objectKind, StringComparison.OrdinalIgnoreCase)).ToList();
                     // A seller answer may not silently create a new model/SKU scope
                     // that the buyer did not ask about. Learn it from its own
                     // independently verified buyer-question / human-answer pair.
