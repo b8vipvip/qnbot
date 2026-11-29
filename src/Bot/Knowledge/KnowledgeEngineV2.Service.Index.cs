@@ -411,8 +411,6 @@ namespace Bot.Knowledge
                     ObjectReferences = (memory.ObjectReferences ?? new List<string>()).ToList(),
                     ProductEvidenceConflict = memory.ProductEvidenceConflict,
                     ObjectEvidenceConflict = memory.ObjectEvidenceConflict,
-                    ObjectEvidenceConflict = memory.ObjectEvidenceConflict,
-                    ObjectReferences = (memory.ObjectReferences ?? new List<string>()).ToList(),
                     FactStates = facts
                 };
             }
