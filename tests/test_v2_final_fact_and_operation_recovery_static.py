@@ -289,6 +289,12 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
     assert "SensitiveConversationFact.IsMatch" in extract
     assert "HasCollectiveConversationFactScope" in extract
     assert "query.IsOrdinalProductReference" in extract
+    assert "var queryProductIds = (query.Entities" in extract
+    assert "queryProductIds.Count == 1" in extract
+    assert "IsProductScopedConversationFact(numericSubject, numericPredicate)" in extract
+    assert "memoryProducts" not in extract
+    region = extract[extract.index("if (region.Success)"):extract.index("var subjectMatches")]
+    assert "ProductId = string.Empty" in region and "ObjectId = string.Empty" in region
     parse = semantics[semantics.index("public static KnowledgeV2Query Parse"):
                       semantics.index("internal static bool IsProductEntity")]
     assert "FactStates" in parse and "ObservedAt >= DateTime.Now.AddMinutes(-45)" in parse
