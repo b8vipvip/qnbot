@@ -698,14 +698,22 @@ namespace Bot.Knowledge
                 var labeledNumeric = Regex.Match(clause,
                     @"(?<label>订单金额|购买数量|购买次数|会员等级|年龄|数量|件数|等级|余额|金额|积分|版本|人数|次数)\s*(?:为|是|有|达到|剩余|还有|目前|现在|[:：=])?\s*(?<value>\d+(?:,\d{3})*(?:\.\d+)?)\s*(?<unit>岁|件|个|台|张|份|套|元|美元|积分|级|次|人|GB|TB|%)?",
                     RegexOptions.IgnoreCase);
-                var numeric = age.Success ? age : quantity.Success ? quantity : labeledNumeric;
+                var unitNumeric = Regex.Match(clause,
+                    @"(?:(?:我|本人|用户)?(?:有|还有|剩余|目前|现在)?)(?<value>\d+(?:,\d{3})*(?:\.\d+)?)(?<unit>积分|元|级|次|人|GB|TB)",
+                    RegexOptions.IgnoreCase);
+                var numeric = age.Success ? age : quantity.Success ? quantity
+                    : labeledNumeric.Success ? labeledNumeric : unitNumeric;
                 if (numeric.Success)
                 {
                     decimal numericValue;
                     if (!decimal.TryParse(numeric.Groups["value"].Value, NumberStyles.Number,
                         CultureInfo.InvariantCulture, out numericValue)) continue;
                     var numericSubject = age.Success ? "年龄" : quantity.Success ? "数量"
-                        : NormalizeConversationFactSubject(numeric.Groups["label"].Value);
+                        : labeledNumeric.Success ? NormalizeConversationFactSubject(numeric.Groups["label"].Value)
+                        : numeric.Groups["unit"].Value == "积分" ? "积分"
+                        : numeric.Groups["unit"].Value == "级" ? "等级"
+                        : numeric.Groups["unit"].Value == "次" ? "次数"
+                        : numeric.Groups["unit"].Value == "人" ? "人数" : "金额";
                     var numericPredicate = age.Success ? "age" : quantity.Success ? "quantity"
                         : numericSubject == "年龄" ? "age"
                         : numericSubject == "数量" ? "quantity"
