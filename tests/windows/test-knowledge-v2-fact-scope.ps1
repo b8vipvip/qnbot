@@ -793,6 +793,10 @@ $peopleExpression = $naturalCompiler.Invoke($null,@('人数至少3人'))
 Assert-Equal $peopleExpression '人数>=3人' 'natural people-count threshold retains the correct subject'
 $registrationExpression = $naturalCompiler.Invoke($null,@('注册超过30天'))
 Assert-Equal $registrationExpression '注册时长>30天' 'registration duration threshold compiles'
+$registrationTimeExpression = $naturalCompiler.Invoke($null,@('注册时间超过30天'))
+Assert-Equal $registrationTimeExpression '注册时长>30天' 'registration time phrasing compiles to the same duration fact'
+$uncertainDuration = $naturalCompiler.Invoke($null,@('或许注册超过30天'))
+Assert-Equal $uncertainDuration $null 'uncertain duration claim is not compiled'
 $membershipDurationExpression = $naturalCompiler.Invoke($null,@('会员时长不少于1年'))
 Assert-Equal $membershipDurationExpression '会员时长>=1年' 'membership duration threshold compiles'
 $registered35 = $parse.Invoke($null,@('我已经注册35天',$null))
