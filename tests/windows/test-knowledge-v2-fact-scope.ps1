@@ -716,6 +716,21 @@ $storedOrdinal = $parseFact.Invoke($null,@('第二个呢',$storedMemory))
 $updateMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer',$storedOrdinal)) | Out-Null
 $storedAfterOrdinal = $getMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer'))
 Assert-Equal (($storedAfterOrdinal.Entities | Where-Object { $_ -like 'product:*' }).Count) 2 'ordinal follow-up preserves original multi-product order'
+# An unresolved "this one" must not make a later explicit ordinal permanently unusable.
+$ambiguousTurn = $parseFact.Invoke($null,@('这个呢',$storedAfterOrdinal))
+Assert-Equal ($productConflictProperty.GetValue($ambiguousTurn,$null)) $true 'ambiguous product pronoun is blocked'
+$updateMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer',$ambiguousTurn)) | Out-Null
+$ambiguousMemory = $getMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer'))
+Assert-Equal ($memoryConflict.GetValue($ambiguousMemory,$null)) $true 'ambiguous pronoun state is retained'
+$recoveredOrdinal = $parseFact.Invoke($null,@('第一个呢',$ambiguousMemory))
+Assert-Equal ($productConflictProperty.GetValue($recoveredOrdinal,$null)) $false 'later explicit ordinal clears recoverable ambiguity'
+Assert-Equal ($recoveredOrdinal.Entities.Contains('product:12345678')) $true 'first product restored after ambiguity'
+$updateMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer',$recoveredOrdinal)) | Out-Null
+$recoveredMemory = $getMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer'))
+Assert-Equal ($memoryConflict.GetValue($recoveredMemory,$null)) $false 'resolved product scope is written back'
+Assert-Equal (($recoveredMemory.Entities | Where-Object { $_ -like 'product:*' }).Count) 2 'resolved ordinal retains complete original product list'
+$secondAfterRecovery = $parseFact.Invoke($null,@('第二个呢',$recoveredMemory))
+Assert-Equal ($secondAfterRecovery.Entities.Contains('product:87654321')) $true 'second product remains addressable after recovery'
 $identityQuery = [Activator]::CreateInstance($queryType, $true)
 $identityQuery.Original = '我不是学生'
 $identityQuery.Entities = [System.Collections.Generic.List[string]]::new()
