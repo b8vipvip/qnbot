@@ -55,6 +55,9 @@ namespace Bot.Knowledge
             };
             query.Subject = ResolveSubject(message, query.Entities);
             query.ObservedAt = observationTime;
+            if (HasMultipleObjectValuesPerKind(query.ObjectReferences)
+                && !HasCollectiveConversationFactScope(message))
+                query.ObjectEvidenceConflict = true;
             // A generic device/feature mentioned in a demonstrative follow-up
             // does not independently identify the product being discussed.
             if (memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45)
@@ -508,6 +511,50 @@ namespace Bot.Knowledge
             {
                 reason = "商品ID与当前问题中的商品不匹配";
                 return false;
+            }
+
+            // Named model/specification attributes are first-class scope. A record
+            // about model A cannot answer model B merely because the title/alias
+            // similarity is high. Composite attributes (model + color + size) must
+            // all be present in the buyer's current scope.
+            var recordObjectScopeText = string.Join("；",
+                new[] { record.Title, record.Answer }
+                    .Concat(record.Entities ?? new List<string>())
+                    .Concat(record.Conditions ?? new List<string>())
+                    .Concat(record.RequiredContext ?? new List<string>())
+                    .Concat(record.Exclusions ?? new List<string>()));
+            var recordObjectRefs = new HashSet<string>(
+                ExtractNamedObjectReferences(recordObjectScopeText), StringComparer.OrdinalIgnoreCase);
+            var queryObjectRefs = new HashSet<string>(
+                (query.ObjectReferences ?? new List<string>())
+                    .Concat(ExtractNamedObjectReferences(query.Original)),
+                StringComparer.OrdinalIgnoreCase);
+            if (recordObjectRefs.Count > 0)
+            {
+                if (queryObjectRefs.Count == 0
+                    || recordObjectRefs.Any(x => !queryObjectRefs.Contains(x)))
+                {
+                    reason = "当前问题缺少知识所要求的明确型号/规格/颜色对象范围";
+                    return false;
+                }
+            }
+            var queryObjectGroups = queryObjectRefs.GroupBy(x => x.Split(':')[0],
+                StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList();
+            foreach (var group in queryObjectGroups)
+            {
+                var recordValues = recordObjectRefs.Where(x =>
+                    string.Equals(x.Split(':')[0], group.Key, StringComparison.OrdinalIgnoreCase))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var answerObjectRefs = new HashSet<string>(
+                    ExtractNamedObjectReferences(record.Answer), StringComparer.OrdinalIgnoreCase);
+                if (recordValues.Count != group.Count()
+                    || !group.All(recordValues.Contains)
+                    || (!group.All(answerObjectRefs.Contains)
+                        && !HasCollectiveConversationFactScope(record.Answer)))
+                {
+                    reason = "一个知识候选没有逐项覆盖当前问题中的全部同类型号/规格对象";
+                    return false;
+                }
             }
 
             // Commerce scenario keys are atomic evidence, not natural-language keywords.
@@ -1337,7 +1384,7 @@ namespace Bot.Knowledge
         private static bool HasCollectiveConversationFactScope(string clause)
         {
             return Regex.IsMatch(clause ?? string.Empty,
-                @"(?:都|均|全部|各自|每(?:款|件|个)).{0,16}(?:支持|不支持|兼容|不兼容|开通|激活|绑定|付款|支付|退款|发货|已|未)");
+                @"(?:都|均|全部|各自|分别|每(?:款|件|个)).{0,20}(?:支持|不支持|兼容|不兼容|开通|激活|绑定|付款|支付|退款|发货|已|未|价格|售价|费用|金额|多少钱|多少|多久|时效|有效期|库存|数量|多少件)");
         }
 
         internal static string FactStateKey(KnowledgeV2ConversationFact fact)
