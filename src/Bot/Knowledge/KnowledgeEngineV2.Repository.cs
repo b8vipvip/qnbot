@@ -686,6 +686,11 @@ namespace Bot.Knowledge
                 }
                 var isNumeric = Regex.IsMatch(clause, @"\d+(?:[.,]\d+)?\s*(?:元|块|美元|天|日|小时|分钟|秒|个月|年|月|件|个|台|张|份|套|级|次|人|GB|MB|TB|%)",
                     RegexOptions.IgnoreCase);
+                if (isNumeric && Regex.IsMatch(clause, @"(?:售价|价格|金额)") && Regex.IsMatch(clause, @"(?:退款|退回|赔偿|补偿)"))
+                {
+                    reason = "同一分句混合售价与退款等不同金额类型，必须先拆分事实。";
+                    return false;
+                }
                 var isAssertion = polarities.Count > 0 || isNumeric
                     || Regex.IsMatch(clause, @"退款|退货|价格|售价|金额|发货|到账|有效期|库存|会员等级|数量");
                 if (!isAssertion) continue;
@@ -719,7 +724,9 @@ namespace Bot.Knowledge
                     string.Empty);
                 feature = KnowledgeV2Semantics.Compact(feature);
                 if (feature.Length > 48) feature = feature.Substring(0, 48);
-                var scope = string.Join("|", clauseProducts.Count > 0 ? clauseProducts : requestedProducts)
+                IEnumerable<string> scopeProducts = clauseProducts.Count > 0
+                    ? (IEnumerable<string>)clauseProducts : requestedProducts;
+                var scope = string.Join("|", scopeProducts)
                     + "|" + string.Join("|", clauseObjects.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
                 var key = scope + "|" + kind + "|" + feature;
                 var numericValues = string.Join(",", Regex.Matches(clause, @"[+\-−]?\d+(?:[.,]\d+)*")
