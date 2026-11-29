@@ -545,7 +545,7 @@ namespace Bot.Knowledge
                         : string.Equals(atom, query.VerifiedCommerceScope, StringComparison.OrdinalIgnoreCase);
                 if (Regex.IsMatch(atom, @"^(?:intent|predicate|subject|entity|product)[:=]", RegexOptions.IgnoreCase))
                     return ScopeTermMatches(atom, query, true) ? (bool?)true : null;
-                return EvaluateConditionAtom(query.Original, atom);
+                return EvaluateConditionAtom(CombinedConditionEvidence(query), atom);
             }
         }
 
@@ -888,6 +888,12 @@ namespace Bot.Knowledge
             return true;
         }
 
+        private static string CombinedConditionEvidence(KnowledgeV2Query query)
+        {
+            if (query == null) return string.Empty;
+            return (query.Original ?? string.Empty) + "；" + (query.ConditionEvidence ?? string.Empty);
+        }
+
         private static bool ScopeTermMatches(string term, KnowledgeV2Query query, bool requireAffirmative = false)
         {
             term = (term ?? string.Empty).Trim();
@@ -943,17 +949,18 @@ namespace Bot.Knowledge
             var compact = Compact(term);
             if (compact.Length == 0) return false;
             bool? comparison;
-            if (TryEvaluateNumericCondition(query.Original, term, out comparison))
+            var conditionEvidence = CombinedConditionEvidence(query);
+            if (TryEvaluateNumericCondition(conditionEvidence, term, out comparison))
                 return requireAffirmative ? comparison == true : comparison != false;
             if (term.StartsWith("syn:", StringComparison.OrdinalIgnoreCase)
                 || term.StartsWith("on:", StringComparison.OrdinalIgnoreCase))
             {
-                var value = EvaluateConditionAtom(query.Original, term);
+                var value = EvaluateConditionAtom(conditionEvidence, term);
                 return requireAffirmative ? value == true : value != false;
             }
             if (requireAffirmative)
-                return EvaluateConditionAtom(query.Original, term) == true;
-            var evidence = Compact((query.Original ?? string.Empty)
+                return EvaluateConditionAtom(conditionEvidence, term) == true;
+            var evidence = Compact(conditionEvidence
                 + " " + (query.Subject ?? string.Empty)
                 + " " + (query.Intent ?? string.Empty)
                 + " " + (query.Predicate ?? string.Empty)
