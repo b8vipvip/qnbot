@@ -540,6 +540,11 @@ Assert-Equal ($standaloneStateRegex.IsMatch('不支持')) $true 'standalone comp
 # Cross-turn facts are buyer-authored, scoped, conflict-aware and expire independently.
 $extractFacts = $semantics.GetMethod('ExtractConversationFacts', $flags)
 $factType = $assembly.GetType('Bot.Knowledge.KnowledgeV2ConversationFact', $true)
+$instanceFlags = [System.Reflection.BindingFlags]'Instance,Public,NonPublic'
+$contextFactsProperty = $queryType.GetProperty('ContextFacts', $instanceFlags)
+$conditionEvidenceProperty = $queryType.GetProperty('ConditionEvidence', $instanceFlags)
+$productConflictProperty = $queryType.GetProperty('ProductEvidenceConflict', $instanceFlags)
+$ordinalReferenceProperty = $queryType.GetProperty('IsOrdinalProductReference', $instanceFlags)
 $listDefinition = [System.Collections.Generic.List[object]].GetGenericTypeDefinition()
 $factListType = $listDefinition.MakeGenericType(@($factType))
 $factQuery = [Activator]::CreateInstance($queryType, $true)
@@ -584,8 +589,8 @@ $factMemory.FactStates = $factList
 $parseFact = $semantics.GetMethod('Parse', $flags)
 $followFact = $parseFact.Invoke($null,@('这个会员呢',$factMemory))
 Assert-Equal ($followFact.Entities.Contains('product:12345678')) $true 'single-product pronoun preserves product scope'
-Assert-Equal ($followFact.ContextFacts.Count) 1 'live fact copied into follow-up query'
-Assert-Equal ($followFact.ConditionEvidence.Contains('商品ID:12345678')) $true 'fact evidence keeps exact product scope'
+Assert-Equal ($contextFactsProperty.GetValue($followFact,$null).Count) 1 'live fact copied into follow-up query'
+Assert-Equal ($conditionEvidenceProperty.GetValue($followFact,$null).Contains('商品ID:12345678')) $true 'fact evidence keeps exact product scope'
 $scopeTerm = $semantics.GetMethod('ScopeTermMatches', $flags)
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$followFact,$true))) $true 'cross-turn scoped fact satisfies required condition'
 $ageMemory = [Activator]::CreateInstance($memoryType)
@@ -602,16 +607,16 @@ $expiredMemory.Entities = [System.Collections.Generic.List[string]]@('product:12
 $expiredMemory.FactStates = [Activator]::CreateInstance($factListType)
 $expiredMemory.FactStates.Add($expired)
 $expiredFollow = $parseFact.Invoke($null,@('这个会员呢',$expiredMemory))
-Assert-Equal ($expiredFollow.ContextFacts.Count) 0 'expired fact not restored into context'
-Assert-Equal ($expiredFollow.ConditionEvidence) '' 'expired fact cannot satisfy a condition'
+Assert-Equal ($contextFactsProperty.GetValue($expiredFollow,$null).Count) 0 'expired fact not restored into context'
+Assert-Equal ($conditionEvidenceProperty.GetValue($expiredFollow,$null)) '' 'expired fact cannot satisfy a condition'
 $multiMemory = [Activator]::CreateInstance($memoryType)
 $multiMemory.UpdatedAt = [DateTime]::Now
 $multiMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
 $multiMemory.FactStates = [Activator]::CreateInstance($factListType)
 $multiMemory.FactStates.Add($openedFacts[0])
 $ambiguousFollow = $parseFact.Invoke($null,@('这个呢',$multiMemory))
-Assert-Equal ($ambiguousFollow.ProductEvidenceConflict) $true 'ambiguous multi-product pronoun fails closed'
-Assert-Equal ($ambiguousFollow.ConditionEvidence) '' 'ambiguous pronoun cannot borrow product facts'
+Assert-Equal ($productConflictProperty.GetValue($ambiguousFollow,$null)) $true 'ambiguous multi-product pronoun fails closed'
+Assert-Equal ($conditionEvidenceProperty.GetValue($ambiguousFollow,$null)) '' 'ambiguous pronoun cannot borrow product facts'
 $secondProductFact = [Activator]::CreateInstance($factType)
 $secondProductFact.ProductId = '87654321'
 $secondProductFact.Subject = '会员'
@@ -621,11 +626,11 @@ $secondProductFact.Evidence = '会员已开通'
 $secondProductFact.ObservedAt = [DateTime]::Now
 $multiMemory.FactStates.Add($secondProductFact)
 $ordinalFollow = $parseFact.Invoke($null,@('第二个呢',$multiMemory))
-Assert-Equal ($ordinalFollow.IsOrdinalProductReference) $true 'explicit ordinal pronoun resolved'
-Assert-Equal ($ordinalFollow.ProductEvidenceConflict) $false 'explicit ordinal resolves ambiguity'
+Assert-Equal ($ordinalReferenceProperty.GetValue($ordinalFollow,$null)) $true 'explicit ordinal pronoun resolved'
+Assert-Equal ($productConflictProperty.GetValue($ordinalFollow,$null)) $false 'explicit ordinal resolves ambiguity'
 Assert-Equal (($ordinalFollow.Entities | Where-Object { $_ -like 'product:*' }).Count) 1 'ordinal maps to exactly one product'
 Assert-Equal ($ordinalFollow.Entities.Contains('product:87654321')) $true 'second ordinal maps to second product'
-Assert-Equal ($ordinalFollow.ConditionEvidence.Contains('商品ID:87654321')) $true 'ordinal follow-up gets only second product facts'
+Assert-Equal ($conditionEvidenceProperty.GetValue($ordinalFollow,$null).Contains('商品ID:87654321')) $true 'ordinal follow-up gets only second product facts'
 
 $serviceType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
 $updateMemory = $serviceType.GetMethod('UpdateWorkingMemory', $flags)
