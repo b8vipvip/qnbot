@@ -58,6 +58,20 @@ namespace Bot.ChromeNs
             "验证码", "密码", "身份证", "银行卡", "账号安全", "订单状态"
         };
 
+        // These are state-changing or state-reporting predicates. A fluent causal
+        // sentence is still an assertion and must be grounded by the same explicit
+        // conclusion in approved evidence, not merely by its preceding premise.
+        private static readonly Regex DerivedStateClaim = new Regex(
+            @"(?:已(?:经)?|未|尚未|还没|没有|无法|不能|不可以|可以|可正常|正常|异常|免费|收费|有货|现货|缺货|售罄|不支持|支持|不兼容|兼容|不可用|可用|不通用|通用|无需|不需要|成功|失败).{0,10}(?:完成|付款|支付|退款|退货|发货|配送|到账|激活|开通|绑定|登录|解封|审核|充值|取消|关闭|授权|验证|同步|生效|过期|失效|使用|运行|访问|补偿|赔偿|库存|会员|账号|订单|功能|服务|型号|规格)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex InferenceConnector = new Regex(
+            @"(?:由此可见|这说明|这意味着|也就是说|可以判断|足以证明|因此|所以|故而|可见|说明|意味着|代表|证明|既然|因为|由于|既然如此|那么|则)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex NonAssertiveConclusion = new Regex(
+            @"^(?:请问|请确认|需要确认|需要核实|无法确认|目前无法确认|暂时无法确认|不确定|是否|能否|可否|如果|假如|假设|可能|也许|听说|据说|请提供|请补充)"
+            + @"|(?:吗|么|？|\?)$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
         private static readonly Regex ConcreteNumberRegex = new Regex(
             @"(?<![\d.,零〇一二两三四五六七八九十百千万])(?:[-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|负?[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二三四五六七八九]+)?)\s*(?:工作日|个月|小时|分钟|元|块|天|秒|次|台|个|件|年|月|%|折)(?![\dA-Za-z])",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -155,6 +169,9 @@ namespace Bot.ChromeNs
             {
                 result.Issues.Add("生成答案与高可信知识或事实约束的支持/不支持结论相反");
             }
+            if (HasUnverifiedDerivedConclusions(
+                question, answer, approvedV2ContextEvidence, authoritativeEvidence))
+                result.Issues.Add("生成答案包含知识证据未直接证明的状态、因果或隐含业务结论");
 
             var unsupportedRisk = HasHighRiskUnsupportedClaim(answer, authoritativeEvidence);
             if (unsupportedRisk)
@@ -813,6 +830,135 @@ namespace Bot.ChromeNs
                 .Distinct().ToList();
             if (expected.Count != 1) return false;
             return ProductAssertionPolarities(answer).Any(x => x != expected[0]);
+        }
+
+        internal static bool HasUnverifiedDerivedConclusions(
+            string question, string answer, string approvedV2ContextEvidence, string authoritativeEvidence)
+        {
+            if (string.IsNullOrWhiteSpace(answer)) return false;
+            var approved = ApprovedFacts(approvedV2ContextEvidence);
+            var requestedProducts = RequestedProducts(question, approvedV2ContextEvidence);
+            foreach (var raw in FactClauses(answer))
+            {
+                var clause = raw.Trim();
+                if (clause.Length == 0 || !DerivedStateClaim.IsMatch(clause)) continue;
+                if (NonAssertiveConclusion.IsMatch(clause)) continue;
+
+                var conclusions = ExtractConclusionClauses(clause);
+                foreach (var conclusion in conclusions)
+                {
+                    var claim = NormalizeDerivedConclusion(conclusion);
+                    if (claim.Length < 2 || !DerivedStateClaim.IsMatch(claim)) continue;
+                    var productIds = ExplicitProducts(claim);
+                    if (productIds.Count == 0) productIds = requestedProducts;
+                    if (productIds.Count > 1 && !HasCollectiveScope(claim))
+                    {
+                        // A generic conclusion to a multi-product question must be
+                        // proven independently for every product, not by one broad row.
+                        if (!productIds.All(id => HasDirectConclusionEvidence(
+                            claim, id, question, approved, authoritativeEvidence)))
+                            return true;
+                    }
+                    else if (productIds.Count == 1)
+                    {
+                        if (!HasDirectConclusionEvidence(
+                            claim, productIds[0], question, approved, authoritativeEvidence))
+                            return true;
+                    }
+                    else if (!HasDirectConclusionEvidence(
+                        claim, null, question, approved, authoritativeEvidence))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private static List<string> ExtractConclusionClauses(string clause)
+        {
+            var result = new List<string>();
+            var matches = InferenceConnector.Matches(clause ?? string.Empty);
+            if (matches.Count == 0)
+            {
+                result.Add(clause);
+                return result;
+            }
+            var last = matches.Cast<Match>().Last();
+            var tail = clause.Substring(last.Index + last.Length).Trim();
+            if (tail.Length > 0) result.Add(tail);
+            // "因为A，所以B" and "既然A，B" can put the connector before
+            // the premise; inspect only the clause after the explicit delimiter.
+            if ((clause.Contains("既然") || clause.Contains("因为") || clause.Contains("由于"))
+                && (clause.Contains("，") || clause.Contains(",")))
+            {
+                var delimiter = Math.Max(clause.LastIndexOf('，'), clause.LastIndexOf(','));
+                if (delimiter >= 0 && delimiter + 1 < clause.Length)
+                    result.Add(clause.Substring(delimiter + 1).Trim());
+            }
+            return result.Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal).ToList();
+        }
+
+        private static string NormalizeDerivedConclusion(string value)
+        {
+            var text = (value ?? string.Empty).Trim();
+            text = Regex.Replace(text,
+                @"^(?:那么|因此|所以|则|就|由此可见|这说明|这意味着|也就是说|可见|说明|意味着|代表|证明|既然如此)+",
+                string.Empty, RegexOptions.IgnoreCase).Trim();
+            text = text.Replace("已经", "已").Replace("尚未", "未");
+            text = Regex.Replace(text, @"^(?:其实|实际上|显然|肯定|一定|应该|必然)+", string.Empty);
+            text = Regex.Replace(text, @"(?:了|啦|呢|哦|呀|吧|的)$", string.Empty);
+            return text;
+        }
+
+        private static bool HasDirectConclusionEvidence(
+            string claim, string productId, string question,
+            List<ApprovedFact> approved, string authoritativeEvidence)
+        {
+            var normalizedClaim = KnowledgeEngineV2Semantics.Compact(NormalizeDerivedConclusion(claim));
+            if (normalizedClaim.Length == 0) return false;
+            var scopedQuestion = productId == null ? question : QuestionForProduct(question, productId);
+            if (productId != null && !string.IsNullOrWhiteSpace(scopedQuestion))
+            {
+                foreach (var fact in approved ?? new List<ApprovedFact>())
+                {
+                    if (!fact.Products.Contains(productId, StringComparer.OrdinalIgnoreCase)) continue;
+                    foreach (var candidate in FactClauses(fact.Answer))
+                    {
+                        if (!ClauseOwnsProduct(fact, candidate, productId)) continue;
+                        if (!ContainsNormalizedConclusion(candidate, normalizedClaim)) continue;
+                        if (!NamedObjectScopeCompatible(claim, candidate, scopedQuestion,
+                            NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)) continue;
+                        if (!QualifiersCompatible(claim, candidate + "；" + fact.Conditions, scopedQuestion)) continue;
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            // Product-scoped conclusions may never borrow an unscoped store prompt
+            // or another product's answer line as evidence.
+            if (productId != null) return false;
+            foreach (var fact in approved ?? new List<ApprovedFact>())
+            {
+                if (fact.Products.Count > 0) continue;
+                foreach (var candidate in FactClauses(fact.Answer))
+                {
+                    if (!ContainsNormalizedConclusion(candidate, normalizedClaim)) continue;
+                    if (!NamedObjectScopeCompatible(claim, candidate, question,
+                        NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)) continue;
+                    if (!QualifiersCompatible(claim, candidate + "；" + fact.Conditions, question)) continue;
+                    return true;
+                }
+            }
+            return ContainsNormalizedConclusion(authoritativeEvidence, normalizedClaim)
+                && NamedObjectScopeCompatible(claim, authoritativeEvidence, question, string.Empty);
+        }
+
+        private static bool ContainsNormalizedConclusion(string evidence, string normalizedClaim)
+        {
+            var normalizedEvidence = KnowledgeEngineV2Semantics.Compact(
+                (evidence ?? string.Empty).Replace("已经", "已").Replace("尚未", "未"));
+            return normalizedClaim.Length > 0 && normalizedEvidence.Contains(normalizedClaim);
         }
 
         private static int DetectPolarity(string value)
