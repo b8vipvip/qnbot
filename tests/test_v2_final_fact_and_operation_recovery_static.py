@@ -235,6 +235,7 @@ def test_generated_causal_and_status_conclusions_need_direct_scoped_evidence():
     assert "HasDirectConclusionEvidence" in val
     assert "ClauseOwnsProduct(fact, candidate, productId)" in val
     assert "NamedObjectScopeCompatible(claim, candidate, scopedQuestion" in val
+    assert "NamedObjects(candidate).Concat(NamedObjects(title))" in val
     assert "QualifiersCompatible(claim, candidate + " in val
     assert "productIds.All(id => HasDirectConclusionEvidence(" in val
     assert "nonKnowledgeEvidence.Replace(fact.Answer, string.Empty)" in val
