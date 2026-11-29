@@ -755,8 +755,11 @@ namespace Bot.Knowledge
                 if (feature.Length > 48) feature = feature.Substring(0, 48);
                 IEnumerable<string> scopeProducts = clauseProducts.Count > 0
                     ? (IEnumerable<string>)clauseProducts : requestedProducts;
+                var scopeObjects = requestedObjects.Concat(clauseObjects)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
                 var scope = string.Join("|", scopeProducts)
-                    + "|" + string.Join("|", clauseObjects.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+                    + "|" + string.Join("|", scopeObjects);
                 var key = scope + "|" + kind + "|" + feature;
                 var numericValues = string.Join(",", Regex.Matches(clause, @"[+\-−]?\d+(?:[.,]\d+)*")
                     .Cast<Match>().Select(x => x.Value));
