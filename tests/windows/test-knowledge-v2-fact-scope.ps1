@@ -539,6 +539,7 @@ Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通�
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通的原因是付款成功',$paymentOnly,'付款成功'))) $true 'reason-clause result must be independently grounded'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功所以会员已开通',$paymentOnly,'付款成功'))) $true 'unpunctuated causal result must be independently grounded'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通因为付款成功',$bothApprovedEvidence,'付款成功；会员已开通'))) $false 'both sides of causal statement pass with independent approved evidence'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通因为付款成功',$activationEvidence,'会员已开通'))) $true 'approved outcome cannot authorize an unsupported causal premise'
 
 $productActivation = @(
     '【Knowledge Center V2已批准知识：仅作为上下文证据】',
