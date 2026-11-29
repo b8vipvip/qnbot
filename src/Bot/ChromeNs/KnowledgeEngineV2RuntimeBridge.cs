@@ -62,6 +62,18 @@ namespace Bot.ChromeNs
             return new object();
         }
 
+        private static DateTime ResolveBurstObservedAt(BuyerMessageBurst burst)
+        {
+            if (burst == null || burst.Items == null) return DateTime.MinValue;
+            var now = DateTime.Now;
+            var sourceTimes = burst.Items.Where(x => x != null && x.ReceivedAt != DateTime.MinValue)
+                .Select(x => x.ReceivedAt.Kind == DateTimeKind.Utc
+                    ? x.ReceivedAt.ToLocalTime() : x.ReceivedAt)
+                .Where(x => x <= now.AddMinutes(2))
+                .ToList();
+            return sourceTimes.Count == 0 ? DateTime.MinValue : sourceTimes.Max();
+        }
+
         private static void PrepareSeller(string shopKey, string seller)
         {
             shopKey = (shopKey ?? string.Empty).Trim();
@@ -153,6 +165,8 @@ namespace Bot.ChromeNs
             var currentQuestion = string.IsNullOrWhiteSpace(burst.ModelQuestion)
                 ? burst.CombinedQuestion
                 : burst.ModelQuestion;
+            var originalBuyerMessage = burst.CombinedQuestion ?? string.Empty;
+            var sourceObservedAt = ResolveBurstObservedAt(burst);
             try
             {
                 string silentReason;
@@ -250,13 +264,14 @@ namespace Bot.ChromeNs
                 try
                 {
                     contextualDecision = KnowledgeEngineV2Service.ResolveWithCommerceContext(
-                        burst.SellerNick, burst.BuyerNick, retrievalQuestion, commerceAuthority.CommerceContext);
+                        burst.SellerNick, burst.BuyerNick, retrievalQuestion, commerceAuthority.CommerceContext,
+                        sourceObservedAt, originalBuyerMessage);
                     if (contextualDecision != null)
                     {
                         contextualDecision.CanDirectReply = false;
                         contextualDecision.Answer = string.Empty;
                         if (contextualDecision.Query != null)
-                            contextualDecision.Query.UserOriginal = currentQuestion;
+                            contextualDecision.Query.UserOriginal = originalBuyerMessage;
                     }
                     commercePrompt += BuildContextPromptAddon(contextualDecision);
                 }
@@ -285,7 +300,8 @@ namespace Bot.ChromeNs
                         retrievalQuestion,
                         imageEvidenceText,
                         conditionalAdviceEvidence.ImageDescription,
-                        commerceAuthority.CommerceContext, conditionalAdviceEvidence.ImageOcrText);
+                        commerceAuthority.CommerceContext, conditionalAdviceEvidence.ImageOcrText,
+                        sourceObservedAt, originalBuyerMessage);
                     string conditionalReason;
                     if (!ConditionalBusinessAdviceService.TryAuthorizeRefundSuggestion(
                         decision, conditionalAdviceEvidence, out conditionalReason))
@@ -299,7 +315,9 @@ namespace Bot.ChromeNs
                 }
                 else
                 {
-                    decision = KnowledgeEngineV2Service.Resolve(burst.SellerNick, burst.BuyerNick, retrievalQuestion);
+                    decision = KnowledgeEngineV2Service.Resolve(
+                        burst.SellerNick, burst.BuyerNick, retrievalQuestion,
+                        sourceObservedAt, originalBuyerMessage);
                 }
             }
             catch (Exception ex)
@@ -310,7 +328,7 @@ namespace Bot.ChromeNs
             }
 
             if (decision != null && decision.Query != null)
-                decision.Query.UserOriginal = currentQuestion;
+                decision.Query.UserOriginal = originalBuyerMessage;
 
             if (!conditionalOnly && ConditionalBusinessAdviceService.RequiresEvidenceGate(decision))
             {
