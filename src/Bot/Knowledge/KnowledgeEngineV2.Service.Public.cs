@@ -131,17 +131,29 @@ namespace Bot.Knowledge
             }
         }
 
+        // Preserve the original public 3-argument entry point for existing callers.
+        public static KnowledgeV2Decision Resolve(string seller, string buyer, string message)
+        {
+            return Resolve(seller, buyer, message, null, null);
+        }
+
         public static KnowledgeV2Decision Resolve(
             string seller, string buyer, string message,
-            DateTime? sourceObservedAt = null, string originalBuyerMessage = null)
+            DateTime? sourceObservedAt, string originalBuyerMessage)
         {
             return ResolveInternal(seller, buyer, message, false, string.Empty, string.Empty, false,
                 null, null, sourceObservedAt, originalBuyerMessage);
         }
 
         internal static KnowledgeV2Decision ResolveWithCommerceContext(
+            string seller, string buyer, string message, CommerceContextSnapshot commerce)
+        {
+            return ResolveWithCommerceContext(seller, buyer, message, commerce, null, null);
+        }
+
+        internal static KnowledgeV2Decision ResolveWithCommerceContext(
             string seller, string buyer, string message, CommerceContextSnapshot commerce,
-            DateTime? sourceObservedAt = null, string originalBuyerMessage = null)
+            DateTime? sourceObservedAt, string originalBuyerMessage)
         {
             return ResolveInternal(seller, buyer, message, false, string.Empty, string.Empty, false,
                 commerce, null, sourceObservedAt, originalBuyerMessage);
@@ -151,13 +163,19 @@ namespace Bot.Knowledge
         // Intent, predicate, exact aliases, high-risk checks and working memory remain
         // derived only from the buyer's own message.
         public static KnowledgeV2Decision ResolveWithEvidence(
+            string seller, string buyer, string message, string evidenceText, string evidenceSubject)
+        {
+            return ResolveWithEvidence(seller, buyer, message, evidenceText, evidenceSubject, null, null);
+        }
+
+        public static KnowledgeV2Decision ResolveWithEvidence(
             string seller,
             string buyer,
             string message,
             string evidenceText,
             string evidenceSubject,
-            DateTime? sourceObservedAt = null,
-            string originalBuyerMessage = null)
+            DateTime? sourceObservedAt,
+            string originalBuyerMessage)
         {
             return ResolveInternal(seller, buyer, message, false, evidenceText, evidenceSubject, false,
                 null, null, sourceObservedAt, originalBuyerMessage);
@@ -173,9 +191,22 @@ namespace Bot.Knowledge
             string evidenceText,
             string evidenceSubject,
             CommerceContextSnapshot commerce = null,
-            string observedEvidenceText = null,
-            DateTime? sourceObservedAt = null,
-            string originalBuyerMessage = null)
+            string observedEvidenceText = null)
+        {
+            return ResolveWithCuratedImageKnowledgeEvidence(
+                seller, buyer, message, evidenceText, evidenceSubject, commerce, observedEvidenceText, null, null);
+        }
+
+        public static KnowledgeV2Decision ResolveWithCuratedImageKnowledgeEvidence(
+            string seller,
+            string buyer,
+            string message,
+            string evidenceText,
+            string evidenceSubject,
+            CommerceContextSnapshot commerce,
+            string observedEvidenceText,
+            DateTime? sourceObservedAt,
+            string originalBuyerMessage)
         {
             var hasCuratedImageKnowledge = !string.IsNullOrWhiteSpace(evidenceText)
                 && evidenceText.IndexOf("【已命中本店人工维护的图片知识】", StringComparison.Ordinal) >= 0;
