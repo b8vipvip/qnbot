@@ -194,7 +194,7 @@ def test_corpus_version_fences_all_active_mutation_paths_before_commit():
 def test_claim_scoped_numbers_and_recall_overflow_are_final_send_gates():
     val = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
     assert "HasUnverifiedScopedNumbers(scopedQuestion" in val
-    assert "NumericKind(candidate, number.Value) == kind" in val
+    assert "NumericKindAt(source, candidate) == NumericKindAt(claim, number)" in val
     assert "QualifiersCompatible(clause" in val
     assert "fact.Products.Contains(id" in val
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
@@ -202,3 +202,23 @@ def test_claim_scoped_numbers_and_recall_overflow_are_final_send_gates():
     assert "query.RecallBudgetAmbiguous" in index
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     assert "decision.HasConflict = query.RecallBudgetAmbiguous" in public
+
+
+def test_scoped_relation_guards_do_not_pool_products_or_named_objects():
+    val = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
+    assert "ClauseOwnsProduct(fact, candidate, id)" in val
+    assert "QuestionForProduct(question, id)" in val
+    assert "NamedObjectScopeCompatible(clause, candidate, scopedQuestion" in val
+    assert "NamedObjects(source).Count == 0 ? title : string.Empty" in val
+    assert "explicitIds.All(x => fact.Products.Contains(x" in val
+    assert "CapabilityFeatures(scopedQuestion)" in val
+    service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "SplitIndependentProductQuestions(parent)" in service
+    assert "NormalizeProductIds(record.ProductIds).Count == 1" in service
+    assert "match.ContextQuery = query" in service
+    assert "decision.CanDirectReply = false" in service
+    assert "eligible.Any(x => !ReferenceEquals(x, best)" in service
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    assert 'atom.StartsWith("syn:"' in semantics
+    assert "if (contradictory) return null;" in semantics
+    assert "ids.Count == 1 && ids[0] == product" in semantics
