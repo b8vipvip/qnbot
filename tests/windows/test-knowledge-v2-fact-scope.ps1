@@ -30,6 +30,18 @@ Assert-Equal ($scope.Invoke($null, @('版本1.50', '版本1.5'))) $false 'numeri
 
 $recordType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
 $queryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Query', $true)
+$learningType = $assembly.GetType('Bot.ChromeNs.ConversationSessionLearningService', $true)
+$questionSemanticsEquivalent = $learningType.GetMethod('AreQuestionSemanticsEquivalent', $flags)
+$generalQuestionA = [Activator]::CreateInstance($queryType,$true)
+$generalQuestionB = [Activator]::CreateInstance($queryType,$true)
+$generalQuestionA.Intent = 'general'
+$generalQuestionA.Predicate = 'general'
+$generalQuestionA.Subject = '会员'
+$generalQuestionB.Intent = 'general'
+$generalQuestionB.Predicate = 'general'
+$generalQuestionB.Subject = '会员'
+Assert-Equal ($questionSemanticsEquivalent.Invoke($null,@('会员价格','会员权益',$generalQuestionA,$generalQuestionB))) $false 'unclassified general questions are not auto-aliased'
+Assert-Equal ($questionSemanticsEquivalent.Invoke($null,@('这个会员支持吗','会员能用吗',$generalQuestionA,$generalQuestionB))) $true 'bounded capability synonyms may share general parser labels'
 $record = [Activator]::CreateInstance($recordType)
 $query = [Activator]::CreateInstance($queryType, $true)
 $query.Original = '商品ID:12345678 商品ID:87654321'
