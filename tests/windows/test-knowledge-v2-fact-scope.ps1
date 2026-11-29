@@ -74,6 +74,7 @@ $memory = [Activator]::CreateInstance($memoryType)
 $memory.UpdatedAt = [DateTime]::Now
 $memory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
 $memoryConflict.SetValue($memory,$true,$null)
+$ordinalReferenceProperty = $queryType.GetProperty('IsOrdinalProductReference',[Reflection.BindingFlags]'Instance,Public,NonPublic')
 $productOverflow = $memoryType.GetProperty('ProductReferenceOverflow',[Reflection.BindingFlags]'Instance,Public,NonPublic')
 $productOverflow.SetValue($memory,$false,$null)
 $firstAfterAmbiguity = $parse.Invoke($null,@('第一个呢',$memory))
