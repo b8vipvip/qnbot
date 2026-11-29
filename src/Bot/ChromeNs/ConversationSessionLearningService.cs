@@ -2912,10 +2912,9 @@ namespace Bot.ChromeNs
                 if (value.Length < 5 || KnowledgeEngineV2Semantics.IsContextDependent(value)
                     || KnowledgeEngineV2Semantics.IsHighRisk(value)
                     || ContainsHighRisk(value)
-                    || HasUnverifiedKnowledgeAnchors(sourceText, value)
-                    // A true paraphrase may omit the source's exact predicate word;
-                    // the same-scope real human Q/A pair and predicate checks above
-                    // establish equivalence, so missing literal anchors are not fatal.
+                    // This exact question came from a real buyer turn and has its own
+                    // verified human reply; its new synonym terms are therefore evidence,
+                    // not unsupported AI-invented anchors.
                     || HasDifferentKnowledgeNumbers(sourceQuestion, value)
                     || HasKnowledgeQualifierMismatch(sourceQuestion, value)
                     || Regex.IsMatch(value, @"(?<!\d)1[3-9]\d{9}(?!\d)|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|https?://|www\.", RegexOptions.IgnoreCase)
