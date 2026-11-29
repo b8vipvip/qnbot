@@ -577,6 +577,12 @@ $quantityFacts = $extractFacts.Invoke($null,@('我买了3件商品',$factQuery,$
 Assert-Equal ($quantityFacts[0].Subject) '数量' 'natural quantity condition subject'
 Assert-Equal ($quantityFacts[0].NumericValue) ([decimal]3) 'natural quantity numeric value'
 Assert-Equal ($quantityFacts[0].Unit) '件' 'natural quantity unit'
+$pointsFacts = $extractFacts.Invoke($null,@('我有100积分',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($pointsFacts[0].Subject) '积分' 'natural points condition subject'
+Assert-Equal ($pointsFacts[0].NumericValue) ([decimal]100) 'natural points numeric value'
+$balanceFacts = $extractFacts.Invoke($null,@('余额还有50元',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($balanceFacts[0].Subject) '余额' 'natural balance condition subject'
+Assert-Equal ($balanceFacts[0].NumericValue) ([decimal]50) 'natural balance numeric value'
 $untrustedFacts = $extractFacts.Invoke($null,@('如果我开通会员就能使用',$factQuery,$null,[DateTime]::Now))
 Assert-Equal ($untrustedFacts.Count) 0 'hypothetical is not a stored fact'
 $questionFacts = $extractFacts.Invoke($null,@('会员开通了吗？',$factQuery,$null,[DateTime]::Now))
