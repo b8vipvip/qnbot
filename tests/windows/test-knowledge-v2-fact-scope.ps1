@@ -669,7 +669,9 @@ $scopeTerm = $semantics.GetMethod('ScopeTermMatches', $flags)
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$followFact,$true))) $true 'cross-turn scoped fact satisfies required condition'
 $genericMemory = [Activator]::CreateInstance($memoryType)
 $genericMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
-$genericMemory.FactStates = [System.Collections.Generic.List[$factType]]@($genericPositive[0])
+$genericFactList = [Activator]::CreateInstance($factListType)
+$genericFactList.Add($genericPositive[0])
+$genericMemory.FactStates = $genericFactList
 $genericFollow = $parseFact.Invoke($null,@('这个呢',$genericMemory))
 $genericFollowFacts = $contextFactsProperty.GetValue($genericFollow,$null)
 Assert-Equal ($genericFollowFacts[0].ProductId) '' 'buyer-level identity fact is not rebound to a product'
