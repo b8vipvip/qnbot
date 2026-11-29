@@ -563,13 +563,15 @@ namespace Bot.Knowledge
                 var requestedObjects = (query.ObjectReferences ?? new List<string>())
                     .Where(x => !string.IsNullOrWhiteSpace(x))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                var relevantFacts = current.FactStates.Where(x =>
-                    (string.IsNullOrWhiteSpace(x.ProductId)
-                        || (!query.ProductEvidenceConflict && requestedProductIds.Count > 0
-                            && requestedProductIds.Contains(x.ProductId, StringComparer.OrdinalIgnoreCase)))
-                    && (string.IsNullOrWhiteSpace(x.ObjectId)
-                        || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
-                            && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase))))
+                var relevantFacts = KnowledgeEngineV2Semantics.ScopeConversationFactsToQueryContext(
+                    current.FactStates.Where(x =>
+                        (string.IsNullOrWhiteSpace(x.ProductId)
+                            || (!query.ProductEvidenceConflict && requestedProductIds.Count > 0
+                                && requestedProductIds.Contains(x.ProductId, StringComparer.OrdinalIgnoreCase)))
+                        && (string.IsNullOrWhiteSpace(x.ObjectId)
+                            || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
+                                && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase)))),
+                    query, requestedProductIds)
                     .OrderByDescending(x => x.ObservedAt)
                     .Take(32)
                     .ToList();
