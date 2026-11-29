@@ -945,6 +945,7 @@ namespace Bot.Knowledge
                         result = "同一证据键对应的旧知识商品范围与当前事实不一致，拒绝幂等恢复，需人工核查。";
                         return false;
                     }
+                    var previousScope = FromRow(ToRow(priorEvidence));
                     var priorEntities = priorEvidence.Entities ?? new List<string>();
                     var scopeChanged = false;
                     if (priorProductIds.Count == 0 && factProductIds.Count == 1)
@@ -960,7 +961,7 @@ namespace Bot.Knowledge
                     }
                     if (scopeChanged)
                     {
-                        var previous = FromRow(ToRow(priorEvidence));
+                        var previous = previousScope;
                         previous.Enabled = false;
                         previous.Status = "deleted";
                         priorEvidence.UpdatedAt = now;
