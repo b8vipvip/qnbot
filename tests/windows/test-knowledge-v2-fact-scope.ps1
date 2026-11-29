@@ -69,6 +69,28 @@ Assert-Equal ($conflictProperty.GetValue($follow, $null)) $true 'overflow ambigu
 $follow = $parse.Invoke($null, [object[]]@('这款商品ID:12345678 是否支持', $memory))
 Assert-Equal ($conflictProperty.GetValue($follow, $null)) $false 'explicit fresh product replaces previous ambiguity'
 
+# A non-overflow ambiguity is recoverable by a later explicit ordinal.
+$memory = [Activator]::CreateInstance($memoryType)
+$memory.UpdatedAt = [DateTime]::Now
+$memory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
+$memoryConflict.SetValue($memory,$true,$null)
+$productOverflow = $memoryType.GetProperty('ProductReferenceOverflow',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$productOverflow.SetValue($memory,$false,$null)
+$firstAfterAmbiguity = $parse.Invoke($null,@('第一个呢',$memory))
+Assert-Equal ($conflictProperty.GetValue($firstAfterAmbiguity,$null)) $false 'later ordinal resolves previous pronoun ambiguity'
+Assert-Equal ($ordinalReferenceProperty.GetValue($firstAfterAmbiguity,$null)) $true 'later ordinal marked as explicit product reference'
+Assert-Equal ($firstAfterAmbiguity.Entities.Contains('product:12345678')) $true 'later ordinal selects first retained product'
+Assert-Equal ($firstAfterAmbiguity.Entities.Contains('product:87654321')) $false 'later ordinal excludes other product'
+$firstAlias = $parse.Invoke($null,@('前一个呢',$memory))
+Assert-Equal ($conflictProperty.GetValue($firstAlias,$null)) $false 'front ordinal resolves two-product ambiguity'
+$lastAlias = $parse.Invoke($null,@('后一个呢',$memory))
+Assert-Equal ($conflictProperty.GetValue($lastAlias,$null)) $false 'back ordinal resolves two-product ambiguity'
+$productOverflow.SetValue($memory,$true,$null)
+$firstAfterOverflow = $parse.Invoke($null,@('第一个呢',$memory))
+Assert-Equal ($conflictProperty.GetValue($firstAfterOverflow,$null)) $true 'ordinal cannot resolve truncated product memory'
+Assert-Equal ($productOverflow.GetValue($firstAfterOverflow,$null)) $true 'product overflow remains explicit'
+
+
 
 $scopedNumbers = $validator.GetMethod('HasUnverifiedScopedNumbers', $flags)
 $price = "V2知识1：`n问题：首单多少钱`n答案：首单价格10元`n商品ID：12345678`n适用条件：首单`n"
