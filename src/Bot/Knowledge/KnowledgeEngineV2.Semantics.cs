@@ -728,6 +728,10 @@ namespace Bot.Knowledge
                         numericUnit = numericSubject == "积分" ? "积分"
                             : numericSubject == "等级" ? "级" : string.Empty;
                     var normalizedEvidence = numericSubject + numeric.Groups["value"].Value + numericUnit + "；" + clause;
+                    if (productIds.Count == 0 && query.IsOrdinalProductReference
+                        && !query.ProductEvidenceConflict)
+                        productIds.AddRange((query.Entities ?? new List<string>()).Where(IsProductEntity)
+                            .Select(x => x.Substring("product:".Length)).Take(1));
                     if (productIds.Count == 0 && query.ContextDependent
                         && !query.ProductEvidenceConflict && memoryProducts.Count == 1)
                         productIds.Add(memoryProducts[0]);
@@ -753,6 +757,10 @@ namespace Bot.Knowledge
                 if (region.Success)
                 {
                     if (productIds.Count > 1) continue;
+                    if (productIds.Count == 0 && query.IsOrdinalProductReference
+                        && !query.ProductEvidenceConflict)
+                        productIds.AddRange((query.Entities ?? new List<string>()).Where(IsProductEntity)
+                            .Select(x => x.Substring("product:".Length)).Take(1));
                     if (productIds.Count == 0 && query.ContextDependent
                         && !query.ProductEvidenceConflict && memoryProducts.Count == 1)
                         productIds.Add(memoryProducts[0]);
