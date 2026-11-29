@@ -551,9 +551,15 @@ namespace Bot.Knowledge
                 if (variants.Count < 2 || variants.Count > 8
                     || variants.Any(x => x.Length == 0 || x.Length > 40 || x.Contains(":")
                         || Regex.IsMatch(x, @"[!()&|<>=，。；;！？?]"))) return null;
-                var values = variants.Select(x => ExplicitConditionEvidence(text, x)).Where(x => x.HasValue)
-                    .Select(x => x.Value).Distinct().ToList();
-                return values.Count == 1 ? (bool?)values[0] : null;
+                var values = new HashSet<bool>();
+                foreach (var variant in variants)
+                {
+                    bool contradictory;
+                    var value = ReadConditionEvidence(text, variant, out contradictory);
+                    if (contradictory) return null;
+                    if (value.HasValue) values.Add(value.Value);
+                }
+                return values.Count == 1 ? (bool?)values.Single() : null;
             }
             bool? comparison;
             if (TryEvaluateNumericCondition(text, atom, out comparison)) return comparison;
@@ -597,6 +603,13 @@ namespace Bot.Knowledge
 
         internal static bool? ExplicitConditionEvidence(string text, string term)
         {
+            bool contradictory;
+            return ReadConditionEvidence(text, term, out contradictory);
+        }
+
+        private static bool? ReadConditionEvidence(string text, string term, out bool contradictory)
+        {
+            contradictory = false;
             var expected = Regex.Replace(term ?? string.Empty, @"\s+", string.Empty);
             if (expected.Length == 0 || expected.Length > 256) return null;
             var positive = false;
@@ -626,6 +639,7 @@ namespace Bot.Knowledge
                         positive = true;
                 }
             }
+            contradictory = positive && negative;
             return positive == negative ? (bool?)null : positive;
         }
 
@@ -794,7 +808,7 @@ namespace Bot.Knowledge
             var result = new List<string>();
             var labeled = Regex.Matches(
                 text,
-                @"(?:(?:商品|产品)\s*(?:ID|编号|编码)|宝贝\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[""']?\s*[:：=#]?\s*[""']?(\d{8,20})",
+                @"(?:(?:商品|产品)\s*(?:ID|编号|编码)|宝贝\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[""']?\s*[:：=#]?\s*[""']?(\d{8,20})(?!\d)",
                 RegexOptions.IgnoreCase);
             result.AddRange(labeled.Cast<Match>()
                 .Where(x => x.Groups.Count > 1 && x.Groups[1].Success)
