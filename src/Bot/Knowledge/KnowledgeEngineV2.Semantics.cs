@@ -888,19 +888,34 @@ namespace Bot.Knowledge
         {
             var extracted = new List<KnowledgeV2ConversationFact>();
             if (string.IsNullOrWhiteSpace(text) || query == null || query.ProductEvidenceConflict
-                || HighRisk.IsMatch(text) || SensitiveConversationFact.IsMatch(
+                || query.ObjectEvidenceConflict || HighRisk.IsMatch(text) || SensitiveConversationFact.IsMatch(
                     Regex.Replace(text, @"(?i)(?:(?:商品|产品)\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[:：=#]?\s*\d{8,20}", string.Empty)))
                 return extracted;
 
             var memoryProducts = (memory == null ? new List<string>() : memory.Entities ?? new List<string>())
                 .Where(IsProductEntity).Select(x => x.Substring("product:".Length))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var memoryObjects = memory == null ? new List<string>()
+                : (memory.ObjectReferences ?? new List<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             foreach (var raw in CurrentConditionClauses(text).Take(20))
             {
                 var clause = (raw ?? string.Empty).Trim();
                 if (clause.Length < 2 || clause.Length > 300 || HighRisk.IsMatch(clause)) continue;
                 var productIds = ExtractProductIds(clause);
                 if (productIds.Count > 1 && !HasCollectiveConversationFactScope(clause)) continue;
+                var objectIds = ExtractNamedObjectReferences(clause);
+                if (objectIds.Count == 0 && query.IsOrdinalObjectReference
+                    && !query.ObjectEvidenceConflict && !string.IsNullOrWhiteSpace(query.ResolvedObjectReference))
+                    objectIds.Add(query.ResolvedObjectReference);
+                if (objectIds.Count == 0 && query.ContextDependent
+                    && !query.ObjectEvidenceConflict && memoryObjects.Count == 1)
+                    objectIds.Add(memoryObjects[0]);
+                var repeatedObjectKind = objectIds.Select(x => x.Split(':')[0])
+                    .GroupBy(x => x, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1);
+                if (repeatedObjectKind && !HasCollectiveConversationFactScope(clause)) continue;
+                var objectScopes = objectIds.Count == 0
+                    ? new List<string> { string.Empty }
+                    : objectIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
                 var age = Regex.Match(clause, @"(?:我|本人|用户)?(?:今年|现在|目前)?(?<value>\d{1,3})\s*岁");
                 var quantity = Regex.Match(clause, @"(?:我|本人|用户)?(?:买了|购买了|下单了|有|持有|一共|共)?\s*(?<value>\d{1,5})\s*(?<unit>件|个|台|张|份|套)");
@@ -945,9 +960,11 @@ namespace Bot.Knowledge
                         ? new List<string> { string.Empty }
                         : productIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                     foreach (var productId in numericScopes)
+                    foreach (var objectId in objectScopes)
                         extracted.Add(new KnowledgeV2ConversationFact
                         {
                             ProductId = productId,
+                            ObjectId = objectId,
                             Subject = numericSubject,
                             Predicate = numericPredicate,
                             Value = true,
@@ -971,15 +988,17 @@ namespace Bot.Knowledge
                         && !query.ProductEvidenceConflict && memoryProducts.Count == 1)
                         productIds.Add(memoryProducts[0]);
                     var regionEvidence = "地区" + region.Groups["value"].Value + "；" + clause;
-                    extracted.Add(new KnowledgeV2ConversationFact
-                    {
-                        ProductId = productIds.Count == 1 ? productIds[0] : string.Empty,
-                        Subject = "地区",
-                        Predicate = "region",
-                        Value = true,
-                        Evidence = regionEvidence,
-                        ObservedAt = observedAt
-                    });
+                    foreach (var objectId in objectScopes)
+                        extracted.Add(new KnowledgeV2ConversationFact
+                        {
+                            ProductId = productIds.Count == 1 ? productIds[0] : string.Empty,
+                            ObjectId = objectId,
+                            Subject = "地区",
+                            Predicate = "region",
+                            Value = true,
+                            Evidence = regionEvidence,
+                            ObservedAt = observedAt
+                        });
                     continue;
                 }
 
@@ -999,9 +1018,11 @@ namespace Bot.Knowledge
                                 ? new List<string> { string.Empty }
                                 : productIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                             foreach (var productId in genericScopes)
+                            foreach (var objectId in objectScopes)
                                 extracted.Add(new KnowledgeV2ConversationFact
                                 {
                                     ProductId = productId,
+                                    ObjectId = objectId,
                                     Subject = "自述:" + genericTerm,
                                     Predicate = "identity",
                                     Value = !genericFact.Groups["negative"].Success,
@@ -1074,10 +1095,12 @@ namespace Bot.Knowledge
                     ? new List<string> { string.Empty }
                     : productIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 foreach (var productId in scopes)
+                foreach (var objectId in objectScopes)
                 {
                     extracted.Add(new KnowledgeV2ConversationFact
                     {
                         ProductId = productId,
+                        ObjectId = objectId,
                         Subject = subject,
                         Predicate = predicate,
                         Value = contradictory ? (bool?)null : value,
@@ -1100,6 +1123,7 @@ namespace Bot.Knowledge
                         return new KnowledgeV2ConversationFact
                         {
                             ProductId = latest.ProductId,
+                            ObjectId = latest.ObjectId,
                             Subject = latest.Subject,
                             Predicate = latest.Predicate,
                             Value = null,
