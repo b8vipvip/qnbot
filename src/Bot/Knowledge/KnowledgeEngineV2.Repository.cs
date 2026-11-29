@@ -937,7 +937,62 @@ namespace Bot.Knowledge
                     // A previous attempt may have committed SQLite and then failed
                     // while refreshing the immutable V2 retrieval index.
                     // Idempotent retries must repair those downstream projections.
-                    record = priorEvidence;
+                    var priorProductIds = KnowledgeEngineV2Semantics.NormalizeProductIds(priorEvidence.ProductIds);
+                    if (priorProductIds.Count > 1
+                        || (priorProductIds.Count > 0 && factProductIds.Count > 0
+                            && !priorProductIds.SequenceEqual(factProductIds, StringComparer.OrdinalIgnoreCase)))
+                    {
+                        result = "同一证据键对应的旧知识商品范围与当前事实不一致，拒绝幂等恢复，需人工核查。";
+                        return false;
+                    }
+                    var priorEntities = priorEvidence.Entities ?? new List<string>();
+                    var scopeChanged = false;
+                    if (priorProductIds.Count == 0 && factProductIds.Count == 1)
+                    {
+                        priorEvidence.ProductIds = factProductIds.ToList();
+                        scopeChanged = true;
+                    }
+                    if (factObjectRefs.Any(x => !priorEntities.Contains(x, StringComparer.OrdinalIgnoreCase)))
+                    {
+                        priorEvidence.Entities = priorEntities.Concat(factObjectRefs)
+                            .Distinct(StringComparer.OrdinalIgnoreCase).Take(24).ToList();
+                        scopeChanged = true;
+                    }
+                    if (scopeChanged)
+                    {
+                        var previous = FromRow(ToRow(priorEvidence));
+                        previous.Enabled = false;
+                        previous.Status = "deleted";
+                        priorEvidence.UpdatedAt = now;
+                        var scopeRevision = new KnowledgeV2ManualEditRevisionRow
+                        {
+                            Id = Guid.NewGuid().ToString("N"),
+                            KnowledgeId = priorEvidence.Id,
+                            MessageRecordId = "session-human-evidence:" + questionMessageId + ","
+                                + string.Join(",", normalizedAnswerMessageIds) + ";scope-migration",
+                            Action = "apply",
+                            PreviousJson = JsonConvert.SerializeObject(previous),
+                            CurrentJson = JsonConvert.SerializeObject(priorEvidence),
+                            CreatedAtTicks = now.Ticks
+                        };
+                        MarkCorpusMutation(state, priorEvidence.Id);
+                        state.Db.SaveRecordsInTransaction(new List<object> { ToRow(priorEvidence), scopeRevision });
+                        var migrated = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == priorEvidence.Id));
+                        if (migrated == null
+                            || !KnowledgeEngineV2Semantics.NormalizeProductIds(migrated.ProductIds)
+                                .SequenceEqual(KnowledgeEngineV2Semantics.NormalizeProductIds(priorEvidence.ProductIds),
+                                    StringComparer.OrdinalIgnoreCase))
+                            throw new InvalidDataException("Knowledge V2旧自动学习记录的商品/对象范围迁移回读失败。");
+                        record = migrated;
+                        var afterMigration = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+                            .Select(FromRow).Where(x => x != null)
+                            .OrderBy(x => x.Id ?? string.Empty, StringComparer.Ordinal).ToList();
+                        updatedCorpusFingerprint = ComputeRepositoryCorpusFingerprint(afterMigration);
+                    }
+                    else
+                    {
+                        record = priorEvidence;
+                    }
                     recoveredExisting = true;
                 }
                 else
