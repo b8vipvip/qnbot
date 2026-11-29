@@ -62,13 +62,13 @@ namespace Bot.ChromeNs
         // sentence is still an assertion and must be grounded by the same explicit
         // conclusion in approved evidence, not merely by its preceding premise.
         private static readonly Regex DerivedStateClaim = new Regex(
-            @"(?:已(?:经)?|未|尚未|还没|没有|无法|不能|不可以|可以|可正常|正常|异常|免费|收费|有货|现货|缺货|售罄|不支持|支持|不兼容|兼容|不可用|可用|不通用|通用|无需|不需要|成功|失败).{0,10}(?:完成|付款|支付|退款|退货|发货|配送|到账|激活|开通|绑定|登录|解封|审核|充值|取消|关闭|授权|验证|同步|生效|过期|失效|使用|运行|访问|补偿|赔偿|库存|会员|账号|订单|功能|服务|型号|规格)",
+            @"(?:已(?:经)?|未|尚未|还没|没有|无法|不能|不可以|可以|可正常|正常|异常|免费|收费|有货|现货|缺货|售罄|不支持|支持|不兼容|兼容|不可用|可用|不通用|通用|无需|不需要|成功|失败|会|将|即将|即可|可以|能够|能|可).{0,10}(?:完成|付款|支付|退款|退货|发货|配送|到账|激活|开通|绑定|登录|解封|审核|充值|取消|关闭|授权|验证|同步|生效|过期|失效|使用|运行|访问|补偿|赔偿|库存|会员|账号|订单|功能|服务|型号|规格|手机|电脑|电视|设备|微信|支付宝|应用|软件)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex InferenceConnector = new Regex(
             @"(?:由此可见|这说明|这意味着|也就是说|可以判断|足以证明|因此|所以|故而|可见|说明|意味着|代表|证明|既然|因为|由于|既然如此|那么|则)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex NonAssertiveConclusion = new Regex(
-            @"^(?:请问|请确认|需要确认|需要核实|无法确认|目前无法确认|暂时无法确认|不确定|是否|能否|可否|如果|假如|假设|可能|也许|听说|据说|请提供|请补充)"
+            @"^(?:请问|请确认|需要确认|需要核实|无法确认|目前无法确认|暂时无法确认|不确定|是否|能否|可否|可能|也许|听说|据说|请提供|请补充)"
             + @"|(?:吗|么|？|\?)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -907,7 +907,9 @@ namespace Bot.ChromeNs
             text = Regex.Replace(text,
                 @"^(?:那么|因此|所以|则|就|由此可见|这说明|这意味着|也就是说|可见|说明|意味着|代表|证明|既然如此)+",
                 string.Empty, RegexOptions.IgnoreCase).Trim();
-            text = text.Replace("已经", "已").Replace("尚未", "未");
+            text = text.Replace("已经", "已").Replace("尚未", "未")
+                .Replace("就已", "已").Replace("就未", "未");
+            text = Regex.Replace(text, @"^(?:所有(?:商品|产品)?|全部(?:商品|产品)?|各个(?:商品|产品)?|都|均|各自)+", string.Empty);
             text = Regex.Replace(text, @"^(?:其实|实际上|显然|肯定|一定|应该|必然)+", string.Empty);
             text = Regex.Replace(text, @"(?:了|啦|呢|哦|呀|吧|的)$", string.Empty);
             return text;
