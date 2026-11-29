@@ -296,6 +296,7 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
     assert "CurrentConditionEvidence = staleObservation ? string.Empty : message" in parse
     assert "!staleObservation" in parse
     assert "query.CurrentConditionEvidence" in semantics
+    assert "query.CurrentConditionEvidence ?? query.Original" in semantics
     assert "query.CurrentConditionEvidence" in semantics[semantics.index("private static string CombinedConditionEvidence"):semantics.index("private static bool ScopeTermMatches")]
     assert "currentFacts.Select(FactStateKey)" in parse
     assert "updatedFactKeys.Contains(FactStateKey(x))" in parse
