@@ -645,6 +645,15 @@ $standaloneFactQuery.ContextDependent = $false
 $standaloneFactQuery.Entities = [System.Collections.Generic.List[string]]::new()
 $standaloneFacts = $extractFacts.Invoke($null,@('会员已开通',$standaloneFactQuery,$singleProductMemory,[DateTime]::Now))
 Assert-Equal ([string]$factProductIdProperty.GetValue($standaloneFacts[0],$null)) '' 'standalone fact does not inherit previous product scope'
+$quantityMemory = [Activator]::CreateInstance($memoryType)
+$quantityMemory.UpdatedAt = [DateTime]::Now
+$quantityMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$quantityMemory.FactStates = [Activator]::CreateInstance($factListType)
+$quantityMemory.FactStates.Add($quantityFacts[0])
+$quantityOtherProduct = $parseFact.Invoke($null,@('商品ID:87654321 数量条件',$quantityMemory))
+Assert-Equal ($scopeTerm.Invoke($null,@('数量>=3件',$quantityOtherProduct,$true))) $false 'unlabelled quantity cannot satisfy another product'
+$quantitySameProduct = $parseFact.Invoke($null,@('这个呢',$quantityMemory))
+Assert-Equal ($scopeTerm.Invoke($null,@('数量>=3件',$quantitySameProduct,$true))) $true 'contextual quantity remains scoped to its own product'
 $ageFacts = $extractFacts.Invoke($null,@('我今年20岁',$factQuery,$null,[DateTime]::Now))
 Assert-Equal ($ageFacts[0].Subject) '年龄' 'natural age condition subject'
 Assert-Equal ($ageFacts[0].NumericValue) ([decimal]20) 'natural age numeric value'
