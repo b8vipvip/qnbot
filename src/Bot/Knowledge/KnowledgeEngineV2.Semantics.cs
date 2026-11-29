@@ -542,9 +542,9 @@ namespace Bot.Knowledge
                 StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList();
             foreach (var group in queryObjectGroups)
             {
-                var recordValues = recordObjectRefs.Where(x =>
-                    string.Equals(x.Split(':')[0], group.Key, StringComparison.OrdinalIgnoreCase))
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var recordValues = new HashSet<string>(recordObjectRefs.Where(x =>
+                    string.Equals(x.Split(':')[0], group.Key, StringComparison.OrdinalIgnoreCase)),
+                    StringComparer.OrdinalIgnoreCase);
                 var answerObjectRefs = new HashSet<string>(
                     ExtractNamedObjectReferences(record.Answer), StringComparer.OrdinalIgnoreCase);
                 if (recordValues.Count != group.Count()
