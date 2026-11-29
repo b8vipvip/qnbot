@@ -667,7 +667,7 @@ namespace Bot.Knowledge
                 if (label == "购买数量" || label == "件数") label = "数量";
                 if (label == "订单金额" || label == "余额") label = "金额";
                 if (label == "会员等级") label = "等级";
-                if (label == "购买次数" || label == "人数") label = "次数";
+                if (label == "购买次数") label = "次数";
                 if (label.Length == 0)
                 {
                     label = unit == "岁" ? "年龄"
@@ -683,7 +683,8 @@ namespace Bot.Knowledge
                     unit = label == "年龄" ? "岁"
                         : label == "金额" ? "元"
                         : label == "等级" ? "级"
-                        : label == "次数" ? "次" : string.Empty;
+                        : label == "次数" ? "次"
+                        : label == "人数" ? "人" : string.Empty;
                 var symbol = Regex.IsMatch(op, @"^(不少于|至少|不低于|达到|满)$") ? ">="
                     : Regex.IsMatch(op, @"^(大于|超过|高于)$") ? ">"
                     : Regex.IsMatch(op, @"^(不超过|至多|最多|不多于)$") ? "<="
