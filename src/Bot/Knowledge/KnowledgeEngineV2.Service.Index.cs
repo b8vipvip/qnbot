@@ -390,7 +390,9 @@ namespace Bot.Knowledge
             lock (memory)
             {
                 var now = DateTime.Now;
-                if (memory.UpdatedAt < now.AddMinutes(-45)) return null;
+                var lastObservedAt = memory.LastObservedAt == DateTime.MinValue
+                    ? memory.UpdatedAt : memory.LastObservedAt;
+                if (lastObservedAt < now.AddMinutes(-45)) return null;
                 var facts = (memory.FactStates ?? new List<KnowledgeV2ConversationFact>())
                     .Where(x => x != null && x.ObservedAt >= now.AddMinutes(-45))
                     .OrderByDescending(x => x.ObservedAt)
@@ -606,13 +608,15 @@ namespace Bot.Knowledge
             // always remove entries idle for 24 hours, and pressure-prune
             // only entries outside the resolver's 45-minute context window.
             foreach (var pair in Working.ToArray().OrderBy(x =>
-                x.Value == null ? DateTime.MinValue : x.Value.UpdatedAt))
+                x.Value == null ? DateTime.MinValue
+                    : (x.Value.LastObservedAt == DateTime.MinValue ? x.Value.UpdatedAt : x.Value.LastObservedAt)))
             {
                 var memory = pair.Value;
                 if (memory == null) continue;
                 lock (memory)
                 {
-                    var idle = now - memory.UpdatedAt;
+                    var lastObservedAt = memory.LastObservedAt == DateTime.MinValue ? memory.UpdatedAt : memory.LastObservedAt;
+                    var idle = now - lastObservedAt;
                     if (idle < TimeSpan.FromDays(1)
                         && (Working.Count <= SoftWorkingMemoryLimit
                             || idle < TimeSpan.FromMinutes(60))) continue;
