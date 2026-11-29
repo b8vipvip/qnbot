@@ -1023,6 +1023,10 @@ namespace Bot.Knowledge
                     && !query.ObjectEvidenceConflict && !string.IsNullOrWhiteSpace(query.ResolvedObjectReference))
                     objectIds.Add(query.ResolvedObjectReference);
                 if (objectIds.Count == 0 && query.ContextDependent
+                    && !query.ObjectEvidenceConflict && query.ObjectReferences != null
+                    && query.ObjectReferences.Count > 0)
+                    objectIds.AddRange(query.ObjectReferences);
+                else if (objectIds.Count == 0 && query.ContextDependent
                     && !query.ObjectEvidenceConflict && memoryObjects.Count == 1)
                     objectIds.Add(memoryObjects[0]);
                 var repeatedObjectKind = objectIds.Select(x => x.Split(':')[0])
