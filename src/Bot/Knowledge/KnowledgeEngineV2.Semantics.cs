@@ -754,6 +754,10 @@ namespace Bot.Knowledge
                 }
                 if (!value.HasValue && !contradictory) continue;
 
+                if (productIds.Count == 0 && query.IsOrdinalProductReference
+                    && !query.ProductEvidenceConflict)
+                    productIds.AddRange((query.Entities ?? new List<string>()).Where(IsProductEntity)
+                        .Select(x => x.Substring("product:".Length)).Take(1));
                 if (productIds.Count == 0 && query.ContextDependent
                     && !query.ProductEvidenceConflict && memoryProducts.Count == 1)
                     productIds.Add(memoryProducts[0]);
