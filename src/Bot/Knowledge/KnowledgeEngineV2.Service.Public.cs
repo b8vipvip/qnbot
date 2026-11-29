@@ -284,6 +284,7 @@ namespace Bot.Knowledge
                         .Where(x => !string.IsNullOrWhiteSpace(x))
                         .ToList();
                     query.Entities = evidenceProductIds
+                        .Concat(query.ObjectReferences ?? new List<string>())
                         .Concat(evidenceNonProductEntities)
                         .Concat(queryEntities)
                         .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -293,6 +294,7 @@ namespace Bot.Knowledge
                 else
                 {
                     query.Entities = (query.Entities ?? new List<string>())
+                        .Concat(query.ObjectReferences ?? new List<string>())
                         .Concat(evidenceEntities)
                         .Where(x => !string.IsNullOrWhiteSpace(x))
                         .Distinct(StringComparer.OrdinalIgnoreCase)
