@@ -847,9 +847,12 @@ namespace Bot.Knowledge
                 .Where(KnowledgeEngineV2Semantics.IsProductEntity)
                 .Select(x => x.Substring("product:".Length))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var factObjectRefs = parsed.ObjectReferences ?? new List<string>();
+            var questionObjectRefs = parsed.ObjectReferences ?? new List<string>();
+            var factObjectRefs = questionObjectRefs
+                .Concat(KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(answer))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             string factBundleRejection;
-            if (!TryValidateAutomaticFactBundle(question, answer, factProductIds, factObjectRefs, out factBundleRejection))
+            if (!TryValidateAutomaticFactBundle(question, answer, factProductIds, questionObjectRefs, out factBundleRejection))
             {
                 result = factBundleRejection;
                 return false;
