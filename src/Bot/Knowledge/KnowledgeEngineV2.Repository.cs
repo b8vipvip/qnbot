@@ -640,6 +640,8 @@ namespace Bot.Knowledge
             }
             var requestedObjects = new HashSet<string>(questionObjects ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
             var assertions = new Dictionary<string, Tuple<int, string>>(StringComparer.OrdinalIgnoreCase);
+            var coveredObjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var assertionCount = 0;
             var clauses = Regex.Split(answer ?? string.Empty, @"[，,。；;！？!?\r\n]+")
                 .Select(x => x.Trim()).Where(x => x.Length > 1).ToList();
             var assertionPattern = new Regex(
@@ -694,6 +696,8 @@ namespace Bot.Knowledge
                 var isAssertion = polarities.Count > 0 || isNumeric
                     || Regex.IsMatch(clause, @"退款|退货|价格|售价|金额|发货|到账|有效期|库存|会员等级|数量");
                 if (!isAssertion) continue;
+                assertionCount++;
+                foreach (var objectId in clauseObjects) coveredObjects.Add(objectId);
 
                 if (requestedObjects.Count > 1 && clauseObjects.Count == 0)
                 {
@@ -741,6 +745,16 @@ namespace Bot.Knowledge
                     return false;
                 }
                 assertions[key] = Tuple.Create(polarity, numericValues);
+            }
+            if (assertionCount == 0)
+            {
+                reason = "真人回复中没有可独立验证的业务事实，不能自动新增生产知识。";
+                return false;
+            }
+            if (requestedObjects.Count > 1 && !requestedObjects.All(coveredObjects.Contains))
+            {
+                reason = "真人回复没有分别覆盖买家咨询的全部型号/规格对象，自动学习拒绝发布。";
+                return false;
             }
             return true;
         }
