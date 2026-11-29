@@ -664,6 +664,119 @@ namespace Bot.Knowledge
                 || a.Intersect(b, StringComparer.OrdinalIgnoreCase).Any();
         }
 
+        // A proof of disjointness uses only necessary, explicitly modeled
+        // constraints. Unknown/unsupported constraints are over-approximated:
+        // failure to prove disjointness must not hide a potential conflict.
+        internal static bool AreConditionScopesProvablyDisjoint(KnowledgeV2Record left, KnowledgeV2Record right)
+        {
+            if (left == null || right == null) return false;
+            var constraints = new List<string>();
+            foreach (var record in new[] { left, right })
+            {
+                foreach (var term in NormalizeScopeTerms(record.RequiredContext))
+                {
+                    var expression = CompileOverlapCondition(term);
+                    if (expression != null) constraints.Add("(" + expression + ")");
+                }
+                foreach (var term in NormalizeScopeTerms(record.Exclusions))
+                {
+                    var expression = CompileOverlapCondition(term);
+                    if (expression != null) constraints.Add("!(" + expression + ")");
+                }
+                var alternatives = NormalizeScopeTerms(record.Conditions);
+                var compiled = alternatives.Select(CompileOverlapCondition).ToList();
+                if (compiled.Count > 0 && compiled.All(x => x != null))
+                    constraints.Add("(" + string.Join(" || ", compiled.Select(x => "(" + x + ")")) + ")");
+            }
+            if (constraints.Count < 2 || constraints.Count > 12) return false;
+            var combined = string.Join(" && ", constraints);
+            if (combined.Length > 1024) return false;
+            var atoms = Regex.Split(combined, @"(&&|\|\||!(?!=)|\(|\))")
+                .Select(x => x.Trim()).Where(x => x.Length > 0 && x != "&&" && x != "||" && x != "!"
+                    && x != "(" && x != ")").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            // Bound exponential enumeration; no proof is preferable to
+            // inventing a result for a complex condition.
+            if (atoms.Count == 0 || atoms.Count > 7) return false;
+            var assignment = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            for (var mask = 0; mask < (1 << atoms.Count); mask++)
+            {
+                for (var i = 0; i < atoms.Count; i++) assignment[atoms[i]] = (mask & (1 << i)) != 0;
+                var evaluated = new ScopeExpressionParser(combined, null, atom =>
+                {
+                    bool value;
+                    return assignment.TryGetValue(atom, out value) ? (bool?)value : null;
+                }).Evaluate();
+                if (!evaluated.HasValue) return false;
+                if (evaluated.Value && NumericOverlapAssignmentPossible(assignment)) return false;
+            }
+            return true;
+        }
+
+        private static string CompileOverlapCondition(string term)
+        {
+            if (string.IsNullOrWhiteSpace(term)) return null;
+            term = term.Trim();
+            // Only exact numeric predicates and explicit canonical synonyms
+            // have a shared truth semantics across required/excluded fields.
+            var expression = term.StartsWith("expr:", StringComparison.OrdinalIgnoreCase)
+                ? term.Substring(5) : TryExtractNaturalConditionExpression(term) ?? term;
+            var atoms = Regex.Split(expression, @"(&&|\|\||!(?!=)|\(|\))")
+                .Select(x => x.Trim()).Where(x => x.Length > 0 && x != "&&" && x != "||" && x != "!"
+                    && x != "(" && x != ")").ToList();
+            if (atoms.Count == 0 || atoms.Any(x => !Regex.IsMatch(x,
+                @"^(?:on:\d{8,20}:)?(?:syn:[^!()&|:]+|[\p{L}\p{N}_]{1,40}(?:>=|<=|==|!=|>|<|≥|≤)\d+(?:\.\d+)?[\p{L}%]{0,12})$")))
+                return null;
+            return expression;
+        }
+
+        private static bool NumericOverlapAssignmentPossible(IDictionary<string, bool> assignment)
+        {
+            // A scalar's value can occur at a threshold, between adjacent
+            // thresholds, or outside them. Represent intervals symbolically
+            // by ranks to avoid decimal overflow/rounding.
+            var groups = assignment.Select(pair => new
+            {
+                pair.Value,
+                Match = Regex.Match(pair.Key,
+                    @"^(?<owner>on:\d{8,20}:)?(?<label>[\p{L}\p{N}_]{1,40})(?<op>>=|<=|==|!=|>|<|≥|≤)(?<value>\d+(?:\.\d+)?)(?<unit>[\p{L}%]{0,12})$")
+            }).Where(x => x.Match.Success).GroupBy(x => x.Match.Groups["owner"].Value
+                + "|" + x.Match.Groups["label"].Value + "|" + x.Match.Groups["unit"].Value,
+                StringComparer.OrdinalIgnoreCase);
+            foreach (var group in groups)
+            {
+                var terms = new List<Tuple<decimal, string, bool>>();
+                foreach (var entry in group)
+                {
+                    decimal value;
+                    if (!decimal.TryParse(entry.Match.Groups["value"].Value, NumberStyles.Number,
+                        CultureInfo.InvariantCulture, out value)) return true;
+                    terms.Add(Tuple.Create(value, entry.Match.Groups["op"].Value, entry.Value));
+                }
+                var bounds = terms.Select(x => x.Item1).Distinct().OrderBy(x => x).ToList();
+                var possible = false;
+                for (var rank = 0; rank <= bounds.Count * 2; rank++)
+                {
+                    if (terms.All(t =>
+                    {
+                        var cmp = rank.CompareTo(bounds.IndexOf(t.Item1) * 2 + 1);
+                        bool actual;
+                        switch (t.Item2)
+                        {
+                            case ">=": case "≥": actual = cmp >= 0; break;
+                            case "<=": case "≤": actual = cmp <= 0; break;
+                            case ">": actual = cmp > 0; break;
+                            case "<": actual = cmp < 0; break;
+                            case "!=": actual = cmp != 0; break;
+                            default: actual = cmp == 0; break;
+                        }
+                        return actual == t.Item3;
+                    })) { possible = true; break; }
+                }
+                if (!possible) return false;
+            }
+            return true;
+        }
+
         internal static List<string> NormalizeProductIds(IEnumerable<string> values)
         {
             return (values ?? Enumerable.Empty<string>())
@@ -954,12 +1067,14 @@ namespace Bot.Knowledge
         {
             private readonly string[] tokens;
             private readonly KnowledgeV2Query query;
+            private readonly Func<string, bool?> resolveAtom;
             private int pos;
             private bool invalid;
 
-            public ScopeExpressionParser(string expression, KnowledgeV2Query value)
+            public ScopeExpressionParser(string expression, KnowledgeV2Query value, Func<string, bool?> resolver = null)
             {
                 query = value;
+                resolveAtom = resolver;
                 if (expression.Length > 1024) { tokens = new string[0]; invalid = true; return; }
                 expression = expression.Trim();
                 // Only normalize explicit conjunction syntax, not arbitrary
@@ -1026,6 +1141,7 @@ namespace Bot.Knowledge
                     || atom.StartsWith("expr:", StringComparison.OrdinalIgnoreCase)
                     || ConditionalBusinessAdviceService.IsEvidenceRequirement(atom))
                 { invalid = true; return null; }
+                if (resolveAtom != null) return resolveAtom(atom);
                 if (IsCommerceScope(atom))
                     return string.IsNullOrWhiteSpace(query.VerifiedCommerceScope) ? (bool?)null
                         : string.Equals(atom, query.VerifiedCommerceScope, StringComparison.OrdinalIgnoreCase);

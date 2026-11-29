@@ -418,6 +418,20 @@ $atomArgs = [object[]]::new(1)
 $atomArgs[0] = $atomRecords
 $atomReview = $govern.Invoke($null,$atomArgs)
 Assert-Equal (@($atomReview | Where-Object { $_.FactKey -like 'atomic-scope-review:*' -and $_.RequiresScopeReview }).Count) 1 'different titles and conditions with contradictory product price atoms require scope review'
+$disjointScope = $semantics.GetMethod('AreConditionScopesProvablyDisjoint',$flags)
+$atomLeft.Conditions = [System.Collections.Generic.List[string]]@('年龄至少18岁')
+$atomRight.Conditions = [System.Collections.Generic.List[string]]@('年龄小于18岁')
+Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $true 'non-overlapping numerical ranges are disjoint'
+$atomReview = $govern.Invoke($null,$atomArgs)
+Assert-Equal (@($atomReview | Where-Object { $_.FactKey -like 'atomic-scope-review:*' }).Count) 0 'provably disjoint condition ranges do not conflict'
+$atomRight.Conditions = [System.Collections.Generic.List[string]]@('年龄不超过18岁')
+Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $false 'inclusive bounds overlap at 18'
+$atomLeft.Conditions = [System.Collections.Generic.List[string]]@('会员')
+$atomRight.Conditions = [System.Collections.Generic.List[string]]@('非会员')
+Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $true 'explicit positive and negative membership are disjoint'
+$atomLeft.Conditions = [System.Collections.Generic.List[string]]@('会员','年龄至少18岁')
+Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $false 'OR alternatives can overlap despite one disjoint branch'
+$atomRight.Conditions = [System.Collections.Generic.List[string]]@('数量>=1件')
 $atomRight.ProductIds = [System.Collections.Generic.List[string]]@('87654321')
 $atomReview = $govern.Invoke($null,$atomArgs)
 Assert-Equal (@($atomReview | Where-Object { $_.FactKey -like 'atomic-scope-review:*' }).Count) 0 'different product atoms never conflict'

@@ -1041,7 +1041,8 @@ namespace Bot.Knowledge
                             var right = items[j];
                             if (factKeys[left.Id] == factKeys[right.Id]
                                 || !KnowledgeEngineV2Semantics.ProductScopesOverlap(left, right)) continue;
-                            if (AnswerFactsCompatible(left.Answer, right.Answer)) continue;
+                            if (AnswerFactsCompatible(left.Answer, right.Answer)
+                                || KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(left, right)) continue;
                             var ids = new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal);
                             var key = "scope-review:" + string.Join("|", ids);
                             if (!seen.Add(key)) continue;
@@ -1111,7 +1112,8 @@ namespace Bot.Knowledge
                         conflicts.Add(IncompleteScopeReview("atomic-conflicts", records));
                         return;
                     }
-                    if (left.Id == right.Id) continue;
+                    if (left.Id == right.Id
+                        || KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(left, right)) continue;
                     var key = "atomic-scope-review:" + string.Join("|", new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal));
                     if (!seen.Add(key)) continue;
                     conflicts.Add(new KnowledgeV2Conflict { FactKey = key, Subject = left.Subject,
