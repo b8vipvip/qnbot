@@ -768,7 +768,8 @@ $eventBuyer = 'fact-event-buyer'
 $eventShop = 'fact-event-shop'
 $newer = $parseObserved.Invoke($null,@('我已开通会员',$null,$eventNow))
 $updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$newer)) | Out-Null
-$stale = $parseObserved.Invoke($null,@('我未开通会员',$null,$eventNow.AddMinutes(-1)))
+$eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
+$stale = $parseObserved.Invoke($null,@('我未开通会员',$eventMemory,$eventNow.AddMinutes(-1)))
 $updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$stale)) | Out-Null
 $eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
 Assert-Equal ($eventMemory.FactStates.Count) 1 'stale event does not add a second fact state'
@@ -776,6 +777,9 @@ Assert-Equal ($eventMemory.FactStates[0].Value) $true 'out-of-order old negative
 Assert-Equal ($eventMemory.LastObservedAt) $eventNow 'last observed event time remains monotonic'
 Assert-Equal ($stale.ContextFacts.Count) 0 'late stale event cannot leak its fact into the current answer context'
 Assert-Equal ($stale.ConditionEvidence) '' 'late stale event clears current condition evidence'
+Assert-Equal ($stale.CurrentConditionEvidence) '' 'late stale event cannot use raw buyer text as condition evidence'
+$combinedConditionEvidence = $semantics.GetMethod('CombinedConditionEvidence', $flags)
+Assert-Equal ($combinedConditionEvidence.Invoke($null,@($stale)).Contains('会员未开通')) $false 'stale raw message is excluded from combined condition evidence'
 
 $equalTimeNegative = $parseObserved.Invoke($null,@('我未开通会员',$eventMemory,$eventNow))
 $updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$equalTimeNegative)) | Out-Null
@@ -786,6 +790,8 @@ Assert-Equal ($equalTimeNegative.ContextFacts.Count) 1 'same-time event refreshe
 Assert-Equal ($equalTimeNegative.ContextFacts[0].IsConflicted) $true 'same-time query snapshot carries persisted conflict'
 Assert-Equal ($equalTimeNegative.ContextFacts[0].Value) $null 'same-time query snapshot has no selected polarity'
 Assert-Equal ($equalTimeNegative.ConditionEvidence) '' 'conflicted fact is excluded from answer condition evidence'
+Assert-Equal ($equalTimeNegative.CurrentConditionEvidence) '' 'same-time conflict disables current raw fact wording'
+Assert-Equal ($combinedConditionEvidence.Invoke($null,@($equalTimeNegative)).Contains('会员未开通')) $false 'same-time raw message cannot bypass the conflict gate'
 
 $laterNegative = $parseObserved.Invoke($null,@('我未开通会员',$eventMemory,$eventNow.AddSeconds(1)))
 $updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$laterNegative)) | Out-Null
@@ -795,6 +801,8 @@ Assert-Equal ($eventMemory.FactStates[0].Value) $false 'later negative state sup
 Assert-Equal ($eventMemory.LastObservedAt) $eventNow.AddSeconds(1) 'latest source event time persisted'
 Assert-Equal ($laterNegative.ContextFacts[0].IsConflicted) $false 'later query snapshot observes resolved fact state'
 Assert-Equal ($laterNegative.ContextFacts[0].Value) $false 'later query snapshot uses the explicit correction'
+Assert-Equal ($laterNegative.CurrentConditionEvidence.Contains('我未开通会员')) $true 'later explicit correction restores current condition evidence'
+Assert-Equal ($combinedConditionEvidence.Invoke($null,@($laterNegative)).Contains('我未开通会员')) $true 'later correction is visible to condition evaluation'
 
 $expiredEvent = $parseObserved.Invoke($null,@('我已开通会员',$null,[DateTime]::Now.AddMinutes(-46)))
 Assert-Equal ($expiredEvent.ContextFacts.Count) 0 'historical event outside live window is not current evidence'
