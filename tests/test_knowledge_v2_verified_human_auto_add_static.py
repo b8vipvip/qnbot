@@ -583,7 +583,7 @@ def test_auto_learning_persists_product_scope_and_rejects_mixed_fact_bundles():
         "private static bool IsSafeAutomaticNewKnowledge(", 1
     )[0]
     assert "factProductIds = KnowledgeV2Semantics.ExtractEntities(question + " in method
-    assert "TryValidateAutomaticFactBundle(question, answer, factProductIds, factObjectRefs" in method
+    assert "TryValidateAutomaticFactBundle(question, answer, factProductIds, questionObjectRefs" in method
     assert "ProductIds = factProductIds" in method
     assert "ProductIds = record.ProductIds.ToList()" in method
     assert "Concat(factObjectRefs)" in method
