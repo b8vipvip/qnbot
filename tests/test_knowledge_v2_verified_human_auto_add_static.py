@@ -591,6 +591,8 @@ def test_auto_learning_persists_product_scope_and_rejects_mixed_fact_bundles():
         "public static bool TryCreateVerifiedSessionKnowledge(", 1
     )[0]
     assert "requestedProducts.Count > 1" in validator
+    assert "requestedObjects.Count > 1" in validator
+    assert "answerObjectRefs.GroupBy" in validator
     assert "clauseProducts.Any(x => !requestedProducts.Contains(x))" in validator
     assert "requestedObjects.Count > 1 && clauseObjects.Count == 0" in validator
     assert "coveredObjects" in validator
@@ -599,3 +601,6 @@ def test_auto_learning_persists_product_scope_and_rejects_mixed_fact_bundles():
     assert "numericValues" in validator
     assert "混合售价与退款" in validator
     assert "requestedObjects.All(coveredObjects.Contains)" in validator
+    learning = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    assert "每条候选只能对应一个商品ID和一个型号/规格对象" in learning
+    assert "各自独立的买家原始问题及对应真人回复" in learning
