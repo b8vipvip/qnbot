@@ -970,6 +970,7 @@ namespace Bot.Knowledge
             atom = (atom ?? string.Empty).Trim();
             if (atom.Length == 0 || atom.Length > 256) return null;
 
+            var originalAtom = atom;
             var requiredProductId = string.Empty;
             var scoped = Regex.Match(atom, @"^on:(?<id>\d{8,20}):(?<fact>.+)$", RegexOptions.IgnoreCase);
             if (scoped.Success)
@@ -984,7 +985,9 @@ namespace Bot.Knowledge
             if (TryEvaluateNumericFactCondition(query, atom, requiredProductId, out numericResult))
                 return numericResult;
 
-            return EvaluateConditionAtom(CombinedConditionEvidence(query), atom);
+            // Keep the original on:<productId>: wrapper for non-numeric
+            // fallback evaluation; stripping it would pool another product's facts.
+            return EvaluateConditionAtom(CombinedConditionEvidence(query), originalAtom);
         }
 
         private static bool TryEvaluateNumericFactCondition(
