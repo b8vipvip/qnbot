@@ -169,6 +169,9 @@ def test_followups_preserve_product_scope_and_overflow_and_compact_tombstones():
     assert "later ordinal resolves previous pronoun ambiguity" in windows
     assert "long front ordinal question is context-dependent" in windows
     assert "long front ordinal object question is context-dependent" in windows
+    assert "unique model attributes form one composite object" in windows
+    assert "unqualified ordinal is ambiguous across product and model dimensions" in windows
+    assert "explicit model ordinal resolves model dimension" in windows
     assert "ordinal cannot resolve truncated product memory" in windows
     incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
     assert "ShouldCompactSnapshot(next)" in incremental
@@ -292,10 +295,15 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
     assert "activeFacts.Concat(currentFacts)" in parse
     assert "ResolveOrdinalProductIndex" in parse
     assert "ExtractNamedObjectReferences(message)" in parse
-    assert "memoryObjects.Count > 1" in parse and "query.ObjectEvidenceConflict = true" in parse
+    assert "ambiguousObjectGroups.Count == 0 && memoryObjects.Count > 0" in parse
+    assert "ambiguousObjectGroups.Count == 1 && objectGroups.Count == 1" in parse
+    assert "HasMultipleObjectValuesPerKind(memory.ObjectReferences)" in parse
+    assert "HasExplicitOrdinalTarget(query.Normalized" in parse
+    assert "query.ObjectEvidenceConflict = true" in parse
     assert "memory.ObjectReferenceOverflow" in parse
     assert "query.ObjectReferenceOverflow = true" in parse
-    assert "query.ResolvedObjectReference = memoryObjects[objectIndex]" in parse
+    assert "ambiguousObjectGroups[0].ElementAt(objectIndex)" in parse
+    assert "query.ObjectReferences.AddRange(memoryObjects)" in parse
     assert "requestedObjects.Contains(x.ObjectId" in parse
     assert "ObjectId = latest.ObjectId" in semantics
     assert "Compact(fact.ObjectId)" in semantics
