@@ -366,6 +366,8 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "TryEvaluateNumericCondition" in semantics
     assert "syn:付款成功/已付款/已支付" in semantics
     assert "syn:已开通/已激活/已启用" in semantics
+    assert 'if (label == "购买次数") label = "次数";' in semantics
+    assert 'label == "人数" ? "人"' in semantics
     scope_start = semantics.index("private static bool ScopeTermMatches")
     scope_end = semantics.index("\n        private static", scope_start + 50)
     scope = semantics[scope_start:scope_end]
