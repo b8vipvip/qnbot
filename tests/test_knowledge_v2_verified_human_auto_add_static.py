@@ -581,7 +581,7 @@ def test_auto_learning_persists_product_scope_and_rejects_mixed_fact_bundles():
     method = repository.split("public static bool TryCreateVerifiedSessionKnowledge(", 1)[1].split(
         "private static bool IsSafeAutomaticNewKnowledge(", 1
     )[0]
-    assert "var factProductIds = KnowledgeEngineV2Semantics.ExtractEntities(question + " in method
+    assert "var factProductIds = KnowledgeEngineV2Semantics.ExtractEntities(question)" in method
     assert "TryValidateAutomaticFactBundle(question, answer, factProductIds, questionObjectRefs" in method
     assert "ProductIds = factProductIds" in method
     assert "ProductIds = record.ProductIds.ToList()" in method
@@ -594,8 +594,10 @@ def test_auto_learning_persists_product_scope_and_rejects_mixed_fact_bundles():
         "public static bool TryCreateVerifiedSessionKnowledge(", 1
     )[0]
     assert "requestedProducts.Count > 1" in validator
+    assert "answerProducts.Any(x => !requestedProducts.Contains(x))" in validator
     assert "requestedObjectGroups.Any" in validator
-    assert "requestedOfKind.Count > 0 && !requestedOfKind.Contains(x" in validator
+    assert "requestedOfKind.Count == 0" in validator
+    assert "!requestedOfKind.Contains(x" in validator
     assert "answerObjectRefs.GroupBy" in validator
     assert "clauseProducts.Any(x => !requestedProducts.Contains(x))" in validator
     assert "polarities.Count > 1" in validator
