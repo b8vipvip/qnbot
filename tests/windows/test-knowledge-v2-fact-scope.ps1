@@ -704,7 +704,9 @@ $scopedAgeFact = $ageFacts[0]
 $scopedAgeFact.ProductId = '12345678'
 $scopedAgeQuery = [Activator]::CreateInstance($queryType)
 $scopedAgeQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
-$contextFactsProperty.SetValue($scopedAgeQuery,[System.Collections.Generic.List[$factType]]@($scopedAgeFact),$null)
+$scopedAgeFacts = [Activator]::CreateInstance($factListType)
+$scopedAgeFacts.Add($scopedAgeFact)
+$contextFactsProperty.SetValue($scopedAgeQuery,$scopedAgeFacts,$null)
 $conditionEvidenceProperty.SetValue($scopedAgeQuery,'商品ID:12345678 年龄20岁',$null)
 $currentConditionEvidenceProperty.SetValue($scopedAgeQuery,'',$null)
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:年龄>=18岁',$scopedAgeQuery,$true))) $true 'numeric condition accepts exact product-scoped fact'
