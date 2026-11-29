@@ -16,10 +16,10 @@ namespace Bot.Knowledge
             @"^(?:这个|那个|这款|那款|这种|那种|它|这样|那样|上面|前面|刚才|然后呢|那呢|这个呢|那个呢|第(?:一|二|三|四|五|1|2|3|4|5)(?:个|款|件)|前者|后者|最后一个|另一个|其中一个)|^(?:可以吗|行吗|对吗|是不是|怎么弄|怎么办)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ConversationFactSubject = new Regex(
-            @"会员账号|支付方式|付款方式|会员卡|优惠券|订单|会员|账号|账户|设备|商品|电视机?|手机|电脑|平板|应用|软件|套餐|库存|物流|网络|权益|资格|余额|积分|年龄|数量|件数|等级|系统|版本|地区|国家|平台|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|发货|付款|支付|退款|登录|绑定|激活",
+            @"会员账号|支付方式|付款方式|会员卡|优惠券|订单|会员|账号|账户|设备|商品|电视机?|手机|电脑|平板|应用|软件|套餐|库存|物流|网络|权益|资格|余额|积分|年龄|数量|件数|等级|系统|版本|地区|国家|平台|微信|支付宝|抖音|快手|酷狗|QQ|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|发货|付款|支付|退款|登录|绑定|激活",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex SensitiveConversationFact = new Regex(
-            @"(?<!\d)1[3-9]\d{9}(?!\d)|(?<!\d)\d{17}[0-9Xx](?!\d)|(?<!\d)\d{16,19}(?!\d)|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}",
+            @"(?<!\d)1[3-9]\d{9}(?!\d)|(?<!\d)\d{8,15}(?!\d)|(?<!\d)\d{17}[0-9Xx](?!\d)|(?<!\d)\d{16,19}(?!\d)|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public static KnowledgeV2Query Parse(string message, KnowledgeV2WorkingMemory memory)
@@ -724,6 +724,8 @@ namespace Bot.Knowledge
                 }
 
                 var subjectMatches = ConversationFactSubject.Matches(clause).Cast<Match>()
+                    .Where(x => !(string.Equals(x.Value, "商品", StringComparison.OrdinalIgnoreCase)
+                        && Regex.IsMatch(clause.Substring(x.Index + x.Length), @"^(?:ID|编号|编码)", RegexOptions.IgnoreCase)))
                     .OrderBy(x => x.Index).ThenByDescending(x => x.Length).ToList();
                 string subject = subjectMatches.Count > 0
                     ? NormalizeConversationFactSubject(subjectMatches[0].Value)
@@ -809,6 +811,7 @@ namespace Bot.Knowledge
             var subject = Regex.Replace(value ?? string.Empty, @"\s+", string.Empty).Trim();
             if (subject.Equals("会员账号", StringComparison.OrdinalIgnoreCase)) return "账号";
             if (subject.Equals("电视机", StringComparison.OrdinalIgnoreCase)) return "电视";
+            if (Regex.IsMatch(subject, @"^(?:微信|支付宝|抖音|快手|酷狗|QQ)$", RegexOptions.IgnoreCase)) return "平台";
             if (Regex.IsMatch(subject, @"^(?:安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS)$", RegexOptions.IgnoreCase))
                 return "平台";
             return subject;
