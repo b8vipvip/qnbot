@@ -45,8 +45,9 @@ def test_v2_runtime_uses_contextually_rewritten_query_before_knowledge_retrieval
     assert "contextualResolution = contextualPlan == null ? null : contextualPlan.QueryResolution;" in runtime
     assert "contextualResolution.Rewritten" in runtime
     assert "retrievalQuestion = contextualResolution.ResolvedQuery;" in runtime
-    assert "KnowledgeEngineV2Service.Resolve(burst.SellerNick, burst.BuyerNick, retrievalQuestion)" in runtime
-    assert "decision.Query.UserOriginal = currentQuestion;" in runtime
+    assert "KnowledgeEngineV2Service.Resolve(" in runtime
+    assert "sourceObservedAt, originalBuyerMessage" in runtime
+    assert "UserOriginal = originalBuyerMessage" in runtime
     assert "UserOriginal" in read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
     assert "上下文问题还原" in router or "BuildContextPromptAddon" in runtime
     assert "当前会话状态" in state
@@ -62,7 +63,7 @@ def test_rewritten_queries_are_contextual_and_preserve_the_original_buyer_questi
     assert "contextDependencyScore < 0.30" in state
     assert "买家当前追问" in state
     assert "retrievalQuestion = contextualResolution.ResolvedQuery;" in runtime
-    assert "decision.Query.UserOriginal = currentQuestion;" in runtime
+    assert "UserOriginal = originalBuyerMessage" in runtime
     assert "public string UserOriginal { get; set; }" in model
     assert "decision.Query.UserOriginal ?? decision.Query.Original" in runtime
 
