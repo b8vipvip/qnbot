@@ -2743,7 +2743,8 @@ namespace Bot.ChromeNs
             var sourceQuestion = Redact(Clean(sourceCandidate.Question, 400));
             var sourceAnswer = StripAi(Redact(Clean(sourceCandidate.Answer, 1200)));
             var sourceParsed = KnowledgeEngineV2Semantics.Parse(sourceQuestion, null);
-            if (sourceParsed.ContextDependent || string.IsNullOrWhiteSpace(sourceParsed.Subject)) return result;
+            if (sourceParsed.ContextDependent || sourceParsed.ProductEvidenceConflict
+                || sourceParsed.ObjectEvidenceConflict || string.IsNullOrWhiteSpace(sourceParsed.Subject)) return result;
             var sourceProducts = new HashSet<string>(
                 (sourceParsed.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity),
                 StringComparer.OrdinalIgnoreCase);
