@@ -222,3 +222,26 @@ def test_scoped_relation_guards_do_not_pool_products_or_named_objects():
     assert 'atom.StartsWith("syn:"' in semantics
     assert "if (contradictory) return null;" in semantics
     assert "ids.Count == 1 && ids[0] == product" in semantics
+
+
+def test_generated_causal_and_status_conclusions_need_direct_scoped_evidence():
+    val = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
+    validate = val[val.index("public static AnswerValidationResult Validate"):
+                   val.index("public static string BuildEvidenceText")]
+    assert "HasUnverifiedDerivedConclusions(" in validate
+    assert "DerivedStateClaim" in val
+    assert "InferenceConnector" in val
+    assert "ExtractConclusionClauses" in val
+    assert "HasDirectConclusionEvidence" in val
+    assert "ClauseOwnsProduct(fact, candidate, productId)" in val
+    assert "NamedObjectScopeCompatible(claim, candidate, scopedQuestion" in val
+    assert "QualifiersCompatible(claim, candidate + " in val
+    assert "productIds.All(id => HasDirectConclusionEvidence(" in val
+    assert "nonKnowledgeEvidence.Replace(fact.Answer, string.Empty)" in val
+    assert "NonAssertiveConclusion.IsMatch(clause)" in val
+    assert 'text.Replace("就已", "已")' in val
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    guard = pipeline[pipeline.index("Func<bool> preSendGuard = () =>"):
+                     pipeline.index("bool sendOk;", pipeline.index("Func<bool> preSendGuard = () =>"))]
+    assert "PreSendAnswerValidator.Validate(" in guard
+    assert "validation.Action != AnswerValidationAction.Pass" in guard
