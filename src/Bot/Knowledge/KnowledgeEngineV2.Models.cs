@@ -325,6 +325,8 @@ namespace Bot.Knowledge
         public string Subject { get; set; }
         public string Predicate { get; set; }
         public bool? Value { get; set; }
+        public decimal? NumericValue { get; set; }
+        public string Unit { get; set; }
         public string Evidence { get; set; }
         public DateTime ObservedAt { get; set; }
         public bool IsConflicted { get; set; }
