@@ -662,6 +662,7 @@ $parseFact = $semantics.GetMethod('Parse', $flags)
 $followFact = $parseFact.Invoke($null,@('这个会员呢',$factMemory))
 Assert-Equal ($followFact.Entities.Contains('product:12345678')) $true 'single-product pronoun preserves product scope'
 Assert-Equal ($contextFactsProperty.GetValue($followFact,$null).Count) 1 'live fact copied into follow-up query'
+Assert-Equal ($followFact.CurrentConditionEvidence) '' 'follow-up question particle is not current fact evidence'
 Assert-Equal ($conditionEvidenceProperty.GetValue($followFact,$null).Contains('商品ID:12345678')) $true 'fact evidence keeps exact product scope'
 $scopeTerm = $semantics.GetMethod('ScopeTermMatches', $flags)
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$followFact,$true))) $true 'cross-turn scoped fact satisfies required condition'
@@ -669,6 +670,9 @@ $correctedFact = $parseFact.Invoke($null,@('这个会员未开通',$factMemory))
 Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员未开通')) $true 'latest buyer correction enters condition evidence'
 Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员已开通')) $false 'superseded positive state removed from same-turn evidence'
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$correctedFact,$true))) $false 'latest negative state overrides old positive state'
+$questionOnlyMembership = $parseFact.Invoke($null,@('有会员吗',$null))
+Assert-Equal ($questionOnlyMembership.CurrentConditionEvidence) '' 'membership question is not affirmative condition evidence'
+Assert-Equal ($scopeTerm.Invoke($null,@('会员',$questionOnlyMembership,$true))) $false 'question cannot satisfy a positive membership condition'
 $currentAge = $parseFact.Invoke($null,@('我今年20岁',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('年龄>=18岁',$currentAge,$true))) $true 'current natural numeric fact normalized before condition evaluation'
 $ageMemory = [Activator]::CreateInstance($memoryType)
