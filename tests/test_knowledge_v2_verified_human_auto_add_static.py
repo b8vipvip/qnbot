@@ -91,7 +91,6 @@ def test_ai_generated_question_answer_are_automatically_checked_against_source_e
     assert "HasMissingKnowledgeAnchors(sourceAnswer, candidateAnswer)" in generated
     assert "HasDifferentKnowledgeNumbers(sourceQuestion, candidateQuestion)" in generated
     assert "HasKnowledgeQualifierMismatch(sourceQuestion, candidateQuestion)" in generated
-    assert "HasMissingKnowledgeAnchors(sourceQuestion, value)" in generated
     assert "HasDifferentKnowledgeNumbers(sourceQuestion, value)" in generated
     assert "HasKnowledgeQualifierMismatch(sourceQuestion, value)" in generated
     assert "private static bool HasDifferentKnowledgeNumbers(" in generated
@@ -374,19 +373,35 @@ def test_operator_delete_is_persisted_as_a_suppression_tombstone_for_future_auto
     assert "deleted.Aliases" in suppression
     assert "deletedVariants.Any(variants.Contains)" in suppression
 
-def test_generated_search_aliases_cannot_drop_platform_or_product_entities_from_buyer_question():
+def test_generated_search_aliases_must_be_real_buyer_questions_with_equivalent_human_answers():
     service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    discovery = service.split("private static List<Tuple<string, string>> FindVerifiedBuyerQuestionAliases(", 1)[1].split(
+        "private static bool ApplyAiGeneratedKnowledgeContent(", 1
+    )[0]
     generated = service.split("private static bool ApplyAiGeneratedKnowledgeContent(", 1)[1].split(
         "private static bool TryCreateVerifiedNewKnowledgeCandidate(", 1
     )[0]
-    alias_validation = generated.split("foreach (var alias in generatedAliases", 1)[1].split(
-        "var sourceEntities =", 1
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    save = repository.split("public static bool TryCreateVerifiedSessionKnowledge(", 1)[1].split(
+        "private static bool IsSafeAutomaticNewKnowledge(", 1
     )[0]
 
-    assert "HasUnverifiedKnowledgeAnchors(sourceText, value)" in alias_validation
-    assert "HasMissingKnowledgeAnchors(sourceQuestion, value)" in alias_validation
-    assert "HasDifferentKnowledgeNumbers(sourceQuestion, value)" in alias_validation
-    assert "HasKnowledgeQualifierMismatch(sourceQuestion, value)" in alias_validation
+    assert "TryCreateVerifiedNewKnowledgeCandidate(" in discovery
+    assert "IsBotTurn(x, cards)" in discovery
+    assert "TextSimilarity(sourceAnswer, verifiedPair.Answer) < 0.92" in discovery
+    assert "KnowledgeEngineV2Service.AnswerFactsCompatible(sourceAnswer, verifiedPair.Answer)" in discovery
+    assert "sourceParsed.Intent" in discovery and "sourceParsed.Predicate" in discovery
+    assert "sourceParsed.Subject, aliasParsed.Subject" in discovery
+    assert "sourceProducts.SetEquals(aliasProducts)" in discovery
+    assert 'var evidenceRef = "alias-evidence:"' in discovery
+    assert "verifiedBuyerAliases" in generated
+    assert "var proposedAliasHints" in generated
+    assert "HasUnverifiedKnowledgeAnchors(sourceText, value)" in generated
+    assert "evidenceCandidate.AliasEvidenceRefs = aliasEvidenceRefs" in generated
+    assert "verified.AliasEvidenceRefs" in service
+    assert "IEnumerable<string> aliasEvidenceRefs" in save
+    assert "normalizedAliasEvidenceRefs.Count > 5" in save
+    assert '";alias-evidence:" + string.Join("|", normalizedAliasEvidenceRefs)' in save
 
 def test_rollback_of_new_manual_direct_answer_is_also_an_explicit_auto_learning_suppression():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
