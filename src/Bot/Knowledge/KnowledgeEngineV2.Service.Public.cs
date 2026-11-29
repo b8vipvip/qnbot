@@ -223,6 +223,37 @@ namespace Bot.Knowledge
             return ResolveInternal(seller, buyer, message, true, string.Empty, string.Empty, false);
         }
 
+        private static void RestrictQueryContextFactsToCurrentScope(KnowledgeV2Query query)
+        {
+            if (query == null) return;
+            var requestedProductIds = (query.Entities ?? new List<string>())
+                .Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                .Select(x => x.Substring("product:".Length))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var requestedObjects = (query.ObjectReferences ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var relevantFacts = (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>())
+                .Where(x => x != null
+                    && (string.IsNullOrWhiteSpace(x.ProductId)
+                        || (!query.ProductEvidenceConflict && requestedProductIds.Count > 0
+                            && requestedProductIds.Contains(x.ProductId, StringComparer.OrdinalIgnoreCase)))
+                    && (string.IsNullOrWhiteSpace(x.ObjectId)
+                        || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
+                            && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase))))
+                .OrderByDescending(x => x.ObservedAt)
+                .Take(32)
+                .ToList();
+            query.ContextFacts = relevantFacts;
+            query.ConditionEvidence = string.Join("；", relevantFacts
+                .Where(x => !x.IsConflicted && !string.IsNullOrWhiteSpace(x.Evidence))
+                .Select(x => (string.IsNullOrWhiteSpace(x.ProductId) ? string.Empty : "商品ID:" + x.ProductId + " ")
+                    + (string.IsNullOrWhiteSpace(x.ObjectId) ? string.Empty : x.ObjectId + " ")
+                    + x.Evidence));
+        }
+
         private static KnowledgeV2Decision ResolveInternal(
             string seller,
             string buyer,
@@ -365,6 +396,10 @@ namespace Bot.Knowledge
                 else if (!queryProducts.Contains(authoritative, StringComparer.OrdinalIgnoreCase))
                     query.Entities.Insert(0, authoritative);
             }
+            // OCR and verified order evidence can replace an inherited product
+            // after buyer-text memory was hydrated. Re-filter facts against the final
+            // query scope before retrieval so the old product cannot leak into evidence.
+            RestrictQueryContextFactsToCurrentScope(query);
             decision.Query = query;
             decision.ParseMs = parseSw.ElapsedMilliseconds;
             if (query.ProductEvidenceConflict || query.ObjectEvidenceConflict)
