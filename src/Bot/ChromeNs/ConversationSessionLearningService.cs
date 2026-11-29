@@ -2788,7 +2788,9 @@ namespace Bot.ChromeNs
                             KnowledgeEngineV2Semantics.Compact(sourceQuestion), StringComparison.Ordinal))
                         continue;
                     var aliasParsed = KnowledgeEngineV2Semantics.Parse(aliasQuestion, null);
-                    if (aliasParsed.ContextDependent || string.IsNullOrWhiteSpace(aliasParsed.Subject)) continue;
+                    if (aliasParsed.ContextDependent || aliasParsed.ProductEvidenceConflict
+                        || aliasParsed.ObjectEvidenceConflict
+                        || string.IsNullOrWhiteSpace(aliasParsed.Subject)) continue;
                     // A shared subject and identical human answer are not enough:
                     // different business intents (e.g. price vs availability) are not synonyms.
                     // Allow only narrowly equivalent support/capability phrasings where
@@ -2799,10 +2801,10 @@ namespace Bot.ChromeNs
                         sourceParsed, aliasParsed)) continue;
                     if (KnowledgeEngineV2Semantics.TextSimilarity(
                         sourceParsed.Subject, aliasParsed.Subject) < 0.82) continue;
-                    // Semantic equivalence is established by the same exact parsed
-                    // intent/predicate, subject, product/entity scope and an independently
-                    // verified human answer. Surface n-gram similarity is not required:
-                    // that would systematically hide the very synonyms being discovered.
+                    // Semantic equivalence is established by a bounded intent family,
+                    // the same subject and exact product/entity/object scope, plus an
+                    // independently verified human answer. Surface n-gram similarity is
+                    // not required: it would hide the very synonyms being discovered.
                     var aliasProducts = new HashSet<string>(
                         (aliasParsed.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity),
                         StringComparer.OrdinalIgnoreCase);
@@ -2813,8 +2815,12 @@ namespace Bot.ChromeNs
                     var aliasEntities = new HashSet<string>(
                         (aliasParsed.Entities ?? new List<string>()).Where(x => !KnowledgeEngineV2Semantics.IsProductEntity(x)),
                         StringComparer.OrdinalIgnoreCase);
-                    if (sourceEntities.Count > 0 && aliasEntities.Count > 0
-                        && !sourceEntities.Overlaps(aliasEntities)) continue;
+                    if (!sourceEntities.SetEquals(aliasEntities)) continue;
+                    var sourceObjects = new HashSet<string>(
+                        sourceParsed.ObjectReferences ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+                    var aliasObjects = new HashSet<string>(
+                        aliasParsed.ObjectReferences ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+                    if (!sourceObjects.SetEquals(aliasObjects)) continue;
 
                     var evidenceIds = (verifiedPair.EvidenceMessageIds ?? new List<string>())
                         .Skip(1).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
