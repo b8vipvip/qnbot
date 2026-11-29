@@ -373,6 +373,8 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "HasCollectiveConversationFactScope(part)" in compiler
     assert '"on:" + ids[0] + ":" + atom' in compiler
     assert "NormalizeNaturalConditionAtom(clean)" in compiler
+    assert "(?<!\\d)[，,；;]|[，,；;](?!\\d)" in compiler
+    assert 'part == "同时"' in compiler
     assert "string.Join(pendingOperator" not in compiler
     assert "private static bool IsUnsafeNaturalCondition" in semantics
     assert "TryEvaluateNumericCondition" in semantics
@@ -396,6 +398,8 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
     assert "natural age threshold compiles to numeric expression" in ps
     assert "natural conjunction matches explicit facts" in ps
+    assert "comma-separated natural conditions compile as conjunction" in ps
+    assert "comma condition rejects if either conjunct is false" in ps
     assert "natural condition cannot cross product ownership" in ps
     assert "unsupported causal requirement fails closed" in ps
 
