@@ -1481,7 +1481,7 @@ namespace Bot.Knowledge
         private static string CombinedConditionEvidence(KnowledgeV2Query query)
         {
             if (query == null) return string.Empty;
-            return (query.CurrentConditionEvidence ?? string.Empty) + "；" + (query.ConditionEvidence ?? string.Empty);
+            return (query.CurrentConditionEvidence ?? query.Original ?? string.Empty) + "；" + (query.ConditionEvidence ?? string.Empty);
         }
 
         private static bool ScopeTermMatches(string term, KnowledgeV2Query query, bool requireAffirmative = false)
@@ -1544,7 +1544,7 @@ namespace Bot.Knowledge
                 var expected = split >= 0 ? Compact(term.Substring(split + 1)) : string.Empty;
                 return expected.Length > 0 && (query.Entities ?? new List<string>())
                     .Select(Compact)
-                    .Any(x => x == expected && (!requireAffirmative || HasAffirmativeTerm(query.CurrentConditionEvidence, term.Substring(split + 1))));
+                    .Any(x => x == expected && (!requireAffirmative || HasAffirmativeTerm(query.CurrentConditionEvidence ?? query.Original, term.Substring(split + 1))));
             }
             if (lower.StartsWith("product:") || lower.StartsWith("product="))
             {
@@ -1576,7 +1576,7 @@ namespace Bot.Knowledge
                 + " " + (query.Predicate ?? string.Empty)
                 + " " + string.Join(" ", query.Entities ?? new List<string>()));
             if (evidence.Contains(compact)) return true;
-            return compact.Length >= 4 && TextSimilarity(term, query.CurrentConditionEvidence) >= 0.86;
+            return compact.Length >= 4 && TextSimilarity(term, query.CurrentConditionEvidence ?? query.Original) >= 0.86;
         }
 
         internal static bool HasAffirmativeTerm(string text, string term)
