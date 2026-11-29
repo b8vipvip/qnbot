@@ -526,4 +526,14 @@ $twoProductQuestion = '商品ID:12345678 会员状态，商品ID:87654321 会员
 Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'都已开通',$twoProductActivation,'都已开通'))) $false 'collective conclusion needs proof for each product'
 Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'都已开通',$productActivation,'都已开通'))) $true 'one product fact cannot prove collective status'
 
+
+$derivedRegex = $validator.GetField('DerivedStateClaim', $flags).GetValue($null)
+$standaloneStateRegex = $validator.GetField('StandaloneBusinessStateClaim', $flags).GetValue($null)
+Assert-Equal ($derivedRegex.IsMatch('会员已开通')) $true 'noun-first membership activation claim detected'
+Assert-Equal ($derivedRegex.IsMatch('订单已退款')) $true 'noun-first order refund claim detected'
+Assert-Equal ($derivedRegex.IsMatch('设备不兼容')) $true 'noun-first compatibility claim detected'
+Assert-Equal ($derivedRegex.IsMatch('如果付款成功就会开通会员')) $true 'conditional future outcome detected'
+Assert-Equal ($derivedRegex.IsMatch('可能已经绑定账号')) $true 'hedged state inference detected'
+Assert-Equal ($standaloneStateRegex.IsMatch('不支持')) $true 'standalone compatibility assertion detected'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
