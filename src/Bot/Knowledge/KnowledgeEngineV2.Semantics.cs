@@ -1411,7 +1411,7 @@ namespace Bot.Knowledge
                 .Take(max).Select(x => x.Length + ":" + x));
         }
 
-        private static List<string> ExtractNamedObjectReferences(string text)
+        internal static List<string> ExtractNamedObjectReferences(string text)
         {
             return NamedObjectReference.Matches(text ?? string.Empty).Cast<Match>()
                 .Select(x => x.Groups["key"].Value.Trim() + ":"
