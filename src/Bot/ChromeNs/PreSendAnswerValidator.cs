@@ -66,13 +66,13 @@ namespace Bot.ChromeNs
             + @"|(?:(?:会员|账号|账户|订单|付款|支付|退款|商品|设备|服务|功能|型号|规格|库存|物流|权益|资格|状态|授权|链接|应用|软件|手机|电脑|电视|套餐|商品|会员卡|优惠|活动).{0,6}(?:已(?:经)?|未|尚未|还没|没有|无法|不能|不可以|不支持|支持|不兼容|兼容|不可用|可用|不通用|通用|正常|异常|免费|收费|有货|缺货|成功|失败|会|将|即将|就会|就能|就可|就|可能|也许|疑似|大概|估计|应该|即可|可以|能够|能|可).{0,8}(?:完成|付款|支付|退款|退货|发货|配送|到账|激活|开通|绑定|登录|解封|审核|充值|取消|关闭|授权|验证|同步|生效|过期|失效|使用|运行|访问|补偿|赔偿)?)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex StandaloneBusinessStateClaim = new Regex(
-            @"(?:免费|收费|有货|现货|缺货|售罄|可用|不可用|正常|异常|成功|失败)",
+            @"(?:免费|收费|有货|现货|缺货|售罄|可用|不可用|正常|异常|成功|失败|支持|不支持|兼容|不兼容|已开通|未开通|已退款|已发货|已到账)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex InferenceConnector = new Regex(
             @"(?:由此可见|这说明|这意味着|也就是说|可以判断|足以证明|因此|所以|故而|可见|说明|意味着|代表|证明|既然|因为|由于|既然如此|那么|则)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex NonAssertiveConclusion = new Regex(
-            @"^(?:请问|请确认|需要确认|需要核实|无法确认|目前无法确认|暂时无法确认|不确定|是否|能否|可否|可能|也许|听说|据说|请提供|请补充)"
+            @"^(?:请问|请确认|需要确认|需要核实|无法确认|目前无法确认|暂时无法确认|不确定|是否|能否|可否|请提供|请补充)"
             + @"|(?:吗|么|？|\?)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
