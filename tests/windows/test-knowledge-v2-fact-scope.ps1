@@ -92,7 +92,8 @@ Assert-Equal ($conflictProperty.GetValue($lastAlias,$null)) $false 'back ordinal
 $productOverflow.SetValue($memory,$true,$null)
 $firstAfterOverflow = $parse.Invoke($null,@('第一个呢',$memory))
 Assert-Equal ($conflictProperty.GetValue($firstAfterOverflow,$null)) $true 'ordinal cannot resolve truncated product memory'
-Assert-Equal ($productOverflow.GetValue($firstAfterOverflow,$null)) $true 'product overflow remains explicit'
+$queryOverflow = $queryType.GetProperty('ProductReferenceOverflow',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+Assert-Equal ($queryOverflow.GetValue($firstAfterOverflow,$null)) $true 'product overflow remains explicit'
 
 
 
