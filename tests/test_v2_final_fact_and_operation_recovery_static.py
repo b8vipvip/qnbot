@@ -333,6 +333,9 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
     assert "BuildCurrentConditionEvidence(buyerAuthoredMessage)" in update
     assert "FactStateKey(x)" in update
     assert "current.LastObservedAt" in update
+    assert "var memoryExpired = lastObservedAt < now.AddMinutes(-45)" in update
+    assert "eventTime < now.AddMinutes(-45)" in update
+    assert "before creating a cache entry" in update
     sweep = index[index.index("private static void SweepExpiredWorkingMemoryIfDue"):]
     assert "var idle = now - lastObservedAt" in sweep
     assert "fact.ObservedAt < existing.ObservedAt" in update
