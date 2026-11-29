@@ -266,6 +266,9 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
                       semantics.index("internal static bool IsProductEntity")]
     assert "FactStates" in parse and "ObservedAt >= DateTime.Now.AddMinutes(-45)" in parse
     assert "query.ConditionEvidence" in parse and "query.ContextFacts" in parse
+    assert "currentFacts.Select(FactStateKey)" in parse
+    assert "updatedFactKeys.Contains(FactStateKey(x))" in parse
+    assert "activeFacts.Concat(currentFacts)" in parse
     assert "ResolveOrdinalProductIndex" in parse
     assert "memoryProducts.Count > 1" in parse and "query.ProductEvidenceConflict = true" in parse
     assert "CombinedConditionEvidence(query)" in semantics
