@@ -211,6 +211,9 @@ namespace Bot.Knowledge
         internal string VerifiedCommerceScope { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
         internal bool RecallBudgetAmbiguous { get; set; }
+        // Set only by the bounded explicit multi-product question splitter.
+        internal string IndependentProductId { get; set; }
+        internal string IndependentQuestion { get; set; }
         public string Normalized { get; set; }
         public string Intent { get; set; }
         public string Subject { get; set; }
@@ -228,6 +231,7 @@ namespace Bot.Knowledge
     internal sealed class KnowledgeV2Match
     {
         public KnowledgeV2Record Record { get; set; }
+        internal KnowledgeV2Query ContextQuery { get; set; }
         public double Score { get; set; }
         public double AliasScore { get; set; }
         public double EntityScore { get; set; }
