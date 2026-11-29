@@ -30,7 +30,6 @@ Assert-Equal ($scope.Invoke($null, @('版本1.50', '版本1.5'))) $false 'numeri
 
 $recordType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
 $queryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Query', $true)
-$currentConditionEvidenceProperty = $queryType.GetProperty('CurrentConditionEvidence', $flags)
 $record = [Activator]::CreateInstance($recordType)
 $query = [Activator]::CreateInstance($queryType, $true)
 $query.Original = '商品ID:12345678 商品ID:87654321'
@@ -585,6 +584,7 @@ Assert-Equal ($standaloneStateRegex.IsMatch('订单关闭了')) $true 'subject-f
 $extractFacts = $semantics.GetMethod('ExtractConversationFacts', $flags)
 $factType = $assembly.GetType('Bot.Knowledge.KnowledgeV2ConversationFact', $true)
 $instanceFlags = [System.Reflection.BindingFlags]'Instance,Public,NonPublic'
+$currentConditionEvidenceProperty = $queryType.GetProperty('CurrentConditionEvidence', $instanceFlags)
 $contextFactsProperty = $queryType.GetProperty('ContextFacts', $instanceFlags)
 $conditionEvidenceProperty = $queryType.GetProperty('ConditionEvidence', $instanceFlags)
 $productConflictProperty = $queryType.GetProperty('ProductEvidenceConflict', $instanceFlags)
