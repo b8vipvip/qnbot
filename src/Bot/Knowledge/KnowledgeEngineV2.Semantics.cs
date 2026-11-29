@@ -24,6 +24,9 @@ namespace Bot.Knowledge
         private static readonly Regex GenericSelfFact = new Regex(
             @"^(?:我|本人|用户|买家)?(?:目前|现在|当前|一直)?(?:(?<negative>不是|并非|没有|不|没|未)(?:是|有|属于|为|使用|在)?|(?:就是|属于|是|有|为|算是|使用|用的是|在))(?<term>[\p{L}\p{N}]{2,24})$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex NamedObjectReference = new Regex(
+            @"(?<key>对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务)\s*[:：=]\s*(?<value>[^:\s：=，,。；;！？!?]{1,48})",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public static KnowledgeV2Query Parse(string message, KnowledgeV2WorkingMemory memory)
         {
@@ -46,6 +49,7 @@ namespace Bot.Knowledge
                 Intent = DetectIntent(message),
                 Predicate = DetectPredicate(message),
                 Entities = ExtractEntities(message),
+                ObjectReferences = ExtractNamedObjectReferences(message),
                 ContextDependent = IsContextDependent(message),
                 WorkingMemoryReason = string.Empty
             };
@@ -92,6 +96,36 @@ namespace Bot.Knowledge
                             ? memory.Entities : memory.Entities.Where(IsProductEntity));
                     }
                 }
+                if (query.ObjectReferences.Count == 0)
+                {
+                    var memoryObjects = (memory.ObjectReferences ?? new List<string>())
+                        .Where(x => !string.IsNullOrWhiteSpace(x))
+                        .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    if (memoryObjects.Count == 1)
+                    {
+                        query.ObjectReferences.Add(memoryObjects[0]);
+                        query.ResolvedObjectReference = memoryObjects[0];
+                        query.WorkingMemoryReason = "按会话中唯一明确的型号/规格对象补全指代";
+                    }
+                    else if (memoryObjects.Count > 1)
+                    {
+                        var objectIndex = ResolveOrdinalProductIndex(query.Normalized, memoryObjects.Count);
+                        if (objectIndex >= 0 && objectIndex < memoryObjects.Count)
+                        {
+                            query.ObjectReferences.Add(memoryObjects[objectIndex]);
+                            query.ResolvedObjectReference = memoryObjects[objectIndex];
+                            query.IsOrdinalObjectReference = true;
+                            query.WorkingMemoryReason = "按会话中明确的序号指代解析型号/规格对象";
+                        }
+                        else
+                        {
+                            query.ObjectEvidenceConflict = true;
+                            query.ObjectReferences.AddRange(memoryObjects);
+                        }
+                    }
+                    else if (memory.ObjectEvidenceConflict)
+                        query.ObjectEvidenceConflict = true;
+                }
                 if (string.IsNullOrWhiteSpace(query.Subject)) query.Subject = memory.Subject;
                 if (query.Intent == "general") query.Intent = memory.Intent;
                 if (query.Predicate == "general") query.Predicate = memory.Predicate;
@@ -123,19 +157,25 @@ namespace Bot.Knowledge
             var requestedProductIds = query.Entities.Where(IsProductEntity)
                 .Select(x => x.Substring("product:".Length))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var requestedObjects = (query.ObjectReferences ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var relevantFacts = activeFacts.Concat(currentFacts).Where(x =>
-                string.IsNullOrWhiteSpace(x.ProductId)
-                || (!query.ProductEvidenceConflict && requestedProductIds.Count == 1
-                    && string.Equals(x.ProductId, requestedProductIds[0], StringComparison.OrdinalIgnoreCase)))
+                (string.IsNullOrWhiteSpace(x.ProductId)
+                    || (!query.ProductEvidenceConflict && requestedProductIds.Count > 0
+                        && requestedProductIds.Contains(x.ProductId, StringComparer.OrdinalIgnoreCase)))
+                && (string.IsNullOrWhiteSpace(x.ObjectId)
+                    || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
+                        && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase))))
                 .OrderByDescending(x => x.ObservedAt)
                 .Take(32)
                 .ToList();
             query.ContextFacts = relevantFacts;
             query.ConditionEvidence = string.Join("；", relevantFacts
                 .Where(x => !x.IsConflicted && !string.IsNullOrWhiteSpace(x.Evidence))
-                .Select(x => string.IsNullOrWhiteSpace(x.ProductId)
-                    ? x.Evidence
-                    : "商品ID:" + x.ProductId + " " + x.Evidence));
+                .Select(x => (string.IsNullOrWhiteSpace(x.ProductId) ? string.Empty : "商品ID:" + x.ProductId + " ")
+                    + (string.IsNullOrWhiteSpace(x.ObjectId) ? string.Empty : x.ObjectId + " ")
+                    + x.Evidence));
             return query;
         }
 
@@ -1123,7 +1163,8 @@ namespace Bot.Knowledge
         internal static string FactStateKey(KnowledgeV2ConversationFact fact)
         {
             if (fact == null) return string.Empty;
-            return (fact.ProductId ?? string.Empty) + "|" + Compact(fact.Subject) + "|" + Compact(fact.Predicate);
+            return (fact.ProductId ?? string.Empty) + "|" + Compact(fact.ObjectId) + "|"
+                + Compact(fact.Subject) + "|" + Compact(fact.Predicate);
         }
 
         internal static bool? ExplicitConditionEvidence(string text, string term)
