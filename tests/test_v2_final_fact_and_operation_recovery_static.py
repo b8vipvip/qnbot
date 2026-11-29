@@ -336,3 +336,29 @@ def test_auto_synonym_discovery_uses_verified_human_pairs_without_model_hint_gat
     repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     assert "IEnumerable<string> aliasEvidenceRefs" in repo
     assert "alias-evidence:" in repo and "normalizedAliasEvidenceRefs" in repo
+
+
+def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    compiler = semantics[semantics.index("internal static string TryExtractNaturalConditionExpression"):
+                         semantics.index("private static bool IsUnsafeNaturalCondition")]
+    assert "ExtractProductIds(part)" in compiler
+    assert "HasCollectiveConversationFactScope(part)" in compiler
+    assert '"on:" + ids[0] + ":" + atom' in compiler
+    assert "NormalizeNaturalConditionAtom(clean)" in compiler
+    assert "string.Join(pendingOperator" not in compiler
+    assert "internal static bool IsUnsafeNaturalCondition" in semantics
+    assert "TryEvaluateNumericCondition" in semantics
+    assert "syn:付款成功/已付款/已支付" in semantics
+    assert "syn:已开通/已激活/已启用" in semantics
+    scope = semantics[semantics.index("private static bool ScopeTermMatches"):
+                       semantics.index("public static string FactKey")]
+    assert "TryExtractNaturalConditionExpression(term)" in scope
+    assert "naturalValue == true" in scope
+    assert "IsUnsafeNaturalCondition(term)" in scope
+    assert "return !requireAffirmative" in scope
+    ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "natural age threshold compiles to numeric expression" in ps
+    assert "natural conjunction matches explicit facts" in ps
+    assert "natural condition cannot cross product ownership" in ps
+    assert "unsupported causal requirement fails closed" in ps
