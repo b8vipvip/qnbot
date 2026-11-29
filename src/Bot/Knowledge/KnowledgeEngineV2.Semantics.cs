@@ -1355,6 +1355,14 @@ namespace Bot.Knowledge
                     var naturalValue = new ScopeExpressionParser(naturalExpression, query).Evaluate();
                     return requireAffirmative ? naturalValue == true : naturalValue != false;
                 }
+                var ambiguousProducts = ExtractProductIds(term);
+                if (ambiguousProducts.Count > 1 && !HasCollectiveConversationFactScope(term))
+                    return !requireAffirmative;
+                var objectRefs = ExtractNamedObjectReferences(term);
+                var repeatedObjectKind = objectRefs.Select(x => x.Split(':')[0])
+                    .GroupBy(x => x, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1);
+                if (repeatedObjectKind && !HasCollectiveConversationFactScope(term))
+                    return !requireAffirmative;
                 if (IsUnsafeNaturalCondition(term))
                     return !requireAffirmative;
             }
