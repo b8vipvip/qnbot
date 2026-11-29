@@ -53,7 +53,7 @@ namespace Bot.Knowledge
                 ObjectReferences = ExtractNamedObjectReferences(message),
                 ContextDependent = IsContextDependent(message),
                 WorkingMemoryReason = string.Empty,
-                CurrentConditionEvidence = staleObservation ? string.Empty : message
+                CurrentConditionEvidence = staleObservation ? string.Empty : BuildCurrentConditionEvidence(message)
             };
             query.Subject = ResolveSubject(message, query.Entities);
             query.ObservedAt = observationTime;
@@ -1026,7 +1026,7 @@ namespace Bot.Knowledge
         // Only current, declarative text is evidence. An ambiguous assertion,
         // reported speech, a question or a hypothetical does not establish a fact.
         private static readonly Regex UncertainCondition = new Regex(
-            @"如果|假如|假设|假定|万一|是否|能否|有没有|不确定|不知道|想确认|听说|据说|别人说|朋友说|可能|也许|好像|计划|打算|准备|希望|想要|曾经|以前|之前|过去|原来|当时|或者|或许|二选一|[？?]$|吗[！!]?$|么[！!]?$",
+            @"如果|假如|假设|假定|万一|是否|能否|有没有|不确定|不知道|想确认|听说|据说|别人说|朋友说|可能|也许|好像|计划|打算|准备|希望|想要|曾经|以前|之前|过去|原来|当时|或者|或许|二选一|[？?]$|吗[！!]?$|么[！!]?$|呢[！!]?$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static IEnumerable<string> CurrentConditionClauses(string text)
         {
@@ -1046,6 +1046,13 @@ namespace Bot.Knowledge
                         yield return clause;
                 }
             }
+        }
+
+        internal static string BuildCurrentConditionEvidence(string message)
+        {
+            // Only declarative clauses survive; questions, hypotheticals, reported
+            // speech and uncertain statements are never condition evidence.
+            return string.Join("；", CurrentConditionClauses(message));
         }
 
         internal static List<KnowledgeV2ConversationFact> ExtractConversationFacts(
@@ -1481,7 +1488,7 @@ namespace Bot.Knowledge
         private static string CombinedConditionEvidence(KnowledgeV2Query query)
         {
             if (query == null) return string.Empty;
-            return (query.CurrentConditionEvidence ?? query.Original ?? string.Empty) + "；" + (query.ConditionEvidence ?? string.Empty);
+            return (query.CurrentConditionEvidence ?? BuildCurrentConditionEvidence(query.Original)) + "；" + (query.ConditionEvidence ?? string.Empty);
         }
 
         private static bool ScopeTermMatches(string term, KnowledgeV2Query query, bool requireAffirmative = false)
@@ -1544,7 +1551,7 @@ namespace Bot.Knowledge
                 var expected = split >= 0 ? Compact(term.Substring(split + 1)) : string.Empty;
                 return expected.Length > 0 && (query.Entities ?? new List<string>())
                     .Select(Compact)
-                    .Any(x => x == expected && (!requireAffirmative || HasAffirmativeTerm(query.CurrentConditionEvidence ?? query.Original, term.Substring(split + 1))));
+                    .Any(x => x == expected && (!requireAffirmative || HasAffirmativeTerm(query.CurrentConditionEvidence ?? BuildCurrentConditionEvidence(query.Original), term.Substring(split + 1))));
             }
             if (lower.StartsWith("product:") || lower.StartsWith("product="))
             {
@@ -1576,7 +1583,7 @@ namespace Bot.Knowledge
                 + " " + (query.Predicate ?? string.Empty)
                 + " " + string.Join(" ", query.Entities ?? new List<string>()));
             if (evidence.Contains(compact)) return true;
-            return compact.Length >= 4 && TextSimilarity(term, query.CurrentConditionEvidence ?? query.Original) >= 0.86;
+            return compact.Length >= 4 && TextSimilarity(term, query.CurrentConditionEvidence ?? BuildCurrentConditionEvidence(query.Original)) >= 0.86;
         }
 
         internal static bool HasAffirmativeTerm(string text, string term)
