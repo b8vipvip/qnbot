@@ -693,6 +693,15 @@ $ageMemory.FactStates = [Activator]::CreateInstance($factListType)
 $ageMemory.FactStates.Add($ageFacts[0])
 $ageFollow = $parseFact.Invoke($null,@('年龄条件',$ageMemory))
 Assert-Equal ($scopeTerm.Invoke($null,@('年龄>=18岁',$ageFollow,$true))) $true 'cross-turn natural numeric condition evaluated'
+$scopedAgeFact = $ageFacts[0]
+$scopedAgeFact.ProductId = '12345678'
+$scopedAgeQuery = [Activator]::CreateInstance($queryType)
+$scopedAgeQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$scopedAgeQuery.ContextFacts = [System.Collections.Generic.List[$factType]]@($scopedAgeFact)
+$scopedAgeQuery.ConditionEvidence = '商品ID:12345678 年龄20岁'
+$scopedAgeQuery.CurrentConditionEvidence = ''
+Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:年龄>=18岁',$scopedAgeQuery,$true))) $true 'numeric condition accepts exact product-scoped fact'
+Assert-Equal ($scopeTerm.Invoke($null,@('on:87654321:年龄>=18岁',$scopedAgeQuery,$true))) $false 'numeric condition cannot borrow another product fact'
 $expired = $openedFacts[0]
 $expired.ObservedAt = [DateTime]::Now.AddMinutes(-46)
 $expiredMemory = [Activator]::CreateInstance($memoryType)
