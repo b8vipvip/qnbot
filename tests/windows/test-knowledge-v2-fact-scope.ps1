@@ -536,4 +536,112 @@ Assert-Equal ($derivedRegex.IsMatch('如果付款成功就会开通会员')) $tr
 Assert-Equal ($derivedRegex.IsMatch('可能已经绑定账号')) $true 'hedged state inference detected'
 Assert-Equal ($standaloneStateRegex.IsMatch('不支持')) $true 'standalone compatibility assertion detected'
 
+
+# Cross-turn facts are buyer-authored, scoped, conflict-aware and expire independently.
+$extractFacts = $semantics.GetMethod('ExtractConversationFacts', $flags)
+$factType = $assembly.GetType('Bot.Knowledge.KnowledgeV2ConversationFact', $true)
+$listDefinition = [System.Collections.Generic.List[object]].GetGenericTypeDefinition()
+$factListType = $listDefinition.MakeGenericType(@($factType))
+$factQuery = [Activator]::CreateInstance($queryType, $true)
+$factQuery.Original = '我已经开通会员'
+$factQuery.Subject = '会员'
+$factQuery.Predicate = 'general'
+$factQuery.Intent = 'general'
+$factQuery.ContextDependent = $false
+$factQuery.Entities = [System.Collections.Generic.List[string]]::new()
+$openedFacts = $extractFacts.Invoke($null,@('我已经开通会员',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($openedFacts.Count) 1 'explicit membership fact extracted'
+Assert-Equal ($openedFacts[0].Subject) '会员' 'membership fact subject'
+Assert-Equal ($openedFacts[0].Predicate) 'activation' 'membership activation predicate'
+Assert-Equal ($openedFacts[0].Value) $true 'membership activation polarity'
+$closedFacts = $extractFacts.Invoke($null,@('会员未开通',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($closedFacts[0].Value) $false 'membership negative polarity'
+$conflictingFacts = $extractFacts.Invoke($null,@('会员已开通，但会员未开通',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($conflictingFacts.Count) 1 'same-turn fact key coalesced'
+Assert-Equal ($conflictingFacts[0].IsConflicted) $true 'contradictory same-turn facts fail closed'
+Assert-Equal ($conflictingFacts[0].Value) $null 'conflicted fact has no boolean value'
+$ageFacts = $extractFacts.Invoke($null,@('我今年20岁',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($ageFacts[0].Subject) '年龄' 'natural age condition subject'
+Assert-Equal ($ageFacts[0].NumericValue) ([decimal]20) 'natural age numeric value'
+Assert-Equal ($ageFacts[0].Unit) '岁' 'natural age unit'
+$quantityFacts = $extractFacts.Invoke($null,@('我买了3件商品',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($quantityFacts[0].Subject) '数量' 'natural quantity condition subject'
+Assert-Equal ($quantityFacts[0].NumericValue) ([decimal]3) 'natural quantity numeric value'
+Assert-Equal ($quantityFacts[0].Unit) '件' 'natural quantity unit'
+$untrustedFacts = $extractFacts.Invoke($null,@('如果我开通会员就能使用',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($untrustedFacts.Count) 0 'hypothetical is not a stored fact'
+$questionFacts = $extractFacts.Invoke($null,@('会员开通了吗？',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($questionFacts.Count) 0 'question is not a stored fact'
+
+$factMemory = [Activator]::CreateInstance($memoryType)
+$factMemory.Seller = 'fact-seller'
+$factMemory.Buyer = 'fact-buyer'
+$factMemory.UpdatedAt = [DateTime]::Now
+$factMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$factList = [Activator]::CreateInstance($factListType)
+$factList.Add($openedFacts[0])
+$factMemory.FactStates = $factList
+$parseFact = $semantics.GetMethod('Parse', $flags)
+$followFact = $parseFact.Invoke($null,@('这个会员呢',$factMemory))
+Assert-Equal ($followFact.Entities.Contains('product:12345678')) $true 'single-product pronoun preserves product scope'
+Assert-Equal ($followFact.ContextFacts.Count) 1 'live fact copied into follow-up query'
+Assert-Equal ($followFact.ConditionEvidence.Contains('商品ID:12345678')) $true 'fact evidence keeps exact product scope'
+$scopeTerm = $semantics.GetMethod('ScopeTermMatches', $flags)
+Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$followFact,$true))) $true 'cross-turn scoped fact satisfies required condition'
+$ageMemory = [Activator]::CreateInstance($memoryType)
+$ageMemory.UpdatedAt = [DateTime]::Now
+$ageMemory.FactStates = [Activator]::CreateInstance($factListType)
+$ageMemory.FactStates.Add($ageFacts[0])
+$ageFollow = $parseFact.Invoke($null,@('年龄条件',$ageMemory))
+Assert-Equal ($scopeTerm.Invoke($null,@('年龄>=18岁',$ageFollow,$true))) $true 'cross-turn natural numeric condition evaluated'
+$expired = $openedFacts[0]
+$expired.ObservedAt = [DateTime]::Now.AddMinutes(-46)
+$expiredMemory = [Activator]::CreateInstance($memoryType)
+$expiredMemory.UpdatedAt = [DateTime]::Now
+$expiredMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$expiredMemory.FactStates = [Activator]::CreateInstance($factListType)
+$expiredMemory.FactStates.Add($expired)
+$expiredFollow = $parseFact.Invoke($null,@('这个会员呢',$expiredMemory))
+Assert-Equal ($expiredFollow.ContextFacts.Count) 0 'expired fact not restored into context'
+Assert-Equal ($expiredFollow.ConditionEvidence) '' 'expired fact cannot satisfy a condition'
+$multiMemory = [Activator]::CreateInstance($memoryType)
+$multiMemory.UpdatedAt = [DateTime]::Now
+$multiMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
+$multiMemory.FactStates = [Activator]::CreateInstance($factListType)
+$multiMemory.FactStates.Add($openedFacts[0])
+$ambiguousFollow = $parseFact.Invoke($null,@('这个呢',$multiMemory))
+Assert-Equal ($ambiguousFollow.ProductEvidenceConflict) $true 'ambiguous multi-product pronoun fails closed'
+Assert-Equal ($ambiguousFollow.ConditionEvidence) '' 'ambiguous pronoun cannot borrow product facts'
+$secondProductFact = [Activator]::CreateInstance($factType)
+$secondProductFact.ProductId = '87654321'
+$secondProductFact.Subject = '会员'
+$secondProductFact.Predicate = 'activation'
+$secondProductFact.Value = $true
+$secondProductFact.Evidence = '会员已开通'
+$secondProductFact.ObservedAt = [DateTime]::Now
+$multiMemory.FactStates.Add($secondProductFact)
+$ordinalFollow = $parseFact.Invoke($null,@('第二个呢',$multiMemory))
+Assert-Equal ($ordinalFollow.IsOrdinalProductReference) $true 'explicit ordinal pronoun resolved'
+Assert-Equal ($ordinalFollow.ProductEvidenceConflict) $false 'explicit ordinal resolves ambiguity'
+Assert-Equal (($ordinalFollow.Entities | Where-Object { $_ -like 'product:*' }).Count) 1 'ordinal maps to exactly one product'
+Assert-Equal ($ordinalFollow.Entities.Contains('product:87654321')) $true 'second ordinal maps to second product'
+Assert-Equal ($ordinalFollow.ConditionEvidence.Contains('商品ID:87654321')) $true 'ordinal follow-up gets only second product facts'
+
+$serviceType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
+$updateMemory = $serviceType.GetMethod('UpdateWorkingMemory', $flags)
+$getMemory = $serviceType.GetMethod('GetWorkingMemory', $flags)
+$initialMemoryQuery = [Activator]::CreateInstance($queryType, $true)
+$initialMemoryQuery.Original = '商品ID:12345678 商品ID:87654321'
+$initialMemoryQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
+$initialMemoryQuery.ContextDependent = $false
+$initialMemoryQuery.Subject = '商品'
+$initialMemoryQuery.Predicate = 'general'
+$initialMemoryQuery.Intent = 'general'
+$updateMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer',$initialMemoryQuery)) | Out-Null
+$storedMemory = $getMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer'))
+$storedOrdinal = $parseFact.Invoke($null,@('第二个呢',$storedMemory))
+$updateMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer',$storedOrdinal)) | Out-Null
+$storedAfterOrdinal = $getMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer'))
+Assert-Equal (($storedAfterOrdinal.Entities | Where-Object { $_ -like 'product:*' }).Count) 2 'ordinal follow-up preserves original multi-product order'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
