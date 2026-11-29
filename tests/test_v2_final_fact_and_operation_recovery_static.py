@@ -277,7 +277,7 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
                    index.index("private static void SweepExpiredWorkingMemoryIfDue")]
     assert "FactStates = facts" in get
     assert "ObservedAt >= now.AddMinutes(-45)" in get
-    assert "ExtractConversationFacts(query.Original, query, current, now)" in update
+    assert "ExtractConversationFacts(" in update and "query.Original, query, current, now" in update
     assert "FactStateKey(existing)" in update
     assert "Take(32)" in update
     assert "!query.IsOrdinalProductReference" in update
