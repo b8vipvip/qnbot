@@ -870,6 +870,29 @@ $singleObjectMemory.ObjectReferences = [System.Collections.Generic.List[string]]
 $singleObject = $parse.Invoke($null,@('它呢',$singleObjectMemory))
 Assert-Equal ($objectConflictProperty.GetValue($singleObject,$null)) $false 'single object pronoun resolves safely'
 Assert-Equal ($objectRefsProperty.GetValue($singleObject,$null)[0]) '型号:a' 'single object scope inherited'
+$compositeMemory = [Activator]::CreateInstance($memoryType)
+$compositeMemory.UpdatedAt = [DateTime]::Now
+$compositeMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a','颜色:红色','尺寸:55英寸')
+$compositeFollow = $parse.Invoke($null,@('它呢',$compositeMemory))
+Assert-Equal ($objectConflictProperty.GetValue($compositeFollow,$null)) $false 'unique model attributes form one composite object'
+Assert-Equal ($objectRefsProperty.GetValue($compositeFollow,$null).Count) 3 'all composite object attributes are inherited'
+$compositeFactFollow = $parse.Invoke($null,@('这个数量是3件',$compositeMemory))
+Assert-Equal (($compositeFactFollow.ContextFacts | Where-Object { $_.ObjectId -eq '型号:a' }).Count) 1 'followup fact inherits composite model identity'
+Assert-Equal (($compositeFactFollow.ContextFacts | Where-Object { $_.ObjectId -eq '颜色:红色' }).Count) 1 'followup fact retains composite color attribute'
+$crossDimensionMemory = [Activator]::CreateInstance($memoryType)
+$crossDimensionMemory.UpdatedAt = [DateTime]::Now
+$crossDimensionMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
+$crossDimensionMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a','型号:b')
+$genericCrossOrdinal = $parse.Invoke($null,@('第一个呢',$crossDimensionMemory))
+Assert-Equal ($conflictProperty.GetValue($genericCrossOrdinal,$null)) $true 'unqualified ordinal is ambiguous across product and model dimensions'
+Assert-Equal ($objectConflictProperty.GetValue($genericCrossOrdinal,$null)) $true 'model ambiguity also remains unresolved'
+$productCrossOrdinal = $parse.Invoke($null,@('第一个商品呢',$crossDimensionMemory))
+Assert-Equal ($conflictProperty.GetValue($productCrossOrdinal,$null)) $false 'explicit product ordinal resolves product dimension'
+Assert-Equal ($objectConflictProperty.GetValue($productCrossOrdinal,$null)) $true 'explicit product ordinal does not guess model dimension'
+$modelCrossOrdinal = $parse.Invoke($null,@('第一个型号呢',$crossDimensionMemory))
+Assert-Equal ($conflictProperty.GetValue($modelCrossOrdinal,$null)) $true 'explicit model ordinal does not guess product dimension'
+Assert-Equal ($objectConflictProperty.GetValue($modelCrossOrdinal,$null)) $false 'explicit model ordinal resolves model dimension'
+Assert-Equal ($modelCrossOrdinal.ObjectReferences.Contains('型号:a')) $true 'explicit model ordinal selects first model'
 
 $objectFactQuery = $parse.Invoke($null,@('型号:A 价格10元',$null))
 Assert-Equal ($objectFactQuery.ContextFacts.Count) 1 'numeric fact extracted for named model'
