@@ -701,4 +701,39 @@ Assert-Equal ($identityMemory.FactStates.Count) 1 'new explicit identity superse
 Assert-Equal ($identityMemory.FactStates[0].Value) $true 'latest identity state replaces prior negative'
 
 
+
+# Source event time, not asynchronous processing order, controls cross-turn fact state.
+$parseObserved = $semantics.GetMethod('ParseWithObservationTime', $flags)
+$eventNow = [DateTime]::Now
+$eventSeller = 'fact-event-seller'
+$eventBuyer = 'fact-event-buyer'
+$eventShop = 'fact-event-shop'
+$newer = $parseObserved.Invoke($null,@('我已开通会员',$null,$eventNow))
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$newer)) | Out-Null
+$stale = $parseObserved.Invoke($null,@('我未开通会员',$null,$eventNow.AddMinutes(-1)))
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$stale)) | Out-Null
+$eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
+Assert-Equal ($eventMemory.FactStates.Count) 1 'stale event does not add a second fact state'
+Assert-Equal ($eventMemory.FactStates[0].Value) $true 'out-of-order old negative cannot overwrite newer positive'
+Assert-Equal ($eventMemory.LastObservedAt) $eventNow 'last observed event time remains monotonic'
+
+$equalTimeNegative = $parseObserved.Invoke($null,@('我未开通会员',$eventMemory,$eventNow))
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$equalTimeNegative)) | Out-Null
+$eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
+Assert-Equal ($eventMemory.FactStates[0].IsConflicted) $true 'same-time contradictory events fail closed'
+Assert-Equal ($eventMemory.FactStates[0].Value) $null 'same-time conflict has no selected polarity'
+
+$laterNegative = $parseObserved.Invoke($null,@('我未开通会员',$eventMemory,$eventNow.AddSeconds(1)))
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$laterNegative)) | Out-Null
+$eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
+Assert-Equal ($eventMemory.FactStates[0].IsConflicted) $false 'later explicit event resolves same-time conflict'
+Assert-Equal ($eventMemory.FactStates[0].Value) $false 'later negative state supersedes conflicted state'
+Assert-Equal ($eventMemory.LastObservedAt) $eventNow.AddSeconds(1) 'latest source event time persisted'
+
+$expiredEvent = $parseObserved.Invoke($null,@('我已开通会员',$null,[DateTime]::Now.AddMinutes(-46)))
+Assert-Equal ($expiredEvent.ContextFacts.Count) 0 'historical event outside live window is not current evidence'
+$updateMemory.Invoke($null,@('fact-expired-shop','fact-expired-seller','fact-expired-buyer',$expiredEvent)) | Out-Null
+$expiredEventMemory = $getMemory.Invoke($null,@('fact-expired-shop','fact-expired-seller','fact-expired-buyer'))
+Assert-Equal ($expiredEventMemory.FactStates.Count) 0 'historical event cannot repopulate live working memory'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
