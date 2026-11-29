@@ -342,6 +342,9 @@ namespace Bot.Knowledge
         public string Intent { get; set; }
         public List<string> Entities { get; set; }
         public DateTime UpdatedAt { get; set; }
+        // Source-message event time, separate from cache touch time. Prevents
+        // delayed/out-of-order messages from overwriting a newer buyer fact.
+        public DateTime LastObservedAt { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
         public List<KnowledgeV2ConversationFact> FactStates { get; set; }
 
