@@ -622,7 +622,7 @@ Assert-Equal ($contextFactsProperty.GetValue($followFact,$null).Count) 1 'live f
 Assert-Equal ($conditionEvidenceProperty.GetValue($followFact,$null).Contains('商品ID:12345678')) $true 'fact evidence keeps exact product scope'
 $scopeTerm = $semantics.GetMethod('ScopeTermMatches', $flags)
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$followFact,$true))) $true 'cross-turn scoped fact satisfies required condition'
-$correctedFact = $parseFact.Invoke($null,@('会员未开通',$factMemory))
+$correctedFact = $parseFact.Invoke($null,@('这个会员未开通',$factMemory))
 Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员未开通')) $true 'latest buyer correction enters condition evidence'
 Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员已开通')) $false 'superseded positive state removed from same-turn evidence'
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$correctedFact,$true))) $false 'latest negative state overrides old positive state'
