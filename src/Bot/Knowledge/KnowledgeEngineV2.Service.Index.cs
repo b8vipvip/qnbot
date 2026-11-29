@@ -405,6 +405,7 @@ namespace Bot.Knowledge
                 {
                     Seller = memory.Seller, Buyer = memory.Buyer, Subject = memory.Subject,
                     Predicate = memory.Predicate, Intent = memory.Intent, UpdatedAt = memory.UpdatedAt,
+                    LastObservedAt = memory.LastObservedAt,
                     Entities = (memory.Entities ?? new List<string>()).ToList(),
                     ProductEvidenceConflict = memory.ProductEvidenceConflict,
                     FactStates = facts
@@ -425,6 +426,12 @@ namespace Bot.Knowledge
             lock (current)
             {
                 var now = DateTime.Now;
+                var eventTime = query.ObservedAt == DateTime.MinValue ? now : query.ObservedAt;
+                // Ignore replayed history and out-of-order worker jobs. They must
+                // not overwrite newer state or extend its freshness window.
+                if (eventTime < now.AddMinutes(-45) || eventTime > now.AddMinutes(2)
+                    || (current.LastObservedAt != DateTime.MinValue && eventTime < current.LastObservedAt))
+                    return;
                 if (current.FactStates == null) current.FactStates = new List<KnowledgeV2ConversationFact>();
                 current.FactStates = current.FactStates
                     .Where(x => x != null && x.ObservedAt >= now.AddMinutes(-45))
@@ -454,16 +461,50 @@ namespace Bot.Knowledge
                 foreach (var fact in newFacts)
                 {
                     var key = KnowledgeEngineV2Semantics.FactStateKey(fact);
-                    current.FactStates.RemoveAll(existing =>
-                        string.Equals(KnowledgeEngineV2Semantics.FactStateKey(existing), key,
+                    var existing = current.FactStates.FirstOrDefault(x =>
+                        string.Equals(KnowledgeEngineV2Semantics.FactStateKey(x), key,
                             StringComparison.OrdinalIgnoreCase));
-                    current.FactStates.Add(fact);
+                    if (existing == null)
+                    {
+                        current.FactStates.Add(fact);
+                        continue;
+                    }
+                    if (fact.ObservedAt < existing.ObservedAt) continue;
+                    if (fact.ObservedAt > existing.ObservedAt)
+                    {
+                        current.FactStates.Remove(existing);
+                        current.FactStates.Add(fact);
+                        continue;
+                    }
+
+                    // Two different assertions with indistinguishable source times
+                    // are not ordered. Preserve an explicit conflict until a later
+                    // timestamped message resolves it; never pick whichever job won.
+                    var conflict = existing.IsConflicted || fact.IsConflicted
+                        || existing.Value != fact.Value
+                        || (existing.NumericValue.HasValue && fact.NumericValue.HasValue
+                            && existing.NumericValue.Value != fact.NumericValue.Value);
+                    if (conflict)
+                    {
+                        existing.Value = null;
+                        existing.NumericValue = null;
+                        existing.IsConflicted = true;
+                        existing.Evidence = string.Join("；", new[] { existing.Evidence, fact.Evidence }
+                            .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal));
+                    }
+                    else if (!string.IsNullOrWhiteSpace(fact.Evidence)
+                        && !(existing.Evidence ?? string.Empty).Contains(fact.Evidence, StringComparison.Ordinal))
+                    {
+                        existing.Evidence = string.Join("；", new[] { existing.Evidence, fact.Evidence }
+                            .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal));
+                    }
                 }
                 current.FactStates = current.FactStates
                     .OrderByDescending(x => x.ObservedAt)
                     .Take(32)
                     .ToList();
                 current.ProductEvidenceConflict = query.ProductEvidenceConflict;
+                current.LastObservedAt = eventTime > current.LastObservedAt ? eventTime : current.LastObservedAt;
                 current.UpdatedAt = now;
             }
             SweepExpiredWorkingMemoryIfDue();
