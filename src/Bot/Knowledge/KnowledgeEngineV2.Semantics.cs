@@ -1009,19 +1009,24 @@ namespace Bot.Knowledge
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            var matchingFacts = (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>())
+            var subjectFacts = (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>())
                 .Where(fact => fact != null
                     && string.Equals(NormalizeConversationFactSubject(fact.Subject), label,
                         StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(fact.Unit ?? string.Empty, unit, StringComparison.OrdinalIgnoreCase)
-                    && (string.IsNullOrWhiteSpace(requiredProductId)
-                        ? (string.IsNullOrWhiteSpace(fact.ProductId)
-                            || (!query.ProductEvidenceConflict && requestedProducts.Count == 1
-                                && string.Equals(fact.ProductId, requestedProducts[0], StringComparison.OrdinalIgnoreCase)))
-                        : string.Equals(fact.ProductId, requiredProductId, StringComparison.OrdinalIgnoreCase)))
+                    && string.Equals(fact.Unit ?? string.Empty, unit, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var matchingFacts = subjectFacts.Where(fact =>
+                string.IsNullOrWhiteSpace(requiredProductId)
+                    ? (string.IsNullOrWhiteSpace(fact.ProductId)
+                        || (!query.ProductEvidenceConflict && requestedProducts.Count == 1
+                            && string.Equals(fact.ProductId, requestedProducts[0], StringComparison.OrdinalIgnoreCase)))
+                    : string.Equals(fact.ProductId, requiredProductId, StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
-            if (matchingFacts.Count == 0) return false;
+            // If a fact for this numeric subject exists but belongs to another
+            // product (or the query's product scope is ambiguous), do not fall
+            // back to pooled text evidence and accidentally satisfy this scope.
+            if (matchingFacts.Count == 0) return subjectFacts.Count > 0;
             if (matchingFacts.Any(x => x.IsConflicted || !x.NumericValue.HasValue))
                 return true;
 
