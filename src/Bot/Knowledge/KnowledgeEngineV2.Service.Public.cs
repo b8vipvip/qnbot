@@ -324,6 +324,12 @@ namespace Bot.Knowledge
 
             var snapshot = GetSnapshot(seller);
             decision.SnapshotGeneration = snapshot.Generation;
+            if (!hasEvidence && (commerce == null || !commerce.HasStructuredOrder)
+                && TryResolveIndependentProductContext(seller, snapshot, query, decision))
+            {
+                decision.TotalMs = total.ElapsedMilliseconds;
+                return decision;
+            }
             var recallSw = Stopwatch.StartNew();
             var candidates = Recall(snapshot, query);
             decision.CandidateCount = candidates.Count;
@@ -408,6 +414,103 @@ namespace Bot.Knowledge
             return decision;
         }
 
+        // Only explicit, separately labelled questions are decomposed. Never
+        // infer which product a pronoun or an unlabeled follow-up refers to.
+        internal static List<KnowledgeV2Query> SplitIndependentProductQuestions(KnowledgeV2Query parent)
+        {
+            var empty = new List<KnowledgeV2Query>();
+            if (parent == null || parent.ProductEvidenceConflict || parent.ContextDependent
+                || !string.IsNullOrWhiteSpace(parent.VerifiedCommerceScope)
+                || KnowledgeEngineV2Semantics.IsHighRisk(parent.Original)) return empty;
+            var ids = (parent.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (ids.Count < 2 || ids.Count > 3) return empty;
+            var parts = Regex.Split(parent.Original ?? string.Empty, @"[，；;。！？!?\r\n]+|(?<!\d),|,(?!\d)")
+                .Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+            if (parts.Count != ids.Count) return empty;
+            var queries = new List<KnowledgeV2Query>();
+            foreach (var part in parts)
+            {
+                var parsed = KnowledgeEngineV2Semantics.Parse(part, null);
+                var product = parsed.Entities.Where(KnowledgeEngineV2Semantics.IsProductEntity).ToList();
+                if (product.Count != 1 || parsed.ContextDependent || !ids.Contains(product[0], StringComparer.OrdinalIgnoreCase)
+                    || queries.Any(q => q.IndependentProductId == product[0])) return empty;
+                // A label must actually occur in this clause, not solely in
+                // inherited memory or a bare number that could be an order ID.
+                var label = new Regex(@"(?i)(?:(?:商品|产品|宝贝)\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[:：=#]?\s*" +
+                    Regex.Escape(product[0].Substring("product:".Length)) + @"(?!\d)");
+                if (!label.IsMatch(part)) return empty;
+                var question = label.Replace(part, "").Trim();
+                if (question.Length < 2) return empty;
+                parsed.IndependentProductId = product[0];
+                parsed.IndependentQuestion = question;
+                parsed.Normalized = KnowledgeEngineV2Semantics.Compact(question);
+                queries.Add(parsed);
+            }
+            return queries;
+        }
+
+        private static bool IsIndependentExactMatch(KnowledgeV2Record record, KnowledgeV2Query query)
+        {
+            return record != null && query != null
+                && !string.IsNullOrWhiteSpace(query.IndependentProductId)
+                && !string.IsNullOrWhiteSpace(query.IndependentQuestion)
+                && KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds)
+                    .Contains(query.IndependentProductId.Substring("product:".Length), StringComparer.OrdinalIgnoreCase)
+                && (record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
+                    .Any(alias => ExactQuestionMatches(alias, query.IndependentQuestion) || ExactQuestionMatches(alias, query.Original));
+        }
+
+        private static bool TryResolveIndependentProductContext(string seller, Snapshot snapshot,
+            KnowledgeV2Query parent, KnowledgeV2Decision decision)
+        {
+            var queries = SplitIndependentProductQuestions(parent);
+            if (queries.Count == 0) return false;
+            var matches = new List<KnowledgeV2Match>();
+            foreach (var query in queries)
+            {
+                var candidates = Recall(snapshot, query);
+                decision.CandidateCount += candidates.Count;
+                if (query.RecallBudgetAmbiguous)
+                {
+                    decision.HasConflict = true;
+                    decision.Reason = "分商品知识候选超过安全检索预算，需要核实";
+                    return true;
+                }
+                var eligible = new List<KnowledgeV2Match>();
+                foreach (var ordinal in candidates)
+                {
+                    var record = snapshot.Records[ordinal];
+                    if (!IsIndependentExactMatch(record, query)) continue;
+                    var match = Score(seller, record, query);
+                    if (match == null) continue;
+                    match.ContextQuery = query;
+                    // The exact alias was matched against only the text after
+                    // removing this independently verified product label.
+                    match.AliasScore = 1;
+                    match.Score = Math.Max(match.Score, 0.97);
+                    if (match.ConfidenceScore >= 0.68 && IsEligibleContextMatch(match, parent))
+                        eligible.Add(match);
+                }
+                var best = eligible.OrderByDescending(x => x.ConfidenceScore)
+                    .ThenBy(x => x.Record.Id, StringComparer.Ordinal).FirstOrDefault();
+                if (best == null || eligible.Any(x => !ReferenceEquals(x, best)
+                    && !AnswersEquivalent(x.Record.Answer, best.Record.Answer)))
+                {
+                    decision.HasConflict = true;
+                    decision.Reason = "部分商品缺少独立精确知识或存在矛盾，需要逐项核实";
+                    return true;
+                }
+                matches.Add(best);
+            }
+            // Never concatenate independently matched fixed replies for auto-send.
+            // The AI must produce each labelled clause and pass final fact validation.
+            decision.Matches = matches;
+            decision.CanDirectReply = false;
+            decision.Reason = "各商品独立精确匹配，仅提供按商品隔离的AI事实证据";
+            return true;
+        }
+
         internal static bool IsEligibleProductionMatch(KnowledgeV2Match match, KnowledgeV2Query query)
         {
             if (!IsApprovedProductionMatch(match) || query == null || query.ProductEvidenceConflict) return false;
@@ -427,18 +530,33 @@ namespace Bot.Knowledge
             var exactAlias = (match.Record.Aliases ?? new List<string>())
                 .Concat(new[] { match.Record.Title })
                 .Any(alias => ExactQuestionMatches(alias, query.Original));
-            return exactAlias || IsStrongAutoPublishedHumanEvidenceSimilarMatch(match, query);
+            return exactAlias || IsIndependentExactMatch(match.Record, query)
+                || IsStrongAutoPublishedHumanEvidenceSimilarMatch(match, query);
         }
 
         // Context/conditional paths must not turn the debugging display list
         // into an alternate source of authority.
         internal static bool HasContextConflict(IEnumerable<KnowledgeV2Match> matches)
         {
-            return HasAnswerDisagreement(matches.Select(x => x.Record).ToList());
+            var list = matches.ToList();
+            if (list.Count > 0 && list.All(x => x.ContextQuery != null
+                && !string.IsNullOrWhiteSpace(x.ContextQuery.IndependentProductId)))
+                return list.GroupBy(x => x.ContextQuery.IndependentProductId, StringComparer.OrdinalIgnoreCase)
+                    .Any(g => HasAnswerDisagreement(g.Select(x => x.Record).ToList()));
+            return HasAnswerDisagreement(list.Select(x => x.Record).ToList());
         }
 
         internal static bool IsEligibleContextMatch(KnowledgeV2Match match, KnowledgeV2Query query)
         {
+            if (match == null || query == null || query.ProductEvidenceConflict) return false;
+            var scoped = match.ContextQuery;
+            if (scoped != null)
+            {
+                if (string.IsNullOrWhiteSpace(scoped.IndependentProductId)
+                    || !(query.Entities ?? new List<string>()).Contains(scoped.IndependentProductId, StringComparer.OrdinalIgnoreCase)
+                    || !IsIndependentExactMatch(match.Record, scoped)) return false;
+                query = scoped;
+            }
             return IsEligibleProductionMatch(match, query)
                 && !string.Equals(match.Record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(match.Record.RiskLevel, "critical", StringComparison.OrdinalIgnoreCase)
