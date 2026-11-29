@@ -111,6 +111,9 @@ namespace Bot.ChromeNs
                     .Where(KnowledgeEngineV2Semantics.IsProductEntity)
                     .Where(id => !ExplicitProducts(question).Contains(id, StringComparer.OrdinalIgnoreCase))
                     .Select(id => "商品ID:" + id.Substring("product:".Length)));
+            if (decision != null && decision.Query != null
+                && decision.Query.ObjectReferences != null && decision.Query.ObjectReferences.Count > 0)
+                scopedQuestion += " " + string.Join(" ", decision.Query.ObjectReferences);
 
             if (MachinePhrases.Any(x => compactAnswer.Contains(Compact(x))))
             {
