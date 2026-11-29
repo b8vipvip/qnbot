@@ -474,6 +474,9 @@ namespace Bot.Knowledge
                     .Where(KnowledgeEngineV2Semantics.IsProductEntity)
                     .Select(x => x.Substring("product:".Length))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var explicitProductSwitch = !query.IsOrdinalProductReference
+                    && !query.ProductEvidenceConflict && requestedProductIds.Count > 0
+                    && !new HashSet<string>(priorProductIds, StringComparer.OrdinalIgnoreCase).SetEquals(requestedProductIds);
                 QuarantineUnscopedProductFactsForScopeChange(
                     current, memoryExpired, query.ProductEvidenceConflict, priorProductIds, requestedProductIds);
                 QuarantineUnscopedObjectFactsForScopeChange(
@@ -494,8 +497,9 @@ namespace Bot.Knowledge
                 else
                 {
                     if (!string.IsNullOrWhiteSpace(query.Subject)) current.Subject = query.Subject;
-                    if (!query.IsOrdinalObjectReference && query.ObjectReferences != null && query.ObjectReferences.Count > 0)
-                        current.ObjectReferences = query.ObjectReferences.ToList();
+                    if (!query.IsOrdinalObjectReference && (explicitProductSwitch
+                        || (query.ObjectReferences != null && query.ObjectReferences.Count > 0)))
+                        current.ObjectReferences = (query.ObjectReferences ?? new List<string>()).ToList();
                     if (query.Predicate != "general") current.Predicate = query.Predicate;
                     if (query.Intent != "general") current.Intent = query.Intent;
                     if (!query.IsOrdinalProductReference && query.Entities != null && query.Entities.Count > 0)

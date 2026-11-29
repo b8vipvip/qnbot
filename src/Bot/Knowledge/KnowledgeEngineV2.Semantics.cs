@@ -61,6 +61,13 @@ namespace Bot.Knowledge
                 : (memory.Entities ?? new List<string>()).Where(IsProductEntity)
                     .Select(x => x.Substring("product:".Length))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var memoryProductEntities = memoryProducts.Select(id => "product:" + id).ToList();
+            var explicitProducts = query.Entities.Where(IsProductEntity)
+                .Select(x => x.Substring("product:".Length))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var explicitProductSwitch = memory != null && explicitProducts.Count > 0
+                && (memory.ProductEvidenceConflict
+                    || !new HashSet<string>(memoryProducts, StringComparer.OrdinalIgnoreCase).SetEquals(explicitProducts));
             if (HasMultipleObjectValuesPerKind(query.ObjectReferences)
                 && !HasCollectiveConversationFactScope(message))
                 query.ObjectEvidenceConflict = true;
@@ -82,7 +89,7 @@ namespace Bot.Knowledge
                         // safely address an item whose position may have been dropped.
                         query.ProductEvidenceConflict = true;
                         query.ProductReferenceOverflow = true;
-                        query.Entities.AddRange(memoryProducts);
+                        query.Entities.AddRange(memoryProductEntities);
                     }
                     else if (memoryProducts.Count > 1)
                     {
@@ -96,26 +103,26 @@ namespace Bot.Knowledge
                         {
                             if (ordinalIndex >= 0 && ordinalIndex < memoryProducts.Count)
                             {
-                                query.Entities.Add(memoryProducts[ordinalIndex]);
+                                query.Entities.Add(memoryProductEntities[ordinalIndex]);
                                 query.IsOrdinalProductReference = true;
                                 query.WorkingMemoryReason = "按会话中明确的商品序号指代解析范围";
                             }
                             else
                             {
                                 query.ProductEvidenceConflict = true;
-                                query.Entities.AddRange(memoryProducts);
+                                query.Entities.AddRange(memoryProductEntities);
                             }
                         }
                         else
                         {
                             query.ProductEvidenceConflict = true;
-                            query.Entities.AddRange(memoryProducts);
+                            query.Entities.AddRange(memoryProductEntities);
                         }
                     }
                     else if (memory.ProductEvidenceConflict)
                     {
                         query.ProductEvidenceConflict = true;
-                        query.Entities.AddRange(memoryProducts);
+                        query.Entities.AddRange(memoryProductEntities);
                     }
                     else if (memory.Entities != null)
                     {
@@ -123,7 +130,7 @@ namespace Bot.Knowledge
                             ? memory.Entities : memory.Entities.Where(IsProductEntity));
                     }
                 }
-                if (query.ObjectReferences.Count == 0)
+                if (query.ObjectReferences.Count == 0 && !explicitProductSwitch)
                 {
                     var memoryObjects = (memory.ObjectReferences ?? new List<string>())
                         .Where(x => !string.IsNullOrWhiteSpace(x))
@@ -1220,8 +1227,6 @@ namespace Bot.Knowledge
             var queryProductIds = (query.Entities ?? new List<string>())
                 .Where(IsProductEntity).Select(x => x.Substring("product:".Length))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var memoryObjects = memory == null ? new List<string>()
-                : (memory.ObjectReferences ?? new List<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             foreach (var raw in CurrentConditionClauses(text).Take(20))
             {
                 var clause = (raw ?? string.Empty).Trim();
@@ -1236,10 +1241,7 @@ namespace Bot.Knowledge
                     && !query.ObjectEvidenceConflict && query.ObjectReferences != null
                     && query.ObjectReferences.Count > 0)
                     objectIds.AddRange(query.ObjectReferences);
-                else if (objectIds.Count == 0 && query.ContextDependent
-                    && !query.ObjectEvidenceConflict && memoryObjects.Count == 1)
-                    objectIds.Add(memoryObjects[0]);
-                var repeatedObjectKind = objectIds.Select(x => x.Split(':')[0])
+                 var repeatedObjectKind = objectIds.Select(x => x.Split(':')[0])
                     .GroupBy(x => x, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1);
                 if (repeatedObjectKind && !HasCollectiveConversationFactScope(clause)) continue;
                 var objectScopes = objectIds.Count == 0

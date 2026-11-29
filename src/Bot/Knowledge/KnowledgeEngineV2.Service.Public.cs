@@ -223,6 +223,39 @@ namespace Bot.Knowledge
             return ResolveInternal(seller, buyer, message, true, string.Empty, string.Empty, false);
         }
 
+        private static void ClearInheritedScopeForObservedProductChange(
+            KnowledgeV2Query query, string buyerAuthoredMessage, string observedProduct)
+        {
+            if (query == null || string.IsNullOrWhiteSpace(observedProduct)) return;
+            var priorProducts = (query.Entities ?? new List<string>())
+                .Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (priorProducts.Count == 1
+                && string.Equals(priorProducts[0], observedProduct, StringComparison.OrdinalIgnoreCase)) return;
+
+            var explicitObjects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(buyerAuthoredMessage);
+            var previousObjects = new HashSet<string>(query.ObjectReferences ?? new List<string>(),
+                StringComparer.OrdinalIgnoreCase);
+            query.ObjectReferences = explicitObjects.Take(10).ToList();
+            query.ObjectReferenceOverflow = explicitObjects.Count > 10;
+            query.ObjectEvidenceConflict = query.ObjectReferenceOverflow || explicitObjects
+                .GroupBy(x => x.Split(':')[0], StringComparer.OrdinalIgnoreCase)
+                .Any(g => g.Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1);
+            query.IsOrdinalObjectReference = false;
+            query.IsOrdinalProductReference = false;
+            query.ResolvedObjectReference = explicitObjects.Count == 1 ? explicitObjects[0] : null;
+            query.Entities = (query.Entities ?? new List<string>())
+                .Where(x => !previousObjects.Contains(x)).Concat(query.ObjectReferences)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            // A buyer-level fact (e.g. age) can survive a product change. A fact
+            // with no product owner but a product/model-specific subject cannot.
+            query.ContextFacts = (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>())
+                .Where(x => x != null && (!string.IsNullOrWhiteSpace(x.ProductId)
+                    || (!KnowledgeEngineV2Semantics.IsProductScopedConversationFact(x.Subject, x.Predicate)
+                        && !KnowledgeEngineV2Semantics.IsObjectScopedConversationFact(x.Subject, x.Predicate))))
+                .ToList();
+        }
+
         private static void ApplyObservedObjectScope(
             KnowledgeV2Query query, string buyerAuthoredMessage, string observedEvidenceText)
         {
@@ -398,6 +431,7 @@ namespace Bot.Knowledge
                     {
                         query.ProductEvidenceConflict = false;
                         query.ProductReferenceOverflow = false;
+                        ClearInheritedScopeForObservedProductChange(query, buyerAuthoredMessage, actualProducts[0]);
                     }
                     else if (actualProducts.Count > 1)
                         query.ProductEvidenceConflict = true;
@@ -456,7 +490,10 @@ namespace Bot.Knowledge
                 if (queryProducts.Any(x => !string.Equals(x, authoritative, StringComparison.OrdinalIgnoreCase)))
                     query.ProductEvidenceConflict = true;
                 else if (!queryProducts.Contains(authoritative, StringComparer.OrdinalIgnoreCase))
+                {
+                    ClearInheritedScopeForObservedProductChange(query, buyerAuthoredMessage, authoritative);
                     query.Entities.Insert(0, authoritative);
+                }
             }
             // OCR and verified order evidence can replace an inherited product
             // after buyer-text memory was hydrated. Re-filter facts against the final

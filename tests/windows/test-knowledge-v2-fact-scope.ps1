@@ -74,6 +74,17 @@ $memory.Entities = [System.Collections.Generic.List[string]]@(1..10 | ForEach-Ob
 $follow = $parse.Invoke($null, [object[]]@('这款支持手机吗', $memory))
 Assert-Equal ($follow.Entities.Count) 10 'followup preserves every explicit product'
 Assert-Equal ($follow.Entities.Contains('product:10000010')) $true 'tenth product not dropped'
+Assert-Equal (($follow.Entities | Where-Object { $_ -like 'product:*' }).Count) 10 'all ten inherited IDs retain typed product keys'
+$switchedMemory = [Activator]::CreateInstance($memoryType)
+$switchedMemory.UpdatedAt = [DateTime]::Now
+$switchedMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','型号:a')
+$switchedMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a')
+$switchedQuery = $parse.Invoke($null,@('这款商品ID:87654321 支持手机吗',$switchedMemory))
+Assert-Equal ($switchedQuery.Entities.Contains('product:87654321')) $true 'fresh product ID retained'
+Assert-Equal ($switchedQuery.Entities.Contains('型号:a')) $false 'fresh product cannot inherit previous product model'
+Assert-Equal ($switchedQuery.ObjectReferences.Count) 0 'fresh product clears inherited object scope'
+$sameProductQuery = $parse.Invoke($null,@('这款商品ID:12345678 支持手机吗',$switchedMemory))
+Assert-Equal ($sameProductQuery.ObjectReferences.Contains('型号:a')) $true 'same explicit product retains its model scope'
 $memoryConflict = $memoryType.GetProperty('ProductEvidenceConflict', [Reflection.BindingFlags]'Instance,Public,NonPublic')
 $memoryConflict.SetValue($memory, $true, $null)
 $follow = $parse.Invoke($null, [object[]]@('这个呢', $memory))
@@ -778,6 +789,13 @@ $restrictQueryFacts.Invoke($null,@($finalScopeQuery)) | Out-Null
 $objectScopeQuery = [Activator]::CreateInstance($queryType,$true)
 $objectScopeQuery.Entities = [System.Collections.Generic.List[string]]@('型号:a')
 $objectReferencesProperty.SetValue($objectScopeQuery,[System.Collections.Generic.List[string]]@('型号:a'),$null)
+$clearObservedScope = $serviceType.GetMethod('ClearInheritedScopeForObservedProductChange', $flags)
+$changedProductQuery = [Activator]::CreateInstance($queryType,$true)
+$changedProductQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678','型号:a')
+$objectReferencesProperty.SetValue($changedProductQuery,[System.Collections.Generic.List[string]]@('型号:a'),$null)
+$clearObservedScope.Invoke($null,@($changedProductQuery,'这个呢','product:87654321')) | Out-Null
+Assert-Equal ($changedProductQuery.ObjectReferences.Count) 0 'OCR product switch without model clears inherited object'
+Assert-Equal ($changedProductQuery.Entities.Contains('型号:a')) $false 'OCR product switch removes stale model entity'
 $applyObservedObjectScope = $serviceType.GetMethod('ApplyObservedObjectScope', $flags)
 $applyObservedObjectScope.Invoke($null,@($objectScopeQuery,'这个呢','型号:B')) | Out-Null
 Assert-Equal ($objectReferencesProperty.GetValue($objectScopeQuery,$null).Contains('型号:b')) $true 'OCR object replaces inherited model reference'
