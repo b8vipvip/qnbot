@@ -873,7 +873,8 @@ Assert-Equal ($scopeTerm.Invoke($null,@($ambiguousCondition,$ambiguousQuestion,$
 
 $overflowMemory = [Activator]::CreateInstance($memoryType)
 $overflowMemory.UpdatedAt = [DateTime]::Now
-$overflowMemory.ObjectReferenceOverflow = $true
+$overflowProperty = $memoryType.GetProperty('ObjectReferenceOverflow',$flags)
+$overflowProperty.SetValue($overflowMemory,$true,$null)
 $overflowMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a','型号:b','型号:c','型号:d','型号:e','型号:f','型号:g','型号:h','型号:i','型号:j')
 $overflowOrdinal = $parse.Invoke($null,@('第一个多少钱',$overflowMemory))
 Assert-Equal ($objectConflictProperty.GetValue($overflowOrdinal,$null)) $true 'ordinal cannot resolve against truncated object memory'
