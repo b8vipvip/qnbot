@@ -749,6 +749,12 @@ $ageFollowFacts = $contextFactsProperty.GetValue($ageFollow,$null)
 Assert-Equal ($ageFollowFacts.Count) 1 'cross-turn age fact hydrated into query context'
 Assert-Equal ([string]$ageFollowFacts[0].Subject) '年龄' 'cross-turn age fact subject preserved'
 Assert-Equal ($ageFollowFacts[0].NumericValue) ([decimal]20) 'cross-turn age fact numeric value preserved'
+Assert-Equal (($extractFacts.Invoke($null,@('年龄条件',$factQuery,$null,[DateTime]::Now))).Count) 0 'topic-only age mention is not a new numeric fact'
+Assert-Equal (($extractFacts.Invoke($null,@('数量要求',$factQuery,$null,[DateTime]::Now))).Count) 0 'topic-only quantity mention is not a new numeric fact'
+Assert-Equal (($extractFacts.Invoke($null,@('我不是20岁',$factQuery,$null,[DateTime]::Now))).Count) 0 'negated age is not an exact numeric fact'
+Assert-Equal (($extractFacts.Invoke($null,@('我朋友20岁',$factQuery,$null,[DateTime]::Now))).Count) 0 'third-party age cannot become buyer fact'
+Assert-Equal (($extractFacts.Invoke($null,@('年龄要求18岁',$factQuery,$null,[DateTime]::Now))).Count) 0 'required age is not actual buyer age'
+Assert-Equal (($extractFacts.Invoke($null,@('年龄18岁以上',$factQuery,$null,[DateTime]::Now))).Count) 0 'age lower bound is not an exact value'
 Assert-Equal ([string]$ageFollowFacts[0].Unit) '岁' 'cross-turn age fact unit preserved'
 $numericFactMethod = $semantics.GetMethod('TryEvaluateNumericFactCondition', $flags)
 $numericFactArgs = @($ageFollow,'年龄>=18岁','',$null)

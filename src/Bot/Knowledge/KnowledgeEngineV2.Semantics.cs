@@ -1241,7 +1241,7 @@ namespace Bot.Knowledge
                     && !query.ObjectEvidenceConflict && query.ObjectReferences != null
                     && query.ObjectReferences.Count > 0)
                     objectIds.AddRange(query.ObjectReferences);
-                 var repeatedObjectKind = objectIds.Select(x => x.Split(':')[0])
+                var repeatedObjectKind = objectIds.Select(x => x.Split(':')[0])
                     .GroupBy(x => x, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1);
                 if (repeatedObjectKind && !HasCollectiveConversationFactScope(clause)) continue;
                 var objectScopes = objectIds.Count == 0
@@ -1266,6 +1266,10 @@ namespace Bot.Knowledge
                     : labeledNumeric.Success ? labeledNumeric : unitNumeric;
                 if (numeric.Success)
                 {
+                    // A requirement, negated number, bound, range or third-party
+                    // report is not an observed exact buyer value.
+                    if (Regex.IsMatch(clause, @"(?:不是|并非|没有|不到|不足|少于|多于|超过|至少|至多|不低于|不超过|以上|以下|以内|左右|大约|约为|要求|门槛|条件|最低|最高|需要|必须|朋友|同事|家人|别人|其他人|对方)|\d+(?:岁|件|个|台|张|份|套|元|天|月|年)?(?:到|至|[-~～])\d+"))
+                        continue;
                     decimal numericValue;
                     if (!decimal.TryParse(numeric.Groups["value"].Value, NumberStyles.Number,
                         CultureInfo.InvariantCulture, out numericValue)) continue;
@@ -1382,6 +1386,12 @@ namespace Bot.Knowledge
                 var evidenceText = Regex.IsMatch(clause, Regex.Escape(subject), RegexOptions.IgnoreCase)
                     ? clause : subject + clause;
                 var predicate = InferConversationFactPredicate(evidenceText, subject);
+                // A topic-only follow-up ("年龄条件", "数量要求") contains
+                // no numeric observation. Never overwrite a typed numeric fact
+                // with a boolean merely because the subject was mentioned.
+                if (predicate == "age" || predicate == "quantity" || predicate == "level"
+                    || predicate == "count" || predicate == "amount" || predicate == "duration")
+                    continue;
                 bool contradictory;
                 var value = ReadConditionEvidence(evidenceText, subject, out contradictory);
                 if (predicate == "cancellation")
