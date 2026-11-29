@@ -675,11 +675,15 @@ namespace Bot.Knowledge
             if (atom.Length < 2 || atom.Length > 100 || IsUnsafeNaturalCondition(atom)) return null;
 
             var numeric = Regex.Match(atom,
-                @"(?<label>购买数量|订单金额|会员等级|年龄|数量|件数|购买次数|次数|人数|等级|余额|金额|积分|版本)\s*(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)\s*(?<value>\d+(?:\.\d+)?)\s*(?<unit>岁|件|个|台|张|份|套|元|级|次|人|积分|GB|TB|%)?",
+                @"(?<label>购买数量|订单金额|会员等级|年龄|数量|件数|购买次数|次数|人数|等级|余额|金额|积分|版本|注册时长|注册天数|会员时长|会员天数|账号时长|账号天数|累计消费|累计充值|累计购买金额)\s*(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)\s*(?<value>\d+(?:\.\d+)?)\s*(?<unit>工作日|个月|分钟|小时|天|日|月|年|岁|件|个|台|张|份|套|元|级|次|人|积分|GB|TB|%)?",
                 RegexOptions.IgnoreCase);
             if (!numeric.Success)
                 numeric = Regex.Match(atom,
-                    @"^(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)\s*(?<value>\d+(?:\.\d+)?)\s*(?<unit>岁|件|个|台|张|份|套|元|级|次|人|积分|GB|TB|%)$",
+                    @"^(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)\s*(?<value>\d+(?:\.\d+)?)\s*(?<unit>工作日|个月|分钟|小时|天|日|月|年|岁|件|个|台|张|份|套|元|级|次|人|积分|GB|TB|%)$",
+                    RegexOptions.IgnoreCase);
+            if (!numeric.Success)
+                numeric = Regex.Match(atom,
+                    @"^(?<label>注册|会员|入会|账号)(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)(?<value>\d+(?:\.\d+)?)(?<unit>工作日|个月|分钟|小时|天|日|月|年)$",
                     RegexOptions.IgnoreCase);
             if (numeric.Success)
             {
@@ -690,6 +694,9 @@ namespace Bot.Knowledge
                 if (label == "订单金额" || label == "余额") label = "金额";
                 if (label == "会员等级") label = "等级";
                 if (label == "购买次数") label = "次数";
+                if (label == "注册天数" || label == "注册") label = "注册时长";
+                if (label == "会员天数" || label == "会员" || label == "入会") label = "会员时长";
+                if (label == "账号天数") label = "账号时长";
                 if (label.Length == 0)
                 {
                     label = unit == "岁" ? "年龄"
@@ -980,6 +987,10 @@ namespace Bot.Knowledge
 
                 var age = Regex.Match(clause, @"(?:我|本人|用户)?(?:今年|现在|目前)?(?<value>\d{1,3})\s*岁");
                 var quantity = Regex.Match(clause, @"(?:我|本人|用户)?(?:买了|购买了|下单了|有|持有|一共|共)?\s*(?<value>\d{1,5})\s*(?<unit>件|个|台|张|份|套)");
+                var registrationDuration = Regex.Match(clause,
+                    @"(?:我|本人|用户)?(?:已经|已)?(?:账号注册|注册)(?:时间|时长)?(?:了|至今|已经|已)?(?<value>\d{1,5})(?<unit>工作日|天|日|个月|月|年)");
+                var membershipDuration = Regex.Match(clause,
+                    @"(?:我|本人|用户)?(?:已经|已)?(?:成为会员|开通会员|入会|会员)(?:时间|时长)?(?:了|至今|已经|已满|满|已)?(?<value>\d{1,5})(?<unit>工作日|天|日|个月|月|年)");
                 var labeledNumeric = Regex.Match(clause,
                     @"(?<label>订单金额|购买数量|购买次数|会员等级|年龄|数量|件数|等级|余额|金额|积分|版本|人数|次数)\s*(?:为|是|有|达到|剩余|还有|目前|现在|[:：=])?\s*(?<value>\d+(?:,\d{3})*(?:\.\d+)?)\s*(?<unit>岁|件|个|台|张|份|套|元|美元|积分|级|次|人|GB|TB|%)?",
                     RegexOptions.IgnoreCase);
@@ -987,6 +998,8 @@ namespace Bot.Knowledge
                     @"(?:(?:我|本人|用户)?(?:有|还有|剩余|目前|现在)?)(?<value>\d+(?:,\d{3})*(?:\.\d+)?)(?<unit>积分|元|级|次|人|GB|TB)",
                     RegexOptions.IgnoreCase);
                 var numeric = age.Success ? age : quantity.Success ? quantity
+                    : registrationDuration.Success ? registrationDuration
+                    : membershipDuration.Success ? membershipDuration
                     : labeledNumeric.Success ? labeledNumeric : unitNumeric;
                 if (numeric.Success)
                 {
@@ -994,6 +1007,8 @@ namespace Bot.Knowledge
                     if (!decimal.TryParse(numeric.Groups["value"].Value, NumberStyles.Number,
                         CultureInfo.InvariantCulture, out numericValue)) continue;
                     var numericSubject = age.Success ? "年龄" : quantity.Success ? "数量"
+                        : registrationDuration.Success ? "注册时长"
+                        : membershipDuration.Success ? "会员时长"
                         : labeledNumeric.Success ? NormalizeConversationFactSubject(numeric.Groups["label"].Value)
                         : numeric.Groups["unit"].Value == "积分" ? "积分"
                         : numeric.Groups["unit"].Value == "级" ? "等级"
@@ -1004,6 +1019,7 @@ namespace Bot.Knowledge
                         : numericSubject == "数量" ? "quantity"
                         : numericSubject == "等级" ? "level"
                         : numericSubject == "版本" ? "version"
+                        : numericSubject == "注册时长" || numericSubject == "会员时长" || numericSubject == "账号时长" ? "duration"
                         : numericSubject == "次数" || numericSubject == "人数" ? "count" : "amount";
                     var numericUnit = age.Success ? "岁" : numeric.Groups["unit"].Value;
                     if (string.IsNullOrWhiteSpace(numericUnit))
@@ -1230,6 +1246,9 @@ namespace Bot.Knowledge
             if (subject.Equals("购买数量", StringComparison.OrdinalIgnoreCase)) return "数量";
             if (subject.Equals("购买次数", StringComparison.OrdinalIgnoreCase)) return "次数";
             if (subject.Equals("会员等级", StringComparison.OrdinalIgnoreCase)) return "等级";
+            if (subject.Equals("注册天数", StringComparison.OrdinalIgnoreCase)) return "注册时长";
+            if (subject.Equals("会员天数", StringComparison.OrdinalIgnoreCase)) return "会员时长";
+            if (subject.Equals("账号天数", StringComparison.OrdinalIgnoreCase)) return "账号时长";
             if (subject.Equals("电视机", StringComparison.OrdinalIgnoreCase)) return "电视";
             if (Regex.IsMatch(subject, @"^(?:微信|支付宝|抖音|快手|酷狗|QQ|Mac|苹果|iPhone)$", RegexOptions.IgnoreCase)) return "平台";
             if (Regex.IsMatch(subject, @"^(?:安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|Mac|苹果|iPhone)$", RegexOptions.IgnoreCase))
@@ -1253,6 +1272,7 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(value, @"发货|配送|物流|快递")) return "fulfillment";
             if (Regex.IsMatch(value, @"安装|卸载")) return "installation";
             if (Regex.IsMatch(value, @"使用|运行|能用|不能用")) return "usage";
+            if (Regex.IsMatch(value, @"注册时长|注册天数|会员时长|会员天数|账号时长|账号天数")) return "duration";
             if (Regex.IsMatch(value, @"年龄|岁")) return "age";
             if (Regex.IsMatch(value, @"数量|件数|\d+\s*(?:件|个|台|张|份|套)")) return "quantity";
             if (Regex.IsMatch(value, @"等级|级")) return "level";
