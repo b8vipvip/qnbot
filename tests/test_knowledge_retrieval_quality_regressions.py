@@ -71,7 +71,9 @@ def test_ocr_evidence_enriches_knowledge_recall_without_rewriting_buyer_query_or
         service.index("internal static bool IsEligibleProductionMatch")
     ]
 
-    assert "ResolveInternal(seller, buyer, message, false, evidenceText, evidenceSubject, false)" in resolve
+    assert "ResolveInternal(seller, buyer, message, false, evidenceText, evidenceSubject, false," in resolve
+    assert "sourceObservedAt, originalBuyerMessage" in resolve
+    assert "ExtractEntities(buyerAuthoredMessage)" in internal
     assert "ResolveWithCuratedImageKnowledgeEvidence" in resolve
     assert "【已命中本店人工维护的图片知识】" in resolve
     assert "hasCuratedImageKnowledge" in resolve
