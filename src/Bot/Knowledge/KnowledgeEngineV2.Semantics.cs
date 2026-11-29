@@ -443,7 +443,11 @@ namespace Bot.Knowledge
             {
                 query = value;
                 if (expression.Length > 1024) { tokens = new string[0]; invalid = true; return; }
-                tokens = Regex.Split(expression.Replace('（', '(').Replace('）', ')'), @"(&&|\|\||!(?!=)|\(|\)|并且|或者)")
+                expression = expression.Trim();
+                // Only normalize explicit conjunction syntax, not arbitrary
+                // substrings of business names or inferred causal consequences.
+                expression = Regex.Replace(expression, @"^(?:同时满足|必须满足|仅当|仅限于)\s*[:：]?\s*", string.Empty);
+                tokens = Regex.Split(expression.Replace('（', '(').Replace('）', ')'), @"(&&|\|\||!(?!=)|\(|\)|并且|而且|以及|或者|\s且\s|\s或\s)")
                     .Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
                 if (tokens.Length > 64) invalid = true;
             }
@@ -465,7 +469,7 @@ namespace Bot.Knowledge
             private bool? Or(int depth)
             {
                 var left = And(depth);
-                while (Take("||") || Take("或者"))
+                while (Take("||") || Take("或者") || Take("或"))
                 {
                     var right = And(depth);
                     left = left == true || right == true ? true : left == false && right == false ? (bool?)false : null;
@@ -476,7 +480,7 @@ namespace Bot.Knowledge
             private bool? And(int depth)
             {
                 var left = Unary(depth);
-                while (Take("&&") || Take("并且"))
+                while (Take("&&") || Take("并且") || Take("而且") || Take("以及") || Take("且"))
                 {
                     var right = Unary(depth);
                     left = left == false || right == false ? false : left == true && right == true ? (bool?)true : null;
@@ -500,6 +504,7 @@ namespace Bot.Knowledge
                 }
                 var atom = tokens[pos++];
                 if (atom == ")" || atom == "&&" || atom == "||" || atom == "并且" || atom == "或者"
+                    || atom == "而且" || atom == "以及" || atom == "且" || atom == "或"
                     || atom.StartsWith("expr:", StringComparison.OrdinalIgnoreCase)
                     || ConditionalBusinessAdviceService.IsEvidenceRequirement(atom))
                 { invalid = true; return null; }
@@ -508,22 +513,67 @@ namespace Bot.Knowledge
                         : string.Equals(atom, query.VerifiedCommerceScope, StringComparison.OrdinalIgnoreCase);
                 if (Regex.IsMatch(atom, @"^(?:intent|predicate|subject|entity|product)[:=]", RegexOptions.IgnoreCase))
                     return ScopeTermMatches(atom, query, true) ? (bool?)true : null;
-                bool? comparison;
-                if (TryEvaluateNumericCondition(query.Original, atom, out comparison)) return comparison;
-                var negativeAtom = Regex.Match(atom, @"^(?:没有|不具备|不满足)(?<term>.+)$");
-                if (negativeAtom.Success)
-                {
-                    var evidence = ExplicitConditionEvidence(query.Original, negativeAtom.Groups["term"].Value);
-                    return evidence.HasValue ? (bool?)!evidence.Value : null;
-                }
-                return ExplicitConditionEvidence(query.Original, atom);
+                return EvaluateConditionAtom(query.Original, atom);
             }
+        }
+
+        // Record-local synonyms are explicit configuration, not inferred from
+        // arbitrary similar text. An alias never grants another shop authority.
+        // syn:canonical/alias1/alias2 and on:productId:atom can be composed
+        // inside expr: rules; conflicting alias evidence remains unknown.
+        private static bool? EvaluateConditionAtom(string text, string atom)
+        {
+            atom = (atom ?? string.Empty).Trim();
+            if (atom.Length == 0 || atom.Length > 256) return null;
+            var scoped = Regex.Match(atom, @"^on:(?<id>\d{8,20}):(?<fact>.+)$", RegexOptions.IgnoreCase);
+            if (scoped.Success)
+            {
+                var product = scoped.Groups["id"].Value;
+                var inner = scoped.Groups["fact"].Value.Trim();
+                if (inner.StartsWith("on:", StringComparison.OrdinalIgnoreCase)
+                    || inner.StartsWith("expr:", StringComparison.OrdinalIgnoreCase)) return null;
+                // A fact about A cannot satisfy a requirement for B. Only
+                // clauses explicitly identifying exactly one product qualify.
+                var owned = CurrentConditionClauses(text).Where(clause =>
+                {
+                    var ids = ExtractProductIds(clause);
+                    return ids.Count == 1 && ids[0] == product;
+                });
+                var scopedText = string.Join("；", owned);
+                if (scopedText.Length == 0) return null;
+                text = scopedText;
+                atom = inner;
+            }
+            if (atom.StartsWith("syn:", StringComparison.OrdinalIgnoreCase))
+            {
+                var variants = atom.Substring(4).Split('/').Select(x => x.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (variants.Count < 2 || variants.Count > 8
+                    || variants.Any(x => x.Length == 0 || x.Length > 40 || x.Contains(":")
+                        || Regex.IsMatch(x, @"[!()&|<>=，。；;！？?]"))) return null;
+                var values = variants.Select(x => ExplicitConditionEvidence(text, x)).Where(x => x.HasValue)
+                    .Select(x => x.Value).Distinct().ToList();
+                return values.Count == 1 ? (bool?)values[0] : null;
+            }
+            bool? comparison;
+            if (TryEvaluateNumericCondition(text, atom, out comparison)) return comparison;
+            var negativeAtom = Regex.Match(atom, @"^(?:没有|不具备|不满足|未拥有)(?<term>.+)$");
+            if (negativeAtom.Success)
+            {
+                var evidence = ExplicitConditionEvidence(text, negativeAtom.Groups["term"].Value);
+                return evidence.HasValue ? (bool?)!evidence.Value : null;
+            }
+            // A causal or conditional conclusion is not itself a proven
+            // premise. Require separately configured antecedents.
+            if (Regex.IsMatch(atom, @"如果|假如|只要|只有|才会|才可以|就能|就会|所以|因此|导致|意味着|则"))
+                return null;
+            return ExplicitConditionEvidence(text, atom);
         }
 
         // Only current, declarative text is evidence. An ambiguous assertion,
         // reported speech, a question or a hypothetical does not establish a fact.
         private static readonly Regex UncertainCondition = new Regex(
-            @"如果|假如|假设|假定|万一|是否|能否|有没有|不确定|不知道|想确认|听说|据说|别人说|朋友说|可能|也许|好像|计划|打算|准备|希望|想要|曾经|以前|之前|过去|原来|当时|[？?]$|吗[！!]?$|么[！!]?$",
+            @"如果|假如|假设|假定|万一|是否|能否|有没有|不确定|不知道|想确认|听说|据说|别人说|朋友说|可能|也许|好像|计划|打算|准备|希望|想要|曾经|以前|之前|过去|原来|当时|或者|或许|二选一|[？?]$|吗[！!]?$|么[！!]?$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static IEnumerable<string> CurrentConditionClauses(string text)
         {
@@ -534,11 +584,13 @@ namespace Bot.Knowledge
             {
                 // A hypothetical antecedent also governs the following comma
                 // clause: "如果买了，会员已开通" is not a current state.
-                if (Regex.IsMatch(sentence.Value, @"如果|假如|假设|假定|万一|假使|倘若|假若")) continue;
+                if (Regex.IsMatch(sentence.Value, @"如果|假如|假设|假定|万一|假使|倘若|假若|只要|只有.{1,80}才|一旦|假如说")) continue;
                 foreach (Match part in Regex.Matches(sentence.Value, @"(?:\d[,.]\d|[^，,！？!?])+[！？!?]?"))
                 {
                     var clause = Regex.Replace(part.Value, @"\s+", string.Empty);
-                    if (clause.Length > 0 && !UncertainCondition.IsMatch(clause)) yield return clause;
+                    if (clause.Length > 0 && !UncertainCondition.IsMatch(clause)
+                        && !Regex.IsMatch(clause, @"(?:所以|因此|由此|可见|说明|意味着|推测|应该是|推断|导致)"))
+                        yield return clause;
                 }
             }
         }
@@ -622,7 +674,7 @@ namespace Bot.Knowledge
             if (term.Length == 0 || query == null) return false;
 
             if (term.StartsWith("expr:", StringComparison.OrdinalIgnoreCase)
-                || Regex.IsMatch(term, @"&&|\|\||并且|或者"))
+                || Regex.IsMatch(term, @"&&|\|\||并且|而且|以及|或者|\s且\s|\s或\s|^(?:同时满足|必须满足|仅当|仅限于)"))
             {
                 var expression = term.StartsWith("expr:", StringComparison.OrdinalIgnoreCase) ? term.Substring(5) : term;
                 var value = new ScopeExpressionParser(expression, query).Evaluate();
@@ -673,8 +725,14 @@ namespace Bot.Knowledge
             bool? comparison;
             if (TryEvaluateNumericCondition(query.Original, term, out comparison))
                 return requireAffirmative ? comparison == true : comparison != false;
+            if (term.StartsWith("syn:", StringComparison.OrdinalIgnoreCase)
+                || term.StartsWith("on:", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = EvaluateConditionAtom(query.Original, term);
+                return requireAffirmative ? value == true : value != false;
+            }
             if (requireAffirmative)
-                return ExplicitConditionEvidence(query.Original, term) == true;
+                return EvaluateConditionAtom(query.Original, term) == true;
             var evidence = Compact((query.Original ?? string.Empty)
                 + " " + (query.Subject ?? string.Empty)
                 + " " + (query.Intent ?? string.Empty)
