@@ -1020,7 +1020,9 @@ namespace Bot.Knowledge
                     ? (string.IsNullOrWhiteSpace(fact.ProductId)
                         || (!query.ProductEvidenceConflict && requestedProducts.Count == 1
                             && string.Equals(fact.ProductId, requestedProducts[0], StringComparison.OrdinalIgnoreCase)))
-                    : string.Equals(fact.ProductId, requiredProductId, StringComparison.OrdinalIgnoreCase))
+                    : (string.IsNullOrWhiteSpace(fact.ProductId)
+                    ? !IsProductScopedConversationFact(fact.Subject, fact.Predicate)
+                    : string.Equals(fact.ProductId, requiredProductId, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
 
             // If a fact for this numeric subject exists but belongs to another
