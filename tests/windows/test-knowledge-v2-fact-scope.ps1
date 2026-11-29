@@ -875,7 +875,12 @@ $sameProductMemory = [Activator]::CreateInstance($memoryType)
 $sameProductMemory.FactStates = [Activator]::CreateInstance($factListType)
 $sameProductMemory.FactStates.Add($quantityFacts[0])
 $quarantineProductFacts.Invoke($null,@($sameProductMemory,$false,$false,$priorProductScope,$priorProductScope)) | Out-Null
-Assert-Equal ($sameProductMemory.FactStates[0].IsConflicted) $false 'same product context does not quarantine its facts'$initialMemoryQuery = [Activator]::CreateInstance($queryType, $true)
+Assert-Equal ($sameProductMemory.FactStates[0].IsConflicted) $false 'same product context does not quarantine its facts'
+$clearedProductMemory = [Activator]::CreateInstance($memoryType)
+$clearedProductMemory.FactStates = [Activator]::CreateInstance($factListType)
+$clearedProductMemory.FactStates.Add($quantityFacts[0])
+$quarantineProductFacts.Invoke($null,@($clearedProductMemory,$false,$false,$priorProductScope,[System.Collections.Generic.List[string]]::new())) | Out-Null
+Assert-Equal ($clearedProductMemory.FactStates[0].IsConflicted) $true 'clearing product scope quarantines prior product facts'$initialMemoryQuery = [Activator]::CreateInstance($queryType, $true)
 $initialMemoryQuery.Original = '商品ID:12345678 商品ID:87654321'
 $initialMemoryQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
 $initialMemoryQuery.ContextDependent = $false
