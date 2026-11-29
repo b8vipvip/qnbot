@@ -368,6 +368,8 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "buyerAuthoredMessage" in index
     bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
     assert "ResolveBurstObservedAt(burst)" in bridge
+    assert "ReceivedAt" in bridge
+    assert "originalBuyerMessage = burst.CombinedQuestion" in bridge
     assert "sourceObservedAt, originalBuyerMessage" in bridge
     assert "UserOriginal = originalBuyerMessage" in bridge
     assert "GetRecentTurns(" in public
@@ -386,7 +388,7 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "query.CurrentConditionEvidence = string.Empty" in index
     assert "conflictedCurrentKeys" in index
     assert "query.CurrentConditionEvidence = newFacts.Any(" in index
-    assert "BuildCurrentConditionEvidence(query.Original)" in index
+    assert "BuildCurrentConditionEvidence(buyerAuthoredMessage)" in index
     assert "existing.NumericValue.HasValue != fact.NumericValue.HasValue" in index
 
 
