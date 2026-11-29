@@ -13,7 +13,7 @@ namespace Bot.Knowledge
             @"退款|退货|赔偿|投诉|差评|举报|仲裁|验证码|密码|身份证|银行卡|法律|起诉|封号|解封",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ContextCue = new Regex(
-            @"^(这个|那个|这款|那款|这种|那种|它|这样|那样|上面|前面|刚才|然后呢|那呢|这个呢|那个呢)|^(可以吗|行吗|对吗|是不是|怎么弄|怎么办)$",
+            @"^(?:这个|那个|这款|那款|这种|那种|它|这样|那样|上面|前面|刚才|然后呢|那呢|这个呢|那个呢|第(?:一|二|三|四|五|1|2|3|4|5)(?:个|款|件)|前者|后者|最后一个|另一个|其中一个)|^(?:可以吗|行吗|对吗|是不是|怎么弄|怎么办)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ConversationFactSubject = new Regex(
             @"会员账号|支付方式|付款方式|会员卡|优惠券|订单|会员|账号|账户|设备|商品|电视机?|手机|电脑|平板|应用|软件|套餐|库存|物流|网络|权益|资格|余额|积分|年龄|数量|件数|等级|系统|版本|地区|国家|平台|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|发货|付款|支付|退款|登录|绑定|激活",
@@ -37,9 +37,63 @@ namespace Bot.Knowledge
             };
             query.Subject = ResolveSubject(message, query.Entities);
             query.ObservedAt = DateTime.Now;
-            // Reuse only still-live facts from this buyer's current ShopKey working
-            // memory. Product-scoped facts are exposed only when the query resolves
-            // to that one product; multi-product queries must use explicit on: scopes.
+            // A generic device/feature mentioned in a demonstrative follow-up
+            // does not independently identify the product being discussed.
+            if (memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45)
+                && ContextCue.IsMatch(query.Normalized) && !query.Entities.Any(IsProductEntity)
+                && (memory.ProductEvidenceConflict || (memory.Entities ?? new List<string>()).Any(IsProductEntity)))
+                query.ContextDependent = true;
+
+            if (query.ContextDependent && memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45))
+            {
+                var currentProducts = query.Entities.Where(IsProductEntity).ToList();
+                var memoryProducts = (memory.Entities ?? new List<string>())
+                    .Where(IsProductEntity).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (currentProducts.Count == 0)
+                {
+                    if (memory.ProductEvidenceConflict)
+                    {
+                        query.ProductEvidenceConflict = true;
+                        query.Entities.AddRange(memoryProducts);
+                    }
+                    else if (memoryProducts.Count > 1)
+                    {
+                        var ordinalIndex = ResolveOrdinalProductIndex(query.Normalized, memoryProducts.Count);
+                        if (ordinalIndex >= 0 && ordinalIndex < memoryProducts.Count)
+                        {
+                            query.Entities.Add(memoryProducts[ordinalIndex]);
+                            query.IsOrdinalProductReference = true;
+                            query.WorkingMemoryReason = "按会话中明确的序号指代解析商品范围";
+                        }
+                        else
+                        {
+                            // "它/这个/另一个" cannot choose among multiple products.
+                            query.ProductEvidenceConflict = true;
+                            query.Entities.AddRange(memoryProducts);
+                        }
+                    }
+                    else if (memory.Entities != null)
+                    {
+                        query.Entities.AddRange(query.Entities.Count == 0
+                            ? memory.Entities : memory.Entities.Where(IsProductEntity));
+                    }
+                }
+                if (string.IsNullOrWhiteSpace(query.Subject)) query.Subject = memory.Subject;
+                if (query.Intent == "general") query.Intent = memory.Intent;
+                if (query.Predicate == "general") query.Predicate = memory.Predicate;
+                if (string.IsNullOrWhiteSpace(query.WorkingMemoryReason))
+                    query.WorkingMemoryReason = "当前消息缺少完整主体，仅补全最近明确业务对象";
+            }
+            if (query.Entities.Where(IsProductEntity).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 10)
+                query.ProductEvidenceConflict = true;
+            query.Entities = query.Entities
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(IsProductEntity)
+                .Take(10)
+                .ToList();
+            // Hydrate scoped, non-conflicted facts only after ordinal pronouns have
+            // been resolved and the final product scope is known.
             if (memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45))
             {
                 var activeFacts = (memory.FactStates ?? new List<KnowledgeV2ConversationFact>())
@@ -62,40 +116,24 @@ namespace Bot.Knowledge
                         ? x.Evidence
                         : "商品ID:" + x.ProductId + " " + x.Evidence));
             }
-            // A generic device/feature mentioned in a demonstrative follow-up
-            // does not independently identify the product being discussed.
-            if (memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45)
-                && ContextCue.IsMatch(query.Normalized) && !query.Entities.Any(IsProductEntity)
-                && (memory.ProductEvidenceConflict || (memory.Entities ?? new List<string>()).Any(IsProductEntity)))
-                query.ContextDependent = true;
-
-            if (query.ContextDependent && memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45))
-            {
-                var hasCurrentProduct = query.Entities.Any(IsProductEntity);
-                if (!hasCurrentProduct)
-                {
-                    // A follow-up can introduce a device/feature without naming a
-                    // new product. Preserve every prior explicit product, never
-                    // silently narrow an ambiguous multi-product question.
-                    if (memory.ProductEvidenceConflict) query.ProductEvidenceConflict = true;
-                    if (memory.Entities != null)
-                        query.Entities.AddRange(query.Entities.Count == 0
-                            ? memory.Entities : memory.Entities.Where(IsProductEntity));
-                }
-                if (string.IsNullOrWhiteSpace(query.Subject)) query.Subject = memory.Subject;
-                if (query.Intent == "general") query.Intent = memory.Intent;
-                if (query.Predicate == "general") query.Predicate = memory.Predicate;
-                query.WorkingMemoryReason = "当前消息缺少完整主体，仅补全最近明确业务对象";
-            }
-            if (query.Entities.Where(IsProductEntity).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 10)
-                query.ProductEvidenceConflict = true;
-            query.Entities = query.Entities
-                .Where(x => !string.IsNullOrWhiteSpace(x))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderByDescending(IsProductEntity)
-                .Take(10)
-                .ToList();
             return query;
+        }
+
+        private static int ResolveOrdinalProductIndex(string normalized, int count)
+        {
+            if (count < 2) return -1;
+            var value = normalized ?? string.Empty;
+            if (count == 2 && value.StartsWith("前者", StringComparison.Ordinal)) return 0;
+            if (count == 2 && value.StartsWith("后者", StringComparison.Ordinal)) return 1;
+            if (value.StartsWith("最后一个", StringComparison.Ordinal)) return count - 1;
+            var match = Regex.Match(value, @"^第(?<index>[一二三四五12345])(?:个|款|件)");
+            if (!match.Success) return -1;
+            var token = match.Groups["index"].Value;
+            var index = token == "一" || token == "1" ? 0
+                : token == "二" || token == "2" ? 1
+                : token == "三" || token == "3" ? 2
+                : token == "四" || token == "4" ? 3 : 4;
+            return index < count ? index : -1;
         }
 
         internal static bool IsProductEntity(string value)
