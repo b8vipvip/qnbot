@@ -463,7 +463,7 @@ namespace Bot.Knowledge
                 }
 
                 var newFacts = KnowledgeEngineV2Semantics.ExtractConversationFacts(
-                    query.Original, query, current, now);
+                    query.Original, query, current, eventTime);
                 foreach (var fact in newFacts)
                 {
                     var key = KnowledgeEngineV2Semantics.FactStateKey(fact);
