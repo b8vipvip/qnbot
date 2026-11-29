@@ -57,6 +57,10 @@ namespace Bot.Knowledge
             };
             query.Subject = ResolveSubject(message, query.Entities);
             query.ObservedAt = observationTime;
+            var memoryProducts = memory == null ? new List<string>()
+                : (memory.Entities ?? new List<string>()).Where(IsProductEntity)
+                    .Select(x => x.Substring("product:".Length))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (HasMultipleObjectValuesPerKind(query.ObjectReferences)
                 && !HasCollectiveConversationFactScope(message))
                 query.ObjectEvidenceConflict = true;
@@ -70,8 +74,6 @@ namespace Bot.Knowledge
             if (query.ContextDependent && memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45))
             {
                 var currentProducts = query.Entities.Where(IsProductEntity).ToList();
-                var memoryProducts = (memory.Entities ?? new List<string>())
-                    .Where(IsProductEntity).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (currentProducts.Count == 0)
                 {
                     if (memory.ProductReferenceOverflow)
