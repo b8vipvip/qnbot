@@ -1209,7 +1209,7 @@ namespace Bot.Knowledge
                     Regex.Replace(text, @"(?i)(?:(?:商品|产品)\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[:：=#]?\s*\d{8,20}", string.Empty)))
                 return extracted;
 
-            var memoryProducts = (memory == null ? new List<string>() : memory.Entities ?? new List<string>())
+            var queryProductIds = (query.Entities ?? new List<string>())
                 .Where(IsProductEntity).Select(x => x.Substring("product:".Length))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var memoryObjects = memory == null ? new List<string>()
@@ -1281,12 +1281,11 @@ namespace Bot.Knowledge
                     var normalizedEvidence = numericSubject + numeric.Groups["value"].Value + numericUnit + "；" + clause;
                     if (productIds.Count == 0 && query.IsOrdinalProductReference
                         && !query.ProductEvidenceConflict)
-                        productIds.AddRange((query.Entities ?? new List<string>()).Where(IsProductEntity)
-                            .Select(x => x.Substring("product:".Length)).Take(1));
-                    if (productIds.Count == 0 && query.ContextDependent
-                        && !query.ProductEvidenceConflict && memoryProducts.Count == 1
+                        productIds.AddRange(queryProductIds.Take(1));
+                    if (productIds.Count == 0 && !query.ProductEvidenceConflict
+                        && queryProductIds.Count == 1
                         && IsProductScopedConversationFact(numericSubject, numericPredicate))
-                        productIds.Add(memoryProducts[0]);
+                        productIds.Add(queryProductIds[0]);
                     var numericScopes = productIds.Count == 0
                         ? new List<string> { string.Empty }
                         : productIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -1310,27 +1309,19 @@ namespace Bot.Knowledge
                 var region = Regex.Match(clause, @"(?:我|本人|用户)?(?:目前|现在)?(?:在|来自)(?<value>中国大陆|中国|美国|加拿大|日本|韩国|英国|澳大利亚|新加坡|香港|澳门|台湾)");
                 if (region.Success)
                 {
-                    if (productIds.Count > 1) continue;
-                    if (productIds.Count == 0 && query.IsOrdinalProductReference
-                        && !query.ProductEvidenceConflict)
-                        productIds.AddRange((query.Entities ?? new List<string>()).Where(IsProductEntity)
-                            .Select(x => x.Substring("product:".Length)).Take(1));
-                    if (productIds.Count == 0 && query.ContextDependent
-                        && !query.ProductEvidenceConflict && memoryProducts.Count == 1)
-                        productIds.Add(memoryProducts[0]);
+                    // Buyer region is global buyer state, never tied to a product or object.
                     var regionEvidence = "地区" + region.Groups["value"].Value + "；" + clause;
-                    foreach (var objectId in objectScopes)
-                        extracted.Add(new KnowledgeV2ConversationFact
-                        {
-                            ProductId = productIds.Count == 1 ? productIds[0] : string.Empty,
-                            ObjectId = objectId,
-                            Subject = "地区",
-                            Predicate = "region",
-                            Value = true,
-                            TextValue = region.Groups["value"].Value,
-                            Evidence = regionEvidence,
-                            ObservedAt = observedAt
-                        });
+                    extracted.Add(new KnowledgeV2ConversationFact
+                    {
+                        ProductId = string.Empty,
+                        ObjectId = string.Empty,
+                        Subject = "地区",
+                        Predicate = "region",
+                        Value = true,
+                        TextValue = region.Groups["value"].Value,
+                        Evidence = regionEvidence,
+                        ObservedAt = observedAt
+                    });
                     continue;
                 }
 
@@ -1419,12 +1410,11 @@ namespace Bot.Knowledge
 
                 if (productIds.Count == 0 && query.IsOrdinalProductReference
                     && !query.ProductEvidenceConflict)
-                    productIds.AddRange((query.Entities ?? new List<string>()).Where(IsProductEntity)
-                        .Select(x => x.Substring("product:".Length)).Take(1));
-                if (productIds.Count == 0 && query.ContextDependent
-                    && !query.ProductEvidenceConflict && memoryProducts.Count == 1
+                    productIds.AddRange(queryProductIds.Take(1));
+                if (productIds.Count == 0 && !query.ProductEvidenceConflict
+                    && queryProductIds.Count == 1
                     && IsProductScopedConversationFact(subject, predicate))
-                    productIds.Add(memoryProducts[0]);
+                    productIds.Add(queryProductIds[0]);
                 var scopes = productIds.Count == 0
                     ? new List<string> { string.Empty }
                     : productIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
