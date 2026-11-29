@@ -565,7 +565,7 @@ namespace Bot.Knowledge
                 query.CurrentConditionEvidence = newFacts.Any(x =>
                     conflictedCurrentKeys.Contains(KnowledgeEngineV2Semantics.FactStateKey(x)))
                     ? string.Empty
-                    : (query.Original ?? string.Empty);
+                    : KnowledgeEngineV2Semantics.BuildCurrentConditionEvidence(query.Original);
                 query.ContextFacts = relevantFacts.Select(x => new KnowledgeV2ConversationFact
                 {
                     ProductId = x.ProductId,
