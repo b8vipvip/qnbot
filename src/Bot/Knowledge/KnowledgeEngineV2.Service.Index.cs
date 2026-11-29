@@ -437,7 +437,14 @@ namespace Bot.Knowledge
                 // not overwrite newer state or extend its freshness window.
                 if (eventTime < now.AddMinutes(-45) || eventTime > now.AddMinutes(2)
                     || (current.LastObservedAt != DateTime.MinValue && eventTime < current.LastObservedAt))
+                {
+                    // A late worker job must not feed its stale standalone facts
+                    // into the current answer even though persistence correctly
+                    // rejects the out-of-order event.
+                    query.ContextFacts = new List<KnowledgeV2ConversationFact>();
+                    query.ConditionEvidence = string.Empty;
                     return;
+                }
                 if (current.FactStates == null) current.FactStates = new List<KnowledgeV2ConversationFact>();
                 current.FactStates = current.FactStates
                     .Where(x => x != null && x.ObservedAt >= now.AddMinutes(-45))
@@ -528,6 +535,47 @@ namespace Bot.Knowledge
                 current.ObjectReferenceOverflow = query.ObjectReferenceOverflow;
                 current.LastObservedAt = eventTime > current.LastObservedAt ? eventTime : current.LastObservedAt;
                 current.UpdatedAt = now;
+
+                // Rebuild the query's evidence from the exact accepted memory
+                // snapshot after merge. ParseWithObservationTime runs before this
+                // write and therefore cannot see a same-timestamp conflict that
+                // UpdateWorkingMemory discovers while comparing persisted facts.
+                var requestedProductIds = (query.Entities ?? new List<string>())
+                    .Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                    .Select(x => x.Substring("product:".Length))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var requestedObjects = (query.ObjectReferences ?? new List<string>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var relevantFacts = current.FactStates.Where(x =>
+                    (string.IsNullOrWhiteSpace(x.ProductId)
+                        || (!query.ProductEvidenceConflict && requestedProductIds.Count > 0
+                            && requestedProductIds.Contains(x.ProductId, StringComparer.OrdinalIgnoreCase)))
+                    && (string.IsNullOrWhiteSpace(x.ObjectId)
+                        || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
+                            && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase))))
+                    .OrderByDescending(x => x.ObservedAt)
+                    .Take(32)
+                    .ToList();
+                query.ContextFacts = relevantFacts.Select(x => new KnowledgeV2ConversationFact
+                {
+                    ProductId = x.ProductId,
+                    ObjectId = x.ObjectId,
+                    Subject = x.Subject,
+                    Predicate = x.Predicate,
+                    Value = x.Value,
+                    NumericValue = x.NumericValue,
+                    Unit = x.Unit,
+                    TextValue = x.TextValue,
+                    Evidence = x.Evidence,
+                    ObservedAt = x.ObservedAt,
+                    IsConflicted = x.IsConflicted
+                }).ToList();
+                query.ConditionEvidence = string.Join("；", query.ContextFacts
+                    .Where(x => !x.IsConflicted && !string.IsNullOrWhiteSpace(x.Evidence))
+                    .Select(x => (string.IsNullOrWhiteSpace(x.ProductId) ? string.Empty : "商品ID:" + x.ProductId + " ")
+                        + (string.IsNullOrWhiteSpace(x.ObjectId) ? string.Empty : x.ObjectId + " ")
+                        + x.Evidence));
             }
             SweepExpiredWorkingMemoryIfDue();
         }
