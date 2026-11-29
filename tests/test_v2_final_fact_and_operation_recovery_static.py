@@ -414,7 +414,8 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "originalAtom" in semantics
     assert "return EvaluateConditionAtom(CombinedConditionEvidence(query), originalAtom)" in semantics
     assert "IsProductScopedConversationFact(subject, predicate)" in semantics
-    assert "productIds.Count == 0 && query.ContextDependent" in semantics
+    assert "queryProductIds.Count == 1" in semantics
+    assert "queryProductIds[0]" in semantics
     assert "BuildCurrentConditionEvidence(buyerAuthoredMessage)" in index
     assert "existing.NumericValue.HasValue != fact.NumericValue.HasValue" in index
 
