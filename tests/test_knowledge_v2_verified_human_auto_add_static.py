@@ -598,6 +598,8 @@ def test_auto_learning_persists_product_scope_and_rejects_mixed_fact_bundles():
     assert "polarities.Count > 1" in validator
     assert "assertions.TryGetValue(key, out previous)" in validator
     assert "numericValues" in validator
+    assert "numericKinds" in validator
+    assert "不同业务类别的数值事实" in validator
     assert "混合售价与退款" in validator
     assert "requestedObjects.All(coveredObjects.Contains)" in validator
     learning = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
