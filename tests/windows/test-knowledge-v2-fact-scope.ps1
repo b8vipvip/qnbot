@@ -351,4 +351,85 @@ Assert-Equal (@($result | Where-Object {$_.RequiresScopeReview}).Count) 1 'overl
 Write-Host ("Knowledge V2 conflict benchmark: records={0}; disjoint_ms={1:N1}; overlap_ms={2:N1}" -f $governRecords.Count,$disjointMs,$watch.Elapsed.TotalMilliseconds)
 Assert-Equal ($disjointMs -lt 10000) $true '10k disjoint governance budget'
 
+
+# Current facts and numeric comparisons: past, third-party and hypothetical
+# statements must not become evidence for a current buyer condition.
+$record = [Activator]::CreateInstance($recordType)
+$record.RequiredContext = [System.Collections.Generic.List[string]]@('会员 并且 数量不少于3件')
+function Test-Applicable([string]$text, [bool]$expected, [string]$label) {
+    $parsed = $parse.Invoke($null, [object[]]@($text,$null))
+    Assert-Equal ($applicable.Invoke($null,[object[]]@($record,$parsed,''))) $expected $label
+}
+Test-Applicable '我有会员，数量3件' $true 'membership and quantity threshold'
+Test-Applicable '我有会员，数量2件' $false 'quantity below threshold'
+Test-Applicable '我有会员，数量3台' $false 'different quantity units'
+Test-Applicable '以前有会员，数量3件' $false 'historic membership'
+Test-Applicable '朋友有会员，数量3件' $false 'third-party membership'
+Test-Applicable '如果买了，会员已开通，数量3件' $false 'hypothetical spans commas'
+Test-Applicable '我有会员，数量3件，数量2件' $false 'conflicting quantities'
+Test-Applicable '我有会员，数量3件？' $false 'quantity question'
+$record.RequiredContext = [System.Collections.Generic.List[string]]@('expr: !会员')
+Test-Applicable '以前有会员，现在没有会员' $true 'current negative supersedes history'
+Test-Applicable '以前有会员' $false 'past not proof of current absence'
+Test-Applicable '不是没有会员' $false 'double negation unknown'
+Test-Applicable '我有会员，我没有会员' $false 'contradiction unknown'
+$record.RequiredContext = [System.Collections.Generic.List[string]]@('expr: 数量!=3件')
+Test-Applicable '数量4件' $true 'typed inequality'
+Test-Applicable '数量3件' $false 'inequality rejects exact value'
+
+$bound = @('V2知识1：','问题：价格多少','答案：价格不超过10元','商品ID：12345678','') -join [char]10
+Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 多少钱','价格最多10元',$bound,''))) $false 'equivalent upper bound'
+Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 多少钱','价格10元',$bound,''))) $true 'upper bound not exact'
+Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 多少钱','价格至少10元',$bound,''))) $true 'upper bound not lower bound'
+$range = @('V2知识1：','问题：发货时效','答案：发货3天到5天','商品ID：12345678','') -join [char]10
+Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 发货多久','发货3天到5天',$range,''))) $false 'identical interval supported'
+Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 发货多久','发货3天',$range,''))) $true 'lower endpoint not exact'
+Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 发货多久','发货5天',$range,''))) $true 'upper endpoint not exact'
+Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 发货多久','发货4天到5天',$range,''))) $true 'different lower endpoint'
+Assert-Equal ($number.Invoke($null,@('价格10元','十元'))) $true 'Chinese numeral equivalent'
+Assert-Equal ($number.Invoke($null,@('价格110元','十元'))) $false 'Chinese numeral wrong amount'
+Assert-Equal ($number.Invoke($null,@('发货2天','两天'))) $true 'Chinese quantity synonym'
+Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 多少钱','价格二十元',$bound,''))) $true 'Chinese unsupported price'
+
+# Dense same-product conflict: membership witness should retain every record.
+$dense = [Activator]::CreateInstance($listType)
+for ($i = 0; $i -lt 10000; $i++) {
+    $entry = New-CloudRecord $(if ($i % 2 -eq 0) {'支持'} else {'不支持'})
+    $entry.Id = 'dense-' + $i.ToString('D5')
+    $entry.Title = '是否支持此功能'
+    $entry.ProductIds = [System.Collections.Generic.List[string]]@('30000000')
+    $dense.Add($entry)
+}
+$denseArgs = [object[]]::new(1)
+$denseArgs[0] = $dense
+$watch.Restart()
+$denseResult = $govern.Invoke($null,$denseArgs)
+$denseMs = $watch.Elapsed.TotalMilliseconds
+Assert-Equal ($denseResult.Count) 1 'one dense fact group'
+Assert-Equal ($denseResult[0].Records.Count) 10000 'all contradictory members retained'
+Assert-Equal ($denseResult[0].ReviewIncomplete) $false 'complete dense membership'
+# Distinct applicability signatures: truncated review must not be destructive.
+for ($i = 0; $i -lt $dense.Count; $i++) {
+    $dense[$i].Conditions = [System.Collections.Generic.List[string]]@('scope-' + $i)
+}
+$watch.Restart()
+$denseResult = $govern.Invoke($null,$denseArgs)
+$scopedMs = $watch.Elapsed.TotalMilliseconds
+Assert-Equal (@($denseResult | Where-Object {$_.ReviewIncomplete}).Count) 1 'truncation reported'
+Assert-Equal (@($denseResult | Where-Object {-not $_.RequiresScopeReview}).Count) 0 'partial never destructive'
+Assert-Equal ($denseResult.Count -le 201) $true 'bounded scoped output'
+# Distinct compatible answer variants: no silent claim of completeness.
+for ($i = 0; $i -lt $dense.Count; $i++) {
+    $dense[$i].Conditions.Clear()
+    $dense[$i].Answer = '支持使用该功能请参考商品页面说明' + [char](0x4e00 + $i)
+    $dense[$i].ShortAnswer = $dense[$i].Answer
+}
+$watch.Restart()
+$denseResult = $govern.Invoke($null,$denseArgs)
+$budgetMs = $watch.Elapsed.TotalMilliseconds
+Assert-Equal (@($denseResult | Where-Object {$_.ReviewIncomplete}).Count) 1 'budget exhaustion explicit'
+Assert-Equal (@($denseResult | Where-Object {-not $_.RequiresScopeReview}).Count) 0 'incomplete never destructive'
+Write-Host ("Knowledge V2 dense governance benchmark: records=10000; complete_dense_ms={0:N1}; scoped_dense_ms={1:N1}; budget_dense_ms={2:N1}" -f $denseMs,$scopedMs,$budgetMs)
+Assert-Equal ($denseMs -lt 10000 -and $scopedMs -lt 10000 -and $budgetMs -lt 30000) $true 'dense time budget'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'

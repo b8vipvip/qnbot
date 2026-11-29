@@ -60,7 +60,7 @@ namespace Bot.Knowledge
                     foreach (var item in t.Result.Item2) _conflicts.Add(item);
                     _status.Text = _conflicts.Count == 0
                         ? "未发现同范围冲突或同问法的跨范围疑似冲突。"
-                        : "发现 " + _conflicts.Count + " 组冲突；同范围可选择保留答案，跨范围需编辑适用条件，不允许一键停用。";
+                        : "发现 " + _conflicts.Count + " 组冲突或待审查范围；预算不足的范围不代表无冲突，禁止一键停用。";
                 })));
         }
 

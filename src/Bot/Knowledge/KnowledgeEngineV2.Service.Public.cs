@@ -604,11 +604,26 @@ namespace Bot.Knowledge
         internal static List<KnowledgeV2Conflict> GetConflictsForRecords(IEnumerable<KnowledgeV2Record> records)
         {
             var approved = records.Where(KnowledgeV2AuthorityPolicy.IsProductionApproved).ToList();
-            var conflicts = approved.GroupBy(KnowledgeEngineV2Semantics.FactKey)
-                .Where(g => !string.IsNullOrWhiteSpace(g.Key) && g.Count() > 1)
-                .Select(g => new KnowledgeV2Conflict { FactKey = g.Key, Subject = g.First().Subject, Predicate = g.First().Predicate,
-                    Records = FindConflictMembers(g) })
-                .Where(x => x.Records.Count > 1).ToList();
+            var conflicts = new List<KnowledgeV2Conflict>();
+            var exactBudget = 12000;
+            foreach (var group in approved.GroupBy(KnowledgeEngineV2Semantics.FactKey)
+                .Where(g => !string.IsNullOrWhiteSpace(g.Key) && g.Count() > 1))
+            {
+                bool incomplete;
+                var members = FindConflictMembers(group, ref exactBudget, out incomplete);
+                if (members.Count > 1 && !incomplete)
+                    conflicts.Add(new KnowledgeV2Conflict { FactKey = group.Key, Subject = group.First().Subject,
+                        Predicate = group.First().Predicate, Records = members });
+                if (incomplete)
+                {
+                    conflicts.Add(new KnowledgeV2Conflict { FactKey = "budget-review:" + group.Key,
+                        Subject = group.First().Subject, Predicate = group.First().Predicate,
+                        RequiresScopeReview = true, ReviewIncomplete = true,
+                        Records = members.Concat(group).Distinct().Take(100).ToList() });
+                    break;
+                }
+            }
+            var scopedBudget = 100000;
 
             // Different applicability signatures can conflict for a subset of
             // products/conditions. Surface these for scope editing, not the
@@ -621,73 +636,97 @@ namespace Bot.Knowledge
                 if (items.Count < 2) continue;
                 var factKeys = items.ToDictionary(x => x.Id, KnowledgeEngineV2Semantics.FactKey, StringComparer.Ordinal);
                 if (factKeys.Values.Distinct(StringComparer.Ordinal).Count() < 2) continue;
-                var answerKeys = items.Select(x => KnowledgeEngineV2Semantics.Compact(x.Answer)
-                    + "|" + string.Join(",", NumericTokens(x.Answer))).ToArray();
-                if (answerKeys.Distinct(StringComparer.Ordinal).Count() < 2) continue;
-                // Disjoint products cannot contradict one another. Index by
-                // structured product scope instead of forming the Cartesian
-                // product of every pair of different answers in a title bucket.
+                var numericKeys = items.Select(x => string.Join("|", NumericTokens(x.Answer))).ToArray();
+                var directions = items.Select(x => AnswerDirection(x.Answer)).ToArray();
+                var signatures = items.Select((x, i) => Tuple.Create(numericKeys[i], directions[i])).ToArray();
+                if (signatures.Distinct().Count() < 2) continue;
                 var products = items.Select(x => KnowledgeEngineV2Semantics.NormalizeProductIds(x.ProductIds)).ToArray();
-                var productIndex = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
-                var unbound = new List<int>();
+                var productIndex = new Dictionary<string, Dictionary<Tuple<string, int>, List<int>>>(StringComparer.OrdinalIgnoreCase);
+                var unbound = new Dictionary<Tuple<string, int>, List<int>>();
+                var all = new Dictionary<Tuple<string, int>, List<int>>();
                 for (var i = 0; i < items.Count; i++)
                 {
-                    if (products[i].Count == 0) unbound.Add(i);
+                    AddScopedConflictIndex(all, signatures[i], i);
+                    if (products[i].Count == 0) AddScopedConflictIndex(unbound, signatures[i], i);
                     foreach (var product in products[i])
                     {
-                        List<int> bucket;
+                        Dictionary<Tuple<string, int>, List<int>> bucket;
                         if (!productIndex.TryGetValue(product, out bucket))
-                            productIndex[product] = bucket = new List<int>();
-                        bucket.Add(i);
+                            productIndex[product] = bucket = new Dictionary<Tuple<string, int>, List<int>>();
+                        AddScopedConflictIndex(bucket, signatures[i], i);
                     }
                 }
-                var compatibility = new Dictionary<Tuple<string, string>, bool>();
                 for (var i = 0; i < items.Count; i++)
                 {
-                    IEnumerable<int> candidates;
-                    if (products[i].Count == 0) candidates = Enumerable.Range(i + 1, items.Count - i - 1);
-                    else
-                    {
-                        var overlapping = new HashSet<int>(unbound.Where(j => j > i));
-                        foreach (var product in products[i])
-                            overlapping.UnionWith(productIndex[product].Where(j => j > i));
-                        candidates = overlapping.OrderBy(j => j);
-                    }
+                    // Traverse only incompatible answer signatures within overlapping
+                    // product ranges, with no full per-record candidate sorting.
+                    IEnumerable<Dictionary<Tuple<string, int>, List<int>>> indexes = products[i].Count == 0
+                        ? new[] { all }
+                        : new[] { unbound }.Concat(products[i].Select(product => productIndex[product]));
                     var left = items[i];
-                    foreach (var j in candidates)
+                    var compared = new HashSet<int>();
+                    foreach (var index in indexes)
+                    foreach (var bucket in index)
                     {
-                        var right = items[j];
-                        if (factKeys[left.Id] == factKeys[right.Id]
-                            || answerKeys[i] == answerKeys[j]
-                            || !KnowledgeEngineV2Semantics.ProductScopesOverlap(left, right)) continue;
-                        var pair = Tuple.Create(left.Answer ?? string.Empty, right.Answer ?? string.Empty);
-                        bool compatible;
-                        if (!compatibility.TryGetValue(pair, out compatible))
+                        if (scopedBudget-- <= 0)
                         {
-                            compatible = AnswerFactsCompatible(left.Answer, right.Answer);
-                            if (compatibility.Count < 2048) compatibility[pair] = compatible;
+                            conflicts.Add(IncompleteScopeReview(group.Key, items));
+                            return conflicts;
                         }
-                        if (compatible) continue;
-                        var ids = new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal);
-                        var key = "scope-review:" + string.Join("|", ids);
-                        if (!seen.Add(key)) continue;
-                        conflicts.Add(new KnowledgeV2Conflict { FactKey = key, Subject = left.Subject,
-                            Predicate = left.Predicate, RequiresScopeReview = true,
-                            Records = new List<KnowledgeV2Record> { left, right } });
-                        // Bound advisory output; runtime applicability still checks
-                        // all recalled eligible records independently.
-                        if (seen.Count >= 200) return conflicts;
+                        if (numericKeys[i] == bucket.Key.Item1
+                            && (directions[i] == 0 || bucket.Key.Item2 == 0 || directions[i] == bucket.Key.Item2)) continue;
+                        var offset = bucket.Value.BinarySearch(i + 1);
+                        if (offset < 0) offset = ~offset;
+                        for (var k = offset; k < bucket.Value.Count; k++)
+                        {
+                            if (scopedBudget-- <= 0)
+                            {
+                                conflicts.Add(IncompleteScopeReview(group.Key, items));
+                                return conflicts;
+                            }
+                            var j = bucket.Value[k];
+                            if (!compared.Add(j)) continue;
+                            var right = items[j];
+                            if (factKeys[left.Id] == factKeys[right.Id]
+                                || !KnowledgeEngineV2Semantics.ProductScopesOverlap(left, right)) continue;
+                            if (AnswerFactsCompatible(left.Answer, right.Answer)) continue;
+                            var ids = new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal);
+                            var key = "scope-review:" + string.Join("|", ids);
+                            if (!seen.Add(key)) continue;
+                            conflicts.Add(new KnowledgeV2Conflict { FactKey = key, Subject = left.Subject,
+                                Predicate = left.Predicate, RequiresScopeReview = true,
+                                Records = new List<KnowledgeV2Record> { left, right } });
+                            if (seen.Count >= 200)
+                            {
+                                conflicts.Add(IncompleteScopeReview(group.Key, items));
+                                return conflicts;
+                            }
+                        }
                     }
                 }
             }
             return conflicts;
         }
 
-        private static List<KnowledgeV2Record> FindConflictMembers(IEnumerable<KnowledgeV2Record> records)
+        private static void AddScopedConflictIndex(Dictionary<Tuple<string, int>, List<int>> index,
+            Tuple<string, int> key, int ordinal)
         {
-            // Duplicate answer text alone cannot contradict itself. Collapse
-            // identical title/alias variants inside each answer group before
-            // pairwise comparison, then map the result back to every record.
+            List<int> bucket;
+            if (!index.TryGetValue(key, out bucket)) index[key] = bucket = new List<int>();
+            bucket.Add(ordinal);
+        }
+
+        private static KnowledgeV2Conflict IncompleteScopeReview(string key, List<KnowledgeV2Record> items)
+        {
+            return new KnowledgeV2Conflict { FactKey = "scope-budget-review:" + key,
+                Subject = items[0].Subject, Predicate = items[0].Predicate,
+                RequiresScopeReview = true, ReviewIncomplete = true, Records = items.Take(100).ToList() };
+        }
+
+        private static List<KnowledgeV2Record> FindConflictMembers(IEnumerable<KnowledgeV2Record> records,
+            ref int budget, out bool incomplete)
+        {
+            incomplete = false;
             var groups = records.GroupBy(x => x.Answer ?? string.Empty, StringComparer.Ordinal)
                 .Select(g => g.GroupBy(x => new
                 {
@@ -696,15 +735,32 @@ namespace Bot.Knowledge
                         (a ?? string.Empty).Length + ":" + (a ?? string.Empty)))
                 }).Select(v => v.ToList()).ToList()).ToList();
             var conflicting = new HashSet<KnowledgeV2Record>();
+            // One contradictory witness proves membership; there is no need
+            // to enumerate every edge of a dense contradiction graph.
+            if (groups.Count < 2) return new List<KnowledgeV2Record>();
             for (var i = 0; i < groups.Count; i++)
-            for (var j = i + 1; j < groups.Count; j++)
             foreach (var left in groups[i])
-            foreach (var right in groups[j])
-                if (IsMeaningfulConflictPair(left[0], right[0]))
+            {
+                if (conflicting.Contains(left[0])) continue;
+                bool found = false;
+                for (var j = 0; j < groups.Count && !found; j++)
                 {
-                    conflicting.UnionWith(left);
-                    conflicting.UnionWith(right);
+                    if (i == j) continue;
+                    foreach (var right in groups[j])
+                    {
+                        if (budget-- <= 0)
+                        {
+                            incomplete = true;
+                            return records.Where(conflicting.Contains).ToList();
+                        }
+                        if (!IsMeaningfulConflictPair(left[0], right[0])) continue;
+                        conflicting.UnionWith(left);
+                        conflicting.UnionWith(right);
+                        found = true;
+                        break;
+                    }
                 }
+            }
             return records.Where(conflicting.Contains).ToList();
         }
 

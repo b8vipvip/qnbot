@@ -1,6 +1,7 @@
 using Bot.ChromeNs;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -442,7 +443,7 @@ namespace Bot.Knowledge
             {
                 query = value;
                 if (expression.Length > 1024) { tokens = new string[0]; invalid = true; return; }
-                tokens = Regex.Split(expression, @"(&&|\|\||!|\(|\)|并且|或者)")
+                tokens = Regex.Split(expression.Replace('（', '(').Replace('）', ')'), @"(&&|\|\||!(?!=)|\(|\)|并且|或者)")
                     .Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
                 if (tokens.Length > 64) invalid = true;
             }
@@ -507,28 +508,68 @@ namespace Bot.Knowledge
                         : string.Equals(atom, query.VerifiedCommerceScope, StringComparison.OrdinalIgnoreCase);
                 if (Regex.IsMatch(atom, @"^(?:intent|predicate|subject|entity|product)[:=]", RegexOptions.IgnoreCase))
                     return ScopeTermMatches(atom, query, true) ? (bool?)true : null;
+                bool? comparison;
+                if (TryEvaluateNumericCondition(query.Original, atom, out comparison)) return comparison;
+                var negativeAtom = Regex.Match(atom, @"^(?:没有|不具备|不满足)(?<term>.+)$");
+                if (negativeAtom.Success)
+                {
+                    var evidence = ExplicitConditionEvidence(query.Original, negativeAtom.Groups["term"].Value);
+                    return evidence.HasValue ? (bool?)!evidence.Value : null;
+                }
                 return ExplicitConditionEvidence(query.Original, atom);
             }
         }
 
-        private static bool? ExplicitConditionEvidence(string text, string term)
+        // Only current, declarative text is evidence. An ambiguous assertion,
+        // reported speech, a question or a hypothetical does not establish a fact.
+        private static readonly Regex UncertainCondition = new Regex(
+            @"如果|假如|假设|假定|万一|是否|能否|有没有|不确定|不知道|想确认|听说|据说|别人说|朋友说|可能|也许|好像|计划|打算|准备|希望|想要|曾经|以前|之前|过去|原来|当时|[？?]$|吗[！!]?$|么[！!]?$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static IEnumerable<string> CurrentConditionClauses(string text)
         {
-            var source = Regex.Replace(text ?? string.Empty, @"\s+", string.Empty);
+            // Quotes and examples are not assertions of the buyer's own current
+            // state. Keep comma/decimal punctuation intact inside numeric values.
+            var source = Regex.Replace(text ?? string.Empty, @"[“「『《""][^”」』》""]*[”」』》""]", " ");
+            foreach (Match sentence in Regex.Matches(source, @"[^。；;！？!?\r\n]+[！？!?]?"))
+            {
+                // A hypothetical antecedent also governs the following comma
+                // clause: "如果买了，会员已开通" is not a current state.
+                if (Regex.IsMatch(sentence.Value, @"如果|假如|假设|假定|万一|假使|倘若|假若")) continue;
+                foreach (Match part in Regex.Matches(sentence.Value, @"(?:\d[,.]\d|[^，,！？!?])+[！？!?]?"))
+                {
+                    var clause = Regex.Replace(part.Value, @"\s+", string.Empty);
+                    if (clause.Length > 0 && !UncertainCondition.IsMatch(clause)) yield return clause;
+                }
+            }
+        }
+
+        internal static bool? ExplicitConditionEvidence(string text, string term)
+        {
             var expected = Regex.Replace(term ?? string.Empty, @"\s+", string.Empty);
-            if (expected.Length == 0) return null;
+            if (expected.Length == 0 || expected.Length > 256) return null;
             var positive = false;
             var negative = false;
-            foreach (Match sentence in Regex.Matches(source, @"[^，,。；;！？!?\r\n]+[！？!?]?"))
+            foreach (var clause in CurrentConditionClauses(text))
             {
-                var clause = sentence.Value;
-                if (Regex.IsMatch(clause, @"如果|假如|假设|是否|能否|有没有|不确定|不知道|想确认|[？?]$|吗[！!。]?$|么[！!。]?$")) continue;
                 foreach (Match hit in Regex.Matches(clause, Regex.Escape(expected), RegexOptions.IgnoreCase))
                 {
                     var prefix = clause.Substring(0, hit.Index);
                     var suffix = clause.Substring(hit.Index + hit.Length);
-                    if (Regex.IsMatch(prefix, @"(?:并非|不是|没有|尚未|未曾|不含|不具备|不支持|不使用|未|无|没|不)(?:有|开通|安装|购买|启用|绑定|激活)?$")
-                        || Regex.IsMatch(suffix, @"^(?:还|尚|仍|现在|目前)?(?:没有|尚未|未开通|未购买|未安装|未启用|未绑定|未激活|不具备|不存在|已取消|已失效|已过期)"))
+                    // Do not turn a substring of a model/version/quantity into
+                    // evidence for a different identifier or value.
+                    if (char.IsDigit(expected[0]) && prefix.Length > 0 &&
+                        (char.IsDigit(prefix[prefix.Length - 1]) || prefix.EndsWith("."))) continue;
+                    if (char.IsDigit(expected[expected.Length - 1]) && suffix.Length > 0 &&
+                        (char.IsDigit(suffix[0]) || suffix[0] == '.')) continue;
+                    if (Regex.IsMatch(prefix, @"(?:朋友|同事|家人|别人|其他人|其他用户|对方)(?:的|有|是|已|没有|不是|开通|购买|使用){0,5}$"))
+                        continue;
+                    if (Regex.IsMatch(prefix, @"(?:并非|不是|没有|尚未|未曾|不含|不具备|不支持|不使用|不需要|未|无|非|没|不)(?:有|开通|安装|购买|启用|绑定|激活|满足|拥有)?$")
+                        || Regex.IsMatch(suffix, @"^(?:还|尚|仍|现在|目前)?(?:没有|尚未|未开通|未购买|未安装|未启用|未绑定|未激活|未完成|不具备|不存在|已取消|已失效|已过期)"))
+                    {
+                        // Double negation and negated reports are ambiguous.
+                        if (Regex.IsMatch(prefix, @"(?:不是没有|并非没有|不是不|并非不|不能说|不代表|不确定)")) continue;
                         negative = true;
+                    }
                     else if (HasAffirmativeTerm(clause, expected))
                         positive = true;
                 }
@@ -536,14 +577,55 @@ namespace Bot.Knowledge
             return positive == negative ? (bool?)null : positive;
         }
 
+        private static readonly Regex NumericCondition = new Regex(
+            @"^(?<label>[\p{L}\p{N}_]{1,40})\s*(?<op>>=|<=|==|!=|>|<|≥|≤|不少于|不低于|至少|不超过|至多|最多|大于|小于|等于)\s*(?<value>[+-]?\d+(?:\.\d+)?)\s*(?<unit>[\p{L}%]{0,12})$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        private static bool TryEvaluateNumericCondition(string text, string atom, out bool? result)
+        {
+            result = null;
+            var condition = NumericCondition.Match(atom ?? string.Empty);
+            if (!condition.Success) return false;
+            decimal target;
+            if (!decimal.TryParse(condition.Groups["value"].Value, NumberStyles.Number,
+                CultureInfo.InvariantCulture, out target)) return true;
+            var label = condition.Groups["label"].Value;
+            var unit = condition.Groups["unit"].Value;
+            var pattern = Regex.Escape(label) + @"(?:为|是|[:：=])?(?<value>[+-]?\d+(?:,\d{3})*(?:\.\d+)?)(?<unit>[\p{L}%]{0,12})";
+            var observed = new HashSet<decimal>();
+            foreach (var clause in CurrentConditionClauses(text))
+            foreach (Match hit in Regex.Matches(clause, pattern, RegexOptions.IgnoreCase))
+            {
+                if (!string.Equals(unit, hit.Groups["unit"].Value, StringComparison.OrdinalIgnoreCase)
+                    || !HasAffirmativeTerm(clause, hit.Value)) continue;
+                decimal value;
+                if (decimal.TryParse(hit.Groups["value"].Value, NumberStyles.Number,
+                    CultureInfo.InvariantCulture, out value)) observed.Add(value);
+            }
+            if (observed.Count != 1) return true;
+            var actual = observed.Single();
+            switch (condition.Groups["op"].Value)
+            {
+                case ">=": case "≥": case "不少于": case "不低于": case "至少": result = actual >= target; break;
+                case "<=": case "≤": case "不超过": case "至多": case "最多": result = actual <= target; break;
+                case ">": case "大于": result = actual > target; break;
+                case "<": case "小于": result = actual < target; break;
+                case "!=": result = actual != target; break;
+                default: result = actual == target; break;
+            }
+            return true;
+        }
+
         private static bool ScopeTermMatches(string term, KnowledgeV2Query query, bool requireAffirmative = false)
         {
             term = (term ?? string.Empty).Trim();
             if (term.Length == 0 || query == null) return false;
 
-            if (term.StartsWith("expr:", StringComparison.OrdinalIgnoreCase))
+            if (term.StartsWith("expr:", StringComparison.OrdinalIgnoreCase)
+                || Regex.IsMatch(term, @"&&|\|\||并且|或者"))
             {
-                var value = new ScopeExpressionParser(term.Substring(5), query).Evaluate();
+                var expression = term.StartsWith("expr:", StringComparison.OrdinalIgnoreCase) ? term.Substring(5) : term;
+                var value = new ScopeExpressionParser(expression, query).Evaluate();
                 // Exclusion is fail-closed even when its expression is unknown.
                 return requireAffirmative ? value == true : value != false;
             }
@@ -588,8 +670,11 @@ namespace Bot.Knowledge
 
             var compact = Compact(term);
             if (compact.Length == 0) return false;
+            bool? comparison;
+            if (TryEvaluateNumericCondition(query.Original, term, out comparison))
+                return requireAffirmative ? comparison == true : comparison != false;
             if (requireAffirmative)
-                return HasAffirmativeTerm(query.Original, term);
+                return ExplicitConditionEvidence(query.Original, term) == true;
             var evidence = Compact((query.Original ?? string.Empty)
                 + " " + (query.Subject ?? string.Empty)
                 + " " + (query.Intent ?? string.Empty)
