@@ -734,7 +734,7 @@ $numericFactHandled = $numericFactMethod.Invoke($null,$numericFactArgs)
 Assert-Equal ($numericFactHandled) $true 'typed numeric fact evaluator recognizes cross-turn condition'
 Assert-Equal ($numericFactArgs[3]) $true 'typed numeric fact evaluator compares the persisted value'
 Assert-Equal ($scopeTerm.Invoke($null,@('年龄>=18岁',$ageFollow,$true))) $true 'cross-turn natural numeric condition evaluated'
-$scopedAgeFact = $ageFacts[0]
+$scopedAgeFact = ($extractFacts.Invoke($null,@('我今年20岁',$factQuery,$null,[DateTime]::Now)))[0]
 $scopedAgeFact.ProductId = '12345678'
 $scopedAgeQuery = [Activator]::CreateInstance($queryType)
 $scopedAgeQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
@@ -881,7 +881,7 @@ $priorProductScope = [System.Collections.Generic.List[string]]@('12345678')
 $requestedProductScope = [System.Collections.Generic.List[string]]@('87654321')
 $quarantineMemory = [Activator]::CreateInstance($memoryType)
 $quarantineMemory.FactStates = [Activator]::CreateInstance($factListType)
-$quarantineMemory.FactStates.Add($quantityFacts[0])
+$quarantineMemory.FactStates.Add(($extractFacts.Invoke($null,@('我买了3件商品',$factQuery,$null,[DateTime]::Now)))[0])
 $quarantineMemory.FactStates.Add($ageFacts[0])
 $quarantineProductFacts.Invoke($null,@($quarantineMemory,$false,$false,$priorProductScope,$requestedProductScope)) | Out-Null
 $quarantinedQuantity = @($quarantineMemory.FactStates | Where-Object { $_.Subject -eq '数量' })[0]
@@ -890,14 +890,15 @@ Assert-Equal ($quarantinedQuantity.IsConflicted) $true 'product switch quarantin
 Assert-Equal ($buyerAgeAfterSwitch.IsConflicted) $false 'product switch preserves buyer-level age facts'
 $sameProductMemory = [Activator]::CreateInstance($memoryType)
 $sameProductMemory.FactStates = [Activator]::CreateInstance($factListType)
-$sameProductMemory.FactStates.Add($quantityFacts[0])
+$sameProductMemory.FactStates.Add(($extractFacts.Invoke($null,@('我买了3件商品',$factQuery,$null,[DateTime]::Now)))[0])
 $quarantineProductFacts.Invoke($null,@($sameProductMemory,$false,$false,$priorProductScope,$priorProductScope)) | Out-Null
 Assert-Equal ($sameProductMemory.FactStates[0].IsConflicted) $false 'same product context does not quarantine its facts'
 $clearedProductMemory = [Activator]::CreateInstance($memoryType)
 $clearedProductMemory.FactStates = [Activator]::CreateInstance($factListType)
-$clearedProductMemory.FactStates.Add($quantityFacts[0])
+$clearedProductMemory.FactStates.Add(($extractFacts.Invoke($null,@('我买了3件商品',$factQuery,$null,[DateTime]::Now)))[0])
 $quarantineProductFacts.Invoke($null,@($clearedProductMemory,$false,$false,$priorProductScope,[System.Collections.Generic.List[string]]::new())) | Out-Null
-Assert-Equal ($clearedProductMemory.FactStates[0].IsConflicted) $true 'clearing product scope quarantines prior product facts'$initialMemoryQuery = [Activator]::CreateInstance($queryType, $true)
+Assert-Equal ($clearedProductMemory.FactStates[0].IsConflicted) $true 'clearing product scope quarantines prior product facts'
+$initialMemoryQuery = [Activator]::CreateInstance($queryType, $true)
 $initialMemoryQuery.Original = '商品ID:12345678 商品ID:87654321'
 $initialMemoryQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
 $initialMemoryQuery.ContextDependent = $false
