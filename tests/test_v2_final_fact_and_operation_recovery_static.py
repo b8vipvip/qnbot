@@ -239,7 +239,7 @@ def test_generated_causal_and_status_conclusions_need_direct_scoped_evidence():
     assert "productIds.All(id => HasDirectConclusionEvidence(" in val
     assert "nonKnowledgeEvidence.Replace(fact.Answer, string.Empty)" in val
     assert "NonAssertiveConclusion.IsMatch(clause)" in val
-    assert 'text.Replace("就已", "已")' in val
+    assert 'text = text.Replace("就已", "已")' in val
     pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
     guard = pipeline[pipeline.index("Func<bool> preSendGuard = () =>"):
                      pipeline.index("bool sendOk;", pipeline.index("Func<bool> preSendGuard = () =>"))]
