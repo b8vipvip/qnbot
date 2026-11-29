@@ -223,13 +223,15 @@ namespace Bot.Knowledge
             var requestedObjects = (query.ObjectReferences ?? new List<string>())
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var relevantFacts = activeFacts.Concat(currentFacts).Where(x =>
-                (string.IsNullOrWhiteSpace(x.ProductId)
-                    || (!query.ProductEvidenceConflict && requestedProductIds.Count > 0
-                        && requestedProductIds.Contains(x.ProductId, StringComparer.OrdinalIgnoreCase)))
-                && (string.IsNullOrWhiteSpace(x.ObjectId)
-                    || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
-                        && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase))))
+            var relevantFacts = ScopeConversationFactsToQueryContext(
+                activeFacts.Concat(currentFacts).Where(x =>
+                    (string.IsNullOrWhiteSpace(x.ProductId)
+                        || (!query.ProductEvidenceConflict && requestedProductIds.Count > 0
+                            && requestedProductIds.Contains(x.ProductId, StringComparer.OrdinalIgnoreCase)))
+                    && (string.IsNullOrWhiteSpace(x.ObjectId)
+                        || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
+                            && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase)))),
+                query, requestedProductIds)
                 .OrderByDescending(x => x.ObservedAt)
                 .Take(32)
                 .ToList();
@@ -1055,6 +1057,54 @@ namespace Bot.Knowledge
             return string.Join("；", CurrentConditionClauses(message));
         }
 
+        private static bool IsProductScopedConversationFact(string subject, string predicate)
+        {
+            var normalized = Compact(NormalizeConversationFactSubject(subject));
+            return Regex.IsMatch(normalized,
+                @"会员|账号|账户|订单|商品|产品|套餐|权益|资格|设备|型号|版本|系统|订阅|充值|服务");
+        }
+
+        private static KnowledgeV2ConversationFact CopyConversationFactWithProductScope(
+            KnowledgeV2ConversationFact fact, string productId)
+        {
+            return new KnowledgeV2ConversationFact
+            {
+                ProductId = productId,
+                ObjectId = fact.ObjectId,
+                Subject = fact.Subject,
+                Predicate = fact.Predicate,
+                Value = fact.Value,
+                NumericValue = fact.NumericValue,
+                Unit = fact.Unit,
+                TextValue = fact.TextValue,
+                Evidence = fact.Evidence,
+                ObservedAt = fact.ObservedAt,
+                IsConflicted = fact.IsConflicted
+            };
+        }
+
+        internal static List<KnowledgeV2ConversationFact> ScopeConversationFactsToQueryContext(
+            IEnumerable<KnowledgeV2ConversationFact> facts,
+            KnowledgeV2Query query,
+            IList<string> requestedProductIds)
+        {
+            var productIds = (requestedProductIds ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var result = new List<KnowledgeV2ConversationFact>();
+            foreach (var fact in facts ?? Enumerable.Empty<KnowledgeV2ConversationFact>())
+            {
+                if (fact == null) continue;
+                if (query != null && !query.ProductEvidenceConflict && productIds.Count == 1
+                    && string.IsNullOrWhiteSpace(fact.ProductId)
+                    && IsProductScopedConversationFact(fact.Subject, fact.Predicate))
+                    result.Add(CopyConversationFactWithProductScope(fact, productIds[0]));
+                else
+                    result.Add(fact);
+            }
+            return result;
+        }
+
         internal static List<KnowledgeV2ConversationFact> ExtractConversationFacts(
             string text, KnowledgeV2Query query, KnowledgeV2WorkingMemory memory, DateTime observedAt)
         {
@@ -1138,8 +1188,9 @@ namespace Bot.Knowledge
                         && !query.ProductEvidenceConflict)
                         productIds.AddRange((query.Entities ?? new List<string>()).Where(IsProductEntity)
                             .Select(x => x.Substring("product:".Length)).Take(1));
-                    if (productIds.Count == 0 && query.ContextDependent
-                        && !query.ProductEvidenceConflict && memoryProducts.Count == 1)
+                    if (productIds.Count == 0 && !query.ProductEvidenceConflict
+                        && memoryProducts.Count == 1
+                        && IsProductScopedConversationFact(numericSubject, numericPredicate))
                         productIds.Add(memoryProducts[0]);
                     var numericScopes = productIds.Count == 0
                         ? new List<string> { string.Empty }
@@ -1275,8 +1326,9 @@ namespace Bot.Knowledge
                     && !query.ProductEvidenceConflict)
                     productIds.AddRange((query.Entities ?? new List<string>()).Where(IsProductEntity)
                         .Select(x => x.Substring("product:".Length)).Take(1));
-                if (productIds.Count == 0 && query.ContextDependent
-                    && !query.ProductEvidenceConflict && memoryProducts.Count == 1)
+                if (productIds.Count == 0 && !query.ProductEvidenceConflict
+                    && memoryProducts.Count == 1
+                    && IsProductScopedConversationFact(subject, predicate))
                     productIds.Add(memoryProducts[0]);
                 var scopes = productIds.Count == 0
                     ? new List<string> { string.Empty }
