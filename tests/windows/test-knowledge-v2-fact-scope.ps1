@@ -859,4 +859,15 @@ $regionMemory = $getMemory.Invoke($null,@($regionShop,$regionSeller,$regionBuyer
 Assert-Equal ($regionMemory.FactStates[0].IsConflicted) $false 'later region evidence resolves conflict'
 Assert-Equal ($regionMemory.FactStates[0].TextValue) '加拿大' 'latest categorical region value retained'
 
+
+# A multi-product natural condition must prove each product independently.
+$bothPaid = $parse.Invoke($null,@('商品ID:12345678和商品ID:87654321都已付款',$null))
+$bothPaidCondition = '商品ID:12345678和商品ID:87654321都已付款'
+Assert-Equal ($scopeTerm.Invoke($null,@($bothPaidCondition,$bothPaid,$true))) $true 'collective natural condition proves both explicitly named products'
+$onePaid = $parse.Invoke($null,@('商品ID:12345678已付款',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@($bothPaidCondition,$onePaid,$true))) $false 'one product cannot satisfy collective condition'
+$ambiguousCondition = '商品ID:12345678和商品ID:87654321已付款'
+$ambiguousQuestion = $parse.Invoke($null,@($ambiguousCondition,$null))
+Assert-Equal ($scopeTerm.Invoke($null,@($ambiguousCondition,$ambiguousQuestion,$true))) $false 'unscoped multi-product natural condition fails closed'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
