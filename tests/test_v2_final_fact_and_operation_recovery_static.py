@@ -500,6 +500,11 @@ def test_multi_object_pronouns_and_fact_relations_are_scoped_end_to_end():
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     assert "query.ProductEvidenceConflict || query.ObjectEvidenceConflict" in public
     assert "RestrictQueryContextFactsToCurrentScope(query)" in public
+    assert "actualProducts.Count > 10" in public
+    assert "query.ProductReferenceOverflow = true" in public
+    assert "if (actualProducts.Count == 1)" in public
+    assert "query.ProductEvidenceConflict = false" in public
+    assert "else if (actualProducts.Count > 1)" in public
     assert "ApplyObservedObjectScope(query, buyerAuthoredMessage, observedEvidenceText ?? evidenceText)" in public
     assert "query.ObjectEvidenceConflict = true" in public[public.index("private static void ApplyObservedObjectScope"):public.index("private static void RestrictQueryContextFactsToCurrentScope")]
     assert public.index("RestrictQueryContextFactsToCurrentScope(query)") < public.index("decision.Query = query")
