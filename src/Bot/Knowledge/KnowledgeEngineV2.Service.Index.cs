@@ -448,6 +448,9 @@ namespace Bot.Knowledge
                     .Where(KnowledgeEngineV2Semantics.IsProductEntity)
                     .Select(x => x.Substring("product:".Length))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var priorObjectReferences = (current.ObjectReferences ?? new List<string>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 // Ignore out-of-order worker jobs. They must not overwrite newer
                 // state or extend its source-time freshness window.
                 if (current.LastObservedAt != DateTime.MinValue && eventTime < current.LastObservedAt)
@@ -475,6 +478,9 @@ namespace Bot.Knowledge
                     && string.Equals(priorProductIds[0], requestedProductIds[0], StringComparison.OrdinalIgnoreCase);
                 QuarantineUnscopedProductFactsForScopeChange(
                     current, memoryExpired, query.ProductEvidenceConflict, priorProductIds, requestedProductIds);
+                QuarantineUnscopedObjectFactsForScopeChange(
+                    current, memoryExpired, query.ObjectEvidenceConflict, priorObjectReferences,
+                    query.ObjectReferences ?? new List<string>());
                 if (!query.ContextDependent || memoryExpired)
                 {
                     // A standalone/new turn starts a new semantic context, including
@@ -617,6 +623,35 @@ namespace Bot.Knowledge
                         + x.Evidence));
             }
             SweepExpiredWorkingMemoryIfDue();
+        }
+
+        internal static void QuarantineUnscopedObjectFactsForScopeChange(
+            KnowledgeV2WorkingMemory memory,
+            bool memoryExpired,
+            bool objectEvidenceConflict,
+            IList<string> priorObjectReferences,
+            IList<string> requestedObjectReferences)
+        {
+            if (memory == null || memoryExpired || objectEvidenceConflict) return;
+            var prior = (priorObjectReferences ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var requested = (requestedObjectReferences ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var sameObjectScope = prior.Count > 0 && requested.Count > 0
+                && new HashSet<string>(prior, StringComparer.OrdinalIgnoreCase).SetEquals(requested);
+            if ((prior.Count == 0 && requested.Count == 0) || sameObjectScope) return;
+
+            foreach (var fact in (memory.FactStates ?? new List<KnowledgeV2ConversationFact>())
+                .Where(x => x != null && string.IsNullOrWhiteSpace(x.ObjectId)
+                    && KnowledgeEngineV2Semantics.IsObjectScopedConversationFact(x.Subject, x.Predicate)))
+            {
+                fact.Value = null;
+                fact.NumericValue = null;
+                fact.TextValue = null;
+                fact.IsConflicted = true;
+            }
         }
 
         internal static void QuarantineUnscopedProductFactsForScopeChange(
