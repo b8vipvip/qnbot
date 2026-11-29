@@ -21,6 +21,9 @@ namespace Bot.Knowledge
         private static readonly Regex SensitiveConversationFact = new Regex(
             @"(?<!\d)1[3-9]\d{9}(?!\d)|(?<!\d)\d{8,15}(?!\d)|(?<!\d)\d{17}[0-9Xx](?!\d)|(?<!\d)\d{16,19}(?!\d)|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex GenericSelfFact = new Regex(
+            @"^(?:我|本人|用户|买家)?(?:目前|现在|当前|一直)?(?:(?<negative>不是|并非|没有|不|没|未)(?:是|有|属于|为|使用|在)?|(?:就是|属于|是|有|为|算是|使用|用的是|在))(?<term>[\p{L}\p{N}]{2,24})$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public static KnowledgeV2Query Parse(string message, KnowledgeV2WorkingMemory memory)
         {
@@ -740,6 +743,29 @@ namespace Bot.Knowledge
                         Evidence = regionEvidence,
                         ObservedAt = observedAt
                     });
+                    continue;
+                }
+
+                var genericFact = GenericSelfFact.Match(clause);
+                if (genericFact.Success)
+                {
+                    var genericTerm = Compact(genericFact.Groups["term"].Value);
+                    if (genericTerm.Length >= 2)
+                    {
+                        var genericScopes = productIds.Count == 0
+                            ? new List<string> { string.Empty }
+                            : productIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                        foreach (var productId in genericScopes)
+                            extracted.Add(new KnowledgeV2ConversationFact
+                            {
+                                ProductId = productId,
+                                Subject = "自述:" + genericTerm,
+                                Predicate = "identity",
+                                Value = !genericFact.Groups["negative"].Success,
+                                Evidence = clause,
+                                ObservedAt = observedAt
+                            });
+                    }
                     continue;
                 }
 
