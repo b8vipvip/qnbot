@@ -652,6 +652,39 @@ namespace Bot.Knowledge
                 var productIds = ExtractProductIds(clause);
                 if (productIds.Count > 1 && !HasCollectiveConversationFactScope(clause)) continue;
 
+                var age = Regex.Match(clause, @"(?:我|本人|用户)?(?:今年|现在|目前)?(?<value>\d{1,3})\s*岁");
+                var quantity = Regex.Match(clause, @"(?:我|本人|用户)?(?:买了|购买了|下单了|有|持有|一共|共)?\s*(?<value>\d{1,5})\s*(?<unit>件|个|台|张|份|套)");
+                var numeric = age.Success ? age : quantity;
+                if (numeric.Success)
+                {
+                    decimal numericValue;
+                    if (!decimal.TryParse(numeric.Groups["value"].Value, NumberStyles.Number,
+                        CultureInfo.InvariantCulture, out numericValue)) continue;
+                    var numericSubject = age.Success ? "年龄" : "数量";
+                    var numericPredicate = age.Success ? "age" : "quantity";
+                    var numericUnit = age.Success ? "岁" : numeric.Groups["unit"].Value;
+                    var normalizedEvidence = numericSubject + numeric.Groups["value"].Value + numericUnit + "；" + clause;
+                    if (productIds.Count == 0 && query.ContextDependent
+                        && !query.ProductEvidenceConflict && memoryProducts.Count == 1)
+                        productIds.Add(memoryProducts[0]);
+                    var numericScopes = productIds.Count == 0
+                        ? new List<string> { string.Empty }
+                        : productIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    foreach (var productId in numericScopes)
+                        extracted.Add(new KnowledgeV2ConversationFact
+                        {
+                            ProductId = productId,
+                            Subject = numericSubject,
+                            Predicate = numericPredicate,
+                            Value = true,
+                            NumericValue = numericValue,
+                            Unit = numericUnit,
+                            Evidence = normalizedEvidence,
+                            ObservedAt = observedAt
+                        });
+                    continue;
+                }
+
                 var subjectMatches = ConversationFactSubject.Matches(clause).Cast<Match>()
                     .OrderBy(x => x.Index).ThenByDescending(x => x.Length).ToList();
                 string subject = subjectMatches.Count > 0
@@ -710,7 +743,9 @@ namespace Bot.Knowledge
                     var values = group.Where(x => x.Value.HasValue).Select(x => x.Value.Value)
                         .Distinct().ToList();
                     var latest = group.OrderByDescending(x => x.ObservedAt).First();
-                    if (values.Count > 1 || group.Any(x => x.IsConflicted))
+                    var numericValues = group.Where(x => x.NumericValue.HasValue)
+                        .Select(x => x.NumericValue.Value).Distinct().ToList();
+                    if (values.Count > 1 || numericValues.Count > 1 || group.Any(x => x.IsConflicted))
                         return new KnowledgeV2ConversationFact
                         {
                             ProductId = latest.ProductId,
