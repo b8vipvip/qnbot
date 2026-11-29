@@ -859,6 +859,28 @@ Assert-Equal ($conditionEvidenceProperty.GetValue($ordinalNumeric,$null).Contain
 $serviceType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
 $updateMemory = $serviceType.GetMethod('UpdateWorkingMemory', $flags)
 $getMemory = $serviceType.GetMethod('GetWorkingMemory', $flags)
+$sameProductMemory = [Activator]::CreateInstance($memoryType)
+$sameProductMemory.UpdatedAt = [DateTime]::Now
+$sameProductMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$sameProductMemory.FactStates = [Activator]::CreateInstance($factListType)
+$sameProductMemory.FactStates.Add($quantityFacts[0])
+$sameProductQuery = $parseFact.Invoke($null,@('这个呢',$sameProductMemory))
+$updateMemory.Invoke($null,@('product-scope-shop','product-scope-seller','same-product-buyer',$sameProductQuery)) | Out-Null
+$sameProductStored = $getMemory.Invoke($null,@('product-scope-shop','product-scope-seller','same-product-buyer'))
+$sameProductQuantity = @($sameProductStored.FactStates | Where-Object { $_.Subject -eq '数量' })[0]
+Assert-Equal ($sameProductQuantity.IsConflicted) $false 'same product follow-up preserves unlabelled quantity fact'
+$productSwitchMemory = [Activator]::CreateInstance($memoryType)
+$productSwitchMemory.UpdatedAt = [DateTime]::Now
+$productSwitchMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$productSwitchMemory.FactStates = [Activator]::CreateInstance($factListType)
+$productSwitchMemory.FactStates.Add($quantityFacts[0])
+$productSwitchQuery = $parseFact.Invoke($null,@('这个呢 商品ID:87654321',$productSwitchMemory))
+$updateMemory.Invoke($null,@('product-scope-shop','product-scope-seller','switched-product-buyer',$productSwitchQuery)) | Out-Null
+$productSwitchStored = $getMemory.Invoke($null,@('product-scope-shop','product-scope-seller','switched-product-buyer'))
+$productSwitchQuantity = @($productSwitchStored.FactStates | Where-Object { $_.Subject -eq '数量' })[0]
+Assert-Equal ($productSwitchQuantity.IsConflicted) $true 'switching products quarantines unlabelled prior quantity facts'
+Assert-Equal ($productSwitchStored.Entities.Contains('product:87654321')) $true 'product switch updates working-memory scope'
+Assert-Equal ($productSwitchStored.Entities.Contains('product:12345678')) $false 'product switch removes prior product scope'
 $initialMemoryQuery = [Activator]::CreateInstance($queryType, $true)
 $initialMemoryQuery.Original = '商品ID:12345678 商品ID:87654321'
 $initialMemoryQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
