@@ -473,8 +473,10 @@ namespace Bot.Knowledge
                         current.Entities = query.Entities.OrderByDescending(KnowledgeEngineV2Semantics.IsProductEntity).Take(10).ToList();
                 }
 
+                var buyerAuthoredMessage = string.IsNullOrWhiteSpace(query.UserOriginal)
+                    ? query.Original : query.UserOriginal;
                 var newFacts = KnowledgeEngineV2Semantics.ExtractConversationFacts(
-                    query.Original, query, current, eventTime);
+                    buyerAuthoredMessage, query, current, eventTime);
                 foreach (var fact in newFacts)
                 {
                     var factKey = KnowledgeEngineV2Semantics.FactStateKey(fact);
@@ -565,7 +567,7 @@ namespace Bot.Knowledge
                 query.CurrentConditionEvidence = newFacts.Any(x =>
                     conflictedCurrentKeys.Contains(KnowledgeEngineV2Semantics.FactStateKey(x)))
                     ? string.Empty
-                    : KnowledgeEngineV2Semantics.BuildCurrentConditionEvidence(query.Original);
+                    : KnowledgeEngineV2Semantics.BuildCurrentConditionEvidence(buyerAuthoredMessage);
                 query.ContextFacts = relevantFacts.Select(x => new KnowledgeV2ConversationFact
                 {
                     ProductId = x.ProductId,
