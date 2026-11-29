@@ -152,10 +152,18 @@ def test_remote_candidate_recovery_needs_exact_claim_receipt():
 def test_followups_preserve_product_scope_and_overflow_and_compact_tombstones():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     assert "memory.ProductEvidenceConflict" in semantics
+    assert "memory.ProductReferenceOverflow" in semantics
+    assert "query.ProductReferenceOverflow = true" in semantics
+    assert "else if (memoryProducts.Count > 1)" in semantics
     assert "memory.Entities.Where(IsProductEntity)" in semantics
     assert "queryEntities.Where(IsProductEntity)" in semantics
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     assert "current.ProductEvidenceConflict = query.ProductEvidenceConflict" in index
+    assert "ProductReferenceOverflow = memory.ProductReferenceOverflow" in index
+    assert "current.ProductReferenceOverflow = query.ProductReferenceOverflow" in index
+    windows = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "later ordinal resolves previous pronoun ambiguity" in windows
+    assert "ordinal cannot resolve truncated product memory" in windows
     incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
     assert "ShouldCompactSnapshot(next)" in incremental
     assert "next.Records.Where(IsIndexableRecord)" in incremental
