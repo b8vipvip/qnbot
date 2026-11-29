@@ -677,7 +677,7 @@ namespace Bot.Knowledge
             var extracted = new List<KnowledgeV2ConversationFact>();
             if (string.IsNullOrWhiteSpace(text) || query == null || query.ProductEvidenceConflict
                 || HighRisk.IsMatch(text) || SensitiveConversationFact.IsMatch(
-                    Regex.Replace(text, @"(?i)(?:商品|产品)\s*(?:ID|编号|编码)\s*[:：=#]?\s*\d{8,20}", string.Empty)))
+                    Regex.Replace(text, @"(?i)(?:(?:商品|产品)\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[:：=#]?\s*\d{8,20}", string.Empty)))
                 return extracted;
 
             var memoryProducts = (memory == null ? new List<string>() : memory.Entities ?? new List<string>())
@@ -723,6 +723,22 @@ namespace Bot.Knowledge
                     continue;
                 }
 
+                var region = Regex.Match(clause, @"(?:我|本人|用户)?(?:目前|现在)?(?:在|来自)(?<value>中国大陆|中国|美国|加拿大|日本|韩国|英国|澳大利亚|新加坡|香港|澳门|台湾)");
+                if (region.Success)
+                {
+                    var regionEvidence = "地区" + region.Groups["value"].Value + "；" + clause;
+                    extracted.Add(new KnowledgeV2ConversationFact
+                    {
+                        ProductId = productIds.Count == 1 ? productIds[0] : string.Empty,
+                        Subject = "地区",
+                        Predicate = "region",
+                        Value = true,
+                        Evidence = regionEvidence,
+                        ObservedAt = observedAt
+                    });
+                    continue;
+                }
+
                 var subjectMatches = ConversationFactSubject.Matches(clause).Cast<Match>()
                     .Where(x => !(string.Equals(x.Value, "商品", StringComparison.OrdinalIgnoreCase)
                         && Regex.IsMatch(clause.Substring(x.Index + x.Length), @"^(?:ID|编号|编码)", RegexOptions.IgnoreCase)))
@@ -753,6 +769,16 @@ namespace Bot.Knowledge
                 {
                     if (Regex.IsMatch(evidenceText, @"缺货|售罄|无库存")) value = false;
                     else if (Regex.IsMatch(evidenceText, @"有货|现货|库存充足")) value = true;
+                }
+                else if (predicate == "compatibility")
+                {
+                    if (Regex.IsMatch(evidenceText, @"不支持|不兼容|不适配|不能用|不可用")) value = false;
+                    else if (Regex.IsMatch(evidenceText, @"支持|兼容|适配|可以用|可用")) value = true;
+                }
+                else if (predicate == "platform")
+                {
+                    if (Regex.IsMatch(evidenceText, @"不使用|不用|不是|没有|未安装|不支持")) value = false;
+                    else if (Regex.IsMatch(evidenceText, @"使用|用的是|系统是|平台是")) value = true;
                 }
                 if (!value.HasValue && !contradictory) continue;
 
@@ -821,8 +847,8 @@ namespace Bot.Knowledge
         {
             var value = text ?? string.Empty;
             if (Regex.IsMatch(value, @"退款|退货|退款成功")) return "refund";
-            if (Regex.IsMatch(value, @"付款|支付|已付|未付")) return "payment";
             if (Regex.IsMatch(value, @"兼容|不兼容|支持|不支持|适配|不适配")) return "compatibility";
+            if (Regex.IsMatch(value, @"付款|支付|已付|未付")) return "payment";
             if (Regex.IsMatch(value, @"开通|激活|启用")) return "activation";
             if (Regex.IsMatch(value, @"绑定|解绑")) return "binding";
             if (Regex.IsMatch(value, @"登录|登出")) return "login";
