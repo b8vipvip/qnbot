@@ -726,6 +726,10 @@ namespace Bot.Knowledge
                 var region = Regex.Match(clause, @"(?:我|本人|用户)?(?:目前|现在)?(?:在|来自)(?<value>中国大陆|中国|美国|加拿大|日本|韩国|英国|澳大利亚|新加坡|香港|澳门|台湾)");
                 if (region.Success)
                 {
+                    if (productIds.Count > 1) continue;
+                    if (productIds.Count == 0 && query.ContextDependent
+                        && !query.ProductEvidenceConflict && memoryProducts.Count == 1)
+                        productIds.Add(memoryProducts[0]);
                     var regionEvidence = "地区" + region.Groups["value"].Value + "；" + clause;
                     extracted.Add(new KnowledgeV2ConversationFact
                     {
