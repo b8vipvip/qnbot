@@ -1693,12 +1693,14 @@ namespace Bot.Knowledge
             if (compact.Length == 0) return false;
             bool? comparison;
             var conditionEvidence = CombinedConditionEvidence(query);
+            if (TryEvaluateNumericFactCondition(query, term, string.Empty, out comparison))
+                return requireAffirmative ? comparison == true : comparison != false;
             if (TryEvaluateNumericCondition(conditionEvidence, term, out comparison))
                 return requireAffirmative ? comparison == true : comparison != false;
             if (term.StartsWith("syn:", StringComparison.OrdinalIgnoreCase)
                 || term.StartsWith("on:", StringComparison.OrdinalIgnoreCase))
             {
-                var value = EvaluateConditionAtom(conditionEvidence, term);
+                var value = EvaluateConditionAtom(query, term);
                 return requireAffirmative ? value == true : value != false;
             }
             if (requireAffirmative)
