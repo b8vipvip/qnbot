@@ -474,8 +474,6 @@ namespace Bot.Knowledge
                     .Where(KnowledgeEngineV2Semantics.IsProductEntity)
                     .Select(x => x.Substring("product:".Length))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                var sameSingleProductScope = priorProductIds.Count == 1 && requestedProductIds.Count == 1
-                    && string.Equals(priorProductIds[0], requestedProductIds[0], StringComparison.OrdinalIgnoreCase);
                 QuarantineUnscopedProductFactsForScopeChange(
                     current, memoryExpired, query.ProductEvidenceConflict, priorProductIds, requestedProductIds);
                 QuarantineUnscopedObjectFactsForScopeChange(
@@ -574,10 +572,7 @@ namespace Bot.Knowledge
                 // snapshot after merge. ParseWithObservationTime runs before this
                 // write and therefore cannot see a same-timestamp conflict that
                 // UpdateWorkingMemory discovers while comparing persisted facts.
-                var requestedProductIds = (query.Entities ?? new List<string>())
-                    .Where(KnowledgeEngineV2Semantics.IsProductEntity)
-                    .Select(x => x.Substring("product:".Length))
-                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
                 var requestedObjects = (query.ObjectReferences ?? new List<string>())
                     .Where(x => !string.IsNullOrWhiteSpace(x))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
