@@ -661,7 +661,7 @@ namespace Bot.Knowledge
         private static bool IsUnsafeNaturalCondition(string value)
         {
             return Regex.IsMatch(value ?? string.Empty,
-                @"如果|假如|假设|假定|万一|倘若|假若|因为|由于|所以|因此|导致|意味着|推断|推测|应该|可能|也许|听说|据说|朋友说|别人说|不确定|不知道|计划|打算|希望|想要|准备",
+                @"如果|假如|假设|假定|万一|倘若|假若|因为|由于|所以|因此|导致|意味着|推断|推测|应该|可能|也许|或许|听说|据说|朋友说|别人说|不确定|不知道|计划|打算|希望|想要|准备",
                 RegexOptions.IgnoreCase);
         }
 
@@ -683,7 +683,7 @@ namespace Bot.Knowledge
                     RegexOptions.IgnoreCase);
             if (!numeric.Success)
                 numeric = Regex.Match(atom,
-                    @"^(?<label>注册|会员|入会|账号)(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)(?<value>\d+(?:\.\d+)?)(?<unit>工作日|个月|分钟|小时|天|日|月|年)$",
+                    @"^(?<label>注册|会员|入会|账号)(?:时间|时长|天数)?(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)(?<value>\d+(?:\.\d+)?)(?<unit>工作日|个月|分钟|小时|天|日|月|年)$",
                     RegexOptions.IgnoreCase);
             if (numeric.Success)
             {
