@@ -534,6 +534,11 @@ $colloquialActivation = $activationEvidence.Replace('答案：会员已开通','
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员开通了',$colloquialActivation,'会员开通了'))) $false 'direct colloquial state evidence accepted'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','目前无法确认是否已开通',$paymentOnly,'付款成功'))) $false 'clarification is not an assertion'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','如果付款成功就会开通',$paymentOnly,'付款成功'))) $true 'unsupported conditional result rejected'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通因为付款成功',$paymentOnly,'付款成功'))) $true 'reverse causal result cannot borrow a supported payment premise'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通是因为付款成功',$paymentOnly,'付款成功'))) $true 'copular causal result cannot hide unsupported activation'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通的原因是付款成功',$paymentOnly,'付款成功'))) $true 'reason-clause result must be independently grounded'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功所以会员已开通',$paymentOnly,'付款成功'))) $true 'unpunctuated causal result must be independently grounded'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通因为付款成功',$bothApprovedEvidence,'付款成功；会员已开通'))) $false 'both sides of causal statement pass with independent approved evidence'
 
 $productActivation = @(
     '【Knowledge Center V2已批准知识：仅作为上下文证据】',
