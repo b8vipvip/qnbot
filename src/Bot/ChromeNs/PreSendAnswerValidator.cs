@@ -523,7 +523,7 @@ namespace Bot.ChromeNs
 
         private static bool HasCollectiveScope(string clause)
         {
-            return Regex.IsMatch(clause ?? string.Empty, @"均(?:支持|不支持|为|是|可|需)|都(?:支持|不支持|为|是|可|需)|全部(?:支持|不支持|为|是|可|需)|统一(?:价格|售价|为|是)|每(?:款|件|个)(?:均|都|为|是)");
+            return Regex.IsMatch(clause ?? string.Empty, @"均(?:(?:已|已经|未|尚未|不)?(?:支持|不支持|兼容|开通|激活|绑定|付款|支付|退款|发货|到账|为|是|可|需))|都(?:(?:已|已经|未|尚未|不)?(?:支持|不支持|兼容|开通|激活|绑定|付款|支付|退款|发货|到账|为|是|可|需))|全部(?:(?:已|已经|未|尚未|不)?(?:支持|不支持|兼容|开通|激活|绑定|付款|支付|退款|发货|到账|为|是|可|需))|统一(?:价格|售价|为|是)|每(?:款|件|个)(?:均|都|为|是)");
         }
 
         private static string QuestionForProduct(string question, string id)
@@ -851,10 +851,13 @@ namespace Bot.ChromeNs
                     if (claim.Length < 2 || !DerivedStateClaim.IsMatch(claim)) continue;
                     var productIds = ExplicitProducts(claim);
                     if (productIds.Count == 0) productIds = requestedProducts;
-                    if (productIds.Count > 1 && !HasCollectiveScope(claim))
+                    var explicitlyClaimedProducts = ExplicitProducts(claim);
+                    if (explicitlyClaimedProducts.Count > 1 && !HasCollectiveScope(claim))
+                        return true;
+                    if (productIds.Count > 1)
                     {
-                        // A generic conclusion to a multi-product question must be
-                        // proven independently for every product, not by one broad row.
+                        // Even a collective word such as "都" must be backed by
+                        // an independent fact for every requested product.
                         if (!productIds.All(id => HasDirectConclusionEvidence(
                             claim, id, question, approved, authoritativeEvidence)))
                             return true;
