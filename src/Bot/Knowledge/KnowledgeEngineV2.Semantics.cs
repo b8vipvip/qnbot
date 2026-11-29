@@ -697,7 +697,6 @@ namespace Bot.Knowledge
                 if (label == "注册天数" || label == "注册") label = "注册时长";
                 if (label == "会员天数" || label == "会员" || label == "入会") label = "会员时长";
                 if (label == "账号天数" || label == "账号") label = "账号时长";
-                if (label == "账号天数") label = "账号时长";
                 if (label.Length == 0)
                 {
                     label = unit == "岁" ? "年龄"
