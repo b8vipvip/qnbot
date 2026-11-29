@@ -374,6 +374,10 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "ambiguousProducts.Count > 1 && !HasCollectiveConversationFactScope(term)" in scope
     assert "repeatedObjectKind && !HasCollectiveConversationFactScope(term)" in scope
     assert "return !requireAffirmative" in scope
+    atom = semantics[semantics.index("private static bool? EvaluateConditionAtom"):
+                     semantics.index("internal static bool HasAffirmativeTerm")]
+    assert "ids.Contains(product, StringComparer.OrdinalIgnoreCase)" in atom
+    assert "HasCollectiveConversationFactScope(clause)" in atom
     ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
     assert "natural age threshold compiles to numeric expression" in ps
     assert "natural conjunction matches explicit facts" in ps
