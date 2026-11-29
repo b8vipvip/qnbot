@@ -245,3 +245,44 @@ def test_generated_causal_and_status_conclusions_need_direct_scoped_evidence():
                      pipeline.index("bool sendOk;", pipeline.index("Func<bool> preSendGuard = () =>"))]
     assert "PreSendAnswerValidator.Validate(" in guard
     assert "validation.Action != AnswerValidationAction.Pass" in guard
+
+
+def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired():
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    fact = models[models.index("internal sealed class KnowledgeV2ConversationFact"):
+                  models.index("internal sealed class KnowledgeV2WorkingMemory")]
+    assert "public decimal? NumericValue" in fact and "public string Unit" in fact
+    assert "public bool IsConflicted" in fact
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    extract = semantics[semantics.index("internal static List<KnowledgeV2ConversationFact> ExtractConversationFacts"):
+                        semantics.index("internal static bool? ExplicitConditionEvidence")]
+    assert "CurrentConditionClauses(text)" in extract
+    assert "ReadConditionEvidence(evidenceText, subject" in extract
+    assert "numericValues.Count > 1" in extract
+    assert "SensitiveConversationFact.IsMatch" in extract
+    assert "HasCollectiveConversationFactScope" in extract
+    assert "query.IsOrdinalProductReference" in extract
+    parse = semantics[semantics.index("public static KnowledgeV2Query Parse"):
+                      semantics.index("internal static bool IsProductEntity")]
+    assert "FactStates" in parse and "ObservedAt >= DateTime.Now.AddMinutes(-45)" in parse
+    assert "query.ConditionEvidence" in parse and "query.ContextFacts" in parse
+    assert "ResolveOrdinalProductIndex" in parse
+    assert "memoryProducts.Count > 1" in parse and "query.ProductEvidenceConflict = true" in parse
+    assert "CombinedConditionEvidence(query)" in semantics
+    assert "EvaluateConditionAtom(conditionEvidence, term)" in semantics
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    get = index[index.index("private static KnowledgeV2WorkingMemory GetWorkingMemory"):
+                index.index("private static void UpdateWorkingMemory")]
+    update = index[index.index("private static void UpdateWorkingMemory"):
+                   index.index("private static void SweepExpiredWorkingMemoryIfDue")]
+    assert "FactStates = facts" in get
+    assert "ObservedAt >= now.AddMinutes(-45)" in get
+    assert "ExtractConversationFacts(query.Original, query, current, now)" in update
+    assert "FactStateKey(existing)" in update
+    assert "Take(32)" in update
+    assert "!query.IsOrdinalProductReference" in update
+    ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "cross-turn scoped fact satisfies required condition" in ps
+    assert "cross-turn natural numeric condition evaluated" in ps
+    assert "ambiguous multi-product pronoun fails closed" in ps
+    assert "ordinal follow-up preserves original multi-product order" in ps
