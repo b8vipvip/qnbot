@@ -16,7 +16,7 @@ namespace Bot.Knowledge
             @"^(?:这个|那个|这款|那款|这种|那种|它|这样|那样|上面|前面|刚才|然后呢|那呢|这个呢|那个呢|第(?:一|二|三|四|五|1|2|3|4|5)(?:个|款|件)|前者|后者|最后一个|另一个|其中一个)|^(?:可以吗|行吗|对吗|是不是|怎么弄|怎么办)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ConversationFactSubject = new Regex(
-            @"会员账号|支付方式|付款方式|会员卡|优惠券|订单|会员|账号|账户|设备|商品|电视机?|手机|电脑|平板|应用|软件|套餐|库存|物流|网络|权益|资格|余额|积分|年龄|数量|件数|等级|系统|版本|地区|国家|平台|微信|支付宝|抖音|快手|酷狗|QQ|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|发货|付款|支付|退款|登录|绑定|激活",
+            @"会员账号|支付方式|付款方式|会员卡|优惠券|订单金额|购买数量|购买次数|会员等级|订单|会员|账号|账户|设备|商品|电视机?|手机|电脑|平板|应用|软件|套餐|库存|物流|网络|权益|资格|余额|积分|年龄|数量|件数|等级|系统|版本|地区|国家|平台|微信|支付宝|抖音|快手|酷狗|QQ|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|发货|付款|支付|退款|登录|绑定|激活",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex SensitiveConversationFact = new Regex(
             @"(?<!\d)1[3-9]\d{9}(?!\d)|(?<!\d)\d{8,15}(?!\d)|(?<!\d)\d{17}[0-9Xx](?!\d)|(?<!\d)\d{16,19}(?!\d)|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}",
@@ -695,15 +695,27 @@ namespace Bot.Knowledge
 
                 var age = Regex.Match(clause, @"(?:我|本人|用户)?(?:今年|现在|目前)?(?<value>\d{1,3})\s*岁");
                 var quantity = Regex.Match(clause, @"(?:我|本人|用户)?(?:买了|购买了|下单了|有|持有|一共|共)?\s*(?<value>\d{1,5})\s*(?<unit>件|个|台|张|份|套)");
-                var numeric = age.Success ? age : quantity;
+                var labeledNumeric = Regex.Match(clause,
+                    @"(?<label>订单金额|购买数量|购买次数|会员等级|年龄|数量|件数|等级|余额|金额|积分|版本|人数|次数)\s*(?:为|是|有|达到|剩余|还有|目前|现在|[:：=])?\s*(?<value>\d+(?:,\d{3})*(?:\.\d+)?)\s*(?<unit>岁|件|个|台|张|份|套|元|美元|积分|级|次|人|GB|TB|%)?",
+                    RegexOptions.IgnoreCase);
+                var numeric = age.Success ? age : quantity.Success ? quantity : labeledNumeric;
                 if (numeric.Success)
                 {
                     decimal numericValue;
                     if (!decimal.TryParse(numeric.Groups["value"].Value, NumberStyles.Number,
                         CultureInfo.InvariantCulture, out numericValue)) continue;
-                    var numericSubject = age.Success ? "年龄" : "数量";
-                    var numericPredicate = age.Success ? "age" : "quantity";
+                    var numericSubject = age.Success ? "年龄" : quantity.Success ? "数量"
+                        : NormalizeConversationFactSubject(numeric.Groups["label"].Value);
+                    var numericPredicate = age.Success ? "age" : quantity.Success ? "quantity"
+                        : numericSubject == "年龄" ? "age"
+                        : numericSubject == "数量" ? "quantity"
+                        : numericSubject == "等级" ? "level"
+                        : numericSubject == "版本" ? "version"
+                        : numericSubject == "次数" || numericSubject == "人数" ? "count" : "amount";
                     var numericUnit = age.Success ? "岁" : numeric.Groups["unit"].Value;
+                    if (string.IsNullOrWhiteSpace(numericUnit))
+                        numericUnit = numericSubject == "积分" ? "积分"
+                            : numericSubject == "等级" ? "级" : string.Empty;
                     var normalizedEvidence = numericSubject + numeric.Groups["value"].Value + numericUnit + "；" + clause;
                     if (productIds.Count == 0 && query.ContextDependent
                         && !query.ProductEvidenceConflict && memoryProducts.Count == 1)
@@ -868,6 +880,10 @@ namespace Bot.Knowledge
         {
             var subject = Regex.Replace(value ?? string.Empty, @"\s+", string.Empty).Trim();
             if (subject.Equals("会员账号", StringComparison.OrdinalIgnoreCase)) return "账号";
+            if (subject.Equals("订单金额", StringComparison.OrdinalIgnoreCase)) return "金额";
+            if (subject.Equals("购买数量", StringComparison.OrdinalIgnoreCase)) return "数量";
+            if (subject.Equals("购买次数", StringComparison.OrdinalIgnoreCase)) return "次数";
+            if (subject.Equals("会员等级", StringComparison.OrdinalIgnoreCase)) return "等级";
             if (subject.Equals("电视机", StringComparison.OrdinalIgnoreCase)) return "电视";
             if (Regex.IsMatch(subject, @"^(?:微信|支付宝|抖音|快手|酷狗|QQ)$", RegexOptions.IgnoreCase)) return "平台";
             if (Regex.IsMatch(subject, @"^(?:安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS)$", RegexOptions.IgnoreCase))
@@ -892,6 +908,8 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(value, @"使用|运行|能用|不能用")) return "usage";
             if (Regex.IsMatch(value, @"年龄|岁")) return "age";
             if (Regex.IsMatch(value, @"数量|件数|\d+\s*(?:件|个|台|张|份|套)")) return "quantity";
+            if (Regex.IsMatch(value, @"等级|级")) return "level";
+            if (Regex.IsMatch(value, @"次数|人数")) return "count";
             if (Regex.IsMatch(value, @"余额|金额|积分")) return "amount";
             if (Regex.IsMatch(value, @"版本|系统|平台|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux")) return "platform";
             if (Regex.IsMatch(value, @"地区|国家|省份|城市|在.{1,8}(?:美国|中国|日本|加拿大|英国)")) return "region";
