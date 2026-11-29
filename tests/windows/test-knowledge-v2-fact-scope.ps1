@@ -674,6 +674,8 @@ Assert-Equal ($contextFactsProperty.GetValue($followFact,$null).Count) 1 'live f
 Assert-Equal ($currentConditionEvidenceProperty.GetValue($followFact,$null)) '' 'follow-up question particle is not current fact evidence'
 Assert-Equal ($conditionEvidenceProperty.GetValue($followFact,$null).Contains('商品ID:12345678')) $true 'fact evidence keeps exact product scope'
 $scopeTerm = $semantics.GetMethod('ScopeTermMatches', $flags)
+$serviceType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
+$restrictQueryFacts = $serviceType.GetMethod('RestrictQueryContextFactsToCurrentScope', $flags)
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$followFact,$true))) $true 'cross-turn scoped fact satisfies required condition'
 $genericMemory = [Activator]::CreateInstance($memoryType)
 $genericMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
@@ -711,6 +713,41 @@ $conditionEvidenceProperty.SetValue($scopedAgeQuery,'商品ID:12345678 年龄20�
 $currentConditionEvidenceProperty.SetValue($scopedAgeQuery,'',$null)
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:年龄>=18岁',$scopedAgeQuery,$true))) $true 'numeric condition accepts exact product-scoped fact'
 Assert-Equal ($scopeTerm.Invoke($null,@('on:87654321:年龄>=18岁',$scopedAgeQuery,$true))) $false 'numeric condition cannot borrow another product fact'
+$finalScopeQuery = [Activator]::CreateInstance($queryType,$true)
+$finalScopeQuery.Entities = [System.Collections.Generic.List[string]]@('product:87654321')
+$finalScopeFacts = [Activator]::CreateInstance($factListType)
+$oldProductFact = [Activator]::CreateInstance($factType)
+$oldProductFact.ProductId = '12345678'
+$oldProductFact.Subject = '会员'
+$oldProductFact.Predicate = 'activation'
+$oldProductFact.Value = $true
+$oldProductFact.Evidence = '会员已开通'
+$oldProductFact.ObservedAt = [DateTime]::Now
+$newProductFact = [Activator]::CreateInstance($factType)
+$newProductFact.ProductId = '87654321'
+$newProductFact.Subject = '会员'
+$newProductFact.Predicate = 'activation'
+$newProductFact.Value = $true
+$newProductFact.Evidence = '会员已开通'
+$newProductFact.ObservedAt = [DateTime]::Now
+$buyerAgeFact = [Activator]::CreateInstance($factType)
+$buyerAgeFact.Subject = '年龄'
+$buyerAgeFact.Predicate = 'age'
+$buyerAgeFact.NumericValue = [decimal]20
+$buyerAgeFact.Unit = '岁'
+$buyerAgeFact.Evidence = '年龄20岁'
+$buyerAgeFact.ObservedAt = [DateTime]::Now
+$finalScopeFacts.Add($oldProductFact)
+$finalScopeFacts.Add($newProductFact)
+$finalScopeFacts.Add($buyerAgeFact)
+$contextFactsProperty.SetValue($finalScopeQuery,$finalScopeFacts,$null)
+$conditionEvidenceProperty.SetValue($finalScopeQuery,'商品ID:12345678 会员已开通；商品ID:87654321 会员已开通；年龄20岁',$null)
+$restrictQueryFacts.Invoke($null,@($finalScopeQuery)) | Out-Null
+$finalFacts = $contextFactsProperty.GetValue($finalScopeQuery,$null)
+Assert-Equal ($finalFacts.Count) 2 'final OCR product scope retains only current product and buyer facts'
+Assert-Equal ([string]$factProductIdProperty.GetValue($finalFacts[0],$null)) '87654321' 'final OCR product scope removes stale product facts'
+Assert-Equal ($conditionEvidenceProperty.GetValue($finalScopeQuery,$null).Contains('商品ID:12345678')) $false 'final condition evidence drops stale product identifier'
+Assert-Equal ($conditionEvidenceProperty.GetValue($finalScopeQuery,$null).Contains('年龄20岁')) $true 'final condition evidence retains buyer-level facts'
 $expired = $openedFacts[0]
 $expired.ObservedAt = [DateTime]::Now.AddMinutes(-46)
 $expiredMemory = [Activator]::CreateInstance($memoryType)
