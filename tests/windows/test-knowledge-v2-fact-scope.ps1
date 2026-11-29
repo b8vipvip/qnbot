@@ -837,4 +837,22 @@ Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'mixed sale and
 $bundleArgs = [object[]]@('型号:A和型号:B是否支持防水','都支持防水',$noObjects,$twoModels,'')
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'unlabeled collective answer cannot be auto-learned'
 
+
+# Categorical buyer facts (region/platform) conflict on value, not only boolean polarity.
+$regionSeller = 'fact-region-seller'
+$regionBuyer = 'fact-region-buyer'
+$regionShop = 'fact-region-shop'
+$regionUs = $parseObserved.Invoke($null,@('我在美国',$null,$eventNow))
+$updateMemory.Invoke($null,@($regionShop,$regionSeller,$regionBuyer,$regionUs)) | Out-Null
+$regionCanadaSameTime = $parseObserved.Invoke($null,@('我在加拿大',$null,$eventNow))
+$updateMemory.Invoke($null,@($regionShop,$regionSeller,$regionBuyer,$regionCanadaSameTime)) | Out-Null
+$regionMemory = $getMemory.Invoke($null,@($regionShop,$regionSeller,$regionBuyer))
+Assert-Equal ($regionMemory.FactStates[0].IsConflicted) $true 'same-time region disagreement is unknown'
+Assert-Equal ($regionMemory.FactStates[0].TextValue) $null 'conflicted categorical value is cleared'
+$regionCanadaLater = $parseObserved.Invoke($null,@('我在加拿大',$regionMemory,$eventNow.AddSeconds(10)))
+$updateMemory.Invoke($null,@($regionShop,$regionSeller,$regionBuyer,$regionCanadaLater)) | Out-Null
+$regionMemory = $getMemory.Invoke($null,@($regionShop,$regionSeller,$regionBuyer))
+Assert-Equal ($regionMemory.FactStates[0].IsConflicted) $false 'later region evidence resolves conflict'
+Assert-Equal ($regionMemory.FactStates[0].TextValue) '加拿大' 'latest categorical region value retained'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
