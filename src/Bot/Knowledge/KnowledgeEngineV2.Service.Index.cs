@@ -412,6 +412,7 @@ namespace Bot.Knowledge
                     ObjectReferences = (memory.ObjectReferences ?? new List<string>()).ToList(),
                     ProductEvidenceConflict = memory.ProductEvidenceConflict,
                     ObjectEvidenceConflict = memory.ObjectEvidenceConflict,
+                    ObjectReferenceOverflow = memory.ObjectReferenceOverflow,
                     FactStates = facts
                 };
             }
@@ -522,6 +523,7 @@ namespace Bot.Knowledge
                     .ToList();
                 current.ProductEvidenceConflict = query.ProductEvidenceConflict;
                 current.ObjectEvidenceConflict = query.ObjectEvidenceConflict;
+                current.ObjectReferenceOverflow = query.ObjectReferenceOverflow;
                 current.LastObservedAt = eventTime > current.LastObservedAt ? eventTime : current.LastObservedAt;
                 current.UpdatedAt = now;
             }
