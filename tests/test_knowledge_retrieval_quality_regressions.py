@@ -723,7 +723,7 @@ def test_numeric_condition_and_claim_relation_guards():
     assert "fact.NumericValue" in semantics
     assert "matchingFacts.Any(x => x.IsConflicted || !x.NumericValue.HasValue)" in semantics
     assert "UncertainCondition" in semantics
-    assert "EvaluateConditionAtom(conditionEvidence, term) == true" in semantics
+    assert "EvaluateConditionAtom(query, term)" in semantics
     validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
     assert "SameNumericClaim(candidate, clause, number)" in validator
     assert "NumericRelation(source, candidate) == relation" in validator
