@@ -467,6 +467,27 @@ namespace Bot.Knowledge
                 var lastObservedAt = current.LastObservedAt == DateTime.MinValue
                     ? current.UpdatedAt : current.LastObservedAt;
                 var memoryExpired = lastObservedAt < now.AddMinutes(-45);
+                var requestedProductIds = (query.Entities ?? new List<string>())
+                    .Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                    .Select(x => x.Substring("product:".Length))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var sameSingleProductScope = priorProductIds.Count == 1 && requestedProductIds.Count == 1
+                    && string.Equals(priorProductIds[0], requestedProductIds[0], StringComparison.OrdinalIgnoreCase);
+                if (!memoryExpired && !query.ProductEvidenceConflict
+                    && requestedProductIds.Count > 0 && !sameSingleProductScope)
+                {
+                    // Unlabelled product facts from the previous context cannot be
+                    // reassigned to a newly selected product on a later turn.
+                    foreach (var fact in current.FactStates.Where(x => x != null
+                        && string.IsNullOrWhiteSpace(x.ProductId)
+                        && KnowledgeEngineV2Semantics.IsProductScopedConversationFact(x.Subject, x.Predicate)))
+                    {
+                        fact.Value = null;
+                        fact.NumericValue = null;
+                        fact.TextValue = null;
+                        fact.IsConflicted = true;
+                    }
+                }
                 if (!query.ContextDependent || memoryExpired)
                 {
                     // A standalone/new turn starts a new semantic context, including
