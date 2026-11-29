@@ -288,7 +288,7 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
     assert "FactStates = facts" in get
     assert "ObservedAt >= now.AddMinutes(-45)" in get
     assert "ExtractConversationFacts(" in update and "query.Original, query, current, eventTime" in update
-    assert "FactStateKey(existing)" in update
+    assert "FactStateKey(x)" in update
     assert "current.LastObservedAt" in update
     assert "fact.ObservedAt < existing.ObservedAt" in update
     assert "fact.ObservedAt > existing.ObservedAt" in update
@@ -356,7 +356,7 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert '"on:" + ids[0] + ":" + atom' in compiler
     assert "NormalizeNaturalConditionAtom(clean)" in compiler
     assert "string.Join(pendingOperator" not in compiler
-    assert "internal static bool IsUnsafeNaturalCondition" in semantics
+    assert "private static bool IsUnsafeNaturalCondition" in semantics
     assert "TryEvaluateNumericCondition" in semantics
     assert "syn:付款成功/已付款/已支付" in semantics
     assert "syn:已开通/已激活/已启用" in semantics
