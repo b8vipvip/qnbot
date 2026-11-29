@@ -1016,6 +1016,7 @@ namespace Bot.Knowledge
                             Subject = "地区",
                             Predicate = "region",
                             Value = true,
+                            TextValue = region.Groups["value"].Value,
                             Evidence = regionEvidence,
                             ObservedAt = observedAt
                         });
@@ -1046,6 +1047,7 @@ namespace Bot.Knowledge
                                     Subject = "自述:" + genericTerm,
                                     Predicate = "identity",
                                     Value = !genericFact.Groups["negative"].Success,
+                                    TextValue = genericTerm,
                                     Evidence = clause,
                                     ObservedAt = observedAt
                                 });
@@ -1124,6 +1126,7 @@ namespace Bot.Knowledge
                         Subject = subject,
                         Predicate = predicate,
                         Value = contradictory ? (bool?)null : value,
+                        TextValue = ExtractConversationFactTextValue(clause, subject, predicate),
                         Evidence = clause,
                         ObservedAt = observedAt,
                         IsConflicted = contradictory
@@ -1139,7 +1142,9 @@ namespace Bot.Knowledge
                     var latest = group.OrderByDescending(x => x.ObservedAt).First();
                     var numericValues = group.Where(x => x.NumericValue.HasValue)
                         .Select(x => x.NumericValue.Value).Distinct().ToList();
-                    if (values.Count > 1 || numericValues.Count > 1 || group.Any(x => x.IsConflicted))
+                    var textValues = group.Where(x => !string.IsNullOrWhiteSpace(x.TextValue))
+                        .Select(x => Compact(x.TextValue)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    if (values.Count > 1 || numericValues.Count > 1 || textValues.Count > 1 || group.Any(x => x.IsConflicted))
                         return new KnowledgeV2ConversationFact
                         {
                             ProductId = latest.ProductId,
@@ -1147,6 +1152,7 @@ namespace Bot.Knowledge
                             Subject = latest.Subject,
                             Predicate = latest.Predicate,
                             Value = null,
+                            TextValue = null,
                             Evidence = string.Join("；", group.Select(x => x.Evidence).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct()),
                             ObservedAt = latest.ObservedAt,
                             IsConflicted = true
@@ -1155,6 +1161,24 @@ namespace Bot.Knowledge
                 })
                 .Take(20)
                 .ToList();
+        }
+
+        private static string ExtractConversationFactTextValue(string clause, string subject, string predicate)
+        {
+            if (string.Equals(predicate, "region", StringComparison.OrdinalIgnoreCase))
+            {
+                var region = Regex.Match(clause ?? string.Empty,
+                    @"(?:我|本人|用户)?(?:目前|现在)?(?:在|来自)(?<value>中国大陆|中国|美国|加拿大|日本|韩国|英国|澳大利亚|新加坡|香港|澳门|台湾)");
+                return region.Success ? region.Groups["value"].Value : string.Empty;
+            }
+            if (string.Equals(predicate, "platform", StringComparison.OrdinalIgnoreCase))
+            {
+                var platform = Regex.Match(clause ?? string.Empty,
+                    @"(?:使用|用的是|系统是|平台是|切换到|改用)(?<value>安卓|Android|iOS|iPhone|Windows|MacOS|macOS|鸿蒙|HarmonyOS|Linux|电视|手机|电脑)",
+                    RegexOptions.IgnoreCase);
+                return platform.Success ? platform.Groups["value"].Value.ToLowerInvariant() : string.Empty;
+            }
+            return string.Empty;
         }
 
         private static string NormalizeConversationFactSubject(string value)
