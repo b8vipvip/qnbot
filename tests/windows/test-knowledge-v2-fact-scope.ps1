@@ -764,7 +764,7 @@ $applyObservedObjectScope.Invoke($null,@($objectScopeQuery,'这个呢','型号:B
 Assert-Equal ($objectReferencesProperty.GetValue($objectScopeQuery,$null).Contains('型号:b')) $true 'OCR object replaces inherited model reference'
 Assert-Equal ($objectScopeQuery.Entities.Contains('型号:a')) $false 'OCR object removes stale model entity'
 $objectScopeConflictQuery = [Activator]::CreateInstance($queryType,$true)
-$objectScopeQuery.Entities = [System.Collections.Generic.List[string]]@('型号:a')
+$objectScopeConflictQuery.Entities = [System.Collections.Generic.List[string]]@('型号:a')
 $objectReferencesProperty.SetValue($objectScopeConflictQuery,[System.Collections.Generic.List[string]]@('型号:a'),$null)
 $applyObservedObjectScope.Invoke($null,@($objectScopeConflictQuery,'型号:A','型号:B')) | Out-Null
 Assert-Equal ($productConflictProperty.GetValue($objectScopeConflictQuery,$null)) $false 'object conflict is separate from product conflict'
