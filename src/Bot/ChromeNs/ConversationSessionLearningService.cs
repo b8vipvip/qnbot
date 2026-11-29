@@ -2711,7 +2711,7 @@ namespace Bot.ChromeNs
                     @"为什么|怎么解决|如何修复|失败|报错|异常|没反应|没到账|多少钱|价格|费用|收费|多久|时效|退款|退货|订单",
                     RegexOptions.IgnoreCase)
                 && Regex.IsMatch(value ?? string.Empty,
-                    @"(?:能不能|能否|可不可以|可以不可以|支不支持|不支持吗|支持吗|兼容吗|不兼容吗|适配吗|能用吗|不能用吗|可用吗|能用|支持|兼容|适配|可用)(?:.{0,8})(?:吗|呢|么|？|\?|$)",
+                    @"(?:是否|是不是|有没有|能不能|能否|可否|可不可以|可以不可以|支不支持|不支持吗|支持吗|兼容吗|不兼容吗|适配吗|能用吗|不能用吗|可用吗|可以使用吗|可以用吗|能用|可以使用|可以用|支持|兼容|适配|可用)(?:.{0,8})(?:吗|呢|么|？|\?|$)",
                     RegexOptions.IgnoreCase);
             if (!isCapabilityQuestion(sourceQuestion) || !isCapabilityQuestion(aliasQuestion))
                 return false;
