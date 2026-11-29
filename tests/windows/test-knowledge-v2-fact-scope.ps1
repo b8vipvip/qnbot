@@ -736,4 +736,27 @@ $updateMemory.Invoke($null,@('fact-expired-shop','fact-expired-seller','fact-exp
 $expiredEventMemory = $getMemory.Invoke($null,@('fact-expired-shop','fact-expired-seller','fact-expired-buyer'))
 Assert-Equal ($expiredEventMemory.FactStates.Count) 0 'historical event cannot repopulate live working memory'
 
+
+# Bounded natural-language eligibility conditions compile into explicit V2 atoms.
+$naturalCompiler = $semantics.GetMethod('TryExtractNaturalConditionExpression', $flags)
+$ageExpression = $naturalCompiler.Invoke($null,@('年龄至少18岁'))
+Assert-Equal $ageExpression '年龄>=18岁' 'natural age threshold compiles to numeric expression'
+$combinedExpression = $naturalCompiler.Invoke($null,@('已付款且已开通会员'))
+Assert-Equal $combinedExpression 'syn:付款成功/已付款/已支付/已付/支付成功/付款/支付 && syn:已开通/已激活/已启用/开通成功/激活成功/开通/激活/启用' 'payment and activation conjunction compiles'
+$unsafeExpression = $naturalCompiler.Invoke($null,@('如果付款成功就会开通'))
+Assert-Equal $unsafeExpression $null 'causal hypothetical is not compiled'
+$paidAndOpened = $parse.Invoke($null,@('我已付款，会员已开通',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('已付款且已开通会员',$paidAndOpened,$true))) $true 'natural conjunction matches explicit facts'
+$unpaidAndClosed = $parse.Invoke($null,@('我未付款，会员未开通',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('已付款且已开通会员',$unpaidAndClosed,$true))) $false 'natural conjunction rejects opposite states'
+$notMember = $parse.Invoke($null,@('我不是会员',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('非会员',$notMember,$true))) $true 'natural negative membership condition'
+$member = $parse.Invoke($null,@('我是会员',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('非会员',$member,$true))) $false 'natural negative membership rejects member'
+$paidProduct = $parse.Invoke($null,@('商品ID:12345678 已付款',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('商品ID:12345678已付款',$paidProduct,$true))) $true 'natural condition preserves explicit product ownership'
+Assert-Equal ($scopeTerm.Invoke($null,@('商品ID:87654321已付款',$paidProduct,$true))) $false 'natural condition cannot cross product ownership'
+Assert-Equal ($scopeTerm.Invoke($null,@('如果付款成功就会开通',$paidAndOpened,$true))) $false 'unsupported causal requirement fails closed'
+Assert-Equal ($scopeTerm.Invoke($null,@('如果付款成功就会开通',$paidAndOpened,$false))) $true 'unsupported exclusion fails closed'
+
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'
