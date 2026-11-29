@@ -388,6 +388,9 @@ def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
     assert "query.CurrentConditionEvidence = string.Empty" in index
     assert "conflictedCurrentKeys" in index
     assert "query.CurrentConditionEvidence = newFacts.Any(" in index
+    assert "ScopeConversationFactsToQueryContext" in index
+    assert "ScopeConversationFactsToQueryContext" in semantics
+    assert "IsProductScopedConversationFact(subject, predicate)" in semantics
     assert "BuildCurrentConditionEvidence(buyerAuthoredMessage)" in index
     assert "existing.NumericValue.HasValue != fact.NumericValue.HasValue" in index
 
