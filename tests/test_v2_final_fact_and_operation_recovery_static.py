@@ -280,8 +280,12 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
                    index.index("private static void SweepExpiredWorkingMemoryIfDue")]
     assert "FactStates = facts" in get
     assert "ObservedAt >= now.AddMinutes(-45)" in get
-    assert "ExtractConversationFacts(" in update and "query.Original, query, current, now" in update
+    assert "ExtractConversationFacts(" in update and "query.Original, query, current, eventTime" in update
     assert "FactStateKey(existing)" in update
+    assert "current.LastObservedAt" in update
+    assert "fact.ObservedAt < existing.ObservedAt" in update
+    assert "fact.ObservedAt > existing.ObservedAt" in update
+    assert "existing.IsConflicted || fact.IsConflicted" in update
     assert "Take(32)" in update
     assert "!query.IsOrdinalProductReference" in update
     ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
@@ -289,3 +293,46 @@ def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired(
     assert "cross-turn natural numeric condition evaluated" in ps
     assert "ambiguous multi-product pronoun fails closed" in ps
     assert "ordinal follow-up preserves original multi-product order" in ps
+
+
+def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    memory = models[models.index("internal sealed class KnowledgeV2WorkingMemory"):]
+    assert "public DateTime LastObservedAt" in memory
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    assert "ParseWithObservationTime(" in semantics
+    assert "memory.LastObservedAt > observationTime" in semantics
+    assert "query.ObservedAt = observationTime" in semantics
+    assert "query.ObservedAt >= DateTime.Now.AddMinutes(-45)" in semantics
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "ResolveBuyerMessageObservedAt(seller, buyer, shop.ShopKey, message)" in public
+    assert "GetRecentTurns(" in public
+    assert "PreciseTimeTicks" in public and "turn.Timestamp" in public
+    assert "ParseWithObservationTime(message, memory, observedAt)" in public
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    assert "LastObservedAt = memory.LastObservedAt" in index
+    assert "eventTime < current.LastObservedAt" in index
+    assert "Two different assertions with indistinguishable source times" in index
+    assert "existing.NumericValue.HasValue != fact.NumericValue.HasValue" in index
+
+
+def test_auto_synonym_discovery_uses_verified_human_pairs_without_model_hint_gate():
+    learning = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    helper = learning[learning.index("private static List<Tuple<string, string>> FindVerifiedBuyerQuestionAliases"):
+                      learning.index("private static bool ApplyAiGeneratedKnowledgeContent")]
+    assert "GetTurnMessageIds(buyerTurn)" in helper
+    assert "GetTurnMessageIds(humanTurn)" in helper
+    assert "TryCreateVerifiedNewKnowledgeCandidate(" in helper
+    assert "AnswerFactsCompatible(sourceAnswer, verifiedPair.Answer)" in helper
+    assert "sourceParsed.Intent, aliasParsed.Intent" in helper
+    assert "sourceParsed.Predicate, aliasParsed.Predicate" in helper
+    assert "sourceProducts.SetEquals(aliasProducts)" in helper
+    assert "TextSimilarity(sourceQuestion, aliasQuestion) < 0.45" not in helper
+    apply = learning[learning.index("private static bool ApplyAiGeneratedKnowledgeContent"):
+                     learning.index("private static HashSet<string> ExtractKnowledgeNumericFacts")]
+    assert ".Where(x => proposedAliasHints.Count > 0" not in apply
+    assert "verifiedAlias.Evidence" in apply
+    assert "evidenceCandidate.AliasEvidenceRefs = aliasEvidenceRefs" in apply
+    repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert "IEnumerable<string> aliasEvidenceRefs" in repo
+    assert "alias-evidence:" in repo and "normalizedAliasEvidenceRefs" in repo
