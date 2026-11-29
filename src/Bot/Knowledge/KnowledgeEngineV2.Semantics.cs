@@ -1145,7 +1145,7 @@ namespace Bot.Knowledge
             return string.Join("；", CurrentConditionClauses(message));
         }
 
-        private static bool IsProductScopedConversationFact(string subject, string predicate)
+        internal static bool IsProductScopedConversationFact(string subject, string predicate)
         {
             var normalized = Compact(NormalizeConversationFactSubject(subject));
             return Regex.IsMatch(normalized,
