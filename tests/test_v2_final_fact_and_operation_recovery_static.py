@@ -251,6 +251,9 @@ def test_generated_causal_and_status_conclusions_need_direct_scoped_evidence():
     assert "会员开通" in val
     assert "(?=$|[，,。；;！？!?\\s])" in val
     assert "InferenceConnector" in val
+    assert "InferenceConnector.Matches(source)" in val
+    assert "NormalizeInferenceFragment" in val
+    assert "原因在于|原因是|是因为|是由于" in val
     assert "ExtractConclusionClauses" in val
     assert 'Regex.Split(candidate, @"(?:并且|而且|以及|同时|且)")' in val
     assert "HasDirectConclusionEvidence" in val
