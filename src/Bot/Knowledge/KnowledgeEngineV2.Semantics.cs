@@ -25,7 +25,7 @@ namespace Bot.Knowledge
             @"^(?:我|本人|用户|买家)?(?:目前|现在|当前|一直)?(?:(?<negative>不是|并非|没有|不|没|未)(?:是|有|属于|为|使用|在)?|(?:就是|属于|是|有|为|算是|使用|用的是|在))(?<term>[\p{L}\p{N}]{2,24})$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex NamedObjectReference = new Regex(
-            @"(?<key>对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务)\s*[:：=]\s*(?<value>[^:\s：=，,。；;！？!?]{1,48})",
+            @"(?<key>对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务)\s*[:：=]\s*(?<value>[^:\s：=，,。；;！？!?]{1,48}?)(?=\s|[，,。；;！？!?]|(?:对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务)\s*[:：=]|价格|售价|金额|费用|收费|不支持|支持|兼容|不兼容|适配|数量|库存|发货|退款|到账|有效期|$)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public static KnowledgeV2Query Parse(string message, KnowledgeV2WorkingMemory memory)
