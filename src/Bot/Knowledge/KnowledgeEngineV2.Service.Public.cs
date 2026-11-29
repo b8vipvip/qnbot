@@ -216,7 +216,7 @@ namespace Bot.Knowledge
             var shop = ResolveShopRequired(seller);
             var memory = GetWorkingMemory(shop.ShopKey, seller, buyer);
             var observedAt = ResolveBuyerMessageObservedAt(seller, buyer, shop.ShopKey, message);
-            var query = KnowledgeEngineV2Semantics.Parse(message, memory, observedAt);
+            var query = KnowledgeEngineV2Semantics.ParseWithObservationTime(message, memory, observedAt);
             if (commerce != null && commerce.HasStructuredOrder)
                 query.VerifiedCommerceScope = CommerceContextService.BuildPolicyScopeToken(commerce);
             // Persist only buyer-authored query semantics. OCR/menu labels must never
