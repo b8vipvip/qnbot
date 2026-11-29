@@ -690,10 +690,37 @@ def test_context_and_conditional_advice_share_production_applicability_and_numer
 
 def test_cross_scope_governance_indexes_only_overlapping_products():
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
-    assert "var productIndex = new Dictionary<string, List<int>>" in public
-    assert "overlapping.UnionWith(productIndex[product]" in public
+    assert "var productIndex = new Dictionary<string, Dictionary<Tuple<string, int>, List<int>>>" in public
+    assert "products[i].Select(product => productIndex[product])" in public
     assert "ProductScopesOverlap(left, right)" in public
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     assert "private sealed class ScopeExpressionParser" in semantics
     assert "inner.HasValue ? (bool?)!inner.Value : null" in semantics
     assert "return requireAffirmative ? value == true : value != false" in semantics
+
+
+def test_dense_governance_budget_is_explicit_and_cannot_resolve_partial_review():
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "var exactBudget = 12000" in public
+    assert "var scopedBudget = 100000" in public
+    assert "ReviewIncomplete = true" in public
+    assert "if (conflicting.Contains(left[0])) continue;" in public
+    assert "bucket.Value.BinarySearch(i + 1)" in public
+    assert "conflict != null && conflict.RequiresScopeReview" in public
+    model = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    assert "ReviewIncomplete" in model and "检测预算已达上限" in model
+    web = read("services/api-control-plane/static/bot-web-v2-operations.js")
+    assert "x.ReviewIncomplete?" in web and "x.RequiresScopeReview?[]:" in web
+
+
+def test_numeric_condition_and_claim_relation_guards():
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    assert "TryEvaluateNumericCondition" in semantics
+    assert "observed.Count != 1" in semantics
+    assert "UncertainCondition" in semantics
+    assert "ExplicitConditionEvidence(query.Original, term) == true" in semantics
+    validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
+    assert "SameNumericClaim(candidate, clause, number)" in validator
+    assert "NumericRelation(source, candidate) == relation" in validator
+    assert '"range-to:"' in validator
+    assert "NormalizeNumericClaim" in validator
