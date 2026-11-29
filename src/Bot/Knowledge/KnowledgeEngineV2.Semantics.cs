@@ -39,9 +39,10 @@ namespace Bot.Knowledge
             message = (message ?? string.Empty).Trim();
             var observationTime = observedAt ?? DateTime.Now;
             // A delayed event must not borrow newer conversation state. It is
-            // still parsed as a standalone message, but cannot regress working memory.
-            if (memory != null && memory.LastObservedAt > observationTime)
-                memory = null;
+            // still parsed as a standalone message, but cannot regress working memory
+            // or contribute its stale text as current condition evidence.
+            var staleObservation = memory != null && memory.LastObservedAt > observationTime;
+            if (staleObservation) memory = null;
             var query = new KnowledgeV2Query
             {
                 Original = message,
@@ -51,7 +52,8 @@ namespace Bot.Knowledge
                 Entities = ExtractEntities(message),
                 ObjectReferences = ExtractNamedObjectReferences(message),
                 ContextDependent = IsContextDependent(message),
-                WorkingMemoryReason = string.Empty
+                WorkingMemoryReason = string.Empty,
+                CurrentConditionEvidence = staleObservation ? string.Empty : message
             };
             query.Subject = ResolveSubject(message, query.Entities);
             query.ObservedAt = observationTime;
@@ -202,7 +204,8 @@ namespace Bot.Knowledge
                 .ToList();
             // Hydrate scoped, non-conflicted facts only after ordinal pronouns have
             // been resolved and the final product scope is known.
-            var currentFacts = query.ObservedAt >= DateTime.Now.AddMinutes(-45)
+            var currentFacts = !staleObservation
+                && query.ObservedAt >= DateTime.Now.AddMinutes(-45)
                 && query.ObservedAt <= DateTime.Now.AddMinutes(2)
                 ? ExtractConversationFacts(message, query, memory, query.ObservedAt)
                 : new List<KnowledgeV2ConversationFact>();
@@ -1478,7 +1481,7 @@ namespace Bot.Knowledge
         private static string CombinedConditionEvidence(KnowledgeV2Query query)
         {
             if (query == null) return string.Empty;
-            return (query.Original ?? string.Empty) + "；" + (query.ConditionEvidence ?? string.Empty);
+            return (query.CurrentConditionEvidence ?? string.Empty) + "；" + (query.ConditionEvidence ?? string.Empty);
         }
 
         private static bool ScopeTermMatches(string term, KnowledgeV2Query query, bool requireAffirmative = false)
@@ -1541,7 +1544,7 @@ namespace Bot.Knowledge
                 var expected = split >= 0 ? Compact(term.Substring(split + 1)) : string.Empty;
                 return expected.Length > 0 && (query.Entities ?? new List<string>())
                     .Select(Compact)
-                    .Any(x => x == expected && (!requireAffirmative || HasAffirmativeTerm(query.Original, term.Substring(split + 1))));
+                    .Any(x => x == expected && (!requireAffirmative || HasAffirmativeTerm(query.CurrentConditionEvidence, term.Substring(split + 1))));
             }
             if (lower.StartsWith("product:") || lower.StartsWith("product="))
             {
@@ -1573,7 +1576,7 @@ namespace Bot.Knowledge
                 + " " + (query.Predicate ?? string.Empty)
                 + " " + string.Join(" ", query.Entities ?? new List<string>()));
             if (evidence.Contains(compact)) return true;
-            return compact.Length >= 4 && TextSimilarity(term, query.Original) >= 0.86;
+            return compact.Length >= 4 && TextSimilarity(term, query.CurrentConditionEvidence) >= 0.86;
         }
 
         internal static bool HasAffirmativeTerm(string text, string term)
