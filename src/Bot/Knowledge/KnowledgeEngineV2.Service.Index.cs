@@ -473,21 +473,8 @@ namespace Bot.Knowledge
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 var sameSingleProductScope = priorProductIds.Count == 1 && requestedProductIds.Count == 1
                     && string.Equals(priorProductIds[0], requestedProductIds[0], StringComparison.OrdinalIgnoreCase);
-                if (!memoryExpired && !query.ProductEvidenceConflict
-                    && requestedProductIds.Count > 0 && !sameSingleProductScope)
-                {
-                    // Unlabelled product facts from the previous context cannot be
-                    // reassigned to a newly selected product on a later turn.
-                    foreach (var fact in current.FactStates.Where(x => x != null
-                        && string.IsNullOrWhiteSpace(x.ProductId)
-                        && KnowledgeEngineV2Semantics.IsProductScopedConversationFact(x.Subject, x.Predicate)))
-                    {
-                        fact.Value = null;
-                        fact.NumericValue = null;
-                        fact.TextValue = null;
-                        fact.IsConflicted = true;
-                    }
-                }
+                QuarantineUnscopedProductFactsForScopeChange(
+                    current, memoryExpired, query.ProductEvidenceConflict, priorProductIds, requestedProductIds);
                 if (!query.ContextDependent || memoryExpired)
                 {
                     // A standalone/new turn starts a new semantic context, including
@@ -630,6 +617,35 @@ namespace Bot.Knowledge
                         + x.Evidence));
             }
             SweepExpiredWorkingMemoryIfDue();
+        }
+
+        internal static void QuarantineUnscopedProductFactsForScopeChange(
+            KnowledgeV2WorkingMemory memory,
+            bool memoryExpired,
+            bool productEvidenceConflict,
+            IList<string> priorProductIds,
+            IList<string> requestedProductIds)
+        {
+            if (memory == null || memoryExpired || productEvidenceConflict) return;
+            var prior = (priorProductIds ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var requested = (requestedProductIds ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var sameSingleProductScope = prior.Count == 1 && requested.Count == 1
+                && string.Equals(prior[0], requested[0], StringComparison.OrdinalIgnoreCase);
+            if (requested.Count == 0 || sameSingleProductScope) return;
+
+            foreach (var fact in (memory.FactStates ?? new List<KnowledgeV2ConversationFact>())
+                .Where(x => x != null && string.IsNullOrWhiteSpace(x.ProductId)
+                    && KnowledgeEngineV2Semantics.IsProductScopedConversationFact(x.Subject, x.Predicate)))
+            {
+                fact.Value = null;
+                fact.NumericValue = null;
+                fact.TextValue = null;
+                fact.IsConflicted = true;
+            }
         }
 
         private static void SweepExpiredWorkingMemoryIfDue()
