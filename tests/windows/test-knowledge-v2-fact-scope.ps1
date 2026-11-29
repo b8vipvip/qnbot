@@ -777,6 +777,16 @@ $peopleQuery = $parse.Invoke($null,@('我们人数5人',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('人数至少3人',$peopleQuery,$true))) $true 'people-count threshold uses people count, not frequency'
 $combinedExpression = $naturalCompiler.Invoke($null,@('已付款且已开通会员'))
 Assert-Equal $combinedExpression 'syn:付款成功/已付款/已支付/已付/支付成功/付款/支付 && syn:已开通/已激活/已启用/开通成功/激活成功/开通/激活/启用' 'payment and activation conjunction compiles'
+$commaExpression = $naturalCompiler.Invoke($null,@('新用户，购买数量至少3件'))
+Assert-Equal $commaExpression '新用户 && 数量>=3件' 'comma-separated natural conditions compile as conjunction'
+$semicolonExpression = $naturalCompiler.Invoke($null,@('新用户；购买数量至少3件'))
+Assert-Equal $semicolonExpression '新用户 && 数量>=3件' 'semicolon-separated natural conditions compile as conjunction'
+$simultaneousExpression = $naturalCompiler.Invoke($null,@('新用户，同时购买数量至少3件'))
+Assert-Equal $simultaneousExpression '新用户 && 数量>=3件' 'simultaneous natural conditions compile as conjunction'
+$commaBuyer = $parse.Invoke($null,@('我是新用户，购买了3件商品',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('新用户，购买数量至少3件',$commaBuyer,$true))) $true 'comma condition requires and matches both buyer facts'
+$commaBuyerMismatch = $parse.Invoke($null,@('我是老用户，购买了2件商品',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('新用户，购买数量至少3件',$commaBuyerMismatch,$true))) $false 'comma condition rejects if either conjunct is false'
 $unsafeExpression = $naturalCompiler.Invoke($null,@('如果付款成功就会开通'))
 Assert-Equal $unsafeExpression $null 'causal hypothetical is not compiled'
 $paidAndOpened = $parse.Invoke($null,@('我已付款，会员已开通',$null))
