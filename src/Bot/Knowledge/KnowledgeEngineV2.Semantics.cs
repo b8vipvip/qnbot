@@ -15,6 +15,12 @@ namespace Bot.Knowledge
         private static readonly Regex ContextCue = new Regex(
             @"^(这个|那个|这款|那款|这种|那种|它|这样|那样|上面|前面|刚才|然后呢|那呢|这个呢|那个呢)|^(可以吗|行吗|对吗|是不是|怎么弄|怎么办)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex ConversationFactSubject = new Regex(
+            @"会员账号|支付方式|付款方式|会员卡|优惠券|订单|会员|账号|账户|设备|商品|电视机?|手机|电脑|平板|应用|软件|套餐|库存|物流|网络|权益|资格|余额|积分|年龄|数量|件数|等级|系统|版本|地区|国家|平台|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|发货|付款|支付|退款|登录|绑定|激活",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex SensitiveConversationFact = new Regex(
+            @"(?<!\d)1[3-9]\d{9}(?!\d)|(?<!\d)\d{17}[0-9Xx](?!\d)|(?<!\d)\d{16,19}(?!\d)|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public static KnowledgeV2Query Parse(string message, KnowledgeV2WorkingMemory memory)
         {
@@ -627,6 +633,145 @@ namespace Bot.Knowledge
             }
         }
 
+        internal static List<KnowledgeV2ConversationFact> ExtractConversationFacts(
+            string text, KnowledgeV2Query query, KnowledgeV2WorkingMemory memory, DateTime observedAt)
+        {
+            var extracted = new List<KnowledgeV2ConversationFact>();
+            if (string.IsNullOrWhiteSpace(text) || query == null || query.ProductEvidenceConflict
+                || HighRisk.IsMatch(text) || SensitiveConversationFact.IsMatch(
+                    Regex.Replace(text, @"(?i)(?:商品|产品)\s*(?:ID|编号|编码)\s*[:：=#]?\s*\d{8,20}", string.Empty)))
+                return extracted;
+
+            var memoryProducts = (memory == null ? new List<string>() : memory.Entities ?? new List<string>())
+                .Where(IsProductEntity).Select(x => x.Substring("product:".Length))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var raw in CurrentConditionClauses(text).Take(20))
+            {
+                var clause = (raw ?? string.Empty).Trim();
+                if (clause.Length < 2 || clause.Length > 300 || HighRisk.IsMatch(clause)) continue;
+                var productIds = ExtractProductIds(clause);
+                if (productIds.Count > 1 && !HasCollectiveConversationFactScope(clause)) continue;
+
+                var subjectMatches = ConversationFactSubject.Matches(clause).Cast<Match>()
+                    .OrderBy(x => x.Index).ThenByDescending(x => x.Length).ToList();
+                string subject = subjectMatches.Count > 0
+                    ? NormalizeConversationFactSubject(subjectMatches[0].Value)
+                    : string.Empty;
+                if (subjectMatches.Count > 1
+                    && Regex.IsMatch(clause, @"(?:和|与|以及|及|、).{0,12}(?:会员|账号|账户|订单|设备|商品|电视|手机|电脑|套餐|权益|资格)"))
+                    continue;
+                if (subject.Length == 0 && query.ContextDependent
+                    && !string.IsNullOrWhiteSpace(memory == null ? null : memory.Subject)
+                    && !(memory.Subject ?? string.Empty).Contains("/"))
+                    subject = NormalizeConversationFactSubject(memory.Subject);
+                if (subject.Length == 0 || subject.Length > 48) continue;
+
+                var evidenceText = Regex.IsMatch(clause, Regex.Escape(subject), RegexOptions.IgnoreCase)
+                    ? clause : subject + clause;
+                var predicate = InferConversationFactPredicate(evidenceText, subject);
+                bool contradictory;
+                var value = ReadConditionEvidence(evidenceText, subject, out contradictory);
+                if (predicate == "validity")
+                {
+                    if (Regex.IsMatch(evidenceText, @"过期|失效|已取消|已到期")) value = false;
+                    else if (Regex.IsMatch(evidenceText, @"有效|未过期|正常使用")) value = true;
+                }
+                else if (predicate == "availability")
+                {
+                    if (Regex.IsMatch(evidenceText, @"缺货|售罄|无库存")) value = false;
+                    else if (Regex.IsMatch(evidenceText, @"有货|现货|库存充足")) value = true;
+                }
+                if (!value.HasValue && !contradictory) continue;
+
+                if (productIds.Count == 0 && query.ContextDependent
+                    && !query.ProductEvidenceConflict && memoryProducts.Count == 1)
+                    productIds.Add(memoryProducts[0]);
+                var scopes = productIds.Count == 0
+                    ? new List<string> { string.Empty }
+                    : productIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                foreach (var productId in scopes)
+                {
+                    extracted.Add(new KnowledgeV2ConversationFact
+                    {
+                        ProductId = productId,
+                        Subject = subject,
+                        Predicate = predicate,
+                        Value = contradictory ? (bool?)null : value,
+                        Evidence = clause,
+                        ObservedAt = observedAt,
+                        IsConflicted = contradictory
+                    });
+                }
+            }
+
+            return extracted.GroupBy(FactStateKey, StringComparer.OrdinalIgnoreCase)
+                .Select(group =>
+                {
+                    var values = group.Where(x => x.Value.HasValue).Select(x => x.Value.Value)
+                        .Distinct().ToList();
+                    var latest = group.OrderByDescending(x => x.ObservedAt).First();
+                    if (values.Count > 1 || group.Any(x => x.IsConflicted))
+                        return new KnowledgeV2ConversationFact
+                        {
+                            ProductId = latest.ProductId,
+                            Subject = latest.Subject,
+                            Predicate = latest.Predicate,
+                            Value = null,
+                            Evidence = string.Join("；", group.Select(x => x.Evidence).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct()),
+                            ObservedAt = latest.ObservedAt,
+                            IsConflicted = true
+                        };
+                    return latest;
+                })
+                .Take(20)
+                .ToList();
+        }
+
+        private static string NormalizeConversationFactSubject(string value)
+        {
+            var subject = Regex.Replace(value ?? string.Empty, @"\\s+", string.Empty).Trim();
+            if (subject.Equals("会员账号", StringComparison.OrdinalIgnoreCase)) return "账号";
+            if (subject.Equals("电视机", StringComparison.OrdinalIgnoreCase)) return "电视";
+            if (Regex.IsMatch(subject, @"^(?:安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS)$", RegexOptions.IgnoreCase))
+                return "平台";
+            return subject;
+        }
+
+        private static string InferConversationFactPredicate(string text, string subject)
+        {
+            var value = text ?? string.Empty;
+            if (Regex.IsMatch(value, @"退款|退货|退款成功")) return "refund";
+            if (Regex.IsMatch(value, @"付款|支付|已付|未付")) return "payment";
+            if (Regex.IsMatch(value, @"兼容|不兼容|支持|不支持|适配|不适配")) return "compatibility";
+            if (Regex.IsMatch(value, @"开通|激活|启用")) return "activation";
+            if (Regex.IsMatch(value, @"绑定|解绑")) return "binding";
+            if (Regex.IsMatch(value, @"登录|登出")) return "login";
+            if (Regex.IsMatch(value, @"购买|买了|下单|订购|持有")) return "ownership";
+            if (Regex.IsMatch(value, @"过期|失效|到期|有效")) return "validity";
+            if (Regex.IsMatch(value, @"缺货|售罄|有货|现货|库存")) return "availability";
+            if (Regex.IsMatch(value, @"发货|配送|物流|快递")) return "fulfillment";
+            if (Regex.IsMatch(value, @"安装|卸载")) return "installation";
+            if (Regex.IsMatch(value, @"使用|运行|能用|不能用")) return "usage";
+            if (Regex.IsMatch(value, @"年龄|岁")) return "age";
+            if (Regex.IsMatch(value, @"数量|件数|\\d+\\s*(?:件|个|台|张|份|套)")) return "quantity";
+            if (Regex.IsMatch(value, @"余额|金额|积分")) return "amount";
+            if (Regex.IsMatch(value, @"版本|系统|平台|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux")) return "platform";
+            if (Regex.IsMatch(value, @"地区|国家|省份|城市|在.{1,8}(?:美国|中国|日本|加拿大|英国)")) return "region";
+            return string.IsNullOrWhiteSpace(subject) ? "statement" : "state";
+        }
+
+        private static bool HasCollectiveConversationFactScope(string clause)
+        {
+            return Regex.IsMatch(clause ?? string.Empty,
+                @"(?:都|均|全部|各自|每(?:款|件|个)).{0,16}(?:支持|不支持|兼容|不兼容|开通|激活|绑定|付款|支付|退款|发货|已|未)");
+        }
+
+        internal static string FactStateKey(KnowledgeV2ConversationFact fact)
+        {
+            if (fact == null) return string.Empty;
+            return (fact.ProductId ?? string.Empty) + "|" + Compact(fact.Subject) + "|" + Compact(fact.Predicate);
+        }
+
         internal static bool? ExplicitConditionEvidence(string text, string term)
         {
             bool contradictory;
@@ -655,7 +800,7 @@ namespace Bot.Knowledge
                     if (Regex.IsMatch(prefix, @"(?:朋友|同事|家人|别人|其他人|其他用户|对方)(?:的|有|是|已|没有|不是|开通|购买|使用){0,5}$"))
                         continue;
                     if (Regex.IsMatch(prefix, @"(?:并非|不是|没有|尚未|未曾|不含|不具备|不支持|不使用|不需要|未|无|非|没|不)(?:有|开通|安装|购买|启用|绑定|激活|满足|拥有)?$")
-                        || Regex.IsMatch(suffix, @"^(?:还|尚|仍|现在|目前)?(?:没有|尚未|未开通|未购买|未安装|未启用|未绑定|未激活|未完成|不具备|不存在|已取消|已失效|已过期)"))
+                        || Regex.IsMatch(suffix, @"^(?:还|尚|仍|现在|目前)?(?:没有|尚未|未开通|未购买|未安装|未启用|未绑定|未激活|未完成|不具备|不存在|已取消|已失效|已过期|不支持|不兼容|不适用|不可以|不能|无法|不可用|不允许|不提供|缺货|售罄)"))
                     {
                         // Double negation and negated reports are ambiguous.
                         if (Regex.IsMatch(prefix, @"(?:不是没有|并非没有|不是不|并非不|不能说|不代表|不确定)")) continue;
