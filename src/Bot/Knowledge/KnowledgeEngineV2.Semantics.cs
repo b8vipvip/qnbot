@@ -146,7 +146,7 @@ namespace Bot.Knowledge
                     {
                         var explicitlyTargetsObject = HasExplicitOrdinalTarget(query.Normalized,
                             @"型号|规格|颜色|尺寸|版本|款式|配置|套餐|部件|对象");
-                        var productScopeAmbiguous = (memory.Entities ?? new List<string>())
+                        var productScopeAmbiguous = (query.Entities ?? new List<string>())
                             .Where(IsProductEntity).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
                         var objectIndex = ResolveOrdinalProductIndex(query.Normalized,
                             ambiguousObjectGroups[0].Count());
