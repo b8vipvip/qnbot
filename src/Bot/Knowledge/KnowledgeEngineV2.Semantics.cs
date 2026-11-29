@@ -1090,7 +1090,7 @@ namespace Bot.Knowledge
                 // Suffix negation and uncertainty are also evidence of absence,
                 // not proof of a positive condition. Restrict to the same clause.
                 var suffix = source.Substring(occurrence.Index + occurrence.Length);
-                if (Regex.IsMatch(suffix, @"^(?:还|尚|仍|现在|目前)?(?:没有|尚未|未开通|未购买|未安装|未启用|未绑定|未激活|未完成|未满足|不具备|不存在|已取消|已失效|已过期)", RegexOptions.IgnoreCase))
+                if (Regex.IsMatch(suffix, @"^(?:还|尚|仍|现在|目前)?(?:没有|尚未|未开通|未购买|未安装|未启用|未绑定|未激活|未完成|未满足|未付款|未支付|未发货|未登录|未授权|未使用|不具备|不存在|已取消|已失效|已过期|不支持|不兼容|不适用|不可用)", RegexOptions.IgnoreCase))
                     return false;
                 if (Regex.IsMatch(prefix, @"(?:是否|有没有|能否|假如|假设|如果|不确定|不知道|想确认)(?:[\u4e00-\u9fffA-Za-z0-9]{0,3})$", RegexOptions.IgnoreCase))
                     return false;
