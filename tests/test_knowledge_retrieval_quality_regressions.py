@@ -725,6 +725,7 @@ def test_numeric_condition_and_claim_relation_guards():
     assert "TryEvaluateNumericFactCondition" in semantics
     assert "subjectFacts.Count > 0" in semantics
     assert "!IsProductScopedConversationFact(fact.Subject, fact.Predicate)" in semantics
+    assert "requestedProducts.Count == 0" in semantics
     assert "originalAtom" in semantics
     assert "fact.NumericValue" in semantics
     assert "matchingFacts.Any(x => x.IsConflicted || !x.NumericValue.HasValue)" in semantics
