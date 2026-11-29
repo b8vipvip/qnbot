@@ -211,6 +211,7 @@ namespace Bot.Knowledge
         internal string VerifiedCommerceScope { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
         internal bool ObjectEvidenceConflict { get; set; }
+        internal bool ObjectReferenceOverflow { get; set; }
         internal bool RecallBudgetAmbiguous { get; set; }
         internal bool IsOrdinalProductReference { get; set; }
         internal bool IsOrdinalObjectReference { get; set; }
@@ -355,6 +356,7 @@ namespace Bot.Knowledge
         public DateTime LastObservedAt { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
         internal bool ObjectEvidenceConflict { get; set; }
+        internal bool ObjectReferenceOverflow { get; set; }
         public List<string> ObjectReferences { get; set; }
         public List<KnowledgeV2ConversationFact> FactStates { get; set; }
 
