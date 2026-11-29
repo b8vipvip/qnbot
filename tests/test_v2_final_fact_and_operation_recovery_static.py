@@ -153,7 +153,7 @@ def test_followups_preserve_product_scope_and_overflow_and_compact_tombstones():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     assert "memory.ProductEvidenceConflict" in semantics
     assert "memory.Entities.Where(IsProductEntity)" in semantics
-    assert ".OrderByDescending(IsProductEntity)" in semantics
+    assert "queryEntities.Where(IsProductEntity)" in semantics
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     assert "current.ProductEvidenceConflict = query.ProductEvidenceConflict" in index
     incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
@@ -366,8 +366,9 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "TryEvaluateNumericCondition" in semantics
     assert "syn:付款成功/已付款/已支付" in semantics
     assert "syn:已开通/已激活/已启用" in semantics
-    scope = semantics[semantics.index("private static bool ScopeTermMatches"):
-                       semantics.index("public static string FactKey")]
+    scope_start = semantics.index("private static bool ScopeTermMatches")
+    scope_end = semantics.index("\\n        private static", scope_start + 50)
+    scope = semantics[scope_start:scope_end]
     assert "TryExtractNaturalConditionExpression(term)" in scope
     assert "naturalValue == true" in scope
     assert "IsUnsafeNaturalCondition(term)" in scope
@@ -375,7 +376,7 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "repeatedObjectKind && !HasCollectiveConversationFactScope(term)" in scope
     assert "return !requireAffirmative" in scope
     atom = semantics[semantics.index("private static bool? EvaluateConditionAtom"):
-                     semantics.index("internal static bool HasAffirmativeTerm")]
+                     semantics.index("private static bool ScopeTermMatches")]
     assert "ids.Contains(product, StringComparer.OrdinalIgnoreCase)" in atom
     assert "HasCollectiveConversationFactScope(clause)" in atom
     ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
