@@ -223,6 +223,45 @@ namespace Bot.Knowledge
             return ResolveInternal(seller, buyer, message, true, string.Empty, string.Empty, false);
         }
 
+        private static void ApplyObservedObjectScope(
+            KnowledgeV2Query query, string buyerAuthoredMessage, string observedEvidenceText)
+        {
+            if (query == null || string.IsNullOrWhiteSpace(observedEvidenceText)) return;
+            var buyerObjects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(buyerAuthoredMessage);
+            var observedObjects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(observedEvidenceText);
+            if (observedObjects.Count == 0) return;
+
+            var observedOverflow = observedObjects.Count > 10;
+            var repeatedKind = observedObjects.GroupBy(x => x.Split(':')[0], StringComparer.OrdinalIgnoreCase)
+                .Any(g => g.Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1);
+            if (buyerObjects.Count > 0)
+            {
+                if (observedOverflow || !new HashSet<string>(buyerObjects, StringComparer.OrdinalIgnoreCase)
+                    .SetEquals(observedObjects))
+                    query.ObjectEvidenceConflict = true;
+                return;
+            }
+
+            // OCR can supersede an inherited object just as an explicit current
+            // product ID supersedes the previous product. Never keep the old
+            // model/specification fact scope after the image identifies another one.
+            var previousObjects = new HashSet<string>(
+                query.ObjectReferences ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            query.ObjectEvidenceConflict = observedOverflow || repeatedKind;
+            query.ObjectReferenceOverflow = observedOverflow;
+            query.IsOrdinalObjectReference = false;
+            query.ResolvedObjectReference = observedObjects.Count == 1 && !query.ObjectEvidenceConflict
+                ? observedObjects[0] : null;
+            query.ObjectReferences = observedObjects.Take(10).ToList();
+            query.Entities = (query.Entities ?? new List<string>())
+                .Where(x => !previousObjects.Contains(x))
+                .Concat(query.ObjectReferences)
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(10)
+                .ToList();
+        }
+
         private static void RestrictQueryContextFactsToCurrentScope(KnowledgeV2Query query)
         {
             if (query == null) return;
@@ -386,6 +425,7 @@ namespace Bot.Knowledge
                     query.Subject = string.IsNullOrWhiteSpace(query.Subject)
                         ? configuredSubject
                         : configuredSubject + "/" + query.Subject;
+                ApplyObservedObjectScope(query, buyerAuthoredMessage, observedEvidenceText ?? evidenceText);
             }
             if (commerce != null && commerce.HasStructuredOrder && !string.IsNullOrWhiteSpace(commerce.ItemId))
             {
