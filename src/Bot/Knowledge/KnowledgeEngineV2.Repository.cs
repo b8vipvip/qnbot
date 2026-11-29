@@ -638,6 +638,7 @@ namespace Bot.Knowledge
             IEnumerable<string> keywords,
             string questionMessageId,
             IEnumerable<string> answerMessageIds,
+            IEnumerable<string> aliasEvidenceRefs,
             double confidence,
             string expectedCorpusFingerprint,
             out string result,
@@ -658,10 +659,18 @@ namespace Bot.Knowledge
                 .Where(x => x.Length > 0)
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
+            var normalizedAliasEvidenceRefs = (aliasEvidenceRefs ?? Enumerable.Empty<string>())
+                .Select(x => (x ?? string.Empty).Trim())
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
             if (seller.Length == 0 || expectedShopKey.Length == 0 || sessionId.Length == 0
                 || questionMessageId.Length == 0 || normalizedAnswerMessageIds.Count == 0
                 || normalizedAnswerMessageIds.Count > 4
                 || normalizedAnswerMessageIds.Contains(questionMessageId, StringComparer.Ordinal)
+                || normalizedAliasEvidenceRefs.Count > 5
+                || normalizedAliasEvidenceRefs.Any(x => !x.StartsWith("alias-evidence:", StringComparison.Ordinal)
+                    || x.Length > 500 || x.Contains("\r") || x.Contains("\n"))
                 || question.Length < 4 || question.Length > 400
                 || answer.Length < 2 || answer.Length > 1200
                 || string.IsNullOrWhiteSpace(expectedCorpusFingerprint)
@@ -892,7 +901,10 @@ namespace Bot.Knowledge
                 {
                     Id = Guid.NewGuid().ToString("N"),
                     KnowledgeId = record.Id,
-                    MessageRecordId = "session-human-evidence:" + questionMessageId + "," + string.Join(",", normalizedAnswerMessageIds),
+                    MessageRecordId = "session-human-evidence:" + questionMessageId + ","
+                        + string.Join(",", normalizedAnswerMessageIds)
+                        + (normalizedAliasEvidenceRefs.Count == 0 ? string.Empty
+                            : ";alias-evidence:" + string.Join("|", normalizedAliasEvidenceRefs)),
                     Action = "apply",
                     PreviousJson = JsonConvert.SerializeObject(tombstone),
                     CurrentJson = JsonConvert.SerializeObject(record),
@@ -932,7 +944,8 @@ namespace Bot.Knowledge
                         + confidence.ToString("0.00") + "; source=" + sourceId
                     : "AI根据完整会话中的真实买家问题与非Bot人工客服回复自动整理并直接发布；confidence="
                         + confidence.ToString("0.00") + "; source=" + sourceId
-                        + "; 已保存可回滚修订历史。",
+                        + "; verifiedAliases=" + normalizedAliasEvidenceRefs.Count
+                        + "; 已保存别名问答证据引用与可回滚修订历史。",
                 "success", out auditError))
             {
                 var auditFailure = (auditError ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
