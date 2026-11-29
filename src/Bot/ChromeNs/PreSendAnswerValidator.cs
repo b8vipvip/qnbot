@@ -59,7 +59,7 @@ namespace Bot.ChromeNs
         };
 
         private static readonly Regex ConcreteNumberRegex = new Regex(
-            @"(?<![\d.,零〇一二两三四五六七八九十百千万])(?:[-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二三四五六七八九]+)?)\s*(?:工作日|个月|小时|分钟|元|块|天|秒|次|台|个|件|年|月|%|折)(?![\dA-Za-z])",
+            @"(?<![\d.,零〇一二两三四五六七八九十百千万])(?:[-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|负?[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二三四五六七八九]+)?)\s*(?:工作日|个月|小时|分钟|元|块|天|秒|次|台|个|件|年|月|%|折)(?![\dA-Za-z])",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public static AnswerValidationResult Validate(
@@ -256,12 +256,13 @@ namespace Bot.ChromeNs
         private static string NormalizeNumericClaim(string value)
         {
             var text = Regex.Replace(value ?? string.Empty, @"[\s,]+", string.Empty).Replace('−', '-');
-            var chinese = Regex.Match(text, @"^(?<number>[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二三四五六七八九]+)?)(?<unit>.+)$");
+            var chinese = Regex.Match(text, @"^(?<sign>负?)(?<number>[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二三四五六七八九]+)?)(?<unit>.+)$");
             if (!chinese.Success) return text;
             var parts = chinese.Groups["number"].Value.Split('点');
             var digits = "零一二三四五六七八九";
             long total = 0, section = 0, digit = 0, previousScale = 10000;
-            bool hasDigit = false;
+            bool hasDigit = false, zeroBeforeDigit = false;
+            long lastUnit = 0;
             foreach (var ch in parts[0])
             {
                 var n = ch == '〇' ? 0 : ch == '两' ? 2 : digits.IndexOf(ch);
@@ -269,6 +270,7 @@ namespace Bot.ChromeNs
                 {
                     // Ambiguous adjacent digits (一二天) are not 12 days.
                     if (hasDigit && digit != 0) return text;
+                    zeroBeforeDigit = hasDigit && digit == 0;
                     digit = n; hasDigit = true; continue;
                 }
                 var scale = ch == '十' ? 10 : ch == '百' ? 100 : ch == '千' ? 1000 : ch == '万' ? 10000 : 0;
@@ -283,13 +285,17 @@ namespace Bot.ChromeNs
                     section += (hasDigit ? digit : 1) * scale;
                     previousScale = scale;
                 }
-                digit = 0; hasDigit = false;
+                lastUnit = scale;
+                digit = 0; hasDigit = false; zeroBeforeDigit = false;
             }
+            // Colloquial 一百二 may mean 120 or 102. Never equate such
+            // wording to a definite amount without an explicit zero or unit.
+            if (hasDigit && digit != 0 && lastUnit >= 100 && !zeroBeforeDigit) return text;
             total += section + digit;
             var normalized = total.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (parts.Length == 2)
                 normalized += "." + string.Concat(parts[1].Select(ch => (ch == '〇' ? 0 : digits.IndexOf(ch)).ToString()));
-            return normalized + chinese.Groups["unit"].Value;
+            return (chinese.Groups["sign"].Value.Length > 0 ? "-" : string.Empty) + normalized + chinese.Groups["unit"].Value;
         }
 
         private static readonly Regex BoundPrefix = new Regex(
