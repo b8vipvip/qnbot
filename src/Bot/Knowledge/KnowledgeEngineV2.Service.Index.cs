@@ -445,7 +445,7 @@ namespace Bot.Knowledge
                     if (!string.IsNullOrWhiteSpace(query.Subject)) current.Subject = query.Subject;
                     if (query.Predicate != "general") current.Predicate = query.Predicate;
                     if (query.Intent != "general") current.Intent = query.Intent;
-                    if (query.Entities != null && query.Entities.Count > 0)
+                    if (!query.IsOrdinalProductReference && query.Entities != null && query.Entities.Count > 0)
                         current.Entities = query.Entities.OrderByDescending(KnowledgeEngineV2Semantics.IsProductEntity).Take(10).ToList();
                 }
 
