@@ -625,6 +625,13 @@ $conflictingFacts = $extractFacts.Invoke($null,@('会员已开通，但会员未
 Assert-Equal ($conflictingFacts.Count) 1 'same-turn fact key coalesced'
 Assert-Equal ($conflictingFacts[0].IsConflicted) $true 'contradictory same-turn facts fail closed'
 Assert-Equal ($conflictingFacts[0].Value) $null 'conflicted fact has no boolean value'
+$singleProductMemory = [Activator]::CreateInstance($memoryType)
+$singleProductMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$standaloneFactQuery = [Activator]::CreateInstance($queryType,$true)
+$standaloneFactQuery.ContextDependent = $false
+$standaloneFactQuery.Entities = [System.Collections.Generic.List[string]]::new()
+$standaloneFacts = $extractFacts.Invoke($null,@('会员已开通',$standaloneFactQuery,$singleProductMemory,[DateTime]::Now))
+Assert-Equal ([string]$factProductIdProperty.GetValue($standaloneFacts[0],$null)) '' 'standalone fact does not inherit previous product scope'
 $ageFacts = $extractFacts.Invoke($null,@('我今年20岁',$factQuery,$null,[DateTime]::Now))
 Assert-Equal ($ageFacts[0].Subject) '年龄' 'natural age condition subject'
 Assert-Equal ($ageFacts[0].NumericValue) ([decimal]20) 'natural age numeric value'
