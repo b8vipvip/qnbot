@@ -237,9 +237,7 @@ namespace Bot.Knowledge
                     (string.IsNullOrWhiteSpace(x.ProductId)
                         || (!query.ProductEvidenceConflict && requestedProductIds.Count > 0
                             && requestedProductIds.Contains(x.ProductId, StringComparer.OrdinalIgnoreCase)))
-                    && (string.IsNullOrWhiteSpace(x.ObjectId)
-                        || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
-                            && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase)))),
+                    && IsConversationFactObjectApplicable(x, requestedObjects, query.ObjectEvidenceConflict)),
                 query, requestedProductIds, memoryProducts)
                 .OrderByDescending(x => x.ObservedAt)
                 .Take(32)
@@ -1159,6 +1157,29 @@ namespace Bot.Knowledge
                 @"会员|账号|账户|订单|商品|产品|套餐|权益|资格|设备|型号|版本|系统|订阅|充值|服务|数量|件数|次数|金额|价格|库存");
         }
 
+        private static string BuildCompositeObjectScope(IList<string> objects)
+        {
+            if (objects == null || objects.Count < 2 || HasMultipleObjectValuesPerKind(objects))
+                return string.Empty;
+            return string.Join("\u001f", objects.Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+        }
+
+        internal static bool IsConversationFactObjectApplicable(
+            KnowledgeV2ConversationFact fact, IList<string> requestedObjects, bool objectConflict)
+        {
+            if (fact == null) return false;
+            if (string.IsNullOrWhiteSpace(fact.ObjectId) && string.IsNullOrWhiteSpace(fact.CompositeObjectScope))
+                return true;
+            if (objectConflict || requestedObjects == null || requestedObjects.Count == 0)
+                return false;
+            if (!string.IsNullOrWhiteSpace(fact.ObjectId)
+                && !requestedObjects.Contains(fact.ObjectId, StringComparer.OrdinalIgnoreCase)) return false;
+            return string.IsNullOrWhiteSpace(fact.CompositeObjectScope)
+                || fact.CompositeObjectScope.Split('\u001f')
+                    .All(x => requestedObjects.Contains(x, StringComparer.OrdinalIgnoreCase));
+        }
+
         internal static bool IsObjectScopedConversationFact(string subject, string predicate)
         {
             var normalized = Compact(NormalizeConversationFactSubject(subject));
@@ -1173,6 +1194,7 @@ namespace Bot.Knowledge
             {
                 ProductId = productId,
                 ObjectId = fact.ObjectId,
+                CompositeObjectScope = fact.CompositeObjectScope,
                 Subject = fact.Subject,
                 Predicate = fact.Predicate,
                 Value = fact.Value,
@@ -1243,7 +1265,10 @@ namespace Bot.Knowledge
                     objectIds.AddRange(query.ObjectReferences);
                 var repeatedObjectKind = objectIds.Select(x => x.Split(':')[0])
                     .GroupBy(x => x, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1);
-                if (repeatedObjectKind && !HasCollectiveConversationFactScope(clause)) continue;
+                if (repeatedObjectKind && (!HasCollectiveConversationFactScope(clause)
+                    || objectIds.Select(x => x.Split(':')[0]).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1))
+                    continue;
+                var compositeObjectScope = BuildCompositeObjectScope(objectIds);
                 var objectScopes = objectIds.Count == 0
                     ? new List<string> { string.Empty }
                     : objectIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -1309,6 +1334,7 @@ namespace Bot.Knowledge
                         {
                             ProductId = productId,
                             ObjectId = objectId,
+                            CompositeObjectScope = compositeObjectScope,
                             Subject = numericSubject,
                             Predicate = numericPredicate,
                             Value = true,
@@ -1360,6 +1386,7 @@ namespace Bot.Knowledge
                                 {
                                     ProductId = productId,
                                     ObjectId = objectId,
+                                    CompositeObjectScope = compositeObjectScope,
                                     Subject = "自述:" + genericTerm,
                                     Predicate = "identity",
                                     Value = !genericFact.Groups["negative"].Success,
@@ -1445,6 +1472,7 @@ namespace Bot.Knowledge
                     {
                         ProductId = productId,
                         ObjectId = objectId,
+                        CompositeObjectScope = compositeObjectScope,
                         Subject = subject,
                         Predicate = predicate,
                         Value = contradictory ? (bool?)null : value,
@@ -1471,6 +1499,7 @@ namespace Bot.Knowledge
                         {
                             ProductId = latest.ProductId,
                             ObjectId = latest.ObjectId,
+                            CompositeObjectScope = latest.CompositeObjectScope,
                             Subject = latest.Subject,
                             Predicate = latest.Predicate,
                             Value = null,
@@ -1558,7 +1587,7 @@ namespace Bot.Knowledge
         {
             if (fact == null) return string.Empty;
             return (fact.ProductId ?? string.Empty) + "|" + Compact(fact.ObjectId) + "|"
-                + Compact(fact.Subject) + "|" + Compact(fact.Predicate);
+                + (fact.CompositeObjectScope ?? string.Empty) + "|" + Compact(fact.Subject) + "|" + Compact(fact.Predicate);
         }
 
         internal static bool? ExplicitConditionEvidence(string text, string term)

@@ -335,6 +335,8 @@ namespace Bot.Knowledge
     {
         public string ProductId { get; set; }
         public string ObjectId { get; set; }
+        // All attributes of a composite object must match, not only the indexed attribute.
+        public string CompositeObjectScope { get; set; }
         public string Subject { get; set; }
         public string Predicate { get; set; }
         public bool? Value { get; set; }

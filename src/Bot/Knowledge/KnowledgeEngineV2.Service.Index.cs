@@ -399,7 +399,7 @@ namespace Bot.Knowledge
                     .Take(32)
                     .Select(x => new KnowledgeV2ConversationFact
                     {
-                        ProductId = x.ProductId, ObjectId = x.ObjectId,
+                        ProductId = x.ProductId, ObjectId = x.ObjectId, CompositeObjectScope = x.CompositeObjectScope,
                         Subject = x.Subject, Predicate = x.Predicate,
                         Value = x.Value, NumericValue = x.NumericValue, Unit = x.Unit,
                         TextValue = x.TextValue,
@@ -585,9 +585,7 @@ namespace Bot.Knowledge
                         (string.IsNullOrWhiteSpace(x.ProductId)
                             || (!query.ProductEvidenceConflict && requestedProductIds.Count > 0
                                 && requestedProductIds.Contains(x.ProductId, StringComparer.OrdinalIgnoreCase)))
-                        && (string.IsNullOrWhiteSpace(x.ObjectId)
-                            || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
-                                && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase)))),
+                        && KnowledgeEngineV2Semantics.IsConversationFactObjectApplicable(x, requestedObjects, query.ObjectEvidenceConflict)),
                     query, requestedProductIds,
                     memoryExpired ? new List<string>() : priorProductIds)
                     .OrderByDescending(x => x.ObservedAt)
@@ -605,6 +603,7 @@ namespace Bot.Knowledge
                 {
                     ProductId = x.ProductId,
                     ObjectId = x.ObjectId,
+                    CompositeObjectScope = x.CompositeObjectScope,
                     Subject = x.Subject,
                     Predicate = x.Predicate,
                     Value = x.Value,

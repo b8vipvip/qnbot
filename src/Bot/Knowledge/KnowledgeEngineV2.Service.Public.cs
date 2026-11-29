@@ -315,9 +315,7 @@ namespace Bot.Knowledge
                     && (string.IsNullOrWhiteSpace(x.ProductId)
                         || (!query.ProductEvidenceConflict && requestedProductIds.Count > 0
                             && requestedProductIds.Contains(x.ProductId, StringComparer.OrdinalIgnoreCase)))
-                    && (string.IsNullOrWhiteSpace(x.ObjectId)
-                        || (!query.ObjectEvidenceConflict && requestedObjects.Count > 0
-                            && requestedObjects.Contains(x.ObjectId, StringComparer.OrdinalIgnoreCase))))
+                    && KnowledgeEngineV2Semantics.IsConversationFactObjectApplicable(x, requestedObjects, query.ObjectEvidenceConflict))
                 .OrderByDescending(x => x.ObservedAt)
                 .Take(32)
                 .ToList();

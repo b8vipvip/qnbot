@@ -1003,8 +1003,8 @@ $eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
 Assert-Equal ($eventMemory.FactStates.Count) 1 'stale event does not add a second fact state'
 Assert-Equal ($eventMemory.FactStates[0].Value) $true 'out-of-order old negative cannot overwrite newer positive'
 Assert-Equal ($eventMemory.LastObservedAt) $eventNow 'last observed event time remains monotonic'
-Assert-Equal ($stale.ContextFacts.Count) 0 'late stale event cannot leak its fact into the current answer context'
-Assert-Equal ($stale.ConditionEvidence) '' 'late stale event clears current condition evidence'
+Assert-Equal (($contextFactsProperty.GetValue($stale,$null)).Count) 0 'late stale event cannot leak its fact into the current answer context'
+Assert-Equal (($conditionEvidenceProperty.GetValue($stale,$null))) '' 'late stale event clears current condition evidence'
 Assert-Equal ($currentConditionEvidenceProperty.GetValue($stale,$null)) '' 'late stale event cannot use raw buyer text as condition evidence'
 $combinedConditionEvidence = $semantics.GetMethod('CombinedConditionEvidence', $flags)
 Assert-Equal ($combinedConditionEvidence.Invoke($null,@($stale)).Contains('会员未开通')) $false 'stale raw message is excluded from combined condition evidence'
@@ -1014,10 +1014,10 @@ $updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$equalTimeNegat
 $eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
 Assert-Equal ($eventMemory.FactStates[0].IsConflicted) $true 'same-time contradictory events fail closed'
 Assert-Equal ($eventMemory.FactStates[0].Value) $null 'same-time conflict has no selected polarity'
-Assert-Equal ($equalTimeNegative.ContextFacts.Count) 1 'same-time event refreshes query from merged memory'
-Assert-Equal ($equalTimeNegative.ContextFacts[0].IsConflicted) $true 'same-time query snapshot carries persisted conflict'
-Assert-Equal ($equalTimeNegative.ContextFacts[0].Value) $null 'same-time query snapshot has no selected polarity'
-Assert-Equal ($equalTimeNegative.ConditionEvidence) '' 'conflicted fact is excluded from answer condition evidence'
+Assert-Equal (($contextFactsProperty.GetValue($equalTimeNegative,$null)).Count) 1 'same-time event refreshes query from merged memory'
+Assert-Equal (($contextFactsProperty.GetValue($equalTimeNegative,$null))[0].IsConflicted) $true 'same-time query snapshot carries persisted conflict'
+Assert-Equal (($contextFactsProperty.GetValue($equalTimeNegative,$null))[0].Value) $null 'same-time query snapshot has no selected polarity'
+Assert-Equal (($conditionEvidenceProperty.GetValue($equalTimeNegative,$null))) '' 'conflicted fact is excluded from answer condition evidence'
 Assert-Equal ($currentConditionEvidenceProperty.GetValue($equalTimeNegative,$null)) '' 'same-time conflict disables current raw fact wording'
 Assert-Equal ($combinedConditionEvidence.Invoke($null,@($equalTimeNegative)).Contains('会员未开通')) $false 'same-time raw message cannot bypass the conflict gate'
 
@@ -1027,13 +1027,13 @@ $eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
 Assert-Equal ($eventMemory.FactStates[0].IsConflicted) $false 'later explicit event resolves same-time conflict'
 Assert-Equal ($eventMemory.FactStates[0].Value) $false 'later negative state supersedes conflicted state'
 Assert-Equal ($eventMemory.LastObservedAt) $eventNow.AddSeconds(1) 'latest source event time persisted'
-Assert-Equal ($laterNegative.ContextFacts[0].IsConflicted) $false 'later query snapshot observes resolved fact state'
-Assert-Equal ($laterNegative.ContextFacts[0].Value) $false 'later query snapshot uses the explicit correction'
+Assert-Equal (($contextFactsProperty.GetValue($laterNegative,$null))[0].IsConflicted) $false 'later query snapshot observes resolved fact state'
+Assert-Equal (($contextFactsProperty.GetValue($laterNegative,$null))[0].Value) $false 'later query snapshot uses the explicit correction'
 Assert-Equal (($currentConditionEvidenceProperty.GetValue($laterNegative,$null)).Contains('我未开通会员')) $true 'later explicit correction restores current condition evidence'
 Assert-Equal ($combinedConditionEvidence.Invoke($null,@($laterNegative)).Contains('我未开通会员')) $true 'later correction is visible to condition evaluation'
 
 $expiredEvent = $parseObserved.Invoke($null,@('我已开通会员',$null,[DateTime]::Now.AddMinutes(-46)))
-Assert-Equal ($expiredEvent.ContextFacts.Count) 0 'historical event outside live window is not current evidence'
+Assert-Equal (($contextFactsProperty.GetValue($expiredEvent,$null)).Count) 0 'historical event outside live window is not current evidence'
 $updateMemory.Invoke($null,@('fact-expired-shop','fact-expired-seller','fact-expired-buyer',$expiredEvent)) | Out-Null
 $expiredEventMemory = $getMemory.Invoke($null,@('fact-expired-shop','fact-expired-seller','fact-expired-buyer'))
 Assert-Equal ($expiredEventMemory.FactStates.Count) 0 'historical event cannot repopulate live working memory'
@@ -1054,12 +1054,12 @@ Assert-Equal $uncertainDuration $null 'uncertain duration claim is not compiled'
 $membershipDurationExpression = $naturalCompiler.Invoke($null,@('会员时长不少于1年'))
 Assert-Equal $membershipDurationExpression '会员时长>=1年' 'membership duration threshold compiles'
 $registered35 = $parse.Invoke($null,@('我已经注册35天',$null))
-Assert-Equal (($registered35.ContextFacts | Where-Object { $_.Subject -eq '注册时长' }).Count) 1 'buyer registration duration is extracted as a structured fact'
+Assert-Equal ((($contextFactsProperty.GetValue($registered35,$null)) | Where-Object { $_.Subject -eq '注册时长' }).Count) 1 'buyer registration duration is extracted as a structured fact'
 Assert-Equal ($scopeTerm.Invoke($null,@('注册超过30天',$registered35,$true))) $true 'registration duration threshold evaluates against buyer fact'
 $registered20 = $parse.Invoke($null,@('我已经注册20天',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('注册超过30天',$registered20,$true))) $false 'registration duration threshold rejects insufficient duration'
 $memberTwoYears = $parse.Invoke($null,@('我成为会员已经2年了',$null))
-Assert-Equal (($memberTwoYears.ContextFacts | Where-Object { $_.Subject -eq '会员时长' }).Count) 1 'buyer membership duration is extracted'
+Assert-Equal ((($contextFactsProperty.GetValue($memberTwoYears,$null)) | Where-Object { $_.Subject -eq '会员时长' }).Count) 1 'buyer membership duration is extracted'
 Assert-Equal ($scopeTerm.Invoke($null,@('会员时长不少于1年',$memberTwoYears,$true))) $true 'membership duration threshold evaluates against buyer fact'
 $peopleQuery = $parse.Invoke($null,@('我们人数5人',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('人数至少3人',$peopleQuery,$true))) $true 'people-count threshold uses people count, not frequency'
@@ -1110,7 +1110,7 @@ $firstObject = $parse.Invoke($null,@('前者呢',$objectMemory))
 Assert-Equal ($objectConflictProperty.GetValue($firstObject,$null)) $false 'explicit first object resolves ambiguity'
 $frontObjectQuestion = $parse.Invoke($null,@('前一个支持防水吗',$objectMemory))
 Assert-Equal ($ordinalObjectProperty.GetValue($frontObjectQuestion,$null)) $true 'long front ordinal object question is context-dependent'
-Assert-Equal ($frontObjectQuestion.ObjectReferences.Contains('型号:a')) $true 'long front ordinal resolves first model'
+Assert-Equal (($objectRefsProperty.GetValue($frontObjectQuestion,$null)).Contains('型号:a')) $true 'long front ordinal resolves first model'
 Assert-Equal ($ordinalObjectProperty.GetValue($firstObject,$null)) $true 'first object resolution is marked ordinal'
 Assert-Equal ($resolvedObjectProperty.GetValue($firstObject,$null)) '型号:a' 'first object reference resolved'
 $secondObject = $parse.Invoke($null,@('第二个多少钱',$objectMemory))
@@ -1128,8 +1128,15 @@ $compositeFollow = $parse.Invoke($null,@('它呢',$compositeMemory))
 Assert-Equal ($objectConflictProperty.GetValue($compositeFollow,$null)) $false 'unique model attributes form one composite object'
 Assert-Equal ($objectRefsProperty.GetValue($compositeFollow,$null).Count) 3 'all composite object attributes are inherited'
 $compositeFactFollow = $parse.Invoke($null,@('这个数量是3件',$compositeMemory))
-Assert-Equal (($compositeFactFollow.ContextFacts | Where-Object { $_.ObjectId -eq '型号:a' }).Count) 1 'followup fact inherits composite model identity'
-Assert-Equal (($compositeFactFollow.ContextFacts | Where-Object { $_.ObjectId -eq '颜色:红色' }).Count) 1 'followup fact retains composite color attribute'
+Assert-Equal ((($contextFactsProperty.GetValue($compositeFactFollow,$null)) | Where-Object { $_.ObjectId -eq '型号:a' }).Count) 1 'followup fact inherits composite model identity'
+Assert-Equal ((($contextFactsProperty.GetValue($compositeFactFollow,$null)) | Where-Object { $_.ObjectId -eq '颜色:红色' }).Count) 1 'followup fact retains composite color attribute'
+$compositeMemory.FactStates = $contextFactsProperty.GetValue($compositeFactFollow,$null)
+$changedColor = $parse.Invoke($null,@('型号:A 颜色:蓝色 尺寸:55英寸 数量条件',$compositeMemory))
+Assert-Equal ($contextFactsProperty.GetValue($changedColor,$null).Count) 0 'matching model and size cannot borrow red variant facts for blue'
+$missingColor = $parse.Invoke($null,@('型号:A 尺寸:55英寸 数量条件',$compositeMemory))
+Assert-Equal ($contextFactsProperty.GetValue($missingColor,$null).Count) 0 'partial composite identity cannot borrow fully scoped facts'
+$sameComposite = $parse.Invoke($null,@('型号:A 颜色:红色 尺寸:55英寸 数量条件',$compositeMemory))
+Assert-Equal ($contextFactsProperty.GetValue($sameComposite,$null).Count) 3 'complete composite identity preserves its facts'
 $crossDimensionMemory = [Activator]::CreateInstance($memoryType)
 $crossDimensionMemory.UpdatedAt = [DateTime]::Now
 $crossDimensionMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
@@ -1143,16 +1150,16 @@ Assert-Equal ($objectConflictProperty.GetValue($productCrossOrdinal,$null)) $tru
 $modelCrossOrdinal = $parse.Invoke($null,@('第一个型号呢',$crossDimensionMemory))
 Assert-Equal ($conflictProperty.GetValue($modelCrossOrdinal,$null)) $true 'explicit model ordinal does not guess product dimension'
 Assert-Equal ($objectConflictProperty.GetValue($modelCrossOrdinal,$null)) $false 'explicit model ordinal resolves model dimension'
-Assert-Equal ($modelCrossOrdinal.ObjectReferences.Contains('型号:a')) $true 'explicit model ordinal selects first model'
+Assert-Equal (($objectRefsProperty.GetValue($modelCrossOrdinal,$null)).Contains('型号:a')) $true 'explicit model ordinal selects first model'
 
 $objectFactQuery = $parse.Invoke($null,@('型号:A 价格10元',$null))
-Assert-Equal ($objectFactQuery.ContextFacts.Count) 1 'numeric fact extracted for named model'
-Assert-Equal ($objectFactQuery.ContextFacts[0].ObjectId) '型号:a' 'numeric fact stores exact model ownership'
-Assert-Equal ($objectFactQuery.ConditionEvidence.Contains('型号:a')) $true 'model ownership is retained in condition evidence'
+Assert-Equal (($contextFactsProperty.GetValue($objectFactQuery,$null)).Count) 1 'numeric fact extracted for named model'
+Assert-Equal (($contextFactsProperty.GetValue($objectFactQuery,$null))[0].ObjectId) '型号:a' 'numeric fact stores exact model ownership'
+Assert-Equal (($conditionEvidenceProperty.GetValue($objectFactQuery,$null)).Contains('型号:a')) $true 'model ownership is retained in condition evidence'
 $twoObjectFacts = $parse.Invoke($null,@('型号:A 价格10元，型号:B 价格20元',$null))
-Assert-Equal ($twoObjectFacts.ContextFacts.Count) 2 'two model facts remain separate'
-Assert-Equal (($twoObjectFacts.ContextFacts | Where-Object { $_.ObjectId -eq '型号:a' }).Count) 1 'first model has its own fact'
-Assert-Equal (($twoObjectFacts.ContextFacts | Where-Object { $_.ObjectId -eq '型号:b' }).Count) 1 'second model has its own fact'
+Assert-Equal (($contextFactsProperty.GetValue($twoObjectFacts,$null)).Count) 2 'two model facts remain separate'
+Assert-Equal ((($contextFactsProperty.GetValue($twoObjectFacts,$null)) | Where-Object { $_.ObjectId -eq '型号:a' }).Count) 1 'first model has its own fact'
+Assert-Equal ((($contextFactsProperty.GetValue($twoObjectFacts,$null)) | Where-Object { $_.ObjectId -eq '型号:b' }).Count) 1 'second model has its own fact'
 
 $objectSeller = 'object-memory-seller'
 $objectBuyer = 'object-memory-buyer'
