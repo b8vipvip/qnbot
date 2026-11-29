@@ -599,6 +599,7 @@ $instanceFlags = [System.Reflection.BindingFlags]'Instance,Public,NonPublic'
 $currentConditionEvidenceProperty = $queryType.GetProperty('CurrentConditionEvidence', $instanceFlags)
 $factProductIdProperty = $factType.GetProperty('ProductId', $instanceFlags)
 $contextFactsProperty = $queryType.GetProperty('ContextFacts', $instanceFlags)
+$objectReferencesProperty = $queryType.GetProperty('ObjectReferences', $instanceFlags)
 $conditionEvidenceProperty = $queryType.GetProperty('ConditionEvidence', $instanceFlags)
 $productConflictProperty = $queryType.GetProperty('ProductEvidenceConflict', $instanceFlags)
 $ordinalReferenceProperty = $queryType.GetProperty('IsOrdinalProductReference', $instanceFlags)
@@ -755,6 +756,43 @@ $finalScopeFacts.Add($buyerAgeFact)
 $contextFactsProperty.SetValue($finalScopeQuery,$finalScopeFacts,$null)
 $conditionEvidenceProperty.SetValue($finalScopeQuery,'商品ID:12345678 会员已开通；商品ID:87654321 会员已开通；年龄20岁',$null)
 $restrictQueryFacts.Invoke($null,@($finalScopeQuery)) | Out-Null
+$objectScopeQuery = [Activator]::CreateInstance($queryType,$true)
+$objectScopeQuery.Entities = [System.Collections.Generic.List[string]]@('型号:a')
+$objectReferencesProperty.SetValue($objectScopeQuery,[System.Collections.Generic.List[string]]@('型号:a'),$null)
+$applyObservedObjectScope = $serviceType.GetMethod('ApplyObservedObjectScope', $flags)
+$applyObservedObjectScope.Invoke($null,@($objectScopeQuery,'这个呢','型号:B')) | Out-Null
+Assert-Equal ($objectReferencesProperty.GetValue($objectScopeQuery,$null).Contains('型号:b')) $true 'OCR object replaces inherited model reference'
+Assert-Equal ($objectScopeQuery.Entities.Contains('型号:a')) $false 'OCR object removes stale model entity'
+$objectScopeConflictQuery = [Activator]::CreateInstance($queryType,$true)
+$objectScopeQuery.Entities = [System.Collections.Generic.List[string]]@('型号:a')
+$objectReferencesProperty.SetValue($objectScopeConflictQuery,[System.Collections.Generic.List[string]]@('型号:a'),$null)
+$applyObservedObjectScope.Invoke($null,@($objectScopeConflictQuery,'型号:A','型号:B')) | Out-Null
+Assert-Equal ($productConflictProperty.GetValue($objectScopeConflictQuery,$null)) $false 'object conflict is separate from product conflict'
+$objectConflictProperty = $queryType.GetProperty('ObjectEvidenceConflict',$instanceFlags)
+Assert-Equal ($objectConflictProperty.GetValue($objectScopeConflictQuery,$null)) $true 'buyer object and OCR object mismatch fails closed'
+$objectScopeFacts = [Activator]::CreateInstance($factListType)
+$oldObjectFact = [Activator]::CreateInstance($factType)
+$oldObjectFact.ObjectId = '型号:a'
+$oldObjectFact.Subject = '会员'
+$oldObjectFact.Predicate = 'activation'
+$oldObjectFact.Value = $true
+$oldObjectFact.Evidence = '会员已开通'
+$oldObjectFact.ObservedAt = [DateTime]::Now
+$newObjectFact = [Activator]::CreateInstance($factType)
+$newObjectFact.ObjectId = '型号:b'
+$newObjectFact.Subject = '会员'
+$newObjectFact.Predicate = 'activation'
+$newObjectFact.Value = $true
+$newObjectFact.Evidence = '会员已开通'
+$newObjectFact.ObservedAt = [DateTime]::Now
+$objectScopeFacts.Add($oldObjectFact)
+$objectScopeFacts.Add($newObjectFact)
+$contextFactsProperty.SetValue($objectScopeQuery,$objectScopeFacts,$null)
+$objectReferencesProperty.SetValue($objectScopeQuery,[System.Collections.Generic.List[string]]@('型号:b'),$null)
+$restrictQueryFacts.Invoke($null,@($objectScopeQuery)) | Out-Null
+$objectFinalFacts = $contextFactsProperty.GetValue($objectScopeQuery,$null)
+Assert-Equal ($objectFinalFacts.Count) 1 'final object scope retains only OCR-selected object fact'
+Assert-Equal ([string]$objectFinalFacts[0].ObjectId) '型号:b' 'final object fact matches OCR-selected object'
 $finalFacts = $contextFactsProperty.GetValue($finalScopeQuery,$null)
 Assert-Equal ($finalFacts.Count) 2 'final OCR product scope retains only current product and buyer facts'
 $finalProductIds = @($finalFacts | ForEach-Object { [string]$factProductIdProperty.GetValue($_,$null) })
