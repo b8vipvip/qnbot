@@ -561,6 +561,10 @@ Assert-Equal ($openedFacts[0].Predicate) 'activation' 'membership activation pre
 Assert-Equal ($openedFacts[0].Value) $true 'membership activation polarity'
 $closedFacts = $extractFacts.Invoke($null,@('会员未开通',$factQuery,$null,[DateTime]::Now))
 Assert-Equal ($closedFacts[0].Value) $false 'membership negative polarity'
+$unpaidFacts = $extractFacts.Invoke($null,@('订单未付款',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($unpaidFacts[0].Value) $false 'order payment negative polarity'
+$unsupportedFacts = $extractFacts.Invoke($null,@('设备不兼容',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($unsupportedFacts[0].Value) $false 'device compatibility negative polarity'
 $conflictingFacts = $extractFacts.Invoke($null,@('会员已开通，但会员未开通',$factQuery,$null,[DateTime]::Now))
 Assert-Equal ($conflictingFacts.Count) 1 'same-turn fact key coalesced'
 Assert-Equal ($conflictingFacts[0].IsConflicted) $true 'contradictory same-turn facts fail closed'
