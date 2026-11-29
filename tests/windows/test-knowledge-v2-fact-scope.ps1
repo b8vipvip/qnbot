@@ -593,6 +593,8 @@ $priceB = $priceA.Replace('V2知识1：','V2知识2：').Replace('价格10元','
 Assert-Equal ($scopedContradiction.Invoke($null,@('商品ID:12345678 价格','价格10元',($priceA + [char]10 + $priceB)))) $true 'conflicting exact prices block supported claim'
 $refundB = $priceB.Replace('价格20元','退款20元')
 Assert-Equal ($scopedContradiction.Invoke($null,@('商品ID:12345678 价格','价格10元',($priceA + [char]10 + $refundB)))) $false 'different numeric categories are independent'
+$renewalPrice = $priceB.Replace('价格20元','续费价格20元')
+Assert-Equal ($scopedContradiction.Invoke($null,@('商品ID:12345678 首单价格','首单价格10元',($priceA + [char]10 + $renewalPrice)))) $false 'different explicit pricing conditions do not conflict'
 Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','商品ID:87654321 会员已开通',$productActivation,'会员已开通'))) $true 'explicit foreign product claim must not be relabelled'
 Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','商品ID:12345678 会员已开通',$productActivation,'会员已开通'))) $false 'explicit matching product state is allowed'
 $conditionalActivation = $productActivation.Replace('答案：会员已开通','答案：如果付款成功，会员已开通')

@@ -872,7 +872,7 @@ namespace Bot.ChromeNs
                             : !ClauseOwnsProduct(fact, candidate, id)) continue;
                         if (!NamedObjectScopeCompatible(claim, candidate, scopedQuestion,
                             NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)
-                            || !QualifiersCompatible(claim, candidate + "；" + fact.Conditions, scopedQuestion)) continue;
+                            || !ConflictQualifiersCompatible(claim, candidate, fact.Conditions, scopedQuestion)) continue;
                         var actual = ProductAssertionPolarities(candidate).Distinct().ToList();
                         if (directions.Count == 1 && actual.Count == 1
                             && directions[0] != actual[0]
@@ -897,6 +897,21 @@ namespace Bot.ChromeNs
                 }
             }
             return false;
+        }
+
+        private static bool ConflictQualifiersCompatible(string claim, string candidate, string conditions, string question)
+        {
+            // "会员未开通" is the opposite state of "会员已开通"; the
+            // word 会员 here is the subject, not a membership eligibility
+            // qualifier. Similarly 退款/发货 are predicates, not conditions.
+            var expected = (claim ?? "") + "；" + (question ?? "");
+            var actual = (candidate ?? "") + "；" + (conditions ?? "");
+            var qualifiers = new[] { "首单", "续费", "新用户", "老用户", "首次", "复购", "限时", "活动", "优惠券", "工作日", "自然日", "节假日", "周末", "预售", "现货" };
+            if (qualifiers.Any(term => actual.Contains(term) && !expected.Contains(term))) return false;
+            if (Regex.IsMatch(actual, @"非会员") && !Regex.IsMatch(expected, @"非会员")) return false;
+            if (Regex.IsMatch(actual, @"(?<!非)会员(?:价|专享|专用|优惠|专属)|(?:仅限|仅当|只限)会员")
+                && !Regex.IsMatch(expected, @"(?<!非)会员(?:价|专享|专用|优惠|专属)|(?:仅限|仅当|只限)会员")) return false;
+            return true;
         }
 
         // Extract comparable atomic facts from exact human/approved answer text.
