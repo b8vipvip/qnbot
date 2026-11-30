@@ -457,6 +457,14 @@ $atomReview = $govern.Invoke($null,$atomArgs)
 Assert-Equal (@($atomReview | Where-Object { $_.FactKey -like 'atomic-scope-review:*' }).Count) 0 'provably disjoint condition ranges do not conflict'
 $atomRight.Conditions = [System.Collections.Generic.List[string]]@('年龄不超过18岁')
 Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $false 'inclusive bounds overlap at 18'
+$atomLeft.Conditions = [System.Collections.Generic.List[string]]@('expr: 余额<-10元')
+$atomRight.Conditions = [System.Collections.Generic.List[string]]@('expr: 余额>=-10元')
+Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $true 'signed numeric ranges can be proved disjoint'
+$atomLeft.Conditions = [System.Collections.Generic.List[string]]@('expr: 余额<=-10元')
+Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $false 'signed inclusive boundary overlaps'
+$atomLeft.Conditions = [System.Collections.Generic.List[string]]@('余额至少50元')
+$atomRight.Conditions = [System.Collections.Generic.List[string]]@('金额小于50元')
+Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $false 'balance and transaction amount are independent scalar subjects'
 $atomLeft.Conditions = [System.Collections.Generic.List[string]]@('会员')
 $atomRight.Conditions = [System.Collections.Generic.List[string]]@('非会员')
 Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $true 'explicit positive and negative membership are disjoint'
@@ -950,6 +958,13 @@ Assert-Equal ($scopeTerm.Invoke($null,@('数量>=3件',$conflictingUnits,$true))
 $priceAndBalance = $parseFact.Invoke($null,@('价格10元且余额50元',$null))
 Assert-Equal (@($contextFactsProperty.GetValue($priceAndBalance,$null) | Where-Object { $_.Subject -eq '价格' })[0].NumericValue) ([decimal]10) 'explicit price is not generic amount'
 Assert-Equal ($scopeTerm.Invoke($null,@('价格>=50元',$priceAndBalance,$true))) $false 'balance cannot satisfy price condition'
+$balanceAndAmount = $parseFact.Invoke($null,@('余额20元且金额100元',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('余额至少50元',$balanceAndAmount,$true))) $false 'natural balance threshold cannot borrow amount'
+Assert-Equal ($scopeTerm.Invoke($null,@('余额至少20元',$balanceAndAmount,$true))) $true 'natural balance threshold uses exact balance'
+Assert-Equal ($scopeTerm.Invoke($null,@('价格至少20元',$priceAndBalance,$true))) $false 'natural price threshold cannot borrow balance'
+Assert-Equal ($scopeTerm.Invoke($null,@('售价至少10元',$priceAndBalance,$true))) $true 'natural selling price uses explicit price'
+Assert-Equal ($scopeTerm.Invoke($null,@('余额小于-10元',$negativeBalanceQuery,$true))) $true 'natural signed numeric threshold uses actual balance'
+
 $ambiguousNumbers = $parseFact.Invoke($null,@('商品ID:12345678和商品ID:87654321分别数量3件和5件',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:数量>=3件',$ambiguousNumbers,$true))) $false 'ambiguous positional numbers cannot authorize one product'
 Assert-Equal ($scopeTerm.Invoke($null,@('on:87654321:数量>=3件',$ambiguousNumbers,$true))) $false 'ambiguous positional numbers cannot authorize other product'

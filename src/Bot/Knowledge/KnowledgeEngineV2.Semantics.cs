@@ -855,7 +855,7 @@ namespace Bot.Knowledge
                 .Select(x => x.Trim()).Where(x => x.Length > 0 && x != "&&" && x != "||" && x != "!"
                     && x != "(" && x != ")").ToList();
             if (atoms.Count == 0 || atoms.Any(x => !Regex.IsMatch(x,
-                @"^(?:on:\d{8,20}:)?(?:syn:[^!()&|:]+|[\p{L}\p{N}_]{1,40}(?:>=|<=|==|!=|>|<|≥|≤)\d+(?:\.\d+)?[\p{L}%]{0,12})$")))
+                @"^(?:on:\d{8,20}:)?(?:syn:[^!()&|:]+|[\p{L}\p{N}_]{1,40}(?:>=|<=|==|!=|>|<|≥|≤)[+-]?\d+(?:\.\d+)?[\p{L}%]{0,12})$")))
                 return null;
             return expression;
         }
@@ -869,7 +869,7 @@ namespace Bot.Knowledge
             {
                 pair.Value,
                 Match = Regex.Match(pair.Key,
-                    @"^(?<owner>on:\d{8,20}:)?(?<label>[\p{L}\p{N}_]{1,40})(?<op>>=|<=|==|!=|>|<|≥|≤)(?<value>\d+(?:\.\d+)?)(?<unit>[\p{L}%]{0,12})$")
+                    @"^(?<owner>on:\d{8,20}:)?(?<label>[\p{L}\p{N}_]{1,40})(?<op>>=|<=|==|!=|>|<|≥|≤)(?<value>[+-]?\d+(?:\.\d+)?)(?<unit>[\p{L}%]{0,12})$")
             }).Where(x => x.Match.Success).GroupBy(x => x.Match.Groups["owner"].Value
                 + "|" + x.Match.Groups["label"].Value + "|" + x.Match.Groups["unit"].Value,
                 StringComparer.OrdinalIgnoreCase);
@@ -1089,15 +1089,15 @@ namespace Bot.Knowledge
             if (atom.Length < 2 || atom.Length > 100 || IsUnsafeNaturalCondition(atom)) return null;
 
             var numeric = Regex.Match(atom,
-                @"^(?<label>购买数量|订单金额|会员等级|年龄|数量|件数|购买次数|次数|人数|等级|余额|金额|积分|版本|注册时长|注册天数|会员时长|会员天数|账号时长|账号天数|累计消费|累计充值|累计购买金额)\s*(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)\s*(?<value>\d+(?:\.\d+)?)\s*(?<unit>工作日|个月|分钟|小时|天|日|月|年|岁|件|个|台|张|份|套|元|级|次|人|积分|GB|TB|%)?$",
+                @"^(?<label>购买数量|订单金额|会员等级|年龄|数量|件数|购买次数|次数|人数|等级|余额|价格|售价|金额|积分|版本|注册时长|注册天数|会员时长|会员天数|账号时长|账号天数|累计消费|累计充值|累计购买金额)\s*(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)\s*(?<value>[+-]?\d+(?:\.\d+)?)\s*(?<unit>工作日|个月|分钟|小时|天|日|月|年|岁|件|个|台|张|份|套|元|级|次|人|积分|GB|TB|%)?$",
                 RegexOptions.IgnoreCase);
             if (!numeric.Success)
                 numeric = Regex.Match(atom,
-                    @"^(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)\s*(?<value>\d+(?:\.\d+)?)\s*(?<unit>工作日|个月|分钟|小时|天|日|月|年|岁|件|个|台|张|份|套|元|级|次|人|积分|GB|TB|%)$",
+                    @"^(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)\s*(?<value>[+-]?\d+(?:\.\d+)?)\s*(?<unit>工作日|个月|分钟|小时|天|日|月|年|岁|件|个|台|张|份|套|元|级|次|人|积分|GB|TB|%)$",
                     RegexOptions.IgnoreCase);
             if (!numeric.Success)
                 numeric = Regex.Match(atom,
-                    @"^(?<label>注册|会员|入会|账号)(?:时间|时长|天数)?(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)(?<value>\d+(?:\.\d+)?)(?<unit>工作日|个月|分钟|小时|天|日|月|年)$",
+                    @"^(?<label>注册|会员|入会|账号)(?:时间|时长|天数)?(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)(?<value>[+-]?\d+(?:\.\d+)?)(?<unit>工作日|个月|分钟|小时|天|日|月|年)$",
                     RegexOptions.IgnoreCase);
             if (numeric.Success)
             {
@@ -1105,7 +1105,8 @@ namespace Bot.Knowledge
                 var unit = numeric.Groups["unit"].Value;
                 var op = numeric.Groups["op"].Value;
                 if (label == "购买数量" || label == "件数") label = "数量";
-                if (label == "订单金额" || label == "余额") label = "金额";
+                if (label == "订单金额") label = "金额";
+                if (label == "售价") label = "价格";
                 if (label == "会员等级") label = "等级";
                 if (label == "购买次数") label = "次数";
                 if (label == "注册天数" || label == "注册") label = "注册时长";
@@ -1124,7 +1125,7 @@ namespace Bot.Knowledge
                 if (label.Length == 0 || (label == "数量" && unit.Length == 0)) return null;
                 if (unit.Length == 0)
                     unit = label == "年龄" ? "岁"
-                        : label == "金额" ? "元"
+                        : (label == "金额" || label == "余额" || label == "价格") ? "元"
                         : label == "等级" ? "级"
                         : label == "次数" ? "次"
                         : label == "人数" ? "人" : string.Empty;
