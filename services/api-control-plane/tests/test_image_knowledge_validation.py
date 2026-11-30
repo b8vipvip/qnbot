@@ -4,6 +4,7 @@ import importlib.util
 import sys
 import types
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
@@ -12,15 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 core = types.ModuleType("bot_web_console")
 core._web_client = lambda request=None: {"id": 1}
 core._runtime_client = lambda request=None: {"id": 1}
-sys.modules["bot_web_console"] = core
 spec = importlib.util.spec_from_file_location(
     "bot_web_conversation_knowledge_validation_under_test",
     ROOT / "bot_web_conversation_knowledge.py",
 )
 module = importlib.util.module_from_spec(spec)
 assert spec and spec.loader
-sys.modules[spec.name] = module
-spec.loader.exec_module(module)
+with patch.dict(sys.modules, {"bot_web_console": core, spec.name: module}):
+    spec.loader.exec_module(module)
 
 
 @pytest.mark.parametrize(

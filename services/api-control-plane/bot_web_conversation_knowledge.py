@@ -111,10 +111,6 @@ def init_db() -> None:
             """
         )
 
-        conn.execute(
-            """CREATE INDEX IF NOT EXISTS idx_bot_web_image_knowledge_scope_updated
-               ON bot_web_image_knowledge(client_id,shop_key,seller,updated_at DESC)"""
-        )
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_web_image_knowledge)").fetchall()}
         for name, declaration in (
             ("shop_key", "TEXT NOT NULL DEFAULT ''"),
@@ -166,6 +162,10 @@ def init_db() -> None:
             )
             conn.execute("DROP TABLE bot_web_image_knowledge_legacy_unique")
 
+        conn.execute(
+            """CREATE INDEX IF NOT EXISTS idx_bot_web_image_knowledge_scope_updated
+               ON bot_web_image_knowledge(client_id,shop_key,seller,updated_at DESC)"""
+        )
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS bot_web_image_knowledge_sync_state (
