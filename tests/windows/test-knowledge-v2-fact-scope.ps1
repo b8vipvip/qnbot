@@ -479,6 +479,18 @@ $eqRight.RequiredContext.Clear()
 Assert-Equal ($equivalentScope.Invoke($null,@($eqLeft,$eqRight))) $false 'excluded middle is not universally true with unknown evidence'
 $eqLeft.RequiredContext = [System.Collections.Generic.List[string]]@('无法识别的自定义条件')
 Assert-Equal ($equivalentScope.Invoke($null,@($eqLeft,$eqRight))) $false 'unknown condition never proves equivalence'
+$eqLeft.RequiredContext = [System.Collections.Generic.List[string]]@('expr: 年龄>=18岁 && 年龄>=16岁')
+$eqRight.RequiredContext = [System.Collections.Generic.List[string]]@('expr: 年龄>=18岁')
+Assert-Equal ($equivalentScope.Invoke($null,@($eqLeft,$eqRight))) $true 'redundant threshold shares known or unknown scalar state'
+$eqLeft.RequiredContext = [System.Collections.Generic.List[string]]@('expr: 年龄>=18岁 && 年龄<65岁')
+$eqRight.RequiredContext = [System.Collections.Generic.List[string]]@('expr: !(年龄<18岁 || 年龄>=65岁)')
+Assert-Equal ($equivalentScope.Invoke($null,@($eqLeft,$eqRight))) $true 'closed-open interval equivalent to negated complementary union'
+$eqRight.RequiredContext = [System.Collections.Generic.List[string]]@('expr: 年龄>=18岁 && 年龄<=65岁')
+Assert-Equal ($equivalentScope.Invoke($null,@($eqLeft,$eqRight))) $false 'inclusive endpoint changes applicability'
+$eqLeft.RequiredContext = [System.Collections.Generic.List[string]]@('expr: on:12345678:数量>=3件 && on:87654321:数量>=2件')
+$eqRight.RequiredContext = [System.Collections.Generic.List[string]]@('expr: on:12345678:数量>=3件')
+Assert-Equal ($equivalentScope.Invoke($null,@($eqLeft,$eqRight))) $false 'unknownness is not correlated across product owners'
+
 
 $atomLeft.Conditions = [System.Collections.Generic.List[string]]@('会员')
 $atomRight.Conditions = [System.Collections.Generic.List[string]]@('非会员')

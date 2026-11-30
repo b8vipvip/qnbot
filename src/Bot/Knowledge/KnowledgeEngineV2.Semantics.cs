@@ -784,7 +784,18 @@ namespace Bot.Knowledge
                 .Select(x => x.Trim()).Where(x => x.Length > 0 && x != "&&" && x != "||"
                     && x != "!" && x != "(" && x != ")")
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (atoms.Count > 5) return false;
+            if (atoms.Count > 7) return false;
+            // Comparisons of the same exact owner, label and unit read the same
+            // scalar. Missing/conflicted evidence makes ALL those comparisons
+            // unknown, not an arbitrary subset of them.
+            var scalarGroups = atoms.Select(atom => new { Atom = atom, Match = ProofNumericAtom.Match(atom) })
+                .Where(x => x.Match.Success)
+                .GroupBy(x => NumericProofGroup(x.Match), StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.Select(x => x.Atom).ToList()).ToList();
+            decimal parsedTarget;
+            if (atoms.Select(x => ProofNumericAtom.Match(x)).Where(x => x.Success)
+                .Any(x => !decimal.TryParse(x.Groups["value"].Value, NumberStyles.Number,
+                    CultureInfo.InvariantCulture, out parsedTarget))) return false;
             var cases = 1;
             for (var i = 0; i < atoms.Count; i++) cases *= 3;
             var assignment = new Dictionary<string, bool?>(StringComparer.OrdinalIgnoreCase);
@@ -797,6 +808,8 @@ namespace Bot.Knowledge
                     digits /= 3;
                     assignment[atom] = digit == 0 ? (bool?)null : digit == 1;
                 }
+                if (scalarGroups.Any(group => group.Any(x => assignment[x].HasValue)
+                    && group.Any(x => !assignment[x].HasValue))) continue;
                 var known = assignment.Where(x => x.Value.HasValue)
                     .ToDictionary(x => x.Key, x => x.Value.Value, StringComparer.OrdinalIgnoreCase);
                 if (!NumericOverlapAssignmentPossible(known)) continue;
@@ -931,6 +944,15 @@ namespace Bot.Knowledge
             return expression;
         }
 
+        private static readonly Regex ProofNumericAtom = new Regex(
+            @"^(?<owner>on:\d{8,20}:)?(?<label>[\p{L}\p{N}_]{1,40})(?<op>>=|<=|==|!=|>|<|≥|≤)(?<value>[+-]?\d+(?:\.\d+)?)(?<unit>[\p{L}%]{0,12})$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        private static string NumericProofGroup(Match match)
+        {
+            return match.Groups["owner"].Value + "|" + match.Groups["label"].Value + "|" + match.Groups["unit"].Value;
+        }
+
         private static bool NumericOverlapAssignmentPossible(IDictionary<string, bool> assignment)
         {
             // A scalar's value can occur at a threshold, between adjacent
@@ -939,11 +961,8 @@ namespace Bot.Knowledge
             var groups = assignment.Select(pair => new
             {
                 pair.Value,
-                Match = Regex.Match(pair.Key,
-                    @"^(?<owner>on:\d{8,20}:)?(?<label>[\p{L}\p{N}_]{1,40})(?<op>>=|<=|==|!=|>|<|≥|≤)(?<value>[+-]?\d+(?:\.\d+)?)(?<unit>[\p{L}%]{0,12})$")
-            }).Where(x => x.Match.Success).GroupBy(x => x.Match.Groups["owner"].Value
-                + "|" + x.Match.Groups["label"].Value + "|" + x.Match.Groups["unit"].Value,
-                StringComparer.OrdinalIgnoreCase);
+                Match = ProofNumericAtom.Match(pair.Key)
+            }).Where(x => x.Match.Success).GroupBy(x => NumericProofGroup(x.Match), StringComparer.OrdinalIgnoreCase);
             foreach (var group in groups)
             {
                 var terms = new List<Tuple<decimal, string, bool>>();
