@@ -592,6 +592,37 @@ def test_remote_v2_operations_are_shop_bound_confirmed_and_exclusive(tmp_path):
     assert m.web_v2_operation_cancel(task["command_id"],{"id":1})["status"]=="cancelled"
     assert m.web_v2_operation(m.KnowledgeV2OperationInput(action="history_status",device_id="a"*32),{"id":1})["command_id"]!=task["command_id"]
 
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_atomic_operations_require_version_confirmation_and_hide_old_shop_history(tmp_path):
+    from fastapi import HTTPException
+    m=_load_v2_cas_module(tmp_path)
+    with m._cp.db() as conn:
+        conn.execute("CREATE TABLE bot_client_shop_binding(client_id INTEGER PRIMARY KEY,shop_key TEXT)")
+        conn.execute("INSERT INTO bot_client_shop_binding VALUES(1,'shop-a')")
+        conn.execute("ALTER TABLE bot_commands ADD COLUMN completed_at TEXT")
+        conn.execute("INSERT INTO bot_knowledge_v2_devices VALUES(1,'shop-a',?,?)",("a"*32,m._cp.iso_now()))
+        conn.execute("INSERT INTO bot_knowledge_v2_devices VALUES(1,'shop-b',?,?)",("b"*32,m._cp.iso_now()))
+    args=dict(action="atomic_revise",knowledge_id="fact",atom_id="a"*64,fingerprint="b"*64,
+              replacement_value="30元",device_id="a"*32)
+    with pytest.raises(HTTPException) as exc:
+        m.web_v2_operation(m.KnowledgeV2OperationInput(**args),{"id":1})
+    assert exc.value.status_code==400
+    with pytest.raises(HTTPException) as exc:
+        m.web_v2_operation(m.KnowledgeV2OperationInput(**{**args,"confirmed":True,"fingerprint":"bad"}),{"id":1})
+    assert exc.value.status_code==400
+    task=m.web_v2_operation(m.KnowledgeV2OperationInput(**args,confirmed=True),{"id":1})
+    cid=task["command_id"]
+    with m._cp.db() as conn:
+        conn.execute("UPDATE bot_client_shop_binding SET shop_key='shop-b' WHERE client_id=1")
+    assert m.web_v2_operations({"id":1})["items"]==[]
+    for handler in (m.web_v2_operation_status,m.web_v2_operation_cancel,m.web_v2_operation_abandon):
+        with pytest.raises(HTTPException) as exc:
+            handler(cid,{"id":1})
+        assert exc.value.status_code==404
+    new=m.web_v2_operation(m.KnowledgeV2OperationInput(action="atomic_history",knowledge_id="fact",device_id="b"*32),{"id":1})
+    assert new["command_id"]!=cid
+
+
 def test_remote_v2_operations_claim_before_dispatch_and_guard_results():
     s=read(ROOT/"services/api-control-plane/bot_web_console.py")
     claim=s.split("def _command_rows(",1)[1].split("def _decode_message_attachment",1)[0]
