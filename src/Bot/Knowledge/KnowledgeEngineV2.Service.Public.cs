@@ -20,6 +20,8 @@ namespace Bot.Knowledge
             public long CorpusVersion;
             public List<KnowledgeV2Record> Records;
             public int InactiveCount;
+            public long EstimatedCacheBytes;
+            public long LastAccessUtcTicks;
             public Dictionary<string, HashSet<int>> Exact;
             public Dictionary<string, HashSet<int>> Intent;
             public Dictionary<string, HashSet<int>> Predicate;
@@ -1363,8 +1365,11 @@ namespace Bot.Knowledge
             if (shop == null) return;
             lock (BuildLocks.GetOrAdd(shop.ShopKey, _ => new object()))
             {
-                Snapshot ignored;
-                Snapshots.TryRemove(shop.ShopKey, out ignored);
+                lock (SnapshotCacheGate)
+                {
+                    Snapshot ignored;
+                    Snapshots.TryRemove(shop.ShopKey, out ignored);
+                }
             }
         }
 

@@ -17,11 +17,13 @@ namespace Bot.Knowledge
             var shop = ResolveShopRequired(seller);
             Snapshot existing;
             if (Snapshots.TryGetValue(shop.ShopKey, out existing) && existing != null
-                    && existing.CorpusVersion == KnowledgeEngineV2Repository.GetCorpusVersion(seller)) return existing;
+                    && existing.CorpusVersion == KnowledgeEngineV2Repository.GetCorpusVersion(seller))
+                    return TouchSnapshot(existing);
             lock (BuildLocks.GetOrAdd(shop.ShopKey, _ => new object()))
             {
                 if (Snapshots.TryGetValue(shop.ShopKey, out existing) && existing != null
-                    && existing.CorpusVersion == KnowledgeEngineV2Repository.GetCorpusVersion(seller)) return existing;
+                    && existing.CorpusVersion == KnowledgeEngineV2Repository.GetCorpusVersion(seller))
+                    return TouchSnapshot(existing);
                 long version;
                 var records = KnowledgeEngineV2Repository.LoadSnapshotCorpus(seller, out version)
                     .Where(x => x != null)
@@ -32,10 +34,85 @@ namespace Bot.Knowledge
                     .ToList();
                 var snapshot = BuildSnapshot(shop.ShopKey, records);
                 snapshot.CorpusVersion = version;
-                Snapshots[shop.ShopKey] = snapshot;
+                PublishSnapshot(snapshot);
                 BotLib.Log.Info("Knowledge Engine V2内存索引已构建: shop=" + shop.ShopKey
                     + ", records=" + records.Count + ", builtAt=" + snapshot.BuiltAt.ToString("HH:mm:ss.fff"));
                 return snapshot;
+            }
+        }
+
+        // Budget retained immutable snapshots, not the SQLite corpus. These
+        // are conservative estimates, not a process-wide hard memory limit:
+        // in-flight readers can temporarily retain an older generation.
+        private const long SnapshotCacheBudgetBytes = 192L * 1024 * 1024;
+        private const int SnapshotCacheMaxShops = 24;
+        private static readonly object SnapshotCacheGate = new object();
+        private static Timer SnapshotCacheTimer;
+
+        private static long EstimateRecordCacheBytes(KnowledgeV2Record row)
+        {
+            if (row == null) return 64;
+            var strings = new[] { row.Id,row.Title,row.Answer,row.ShortAnswer,row.Subject,row.Intent,row.Predicate,
+                row.Type,row.RiskLevel,row.SourceId,row.SourceType,row.Status };
+            var lists = new[] { row.Entities,row.Aliases,row.Conditions,row.Exclusions,row.RequiredContext,row.ProductIds };
+            var characters = strings.Sum(x => (long)(x ?? "").Length)
+                + lists.Where(x => x != null).SelectMany(x => x).Sum(x => (long)(x ?? "").Length);
+            var entries = lists.Where(x => x != null).Sum(x => (long)x.Count);
+            // Include managed record/list overhead and estimated posting/atom
+            // allocations. Re-estimate just the changed record on an edit.
+            return 2048L + 8L * characters + 160L * entries;
+        }
+
+        private static Snapshot TouchSnapshot(Snapshot snapshot)
+        {
+            Interlocked.Exchange(ref snapshot.LastAccessUtcTicks, DateTime.UtcNow.Ticks);
+            return snapshot;
+        }
+
+        private static void PublishSnapshot(Snapshot snapshot)
+        {
+            lock (SnapshotCacheGate)
+            {
+                TouchSnapshot(snapshot);
+                Snapshots[snapshot.ShopKey] = snapshot;
+                TrimSnapshotCacheCore(snapshot.ShopKey, DateTime.UtcNow.Ticks, SnapshotCacheBudgetBytes,
+                    SnapshotCacheMaxShops, TimeSpan.FromMinutes(30).Ticks);
+                if (SnapshotCacheTimer == null)
+                    SnapshotCacheTimer = new Timer(_ =>
+                    {
+                        try
+                        {
+                            lock (SnapshotCacheGate)
+                                TrimSnapshotCacheCore(null, DateTime.UtcNow.Ticks, SnapshotCacheBudgetBytes,
+                                    SnapshotCacheMaxShops, TimeSpan.FromMinutes(30).Ticks);
+                        }
+                        catch (Exception ex)
+                        {
+                            BotLib.Log.ErrorWithMaxCount("Knowledge V2索引缓存回收失败：" + ex.GetType().Name, 10);
+                        }
+                    }, null, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(2));
+            }
+        }
+
+        // No per-shop lock is acquired here: publishers take the build lock
+        // before this cache gate. Eviction never mutates a published snapshot.
+        // Exact reference removal prevents a stale sweep deleting a newer one.
+        private static void TrimSnapshotCacheCore(string protectedShop, long now, long budget, int maxShops, long idleTicks)
+        {
+            var entries = Snapshots.ToArray();
+            var bytes = entries.Sum(x => x.Value.EstimatedCacheBytes);
+            var count = entries.Length;
+            foreach (var pair in entries.OrderBy(x => Interlocked.Read(ref x.Value.LastAccessUtcTicks))
+                         .ThenBy(x => x.Key, StringComparer.Ordinal))
+            {
+                if (pair.Key == protectedShop) continue;
+                var last = Interlocked.Read(ref pair.Value.LastAccessUtcTicks);
+                if (count <= maxShops && bytes <= budget && now - last < idleTicks) continue;
+                if (((ICollection<KeyValuePair<string,Snapshot>>)Snapshots).Remove(pair))
+                {
+                    bytes -= pair.Value.EstimatedCacheBytes;
+                    count--;
+                }
             }
         }
 
@@ -57,6 +134,7 @@ namespace Bot.Knowledge
             for (var i = 0; i < snapshot.Records.Count; i++)
             {
                 var record = snapshot.Records[i];
+                snapshot.EstimatedCacheBytes += EstimateRecordCacheBytes(record);
                 if (!IsIndexableRecord(record)) snapshot.InactiveCount++;
                 IndexAtomicFacts(snapshot, record, i, false);
                 Add(snapshot.Intent, record.Intent, i);

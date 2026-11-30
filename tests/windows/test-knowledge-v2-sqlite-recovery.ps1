@@ -183,6 +183,25 @@ try {
     $inactiveField.SetValue($nextSnapshot,[int]1024)
     Assert-True ($compactCheck.Invoke($null,[object[]]@($nextSnapshot))) 'Cached inactive threshold triggers compaction without full scan'
     Assert-True (!$compactCheck.Invoke($null,[object[]]@($snapshot))) 'Previous snapshot inactive counter is independent'
+    # Exercise the real cache eviction policy without requiring multiple shops
+    # or mutating the SQLite corpus. Older readers retain the original object.
+    $cache = $service.GetField('Snapshots',$flags).GetValue($null)
+    $trimCache = $service.GetMethod('TrimSnapshotCacheCore',$flags)
+    $lastAccess = $snapshotType.GetField('LastAccessUtcTicks')
+    $weight = $snapshotType.GetField('EstimatedCacheBytes')
+    $nowTicks = [DateTime]::UtcNow.Ticks
+    $cache.Clear()
+    $lastAccess.SetValue($snapshot,[long]($nowTicks-1000))
+    $lastAccess.SetValue($nextSnapshot,[long]$nowTicks)
+    $cache['old-shop'] = $snapshot
+    $cache['hot-shop'] = $nextSnapshot
+    Assert-True ($weight.GetValue($snapshot) -gt 0) 'Large corpus has positive cache weight'
+    $trimCache.Invoke($null,[object[]]@('hot-shop',[long]$nowTicks,[long]$weight.GetValue($nextSnapshot),[int]1,[long]1000000)) | Out-Null
+    Assert-True (!$cache.ContainsKey('old-shop') -and $cache.ContainsKey('hot-shop')) 'Cache budget evicts LRU while protecting current publication'
+    Assert-True ($oldBucket.Count -eq $CorpusSize) 'Eviction preserves in-flight snapshot readers'
+    $trimCache.Invoke($null,[object[]]@($null,[long]($nowTicks+2000000),[long]::MaxValue,[int]24,[long]1000000)) | Out-Null
+    Assert-True ($cache.Count -eq 0) 'Idle snapshot is reclaimable without new writes'
+
 
     Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     # Exercise actual revision sync code with two separate persistent SQLite files.

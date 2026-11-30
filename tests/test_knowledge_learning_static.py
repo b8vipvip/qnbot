@@ -60,7 +60,7 @@ def test_knowledge_manager_refreshes_after_learning():
     page = text("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record)" in repository
     assert "internal static void ApplyRecordUpdate" in incremental
-    assert "Snapshots[shop.ShopKey]" in incremental
+    assert "PublishSnapshot(snapshot)" in incremental
     assert "public void RefreshView()" in page
     assert "KnowledgeEngineV2Repository.LoadAll(_seller)" in page
 

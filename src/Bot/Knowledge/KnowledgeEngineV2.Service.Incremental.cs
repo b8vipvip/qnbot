@@ -75,12 +75,14 @@ namespace Bot.Knowledge
                         indexesUpdated = true;
                     }
                     else RemoveRecordFromIndexes(next, previous, index);
+                    next.EstimatedCacheBytes += EstimateRecordCacheBytes(replacement) - EstimateRecordCacheBytes(previous);
                     next.Records[index] = replacement;
                 }
                 else if (indexable)
                 {
                     index = next.Records.Count;
                     next.Records.Add(Clone(record));
+                    next.EstimatedCacheBytes += EstimateRecordCacheBytes(record);
                 }
 
                 if (indexable && index >= 0)
@@ -95,7 +97,7 @@ namespace Bot.Knowledge
                 if (ShouldCompactSnapshot(next))
                     next = BuildSnapshot(shopKey, next.Records.Where(IsIndexableRecord).ToList());
                 next.CorpusVersion = version;
-                Snapshots[shopKey] = next;
+                PublishSnapshot(next);
             }
         }
 
@@ -135,7 +137,7 @@ namespace Bot.Knowledge
                     .ToList();
                 var snapshot = BuildSnapshot(shop.ShopKey, enabled);
                 snapshot.CorpusVersion = version;
-                Snapshots[shop.ShopKey] = snapshot;
+                PublishSnapshot(snapshot);
             }
         }
 
@@ -162,6 +164,7 @@ namespace Bot.Knowledge
                 // only the replacement row needs a deep copy.
                 Records = source.Records.ToList(),
                 InactiveCount = source.InactiveCount,
+                EstimatedCacheBytes = source.EstimatedCacheBytes,
                 Exact = CloneIndex(source.Exact),
                 Intent = CloneIndex(source.Intent),
                 Predicate = CloneIndex(source.Predicate),

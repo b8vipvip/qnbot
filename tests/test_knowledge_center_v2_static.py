@@ -53,9 +53,9 @@ def test_v2_edits_use_atomic_incremental_snapshot_updates():
     assert 'after.Where(x => !before.Contains(x))' in incremental
     assert 'RemoveRecordFromIndexes' in incremental
     assert 'AddRecordToIndexes' in incremental
-    assert 'Snapshots[shopKey] = next;' in incremental
+    assert 'PublishSnapshot(next);' in incremental
     refresh = incremental[incremental.index("private static void RefreshCommittedRecord"):incremental.index("internal static void ApplyRecordDelete")]
-    assert refresh.index("lock (BuildLocks.GetOrAdd(shopKey") < refresh.index("KnowledgeEngineV2Repository.LoadCommittedRecordForSnapshot(seller, id, out version, out mutationId)") < refresh.index("Snapshots[shopKey] = next;")
+    assert refresh.index("lock (BuildLocks.GetOrAdd(shopKey") < refresh.index("KnowledgeEngineV2Repository.LoadCommittedRecordForSnapshot(seller, id, out version, out mutationId)") < refresh.index("PublishSnapshot(next);")
     assert "KnowledgeV2AuthorityPolicy.NormalizeForRead(record)" in refresh
     assert "RefreshCommittedRecord(seller, shop.ShopKey, record.Id)" in incremental
     assert "internal static KnowledgeV2Record LoadCommittedRecord" in repo
