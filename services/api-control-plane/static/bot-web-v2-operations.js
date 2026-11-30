@@ -45,7 +45,7 @@ $("knowledgeV2BulkDelete").onclick=()=>v2BulkApply("delete");
 const v2Ops={id:null,epoch:0,timer:null,busy:false,checkpoint:null,checkpointDevice:null,task:null,revisionProof:null};
 const v2OpsBase="/api/bot-web/knowledge-v2/operations";
 const v2OpsActive=s=>["pending","running","cancel_requested"].includes(s);
-const v2OpsLabels={history_status:"读取历史断点",history_scan:"历史扫描",history_resume:"继续扫描",revision_generate:"生成修订候选",revision_list:"修订候选",revision_apply:"应用修订",revision_reject:"驳回修订",conflict_list:"事实冲突",conflict_resolve:"解决冲突",rollback_list:"可回滚修订",rollback:"回滚修订",atomic_list:"原子事实",atomic_history:"原子事实历史",atomic_revise:"单项修订",atomic_rollback:"单项回滚"};
+const v2OpsLabels={history_status:"读取历史断点",history_scan:"历史扫描",history_resume:"继续扫描",revision_generate:"生成修订候选",revision_list:"修订候选",revision_apply:"应用修订",revision_reject:"驳回修订",conflict_list:"事实冲突",conflict_resolve:"解决冲突",rollback_list:"可回滚修订",rollback:"回滚修订",atomic_list:"原子事实",atomic_history:"原子事实历史",atomic_revise:"单项修订",atomic_rollback:"单项回滚",atomic_conflict_preview:"原子冲突详情",atomic_conflict_batch:"批量统一原子事实"};
 const v2OpsStatuses={pending:"等待设备领取",running:"执行中",cancel_requested:"等待设备取消",completed:"已完成",failed:"失败",cancelled:"已取消",abandoned:"已放弃（结果未知）"};
 const v2OpsHint=t=>$("v2OpsStatus").textContent=t;
 function resetV2Operations(){
@@ -132,9 +132,14 @@ function renderV2OperationResult(task){
       ["驳回",()=>{if(confirm("确认驳回此修订？"))startV2Operation("revision_reject",{candidate_id:x.Id,reason:"Web人工驳回"},true,device)}]]:[])));
   }else if(task.action==="conflict_list"){
     list.replaceChildren(v2OpsCard("冲突检测概况",["冲突或待审查组："+(data.total_groups??items.length),data.review_incomplete?"存在未完成审查范围，不代表无冲突。":"检测预算内审查完成。",data.preview_truncated?"Web仅展示部分记录，请在Windows知识库完整查看。":"当前结果未截断。"]),...items.flatMap(x=>(x.Records||[]).map(y=>v2OpsCard(x.Subject+" / "+x.Predicate,
-      [x.ResolutionMode||"同范围冲突",y.Title,y.Answer,"商品范围："+(y.ProductIds||[]).join("、"),"适用条件："+(y.Conditions||[]).join("、"),"必要上下文："+(y.RequiredContext||[]).join("、"),"排除条件："+(y.Exclusions||[]).join("、"),...(x.ReviewIncomplete?["检测预算已达上限，当前仅展示部分记录；请缩小范围继续审查。"]:x.PreviewTruncated?["本组共 "+x.TotalRecords+" 条，Web仅展示前20条；禁止从不完整预览批量停用。"]:x.RequiresScopeReview?["请编辑适用范围，不允许直接停用其他知识。"]:[])],x.RequiresScopeReview?[]:[
+      [x.ResolutionMode||"同范围冲突",y.Title,y.Answer,"商品范围："+(y.ProductIds||[]).join("、"),"适用条件："+(y.Conditions||[]).join("、"),"必要上下文："+(y.RequiredContext||[]).join("、"),"排除条件："+(y.Exclusions||[]).join("、"),...(x.ReviewIncomplete?["检测预算已达上限，当前仅展示部分记录；请缩小范围继续审查。"]:x.PreviewTruncated?["本组共 "+x.TotalRecords+" 条，Web仅展示前20条；禁止从不完整预览批量停用。"]:x.RequiresScopeReview?["请编辑适用范围，不允许直接停用其他知识。"]:[])],x.RequiresScopeReview?(x.AtomicIndexKey?[["原子冲突详情",()=>startV2Operation("atomic_conflict_preview",{fact_key:x.FactKey},false,device)]]:[]):[
       ["保留此答案并停用直接冲突",()=>{if(confirm("确认解决此冲突？"))startV2Operation("conflict_resolve",{fact_key:x.FactKey,knowledge_id:y.Id,fingerprint:data.fingerprint},true,device)}],
       ["直接冲突转为候选",()=>{if(confirm("确认保留此答案并将直接冲突记录转为禁用候选？"))startV2Operation("conflict_resolve",{fact_key:x.FactKey,knowledge_id:y.Id,fingerprint:data.fingerprint,reason:"candidate"},true,device)}]]))));
+  }else if(task.action==="atomic_conflict_preview"){
+    const rows=data.Items||[];
+    list.replaceChildren(v2OpsCard("原子冲突详情",[data.Reason||"","涉及 "+rows.length+" 项事实"]),...rows.map(x=>v2OpsCard(x.Title,[
+      "事实值："+x.FactValue,"证据分句："+x.EvidenceClause,"来源："+(x.EvidenceReference||"未记录"),"父版本："+x.ParentVersion
+    ],data.CanBatch?[["批量统一为此值",()=>{const count=rows.filter(y=>y.FactValue!==x.FactValue).length;if(confirm("将 "+count+" 条同范围知识的此事实统一为 "+x.FactValue+"？其他事实保留。"))startV2Operation("atomic_conflict_batch",{fact_key:data.ConflictKey,atom_id:x.AtomId,fingerprint:data.Fingerprint},true,device)}]]:[])));
   }else if(task.action==="atomic_list"||task.action==="atomic_history"){
     const id=data.knowledge_id,history=task.action==="atomic_history";
     list.replaceChildren(v2OpsCard(data.title||id,[history?"历史事实（可选择独立恢复）":"当前有效事实","共 "+(data.total??items.length)+" 条",data.truncated?"仅展示前100条，请在 Windows 查看完整记录。":""],[
@@ -151,7 +156,7 @@ function renderV2OperationResult(task){
       ["回滚此修订",()=>{if(confirm("确认回滚此修订？"))startV2Operation("rollback",{knowledge_id:x.knowledge_id,revision_id:x.revision_id,fingerprint:x.fingerprint},true,device)}]])));
   }else{
     list.replaceChildren(v2OpsCard("操作结果",Object.entries(data).map(([k,v])=>k+"："+String(v))));
-    if(["revision_apply","conflict_resolve","rollback","atomic_revise","atomic_rollback"].includes(task.action))loadKnowledgeV2(false);
+    if(["revision_apply","conflict_resolve","rollback","atomic_revise","atomic_rollback","atomic_conflict_batch"].includes(task.action))loadKnowledgeV2(false);
     if(data.knowledge_id&&["atomic_revise","atomic_rollback"].includes(task.action))
       list.append(v2OpsCard("继续管理",[],[["刷新当前原子事实",()=>startV2Operation("atomic_list",{knowledge_id:data.knowledge_id},false,device)]]));
   }

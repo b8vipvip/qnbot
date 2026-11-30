@@ -288,6 +288,60 @@ namespace Bot.Knowledge
             return true;
         }
 
+        internal static bool TryResolveAtomicConflictBatch(string seller, string conflictKey, string fingerprint,
+            string winnerAtomId, string operatorReference, out string result, string operationReceipt = null)
+        {
+            result = "";
+            if (string.IsNullOrWhiteSpace(operatorReference) || string.IsNullOrWhiteSpace(fingerprint)) return false;
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            int count;
+            lock (state.Sync)
+            {
+                var records = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                if (ComputeCloudSyncFingerprint(records) != fingerprint)
+                { result = "知识库已变化，请重新预览。"; return false; }
+                var preview = KnowledgeEngineV2Service.BuildAtomicConflictPreview(records, conflictKey);
+                if (!preview.CanBatch) { result = preview.Reason; return false; }
+                var winner = preview.Items.SingleOrDefault(x => x.AtomId == winnerAtomId);
+                if (winner == null) { result = "所选事实不属于当前冲突。"; return false; }
+                var writes = new List<object>();
+                count = 0;
+                foreach (var item in preview.Items.Where(x => x.FactValue != winner.FactValue))
+                {
+                    var previous = records.Single(x => x.Id == item.KnowledgeId);
+                    string answer;
+                    if (AtomicFactVersion(previous) != item.ParentVersion
+                        || !TryBuildAtomicFactCorrection(previous, item.AtomId, winner.FactValue, out answer))
+                    { result = "存在不可独立修改的事实，本次未修改任何知识。"; return false; }
+                    var row = FromRow(ToRow(previous));
+                    row.Answer = row.ShortAnswer = answer;
+                    row.SourceType = "manual_reviewed_direct";
+                    row.CorrectionCount++; row.LastVerifiedAt = DateTime.Now;
+                    NormalizeForSave(row);
+                    var revision = new KnowledgeV2ManualEditRevisionRow
+                    {
+                        Id = Guid.NewGuid().ToString("N"), KnowledgeId = row.Id, Action = "apply",
+                        MessageRecordId = "atomic-fact:" + item.AtomId + ";operator:batch:" + operatorReference
+                            + ";winner:" + winner.AtomId,
+                        PreviousJson = JsonConvert.SerializeObject(previous), CurrentJson = JsonConvert.SerializeObject(row),
+                        CreatedAtTicks = DateTime.Now.Ticks
+                    };
+                    writes.Add(ToRow(row)); writes.Add(revision);
+                    writes.AddRange(BuildAtomicFactRows(row, revision.Id, revision.MessageRecordId).Cast<object>());
+                    count++;
+                }
+                if (count == 0) { result = "没有待修订的冲突事实。"; return false; }
+                var receipt = RemoteMutationReceipt(operationReceipt, "atomic_conflict_batch");
+                if (receipt != null) writes.Add(receipt);
+                MarkCorpusMutation(state);
+                state.Db.SaveRecordsInTransaction(writes);
+            }
+            KnowledgeEngineV2Service.ReplaceSnapshot(seller, LoadAll(seller));
+            result = "已在同一事务中统一 " + count + " 条知识的冲突事实；其他事实保留。";
+            return true;
+        }
+
         // History is reconstructed from committed (including cloud-synced)
         // parent revision snapshots. Never publish history as current evidence.
         internal static List<KnowledgeV2AtomicFactRow> GetAtomicFactHistory(string seller, string knowledgeId)

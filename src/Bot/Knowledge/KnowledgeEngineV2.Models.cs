@@ -334,6 +334,7 @@ namespace Bot.Knowledge
         public string Predicate { get; set; }
         public bool RequiresScopeReview { get; set; }
         public bool ReviewIncomplete { get; set; }
+        public string AtomicIndexKey { get; set; }
         public string ResolutionMode { get { return ReviewIncomplete ? "检测预算已达上限，需分范围继续审查" : RequiresScopeReview ? "需调整适用范围" : "同范围冲突"; } }
         public List<KnowledgeV2Record> Records { get; set; }
 
@@ -341,6 +342,26 @@ namespace Bot.Knowledge
         {
             Records = new List<KnowledgeV2Record>();
         }
+    }
+
+    internal sealed class KnowledgeV2AtomicConflictItem
+    {
+        public string KnowledgeId { get; set; }
+        public string Title { get; set; }
+        public string AtomId { get; set; }
+        public string FactValue { get; set; }
+        public string EvidenceClause { get; set; }
+        public string EvidenceReference { get; set; }
+        public string ParentVersion { get; set; }
+    }
+
+    internal sealed class KnowledgeV2AtomicConflictPreview
+    {
+        public string ConflictKey { get; set; }
+        public string Fingerprint { get; set; }
+        public bool CanBatch { get; set; }
+        public string Reason { get; set; }
+        public List<KnowledgeV2AtomicConflictItem> Items { get; set; } = new List<KnowledgeV2AtomicConflictItem>();
     }
 
     internal sealed class KnowledgeV2Stats
