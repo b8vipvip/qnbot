@@ -914,6 +914,13 @@ Assert-Equal (($extractFacts.Invoke($null,@('我不是20岁',$factQuery,$null,[D
 Assert-Equal (($extractFacts.Invoke($null,@('我朋友20岁',$factQuery,$null,[DateTime]::Now))).Count) 0 'third-party age cannot become buyer fact'
 Assert-Equal (($extractFacts.Invoke($null,@('年龄要求18岁',$factQuery,$null,[DateTime]::Now))).Count) 0 'required age is not actual buyer age'
 Assert-Equal (($extractFacts.Invoke($null,@('年龄18岁以上',$factQuery,$null,[DateTime]::Now))).Count) 0 'age lower bound is not an exact value'
+foreach ($nonExact in @('我朋友年龄20岁','最低年龄20岁','年龄20岁以上','年龄大于20岁','年龄20岁到30岁')) {
+    $nonExactQuery = $parseFact.Invoke($null,@($nonExact,$null))
+    Assert-Equal ($scopeTerm.Invoke($null,@('年龄>=18岁',$nonExactQuery,$true))) $false ('non-exact observation cannot satisfy numeric condition: ' + $nonExact)
+    Assert-Equal ($scopeTerm.Invoke($null,@('年龄>=18岁',$nonExactQuery,$false))) $true ('unknown numeric evidence fails closed for exclusion: ' + $nonExact)
+}
+$exactNumericQuery = $parseFact.Invoke($null,@('年龄20岁',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('年龄>=18岁',$exactNumericQuery,$true))) $true 'exact buyer age still satisfies numeric condition'
 Assert-Equal ([string]$ageFollowFacts[0].Unit) '岁' 'cross-turn age fact unit preserved'
 $numericFactMethod = $semantics.GetMethod('TryEvaluateNumericFactCondition', $flags)
 $numericFactArgs = @($ageFollow,'年龄>=18岁','',$null)
@@ -1376,6 +1383,11 @@ $twoObjectFacts = $parse.Invoke($null,@('型号:A 价格10元，型号:B 价格2
 Assert-Equal (($contextFactsProperty.GetValue($twoObjectFacts,$null)).Count) 2 'two model facts remain separate'
 Assert-Equal ((($contextFactsProperty.GetValue($twoObjectFacts,$null)) | Where-Object { $_.ObjectId -eq '型号:a' }).Count) 1 'first model has its own fact'
 Assert-Equal ((($contextFactsProperty.GetValue($twoObjectFacts,$null)) | Where-Object { $_.ObjectId -eq '型号:b' }).Count) 1 'second model has its own fact'
+Assert-Equal ($scopeTerm.Invoke($null,@('价格>=10元',$objectFactQuery,$true))) $true 'single model exact price can satisfy scalar condition'
+Assert-Equal ($scopeTerm.Invoke($null,@('价格>=10元',$twoObjectFacts,$true))) $false 'unqualified scalar cannot combine distinct models'
+$oneNumericObject = $parse.Invoke($null,@('型号:A 价格10元，型号:B 支持防水',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('价格>=10元',$oneNumericObject,$true))) $false 'one model numeric fact cannot authorize two model scope'
+Assert-Equal ($scopeTerm.Invoke($null,@('价格>=10元',$oneNumericObject,$false))) $true 'missing model numeric evidence leaves exclusion unknown'
 
 $objectSeller = 'object-memory-seller'
 $objectBuyer = 'object-memory-buyer'

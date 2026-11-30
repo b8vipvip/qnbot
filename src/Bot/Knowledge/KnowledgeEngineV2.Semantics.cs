@@ -1627,8 +1627,21 @@ namespace Bot.Knowledge
                         StringComparison.OrdinalIgnoreCase)
                     && string.Equals(fact.Unit ?? string.Empty, unit, StringComparison.OrdinalIgnoreCase))
                 .ToList();
+            var requestedObjects = query.ObjectReferences ?? new List<string>();
+            var scopeSensitiveNumeric = IsProductScopedConversationFact(label, "amount")
+                || IsObjectScopedConversationFact(label, "amount")
+                || subjectFacts.Any(f => !string.IsNullOrWhiteSpace(f.ObjectId)
+                    || !string.IsNullOrWhiteSpace(f.CompositeObjectScope));
+            // A scalar condition has no object selector. Explicit comparisons use
+            // ocmp/cmp instead; one model's value cannot authorize a joint query.
+            if (scopeSensitiveNumeric
+                && (query.ObjectEvidenceConflict || HasMultipleObjectValuesPerKind(requestedObjects)
+                    || (string.IsNullOrWhiteSpace(requiredProductId)
+                        && (query.ProductEvidenceConflict || requestedProducts.Count > 1))))
+                return true;
             var matchingFacts = subjectFacts.Where(fact =>
-                string.IsNullOrWhiteSpace(requiredProductId)
+                IsConversationFactObjectApplicable(fact, requestedObjects, query.ObjectEvidenceConflict)
+                && (string.IsNullOrWhiteSpace(requiredProductId)
                     ? (string.IsNullOrWhiteSpace(fact.ProductId)
                         ? (!IsProductScopedConversationFact(fact.Subject, fact.Predicate)
                             || (requestedProducts.Count == 0 && !query.ProductEvidenceConflict))
@@ -1636,7 +1649,7 @@ namespace Bot.Knowledge
                             && string.Equals(fact.ProductId, requestedProducts[0], StringComparison.OrdinalIgnoreCase)))
                     : (string.IsNullOrWhiteSpace(fact.ProductId)
                         ? !IsProductScopedConversationFact(fact.Subject, fact.Predicate)
-                        : string.Equals(fact.ProductId, requiredProductId, StringComparison.OrdinalIgnoreCase)))
+                        : string.Equals(fact.ProductId, requiredProductId, StringComparison.OrdinalIgnoreCase))))
                 .ToList();
 
             // If a fact for this numeric subject exists but belongs to another
@@ -1927,7 +1940,7 @@ namespace Bot.Knowledge
                 {
                     // A requirement, negated number, bound, range or third-party
                     // report is not an observed exact buyer value.
-                    if (Regex.IsMatch(clause, @"(?:不是|并非|没有|不到|不足|少于|多于|超过|至少|至多|不低于|不超过|以上|以下|以内|左右|大约|约为|要求|门槛|条件|最低|最高|需要|必须|朋友|同事|家人|别人|其他人|对方)|\d+(?:岁|件|个|台|张|份|套|元|天|月|年)?(?:到|至|[-~～])\d+"))
+                    if (IsNonExactNumericObservation(clause))
                         continue;
                     decimal numericValue;
                     if (!decimal.TryParse(numeric.Groups["value"].Value, NumberStyles.Number,
@@ -2270,6 +2283,14 @@ namespace Bot.Knowledge
             @"^(?<label>[\p{L}\p{N}_]{1,40})\s*(?<op>>=|<=|==|!=|>|<|≥|≤|不少于|不低于|至少|不超过|至多|最多|大于|小于|等于)\s*(?<value>[+-]?\d+(?:\.\d+)?)\s*(?<unit>[\p{L}%]{0,12})$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        private static bool IsNonExactNumericObservation(string clause)
+        {
+            // Keep the structured fact and text fallback paths on the same
+            // evidence policy; a threshold or third-party value is not observed.
+            return Regex.IsMatch(clause ?? string.Empty,
+                @"(?:不是|并非|没有|不到|不足|未满|大于|小于|不少于|不多于|少于|多于|超过|至少|至多|不低于|不超过|以上|以下|以内|左右|大约|约为|要求|门槛|条件|最低|最高|需要|必须|朋友|同事|家人|别人|其他人|第三方|对方)|\d+(?:岁|件|个|台|张|份|套|元|天|月|年)?(?:到|至|[-~～])\d+|[<>≥≤]|!=");
+        }
+
         private static bool TryEvaluateNumericCondition(string text, string atom, out bool? result)
         {
             result = null;
@@ -2282,7 +2303,7 @@ namespace Bot.Knowledge
             var unit = condition.Groups["unit"].Value;
             var pattern = Regex.Escape(label) + @"(?:为|是|[:：=])?(?<value>[+-]?\d+(?:,\d{3})*(?:\.\d+)?)(?<unit>[\p{L}%]{0,12})";
             var observed = new HashSet<decimal>();
-            foreach (var clause in CurrentConditionClauses(text))
+            foreach (var clause in CurrentConditionClauses(text).Where(x => !IsNonExactNumericObservation(x)))
             foreach (Match hit in Regex.Matches(clause, pattern, RegexOptions.IgnoreCase))
             {
                 if (!string.Equals(unit, hit.Groups["unit"].Value, StringComparison.OrdinalIgnoreCase)
