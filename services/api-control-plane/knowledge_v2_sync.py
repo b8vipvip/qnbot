@@ -271,15 +271,19 @@ def _revision_rows(rows):
 
 def _revision_digest(conn,client_id,shop_key):
     rows=conn.execute("""SELECT revision_id,row_json,seq FROM bot_knowledge_v2_revision_history
-        WHERE client_id=? AND shop_key=? ORDER BY revision_id""",(client_id,shop_key)).fetchall()
+        WHERE client_id=? AND shop_key=? ORDER BY revision_id""",(client_id,shop_key))
     digest=hashlib.sha256()
     fields=("KnowledgeId","MessageRecordId","Action","PreviousJson","CurrentJson")
-    for i,row in enumerate(rows):
+    count=0
+    highwater=0
+    for row in rows:
         data=json.loads(row["row_json"])
         parts=[row["revision_id"]]+[base64.b64encode(data[f].encode("utf-8")).decode("ascii") for f in fields]+[str(data["CreatedAtTicks"])]
-        if i: digest.update(b"\n")
+        if count: digest.update(b"\n")
         digest.update("\n".join(parts).encode("utf-8"))
-    return len(rows),digest.hexdigest(),max((row["seq"] for row in rows),default=0)
+        count+=1
+        highwater=max(highwater,row["seq"])
+    return count,digest.hexdigest(),highwater
 
 @router.post("/api/runtime/v1/bot-web/knowledge-v2-revision-sync")
 def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Request, x_shop_key: str | None = Header(default=None)):

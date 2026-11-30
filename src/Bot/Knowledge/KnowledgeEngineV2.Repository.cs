@@ -2340,29 +2340,48 @@ namespace Bot.Knowledge
                 var rows = db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
                     "where not exists (select 1 from KnowledgeV2MetaRow m where m.Key = ? || KnowledgeV2ManualEditRevisionRow.Id and m.Value = ?) order by Id limit 20",
                     ackPrefix, epoch).OfType<KnowledgeV2ManualEditRevisionRow>().ToList();
-                var all = rows.Count == 0
-                    ? db.ReadTable<KnowledgeV2ManualEditRevisionRow>().Where(x => x != null).ToList()
-                    : null;
+                var historyCount = 0;
+                var historyDigest = rows.Count == 0 ? RevisionHistoryDigestCore(db, out historyCount) : string.Empty;
                 return new JObject
                 {
                     ["epoch"] = (string)checkpoint["epoch"] ?? string.Empty,
                     ["cursor"] = checkpoint.Value<long?>("cursor") ?? 0L,
-                    ["local_revision_count"] = all == null ? JValue.CreateNull() : new JValue(all.Count),
-                    ["local_revision_digest"] = all == null ? string.Empty : RevisionHistoryDigest(all),
+                    ["local_revision_count"] = rows.Count != 0 ? JValue.CreateNull() : new JValue(historyCount),
+                    ["local_revision_digest"] = historyDigest,
                     ["rows"] = JArray.FromObject(rows)
                 };
         }
 
-        private static string RevisionHistoryDigest(IEnumerable<KnowledgeV2ManualEditRevisionRow> rows)
+        // The wire digest is unchanged. Walk the primary-key index in bounded
+        // pages and hash one canonical row at a time; do not concatenate or
+        // retain an entire shop's revision history on every idle sync.
+        private static string RevisionHistoryDigestCore(SQLiteHelper db, out int count)
         {
             Func<string, string> encode = value => Convert.ToBase64String(Encoding.UTF8.GetBytes(value ?? string.Empty));
+            count = 0;
             using (var sha = SHA256.Create())
+            using (var stream = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write))
             {
-                var canonical = string.Join("\n", rows.OrderBy(x => x.Id, StringComparer.Ordinal).Select(x =>
-                    string.Join("\n", x.Id, encode(x.KnowledgeId), encode(x.MessageRecordId), encode(x.Action),
-                        encode(x.PreviousJson), encode(x.CurrentJson),
-                        x.CreatedAtTicks.ToString(System.Globalization.CultureInfo.InvariantCulture))));
-                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(canonical))).Replace("-", "").ToLowerInvariant();
+                var cursor = "";
+                while (true)
+                {
+                    var page = db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                        "where Id > ? order by Id limit 128", cursor).OfType<KnowledgeV2ManualEditRevisionRow>().ToList();
+                    foreach (var row in page)
+                    {
+                        var canonical = (count == 0 ? "" : "\n") + string.Join("\n", row.Id,
+                            encode(row.KnowledgeId), encode(row.MessageRecordId), encode(row.Action),
+                            encode(row.PreviousJson), encode(row.CurrentJson),
+                            row.CreatedAtTicks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        var bytes = Encoding.UTF8.GetBytes(canonical);
+                        stream.Write(bytes, 0, bytes.Length);
+                        count++;
+                    }
+                    if (page.Count < 128) break;
+                    cursor = page.Last().Id;
+                }
+                stream.FlushFinalBlock();
+                return BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
             }
         }
 

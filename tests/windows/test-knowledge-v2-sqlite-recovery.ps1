@@ -274,6 +274,35 @@ try {
     $foreignResponse = Json-Object ('{"epoch":"epoch-one","cursor":3,"has_more":false,"ack_ids":[],"rows":' + $foreignRows + '}')
     $null = Apply-Revision $deviceB $scope $foreignRequest $foreignResponse
     Assert-True (@($deviceB.ReadTable($atomType)).Count -eq 1) 'Foreign revision snapshot cannot materialize atoms'
+    # Verify the bounded digest against the original wire canonicalization
+    # across multiple pages, including non-ASCII snapshot content.
+    $digestDb = Open-Db (Join-Path $root 'digest-pages.db')
+    $digestRows = [System.Collections.Generic.List[object]]::new()
+    for ($i=0; $i -lt 257; $i++) {
+        $entry = [Activator]::CreateInstance($revType)
+        $entry.Id = $i.ToString('x32')
+        $entry.KnowledgeId = 'digest-id'
+        $entry.Action = 'apply'
+        $entry.MessageRecordId = '事实来源'
+        $entry.PreviousJson = '{"Id":"digest-id"}'
+        $entry.CurrentJson = '{"Id":"digest-id","Answer":"价格10元"}'
+        $entry.CreatedAtTicks = [long](1000+$i)
+        $digestRows.Add($entry)
+    }
+    $digestDb.SaveRecordsInTransaction($digestRows)
+    $digestCore = $repo.GetMethod('RevisionHistoryDigestCore',$flags)
+    $digestArgs = [object[]]@($digestDb,[int]0)
+    $actualDigest = $digestCore.Invoke($null,$digestArgs)
+    $canonicalRows = foreach ($entry in $digestRows) {
+        $fields = @($entry.KnowledgeId,$entry.MessageRecordId,$entry.Action,$entry.PreviousJson,$entry.CurrentJson) |
+            ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_)) }
+        (@($entry.Id) + @($fields) + @([string]$entry.CreatedAtTicks)) -join [char]10
+    }
+    $referenceSha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $expectedDigest = [BitConverter]::ToString($referenceSha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($canonicalRows -join [char]10)))).Replace('-','').ToLowerInvariant()
+    } finally { $referenceSha.Dispose() }
+    Assert-True ($digestArgs[1] -eq 257 -and $actualDigest -eq $expectedDigest) 'Paged history digest preserves exact wire format and count'
     Write-Host 'Independent SQLite revision sync and persisted acknowledgement regression passed.'
 
     # Continuous bounded recall with periodic persisted updates and index rebuilds.
