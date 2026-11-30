@@ -14,6 +14,7 @@ $helperType = $lib.GetType('BotLib.Db.Sqlite.SQLiteHelper', $true)
 $rowType = $bot.GetType('Bot.Knowledge.KnowledgeV2RecordRow', $true)
 $revType = $bot.GetType('Bot.Knowledge.KnowledgeV2ManualEditRevisionRow', $true)
 $metaType = $bot.GetType('Bot.Knowledge.KnowledgeV2MetaRow', $true)
+$atomType = $bot.GetType('Bot.Knowledge.KnowledgeV2AtomicFactRow', $true)
 $recordType = $bot.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
 $repo = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
 $service = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
@@ -30,7 +31,7 @@ function Open-Db([string]$path) {
     $constructor = $helperType.GetConstructors() | Where-Object { $_.GetParameters().Count -eq 2 } | Select-Object -First 1
     if ($null -eq $constructor) { throw 'SQLiteHelper constructor not found' }
     $types = [Activator]::CreateInstance($constructor.GetParameters()[1].ParameterType)
-    $types.Add($rowType); $types.Add($revType); $types.Add($metaType)
+    $types.Add($rowType); $types.Add($revType); $types.Add($metaType); $types.Add($atomType)
     $ctor = [object[]]::new(2)
     $ctor[0] = [string]$path
     $ctor[1] = $types
@@ -215,6 +216,43 @@ try {
     Assert-True (@($newA.rows).Count -eq 1 -and $newA.rows[0].Id -eq $revision.Id) 'New lower-sort revision ID must not be missed'
     $otherScope = (Revision-Request $deviceA 'https://synthetic.invalid|shop-2').ToString() | ConvertFrom-Json
     Assert-True (@($otherScope.rows).Count -eq 2) 'Acknowledgements must be scope-isolated'
+    $staleRejected = $false
+    try { $null = Apply-Revision $deviceB $scope $requestB $responseB } catch { $staleRejected = $true }
+    Assert-True $staleRejected 'Delayed response cannot replay a stale revision checkpoint'
+    $atomParent = New-TestRow 'r-atom' '价格10元' '12345678'
+    $deviceB.SaveOneRecord($atomParent)
+    $snapshotRecord = $fromRow.Invoke($null, [object[]]@($atomParent))
+    $serialize = $jsonAssembly.GetType('Newtonsoft.Json.JsonConvert', $true).GetMethod('SerializeObject', [type[]]@([object]))
+    $atomRevision = [Activator]::CreateInstance($revType)
+    $atomRevision.Id = 'd' * 32
+    $atomRevision.KnowledgeId = 'r-atom'
+    $atomRevision.Action = 'apply'
+    $atomRevision.MessageRecordId = 'exact-source'
+    $atomRevision.PreviousJson = '{}'
+    $atomRevision.CurrentJson = $serialize.Invoke($null, [object[]]@($snapshotRecord))
+    $atomRevision.CreatedAtTicks = [DateTime]::Now.Ticks
+    $remoteRows = '[' + $serialize.Invoke($null, [object[]]@($atomRevision)) + ']'
+    $requestProjection = Revision-Request $deviceB $scope
+    $responseProjection = Json-Object ('{"epoch":"epoch-one","cursor":2,"has_more":false,"ack_ids":[],"rows":' + $remoteRows + '}')
+    $null = Apply-Revision $deviceB $scope $requestProjection $responseProjection
+    $deviceB = Open-Db $deviceBPath
+    $atoms = @($deviceB.ReadTable($atomType) | Where-Object { $_.KnowledgeId -eq 'r-atom' })
+    Assert-True ($atoms.Count -eq 1) 'Received exact parent revision materializes one persisted atomic projection'
+    Assert-True ($atoms[0].RevisionId -eq $atomRevision.Id -and $atoms[0].EvidenceReference -eq 'exact-source') 'Projection persists immutable revision evidence'
+    Assert-True ((Read-Row $deviceB $rowType 'Id' 'r-atom').Answer -eq '价格10元') 'Projection sync never changes parent'
+    $foreignRevision = [Activator]::CreateInstance($revType)
+    $foreignRevision.Id = 'e' * 32
+    $foreignRevision.KnowledgeId = 'r-a'
+    $foreignRevision.Action = 'apply'
+    $foreignRevision.MessageRecordId = 'wrong-source'
+    $foreignRevision.PreviousJson = '{}'
+    $foreignRevision.CurrentJson = $atomRevision.CurrentJson
+    $foreignRevision.CreatedAtTicks = [DateTime]::Now.Ticks
+    $foreignRows = '[' + $serialize.Invoke($null, [object[]]@($foreignRevision)) + ']'
+    $foreignRequest = Revision-Request $deviceB $scope
+    $foreignResponse = Json-Object ('{"epoch":"epoch-one","cursor":3,"has_more":false,"ack_ids":[],"rows":' + $foreignRows + '}')
+    $null = Apply-Revision $deviceB $scope $foreignRequest $foreignResponse
+    Assert-True (@($deviceB.ReadTable($atomType)).Count -eq 1) 'Foreign revision snapshot cannot materialize atoms'
     Write-Host 'Independent SQLite revision sync and persisted acknowledgement regression passed.'
 
     # Continuous bounded recall with periodic persisted updates and index rebuilds.

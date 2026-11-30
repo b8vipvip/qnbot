@@ -2389,7 +2389,16 @@ namespace Bot.Knowledge
                 throw new InvalidDataException("修订同步响应或确认凭证无效");
             {
                 var key = RevisionSyncCheckpointKey(scope);
+                // Network I/O happens outside the repository lock. Never let a
+                // delayed reply rewind a checkpoint advanced by another request.
+                var meta = db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == key);
+                var currentCheckpoint = meta == null ? new JObject() : JObject.Parse(meta.Value);
+                if (!string.Equals((string)currentCheckpoint["epoch"] ?? "", (string)request["epoch"] ?? "",
+                        StringComparison.Ordinal)
+                    || (currentCheckpoint.Value<long?>("cursor") ?? 0L) != (request.Value<long?>("cursor") ?? 0L))
+                    throw new InvalidDataException("修订同步请求已过期，请重新获取检查点");
                 var writes = new List<object>();
+                var projected = new HashSet<string>(StringComparer.Ordinal);
                 var confirmedIds = new HashSet<string>(ack.Values<string>(), StringComparer.Ordinal);
                 var receivedIds = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var token in incoming)
@@ -2405,6 +2414,7 @@ namespace Bot.Knowledge
                     if (prior != null && !JToken.DeepEquals(JObject.FromObject(prior), JObject.FromObject(row)))
                         throw new InvalidDataException("同一修订ID内容冲突");
                     if (prior == null) writes.Add(row);
+                    AppendRevisionAtomicProjection(db, row, writes, projected);
                     confirmedIds.Add(row.Id);
                 }
                 // Never replay historical snapshots onto the active corpus. Current
@@ -2419,6 +2429,39 @@ namespace Bot.Knowledge
                 db.SaveRecordsInTransaction(writes);
             }
             return response.Value<bool?>("has_more") == true || uploaded.Count > 0 || incoming.Count > 0;
+        }
+
+        // A received revision can supply provenance to a current projection
+        // only if its committed snapshot exactly matches the local parent.
+        // Do not replay it onto the active corpus or revive compacted history.
+        private static void AppendRevisionAtomicProjection(SQLiteHelper db, KnowledgeV2ManualEditRevisionRow revision,
+            List<object> writes, HashSet<string> projected)
+        {
+            if (string.IsNullOrWhiteSpace(revision.MessageRecordId)) return;
+            KnowledgeV2Record snapshot;
+            try { snapshot = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson ?? ""); }
+            catch (JsonException) { return; }
+            if (snapshot == null || snapshot.Id != revision.KnowledgeId
+                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot)) return;
+            var parent = FromRow(db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == revision.KnowledgeId));
+            if (parent == null || AtomicFactVersion(parent) != AtomicFactVersion(snapshot)) return;
+            var version = AtomicFactVersion(parent);
+            var existing = db.Select(typeof(KnowledgeV2AtomicFactRow), "where ParentVersion = ?", version)
+                .OfType<KnowledgeV2AtomicFactRow>().ToDictionary(x => x.Id, StringComparer.Ordinal);
+            foreach (var atom in BuildAtomicFactRows(parent, revision.Id, revision.MessageRecordId))
+            {
+                if (!projected.Add(atom.Id)) continue;
+                KnowledgeV2AtomicFactRow prior;
+                // Preserve independently committed provenance. Replace missing
+                // projections with the exact deterministic, revision-bound atom.
+                if (existing.TryGetValue(atom.Id, out prior)
+                    && prior.KnowledgeId == atom.KnowledgeId && prior.ParentVersion == atom.ParentVersion
+                    && prior.FactKey == atom.FactKey && prior.FactValue == atom.FactValue
+                    && prior.EvidenceClause == atom.EvidenceClause && prior.SourceId == atom.SourceId
+                    && !string.IsNullOrWhiteSpace(prior.RevisionId)
+                    && !string.IsNullOrWhiteSpace(prior.EvidenceReference)) continue;
+                writes.Add(atom);
+            }
         }
 
         internal static Dictionary<string, long> GetCommittedRevisionCandidateReceipts(string seller)
