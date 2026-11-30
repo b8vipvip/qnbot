@@ -759,6 +759,10 @@ Assert-Equal ($derived.Invoke($null,@('会员状态是什么',$chainText,$chainE
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么',$chainText,($chainEvidence + [char]10 + $negativeActivation),''))) $true 'opposite intermediate state invalidates otherwise approved chain'
 $edgeTwo = $activationEvidence.Replace('答案：会员已开通','答案：会员已开通，从而服务已生效')
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么',$chainText,($explicitCauseEvidence + [char]10 + $edgeTwo),''))) $true 'two independent causal edges cannot authorize an unstated chain'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功，所以会员已开通，因而服务已生效',$chainEvidence,''))) $false 'same explicit directed edges allow connector paraphrase'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功，因此服务已生效',$chainEvidence,''))) $true 'chain cannot invent transitive shortcut'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','服务已生效，所以会员已开通，因此付款成功',$chainEvidence,''))) $true 'chain direction cannot reverse'
+
 
 
 
@@ -1394,6 +1398,12 @@ Assert-Equal ($scopeTerm.Invoke($null,@('expr: of:型号=a:prop:材质==棉 && o
 Assert-Equal ($scopeTerm.Invoke($null,@('expr: of:型号=a:prop:材质==麻 && opath:型号=a:型号=c',$jointPropertyPath,$true))) $false 'path cannot transfer another object property'
 Assert-Equal ($scopeTerm.Invoke($null,@('of:型号=c:prop:材质!=棉',$jointPropertyPath,$true))) $false 'unknown property does not prove inequality'
 Assert-Equal ($scopeTerm.Invoke($null,@('of:型号=c:prop:材质!=棉',$jointPropertyPath,$false))) $true 'unknown object property blocks exclusion'
+$naturalObjectRule = '型号:A 属性:材质为棉且型号:B 属性:材质等于麻且型号:A 依赖 型号:B'
+Assert-Equal ($scopeTerm.Invoke($null,@($naturalObjectRule,$jointPropertyPath,$true))) $true 'natural property and dependency conditions compile with exact owners'
+Assert-Equal ($scopeTerm.Invoke($null,@('型号:A 属性:材质为麻且型号:A 依赖 型号:B',$jointPropertyPath,$true))) $false 'natural object compiler does not transfer material'
+Assert-Equal ($scopeTerm.Invoke($null,@('型号:C 属性:材质不等于棉',$jointPropertyPath,$true))) $false 'natural unknown property does not prove inequality'
+Assert-Equal ($scopeTerm.Invoke($null,@('型号:B 不依赖 型号:A',$jointPropertyPath,$true))) $false 'absence of reverse edge is not negative dependency'
+
 $conflictingProperty = $parse.Invoke($null,@('型号:A 属性:材质=棉，型号:A 属性:材质=麻',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('of:型号=a:prop:材质==棉',$conflictingProperty,$true))) $false 'conflicting property cannot satisfy exact selector'
 

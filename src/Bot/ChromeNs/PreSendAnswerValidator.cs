@@ -1082,6 +1082,33 @@ namespace Bot.ChromeNs
                 @"[\s，。；;！!]+|(?<!\d),|,(?!\d)", "");
         }
 
+        // Parse only explicit forward, asserted edges. Other causal grammar
+        // remains exact-sentence-only; do not infer transitivity or direction.
+        private static List<Tuple<string,string>> ExplicitForwardCausalEdges(string sentence)
+        {
+            var text = sentence ?? "";
+            if (text.Length > 600 || NonAssertiveConclusion.IsMatch(text)
+                || Regex.IsMatch(text, @"可能|也许|或许|听说|据说|不确定|不代表|不意味着|并非|不是因为|无法确认|不能确认|没有证据|[“”「」『』]"))
+                return null;
+            var nodes = Regex.Split(text, @"(?:因此|所以|因而|故而|从而|进而|导致|造成|使得)")
+                .Select(x => x.Trim(' ', '，', ',', '：', ':')).ToList();
+            if (nodes.Count < 2 || nodes.Count > 7 || nodes.Any(x => x.Length == 0
+                || ExplicitCausalLink.IsMatch(x) || NonAssertiveConclusion.IsMatch(x)
+                || Regex.IsMatch(x, @"[，,；;]|并且|而且|同时|以及|但是|然而|不过")
+                || (!DerivedStateClaim.IsMatch(x) && !StandaloneBusinessStateClaim.IsMatch(x))))
+                return null;
+            var canonical = nodes.Select(CanonicalCausalSentence).ToList();
+            if (canonical.Distinct(StringComparer.OrdinalIgnoreCase).Count() != canonical.Count) return null;
+            return canonical.Zip(canonical.Skip(1), (from,to) => Tuple.Create(from,to)).ToList();
+        }
+
+        private static bool SameExplicitCausalChain(string claim, string source)
+        {
+            var left = ExplicitForwardCausalEdges(claim);
+            var right = ExplicitForwardCausalEdges(source);
+            return left != null && right != null && left.SequenceEqual(right);
+        }
+
         private static bool HasDirectCausalEvidence(string sentence, string question,
             List<ApprovedFact> approved, List<string> requestedProducts)
         {
@@ -1104,7 +1131,8 @@ namespace Bot.ChromeNs
                     var source = candidate.Value.Trim();
                     if (!ExplicitCausalLink.IsMatch(source) || NonAssertiveConclusion.IsMatch(source)
                         || Regex.IsMatch(source, @"可能|也许|或许|听说|据说|不确定|不代表|不意味着|并非|不是因为|无法确认|不能确认|没有证据|[“”「」『』]")) continue;
-                    if (!string.Equals(canonical, CanonicalCausalSentence(source), StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(canonical, CanonicalCausalSentence(source), StringComparison.OrdinalIgnoreCase)
+                        && !SameExplicitCausalChain(sentence, source)) continue;
                     if (scope.Count > 0 && scope.Any(id => !ClauseOwnsProduct(fact, source, id))) continue;
                     if (!NamedObjectScopeCompatible(sentence, source, question,
                         NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)) continue;

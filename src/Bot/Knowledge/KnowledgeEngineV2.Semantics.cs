@@ -1101,7 +1101,11 @@ namespace Bot.Knowledge
                 var clean = Regex.Replace(part,
                     @"(?i)(?:(?:商品|产品|宝贝)\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[:：=#]?\s*\d{8,20}",
                     string.Empty).Trim();
-                var atom = NormalizeNaturalConditionAtom(clean);
+                var objectAtom = TryCompileNaturalObjectAtom(clean);
+                // Object selectors currently prove a single product context.
+                // Do not wrap them in an unsupported nested product selector.
+                if (objectAtom != null && ids.Count > 0) return null;
+                var atom = objectAtom ?? NormalizeNaturalConditionAtom(clean);
                 if (string.IsNullOrWhiteSpace(atom)) return null;
                 if (ids.Count > 0)
                 {
@@ -1160,6 +1164,29 @@ namespace Bot.Knowledge
                 }
             }
             return depth == 0 && !needOperand ? string.Join(" ", output) : null;
+        }
+
+        private static string TryCompileNaturalObjectAtom(string source)
+        {
+            // Explicit object names and property labels are required. Never
+            // infer object ownership from pronouns or positional word order.
+            List<string> from, to;
+            bool depends;
+            if (TryParseExplicitDependency(source, out from, out to, out depends))
+                return (depends ? "" : "!") + "orel:" + CanonicalRelationObject(from)
+                    + ":depends:" + CanonicalRelationObject(to);
+            var property = Regex.Match(source ?? "",
+                @"^(?<owner>.+?)\s*属性[:：]\s*(?<key>[\p{L}]{1,24})\s*(?<op>不等于|不是|等于|为|是|[=＝])\s*(?<value>[\p{L}\p{N}_-]{1,40})$");
+            if (!property.Success) return null;
+            var owner = property.Groups["owner"].Value;
+            var refs = ExtractNamedObjectReferences(owner);
+            if (refs.Count == 0 || refs.Count > 5 || HasMultipleObjectValuesPerKind(refs)
+                || NamedObjectReference.Replace(owner, "").Trim().Length != 0
+                || Regex.IsMatch(property.Groups["key"].Value, @"账号|账户|密码|手机号|身份证|姓名|地址|订单|电话|邮箱|支付|银行卡"))
+                return null;
+            var negative = property.Groups["op"].Value == "不等于" || property.Groups["op"].Value == "不是";
+            return "of:" + CanonicalRelationObject(refs) + ":prop:" + property.Groups["key"].Value
+                + (negative ? "!=" : "==") + property.Groups["value"].Value.ToLowerInvariant();
         }
 
         private static bool IsUnsafeNaturalCondition(string value)
