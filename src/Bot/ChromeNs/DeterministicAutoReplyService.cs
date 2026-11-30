@@ -391,6 +391,8 @@ namespace Bot.ChromeNs
             string offHoursReply;
             if (TryResolveOffHours(out offHoursReply))
             {
+                FirstInquiryFixedReplyService.ReleaseReservation(
+                    item.SellerNick, item.BuyerNick, "下班自动回复优先", item.ShopKey, onlyUnclaimed: true);
                 DateTime until;
                 if (!OffHoursDeliveredUntil.TryGetValue(buyerKey, out until) || until <= DateTime.Now)
                 {
@@ -407,7 +409,7 @@ namespace Bot.ChromeNs
             {
                 FirstInquiryFixedReplyService.ReleaseReservation(
                     item.SellerNick, item.BuyerNick,
-                    "命中人工确认/转接规则，首条咨询固定回复让位于显式规则", item.ShopKey);
+                    "命中人工确认/转接规则，首条咨询固定回复让位于显式规则", item.ShopKey, onlyUnclaimed: true);
                 Log.Info("固定规则前置命中显式人工规则，跳过本地短消息和首条咨询回复，交由统一规则/转接链路处理: seller="
                     + item.SellerNick + ", buyer=" + item.BuyerNick);
                 return true;
@@ -423,6 +425,8 @@ namespace Bot.ChromeNs
                     out localAnswer,
                     out matchedPhrase))
                 {
+                    FirstInquiryFixedReplyService.ReleaseReservation(
+                        item.SellerNick, item.BuyerNick, "本地短消息规则优先", item.ShopKey, onlyUnclaimed: true);
                     var localOk = await SendFixedAsync(
                         qn,
                         item,

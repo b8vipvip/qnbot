@@ -427,6 +427,8 @@ namespace Bot.ChromeNs
             if (ShopReceptionPolicy.TryWaitForEvidence(
                 item.SellerNick, item.BuyerNick, question, out waitingReason))
             {
+                FirstInquiryFixedReplyService.ReleaseReservation(
+                    item.SellerNick, item.BuyerNick, "接待流程等待证据，释放未领取首条资格", item.ShopKey, onlyUnclaimed: true);
                 Log.Info("接待流程明确等待截图，已消费手机号消息且未发送回复: seller="
                     + item.SellerNick + ", buyer=" + item.BuyerNick + ", reason=" + waitingReason);
                 return CanonicalPreMergeOutcome.Consumed;
@@ -437,6 +439,8 @@ namespace Bot.ChromeNs
                 item,
                 cancellationToken).ConfigureAwait(false))
             {
+                FirstInquiryFixedReplyService.ReleaseReservation(
+                    item.SellerNick, item.BuyerNick, "接待安全状态机已接管当前消息", item.ShopKey, onlyUnclaimed: true);
                 Log.Info("人工代充安全状态机已消费当前买家消息: seller="
                     + item.SellerNick + ", buyer=" + item.BuyerNick);
                 return CanonicalPreMergeOutcome.Consumed;
@@ -446,6 +450,8 @@ namespace Bot.ChromeNs
             string offHoursReply;
             if (TryResolveOffHours(out offHoursReply))
             {
+                FirstInquiryFixedReplyService.ReleaseReservation(
+                    item.SellerNick, item.BuyerNick, "下班自动回复优先于首条咨询固定回复", item.ShopKey, onlyUnclaimed: true);
                 DateTime until;
                 if (!OffHoursDeliveredUntil.TryGetValue(buyerKey, out until) || until <= DateTime.Now)
                 {
@@ -471,6 +477,8 @@ namespace Bot.ChromeNs
             if (ConversationContextStore.TryTakeProductLinkReply(
                 item.SellerNick, item.BuyerNick, question, out productLinkReply, item.ShopKey))
             {
+                FirstInquiryFixedReplyService.ReleaseReservation(
+                    item.SellerNick, item.BuyerNick, "商品链接预设优先于首条咨询固定回复", item.ShopKey, onlyUnclaimed: true);
                 string supersededReason;
                 if (HasNewerSubstantiveConversationTurn(item, question, out supersededReason))
                 {
@@ -495,7 +503,7 @@ namespace Bot.ChromeNs
             {
                 FirstInquiryFixedReplyService.ReleaseReservation(
                     item.SellerNick, item.BuyerNick,
-                    "命中人工确认/转接规则，首条咨询固定回复让位于显式规则", item.ShopKey);
+                    "命中人工确认/转接规则，首条咨询固定回复让位于显式规则", item.ShopKey, onlyUnclaimed: true);
                 Log.Info("买家消息命中显式人工规则，跳过首条咨询和本地短消息回复，交由统一规则/转接链路处理: seller="
                     + item.SellerNick + ", buyer=" + item.BuyerNick);
             }
@@ -507,6 +515,8 @@ namespace Bot.ChromeNs
                 if (LocalShortReplyService.TryResolve(
                     item.SellerNick, question, out localAnswer, out matchedPhrase))
                 {
+                    FirstInquiryFixedReplyService.ReleaseReservation(
+                        item.SellerNick, item.BuyerNick, "本地短消息规则优先", item.ShopKey, onlyUnclaimed: true);
                     var localOutcome = await SendFixedAsync(
                         qn, item, localAnswer, "本地短消息回复", cancellationToken).ConfigureAwait(false);
                     Log.Info("本地短消息精确命中: seller=" + item.SellerNick

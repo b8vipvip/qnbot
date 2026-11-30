@@ -370,3 +370,24 @@ def test_returning_buyer_fixed_reply_retains_reservation_after_indeterminate_sen
     assert "IndeterminateReservations.ContainsKey(x.Key)" in cleanup
     assert "ExistingSessionResetMinutes" in cleanup
     assert "ReturningBuyerIdleMinutes" in cleanup
+
+
+def test_shadowed_first_inquiry_releases_only_unclaimed_reservation():
+    service = read("src/Bot/ChromeNs/QN.RuntimeSafety.cs")
+    canonical = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    legacy = read("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
+    claim = service[service.index("public static bool TryResolve"):service.index("public static void MarkDelivered")]
+    assert "PendingReplies.TryUpdate(key, claimed, pending)" in claim
+    assert "pending.InFlight = true" not in claim
+    release = service[service.index("public static void ReleaseReservation"):service.index("public static bool HasPending")]
+    assert "(!onlyUnclaimed || !pending.InFlight)" in release
+    assert "TryRemovePendingReply(key, pending)" in release
+    assert ".Remove(new KeyValuePair<string, PendingReply>(key, expected))" in service
+    off_hours = service[service.index("private static bool ShouldSuppressForOffHours"):service.index("private static bool TryParseClock")]
+    assert "!pending.InFlight && TryRemovePendingReply(key, pending)" in off_hours
+    assert "}, shopKey);" in off_hours
+    start = canonical.index("if (ShopReceptionPolicy.TryWaitForEvidence(")
+    end = canonical.index("var firstReply = string.Empty;", start)
+    priority_rules = canonical[start:end]
+    assert priority_rules.count("onlyUnclaimed: true") == 6
+    assert legacy.count("onlyUnclaimed: true") >= 3

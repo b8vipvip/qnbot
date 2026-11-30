@@ -141,7 +141,7 @@ namespace Bot.ChromeNs
                 var pending = new PendingReply { Answer = candidate, ExpiresAt = now.AddSeconds(PendingReplySeconds), InFlight = false };
                 PendingReplies.AddOrUpdate(key, pending, (ignored, old) => old != null && old.ExpiresAt >= now ? old : pending);
                 PendingReply stored;
-                return PendingReplies.TryGetValue(key, out stored) && stored != null ? (stored.Answer ?? string.Empty) : candidate;
+                return PendingReplies.TryGetValue(key, out stored) && stored != null ? (stored.Answer ?? string.Empty) : string.Empty;
             }, shopKey);
             answer = (resolved ?? string.Empty).Trim();
             var prepared = !string.IsNullOrWhiteSpace(answer);
@@ -180,9 +180,15 @@ namespace Bot.ChromeNs
                     return string.Empty;
                 }
                 if (pending.InFlight) return string.Empty;
-                pending.InFlight = true;
-                pending.ExpiresAt = now.AddSeconds(PendingReplySeconds);
-                return pending.Answer;
+                // Replace the observed reservation atomically. Mutating the shared
+                // instance allows concurrent claimers to both enter physical send.
+                var claimed = new PendingReply
+                {
+                    Answer = pending.Answer,
+                    InFlight = true,
+                    ExpiresAt = now.AddSeconds(PendingReplySeconds)
+                };
+                return PendingReplies.TryUpdate(key, claimed, pending) ? claimed.Answer : string.Empty;
             }, shopKey);
             answer = (resolved ?? string.Empty).Trim();
             return !string.IsNullOrWhiteSpace(answer);
@@ -203,15 +209,17 @@ namespace Bot.ChromeNs
             }, shopKey);
         }
 
-        public static void ReleaseReservation(string seller, string buyer, string reason, string shopKey = null)
+        public static void ReleaseReservation(string seller, string buyer, string reason, string shopKey = null,
+            bool onlyUnclaimed = false)
         {
             if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(buyer)) return;
             RunInShopScope(seller, delegate
             {
                 var key = RuntimeKey(seller, buyer);
                 if (key.Length == 0) return false;
-                PendingReply ignored;
-                if (PendingReplies.TryRemove(key, out ignored))
+                PendingReply pending;
+                if (PendingReplies.TryGetValue(key, out pending) && pending != null
+                    && (!onlyUnclaimed || !pending.InFlight) && TryRemovePendingReply(key, pending))
                     Log.Info("首条咨询固定回复发送未完成，已释放首条资格: seller=" + seller + ", buyer=" + buyer + ", reason=" + (reason ?? string.Empty));
                 return true;
             }, shopKey);
@@ -227,8 +235,7 @@ namespace Bot.ChromeNs
                 PendingReply pending;
                 if (!PendingReplies.TryGetValue(key, out pending) || pending == null) return false;
                 if (pending.ExpiresAt >= DateTime.Now && !string.IsNullOrWhiteSpace(pending.Answer)) return true;
-                PendingReply ignored;
-                PendingReplies.TryRemove(key, out ignored);
+                TryRemovePendingReply(key, pending);
                 return false;
             }, shopKey);
         }
@@ -392,15 +399,16 @@ namespace Bot.ChromeNs
                 var key = RuntimeKey(seller, buyer);
                 if (key.Length > 0)
                 {
-                    PendingReply ignored;
-                    if (PendingReplies.TryRemove(key, out ignored))
+                    PendingReply pending;
+                    if (PendingReplies.TryGetValue(key, out pending) && pending != null
+                        && !pending.InFlight && TryRemovePendingReply(key, pending))
                     {
                         Log.Info("首条咨询固定回复已取消：当前处于下班自动回复时段，由下班回复独占本轮。seller="
                             + seller + ", buyer=" + buyer);
                     }
                 }
                 return true;
-            });
+            }, shopKey);
         }
 
         private static bool TryParseClock(string value, out TimeSpan time)
@@ -520,14 +528,19 @@ namespace Bot.ChromeNs
             return int.TryParse(value, out seconds) ? seconds : 0;
         }
 
+        private static bool TryRemovePendingReply(string key, PendingReply expected)
+        {
+            // ConcurrentDictionary's explicit key/value Remove compares the
+            // observed instance and cannot erase a replacement claim.
+            return ((ICollection<KeyValuePair<string, PendingReply>>)PendingReplies)
+                .Remove(new KeyValuePair<string, PendingReply>(key, expected));
+        }
+
         private static void CleanupRuntimeState(string key, DateTime now)
         {
             PendingReply pending;
             if (PendingReplies.TryGetValue(key, out pending) && (pending == null || pending.ExpiresAt < now))
-            {
-                PendingReply ignored;
-                PendingReplies.TryRemove(key, out ignored);
-            }
+                TryRemovePendingReply(key, pending);
             DateTime triggered;
             if (TriggeredAt.TryGetValue(key, out triggered) && triggered < now.AddMinutes(-SessionResetMinutes))
             {
