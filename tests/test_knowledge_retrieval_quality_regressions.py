@@ -732,7 +732,10 @@ def test_numeric_condition_and_claim_relation_guards():
     assert "requestedProducts.Count == 0 && !query.ProductEvidenceConflict" in semantics
     assert "originalAtom" in semantics
     assert "fact.NumericValue" in semantics
-    assert "matchingFacts.Any(x => x.IsConflicted || !x.NumericValue.HasValue)" in semantics
+    assert "matchingFacts.Any(x => x.IsConflicted || !x.NumericValue.HasValue" in semantics
+    assert '!string.Equals(x.Unit ?? string.Empty, unit, StringComparison.OrdinalIgnoreCase)' in semantics
+    assert "scopeSensitiveNumeric && requestedProducts.Count > 1" in semantics
+    assert "numericUnits.Count > 1" in semantics
     assert "UncertainCondition" in semantics
     assert "EvaluateConditionAtom(query, term)" in semantics
     validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")

@@ -950,6 +950,10 @@ Assert-Equal ($scopeTerm.Invoke($null,@('数量>=3件',$conflictingUnits,$true))
 $priceAndBalance = $parseFact.Invoke($null,@('价格10元且余额50元',$null))
 Assert-Equal (@($contextFactsProperty.GetValue($priceAndBalance,$null) | Where-Object { $_.Subject -eq '价格' })[0].NumericValue) ([decimal]10) 'explicit price is not generic amount'
 Assert-Equal ($scopeTerm.Invoke($null,@('价格>=50元',$priceAndBalance,$true))) $false 'balance cannot satisfy price condition'
+$ambiguousNumbers = $parseFact.Invoke($null,@('商品ID:12345678和商品ID:87654321分别数量3件和5件',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:数量>=3件',$ambiguousNumbers,$true))) $false 'ambiguous positional numbers cannot authorize one product'
+Assert-Equal ($scopeTerm.Invoke($null,@('on:87654321:数量>=3件',$ambiguousNumbers,$true))) $false 'ambiguous positional numbers cannot authorize other product'
+
 
 
 Assert-Equal ([string]$ageFollowFacts[0].Unit) '岁' 'cross-turn age fact unit preserved'
@@ -1236,6 +1240,21 @@ $eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
 Assert-Equal ($eventMemory.FactStates[0].IsConflicted) $false 'later explicit event resolves same-time conflict'
 Assert-Equal ($eventMemory.FactStates[0].Value) $false 'later negative state supersedes conflicted state'
 Assert-Equal ($eventMemory.LastObservedAt) $eventNow.AddSeconds(1) 'latest source event time persisted'
+$unitSeller = 'fact-unit-seller'
+$unitBuyer = 'fact-unit-buyer'
+$unitShop = 'fact-unit-shop'
+$unitFirst = $parseObserved.Invoke($null,@('数量3件',$null,$eventNow))
+$updateMemory.Invoke($null,@($unitShop,$unitSeller,$unitBuyer,$unitFirst)) | Out-Null
+$unitMemory = $getMemory.Invoke($null,@($unitShop,$unitSeller,$unitBuyer))
+$unitSecond = $parseObserved.Invoke($null,@('数量3台',$unitMemory,$eventNow))
+$updateMemory.Invoke($null,@($unitShop,$unitSeller,$unitBuyer,$unitSecond)) | Out-Null
+$unitMemory = $getMemory.Invoke($null,@($unitShop,$unitSeller,$unitBuyer))
+Assert-Equal ($unitMemory.FactStates[0].IsConflicted) $true 'same-time different units cannot silently merge'
+Assert-Equal ($scopeTerm.Invoke($null,@('数量>=3件',$unitSecond,$true))) $false 'query refresh cannot reuse old conflicting unit'
+$unitLater = $parseObserved.Invoke($null,@('数量4件',$unitMemory,$eventNow.AddSeconds(1)))
+$updateMemory.Invoke($null,@($unitShop,$unitSeller,$unitBuyer,$unitLater)) | Out-Null
+Assert-Equal ($scopeTerm.Invoke($null,@('数量>=4件',$unitLater,$true))) $true 'later exact numeric observation resolves unit conflict'
+
 Assert-Equal (($contextFactsProperty.GetValue($laterNegative,$null))[0].IsConflicted) $false 'later query snapshot observes resolved fact state'
 Assert-Equal (($contextFactsProperty.GetValue($laterNegative,$null))[0].Value) $false 'later query snapshot uses the explicit correction'
 Assert-Equal (($currentConditionEvidenceProperty.GetValue($laterNegative,$null)).Contains('我未开通会员')) $true 'later explicit correction restores current condition evidence'

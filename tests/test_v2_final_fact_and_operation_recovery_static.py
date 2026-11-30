@@ -475,8 +475,11 @@ def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
     assert "syn:已开通/已激活/已启用" in semantics
     assert 'if (label == "购买次数") label = "次数";' in semantics
     assert 'label == "人数" ? "人"' in semantics
-    assert "var registrationDuration = Regex.Match(clause" in semantics
-    assert "var membershipDuration = Regex.Match(clause" in semantics
+    assert "var registrationDuration = Regex.Matches(clause" in semantics
+    assert "var membershipDuration = Regex.Matches(clause" in semantics
+    assert "addNumeric(registrationDuration" in semantics
+    assert "addNumeric(membershipDuration" in semantics
+    assert "foreach (var observation in observations.OrderBy" in semantics
     assert 'numericSubject == "注册时长" || numericSubject == "会员时长"' in semantics
     assert 'label == "注册") label = "注册时长"' in semantics
     assert "|可能|也许|或许|听说" in semantics

@@ -1656,7 +1656,9 @@ namespace Bot.Knowledge
             // If a fact for this numeric subject exists but belongs to another
             // product (or the query's product scope is ambiguous), do not fall
             // back to pooled text evidence and accidentally satisfy this scope.
-            if (matchingFacts.Count == 0) return subjectFacts.Count > 0;
+            if (matchingFacts.Count == 0)
+                return subjectFacts.Count > 0
+                    || (scopeSensitiveNumeric && requestedProducts.Count > 1);
             if (matchingFacts.Any(x => x.IsConflicted || !x.NumericValue.HasValue
                 || !string.Equals(x.Unit ?? string.Empty, unit, StringComparison.OrdinalIgnoreCase)))
                 return true;
@@ -1774,7 +1776,7 @@ namespace Bot.Knowledge
         {
             var normalized = Compact(NormalizeConversationFactSubject(subject));
             return predicate == "property" || predicate == "relation" || Regex.IsMatch(normalized,
-                @"会员|账号|账户|订单|商品|产品|套餐|权益|资格|设备|型号|版本|系统|订阅|充值|服务|数量|件数|次数|金额|价格|库存");
+                @"会员|账号|账户|订单|商品|产品|套餐|权益|资格|设备|型号|版本|系统|订阅|充值|服务|数量|件数|次数|金额|价格|库存|有效期");
         }
 
         private static string BuildCompositeObjectScope(IList<string> objects)
@@ -1973,7 +1975,8 @@ namespace Bot.Knowledge
                     // No positional guessing across products/models. A single
                     // explicit collective value may be shared, distinct values may not.
                     if (IsNonExactNumericObservation(clause)
-                        || (observations.Count > 1 && (productIds.Count > 1 || repeatedObjectKind))
+                        || ((productIds.Count > 1 || repeatedObjectKind)
+                            && (observations.Count > 1 || Regex.IsMatch(clause, @"分别")))
                         || observations.Count > 12) continue;
                     foreach (var observation in observations.OrderBy(x => x.Item1.Index))
                     {

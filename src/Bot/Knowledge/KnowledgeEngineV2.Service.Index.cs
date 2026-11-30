@@ -723,7 +723,9 @@ namespace Bot.Knowledge
                         || existing.Value != fact.Value
                         || (existing.NumericValue.HasValue != fact.NumericValue.HasValue)
                         || (existing.NumericValue.HasValue && fact.NumericValue.HasValue
-                            && existing.NumericValue.Value != fact.NumericValue.Value)
+                            && (existing.NumericValue.Value != fact.NumericValue.Value
+                                || !string.Equals(existing.Unit ?? string.Empty, fact.Unit ?? string.Empty,
+                                    StringComparison.OrdinalIgnoreCase)))
                         || (!string.IsNullOrWhiteSpace(existing.TextValue)
                             && !string.IsNullOrWhiteSpace(fact.TextValue)
                             && !string.Equals(existing.TextValue, fact.TextValue, StringComparison.OrdinalIgnoreCase));
