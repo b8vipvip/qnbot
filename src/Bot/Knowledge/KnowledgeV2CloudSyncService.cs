@@ -70,6 +70,8 @@ namespace Bot.Knowledge
             public string Fingerprint = string.Empty;
             public Dictionary<string,string> RecordBaseline = new Dictionary<string,string>(StringComparer.Ordinal);
             public bool BaselinePersisted;
+            public string TransportDigest = "";
+            public Dictionary<string,string> TransportBaseline = new Dictionary<string,string>(StringComparer.Ordinal);
             public string ShopRef = string.Empty;
             public DateTime? LastAttemptUtc;
             public DateTime? LastSuccessUtc;
@@ -293,6 +295,9 @@ namespace Bot.Knowledge
                 using(var http=new HttpClient(handler))
                 {
                     http.Timeout=TimeSpan.FromSeconds(45);
+                    var root=await TryPagedSync(shop,url,token,http,state,local,localFingerprint).ConfigureAwait(false);
+                    if(root==null)
+                    {
                     using(var response=await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
                         shop,
                         token,
@@ -310,7 +315,10 @@ namespace Bot.Knowledge
                     {
                         var body=await response.Content.ReadAsStringAsync();
                         if(!response.IsSuccessStatusCode) throw new Exception("HTTP "+(int)response.StatusCode+" "+Safe(body,200));
-                        var root=JObject.Parse(body);
+                        root=JObject.Parse(body);
+                    }
+                    }
+                    {
                         var revisionToken=root["revision"];
                         var recordsToken=root["records"] as JArray;
                         if(revisionToken==null || revisionToken.Type!=JTokenType.Integer || recordsToken==null)
@@ -360,7 +368,7 @@ namespace Bot.Knowledge
                                     + ", backup=" + Path.GetFileName(backup));
                             }
 
-                            PersistState(shop, state, cloudRevision, cloudFingerprint, records);
+                            PersistState(shop, state, cloudRevision, cloudFingerprint, records, (string)root["transport_digest"]);
                             var recoveredLocal = KnowledgeEngineV2Repository.LoadAll(shop.DisplayName);
                             var recoveredFingerprint = Fingerprint(recoveredLocal);
                             lock(state.SyncRoot)
@@ -447,7 +455,7 @@ namespace Bot.Knowledge
                             // Persist the cloud snapshot as the next comparison baseline.
                             // If local-only/conflicting records were retained, the next poll
                             // sends the merged set at this revision instead of discarding it.
-                            PersistState(shop,state,cloudRevision,cloudFingerprint,records);
+                            PersistState(shop,state,cloudRevision,cloudFingerprint,records,(string)root["transport_digest"]);
                             var finalLocal=KnowledgeEngineV2Repository.LoadAll(shop.DisplayName);
                             var finalLocalFingerprint=Fingerprint(finalLocal);
                             lock(state.SyncRoot)
@@ -467,7 +475,7 @@ namespace Bot.Knowledge
                         // server did not return. Preserve the old checkpoint on mismatch.
                         if(!snapshotAcknowledged)
                             throw new InvalidOperationException("Knowledge V2 同版本云端内容与请求快照不一致，已保留检查点等待重试。");
-                        PersistState(shop,state,cloudRevision,localFingerprint,local);
+                        PersistState(shop,state,cloudRevision,localFingerprint,local,(string)root["transport_digest"]);
                         var afterRequestLocal=KnowledgeEngineV2Repository.LoadAll(shop.DisplayName);
                         var afterRequestFingerprint=Fingerprint(afterRequestLocal);
                         lock(state.SyncRoot)
@@ -483,6 +491,160 @@ namespace Bot.Knowledge
                     }
                 }
             }
+        }
+
+        private static bool ValidTransportDigest(string value)
+        {
+            return value != null && Regex.IsMatch(value, @"^[0-9a-f]{64}$");
+        }
+
+        private static Dictionary<string,string> TransportRecordBaseline(IEnumerable<KnowledgeV2Record> records)
+        {
+            return (records ?? Enumerable.Empty<KnowledgeV2Record>()).ToDictionary(x => x.Id,
+                x => Fingerprint(new[] { x }), StringComparer.Ordinal);
+        }
+
+        private static async Task<JObject> SendPagedSync(ShopContext shop, string url, string token,
+            HttpClient http, JObject payload, bool probe = false)
+        {
+            using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(shop, token,
+                async requestToken =>
+                {
+                    using (var request = new HttpRequestMessage(HttpMethod.Post,
+                        url.TrimEnd('/') + "/api/runtime/v1/bot-web/knowledge-v2-paged-sync"))
+                    {
+                        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
+                        request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey);
+                        request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                        return await http.SendAsync(request).ConfigureAwait(false);
+                    }
+                }).ConfigureAwait(false))
+            {
+                if (probe && ((int)response.StatusCode == 404 || (int)response.StatusCode == 405)) return null;
+                var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                    throw new InvalidOperationException("Knowledge V2 分批同步 HTTP " + (int)response.StatusCode + " " + Safe(body, 200));
+                return JObject.Parse(body);
+            }
+        }
+
+        private static async Task<JObject> ReadPagedSnapshot(ShopContext shop, string url, string token,
+            HttpClient http, int revision, string digest, int count)
+        {
+            var records = new JArray();
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            var offset = 0;
+            while (offset < count)
+            {
+                var page = await SendPagedSync(shop,url,token,http,new JObject {
+                    ["operation"]="page", ["revision"]=revision, ["digest"]=digest, ["offset"]=offset
+                }).ConfigureAwait(false);
+                var rows = page["records"] as JArray;
+                var next = (int?)page["next_offset"];
+                if ((int?)page["revision"] != revision || (string)page["digest"] != digest
+                    || (int?)page["record_count"] != count || (int?)page["offset"] != offset
+                    || rows == null || rows.Count == 0 || rows.Count > 128
+                    || next != offset + rows.Count || next > count)
+                    throw new InvalidOperationException("Knowledge V2 分页快照版本或位置不一致");
+                foreach (var row in rows)
+                {
+                    var id = (string)row["Id"];
+                    if (string.IsNullOrWhiteSpace(id) || !ids.Add(id))
+                        throw new InvalidOperationException("Knowledge V2 分页快照ID无效或重复");
+                    records.Add(row.DeepClone());
+                }
+                offset = next.Value;
+            }
+            return new JObject { ["revision"]=revision, ["transport_digest"]=digest, ["records"]=records };
+        }
+
+        // The old snapshot reconciliation remains the single authority for
+        // concurrent cloud edits. This transport only replaces full-body I/O:
+        // pin a manifest, send changed records, and atomically commit all pages.
+        private static async Task<JObject> TryPagedSync(ShopContext shop, string url, string token, HttpClient http,
+            State state, List<KnowledgeV2Record> local, string localFingerprint)
+        {
+            var manifest = await SendPagedSync(shop,url,token,http,new JObject { ["operation"]="manifest" },true)
+                .ConfigureAwait(false);
+            if (manifest == null) return null;
+            var revision = (int?)manifest["revision"];
+            var count = (int?)manifest["record_count"];
+            var digest = (string)manifest["digest"];
+            if (!revision.HasValue || revision < 0 || !count.HasValue || count < 0 || count > 50000
+                || !ValidTransportDigest(digest))
+                throw new InvalidOperationException("Knowledge V2 分批同步清单无效");
+            if (revision != state.Revision)
+                return await ReadPagedSnapshot(shop,url,token,http,revision.Value,digest,count.Value).ConfigureAwait(false);
+
+            var baseline = state.TransportBaseline;
+            JObject snapshot = null;
+            if (state.TransportDigest != digest || baseline.Count != count.Value)
+            {
+                snapshot = await ReadPagedSnapshot(shop,url,token,http,revision.Value,digest,count.Value).ConfigureAwait(false);
+                var cloud = snapshot["records"].ToObject<List<KnowledgeV2Record>>();
+                if (!(revision == 0 && count == 0) && Fingerprint(cloud) != state.Fingerprint)
+                {
+                    // Same revision with changed content can be a restored
+                    // backup. Reconcile rather than overwriting its records.
+                    snapshot["sync_warning"] = new JObject { ["code"]="missing_tombstones" };
+                    return snapshot;
+                }
+                baseline = TransportRecordBaseline(cloud);
+            }
+
+            var localHashes = TransportRecordBaseline(local);
+            if (baseline.Keys.Any(id => !localHashes.ContainsKey(id)))
+            {
+                snapshot = snapshot ?? await ReadPagedSnapshot(shop,url,token,http,revision.Value,digest,count.Value).ConfigureAwait(false);
+                snapshot["sync_warning"] = new JObject { ["code"]="missing_tombstones" };
+                return snapshot;
+            }
+            var changed = local.Where(row =>
+            {
+                string old;
+                return !baseline.TryGetValue(row.Id,out old) || old != localHashes[row.Id];
+            }).ToList();
+            if (changed.Count == 0)
+                return new JObject { ["revision"]=revision.Value, ["transport_digest"]=digest, ["records"]=JArray.FromObject(local) };
+
+            var batches = new List<JArray>();
+            var batch = new JArray();
+            var bytes = 0;
+            foreach (var row in changed)
+            {
+                var json = JToken.FromObject(row);
+                var weight = Encoding.UTF8.GetByteCount(json.ToString(Formatting.None)) + 1;
+                if (batch.Count > 0 && (batch.Count >= 128 || bytes + weight > 1800000))
+                {
+                    batches.Add(batch); batch = new JArray(); bytes = 0;
+                }
+                batch.Add(json); bytes += weight;
+            }
+            if (batch.Count > 0) batches.Add(batch);
+            var uploadId = Guid.NewGuid().ToString("N");
+            Func<string,JObject> envelope = op => new JObject {
+                ["operation"]=op, ["revision"]=revision.Value, ["digest"]=digest, ["upload_id"]=uploadId
+            };
+            var begin = envelope("begin");
+            begin["batch_count"]=batches.Count;
+            begin["delta_count"]=changed.Count;
+            begin["record_count"]=local.Count;
+            await SendPagedSync(shop,url,token,http,begin).ConfigureAwait(false);
+            for (var i=0;i<batches.Count;i++)
+            {
+                var append = envelope("append");
+                append["batch_index"]=i; append["records"]=batches[i];
+                var ack = await SendPagedSync(shop,url,token,http,append).ConfigureAwait(false);
+                if ((string)ack["upload_id"]!=uploadId || (int?)ack["batch_index"]!=i)
+                    throw new InvalidOperationException("Knowledge V2 分批上传确认无效");
+            }
+            var committed = await SendPagedSync(shop,url,token,http,envelope("commit")).ConfigureAwait(false);
+            if ((bool?)committed["committed"]!=true || (string)committed["upload_id"]!=uploadId
+                || (int?)committed["revision"]!=revision.Value+1 || (int?)committed["record_count"]!=local.Count
+                || !ValidTransportDigest((string)committed["digest"]))
+                throw new InvalidOperationException("Knowledge V2 分批提交确认无效");
+            return new JObject { ["revision"]=(int)committed["revision"], ["transport_digest"]=(string)committed["digest"],
+                ["records"]=JArray.FromObject(local) };
         }
 
         private static async Task SyncRevisionHistoryOnce(ShopContext shop, string url, string token)
@@ -566,6 +728,8 @@ namespace Bot.Knowledge
                 store.TryGetString(BaselineKey,out baselineJson);
                 var baseline = new Dictionary<string,string>(StringComparer.Ordinal);
                 var baselinePersisted = false;
+                var transportDigest = "";
+                var transportBaseline = new Dictionary<string,string>(StringComparer.Ordinal);
                 if (!string.IsNullOrWhiteSpace(baselineJson))
                 {
                     try
@@ -578,6 +742,17 @@ namespace Bot.Knowledge
                             baselinePersisted = baseline != null && baseline.All(x => !string.IsNullOrWhiteSpace(x.Key)
                                 && x.Value != null && x.Value.Length == 64);
                             if (!baselinePersisted) baseline = new Dictionary<string,string>(StringComparer.Ordinal);
+                            if (baselinePersisted && ValidTransportDigest((string)stored["transport_digest"])
+                                && stored["transport_records"] is JObject)
+                            {
+                                var candidate = stored["transport_records"].ToObject<Dictionary<string,string>>();
+                                if (candidate != null && new HashSet<string>(candidate.Keys,StringComparer.Ordinal).SetEquals(baseline.Keys)
+                                    && candidate.Values.All(ValidTransportDigest))
+                                {
+                                    transportDigest = (string)stored["transport_digest"];
+                                    transportBaseline = candidate;
+                                }
+                            }
                         }
                     }
                     catch (JsonException)
@@ -592,6 +767,8 @@ namespace Bot.Knowledge
                     Fingerprint=fingerprint??string.Empty,
                     RecordBaseline=baseline,
                     BaselinePersisted=baselinePersisted,
+                    TransportDigest=transportDigest,
+                    TransportBaseline=transportBaseline,
                     ShopRef=MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop",shop.ShopKey),
                     LastCloudFingerprintPrefix=FingerprintPrefix(fingerprint??string.Empty),
                     LastStatus="loaded"
@@ -600,7 +777,7 @@ namespace Bot.Knowledge
         }
 
         private static void PersistState(ShopContext shop,State state,int targetRevision,string targetFingerprint,
-            IEnumerable<KnowledgeV2Record> baselineRecords = null)
+            IEnumerable<KnowledgeV2Record> baselineRecords = null, string transportDigest = null)
         {
             if(state==null) throw new ArgumentNullException(nameof(state));
             var revision=Math.Max(0,targetRevision).ToString();
@@ -609,10 +786,14 @@ namespace Bot.Knowledge
             // or rewrite shop settings every ten seconds.
             lock(state.SyncRoot)
                 if (state.BaselinePersisted && state.Revision==Math.Max(0,targetRevision)
-                    && string.Equals(state.Fingerprint,fingerprint,StringComparison.Ordinal)) return;
+                    && string.Equals(state.Fingerprint,fingerprint,StringComparison.Ordinal)
+                    && string.Equals(state.TransportDigest,transportDigest??"",StringComparison.Ordinal)) return;
             var baseline=RecordBaseline(baselineRecords);
+            var fullBaseline=ValidTransportDigest(transportDigest) ? TransportRecordBaseline(baselineRecords)
+                : new Dictionary<string,string>(StringComparer.Ordinal);
             var baselineJson=new JObject { ["revision"]=Math.Max(0,targetRevision), ["fingerprint"]=fingerprint,
-                ["records"]=JObject.FromObject(baseline) }.ToString(Formatting.None);
+                ["records"]=JObject.FromObject(baseline), ["transport_digest"]=transportDigest??"",
+                ["transport_records"]=JObject.FromObject(fullBaseline) }.ToString(Formatting.None);
             using(ShopSettingsScope.Enter(shop))
             {
                 var store=new ShopScopedSettingsStore(shop,Paths);
@@ -640,6 +821,8 @@ namespace Bot.Knowledge
                 state.Revision=Math.Max(0,targetRevision);
                 state.Fingerprint=targetFingerprint??string.Empty;
                 state.RecordBaseline=baseline;
+                state.TransportDigest=transportDigest??"";
+                state.TransportBaseline=fullBaseline;
                 state.BaselinePersisted=true;
             }
         }
