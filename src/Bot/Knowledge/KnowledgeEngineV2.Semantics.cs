@@ -1625,7 +1625,8 @@ namespace Bot.Knowledge
                 .Where(fact => fact != null
                     && string.Equals(NormalizeConversationFactSubject(fact.Subject), label,
                         StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(fact.Unit ?? string.Empty, unit, StringComparison.OrdinalIgnoreCase))
+                    && (fact.NumericValue.HasValue || fact.IsConflicted
+                        || string.Equals(fact.Unit ?? string.Empty, unit, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
             var requestedObjects = query.ObjectReferences ?? new List<string>();
             var scopeSensitiveNumeric = IsProductScopedConversationFact(label, "amount")
@@ -1656,7 +1657,8 @@ namespace Bot.Knowledge
             // product (or the query's product scope is ambiguous), do not fall
             // back to pooled text evidence and accidentally satisfy this scope.
             if (matchingFacts.Count == 0) return subjectFacts.Count > 0;
-            if (matchingFacts.Any(x => x.IsConflicted || !x.NumericValue.HasValue))
+            if (matchingFacts.Any(x => x.IsConflicted || !x.NumericValue.HasValue
+                || !string.Equals(x.Unit ?? string.Empty, unit, StringComparison.OrdinalIgnoreCase)))
                 return true;
 
             var observed = matchingFacts.Select(x => x.NumericValue.Value).Distinct().ToList();
@@ -1920,84 +1922,110 @@ namespace Bot.Knowledge
                     ? new List<string> { string.Empty }
                     : objectIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-                var age = Regex.Match(clause, @"(?:我|本人|用户)?(?:今年|现在|目前)?"
+                var age = Regex.Matches(clause, @"(?:我|本人|用户)?(?:今年|现在|目前)?"
                     + ExactObservedNumber + @"\s*岁");
-                var quantity = Regex.Match(clause, @"(?:我|本人|用户)?(?:买了|购买了|下单了|有|持有|一共|共)?\s*"
+                var quantity = Regex.Matches(clause, @"(?:我|本人|用户)?(?:买了|购买了|下单了|有|持有|一共|共)?\s*"
                     + ExactObservedNumber + @"\s*(?<unit>件|个|台|张|份|套)");
-                var registrationDuration = Regex.Match(clause,
+                var registrationDuration = Regex.Matches(clause,
                     @"(?:我|本人|用户)?(?:已经|已)?(?:账号注册|注册)(?:时间|时长)?(?:了|至今|已经|已)?"
                     + ExactObservedNumber + @"(?<unit>工作日|天|日|个月|月|年)");
-                var membershipDuration = Regex.Match(clause,
+                var membershipDuration = Regex.Matches(clause,
                     @"(?:我|本人|用户)?(?:已经|已)?(?:成为会员|开通会员|入会|会员)(?:时间|时长)?(?:了|至今|已经|已满|满|已)?"
                     + ExactObservedNumber + @"(?<unit>工作日|天|日|个月|月|年)");
-                var labeledNumeric = Regex.Match(clause,
-                    @"(?<label>订单金额|购买数量|购买次数|会员等级|年龄|数量|件数|等级|余额|金额|积分|版本|人数|次数|注册时长|注册天数|会员时长|会员天数|账号时长|账号天数|累计消费|累计充值|累计购买金额)\s*(?:为|是|有|达到|剩余|还有|目前|现在|[:：=])?\s*"
+                var labeledNumeric = Regex.Matches(clause,
+                    @"(?<label>累计购买金额|订单金额|购买数量|购买次数|会员等级|年龄|数量|件数|等级|余额|价格|售价|金额|积分|版本|人数|次数|注册时长|注册天数|会员时长|会员天数|账号时长|账号天数|累计消费|累计充值|有效期|库存)\s*(?:为|是|有|达到|剩余|还有|目前|现在|[:：=])?\s*"
                     + ExactObservedNumber + @"\s*(?<unit>工作日|个月|分钟|小时|天|日|月|年|岁|件|个|台|张|份|套|元|美元|积分|级|次|人|GB|TB|%)?",
                     RegexOptions.IgnoreCase);
-                var unitNumeric = Regex.Match(clause,
+                var unitNumeric = Regex.Matches(clause,
                     @"(?:(?:我|本人|用户)?(?:有|还有|剩余|目前|现在)?)"
                     + ExactObservedNumber + @"(?<unit>积分|元|级|次|人|GB|TB)",
                     RegexOptions.IgnoreCase);
-                var numeric = age.Success ? age : quantity.Success ? quantity
-                    : registrationDuration.Success ? registrationDuration
-                    : membershipDuration.Success ? membershipDuration
-                    : labeledNumeric.Success ? labeledNumeric : unitNumeric;
-                if (numeric.Success)
-                {
-                    // A requirement, negated number, bound, range or third-party
-                    // report is not an observed exact buyer value.
-                    if (IsNonExactNumericObservation(clause))
-                        continue;
-                    decimal numericValue;
-                    if (!decimal.TryParse(numeric.Groups["value"].Value, NumberStyles.Number,
-                        CultureInfo.InvariantCulture, out numericValue)) continue;
-                    var numericSubject = age.Success ? "年龄" : quantity.Success ? "数量"
-                        : registrationDuration.Success ? "注册时长"
-                        : membershipDuration.Success ? "会员时长"
-                        : labeledNumeric.Success ? NormalizeConversationFactSubject(numeric.Groups["label"].Value)
-                        : numeric.Groups["unit"].Value == "积分" ? "积分"
-                        : numeric.Groups["unit"].Value == "级" ? "等级"
-                        : numeric.Groups["unit"].Value == "次" ? "次数"
-                        : numeric.Groups["unit"].Value == "人" ? "人数" : "金额";
-                    if (numericValue < 0 && (numericSubject == "年龄" || numericSubject == "数量"
-                        || numericSubject == "件数")) continue;
-                    var numericPredicate = age.Success ? "age" : quantity.Success ? "quantity"
-                        : numericSubject == "年龄" ? "age"
-                        : numericSubject == "数量" ? "quantity"
-                        : numericSubject == "等级" ? "level"
-                        : numericSubject == "版本" ? "version"
-                        : numericSubject == "注册时长" || numericSubject == "会员时长" || numericSubject == "账号时长" ? "duration"
-                        : numericSubject == "次数" || numericSubject == "人数" ? "count" : "amount";
-                    var numericUnit = age.Success ? "岁" : numeric.Groups["unit"].Value;
-                    if (string.IsNullOrWhiteSpace(numericUnit))
-                        numericUnit = numericSubject == "积分" ? "积分"
-                            : numericSubject == "等级" ? "级" : string.Empty;
-                    var normalizedEvidence = numericSubject + numeric.Groups["value"].Value + numericUnit + "；" + clause;
-                    if (productIds.Count == 0 && query.IsOrdinalProductReference
-                        && !query.ProductEvidenceConflict)
-                        productIds.AddRange(queryProductIds.Take(1));
-                    if (productIds.Count == 0 && !query.ProductEvidenceConflict
-                        && queryProductIds.Count == 1
-                        && IsProductScopedConversationFact(numericSubject, numericPredicate))
-                        productIds.Add(queryProductIds[0]);
-                    var numericScopes = productIds.Count == 0
-                        ? new List<string> { string.Empty }
-                        : productIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                    foreach (var productId in numericScopes)
-                    foreach (var objectId in objectScopes)
-                        extracted.Add(new KnowledgeV2ConversationFact
+                // Pick one interpretation per exact number span. Explicit labels
+                // win over generic unit inference, but independent spans survive.
+                var observations = new List<Tuple<Match, string, string>>();
+                Action<MatchCollection, Func<Match, string>, Func<Match, string>> addNumeric =
+                    (matches, getSubject, getUnit) =>
+                    {
+                        foreach (Match hit in matches)
                         {
-                            ProductId = productId,
-                            ObjectId = objectId,
-                            CompositeObjectScope = compositeObjectScope,
-                            Subject = numericSubject,
-                            Predicate = numericPredicate,
-                            Value = true,
-                            NumericValue = numericValue,
-                            Unit = numericUnit,
-                            Evidence = normalizedEvidence,
-                            ObservedAt = observedAt
-                        });
+                            var value = hit.Groups["value"];
+                            if (!value.Success || observations.Any(x =>
+                            {
+                                var other = x.Item1.Groups["value"];
+                                return other.Index < value.Index + value.Length
+                                    && value.Index < other.Index + other.Length;
+                            })) continue;
+                            observations.Add(Tuple.Create(hit, getSubject(hit), getUnit(hit)));
+                        }
+                    };
+                addNumeric(labeledNumeric, x => NormalizeConversationFactSubject(x.Groups["label"].Value),
+                    x => x.Groups["unit"].Value);
+                addNumeric(registrationDuration, x => "注册时长", x => x.Groups["unit"].Value);
+                addNumeric(membershipDuration, x => "会员时长", x => x.Groups["unit"].Value);
+                addNumeric(age, x => "年龄", x => "岁");
+                addNumeric(quantity, x => "数量", x => x.Groups["unit"].Value);
+                addNumeric(unitNumeric, x => x.Groups["unit"].Value == "积分" ? "积分"
+                    : x.Groups["unit"].Value == "级" ? "等级"
+                    : x.Groups["unit"].Value == "次" ? "次数"
+                    : x.Groups["unit"].Value == "人" ? "人数" : "金额", x => x.Groups["unit"].Value);
+                if (observations.Count > 0)
+                {
+                    // No positional guessing across products/models. A single
+                    // explicit collective value may be shared, distinct values may not.
+                    if (IsNonExactNumericObservation(clause)
+                        || (observations.Count > 1 && (productIds.Count > 1 || repeatedObjectKind))
+                        || observations.Count > 12) continue;
+                    foreach (var observation in observations.OrderBy(x => x.Item1.Index))
+                    {
+                        var numeric = observation.Item1;
+                        decimal numericValue;
+                        if (!decimal.TryParse(numeric.Groups["value"].Value, NumberStyles.Number,
+                            CultureInfo.InvariantCulture, out numericValue)) continue;
+                        var numericSubject = observation.Item2;
+                        if (numericValue < 0 && (numericSubject == "年龄" || numericSubject == "数量"
+                            || numericSubject == "库存")) continue;
+                        var numericPredicate = numericSubject == "年龄" ? "age"
+                            : numericSubject == "数量" ? "quantity"
+                            : numericSubject == "等级" ? "level"
+                            : numericSubject == "版本" ? "version"
+                            : numericSubject == "注册时长" || numericSubject == "会员时长" || numericSubject == "账号时长"
+                                || numericSubject == "有效期" ? "duration"
+                            : numericSubject == "次数" || numericSubject == "人数" ? "count" : "amount";
+                        var numericUnit = observation.Item3;
+                        if (string.IsNullOrWhiteSpace(numericUnit))
+                            numericUnit = numericSubject == "积分" ? "积分"
+                                : numericSubject == "等级" ? "级" : string.Empty;
+                        // Keep evidence local to this number, never copy a different
+                        // fact's value into a persisted numeric fact's evidence.
+                        var normalizedEvidence = numericSubject + numeric.Groups["value"].Value + numericUnit
+                            + "；" + (observations.Count == 1 ? clause : numeric.Value);
+                        var numericProductIds = productIds.ToList();
+                        if (numericProductIds.Count == 0 && query.IsOrdinalProductReference
+                            && !query.ProductEvidenceConflict)
+                            numericProductIds.AddRange(queryProductIds.Take(1));
+                        if (numericProductIds.Count == 0 && !query.ProductEvidenceConflict
+                            && queryProductIds.Count == 1
+                            && IsProductScopedConversationFact(numericSubject, numericPredicate))
+                            numericProductIds.Add(queryProductIds[0]);
+                        var numericScopes = numericProductIds.Count == 0
+                            ? new List<string> { string.Empty }
+                            : numericProductIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                        foreach (var productId in numericScopes)
+                        foreach (var objectId in objectScopes)
+                            extracted.Add(new KnowledgeV2ConversationFact
+                            {
+                                ProductId = productId,
+                                ObjectId = objectId,
+                                CompositeObjectScope = compositeObjectScope,
+                                Subject = numericSubject,
+                                Predicate = numericPredicate,
+                                Value = true,
+                                NumericValue = numericValue,
+                                Unit = numericUnit,
+                                Evidence = normalizedEvidence,
+                                ObservedAt = observedAt
+                            });
+                    }
                     continue;
                 }
 
@@ -2149,7 +2177,10 @@ namespace Bot.Knowledge
                         .Select(x => x.NumericValue.Value).Distinct().ToList();
                     var textValues = group.Where(x => !string.IsNullOrWhiteSpace(x.TextValue))
                         .Select(x => Compact(x.TextValue)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                    if (values.Count > 1 || numericValues.Count > 1 || textValues.Count > 1 || group.Any(x => x.IsConflicted))
+                    var numericUnits = group.Where(x => x.NumericValue.HasValue)
+                        .Select(x => x.Unit ?? string.Empty).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    if (values.Count > 1 || numericValues.Count > 1 || numericUnits.Count > 1
+                        || textValues.Count > 1 || group.Any(x => x.IsConflicted))
                         return new KnowledgeV2ConversationFact
                         {
                             ProductId = latest.ProductId,
@@ -2159,6 +2190,7 @@ namespace Bot.Knowledge
                             Predicate = latest.Predicate,
                             Value = null,
                             TextValue = null,
+                            Unit = numericUnits.Count == 1 ? numericUnits[0] : null,
                             Evidence = string.Join("；", group.Select(x => x.Evidence).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct()),
                             ObservedAt = latest.ObservedAt,
                             IsConflicted = true
@@ -2193,6 +2225,8 @@ namespace Bot.Knowledge
             if (subject.Equals("会员账号", StringComparison.OrdinalIgnoreCase)) return "账号";
             if (subject.Equals("订单金额", StringComparison.OrdinalIgnoreCase)) return "金额";
             if (subject.Equals("购买数量", StringComparison.OrdinalIgnoreCase)) return "数量";
+            if (subject.Equals("售价", StringComparison.OrdinalIgnoreCase)) return "价格";
+            if (subject.Equals("件数", StringComparison.OrdinalIgnoreCase)) return "数量";
             if (subject.Equals("购买次数", StringComparison.OrdinalIgnoreCase)) return "次数";
             if (subject.Equals("会员等级", StringComparison.OrdinalIgnoreCase)) return "等级";
             if (subject.Equals("注册天数", StringComparison.OrdinalIgnoreCase)) return "注册时长";

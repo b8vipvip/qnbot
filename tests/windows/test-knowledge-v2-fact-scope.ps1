@@ -933,6 +933,24 @@ Assert-Equal (($contextFactsProperty.GetValue($negativeBalanceQuery,$null))[0].N
 $negativeAgeQuery = $parseFact.Invoke($null,@('年龄-20岁',$null))
 Assert-Equal ($contextFactsProperty.GetValue($negativeAgeQuery,$null).Count) 0 'negative age is not an observed age'
 Assert-Equal ($scopeTerm.Invoke($null,@('年龄<0岁',$negativeAgeQuery,$true))) $false 'negative age does not satisfy fallback condition'
+$compoundNumeric = $parseFact.Invoke($null,@('年龄20岁且数量3件且余额50元',$null))
+$compoundFacts = $contextFactsProperty.GetValue($compoundNumeric,$null)
+Assert-Equal $compoundFacts.Count 3 'one clause retains three independent numeric observations'
+Assert-Equal (@($compoundFacts | Where-Object { $_.Subject -eq '年龄' })[0].NumericValue) ([decimal]20) 'compound age value is exact'
+Assert-Equal (@($compoundFacts | Where-Object { $_.Subject -eq '数量' })[0].NumericValue) ([decimal]3) 'compound quantity value is exact'
+Assert-Equal (@($compoundFacts | Where-Object { $_.Subject -eq '余额' })[0].NumericValue) ([decimal]50) 'compound balance value is exact'
+Assert-Equal ($scopeTerm.Invoke($null,@('expr: 年龄>=18岁 && 数量>=3件 && 余额>=50元',$compoundNumeric,$true))) $true 'joint numeric rule checks all independent facts'
+Assert-Equal ($scopeTerm.Invoke($null,@('expr: 年龄>=18岁 && 数量>=4件',$compoundNumeric,$true))) $false 'joint rule rejects an unsatisfied independent fact'
+$conflictingNumeric = $parseFact.Invoke($null,@('数量3件且数量5件',$null))
+Assert-Equal ($contextFactsProperty.GetValue($conflictingNumeric,$null)[0].IsConflicted) $true 'same-clause conflicting numbers are not silently dropped'
+Assert-Equal ($scopeTerm.Invoke($null,@('数量>=3件',$conflictingNumeric,$true))) $false 'conflicting typed fact prevents fallback to text'
+$conflictingUnits = $parseFact.Invoke($null,@('数量3件且数量3台',$null))
+Assert-Equal ($contextFactsProperty.GetValue($conflictingUnits,$null)[0].IsConflicted) $true 'different units of same subject require disambiguation'
+Assert-Equal ($scopeTerm.Invoke($null,@('数量>=3件',$conflictingUnits,$true))) $false 'unit conflict cannot authorize condition'
+$priceAndBalance = $parseFact.Invoke($null,@('价格10元且余额50元',$null))
+Assert-Equal (@($contextFactsProperty.GetValue($priceAndBalance,$null) | Where-Object { $_.Subject -eq '价格' })[0].NumericValue) ([decimal]10) 'explicit price is not generic amount'
+Assert-Equal ($scopeTerm.Invoke($null,@('价格>=50元',$priceAndBalance,$true))) $false 'balance cannot satisfy price condition'
+
 
 Assert-Equal ([string]$ageFollowFacts[0].Unit) '岁' 'cross-turn age fact unit preserved'
 $numericFactMethod = $semantics.GetMethod('TryEvaluateNumericFactCondition', $flags)
