@@ -262,7 +262,8 @@ namespace Bot.Knowledge
         // operator; automatic learning must not invoke this path. The existing
         // editor CAS and revision transaction fence concurrent corpus mutations.
         internal static bool TryReviseAtomicFact(string seller, string knowledgeId, string expectedParentVersion,
-            string atomId, string replacementValue, string operatorEvidenceReference, out string result)
+            string atomId, string replacementValue, string operatorEvidenceReference, out string result,
+            string operationReceipt = null)
         {
             result = "";
             if (string.IsNullOrWhiteSpace(operatorEvidenceReference) || string.IsNullOrWhiteSpace(expectedParentVersion))
@@ -281,7 +282,7 @@ namespace Bot.Knowledge
             parent.CorrectionCount++;
             parent.LastVerifiedAt = DateTime.Now;
             if (!TrySaveEditorRecord(seller, parent, expected,
-                "atomic-fact:" + atomId + ";operator:" + operatorEvidenceReference))
+                "atomic-fact:" + atomId + ";operator:" + operatorEvidenceReference, operationReceipt))
             { result = "知识已被其他操作修改，拒绝覆盖。"; return false; }
             result = "原子事实已修订；其余事实保留，历史版本可通过父记录修订回滚。";
             return true;
@@ -332,7 +333,7 @@ namespace Bot.Knowledge
         }
 
         internal static bool TryRollbackAtomicFact(string seller, string knowledgeId, string expectedParentVersion,
-            string atomId, string operatorEvidenceReference, out string result)
+            string atomId, string operatorEvidenceReference, out string result, string operationReceipt = null)
         {
             result = "";
             if (string.IsNullOrWhiteSpace(operatorEvidenceReference)) return false;
@@ -365,7 +366,7 @@ namespace Bot.Knowledge
             // Do not hold the repository lock while publishing the runtime index.
             // CAS in TryReviseAtomicFact rejects intervening edits.
             return TryReviseAtomicFact(seller, knowledgeId, expectedParentVersion, atomId, priorValue,
-                "rollback:" + operatorEvidenceReference, out result);
+                "rollback:" + operatorEvidenceReference, out result, operationReceipt);
         }
 
         public static List<KnowledgeV2Record> LoadAll(string seller)
@@ -482,7 +483,10 @@ namespace Bot.Knowledge
                             CurrentJson = JsonConvert.SerializeObject(record), CreatedAtTicks = DateTime.Now.Ticks
                         }
                     };
-                    var receipt = RemoteMutationReceipt(operationReceipt, "revision_apply");
+                    var receiptAction = revisionSource.StartsWith("atomic-fact:", StringComparison.Ordinal)
+                        ? (revisionSource.Contains(";operator:rollback:") ? "atomic_rollback" : "atomic_revise")
+                        : "revision_apply";
+                    var receipt = RemoteMutationReceipt(operationReceipt, receiptAction);
                     if (receipt != null) writes.Add(receipt);
                     var editRevision = writes.OfType<KnowledgeV2ManualEditRevisionRow>().Single();
                     writes.AddRange(BuildAtomicFactRows(record, editRevision.Id, editRevision.MessageRecordId).Cast<object>());

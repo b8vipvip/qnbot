@@ -45,7 +45,7 @@ $("knowledgeV2BulkDelete").onclick=()=>v2BulkApply("delete");
 const v2Ops={id:null,epoch:0,timer:null,busy:false,checkpoint:null,checkpointDevice:null,task:null,revisionProof:null};
 const v2OpsBase="/api/bot-web/knowledge-v2/operations";
 const v2OpsActive=s=>["pending","running","cancel_requested"].includes(s);
-const v2OpsLabels={history_status:"读取历史断点",history_scan:"历史扫描",history_resume:"继续扫描",revision_generate:"生成修订候选",revision_list:"修订候选",revision_apply:"应用修订",revision_reject:"驳回修订",conflict_list:"事实冲突",conflict_resolve:"解决冲突",rollback_list:"可回滚修订",rollback:"回滚修订"};
+const v2OpsLabels={history_status:"读取历史断点",history_scan:"历史扫描",history_resume:"继续扫描",revision_generate:"生成修订候选",revision_list:"修订候选",revision_apply:"应用修订",revision_reject:"驳回修订",conflict_list:"事实冲突",conflict_resolve:"解决冲突",rollback_list:"可回滚修订",rollback:"回滚修订",atomic_list:"原子事实",atomic_history:"原子事实历史",atomic_revise:"单项修订",atomic_rollback:"单项回滚"};
 const v2OpsStatuses={pending:"等待设备领取",running:"执行中",cancel_requested:"等待设备取消",completed:"已完成",failed:"失败",cancelled:"已取消",abandoned:"已放弃（结果未知）"};
 const v2OpsHint=t=>$("v2OpsStatus").textContent=t;
 function resetV2Operations(){
@@ -135,12 +135,23 @@ function renderV2OperationResult(task){
       [x.ResolutionMode||"同范围冲突",y.Title,y.Answer,"商品范围："+(y.ProductIds||[]).join("、"),"适用条件："+(y.Conditions||[]).join("、"),"必要上下文："+(y.RequiredContext||[]).join("、"),"排除条件："+(y.Exclusions||[]).join("、"),...(x.ReviewIncomplete?["检测预算已达上限，当前仅展示部分记录；请缩小范围继续审查。"]:x.PreviewTruncated?["本组共 "+x.TotalRecords+" 条，Web仅展示前20条；禁止从不完整预览批量停用。"]:x.RequiresScopeReview?["请编辑适用范围，不允许直接停用其他知识。"]:[])],x.RequiresScopeReview?[]:[
       ["保留此答案并停用直接冲突",()=>{if(confirm("确认解决此冲突？"))startV2Operation("conflict_resolve",{fact_key:x.FactKey,knowledge_id:y.Id,fingerprint:data.fingerprint},true,device)}],
       ["直接冲突转为候选",()=>{if(confirm("确认保留此答案并将直接冲突记录转为禁用候选？"))startV2Operation("conflict_resolve",{fact_key:x.FactKey,knowledge_id:y.Id,fingerprint:data.fingerprint,reason:"candidate"},true,device)}]]))));
+  }else if(task.action==="atomic_list"||task.action==="atomic_history"){
+    const id=data.knowledge_id,history=task.action==="atomic_history";
+    list.replaceChildren(v2OpsCard(data.title||id,[history?"历史事实（只读）":"当前有效事实","共 "+(data.total??items.length)+" 条",data.truncated?"仅展示前100条，请在 Windows 查看完整记录。":""],[
+      ["当前事实",()=>startV2Operation("atomic_list",{knowledge_id:id},false,device)],
+      ["版本历史",()=>startV2Operation("atomic_history",{knowledge_id:id},false,device)]
+    ]),...items.map(x=>v2OpsCard(x.FactValue,["原始分句："+x.EvidenceClause,"来源："+(x.SourceId||"未记录"),"证据："+(x.EvidenceReference||"未记录"),"修订："+(x.RevisionId||"未记录"),"父版本："+x.ParentVersion],history?[]:[
+      ["单项修订",()=>{const value=prompt("输入新的同单位事实值（例如30元，状态已/未，支持1/不支持-1）",x.FactValue);if(value!==null&&value.trim()&&confirm("确认修订这一项事实？"))startV2Operation("atomic_revise",{knowledge_id:id,atom_id:x.Id,fingerprint:x.ParentVersion,replacement_value:value.trim()},true,device)}],
+      ["回滚最近修订",()=>{if(confirm("确认尝试独立回滚这一项事实？"))startV2Operation("atomic_rollback",{knowledge_id:id,atom_id:x.Id,fingerprint:x.ParentVersion},true,device)}]
+    ])));
   }else if(task.action==="rollback_list"){
     list.replaceChildren(...items.map(x=>v2OpsCard(x.title,["当前："+x.current_answer,"回滚为："+x.previous_answer],[
       ["回滚此修订",()=>{if(confirm("确认回滚此修订？"))startV2Operation("rollback",{knowledge_id:x.knowledge_id,revision_id:x.revision_id,fingerprint:x.fingerprint},true,device)}]])));
   }else{
     list.replaceChildren(v2OpsCard("操作结果",Object.entries(data).map(([k,v])=>k+"："+String(v))));
-    if(["revision_apply","conflict_resolve","rollback"].includes(task.action))loadKnowledgeV2(false);
+    if(["revision_apply","conflict_resolve","rollback","atomic_revise","atomic_rollback"].includes(task.action))loadKnowledgeV2(false);
+    if(data.knowledge_id&&["atomic_revise","atomic_rollback"].includes(task.action))
+      list.append(v2OpsCard("继续管理",[],[["刷新当前原子事实",()=>startV2Operation("atomic_list",{knowledge_id:data.knowledge_id},false,device)]]));
   }
   if(!list.childNodes.length)list.append(v2OpsCard("暂无记录",[]));
 }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import hashlib
 import base64
 import math
@@ -60,6 +61,8 @@ class KnowledgeV2OperationInput(BaseModel):
     revision_id: str = ""
     fingerprint: str = ""
     fact_key: str = ""
+    atom_id: str = ""
+    replacement_value: str = ""
     checkpoint_id: str = ""
     reason: str = ""
     max_contacts: int = 5000
@@ -679,8 +682,9 @@ def runtime_sync(payload: KnowledgeV2SyncInput, request: Request, x_shop_key: st
 
 
 _OPERATION_ACTIONS = {"history_status","history_scan","history_resume","revision_generate","revision_list",
-    "revision_apply","revision_reject","conflict_list","conflict_resolve","rollback_list","rollback"}
-_OPERATION_MUTATIONS = {"history_scan","history_resume","revision_generate","revision_apply","revision_reject","conflict_resolve","rollback"}
+    "revision_apply","revision_reject","conflict_list","conflict_resolve","rollback_list","rollback",
+    "atomic_list","atomic_history","atomic_revise","atomic_rollback"}
+_OPERATION_MUTATIONS = {"history_scan","history_resume","revision_generate","revision_apply","revision_reject","conflict_resolve","rollback","atomic_revise","atomic_rollback"}
 
 @router.get("/api/bot-web/knowledge-v2/devices")
 def web_v2_devices(client=Depends(bot_web_console._web_client)):
@@ -720,7 +724,7 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
     action=payload.action
     if action not in _OPERATION_ACTIONS or (action in _OPERATION_MUTATIONS and not payload.confirmed):
         raise HTTPException(status_code=400,detail="操作无效或未明确确认")
-    for value in (payload.candidate_id,payload.knowledge_id,payload.revision_id,payload.checkpoint_id,payload.reason,payload.fact_key,payload.fingerprint):
+    for value in (payload.candidate_id,payload.knowledge_id,payload.revision_id,payload.checkpoint_id,payload.reason,payload.fact_key,payload.fingerprint,payload.atom_id,payload.replacement_value):
         if len(value)>1000:
             raise HTTPException(status_code=400,detail="操作参数过长")
     if not 1<=payload.max_contacts<=5000:
@@ -733,6 +737,13 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
         raise HTTPException(status_code=400,detail="缺少选中知识或版本指纹")
     if action=="conflict_resolve" and not payload.fact_key.strip():
         raise HTTPException(status_code=400,detail="缺少冲突事实键")
+    if action in {"atomic_list","atomic_history","atomic_revise","atomic_rollback"} and not payload.knowledge_id.strip():
+        raise HTTPException(status_code=400,detail="缺少目标知识ID")
+    if action in {"atomic_revise","atomic_rollback"}:
+        if not re.fullmatch(r"[0-9a-f]{64}",payload.atom_id) or not re.fullmatch(r"[0-9a-f]{64}",payload.fingerprint):
+            raise HTTPException(status_code=400,detail="原子事实ID或父版本无效")
+        if action=="atomic_revise" and not 1<=len(payload.replacement_value.strip())<=80:
+            raise HTTPException(status_code=400,detail="新事实值无效")
     if action=="rollback" and not payload.revision_id.strip():
         raise HTTPException(status_code=400,detail="缺少目标修订ID")
     client_id=int(client["id"])
