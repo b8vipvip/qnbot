@@ -79,3 +79,21 @@ def test_server_container_includes_runtime_and_prefetches_ocr_models():
     assert "rapidocr download_models" in dockerfile
     assert "RapidOCR default models initialized" in dockerfile
     assert dockerfile.index("rapidocr download_models") < dockerfile.index("USER appuser")
+
+
+def test_validate_image_rejects_oversized_pixel_dimensions_before_verify(monkeypatch):
+    class OversizedImage:
+        size = (5001, 5000)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+        def verify(self):
+            raise AssertionError("pixel guard must run before decoder verification")
+
+    monkeypatch.setattr(runtime_ocr.Image, "open", lambda *_args, **_kwargs: OversizedImage())
+    with pytest.raises(ValueError, match="2500 万像素"):
+        runtime_ocr._validate_image(b"synthetic-image")

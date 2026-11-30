@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+import types
+from pathlib import Path
+
+import pytest
+from fastapi import HTTPException
+
+ROOT = Path(__file__).resolve().parents[1]
+core = types.ModuleType("bot_web_console")
+core._web_client = lambda request=None: {"id": 1}
+core._runtime_client = lambda request=None: {"id": 1}
+sys.modules["bot_web_console"] = core
+spec = importlib.util.spec_from_file_location(
+    "bot_web_conversation_knowledge_validation_under_test",
+    ROOT / "bot_web_conversation_knowledge.py",
+)
+module = importlib.util.module_from_spec(spec)
+assert spec and spec.loader
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "排除：会员",
+        "不包含:账号中心",
+        "exclude:account",
+        "# 只有说明，没有正向规则",
+        "必须包含：12345678",
+    ],
+)
+def test_image_hit_info_rejects_exclusion_only_or_empty_positive_rules(value):
+    with pytest.raises(HTTPException) as caught:
+        module._validate_image_hit_info(value)
+    assert caught.value.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "会员",
+        "必须包含：账号中心",
+        "任一命中：会员状态|超级VIP",
+        "required: account center",
+        "# comment\n排除：错误页面\n必须包含：登录界面",
+    ],
+)
+def test_image_hit_info_accepts_a_positive_rule_and_optional_exclusions(value):
+    module._validate_image_hit_info(value)

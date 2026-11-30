@@ -50,6 +50,7 @@ _MAX_IMAGE_BYTES = _env_int("OCR_MAX_IMAGE_BYTES", 8 * 1024 * 1024, 256 * 1024, 
 _TIMEOUT_SECONDS = _env_float("OCR_TIMEOUT_SECONDS", 16.0, 1.0, 30.0)
 _MAX_CONCURRENCY = _env_int("OCR_MAX_CONCURRENCY", 2, 1, 8)
 _MAX_TEXT_CHARS = _env_int("OCR_MAX_TEXT_CHARS", 6000, 256, 12000)
+_MAX_IMAGE_PIXELS = 25_000_000
 _DEFAULT_SETTINGS: Dict[str, Any] = {
     "enabled": _DEFAULT_ENABLED,
     "max_image_bytes": _MAX_IMAGE_BYTES,
@@ -136,10 +137,19 @@ def _get_engine() -> Any:
     return _ENGINE
 
 
+class _ImagePixelLimitError(ValueError):
+    pass
+
+
 def _validate_image(raw: bytes) -> None:
     try:
         with Image.open(io.BytesIO(raw)) as image:
+            width, height = image.size
+            if width <= 0 or height <= 0 or width * height > _MAX_IMAGE_PIXELS:
+                raise _ImagePixelLimitError("图片分辨率无效或超过 2500 万像素限制")
             image.verify()
+    except _ImagePixelLimitError:
+        raise
     except Exception as exc:
         raise ValueError("上传内容不是有效图片") from exc
 

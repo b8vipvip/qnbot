@@ -58,3 +58,22 @@ def test_web_image_import_action_uses_attachment_flag_or_exact_placeholder_only(
     assert '!!m.attachment_sha256' in action
     assert '["[图片]","图片消息","[image]"].includes(String(m.text||"").trim())' in action
     assert r'/\[图片\]|图片消息/.test' not in action
+
+
+def test_image_knowledge_lists_do_not_hide_records_and_web_writers_share_windows_rule_validation():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    windows = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    web_list = api.split('@router.get("/api/bot-web/image-knowledge")', 1)[1].split(
+        '@router.get("/api/bot-web/image-knowledge/{image_id}/image")', 1
+    )[0]
+    local_load = windows.split("public static List<VisualImageKnowledgeEntry> Load", 1)[1].split(
+        "public static VisualImageKnowledgeEntry Save", 1
+    )[0]
+    assert "LIMIT 500" not in web_list
+    assert "MaxEntriesPerShop" not in windows
+    assert "limit " not in local_load.lower()
+    assert "idx_bot_web_image_knowledge_scope_updated" in api
+    assert "def _validate_image_hit_info" in api
+    assert api.count("_validate_image_hit_info(hit_info)") >= 2
+    assert "_MAX_IMAGE_PIXELS = 25_000_000" in api
+    assert "width * height > _MAX_IMAGE_PIXELS" in api

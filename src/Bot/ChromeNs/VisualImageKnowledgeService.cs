@@ -74,7 +74,6 @@ namespace Bot.ChromeNs
         public const int MaxOcrChars = 12000;
         public const int MaxDescriptionChars = 1200;
         public const int MaxHitInfoChars = 2400;
-        public const int MaxEntriesPerShop = 500;
         public const double MatchThreshold = 0.78d;
 
         private static readonly object Sync = new object();
@@ -89,8 +88,8 @@ namespace Bot.ChromeNs
             var imageRoot = GetImageDirectory(shop);
             lock (Sync)
             {
-                return Select("where ShopKey = ? and Seller = ? order by UpdatedAtTicks desc limit "
-                    + MaxEntriesPerShop, shop.ShopKey, seller)
+                return Select("where ShopKey = ? and Seller = ? order by UpdatedAtTicks desc",
+                    shop.ShopKey, seller)
                     .Select(item =>
                     {
                         if (!IsManagedImagePath(item.ImagePath, imageRoot))

@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import mimetypes
+import re
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -18,6 +19,7 @@ import bot_web_console as core
 
 router = APIRouter()
 _KNOWLEDGE_LOCK = threading.RLock()
+_MAX_IMAGE_PIXELS = 25_000_000
 
 
 def install(control_plane: Any) -> None:
@@ -109,6 +111,10 @@ def init_db() -> None:
             """
         )
 
+        conn.execute(
+            """CREATE INDEX IF NOT EXISTS idx_bot_web_image_knowledge_scope_updated
+               ON bot_web_image_knowledge(client_id,shop_key,seller,updated_at DESC)"""
+        )
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_web_image_knowledge)").fetchall()}
         for name, declaration in (
             ("shop_key", "TEXT NOT NULL DEFAULT ''"),
@@ -496,6 +502,45 @@ def _next_image_revision(conn, client_id: int, shop_key: str) -> int:
     return revision
 
 
+def _normalize_image_hit_term(value: str) -> str:
+    normalized = str(value or "").strip().lower()
+    normalized = re.sub(
+        r"(?<![a-z0-9])(?=[a-z0-9_-]{5,}(?![a-z0-9]))(?=[a-z0-9_-]*\d)[a-z0-9_-]+",
+        " ",
+        normalized,
+    )
+    normalized = re.sub(r"(?<!\d)\d{4,}(?!\d)", " ", normalized)
+    return re.sub(r"[\W_]+", "", normalized, flags=re.UNICODE)
+
+
+def _validate_image_hit_info(value: str) -> None:
+    # Keep the Web writer and Windows VisualImageKnowledgeService.Save on the
+    # same rule contract: exclusions alone cannot identify an image.
+    if not str(value or "").strip():
+        return
+    has_positive_rule = False
+    for raw_line in re.split(r"[\r\n]+", str(value or "")):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        separators = [position for position in (line.find(":"), line.find("：")) if position > 0]
+        separator = min(separators) if separators else -1
+        prefix = line[:separator].strip().lower() if separator > 0 else ""
+        body = line[separator + 1:].strip() if separator > 0 else line
+        terms = [
+            _normalize_image_hit_term(term)
+            for term in re.split(r"[|｜]", body)
+        ]
+        terms = [term for term in terms if len(term) >= 2]
+        if terms and prefix not in {"排除", "不包含", "exclude"}:
+            has_positive_rule = True
+    if not has_positive_rule:
+        raise HTTPException(
+            status_code=400,
+            detail="命中信息规则无效：至少需要一条有效的正向命中规则",
+        )
+
+
 def _decode_image_payload(image_base64: str, mime_type: str, expected_sha: str):
     try:
         raw = base64.b64decode(image_base64, validate=True)
@@ -510,8 +555,13 @@ def _decode_image_payload(image_base64: str, mime_type: str, expected_sha: str):
     import io
     try:
         with Image.open(io.BytesIO(raw)) as image:
+            width, height = image.size
+            if width <= 0 or height <= 0 or width * height > _MAX_IMAGE_PIXELS:
+                raise HTTPException(status_code=413, detail="图片分辨率无效或超过 2500 万像素限制")
             image.verify()
             detected = Image.MIME.get(image.format)
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=422, detail="图片格式无效或文件损坏")
     allowed = {"image/jpeg", "image/png", "image/webp", "image/gif"}
@@ -583,7 +633,7 @@ def web_image_knowledge_list(
             """SELECT id,shop_key,seller,image_name,mime_type,image_sha256,ocr_text,hit_info,description,
                       enabled,revision,created_at,updated_at
                FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=?
-               ORDER BY updated_at DESC LIMIT 500""",
+               ORDER BY updated_at DESC""",
             (client_id, shop_key, canonical),
         ).fetchall()
         state = conn.execute(
@@ -624,6 +674,7 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
     raw, digest, mime = _decode_image_payload(data.image_base64, data.mime_type, data.image_sha256)
     name = _safe_text(data.image_name, 180) or "图片-" + digest[:12] + (mimetypes.guess_extension(mime) or ".img")
     hit_info = _safe_text(data.hit_info, 2400)
+    _validate_image_hit_info(hit_info)
     description = _safe_text(data.description, 1200)
     if not description:
         raise HTTPException(status_code=400, detail="图片说明不能为空")
@@ -829,6 +880,7 @@ def runtime_image_knowledge_sync(
                 raise HTTPException(status_code=400, detail="图片知识enabled必须是布尔值")
             image_name = _safe_text(item.get("image_name"), 180) or "图片-" + digest[:12]
             hit_info = _safe_text(item.get("hit_info"), 2400)
+            _validate_image_hit_info(hit_info)
             description = _safe_text(item.get("description"), 1200)
             if not description:
                 raise HTTPException(status_code=400, detail="图片说明不能为空")
