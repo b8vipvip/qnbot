@@ -818,10 +818,18 @@ namespace Bot.Knowledge
                         if ((string)stored["fingerprint"] == fingerprint && (int?)stored["revision"] == revision
                             && stored["records"] is JObject)
                         {
-                            baseline = stored["records"].ToObject<Dictionary<string,string>>();
-                            baselinePersisted = baseline != null && baseline.All(x => !string.IsNullOrWhiteSpace(x.Key)
-                                && x.Value != null && x.Value.Length == 64);
-                            if (!baselinePersisted) baseline = new Dictionary<string,string>(StringComparer.Ordinal);
+                            var storedRecords = stored["records"].ToObject<Dictionary<string,string>>();
+                            var validBaseline = storedRecords != null && storedRecords.All(x =>
+                                !string.IsNullOrWhiteSpace(x.Key) && Regex.IsMatch(x.Value ?? "", @"^(?:[0-9a-f]{32}|[0-9a-f]{64})$"));
+                            if (validBaseline)
+                                baseline = storedRecords.ToDictionary(x => x.Key,
+                                    x => x.Value.Length == 64 ? x.Value.Substring(0, 32) : x.Value,
+                                    StringComparer.Ordinal);
+                            else
+                                baseline = new Dictionary<string,string>(StringComparer.Ordinal);
+                            // Legacy 256-bit hashes are still safe to compare after truncation,
+                            // but trigger a checkpoint rewrite in the compact 128-bit form.
+                            baselinePersisted = validBaseline && storedRecords.All(x => x.Value.Length == 32);
                             if (baselinePersisted && ValidTransportDigest((string)stored["transport_digest"])
                                 && stored["transport_records"] is JObject)
                             {
@@ -912,7 +920,7 @@ namespace Bot.Knowledge
             var identity=CloneRecord(source);
             identity.UseCount=identity.AcceptedCount=identity.CorrectionCount=identity.WithdrawCount=0;
             identity.CreatedAt=identity.UpdatedAt=identity.LastVerifiedAt=DateTime.MinValue;
-            return Fingerprint(new[]{identity});
+            return Fingerprint(new[]{identity}).Substring(0,32);
         }
 
         private static Dictionary<string,string> RecordBaseline(IEnumerable<KnowledgeV2Record> records)

@@ -2401,6 +2401,7 @@ namespace Bot.Knowledge
             var ack = response["ack_ids"] as JArray;
             var uploaded = request["rows"] as JArray;
             var sourceDevices = response["source_devices"] as JObject;
+            var firstReportedBy = response["first_reported_by"] as JObject;
             var resetRequired = response.Value<bool?>("reset_required") == true;
             if (string.IsNullOrWhiteSpace(epoch) || !cursor.HasValue || cursor.Value < 0
                 || incoming == null || incoming.Count > 20 || ack == null || uploaded == null
@@ -2459,6 +2460,21 @@ namespace Bot.Knowledge
                             Key = key + ":sources:" + property.Name,
                             Value = new JArray(devices.OrderBy(id => id, StringComparer.Ordinal)).ToString(Formatting.None)
                         });
+                    }
+                }
+                if (firstReportedBy != null)
+                {
+                    foreach (var property in firstReportedBy.Properties())
+                    {
+                        var reporter = property.Value.Type == JTokenType.String ? (string)property.Value : null;
+                        if (!confirmedIds.Contains(property.Name)
+                            || !Regex.IsMatch(reporter ?? "", @"^[0-9a-f]{32}$"))
+                            throw new InvalidDataException("修订首个报告设备凭证无效");
+                        var originKey = key + ":first-reported-by:" + property.Name;
+                        var priorOrigin = db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == originKey);
+                        if (priorOrigin != null && !string.Equals(priorOrigin.Value, reporter, StringComparison.Ordinal))
+                            throw new InvalidDataException("修订首个报告设备凭证发生变化");
+                        writes.Add(new KnowledgeV2MetaRow { Key = originKey, Value = reporter });
                     }
                 }
                 writes.Add(new KnowledgeV2MetaRow

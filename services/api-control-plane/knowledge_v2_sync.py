@@ -183,6 +183,12 @@ def init_db():
             PRIMARY KEY(client_id,shop_key,revision_id,device_id),
             FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE)""")
         conn.execute("CREATE INDEX IF NOT EXISTS ix_v2_revision_sources_device ON bot_knowledge_v2_revision_sources(client_id,shop_key,device_id)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_revision_origins (
+            client_id INTEGER NOT NULL, shop_key TEXT NOT NULL, revision_id TEXT NOT NULL,
+            first_reported_by_device_id TEXT NOT NULL, first_reported_at TEXT NOT NULL,
+            PRIMARY KEY(client_id,shop_key,revision_id),
+            FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE)""")
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_v2_revision_origins_device ON bot_knowledge_v2_revision_origins(client_id,shop_key,first_reported_by_device_id)")
 
 _FEEDBACK_TYPES = {"sent", "send_failed", "accepted", "correction", "withdrawal", "buyer_negative"}
 _TICKS_PER_SECOND = 10_000_000
@@ -362,9 +368,15 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
             if prior["row_json"]!=encoded:
                 raise HTTPException(status_code=409,detail="修订历史ID内容冲突")
             if device_id:
+                reported_at=_cp.iso_now()
                 conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_revision_sources
                     (client_id,shop_key,revision_id,device_id,seen_at) VALUES(?,?,?,?,?)""",
-                    (client_id,shop_key,rid,device_id,_cp.iso_now()))
+                    (client_id,shop_key,rid,device_id,reported_at))
+                # First reporter is immutable. The separate sources table records
+                # devices that later receive and acknowledge the same revision.
+                conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_revision_origins
+                    (client_id,shop_key,revision_id,first_reported_by_device_id,first_reported_at)
+                    VALUES(?,?,?,?,?)""",(client_id,shop_key,rid,device_id,reported_at))
         rows=conn.execute("""SELECT seq,row_json,revision_id FROM bot_knowledge_v2_revision_history
             WHERE client_id=? AND shop_key=? AND seq>? ORDER BY seq LIMIT 21""",
             (client_id,shop_key,cursor)).fetchall()
@@ -376,6 +388,7 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                     (client_id,shop_key,row["revision_id"],device_id,_cp.iso_now()))
         source_ids=list(dict.fromkeys([rid for rid,_ in incoming]+[row["revision_id"] for row in page]))
         source_devices={}
+        first_reported_by={}
         if source_ids:
             placeholders=",".join("?" for _ in source_ids)
             query="""SELECT revision_id,device_id FROM bot_knowledge_v2_revision_sources
@@ -383,6 +396,11 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                 ORDER BY revision_id,device_id"""
             for source in conn.execute(query,(client_id,shop_key,*source_ids)):
                 source_devices.setdefault(source["revision_id"],[]).append(source["device_id"])
+            for origin in conn.execute("""SELECT revision_id,first_reported_by_device_id
+                FROM bot_knowledge_v2_revision_origins WHERE client_id=? AND shop_key=?
+                AND revision_id IN ("""+placeholders+""") ORDER BY revision_id""",
+                (client_id,shop_key,*source_ids)):
+                first_reported_by[origin["revision_id"]]=origin["first_reported_by_device_id"]
         if (device_id and payload.local_revision_count is not None
             and payload.local_revision_count>=0 and len(payload.local_revision_digest)==64
             and all(c in "0123456789abcdef" for c in payload.local_revision_digest)):
@@ -399,7 +417,8 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                 "reset_required":reset_required,"has_more":len(rows)>20,
                 "ack_ids":[rid for rid,_ in incoming],
                 "rows":[json.loads(row["row_json"]) for row in page],
-                "source_devices":source_devices}
+                "source_devices":source_devices,
+                "first_reported_by":first_reported_by}
 
 @router.get("/api/bot-web/knowledge-v2/revision-sync-status")
 def web_revision_sync_status(client=Depends(bot_web_console._web_client)):
@@ -424,6 +443,11 @@ def web_revision_sync_status(client=Depends(bot_web_console._web_client)):
             WHERE client_id=? AND shop_key=?""",(client_id,shop_key)).fetchone()["n"]
         source_devices=conn.execute("""SELECT COUNT(DISTINCT device_id) AS n FROM bot_knowledge_v2_revision_sources
             WHERE client_id=? AND shop_key=?""",(client_id,shop_key)).fetchone()["n"]
+        first_reported_count=conn.execute("""SELECT COUNT(*) AS n FROM bot_knowledge_v2_revision_origins
+            WHERE client_id=? AND shop_key=?""",(client_id,shop_key)).fetchone()["n"]
+        first_reported_devices=conn.execute("""SELECT COUNT(DISTINCT first_reported_by_device_id) AS n
+            FROM bot_knowledge_v2_revision_origins WHERE client_id=? AND shop_key=?""",
+            (client_id,shop_key)).fetchone()["n"]
     cutoff=datetime.now(timezone.utc)-timedelta(minutes=5)
     def fresh(value):
         try:
@@ -439,6 +463,7 @@ def web_revision_sync_status(client=Depends(bot_web_console._web_client)):
     return {"server_revision_count":count,"revision_history_digest":digest,
         "revision_highwater":highwater,"revision_action_counts":action_counts,
         "revision_source_receipts":source_count,"revision_source_devices":source_devices,
+        "first_reported_revision_count":first_reported_count,"first_reported_device_count":first_reported_devices,
         "verified_devices":verified,"collected_at":datetime.now(timezone.utc).isoformat(),
         "two_device_nonempty_convergence":count>0 and verified>=2,"items":items}
 

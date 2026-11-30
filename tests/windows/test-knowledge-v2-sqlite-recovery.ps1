@@ -259,8 +259,10 @@ try {
     Assert-True ($pressureMetrics.EstimatedWorkingMemoryBytes -gt 0) 'Cache metrics estimate per-buyer working-memory bytes'
     Assert-True ($pressureMetrics.EstimatedTotalCacheBytes -ge ($pressureMetrics.EstimatedSnapshotBytes + $pressureMetrics.EstimatedWorkingMemoryBytes)) 'Total estimate includes indexes and working memory'
     Assert-True ($pressureMetrics.ProcessPrivateBytes -gt 0 -and $pressureMetrics.ProcessWorkingSetBytes -gt 0) 'Multi-shop pressure records real process memory'
-    Write-Host ("Knowledge V2 multi-shop cache: shops={0}, workingMemoryEntries={1}, estimatedTotalBytes={2}, privateBytes={3}, workingSetBytes={4}" -f
-        $pressureMetrics.SnapshotCount,$pressureMetrics.WorkingMemoryEntryCount,$pressureMetrics.EstimatedTotalCacheBytes,$pressureMetrics.ProcessPrivateBytes,$pressureMetrics.ProcessWorkingSetBytes)
+    Assert-True ($pressureMetrics.ProcessPrivateBytes -ge $pressureMetrics.EstimatedTotalCacheBytes) 'Estimated retained cache is a bounded subset of measured private bytes'
+    $estimatePrivateRatio = [math]::Round(($pressureMetrics.EstimatedTotalCacheBytes / [double]$pressureMetrics.ProcessPrivateBytes), 3)
+    Write-Host ("Knowledge V2 multi-shop cache: shops={0}, workingMemoryEntries={1}, estimatedTotalBytes={2}, privateBytes={3}, workingSetBytes={4}, estimatePrivateRatio={5}" -f
+        $pressureMetrics.SnapshotCount,$pressureMetrics.WorkingMemoryEntryCount,$pressureMetrics.EstimatedTotalCacheBytes,$pressureMetrics.ProcessPrivateBytes,$pressureMetrics.ProcessWorkingSetBytes,$estimatePrivateRatio)
     Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     # Exercise actual revision sync code with two separate persistent SQLite files.
     # A simulated server envelope is sufficient for storage/ack replay tests;

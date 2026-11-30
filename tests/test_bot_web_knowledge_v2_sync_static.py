@@ -782,11 +782,17 @@ def test_revision_history_two_devices_isolated_idempotent_and_never_replays_corp
     first=send(model(rows=[row],device_id="a"*32),None,"shop-a")
     assert first["ack_ids"]==[row["Id"]]
     assert first["source_devices"][row["Id"]]==["a"*32]
+    assert first["first_reported_by"][row["Id"]]=="a"*32
     other=send(model(epoch=first["epoch"],cursor=0,device_id="b"*32),None,"shop-a")
     assert other["rows"]==[row]
     assert other["source_devices"][row["Id"]]==["a"*32,"b"*32]
-    assert module.web_revision_sync_status({"id":1})["revision_source_devices"]==2
-    assert send(model(epoch=other["epoch"],cursor=other["cursor"],rows=[row]),None,"shop-a")["rows"]==[]
+    assert other["first_reported_by"][row["Id"]]=="a"*32
+    status=module.web_revision_sync_status({"id":1})
+    assert status["revision_source_devices"]==2
+    assert status["first_reported_revision_count"]==1
+    assert status["first_reported_device_count"]==1
+    resent=send(model(epoch=other["epoch"],cursor=other["cursor"],rows=[row],device_id="b"*32),None,"shop-a")
+    assert resent["first_reported_by"][row["Id"]]=="a"*32
     with pytest.raises(HTTPException) as conflict:
         send(model(rows=[dict(row,Action="rollback")]),None,"shop-a")
     assert conflict.value.status_code==409
@@ -994,3 +1000,14 @@ def test_paged_upload_refreshes_stage_expiry_after_each_successful_batch(tmp_pat
     send("append",**base,batch_index=1,records=[rows[1]])
     result=send("commit",**base)
     assert result["committed"] and result["record_count"]==2
+
+
+def test_revision_history_tracks_first_reporter_separately_from_replica_receipts():
+    server=read(SERVER)
+    repository=read(ROOT/"src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert "bot_knowledge_v2_revision_origins" in server
+    assert '"first_reported_by":first_reported_by' in server
+    assert "INSERT OR IGNORE INTO bot_knowledge_v2_revision_origins" in server
+    assert 'response["first_reported_by"] as JObject' in repository
+    assert 'key + ":first-reported-by:" + property.Name' in repository
+    assert "修订首个报告设备凭证发生变化" in repository

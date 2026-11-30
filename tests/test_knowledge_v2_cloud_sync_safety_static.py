@@ -476,6 +476,11 @@ def test_paged_transport_baseline_uses_compact_128_bit_record_hashes():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     assert "ValidTransportRecordFingerprint" in service
     assert 'Fingerprint(new[] { x }).Substring(0,32)' in service
+    content_baseline=service[service.index("private static string RecordContentFingerprint"):service.index("private static Dictionary<string,string> RecordBaseline")]
+    assert "Fingerprint(new[]{identity}).Substring(0,32)" in content_baseline
+    load=service[service.index("private static State LoadState"):service.index("private static void PersistState")]
+    assert "x.Value.Length == 32" in load and "x.Value.Length == 64" in load
+    assert "x.Value.Length == 64 ? x.Value.Substring(0, 32) : x.Value" in load
     assert "candidate.Values.All(ValidTransportRecordFingerprint)" in service
     assert "ValidTransportDigest((string)stored[\"transport_digest\"])" in service
 

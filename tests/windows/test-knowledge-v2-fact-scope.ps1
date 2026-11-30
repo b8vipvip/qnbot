@@ -280,7 +280,9 @@ function New-CloudRecord([string]$answer) {
 }
 $baseRecord = New-CloudRecord '旧答案'
 $baseline = [System.Collections.Generic.Dictionary[string,string]]::new()
-$baseline.Add($baseRecord.Id, $contentFingerprint.Invoke($null, [object[]]@($baseRecord)))
+$baseHash = $contentFingerprint.Invoke($null, [object[]]@($baseRecord))
+Assert-Equal ($baseHash.Length) 32 'three-way record baseline uses compact 128-bit fingerprint'
+$baseline.Add($baseRecord.Id, $baseHash)
 $cloud = [Activator]::CreateInstance($listType)
 $local = [Activator]::CreateInstance($listType)
 $cloud.Add((New-CloudRecord '支持'))
