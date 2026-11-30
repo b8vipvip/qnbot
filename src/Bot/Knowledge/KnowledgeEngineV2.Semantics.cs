@@ -1951,12 +1951,12 @@ namespace Bot.Knowledge
                     {
                         foreach (Match hit in matches)
                         {
-                            var value = hit.Groups["value"];
-                            if (!value.Success || observations.Any(x =>
+                            var numberSpan = hit.Groups["value"];
+                            if (!numberSpan.Success || observations.Any(x =>
                             {
                                 var other = x.Item1.Groups["value"];
-                                return other.Index < value.Index + value.Length
-                                    && value.Index < other.Index + other.Length;
+                                return other.Index < numberSpan.Index + numberSpan.Length
+                                    && numberSpan.Index < other.Index + other.Length;
                             })) continue;
                             observations.Add(Tuple.Create(hit, getSubject(hit), getUnit(hit)));
                         }
