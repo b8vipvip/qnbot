@@ -968,6 +968,7 @@ def test_paged_download_delta_pins_base_and_target_for_legacy_and_paged_writes(t
 
 
 def test_paged_upload_refreshes_stage_expiry_after_each_successful_batch(tmp_path):
+    pytest.importorskip("fastapi")
     from types import SimpleNamespace
     module=_load_v2_cas_module(tmp_path)
     with module._cp.db() as conn:
