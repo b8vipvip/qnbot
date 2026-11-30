@@ -18,10 +18,28 @@ router = APIRouter()
 _cp = None
 _MAX_RECORDS = 10000
 _MAX_BODY_BYTES = 16 * 1024 * 1024
+# Bounded paged protocol; legacy full-body limits remain unchanged.
+_MAX_PAGED_RECORDS = 50000
+_MAX_PAGED_BYTES = 64 * 1024 * 1024
+_PAGE_RECORDS = 128
+_PAGE_BYTES = 2 * 1024 * 1024
+_STAGE_TTL = 1800
 
 class KnowledgeV2SyncInput(BaseModel):
     revision: int = 0
     records: list[dict[str, Any]] | None = None
+
+class KnowledgeV2PagedSyncInput(BaseModel):
+    operation: str
+    revision: int = 0
+    digest: str = ""
+    upload_id: str = ""
+    offset: int = 0
+    batch_index: int = 0
+    batch_count: int = 0
+    delta_count: int = 0
+    record_count: int = 0
+    records: list[dict[str, Any]] = []
 
 class KnowledgeV2FeedbackInput(BaseModel):
     epoch: str = ""
@@ -101,6 +119,18 @@ def init_db():
             )
         """)
 
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_upload (
+            client_id INTEGER NOT NULL, shop_key TEXT NOT NULL, upload_id TEXT NOT NULL,
+            revision INTEGER NOT NULL, digest TEXT NOT NULL, batch_count INTEGER NOT NULL,
+            delta_count INTEGER NOT NULL, record_count INTEGER NOT NULL, expires REAL NOT NULL,
+            PRIMARY KEY(client_id,shop_key,upload_id),
+            FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_upload_page (
+            client_id INTEGER NOT NULL, shop_key TEXT NOT NULL, upload_id TEXT NOT NULL,
+            batch_index INTEGER NOT NULL, records_json TEXT NOT NULL,
+            PRIMARY KEY(client_id,shop_key,upload_id,batch_index),
+            FOREIGN KEY(client_id,shop_key,upload_id)
+              REFERENCES bot_knowledge_v2_upload(client_id,shop_key,upload_id) ON DELETE CASCADE)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_devices (
             client_id INTEGER NOT NULL, shop_key TEXT NOT NULL, device_id TEXT NOT NULL,
             last_seen_at TEXT NOT NULL, PRIMARY KEY(client_id,shop_key,device_id),
@@ -609,6 +639,133 @@ def web_v2_restore(backup_id:int,payload:KnowledgeV2RestoreInput,client=Depends(
     merged=_merge_web_package(current["records"],json.loads(row["records_json"]),"replace")
     result=_save(client_id,merged,"web",expected_revision=payload.expected_revision,raise_on_conflict=True)
     return dict(result,restored_from_revision=row["revision"])
+
+def _paged_snapshot(conn, client_id):
+    row=conn.execute("SELECT revision,records_json FROM bot_knowledge_v2_state WHERE client_id=?",
+                     (client_id,)).fetchone()
+    encoded=row["records_json"] if row else "[]"
+    return (int(row["revision"]) if row else 0,
+            hashlib.sha256(encoded.encode("utf-8")).hexdigest(),json.loads(encoded))
+
+def _paged_manifest(revision,digest,records):
+    return {"revision":revision,"digest":digest,"record_count":len(records),"page_size":_PAGE_RECORDS}
+
+@router.post("/api/runtime/v1/bot-web/knowledge-v2-paged-sync")
+def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
+                       x_shop_key: str | None = Header(default=None)):
+    client_id=int(bot_web_console._runtime_client(request)["id"])
+    if not x_shop_key or payload.revision<0:
+        raise HTTPException(status_code=400,detail="同步店铺或版本无效")
+    operation=payload.operation
+    if operation not in {"manifest","page","begin","append","commit"}:
+        raise HTTPException(status_code=400,detail="同步操作无效")
+    if operation in {"begin","append","commit"} and not re.fullmatch(r"[0-9a-f]{32}",payload.upload_id):
+        raise HTTPException(status_code=400,detail="上传会话ID无效")
+    with _cp.db() as conn:
+        conn.execute("BEGIN" if operation in {"manifest","page"} else "BEGIN IMMEDIATE")
+        shop=_feedback_binding(conn,client_id,x_shop_key.strip())
+        revision,digest,current=_paged_snapshot(conn,client_id)
+        manifest=_paged_manifest(revision,digest,current)
+        if operation=="manifest":
+            return manifest
+        if revision!=payload.revision or digest!=payload.digest:
+            raise HTTPException(status_code=409,detail={"code":"revision_conflict","current_revision":revision})
+        if operation=="page":
+            if not 0<=payload.offset<=len(current):
+                raise HTTPException(status_code=400,detail="分页位置无效")
+            # Bound both record count and bytes; a single larger legacy record
+            # may be sent by itself within the original 16MB request limit.
+            page=[]
+            size=0
+            for item in current[payload.offset:payload.offset+_PAGE_RECORDS]:
+                weight=len(json.dumps(item,ensure_ascii=False,separators=(",",":")).encode("utf-8"))
+                if page and size+weight>_PAGE_BYTES: break
+                page.append(item)
+                size+=weight
+            return dict(manifest,offset=payload.offset,next_offset=payload.offset+len(page),records=page)
+        now=time.time()
+        key=(client_id,shop,payload.upload_id)
+        # Explicit child cleanup also works with SQLite foreign_keys disabled.
+        conn.execute("""DELETE FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id IN
+            (SELECT upload_id FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND expires<=?)""",
+            (client_id,shop,client_id,shop,now))
+        conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND expires<=?",
+                     (client_id,shop,now))
+        stage=conn.execute("SELECT * FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key).fetchone()
+        if operation=="begin":
+            if not (1<=payload.batch_count<=_MAX_PAGED_RECORDS and
+                    1<=payload.delta_count<=payload.record_count<=_MAX_PAGED_RECORDS and
+                    payload.batch_count<=payload.delta_count and
+                    payload.delta_count<=payload.batch_count*_PAGE_RECORDS):
+                raise HTTPException(status_code=400,detail="分批上传清单无效")
+            if stage:
+                if any(stage[k]!=getattr(payload,k) for k in ("revision","digest","batch_count","delta_count","record_count")):
+                    raise HTTPException(status_code=409,detail="上传清单冲突")
+                return dict(manifest,upload_id=payload.upload_id)
+            active=conn.execute("SELECT COUNT(*) AS n FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=?",
+                                (client_id,shop)).fetchone()["n"]
+            if active>=4:
+                raise HTTPException(status_code=429,detail="该店铺上传会话已满")
+            conn.execute("INSERT INTO bot_knowledge_v2_upload VALUES(?,?,?,?,?,?,?,?,?)",
+                         (*key,revision,digest,payload.batch_count,payload.delta_count,payload.record_count,now+_STAGE_TTL))
+            return dict(manifest,upload_id=payload.upload_id)
+        if not stage or stage["revision"]!=revision or stage["digest"]!=digest:
+            raise HTTPException(status_code=409,detail="上传会话不存在或已失效")
+        if operation=="append":
+            if not 0<=payload.batch_index<stage["batch_count"] or not 1<=len(payload.records)<=_PAGE_RECORDS:
+                raise HTTPException(status_code=400,detail="上传分批位置或条数无效")
+            rows=_validate_records(payload.records)
+            if any(not x.get("Id") for x in rows):
+                raise HTTPException(status_code=400,detail="分批记录缺少稳定ID")
+            encoded=json.dumps(rows,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+            size=len(encoded.encode("utf-8"))
+            if size>_PAGE_BYTES and len(rows)>1:
+                raise HTTPException(status_code=413,detail="分批内容过大")
+            prior=conn.execute("""SELECT records_json FROM bot_knowledge_v2_upload_page
+                WHERE client_id=? AND shop_key=? AND upload_id=? AND batch_index=?""",
+                (*key,payload.batch_index)).fetchone()
+            if prior:
+                if prior["records_json"]!=encoded:
+                    raise HTTPException(status_code=409,detail="重复分批内容冲突")
+            else:
+                used=conn.execute("""SELECT COALESCE(SUM(length(CAST(records_json AS BLOB))),0) AS n
+                    FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id=?""",key).fetchone()["n"]
+                if used+size>_MAX_PAGED_BYTES:
+                    raise HTTPException(status_code=413,detail="分批上传总量超过64MB")
+                conn.execute("INSERT INTO bot_knowledge_v2_upload_page VALUES(?,?,?,?,?)",(*key,payload.batch_index,encoded))
+            return dict(manifest,upload_id=payload.upload_id,batch_index=payload.batch_index)
+        # Commit all pages under the same revision/digest CAS. No staged row
+        # becomes visible before the complete manifest and tombstones validate.
+        pages=conn.execute("""SELECT batch_index,records_json FROM bot_knowledge_v2_upload_page
+            WHERE client_id=? AND shop_key=? AND upload_id=? ORDER BY batch_index""",key).fetchall()
+        if len(pages)!=stage["batch_count"] or any(row["batch_index"]!=i for i,row in enumerate(pages)):
+            raise HTTPException(status_code=409,detail="分批上传尚未完整")
+        merged={x["Id"]:x for x in current}
+        seen=set()
+        for page in pages:
+            for row in json.loads(page["records_json"]):
+                rid=row["Id"]
+                if rid in seen:
+                    raise HTTPException(status_code=400,detail="不同分批包含重复ID")
+                seen.add(rid)
+                if rid in merged and _deleted(merged[rid]) and not _deleted(row):
+                    raise HTTPException(status_code=409,detail="已删除的知识ID不能复活")
+                merged[rid]=row
+        if len(seen)!=stage["delta_count"] or len(merged)!=stage["record_count"]:
+            raise HTTPException(status_code=409,detail="上传清单与合并结果不一致")
+        rows=list(merged.values())
+        encoded=json.dumps(rows,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+        if len(encoded.encode("utf-8"))>_MAX_PAGED_BYTES:
+            raise HTTPException(status_code=413,detail="知识库总量超过64MB")
+        revision+=1
+        conn.execute("""INSERT INTO bot_knowledge_v2_state(client_id,revision,records_json,updated_at,updated_by)
+            VALUES(?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET revision=excluded.revision,
+            records_json=excluded.records_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by""",
+            (client_id,revision,encoded,_cp.iso_now(),"windows"))
+        conn.execute("DELETE FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id=?",key)
+        conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key)
+        return dict(_paged_manifest(revision,hashlib.sha256(encoded.encode("utf-8")).hexdigest(),rows),
+                    committed=True,upload_id=payload.upload_id)
 
 @router.post("/api/runtime/v1/bot-web/knowledge-v2-sync")
 def runtime_sync(payload: KnowledgeV2SyncInput, request: Request, x_shop_key: str | None = Header(default=None)):

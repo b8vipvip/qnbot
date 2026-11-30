@@ -851,3 +851,50 @@ def test_revision_convergence_requires_two_registered_persisted_matching_receipt
     assert not next_proof["two_device_nonempty_convergence"]
     assert next_proof["revision_history_digest"]!=digest
     assert next_proof["revision_action_counts"]=={"apply":1,"rollback":1}
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_paged_v2_upload_atomic_cas_tombstones_and_over_10000(tmp_path):
+    from fastapi import HTTPException
+    module=_load_v2_cas_module(tmp_path)
+    with module._cp.db() as conn:
+        conn.execute("CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT)")
+        conn.execute("INSERT INTO bot_client_shop_binding VALUES (1,'shop-a')")
+    model=module.KnowledgeV2PagedSyncInput
+    def send(operation, **kwargs):
+        return module.runtime_paged_sync(model(operation=operation,**kwargs),None,"shop-a")
+    first=send("manifest")
+    base=dict(revision=first["revision"],digest=first["digest"],upload_id="a"*32)
+    rows=[dict(_v2_cas_record("answer"),Id=f"r-{i}") for i in range(10001)]
+    pages=[rows[i:i+128] for i in range(0,len(rows),128)]
+    send("begin",**base,batch_count=len(pages),delta_count=len(rows),record_count=len(rows))
+    send("append",**base,batch_index=0,records=pages[0])
+    send("append",**base,batch_index=0,records=pages[0])
+    with pytest.raises(HTTPException):
+        send("commit",**base)
+    assert module._state(1)["revision"]==0
+    for i,page in enumerate(pages[1:],1):
+        send("append",**base,batch_index=i,records=page)
+    result=send("commit",**base)
+    assert result["committed"] and result["revision"]==1 and result["record_count"]==10001
+    actual=[]
+    offset=0
+    while offset<result["record_count"]:
+        page=send("page",revision=result["revision"],digest=result["digest"],offset=offset)
+        actual.extend(page["records"])
+        offset=page["next_offset"]
+    assert len(actual)==len(rows) and {x["Id"] for x in actual}=={x["Id"] for x in rows}
+    base2=dict(revision=result["revision"],digest=result["digest"],upload_id="b"*32)
+    send("begin",**base2,batch_count=1,delta_count=1,record_count=len(rows))
+    deleted=dict(rows[0],Enabled=False,Status="deleted")
+    send("append",**base2,batch_index=0,records=[deleted])
+    second=send("commit",**base2)
+    assert len(module._state(1)["records"])==10001
+    with pytest.raises(HTTPException):
+        send("page",revision=result["revision"],digest=result["digest"],offset=0)
+    base3=dict(revision=second["revision"],digest=second["digest"],upload_id="c"*32)
+    send("begin",**base3,batch_count=1,delta_count=1,record_count=len(rows))
+    send("append",**base3,batch_index=0,records=[rows[0]])
+    with pytest.raises(HTTPException):
+        send("commit",**base3)
+    assert module._state(1)["revision"]==2
