@@ -155,6 +155,27 @@ try {
     $p95 = $sorted[[int][Math]::Ceiling($sorted.Count * 0.95) - 1]
     $retained = [GC]::GetTotalMemory($true) - $base
     Write-Host ("Windows SQLite: 5001 records, write_ms={0}, reload_rebuild_recall_p95_ms={1:N1}, retained_bytes_delta={2}" -f $writeMs,$p95,$retained)
+    # The large shared posting bucket is immutable across answer-only edits.
+    $cloneSnapshot = $service.GetMethod('CloneSnapshot', $flags)
+    $replaceIndexes = $service.GetMethod('ReplaceRecordInIndexes', $flags)
+    $nextSnapshot = $cloneSnapshot.Invoke($null, [object[]]@($snapshot))
+    $snapshotType = $snapshot.GetType()
+    $exactField = $snapshotType.GetField('Exact')
+    $oldExact = $exactField.GetValue($snapshot)
+    $nextExact = $exactField.GetValue($nextSnapshot)
+    $compact = $semantics.GetMethod('Compact', $flags)
+    $titleKey = $compact.Invoke($null, [object[]]@('商品操作说明'))
+    $oldBucket = $oldExact[$titleKey]
+    $priorRecord = $records[$target]
+    $replacementRecord = $fromRow.Invoke($null, [object[]]@((New-TestRow 'r-00000' '价格10元' '12345678')))
+    $replaceIndexes.Invoke($null, [object[]]@($nextSnapshot,$priorRecord,$replacementRecord,$target)) | Out-Null
+    Assert-True ([object]::ReferenceEquals($oldBucket,$nextExact[$titleKey])) 'Answer-only update must retain common posting bucket by reference'
+    Assert-True ($oldBucket.Count -eq 5001) 'Shared posting bucket retains all 5001 owners'
+    $replacementRecord.Title = '独立新标题'
+    $nextTitleKey = $compact.Invoke($null, [object[]]@($replacementRecord.Title))
+    $replaceIndexes.Invoke($null, [object[]]@($nextSnapshot,$priorRecord,$replacementRecord,$target)) | Out-Null
+    Assert-True ($oldBucket.Contains($target) -and $oldBucket.Count -eq 5001) 'Prior snapshot readers retain unchanged bucket'
+    Assert-True (!$nextExact[$titleKey].Contains($target) -and $nextExact[$nextTitleKey].Contains($target)) 'Changed postings move only updated record'
     Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     # Exercise actual revision sync code with two separate persistent SQLite files.
     # A simulated server envelope is sufficient for storage/ack replay tests;

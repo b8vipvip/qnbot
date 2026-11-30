@@ -48,6 +48,9 @@ def test_v2_edits_use_atomic_incremental_snapshot_updates():
     assert 'KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record)' in repo
     assert 'internal static void ApplyRecordUpdate' in incremental
     assert 'CloneSnapshot(current)' in incremental
+    assert 'ReplaceRecordInIndexes(next, previous, replacement, index)' in incremental
+    assert 'before.Where(x => !after.Contains(x))' in incremental
+    assert 'after.Where(x => !before.Contains(x))' in incremental
     assert 'RemoveRecordFromIndexes' in incremental
     assert 'AddRecordToIndexes' in incremental
     assert 'Snapshots[shopKey] = next;' in incremental

@@ -56,16 +56,22 @@ namespace Bot.Knowledge
                 var indexable = record != null && record.Enabled
                     && !string.Equals(record.Status, "disabled", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(record.Status, "deleted", StringComparison.OrdinalIgnoreCase);
+                var indexesUpdated = false;
                 if (index >= 0)
                 {
                     var previous = next.Records[index];
-                    RemoveRecordFromIndexes(next, previous, index);
                     var replacement = Clone(record) ?? Clone(previous);
                     if (record == null)
                     {
                         replacement.Enabled = false;
                         replacement.Status = "deleted";
                     }
+                    if (indexable && IsIndexableRecord(previous))
+                    {
+                        ReplaceRecordInIndexes(next, previous, replacement, index);
+                        indexesUpdated = true;
+                    }
+                    else RemoveRecordFromIndexes(next, previous, index);
                     next.Records[index] = replacement;
                 }
                 else if (indexable)
@@ -75,7 +81,9 @@ namespace Bot.Knowledge
                 }
 
                 if (indexable && index >= 0)
-                    AddRecordToIndexes(next, next.Records[index], index);
+                {
+                    if (!indexesUpdated) AddRecordToIndexes(next, next.Records[index], index);
+                }
 
                 next.BuiltAt = DateTime.Now;
                 // Incremental deletion retains stable ordinal slots for readers.
@@ -169,6 +177,45 @@ namespace Bot.Knowledge
                 // affected bucket before mutation, preserving older readers.
                 result[pair.Key] = pair.Value;
             return result;
+        }
+
+        // Copy-on-write only the changed postings. An answer-only edit in a
+        // 10,000-row common title bucket must not clone that bucket twice.
+        private static void ReplaceRecordInIndexes(Snapshot snapshot, KnowledgeV2Record previous,
+            KnowledgeV2Record replacement, int ordinal)
+        {
+            Func<KnowledgeV2Record, IEnumerable<string>> exact = row =>
+                (row.Aliases ?? new List<string>()).Concat(new[] { row.Title })
+                    .Select(KnowledgeEngineV2Semantics.Compact).Where(x => x.Length >= 2);
+            Func<KnowledgeV2Record, IEnumerable<string>> grams = row =>
+                (row.Aliases ?? new List<string>()).Concat(new[] { row.Title })
+                    .SelectMany(alias => KnowledgeEngineV2Semantics.RecallNgrams(
+                        KnowledgeEngineV2Semantics.Compact(alias), 2, 24));
+            UpdateIndexEntries(snapshot.Intent, new[] { previous.Intent }, new[] { replacement.Intent }, ordinal);
+            UpdateIndexEntries(snapshot.Predicate, new[] { previous.Predicate }, new[] { replacement.Predicate }, ordinal);
+            UpdateIndexEntries(snapshot.Entity, RecordEntities(previous).Select(KnowledgeEngineV2Semantics.Compact),
+                RecordEntities(replacement).Select(KnowledgeEngineV2Semantics.Compact), ordinal);
+            UpdateIndexEntries(snapshot.Exact, exact(previous), exact(replacement), ordinal);
+            UpdateIndexEntries(snapshot.Ngram, grams(previous), grams(replacement), ordinal);
+
+            Dictionary<string, HashSet<string>> oldAtoms;
+            if (!snapshot.AtomicFactsByRecord.TryGetValue(previous.Id, out oldAtoms))
+                oldAtoms = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            var approved = KnowledgeV2AuthorityPolicy.IsProductionApproved(replacement);
+            var newAtoms = approved ? IndexableAtomicFacts(replacement)
+                : new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            UpdateIndexEntries(snapshot.AtomicFactOwners, oldAtoms.Keys, newAtoms.Keys, ordinal);
+            if (approved) snapshot.AtomicFactsByRecord[replacement.Id] = newAtoms;
+            else snapshot.AtomicFactsByRecord.Remove(previous.Id);
+        }
+
+        private static void UpdateIndexEntries(Dictionary<string, HashSet<int>> index,
+            IEnumerable<string> oldKeys, IEnumerable<string> newKeys, int ordinal)
+        {
+            var before = new HashSet<string>(oldKeys.Select(x => (x ?? "").Trim()), index.Comparer);
+            var after = new HashSet<string>(newKeys.Select(x => (x ?? "").Trim()), index.Comparer);
+            foreach (var key in before.Where(x => !after.Contains(x))) Remove(index, key, ordinal);
+            foreach (var key in after.Where(x => !before.Contains(x))) AddIncremental(index, key, ordinal);
         }
 
         private static void AddRecordToIndexes(Snapshot snapshot, KnowledgeV2Record record, int id)
