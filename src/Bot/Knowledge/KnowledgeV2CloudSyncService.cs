@@ -967,14 +967,72 @@ namespace Bot.Knowledge
             public KnowledgeV2Record Before;
             public KnowledgeV2Record After;
             public string AtomId;
+            public List<string> SourceRevisionIds = new List<string>();
         }
 
-        // Verify every exact transition and replay both independent branches.
+        private static List<Tuple<string,string,string>> TryDescribeAtomicEditStep(
+            AtomicEditStep step, string expectedScope)
+        {
+            if (step == null || step.Before == null || step.After == null
+                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(step.Before)
+                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(step.After)
+                || step.After.SourceType != "manual_reviewed_direct"
+                || step.After.ShortAnswer != step.After.Answer
+                || KnowledgeEngineV2Repository.AtomicApplicabilitySignature(step.Before) != expectedScope
+                || KnowledgeEngineV2Repository.AtomicApplicabilitySignature(step.After) != expectedScope)
+                return null;
+            var beforeRows = KnowledgeEngineV2Repository.BuildAtomicFactRows(step.Before, null, null);
+            var afterRows = KnowledgeEngineV2Repository.BuildAtomicFactRows(step.After, null, null);
+            if (beforeRows.Count == 0 || beforeRows.Count != afterRows.Count) return null;
+            var before = beforeRows.GroupBy(x => x.FactKey, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+            var after = afterRows.GroupBy(x => x.FactKey, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+            if (before.Any(x => x.Value.Count != 1) || after.Any(x => x.Value.Count != 1)
+                || !new HashSet<string>(before.Keys, StringComparer.OrdinalIgnoreCase).SetEquals(after.Keys)) return null;
+            var changes = new List<Tuple<string,string,string>>();
+            foreach (var key in before.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+            {
+                var oldValue = before[key][0].FactValue;
+                var newValue = after[key][0].FactValue;
+                if (!string.Equals(oldValue, newValue, StringComparison.Ordinal))
+                    changes.Add(Tuple.Create(key, oldValue, newValue));
+            }
+            if (changes.Count == 0) return null;
+            if (!string.IsNullOrWhiteSpace(step.AtomId))
+            {
+                var atom = beforeRows.SingleOrDefault(x => x.Id == step.AtomId);
+                if (changes.Count != 1 || atom == null
+                    || !string.Equals(atom.FactKey, changes[0].Item1, StringComparison.OrdinalIgnoreCase)) return null;
+            }
+            else if (step.SourceRevisionIds == null || step.SourceRevisionIds.Count < 2
+                || step.SourceRevisionIds.Count > 64
+                || step.SourceRevisionIds.Any(x => !Regex.IsMatch(x ?? "", @"^[0-9a-f]{32}$"))
+                || step.SourceRevisionIds.Distinct(StringComparer.Ordinal).Count() != step.SourceRevisionIds.Count)
+                return null;
+            var replay = CloneRecord(step.Before);
+            foreach (var change in changes)
+            {
+                var matches = KnowledgeEngineV2Repository.BuildAtomicFactRows(replay, null, null)
+                    .Where(x => string.Equals(x.FactKey, change.Item1, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(x.FactValue, change.Item2, StringComparison.Ordinal)).ToList();
+                string rewritten;
+                if (matches.Count != 1 || !KnowledgeEngineV2Repository.TryBuildAtomicFactCorrection(
+                    replay, matches[0].Id, change.Item3, out rewritten)) return null;
+                replay.Answer = replay.ShortAnswer = rewritten;
+            }
+            if (!string.Equals(replay.Answer, step.After.Answer, StringComparison.Ordinal)) return null;
+            return changes;
+        }
+
+        // A previous atomic-merge is expanded into its fact-level diff and
+        // flattened source IDs, so the merged result can participate in a later
+        // three-way merge without replaying historical snapshots onto the corpus.
         private static KnowledgeV2Record TryBuildAtomicChainMerge(KnowledgeV2Record baseline,
             List<AtomicEditStep> left, List<AtomicEditStep> right)
         {
-            if (baseline == null || left.Count == 0 || right.Count == 0 || left.Count + right.Count > 16
-                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(baseline)) return null;
+            if (baseline == null || left == null || right == null || left.Count == 0 || right.Count == 0
+                || left.Count + right.Count > 32 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(baseline)) return null;
             var scope = KnowledgeEngineV2Repository.AtomicApplicabilitySignature(baseline);
             Func<List<AtomicEditStep>, List<Tuple<string,string,string>>> verify = chain =>
             {
@@ -982,31 +1040,18 @@ namespace Bot.Knowledge
                 var changes = new List<Tuple<string,string,string>>();
                 foreach (var step in chain)
                 {
-                    if (step.Before == null || step.After == null
-                        || KnowledgeEngineV2Repository.AtomicFactVersion(previous) != KnowledgeEngineV2Repository.AtomicFactVersion(step.Before)
-                        || KnowledgeEngineV2Repository.AtomicApplicabilitySignature(step.After) != scope
-                        || !KnowledgeV2AuthorityPolicy.IsProductionApproved(step.After)
-                        || step.After.SourceType != "manual_reviewed_direct" || step.After.ShortAnswer != step.After.Answer)
-                        return null;
-                    var atom = KnowledgeEngineV2Repository.BuildAtomicFactRows(step.Before, null, null)
-                        .SingleOrDefault(x => x.Id == step.AtomId);
-                    if (atom == null) return null;
-                    var after = KnowledgeEngineV2Repository.BuildAtomicFactRows(step.After, null, null)
-                        .Where(x => x.FactKey == atom.FactKey).ToList();
-                    string rewritten;
-                    if (after.Count != 1 || after[0].FactValue == atom.FactValue
-                        || !KnowledgeEngineV2Repository.TryBuildAtomicFactCorrection(step.Before, atom.Id, after[0].FactValue, out rewritten)
-                        || rewritten != step.After.Answer) return null;
-                    changes.Add(Tuple.Create(atom.FactKey, atom.FactValue, after[0].FactValue));
+                    if (step == null || step.Before == null || step.After == null
+                        || KnowledgeEngineV2Repository.AtomicFactVersion(previous)
+                            != KnowledgeEngineV2Repository.AtomicFactVersion(step.Before)) return null;
+                    var stepChanges = TryDescribeAtomicEditStep(step, scope);
+                    if (stepChanges == null) return null;
+                    changes.AddRange(stepChanges);
                     previous = step.After;
                 }
                 return changes;
             };
             var a = verify(left); var b = verify(right);
             if (a == null || b == null) return null;
-            // Independently verified branches may reach the same exact value
-            // for one atom and edit different additional atoms. Shared final
-            // values converge; divergent shared values remain explicit conflicts.
             var finalA = a.GroupBy(x => x.Item1, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.Last().Item3, StringComparer.OrdinalIgnoreCase);
             var finalB = b.GroupBy(x => x.Item1, StringComparer.OrdinalIgnoreCase)
@@ -1022,7 +1067,8 @@ namespace Bot.Knowledge
                 foreach (var change in changes)
                 {
                     var matches = KnowledgeEngineV2Repository.BuildAtomicFactRows(copy, null, null)
-                        .Where(x => x.FactKey == change.Item1 && x.FactValue == change.Item2).ToList();
+                        .Where(x => string.Equals(x.FactKey, change.Item1, StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(x.FactValue, change.Item2, StringComparison.Ordinal)).ToList();
                     string rewritten;
                     if (matches.Count != 1 || !KnowledgeEngineV2Repository.TryBuildAtomicFactCorrection(
                         copy, matches[0].Id, change.Item3, out rewritten)) return null;
@@ -1039,22 +1085,24 @@ namespace Bot.Knowledge
             return merged;
         }
 
-        // Multiple devices can independently persist the same exact transition
-        // under different immutable revision IDs. Choose a deterministic witness
-        // only when all candidates prove precisely the same predecessor and atom.
-        // Divergent predecessors, scopes or atom IDs remain ambiguous.
         private static AtomicEditStep ChooseEquivalentAtomicStep(List<AtomicEditStep> matches)
         {
-            if (matches == null || matches.Count == 0 || matches.Count > 16
+            if (matches == null || matches.Count == 0 || matches.Count > 64
                 || matches.Any(x => x == null || x.Before == null || x.After == null
-                    || string.IsNullOrWhiteSpace(x.RevisionId) || string.IsNullOrWhiteSpace(x.AtomId)))
-                return null;
+                    || string.IsNullOrWhiteSpace(x.RevisionId))) return null;
             var chosen = matches.OrderBy(x => x.RevisionId, StringComparer.Ordinal).First();
             var before = KnowledgeEngineV2Repository.AtomicFactVersion(chosen.Before);
             var after = KnowledgeEngineV2Repository.AtomicFactVersion(chosen.After);
-            if (matches.Any(x => x.AtomId != chosen.AtomId
-                || KnowledgeEngineV2Repository.AtomicFactVersion(x.Before) != before
-                || KnowledgeEngineV2Repository.AtomicFactVersion(x.After) != after)) return null;
+            if (matches.Any(x => KnowledgeEngineV2Repository.AtomicFactVersion(x.Before) != before
+                || KnowledgeEngineV2Repository.AtomicFactVersion(x.After) != after
+                || !string.Equals(x.AtomId ?? "", chosen.AtomId ?? "", StringComparison.Ordinal))) return null;
+            var sources = matches.SelectMany(x => x.SourceRevisionIds ?? new List<string>())
+                .Concat(matches.Where(x => x.SourceRevisionIds == null || x.SourceRevisionIds.Count == 0)
+                    .Select(x => x.RevisionId))
+                .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            if (sources.Count == 0 || sources.Count > 64
+                || sources.Any(x => !Regex.IsMatch(x ?? "", @"^[0-9a-f]{32}$"))) return null;
+            chosen.SourceRevisionIds = sources;
             return chosen;
         }
 
@@ -1067,12 +1115,32 @@ namespace Bot.Knowledge
                 var revisions = KnowledgeEngineV2Repository.GetAtomicEditRevisions(seller, local.Id);
                 var proofs = revisions.Select(x =>
                 {
-                    try { return new AtomicEditStep { RevisionId = x.Id,
-                        Before = JsonConvert.DeserializeObject<KnowledgeV2Record>(x.PreviousJson),
-                        After = JsonConvert.DeserializeObject<KnowledgeV2Record>(x.CurrentJson),
-                        AtomId = Regex.Match(x.MessageRecordId ?? "", @"^atomic-fact:([0-9a-f]{64});operator:").Groups[1].Value }; }
+                    try
+                    {
+                        var message = x.MessageRecordId ?? "";
+                        var atom = Regex.Match(message, @"^atomic-fact:([0-9a-f]{64});operator:");
+                        if (atom.Success)
+                            return new AtomicEditStep { RevisionId = x.Id,
+                                Before = JsonConvert.DeserializeObject<KnowledgeV2Record>(x.PreviousJson),
+                                After = JsonConvert.DeserializeObject<KnowledgeV2Record>(x.CurrentJson),
+                                AtomId = atom.Groups[1].Value, SourceRevisionIds = new List<string> { x.Id } };
+                        var merge = Regex.Match(message, @"^atomic-merge:((?:[0-9a-f]{32})(?:\+[0-9a-f]{32})*)$");
+                        if (merge.Success)
+                            return new AtomicEditStep { RevisionId = x.Id,
+                                Before = JsonConvert.DeserializeObject<KnowledgeV2Record>(x.PreviousJson),
+                                After = JsonConvert.DeserializeObject<KnowledgeV2Record>(x.CurrentJson),
+                                SourceRevisionIds = merge.Groups[1].Value.Split('+').Distinct(StringComparer.Ordinal).ToList() };
+                        return null;
+                    }
                     catch (JsonException) { return null; }
-                }).Where(x => x != null && x.Before != null && x.After != null && x.AtomId.Length == 64).ToList();
+                }).Where(x => x != null && x.Before != null && x.After != null
+                    && ((!string.IsNullOrWhiteSpace(x.AtomId) && x.AtomId.Length == 64)
+                        || (x.SourceRevisionIds != null && x.SourceRevisionIds.Count >= 2
+                            && x.SourceRevisionIds.Count <= 64))).ToList();
+                var atomicLeafIds = new HashSet<string>(proofs.Where(x => !string.IsNullOrWhiteSpace(x.AtomId))
+                    .Select(x => x.RevisionId), StringComparer.Ordinal);
+                proofs = proofs.Where(x => !string.IsNullOrWhiteSpace(x.AtomId)
+                    || x.SourceRevisionIds.All(atomicLeafIds.Contains)).ToList();
                 var byVersion = proofs.GroupBy(x => KnowledgeEngineV2Repository.AtomicFactVersion(x.After))
                     .ToDictionary(x => x.Key, x => x.ToList(), StringComparer.Ordinal);
                 Func<KnowledgeV2Record,List<AtomicEditStep>> trace = endpoint =>
@@ -1084,7 +1152,7 @@ namespace Bot.Knowledge
                     {
                         var version = KnowledgeEngineV2Repository.AtomicFactVersion(current);
                         List<AtomicEditStep> matches;
-                        if (chain.Count >= 8 || !seen.Add(version) || !byVersion.TryGetValue(version, out matches))
+                        if (chain.Count >= 16 || !seen.Add(version) || !byVersion.TryGetValue(version, out matches))
                             return null;
                         var step = ChooseEquivalentAtomicStep(matches);
                         if (step == null) return null;
@@ -1099,9 +1167,19 @@ namespace Bot.Knowledge
                     || KnowledgeEngineV2Repository.AtomicFactVersion(l[0].Before)
                         != KnowledgeEngineV2Repository.AtomicFactVersion(r[0].Before)) return null;
                 var merged = TryBuildAtomicChainMerge(l[0].Before, l, r);
-                return merged == null ? null : new KnowledgeEngineV2Repository.AtomicMergeProof
-                    { Merged = merged, LeftRevisionId = l.Last().RevisionId, RightRevisionId = r.Last().RevisionId,
-                        SourceRevisionIds = l.Concat(r).Select(x => x.RevisionId).Distinct(StringComparer.Ordinal).ToList() };
+                if (merged == null) return null;
+                var sourceIds = l.Concat(r).SelectMany(x => x.SourceRevisionIds ?? new List<string> { x.RevisionId })
+                    .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
+                if (sourceIds.Count < 2 || sourceIds.Count > 64) return null;
+                var leftWitness = (l.Last().SourceRevisionIds ?? new List<string> { l.Last().RevisionId }).FirstOrDefault();
+                var rightWitness = (r.Last().SourceRevisionIds ?? new List<string> { r.Last().RevisionId }).FirstOrDefault();
+                if (string.IsNullOrWhiteSpace(leftWitness) || string.IsNullOrWhiteSpace(rightWitness)
+                    || string.Equals(leftWitness, rightWitness, StringComparison.Ordinal)) return null;
+                return new KnowledgeEngineV2Repository.AtomicMergeProof
+                {
+                    Merged = merged, LeftRevisionId = leftWitness, RightRevisionId = rightWitness,
+                    SourceRevisionIds = sourceIds
+                };
             }
             catch (Exception ex)
             {

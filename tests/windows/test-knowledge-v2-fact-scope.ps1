@@ -1741,6 +1741,34 @@ $chainArgs[0]=$priorAtomRecord
 $chainArgs[1]=$leftChain
 $chainArgs[2]=$rightChain
 Assert-Equal ($chainMerge.Invoke($null,$chainArgs)).Answer '价格40元，有效期30天' 'multiple same-branch revisions and independent remote edit commute'
+# A previous merge is itself a composite transition and can be merged again.
+$nestedBase = New-CloudRecord '价格10元，有效期30天，赠品A'
+$nestedMerged = New-CloudRecord '价格20元，有效期30天，赠品A'
+$nestedGift = New-CloudRecord '价格10元，有效期30天，赠品B'
+foreach ($branchRecord in @($nestedBase,$nestedMerged,$nestedGift)) {
+    $branchRecord.Id = 'nested-merge-record'
+    $branchRecord.Title = '多事实条件'
+    $branchRecord.ProductIds = [System.Collections.Generic.List[string]]@('nested-product')
+    $branchRecord.SourceId = 'nested-source'
+    $branchRecord.SourceType = 'manual_reviewed_direct'
+}
+$mergedStep = [Activator]::CreateInstance($chainStepType,$true)
+$chainStepType.GetField('RevisionId').SetValue($mergedStep,[guid]::NewGuid().ToString('N'))
+$chainStepType.GetField('Before').SetValue($mergedStep,$nestedBase)
+$chainStepType.GetField('After').SetValue($mergedStep,$nestedMerged)
+$chainStepType.GetField('SourceRevisionIds').SetValue($mergedStep,[System.Collections.Generic.List[string]]@(
+    ([guid]::NewGuid().ToString('N')),([guid]::NewGuid().ToString('N'))))
+$nestedLeft = [Activator]::CreateInstance($chainType)
+$nestedRight = [Activator]::CreateInstance($chainType)
+$nestedLeft.Add($mergedStep)
+$giftAtom = @($buildAtomRows.Invoke($null,@($nestedBase,'gift','')) | Where-Object {$_.EvidenceClause -eq '赠品A'})[0]
+Add-AtomicChainStep $nestedRight $nestedBase $nestedGift $giftAtom.Id
+$nestedArgs = [object[]]::new(3)
+$nestedArgs[0]=$nestedBase
+$nestedArgs[1]=$nestedLeft
+$nestedArgs[2]=$nestedRight
+$nestedMerge = $chainMerge.Invoke($null,$nestedArgs)
+Assert-Equal $nestedMerge.Answer '价格20元，有效期30天，赠品B' 'second-generation merge expands prior atomic-merge facts'
 $agreeingRight = New-CloudRecord '价格40元，有效期30天'
 $divergingRight = New-CloudRecord '价格50元，有效期30天'
 foreach ($branchRecord in @($agreeingRight,$divergingRight)) {

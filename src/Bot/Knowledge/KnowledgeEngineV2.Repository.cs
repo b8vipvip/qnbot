@@ -2936,8 +2936,8 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             lock (state.Sync)
                 return state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
-                    "where KnowledgeId = ? and Action = ? and substr(MessageRecordId,1,12) = ? order by CreatedAtTicks desc, Id asc limit 200",
-                    knowledgeId, "apply", "atomic-fact:")
+                    "where KnowledgeId = ? and Action = ? and (substr(MessageRecordId,1,12) = ? or substr(MessageRecordId,1,13) = ?) order by CreatedAtTicks desc, Id asc limit 512",
+                    knowledgeId, "apply", "atomic-fact:", "atomic-merge:")
                     .OfType<KnowledgeV2ManualEditRevisionRow>().ToList();
         }
 
@@ -2985,7 +2985,7 @@ namespace Bot.Knowledge
                         throw new InvalidOperationException("原子事实合并缺少已提交的来源修订。");
                     var sources = (proof.SourceRevisionIds ?? new List<string> { left.Id, right.Id })
                         .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
-                    if (sources.Count < 2 || sources.Count > 16 || !sources.Contains(left.Id) || !sources.Contains(right.Id)
+                    if (sources.Count < 2 || sources.Count > 64 || !sources.Contains(left.Id) || !sources.Contains(right.Id)
                         || sources.Any(id =>
                         {
                             var item = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == id);
