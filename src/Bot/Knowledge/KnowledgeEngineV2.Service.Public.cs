@@ -1185,6 +1185,12 @@ namespace Bot.Knowledge
             var conflicts = GetConflictsForRecords(records);
             var conflict = conflicts.FirstOrDefault(x => x.FactKey == conflictKey && !string.IsNullOrWhiteSpace(x.AtomicIndexKey));
             if (conflict == null || conflict.Records.Count != 2) return preview;
+            // Surface a logical-equivalence proof to reviewers, but do not
+            // broaden the exact-scope mutation gate or rewrite source conditions.
+            if (AtomicConflictScope(conflict.Records[0]) != AtomicConflictScope(conflict.Records[1])
+                && KnowledgeEngineV2Semantics.AreConditionScopesProvablyEquivalent(
+                    conflict.Records[0], conflict.Records[1]))
+                preview.Reason = "条件逻辑等价；原始适用范围或元数据仍有差异，需单项审核。";
             var indexKey = conflict.AtomicIndexKey;
             var cross = indexKey.StartsWith("cross-g:", StringComparison.Ordinal);
             var scopes = conflict.Records.Select(AtomicConflictScope).Distinct(StringComparer.Ordinal).ToList();

@@ -465,6 +465,21 @@ Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $false 'sign
 $atomLeft.Conditions = [System.Collections.Generic.List[string]]@('余额至少50元')
 $atomRight.Conditions = [System.Collections.Generic.List[string]]@('金额小于50元')
 Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $false 'balance and transaction amount are independent scalar subjects'
+$equivalentScope = $semantics.GetMethod('AreConditionScopesProvablyEquivalent',$flags)
+$eqLeft = New-CloudRecord '价格10元'
+$eqRight = New-CloudRecord '价格20元'
+$eqLeft.RequiredContext = [System.Collections.Generic.List[string]]@('年龄至少18岁','会员')
+$eqRight.RequiredContext = [System.Collections.Generic.List[string]]@('expr: syn:会员/会员用户 && 年龄>=18岁')
+Assert-Equal ($equivalentScope.Invoke($null,@($eqLeft,$eqRight))) $true 'conjunctive scopes equivalent with different ordering'
+$eqLeft.RequiredContext = [System.Collections.Generic.List[string]]@('expr: !(年龄>=18岁 || syn:会员/会员用户)')
+$eqRight.RequiredContext = [System.Collections.Generic.List[string]]@('expr: !年龄>=18岁 && !syn:会员/会员用户')
+Assert-Equal ($equivalentScope.Invoke($null,@($eqLeft,$eqRight))) $true 'De Morgan equivalence includes unknown observations'
+$eqLeft.RequiredContext = [System.Collections.Generic.List[string]]@('expr: 年龄>=18岁 || !年龄>=18岁')
+$eqRight.RequiredContext.Clear()
+Assert-Equal ($equivalentScope.Invoke($null,@($eqLeft,$eqRight))) $false 'excluded middle is not universally true with unknown evidence'
+$eqLeft.RequiredContext = [System.Collections.Generic.List[string]]@('无法识别的自定义条件')
+Assert-Equal ($equivalentScope.Invoke($null,@($eqLeft,$eqRight))) $false 'unknown condition never proves equivalence'
+
 $atomLeft.Conditions = [System.Collections.Generic.List[string]]@('会员')
 $atomRight.Conditions = [System.Collections.Generic.List[string]]@('非会员')
 Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $true 'explicit positive and negative membership are disjoint'

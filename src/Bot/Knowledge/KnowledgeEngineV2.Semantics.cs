@@ -769,6 +769,77 @@ namespace Bot.Knowledge
             return true;
         }
 
+        // Equivalence is stronger than non-disjointness. Require all terms to
+        // be understood, and compare three-valued results (including unknown).
+        // A proof is advisory; source records and revision identities stay intact.
+        internal static bool AreConditionScopesProvablyEquivalent(KnowledgeV2Record left, KnowledgeV2Record right)
+        {
+            if (left == null || right == null) return false;
+            var a = CompileCompleteScope(left);
+            var b = CompileCompleteScope(right);
+            if (a == null || b == null) return false;
+            // The empty scope is always applicable. Use a constant resolver
+            // rather than introducing a business fact named "true".
+            var atoms = Regex.Split(a + " && " + b, @"(&&|\|\||!(?!=)|\(|\))")
+                .Select(x => x.Trim()).Where(x => x.Length > 0 && x != "&&" && x != "||"
+                    && x != "!" && x != "(" && x != ")")
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (atoms.Count > 5) return false;
+            var cases = 1;
+            for (var i = 0; i < atoms.Count; i++) cases *= 3;
+            var assignment = new Dictionary<string, bool?>(StringComparer.OrdinalIgnoreCase);
+            for (var mask = 0; mask < cases; mask++)
+            {
+                var digits = mask;
+                foreach (var atom in atoms)
+                {
+                    var digit = digits % 3;
+                    digits /= 3;
+                    assignment[atom] = digit == 0 ? (bool?)null : digit == 1;
+                }
+                var known = assignment.Where(x => x.Value.HasValue)
+                    .ToDictionary(x => x.Key, x => x.Value.Value, StringComparer.OrdinalIgnoreCase);
+                if (!NumericOverlapAssignmentPossible(known)) continue;
+                Func<string, bool?> resolve = atom =>
+                {
+                    bool? value;
+                    return assignment.TryGetValue(atom, out value) ? value : null;
+                };
+                var av = a.Length == 0 ? (bool?)true : new ScopeExpressionParser(a, null, resolve).Evaluate();
+                var bv = b.Length == 0 ? (bool?)true : new ScopeExpressionParser(b, null, resolve).Evaluate();
+                if (av != bv) return false;
+            }
+            return true;
+        }
+
+        private static string CompileCompleteScope(KnowledgeV2Record record)
+        {
+            var parts = new List<string>();
+            foreach (var term in NormalizeScopeTerms(record.RequiredContext))
+            {
+                var expression = CompileOverlapCondition(term);
+                if (expression == null || !new ScopeExpressionParser(expression, null, x => true).Evaluate().HasValue)
+                    return null;
+                parts.Add("(" + expression + ")");
+            }
+            foreach (var term in NormalizeScopeTerms(record.Exclusions))
+            {
+                var expression = CompileOverlapCondition(term);
+                if (expression == null || !new ScopeExpressionParser(expression, null, x => true).Evaluate().HasValue)
+                    return null;
+                parts.Add("!(" + expression + ")");
+            }
+            var alternatives = NormalizeScopeTerms(record.Conditions).Select(CompileOverlapCondition).ToList();
+            if (alternatives.Any(x => x == null
+                || !new ScopeExpressionParser(x, null, y => true).Evaluate().HasValue)) return null;
+            if (alternatives.Count > 0)
+                parts.Add("(" + string.Join(" || ", alternatives.Select(x => "(" + x + ")")) + ")");
+            var combined = string.Join(" && ", parts);
+            return combined.Length > 1024 || parts.Count > 12
+                || (combined.Length > 0 && !new ScopeExpressionParser(combined, null, x => true).Evaluate().HasValue)
+                ? null : combined;
+        }
+
         // Narrow, lossless conditional learning grammar. Only an explicit
         // "仅当 <known condition> 时，<one consequent>" may be auto-published.
         // The original human reply stays intact; the compiled requirement
