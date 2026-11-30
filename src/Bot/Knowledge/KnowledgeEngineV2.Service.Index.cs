@@ -120,10 +120,55 @@ namespace Bot.Knowledge
             return result;
         }
 
+        // A general rule overlaps a product-specific rule only when the
+        // verified wording (minus an explicit product label) names the same
+        // business topic. Never infer a common price from just the atom kind.
+        private static IEnumerable<string> CrossScopeTopics(string title, IEnumerable<string> aliases)
+        {
+            foreach (var text in new[] { title }.Concat(aliases ?? Enumerable.Empty<string>()))
+            {
+                var stripped = Regex.Replace(text ?? "",
+                    @"(?i)(?:(?:商品|产品|宝贝)\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[:：=#]?\s*\d{8,20}", "");
+                var key = KnowledgeEngineV2Semantics.Compact(stripped);
+                if (key.Length >= 4)
+                    yield return key + "|" + string.Join(",", NumericTokens(stripped));
+            }
+        }
+
+        private static void AddCrossScopeAtoms(Dictionary<string, HashSet<string>> target,
+            Dictionary<string, HashSet<string>> atoms, IEnumerable<string> topics)
+        {
+            var keys = topics.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var atom in atoms)
+            {
+                var parts = atom.Key.Split('\u001f');
+                if (parts.Length != 4 || parts[1].Length != 0) continue;
+                foreach (var topic in keys)
+                {
+                    var suffix = topic + "\u001f" + parts[2] + "\u001f" + parts[3];
+                    var key = parts[0].Length == 0 ? "cross-g:" + suffix
+                        : "cross-p:" + parts[0] + "\u001f" + suffix;
+                    target[key] = atom.Value;
+                }
+            }
+        }
+
+        private static string CrossScopeGenericKey(string key)
+        {
+            if (!key.StartsWith("cross-p:", StringComparison.Ordinal)) return null;
+            var separator = key.IndexOf('\u001f');
+            return separator < 0 ? null : "cross-g:" + key.Substring(separator + 1);
+        }
+
         private static Dictionary<string, HashSet<string>> IndexableAtomicFacts(KnowledgeV2Record record)
         {
-            return ScopeUnboundAtoms(PreSendAnswerValidator.ComparableRecordFactAtoms(record, false),
-                AtomicTopics(record.Title, record.Aliases, record.Subject, record.Predicate));
+            var raw = PreSendAnswerValidator.ComparableRecordFactAtoms(record, false);
+            var result = ScopeUnboundAtoms(raw, AtomicTopics(record.Title, record.Aliases, record.Subject, record.Predicate));
+            // Do not synthesize a product owner for explicitly multi-product or
+            // model-scoped facts. Their existing scoped index remains authoritative.
+            if (KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds).Count <= 1)
+                AddCrossScopeAtoms(result, raw, CrossScopeTopics(record.Title, record.Aliases));
+            return result;
         }
 
         private static bool UnboundTopicCompatible(string key, KnowledgeV2Record record, KnowledgeV2Record selected,
@@ -150,14 +195,31 @@ namespace Bot.Knowledge
             var question = (query.Original ?? "") + " " + string.Join(" ", query.ObjectReferences ?? new List<string>());
             Dictionary<string, HashSet<string>> claims;
             if (selected == null || !snapshot.AtomicFactsByRecord.TryGetValue(selected.Id, out claims))
-                claims = ScopeUnboundAtoms(PreSendAnswerValidator.ComparableFactAtoms(question, answer, products, false),
-                    AtomicTopics(query.Original, null, query.Subject, query.Predicate));
+            {
+                var raw = PreSendAnswerValidator.ComparableFactAtoms(question, answer, products, false);
+                claims = ScopeUnboundAtoms(raw, AtomicTopics(query.Original, null, query.Subject, query.Predicate));
+                if (products.Count == 1) AddCrossScopeAtoms(claims, raw, CrossScopeTopics(query.Original, null));
+            }
             var budget = 512;
             foreach (var claim in claims)
             {
                 if (claim.Value.Count > 1) return true;
+                var lookupKey = claim.Key;
+                if (claim.Key.StartsWith("cross-p:", StringComparison.Ordinal))
+                {
+                    // A product assertion may be contradicted by a general rule.
+                    lookupKey = CrossScopeGenericKey(claim.Key);
+                }
+                else if (claim.Key.StartsWith("cross-g:", StringComparison.Ordinal))
+                {
+                    // With no verified product identity, do not borrow a
+                    // specific product's rule to contradict a generic answer.
+                    if (products.Count != 1) continue;
+                    lookupKey = "cross-p:" + products[0] + "\u001f" + claim.Key.Substring("cross-g:".Length);
+                }
+                if (lookupKey == null) continue;
                 HashSet<int> ordinals;
-                if (!snapshot.AtomicFactOwners.TryGetValue(claim.Key, out ordinals)) continue;
+                if (!snapshot.AtomicFactOwners.TryGetValue(lookupKey, out ordinals)) continue;
                 foreach (var ordinal in ordinals)
                 {
                     var record = snapshot.Records[ordinal];
@@ -168,7 +230,7 @@ namespace Bot.Knowledge
                     HashSet<string> values;
                     if (record == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)
                         || !snapshot.AtomicFactsByRecord.TryGetValue(record.Id, out atoms)
-                        || !atoms.TryGetValue(claim.Key, out values)
+                        || !atoms.TryGetValue(lookupKey, out values)
                         || values.All(claim.Value.Contains)) continue;
                     string reason;
                     if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out reason)

@@ -1092,18 +1092,28 @@ namespace Bot.Knowledge
             Dictionary<string, Dictionary<string, HashSet<string>>> cachedAtoms)
         {
             var index = new Dictionary<string, Dictionary<string, List<KnowledgeV2Record>>>(StringComparer.OrdinalIgnoreCase);
+            var genericCrossKeys = new HashSet<string>(records.Where(r =>
+                    KnowledgeEngineV2Semantics.NormalizeProductIds(r.ProductIds).Count == 0)
+                .SelectMany(r => GetAtomicReviewFacts(r, cachedAtoms).Keys)
+                .Where(k => k.StartsWith("cross-g:", StringComparison.Ordinal)), StringComparer.OrdinalIgnoreCase);
             foreach (var record in records.OrderBy(x => x.Id, StringComparer.Ordinal))
             foreach (var atom in GetAtomicReviewFacts(record, cachedAtoms))
             foreach (var value in atom.Value)
             {
+                var indexKey = atom.Key;
+                if (indexKey.StartsWith("cross-p:", StringComparison.Ordinal))
+                {
+                    indexKey = CrossScopeGenericKey(indexKey);
+                    if (indexKey == null || !genericCrossKeys.Contains(indexKey)) continue;
+                }
                 if (budget-- <= 0)
                 {
                     conflicts.Add(IncompleteScopeReview("atomic-index", records));
                     return;
                 }
                 Dictionary<string, List<KnowledgeV2Record>> values;
-                if (!index.TryGetValue(atom.Key, out values))
-                    index[atom.Key] = values = new Dictionary<string, List<KnowledgeV2Record>>(StringComparer.OrdinalIgnoreCase);
+                if (!index.TryGetValue(indexKey, out values))
+                    index[indexKey] = values = new Dictionary<string, List<KnowledgeV2Record>>(StringComparer.OrdinalIgnoreCase);
                 List<KnowledgeV2Record> owners;
                 if (!values.TryGetValue(value, out owners)) values[value] = owners = new List<KnowledgeV2Record>();
                 owners.Add(record);
@@ -1137,6 +1147,9 @@ namespace Bot.Knowledge
                         return;
                     }
                     if (left.Id == right.Id
+                        || (entry.Key.StartsWith("cross-g:", StringComparison.Ordinal)
+                            && (KnowledgeEngineV2Semantics.NormalizeProductIds(left.ProductIds).Count == 0)
+                                == (KnowledgeEngineV2Semantics.NormalizeProductIds(right.ProductIds).Count == 0))
                         || !UnboundTopicCompatible(entry.Key, right, left, null)
                         || KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(left, right)) continue;
                     var key = "atomic-scope-review:" + string.Join("|", new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal));

@@ -498,6 +498,21 @@ Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'�
 $genericRecords.Remove($genericB) | Out-Null
 $genericSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('generic-shop',$genericRecords))
 Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,''))) $false 'unrelated unbound service price must not conflict'
+$bound = New-CloudRecord '价格20元'
+$bound.Id = 'bound-service'
+$bound.Title = '商品ID:12345678 礼品包装收费多少'
+$bound.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$genericRecords.Add($bound)
+$crossQuery = $parse.Invoke($null,@('商品ID:12345678 礼品包装收费多少',$null))
+$genericSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('generic-shop',$genericRecords))
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$crossQuery,'价格10元',$genericA,''))) $true 'general selected answer checks applicable product-specific atom'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$crossQuery,'价格20元',$bound,''))) $true 'product selected answer checks general atom'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$crossQuery,'价格20元',$null,''))) $true 'generated product answer checks generic atom'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,''))) $false 'unknown product does not borrow product-specific conflict'
+$otherProduct = $parse.Invoke($null,@('商品ID:87654321 礼品包装收费多少',$null))
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$otherProduct,'价格10元',$genericA,''))) $false 'unrelated product is isolated'
+$crossReviews = $govern.Invoke($null,@(,$genericRecords))
+Assert-Equal (@($crossReviews | Where-Object { $_.FactKey -like 'atomic-scope-review:*' }).Count -gt 0) $true 'cross-scope price contradiction requires review'
 
 
 # Current facts and numeric comparisons: past, third-party and hypothetical
