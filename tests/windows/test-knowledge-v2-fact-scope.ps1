@@ -498,6 +498,51 @@ Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'�
 $genericRecords.Remove($genericB) | Out-Null
 $genericSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('generic-shop',$genericRecords))
 Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,''))) $false 'unrelated unbound service price must not conflict'
+$bound = New-CloudRecord '价格20元'
+$bound.Id = 'bound-service'
+$bound.Title = '商品ID:12345678 礼品包装收费多少'
+$bound.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$genericRecords.Add($bound)
+$crossQuery = $parse.Invoke($null,@('商品ID:12345678 礼品包装收费多少',$null))
+$genericSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('generic-shop',$genericRecords))
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$crossQuery,'价格10元',$genericA,''))) $true 'general selected answer checks applicable product-specific atom'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$crossQuery,'价格20元',$bound,''))) $true 'product selected answer checks general atom'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$crossQuery,'价格20元',$null,''))) $true 'generated product answer checks generic atom'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,''))) $false 'unknown product does not borrow product-specific conflict'
+$otherProduct = $parse.Invoke($null,@('商品ID:87654321 礼品包装收费多少',$null))
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$otherProduct,'价格10元',$genericA,''))) $false 'unrelated product is isolated'
+$crossReviews = $govern.Invoke($null,@(,$genericRecords))
+Assert-Equal (@($crossReviews | Where-Object { $_.FactKey -like 'atomic-scope-review:*' }).Count -gt 0) $true 'cross-scope price contradiction requires review'
+$buildConflictPreview = $service.GetMethod('BuildAtomicConflictPreview',$flags)
+$crossGroup = @($crossReviews | Where-Object { $_.AtomicIndexKey -like 'cross-g:*' })[0]
+$crossPreviewArgs = [object[]]::new(2)
+$crossPreviewArgs[0]=$genericRecords
+$crossPreviewArgs[1]=$crossGroup.FactKey
+$crossPreview = $buildConflictPreview.Invoke($null,$crossPreviewArgs)
+Assert-Equal $crossPreview.CanBatch $false 'different applicability cannot batch rewrite'
+Assert-Equal $crossPreview.Items.Count 2 'cross scope preview retains both exact atoms'
+$batchRecords = [Activator]::CreateInstance($listType)
+$batchA = New-CloudRecord '价格10元，有效期30天'
+$batchA.Id = 'batch-a'
+$batchA.Title = '礼品包装收费多少'
+$batchA.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$batchB = New-CloudRecord '价格20元，有效期30天'
+$batchB.Id = 'batch-b'
+$batchB.Title = '礼品包装多少钱'
+$batchB.ProductIds = $batchA.ProductIds
+$batchRecords.Add($batchA)
+$batchRecords.Add($batchB)
+$batchReview = $govern.Invoke($null,@(,$batchRecords))
+$batchGroup = @($batchReview | Where-Object { $_.AtomicIndexKey -like '*numeric:price:*' })[0]
+$batchPreviewArgs = [object[]]::new(2)
+$batchPreviewArgs[0]=$batchRecords
+$batchPreviewArgs[1]=$batchGroup.FactKey
+$batchPreview = $buildConflictPreview.Invoke($null,$batchPreviewArgs)
+Assert-Equal $batchPreview.CanBatch $true 'equal-scope independent prices can batch correct'
+Assert-Equal $batchPreview.Items.Count 2 'batch preview includes both exact targets'
+$batchB.Entities = [System.Collections.Generic.List[string]]@('型号:other')
+$batchPreview = $buildConflictPreview.Invoke($null,$batchPreviewArgs)
+Assert-Equal $batchPreview.CanBatch $false 'different entity scopes cannot batch rewrite'
 
 
 # Current facts and numeric comparisons: past, third-party and hypothetical
@@ -1225,6 +1270,13 @@ $questionDependency = $parse.Invoke($null,@('型号:A 依赖 型号:B吗？',$nu
 Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=a:depends:型号=b',$questionDependency,$true))) $false 'question cannot establish dependency'
 $dependencyPath = $parse.Invoke($null,@('型号:A 依赖 型号:B，型号:B 依赖 型号:C',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('opath:型号=a:型号=c',$dependencyPath,$true))) $true 'explicit edges prove directed reachability'
+$traceDependency = $semantics.GetMethod('TraceExplicitDependencyPath',$flags)
+$proof = $traceDependency.Invoke($null,@($dependencyPath,'opath:型号=a:型号=c'))
+Assert-Equal $proof.Steps.Count 2 'dependency path retains two actual edges'
+Assert-Equal $proof.Steps[0].From '型号=a' 'proof starts at requested object'
+Assert-Equal $proof.Steps[0].To '型号=b' 'proof shows intermediate object'
+Assert-Equal $proof.Steps[1].To '型号=c' 'proof ends at requested object'
+Assert-Equal ([string]::IsNullOrWhiteSpace($proof.Steps[0].Evidence)) $false 'proof retains original buyer clause'
 Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=a:depends:型号=c',$dependencyPath,$true))) $false 'indirect reachability does not establish direct dependency'
 Assert-Equal ($scopeTerm.Invoke($null,@('opath:型号=c:型号=a',$dependencyPath,$true))) $false 'path does not reverse edges'
 $brokenPath = $parse.Invoke($null,@('型号:A 依赖 型号:B，型号:B 不依赖 型号:C',$null))
@@ -1406,6 +1458,12 @@ Assert-Equal ($conditionalCompiler.Invoke($null,$sameBranches)) $true 'identical
 Assert-Equal ($sameBranches[1] -like '*||*') $true 'same consequent retains alternative eligibility'
 $differentBranches = [object[]]@('仅当会员时，支持电视；仅当非会员时，不支持电视','','')
 Assert-Equal ($conditionalCompiler.Invoke($null,$differentBranches)) $false 'different consequences never collapse into one rule'
+$splitOutcomes = $semantics.GetMethod('SplitVerifiedConditionalOutcomes',$flags)
+$split = $splitOutcomes.Invoke($null,@('仅当会员时，支持电视；仅当非会员时，不支持电视'))
+Assert-Equal $split.Count 2 'mutually exclusive outcomes split'
+Assert-Equal $split[0].Item3 '支持电视' 'first outcome exact human clause'
+Assert-Equal $split[1].Item3 '不支持电视' 'second outcome exact human clause'
+Assert-Equal ($splitOutcomes.Invoke($null,@('仅当会员时，支持电视；仅当年龄至少18岁时，不支持电视'))) $null 'overlapping opposite branches rejected'
 $badNumericCondition = [object[]]@('仅当年龄至少18岁且未知限制时，支持电视','','')
 Assert-Equal ($conditionalCompiler.Invoke($null,$badNumericCondition)) $false 'unknown conjunct cannot be discarded'
 $ambiguousException = [object[]]@('仅当会员，除非年龄至少18岁时，支持电视','','')
@@ -1499,6 +1557,55 @@ Assert-Equal $combined.Answer '价格30元，有效期30天' 'two independently 
 Assert-Equal ($combine.Invoke($null,@($priorAtomRecord,$mergeLeft,$mergeRight,$basePrice.Id,$basePrice.Id))) $null 'same atomic edit cannot merge'
 $mergeRight.Conditions = [System.Collections.Generic.List[string]]@('会员')
 Assert-Equal ($combine.Invoke($null,@($priorAtomRecord,$mergeLeft,$mergeRight,$basePrice.Id,$baseValidity.Id))) $null 'scope edits cannot auto-merge'
+$mergeRight.Conditions.Clear()
+$chainStepType = $cloudType.GetNestedType('AtomicEditStep',[Reflection.BindingFlags]'NonPublic')
+$chainType = [System.Type]::GetType('System.Collections.Generic.List'+[char]96+'1').MakeGenericType($chainStepType)
+$leftChain = [Activator]::CreateInstance($chainType)
+$rightChain = [Activator]::CreateInstance($chainType)
+function Add-AtomicChainStep($chain,$before,$after,$atomId) {
+    $step = [Activator]::CreateInstance($chainStepType,$true)
+    $chainStepType.GetField('RevisionId').SetValue($step,[guid]::NewGuid().ToString('N'))
+    $chainStepType.GetField('Before').SetValue($step,$before)
+    $chainStepType.GetField('After').SetValue($step,$after)
+    $chainStepType.GetField('AtomId').SetValue($step,$atomId)
+    $chain.Add($step)
+}
+Add-AtomicChainStep $leftChain $priorAtomRecord $mergeLeft $basePrice.Id
+$leftAgain = New-CloudRecord '价格40元，有效期15天'
+$leftAgain.Id = $priorAtomRecord.Id
+$leftAgain.Title = $priorAtomRecord.Title
+$leftAgain.ProductIds = $priorAtomRecord.ProductIds
+$leftAgain.SourceId = $priorAtomRecord.SourceId
+$leftAgainAtom = @($buildAtomRows.Invoke($null,@($mergeLeft,'left','')) | Where-Object {$_.EvidenceClause -eq '价格30元'})[0]
+Add-AtomicChainStep $leftChain $mergeLeft $leftAgain $leftAgainAtom.Id
+Add-AtomicChainStep $rightChain $priorAtomRecord $mergeRight $baseValidity.Id
+$chainMerge = $cloudType.GetMethod('TryBuildAtomicChainMerge',$flags)
+$chainArgs = [object[]]::new(3)
+$chainArgs[0]=$priorAtomRecord
+$chainArgs[1]=$leftChain
+$chainArgs[2]=$rightChain
+Assert-Equal ($chainMerge.Invoke($null,$chainArgs)).Answer '价格40元，有效期30天' 'multiple same-branch revisions and independent remote edit commute'
+$leftAgain.Conditions = [System.Collections.Generic.List[string]]@('会员')
+Assert-Equal ($chainMerge.Invoke($null,$chainArgs)) $null 'changed scope inside revision chain prevents merge'
+$compactCheck = $repoType.GetMethod('CanCompactAtomicVersion',$flags)
+$revRowType = $assembly.GetType('Bot.Knowledge.KnowledgeV2ManualEditRevisionRow',$true)
+$compactRevision = [Activator]::CreateInstance($revRowType)
+$compactRevision.Id = 'compact-revision'
+$compactRevision.KnowledgeId = $priorAtomRecord.Id
+$compactRevision.MessageRecordId = 'verified-source'
+$oldProjection = $buildAtomRows.Invoke($null,@($priorAtomRecord,$compactRevision.Id,$compactRevision.MessageRecordId))
+$compactArgs = [object[]]::new(4)
+$compactArgs[0]=$priorAtomRecord
+$compactArgs[1]=$mergeLeft
+$compactArgs[2]=$compactRevision
+$compactArgs[3]=$oldProjection
+Assert-Equal ($compactCheck.Invoke($null,$compactArgs)) $true 'exact reproducible noncurrent projection can compact'
+$compactArgs[1]=$priorAtomRecord
+Assert-Equal ($compactCheck.Invoke($null,$compactArgs)) $false 'current atom projection cannot compact'
+$compactArgs[1]=$mergeLeft
+$oldProjection[0].EvidenceReference='different-source'
+Assert-Equal ($compactCheck.Invoke($null,$compactArgs)) $false 'unique provenance prevents compaction'
+
 $atomRecord.Answer = '价格20元，有效期30天'
 $wrongUnitArgs = [object[]]@($atomRecord,$priceAtom.Id,'30天','')
 Assert-Equal ($buildAtomCorrection.Invoke($null,$wrongUnitArgs)) $false 'fact revision cannot change units'

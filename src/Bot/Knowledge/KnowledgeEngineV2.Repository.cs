@@ -25,6 +25,7 @@ namespace Bot.Knowledge
             public string Path;
             public long CorpusVersion;
             public string LastMutationId;
+            public DateTime LastAtomicCompactionUtc;
         }
 
         private static readonly IShopScopedPathProvider Paths = new ShopScopedPathProvider();
@@ -288,6 +289,83 @@ namespace Bot.Knowledge
             return true;
         }
 
+        internal static KnowledgeV2AtomicConflictPreview GetAtomicConflictPreview(string seller, string conflictKey)
+        {
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var records = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                var preview = KnowledgeEngineV2Service.BuildAtomicConflictPreview(records, conflictKey);
+                foreach (var group in preview.Items.GroupBy(x => x.KnowledgeId))
+                {
+                    var parent = records.Single(x => x.Id == group.Key);
+                    var actual = EnsureAtomicProjection(state, parent, null, null);
+                    foreach (var item in group)
+                    {
+                        var atom = actual.SingleOrDefault(x => x.Id == item.AtomId && x.ParentVersion == item.ParentVersion);
+                        if (atom != null)
+                            item.EvidenceReference = string.IsNullOrWhiteSpace(atom.EvidenceReference) ? atom.SourceId : atom.EvidenceReference;
+                    }
+                }
+                return preview;
+            }
+        }
+
+        internal static bool TryResolveAtomicConflictBatch(string seller, string conflictKey, string fingerprint,
+            string winnerAtomId, string operatorReference, out string result, string operationReceipt = null)
+        {
+            result = "";
+            if (string.IsNullOrWhiteSpace(operatorReference) || string.IsNullOrWhiteSpace(fingerprint)) return false;
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            int count;
+            lock (state.Sync)
+            {
+                var records = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                if (ComputeCloudSyncFingerprint(records) != fingerprint)
+                { result = "知识库已变化，请重新预览。"; return false; }
+                var preview = KnowledgeEngineV2Service.BuildAtomicConflictPreview(records, conflictKey);
+                if (!preview.CanBatch) { result = preview.Reason; return false; }
+                var winner = preview.Items.SingleOrDefault(x => x.AtomId == winnerAtomId);
+                if (winner == null) { result = "所选事实不属于当前冲突。"; return false; }
+                var writes = new List<object>();
+                count = 0;
+                foreach (var item in preview.Items.Where(x => x.FactValue != winner.FactValue))
+                {
+                    var previous = records.Single(x => x.Id == item.KnowledgeId);
+                    string answer;
+                    if (AtomicFactVersion(previous) != item.ParentVersion
+                        || !TryBuildAtomicFactCorrection(previous, item.AtomId, winner.FactValue, out answer))
+                    { result = "存在不可独立修改的事实，本次未修改任何知识。"; return false; }
+                    var row = FromRow(ToRow(previous));
+                    row.Answer = row.ShortAnswer = answer;
+                    row.SourceType = "manual_reviewed_direct";
+                    row.CorrectionCount++; row.LastVerifiedAt = DateTime.Now;
+                    NormalizeForSave(row);
+                    var revision = new KnowledgeV2ManualEditRevisionRow
+                    {
+                        Id = Guid.NewGuid().ToString("N"), KnowledgeId = row.Id, Action = "apply",
+                        MessageRecordId = "atomic-fact:" + item.AtomId + ";operator:batch:" + operatorReference
+                            + ";winner:" + winner.AtomId,
+                        PreviousJson = JsonConvert.SerializeObject(previous), CurrentJson = JsonConvert.SerializeObject(row),
+                        CreatedAtTicks = DateTime.Now.Ticks
+                    };
+                    writes.Add(ToRow(row)); writes.Add(revision);
+                    writes.AddRange(BuildAtomicFactRows(row, revision.Id, revision.MessageRecordId).Cast<object>());
+                    count++;
+                }
+                if (count == 0) { result = "没有待修订的冲突事实。"; return false; }
+                var receipt = RemoteMutationReceipt(operationReceipt, "atomic_conflict_batch");
+                if (receipt != null) writes.Add(receipt);
+                MarkCorpusMutation(state);
+                state.Db.SaveRecordsInTransaction(writes);
+            }
+            KnowledgeEngineV2Service.ReplaceSnapshot(seller, LoadAll(seller));
+            result = "已在同一事务中统一 " + count + " 条知识的冲突事实；其他事实保留。";
+            return true;
+        }
+
         // History is reconstructed from committed (including cloud-synced)
         // parent revision snapshots. Never publish history as current evidence.
         internal static List<KnowledgeV2AtomicFactRow> GetAtomicFactHistory(string seller, string knowledgeId)
@@ -298,8 +376,8 @@ namespace Bot.Knowledge
             {
                 var result = new List<KnowledgeV2AtomicFactRow>();
                 foreach (var revision in state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
-                    "where KnowledgeId = ?", knowledgeId).OfType<KnowledgeV2ManualEditRevisionRow>()
-                    .OrderByDescending(x => x.CreatedAtTicks).ThenByDescending(x => x.Id).Take(100))
+                    "where KnowledgeId = ? order by CreatedAtTicks desc, Id desc limit 100", knowledgeId)
+                    .OfType<KnowledgeV2ManualEditRevisionRow>())
                 {
                     KnowledgeV2Record record;
                     try { record = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson ?? ""); }
@@ -1236,8 +1314,15 @@ namespace Bot.Knowledge
             var factObjectRefs = questionObjectRefs
                 .Concat(KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(answer))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var splitOutcomes = KnowledgeEngineV2Semantics.SplitVerifiedConditionalOutcomes(answer);
             string factBundleRejection;
-            if (!TryValidateAutomaticFactBundle(question, answer, factProductIds, questionObjectRefs, out factBundleRejection))
+            if (splitOutcomes != null)
+            {
+                foreach (var outcome in splitOutcomes)
+                    if (!TryValidateAutomaticFactBundle(question, outcome.Item1, factProductIds, questionObjectRefs, out factBundleRejection))
+                    { result = factBundleRejection; return false; }
+            }
+            else if (!TryValidateAutomaticFactBundle(question, answer, factProductIds, questionObjectRefs, out factBundleRejection))
             {
                 result = factBundleRejection;
                 return false;
@@ -1264,6 +1349,11 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             var sourceId = BuildHumanEvidenceSourceId(
                 shop.ShopKey, sessionId, questionMessageId, string.Join(",", normalizedAnswerMessageIds));
+            if (splitOutcomes != null)
+                return TryPublishVerifiedConditionalOutcomes(seller, state, sourceId, question, answer,
+                    knowledgeType, parsed, factProductIds, factObjectRefs, normalizedAliases, normalizedKeywords,
+                    questionMessageId, normalizedAnswerMessageIds, normalizedAliasEvidenceRefs,
+                    splitOutcomes, confidence, expectedCorpusFingerprint, out result, out savedKnowledgeId, out updatedCorpusFingerprint);
             var now = DateTime.Now;
             KnowledgeV2Record record = null;
             var recoveredExisting = false;
@@ -1555,6 +1645,121 @@ namespace Bot.Knowledge
             result = recoveredExisting
                 ? "该知识此前已持久化，已幂等恢复Knowledge V2检索索引（知识ID：" + record.Id + "）。"
                 : "AI已根据真人问答证据自动新增并发布Knowledge V2，已刷新检索索引（知识ID：" + record.Id + "）。";
+            return true;
+        }
+
+        // One evidence pair can produce several disjoint production rules.
+        // All rows, revisions and atom projections commit together or none do.
+        // Per-branch source IDs prevent cross-device evidence dedup from
+        // collapsing distinct outcomes. Recovery never reactivates a deleted branch.
+        private static bool TryPublishVerifiedConditionalOutcomes(string seller, RepositoryState state,
+            string sourceId, string question, string fullAnswer, string knowledgeType, KnowledgeV2Query parsed,
+            List<string> productIds, List<string> objectRefs, List<string> aliases, List<string> keywords,
+            string questionMessageId, List<string> answerMessageIds, List<string> aliasEvidenceRefs,
+            List<Tuple<string,string,string>> outcomes, double confidence, string expectedFingerprint,
+            out string result, out string savedKnowledgeId, out string updatedFingerprint)
+        {
+            result = ""; savedKnowledgeId = ""; updatedFingerprint = expectedFingerprint;
+            var sourceIds = outcomes.Select(x => sourceId + ":branch:" + AtomicHash(x.Item1)).ToList();
+            var records = new List<KnowledgeV2Record>();
+            lock (state.Sync)
+            {
+                var corpus = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                updatedFingerprint = ComputeRepositoryCorpusFingerprint(corpus);
+                if (updatedFingerprint != expectedFingerprint)
+                { result = "语料版本已变化，未新增任何条件分支。"; return false; }
+                var prior = corpus.Where(x => (x.SourceId ?? "").StartsWith(sourceId + ":branch:", StringComparison.Ordinal)).ToList();
+                if (prior.Count > 0)
+                {
+                    if (prior.Count != outcomes.Count)
+                    { result = "已有部分条件分支或历史变体，禁止重新创建。"; return false; }
+                    for (var i = 0; i < outcomes.Count; i++)
+                    {
+                        var matches = prior.Where(x => x.SourceId == sourceIds[i]).ToList();
+                        if (matches.Count != 1 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(matches[0])
+                            || !KnowledgeV2AuthorityPolicy.IsAutoPublishedHumanEvidenceSource(matches[0].SourceType)
+                            || matches[0].Title != question || matches[0].Answer != outcomes[i].Item1
+                            || !(matches[0].RequiredContext ?? new List<string>()).SequenceEqual(new[] { outcomes[i].Item2 }, StringComparer.Ordinal)
+                            || !KnowledgeEngineV2Semantics.NormalizeProductIds(matches[0].ProductIds).SequenceEqual(productIds, StringComparer.OrdinalIgnoreCase))
+                        { result = "历史分支已修订、停用或范围不一致，拒绝重建。"; return false; }
+                        records.Add(matches[0]);
+                    }
+                    foreach (var row in records) EnsureAtomicProjection(state, row, null, null);
+                }
+                else
+                {
+                    var variants = new[] { question }.Concat(aliases).Select(KnowledgeEngineV2Semantics.Compact)
+                        .Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+                    if (HasExplicitlyRemovedKnowledge(state, sourceId, variants)
+                        || sourceIds.Any(id => HasExplicitlyRemovedKnowledge(state, id, variants))
+                        || corpus.Where(BlocksVerifiedAutoAddRecreation).Any(existing =>
+                            new[] { existing.Title }.Concat(existing.Aliases ?? new List<string>()).Any(title =>
+                                variants.Any(v => KnowledgeEngineV2Semantics.TextSimilarity(v, title) >= 0.92))
+                            || (parsed.Subject ?? "").Length >= 4 && (existing.Subject ?? "").Length >= 4
+                                && parsed.Predicate != "general" && parsed.Predicate == existing.Predicate
+                                && parsed.Intent == existing.Intent
+                                && KnowledgeEngineV2Semantics.TextSimilarity(parsed.Subject, existing.Subject) >= 0.90))
+                    { result = "已存在相关知识或删除历史，禁止自动覆盖。"; return false; }
+                    var now = DateTime.Now;
+                    var writes = new List<object>();
+                    for (var i = 0; i < outcomes.Count; i++)
+                    {
+                        var outcome = outcomes[i];
+                        var row = new KnowledgeV2Record
+                        {
+                            Id = Guid.NewGuid().ToString("N"), Type = knowledgeType, Title = question,
+                            Intent = parsed.Intent, Subject = parsed.Subject, Predicate = parsed.Predicate,
+                            Entities = (parsed.Entities ?? new List<string>()).Concat(objectRefs).Concat(keywords)
+                                .Distinct(StringComparer.OrdinalIgnoreCase).Take(24).ToList(),
+                            Aliases = new[] { question }.Concat(aliases).Distinct(StringComparer.OrdinalIgnoreCase).Take(6).ToList(),
+                            Answer = outcome.Item1, ShortAnswer = outcome.Item1,
+                            Conditions = new List<string>(), Exclusions = new List<string>(),
+                            RequiredContext = new List<string> { outcome.Item2 }, ProductIds = productIds.ToList(),
+                            RiskLevel = "normal", SourceType = "ai_auto_learned_human_evidence",
+                            SourceId = sourceIds[i], Authority = 0.90, Confidence = Math.Max(0.90, Math.Min(0.99, confidence)),
+                            Enabled = true, Status = "active", CreatedAt = now, UpdatedAt = now, LastVerifiedAt = now
+                        };
+                        NormalizeForSave(row);
+                        var previous = FromRow(ToRow(row));
+                        previous.Enabled = false; previous.Status = "deleted";
+                        previous.Answer = previous.ShortAnswer = "";
+                        var revision = new KnowledgeV2ManualEditRevisionRow
+                        {
+                            Id = Guid.NewGuid().ToString("N"), KnowledgeId = row.Id, Action = "apply",
+                            MessageRecordId = "session-human-evidence:" + questionMessageId + "," + string.Join(",", answerMessageIds)
+                                + ";branch:" + (i + 1) + "/" + outcomes.Count + ";reply-sha256:" + AtomicHash(fullAnswer)
+                                + (aliasEvidenceRefs.Count == 0 ? "" : ";alias-evidence:" + string.Join("|", aliasEvidenceRefs)),
+                            PreviousJson = JsonConvert.SerializeObject(previous), CurrentJson = JsonConvert.SerializeObject(row),
+                            CreatedAtTicks = now.Ticks
+                        };
+                        writes.Add(ToRow(row)); writes.Add(revision);
+                        writes.AddRange(BuildAtomicFactRows(row, revision.Id, revision.MessageRecordId).Cast<object>());
+                        records.Add(row);
+                    }
+                    // One corpus invalidation fences all old snapshots; one SQLite
+                    // transaction publishes every disjoint branch.
+                    MarkCorpusMutation(state);
+                    state.Db.SaveRecordsInTransaction(writes);
+                    var committed = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                    if (records.Any(row => !committed.Any(x => x.Id == row.Id && AtomicFactVersion(x) == AtomicFactVersion(row))))
+                        throw new InvalidDataException("条件分支事务回读失败。");
+                    updatedFingerprint = ComputeRepositoryCorpusFingerprint(committed);
+                }
+            }
+            // Replace from the committed corpus rather than exposing half a
+            // bundle to direct replies during multiple incremental updates.
+            KnowledgeEngineV2Service.ReplaceSnapshot(seller, LoadAll(seller));
+            savedKnowledgeId = records[0].Id;
+            foreach (var row in records)
+            {
+                string auditError;
+                if (!KnowledgeEngineV2GovernanceAuditService.TryAppendAction(seller, "session_ai_auto_add",
+                    "knowledge", row.Id, questionMessageId + "," + string.Join(",", answerMessageIds), row.Title,
+                    "verified_disjoint_branch", KnowledgeEngineV2GovernanceAuditService.DescribeRecord(row),
+                    "真人原始回复条件分支；原文哈希=" + AtomicHash(fullAnswer), "success", out auditError))
+                    throw new InvalidOperationException("条件分支已提交，治理审计尚未确认；需幂等恢复：" + auditError);
+            }
+            result = "已发布 " + records.Count + " 条互斥条件事实：" + string.Join(",", records.Select(x => x.Id));
             return true;
         }
 
@@ -2471,11 +2676,82 @@ namespace Bot.Knowledge
         private static void AppendMissingAtomicProjections(RepositoryState state,
             IEnumerable<KnowledgeV2Record> records, List<object> writes)
         {
-            var existing = new HashSet<string>(state.Db.ReadRecords<KnowledgeV2AtomicFactRow>(null)
-                .Select(x => x.Id), StringComparer.Ordinal);
-            foreach (var record in records.Where(KnowledgeV2AuthorityPolicy.IsProductionApproved))
-            foreach (var atom in BuildAtomicFactRows(record, null, null))
-                if (existing.Add(atom.Id)) writes.Add(atom);
+            // Query only the current version IDs in bounded batches. Old
+            // history volume must not increase the memory of a cloud replay.
+            var current = records.Where(KnowledgeV2AuthorityPolicy.IsProductionApproved).ToList();
+            for (var offset = 0; offset < current.Count; offset += 128)
+            {
+                var page = current.Skip(offset).Take(128).ToList();
+                var versions = page.Select(AtomicFactVersion).Distinct(StringComparer.Ordinal).ToList();
+                if (versions.Count == 0) continue;
+                var existing = new HashSet<string>(state.Db.Select(typeof(KnowledgeV2AtomicFactRow),
+                    "where ParentVersion in (" + string.Join(",", versions.Select(x => "?")) + ")",
+                    versions.Cast<object>().ToArray()).OfType<KnowledgeV2AtomicFactRow>().Select(x => x.Id),
+                    StringComparer.Ordinal);
+                foreach (var record in page)
+                foreach (var atom in BuildAtomicFactRows(record, null, null))
+                    if (existing.Add(atom.Id)) writes.Add(atom);
+            }
+        }
+
+        // Only a byte-equivalent, reproducible projection may be discarded.
+        // The immutable revision and parent are never deleted by maintenance.
+        internal static bool CanCompactAtomicVersion(KnowledgeV2Record historical, KnowledgeV2Record current,
+            KnowledgeV2ManualEditRevisionRow revision, List<KnowledgeV2AtomicFactRow> stored)
+        {
+            if (historical == null || revision == null || historical.Id != revision.KnowledgeId
+                || stored == null || stored.Count == 0
+                || (current != null && AtomicFactVersion(current) == AtomicFactVersion(historical)))
+                return false;
+            var expected = BuildAtomicFactRows(historical, revision.Id, revision.MessageRecordId);
+            var ordered = stored.OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
+            return ordered.Count == expected.Count && ordered.Zip(expected, (a,b) =>
+                a.Id == b.Id && a.KnowledgeId == b.KnowledgeId && a.ParentVersion == b.ParentVersion
+                && a.FactKey == b.FactKey && a.FactValue == b.FactValue && a.EvidenceClause == b.EvidenceClause
+                && a.SourceId == b.SourceId && a.RevisionId == b.RevisionId && a.EvidenceReference == b.EvidenceReference
+                && !string.IsNullOrWhiteSpace(a.RevisionId) && !string.IsNullOrWhiteSpace(a.EvidenceReference)).All(x => x);
+        }
+
+        internal static int CompactHistoricalAtomicProjections(string seller)
+        {
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            const string cursorKey = "atomic_projection_compaction_cursor";
+            lock (state.Sync)
+            {
+                var now = DateTime.UtcNow;
+                if (now - state.LastAtomicCompactionUtc < TimeSpan.FromMinutes(5)) return 0;
+                state.LastAtomicCompactionUtc = now;
+                var marker = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == cursorKey);
+                var cursor = marker == null ? "" : marker.Value ?? "";
+                var revisions = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                    "where Id > ? order by Id limit 32", cursor).OfType<KnowledgeV2ManualEditRevisionRow>().ToList();
+                var versions = new HashSet<string>(StringComparer.Ordinal);
+                var removed = 0;
+                foreach (var revision in revisions)
+                {
+                    KnowledgeV2Record historical;
+                    try { historical = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson ?? ""); }
+                    catch (JsonException) { continue; }
+                    if (historical == null || historical.Id != revision.KnowledgeId) continue;
+                    var current = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == historical.Id));
+                    var version = AtomicFactVersion(historical);
+                    var stored = state.Db.Select(typeof(KnowledgeV2AtomicFactRow), "where ParentVersion = ?", version)
+                        .OfType<KnowledgeV2AtomicFactRow>().ToList();
+                    if (CanCompactAtomicVersion(historical, current, revision, stored) && versions.Add(version))
+                        removed += stored.Count;
+                }
+                // Advance the cursor with deletion in one transaction. When the
+                // page ends, wrap to catch later revisions with smaller IDs.
+                var next = revisions.Count < 32 ? "" : revisions.Last().Id;
+                state.Db.RunInTransaction(conn =>
+                {
+                    foreach (var version in versions)
+                        conn.Execute("delete from KnowledgeV2AtomicFactRow where ParentVersion = ?", version);
+                    conn.InsertOrReplace(new KnowledgeV2MetaRow { Key = cursorKey, Value = next });
+                });
+                return removed;
+            }
         }
 
         public static void ReplaceAll(string seller, IEnumerable<KnowledgeV2Record> records)
@@ -2575,6 +2851,7 @@ namespace Bot.Knowledge
             public KnowledgeV2Record Merged;
             public string LeftRevisionId;
             public string RightRevisionId;
+            public List<string> SourceRevisionIds;
         }
 
         internal static List<KnowledgeV2ManualEditRevisionRow> GetAtomicEditRevisions(string seller, string knowledgeId)
@@ -2630,10 +2907,20 @@ namespace Bot.Knowledge
                     var right = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == proof.RightRevisionId);
                     if (left == null || right == null || left.KnowledgeId != merged.Id || right.KnowledgeId != merged.Id)
                         throw new InvalidOperationException("原子事实合并缺少已提交的来源修订。");
+                    var sources = (proof.SourceRevisionIds ?? new List<string> { left.Id, right.Id })
+                        .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
+                    if (sources.Count < 2 || sources.Count > 16 || !sources.Contains(left.Id) || !sources.Contains(right.Id)
+                        || sources.Any(id =>
+                        {
+                            var item = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == id);
+                            return item == null || item.KnowledgeId != merged.Id || item.Action != "apply"
+                                || !(item.MessageRecordId ?? "").StartsWith("atomic-fact:", StringComparison.Ordinal);
+                        }))
+                        throw new InvalidOperationException("原子事实连续合并缺少完整修订链。");
                     var revision = new KnowledgeV2ManualEditRevisionRow
                     {
                         Id = Guid.NewGuid().ToString("N"), KnowledgeId = merged.Id, Action = "apply",
-                        MessageRecordId = "atomic-merge:" + string.Join("+", new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal)),
+                        MessageRecordId = "atomic-merge:" + string.Join("+", sources),
                         PreviousJson = JsonConvert.SerializeObject(before),
                         CurrentJson = JsonConvert.SerializeObject(merged), CreatedAtTicks = DateTime.Now.Ticks
                     };

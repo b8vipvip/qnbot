@@ -1258,7 +1258,7 @@ namespace Bot.ChromeNs
             }
             if (!completed && (action == "rollback" || action == "conflict_resolve"
                 || action == "revision_apply" || action == "revision_reject"
-                || action == "atomic_revise" || action == "atomic_rollback"))
+                || action == "atomic_revise" || action == "atomic_rollback" || action == "atomic_conflict_batch"))
             {
                 try
                 {
@@ -1267,7 +1267,7 @@ namespace Bot.ChromeNs
                     using (ShopSettingsScope.Enter(shop))
                     {
                         completed = action == "rollback" || action == "conflict_resolve"
-                            || action == "atomic_revise" || action == "atomic_rollback"
+                            || action == "atomic_revise" || action == "atomic_rollback" || action == "atomic_conflict_batch"
                             ? KnowledgeEngineV2Repository.HasRemoteMutationReceipt(
                                 shop.SellerNick, RemoteMutationKey(scope, id, claim, action), action)
                             : KnowledgeEngineV2RevisionService.HasCommittedCandidateOutcome(
@@ -1376,7 +1376,7 @@ namespace Bot.ChromeNs
             var action = (string)payload["action"];
             var token = job.Cancellation.Token;
             if (string.IsNullOrWhiteSpace(seller)) throw new InvalidOperationException("本店身份未识别。");
-            if (new[] { "history_scan", "history_resume", "revision_generate", "revision_apply", "revision_reject", "conflict_resolve", "rollback", "atomic_revise", "atomic_rollback" }.Contains(action)
+            if (new[] { "history_scan", "history_resume", "revision_generate", "revision_apply", "revision_reject", "conflict_resolve", "rollback", "atomic_revise", "atomic_rollback", "atomic_conflict_batch" }.Contains(action)
                 && payload.Value<bool?>("confirmed") != true)
                 throw new InvalidOperationException("知识操作未经确认。");
             switch (action)
@@ -1453,7 +1453,7 @@ namespace Bot.ChromeNs
                         ["review_incomplete"] = conflicts.Any(x => x.ReviewIncomplete),
                         ["items"] = JArray.FromObject(conflicts.OrderByDescending(x => x.ReviewIncomplete).Take(100)
                             .Select(x => new { x.FactKey, x.Subject, x.Predicate, RequiresScopeReview = x.RequiresScopeReview || x.Records.Count > 20,
-                                x.ReviewIncomplete, x.ResolutionMode, TotalRecords = x.Records.Count, PreviewTruncated = x.Records.Count > 20,
+                                x.ReviewIncomplete, x.ResolutionMode, x.AtomicIndexKey, TotalRecords = x.Records.Count, PreviewTruncated = x.Records.Count > 20,
                                 Records = x.Records.Take(20).Select(y => new { y.Id, y.Title, y.Answer, y.ProductIds, y.Conditions, y.RequiredContext, y.Exclusions }) })) };
                 case "conflict_resolve":
                     if (!KnowledgeEngineV2Service.TryResolveConflict(seller, (string)payload["fingerprint"],
@@ -1461,6 +1461,17 @@ namespace Bot.ChromeNs
                         RemoteMutationKey(job.JournalScope, commandId, job.Claim, action)))
                         throw new InvalidOperationException("知识或冲突已变化，请刷新后重试。");
                     return new JObject { ["applied"] = true };
+                case "atomic_conflict_preview":
+                    return JObject.FromObject(KnowledgeEngineV2Repository.GetAtomicConflictPreview(
+                        seller, (string)payload["fact_key"]));
+                case "atomic_conflict_batch":
+                    string batchError;
+                    var batchReceipt = RemoteMutationKey(job.JournalScope, commandId, job.Claim, action);
+                    if (!KnowledgeEngineV2Repository.TryResolveAtomicConflictBatch(seller,
+                        (string)payload["fact_key"], (string)payload["fingerprint"], (string)payload["atom_id"],
+                        "web:" + batchReceipt, out batchError, batchReceipt))
+                        throw new InvalidOperationException(batchError);
+                    return new JObject { ["message"] = batchError, ["applied"] = true };
                 case "atomic_list":
                 case "atomic_history":
                     var atomicKnowledgeId = (string)payload["knowledge_id"];

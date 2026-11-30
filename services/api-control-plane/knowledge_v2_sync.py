@@ -683,8 +683,8 @@ def runtime_sync(payload: KnowledgeV2SyncInput, request: Request, x_shop_key: st
 
 _OPERATION_ACTIONS = {"history_status","history_scan","history_resume","revision_generate","revision_list",
     "revision_apply","revision_reject","conflict_list","conflict_resolve","rollback_list","rollback",
-    "atomic_list","atomic_history","atomic_revise","atomic_rollback"}
-_OPERATION_MUTATIONS = {"history_scan","history_resume","revision_generate","revision_apply","revision_reject","conflict_resolve","rollback","atomic_revise","atomic_rollback"}
+    "atomic_list","atomic_history","atomic_revise","atomic_rollback","atomic_conflict_preview","atomic_conflict_batch"}
+_OPERATION_MUTATIONS = {"history_scan","history_resume","revision_generate","revision_apply","revision_reject","conflict_resolve","rollback","atomic_revise","atomic_rollback","atomic_conflict_batch"}
 
 @router.get("/api/bot-web/knowledge-v2/devices")
 def web_v2_devices(client=Depends(bot_web_console._web_client)):
@@ -746,6 +746,11 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
             raise HTTPException(status_code=400,detail="单项修订不能引用历史版本")
         if action=="atomic_revise" and not 1<=len(payload.replacement_value.strip())<=80:
             raise HTTPException(status_code=400,detail="新事实值无效")
+    if action in {"atomic_conflict_preview","atomic_conflict_batch"} and not payload.fact_key.strip():
+        raise HTTPException(status_code=400,detail="缺少原子冲突键")
+    if action=="atomic_conflict_batch" and (not re.fullmatch(r"[0-9a-f]{64}",payload.atom_id)
+            or not re.fullmatch(r"[0-9a-f]{64}",payload.fingerprint)):
+        raise HTTPException(status_code=400,detail="原子冲突批量版本或事实ID无效")
     if action=="rollback" and not payload.revision_id.strip():
         raise HTTPException(status_code=400,detail="缺少目标修订ID")
     client_id=int(client["id"])

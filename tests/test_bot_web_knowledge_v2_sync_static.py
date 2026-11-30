@@ -602,6 +602,14 @@ def test_atomic_operations_require_version_confirmation_and_hide_old_shop_histor
         conn.execute("ALTER TABLE bot_commands ADD COLUMN completed_at TEXT")
         conn.execute("INSERT INTO bot_knowledge_v2_devices VALUES(1,'shop-a',?,?)",("a"*32,m._cp.iso_now()))
         conn.execute("INSERT INTO bot_knowledge_v2_devices VALUES(1,'shop-b',?,?)",("b"*32,m._cp.iso_now()))
+    with pytest.raises(HTTPException) as batch_unconfirmed:
+        m.web_v2_operation(m.KnowledgeV2OperationInput(action="atomic_conflict_batch",fact_key="scope",
+            atom_id="a"*64,fingerprint="b"*64,device_id="a"*32),{"id":1})
+    assert batch_unconfirmed.value.status_code==400
+    with pytest.raises(HTTPException) as invalid_batch:
+        m.web_v2_operation(m.KnowledgeV2OperationInput(action="atomic_conflict_batch",confirmed=True,
+            fact_key="scope",atom_id="bad",fingerprint="b"*64,device_id="a"*32),{"id":1})
+    assert invalid_batch.value.status_code==400
     args=dict(action="atomic_revise",knowledge_id="fact",atom_id="a"*64,fingerprint="b"*64,
               replacement_value="30元",device_id="a"*32)
     with pytest.raises(HTTPException) as exc:

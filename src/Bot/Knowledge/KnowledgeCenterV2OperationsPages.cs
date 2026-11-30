@@ -81,6 +81,9 @@ namespace Bot.Knowledge
             header.Children.Add(refresh);
             header.Children.Add(keep);
             header.Children.Add(review);
+            var atoms = Btn("原子冲突详情", 124);
+            atoms.Click += delegate { OpenAtomicConflictPreview(); };
+            header.Children.Add(atoms);
             Grid.SetRow(header, 0);
             root.Children.Add(header);
 
@@ -140,6 +143,54 @@ namespace Bot.Knowledge
             if (shop == null || !shop.HasStableSellerId || shop.ShopKey != _shopKey)
                 throw new InvalidOperationException("无法绑定冲突管理所属店铺。");
             using (ShopSettingsScope.Enter(shop)) return action();
+        }
+
+        private async void OpenAtomicConflictPreview()
+        {
+            var conflict = _conflictGrid.SelectedItem as KnowledgeV2Conflict;
+            if (conflict == null || string.IsNullOrWhiteSpace(conflict.AtomicIndexKey)) return;
+            try
+            {
+                var preview = await Task.Run(() => InConflictShop(() =>
+                    KnowledgeEngineV2Repository.GetAtomicConflictPreview(_seller, conflict.FactKey)));
+                var window = new Window { Owner = _owner, Title = "原子事实冲突详情", Width = 1000, Height = 560,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner };
+                var root = new DockPanel { Margin = new Thickness(12) };
+                var status = new TextBlock { Text = preview.Reason, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,0,0,8) };
+                DockPanel.SetDock(status, Dock.Top); root.Children.Add(status);
+                var apply = Btn("批量统一所选值", 145);
+                apply.IsEnabled = preview.CanBatch;
+                DockPanel.SetDock(apply, Dock.Bottom); root.Children.Add(apply);
+                var grid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, CanUserAddRows = false, ItemsSource = preview.Items };
+                foreach (var col in new[] { Tuple.Create("知识标题","Title",180.0), Tuple.Create("事实值","FactValue",100.0),
+                    Tuple.Create("证据分句","EvidenceClause",260.0), Tuple.Create("来源","EvidenceReference",240.0) })
+                    grid.Columns.Add(new DataGridTextColumn { Header = col.Item1, Binding = new Binding(col.Item2), Width = col.Item3 });
+                root.Children.Add(grid); window.Content = root;
+                apply.Click += async delegate
+                {
+                    var winner = grid.SelectedItem as KnowledgeV2AtomicConflictItem;
+                    if (winner == null) return;
+                    var targetCount = preview.Items.Count(x => x.FactValue != winner.FactValue);
+                    if (MessageBox.Show(window, "将 " + targetCount + " 条同范围知识的这项事实统一为：" + winner.FactValue
+                        + "？其他事实保留。", "确认批量修订", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                    apply.IsEnabled = false;
+                    try
+                    {
+                        var outcome = await Task.Run(() => InConflictShop(() =>
+                        {
+                            string reason;
+                            var ok = KnowledgeEngineV2Repository.TryResolveAtomicConflictBatch(_seller, preview.ConflictKey,
+                                preview.Fingerprint, winner.AtomId, "windows:" + Guid.NewGuid().ToString("N"), out reason);
+                            return Tuple.Create(ok, reason);
+                        }));
+                        status.Text = outcome.Item2;
+                        if (outcome.Item1) { window.Close(); RefreshView(); }
+                    }
+                    catch (Exception ex) { status.Text = "操作失败：" + ex.Message; }
+                };
+                window.ShowDialog();
+            }
+            catch (Exception ex) { MessageBox.Show(_owner, "原子冲突读取失败：" + ex.Message); }
         }
 
         private void KeepSelected() { ResolveSelected(false); }

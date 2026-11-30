@@ -96,7 +96,8 @@ def test_ai_generated_question_answer_are_automatically_checked_against_source_e
     assert "private static bool HasDifferentKnowledgeNumbers(" in generated
     assert "sourceNumbers.Any(x => !generatedNumbers.Contains(x))" in generated
     assert "generatedNumbers.Any(x => !sourceNumbers.Contains(x))" in generated
-    assert "var answer = answerGrounded ? candidateAnswer : sourceAnswer;" in generated
+    assert "answerGrounded ? candidateAnswer : sourceAnswer;" in generated
+    assert 'Regex.IsMatch(sourceAnswer, @"仅当|如果' in generated
     assert "var question = questionGrounded ? candidateQuestion : sourceQuestion;" in generated
     assert "Always preserve the exact buyer wording as a searchable alias" in generated
     assert "aliases.Add(sourceQuestion);" in generated
@@ -320,7 +321,8 @@ def test_unverifiable_ai_rewrite_falls_back_to_the_exact_human_question_and_answ
     assert "var sourceQuestion = Redact(Clean(evidenceCandidate.Question, 400));" in generated
     assert "var sourceAnswer = StripAi(Redact(Clean(evidenceCandidate.Answer, 1200)));" in generated
     assert "var question = questionGrounded ? candidateQuestion : sourceQuestion;" in generated
-    assert "var answer = answerGrounded ? candidateAnswer : sourceAnswer;" in generated
+    assert "answerGrounded ? candidateAnswer : sourceAnswer;" in generated
+    assert 'Regex.IsMatch(sourceAnswer, @"仅当|如果' in generated
     assert "无法充分验证的改写自动回退至人工原文" in generated
     assert "questionGrounded && answerGrounded" in generated
     assert "AI问法改写未达到充分证据门槛" in generated

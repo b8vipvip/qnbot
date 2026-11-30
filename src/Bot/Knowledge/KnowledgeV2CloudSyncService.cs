@@ -247,6 +247,14 @@ namespace Bot.Knowledge
                     Log.ErrorWithMaxCount("Knowledge V2修订历史同步失败：" + Safe(ex.Message, 180), 10);
                 }
 
+                // Maintenance is bounded and independent of corpus authority.
+                // A failure must not prevent the active snapshot from syncing.
+                try { KnowledgeEngineV2Repository.CompactHistoricalAtomicProjections(shop.DisplayName); }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("Knowledge V2历史原子投影清理失败：" + ex.GetType().Name, 10);
+                }
+
                 var local=KnowledgeEngineV2Repository.LoadAll(shop.DisplayName);
                 var localFingerprint=Fingerprint(local);
                 // Upgrade an older aggregate-only checkpoint only when the local
@@ -698,6 +706,73 @@ namespace Bot.Knowledge
             return result;
         }
 
+        private sealed class AtomicEditStep
+        {
+            public string RevisionId;
+            public KnowledgeV2Record Before;
+            public KnowledgeV2Record After;
+            public string AtomId;
+        }
+
+        // Verify every exact transition and replay both independent branches.
+        private static KnowledgeV2Record TryBuildAtomicChainMerge(KnowledgeV2Record baseline,
+            List<AtomicEditStep> left, List<AtomicEditStep> right)
+        {
+            if (baseline == null || left.Count == 0 || right.Count == 0 || left.Count + right.Count > 16
+                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(baseline)) return null;
+            var scope = KnowledgeEngineV2Repository.AtomicApplicabilitySignature(baseline);
+            Func<List<AtomicEditStep>, List<Tuple<string,string,string>>> verify = chain =>
+            {
+                var previous = baseline;
+                var changes = new List<Tuple<string,string,string>>();
+                foreach (var step in chain)
+                {
+                    if (step.Before == null || step.After == null
+                        || KnowledgeEngineV2Repository.AtomicFactVersion(previous) != KnowledgeEngineV2Repository.AtomicFactVersion(step.Before)
+                        || KnowledgeEngineV2Repository.AtomicApplicabilitySignature(step.After) != scope
+                        || !KnowledgeV2AuthorityPolicy.IsProductionApproved(step.After)
+                        || step.After.SourceType != "manual_reviewed_direct" || step.After.ShortAnswer != step.After.Answer)
+                        return null;
+                    var atom = KnowledgeEngineV2Repository.BuildAtomicFactRows(step.Before, null, null)
+                        .SingleOrDefault(x => x.Id == step.AtomId);
+                    if (atom == null) return null;
+                    var after = KnowledgeEngineV2Repository.BuildAtomicFactRows(step.After, null, null)
+                        .Where(x => x.FactKey == atom.FactKey).ToList();
+                    string rewritten;
+                    if (after.Count != 1 || after[0].FactValue == atom.FactValue
+                        || !KnowledgeEngineV2Repository.TryBuildAtomicFactCorrection(step.Before, atom.Id, after[0].FactValue, out rewritten)
+                        || rewritten != step.After.Answer) return null;
+                    changes.Add(Tuple.Create(atom.FactKey, atom.FactValue, after[0].FactValue));
+                    previous = step.After;
+                }
+                return changes;
+            };
+            var a = verify(left); var b = verify(right);
+            if (a == null || b == null || a.Select(x => x.Item1).Intersect(b.Select(x => x.Item1), StringComparer.OrdinalIgnoreCase).Any())
+                return null;
+            Func<KnowledgeV2Record,List<Tuple<string,string,string>>,string> apply = (parent, changes) =>
+            {
+                var copy = CloneRecord(parent);
+                foreach (var change in changes)
+                {
+                    var matches = KnowledgeEngineV2Repository.BuildAtomicFactRows(copy, null, null)
+                        .Where(x => x.FactKey == change.Item1 && x.FactValue == change.Item2).ToList();
+                    string rewritten;
+                    if (matches.Count != 1 || !KnowledgeEngineV2Repository.TryBuildAtomicFactCorrection(
+                        copy, matches[0].Id, change.Item3, out rewritten)) return null;
+                    copy.Answer = copy.ShortAnswer = rewritten;
+                }
+                return copy.Answer;
+            };
+            var leftEnd = left.Last().After; var rightEnd = right.Last().After;
+            var combined = apply(leftEnd, b);
+            if (combined == null || combined != apply(rightEnd, a)) return null;
+            var merged = CloneRecord(leftEnd);
+            merged.Answer = merged.ShortAnswer = combined;
+            MergeRecordMetadata(merged, rightEnd);
+            return merged;
+        }
+
         private static KnowledgeEngineV2Repository.AtomicMergeProof FindIndependentAtomicMerge(
             string seller, KnowledgeV2Record cloud, KnowledgeV2Record local, string baselineFingerprint)
         {
@@ -707,22 +782,39 @@ namespace Bot.Knowledge
                 var revisions = KnowledgeEngineV2Repository.GetAtomicEditRevisions(seller, local.Id);
                 var proofs = revisions.Select(x =>
                 {
-                    try { return Tuple.Create(x, JsonConvert.DeserializeObject<KnowledgeV2Record>(x.PreviousJson),
-                        JsonConvert.DeserializeObject<KnowledgeV2Record>(x.CurrentJson)); }
+                    try { return new AtomicEditStep { RevisionId = x.Id,
+                        Before = JsonConvert.DeserializeObject<KnowledgeV2Record>(x.PreviousJson),
+                        After = JsonConvert.DeserializeObject<KnowledgeV2Record>(x.CurrentJson),
+                        AtomId = Regex.Match(x.MessageRecordId ?? "", @"^atomic-fact:([0-9a-f]{64});operator:").Groups[1].Value }; }
                     catch (JsonException) { return null; }
-                }).Where(x => x != null && x.Item2 != null && x.Item3 != null
-                    && RecordContentFingerprint(x.Item2) == baselineFingerprint).ToList();
-                var l = proofs.Where(x => KnowledgeEngineV2Repository.AtomicFactVersion(x.Item3)
-                    == KnowledgeEngineV2Repository.AtomicFactVersion(cloud)).ToList();
-                var r = proofs.Where(x => KnowledgeEngineV2Repository.AtomicFactVersion(x.Item3)
-                    == KnowledgeEngineV2Repository.AtomicFactVersion(local)).ToList();
-                if (l.Count != 1 || r.Count != 1 || KnowledgeEngineV2Repository.AtomicFactVersion(l[0].Item2)
-                    != KnowledgeEngineV2Repository.AtomicFactVersion(r[0].Item2)) return null;
-                Func<KnowledgeV2ManualEditRevisionRow, string> atomId = x =>
-                    Regex.Match(x.MessageRecordId ?? "", @"^atomic-fact:([0-9a-f]{64});operator:").Groups[1].Value;
-                var merged = TryBuildIndependentAtomicMerge(l[0].Item2, cloud, local, atomId(l[0].Item1), atomId(r[0].Item1));
+                }).Where(x => x != null && x.Before != null && x.After != null && x.AtomId.Length == 64).ToList();
+                var byVersion = proofs.GroupBy(x => KnowledgeEngineV2Repository.AtomicFactVersion(x.After))
+                    .ToDictionary(x => x.Key, x => x.ToList(), StringComparer.Ordinal);
+                Func<KnowledgeV2Record,List<AtomicEditStep>> trace = endpoint =>
+                {
+                    var chain = new List<AtomicEditStep>();
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    var current = endpoint;
+                    while (RecordContentFingerprint(current) != baselineFingerprint)
+                    {
+                        var version = KnowledgeEngineV2Repository.AtomicFactVersion(current);
+                        List<AtomicEditStep> matches;
+                        if (chain.Count >= 8 || !seen.Add(version) || !byVersion.TryGetValue(version, out matches) || matches.Count != 1)
+                            return null;
+                        chain.Add(matches[0]);
+                        current = matches[0].Before;
+                    }
+                    chain.Reverse();
+                    return chain;
+                };
+                var l = trace(cloud); var r = trace(local);
+                if (l == null || r == null || l.Count == 0 || r.Count == 0
+                    || KnowledgeEngineV2Repository.AtomicFactVersion(l[0].Before)
+                        != KnowledgeEngineV2Repository.AtomicFactVersion(r[0].Before)) return null;
+                var merged = TryBuildAtomicChainMerge(l[0].Before, l, r);
                 return merged == null ? null : new KnowledgeEngineV2Repository.AtomicMergeProof
-                    { Merged = merged, LeftRevisionId = l[0].Item1.Id, RightRevisionId = r[0].Item1.Id };
+                    { Merged = merged, LeftRevisionId = l.Last().RevisionId, RightRevisionId = r.Last().RevisionId,
+                        SourceRevisionIds = l.Concat(r).Select(x => x.RevisionId).Distinct(StringComparer.Ordinal).ToList() };
             }
             catch (Exception ex)
             {

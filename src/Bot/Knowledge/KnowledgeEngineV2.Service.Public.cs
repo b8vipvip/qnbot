@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using Newtonsoft.Json;
 using System.Text.RegularExpressions;
 
 namespace Bot.Knowledge
@@ -1092,18 +1093,28 @@ namespace Bot.Knowledge
             Dictionary<string, Dictionary<string, HashSet<string>>> cachedAtoms)
         {
             var index = new Dictionary<string, Dictionary<string, List<KnowledgeV2Record>>>(StringComparer.OrdinalIgnoreCase);
+            var genericCrossKeys = new HashSet<string>(records.Where(r =>
+                    KnowledgeEngineV2Semantics.NormalizeProductIds(r.ProductIds).Count == 0)
+                .SelectMany(r => GetAtomicReviewFacts(r, cachedAtoms).Keys)
+                .Where(k => k.StartsWith("cross-g:", StringComparison.Ordinal)), StringComparer.OrdinalIgnoreCase);
             foreach (var record in records.OrderBy(x => x.Id, StringComparer.Ordinal))
             foreach (var atom in GetAtomicReviewFacts(record, cachedAtoms))
             foreach (var value in atom.Value)
             {
+                var indexKey = atom.Key;
+                if (indexKey.StartsWith("cross-p:", StringComparison.Ordinal))
+                {
+                    indexKey = CrossScopeGenericKey(indexKey);
+                    if (indexKey == null || !genericCrossKeys.Contains(indexKey)) continue;
+                }
                 if (budget-- <= 0)
                 {
                     conflicts.Add(IncompleteScopeReview("atomic-index", records));
                     return;
                 }
                 Dictionary<string, List<KnowledgeV2Record>> values;
-                if (!index.TryGetValue(atom.Key, out values))
-                    index[atom.Key] = values = new Dictionary<string, List<KnowledgeV2Record>>(StringComparer.OrdinalIgnoreCase);
+                if (!index.TryGetValue(indexKey, out values))
+                    index[indexKey] = values = new Dictionary<string, List<KnowledgeV2Record>>(StringComparer.OrdinalIgnoreCase);
                 List<KnowledgeV2Record> owners;
                 if (!values.TryGetValue(value, out owners)) values[value] = owners = new List<KnowledgeV2Record>();
                 owners.Add(record);
@@ -1137,16 +1148,98 @@ namespace Bot.Knowledge
                         return;
                     }
                     if (left.Id == right.Id
+                        || (entry.Key.StartsWith("cross-g:", StringComparison.Ordinal)
+                            && (KnowledgeEngineV2Semantics.NormalizeProductIds(left.ProductIds).Count == 0)
+                                == (KnowledgeEngineV2Semantics.NormalizeProductIds(right.ProductIds).Count == 0))
                         || !UnboundTopicCompatible(entry.Key, right, left, null)
                         || KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(left, right)) continue;
                     var key = "atomic-scope-review:" + string.Join("|", new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal));
                     if (!seen.Add(key)) continue;
                     conflicts.Add(new KnowledgeV2Conflict { FactKey = key, Subject = left.Subject,
-                        Predicate = left.Predicate, RequiresScopeReview = true,
+                        Predicate = left.Predicate, RequiresScopeReview = true, AtomicIndexKey = entry.Key,
                         Records = new List<KnowledgeV2Record> { left, right } });
                     }
                 }
             }
+        }
+
+        // Require exactly equal applicability; overlapping but different
+        // scopes are visible for review, never batch rewritten.
+        private static string AtomicConflictScope(KnowledgeV2Record record)
+        {
+            Func<IEnumerable<string>,string> list = items => string.Join("\u001e",
+                (items ?? Enumerable.Empty<string>()).Select(x => (x ?? "").Trim().ToLowerInvariant())
+                    .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal));
+            return JsonConvert.SerializeObject(new[] {
+                list(record.ProductIds), list(record.Conditions), list(record.RequiredContext), list(record.Exclusions), list(record.Entities),
+                record.Subject ?? "", record.Intent ?? "", record.Predicate ?? "", record.Type ?? "", record.RiskLevel ?? ""
+            });
+        }
+
+        internal static KnowledgeV2AtomicConflictPreview BuildAtomicConflictPreview(
+            List<KnowledgeV2Record> records, string conflictKey)
+        {
+            var preview = new KnowledgeV2AtomicConflictPreview { ConflictKey = conflictKey,
+                Fingerprint = KnowledgeEngineV2Repository.ComputeCloudSyncFingerprint(records),
+                Reason = "冲突范围不同、事实不独立或检测预算不足，需单项人工审核。" };
+            var conflicts = GetConflictsForRecords(records);
+            var conflict = conflicts.FirstOrDefault(x => x.FactKey == conflictKey && !string.IsNullOrWhiteSpace(x.AtomicIndexKey));
+            if (conflict == null || conflict.Records.Count != 2) return preview;
+            var indexKey = conflict.AtomicIndexKey;
+            var cross = indexKey.StartsWith("cross-g:", StringComparison.Ordinal);
+            var scopes = conflict.Records.Select(AtomicConflictScope).Distinct(StringComparer.Ordinal).ToList();
+            var candidates = cross || scopes.Count != 1 ? conflict.Records : records.Where(r =>
+                KnowledgeV2AuthorityPolicy.IsProductionApproved(r) && AtomicConflictScope(r) == scopes[0]
+                && IndexableAtomicFacts(r).ContainsKey(indexKey)).Take(21).ToList();
+            if (candidates.Count > 20) { preview.Reason = "同范围冲突超过20条，请缩小范围。"; candidates = conflict.Records; }
+            var allIndependent = true;
+            foreach (var record in candidates)
+            {
+                var atoms = KnowledgeEngineV2Repository.BuildAtomicFactRows(record, null, null);
+                var indexed = IndexableAtomicFacts(record);
+                // Resolve the exact raw typed atom from its index namespace.
+                var matching = atoms.Where(atom =>
+                {
+                    var raw = atom.FactKey;
+                    if (cross)
+                    {
+                        var parts = raw.Split('\u001f');
+                        return parts.Length == 4 && parts[1].Length == 0
+                            && indexKey.EndsWith("\u001f" + parts[2] + "\u001f" + parts[3], StringComparison.OrdinalIgnoreCase)
+                            && indexed.Keys.Any(k => string.Equals(k, indexKey, StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(CrossScopeGenericKey(k), indexKey, StringComparison.OrdinalIgnoreCase));
+                    }
+                    return string.Equals(raw, indexKey, StringComparison.OrdinalIgnoreCase)
+                        || (indexKey.StartsWith("unbound:", StringComparison.Ordinal)
+                            && indexKey.EndsWith(raw, StringComparison.OrdinalIgnoreCase));
+                }).ToList();
+                if (matching.Count != 1) allIndependent = false;
+                foreach (var atom in matching)
+                    preview.Items.Add(new KnowledgeV2AtomicConflictItem { KnowledgeId = record.Id, Title = record.Title,
+                        AtomId = atom.Id, FactValue = atom.FactValue, EvidenceClause = atom.EvidenceClause,
+                        ParentVersion = atom.ParentVersion, EvidenceReference = record.SourceId });
+            }
+            if (!cross && scopes.Count == 1 && allIndependent && candidates.Count <= 20
+                && candidates.All(r => !KnowledgeEngineV2Semantics.IsHighRisk(r.Title + " " + r.Answer)
+                    && !string.Equals(r.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(r.RiskLevel, "critical", StringComparison.OrdinalIgnoreCase))
+                && preview.Items.Count == candidates.Count && preview.Items.Select(x => x.FactValue)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1
+                && !conflicts.Any(x => x.ReviewIncomplete)
+                && preview.Reason != "同范围冲突超过20条，请缩小范围。")
+            {
+                // Only permit values that can safely replace every other row.
+                // The mutation path rechecks the selected value, versions and full corpus.
+                preview.CanBatch = preview.Items.Any(winner => preview.Items.All(item =>
+                {
+                    if (item.FactValue == winner.FactValue) return true;
+                    string answer;
+                    var record = candidates.Single(x => x.Id == item.KnowledgeId);
+                    return KnowledgeEngineV2Repository.TryBuildAtomicFactCorrection(record, item.AtomId, winner.FactValue, out answer);
+                }));
+                if (preview.CanBatch) preview.Reason = "仅统一当前同范围原子事实，保留所有其他事实。";
+            }
+            return preview;
         }
 
         private static Dictionary<string, HashSet<string>> GetAtomicReviewFacts(KnowledgeV2Record record,

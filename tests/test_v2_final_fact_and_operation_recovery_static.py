@@ -188,7 +188,12 @@ def test_cross_scope_conflicts_are_visible_but_never_bulk_disabled():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     assert "conflict.RequiresScopeReview" in ui
     web = read("services/api-control-plane/static/bot-web-v2-operations.js")
-    assert "x.RequiresScopeReview?[]:" in web
+    assert 'x.RequiresScopeReview?(x.AtomicIndexKey?' in web
+    assert 'data.CanBatch?' in web
+    assert 'atomic_conflict_preview' in web
+    # Only the preview is allowed for a scope-review group. The old
+    # destructive keep/disable action remains in the non-review branch.
+    assert ']]:[]):[' in web
     assert "y.ProductIds" in web and "y.Exclusions" in web
 
 

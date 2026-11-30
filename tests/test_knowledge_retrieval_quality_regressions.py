@@ -715,7 +715,10 @@ def test_dense_governance_budget_is_explicit_and_cannot_resolve_partial_review()
     model = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
     assert "ReviewIncomplete" in model and "检测预算已达上限" in model
     web = read("services/api-control-plane/static/bot-web-v2-operations.js")
-    assert "x.ReviewIncomplete?" in web and "x.RequiresScopeReview?[]:" in web
+    assert "x.ReviewIncomplete?" in web
+    assert 'x.RequiresScopeReview?(x.AtomicIndexKey?' in web
+    assert '"atomic_conflict_preview"' in web
+    assert 'data.CanBatch?' in web
 
 
 def test_numeric_condition_and_claim_relation_guards():
