@@ -1191,6 +1191,17 @@ Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:型号=b:数量:件:>:型号=a',$m
 $variantCompare = $parse.Invoke($null,@('型号:A 颜色:红色 数量3件，型号:A 颜色:蓝色 数量2件',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:型号=a+颜色=红色:数量:件:>:型号=a+颜色=蓝色',$variantCompare,$true))) $true 'full composite identities compare distinct variants'
 Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:颜色=红色:数量:件:>:颜色=蓝色',$variantCompare,$true))) $false 'partial identity cannot compare composite facts'
+$propertyCompare = $parse.Invoke($null,@('型号:A 属性:材质=棉，型号:B 属性:材质=棉',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('oprop:型号=a:材质:==:型号=b',$propertyCompare,$true))) $true 'same explicit categorical property'
+Assert-Equal ($scopeTerm.Invoke($null,@('oprop:型号=a:材质:!=:型号=b',$propertyCompare,$true))) $false 'equal properties are not unequal'
+Assert-Equal ($scopeTerm.Invoke($null,@('oprop:型号=a:产地:==:型号=b',$propertyCompare,$true))) $false 'unknown property cannot be inferred'
+$dependency = $parse.Invoke($null,@('型号:A 依赖 型号:B',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=a:depends:型号=b',$dependency,$true))) $true 'explicit directed dependency'
+Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=b:depends:型号=a',$dependency,$true))) $false 'reverse dependency cannot be inferred'
+$noDependency = $parse.Invoke($null,@('型号:A 不依赖 型号:B',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('expr:!orel:型号=a:depends:型号=b',$noDependency,$true))) $true 'explicit negative dependency is known'
+$questionDependency = $parse.Invoke($null,@('型号:A 依赖 型号:B吗？',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=a:depends:型号=b',$questionDependency,$true))) $false 'question cannot establish dependency'
 $unsafeExpression = $naturalCompiler.Invoke($null,@('如果付款成功就会开通'))
 Assert-Equal $unsafeExpression $null 'causal hypothetical is not compiled'
 $paidAndOpened = $parse.Invoke($null,@('我已付款，会员已开通',$null))

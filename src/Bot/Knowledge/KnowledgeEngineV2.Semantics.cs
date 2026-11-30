@@ -25,7 +25,7 @@ namespace Bot.Knowledge
             @"^(?:我|本人|用户|买家)?(?:目前|现在|当前|一直)?(?:(?<negative>不是|并非|没有|不|没|未)(?:是|有|属于|为|使用|在)?|(?:就是|属于|是|有|为|算是|使用|用的是|在))(?<term>[\p{L}\p{N}]{2,24})$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex NamedObjectReference = new Regex(
-            @"(?<key>对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务)\s*[:：=]\s*(?<value>[^:\s：=，,。；;！？!?]{1,48}?)(?=\s|[，,。；;！？!?]|(?:对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务)\s*[:：=]|价格|售价|金额|费用|收费|不支持|支持|兼容|不兼容|适配|数量|库存|发货|退款|到账|有效期|$)",
+            @"(?<key>对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务)\s*[:：=]\s*(?<value>[^:\s：=，,。；;！？!?]{1,48}?)(?=\s|[，,。；;！？!?]|(?:对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务)\s*[:：=]|价格|售价|金额|费用|收费|不支持|支持|兼容|不兼容|适配|数量|库存|发货|退款|到账|有效期|属性[:：=]|不依赖|依赖|$)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public static KnowledgeV2Query Parse(string message, KnowledgeV2WorkingMemory memory)
@@ -259,17 +259,53 @@ namespace Bot.Knowledge
             // unlike "型号:A 型号:B 支持吗" or an unresolved ordinal.
             var owned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var count = 0;
+            var relationship = false;
             foreach (var clause in CurrentConditionClauses(message))
             {
                 var refs = ExtractNamedObjectReferences(clause);
                 if (refs.Count == 0) continue;
+                List<string> from, to;
+                bool depends;
+                if (TryParseExplicitDependency(clause, out from, out to, out depends))
+                {
+                    relationship = true;
+                    count++;
+                    foreach (var item in from.Concat(to)) owned.Add(item);
+                    continue;
+                }
                 if (HasMultipleObjectValuesPerKind(refs)
-                    || !Regex.IsMatch(clause, @"\d+(?:\.\d+)?(?:件|台|张|份|套|个|元|天|月|年|次|GB|TB|%)|已开通|未开通|已激活|未激活|支持|兼容|适配|有货|缺货",
+                    || !Regex.IsMatch(clause, @"\d+(?:\.\d+)?(?:件|台|张|份|套|个|元|天|月|年|次|GB|TB|%)|已开通|未开通|已激活|未激活|支持|兼容|适配|有货|缺货|属性[:：=]",
                         RegexOptions.IgnoreCase)) return false;
                 count++;
                 foreach (var item in refs) owned.Add(item);
             }
-            return count >= 2 && owned.SetEquals(objects ?? new List<string>());
+            return (count >= 2 || relationship) && owned.SetEquals(objects ?? new List<string>());
+        }
+
+        private static bool TryParseExplicitDependency(string clause, out List<string> from,
+            out List<string> to, out bool depends)
+        {
+            from = null; to = null; depends = false;
+            var clean = Regex.Replace(clause ?? "",
+                @"(?i)(?:(?:商品|产品|宝贝)\s*(?:ID|编号|编码)|(?:product|item|goods)[_\s-]?id)\s*[:：=#]?\s*\d{8,20}", "");
+            var match = Regex.Match(clean, @"^(?<left>.+?)(?<negative>不)?依赖(?<right>.+)$");
+            if (!match.Success) return false;
+            from = ExtractNamedObjectReferences(match.Groups["left"].Value);
+            to = ExtractNamedObjectReferences(match.Groups["right"].Value);
+            if (from.Count == 0 || to.Count == 0 || from.Count > 5 || to.Count > 5
+                || HasMultipleObjectValuesPerKind(from) || HasMultipleObjectValuesPerKind(to)
+                || new HashSet<string>(from, StringComparer.OrdinalIgnoreCase).SetEquals(to)
+                || NamedObjectReference.Replace(match.Groups["left"].Value, "").Trim().Length != 0
+                || NamedObjectReference.Replace(match.Groups["right"].Value, "").Trim().Length != 0)
+                return false;
+            depends = !match.Groups["negative"].Success;
+            return true;
+        }
+
+        private static string CanonicalRelationObject(IEnumerable<string> references)
+        {
+            return string.Join("+", references.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+                .Select(x => x.Replace(':', '=').ToLowerInvariant()));
         }
 
         private static bool HasMultipleObjectValuesPerKind(IEnumerable<string> objectReferences)
@@ -1210,6 +1246,9 @@ namespace Bot.Knowledge
                 return EvaluateProductComparison(query, atom);
             if (atom.StartsWith("ocmp:", StringComparison.OrdinalIgnoreCase))
                 return EvaluateObjectComparison(query, atom);
+            if (atom.StartsWith("orel:", StringComparison.OrdinalIgnoreCase)
+                || atom.StartsWith("oprop:", StringComparison.OrdinalIgnoreCase))
+                return EvaluateExplicitObjectRelation(query, atom);
 
             var originalAtom = atom;
             var requiredProductId = string.Empty;
@@ -1330,6 +1369,66 @@ namespace Bot.Knowledge
                 case "!=": return a.Value != b.Value;
                 default: return a.Value == b.Value;
             }
+        }
+
+        // Explicit property equality/inequality and directed dependency checks
+        // are evaluated only from typed, current, same-object observations.
+        // Missing evidence is unknown; no reverse or transitive edge inference.
+        private static bool? EvaluateExplicitObjectRelation(KnowledgeV2Query query, string atom)
+        {
+            if (query == null || query.ProductEvidenceConflict || query.ObjectEvidenceConflict) return null;
+            var property = Regex.Match(atom ?? "", @"^oprop:(?<left>[^:]{1,100}):(?<key>[\p{L}]{1,24}):(?<op>==|!=):(?<right>[^:]{1,100})$",
+                RegexOptions.IgnoreCase);
+            var relation = Regex.Match(atom ?? "", @"^orel:(?<left>[^:]{1,100}):depends:(?<right>[^:]{1,100})$",
+                RegexOptions.IgnoreCase);
+            if (!property.Success && !relation.Success) return null;
+            var m = property.Success ? property : relation;
+            Func<string, List<string>> parse = text =>
+            {
+                var refs = text.Split('+').Select(x => x.Trim().Replace('=', ':').ToLowerInvariant()).ToList();
+                return refs.Count == 0 || refs.Count > 5 || HasMultipleObjectValuesPerKind(refs)
+                    || refs.Any(x => !Regex.IsMatch(x, @"^(?:对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务):[^:+\s=]{1,48}$"))
+                    ? null : refs;
+            };
+            var left = parse(m.Groups["left"].Value);
+            var right = parse(m.Groups["right"].Value);
+            if (left == null || right == null || new HashSet<string>(left, StringComparer.OrdinalIgnoreCase).SetEquals(right)) return null;
+            var requested = new HashSet<string>(query.ObjectReferences ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            if (!left.Concat(right).All(requested.Contains)) return null;
+            var products = (query.Entities ?? new List<string>()).Where(IsProductEntity)
+                .Select(x => x.Substring("product:".Length)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (products.Count > 1) return null;
+            var product = products.FirstOrDefault() ?? "";
+            Func<List<string>, string, string, List<KnowledgeV2ConversationFact>> read = (refs, subject, predicate) =>
+                (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>()).Where(f =>
+                    f != null && !string.IsNullOrWhiteSpace(f.ObjectId)
+                    && string.Equals(f.ProductId ?? "", product, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(f.Subject, subject, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(f.Predicate, predicate, StringComparison.OrdinalIgnoreCase)
+                    && new HashSet<string>(string.IsNullOrWhiteSpace(f.CompositeObjectScope)
+                        ? new[] { f.ObjectId } : f.CompositeObjectScope.Split('\u001f'),
+                        StringComparer.OrdinalIgnoreCase).SetEquals(refs)).ToList();
+            if (relation.Success)
+            {
+                var facts = read(left, "关系:依赖:" + CanonicalRelationObject(right), "relation");
+                if (facts.Count == 0 || facts.Any(f => f.IsConflicted || !f.Value.HasValue)) return null;
+                var values = facts.Select(f => f.Value.Value).Distinct().ToList();
+                return values.Count == 1 ? (bool?)values[0] : null;
+            }
+            var key = "属性:" + m.Groups["key"].Value.ToLowerInvariant();
+            Func<List<string>, string> readProperty = refs =>
+            {
+                var facts = read(refs, key, "property");
+                if (facts.Count == 0 || facts.Any(f => f.IsConflicted || f.Value != true
+                    || string.IsNullOrWhiteSpace(f.TextValue))) return null;
+                var values = facts.Select(f => f.TextValue).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                return values.Count == 1 ? values[0] : null;
+            };
+            var a = readProperty(left);
+            var b = readProperty(right);
+            if (a == null || b == null) return null;
+            var same = string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+            return m.Groups["op"].Value == "==" ? same : !same;
         }
 
         private static bool TryEvaluateNumericFactCondition(
@@ -1488,7 +1587,7 @@ namespace Bot.Knowledge
         internal static bool IsProductScopedConversationFact(string subject, string predicate)
         {
             var normalized = Compact(NormalizeConversationFactSubject(subject));
-            return Regex.IsMatch(normalized,
+            return predicate == "property" || predicate == "relation" || Regex.IsMatch(normalized,
                 @"会员|账号|账户|订单|商品|产品|套餐|权益|资格|设备|型号|版本|系统|订阅|充值|服务|数量|件数|次数|金额|价格|库存");
         }
 
@@ -1518,7 +1617,7 @@ namespace Bot.Knowledge
         internal static bool IsObjectScopedConversationFact(string subject, string predicate)
         {
             var normalized = Compact(NormalizeConversationFactSubject(subject));
-            return Regex.IsMatch(normalized,
+            return predicate == "property" || predicate == "relation" || Regex.IsMatch(normalized,
                 @"设备|型号|版本|系统|平台|颜色|尺寸|规格|配置|部件|功能|对象|接口|端口|屏幕");
         }
 
@@ -1591,6 +1690,35 @@ namespace Bot.Knowledge
                 var productIds = ExtractProductIds(clause);
                 if (productIds.Count > 1 && !HasCollectiveConversationFactScope(clause)) continue;
                 var objectIds = ExtractNamedObjectReferences(clause);
+                // Exact edge and categorical property observations are
+                // extracted before numeric/general fact parsing.
+                List<string> from, to;
+                bool depends;
+                var explicitDependency = TryParseExplicitDependency(clause, out from, out to, out depends);
+                var property = Regex.Match(clause, @"属性[:：](?<key>[\p{L}]{1,24})[=＝](?<value>[\p{L}\p{N}_-]{1,40})$",
+                    RegexOptions.IgnoreCase);
+                if (explicitDependency || property.Success)
+                {
+                    if (queryProductIds.Count > 1 || productIds.Count > 1) continue;
+                    var productId = productIds.FirstOrDefault() ?? queryProductIds.FirstOrDefault() ?? "";
+                    var owners = explicitDependency ? from : objectIds;
+                    if (owners.Count == 0 || HasMultipleObjectValuesPerKind(owners)) continue;
+                    if (!explicitDependency && Regex.IsMatch(property.Groups["key"].Value,
+                        @"账号|账户|密码|手机号|身份证|姓名|地址|订单|电话|邮箱|支付|银行卡")) continue;
+                    var scope = BuildCompositeObjectScope(owners);
+                    var subject = explicitDependency ? "关系:依赖:" + CanonicalRelationObject(to)
+                        : "属性:" + property.Groups["key"].Value.ToLowerInvariant();
+                    foreach (var owner in owners)
+                        extracted.Add(new KnowledgeV2ConversationFact
+                        {
+                            ProductId = productId, ObjectId = owner, CompositeObjectScope = scope,
+                            Subject = subject, Predicate = explicitDependency ? "relation" : "property",
+                            Value = explicitDependency ? depends : true,
+                            TextValue = explicitDependency ? CanonicalRelationObject(to) : property.Groups["value"].Value.ToLowerInvariant(),
+                            Evidence = clause, ObservedAt = observedAt
+                        });
+                    continue;
+                }
                 if (objectIds.Count == 0 && query.IsOrdinalObjectReference
                     && !query.ObjectEvidenceConflict && !string.IsNullOrWhiteSpace(query.ResolvedObjectReference))
                     objectIds.Add(query.ResolvedObjectReference);
@@ -2017,6 +2145,12 @@ namespace Bot.Knowledge
             term = (term ?? string.Empty).Trim();
             if (term.Length == 0 || query == null) return false;
 
+            if (term.StartsWith("orel:", StringComparison.OrdinalIgnoreCase)
+                || term.StartsWith("oprop:", StringComparison.OrdinalIgnoreCase))
+            {
+                var relationValue = EvaluateExplicitObjectRelation(query, term);
+                return requireAffirmative ? relationValue == true : relationValue != false;
+            }
             if (term.StartsWith("cmp:", StringComparison.OrdinalIgnoreCase)
                 || term.StartsWith("ocmp:", StringComparison.OrdinalIgnoreCase))
             {
