@@ -925,6 +925,21 @@ namespace Bot.ChromeNs
             return ComparableFactAtomsWithEvidence(question, answer, productIds, requireExplicitScope, null);
         }
 
+        internal static Dictionary<string, HashSet<string>> ComparableRecordFactAtoms(KnowledgeV2Record record,
+            bool requireExplicitScope, Action<string, string, string> observe = null)
+        {
+            if (record == null) return new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            var answer = record.Answer;
+            string condition, consequent;
+            if (KnowledgeEngineV2Semantics.TryCompileVerifiedConditionalReply(answer, out condition, out consequent))
+            {
+                if (!(record.RequiredContext ?? new List<string>()).Contains(condition, StringComparer.Ordinal))
+                    return new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+                answer = consequent;
+            }
+            return ComparableFactAtomsWithEvidence(record.Title, answer, record.ProductIds, requireExplicitScope, observe);
+        }
+
         internal static Dictionary<string, HashSet<string>> ComparableFactAtomsWithEvidence(
             string question, string answer, IEnumerable<string> productIds, bool requireExplicitScope,
             Action<string, string, string> observe)
@@ -1057,7 +1072,7 @@ namespace Bot.ChromeNs
         // true facts. Require an explicitly stated directed relation from one
         // approved record. Never synthesize an edge across separate records.
         private static readonly Regex ExplicitCausalLink = new Regex(
-            @"因为|由于|所以|因此|因而|故而|从而|进而|以致|导致|造成|使得|原因(?:在于|是)|由此可见|这说明|这意味着|意味着|证明|既然|才会|才可以|只要|如果|假如|除非|于是|可见|足以证明|可以判断",
+            @"因为|由于|所以|因此|因而|故而|从而|进而|以致|导致|造成|使得|原因(?:在于|是)|由此可见|这说明|这意味着|意味着|证明|既然|才会|才可以|只要|仅当|如果|假如|除非|于是|可见|足以证明|可以判断",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private static string CanonicalCausalSentence(string value)
@@ -1291,7 +1306,7 @@ namespace Bot.ChromeNs
             {
                 var text = sentence.Value.Trim();
                 if (NonAssertiveConclusion.IsMatch(text)
-                    || Regex.IsMatch(text, @"如果|假如|假设|假定|万一|只要|只有|一旦|可能|也许|或许|疑似|大概|估计|听说|据说|不确定|未必|不一定|并非|不是|不代表|不意味着|无法确认|不能确认|没有证据|是否")) continue;
+                    || Regex.IsMatch(text, @"如果|假如|假设|假定|万一|只要|只有|仅当|除非|一旦|可能|也许|或许|疑似|大概|估计|听说|据说|不确定|未必|不一定|并非|不是|不代表|不意味着|无法确认|不能确认|没有证据|是否")) continue;
                 foreach (var candidate in FactClauses(text))
                     if (!NonAssertiveConclusion.IsMatch(candidate.Trim()))
                         yield return candidate.Trim();

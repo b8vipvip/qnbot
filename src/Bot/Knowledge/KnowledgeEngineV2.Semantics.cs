@@ -733,6 +733,34 @@ namespace Bot.Knowledge
             return true;
         }
 
+        // Narrow, lossless conditional learning grammar. Only an explicit
+        // "仅当 <known condition> 时，<one consequent>" may be auto-published.
+        // The original human reply stays intact; the compiled requirement
+        // prevents its consequence from being used outside its actual scope.
+        internal static bool TryCompileVerifiedConditionalReply(string answer,
+            out string requiredCondition, out string consequent)
+        {
+            requiredCondition = null;
+            consequent = null;
+            var match = Regex.Match((answer ?? "").Trim(),
+                @"^仅当(?<condition>[^，,。；;！？!?\r\n]{2,160})时[，,]\s*(?<answer>[^，,。；;！？!?\r\n]{2,240})[。！!]?$");
+            if (!match.Success) return false;
+            var condition = match.Groups["condition"].Value.Trim();
+            var conclusion = match.Groups["answer"].Value.Trim();
+            if (ExtractProductIds(condition).Count != 0 || ExtractNamedObjectReferences(condition).Count != 0
+                || IsUnsafeNaturalCondition(conclusion) || Regex.IsMatch(conclusion,
+                    @"如果|仅当|除非|只有|否则|仅限|或者|但|才会|才可以|需要确认|不确定")) return false;
+            var compiled = CompileOverlapCondition(condition);
+            if (string.IsNullOrWhiteSpace(compiled)) return false;
+            // Only the supported structured condition atoms, not arbitrary
+            // operator-created text or a multi-branch free-form rule.
+            if (!Regex.IsMatch(compiled, @"^(?:!?syn:[^!()&|:]+|[\p{L}\p{N}_]{1,40}(?:>=|<=|==|!=|>|<)\d+(?:\.\d+)?[\p{L}%]{1,12})$"))
+                return false;
+            requiredCondition = "expr:" + compiled;
+            consequent = conclusion;
+            return true;
+        }
+
         private static string CompileOverlapCondition(string term)
         {
             if (string.IsNullOrWhiteSpace(term)) return null;

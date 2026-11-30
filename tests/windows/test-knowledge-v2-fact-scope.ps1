@@ -1348,6 +1348,27 @@ $bundleArgs = [object[]]@('商品ID:12345678 价格多少','价格10元，并且
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'independent price atoms detect conflicting conjunction'
 $bundleArgs = [object[]]@('商品ID:12345678 是否支持电视','如果是会员，支持电视',$oneProduct,$noObjects,'')
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'conditional human reply cannot become unconditional fact'
+$conditionalCompiler = $semantics.GetMethod('TryCompileVerifiedConditionalReply',$flags)
+$conditionalArgs = [object[]]@('仅当会员时，支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$conditionalArgs)) $true 'explicit known eligibility can be preserved'
+Assert-Equal $conditionalArgs[1] 'expr:syn:会员/会员用户' 'condition becomes required context'
+Assert-Equal $conditionalArgs[2] '支持电视' 'consequent is exact human source text'
+$bundleArgs = [object[]]@('商品ID:12345678 是否支持电视','仅当会员时，支持电视',$oneProduct,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'explicit conditional candidate validates consequent only'
+$conditionalArgs = [object[]]@('仅当会员时，支持电视，否则不支持','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$conditionalArgs)) $false 'unmodeled else branch rejected'
+$conditionalRecord = New-CloudRecord '仅当会员时，支持电视'
+$conditionalRecord.ProductIds = $oneProduct
+$conditionalRecord.Title = '商品ID:12345678 是否支持电视'
+$conditionalRecord.RequiredContext = [System.Collections.Generic.List[string]]@('expr:syn:会员/会员用户')
+$conditionalBuyer = $parse.Invoke($null,@('商品ID:12345678 我有会员',$null))
+$missingConditionBuyer = $parse.Invoke($null,@('商品ID:12345678 是否支持电视',$null))
+Assert-Equal ($applicable.Invoke($null,@($conditionalRecord,$conditionalBuyer,''))) $true 'conditional record applies to proven buyer status'
+Assert-Equal ($applicable.Invoke($null,@($conditionalRecord,$missingConditionBuyer,''))) $false 'conditional record does not authorize unknown status'
+$conditionalRecordAtoms = $validator.GetMethod('ComparableRecordFactAtoms',$flags)
+Assert-Equal (($conditionalRecordAtoms.Invoke($null,@($conditionalRecord,$true,$null))).Count) 1 'structured conditional consequence becomes scoped atom'
+$conditionalRecord.RequiredContext.Clear()
+Assert-Equal (($conditionalRecordAtoms.Invoke($null,@($conditionalRecord,$true,$null))).Count) 0 'unscoped conditional reply cannot yield production atom'
 $atomExtractor = $validator.GetMethod('ComparableFactAtoms',$flags)
 $atomicMap = $atomExtractor.Invoke($null,@('商品ID:12345678 价格和退款','价格10元，退款5元',$oneProduct,$true))
 Assert-Equal ($atomicMap.Count) 2 'different numeric business categories become separate atoms'

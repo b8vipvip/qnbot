@@ -76,7 +76,7 @@ namespace Bot.Knowledge
         {
             if (snapshot == null || record == null || string.IsNullOrWhiteSpace(record.Id)
                 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)) return;
-            var atoms = PreSendAnswerValidator.ComparableFactAtoms(record.Title, record.Answer, record.ProductIds, true);
+            var atoms = PreSendAnswerValidator.ComparableRecordFactAtoms(record, true);
             snapshot.AtomicFactsByRecord[record.Id] = atoms;
             foreach (var key in atoms.Keys)
             {

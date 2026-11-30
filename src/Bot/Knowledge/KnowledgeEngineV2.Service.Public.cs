@@ -1153,7 +1153,7 @@ namespace Bot.Knowledge
         {
             Dictionary<string, HashSet<string>> atoms;
             if (cachedAtoms != null && cachedAtoms.TryGetValue(record.Id, out atoms)) return atoms;
-            return PreSendAnswerValidator.ComparableFactAtoms(record.Title, record.Answer, record.ProductIds, true);
+            return PreSendAnswerValidator.ComparableRecordFactAtoms(record, true);
         }
 
         private static void AddScopedConflictIndex(Dictionary<Tuple<string, int>, List<int>> index,

@@ -136,8 +136,7 @@ namespace Bot.Knowledge
             if (record == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
                 return rows.Values.ToList();
             var version = AtomicFactVersion(record);
-            PreSendAnswerValidator.ComparableFactAtomsWithEvidence(record.Title, record.Answer,
-                record.ProductIds, false, (key, value, clause) =>
+            PreSendAnswerValidator.ComparableRecordFactAtoms(record, false, (key, value, clause) =>
                 {
                     var id = AtomicHash(JsonConvert.SerializeObject(new[] { version, key, value, clause }, Formatting.None));
                     rows[id] = new KnowledgeV2AtomicFactRow
@@ -927,8 +926,13 @@ namespace Bot.Knowledge
                 reason = "真人答案同时覆盖多个同类型号/规格，必须按独立证据对拆分候选。";
                 return false;
             }
-            // Explicit conditional answers must not be promoted as unconditional
-            // production facts. Keep the verified source pair for scoped review.
+            // An explicit, compilable conditional answer can be published
+            // only with its required context preserved by the write path.
+            string conditionalRequirement, conditionalConsequent;
+            if (KnowledgeEngineV2Semantics.TryCompileVerifiedConditionalReply(answer,
+                out conditionalRequirement, out conditionalConsequent))
+                return TryValidateAutomaticFactBundle(question, conditionalConsequent, productIds, questionObjects, out reason);
+            // Other conditional answers must not be promoted as unconditional.
             if (Regex.IsMatch(answer ?? string.Empty, @"如果|假如|假设|除非|但不包括|仅限|仅当|只有|否则|有条件|视情况"))
             {
                 reason = "真人回复包含条件或例外，必须先确定适用范围，禁止作为无条件生产知识发布。";
@@ -1174,6 +1178,11 @@ namespace Bot.Knowledge
                 return false;
             }
 
+            string automaticRequirement, automaticConsequent;
+            var conditional = KnowledgeEngineV2Semantics.TryCompileVerifiedConditionalReply(answer,
+                out automaticRequirement, out automaticConsequent);
+            var learnedRequiredContext = conditional ? new List<string> { automaticRequirement } : new List<string>();
+
             var shop = ResolveShopRequired(seller);
             if (!string.Equals(shop.ShopKey, expectedShopKey, StringComparison.Ordinal))
             {
@@ -1218,6 +1227,7 @@ namespace Bot.Knowledge
                         || !string.Equals(priorEvidence.Status, "active", StringComparison.OrdinalIgnoreCase)
                         || !string.Equals(priorEvidence.Title, question, StringComparison.Ordinal)
                         || !string.Equals(priorEvidence.Answer, answer, StringComparison.Ordinal)
+                        || !(priorEvidence.RequiredContext ?? new List<string>()).SequenceEqual(learnedRequiredContext, StringComparer.Ordinal)
                         || !KnowledgeV2AuthorityPolicy.IsAutoPublishedHumanEvidenceSource(priorEvidence.SourceType))
                     {
                         result = "该证据此前已处理，但对应知识已被停用、回滚或内容发生变化；为尊重现有状态，自动发布不会重新启用或覆盖。";
@@ -1374,7 +1384,7 @@ namespace Bot.Knowledge
                     ShortAnswer = answer,
                     Conditions = new List<string>(),
                     Exclusions = new List<string>(),
-                    RequiredContext = new List<string>(),
+                    RequiredContext = learnedRequiredContext,
                     ProductIds = factProductIds,
                     RiskLevel = "normal",
                     SourceType = "ai_auto_learned_human_evidence",
