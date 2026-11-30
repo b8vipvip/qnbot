@@ -907,7 +907,7 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             (client_id,revision,encoded,_cp.iso_now(),"windows"))
         conn.execute("DELETE FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id=?",key)
         conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key)
-        return dict(_paged_manifest(revision,hashlib.sha256(encoded.encode("utf-8")).hexdigest(),rows),
+        return dict(_paged_manifest(revision,hashlib.sha256(encoded.encode("utf-8")).hexdigest(),len(rows)),
                     committed=True,upload_id=payload.upload_id)
 
 @router.post("/api/runtime/v1/bot-web/knowledge-v2-sync")
