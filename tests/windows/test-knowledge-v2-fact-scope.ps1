@@ -1699,6 +1699,26 @@ $chainArgs[0]=$priorAtomRecord
 $chainArgs[1]=$leftChain
 $chainArgs[2]=$rightChain
 Assert-Equal ($chainMerge.Invoke($null,$chainArgs)).Answer '价格40元，有效期30天' 'multiple same-branch revisions and independent remote edit commute'
+$agreeingRight = New-CloudRecord '价格40元，有效期30天'
+$divergingRight = New-CloudRecord '价格50元，有效期30天'
+foreach ($branchRecord in @($agreeingRight,$divergingRight)) {
+    $branchRecord.Id = $priorAtomRecord.Id
+    $branchRecord.Title = $priorAtomRecord.Title
+    $branchRecord.ProductIds = $priorAtomRecord.ProductIds
+    $branchRecord.SourceId = $priorAtomRecord.SourceId
+}
+$rightPrice = @($buildAtomRows.Invoke($null,@($mergeRight,'right','')) | Where-Object {$_.EvidenceClause -eq '价格20元'})[0]
+$agreeChain = [Activator]::CreateInstance($chainType)
+Add-AtomicChainStep $agreeChain $priorAtomRecord $mergeRight $baseValidity.Id
+Add-AtomicChainStep $agreeChain $mergeRight $agreeingRight $rightPrice.Id
+$agreeArgs = [object[]]@($priorAtomRecord,$leftChain,$agreeChain)
+Assert-Equal ($chainMerge.Invoke($null,$agreeArgs)).Answer '价格40元，有效期30天' 'shared identical final value converges alongside independent change'
+$divergeChain = [Activator]::CreateInstance($chainType)
+Add-AtomicChainStep $divergeChain $priorAtomRecord $mergeRight $baseValidity.Id
+Add-AtomicChainStep $divergeChain $mergeRight $divergingRight $rightPrice.Id
+$divergeArgs = [object[]]@($priorAtomRecord,$leftChain,$divergeChain)
+Assert-Equal ($chainMerge.Invoke($null,$divergeArgs)) $null 'different final values for shared atom still conflict'
+
 $leftAgain.Conditions = [System.Collections.Generic.List[string]]@('会员')
 Assert-Equal ($chainMerge.Invoke($null,$chainArgs)) $null 'changed scope inside revision chain prevents merge'
 $compactCheck = $repoType.GetMethod('CanCompactAtomicVersion',$flags)

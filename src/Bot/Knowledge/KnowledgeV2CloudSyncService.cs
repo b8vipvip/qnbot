@@ -748,8 +748,19 @@ namespace Bot.Knowledge
                 return changes;
             };
             var a = verify(left); var b = verify(right);
-            if (a == null || b == null || a.Select(x => x.Item1).Intersect(b.Select(x => x.Item1), StringComparer.OrdinalIgnoreCase).Any())
-                return null;
+            if (a == null || b == null) return null;
+            // Independently verified branches may reach the same exact value
+            // for one atom and edit different additional atoms. Shared final
+            // values converge; divergent shared values remain explicit conflicts.
+            var finalA = a.GroupBy(x => x.Item1, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Last().Item3, StringComparer.OrdinalIgnoreCase);
+            var finalB = b.GroupBy(x => x.Item1, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Last().Item3, StringComparer.OrdinalIgnoreCase);
+            var shared = new HashSet<string>(finalA.Keys.Intersect(finalB.Keys, StringComparer.OrdinalIgnoreCase),
+                StringComparer.OrdinalIgnoreCase);
+            if (shared.Any(key => !string.Equals(finalA[key], finalB[key], StringComparison.Ordinal))) return null;
+            var onlyA = a.Where(x => !shared.Contains(x.Item1)).ToList();
+            var onlyB = b.Where(x => !shared.Contains(x.Item1)).ToList();
             Func<KnowledgeV2Record,List<Tuple<string,string,string>>,string> apply = (parent, changes) =>
             {
                 var copy = CloneRecord(parent);
@@ -765,8 +776,8 @@ namespace Bot.Knowledge
                 return copy.Answer;
             };
             var leftEnd = left.Last().After; var rightEnd = right.Last().After;
-            var combined = apply(leftEnd, b);
-            if (combined == null || combined != apply(rightEnd, a)) return null;
+            var combined = apply(leftEnd, onlyB);
+            if (combined == null || combined != apply(rightEnd, onlyA)) return null;
             var merged = CloneRecord(leftEnd);
             merged.Answer = merged.ShortAnswer = combined;
             MergeRecordMetadata(merged, rightEnd);
