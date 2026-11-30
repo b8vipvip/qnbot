@@ -51,12 +51,13 @@ namespace Bot.Knowledge
                 Predicate = NewIndex(),
                 Entity = NewIndex(),
                 Ngram = NewIndex(),
-                AtomicFactsByRecord = new Dictionary<string, Dictionary<string, HashSet<string>>>(StringComparer.Ordinal)
+                AtomicFactsByRecord = new Dictionary<string, Dictionary<string, HashSet<string>>>(StringComparer.Ordinal),
+                AtomicFactOwners = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase)
             };
             for (var i = 0; i < snapshot.Records.Count; i++)
             {
                 var record = snapshot.Records[i];
-                IndexAtomicFacts(snapshot, record);
+                IndexAtomicFacts(snapshot, record, i, false);
                 Add(snapshot.Intent, record.Intent, i);
                 Add(snapshot.Predicate, record.Predicate, i);
                 foreach (var entity in RecordEntities(record))
@@ -71,12 +72,69 @@ namespace Bot.Knowledge
             return snapshot;
         }
 
-        private static void IndexAtomicFacts(Snapshot snapshot, KnowledgeV2Record record)
+        private static void IndexAtomicFacts(Snapshot snapshot, KnowledgeV2Record record, int ordinal, bool incremental)
         {
             if (snapshot == null || record == null || string.IsNullOrWhiteSpace(record.Id)
                 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)) return;
-            snapshot.AtomicFactsByRecord[record.Id] = PreSendAnswerValidator.ComparableFactAtoms(
-                record.Title, record.Answer, record.ProductIds, true);
+            var atoms = PreSendAnswerValidator.ComparableFactAtoms(record.Title, record.Answer, record.ProductIds, true);
+            snapshot.AtomicFactsByRecord[record.Id] = atoms;
+            foreach (var key in atoms.Keys)
+            {
+                if (incremental) AddIncremental(snapshot.AtomicFactOwners, key, ordinal);
+                else Add(snapshot.AtomicFactOwners, key, ordinal);
+            }
+        }
+
+        // Check the full applicable atom bucket, not just ranked/visible matches.
+        // A conflict or an exhausted bucket is not a safe auto-send decision.
+        private static bool HasApplicableAtomicConflict(Snapshot snapshot, KnowledgeV2Query query,
+            string answer, KnowledgeV2Record selected, string seller)
+        {
+            if (snapshot == null || query == null || string.IsNullOrWhiteSpace(answer)) return false;
+            if (query.ProductEvidenceConflict || query.ObjectEvidenceConflict) return true;
+            var products = (query.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                .Select(x => x.Substring("product:".Length)).ToList();
+            var question = (query.Original ?? "") + " " + string.Join(" ", query.ObjectReferences ?? new List<string>());
+            Dictionary<string, HashSet<string>> claims;
+            if (selected == null || !snapshot.AtomicFactsByRecord.TryGetValue(selected.Id, out claims))
+                claims = PreSendAnswerValidator.ComparableFactAtoms(question, answer, products, true);
+            var budget = 512;
+            foreach (var claim in claims)
+            {
+                if (claim.Value.Count > 1) return true;
+                HashSet<int> ordinals;
+                if (!snapshot.AtomicFactOwners.TryGetValue(claim.Key, out ordinals)) continue;
+                foreach (var ordinal in ordinals)
+                {
+                    if (--budget < 0) return true;
+                    var record = snapshot.Records[ordinal];
+                    Dictionary<string, HashSet<string>> atoms;
+                    HashSet<string> values;
+                    if (record == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)
+                        || !snapshot.AtomicFactsByRecord.TryGetValue(record.Id, out atoms)
+                        || !atoms.TryGetValue(claim.Key, out values)
+                        || values.All(claim.Value.Contains)) continue;
+                    string reason;
+                    if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out reason)) continue;
+                    if (selected != null && KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(selected, record))
+                        continue;
+                    if (!string.IsNullOrWhiteSpace(seller)
+                        && ShopReceptionPolicy.IsQuarantined(seller, record.Id, record.Title, record.Answer)) continue;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        internal static bool HasCurrentAtomicAnswerConflict(string seller, string question, string answer, KnowledgeV2Decision decision)
+        {
+            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(answer)) return false;
+            var query = decision != null && decision.Query != null
+                ? decision.Query : KnowledgeEngineV2Semantics.Parse(question, null);
+            var snapshot = GetSnapshot(seller);
+            if (decision != null && !string.IsNullOrWhiteSpace(decision.SnapshotGeneration)
+                && decision.SnapshotGeneration != snapshot.Generation) return true;
+            return HasApplicableAtomicConflict(snapshot, query, answer, null, seller);
         }
 
         private static IEnumerable<string> RecordEntities(KnowledgeV2Record record)

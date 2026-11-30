@@ -26,6 +26,7 @@ namespace Bot.Knowledge
             // Immutable per-record derived atoms. Single-record updates replace
             // only that entry; older snapshot readers retain their own map.
             public Dictionary<string, Dictionary<string, HashSet<string>>> AtomicFactsByRecord;
+            public Dictionary<string, HashSet<int>> AtomicFactOwners;
         }
 
         private sealed class RuntimeSettings
@@ -571,7 +572,8 @@ namespace Bot.Knowledge
             // older generic answers; unrelated queries still use conflict rejection.
             decision.HasConflict = decision.HasConflict || manualExactConflict || (manualExact == null
                 && allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasConflict(best, x)))
-                || allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasApplicableScopedConflict(best, x, query));
+                || allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasApplicableScopedConflict(best, x, query))
+                || HasApplicableAtomicConflict(snapshot, query, best.Record.Answer, best.Record, seller);
             var margin = second == null ? best.Score : best.Score - second.Score;
             var threshold = settings.DirectThreshold;
             var minConfidence = settings.MinConfidence;
@@ -733,6 +735,12 @@ namespace Bot.Knowledge
                 {
                     decision.HasConflict = true;
                     decision.Reason = "部分商品缺少独立精确知识或存在矛盾，需要逐项核实";
+                    return true;
+                }
+                if (HasApplicableAtomicConflict(snapshot, query, best.Record.Answer, best.Record, seller))
+                {
+                    decision.HasConflict = true;
+                    decision.Reason = "分商品知识存在原子事实冲突，需要核实";
                     return true;
                 }
                 matches.Add(best);

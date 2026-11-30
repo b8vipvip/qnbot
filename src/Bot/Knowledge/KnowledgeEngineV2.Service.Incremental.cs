@@ -156,7 +156,8 @@ namespace Bot.Knowledge
                 Entity = CloneIndex(source.Entity),
                 Ngram = CloneIndex(source.Ngram),
                 AtomicFactsByRecord = new Dictionary<string, Dictionary<string, HashSet<string>>>(
-                    source.AtomicFactsByRecord, StringComparer.Ordinal)
+                    source.AtomicFactsByRecord, StringComparer.Ordinal),
+                AtomicFactOwners = CloneIndex(source.AtomicFactOwners)
             };
         }
 
@@ -173,7 +174,7 @@ namespace Bot.Knowledge
         private static void AddRecordToIndexes(Snapshot snapshot, KnowledgeV2Record record, int id)
         {
             if (snapshot == null || record == null || !record.Enabled) return;
-            IndexAtomicFacts(snapshot, record);
+            IndexAtomicFacts(snapshot, record, id, true);
             AddIncremental(snapshot.Intent, record.Intent, id);
             AddIncremental(snapshot.Predicate, record.Predicate, id);
             foreach (var entity in RecordEntities(record))
@@ -190,7 +191,15 @@ namespace Bot.Knowledge
         private static void RemoveRecordFromIndexes(Snapshot snapshot, KnowledgeV2Record record, int id)
         {
             if (snapshot == null || record == null) return;
-            if (!string.IsNullOrWhiteSpace(record.Id)) snapshot.AtomicFactsByRecord.Remove(record.Id);
+            if (!string.IsNullOrWhiteSpace(record.Id))
+            {
+                Dictionary<string, HashSet<string>> atoms;
+                if (snapshot.AtomicFactsByRecord.TryGetValue(record.Id, out atoms))
+                {
+                    foreach (var key in atoms.Keys) Remove(snapshot.AtomicFactOwners, key, id);
+                    snapshot.AtomicFactsByRecord.Remove(record.Id);
+                }
+            }
             Remove(snapshot.Intent, record.Intent, id);
             Remove(snapshot.Predicate, record.Predicate, id);
             foreach (var entity in RecordEntities(record))

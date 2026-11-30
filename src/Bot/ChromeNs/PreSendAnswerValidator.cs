@@ -177,8 +177,9 @@ namespace Bot.ChromeNs
             if (HasUnverifiedProductConclusion(scopedQuestion, answer, approvedV2ContextEvidence))
                 result.Issues.Add("商品支持/不支持结论缺少明确适用的Knowledge V2证据");
 
+            var atomicConflict = KnowledgeEngineV2Service.HasCurrentAtomicAnswerConflict(seller, scopedQuestion, answer, decision);
             if (HasKnowledgeContradiction(answer, approvedV2ContextEvidence)
-                || HasContradictoryScopedEvidence(scopedQuestion, answer, approvedV2ContextEvidence))
+                || HasContradictoryScopedEvidence(scopedQuestion, answer, approvedV2ContextEvidence) || atomicConflict)
             {
                 result.Issues.Add("生成答案与高可信知识或事实约束的支持/不支持结论相反");
             }
@@ -204,7 +205,8 @@ namespace Bot.ChromeNs
                 || unsupportedStatus.Count > 0
                 || unsupportedRisk || unauthorizedTransaction
                 || HasKnowledgeContradiction(answer, approvedV2ContextEvidence)
-                || HasContradictoryScopedEvidence(scopedQuestion, answer, approvedV2ContextEvidence);
+                || HasContradictoryScopedEvidence(scopedQuestion, answer, approvedV2ContextEvidence)
+                || atomicConflict;
             if (highRisk || secondAttempt)
             {
                 result.Action = AnswerValidationAction.Manual;

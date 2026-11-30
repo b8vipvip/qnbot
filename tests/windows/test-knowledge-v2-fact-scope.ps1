@@ -435,6 +435,17 @@ $atomRight.Conditions = [System.Collections.Generic.List[string]]@('数量>=1件
 $atomRight.ProductIds = [System.Collections.Generic.List[string]]@('87654321')
 $atomReview = $govern.Invoke($null,$atomArgs)
 Assert-Equal (@($atomReview | Where-Object { $_.FactKey -like 'atomic-scope-review:*' }).Count) 0 'different product atoms never conflict'
+$atomLeft.Conditions.Clear()
+$atomRight.Conditions.Clear()
+$atomRight.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$runtimeConflict = $service.GetMethod('HasApplicableAtomicConflict',$flags)
+$atomSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('atomic-test-shop',$atomRecords))
+$atomicQuery = $parse.Invoke($null,@('商品ID:12345678 价格多少',$null))
+Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$atomLeft,''))) $true 'full snapshot conflict blocks selected record despite unrelated title'
+Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$null,''))) $true 'final AI claim checks complete applicable atom bucket'
+$atomRight.ProductIds = [System.Collections.Generic.List[string]]@('87654321')
+$atomSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('atomic-test-shop',$atomRecords))
+Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$atomLeft,''))) $false 'foreign product not a runtime atomic conflict'
 
 
 # Current facts and numeric comparisons: past, third-party and hypothetical
@@ -1379,7 +1390,7 @@ Assert-Equal ($scopeTerm.Invoke($null,@($ambiguousCondition,$ambiguousQuestion,$
 
 $overflowMemory = [Activator]::CreateInstance($memoryType)
 $overflowMemory.UpdatedAt = [DateTime]::Now
-$overflowProperty = $memoryType.GetProperty('ObjectReferenceOverflow',$flags)
+$overflowProperty = $memoryType.GetProperty('ObjectReferenceOverflow',[Reflection.BindingFlags]'Instance,Public,NonPublic')
 $overflowProperty.SetValue($overflowMemory,$true,$null)
 $overflowMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a','型号:b','型号:c','型号:d','型号:e','型号:f','型号:g','型号:h','型号:i','型号:j')
 $overflowOrdinal = $parse.Invoke($null,@('第一个多少钱',$overflowMemory))
