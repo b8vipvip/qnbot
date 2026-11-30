@@ -1223,6 +1223,14 @@ $noDependency = $parse.Invoke($null,@('型号:A 不依赖 型号:B',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('expr:!orel:型号=a:depends:型号=b',$noDependency,$true))) $true 'explicit negative dependency is known'
 $questionDependency = $parse.Invoke($null,@('型号:A 依赖 型号:B吗？',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=a:depends:型号=b',$questionDependency,$true))) $false 'question cannot establish dependency'
+$dependencyPath = $parse.Invoke($null,@('型号:A 依赖 型号:B，型号:B 依赖 型号:C',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('opath:型号=a:型号=c',$dependencyPath,$true))) $true 'explicit edges prove directed reachability'
+Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=a:depends:型号=c',$dependencyPath,$true))) $false 'indirect reachability does not establish direct dependency'
+Assert-Equal ($scopeTerm.Invoke($null,@('opath:型号=c:型号=a',$dependencyPath,$true))) $false 'path does not reverse edges'
+$brokenPath = $parse.Invoke($null,@('型号:A 依赖 型号:B，型号:B 不依赖 型号:C',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('opath:型号=a:型号=c',$brokenPath,$true))) $false 'negative edge cannot establish path'
+$contradictoryPath = $parse.Invoke($null,@('型号:A 依赖 型号:B，型号:B 依赖 型号:C，型号:B 不依赖 型号:C',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('opath:型号=a:型号=c',$contradictoryPath,$true))) $false 'contradictory edge cannot establish path'
 $unsafeExpression = $naturalCompiler.Invoke($null,@('如果付款成功就会开通'))
 Assert-Equal $unsafeExpression $null 'causal hypothetical is not compiled'
 $paidAndOpened = $parse.Invoke($null,@('我已付款，会员已开通',$null))

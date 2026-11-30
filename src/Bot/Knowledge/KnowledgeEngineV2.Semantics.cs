@@ -1267,6 +1267,8 @@ namespace Bot.Knowledge
                 return EvaluateProductComparison(query, atom);
             if (atom.StartsWith("ocmp:", StringComparison.OrdinalIgnoreCase))
                 return EvaluateObjectComparison(query, atom);
+            if (atom.StartsWith("opath:", StringComparison.OrdinalIgnoreCase))
+                return EvaluateExplicitDependencyPath(query, atom);
             if (atom.StartsWith("orel:", StringComparison.OrdinalIgnoreCase)
                 || atom.StartsWith("oprop:", StringComparison.OrdinalIgnoreCase))
                 return EvaluateExplicitObjectRelation(query, atom);
@@ -1395,6 +1397,66 @@ namespace Bot.Knowledge
         // Explicit property equality/inequality and directed dependency checks
         // are evaluated only from typed, current, same-object observations.
         // Missing evidence is unknown; no reverse or transitive edge inference.
+        // Reachability is a separate relation from direct dependency. A path
+        // is true only with individually observed positive edges; absence of
+        // a path is unknown, not proof of independence.
+        private static bool? EvaluateExplicitDependencyPath(KnowledgeV2Query query, string atom)
+        {
+            if (query == null || query.ProductEvidenceConflict || query.ObjectEvidenceConflict) return null;
+            var match = Regex.Match(atom ?? "", @"^opath:(?<from>[^:]{1,100}):(?<to>[^:]{1,100})$",
+                RegexOptions.IgnoreCase);
+            if (!match.Success) return null;
+            var requested = new HashSet<string>(query.ObjectReferences ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            Func<string, string> canonical = text =>
+            {
+                var refs = text.Split('+').Select(x => x.Trim().Replace('=', ':').ToLowerInvariant()).ToList();
+                if (refs.Count == 0 || refs.Count > 5 || HasMultipleObjectValuesPerKind(refs)
+                    || refs.Any(x => !requested.Contains(x))) return null;
+                return CanonicalRelationObject(refs);
+            };
+            var start = canonical(match.Groups["from"].Value);
+            var end = canonical(match.Groups["to"].Value);
+            if (start == null || end == null || start == end) return null;
+            var products = (query.Entities ?? new List<string>()).Where(IsProductEntity)
+                .Select(x => x.Substring("product:".Length)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (products.Count > 1) return null;
+            var product = products.FirstOrDefault() ?? "";
+            const string prefix = "关系:依赖:";
+            var edges = (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>())
+                .Where(f => f != null && f.Predicate == "relation"
+                    && (f.Subject ?? "").StartsWith(prefix, StringComparison.Ordinal)
+                    && !string.IsNullOrWhiteSpace(f.ObjectId)
+                    && string.Equals(f.ProductId ?? "", product, StringComparison.OrdinalIgnoreCase))
+                .Select(f => new {
+                    From = canonical(CanonicalRelationObject(string.IsNullOrWhiteSpace(f.CompositeObjectScope)
+                        ? new[] { f.ObjectId } : f.CompositeObjectScope.Split('\u001f'))),
+                    To = canonical(f.Subject.Substring(prefix.Length)), Fact = f
+                }).Where(x => x.From != null && x.To != null).GroupBy(x => Tuple.Create(x.From, x.To)).ToList();
+            if (edges.Count > 32) return null;
+            // An explicit negative/contradictory endpoint assertion cannot
+            // be superseded by a guessed indirect dependency.
+            if (edges.Any(g => g.Key.Item1 == start && g.Key.Item2 == end
+                && g.Any(x => x.Fact.IsConflicted || x.Fact.Value != true))) return null;
+            var adjacency = edges.Where(g => g.All(x => !x.Fact.IsConflicted && x.Fact.Value == true))
+                .GroupBy(g => g.Key.Item1).ToDictionary(g => g.Key, g => g.Select(x => x.Key.Item2).ToList());
+            var queue = new Queue<Tuple<string, int>>();
+            var visited = new HashSet<string>(StringComparer.Ordinal) { start };
+            queue.Enqueue(Tuple.Create(start, 0));
+            while (queue.Count > 0)
+            {
+                var node = queue.Dequeue();
+                if (node.Item2 >= 6) continue;
+                List<string> next;
+                if (!adjacency.TryGetValue(node.Item1, out next)) continue;
+                foreach (var target in next)
+                {
+                    if (target == end) return true;
+                    if (visited.Add(target)) queue.Enqueue(Tuple.Create(target, node.Item2 + 1));
+                }
+            }
+            return null;
+        }
+
         private static bool? EvaluateExplicitObjectRelation(KnowledgeV2Query query, string atom)
         {
             if (query == null || query.ProductEvidenceConflict || query.ObjectEvidenceConflict) return null;
@@ -2166,6 +2228,11 @@ namespace Bot.Knowledge
             term = (term ?? string.Empty).Trim();
             if (term.Length == 0 || query == null) return false;
 
+            if (term.StartsWith("opath:", StringComparison.OrdinalIgnoreCase))
+            {
+                var pathValue = EvaluateExplicitDependencyPath(query, term);
+                return requireAffirmative ? pathValue == true : pathValue != false;
+            }
             if (term.StartsWith("orel:", StringComparison.OrdinalIgnoreCase)
                 || term.StartsWith("oprop:", StringComparison.OrdinalIgnoreCase))
             {

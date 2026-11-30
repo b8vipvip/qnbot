@@ -15,8 +15,8 @@ def test_v2_cloud_replay_backs_up_before_any_shop_scoped_replace():
     ]
 
     assert "Backup(shop,latestLocal,cloudRevision)" in apply
-    assert "TryReplaceAllIfUnchanged" in apply
-    assert apply.index("Backup(shop,latestLocal,cloudRevision)") < apply.index("TryReplaceAllIfUnchanged")
+    assert "TryReplaceAllWithAtomicMergeProofs" in apply
+    assert apply.index("Backup(shop,latestLocal,cloudRevision)") < apply.index("TryReplaceAllWithAtomicMergeProofs")
     assert "return;" in apply
 
 
@@ -31,7 +31,9 @@ def test_v2_cloud_conflicts_preserve_local_facts_as_disabled_review_candidates()
         service.index("private static void AddUnique")
     ]
 
-    assert "MergeCloudAndLocal(records,latestLocal,preserveLocalOnly:true,baseline:state.RecordBaseline)" in service
+    assert "MergeCloudAndLocalWithProof(records,latestLocal,true,state.RecordBaseline,shop.DisplayName,atomicMerges)" in service
+    assert "FindIndependentAtomicMerge" in merge
+    assert "TryBuildIndependentAtomicMerge" in service
     assert "cloud_sync_conflict_candidate" in candidate
     assert 'candidate.Enabled=false;' in candidate
     assert 'candidate.Status="candidate";' in candidate
@@ -311,13 +313,14 @@ def test_own_upload_ack_preserves_edits_and_deletes_made_during_http_request():
     sync = service[service.index("private static async Task SyncOnce"):service.index("private static State LoadState")]
     assert "snapshotAcknowledged=string.Equals(cloudFingerprint,localFingerprint,StringComparison.Ordinal)" in sync
     assert "if(cloudRevision>state.Revision && !snapshotAcknowledged)" in sync
-    assert sync.index("if(cloudRevision>state.Revision && !snapshotAcknowledged)") < sync.index("MergeCloudAndLocal(records,latestLocal")
+    assert sync.index("if(cloudRevision>state.Revision && !snapshotAcknowledged)") < sync.index("MergeCloudAndLocalWithProof(records,latestLocal")
     ack = sync[sync.index("// Same-revision responses"):]
     assert "if(!snapshotAcknowledged)" in ack
     assert ack.index("throw new InvalidOperationException") < ack.index("PersistState(shop,state,cloudRevision,localFingerprint,local)")
     assert "KnowledgeEngineV2Repository.LoadAll(shop.DisplayName)" in ack
     assert "afterRequestFingerprint,localFingerprint" in ack
     assert "TryReplaceAllIfUnchanged" not in ack
+    assert "TryReplaceAllWithAtomicMergeProofs" not in ack
     assert "revisionToken.Type!=JTokenType.Integer" in sync
     assert 'root["records"] as JArray' in sync
     assert "records.Any(x=>x==null)" in sync
