@@ -742,6 +742,8 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
     if action in {"atomic_revise","atomic_rollback"}:
         if not re.fullmatch(r"[0-9a-f]{64}",payload.atom_id) or not re.fullmatch(r"[0-9a-f]{64}",payload.fingerprint):
             raise HTTPException(status_code=400,detail="原子事实ID或父版本无效")
+        if action=="atomic_revise" and payload.revision_id:
+            raise HTTPException(status_code=400,detail="单项修订不能引用历史版本")
         if action=="atomic_revise" and not 1<=len(payload.replacement_value.strip())<=80:
             raise HTTPException(status_code=400,detail="新事实值无效")
     if action=="rollback" and not payload.revision_id.strip():

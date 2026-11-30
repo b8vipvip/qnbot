@@ -1472,7 +1472,9 @@ namespace Bot.ChromeNs
                     var atomicParent = KnowledgeEngineV2Repository.LoadCommittedRecord(seller, atomicKnowledgeId);
                     if (atomicParent == null) throw new InvalidOperationException("目标知识不存在。");
                     return new JObject { ["knowledge_id"] = atomicKnowledgeId,
-                        ["title"] = atomicParent.Title, ["total"] = atomRows.Count,
+                        ["title"] = atomicParent.Title,
+                        ["current_parent_version"] = KnowledgeEngineV2Repository.AtomicFactVersion(atomicParent),
+                        ["total"] = atomRows.Count,
                         ["truncated"] = atomRows.Count > 100,
                         ["items"] = JArray.FromObject(atomRows.Take(100).Select(x => new {
                             x.Id, x.ParentVersion, x.FactValue, x.EvidenceClause, x.SourceId,
@@ -1486,9 +1488,13 @@ namespace Bot.ChromeNs
                         ? KnowledgeEngineV2Repository.TryReviseAtomicFact(seller,
                             (string)payload["knowledge_id"], (string)payload["fingerprint"],
                             (string)payload["atom_id"], (string)payload["replacement_value"], evidenceRef, out atomicError, atomicReceipt)
-                        : KnowledgeEngineV2Repository.TryRollbackAtomicFact(seller,
-                            (string)payload["knowledge_id"], (string)payload["fingerprint"],
-                            (string)payload["atom_id"], evidenceRef, out atomicError, atomicReceipt);
+                        : !string.IsNullOrWhiteSpace((string)payload["revision_id"])
+                            ? KnowledgeEngineV2Repository.TryRestoreHistoricalAtomicFact(seller,
+                                (string)payload["knowledge_id"], (string)payload["fingerprint"],
+                                (string)payload["revision_id"], (string)payload["atom_id"], evidenceRef, out atomicError, atomicReceipt)
+                            : KnowledgeEngineV2Repository.TryRollbackAtomicFact(seller,
+                                (string)payload["knowledge_id"], (string)payload["fingerprint"],
+                                (string)payload["atom_id"], evidenceRef, out atomicError, atomicReceipt);
                     if (!atomicOk) throw new InvalidOperationException(atomicError);
                     return new JObject { ["message"] = atomicError, ["applied"] = true,
                         ["knowledge_id"] = (string)payload["knowledge_id"] };

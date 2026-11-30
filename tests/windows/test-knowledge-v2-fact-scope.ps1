@@ -1447,6 +1447,18 @@ Assert-Equal ($rollbackAtomBuilder.Invoke($null,$rollbackAtomArgs)) $true 'singl
 Assert-Equal $rollbackAtomArgs[3] '20元' 'rollback restores prior typed value'
 $priorAtomRecord.Answer = '价格20元，有效期15天'
 Assert-Equal ($rollbackAtomBuilder.Invoke($null,$rollbackAtomArgs)) $false 'rollback cannot silently change unrelated facts'
+$restoreHistory = $repoType.GetMethod('TryBuildHistoricalAtomRestore',$flags)
+$priorAtomRecord.Answer = '价格20元，有效期15天'
+$historyRows = $buildAtomRows.Invoke($null,@($priorAtomRecord,'old-revision',''))
+$historyPrice = @($historyRows | Where-Object { $_.EvidenceClause -eq '价格20元' })[0]
+$historyArgs = [object[]]@($atomRecord,$priorAtomRecord,$historyPrice.Id,'','')
+Assert-Equal ($restoreHistory.Invoke($null,$historyArgs)) $true 'restore historical single fact while retaining unrelated recent edit'
+Assert-Equal $historyArgs[4] '20元' 'historical value preserved'
+$restoreCorrectionArgs = [object[]]@($atomRecord,$historyArgs[3],$historyArgs[4],'')
+Assert-Equal ($buildAtomCorrection.Invoke($null,$restoreCorrectionArgs)) $true 'historical restoration has valid independent correction'
+Assert-Equal $restoreCorrectionArgs[3] '价格20元，有效期30天' 'historical restoration keeps newer validity'
+$priorAtomRecord.Conditions = [System.Collections.Generic.List[string]]@('会员')
+Assert-Equal ($restoreHistory.Invoke($null,$historyArgs)) $false 'historical scope changes forbid isolated restoration'
 $atomRecord.Answer = '价格20元，有效期30天'
 $wrongUnitArgs = [object[]]@($atomRecord,$priceAtom.Id,'30天','')
 Assert-Equal ($buildAtomCorrection.Invoke($null,$wrongUnitArgs)) $false 'fact revision cannot change units'

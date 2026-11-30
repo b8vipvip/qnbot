@@ -332,6 +332,67 @@ namespace Bot.Knowledge
             return true;
         }
 
+        internal static string AtomicApplicabilitySignature(KnowledgeV2Record record)
+        {
+            if (record == null) return "";
+            return AtomicHash(JsonConvert.SerializeObject(new
+            {
+                record.Id, record.Title, record.Type, record.Subject, record.Intent, record.Predicate,
+                record.Entities, record.Aliases, record.Conditions, record.RequiredContext, record.Exclusions,
+                record.ProductIds, record.RiskLevel, record.SourceId, record.Authority, record.Confidence,
+                record.Enabled, record.Status
+            }, Formatting.None));
+        }
+
+        // Explicitly restoring a historical value is a new operator correction,
+        // not replay of the historical parent. Preserve later unrelated edits.
+        internal static bool TryBuildHistoricalAtomRestore(KnowledgeV2Record current, KnowledgeV2Record historical,
+            string historicalAtomId, out string currentAtomId, out string priorValue)
+        {
+            currentAtomId = null; priorValue = null;
+            if (current == null || historical == null || current.Id != historical.Id
+                || AtomicApplicabilitySignature(current) != AtomicApplicabilitySignature(historical)) return false;
+            var historyAtom = BuildAtomicFactRows(historical, null, null).SingleOrDefault(x => x.Id == historicalAtomId);
+            if (historyAtom == null) return false;
+            var currentMatches = BuildAtomicFactRows(current, null, null)
+                .Where(x => x.FactKey == historyAtom.FactKey).ToList();
+            if (currentMatches.Count != 1 || currentMatches[0].FactValue == historyAtom.FactValue) return false;
+            string corrected;
+            if (!TryBuildAtomicFactCorrection(current, currentMatches[0].Id, historyAtom.FactValue, out corrected))
+                return false;
+            currentAtomId = currentMatches[0].Id;
+            priorValue = historyAtom.FactValue;
+            return true;
+        }
+
+        internal static bool TryRestoreHistoricalAtomicFact(string seller, string knowledgeId, string expectedParentVersion,
+            string revisionId, string historicalAtomId, string operatorEvidenceReference, out string result,
+            string operationReceipt = null)
+        {
+            result = "";
+            if (string.IsNullOrWhiteSpace(revisionId) || string.IsNullOrWhiteSpace(operatorEvidenceReference)) return false;
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            string currentId, value;
+            lock (state.Sync)
+            {
+                var current = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == knowledgeId));
+                if (current == null || AtomicFactVersion(current) != expectedParentVersion)
+                { result = "当前知识版本已变化，请刷新。"; return false; }
+                var revision = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == revisionId);
+                if (revision == null || revision.KnowledgeId != knowledgeId)
+                { result = "历史修订不属于目标知识。"; return false; }
+                KnowledgeV2Record historical;
+                try { historical = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson ?? ""); }
+                catch (JsonException) { result = "历史修订损坏。"; return false; }
+                if (!TryBuildHistoricalAtomRestore(current, historical, historicalAtomId, out currentId, out value))
+                { result = "历史事实已相同、适用范围变化或不能安全独立恢复。"; return false; }
+            }
+            return TryReviseAtomicFact(seller, knowledgeId, expectedParentVersion, currentId, value,
+                "rollback:historical:" + revisionId + ":" + historicalAtomId + ":" + operatorEvidenceReference,
+                out result, operationReceipt);
+        }
+
         internal static bool TryRollbackAtomicFact(string seller, string knowledgeId, string expectedParentVersion,
             string atomId, string operatorEvidenceReference, out string result, string operationReceipt = null)
         {

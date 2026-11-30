@@ -251,6 +251,7 @@ namespace Bot.Knowledge
             root.Children.Add(grid); dialog.Content = root;
             var busy = false;
             var viewingHistory = false;
+            var historyParentVersion = "";
             Func<bool, Task> load = async showHistory =>
             {
                 if (busy) return;
@@ -258,24 +259,32 @@ namespace Bot.Knowledge
                 edit.IsEnabled = rollback.IsEnabled = false;
                 try
                 {
-                    var rows = await Task.Run(() => InShop(() => showHistory
-                        ? KnowledgeEngineV2Repository.GetAtomicFactHistory(_seller, knowledgeId)
-                        : KnowledgeEngineV2Repository.GetCurrentAtomicFacts(_seller, knowledgeId)));
+                    var loaded = await Task.Run(() => InShop(() =>
+                    {
+                        var parent = KnowledgeEngineV2Repository.LoadCommittedRecord(_seller, knowledgeId);
+                        var rows = showHistory ? KnowledgeEngineV2Repository.GetAtomicFactHistory(_seller, knowledgeId)
+                            : KnowledgeEngineV2Repository.GetCurrentAtomicFacts(_seller, knowledgeId);
+                        return Tuple.Create(parent == null ? "" : KnowledgeEngineV2Repository.AtomicFactVersion(parent), rows);
+                    }));
+                    var rows = loaded.Item2;
+                    historyParentVersion = loaded.Item1;
                     grid.ItemsSource = rows;
                     viewingHistory = showHistory;
                     status.Text = (showHistory ? "历史事实（最多最近100个父修订）：" : "当前有效原子事实：") + rows.Count;
                 }
                 catch (Exception ex) { status.Text = "读取失败：" + ex.Message; grid.ItemsSource = null; }
-                finally { busy = false; edit.IsEnabled = rollback.IsEnabled = !viewingHistory; }
+                finally { busy = false; edit.IsEnabled = !viewingHistory; rollback.IsEnabled = true;
+                    rollback.Content = viewingHistory ? "恢复历史事实" : "回滚最近修订"; }
             };
             Func<bool, Task> mutate = async undo =>
             {
-                if (busy || viewingHistory) return;
+                if (busy || (viewingHistory && !undo)) return;
                 var selected = grid.SelectedItem as KnowledgeV2AtomicFactRow;
                 if (selected == null) { status.Text = "请先选择一条当前事实。"; return; }
                 var replacement = (value.Text ?? "").Trim();
                 if (!undo && replacement.Length == 0) { status.Text = "请输入新的事实值。"; return; }
-                var description = undo ? "回滚最近一次独立事实修订" : selected.FactValue + " → " + replacement;
+                var restoreHistory = viewingHistory;
+                var description = undo ? (restoreHistory ? "恢复选中的历史事实值（其他事实保持当前值）" : "回滚最近一次独立事实修订") : selected.FactValue + " → " + replacement;
                 if (MessageBox.Show(dialog, selected.EvidenceClause + "\n" + description + "\n确认提交到当前店铺知识库？",
                     "确认原子事实操作", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 busy = true; edit.IsEnabled = rollback.IsEnabled = false;
@@ -285,8 +294,10 @@ namespace Bot.Knowledge
                     var response = await Task.Run(() => InShop(() =>
                     {
                         string reason;
-                        var ok = undo
-                            ? KnowledgeEngineV2Repository.TryRollbackAtomicFact(_seller, knowledgeId,
+                        var ok = restoreHistory
+                            ? KnowledgeEngineV2Repository.TryRestoreHistoricalAtomicFact(_seller, knowledgeId,
+                                historyParentVersion, selected.RevisionId, selected.Id, operation, out reason)
+                            : undo ? KnowledgeEngineV2Repository.TryRollbackAtomicFact(_seller, knowledgeId,
                                 selected.ParentVersion, selected.Id, operation, out reason)
                             : KnowledgeEngineV2Repository.TryReviseAtomicFact(_seller, knowledgeId,
                                 selected.ParentVersion, selected.Id, replacement, operation, out reason);

@@ -137,10 +137,12 @@ function renderV2OperationResult(task){
       ["直接冲突转为候选",()=>{if(confirm("确认保留此答案并将直接冲突记录转为禁用候选？"))startV2Operation("conflict_resolve",{fact_key:x.FactKey,knowledge_id:y.Id,fingerprint:data.fingerprint,reason:"candidate"},true,device)}]]))));
   }else if(task.action==="atomic_list"||task.action==="atomic_history"){
     const id=data.knowledge_id,history=task.action==="atomic_history";
-    list.replaceChildren(v2OpsCard(data.title||id,[history?"历史事实（只读）":"当前有效事实","共 "+(data.total??items.length)+" 条",data.truncated?"仅展示前100条，请在 Windows 查看完整记录。":""],[
+    list.replaceChildren(v2OpsCard(data.title||id,[history?"历史事实（可选择独立恢复）":"当前有效事实","共 "+(data.total??items.length)+" 条",data.truncated?"仅展示前100条，请在 Windows 查看完整记录。":""],[
       ["当前事实",()=>startV2Operation("atomic_list",{knowledge_id:id},false,device)],
       ["版本历史",()=>startV2Operation("atomic_history",{knowledge_id:id},false,device)]
-    ]),...items.map(x=>v2OpsCard(x.FactValue,["原始分句："+x.EvidenceClause,"来源："+(x.SourceId||"未记录"),"证据："+(x.EvidenceReference||"未记录"),"修订："+(x.RevisionId||"未记录"),"父版本："+x.ParentVersion],history?[]:[
+    ]),...items.map(x=>v2OpsCard(x.FactValue,["原始分句："+x.EvidenceClause,"来源："+(x.SourceId||"未记录"),"证据："+(x.EvidenceReference||"未记录"),"修订："+(x.RevisionId||"未记录"),"父版本："+x.ParentVersion],history?(x.RevisionId&&data.current_parent_version?[
+      ["恢复此历史事实",()=>{if(confirm("确认恢复此历史事实值？其他事实保持最新值。"))startV2Operation("atomic_rollback",{knowledge_id:id,revision_id:x.RevisionId,atom_id:x.Id,fingerprint:data.current_parent_version},true,device)}]
+    ]:[]):[
       ["单项修订",()=>{const value=prompt("输入新的同单位事实值（例如30元，状态已/未，支持1/不支持-1）",x.FactValue);if(value!==null&&value.trim()&&confirm("确认修订这一项事实？"))startV2Operation("atomic_revise",{knowledge_id:id,atom_id:x.Id,fingerprint:x.ParentVersion,replacement_value:value.trim()},true,device)}],
       ["回滚最近修订",()=>{if(confirm("确认尝试独立回滚这一项事实？"))startV2Operation("atomic_rollback",{knowledge_id:id,atom_id:x.Id,fingerprint:x.ParentVersion},true,device)}]
     ])));
