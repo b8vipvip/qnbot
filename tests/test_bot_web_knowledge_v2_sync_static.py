@@ -807,8 +807,15 @@ def test_revision_history_two_devices_isolated_idempotent_and_never_replays_corp
     reset=send(model(epoch=other["epoch"],cursor=other["cursor"]),None,"shop-a")
     assert reset["epoch"]==other["epoch"] and reset["cursor"]==0
     assert reset["reset_required"] is True
-    recovered=send(model(epoch=reset["epoch"],cursor=reset["cursor"],rows=[row]),None,"shop-a")
+    # If a restore loses the history row but keeps its origin receipt, the
+    # same ID cannot be rebound to different immutable revision contents.
+    with pytest.raises(HTTPException) as origin_conflict:
+        send(model(epoch=reset["epoch"],cursor=0,rows=[dict(row,MessageRecordId="reused-id")],
+                   device_id="b"*32),None,"shop-a")
+    assert origin_conflict.value.status_code==409
+    recovered=send(model(epoch=reset["epoch"],cursor=reset["cursor"],rows=[row],device_id="b"*32),None,"shop-a")
     assert recovered["reset_required"] is False and recovered["rows"]==[row]
+    assert recovered["first_reported_by"][row["Id"]]=="a"*32
     assert module._state(1)["records"]==[]
 
 
@@ -1011,3 +1018,11 @@ def test_revision_history_tracks_first_reporter_separately_from_replica_receipts
     assert 'response["first_reported_by"] as JObject' in repository
     assert 'key + ":first-reported-by:" + property.Name' in repository
     assert "修订首个报告设备凭证发生变化" in repository
+
+
+def test_first_reporter_receipt_is_bound_to_exact_immutable_revision_payload():
+    server=read(SERVER)
+    assert "row_digest TEXT NOT NULL DEFAULT ''" in server
+    assert "hashlib.sha256(encoded.encode(\"utf-8\")).hexdigest()" in server
+    assert "修订首报凭证与修订内容不一致" in server
+    assert 'ALTER TABLE bot_knowledge_v2_revision_origins ADD COLUMN row_digest' in server

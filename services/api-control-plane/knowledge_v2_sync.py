@@ -186,8 +186,12 @@ def init_db():
         conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_revision_origins (
             client_id INTEGER NOT NULL, shop_key TEXT NOT NULL, revision_id TEXT NOT NULL,
             first_reported_by_device_id TEXT NOT NULL, first_reported_at TEXT NOT NULL,
+            row_digest TEXT NOT NULL DEFAULT '',
             PRIMARY KEY(client_id,shop_key,revision_id),
             FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE)""")
+        origin_columns={row["name"] for row in conn.execute("PRAGMA table_info(bot_knowledge_v2_revision_origins)")}
+        if "row_digest" not in origin_columns:
+            conn.execute("ALTER TABLE bot_knowledge_v2_revision_origins ADD COLUMN row_digest TEXT NOT NULL DEFAULT ''")
         conn.execute("CREATE INDEX IF NOT EXISTS ix_v2_revision_origins_device ON bot_knowledge_v2_revision_origins(client_id,shop_key,first_reported_by_device_id)")
 
 _FEEDBACK_TYPES = {"sent", "send_failed", "accepted", "correction", "withdrawal", "buyer_negative"}
@@ -374,9 +378,18 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                     (client_id,shop_key,rid,device_id,reported_at))
                 # First reporter is immutable. The separate sources table records
                 # devices that later receive and acknowledge the same revision.
+                row_digest=hashlib.sha256(encoded.encode("utf-8")).hexdigest()
                 conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_revision_origins
-                    (client_id,shop_key,revision_id,first_reported_by_device_id,first_reported_at)
-                    VALUES(?,?,?,?,?)""",(client_id,shop_key,rid,device_id,reported_at))
+                    (client_id,shop_key,revision_id,first_reported_by_device_id,first_reported_at,row_digest)
+                    VALUES(?,?,?,?,?,?)""",(client_id,shop_key,rid,device_id,reported_at,row_digest))
+                origin=conn.execute("""SELECT row_digest FROM bot_knowledge_v2_revision_origins
+                    WHERE client_id=? AND shop_key=? AND revision_id=?""",(client_id,shop_key,rid)).fetchone()
+                if origin is None or (origin["row_digest"] and origin["row_digest"]!=row_digest):
+                    raise HTTPException(status_code=409,detail="修订首报凭证与修订内容不一致")
+                if not origin["row_digest"]:
+                    conn.execute("""UPDATE bot_knowledge_v2_revision_origins SET row_digest=?
+                        WHERE client_id=? AND shop_key=? AND revision_id=? AND row_digest=''""",
+                        (row_digest,client_id,shop_key,rid))
         rows=conn.execute("""SELECT seq,row_json,revision_id FROM bot_knowledge_v2_revision_history
             WHERE client_id=? AND shop_key=? AND seq>? ORDER BY seq LIMIT 21""",
             (client_id,shop_key,cursor)).fetchall()
