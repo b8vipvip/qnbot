@@ -1325,6 +1325,17 @@ $priorVersion = $atomRows[0].ParentVersion
 $atomRecord.Answer = '价格20元，退款5元'
 $atomRows = $buildAtomRows.Invoke($null,@($atomRecord,'revision-2','operator-edit'))
 Assert-Equal ($atomRows[0].ParentVersion -eq $priorVersion) $false 'changed parent creates a new atom version'
+$buildAtomCorrection = $repoType.GetMethod('TryBuildAtomicFactCorrection',$flags)
+$priceAtom = @($atomRows | Where-Object { $_.EvidenceClause -eq '价格20元' })[0]
+$editAtomArgs = [object[]]@($atomRecord,$priceAtom.Id,'30元','')
+Assert-Equal ($buildAtomCorrection.Invoke($null,$editAtomArgs)) $true 'typed price correction preserves independent refund atom'
+Assert-Equal $editAtomArgs[3] '价格30元，退款5元' 'only targeted price token changes'
+$wrongUnitArgs = [object[]]@($atomRecord,$priceAtom.Id,'30天','')
+Assert-Equal ($buildAtomCorrection.Invoke($null,$wrongUnitArgs)) $false 'fact revision cannot change units'
+$staleAtom = $priceAtom.Id
+$atomRecord.Answer = '价格25元，退款5元'
+$staleAtomArgs = [object[]]@($atomRecord,$staleAtom,'30元','')
+Assert-Equal ($buildAtomCorrection.Invoke($null,$staleAtomArgs)) $false 'stale atom id cannot edit newer parent'
 $atomRecord.Enabled = $false
 Assert-Equal (($buildAtomRows.Invoke($null,@($atomRecord,'revision-3','disable'))).Count) 0 'disabled parent has no current atoms'
 

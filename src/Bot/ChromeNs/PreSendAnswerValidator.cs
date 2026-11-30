@@ -998,6 +998,50 @@ namespace Bot.ChromeNs
             return result;
         }
 
+        // Narrow operator correction: change only the typed fact token, not
+        // arbitrary wording, predicates, units, product ownership or conditions.
+        internal static string RewriteAtomicFactValue(KnowledgeV2AtomicFactRow atom, string newValue)
+        {
+            if (atom == null || string.IsNullOrWhiteSpace(newValue)) return null;
+            newValue = newValue.Trim();
+            var clause = atom.EvidenceClause ?? "";
+            var kind = (atom.FactKey ?? "").Split('\u001f').Last();
+            if (kind.StartsWith("numeric:", StringComparison.Ordinal))
+            {
+                var value = ConcreteNumberRegex.Match(newValue);
+                if (!value.Success || value.Index != 0 || value.Length != newValue.Length) return null;
+                var normalized = NormalizeNumericClaim(newValue);
+                if (normalized == atom.FactValue
+                    || Regex.Replace(normalized, @"^[+\-−]?\d+(?:\.\d+)?", "")
+                        != Regex.Replace(atom.FactValue, @"^[+\-−]?\d+(?:\.\d+)?", "")) return null;
+                var matches = ConcreteNumberRegex.Matches(clause).Cast<Match>().Where(m =>
+                    NormalizeNumericClaim(m.Value) == atom.FactValue
+                    && NumericRelation(clause, m) == "exact"
+                    && NumericAssertionAffirmative(clause, m)).ToList();
+                if (matches.Count != 1) return null;
+                return clause.Substring(0, matches[0].Index) + newValue
+                    + clause.Substring(matches[0].Index + matches[0].Length);
+            }
+            if (kind.StartsWith("state:", StringComparison.Ordinal))
+            {
+                if ((newValue != "已" && newValue != "未") || newValue == atom.FactValue) return null;
+                var matches = Regex.Matches(clause, atom.FactValue == "已" ? @"已经|已" : @"尚未|未");
+                if (matches.Count != 1) return null;
+                var m = matches[0];
+                return clause.Substring(0, m.Index) + newValue + clause.Substring(m.Index + m.Length);
+            }
+            if (kind.StartsWith("capability:", StringComparison.Ordinal))
+            {
+                if ((newValue != "1" && newValue != "-1") || newValue == atom.FactValue) return null;
+                var matches = Regex.Matches(clause, @"不支持|支持");
+                if (matches.Count != 1 || (matches[0].Value == "支持" ? "1" : "-1") != atom.FactValue) return null;
+                var m = matches[0];
+                return clause.Substring(0, m.Index) + (newValue == "1" ? "支持" : "不支持")
+                    + clause.Substring(m.Index + m.Length);
+            }
+            return null;
+        }
+
         private static string OppositeStateClaim(string claim)
         {
             var value = KnowledgeEngineV2Semantics.Compact(NormalizeDerivedConclusion(claim));

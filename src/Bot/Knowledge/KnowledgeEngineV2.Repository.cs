@@ -200,6 +200,70 @@ namespace Bot.Knowledge
             return expected;
         }
 
+        // Derive and compare the complete before/after atom sets. Reject shared
+        // or ambiguous source clauses instead of silently modifying other facts.
+        internal static bool TryBuildAtomicFactCorrection(KnowledgeV2Record record, string atomId,
+            string replacementValue, out string correctedAnswer)
+        {
+            correctedAnswer = null;
+            if (record == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)
+                || KnowledgeEngineV2Semantics.IsHighRisk(record.Title + " " + record.Answer)
+                || string.Equals(record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)) return false;
+            var before = BuildAtomicFactRows(record, null, null);
+            var atom = before.SingleOrDefault(x => x.Id == atomId);
+            if (atom == null || before.Count(x => x.EvidenceClause == atom.EvidenceClause) != 1) return false;
+            var answer = record.Answer ?? "";
+            var offset = answer.IndexOf(atom.EvidenceClause, StringComparison.Ordinal);
+            if (offset < 0 || answer.IndexOf(atom.EvidenceClause, offset + atom.EvidenceClause.Length, StringComparison.Ordinal) >= 0)
+                return false;
+            var clause = PreSendAnswerValidator.RewriteAtomicFactValue(atom, replacementValue);
+            if (string.IsNullOrWhiteSpace(clause) || clause == atom.EvidenceClause
+                || KnowledgeEngineV2Semantics.IsHighRisk(clause)) return false;
+            var edited = JsonConvert.DeserializeObject<KnowledgeV2Record>(JsonConvert.SerializeObject(record));
+            edited.Answer = answer.Substring(0, offset) + clause + answer.Substring(offset + atom.EvidenceClause.Length);
+            var after = BuildAtomicFactRows(edited, null, null);
+            var changed = after.Where(x => x.FactKey == atom.FactKey && x.EvidenceClause == clause
+                && x.FactValue != atom.FactValue).ToList();
+            if (changed.Count != 1 || after.Count != before.Count
+                || after.Any(x => x.FactKey == atom.FactKey && x.FactValue != changed[0].FactValue)) return false;
+            Func<KnowledgeV2AtomicFactRow, string> signature = x =>
+                JsonConvert.SerializeObject(new[] { x.FactKey, x.FactValue, x.EvidenceClause }, Formatting.None);
+            var priorOthers = before.Where(x => x.Id != atom.Id).Select(signature).OrderBy(x => x, StringComparer.Ordinal);
+            var nextOthers = after.Where(x => x.Id != changed[0].Id).Select(signature).OrderBy(x => x, StringComparer.Ordinal);
+            if (!priorOthers.SequenceEqual(nextOthers, StringComparer.Ordinal)) return false;
+            correctedAnswer = edited.Answer;
+            return true;
+        }
+
+        // Internal operator-confirmed mutation. The caller must authenticate the
+        // operator; automatic learning must not invoke this path. The existing
+        // editor CAS and revision transaction fence concurrent corpus mutations.
+        internal static bool TryReviseAtomicFact(string seller, string knowledgeId, string expectedParentVersion,
+            string atomId, string replacementValue, string operatorEvidenceReference, out string result)
+        {
+            result = "";
+            if (string.IsNullOrWhiteSpace(operatorEvidenceReference) || string.IsNullOrWhiteSpace(expectedParentVersion))
+            { result = "缺少操作证据或原子事实版本。"; return false; }
+            var parent = LoadCommittedRecord(seller, knowledgeId);
+            if (parent == null || AtomicFactVersion(parent) != expectedParentVersion)
+            { result = "父知识已变化，必须重新加载原子事实。"; return false; }
+            string answer;
+            if (!TryBuildAtomicFactCorrection(parent, atomId, replacementValue, out answer))
+            { result = "无法安全独立修订该事实：存在共享分句、不同单位、冲突或不支持的事实类型。"; return false; }
+            var expected = EditorRecordFingerprint(parent);
+            parent.Answer = answer;
+            // Never preserve a stale abbreviated answer with the old fact value.
+            parent.ShortAnswer = answer;
+            parent.SourceType = "manual_reviewed_direct";
+            parent.CorrectionCount++;
+            parent.LastVerifiedAt = DateTime.Now;
+            if (!TrySaveEditorRecord(seller, parent, expected,
+                "atomic-fact:" + atomId + ";operator:" + operatorEvidenceReference))
+            { result = "知识已被其他操作修改，拒绝覆盖。"; return false; }
+            result = "原子事实已修订；其余事实保留，历史版本可通过父记录修订回滚。";
+            return true;
+        }
+
         public static List<KnowledgeV2Record> LoadAll(string seller)
         {
             var shop = ResolveShopRequired(seller);

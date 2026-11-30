@@ -189,7 +189,9 @@ def test_repository_directly_publishes_ai_knowledge_with_aliases_and_reversible_
     assert "Type = knowledgeType" in method
     assert "Enabled = true" in method
     assert "Status = \"active\"" in method
-    assert "SaveRecordsInTransaction(new List<object> { ToRow(record), revision });" in method
+    assert "var writesWithAtoms = new List<object> { ToRow(record), revision }" in method
+    assert "writesWithAtoms.AddRange(atomRows.Cast<object>())" in method
+    assert "SaveRecordsInTransaction(writesWithAtoms)" in method
     assert "PreviousJson = JsonConvert.SerializeObject(tombstone)" in method
     assert "MirrorOneToLegacy" not in method
     assert "BotFeatureStore.SaveKnowledgeBase" not in method
