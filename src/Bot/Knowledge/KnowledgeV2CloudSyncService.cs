@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -410,8 +411,9 @@ namespace Bot.Knowledge
                             var localDirty=hasBaseline
                                 ? !string.Equals(latestFingerprint,state.Fingerprint,StringComparison.Ordinal)
                                 : latestLocal.Count>0;
+                            var atomicMerges = new List<KnowledgeEngineV2Repository.AtomicMergeProof>();
                             var merged=localDirty
-                                ? MergeCloudAndLocal(records,latestLocal,preserveLocalOnly:true,baseline:state.RecordBaseline)
+                                ? MergeCloudAndLocalWithProof(records,latestLocal,true,state.RecordBaseline,shop.DisplayName,atomicMerges)
                                 : MergeCloudAndLocal(records, Enumerable.Empty<KnowledgeV2Record>(), preserveLocalOnly:true);
                             var mergedFingerprint=Fingerprint(merged);
 
@@ -420,8 +422,8 @@ namespace Bot.Knowledge
                                 // A complete local snapshot is written before the conditional
                                 // replacement. If backup creation fails, no cloud data is applied.
                                 var backup=Backup(shop,latestLocal,cloudRevision);
-                                if(!KnowledgeEngineV2Repository.TryReplaceAllIfUnchanged(
-                                    shop.DisplayName,latestFingerprint,merged))
+                                if(!KnowledgeEngineV2Repository.TryReplaceAllWithAtomicMergeProofs(
+                                    shop.DisplayName,latestFingerprint,merged,atomicMerges))
                                 {
                                     lock(state.SyncRoot) state.LastStatus="local_changed_during_sync";
                                     Log.Info("Knowledge V2 云端版本到达时本地知识同时发生变化，本轮未覆盖；将于下一轮重新合并: shopRef="
@@ -649,11 +651,99 @@ namespace Bot.Knowledge
                 .ToDictionary(g=>g.Key,g=>RecordContentFingerprint(g.First()),StringComparer.Ordinal);
         }
 
+        // Verify that each branch is exactly one independent typed edit of
+        // the same baseline and that applying them in either order commutes.
+        internal static KnowledgeV2Record TryBuildIndependentAtomicMerge(KnowledgeV2Record baseline,
+            KnowledgeV2Record left, KnowledgeV2Record right, string leftAtomId, string rightAtomId)
+        {
+            if (baseline == null || left == null || right == null || leftAtomId == rightAtomId
+                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(baseline)
+                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(left)
+                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(right)
+                || left.SourceType != "manual_reviewed_direct" || right.SourceType != "manual_reviewed_direct"
+                || left.ShortAnswer != left.Answer || right.ShortAnswer != right.Answer
+                || KnowledgeEngineV2Repository.AtomicApplicabilitySignature(baseline)
+                    != KnowledgeEngineV2Repository.AtomicApplicabilitySignature(left)
+                || KnowledgeEngineV2Repository.AtomicApplicabilitySignature(baseline)
+                    != KnowledgeEngineV2Repository.AtomicApplicabilitySignature(right)) return null;
+            var atoms = KnowledgeEngineV2Repository.BuildAtomicFactRows(baseline, null, null);
+            var a = atoms.SingleOrDefault(x => x.Id == leftAtomId);
+            var b = atoms.SingleOrDefault(x => x.Id == rightAtomId);
+            if (a == null || b == null || a.FactKey == b.FactKey || a.EvidenceClause == b.EvidenceClause) return null;
+            Func<KnowledgeV2Record, KnowledgeV2AtomicFactRow, string> changedValue = (branch, atom) =>
+            {
+                var changes = KnowledgeEngineV2Repository.BuildAtomicFactRows(branch, null, null)
+                    .Where(x => x.FactKey == atom.FactKey).ToList();
+                if (changes.Count != 1 || changes[0].FactValue == atom.FactValue) return null;
+                string rewritten;
+                return KnowledgeEngineV2Repository.TryBuildAtomicFactCorrection(baseline, atom.Id, changes[0].FactValue, out rewritten)
+                    && rewritten == branch.Answer ? changes[0].FactValue : null;
+            };
+            var av = changedValue(left, a);
+            var bv = changedValue(right, b);
+            if (av == null || bv == null) return null;
+            Func<KnowledgeV2Record, KnowledgeV2AtomicFactRow, string, string> apply = (branch, atom, value) =>
+            {
+                var match = KnowledgeEngineV2Repository.BuildAtomicFactRows(branch, null, null)
+                    .Where(x => x.FactKey == atom.FactKey && x.FactValue == atom.FactValue).ToList();
+                string rewritten;
+                return match.Count == 1 && KnowledgeEngineV2Repository.TryBuildAtomicFactCorrection(
+                    branch, match[0].Id, value, out rewritten) ? rewritten : null;
+            };
+            var combined = apply(left, b, bv);
+            if (combined == null || combined != apply(right, a, av)) return null;
+            var result = CloneRecord(left);
+            result.Answer = result.ShortAnswer = combined;
+            MergeRecordMetadata(result, right);
+            return result;
+        }
+
+        private static KnowledgeEngineV2Repository.AtomicMergeProof FindIndependentAtomicMerge(
+            string seller, KnowledgeV2Record cloud, KnowledgeV2Record local, string baselineFingerprint)
+        {
+            if (!cloud.Enabled || !local.Enabled) return null;
+            try
+            {
+                var revisions = KnowledgeEngineV2Repository.GetAtomicEditRevisions(seller, local.Id);
+                var proofs = revisions.Select(x =>
+                {
+                    try { return Tuple.Create(x, JsonConvert.DeserializeObject<KnowledgeV2Record>(x.PreviousJson),
+                        JsonConvert.DeserializeObject<KnowledgeV2Record>(x.CurrentJson)); }
+                    catch (JsonException) { return null; }
+                }).Where(x => x != null && x.Item2 != null && x.Item3 != null
+                    && RecordContentFingerprint(x.Item2) == baselineFingerprint).ToList();
+                var l = proofs.Where(x => KnowledgeEngineV2Repository.AtomicFactVersion(x.Item3)
+                    == KnowledgeEngineV2Repository.AtomicFactVersion(cloud)).ToList();
+                var r = proofs.Where(x => KnowledgeEngineV2Repository.AtomicFactVersion(x.Item3)
+                    == KnowledgeEngineV2Repository.AtomicFactVersion(local)).ToList();
+                if (l.Count != 1 || r.Count != 1 || KnowledgeEngineV2Repository.AtomicFactVersion(l[0].Item2)
+                    != KnowledgeEngineV2Repository.AtomicFactVersion(r[0].Item2)) return null;
+                Func<KnowledgeV2ManualEditRevisionRow, string> atomId = x =>
+                    Regex.Match(x.MessageRecordId ?? "", @"^atomic-fact:([0-9a-f]{64});operator:").Groups[1].Value;
+                var merged = TryBuildIndependentAtomicMerge(l[0].Item2, cloud, local, atomId(l[0].Item1), atomId(r[0].Item1));
+                return merged == null ? null : new KnowledgeEngineV2Repository.AtomicMergeProof
+                    { Merged = merged, LeftRevisionId = l[0].Item1.Id, RightRevisionId = r[0].Item1.Id };
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("Knowledge V2独立事实合并证据不可用：" + ex.GetType().Name, 10);
+                return null;
+            }
+        }
+
         internal static List<KnowledgeV2Record> MergeCloudAndLocal(
             IEnumerable<KnowledgeV2Record> cloudRecords,
             IEnumerable<KnowledgeV2Record> localRecords,
             bool preserveLocalOnly,
             IDictionary<string,string> baseline = null)
+        {
+            return MergeCloudAndLocalWithProof(cloudRecords, localRecords, preserveLocalOnly, baseline, null, null);
+        }
+
+        private static List<KnowledgeV2Record> MergeCloudAndLocalWithProof(
+            IEnumerable<KnowledgeV2Record> cloudRecords, IEnumerable<KnowledgeV2Record> localRecords,
+            bool preserveLocalOnly, IDictionary<string,string> baseline, string seller,
+            List<KnowledgeEngineV2Repository.AtomicMergeProof> mergeProofs)
         {
             // Determine the delete set across both snapshots before iterating either.
             // Keep a tombstone for every affected record ID: the server rejects snapshots
@@ -766,6 +856,20 @@ namespace Bot.Knowledge
                                 && ReferenceEquals(mapped,cloud)) recordsByHumanEvidence.Remove(oldEvidence);
                             var newEvidence=AutoPublishedEvidenceKey(replacement);
                             if (newEvidence.Length>0) recordsByHumanEvidence[newEvidence]=replacement;
+                            continue;
+                        }
+                    }
+                    // Only proven independent edits may bypass conflict isolation.
+                    if (mergeProofs != null && baseline != null && baseline.ContainsKey(id))
+                    {
+                        var proof = FindIndependentAtomicMerge(seller, cloud, local, baseline[id]);
+                        if (proof != null)
+                        {
+                            var replacement = proof.Merged;
+                            var index = merged.IndexOf(cloud);
+                            if (index >= 0) merged[index] = replacement;
+                            cloudById[id] = replacement;
+                            mergeProofs.Add(proof);
                             continue;
                         }
                     }

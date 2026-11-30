@@ -1459,6 +1459,25 @@ Assert-Equal ($buildAtomCorrection.Invoke($null,$restoreCorrectionArgs)) $true '
 Assert-Equal $restoreCorrectionArgs[3] '价格20元，有效期30天' 'historical restoration keeps newer validity'
 $priorAtomRecord.Conditions = [System.Collections.Generic.List[string]]@('会员')
 Assert-Equal ($restoreHistory.Invoke($null,$historyArgs)) $false 'historical scope changes forbid isolated restoration'
+$priorAtomRecord.Conditions.Clear()
+$priorAtomRecord.Answer = $priorAtomRecord.ShortAnswer = '价格20元，有效期15天'
+$baseAtoms = $buildAtomRows.Invoke($null,@($priorAtomRecord,'base-revision',''))
+$basePrice = @($baseAtoms | Where-Object { $_.EvidenceClause -eq '价格20元' })[0]
+$baseValidity = @($baseAtoms | Where-Object { $_.EvidenceClause -eq '有效期15天' })[0]
+$mergeLeft = New-CloudRecord '价格30元，有效期15天'
+$mergeRight = New-CloudRecord '价格20元，有效期30天'
+foreach ($branchRecord in @($mergeLeft,$mergeRight)) {
+    $branchRecord.Id = $priorAtomRecord.Id
+    $branchRecord.Title = $priorAtomRecord.Title
+    $branchRecord.ProductIds = $priorAtomRecord.ProductIds
+    $branchRecord.SourceId = $priorAtomRecord.SourceId
+}
+$combine = $cloudType.GetMethod('TryBuildIndependentAtomicMerge',$flags)
+$combined = $combine.Invoke($null,@($priorAtomRecord,$mergeLeft,$mergeRight,$basePrice.Id,$baseValidity.Id))
+Assert-Equal $combined.Answer '价格30元，有效期30天' 'two independently verified clauses commute'
+Assert-Equal ($combine.Invoke($null,@($priorAtomRecord,$mergeLeft,$mergeRight,$basePrice.Id,$basePrice.Id))) $null 'same atomic edit cannot merge'
+$mergeRight.Conditions = [System.Collections.Generic.List[string]]@('会员')
+Assert-Equal ($combine.Invoke($null,@($priorAtomRecord,$mergeLeft,$mergeRight,$basePrice.Id,$baseValidity.Id))) $null 'scope edits cannot auto-merge'
 $atomRecord.Answer = '价格20元，有效期30天'
 $wrongUnitArgs = [object[]]@($atomRecord,$priceAtom.Id,'30天','')
 Assert-Equal ($buildAtomCorrection.Invoke($null,$wrongUnitArgs)) $false 'fact revision cannot change units'

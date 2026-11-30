@@ -148,7 +148,8 @@ def test_remote_candidate_recovery_needs_exact_claim_receipt():
     assert "KnowledgeV2CandidateMutationReceiptRow" in revision
     repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     apply = repo[repo.index("internal static bool TrySaveEditorRecord"):repo.index("internal static string EditorRecordFingerprint")]
-    assert 'RemoteMutationReceipt(operationReceipt, "revision_apply")' in apply
+    assert 'RemoteMutationReceipt(operationReceipt, receiptAction)' in apply
+    assert '"revision_apply"' in apply and '"atomic_revise"' in apply and '"atomic_rollback"' in apply
     assert "state.Db.SaveRecordsInTransaction(writes)" in apply
 
 

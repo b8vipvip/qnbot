@@ -2570,9 +2570,34 @@ namespace Bot.Knowledge
             public List<KnowledgeV2FeedbackEventRow> FeedbackEvents { get; set; }
         }
 
+        internal sealed class AtomicMergeProof
+        {
+            public KnowledgeV2Record Merged;
+            public string LeftRevisionId;
+            public string RightRevisionId;
+        }
+
+        internal static List<KnowledgeV2ManualEditRevisionRow> GetAtomicEditRevisions(string seller, string knowledgeId)
+        {
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+                return state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow), "where KnowledgeId = ?", knowledgeId)
+                    .OfType<KnowledgeV2ManualEditRevisionRow>().Where(x => x.Action == "apply"
+                        && (x.MessageRecordId ?? "").StartsWith("atomic-fact:", StringComparison.Ordinal))
+                    .OrderByDescending(x => x.CreatedAtTicks).Take(200).ToList();
+        }
+
         internal static bool TryReplaceAllIfUnchanged(
             string seller,string expectedFingerprint,IEnumerable<KnowledgeV2Record> records,
             PortableImportRecovery recovery = null, string operationReceipt = null)
+        {
+            return TryReplaceAllWithAtomicMergeProofs(seller, expectedFingerprint, records, null, recovery, operationReceipt);
+        }
+
+        internal static bool TryReplaceAllWithAtomicMergeProofs(
+            string seller,string expectedFingerprint,IEnumerable<KnowledgeV2Record> records,
+            List<AtomicMergeProof> mergeProofs, PortableImportRecovery recovery = null, string operationReceipt = null)
         {
             var shop=ResolveShopRequired(seller);
             var state=GetState(shop);
@@ -2595,6 +2620,28 @@ namespace Bot.Knowledge
                     throw new InvalidOperationException("有尚未恢复完成的知识包操作，禁止再次覆盖知识。");
                 var replacementRows = normalized.Select(x => (object)ToRow(x)).ToList();
                 AppendMissingAtomicProjections(state, normalized, replacementRows);
+                foreach (var proof in mergeProofs ?? new List<AtomicMergeProof>())
+                {
+                    var merged = normalized.SingleOrDefault(x => x.Id == proof.Merged.Id);
+                    var before = current.SingleOrDefault(x => x.Id == proof.Merged.Id);
+                    if (merged == null || before == null || AtomicFactVersion(merged) != AtomicFactVersion(proof.Merged))
+                        throw new InvalidOperationException("原子事实合并版本不一致。");
+                    var left = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == proof.LeftRevisionId);
+                    var right = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == proof.RightRevisionId);
+                    if (left == null || right == null || left.KnowledgeId != merged.Id || right.KnowledgeId != merged.Id)
+                        throw new InvalidOperationException("原子事实合并缺少已提交的来源修订。");
+                    var revision = new KnowledgeV2ManualEditRevisionRow
+                    {
+                        Id = Guid.NewGuid().ToString("N"), KnowledgeId = merged.Id, Action = "apply",
+                        MessageRecordId = "atomic-merge:" + string.Join("+", new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal)),
+                        PreviousJson = JsonConvert.SerializeObject(before),
+                        CurrentJson = JsonConvert.SerializeObject(merged), CreatedAtTicks = DateTime.Now.Ticks
+                    };
+                    replacementRows.Add(revision);
+                    // Later InsertOrReplace in this transaction enriches the
+                    // newly materialized rows with the exact merge proof.
+                    replacementRows.AddRange(BuildAtomicFactRows(merged, revision.Id, revision.MessageRecordId).Cast<object>());
+                }
                 if (recovery != null)
                 {
                     if (!string.Equals(recovery.ShopKey, shop.ShopKey, StringComparison.Ordinal))
