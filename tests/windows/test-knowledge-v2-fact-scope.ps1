@@ -1259,6 +1259,7 @@ $priceQuestion = $parse.Invoke($null,@('电视多少钱',$null))
 Assert-Equal ($equivalentQuestions.Invoke($null,@('电视能不能用吗','电视多少钱',$canUseQuestion,$priceQuestion))) $false 'capability wording cannot alias a price question'
 $diagnosticQuestion = $parse.Invoke($null,@('为什么电视不能用',$null))
 Assert-Equal ($equivalentQuestions.Invoke($null,@('电视能不能用吗','为什么电视不能用',$canUseQuestion,$diagnosticQuestion))) $false 'capability wording cannot alias troubleshooting'
+Assert-Equal ($equivalentQuestions.Invoke($null,@('为什么电视不能用','电视能不能用吗',$diagnosticQuestion,$canUseQuestion))) $false 'diagnostic alias rejection is symmetric'
 
 # Automatic learning refuses mixed product/object facts and contradictory clauses.
 $repoType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)

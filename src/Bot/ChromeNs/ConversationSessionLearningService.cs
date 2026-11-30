@@ -2702,6 +2702,13 @@ namespace Bot.ChromeNs
             KnowledgeV2Query sourceParsed, KnowledgeV2Query aliasParsed)
         {
             if (sourceParsed == null || aliasParsed == null) return false;
+            // Both "能不能用" and "为什么不能用" can be classified as
+            // troubleshooting by the broad parser. Explicit diagnostic intent
+            // must agree before the equal-label shortcut may accept an alias.
+            Func<string, bool> diagnostic = value => Regex.IsMatch(value ?? "",
+                @"为什么|为何|怎么解决|如何解决|如何修复|怎么修复|故障|失败|报错|异常|没反应|没到账|突然|无法正常",
+                RegexOptions.IgnoreCase);
+            if (diagnostic(sourceQuestion) != diagnostic(aliasQuestion)) return false;
             var sameIntent = string.Equals(sourceParsed.Intent, aliasParsed.Intent, StringComparison.OrdinalIgnoreCase);
             var samePredicate = string.Equals(sourceParsed.Predicate, aliasParsed.Predicate, StringComparison.OrdinalIgnoreCase);
             var hasSpecificSemanticLabel =

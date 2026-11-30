@@ -951,7 +951,12 @@ namespace Bot.Knowledge
         public static List<KnowledgeV2Conflict> GetConflicts(string seller)
         {
             var snapshot = GetSnapshot(seller);
-            return GetConflictsForRecordsWithAtoms(snapshot.Records, snapshot.AtomicFactsByRecord);
+            var conflicts = GetConflictsForRecordsWithAtoms(snapshot.Records, snapshot.AtomicFactsByRecord);
+            // Management callers may edit returned records. Never expose
+            // mutable references from the immutable live retrieval snapshot.
+            foreach (var conflict in conflicts)
+                conflict.Records = conflict.Records.Select(Clone).ToList();
+            return conflicts;
         }
 
         internal static List<KnowledgeV2Conflict> GetConflictsForRecords(IEnumerable<KnowledgeV2Record> records)
