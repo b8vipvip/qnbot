@@ -1072,7 +1072,7 @@ namespace Bot.ChromeNs
         // true facts. Require an explicitly stated directed relation from one
         // approved record. Never synthesize an edge across separate records.
         private static readonly Regex ExplicitCausalLink = new Regex(
-            @"因为|由于|所以|因此|因而|故而|从而|进而|以致|导致|造成|使得|原因(?:在于|是)|由此可见|这说明|这意味着|意味着|证明|既然|才会|才可以|只要|仅当|如果|假如|除非|于是|可见|足以证明|可以判断",
+            @"因为|由于|所以|因此|因而|故而|从而|进而|以致|导致|造成|使得|源于|归因于|引起|促成|缘于|因[^。；;！？!?]{1,60}而|原因(?:在于|是)|由此可见|这说明|这意味着|意味着|证明|既然|才会|才可以|只要|仅当|如果|假如|除非|于是|可见|足以证明|可以判断",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private static string CanonicalCausalSentence(string value)
@@ -1103,7 +1103,7 @@ namespace Bot.ChromeNs
                 {
                     var source = candidate.Value.Trim();
                     if (!ExplicitCausalLink.IsMatch(source) || NonAssertiveConclusion.IsMatch(source)
-                        || Regex.IsMatch(source, @"可能|也许|听说|不确定|不代表|不意味着|并非|不是因为")) continue;
+                        || Regex.IsMatch(source, @"可能|也许|或许|听说|据说|不确定|不代表|不意味着|并非|不是因为|无法确认|不能确认|没有证据|[“”「」『』]")) continue;
                     if (!string.Equals(canonical, CanonicalCausalSentence(source), StringComparison.OrdinalIgnoreCase)) continue;
                     if (scope.Count > 0 && scope.Any(id => !ClauseOwnsProduct(fact, source, id))) continue;
                     if (!NamedObjectScopeCompatible(sentence, source, question,
@@ -1129,7 +1129,10 @@ namespace Bot.ChromeNs
                 var sentence = match.Value.Trim();
                 if (ExplicitCausalLink.IsMatch(sentence))
                 {
-                    if (NonAssertiveConclusion.IsMatch(sentence) && !Regex.IsMatch(sentence, @"但|不过|然而|并且|同时")) continue;
+                    // A clarification can contain a causal question, but it
+                    // cannot exempt a separate assertion joined by punctuation.
+                    if (NonAssertiveConclusion.IsMatch(sentence)
+                        && !Regex.IsMatch(sentence, @"[，,：:]|但|不过|然而|并且|同时|且")) continue;
                     if (!HasDirectCausalEvidence(sentence, question, approved, requestedProducts)) return true;
                     continue;
                 }

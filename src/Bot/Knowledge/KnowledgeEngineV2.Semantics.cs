@@ -1293,6 +1293,8 @@ namespace Bot.Knowledge
                 return EvaluateProductComparison(query, atom);
             if (atom.StartsWith("ocmp:", StringComparison.OrdinalIgnoreCase))
                 return EvaluateObjectComparison(query, atom);
+            if (atom.StartsWith("of:", StringComparison.OrdinalIgnoreCase))
+                return EvaluateObjectNumericCondition(query, atom);
             if (atom.StartsWith("opath:", StringComparison.OrdinalIgnoreCase))
                 return EvaluateExplicitDependencyPath(query, atom);
             if (atom.StartsWith("orel:", StringComparison.OrdinalIgnoreCase)
@@ -1366,6 +1368,55 @@ namespace Bot.Knowledge
                 case "<": return a.Value < b.Value;
                 case "!=": return a.Value != b.Value;
                 default: return a.Value == b.Value;
+            }
+        }
+
+        // of:<complete object identity>:<numeric condition>. Explicitly
+        // selected objects can participate in one expression without pooling
+        // their values. The query must identify the exact object and product.
+        private static bool? EvaluateObjectNumericCondition(KnowledgeV2Query query, string atom)
+        {
+            if (query == null || query.ProductEvidenceConflict || query.ObjectEvidenceConflict) return null;
+            var match = Regex.Match(atom ?? "", @"^of:(?<owner>[^:]{1,100}):(?<fact>.+)$",
+                RegexOptions.IgnoreCase);
+            if (!match.Success) return null;
+            var refs = match.Groups["owner"].Value.Split('+')
+                .Select(x => x.Trim().Replace('=', ':').ToLowerInvariant()).ToList();
+            if (refs.Count == 0 || refs.Count > 5 || HasMultipleObjectValuesPerKind(refs)
+                || refs.Any(x => !Regex.IsMatch(x, @"^(?:对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务):[^:+\s=]{1,48}$")))
+                return null;
+            var requested = new HashSet<string>(query.ObjectReferences ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            if (!refs.All(requested.Contains)) return null;
+            var products = NormalizeProductIds(query.Entities);
+            if (products.Count > 1) return null;
+            var product = products.FirstOrDefault() ?? "";
+            var condition = NumericCondition.Match(match.Groups["fact"].Value.Trim());
+            if (!condition.Success) return null;
+            var subject = NormalizeConversationFactSubject(condition.Groups["label"].Value);
+            var unit = condition.Groups["unit"].Value;
+            decimal target;
+            if (!decimal.TryParse(condition.Groups["value"].Value, NumberStyles.Number,
+                CultureInfo.InvariantCulture, out target)) return null;
+            var facts = (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>()).Where(f =>
+                f != null && !string.IsNullOrWhiteSpace(f.ObjectId)
+                && string.Equals(f.ProductId ?? "", product, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(NormalizeConversationFactSubject(f.Subject), subject, StringComparison.OrdinalIgnoreCase)
+                && new HashSet<string>(string.IsNullOrWhiteSpace(f.CompositeObjectScope)
+                    ? new[] { f.ObjectId } : f.CompositeObjectScope.Split('\u001f'),
+                    StringComparer.OrdinalIgnoreCase).SetEquals(refs)).ToList();
+            if (facts.Count == 0 || facts.Any(f => f.IsConflicted || !f.NumericValue.HasValue
+                || !string.Equals(f.Unit ?? "", unit, StringComparison.OrdinalIgnoreCase))) return null;
+            var values = facts.Select(f => f.NumericValue.Value).Distinct().ToList();
+            if (values.Count != 1) return null;
+            var actual = values[0];
+            switch (condition.Groups["op"].Value)
+            {
+                case ">=": case "≥": case "不少于": case "不低于": case "至少": return actual >= target;
+                case "<=": case "≤": case "不超过": case "至多": case "最多": return actual <= target;
+                case ">": case "大于": return actual > target;
+                case "<": case "小于": return actual < target;
+                case "!=": return actual != target;
+                default: return actual == target;
             }
         }
 
@@ -2395,6 +2446,12 @@ namespace Bot.Knowledge
             term = (term ?? string.Empty).Trim();
             if (term.Length == 0 || query == null) return false;
 
+            if (term.StartsWith("of:", StringComparison.OrdinalIgnoreCase)
+                && !Regex.IsMatch(term, @"&&|\|\|"))
+            {
+                var objectValue = EvaluateObjectNumericCondition(query, term);
+                return requireAffirmative ? objectValue == true : objectValue != false;
+            }
             if (term.StartsWith("opath:", StringComparison.OrdinalIgnoreCase))
             {
                 var pathValue = EvaluateExplicitDependencyPath(query, term);

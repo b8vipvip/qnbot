@@ -720,6 +720,13 @@ Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功，�
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通，因此付款成功',$explicitCauseEvidence,''))) $true 'reverse causal direction not inferred'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功，因此会员已开通',$bothApprovedEvidence,''))) $true 'comma does not hide unsupported causal link'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通因为付款成功',$activationEvidence,'会员已开通'))) $true 'approved outcome cannot authorize an unsupported causal premise'
+foreach ($causalVariant in @('会员已开通源于付款成功','付款成功引起会员已开通','付款成功促成会员已开通','会员因付款成功而已开通','请确认付款成功，会员已开通是因为付款成功')) {
+    Assert-Equal ($derived.Invoke($null,@('会员状态是什么',$causalVariant,$bothApprovedEvidence,''))) $true ('independent records cannot authorize causal wording: ' + $causalVariant)
+}
+$variantCause = $paymentOnly.Replace('答案：付款成功','答案：会员已开通源于付款成功')
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通源于付款成功',$variantCause,''))) $false 'exact approved causal edge accepted'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','请问是否因为付款成功而开通会员',$paymentOnly,''))) $false 'pure clarification is not a causal assertion'
+
 
 $productActivation = @(
     '【Knowledge Center V2已批准知识：仅作为上下文证据】',
@@ -1337,6 +1344,13 @@ Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:型号=b:数量:件:>:型号=a',$m
 $variantCompare = $parse.Invoke($null,@('型号:A 颜色:红色 数量3件，型号:A 颜色:蓝色 数量2件',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:型号=a+颜色=红色:数量:件:>:型号=a+颜色=蓝色',$variantCompare,$true))) $true 'full composite identities compare distinct variants'
 Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:颜色=红色:数量:件:>:颜色=蓝色',$variantCompare,$true))) $false 'partial identity cannot compare composite facts'
+$jointModels = $parse.Invoke($null,@('型号:A 数量3件，型号:B 数量5件',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('expr: of:型号=a:数量>=3件 && of:型号=b:数量>=5件',$jointModels,$true))) $true 'joint thresholds evaluate independent model facts'
+Assert-Equal ($scopeTerm.Invoke($null,@('expr: of:型号=a:数量>=5件 && of:型号=b:数量>=3件',$jointModels,$true))) $false 'joint thresholds cannot swap object facts'
+Assert-Equal ($scopeTerm.Invoke($null,@('of:型号=c:数量>=3件',$jointModels,$true))) $false 'unobserved object is unknown'
+Assert-Equal ($scopeTerm.Invoke($null,@('of:型号=c:数量>=3件',$jointModels,$false))) $true 'unknown object exclusion fails closed'
+Assert-Equal ($scopeTerm.Invoke($null,@('of:颜色=红色:数量>=1件',$variantCompare,$true))) $false 'partial composite identity cannot authorize threshold'
+
 $propertyCompare = $parse.Invoke($null,@('型号:A 属性:材质=棉，型号:B 属性:材质=棉',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('oprop:型号=a:材质:==:型号=b',$propertyCompare,$true))) $true 'same explicit categorical property'
 Assert-Equal ($scopeTerm.Invoke($null,@('oprop:型号=a:材质:!=:型号=b',$propertyCompare,$true))) $false 'equal properties are not unequal'
