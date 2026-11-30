@@ -224,6 +224,29 @@ try {
     $trimCache.Invoke($null,[object[]]@($null,[DateTime]::UtcNow.Ticks,0L,1,[TimeSpan]::FromMinutes(30).Ticks))
     Assert-True (!$cache.ContainsKey('idle-shop')) 'Idle snapshot evicted'
     Assert-True (!$working.ContainsKey('idle-shop')) 'Idle shop working memory released with index'
+
+    # Build real indexes for 25 shops from the same 5k-record corpus. This
+    # exercises aggregate cache pressure and compares estimates with process
+    # private bytes/working set rather than treating estimates as hard limits.
+    $cache.Clear()
+    $working.Clear()
+    $pressureRecords = [Activator]::CreateInstance($listType)
+    foreach ($record in $records | Select-Object -First 5001) { $pressureRecords.Add($record) }
+    $publishCache = $service.GetMethod('PublishSnapshot',$flags)
+    for ($shop = 0; $shop -lt 25; $shop++) {
+        $args2[0] = ('pressure-shop-' + $shop)
+        $args2[1] = $pressureRecords
+        $pressureSnapshot = $build.Invoke($null,$args2)
+        $publishCache.Invoke($null,@($pressureSnapshot)) | Out-Null
+    }
+    $pressureMetrics = $metricsMethod.Invoke($null,@())
+    $budgetField = $service.GetField('SnapshotCacheBudgetBytes',$flags)
+    $maxShopsField = $service.GetField('SnapshotCacheMaxShops',$flags)
+    Assert-True ($pressureMetrics.SnapshotCount -le $maxShopsField.GetValue($null)) 'Multi-shop cache stays within shop-count budget'
+    Assert-True ($pressureMetrics.EstimatedSnapshotBytes -le $budgetField.GetValue($null)) 'Multi-shop cache evicts until estimated total is within budget'
+    Assert-True ($pressureMetrics.ProcessPrivateBytes -gt 0 -and $pressureMetrics.ProcessWorkingSetBytes -gt 0) 'Multi-shop pressure records real process memory'
+    Write-Host ("Knowledge V2 multi-shop cache: shops={0}, estimatedBytes={1}, privateBytes={2}, workingSetBytes={3}" -f
+        $pressureMetrics.SnapshotCount,$pressureMetrics.EstimatedSnapshotBytes,$pressureMetrics.ProcessPrivateBytes,$pressureMetrics.ProcessWorkingSetBytes)
     Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     # Exercise actual revision sync code with two separate persistent SQLite files.
     # A simulated server envelope is sufficient for storage/ack replay tests;
