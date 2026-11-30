@@ -1143,6 +1143,12 @@ Assert-Equal ($scopeTerm.Invoke($null,@('cmp:12345678:数量:件:>:87654321',$co
 Assert-Equal ($scopeTerm.Invoke($null,@('cmp:87654321:数量:件:>:12345678',$comparisonQuery,$true))) $false 'comparison direction is not symmetric'
 Assert-Equal ($scopeTerm.Invoke($null,@('cmp:12345678:数量:台:>:87654321',$comparisonQuery,$true))) $false 'comparison cannot infer unit conversions'
 Assert-Equal ($scopeTerm.Invoke($null,@('cmp:12345678:数量:件:>:99999999',$comparisonQuery,$true))) $false 'comparison cannot use unobserved product'
+$modelCompare = $parse.Invoke($null,@('型号:A 数量3件，型号:B 数量2件',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:型号=a:数量:件:>:型号=b',$modelCompare,$true))) $true 'explicit model comparison uses independent typed facts'
+Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:型号=b:数量:件:>:型号=a',$modelCompare,$true))) $false 'model comparison is directional'
+$variantCompare = $parse.Invoke($null,@('型号:A 颜色:红色 数量3件，型号:A 颜色:蓝色 数量2件',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:型号=a+颜色=红色:数量:件:>:型号=a+颜色=蓝色',$variantCompare,$true))) $true 'full composite identities compare distinct variants'
+Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:颜色=红色:数量:件:>:颜色=蓝色',$variantCompare,$true))) $false 'partial identity cannot compare composite facts'
 $unsafeExpression = $naturalCompiler.Invoke($null,@('如果付款成功就会开通'))
 Assert-Equal $unsafeExpression $null 'causal hypothetical is not compiled'
 $paidAndOpened = $parse.Invoke($null,@('我已付款，会员已开通',$null))

@@ -69,7 +69,8 @@ namespace Bot.Knowledge
                 && (memory.ProductEvidenceConflict
                     || !new HashSet<string>(memoryProducts, StringComparer.OrdinalIgnoreCase).SetEquals(explicitProducts));
             if (HasMultipleObjectValuesPerKind(query.ObjectReferences)
-                && !HasCollectiveConversationFactScope(message))
+                && !HasCollectiveConversationFactScope(message)
+                && !HasIndependentObjectAssertions(message, query.ObjectReferences))
                 query.ObjectEvidenceConflict = true;
             // A generic device/feature mentioned in a demonstrative follow-up
             // does not independently identify the product being discussed.
@@ -157,8 +158,9 @@ namespace Bot.Knowledge
                     {
                         var explicitlyTargetsObject = HasExplicitOrdinalTarget(query.Normalized,
                             @"型号|规格|颜色|尺寸|版本|款式|配置|套餐|部件|对象");
-                        var productScopeAmbiguous = (query.Entities ?? new List<string>())
-                            .Where(IsProductEntity).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
+                        var productScopeAmbiguous = memoryProducts.Count > 1
+                            || (query.Entities ?? new List<string>()).Where(IsProductEntity)
+                                .Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
                         var objectIndex = ResolveOrdinalProductIndex(query.Normalized,
                             ambiguousObjectGroups[0].Count());
                         if ((!productScopeAmbiguous || explicitlyTargetsObject)
@@ -249,6 +251,25 @@ namespace Bot.Knowledge
                     + (string.IsNullOrWhiteSpace(x.ObjectId) ? string.Empty : x.ObjectId + " ")
                     + x.Evidence));
             return query;
+        }
+
+        private static bool HasIndependentObjectAssertions(string message, IList<string> objects)
+        {
+            // "型号:A 数量3件，型号:B 数量2件" is two explicit observations,
+            // unlike "型号:A 型号:B 支持吗" or an unresolved ordinal.
+            var owned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var count = 0;
+            foreach (var clause in CurrentConditionClauses(message))
+            {
+                var refs = ExtractNamedObjectReferences(clause);
+                if (refs.Count == 0) continue;
+                if (HasMultipleObjectValuesPerKind(refs)
+                    || !Regex.IsMatch(clause, @"\d+(?:\.\d+)?(?:件|台|张|份|套|个|元|天|月|年|次|GB|TB|%)|已开通|未开通|已激活|未激活|支持|兼容|适配|有货|缺货",
+                        RegexOptions.IgnoreCase)) return false;
+                count++;
+                foreach (var item in refs) owned.Add(item);
+            }
+            return count >= 2 && owned.SetEquals(objects ?? new List<string>());
         }
 
         private static bool HasMultipleObjectValuesPerKind(IEnumerable<string> objectReferences)
@@ -1159,6 +1180,8 @@ namespace Bot.Knowledge
 
             if (atom.StartsWith("cmp:", StringComparison.OrdinalIgnoreCase))
                 return EvaluateProductComparison(query, atom);
+            if (atom.StartsWith("ocmp:", StringComparison.OrdinalIgnoreCase))
+                return EvaluateObjectComparison(query, atom);
 
             var originalAtom = atom;
             var requiredProductId = string.Empty;
@@ -1206,6 +1229,63 @@ namespace Bot.Knowledge
                         && string.Equals(f.Unit, unit, StringComparison.OrdinalIgnoreCase)
                         && IsConversationFactObjectApplicable(f, objects, false)
                         && (objects.Count == 0 || !string.IsNullOrWhiteSpace(f.ObjectId))).ToList();
+                if (facts.Count == 0 || facts.Any(f => f.IsConflicted || !f.NumericValue.HasValue)) return null;
+                var values = facts.Select(f => f.NumericValue.Value).Distinct().ToList();
+                return values.Count == 1 ? (decimal?)values[0] : null;
+            };
+            var a = read(left);
+            var b = read(right);
+            if (!a.HasValue || !b.HasValue) return null;
+            switch (match.Groups["op"].Value)
+            {
+                case ">=": return a.Value >= b.Value;
+                case "<=": return a.Value <= b.Value;
+                case ">": return a.Value > b.Value;
+                case "<": return a.Value < b.Value;
+                case "!=": return a.Value != b.Value;
+                default: return a.Value == b.Value;
+            }
+        }
+
+        // ocmp:<model=value[+attribute=value]>:<subject>:<unit>:<op>:<other object>.
+        // Optional single product scope comes from the current query. Distinct
+        // products or incomplete composite identity cannot be guessed.
+        private static bool? EvaluateObjectComparison(KnowledgeV2Query query, string atom)
+        {
+            var match = Regex.Match(atom ?? "", @"^ocmp:(?<left>[^:]{1,100}):(?<subject>[\p{L}\p{N}_]{1,40}):(?<unit>[\p{L}%]{1,12}):(?<op>>=|<=|==|!=|>|<):(?<right>[^:]{1,100})$",
+                RegexOptions.IgnoreCase);
+            if (!match.Success || query == null || query.ProductEvidenceConflict || query.ObjectEvidenceConflict)
+                return null;
+            Func<string, List<string>> parse = text =>
+            {
+                var refs = text.Split('+').Select(x => x.Trim().Replace('=', ':').ToLowerInvariant()).ToList();
+                return refs.Count == 0 || refs.Count > 10 || HasMultipleObjectValuesPerKind(refs)
+                    || refs.Any(x => !Regex.IsMatch(x, @"^(?:对象|规格|型号|颜色|尺寸|版本|款式|配置|套餐|批次|部件|项目|服务):[^:+\s=]{1,48}$"))
+                    ? null : refs.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            };
+            var left = parse(match.Groups["left"].Value);
+            var right = parse(match.Groups["right"].Value);
+            if (left == null || right == null || new HashSet<string>(left, StringComparer.OrdinalIgnoreCase).SetEquals(right)
+                || !new HashSet<string>(left.Select(x => x.Split(':')[0]), StringComparer.OrdinalIgnoreCase)
+                    .SetEquals(right.Select(x => x.Split(':')[0]))) return null;
+            var requested = new HashSet<string>(query.ObjectReferences ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            if (!left.Concat(right).All(requested.Contains)) return null;
+            var products = (query.Entities ?? new List<string>()).Where(IsProductEntity)
+                .Select(x => x.Substring("product:".Length)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (products.Count > 1) return null;
+            var product = products.FirstOrDefault() ?? "";
+            var subject = NormalizeConversationFactSubject(match.Groups["subject"].Value);
+            var unit = match.Groups["unit"].Value;
+            Func<List<string>, decimal?> read = refs =>
+            {
+                var facts = (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>()).Where(f =>
+                    f != null && !string.IsNullOrWhiteSpace(f.ObjectId)
+                    && string.Equals(f.ProductId ?? "", product, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(NormalizeConversationFactSubject(f.Subject), subject, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(f.Unit, unit, StringComparison.OrdinalIgnoreCase)
+                    && new HashSet<string>(string.IsNullOrWhiteSpace(f.CompositeObjectScope)
+                        ? new[] { f.ObjectId } : f.CompositeObjectScope.Split('\u001f'),
+                        StringComparer.OrdinalIgnoreCase).SetEquals(refs)).ToList();
                 if (facts.Count == 0 || facts.Any(f => f.IsConflicted || !f.NumericValue.HasValue)) return null;
                 var values = facts.Select(f => f.NumericValue.Value).Distinct().ToList();
                 return values.Count == 1 ? (decimal?)values[0] : null;
@@ -1909,9 +1989,11 @@ namespace Bot.Knowledge
             term = (term ?? string.Empty).Trim();
             if (term.Length == 0 || query == null) return false;
 
-            if (term.StartsWith("cmp:", StringComparison.OrdinalIgnoreCase))
+            if (term.StartsWith("cmp:", StringComparison.OrdinalIgnoreCase)
+                || term.StartsWith("ocmp:", StringComparison.OrdinalIgnoreCase))
             {
-                var comparisonValue = EvaluateProductComparison(query, term);
+                var comparisonValue = term.StartsWith("ocmp:", StringComparison.OrdinalIgnoreCase)
+                    ? EvaluateObjectComparison(query, term) : EvaluateProductComparison(query, term);
                 return requireAffirmative ? comparisonValue == true : comparisonValue != false;
             }
             if (term.StartsWith("expr:", StringComparison.OrdinalIgnoreCase)

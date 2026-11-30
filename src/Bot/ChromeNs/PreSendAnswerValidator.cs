@@ -1018,7 +1018,7 @@ namespace Bot.ChromeNs
         {
             // Normalize only presentation, not direction, negation or numbers.
             return Regex.Replace((value ?? "").Replace("已经", "已").Replace("尚未", "未"),
-                @"[\s，,。；;！!]+", "");
+                @"[\s，。；;！!]+|(?<!\d),|,(?!\d)", "");
         }
 
         private static bool HasDirectCausalEvidence(string sentence, string question,
