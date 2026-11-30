@@ -219,6 +219,21 @@ namespace Bot.Knowledge
         }
     }
 
+    internal sealed class KnowledgeV2DependencyProofStep
+    {
+        public string From { get; set; }
+        public string To { get; set; }
+        public string ProductId { get; set; }
+        public string Evidence { get; set; }
+        public DateTime ObservedAt { get; set; }
+    }
+
+    internal sealed class KnowledgeV2DependencyProof
+    {
+        public string Condition { get; set; }
+        public List<KnowledgeV2DependencyProofStep> Steps { get; set; }
+    }
+
     internal sealed class KnowledgeV2Query
     {
         public string Original { get; set; }

@@ -1427,6 +1427,14 @@ namespace Bot.Knowledge
         // a path is unknown, not proof of independence.
         private static bool? EvaluateExplicitDependencyPath(KnowledgeV2Query query, string atom)
         {
+            return TraceExplicitDependencyPath(query, atom) == null ? (bool?)null : true;
+        }
+
+        // Produce the proof from the very same evaluator used by applicability.
+        // Never re-infer a path from the model's explanation or from unrelated
+        // context after the condition has been evaluated.
+        internal static KnowledgeV2DependencyProof TraceExplicitDependencyPath(KnowledgeV2Query query, string atom)
+        {
             if (query == null || query.ProductEvidenceConflict || query.ObjectEvidenceConflict) return null;
             var match = Regex.Match(atom ?? "", @"^opath:(?<from>[^:]{1,100}):(?<to>[^:]{1,100})$",
                 RegexOptions.IgnoreCase);
@@ -1462,24 +1470,73 @@ namespace Bot.Knowledge
             // be superseded by a guessed indirect dependency.
             if (edges.Any(g => g.Key.Item1 == start && g.Key.Item2 == end
                 && g.Any(x => x.Fact.IsConflicted || x.Fact.Value != true))) return null;
-            var adjacency = edges.Where(g => g.All(x => !x.Fact.IsConflicted && x.Fact.Value == true))
-                .GroupBy(g => g.Key.Item1).ToDictionary(g => g.Key, g => g.Select(x => x.Key.Item2).ToList());
+            var adjacency = edges.Where(g => g.All(x => !x.Fact.IsConflicted && x.Fact.Value == true
+                    && !string.IsNullOrWhiteSpace(x.Fact.Evidence)))
+                .Select(g =>
+                {
+                    var witness = g.Select(x => x.Fact).OrderByDescending(x => x.ObservedAt)
+                        .ThenBy(x => x.Evidence, StringComparer.Ordinal).First();
+                    return new KnowledgeV2DependencyProofStep
+                    {
+                        From = g.Key.Item1, To = g.Key.Item2, ProductId = product,
+                        Evidence = witness.Evidence, ObservedAt = witness.ObservedAt
+                    };
+                }).GroupBy(x => x.From).ToDictionary(g => g.Key,
+                    g => g.OrderBy(x => x.To, StringComparer.Ordinal).ToList());
             var queue = new Queue<Tuple<string, int>>();
             var visited = new HashSet<string>(StringComparer.Ordinal) { start };
+            var predecessor = new Dictionary<string, KnowledgeV2DependencyProofStep>(StringComparer.Ordinal);
             queue.Enqueue(Tuple.Create(start, 0));
             while (queue.Count > 0)
             {
                 var node = queue.Dequeue();
                 if (node.Item2 >= 6) continue;
-                List<string> next;
+                List<KnowledgeV2DependencyProofStep> next;
                 if (!adjacency.TryGetValue(node.Item1, out next)) continue;
-                foreach (var target in next)
+                foreach (var edge in next)
                 {
-                    if (target == end) return true;
-                    if (visited.Add(target)) queue.Enqueue(Tuple.Create(target, node.Item2 + 1));
+                    if (!visited.Add(edge.To)) continue;
+                    predecessor[edge.To] = edge;
+                    if (edge.To == end)
+                    {
+                        var path = new List<KnowledgeV2DependencyProofStep>();
+                        var cursor = end;
+                        while (cursor != start)
+                        {
+                            var step = predecessor[cursor];
+                            path.Add(step);
+                            cursor = step.From;
+                        }
+                        path.Reverse();
+                        return new KnowledgeV2DependencyProof { Condition = atom, Steps = path };
+                    }
+                    queue.Enqueue(Tuple.Create(edge.To, node.Item2 + 1));
                 }
             }
             return null;
+        }
+
+        internal static List<KnowledgeV2DependencyProof> GetApplicableDependencyProofs(
+            KnowledgeV2Record record, KnowledgeV2Query query)
+        {
+            var result = new List<KnowledgeV2DependencyProof>();
+            string reason;
+            if (record == null || query == null || !IsApplicable(record, query, out reason)) return result;
+            // Collect positive path witnesses only. An OR branch may be a
+            // witness without being a necessary condition; never label it so.
+            var terms = NormalizeScopeTerms(record.RequiredContext)
+                .Concat(NormalizeScopeTerms(record.Conditions));
+            var atoms = terms.SelectMany(term => Regex.Split(
+                    term.StartsWith("expr:", StringComparison.OrdinalIgnoreCase) ? term.Substring(5) : term,
+                    @"(&&|\|\||!(?!=)|\(|\))"))
+                .Select(x => x.Trim()).Where(x => x.StartsWith("opath:", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(6);
+            foreach (var atom in atoms)
+            {
+                var proof = TraceExplicitDependencyPath(query, atom);
+                if (proof != null) result.Add(proof);
+            }
+            return result;
         }
 
         private static bool? EvaluateExplicitObjectRelation(KnowledgeV2Query query, string atom)

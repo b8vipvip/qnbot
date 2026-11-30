@@ -1240,6 +1240,13 @@ $questionDependency = $parse.Invoke($null,@('型号:A 依赖 型号:B吗？',$nu
 Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=a:depends:型号=b',$questionDependency,$true))) $false 'question cannot establish dependency'
 $dependencyPath = $parse.Invoke($null,@('型号:A 依赖 型号:B，型号:B 依赖 型号:C',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('opath:型号=a:型号=c',$dependencyPath,$true))) $true 'explicit edges prove directed reachability'
+$traceDependency = $semantics.GetMethod('TraceExplicitDependencyPath',$flags)
+$proof = $traceDependency.Invoke($null,@($dependencyPath,'opath:型号=a:型号=c'))
+Assert-Equal $proof.Steps.Count 2 'dependency path retains two actual edges'
+Assert-Equal $proof.Steps[0].From '型号=a' 'proof starts at requested object'
+Assert-Equal $proof.Steps[0].To '型号=b' 'proof shows intermediate object'
+Assert-Equal $proof.Steps[1].To '型号=c' 'proof ends at requested object'
+Assert-Equal ([string]::IsNullOrWhiteSpace($proof.Steps[0].Evidence)) $false 'proof retains original buyer clause'
 Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=a:depends:型号=c',$dependencyPath,$true))) $false 'indirect reachability does not establish direct dependency'
 Assert-Equal ($scopeTerm.Invoke($null,@('opath:型号=c:型号=a',$dependencyPath,$true))) $false 'path does not reverse edges'
 $brokenPath = $parse.Invoke($null,@('型号:A 依赖 型号:B，型号:B 不依赖 型号:C',$null))
