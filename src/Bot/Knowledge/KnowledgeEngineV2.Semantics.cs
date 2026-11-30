@@ -1458,7 +1458,7 @@ namespace Bot.Knowledge
                 return null;
             var requested = new HashSet<string>(query.ObjectReferences ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
             if (!refs.All(requested.Contains)) return null;
-            var products = NormalizeProductIds(query.Entities);
+            var products = NormalizeProductIds((query.Entities ?? new List<string>()).Where(IsProductEntity));
             if (products.Count > 1) return null;
             var product = products.FirstOrDefault() ?? "";
             var condition = NumericCondition.Match(match.Groups["fact"].Value.Trim());
