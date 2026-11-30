@@ -76,13 +76,66 @@ namespace Bot.Knowledge
         {
             if (snapshot == null || record == null || string.IsNullOrWhiteSpace(record.Id)
                 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)) return;
-            var atoms = PreSendAnswerValidator.ComparableRecordFactAtoms(record, true);
+            var atoms = IndexableAtomicFacts(record);
             snapshot.AtomicFactsByRecord[record.Id] = atoms;
             foreach (var key in atoms.Keys)
             {
                 if (incremental) AddIncremental(snapshot.AtomicFactOwners, key, ordinal);
                 else Add(snapshot.AtomicFactOwners, key, ordinal);
             }
+        }
+
+        // Unbound knowledge is not a single shop-wide price or capability.
+        // Give each unbound atom a topic namespace derived from exact verified
+        // titles/aliases and, when available, a specific structured subject.
+        private static IEnumerable<string> AtomicTopics(string title, IEnumerable<string> aliases,
+            string subject, string predicate)
+        {
+            foreach (var text in new[] { title }.Concat(aliases ?? Enumerable.Empty<string>()))
+            {
+                var normalized = KnowledgeEngineV2Semantics.Compact(text);
+                if (normalized.Length >= 4)
+                    yield return "q:" + normalized + "|" + string.Join(",", NumericTokens(text));
+            }
+            var key = KnowledgeEngineV2Semantics.Compact(subject);
+            var kind = KnowledgeEngineV2Semantics.NormalizePredicate(predicate);
+            if (key.Length >= 2 && key.Length <= 48 && kind != "general"
+                && !Regex.IsMatch(key, @"^(?:商品|产品|服务|设备|东西|价格|金额|数量|问题|通用|其他|general)$"))
+                yield return "s:" + key + "|" + kind;
+        }
+
+        private static Dictionary<string, HashSet<string>> ScopeUnboundAtoms(
+            Dictionary<string, HashSet<string>> atoms, IEnumerable<string> topics)
+        {
+            var result = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            var keys = topics.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var atom in atoms)
+            {
+                var parts = atom.Key.Split('\u001f');
+                if (parts.Length != 4) continue;
+                if (parts[0].Length != 0 || parts[1].Length != 0) result[atom.Key] = atom.Value;
+                else foreach (var topic in keys)
+                    result["unbound:" + topic + atom.Key] = atom.Value;
+            }
+            return result;
+        }
+
+        private static Dictionary<string, HashSet<string>> IndexableAtomicFacts(KnowledgeV2Record record)
+        {
+            return ScopeUnboundAtoms(PreSendAnswerValidator.ComparableRecordFactAtoms(record, false),
+                AtomicTopics(record.Title, record.Aliases, record.Subject, record.Predicate));
+        }
+
+        private static bool UnboundTopicCompatible(string key, KnowledgeV2Record record, KnowledgeV2Record selected,
+            KnowledgeV2Query query)
+        {
+            if (!key.StartsWith("unbound:s:", StringComparison.Ordinal)) return true;
+            // A broad parser label alone never establishes shared business
+            // identity. Require a close wording witness with identical numbers.
+            var left = selected == null ? new[] { query.Original }
+                : new[] { selected.Title }.Concat(selected.Aliases ?? new List<string>());
+            return left.Any(a => new[] { record.Title }.Concat(record.Aliases ?? new List<string>())
+                .Any(b => SameAnswerNumbers(a, b) && KnowledgeEngineV2Semantics.TextSimilarity(a, b) >= 0.86));
         }
 
         // Check the full applicable atom bucket, not just ranked/visible matches.
@@ -97,7 +150,8 @@ namespace Bot.Knowledge
             var question = (query.Original ?? "") + " " + string.Join(" ", query.ObjectReferences ?? new List<string>());
             Dictionary<string, HashSet<string>> claims;
             if (selected == null || !snapshot.AtomicFactsByRecord.TryGetValue(selected.Id, out claims))
-                claims = PreSendAnswerValidator.ComparableFactAtoms(question, answer, products, true);
+                claims = ScopeUnboundAtoms(PreSendAnswerValidator.ComparableFactAtoms(question, answer, products, false),
+                    AtomicTopics(query.Original, null, query.Subject, query.Predicate));
             var budget = 512;
             foreach (var claim in claims)
             {
@@ -106,8 +160,10 @@ namespace Bot.Knowledge
                 if (!snapshot.AtomicFactOwners.TryGetValue(claim.Key, out ordinals)) continue;
                 foreach (var ordinal in ordinals)
                 {
-                    if (--budget < 0) return true;
                     var record = snapshot.Records[ordinal];
+                    // Duplicate aliases can share an atom bucket. The bounded
+                    // check still fails closed on a genuinely dense conflict set.
+                    if (--budget < 0) return true;
                     Dictionary<string, HashSet<string>> atoms;
                     HashSet<string> values;
                     if (record == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)
@@ -115,7 +171,8 @@ namespace Bot.Knowledge
                         || !atoms.TryGetValue(claim.Key, out values)
                         || values.All(claim.Value.Contains)) continue;
                     string reason;
-                    if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out reason)) continue;
+                    if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out reason)
+                        || !UnboundTopicCompatible(claim.Key, record, selected, query)) continue;
                     if (selected != null && KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(selected, record))
                         continue;
                     if (!string.IsNullOrWhiteSpace(seller)

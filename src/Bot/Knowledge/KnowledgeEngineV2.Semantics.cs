@@ -1706,13 +1706,13 @@ namespace Bot.Knowledge
                     if (!explicitDependency && Regex.IsMatch(property.Groups["key"].Value,
                         @"账号|账户|密码|手机号|身份证|姓名|地址|订单|电话|邮箱|支付|银行卡")) continue;
                     var scope = BuildCompositeObjectScope(owners);
-                    var subject = explicitDependency ? "关系:依赖:" + CanonicalRelationObject(to)
+                    var relationSubject = explicitDependency ? "关系:依赖:" + CanonicalRelationObject(to)
                         : "属性:" + property.Groups["key"].Value.ToLowerInvariant();
                     foreach (var owner in owners)
                         extracted.Add(new KnowledgeV2ConversationFact
                         {
                             ProductId = productId, ObjectId = owner, CompositeObjectScope = scope,
-                            Subject = subject, Predicate = explicitDependency ? "relation" : "property",
+                            Subject = relationSubject, Predicate = explicitDependency ? "relation" : "property",
                             Value = explicitDependency ? depends : true,
                             TextValue = explicitDependency ? CanonicalRelationObject(to) : property.Groups["value"].Value.ToLowerInvariant(),
                             Evidence = clause, ObservedAt = observedAt

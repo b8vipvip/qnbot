@@ -477,6 +477,27 @@ Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格
 $atomRight.ProductIds = [System.Collections.Generic.List[string]]@('87654321')
 $atomSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('atomic-test-shop',$atomRecords))
 Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$atomLeft,''))) $false 'foreign product not a runtime atomic conflict'
+$genericRecords = [Activator]::CreateInstance($listType)
+$genericA = New-CloudRecord '价格10元'
+$genericA.Id = 'generic-a'
+$genericA.Title = '礼品包装多少钱'
+$genericA.Aliases = [System.Collections.Generic.List[string]]@('礼品包装收费多少')
+$genericB = New-CloudRecord '价格20元'
+$genericB.Id = 'generic-b'
+$genericB.Title = '礼品包装收费多少'
+$genericC = New-CloudRecord '价格30元'
+$genericC.Id = 'generic-c'
+$genericC.Title = '加急配送多少钱'
+$genericRecords.Add($genericA)
+$genericRecords.Add($genericB)
+$genericRecords.Add($genericC)
+$genericQuery = $parse.Invoke($null,@('礼品包装收费多少',$null))
+$genericSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('generic-shop',$genericRecords))
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,''))) $true 'unbound verified alias catches contradiction'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$null,''))) $true 'unbound AI claim checks all matching topic records'
+$genericRecords.Remove($genericB) | Out-Null
+$genericSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('generic-shop',$genericRecords))
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,''))) $false 'unrelated unbound service price must not conflict'
 
 
 # Current facts and numeric comparisons: past, third-party and hypothetical

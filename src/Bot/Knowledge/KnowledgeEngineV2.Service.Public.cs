@@ -1137,6 +1137,7 @@ namespace Bot.Knowledge
                         return;
                     }
                     if (left.Id == right.Id
+                        || !UnboundTopicCompatible(entry.Key, right, left, null)
                         || KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(left, right)) continue;
                     var key = "atomic-scope-review:" + string.Join("|", new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal));
                     if (!seen.Add(key)) continue;
@@ -1153,7 +1154,7 @@ namespace Bot.Knowledge
         {
             Dictionary<string, HashSet<string>> atoms;
             if (cachedAtoms != null && cachedAtoms.TryGetValue(record.Id, out atoms)) return atoms;
-            return PreSendAnswerValidator.ComparableRecordFactAtoms(record, true);
+            return IndexableAtomicFacts(record);
         }
 
         private static void AddScopedConflictIndex(Dictionary<Tuple<string, int>, List<int>> index,
