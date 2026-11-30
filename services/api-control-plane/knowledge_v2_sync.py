@@ -19,7 +19,7 @@ _cp = None
 _MAX_RECORDS = 10000
 _MAX_BODY_BYTES = 16 * 1024 * 1024
 # Bounded paged protocol; legacy full-body limits remain unchanged.
-_MAX_PAGED_RECORDS = 50000
+_MAX_PAGED_RECORDS = 100000
 _MAX_PAGED_BYTES = 64 * 1024 * 1024
 _PAGE_RECORDS = 128
 _PAGE_BYTES = 2 * 1024 * 1024
@@ -655,10 +655,17 @@ def _store_paged_delta(conn,client_id,base_revision,base_digest,before,after,tar
     # partial or ambiguous delta; older clients fetch pinned snapshot pages.
     old={row["Id"]:row for row in before}
     new={row["Id"]:row for row in after}
-    changes=[row for rid,row in new.items() if rid not in old or row!=old[rid]]
     conn.execute("DELETE FROM bot_knowledge_v2_delta WHERE client_id=?",(client_id,))
-    if not old.keys()<=new.keys() or len(changes)>4096:
+    if not old.keys()<=new.keys():
         return
+    # Stop as soon as the delta exceeds its cap; do not allocate a second
+    # full-corpus list merely to discover that a snapshot needs full paging.
+    changes=[]
+    for rid,row in new.items():
+        if rid not in old or row!=old[rid]:
+            changes.append(row)
+            if len(changes)>4096:
+                return
     encoded=json.dumps(changes,ensure_ascii=False,separators=(",",":"),sort_keys=True)
     if len(encoded.encode("utf-8"))>4*1024*1024:
         return
@@ -666,14 +673,71 @@ def _store_paged_delta(conn,client_id,base_revision,base_digest,before,after,tar
                  (client_id,base_revision,base_digest,base_revision+1,target_digest,encoded))
 
 def _paged_snapshot(conn, client_id):
+    # Keep the persisted JSON blob and decode only the requested page. Loading
+    # json.loads(records_json) here made every 128-row page materialize the full
+    # corpus again, multiplying peak memory and CPU by the number of pages.
     row=conn.execute("SELECT revision,records_json FROM bot_knowledge_v2_state WHERE client_id=?",
                      (client_id,)).fetchone()
     encoded=row["records_json"] if row else "[]"
+    shape=conn.execute("SELECT json_type(?) AS kind,json_array_length(?) AS count",
+                       (encoded,encoded)).fetchone()
+    if not shape or shape["kind"]!="array" or shape["count"] is None:
+        raise HTTPException(status_code=500,detail="Knowledge V2 云端快照格式无效")
     return (int(row["revision"]) if row else 0,
-            hashlib.sha256(encoded.encode("utf-8")).hexdigest(),json.loads(encoded))
+            hashlib.sha256(encoded.encode("utf-8")).hexdigest(),int(shape["count"]),encoded)
 
-def _paged_manifest(revision,digest,records):
-    return {"revision":revision,"digest":digest,"record_count":len(records),"page_size":_PAGE_RECORDS,
+def _paged_json_array_length(conn, encoded):
+    shape=conn.execute("SELECT json_type(?) AS kind,json_array_length(?) AS count",
+                       (encoded,encoded)).fetchone()
+    if not shape or shape["kind"]!="array" or shape["count"] is None:
+        raise HTTPException(status_code=500,detail="Knowledge V2 增量数据格式无效")
+    return int(shape["count"])
+
+def _paged_json_array_page(conn, encoded, offset):
+    # SQLite JSON1 iterates the stored array without creating a Python list of
+    # every record. Only one bounded page is decoded into Python objects.
+    rows=conn.execute("""SELECT type,value FROM json_each(?)
+        ORDER BY CAST(key AS INTEGER) LIMIT ? OFFSET ?""",
+        (encoded,_PAGE_RECORDS,offset)).fetchall()
+    page=[]
+    size=0
+    for row in rows:
+        if row["type"]!="object":
+            raise HTTPException(status_code=500,detail="Knowledge V2 云端记录格式无效")
+        try:
+            item=json.loads(row["value"])
+        except (ValueError,TypeError):
+            raise HTTPException(status_code=500,detail="Knowledge V2 云端记录JSON无效")
+        if not isinstance(item,dict):
+            raise HTTPException(status_code=500,detail="Knowledge V2 云端记录格式无效")
+        weight=len(row["value"].encode("utf-8"))
+        if page and size+weight>_PAGE_BYTES:
+            break
+        page.append(item)
+        size+=weight
+    return page
+
+def _paged_json_array_all(conn, encoded, expected_count):
+    # Full materialization is reserved for the single atomic commit that must
+    # merge the upload with the current corpus; manifest and page reads never do it.
+    records=[]
+    cursor=conn.execute("SELECT type,value FROM json_each(?) ORDER BY CAST(key AS INTEGER)",(encoded,))
+    for row in cursor:
+        if row["type"]!="object":
+            raise HTTPException(status_code=500,detail="Knowledge V2 云端记录格式无效")
+        try:
+            item=json.loads(row["value"])
+        except (ValueError,TypeError):
+            raise HTTPException(status_code=500,detail="Knowledge V2 云端记录JSON无效")
+        if not isinstance(item,dict):
+            raise HTTPException(status_code=500,detail="Knowledge V2 云端记录格式无效")
+        records.append(item)
+    if len(records)!=expected_count:
+        raise HTTPException(status_code=500,detail="Knowledge V2 云端记录数量与清单不一致")
+    return records
+
+def _paged_manifest(revision,digest,record_count):
+    return {"revision":revision,"digest":digest,"record_count":record_count,"page_size":_PAGE_RECORDS,
             "delta_download":True}
 
 @router.post("/api/runtime/v1/bot-web/knowledge-v2-paged-sync")
@@ -690,8 +754,8 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
     with _cp.db() as conn:
         conn.execute("BEGIN" if operation in {"manifest","page","delta_manifest","delta_page"} else "BEGIN IMMEDIATE")
         shop=_feedback_binding(conn,client_id,x_shop_key.strip())
-        revision,digest,current=_paged_snapshot(conn,client_id)
-        manifest=_paged_manifest(revision,digest,current)
+        revision,digest,record_count,records_json=_paged_snapshot(conn,client_id)
+        manifest=_paged_manifest(revision,digest,record_count)
         if operation=="manifest":
             return manifest
         if operation=="abort":
@@ -701,6 +765,8 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             return dict(manifest,aborted=True,upload_id=payload.upload_id)
         if revision!=payload.revision or digest!=payload.digest:
             raise HTTPException(status_code=409,detail={"code":"revision_conflict","current_revision":revision})
+        page_json=records_json
+        page_count=record_count
         if operation in {"delta_manifest","delta_page"}:
             delta=conn.execute("""SELECT records_json FROM bot_knowledge_v2_delta
                 WHERE client_id=? AND base_revision=? AND base_digest=?
@@ -708,24 +774,18 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
                 (client_id,payload.base_revision,payload.base_digest,revision,digest)).fetchone()
             if not delta:
                 return dict(manifest,available=False)
-            changes=json.loads(delta["records_json"])
-            manifest=dict(manifest,available=True,delta_count=len(changes),
+            page_json=delta["records_json"]
+            page_count=_paged_json_array_length(conn,page_json)
+            manifest=dict(manifest,available=True,delta_count=page_count,
                           base_revision=payload.base_revision,base_digest=payload.base_digest)
             if operation=="delta_manifest":
                 return manifest
-            current=changes
         if operation in {"page","delta_page"}:
-            if not 0<=payload.offset<=len(current):
+            if not 0<=payload.offset<=page_count:
                 raise HTTPException(status_code=400,detail="分页位置无效")
-            # Bound both record count and bytes; a single larger legacy record
-            # may be sent by itself within the original 16MB request limit.
-            page=[]
-            size=0
-            for item in current[payload.offset:payload.offset+_PAGE_RECORDS]:
-                weight=len(json.dumps(item,ensure_ascii=False,separators=(",",":")).encode("utf-8"))
-                if page and size+weight>_PAGE_BYTES: break
-                page.append(item)
-                size+=weight
+            page=_paged_json_array_page(conn,page_json,payload.offset)
+            if payload.offset<page_count and not page:
+                raise HTTPException(status_code=500,detail="Knowledge V2 分页快照提前结束")
             return dict(manifest,offset=payload.offset,next_offset=payload.offset+len(page),records=page)
         now=time.time()
         key=(client_id,shop,payload.upload_id)
@@ -784,6 +844,7 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             WHERE client_id=? AND shop_key=? AND upload_id=? ORDER BY batch_index""",key).fetchall()
         if len(pages)!=stage["batch_count"] or any(row["batch_index"]!=i for i,row in enumerate(pages)):
             raise HTTPException(status_code=409,detail="分批上传尚未完整")
+        current=_paged_json_array_all(conn,records_json,record_count)
         merged={x["Id"]:x for x in current}
         seen=set()
         for page in pages:

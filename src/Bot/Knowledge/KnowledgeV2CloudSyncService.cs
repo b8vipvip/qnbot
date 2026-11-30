@@ -615,7 +615,7 @@ namespace Bot.Knowledge
             var revision = (int?)manifest["revision"];
             var count = (int?)manifest["record_count"];
             var digest = (string)manifest["digest"];
-            if (!revision.HasValue || revision < 0 || !count.HasValue || count < 0 || count > 50000
+            if (!revision.HasValue || revision < 0 || !count.HasValue || count < 0 || count > 100000
                 || !ValidTransportDigest(digest))
                 throw new InvalidOperationException("Knowledge V2 分批同步清单无效");
             if (revision != state.Revision)

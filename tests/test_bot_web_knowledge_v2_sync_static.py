@@ -167,11 +167,11 @@ def _load_v2_cas_module(tmp_path):
     module._cp = _V2CasFakeControlPlane(tmp_path / "knowledge-v2.db")
     module.bot_web_console = core
     with module._cp.db() as conn:
-        conn.execute("CREATE TABLE client_tokens (id INTEGER PRIMARY KEY)")
-        conn.execute("INSERT INTO client_tokens(id) VALUES(1)")
+        conn.execute("CREATE TABLE IF NOT EXISTS client_tokens (id INTEGER PRIMARY KEY)")
+        conn.execute("INSERT OR IGNORE INTO client_tokens(id) VALUES(1)")
         conn.execute(
             """
-            CREATE TABLE bot_commands(
+            CREATE TABLE IF NOT EXISTS bot_commands(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 client_id INTEGER NOT NULL,
                 command_type TEXT NOT NULL,
@@ -854,7 +854,7 @@ def test_revision_convergence_requires_two_registered_persisted_matching_receipt
 
 
 @pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
-def test_paged_v2_upload_atomic_cas_tombstones_and_over_10000(tmp_path):
+def test_paged_v2_upload_atomic_cas_tombstones_over_50000_and_survives_restart(tmp_path):
     from fastapi import HTTPException
     module=_load_v2_cas_module(tmp_path)
     with module._cp.db() as conn:
@@ -865,7 +865,7 @@ def test_paged_v2_upload_atomic_cas_tombstones_and_over_10000(tmp_path):
         return module.runtime_paged_sync(model(operation=operation,**kwargs),None,"shop-a")
     first=send("manifest")
     base=dict(revision=first["revision"],digest=first["digest"],upload_id="a"*32)
-    rows=[dict(_v2_cas_record("answer"),Id=f"r-{i}") for i in range(10001)]
+    rows=[dict(_v2_cas_record("answer"),Id=f"r-{i}") for i in range(50001)]
     pages=[rows[i:i+128] for i in range(0,len(rows),128)]
     send("begin",**base,batch_count=len(pages),delta_count=len(rows),record_count=len(rows))
     send("append",**base,batch_index=0,records=pages[0])
@@ -873,14 +873,23 @@ def test_paged_v2_upload_atomic_cas_tombstones_and_over_10000(tmp_path):
     with pytest.raises(HTTPException):
         send("commit",**base)
     assert module._state(1)["revision"]==0
-    for i,page in enumerate(pages[1:],1):
+    restart_after=len(pages)//2
+    for i,page in enumerate(pages[1:restart_after],1):
+        send("append",**base,batch_index=i,records=page)
+
+    # A new application/module instance sees the durable staging rows and can
+    # finish the exact same upload without replaying or publishing partial data.
+    module=_load_v2_cas_module(tmp_path)
+    model=module.KnowledgeV2PagedSyncInput
+    for i,page in enumerate(pages[restart_after:],restart_after):
         send("append",**base,batch_index=i,records=page)
     result=send("commit",**base)
-    assert result["committed"] and result["revision"]==1 and result["record_count"]==10001
+    assert result["committed"] and result["revision"]==1 and result["record_count"]==50001
     actual=[]
     offset=0
     while offset<result["record_count"]:
         page=send("page",revision=result["revision"],digest=result["digest"],offset=offset)
+        assert len(page["records"])<=128 and page["next_offset"]>offset
         actual.extend(page["records"])
         offset=page["next_offset"]
     assert len(actual)==len(rows) and {x["Id"] for x in actual}=={x["Id"] for x in rows}
@@ -889,7 +898,7 @@ def test_paged_v2_upload_atomic_cas_tombstones_and_over_10000(tmp_path):
     deleted=dict(rows[0],Enabled=False,Status="deleted")
     send("append",**base2,batch_index=0,records=[deleted])
     second=send("commit",**base2)
-    assert len(module._state(1)["records"])==10001
+    assert len(module._state(1)["records"])==50001
     with pytest.raises(HTTPException):
         send("page",revision=result["revision"],digest=result["digest"],offset=0)
     base3=dict(revision=second["revision"],digest=second["digest"],upload_id="c"*32)
@@ -905,6 +914,19 @@ def test_paged_v2_upload_atomic_cas_tombstones_and_over_10000(tmp_path):
     with pytest.raises(HTTPException):
         send("commit",**base4)
     assert module._state(1)["revision"]==2
+
+
+def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
+    server=read(SERVER)
+    snapshot=server[server.index("def _paged_snapshot("):server.index("def _paged_json_array_length(")]
+    page=server[server.index("def _paged_json_array_page("):server.index("def _paged_json_array_all(")]
+    assert "json_array_length" in snapshot
+    assert "json.loads(encoded)" not in snapshot
+    assert "json_each(?)" in page
+    assert "json.loads(row[\"value\"])" in page
+    assert "_MAX_PAGED_RECORDS = 100000" in server
+    client=read(WINDOWS)
+    assert "count > 100000" in client
 
 
 @pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
