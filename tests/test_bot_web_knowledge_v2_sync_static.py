@@ -538,6 +538,26 @@ def test_web_delete_preserves_tombstone_and_rejects_resurrection(tmp_path):
     assert "/api/bot-web/knowledge-v2/feedback" in js
 
 @pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_web_v2_nullable_status_and_normalized_tombstones(tmp_path):
+    from fastapi import HTTPException
+    m = _load_v2_cas_module(tmp_path)
+    record = dict(_v2_cas_record("answer"), Status=None)
+    m._save(1, [record], "windows", expected_revision=0)
+    saved = m.web_put(m.KnowledgeV2WebInput(records=[dict(record, Answer="edited")], expected_revision=1), {"id": 1})
+    assert saved["revision"] == 2 and saved["records"][0]["Answer"] == "edited"
+    tombstone = dict(record, Status=" Deleted ", Enabled=False)
+    m._save(1, [tombstone], "windows", expected_revision=2)
+    for incoming in (record, dict(record, Enabled=False), dict(record, Status="active")):
+        with pytest.raises(HTTPException) as exc:
+            m.web_put(m.KnowledgeV2WebInput(records=[incoming], expected_revision=3), {"id": 1})
+        assert exc.value.status_code == 409
+    assert m._state(1)["records"] == [tombstone]
+    result = m.web_put(m.KnowledgeV2WebInput(records=[], expected_revision=3), {"id": 1})
+    assert result["revision"] == 3 and result["records"] == [tombstone]
+    restored = m._merge_web_package([tombstone], [record], "replace")
+    assert restored == [tombstone]
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
 def test_v2_web_packages_and_backups_are_cas_guarded_and_do_not_restore_deleted_ids(tmp_path):
     from fastapi import HTTPException
     m=_load_v2_cas_module(tmp_path)

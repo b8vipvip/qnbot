@@ -486,8 +486,8 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
             by_id={x["Id"]:x for x in records}
             for old in current["records"]:
                 incoming=by_id.get(old["Id"])
-                if old.get("Status","").lower()=="deleted" and old.get("Enabled") is False:
-                    if incoming is not None and (incoming.get("Status","").lower()!="deleted" or incoming.get("Enabled") is not False):
+                if _deleted(old):
+                    if incoming is not None and not _deleted(incoming):
                         raise HTTPException(status_code=409,detail="已删除的知识ID不能复活")
                     by_id[old["Id"]]=old
                 elif incoming is None:
@@ -533,7 +533,7 @@ def _package_records(package):
     return rows
 
 def _deleted(row):
-    return row.get("Enabled") is False and str(row.get("Status") or "").lower()=="deleted"
+    return row.get("Enabled") is False and str(row.get("Status") or "").strip().lower()=="deleted"
 
 def _merge_web_package(current, incoming, mode):
     old={r["Id"]:r for r in current}
