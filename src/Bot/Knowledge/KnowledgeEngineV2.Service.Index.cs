@@ -50,11 +50,13 @@ namespace Bot.Knowledge
                 Intent = NewIndex(),
                 Predicate = NewIndex(),
                 Entity = NewIndex(),
-                Ngram = NewIndex()
+                Ngram = NewIndex(),
+                AtomicFactsByRecord = new Dictionary<string, Dictionary<string, HashSet<string>>>(StringComparer.Ordinal)
             };
             for (var i = 0; i < snapshot.Records.Count; i++)
             {
                 var record = snapshot.Records[i];
+                IndexAtomicFacts(snapshot, record);
                 Add(snapshot.Intent, record.Intent, i);
                 Add(snapshot.Predicate, record.Predicate, i);
                 foreach (var entity in RecordEntities(record))
@@ -67,6 +69,14 @@ namespace Bot.Knowledge
                 }
             }
             return snapshot;
+        }
+
+        private static void IndexAtomicFacts(Snapshot snapshot, KnowledgeV2Record record)
+        {
+            if (snapshot == null || record == null || string.IsNullOrWhiteSpace(record.Id)
+                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)) return;
+            snapshot.AtomicFactsByRecord[record.Id] = PreSendAnswerValidator.ComparableFactAtoms(
+                record.Title, record.Answer, record.ProductIds, true);
         }
 
         private static IEnumerable<string> RecordEntities(KnowledgeV2Record record)

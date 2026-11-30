@@ -1326,14 +1326,21 @@ $atomRecord.Answer = '价格20元，退款5元'
 $atomRows = $buildAtomRows.Invoke($null,@($atomRecord,'revision-2','operator-edit'))
 Assert-Equal ($atomRows[0].ParentVersion -eq $priorVersion) $false 'changed parent creates a new atom version'
 $buildAtomCorrection = $repoType.GetMethod('TryBuildAtomicFactCorrection',$flags)
+# High-risk refund bundles are intentionally not eligible for isolated edits.
+$highRiskAtom = @($atomRows | Where-Object { $_.EvidenceClause -eq '价格20元' })[0]
+$highRiskArgs = [object[]]@($atomRecord,$highRiskAtom.Id,'30元','')
+Assert-Equal ($buildAtomCorrection.Invoke($null,$highRiskArgs)) $false 'high risk parent requires full review'
+$atomRecord.Title = '商品ID:12345678 价格和有效期'
+$atomRecord.Answer = '价格20元，有效期30天'
+$atomRows = $buildAtomRows.Invoke($null,@($atomRecord,'revision-2','operator-edit'))
 $priceAtom = @($atomRows | Where-Object { $_.EvidenceClause -eq '价格20元' })[0]
 $editAtomArgs = [object[]]@($atomRecord,$priceAtom.Id,'30元','')
-Assert-Equal ($buildAtomCorrection.Invoke($null,$editAtomArgs)) $true 'typed price correction preserves independent refund atom'
-Assert-Equal $editAtomArgs[3] '价格30元，退款5元' 'only targeted price token changes'
+Assert-Equal ($buildAtomCorrection.Invoke($null,$editAtomArgs)) $true 'typed price correction preserves independent validity atom'
+Assert-Equal $editAtomArgs[3] '价格30元，有效期30天' 'only targeted price token changes'
 $wrongUnitArgs = [object[]]@($atomRecord,$priceAtom.Id,'30天','')
 Assert-Equal ($buildAtomCorrection.Invoke($null,$wrongUnitArgs)) $false 'fact revision cannot change units'
 $staleAtom = $priceAtom.Id
-$atomRecord.Answer = '价格25元，退款5元'
+$atomRecord.Answer = '价格25元，有效期30天'
 $staleAtomArgs = [object[]]@($atomRecord,$staleAtom,'30元','')
 Assert-Equal ($buildAtomCorrection.Invoke($null,$staleAtomArgs)) $false 'stale atom id cannot edit newer parent'
 $atomRecord.Enabled = $false

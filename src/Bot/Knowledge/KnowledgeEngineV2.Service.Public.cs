@@ -23,6 +23,9 @@ namespace Bot.Knowledge
             public Dictionary<string, HashSet<int>> Predicate;
             public Dictionary<string, HashSet<int>> Entity;
             public Dictionary<string, HashSet<int>> Ngram;
+            // Immutable per-record derived atoms. Single-record updates replace
+            // only that entry; older snapshot readers retain their own map.
+            public Dictionary<string, Dictionary<string, HashSet<string>>> AtomicFactsByRecord;
         }
 
         private sealed class RuntimeSettings
@@ -947,10 +950,17 @@ namespace Bot.Knowledge
 
         public static List<KnowledgeV2Conflict> GetConflicts(string seller)
         {
-            return GetConflictsForRecords(KnowledgeEngineV2Repository.LoadAll(seller));
+            var snapshot = GetSnapshot(seller);
+            return GetConflictsForRecordsWithAtoms(snapshot.Records, snapshot.AtomicFactsByRecord);
         }
 
         internal static List<KnowledgeV2Conflict> GetConflictsForRecords(IEnumerable<KnowledgeV2Record> records)
+        {
+            return GetConflictsForRecordsWithAtoms(records, null);
+        }
+
+        private static List<KnowledgeV2Conflict> GetConflictsForRecordsWithAtoms(IEnumerable<KnowledgeV2Record> records,
+            Dictionary<string, Dictionary<string, HashSet<string>>> cachedAtoms)
         {
             var approved = records.Where(KnowledgeV2AuthorityPolicy.IsProductionApproved).ToList();
             var conflicts = new List<KnowledgeV2Conflict>();
@@ -973,7 +983,7 @@ namespace Bot.Knowledge
                 }
             }
             var scopedBudget = 100000;
-            AddAtomicScopeConflictReviews(approved, conflicts, ref scopedBudget);
+            AddAtomicScopeConflictReviews(approved, conflicts, ref scopedBudget, cachedAtoms);
             if (scopedBudget <= 0 || conflicts.Any(c => c.FactKey.StartsWith("scope-budget-review:atomic-", StringComparison.Ordinal)))
                 return conflicts;
 
@@ -1065,11 +1075,12 @@ namespace Bot.Knowledge
         // applicability signatures. Conflicts here are advisory scope reviews,
         // never permission to disable an entire record with unrelated facts.
         private static void AddAtomicScopeConflictReviews(List<KnowledgeV2Record> records,
-            List<KnowledgeV2Conflict> conflicts, ref int budget)
+            List<KnowledgeV2Conflict> conflicts, ref int budget,
+            Dictionary<string, Dictionary<string, HashSet<string>>> cachedAtoms)
         {
             var index = new Dictionary<string, Dictionary<string, List<KnowledgeV2Record>>>(StringComparer.OrdinalIgnoreCase);
             foreach (var record in records.OrderBy(x => x.Id, StringComparer.Ordinal))
-            foreach (var atom in PreSendAnswerValidator.ComparableFactAtoms(record.Title, record.Answer, record.ProductIds, true))
+            foreach (var atom in GetAtomicReviewFacts(record, cachedAtoms))
             foreach (var value in atom.Value)
             {
                 if (budget-- <= 0)
@@ -1122,6 +1133,14 @@ namespace Bot.Knowledge
                     }
                 }
             }
+        }
+
+        private static Dictionary<string, HashSet<string>> GetAtomicReviewFacts(KnowledgeV2Record record,
+            Dictionary<string, Dictionary<string, HashSet<string>>> cachedAtoms)
+        {
+            Dictionary<string, HashSet<string>> atoms;
+            if (cachedAtoms != null && cachedAtoms.TryGetValue(record.Id, out atoms)) return atoms;
+            return PreSendAnswerValidator.ComparableFactAtoms(record.Title, record.Answer, record.ProductIds, true);
         }
 
         private static void AddScopedConflictIndex(Dictionary<Tuple<string, int>, List<int>> index,

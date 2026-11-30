@@ -181,6 +181,24 @@ namespace Bot.Knowledge
                 a.Id == b.Id && a.KnowledgeId == b.KnowledgeId && a.ParentVersion == b.ParentVersion
                 && a.FactKey == b.FactKey && a.FactValue == b.FactValue && a.EvidenceClause == b.EvidenceClause
                 && a.SourceId == b.SourceId).All(x => x)) return stored;
+            // On a missing projection, recover provenance only from a committed
+            // revision whose current snapshot exactly matches this parent version.
+            if (string.IsNullOrWhiteSpace(revisionId))
+            {
+                var revisions = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow), "where KnowledgeId = ?", record.Id)
+                    .OfType<KnowledgeV2ManualEditRevisionRow>().OrderByDescending(x => x.CreatedAtTicks);
+                foreach (var revision in revisions)
+                {
+                    KnowledgeV2Record snapshot;
+                    try { snapshot = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson ?? ""); }
+                    catch (JsonException) { continue; }
+                    if (snapshot == null || AtomicFactVersion(snapshot) != version) continue;
+                    revisionId = revision.Id;
+                    evidenceReference = revision.MessageRecordId;
+                    expected = BuildAtomicFactRows(record, revisionId, evidenceReference);
+                    break;
+                }
+            }
             // Preserve known provenance on recovery; never attach a new message ID
             // to content that the message did not actually prove.
             foreach (var row in expected)
