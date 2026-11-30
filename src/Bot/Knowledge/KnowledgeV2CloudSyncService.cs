@@ -564,8 +564,8 @@ namespace Bot.Knowledge
         private static async Task<JObject> ReadPagedDelta(ShopContext shop,string url,string token,HttpClient http,
             State state,List<KnowledgeV2Record> local,int revision,string digest,int count)
         {
-            Func<string,int,JObject> envelope = (op,offset) => new JObject {
-                ["operation"]=op, ["revision"]=revision, ["digest"]=digest, ["offset"]=offset,
+            Func<string,int,JObject> envelope = (op,pageOffset) => new JObject {
+                ["operation"]=op, ["revision"]=revision, ["digest"]=digest, ["offset"]=pageOffset,
                 ["base_revision"]=state.Revision, ["base_digest"]=state.TransportDigest
             };
             var manifest=await SendPagedSync(shop,url,token,http,envelope("delta_manifest",0)).ConfigureAwait(false);
