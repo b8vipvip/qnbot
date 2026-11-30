@@ -3,7 +3,7 @@
     [string]$DbPath = '',
     [ValidateSet('parent','before','after')][string]$Mode = 'parent',
     [ValidateRange(10,14400)][int]$SoakSeconds = 60,
-    [ValidateRange(5001,20000)][int]$CorpusSize = 10001
+    [ValidateRange(5001,100000)][int]$CorpusSize = 10001
 )
 $ErrorActionPreference = 'Stop'
 $BotAssembly = (Resolve-Path -LiteralPath $BotAssembly).Path
@@ -201,6 +201,12 @@ try {
     Assert-True ($oldBucket.Count -eq $CorpusSize) 'Eviction preserves in-flight snapshot readers'
     $trimCache.Invoke($null,[object[]]@($null,[long]($nowTicks+2000000),[long]::MaxValue,[int]24,[long]1000000)) | Out-Null
     Assert-True ($cache.Count -eq 0) 'Idle snapshot is reclaimable without new writes'
+    $metricsMethod = $service.GetMethod('GetSnapshotCacheMetrics',$flags)
+    $metrics = $metricsMethod.Invoke($null,@())
+    Assert-True ($metrics.SnapshotCount -ge 0) 'Cache metrics report snapshot count'
+    Assert-True ($metrics.EstimatedSnapshotBytes -ge 0) 'Cache metrics report estimated index memory'
+    Assert-True ($metrics.ProcessPrivateBytes -gt 0) 'Cache metrics sample actual process private bytes'
+    Assert-True ($metrics.ProcessWorkingSetBytes -gt 0) 'Cache metrics sample actual process working set'
 
 
     # Cache eviction releases shop-scoped working memory together with

@@ -498,10 +498,18 @@ namespace Bot.Knowledge
             return value != null && Regex.IsMatch(value, @"^[0-9a-f]{64}$");
         }
 
+        // Per-record baseline values use the first 128 bits of SHA-256. This
+        // remains collision-resistant for the bounded 100k-record corpus while
+        // reducing persisted and resident hash payloads by half.
+        private static bool ValidTransportRecordFingerprint(string value)
+        {
+            return value != null && Regex.IsMatch(value, @"^[0-9a-f]{32}$");
+        }
+
         private static Dictionary<string,string> TransportRecordBaseline(IEnumerable<KnowledgeV2Record> records)
         {
             return (records ?? Enumerable.Empty<KnowledgeV2Record>()).ToDictionary(x => x.Id,
-                x => Fingerprint(new[] { x }), StringComparer.Ordinal);
+                x => Fingerprint(new[] { x }).Substring(0,32), StringComparer.Ordinal);
         }
 
         private static async Task<JObject> SendPagedSync(ShopContext shop, string url, string token,
@@ -819,7 +827,7 @@ namespace Bot.Knowledge
                             {
                                 var candidate = stored["transport_records"].ToObject<Dictionary<string,string>>();
                                 if (candidate != null && new HashSet<string>(candidate.Keys,StringComparer.Ordinal).SetEquals(baseline.Keys)
-                                    && candidate.Values.All(ValidTransportDigest))
+                                    && candidate.Values.All(ValidTransportRecordFingerprint))
                                 {
                                     transportDigest = (string)stored["transport_digest"];
                                     transportBaseline = candidate;

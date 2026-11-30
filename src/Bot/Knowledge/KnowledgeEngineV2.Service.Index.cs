@@ -48,6 +48,47 @@ namespace Bot.Knowledge
         private const int SnapshotCacheMaxShops = 24;
         private static readonly object SnapshotCacheGate = new object();
         private static Timer SnapshotCacheTimer;
+        private static long LastSnapshotCacheMetricsUtcTicks;
+
+        internal sealed class SnapshotCacheMetrics
+        {
+            public int SnapshotCount;
+            public int WorkingMemoryShopCount;
+            public long EstimatedSnapshotBytes;
+            public long ProcessPrivateBytes;
+            public long ProcessWorkingSetBytes;
+        }
+
+        internal static SnapshotCacheMetrics GetSnapshotCacheMetrics()
+        {
+            var entries = Snapshots.ToArray();
+            using (var process = Process.GetCurrentProcess())
+            {
+                process.Refresh();
+                return new SnapshotCacheMetrics
+                {
+                    SnapshotCount = entries.Length,
+                    WorkingMemoryShopCount = Working.Count,
+                    EstimatedSnapshotBytes = entries.Sum(x => Math.Max(0L, x.Value.EstimatedCacheBytes)),
+                    ProcessPrivateBytes = process.PrivateMemorySize64,
+                    ProcessWorkingSetBytes = process.WorkingSet64
+                };
+            }
+        }
+
+        private static void LogSnapshotCacheMetrics()
+        {
+            var now = DateTime.UtcNow.Ticks;
+            var prior = Interlocked.Read(ref LastSnapshotCacheMetricsUtcTicks);
+            if (now - prior < TimeSpan.FromMinutes(10).Ticks
+                || Interlocked.CompareExchange(ref LastSnapshotCacheMetricsUtcTicks, now, prior) != prior) return;
+            var metrics = GetSnapshotCacheMetrics();
+            BotLib.Log.Info("Knowledge V2缓存实测：shops=" + metrics.SnapshotCount
+                + ", workingMemoryShops=" + metrics.WorkingMemoryShopCount
+                + ", estimatedIndexBytes=" + metrics.EstimatedSnapshotBytes
+                + ", processPrivateBytes=" + metrics.ProcessPrivateBytes
+                + ", processWorkingSetBytes=" + metrics.ProcessWorkingSetBytes);
+        }
 
         private static long EstimateRecordCacheBytes(KnowledgeV2Record row)
         {
@@ -85,6 +126,7 @@ namespace Bot.Knowledge
                             lock (SnapshotCacheGate)
                                 TrimSnapshotCacheCore(null, DateTime.UtcNow.Ticks, SnapshotCacheBudgetBytes,
                                     SnapshotCacheMaxShops, TimeSpan.FromMinutes(30).Ticks);
+                            LogSnapshotCacheMetrics();
                         }
                         catch (Exception ex)
                         {

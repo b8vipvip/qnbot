@@ -470,3 +470,21 @@ def test_concurrent_conflicting_edits_do_not_publish_arbitrary_cloud_winner():
     assert 'cloud.Enabled = false' in gate
     assert 'cloud.Status = "candidate"' in gate
     assert 'cloud.Type = "learning_candidate"' in gate
+
+
+def test_paged_transport_baseline_uses_compact_128_bit_record_hashes():
+    service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    assert "ValidTransportRecordFingerprint" in service
+    assert 'Fingerprint(new[] { x }).Substring(0,32)' in service
+    assert "candidate.Values.All(ValidTransportRecordFingerprint)" in service
+    assert "ValidTransportDigest((string)stored[\"transport_digest\"])" in service
+
+
+def test_multi_shop_cache_reports_real_process_memory_alongside_estimates():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    assert "GetSnapshotCacheMetrics()" in index
+    assert "process.PrivateMemorySize64" in index
+    assert "process.WorkingSet64" in index
+    assert "EstimatedSnapshotBytes" in index
+    assert "LogSnapshotCacheMetrics()" in index
+    assert "TimeSpan.FromMinutes(10)" in index
