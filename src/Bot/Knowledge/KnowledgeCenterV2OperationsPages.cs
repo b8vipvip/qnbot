@@ -152,7 +152,7 @@ namespace Bot.Knowledge
             try
             {
                 var preview = await Task.Run(() => InConflictShop(() =>
-                    KnowledgeEngineV2Service.BuildAtomicConflictPreview(KnowledgeEngineV2Repository.LoadAll(_seller), conflict.FactKey)));
+                    KnowledgeEngineV2Repository.GetAtomicConflictPreview(_seller, conflict.FactKey)));
                 var window = new Window { Owner = _owner, Title = "原子事实冲突详情", Width = 1000, Height = 560,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner };
                 var root = new DockPanel { Margin = new Thickness(12) };

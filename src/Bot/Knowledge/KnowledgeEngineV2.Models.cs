@@ -67,6 +67,7 @@ namespace Bot.Knowledge
     {
         [PrimaryKey]
         public string Id { get; set; }
+        [Indexed]
         public string KnowledgeId { get; set; }
         public string MessageRecordId { get; set; }
         public string Action { get; set; }

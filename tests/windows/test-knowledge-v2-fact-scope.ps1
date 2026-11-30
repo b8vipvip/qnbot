@@ -513,6 +513,33 @@ $otherProduct = $parse.Invoke($null,@('商品ID:87654321 礼品包装收费多�
 Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$otherProduct,'价格10元',$genericA,''))) $false 'unrelated product is isolated'
 $crossReviews = $govern.Invoke($null,@(,$genericRecords))
 Assert-Equal (@($crossReviews | Where-Object { $_.FactKey -like 'atomic-scope-review:*' }).Count -gt 0) $true 'cross-scope price contradiction requires review'
+$buildConflictPreview = $service.GetMethod('BuildAtomicConflictPreview',$flags)
+$crossGroup = @($crossReviews | Where-Object { $_.AtomicIndexKey -like 'cross-g:*' })[0]
+$crossPreviewArgs = [object[]]::new(2)
+$crossPreviewArgs[0]=$genericRecords
+$crossPreviewArgs[1]=$crossGroup.FactKey
+$crossPreview = $buildConflictPreview.Invoke($null,$crossPreviewArgs)
+Assert-Equal $crossPreview.CanBatch $false 'different applicability cannot batch rewrite'
+Assert-Equal $crossPreview.Items.Count 2 'cross scope preview retains both exact atoms'
+$batchRecords = [Activator]::CreateInstance($listType)
+$batchA = New-CloudRecord '价格10元，有效期30天'
+$batchA.Id = 'batch-a'
+$batchA.Title = '礼品包装收费多少'
+$batchA.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$batchB = New-CloudRecord '价格20元，有效期30天'
+$batchB.Id = 'batch-b'
+$batchB.Title = '礼品包装多少钱'
+$batchB.ProductIds = $batchA.ProductIds
+$batchRecords.Add($batchA)
+$batchRecords.Add($batchB)
+$batchReview = $govern.Invoke($null,@(,$batchRecords))
+$batchGroup = @($batchReview | Where-Object { $_.AtomicIndexKey -like '*numeric:price:*' })[0]
+$batchPreviewArgs = [object[]]::new(2)
+$batchPreviewArgs[0]=$batchRecords
+$batchPreviewArgs[1]=$batchGroup.FactKey
+$batchPreview = $buildConflictPreview.Invoke($null,$batchPreviewArgs)
+Assert-Equal $batchPreview.CanBatch $true 'equal-scope independent prices can batch correct'
+Assert-Equal $batchPreview.Items.Count 2 'batch preview includes both exact targets'
 
 
 # Current facts and numeric comparisons: past, third-party and hypothetical

@@ -247,6 +247,14 @@ namespace Bot.Knowledge
                     Log.ErrorWithMaxCount("Knowledge V2修订历史同步失败：" + Safe(ex.Message, 180), 10);
                 }
 
+                // Maintenance is bounded and independent of corpus authority.
+                // A failure must not prevent the active snapshot from syncing.
+                try { KnowledgeEngineV2Repository.CompactHistoricalAtomicProjections(shop.DisplayName); }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("Knowledge V2历史原子投影清理失败：" + ex.GetType().Name, 10);
+                }
+
                 var local=KnowledgeEngineV2Repository.LoadAll(shop.DisplayName);
                 var localFingerprint=Fingerprint(local);
                 // Upgrade an older aggregate-only checkpoint only when the local

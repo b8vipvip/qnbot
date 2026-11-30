@@ -25,6 +25,7 @@ namespace Bot.Knowledge
             public string Path;
             public long CorpusVersion;
             public string LastMutationId;
+            public DateTime LastAtomicCompactionUtc;
         }
 
         private static readonly IShopScopedPathProvider Paths = new ShopScopedPathProvider();
@@ -288,6 +289,29 @@ namespace Bot.Knowledge
             return true;
         }
 
+        internal static KnowledgeV2AtomicConflictPreview GetAtomicConflictPreview(string seller, string conflictKey)
+        {
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var records = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                var preview = KnowledgeEngineV2Service.BuildAtomicConflictPreview(records, conflictKey);
+                foreach (var group in preview.Items.GroupBy(x => x.KnowledgeId))
+                {
+                    var parent = records.Single(x => x.Id == group.Key);
+                    var actual = EnsureAtomicProjection(state, parent, null, null);
+                    foreach (var item in group)
+                    {
+                        var atom = actual.SingleOrDefault(x => x.Id == item.AtomId && x.ParentVersion == item.ParentVersion);
+                        if (atom != null)
+                            item.EvidenceReference = string.IsNullOrWhiteSpace(atom.EvidenceReference) ? atom.SourceId : atom.EvidenceReference;
+                    }
+                }
+                return preview;
+            }
+        }
+
         internal static bool TryResolveAtomicConflictBatch(string seller, string conflictKey, string fingerprint,
             string winnerAtomId, string operatorReference, out string result, string operationReceipt = null)
         {
@@ -352,8 +376,8 @@ namespace Bot.Knowledge
             {
                 var result = new List<KnowledgeV2AtomicFactRow>();
                 foreach (var revision in state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
-                    "where KnowledgeId = ?", knowledgeId).OfType<KnowledgeV2ManualEditRevisionRow>()
-                    .OrderByDescending(x => x.CreatedAtTicks).ThenByDescending(x => x.Id).Take(100))
+                    "where KnowledgeId = ? order by CreatedAtTicks desc, Id desc limit 100", knowledgeId)
+                    .OfType<KnowledgeV2ManualEditRevisionRow>())
                 {
                     KnowledgeV2Record record;
                     try { record = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson ?? ""); }
@@ -2652,11 +2676,82 @@ namespace Bot.Knowledge
         private static void AppendMissingAtomicProjections(RepositoryState state,
             IEnumerable<KnowledgeV2Record> records, List<object> writes)
         {
-            var existing = new HashSet<string>(state.Db.ReadRecords<KnowledgeV2AtomicFactRow>(null)
-                .Select(x => x.Id), StringComparer.Ordinal);
-            foreach (var record in records.Where(KnowledgeV2AuthorityPolicy.IsProductionApproved))
-            foreach (var atom in BuildAtomicFactRows(record, null, null))
-                if (existing.Add(atom.Id)) writes.Add(atom);
+            // Query only the current version IDs in bounded batches. Old
+            // history volume must not increase the memory of a cloud replay.
+            var current = records.Where(KnowledgeV2AuthorityPolicy.IsProductionApproved).ToList();
+            for (var offset = 0; offset < current.Count; offset += 128)
+            {
+                var page = current.Skip(offset).Take(128).ToList();
+                var versions = page.Select(AtomicFactVersion).Distinct(StringComparer.Ordinal).ToList();
+                if (versions.Count == 0) continue;
+                var existing = new HashSet<string>(state.Db.Select(typeof(KnowledgeV2AtomicFactRow),
+                    "where ParentVersion in (" + string.Join(",", versions.Select(x => "?")) + ")",
+                    versions.Cast<object>().ToArray()).OfType<KnowledgeV2AtomicFactRow>().Select(x => x.Id),
+                    StringComparer.Ordinal);
+                foreach (var record in page)
+                foreach (var atom in BuildAtomicFactRows(record, null, null))
+                    if (existing.Add(atom.Id)) writes.Add(atom);
+            }
+        }
+
+        // Only a byte-equivalent, reproducible projection may be discarded.
+        // The immutable revision and parent are never deleted by maintenance.
+        internal static bool CanCompactAtomicVersion(KnowledgeV2Record historical, KnowledgeV2Record current,
+            KnowledgeV2ManualEditRevisionRow revision, List<KnowledgeV2AtomicFactRow> stored)
+        {
+            if (historical == null || revision == null || historical.Id != revision.KnowledgeId
+                || stored == null || stored.Count == 0
+                || (current != null && AtomicFactVersion(current) == AtomicFactVersion(historical)))
+                return false;
+            var expected = BuildAtomicFactRows(historical, revision.Id, revision.MessageRecordId);
+            var ordered = stored.OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
+            return ordered.Count == expected.Count && ordered.Zip(expected, (a,b) =>
+                a.Id == b.Id && a.KnowledgeId == b.KnowledgeId && a.ParentVersion == b.ParentVersion
+                && a.FactKey == b.FactKey && a.FactValue == b.FactValue && a.EvidenceClause == b.EvidenceClause
+                && a.SourceId == b.SourceId && a.RevisionId == b.RevisionId && a.EvidenceReference == b.EvidenceReference
+                && !string.IsNullOrWhiteSpace(a.RevisionId) && !string.IsNullOrWhiteSpace(a.EvidenceReference)).All(x => x);
+        }
+
+        internal static int CompactHistoricalAtomicProjections(string seller)
+        {
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            const string cursorKey = "atomic_projection_compaction_cursor";
+            lock (state.Sync)
+            {
+                var now = DateTime.UtcNow;
+                if (now - state.LastAtomicCompactionUtc < TimeSpan.FromMinutes(5)) return 0;
+                state.LastAtomicCompactionUtc = now;
+                var marker = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == cursorKey);
+                var cursor = marker == null ? "" : marker.Value ?? "";
+                var revisions = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                    "where Id > ? order by Id limit 32", cursor).OfType<KnowledgeV2ManualEditRevisionRow>().ToList();
+                var versions = new HashSet<string>(StringComparer.Ordinal);
+                var removed = 0;
+                foreach (var revision in revisions)
+                {
+                    KnowledgeV2Record historical;
+                    try { historical = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson ?? ""); }
+                    catch (JsonException) { continue; }
+                    if (historical == null || historical.Id != revision.KnowledgeId) continue;
+                    var current = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == historical.Id));
+                    var version = AtomicFactVersion(historical);
+                    var stored = state.Db.Select(typeof(KnowledgeV2AtomicFactRow), "where ParentVersion = ?", version)
+                        .OfType<KnowledgeV2AtomicFactRow>().ToList();
+                    if (CanCompactAtomicVersion(historical, current, revision, stored) && versions.Add(version))
+                        removed += stored.Count;
+                }
+                // Advance the cursor with deletion in one transaction. When the
+                // page ends, wrap to catch later revisions with smaller IDs.
+                var next = revisions.Count < 32 ? "" : revisions.Last().Id;
+                state.Db.RunInTransaction(conn =>
+                {
+                    foreach (var version in versions)
+                        conn.Execute("delete from KnowledgeV2AtomicFactRow where ParentVersion = ?", version);
+                    conn.InsertOrReplace(new KnowledgeV2MetaRow { Key = cursorKey, Value = next });
+                });
+                return removed;
+            }
         }
 
         public static void ReplaceAll(string seller, IEnumerable<KnowledgeV2Record> records)

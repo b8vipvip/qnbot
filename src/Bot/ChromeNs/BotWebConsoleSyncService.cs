@@ -1462,8 +1462,8 @@ namespace Bot.ChromeNs
                         throw new InvalidOperationException("知识或冲突已变化，请刷新后重试。");
                     return new JObject { ["applied"] = true };
                 case "atomic_conflict_preview":
-                    return JObject.FromObject(KnowledgeEngineV2Service.BuildAtomicConflictPreview(
-                        KnowledgeEngineV2Repository.LoadAll(seller), (string)payload["fact_key"]));
+                    return JObject.FromObject(KnowledgeEngineV2Repository.GetAtomicConflictPreview(
+                        seller, (string)payload["fact_key"]));
                 case "atomic_conflict_batch":
                     string batchError;
                     var batchReceipt = RemoteMutationKey(job.JournalScope, commandId, job.Claim, action);

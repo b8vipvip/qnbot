@@ -1220,6 +1220,9 @@ namespace Bot.Knowledge
                         ParentVersion = atom.ParentVersion, EvidenceReference = record.SourceId });
             }
             if (!cross && scopes.Count == 1 && allIndependent && candidates.Count <= 20
+                && candidates.All(r => !KnowledgeEngineV2Semantics.IsHighRisk(r.Title + " " + r.Answer)
+                    && !string.Equals(r.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(r.RiskLevel, "critical", StringComparison.OrdinalIgnoreCase))
                 && preview.Items.Count == candidates.Count && preview.Items.Select(x => x.FactValue)
                     .Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1
                 && !conflicts.Any(x => x.ReviewIncomplete)
