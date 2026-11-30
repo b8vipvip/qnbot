@@ -1745,13 +1745,7 @@ Assert-Equal ($chainMerge.Invoke($null,$chainArgs)).Answer '价格40元，有效
 $nestedBase = New-CloudRecord '价格10元，有效期30天'
 $nestedMerged = New-CloudRecord '价格20元，有效期30天'
 $nestedValidity = New-CloudRecord '价格10元，有效期60天'
-foreach ($branchRecord in @($nestedBase,$nestedMerged,$nestedValidity)) {
-    $branchRecord.Id = 'nested-merge-record'
-    $branchRecord.Title = '多事实条件'
-    $branchRecord.ProductIds = [System.Collections.Generic.List[string]]@('nested-product')
-    $branchRecord.SourceId = 'nested-source'
-    $branchRecord.SourceType = 'manual_reviewed_direct'
-}
+# New-CloudRecord already supplies identical scope and a production-approved source.
 $mergedStep = [Activator]::CreateInstance($chainStepType,$true)
 $chainStepType.GetField('RevisionId').SetValue($mergedStep,[guid]::NewGuid().ToString('N'))
 $chainStepType.GetField('Before').SetValue($mergedStep,$nestedBase)
