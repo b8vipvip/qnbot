@@ -66,7 +66,10 @@ namespace Bot.Knowledge
                         replacement.Enabled = false;
                         replacement.Status = "deleted";
                     }
-                    if (indexable && IsIndexableRecord(previous))
+                    var previouslyIndexable = IsIndexableRecord(previous);
+                    if (previouslyIndexable && !indexable) next.InactiveCount++;
+                    else if (!previouslyIndexable && indexable) next.InactiveCount--;
+                    if (indexable && previouslyIndexable)
                     {
                         ReplaceRecordInIndexes(next, previous, replacement, index);
                         indexesUpdated = true;
@@ -145,7 +148,7 @@ namespace Bot.Knowledge
 
         private static bool ShouldCompactSnapshot(Snapshot snapshot)
         {
-            var inactive = snapshot.Records.Count(x => !IsIndexableRecord(x));
+            var inactive = snapshot.InactiveCount;
             return inactive >= 128 && (inactive >= 1024 || inactive * 4 >= snapshot.Records.Count);
         }
 
@@ -158,6 +161,7 @@ namespace Bot.Knowledge
                 // Records in a published snapshot are never modified in place;
                 // only the replacement row needs a deep copy.
                 Records = source.Records.ToList(),
+                InactiveCount = source.InactiveCount,
                 Exact = CloneIndex(source.Exact),
                 Intent = CloneIndex(source.Intent),
                 Predicate = CloneIndex(source.Predicate),

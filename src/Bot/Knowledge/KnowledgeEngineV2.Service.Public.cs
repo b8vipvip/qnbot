@@ -19,6 +19,7 @@ namespace Bot.Knowledge
             public readonly string Generation = Guid.NewGuid().ToString("N");
             public long CorpusVersion;
             public List<KnowledgeV2Record> Records;
+            public int InactiveCount;
             public Dictionary<string, HashSet<int>> Exact;
             public Dictionary<string, HashSet<int>> Intent;
             public Dictionary<string, HashSet<int>> Predicate;

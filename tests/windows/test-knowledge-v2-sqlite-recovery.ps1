@@ -2,7 +2,8 @@
     [string]$BotAssembly = 'src\Bot\bin\x64\Release\Bot.exe',
     [string]$DbPath = '',
     [ValidateSet('parent','before','after')][string]$Mode = 'parent',
-    [ValidateRange(10,14400)][int]$SoakSeconds = 60
+    [ValidateRange(10,14400)][int]$SoakSeconds = 60,
+    [ValidateRange(5001,20000)][int]$CorpusSize = 10001
 )
 $ErrorActionPreference = 'Stop'
 $BotAssembly = (Resolve-Path -LiteralPath $BotAssembly).Path
@@ -102,14 +103,14 @@ try {
     $db = Open-Db $DbPath
     $writes = [System.Collections.Generic.List[object]]::new()
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    for ($i = 0; $i -lt 5001; $i++) {
+    for ($i = 0; $i -lt $CorpusSize; $i++) {
         $product = [string](20000000 + $i)
         if ($i -eq 0) { $product = '12345678' }
         $writes.Add((New-TestRow ('r-' + $i.ToString('D5')) 'original' $product))
     }
     $db.SaveRecordsInTransaction($writes)
     $writeMs = $timer.ElapsedMilliseconds
-    Assert-True ($db.ReadTable($rowType).Count -eq 5001) 'SQLite initial corpus must contain 5001 records'
+    Assert-True ($db.ReadTable($rowType).Count -eq $CorpusSize) 'SQLite initial corpus must contain all requested records'
     $exe = Join-Path $PSHOME 'powershell.exe'
     foreach ($phase in @('before','after')) {
         & $exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $PSCommandPath -BotAssembly $BotAssembly -DbPath $DbPath -Mode $phase
@@ -124,7 +125,7 @@ try {
         } else {
             Assert-True ($row.Answer -eq 'committed' -and $receipt.Value -eq 'rollback' -and $revision.Action -eq 'rollback') 'Committed mutation and receipt must survive termination together'
         }
-        Assert-True ($readback.ReadTable($rowType).Count -eq 5001) 'Crash must not truncate corpus'
+        Assert-True ($readback.ReadTable($rowType).Count -eq $CorpusSize) 'Crash must not truncate corpus'
     }
     $listType = [System.Collections.Generic.List[string]].GetGenericTypeDefinition().MakeGenericType([type[]]@($recordType))
     $build = $service.GetMethod('BuildSnapshot', $flags)
@@ -154,7 +155,7 @@ try {
     $sorted = @($latencies | Sort-Object)
     $p95 = $sorted[[int][Math]::Ceiling($sorted.Count * 0.95) - 1]
     $retained = [GC]::GetTotalMemory($true) - $base
-    Write-Host ("Windows SQLite: 5001 records, write_ms={0}, reload_rebuild_recall_p95_ms={1:N1}, retained_bytes_delta={2}" -f $writeMs,$p95,$retained)
+    Write-Host ("Windows SQLite: {0} records, write_ms={1}, reload_rebuild_recall_p95_ms={2:N1}, retained_bytes_delta={3}" -f $CorpusSize,$writeMs,$p95,$retained)
     # The large shared posting bucket is immutable across answer-only edits.
     $cloneSnapshot = $service.GetMethod('CloneSnapshot', $flags)
     $replaceIndexes = $service.GetMethod('ReplaceRecordInIndexes', $flags)
@@ -170,12 +171,19 @@ try {
     $replacementRecord = $fromRow.Invoke($null, [object[]]@((New-TestRow 'r-00000' '价格10元' '12345678')))
     $replaceIndexes.Invoke($null, [object[]]@($nextSnapshot,$priorRecord,$replacementRecord,$target)) | Out-Null
     Assert-True ([object]::ReferenceEquals($oldBucket,$nextExact[$titleKey])) 'Answer-only update must retain common posting bucket by reference'
-    Assert-True ($oldBucket.Count -eq 5001) 'Shared posting bucket retains all 5001 owners'
+    Assert-True ($oldBucket.Count -eq $CorpusSize) 'Shared posting bucket retains all requested owners'
     $replacementRecord.Title = '独立新标题'
     $nextTitleKey = $compact.Invoke($null, [object[]]@($replacementRecord.Title))
     $replaceIndexes.Invoke($null, [object[]]@($nextSnapshot,$priorRecord,$replacementRecord,$target)) | Out-Null
-    Assert-True ($oldBucket.Contains($target) -and $oldBucket.Count -eq 5001) 'Prior snapshot readers retain unchanged bucket'
+    Assert-True ($oldBucket.Contains($target) -and $oldBucket.Count -eq $CorpusSize) 'Prior snapshot readers retain unchanged bucket'
     Assert-True (!$nextExact[$titleKey].Contains($target) -and $nextExact[$nextTitleKey].Contains($target)) 'Changed postings move only updated record'
+    $compactCheck = $service.GetMethod('ShouldCompactSnapshot',$flags)
+    $inactiveField = $snapshotType.GetField('InactiveCount')
+    Assert-True ($inactiveField.GetValue($snapshot) -eq 0 -and $inactiveField.GetValue($nextSnapshot) -eq 0) 'Cloned live corpus carries inactive count'
+    $inactiveField.SetValue($nextSnapshot,[int]1024)
+    Assert-True ($compactCheck.Invoke($null,[object[]]@($nextSnapshot))) 'Cached inactive threshold triggers compaction without full scan'
+    Assert-True (!$compactCheck.Invoke($null,[object[]]@($snapshot))) 'Previous snapshot inactive counter is independent'
+
     Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     # Exercise actual revision sync code with two separate persistent SQLite files.
     # A simulated server envelope is sufficient for storage/ack replay tests;

@@ -57,6 +57,7 @@ namespace Bot.Knowledge
             for (var i = 0; i < snapshot.Records.Count; i++)
             {
                 var record = snapshot.Records[i];
+                if (!IsIndexableRecord(record)) snapshot.InactiveCount++;
                 IndexAtomicFacts(snapshot, record, i, false);
                 Add(snapshot.Intent, record.Intent, i);
                 Add(snapshot.Predicate, record.Predicate, i);
