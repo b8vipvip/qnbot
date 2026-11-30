@@ -965,3 +965,31 @@ def test_paged_download_delta_pins_base_and_target_for_legacy_and_paged_writes(t
     assert not send("delta_manifest",**dict(args2,base_revision=base["revision"],base_digest=base["digest"]))["available"]
     with pytest.raises(HTTPException):
         send("delta_page",**args)
+
+
+def test_paged_upload_refreshes_stage_expiry_after_each_successful_batch(tmp_path):
+    from types import SimpleNamespace
+    module=_load_v2_cas_module(tmp_path)
+    with module._cp.db() as conn:
+        conn.execute("CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT)")
+        conn.execute("INSERT INTO bot_client_shop_binding VALUES (1,'shop-a')")
+    clock=[1000.0]
+    module.time=SimpleNamespace(time=lambda: clock[0])
+    model=module.KnowledgeV2PagedSyncInput
+    def send(operation, **kwargs):
+        return module.runtime_paged_sync(model(operation=operation,**kwargs),None,"shop-a")
+    manifest=send("manifest")
+    base=dict(revision=manifest["revision"],digest=manifest["digest"],upload_id="e"*32)
+    rows=[dict(_v2_cas_record("answer"),Id=f"ttl-{i}") for i in range(2)]
+    send("begin",**base,batch_count=2,delta_count=2,record_count=2)
+    clock[0]=2000.0
+    send("append",**base,batch_index=0,records=[rows[0]])
+    with module._cp.db() as conn:
+        expiry=conn.execute("SELECT expires FROM bot_knowledge_v2_upload WHERE upload_id=?",(base["upload_id"],)).fetchone()["expires"]
+    assert expiry > 2800.0
+    # This is later than the original begin-time expiry but earlier than the
+    # refreshed expiry. The second batch must still find the staged upload.
+    clock[0]=3000.0
+    send("append",**base,batch_index=1,records=[rows[1]])
+    result=send("commit",**base)
+    assert result["committed"] and result["record_count"]==2

@@ -838,6 +838,8 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             if stage:
                 if any(stage[k]!=getattr(payload,k) for k in ("revision","digest","batch_count","delta_count","record_count")):
                     raise HTTPException(status_code=409,detail="上传清单冲突")
+                conn.execute("UPDATE bot_knowledge_v2_upload SET expires=? WHERE client_id=? AND shop_key=? AND upload_id=?",
+                             (now+_STAGE_TTL,*key))
                 return dict(manifest,upload_id=payload.upload_id)
             active=conn.execute("SELECT COUNT(*) AS n FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=?",
                                 (client_id,shop)).fetchone()["n"]
@@ -870,6 +872,10 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
                 if used+size>_MAX_PAGED_BYTES:
                     raise HTTPException(status_code=413,detail="分批上传总量超过64MB")
                 conn.execute("INSERT INTO bot_knowledge_v2_upload_page VALUES(?,?,?,?,?)",(*key,payload.batch_index,encoded))
+            # Keep an actively progressing large upload alive. A fixed expiry
+            # from begin made 100k-record syncs vulnerable to slow networks.
+            conn.execute("UPDATE bot_knowledge_v2_upload SET expires=? WHERE client_id=? AND shop_key=? AND upload_id=?",
+                         (now+_STAGE_TTL,*key))
             return dict(manifest,upload_id=payload.upload_id,batch_index=payload.batch_index)
         # Commit all pages under the same revision/digest CAS. No staged row
         # becomes visible before the complete manifest and tombstones validate.
