@@ -558,6 +558,51 @@ namespace Bot.Knowledge
             return new JObject { ["revision"]=revision, ["transport_digest"]=digest, ["records"]=records };
         }
 
+        // A delta is usable only from a fully acknowledged, unchanged local
+        // baseline. Dirty clients need the authoritative full cloud snapshot
+        // for three-way reconciliation; never use their edits as cloud data.
+        private static async Task<JObject> ReadPagedDelta(ShopContext shop,string url,string token,HttpClient http,
+            State state,List<KnowledgeV2Record> local,int revision,string digest,int count)
+        {
+            Func<string,int,JObject> envelope = (op,offset) => new JObject {
+                ["operation"]=op, ["revision"]=revision, ["digest"]=digest, ["offset"]=offset,
+                ["base_revision"]=state.Revision, ["base_digest"]=state.TransportDigest
+            };
+            var manifest=await SendPagedSync(shop,url,token,http,envelope("delta_manifest",0)).ConfigureAwait(false);
+            if ((bool?)manifest["available"]!=true) return null;
+            var deltaCount=(int?)manifest["delta_count"];
+            Func<JObject,bool> matches = root => (bool?)root["available"]==true
+                && (int?)root["revision"]==revision && (string)root["digest"]==digest
+                && (int?)root["record_count"]==count && (int?)root["delta_count"]==deltaCount
+                && (int?)root["base_revision"]==state.Revision
+                && (string)root["base_digest"]==state.TransportDigest;
+            if (!deltaCount.HasValue || deltaCount<0 || deltaCount>4096 || !matches(manifest)) return null;
+            var merged=local.ToDictionary(x=>x.Id,x=>x,StringComparer.Ordinal);
+            var seen=new HashSet<string>(StringComparer.Ordinal);
+            var offset=0;
+            while(offset<deltaCount.Value)
+            {
+                var page=await SendPagedSync(shop,url,token,http,envelope("delta_page",offset)).ConfigureAwait(false);
+                var rows=page["records"] as JArray;
+                var next=(int?)page["next_offset"];
+                if (!matches(page) || (int?)page["offset"]!=offset || rows==null
+                    || rows.Count==0 || rows.Count>128 || next!=offset+rows.Count || next>deltaCount.Value)
+                    return null;
+                foreach(var tokenRow in rows)
+                {
+                    var row=tokenRow.ToObject<KnowledgeV2Record>();
+                    if(row==null || string.IsNullOrWhiteSpace(row.Id) || !seen.Add(row.Id)) return null;
+                    KnowledgeV2Record prior;
+                    if(merged.TryGetValue(row.Id,out prior) && IsDeleteTombstone(prior) && !IsDeleteTombstone(row)) return null;
+                    merged[row.Id]=row;
+                }
+                offset=next.Value;
+            }
+            if(merged.Count!=count) return null;
+            return new JObject { ["revision"]=revision, ["transport_digest"]=digest,
+                ["records"]=JArray.FromObject(merged.Values) };
+        }
+
         // The old snapshot reconciliation remains the single authority for
         // concurrent cloud edits. This transport only replaces full-body I/O:
         // pin a manifest, send changed records, and atomically commit all pages.
@@ -574,7 +619,16 @@ namespace Bot.Knowledge
                 || !ValidTransportDigest(digest))
                 throw new InvalidOperationException("Knowledge V2 分批同步清单无效");
             if (revision != state.Revision)
+            {
+                if (revision==state.Revision+1 && (bool?)manifest["delta_download"]==true
+                    && state.BaselinePersisted && ValidTransportDigest(state.TransportDigest)
+                    && localFingerprint==state.Fingerprint && state.TransportBaseline.Count==local.Count)
+                {
+                    var delta=await ReadPagedDelta(shop,url,token,http,state,local,revision.Value,digest,count.Value).ConfigureAwait(false);
+                    if(delta!=null) return delta;
+                }
                 return await ReadPagedSnapshot(shop,url,token,http,revision.Value,digest,count.Value).ConfigureAwait(false);
+            }
 
             var baseline = state.TransportBaseline;
             JObject snapshot = null;

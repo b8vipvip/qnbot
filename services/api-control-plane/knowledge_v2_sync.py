@@ -34,6 +34,8 @@ class KnowledgeV2PagedSyncInput(BaseModel):
     revision: int = 0
     digest: str = ""
     upload_id: str = ""
+    base_revision: int = 0
+    base_digest: str = ""
     offset: int = 0
     batch_index: int = 0
     batch_count: int = 0
@@ -119,6 +121,11 @@ def init_db():
             )
         """)
 
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_delta (
+            client_id INTEGER PRIMARY KEY, base_revision INTEGER NOT NULL,
+            base_digest TEXT NOT NULL, target_revision INTEGER NOT NULL,
+            target_digest TEXT NOT NULL, records_json TEXT NOT NULL,
+            FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_upload (
             client_id INTEGER NOT NULL, shop_key TEXT NOT NULL, upload_id TEXT NOT NULL,
             revision INTEGER NOT NULL, digest TEXT NOT NULL, batch_count INTEGER NOT NULL,
@@ -550,6 +557,9 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
         conn.execute("""INSERT INTO bot_knowledge_v2_state(client_id,revision,records_json,updated_at,updated_by)
           VALUES(?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET revision=excluded.revision,records_json=excluded.records_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by""",
           (client_id,revision,encoded,now,updated_by))
+        _store_paged_delta(conn,client_id,current["revision"],
+            hashlib.sha256((row["records_json"] if row else "[]").encode("utf-8")).hexdigest(),
+            current["records"],records,hashlib.sha256(encoded.encode("utf-8")).hexdigest())
         return {"revision":revision,"records":records,"updated_at":now,"updated_by":updated_by}
 
 @router.get("/api/bot-web/knowledge-v2")
@@ -640,6 +650,21 @@ def web_v2_restore(backup_id:int,payload:KnowledgeV2RestoreInput,client=Depends(
     result=_save(client_id,merged,"web",expected_revision=payload.expected_revision,raise_on_conflict=True)
     return dict(result,restored_from_revision=row["revision"])
 
+def _store_paged_delta(conn,client_id,base_revision,base_digest,before,after,target_digest):
+    # Only the immediately preceding revision is retained. Never expose a
+    # partial or ambiguous delta; older clients fetch pinned snapshot pages.
+    old={row["Id"]:row for row in before}
+    new={row["Id"]:row for row in after}
+    changes=[row for rid,row in new.items() if rid not in old or row!=old[rid]]
+    conn.execute("DELETE FROM bot_knowledge_v2_delta WHERE client_id=?",(client_id,))
+    if not old.keys()<=new.keys() or len(changes)>4096:
+        return
+    encoded=json.dumps(changes,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+    if len(encoded.encode("utf-8"))>4*1024*1024:
+        return
+    conn.execute("INSERT INTO bot_knowledge_v2_delta VALUES(?,?,?,?,?,?)",
+                 (client_id,base_revision,base_digest,base_revision+1,target_digest,encoded))
+
 def _paged_snapshot(conn, client_id):
     row=conn.execute("SELECT revision,records_json FROM bot_knowledge_v2_state WHERE client_id=?",
                      (client_id,)).fetchone()
@@ -648,7 +673,8 @@ def _paged_snapshot(conn, client_id):
             hashlib.sha256(encoded.encode("utf-8")).hexdigest(),json.loads(encoded))
 
 def _paged_manifest(revision,digest,records):
-    return {"revision":revision,"digest":digest,"record_count":len(records),"page_size":_PAGE_RECORDS}
+    return {"revision":revision,"digest":digest,"record_count":len(records),"page_size":_PAGE_RECORDS,
+            "delta_download":True}
 
 @router.post("/api/runtime/v1/bot-web/knowledge-v2-paged-sync")
 def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
@@ -657,12 +683,12 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
     if not x_shop_key or payload.revision<0:
         raise HTTPException(status_code=400,detail="同步店铺或版本无效")
     operation=payload.operation
-    if operation not in {"manifest","page","begin","append","commit","abort"}:
+    if operation not in {"manifest","page","delta_manifest","delta_page","begin","append","commit","abort"}:
         raise HTTPException(status_code=400,detail="同步操作无效")
     if operation in {"begin","append","commit","abort"} and not re.fullmatch(r"[0-9a-f]{32}",payload.upload_id):
         raise HTTPException(status_code=400,detail="上传会话ID无效")
     with _cp.db() as conn:
-        conn.execute("BEGIN" if operation in {"manifest","page"} else "BEGIN IMMEDIATE")
+        conn.execute("BEGIN" if operation in {"manifest","page","delta_manifest","delta_page"} else "BEGIN IMMEDIATE")
         shop=_feedback_binding(conn,client_id,x_shop_key.strip())
         revision,digest,current=_paged_snapshot(conn,client_id)
         manifest=_paged_manifest(revision,digest,current)
@@ -675,7 +701,20 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             return dict(manifest,aborted=True,upload_id=payload.upload_id)
         if revision!=payload.revision or digest!=payload.digest:
             raise HTTPException(status_code=409,detail={"code":"revision_conflict","current_revision":revision})
-        if operation=="page":
+        if operation in {"delta_manifest","delta_page"}:
+            delta=conn.execute("""SELECT records_json FROM bot_knowledge_v2_delta
+                WHERE client_id=? AND base_revision=? AND base_digest=?
+                AND target_revision=? AND target_digest=?""",
+                (client_id,payload.base_revision,payload.base_digest,revision,digest)).fetchone()
+            if not delta:
+                return dict(manifest,available=False)
+            changes=json.loads(delta["records_json"])
+            manifest=dict(manifest,available=True,delta_count=len(changes),
+                          base_revision=payload.base_revision,base_digest=payload.base_digest)
+            if operation=="delta_manifest":
+                return manifest
+            current=changes
+        if operation in {"page","delta_page"}:
             if not 0<=payload.offset<=len(current):
                 raise HTTPException(status_code=400,detail="分页位置无效")
             # Bound both record count and bytes; a single larger legacy record
@@ -765,6 +804,8 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
         encoded=json.dumps(rows,ensure_ascii=False,separators=(",",":"),sort_keys=True)
         if len(encoded.encode("utf-8"))>_MAX_PAGED_BYTES:
             raise HTTPException(status_code=413,detail="知识库总量超过64MB")
+        _store_paged_delta(conn,client_id,revision,digest,current,rows,
+                           hashlib.sha256(encoded.encode("utf-8")).hexdigest())
         revision+=1
         conn.execute("""INSERT INTO bot_knowledge_v2_state(client_id,revision,records_json,updated_at,updated_by)
             VALUES(?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET revision=excluded.revision,

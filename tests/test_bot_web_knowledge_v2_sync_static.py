@@ -905,3 +905,38 @@ def test_paged_v2_upload_atomic_cas_tombstones_and_over_10000(tmp_path):
     with pytest.raises(HTTPException):
         send("commit",**base4)
     assert module._state(1)["revision"]==2
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_paged_download_delta_pins_base_and_target_for_legacy_and_paged_writes(tmp_path):
+    from fastapi import HTTPException
+    module=_load_v2_cas_module(tmp_path)
+    with module._cp.db() as conn:
+        conn.execute("CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT)")
+        conn.execute("INSERT INTO bot_client_shop_binding VALUES (1,'shop-a')")
+    model=module.KnowledgeV2PagedSyncInput
+    def send(operation, **kwargs):
+        return module.runtime_paged_sync(model(operation=operation,**kwargs),None,"shop-a")
+    rows=[dict(_v2_cas_record("answer"),Id=f"r-{i}") for i in range(200)]
+    module._save(1,rows,"windows",expected_revision=0)
+    base=send("manifest")
+    replacement=dict(rows[0],Answer="updated")
+    module._save(1,[replacement]+rows[1:],"web",expected_revision=1)
+    target=send("manifest")
+    args=dict(revision=target["revision"],digest=target["digest"],
+              base_revision=base["revision"],base_digest=base["digest"])
+    assert send("delta_manifest",**args)["delta_count"]==1
+    page=send("delta_page",**args)
+    assert page["records"]==[replacement] and page["next_offset"]==1
+    assert not send("delta_manifest",**dict(args,base_digest="0"*64))["available"]
+    upload=dict(revision=target["revision"],digest=target["digest"],upload_id="e"*32)
+    send("begin",**upload,batch_count=1,delta_count=1,record_count=200)
+    tombstone=dict(rows[1],Enabled=False,Status="deleted")
+    send("append",**upload,batch_index=0,records=[tombstone])
+    next_manifest=send("commit",**upload)
+    args2=dict(revision=next_manifest["revision"],digest=next_manifest["digest"],
+               base_revision=target["revision"],base_digest=target["digest"])
+    assert send("delta_page",**args2)["records"]==[tombstone]
+    assert not send("delta_manifest",**dict(args2,base_revision=base["revision"],base_digest=base["digest"]))["available"]
+    with pytest.raises(HTTPException):
+        send("delta_page",**args)
