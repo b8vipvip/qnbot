@@ -75,6 +75,24 @@ namespace Bot.Knowledge
         public long CreatedAtTicks { get; set; }
     }
 
+    // Immutable derived fact versions. A row is current only when its parent
+    // version matches the committed Knowledge V2 record; never an authority on its own.
+    internal sealed class KnowledgeV2AtomicFactRow
+    {
+        [PrimaryKey]
+        public string Id { get; set; }
+        [Indexed]
+        public string KnowledgeId { get; set; }
+        [Indexed]
+        public string ParentVersion { get; set; }
+        public string FactKey { get; set; }
+        public string FactValue { get; set; }
+        public string EvidenceClause { get; set; }
+        public string SourceId { get; set; }
+        public string RevisionId { get; set; }
+        public string EvidenceReference { get; set; }
+    }
+
     internal sealed class KnowledgeV2MetaRow
     {
         [PrimaryKey]
@@ -210,7 +228,23 @@ namespace Bot.Knowledge
         // Populated only from the verified order ledger, never buyer/OCR text.
         internal string VerifiedCommerceScope { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
+        // Distinguishes truncated (>10) product scope from a resolvable
+        // multi-product ambiguity. An ordinal reference may clear the latter.
+        internal bool ProductReferenceOverflow { get; set; }
+        internal bool ObjectEvidenceConflict { get; set; }
+        internal bool ObjectReferenceOverflow { get; set; }
         internal bool RecallBudgetAmbiguous { get; set; }
+        internal bool IsOrdinalProductReference { get; set; }
+        internal bool IsOrdinalObjectReference { get; set; }
+        internal string ResolvedObjectReference { get; set; }
+        internal List<string> ObjectReferences { get; set; }
+        // Current buyer text plus explicitly reported, still-live buyer facts
+        // from this same ShopKey/buyer conversation. Never verified commerce state.
+        // Current-turn buyer wording is separate from accepted, non-conflicted evidence.
+        internal string CurrentConditionEvidence { get; set; }
+        internal string ConditionEvidence { get; set; }
+        internal List<KnowledgeV2ConversationFact> ContextFacts { get; set; }
+        internal DateTime ObservedAt { get; set; }
         // Set only by the bounded explicit multi-product question splitter.
         internal string IndependentProductId { get; set; }
         internal string IndependentQuestion { get; set; }
@@ -225,6 +259,8 @@ namespace Bot.Knowledge
         public KnowledgeV2Query()
         {
             Entities = new List<string>();
+            ObjectReferences = new List<string>();
+            ContextFacts = new List<KnowledgeV2ConversationFact>();
         }
     }
 
@@ -313,6 +349,24 @@ namespace Bot.Knowledge
         public double MinConfidence { get; set; }
     }
 
+    internal sealed class KnowledgeV2ConversationFact
+    {
+        public string ProductId { get; set; }
+        public string ObjectId { get; set; }
+        // All attributes of a composite object must match, not only the indexed attribute.
+        public string CompositeObjectScope { get; set; }
+        public string Subject { get; set; }
+        public string Predicate { get; set; }
+        public bool? Value { get; set; }
+        public decimal? NumericValue { get; set; }
+        public string Unit { get; set; }
+        // Canonical text value for categorical facts such as buyer region/platform.
+        public string TextValue { get; set; }
+        public string Evidence { get; set; }
+        public DateTime ObservedAt { get; set; }
+        public bool IsConflicted { get; set; }
+    }
+
     internal sealed class KnowledgeV2WorkingMemory
     {
         public string Seller { get; set; }
@@ -322,11 +376,21 @@ namespace Bot.Knowledge
         public string Intent { get; set; }
         public List<string> Entities { get; set; }
         public DateTime UpdatedAt { get; set; }
+        // Source-message event time, separate from cache touch time. Prevents
+        // delayed/out-of-order messages from overwriting a newer buyer fact.
+        public DateTime LastObservedAt { get; set; }
         internal bool ProductEvidenceConflict { get; set; }
+        internal bool ProductReferenceOverflow { get; set; }
+        internal bool ObjectEvidenceConflict { get; set; }
+        internal bool ObjectReferenceOverflow { get; set; }
+        public List<string> ObjectReferences { get; set; }
+        public List<KnowledgeV2ConversationFact> FactStates { get; set; }
 
         public KnowledgeV2WorkingMemory()
         {
             Entities = new List<string>();
+            ObjectReferences = new List<string>();
+            FactStates = new List<KnowledgeV2ConversationFact>();
         }
     }
 }

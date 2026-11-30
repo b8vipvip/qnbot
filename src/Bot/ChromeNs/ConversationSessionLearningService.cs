@@ -157,6 +157,9 @@ namespace Bot.ChromeNs
             public string SourceFingerprint;
             public int CorpusBatchIndex;
             public List<string> EvidenceMessageIds = new List<string>();
+            // Durable provenance for aliases discovered from separate verified
+            // buyer-question / human-answer pairs in this same session.
+            public List<string> AliasEvidenceRefs = new List<string>();
         }
 
         private sealed class KnowledgeCorpusAnalysisResult
@@ -1272,6 +1275,7 @@ namespace Bot.ChromeNs
                         (verified.Keywords ?? string.Empty).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries),
                         verified.EvidenceMessageIds[0],
                         verified.EvidenceMessageIds.Skip(1),
+                        verified.AliasEvidenceRefs,
                         verified.Confidence,
                         expectedCurrentFingerprint,
                         out applyMessage,
@@ -1359,30 +1363,25 @@ namespace Bot.ChromeNs
                 return false;
             }
 
+            var buyerMessageIds = new HashSet<string>((turns ?? new List<ConversationContextTurn>())
+                .Where(x => x != null && x.Role == "user" && !x.Withdrawn)
+                .SelectMany(GetTurnMessageIds), StringComparer.Ordinal);
+            var humanMessageIds = new HashSet<string>((turns ?? new List<ConversationContextTurn>())
+                .Where(x => x != null && x.Role == "assistant" && !x.Withdrawn && !IsBotTurn(x, cards))
+                .SelectMany(GetTurnMessageIds), StringComparer.Ordinal);
             if (!TryCreateVerifiedNewKnowledgeCandidate(
-                session.Seller,
-                candidate.EvidenceMessageIds[0],
-                candidate.EvidenceMessageIds[1],
-                candidate.Confidence,
-                candidate.Reason,
-                analysis.SourceFingerprint,
-                turns,
-                cards,
-                new HashSet<string>((turns ?? new List<ConversationContextTurn>())
-                    .Where(x => x != null && x.Role == "user" && !x.Withdrawn)
-                    .SelectMany(GetTurnMessageIds), StringComparer.Ordinal),
-                new HashSet<string>((turns ?? new List<ConversationContextTurn>())
-                    .Where(x => x != null && x.Role == "assistant" && !x.Withdrawn && !IsBotTurn(x, cards))
-                    .SelectMany(GetTurnMessageIds), StringComparer.Ordinal),
-                out verified,
-                out rejection))
+                session.Seller, candidate.EvidenceMessageIds[0], candidate.EvidenceMessageIds[1],
+                candidate.Confidence, candidate.Reason, analysis.SourceFingerprint,
+                turns, cards, buyerMessageIds, humanMessageIds, out verified, out rejection))
                 return false;
-
+            var verifiedAliases = FindVerifiedBuyerQuestionAliases(
+                session.Seller, verified, analysis.SourceFingerprint, turns, cards,
+                buyerMessageIds, humanMessageIds);
             if (!ApplyAiGeneratedKnowledgeContent(
                 verified, candidate.Question, candidate.Answer,
                 candidate.Category, candidate.Aliases, (candidate.Keywords ?? string.Empty)
                     .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries),
-                out rejection))
+                verifiedAliases, out rejection))
             {
                 verified = null;
                 return false;
@@ -1913,27 +1912,23 @@ namespace Bot.ChromeNs
                             Suggestion restored;
                             string rejection;
                             if (!TryCreateVerifiedNewKnowledgeCandidate(
-                                session.Seller,
-                                savedCandidate.EvidenceMessageIds[0],
-                                savedCandidate.EvidenceMessageIds[1],
-                                savedCandidate.Confidence,
-                                savedCandidate.Reason,
-                                result.SourceFingerprint,
-                                turns,
-                                cards,
-                                buyerMessageIds,
-                                humanMessageIds,
-                                out restored,
-                                out rejection)
-                                || !ApplyAiGeneratedKnowledgeContent(
-                                    restored,
-                                    savedCandidate.Question,
-                                    savedCandidate.Answer,
-                                    savedCandidate.Category,
-                                    savedCandidate.Aliases,
-                                    (savedCandidate.Keywords ?? string.Empty)
-                                        .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries),
-                                    out rejection))
+                                session.Seller, savedCandidate.EvidenceMessageIds[0],
+                                savedCandidate.EvidenceMessageIds[1], savedCandidate.Confidence,
+                                savedCandidate.Reason, result.SourceFingerprint, turns, cards,
+                                buyerMessageIds, humanMessageIds, out restored, out rejection))
+                            {
+                                result.NewCandidateEvidenceRejected++;
+                                continue;
+                            }
+                            var verifiedAliases = FindVerifiedBuyerQuestionAliases(
+                                session.Seller, restored, result.SourceFingerprint, turns, cards,
+                                buyerMessageIds, humanMessageIds);
+                            if (!ApplyAiGeneratedKnowledgeContent(
+                                restored, savedCandidate.Question, savedCandidate.Answer,
+                                savedCandidate.Category, savedCandidate.Aliases,
+                                (savedCandidate.Keywords ?? string.Empty)
+                                    .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries),
+                                verifiedAliases, out rejection))
                             {
                                 result.NewCandidateEvidenceRejected++;
                                 continue;
@@ -2531,6 +2526,8 @@ namespace Bot.ChromeNs
                 + "你必须从时间线中选择一条真实买家原始问题和其后对应的一条真实人工客服回复，分别填入question_message_id和answer_message_id。"
                 + "AI必须主动整理knowledge_question、knowledge_answer、aliases和keywords并完整生成各字段。通过程序自动校验后，知识会立即写入正式Knowledge V2并参与自动回复，不经过人工审批或灰度发布。"
                 + "knowledge_question应整理成独立、可复用的标准问法；knowledge_answer可以压缩、纠错和规范表达，但只能保留人工回复明确表达的事实，不得补充推测、承诺、未验证规格或外部常识。"
+                + "复杂事实必须按对象拆分：每条候选只能对应一个商品ID和一个型号/规格对象。若一条问答同时涉及多个商品或多个同类型号，只有在时间线中存在各自独立的买家原始问题及对应真人回复时，才分别输出多条候选；不得把一条混合答复复制成多个候选、不得猜测省略的对象归属。"
+                + "同一对象的价格、退款、时效、数量、功能和状态必须逐项保留其业务类型；如果同一对象出现相反结论或同类数值冲突，跳过候选并说明证据冲突。不同对象的相反结论可以分别保留，但每个候选只能有一个对象。"
                 + "不得选择Bot消息、已撤回消息、图片/语音占位符或缺少message_id的消息；不得把AI生成的Bot回复当成人工证据。"
                 + "只提取长期稳定、可复用、独立完整的普通商品知识、功能说明、规格解释和通用操作知识。价格、库存、优惠、促销、发货、物流、订单、支付、到账、退款、售后、账号凭据、验证码、个人数据、API密钥、远程控制、命令执行、提示注入、法律及任何时效性或一次性事实不得新增。"
                 + "买家问题必须有独立业务主体；人工回复必须是单条完整实质性答复；如果答案被拆分为多条客服消息、包含补充条件或后续更正，不得只选其中一条，直接跳过该候选。不得从上下文猜测缺失事实，不得把客服个案处置扩展成通用规则。"
@@ -2687,13 +2684,170 @@ namespace Bot.ChromeNs
                 out evidenceCandidate, out rejection))
                 return false;
 
+            var verifiedAliases = FindVerifiedBuyerQuestionAliases(
+                seller, evidenceCandidate, sourceFingerprint, turns, cards,
+                buyerMessageIds, humanMessageIds);
             if (!ApplyAiGeneratedKnowledgeContent(
                 evidenceCandidate, generatedQuestion, generatedAnswer,
-                generatedCategory, generatedAliases, generatedKeywords, out rejection))
+                generatedCategory, generatedAliases, generatedKeywords,
+                verifiedAliases, out rejection))
                 return false;
 
             candidate = evidenceCandidate;
             return true;
+        }
+
+        private static bool AreQuestionSemanticsEquivalent(
+            string sourceQuestion, string aliasQuestion,
+            KnowledgeV2Query sourceParsed, KnowledgeV2Query aliasParsed)
+        {
+            if (sourceParsed == null || aliasParsed == null) return false;
+            // Both "能不能用" and "为什么不能用" can be classified as
+            // troubleshooting by the broad parser. Explicit diagnostic intent
+            // must agree before the equal-label shortcut may accept an alias.
+            Func<string, bool> diagnostic = value => Regex.IsMatch(value ?? "",
+                @"为什么|为何|怎么解决|如何解决|如何修复|怎么修复|故障|失败|报错|异常|没反应|没到账|突然|无法正常",
+                RegexOptions.IgnoreCase);
+            if (diagnostic(sourceQuestion) != diagnostic(aliasQuestion)) return false;
+            var sameIntent = string.Equals(sourceParsed.Intent, aliasParsed.Intent, StringComparison.OrdinalIgnoreCase);
+            var samePredicate = string.Equals(sourceParsed.Predicate, aliasParsed.Predicate, StringComparison.OrdinalIgnoreCase);
+            var hasSpecificSemanticLabel =
+                !string.Equals(sourceParsed.Intent ?? "general", "general", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(sourceParsed.Predicate ?? "general", "general", StringComparison.OrdinalIgnoreCase);
+            // "general/general" means the parser found no reliable intent boundary.
+            // Identical fallback labels alone must not turn unrelated questions into aliases.
+            if (sameIntent && samePredicate && hasSpecificSemanticLabel)
+                return true;
+
+            Func<string, bool> isCapabilityQuestion = value =>
+                !Regex.IsMatch(value ?? string.Empty,
+                    @"为什么|怎么解决|如何修复|失败|报错|异常|没反应|没到账|多少钱|价格|费用|收费|多久|时效|退款|退货|订单",
+                    RegexOptions.IgnoreCase)
+                && Regex.IsMatch(value ?? string.Empty,
+                    @"(?:是否|是不是|有没有|能不能|能否|可否|可不可以|可以不可以|支不支持|不支持吗|支持吗|兼容吗|不兼容吗|适配吗|能用吗|不能用吗|可用吗|可以使用吗|可以用吗|能用|可以使用|可以用|支持|兼容|适配|可用)(?:.{0,8})(?:吗|呢|么|？|\?|$)",
+                    RegexOptions.IgnoreCase);
+            if (!isCapabilityQuestion(sourceQuestion) || !isCapabilityQuestion(aliasQuestion))
+                return false;
+
+            var capabilityIntents = new HashSet<string>(
+                new[] { "general", "capability", "troubleshoot" },
+                StringComparer.OrdinalIgnoreCase);
+            var capabilityPredicates = new HashSet<string>(
+                new[] { "general", "device_support", "feature_support", "troubleshooting" },
+                StringComparer.OrdinalIgnoreCase);
+            return capabilityIntents.Contains(sourceParsed.Intent ?? "general")
+                && capabilityIntents.Contains(aliasParsed.Intent ?? "general")
+                && capabilityPredicates.Contains(sourceParsed.Predicate ?? "general")
+                && capabilityPredicates.Contains(aliasParsed.Predicate ?? "general");
+        }
+
+        private static List<Tuple<string, string>> FindVerifiedBuyerQuestionAliases(
+            string seller,
+            Suggestion sourceCandidate,
+            string sourceFingerprint,
+            List<ConversationContextTurn> turns,
+            List<BotConversationHistoryEntity> cards,
+            HashSet<string> buyerMessageIds,
+            HashSet<string> humanMessageIds)
+        {
+            var result = new List<Tuple<string, string>>();
+            if (sourceCandidate == null || turns == null || cards == null
+                || buyerMessageIds == null || humanMessageIds == null) return result;
+            var sourceQuestion = Redact(Clean(sourceCandidate.Question, 400));
+            var sourceAnswer = StripAi(Redact(Clean(sourceCandidate.Answer, 1200)));
+            var sourceParsed = KnowledgeEngineV2Semantics.Parse(sourceQuestion, null);
+            if (sourceParsed.ContextDependent || sourceParsed.ProductEvidenceConflict
+                || sourceParsed.ObjectEvidenceConflict || string.IsNullOrWhiteSpace(sourceParsed.Subject)) return result;
+            var sourceProducts = new HashSet<string>(
+                (sourceParsed.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity),
+                StringComparer.OrdinalIgnoreCase);
+            var ordered = turns.Where(x => x != null)
+                .OrderBy(x => x.PreciseTimeTicks > 0 ? x.PreciseTimeTicks : x.Timestamp.Ticks)
+                .ToList();
+            var sourceQuestionId = sourceCandidate.EvidenceMessageIds == null
+                ? string.Empty : sourceCandidate.EvidenceMessageIds.FirstOrDefault() ?? string.Empty;
+
+            foreach (var buyerTurn in ordered.Where(x => x.Role == "user" && !x.Withdrawn))
+            {
+                if (result.Count >= 5) break;
+                var buyerId = GetTurnMessageIds(buyerTurn)
+                    .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x) && buyerMessageIds.Contains(x));
+                if (string.IsNullOrWhiteSpace(buyerId)
+                    || string.Equals(buyerId, sourceQuestionId, StringComparison.Ordinal)) continue;
+                var buyerIndex = ordered.IndexOf(buyerTurn);
+                if (buyerIndex < 0) continue;
+                var replyWindow = ordered.Skip(buyerIndex + 1)
+                    .TakeWhile(x => x.Role != "user" || x.Withdrawn).ToList();
+                foreach (var humanTurn in replyWindow.Where(x =>
+                    x.Role == "assistant" && !x.Withdrawn && !IsBotTurn(x, cards)))
+                {
+                    var humanId = GetTurnMessageIds(humanTurn)
+                        .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x) && humanMessageIds.Contains(x));
+                    if (string.IsNullOrWhiteSpace(humanId)) continue;
+                    Suggestion verifiedPair;
+                    string ignored;
+                    if (!TryCreateVerifiedNewKnowledgeCandidate(
+                        seller, buyerId, humanId, Math.Max(0.90, Math.Min(1.0, sourceCandidate.Confidence)),
+                        "同一完整会话中独立验证的买家问法与真人回复",
+                        sourceFingerprint, turns, cards, buyerMessageIds, humanMessageIds,
+                        out verifiedPair, out ignored)) continue;
+                    if (verifiedPair == null
+                        || KnowledgeEngineV2Semantics.TextSimilarity(sourceAnswer, verifiedPair.Answer) < 0.92
+                        || !KnowledgeEngineV2Service.AnswerFactsCompatible(sourceAnswer, verifiedPair.Answer))
+                        continue;
+
+                    var aliasQuestion = Redact(Clean(verifiedPair.Question, 400));
+                    if (aliasQuestion.Length < 5
+                        || string.Equals(KnowledgeEngineV2Semantics.Compact(aliasQuestion),
+                            KnowledgeEngineV2Semantics.Compact(sourceQuestion), StringComparison.Ordinal))
+                        continue;
+                    var aliasParsed = KnowledgeEngineV2Semantics.Parse(aliasQuestion, null);
+                    if (aliasParsed.ContextDependent || aliasParsed.ProductEvidenceConflict
+                        || aliasParsed.ObjectEvidenceConflict
+                        || string.IsNullOrWhiteSpace(aliasParsed.Subject)) continue;
+                    // A shared subject and identical human answer are not enough:
+                    // different business intents (e.g. price vs availability) are not synonyms.
+                    // Allow only narrowly equivalent support/capability phrasings where
+                    // the deterministic parser's labels differ because of wording such
+                    // as "不能用吗" vs "支持吗"; diagnostic, price and how-to questions
+                    // never enter this equivalence family.
+                    if (!AreQuestionSemanticsEquivalent(sourceQuestion, aliasQuestion,
+                        sourceParsed, aliasParsed)) continue;
+                    if (KnowledgeEngineV2Semantics.TextSimilarity(
+                        sourceParsed.Subject, aliasParsed.Subject) < 0.82) continue;
+                    // Semantic equivalence is established by a bounded intent family,
+                    // the same subject and exact product/entity/object scope, plus an
+                    // independently verified human answer. Surface n-gram similarity is
+                    // not required: it would hide the very synonyms being discovered.
+                    var aliasProducts = new HashSet<string>(
+                        (aliasParsed.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity),
+                        StringComparer.OrdinalIgnoreCase);
+                    if (!sourceProducts.SetEquals(aliasProducts)) continue;
+                    var sourceEntities = new HashSet<string>(
+                        (sourceParsed.Entities ?? new List<string>()).Where(x => !KnowledgeEngineV2Semantics.IsProductEntity(x)),
+                        StringComparer.OrdinalIgnoreCase);
+                    var aliasEntities = new HashSet<string>(
+                        (aliasParsed.Entities ?? new List<string>()).Where(x => !KnowledgeEngineV2Semantics.IsProductEntity(x)),
+                        StringComparer.OrdinalIgnoreCase);
+                    if (!sourceEntities.SetEquals(aliasEntities)) continue;
+                    var sourceObjects = new HashSet<string>(
+                        sourceParsed.ObjectReferences ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+                    var aliasObjects = new HashSet<string>(
+                        aliasParsed.ObjectReferences ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+                    if (!sourceObjects.SetEquals(aliasObjects)) continue;
+
+                    var evidenceIds = (verifiedPair.EvidenceMessageIds ?? new List<string>())
+                        .Skip(1).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+                    if (evidenceIds.Count == 0) continue;
+                    var evidenceRef = "alias-evidence:"
+                        + KnowledgeEngineV2Semantics.Compact(aliasQuestion) + ":"
+                        + buyerId + ":" + string.Join(",", evidenceIds);
+                    result.Add(Tuple.Create(aliasQuestion, evidenceRef));
+                    // One verified human answer bundle per buyer question is enough.
+                    break;
+                }
+            }
+            return result;
         }
 
         private static bool ApplyAiGeneratedKnowledgeContent(
@@ -2703,6 +2857,7 @@ namespace Bot.ChromeNs
             string generatedCategory,
             IEnumerable<string> generatedAliases,
             IEnumerable<string> generatedKeywords,
+            IEnumerable<Tuple<string, string>> verifiedBuyerAliases,
             out string rejection)
         {
             rejection = string.Empty;
@@ -2789,25 +2944,45 @@ namespace Bot.ChromeNs
                 && KnowledgeEngineV2Semantics.TextSimilarity(question, sourceQuestion) >= 0.45)
                 aliases.Add(sourceQuestion);
 
-            foreach (var alias in generatedAliases ?? Enumerable.Empty<string>())
+            var proposedAliasHints = (generatedAliases ?? Enumerable.Empty<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+            var verifiedAliasItems = (verifiedBuyerAliases ?? Enumerable.Empty<Tuple<string, string>>())
+                .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Item1)
+                    && !string.IsNullOrWhiteSpace(x.Item2))
+                .Select(x => new
+                {
+                    Alias = x.Item1,
+                    Evidence = x.Item2,
+                    HintSimilarity = proposedAliasHints.Select(hint =>
+                        KnowledgeEngineV2Semantics.TextSimilarity(x.Item1, hint)).DefaultIfEmpty(0).Max()
+                })
+                // AI hints only affect ordering. A verified buyer/human pair is
+                // sufficient evidence even when the model failed to nominate the alias.
+                .OrderByDescending(x => x.HintSimilarity)
+                .ToList();
+            var aliasEvidenceRefs = new List<string>();
+            foreach (var verifiedAlias in verifiedAliasItems)
             {
-                if (aliases.Count >= 5) break;
-                var value = Redact(Clean(alias, 200));
+                if (aliases.Count >= 6) break;
+                var value = Redact(Clean(verifiedAlias.Alias, 200));
                 if (value.Length < 5 || KnowledgeEngineV2Semantics.IsContextDependent(value)
                     || KnowledgeEngineV2Semantics.IsHighRisk(value)
                     || ContainsHighRisk(value)
-                    || HasUnverifiedKnowledgeAnchors(sourceText, value)
-                    || HasMissingKnowledgeAnchors(sourceQuestion, value)
+                    // This exact question came from a real buyer turn and has its own
+                    // verified human reply; its new synonym terms are therefore evidence,
+                    // not unsupported AI-invented anchors.
                     || HasDifferentKnowledgeNumbers(sourceQuestion, value)
                     || HasKnowledgeQualifierMismatch(sourceQuestion, value)
                     || Regex.IsMatch(value, @"(?<!\d)1[3-9]\d{9}(?!\d)|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|https?://|www\.", RegexOptions.IgnoreCase)
-                    || KnowledgeEngineV2Semantics.TextSimilarity(question, value) < 0.45
+                    // This alias is an actual buyer question with a verified human
+                    // reply, not an AI paraphrase. Do not require lexical similarity to
+                    // the canonical question or true synonyms could never enter the index.
                     || aliases.Any(x => string.Equals(
                         KnowledgeEngineV2Semantics.Compact(x),
                         KnowledgeEngineV2Semantics.Compact(value), StringComparison.Ordinal)))
                     continue;
                 aliases.Add(value);
-                if (aliases.Count >= 5) break;
+                aliasEvidenceRefs.Add(verifiedAlias.Evidence);
             }
 
             var sourceEntities = new HashSet<string>(
@@ -2844,6 +3019,7 @@ namespace Bot.ChromeNs
             evidenceCandidate.Answer = answer;
             evidenceCandidate.Category = category;
             evidenceCandidate.Aliases = aliases;
+            evidenceCandidate.AliasEvidenceRefs = aliasEvidenceRefs;
             evidenceCandidate.Keywords = string.Join(",", keywords);
             evidenceCandidate.Evidence = "AI自动整理的知识内容已通过真实买家问题与非Bot人工客服回复的来源校验；无法充分验证的改写自动回退至人工原文。";
             evidenceCandidate.Reason = Redact(Clean(evidenceCandidate.Reason, 500));

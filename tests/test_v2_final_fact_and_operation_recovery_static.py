@@ -18,6 +18,9 @@ def test_ai_final_send_rechecks_committed_context_and_current_business_policy():
     assert "BuyerReplyOutputGuard.TryNormalizeForBuyer" in guard
     assert "PreSendAnswerValidator.Validate(" in guard
     assert "validation.Action != AnswerValidationAction.Pass" in guard
+    windows = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "separate conjunctive conclusions may use separate approved facts" in windows
+    assert "one approved premise cannot prove a second conjunctive conclusion" in windows
     assert "preSendGuard" in code[end:code.index("catch (OperationCanceledException)", end)]
     bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
     method = bridge[bridge.index("internal static bool IsContextKnowledgeCurrent"):bridge.index("private static string SafeContext")]
@@ -145,17 +148,32 @@ def test_remote_candidate_recovery_needs_exact_claim_receipt():
     assert "KnowledgeV2CandidateMutationReceiptRow" in revision
     repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     apply = repo[repo.index("internal static bool TrySaveEditorRecord"):repo.index("internal static string EditorRecordFingerprint")]
-    assert 'RemoteMutationReceipt(operationReceipt, "revision_apply")' in apply
+    assert 'RemoteMutationReceipt(operationReceipt, receiptAction)' in apply
+    assert '"revision_apply"' in apply and '"atomic_revise"' in apply and '"atomic_rollback"' in apply
     assert "state.Db.SaveRecordsInTransaction(writes)" in apply
 
 
 def test_followups_preserve_product_scope_and_overflow_and_compact_tombstones():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     assert "memory.ProductEvidenceConflict" in semantics
+    assert "memory.ProductReferenceOverflow" in semantics
+    assert "query.ProductReferenceOverflow = true" in semantics
+    assert "前一个|后一个|前面那个|后面那个" in semantics
+    assert "else if (memoryProducts.Count > 1)" in semantics
     assert "memory.Entities.Where(IsProductEntity)" in semantics
-    assert ".OrderByDescending(IsProductEntity)" in semantics
+    assert "queryEntities.Where(IsProductEntity)" in semantics
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     assert "current.ProductEvidenceConflict = query.ProductEvidenceConflict" in index
+    assert "ProductReferenceOverflow = memory.ProductReferenceOverflow" in index
+    assert "current.ProductReferenceOverflow = query.ProductReferenceOverflow" in index
+    windows = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "later ordinal resolves previous pronoun ambiguity" in windows
+    assert "long front ordinal question is context-dependent" in windows
+    assert "long front ordinal object question is context-dependent" in windows
+    assert "unique model attributes form one composite object" in windows
+    assert "unqualified ordinal is ambiguous across product and model dimensions" in windows
+    assert "explicit model ordinal resolves model dimension" in windows
+    assert "ordinal cannot resolve truncated product memory" in windows
     incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
     assert "ShouldCompactSnapshot(next)" in incremental
     assert "next.Records.Where(IsIndexableRecord)" in incremental
@@ -222,3 +240,321 @@ def test_scoped_relation_guards_do_not_pool_products_or_named_objects():
     assert 'atom.StartsWith("syn:"' in semantics
     assert "if (contradictory) return null;" in semantics
     assert "ids.Count == 1 && ids[0] == product" in semantics
+
+
+def test_generated_causal_and_status_conclusions_need_direct_scoped_evidence():
+    val = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
+    validate = val[val.index("public static AnswerValidationResult Validate"):
+                   val.index("public static string BuildEvidenceText")]
+    assert "HasUnverifiedDerivedConclusions(" in validate
+    assert "DerivedStateClaim" in val
+    assert "StandaloneBusinessStateClaim" in val
+    assert "会员开通" in val
+    assert "(?=$|[，,。；;！？!?\\s])" in val
+    assert "InferenceConnector" in val
+    assert "InferenceConnector.Matches(source)" in val
+    assert "NormalizeInferenceFragment" in val
+    assert "原因在于|原因是|是因为|是由于" in val
+    assert "ExtractConclusionClauses" in val
+    assert 'Regex.Split(candidate, @"(?:并且|而且|以及|同时|且)")' in val
+    assert "HasDirectConclusionEvidence" in val
+    assert "ClauseOwnsProduct(fact, candidate, productId)" in val
+    assert "NamedObjectScopeCompatible(claim, candidate, scopedQuestion" in val
+    assert "NamedObjects(candidate).Concat(NamedObjects(title))" in val
+    assert "QualifiersCompatible(claim, candidate + " in val
+    assert "productIds.All(id => HasDirectConclusionEvidence(" in val
+    assert "nonKnowledgeEvidence.Replace(fact.Answer, string.Empty)" in val
+    assert "NonAssertiveConclusion.IsMatch(clause)" in val
+    assert '.Replace("就已", "已")' in val
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    guard = pipeline[pipeline.index("Func<bool> preSendGuard = () =>"):
+                     pipeline.index("bool sendOk;", pipeline.index("Func<bool> preSendGuard = () =>"))]
+    assert "PreSendAnswerValidator.Validate(" in guard
+    assert "validation.Action != AnswerValidationAction.Pass" in guard
+
+
+def test_cross_turn_fact_states_are_scoped_updated_conflict_checked_and_expired():
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    fact = models[models.index("internal sealed class KnowledgeV2ConversationFact"):
+                  models.index("internal sealed class KnowledgeV2WorkingMemory")]
+    assert "public decimal? NumericValue" in fact and "public string Unit" in fact
+    assert "public bool IsConflicted" in fact
+    assert "public string TextValue" in fact
+    assert "public string ObjectId" in fact
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    extract = semantics[semantics.index("internal static List<KnowledgeV2ConversationFact> ExtractConversationFacts"):
+                        semantics.index("internal static bool? ExplicitConditionEvidence")]
+    assert "CurrentConditionClauses(text)" in extract
+    assert "ReadConditionEvidence(evidenceText, subject" in extract
+    assert "numericValues.Count > 1" in extract
+    assert "SensitiveConversationFact.IsMatch" in extract
+    assert "HasCollectiveConversationFactScope" in extract
+    assert "query.IsOrdinalProductReference" in extract
+    assert "var queryProductIds = (query.Entities" in extract
+    assert "queryProductIds.Count == 1" in extract
+    assert "IsProductScopedConversationFact(numericSubject, numericPredicate)" in extract
+    assert "memoryProducts" not in extract
+    region = extract[extract.index("if (region.Success)"):extract.index("var subjectMatches")]
+    assert "ProductId = string.Empty" in region and "ObjectId = string.Empty" in region
+    parse = semantics[semantics.index("public static KnowledgeV2Query Parse"):
+                      semantics.index("internal static bool IsProductEntity")]
+    assert "FactStates" in parse and "ObservedAt >= DateTime.Now.AddMinutes(-45)" in parse
+    assert "query.ConditionEvidence" in parse and "query.ContextFacts" in parse
+    assert "CurrentConditionEvidence = staleObservation ? string.Empty : BuildCurrentConditionEvidence(message)" in parse
+    assert "呢[！!]?$" in semantics
+    assert "BuildCurrentConditionEvidence" in semantics
+    assert "!staleObservation" in parse
+    assert "query.CurrentConditionEvidence" in semantics
+    assert "query.CurrentConditionEvidence ?? BuildCurrentConditionEvidence(query.Original)" in semantics
+    assert "query.CurrentConditionEvidence" in semantics[semantics.index("private static string CombinedConditionEvidence"):semantics.index("private static bool ScopeTermMatches")]
+    assert "currentFacts.Select(FactStateKey)" in parse
+    assert "updatedFactKeys.Contains(FactStateKey(x))" in parse
+    assert "activeFacts.Concat(currentFacts)" in parse
+    assert "ResolveOrdinalProductIndex" in parse
+    assert "ExtractNamedObjectReferences(message)" in parse
+    assert "ambiguousObjectGroups.Count == 0 && memoryObjects.Count > 0" in parse
+    assert "ambiguousObjectGroups.Count == 1 && objectGroups.Count == 1" in parse
+    assert "HasMultipleObjectValuesPerKind(memory.ObjectReferences)" in parse
+    assert "HasExplicitOrdinalTarget(query.Normalized" in parse
+    assert "query.ObjectEvidenceConflict = true" in parse
+    assert "memory.ObjectReferenceOverflow" in parse
+    assert "query.ObjectReferenceOverflow = true" in parse
+    assert "ambiguousObjectGroups[0].ElementAt(objectIndex)" in parse
+    assert "query.ObjectReferences.AddRange(memoryObjects)" in parse
+    assert "IsConversationFactObjectApplicable(x, requestedObjects, query.ObjectEvidenceConflict)" in parse
+    assert "fact.CompositeObjectScope.Split" in semantics
+    assert "ObjectId = latest.ObjectId" in semantics
+    assert "Compact(fact.ObjectId)" in semantics
+    assert "memoryProducts.Count > 1" in parse and "query.ProductEvidenceConflict = true" in parse
+    assert "CombinedConditionEvidence(query)" in semantics
+    assert "EvaluateConditionAtom(conditionEvidence, term)" in semantics
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    get = index[index.index("private static KnowledgeV2WorkingMemory GetWorkingMemory"):
+                index.index("private static void UpdateWorkingMemory")]
+    update = index[index.index("private static void UpdateWorkingMemory"):
+                   index.index("private static void SweepExpiredWorkingMemoryIfDue")]
+    assert "FactStates = facts" in get
+    assert "memory.LastObservedAt == DateTime.MinValue" in get
+    assert "if (lastObservedAt < now.AddMinutes(-45)) return null" in get
+    assert "ObservedAt >= now.AddMinutes(-45)" in get
+    assert "ExtractConversationFacts(" in update and "buyerAuthoredMessage, query, current, eventTime" in update
+    assert "BuildCurrentConditionEvidence(buyerAuthoredMessage)" in update
+    assert "FactStateKey(x)" in update
+    assert "current.LastObservedAt" in update
+    assert "var memoryExpired = lastObservedAt < now.AddMinutes(-45)" in update
+    assert "eventTime < now.AddMinutes(-45)" in update
+    assert "before creating a cache entry" in update
+    sweep = index[index.index("private static void SweepExpiredWorkingMemoryIfDue"):]
+    assert "var idle = now - lastObservedAt" in sweep
+    assert "fact.ObservedAt < existing.ObservedAt" in update
+    assert "fact.ObservedAt > existing.ObservedAt" in update
+    assert "existing.IsConflicted || fact.IsConflicted" in update
+    assert "existing.TextValue, fact.TextValue" in update
+    assert "existing.TextValue = null" in update
+    assert "Take(32)" in update
+    assert "!query.IsOrdinalProductReference" in update
+    ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "cross-turn scoped fact satisfies required condition" in ps
+    assert "cross-turn natural numeric condition evaluated" in ps
+    assert "ambiguous multi-product pronoun fails closed" in ps
+    assert "ordinal follow-up preserves original multi-product order" in ps
+
+
+def test_fact_memory_uses_source_event_order_not_worker_arrival_order():
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    memory = models[models.index("internal sealed class KnowledgeV2WorkingMemory"):]
+    assert "public DateTime LastObservedAt" in memory
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    assert "ParseWithObservationTime(" in semantics
+    assert "memory.LastObservedAt > observationTime" in semantics
+    assert "query.ObservedAt = observationTime" in semantics
+    assert "query.ObservedAt >= DateTime.Now.AddMinutes(-45)" in semantics
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "ResolveBuyerMessageObservedAt(seller, buyer, shop.ShopKey, message)" in public
+    assert "sourceObservedAt.HasValue" in public
+    assert "query.UserOriginal = buyerAuthoredMessage" in public
+    assert "buyerAuthoredMessage" in read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+    assert "ResolveBurstObservedAt(burst)" in bridge
+    assert "ReceivedAt" in bridge
+    assert "originalBuyerMessage = burst.CombinedQuestion" in bridge
+    assert "sourceObservedAt, originalBuyerMessage" in bridge
+    assert "UserOriginal = originalBuyerMessage" in bridge
+    assert "GetRecentTurns(" in public
+    assert "PreciseTimeTicks" in public and "turn.Timestamp" in public
+    assert "ParseWithObservationTime(message, memory, observedAt)" in public
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    assert "LastObservedAt = memory.LastObservedAt" in index
+    assert "ObjectReferences = (memory.ObjectReferences ?? new List<string>()).ToList()" in index
+    assert "current.ObjectEvidenceConflict = query.ObjectEvidenceConflict" in index
+    assert "current.ObjectReferenceOverflow = query.ObjectReferenceOverflow" in index
+    assert "eventTime < current.LastObservedAt" in index
+    assert "Two different assertions with indistinguishable source times" in index
+    assert "query.ContextFacts = new List<KnowledgeV2ConversationFact>()" in index
+    assert "query.ContextFacts = relevantFacts.Select(" in index
+    assert "query.ConditionEvidence = string.Join" in index
+    assert "query.CurrentConditionEvidence = string.Empty" in index
+    assert "conflictedCurrentKeys" in index
+    assert "query.CurrentConditionEvidence = newFacts.Any(" in index
+    assert "ScopeConversationFactsToQueryContext" in index
+    assert "var priorProductIds = (current.Entities" in index
+    assert "sameSingleProductScope" in index
+    assert "QuarantineUnscopedProductFactsForScopeChange(" in index
+    assert "QuarantineUnscopedObjectFactsForScopeChange(" in index
+    assert "IsObjectScopedConversationFact(x.Subject, x.Predicate)" in index
+    assert "IsObjectScopedConversationFact" in semantics
+    assert "(prior.Count == 0 && requested.Count == 0) || sameSingleProductScope" in index
+    assert "fact.IsConflicted = true" in index
+    assert "IsProductScopedConversationFact(x.Subject, x.Predicate)" in index
+    assert "fact.IsConflicted = true" in index
+    assert "canInheritSingleProduct && !fact.IsConflicted" in semantics
+    assert "memoryExpired ? new List<string>() : priorProductIds" in index
+    assert "ScopeConversationFactsToQueryContext" in semantics
+    assert "query.ContextDependent" in semantics
+    assert "priorProducts.Count == 1" in semantics
+    assert "string.Equals(productIds[0], priorProducts[0]" in semantics
+    assert "originalAtom" in semantics
+    assert "return EvaluateConditionAtom(CombinedConditionEvidence(query), originalAtom)" in semantics
+    assert "IsProductScopedConversationFact(subject, predicate)" in semantics
+    assert "queryProductIds.Count == 1" in semantics
+    assert "queryProductIds[0]" in semantics
+    assert "BuildCurrentConditionEvidence(buyerAuthoredMessage)" in index
+    assert "existing.NumericValue.HasValue != fact.NumericValue.HasValue" in index
+
+
+def test_auto_synonym_discovery_uses_verified_human_pairs_without_model_hint_gate():
+    learning = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    helper = learning[learning.index("private static List<Tuple<string, string>> FindVerifiedBuyerQuestionAliases"):
+                      learning.index("private static bool ApplyAiGeneratedKnowledgeContent")]
+    assert "GetTurnMessageIds(buyerTurn)" in helper
+    assert "GetTurnMessageIds(humanTurn)" in helper
+    assert "TryCreateVerifiedNewKnowledgeCandidate(" in helper
+    assert "AnswerFactsCompatible(sourceAnswer, verifiedPair.Answer)" in helper
+    assert "AreQuestionSemanticsEquivalent(sourceQuestion, aliasQuestion" in helper
+    equivalence = learning[learning.index("private static bool AreQuestionSemanticsEquivalent"):
+                          learning.index("private static List<Tuple<string, string>> FindVerifiedBuyerQuestionAliases")]
+    assert "sourceParsed.Intent" in equivalence and "aliasParsed.Intent" in equivalence
+    assert "sourceParsed.Predicate" in equivalence and "aliasParsed.Predicate" in equivalence
+    assert "capabilityIntents.Contains" in equivalence
+    assert "capabilityPredicates.Contains" in equivalence
+    assert "为什么|怎么解决|如何修复" in equivalence
+    assert "sourceProducts.SetEquals(aliasProducts)" in helper
+    assert "TextSimilarity(sourceQuestion, aliasQuestion) < 0.45" not in helper
+    apply = learning[learning.index("private static bool ApplyAiGeneratedKnowledgeContent"):
+                     learning.index("private static HashSet<string> ExtractKnowledgeNumericFacts")]
+    assert ".Where(x => proposedAliasHints.Count > 0" not in apply
+    assert "verifiedAlias.Evidence" in apply
+    assert "evidenceCandidate.AliasEvidenceRefs = aliasEvidenceRefs" in apply
+    repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert "IEnumerable<string> aliasEvidenceRefs" in repo
+    assert "alias-evidence:" in repo and "normalizedAliasEvidenceRefs" in repo
+
+
+def test_natural_language_conditions_compile_to_bounded_scoped_expressions():
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    compiler = semantics[semantics.index("internal static string TryExtractNaturalConditionExpression"):
+                         semantics.index("private static bool IsUnsafeNaturalCondition")]
+    assert "ExtractProductIds(part)" in compiler
+    assert "HasCollectiveConversationFactScope(part)" in compiler
+    assert '"on:" + id + ":" + inner' in compiler
+    assert "NormalizeNaturalConditionAtom(clean)" in compiler
+    assert "(?<!\\d)[，,；;]|[，,；;](?!\\d)" in compiler
+    assert 'part == "同时"' in compiler
+    assert "string.Join(pendingOperator" not in compiler
+    assert "private static bool IsUnsafeNaturalCondition" in semantics
+    assert "TryEvaluateNumericCondition" in semantics
+    assert "TryEvaluateNumericFactCondition" in semantics
+    assert "query.ContextFacts" in semantics
+    assert "EvaluateConditionAtom(query, atom)" in semantics
+    assert "syn:付款成功/已付款/已支付" in semantics
+    assert "syn:已开通/已激活/已启用" in semantics
+    assert 'if (label == "购买次数") label = "次数";' in semantics
+    assert 'label == "人数" ? "人"' in semantics
+    assert "var registrationDuration = Regex.Match(clause" in semantics
+    assert "var membershipDuration = Regex.Match(clause" in semantics
+    assert 'numericSubject == "注册时长" || numericSubject == "会员时长"' in semantics
+    assert 'label == "注册") label = "注册时长"' in semantics
+    assert "|可能|也许|或许|听说" in semantics
+    scope_start = semantics.index("private static bool ScopeTermMatches")
+    scope_end = semantics.index("\n        private static", scope_start + 50)
+    scope = semantics[scope_start:scope_end]
+    assert "TryExtractNaturalConditionExpression(term)" in scope
+    assert "naturalValue == true" in scope
+    assert "IsUnsafeNaturalCondition(term)" in scope
+    assert "ambiguousProducts.Count > 1 && !HasCollectiveConversationFactScope(term)" in scope
+    assert "repeatedObjectKind && !HasCollectiveConversationFactScope(term)" in scope
+    assert "return !requireAffirmative" in scope
+    atom = semantics[semantics.index("private static bool? EvaluateConditionAtom"):
+                     semantics.index("private static bool ScopeTermMatches")]
+    assert "ids.Contains(product, StringComparer.OrdinalIgnoreCase)" in atom
+    assert "HasCollectiveConversationFactScope(clause)" in atom
+    ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "natural age threshold compiles to numeric expression" in ps
+    assert "natural conjunction matches explicit facts" in ps
+    assert "comma-separated natural conditions compile as conjunction" in ps
+    assert "comma condition rejects if either conjunct is false" in ps
+    assert "natural condition cannot cross product ownership" in ps
+    assert "registration duration threshold compiles" in ps
+    assert "registration time phrasing compiles to the same duration fact" in ps
+    assert "uncertain duration claim is not compiled" in ps
+    assert "membership duration threshold evaluates against buyer fact" in ps
+    assert "unsupported causal requirement fails closed" in ps
+
+
+def test_multi_object_pronouns_and_fact_relations_are_scoped_end_to_end():
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    query = models[models.index("internal sealed class KnowledgeV2Query"):
+                   models.index("internal sealed class KnowledgeV2Match")]
+    memory = models[models.index("internal sealed class KnowledgeV2WorkingMemory"):]
+    assert "ObjectEvidenceConflict" in query
+    assert "ObjectReferenceOverflow" in query
+    assert "IsOrdinalObjectReference" in query
+    assert "ResolvedObjectReference" in query
+    assert "List<string> ObjectReferences" in query
+    assert "ObjectEvidenceConflict" in memory
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    assert "NamedObjectReference" in semantics
+    assert "ExtractNamedObjectReferences(message)" in semantics
+    assert "ExtractNamedObjectReferences(clause)" in semantics
+    assert "query.IsOrdinalObjectReference" in semantics
+    assert "memoryObjects.Count == 1" in semantics
+    assert "query.ObjectEvidenceConflict = true" in semantics
+    assert "ObjectId = objectId" in semantics
+    assert "Compact(fact.ObjectId)" in semantics
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "query.ProductEvidenceConflict || query.ObjectEvidenceConflict" in public
+    assert "RestrictQueryContextFactsToCurrentScope(query)" in public
+    assert "actualProducts.Count > 10" in public
+    assert "query.ProductReferenceOverflow = true" in public
+    assert "if (actualProducts.Count == 1)" in public
+    assert "query.ProductEvidenceConflict = false" in public
+    assert "else if (actualProducts.Count > 1)" in public
+    assert "ApplyObservedObjectScope(query, buyerAuthoredMessage, observedEvidenceText ?? evidenceText)" in public
+    assert "query.ObjectEvidenceConflict = true" in public[public.index("private static void ApplyObservedObjectScope"):public.index("private static void RestrictQueryContextFactsToCurrentScope")]
+    assert public.index("RestrictQueryContextFactsToCurrentScope(query)") < public.index("decision.Query = query")
+    assert "买家使用了多个型号/规格对象的代词" in public
+    validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
+    assert "decision.Query.ObjectReferences" in validator
+    bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+    assert "对象范围=" in bridge
+    assert "买家在本会话中明确陈述的对象事实" in bridge
+    ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "ambiguous it across two models fails closed" in ps
+    assert "first object reference resolved" in ps
+    assert "numeric fact stores exact model ownership" in ps
+    assert "ordinal followup preserves original object order" in ps
+
+
+def test_same_time_categorical_buyer_facts_conflict_and_later_values_supersede():
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    assert 'TextValue = region.Groups["value"].Value' in semantics
+    assert "ExtractConversationFactTextValue(clause, subject, predicate)" in semantics
+    assert "textValues.Count > 1" in semantics
+    assert "TextValue = null" in semantics
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    assert "TextValue = x.TextValue" in index
+    assert "!string.Equals(existing.TextValue, fact.TextValue" in index
+    assert "existing.TextValue = fact.TextValue" in index
+    ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "same-time region disagreement is unknown" in ps
+    assert "latest categorical region value retained" in ps

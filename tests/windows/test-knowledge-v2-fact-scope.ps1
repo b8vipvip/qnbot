@@ -30,6 +30,18 @@ Assert-Equal ($scope.Invoke($null, @('版本1.50', '版本1.5'))) $false 'numeri
 
 $recordType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
 $queryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Query', $true)
+$learningType = $assembly.GetType('Bot.ChromeNs.ConversationSessionLearningService', $true)
+$questionSemanticsEquivalent = $learningType.GetMethod('AreQuestionSemanticsEquivalent', $flags)
+$generalQuestionA = [Activator]::CreateInstance($queryType,$true)
+$generalQuestionB = [Activator]::CreateInstance($queryType,$true)
+$generalQuestionA.Intent = 'general'
+$generalQuestionA.Predicate = 'general'
+$generalQuestionA.Subject = '会员'
+$generalQuestionB.Intent = 'general'
+$generalQuestionB.Predicate = 'general'
+$generalQuestionB.Subject = '会员'
+Assert-Equal ($questionSemanticsEquivalent.Invoke($null,@('会员价格','会员权益',$generalQuestionA,$generalQuestionB))) $false 'unclassified general questions are not auto-aliased'
+Assert-Equal ($questionSemanticsEquivalent.Invoke($null,@('这个会员支持吗','会员能用吗',$generalQuestionA,$generalQuestionB))) $true 'bounded capability synonyms may share general parser labels'
 $record = [Activator]::CreateInstance($recordType)
 $query = [Activator]::CreateInstance($queryType, $true)
 $query.Original = '商品ID:12345678 商品ID:87654321'
@@ -62,12 +74,51 @@ $memory.Entities = [System.Collections.Generic.List[string]]@(1..10 | ForEach-Ob
 $follow = $parse.Invoke($null, [object[]]@('这款支持手机吗', $memory))
 Assert-Equal ($follow.Entities.Count) 10 'followup preserves every explicit product'
 Assert-Equal ($follow.Entities.Contains('product:10000010')) $true 'tenth product not dropped'
+Assert-Equal (($follow.Entities | Where-Object { $_ -like 'product:*' }).Count) 10 'all ten inherited IDs retain typed product keys'
+$switchedMemory = [Activator]::CreateInstance($memoryType)
+$switchedMemory.UpdatedAt = [DateTime]::Now
+$switchedMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','型号:a')
+$switchedMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a')
+$earlyObjectRefs = $queryType.GetProperty('ObjectReferences',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$switchedQuery = $parse.Invoke($null,@('这款商品ID:87654321 呢',$switchedMemory))
+Assert-Equal ($switchedQuery.Entities.Contains('product:87654321')) $true 'fresh product ID retained'
+Assert-Equal ($switchedQuery.Entities.Contains('型号:a')) $false 'fresh product cannot inherit previous product model'
+Assert-Equal ($earlyObjectRefs.GetValue($switchedQuery,$null).Count) 0 'fresh product clears inherited object scope'
+$sameProductQuery = $parse.Invoke($null,@('这款商品ID:12345678 呢',$switchedMemory))
+Assert-Equal ($earlyObjectRefs.GetValue($sameProductQuery,$null).Contains('型号:a')) $true 'same explicit product retains its model scope'
 $memoryConflict = $memoryType.GetProperty('ProductEvidenceConflict', [Reflection.BindingFlags]'Instance,Public,NonPublic')
 $memoryConflict.SetValue($memory, $true, $null)
 $follow = $parse.Invoke($null, [object[]]@('这个呢', $memory))
 Assert-Equal ($conflictProperty.GetValue($follow, $null)) $true 'overflow ambiguity survives followup'
 $follow = $parse.Invoke($null, [object[]]@('这款商品ID:12345678 是否支持', $memory))
 Assert-Equal ($conflictProperty.GetValue($follow, $null)) $false 'explicit fresh product replaces previous ambiguity'
+
+# A non-overflow ambiguity is recoverable by a later explicit ordinal.
+$memory = [Activator]::CreateInstance($memoryType)
+$memory.UpdatedAt = [DateTime]::Now
+$memory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
+$memoryConflict.SetValue($memory,$true,$null)
+$ordinalReferenceProperty = $queryType.GetProperty('IsOrdinalProductReference',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$productOverflow = $memoryType.GetProperty('ProductReferenceOverflow',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$productOverflow.SetValue($memory,$false,$null)
+$firstAfterAmbiguity = $parse.Invoke($null,@('第一个呢',$memory))
+Assert-Equal ($conflictProperty.GetValue($firstAfterAmbiguity,$null)) $false 'later ordinal resolves previous pronoun ambiguity'
+Assert-Equal ($ordinalReferenceProperty.GetValue($firstAfterAmbiguity,$null)) $true 'later ordinal marked as explicit product reference'
+Assert-Equal ($firstAfterAmbiguity.Entities.Contains('product:12345678')) $true 'later ordinal selects first retained product'
+Assert-Equal ($firstAfterAmbiguity.Entities.Contains('product:87654321')) $false 'later ordinal excludes other product'
+$firstAlias = $parse.Invoke($null,@('前一个呢',$memory))
+Assert-Equal ($conflictProperty.GetValue($firstAlias,$null)) $false 'front ordinal resolves two-product ambiguity'
+$frontProductQuestion = $parse.Invoke($null,@('前一个支持手机吗',$memory))
+Assert-Equal ($ordinalReferenceProperty.GetValue($frontProductQuestion,$null)) $true 'long front ordinal question is context-dependent'
+Assert-Equal ($frontProductQuestion.Entities.Contains('product:12345678')) $true 'long front ordinal resolves first product'
+$lastAlias = $parse.Invoke($null,@('后一个呢',$memory))
+Assert-Equal ($conflictProperty.GetValue($lastAlias,$null)) $false 'back ordinal resolves two-product ambiguity'
+$productOverflow.SetValue($memory,$true,$null)
+$firstAfterOverflow = $parse.Invoke($null,@('第一个呢',$memory))
+Assert-Equal ($conflictProperty.GetValue($firstAfterOverflow,$null)) $true 'ordinal cannot resolve truncated product memory'
+$queryOverflow = $queryType.GetProperty('ProductReferenceOverflow',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+Assert-Equal ($queryOverflow.GetValue($firstAfterOverflow,$null)) $true 'product overflow remains explicit'
+
 
 
 $scopedNumbers = $validator.GetMethod('HasUnverifiedScopedNumbers', $flags)
@@ -244,6 +295,37 @@ Assert-Equal ($merged.Count) 2 'both conflicting variants retained'
 Assert-Equal (@($merged | Where-Object { $_.Enabled }).Count) 0 'no arbitrary active cloud winner'
 Assert-Equal (@($merged | Where-Object { $_.Id -eq 'stable-cloud-id' }).Count) 1 'stable ID retained'
 
+# Concurrent typed edits use the existing cloud CAS/conflict variants. A
+# disabled conflict variant cannot resurrect itself as an active atomic fact.
+$atomCloudBase = New-CloudRecord '价格10元，有效期30天'
+$atomCloudBase.Title = '商品ID:12345678 价格和有效期'
+$atomCloudBase.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$atomBaseline = [System.Collections.Generic.Dictionary[string,string]]::new()
+$atomBaseline.Add($atomCloudBase.Id,$contentFingerprint.Invoke($null,@($atomCloudBase)))
+$atomCloud = [Activator]::CreateInstance($listType)
+$atomLocal = [Activator]::CreateInstance($listType)
+$cloudEdit = New-CloudRecord '价格20元，有效期30天'
+$cloudEdit.Title = $atomCloudBase.Title
+$cloudEdit.ProductIds = $atomCloudBase.ProductIds
+$localEdit = New-CloudRecord '价格30元，有效期30天'
+$localEdit.Title = $atomCloudBase.Title
+$localEdit.ProductIds = $atomCloudBase.ProductIds
+$atomCloud.Add($cloudEdit)
+$atomLocal.Add($localEdit)
+$atomMergeArgs = [object[]]::new(4)
+$atomMergeArgs[0] = $atomCloud
+$atomMergeArgs[1] = $atomLocal
+$atomMergeArgs[2] = $true
+$atomMergeArgs[3] = $atomBaseline
+$atomMerged = $merge.Invoke($null,$atomMergeArgs)
+Assert-Equal ($atomMerged.Count) 2 'concurrent price edits preserve both variants'
+Assert-Equal (@($atomMerged | Where-Object { $_.Enabled }).Count) 0 'concurrent conflicting atom values cannot become active winner'
+$atomicRepoType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository',$true)
+$atomRowBuilder = $atomicRepoType.GetMethod('BuildAtomicFactRows',$flags)
+foreach ($variant in $atomMerged) {
+    Assert-Equal (($atomRowBuilder.Invoke($null,@($variant,'',''))).Count) 0 'disabled cloud conflict has no active atomic projection'
+}
+
 
 # Three-valued conditions: lack of evidence cannot satisfy explicit negation.
 $record = [Activator]::CreateInstance($recordType)
@@ -350,6 +432,72 @@ $result = $govern.Invoke($null, $governArgs)
 Assert-Equal (@($result | Where-Object {$_.RequiresScopeReview}).Count) 1 'overlapping contradictory scope retained'
 Write-Host ("Knowledge V2 conflict benchmark: records={0}; disjoint_ms={1:N1}; overlap_ms={2:N1}" -f $governRecords.Count,$disjointMs,$watch.Elapsed.TotalMilliseconds)
 Assert-Equal ($disjointMs -lt 10000) $true '10k disjoint governance budget'
+$atomRecords = [Activator]::CreateInstance($listType)
+$atomLeft = New-CloudRecord '价格10元，退款5元'
+$atomLeft.Id = 'atom-left'
+$atomLeft.Title = '这个商品的售价是多少'
+$atomLeft.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$atomLeft.Conditions = [System.Collections.Generic.List[string]]@('新用户')
+$atomRight = New-CloudRecord '价格20元'
+$atomRight.Id = 'atom-right'
+$atomRight.Title = '买一件需要支付多少钱'
+$atomRight.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$atomRight.Conditions = [System.Collections.Generic.List[string]]@('数量>=1件')
+$atomRecords.Add($atomLeft)
+$atomRecords.Add($atomRight)
+$atomArgs = [object[]]::new(1)
+$atomArgs[0] = $atomRecords
+$atomReview = $govern.Invoke($null,$atomArgs)
+Assert-Equal (@($atomReview | Where-Object { $_.FactKey -like 'atomic-scope-review:*' -and $_.RequiresScopeReview }).Count) 1 'different titles and conditions with contradictory product price atoms require scope review'
+$disjointScope = $semantics.GetMethod('AreConditionScopesProvablyDisjoint',$flags)
+$atomLeft.Conditions = [System.Collections.Generic.List[string]]@('年龄至少18岁')
+$atomRight.Conditions = [System.Collections.Generic.List[string]]@('年龄小于18岁')
+Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $true 'non-overlapping numerical ranges are disjoint'
+$atomReview = $govern.Invoke($null,$atomArgs)
+Assert-Equal (@($atomReview | Where-Object { $_.FactKey -like 'atomic-scope-review:*' }).Count) 0 'provably disjoint condition ranges do not conflict'
+$atomRight.Conditions = [System.Collections.Generic.List[string]]@('年龄不超过18岁')
+Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $false 'inclusive bounds overlap at 18'
+$atomLeft.Conditions = [System.Collections.Generic.List[string]]@('会员')
+$atomRight.Conditions = [System.Collections.Generic.List[string]]@('非会员')
+Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $true 'explicit positive and negative membership are disjoint'
+$atomLeft.Conditions = [System.Collections.Generic.List[string]]@('会员','年龄至少18岁')
+Assert-Equal ($disjointScope.Invoke($null,@($atomLeft,$atomRight))) $false 'OR alternatives can overlap despite one disjoint branch'
+$atomRight.Conditions = [System.Collections.Generic.List[string]]@('数量>=1件')
+$atomRight.ProductIds = [System.Collections.Generic.List[string]]@('87654321')
+$atomReview = $govern.Invoke($null,$atomArgs)
+Assert-Equal (@($atomReview | Where-Object { $_.FactKey -like 'atomic-scope-review:*' }).Count) 0 'different product atoms never conflict'
+$atomLeft.Conditions.Clear()
+$atomRight.Conditions.Clear()
+$atomRight.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$runtimeConflict = $service.GetMethod('HasApplicableAtomicConflict',$flags)
+$atomSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('atomic-test-shop',$atomRecords))
+$atomicQuery = $parse.Invoke($null,@('商品ID:12345678 价格多少',$null))
+Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$atomLeft,''))) $true 'full snapshot conflict blocks selected record despite unrelated title'
+Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$null,''))) $true 'final AI claim checks complete applicable atom bucket'
+$atomRight.ProductIds = [System.Collections.Generic.List[string]]@('87654321')
+$atomSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('atomic-test-shop',$atomRecords))
+Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$atomLeft,''))) $false 'foreign product not a runtime atomic conflict'
+$genericRecords = [Activator]::CreateInstance($listType)
+$genericA = New-CloudRecord '价格10元'
+$genericA.Id = 'generic-a'
+$genericA.Title = '礼品包装多少钱'
+$genericA.Aliases = [System.Collections.Generic.List[string]]@('礼品包装收费多少')
+$genericB = New-CloudRecord '价格20元'
+$genericB.Id = 'generic-b'
+$genericB.Title = '礼品包装收费多少'
+$genericC = New-CloudRecord '价格30元'
+$genericC.Id = 'generic-c'
+$genericC.Title = '加急配送多少钱'
+$genericRecords.Add($genericA)
+$genericRecords.Add($genericB)
+$genericRecords.Add($genericC)
+$genericQuery = $parse.Invoke($null,@('礼品包装收费多少',$null))
+$genericSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('generic-shop',$genericRecords))
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,''))) $true 'unbound verified alias catches contradiction'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$null,''))) $true 'unbound AI claim checks all matching topic records'
+$genericRecords.Remove($genericB) | Out-Null
+$genericSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('generic-shop',$genericRecords))
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,''))) $false 'unrelated unbound service price must not conflict'
 
 
 # Current facts and numeric comparisons: past, third-party and hypothetical
@@ -477,4 +625,929 @@ $twoKinds = @('V2知识1：','问题：售价和退款金额','答案：价格10
 Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 售价和退款金额','价格10元退款5元',$twoKinds,''))) $false 'separate local money categories'
 Assert-Equal ($scopedNumbers.Invoke($null,@('商品ID:12345678 售价和退款金额','价格5元退款10元',$twoKinds,''))) $true 'swapped local monetary categories'
 
+
+# AI-generated causal/status conclusions must be directly stated in approved evidence.
+$derived = $validator.GetMethod('HasUnverifiedDerivedConclusions', $flags)
+$paymentOnly = @(
+    '【Knowledge Center V2已批准知识：仅作为上下文证据】',
+    'V2知识1：',
+    '问题：付款是否成功',
+    '答案：付款成功',
+    'Subject：账号；Intent：general；Predicate：general',
+    'Entities：账号',
+    'Aliases：付款状态',
+    '商品ID：',
+    '适用条件：',
+    '必要上下文：',
+    '排除条件：',
+    ''
+) -join [char]10
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功，因此会员已开通',$paymentOnly,'付款成功'))) $true 'payment premise cannot imply activation'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','所以会员已经开通',$paymentOnly,'付款成功'))) $true 'implicit state conclusion rejected'
+$activationEvidence = $paymentOnly.Replace('问题：付款是否成功','问题：会员是否开通').Replace('答案：付款成功','答案：会员已开通')
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已经开通',$activationEvidence,'会员已开通'))) $false 'direct approved conclusion accepted'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','因此会员已经开通',$activationEvidence,'会员已开通'))) $true 'dangling causal link is not a direct assertion'
+$bothApprovedEvidence = $paymentOnly + [char]10 + $activationEvidence
+Assert-Equal ($derived.Invoke($null,@('会员和付款状态','付款成功并且会员已开通',$bothApprovedEvidence,'付款成功'))) $false 'separate conjunctive conclusions may use separate approved facts'
+Assert-Equal ($derived.Invoke($null,@('会员和付款状态','付款成功并且会员已开通',$paymentOnly,'付款成功'))) $true 'one approved premise cannot prove a second conjunctive conclusion'
+$negativeActivation = $activationEvidence.Replace('答案：会员已开通','答案：会员未开通')
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通',$negativeActivation,'会员未开通'))) $true 'opposite status polarity rejected'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员开通了',$paymentOnly,'付款成功'))) $true 'subject-first activation cannot be inferred from payment'
+$colloquialActivation = $activationEvidence.Replace('答案：会员已开通','答案：会员开通了')
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员开通了',$colloquialActivation,'会员开通了'))) $false 'direct colloquial state evidence accepted'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','目前无法确认是否已开通',$paymentOnly,'付款成功'))) $false 'clarification is not an assertion'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','如果付款成功就会开通',$paymentOnly,'付款成功'))) $true 'unsupported conditional result rejected'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通因为付款成功',$paymentOnly,'付款成功'))) $true 'reverse causal result cannot borrow a supported payment premise'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通是因为付款成功',$paymentOnly,'付款成功'))) $true 'copular causal result cannot hide unsupported activation'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通的原因是付款成功',$paymentOnly,'付款成功'))) $true 'reason-clause result must be independently grounded'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功所以会员已开通',$paymentOnly,'付款成功'))) $true 'unpunctuated causal result must be independently grounded'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通因为付款成功',$bothApprovedEvidence,'付款成功；会员已开通'))) $true 'independent facts do not prove a causal relationship'
+$explicitCauseEvidence = $paymentOnly.Replace('答案：付款成功','答案：付款成功，因此会员已开通')
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功，因此会员已开通',$explicitCauseEvidence,''))) $false 'explicit directed relation in one approved answer is accepted'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通，因此付款成功',$explicitCauseEvidence,''))) $true 'reverse causal direction not inferred'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','付款成功，因此会员已开通',$bothApprovedEvidence,''))) $true 'comma does not hide unsupported causal link'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通因为付款成功',$activationEvidence,'会员已开通'))) $true 'approved outcome cannot authorize an unsupported causal premise'
+
+$productActivation = @(
+    '【Knowledge Center V2已批准知识：仅作为上下文证据】',
+    '结构化解析：subject=会员；intent=general；predicate=general；entities=product:12345678',
+    'V2知识1：',
+    '问题：商品会员状态',
+    '答案：会员已开通',
+    'Subject：会员；Intent：general；Predicate：general',
+    'Entities：会员',
+    'Aliases：会员状态',
+    '商品ID：12345678',
+    '适用条件：',
+    '必要上下文：',
+    '排除条件：',
+    ''
+) -join [char]10
+Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',$productActivation,'会员已开通'))) $false 'same product status evidence'
+Assert-Equal ($derived.Invoke($null,@('商品ID:87654321 会员状态','会员已开通',$productActivation,'会员已开通'))) $true 'product A cannot prove product B status'
+$scopedContradiction = $validator.GetMethod('HasContradictoryScopedEvidence', $flags)
+$oppositeProduct = $productActivation.Replace('V2知识1：','V2知识2：').Replace('答案：会员已开通','答案：会员未开通')
+Assert-Equal ($scopedContradiction.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',($productActivation + [char]10 + $oppositeProduct)))) $true 'positive evidence cannot hide opposing applicable state'
+$otherProductOpposite = $oppositeProduct.Replace('12345678','87654321')
+Assert-Equal ($scopedContradiction.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',($productActivation + [char]10 + $otherProductOpposite)))) $false 'different product state is not a contradiction'
+$priceA = $productActivation.Replace('答案：会员已开通','答案：价格10元').Replace('问题：商品会员状态','问题：商品价格')
+$priceB = $priceA.Replace('V2知识1：','V2知识2：').Replace('价格10元','价格20元')
+Assert-Equal ($scopedContradiction.Invoke($null,@('商品ID:12345678 价格','价格10元',($priceA + [char]10 + $priceB)))) $true 'conflicting exact prices block supported claim'
+$refundB = $priceB.Replace('价格20元','退款20元')
+Assert-Equal ($scopedContradiction.Invoke($null,@('商品ID:12345678 价格','价格10元',($priceA + [char]10 + $refundB)))) $false 'different numeric categories are independent'
+$renewalPrice = $priceB.Replace('价格20元','续费价格20元')
+Assert-Equal ($scopedContradiction.Invoke($null,@('商品ID:12345678 首单价格','首单价格10元',($priceA + [char]10 + $renewalPrice)))) $false 'different explicit pricing conditions do not conflict'
+Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','商品ID:87654321 会员已开通',$productActivation,'会员已开通'))) $true 'explicit foreign product claim must not be relabelled'
+Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','商品ID:12345678 会员已开通',$productActivation,'会员已开通'))) $false 'explicit matching product state is allowed'
+$conditionalActivation = $productActivation.Replace('答案：会员已开通','答案：如果付款成功，会员已开通')
+Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',$conditionalActivation,''))) $true 'hypothetical evidence is not actual activation'
+$questionActivation = $productActivation.Replace('答案：会员已开通','答案：会员已开通？')
+Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',$questionActivation,''))) $true 'question evidence is not actual activation'
+$deniedActivation = $productActivation.Replace('答案：会员已开通','答案：并非会员已开通')
+Assert-Equal ($derived.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',$deniedActivation,''))) $true 'negated proposition is not affirmative activation'
+$twoProductActivation = $productActivation.Replace('商品ID：12345678','商品ID：12345678；87654321').Replace('商品ID=product:12345678','商品ID=product:12345678')
+$twoProductActivation = $twoProductActivation.Replace('答案：会员已开通','答案：商品ID:12345678 会员已开通，商品ID:87654321 会员已开通')
+$twoProductQuestion = '商品ID:12345678 会员状态，商品ID:87654321 会员状态'
+Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'都已开通',$twoProductActivation,'都已开通'))) $false 'collective conclusion needs proof for each product'
+Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'都已开通',$productActivation,'都已开通'))) $true 'one product fact cannot prove collective status'
+Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'商品ID:12345678 会员已开通',$productActivation,''))) $false 'separately labelled claim checks only its own product'
+Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'商品ID:12345678 商品ID:87654321 会员已开通',$twoProductActivation,''))) $true 'multiple explicit IDs require collective scope'
+
+
+$derivedRegex = $validator.GetField('DerivedStateClaim', $flags).GetValue($null)
+$standaloneStateRegex = $validator.GetField('StandaloneBusinessStateClaim', $flags).GetValue($null)
+Assert-Equal ($derivedRegex.IsMatch('会员已开通')) $true 'noun-first membership activation claim detected'
+Assert-Equal ($derivedRegex.IsMatch('订单已退款')) $true 'noun-first order refund claim detected'
+Assert-Equal ($derivedRegex.IsMatch('设备不兼容')) $true 'noun-first compatibility claim detected'
+Assert-Equal ($derivedRegex.IsMatch('如果付款成功就会开通会员')) $true 'conditional future outcome detected'
+Assert-Equal ($derivedRegex.IsMatch('可能已经绑定账号')) $true 'hedged state inference detected'
+Assert-Equal ($standaloneStateRegex.IsMatch('不支持')) $true 'standalone compatibility assertion detected'
+Assert-Equal ($standaloneStateRegex.IsMatch('会员开通了')) $true 'subject-first implicit activation assertion detected'
+Assert-Equal ($standaloneStateRegex.IsMatch('会员开通教程')) $false 'procedure title is not treated as a current state assertion'
+Assert-Equal ($standaloneStateRegex.IsMatch('账号绑定成功')) $true 'subject-first binding success assertion detected'
+Assert-Equal ($standaloneStateRegex.IsMatch('订单关闭了')) $true 'subject-first order closure assertion detected'
+
+
+# Cross-turn facts are buyer-authored, scoped, conflict-aware and expire independently.
+$extractFacts = $semantics.GetMethod('ExtractConversationFacts', $flags)
+$factType = $assembly.GetType('Bot.Knowledge.KnowledgeV2ConversationFact', $true)
+$instanceFlags = [System.Reflection.BindingFlags]'Instance,Public,NonPublic'
+$currentConditionEvidenceProperty = $queryType.GetProperty('CurrentConditionEvidence', $instanceFlags)
+$factProductIdProperty = $factType.GetProperty('ProductId', $instanceFlags)
+$contextFactsProperty = $queryType.GetProperty('ContextFacts', $instanceFlags)
+$objectReferencesProperty = $queryType.GetProperty('ObjectReferences', $instanceFlags)
+$conditionEvidenceProperty = $queryType.GetProperty('ConditionEvidence', $instanceFlags)
+$productConflictProperty = $queryType.GetProperty('ProductEvidenceConflict', $instanceFlags)
+$ordinalReferenceProperty = $queryType.GetProperty('IsOrdinalProductReference', $instanceFlags)
+$listDefinition = [System.Collections.Generic.List[object]].GetGenericTypeDefinition()
+$factListType = $listDefinition.MakeGenericType(@($factType))
+$factQuery = [Activator]::CreateInstance($queryType, $true)
+$factQuery.Original = '我已经开通会员'
+$factQuery.Subject = '会员'
+$factQuery.Predicate = 'general'
+$factQuery.Intent = 'general'
+$factQuery.ContextDependent = $false
+$factQuery.Entities = [System.Collections.Generic.List[string]]::new()
+$openedFacts = $extractFacts.Invoke($null,@('我已经开通会员',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($openedFacts.Count) 1 'explicit membership fact extracted'
+Assert-Equal ($openedFacts[0].Subject) '会员' 'membership fact subject'
+Assert-Equal ($openedFacts[0].Predicate) 'activation' 'membership activation predicate'
+Assert-Equal ($openedFacts[0].Value) $true 'membership activation polarity'
+$closedFacts = $extractFacts.Invoke($null,@('会员未开通',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($closedFacts[0].Value) $false 'membership negative polarity'
+$unpaidFacts = $extractFacts.Invoke($null,@('订单未付款',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($unpaidFacts[0].Value) $false 'order payment negative polarity'
+$unsupportedFacts = $extractFacts.Invoke($null,@('设备不兼容',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($unsupportedFacts[0].Value) $false 'device compatibility negative polarity'
+$boundFacts = $extractFacts.Invoke($null,@('账号已绑定',$factQuery,$null,[DateTime]::Now))
+$unboundFacts = $extractFacts.Invoke($null,@('账号已解绑',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($boundFacts[0].Predicate) 'binding' 'binding lifecycle predicate'
+Assert-Equal ($boundFacts[0].Value) $true 'bound account state'
+Assert-Equal ($unboundFacts[0].Value) $false 'unbind invalidates prior binding state'
+$loginFacts = $extractFacts.Invoke($null,@('账号已登录',$factQuery,$null,[DateTime]::Now))
+$logoutFacts = $extractFacts.Invoke($null,@('账号已登出',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($loginFacts[0].Value) $true 'login state'
+Assert-Equal ($logoutFacts[0].Value) $false 'logout invalidates login state'
+$disabledFacts = $extractFacts.Invoke($null,@('会员已停用',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($disabledFacts[0].Value) $false 'disabled membership invalidates activation state'
+$conflictingFacts = $extractFacts.Invoke($null,@('会员已开通，但会员未开通',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($conflictingFacts.Count) 1 'same-turn fact key coalesced'
+Assert-Equal ($conflictingFacts[0].IsConflicted) $true 'contradictory same-turn facts fail closed'
+Assert-Equal ($conflictingFacts[0].Value) $null 'conflicted fact has no boolean value'
+$singleProductMemory = [Activator]::CreateInstance($memoryType)
+$singleProductMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$standaloneFactQuery = [Activator]::CreateInstance($queryType,$true)
+$standaloneFactQuery.ContextDependent = $false
+$standaloneFactQuery.Entities = [System.Collections.Generic.List[string]]::new()
+$standaloneFacts = $extractFacts.Invoke($null,@('会员已开通',$standaloneFactQuery,$singleProductMemory,[DateTime]::Now))
+Assert-Equal ([string]$factProductIdProperty.GetValue($standaloneFacts[0],$null)) '' 'standalone fact does not inherit previous product scope'
+$ageFacts = $extractFacts.Invoke($null,@('我今年20岁',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($ageFacts[0].Subject) '年龄' 'natural age condition subject'
+Assert-Equal ($ageFacts[0].NumericValue) ([decimal]20) 'natural age numeric value'
+Assert-Equal ($ageFacts[0].Unit) '岁' 'natural age unit'
+$quantityFacts = $extractFacts.Invoke($null,@('我买了3件商品',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($quantityFacts[0].Subject) '数量' 'natural quantity condition subject'
+Assert-Equal ($quantityFacts[0].NumericValue) ([decimal]3) 'natural quantity numeric value'
+Assert-Equal ($quantityFacts[0].Unit) '件' 'natural quantity unit'
+$pointsFacts = $extractFacts.Invoke($null,@('我有100积分',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($pointsFacts[0].Subject) '积分' 'natural points condition subject'
+Assert-Equal ($pointsFacts[0].NumericValue) ([decimal]100) 'natural points numeric value'
+$balanceFacts = $extractFacts.Invoke($null,@('余额还有50元',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($balanceFacts[0].Subject) '余额' 'natural balance condition subject'
+Assert-Equal ($balanceFacts[0].NumericValue) ([decimal]50) 'natural balance numeric value'
+$untrustedFacts = $extractFacts.Invoke($null,@('如果我开通会员就能使用',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($untrustedFacts.Count) 0 'hypothetical is not a stored fact'
+$questionFacts = $extractFacts.Invoke($null,@('会员开通了吗？',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($questionFacts.Count) 0 'question is not a stored fact'
+$genericPositive = $extractFacts.Invoke($null,@('我目前是学生',$factQuery,$null,[DateTime]::Now))
+$genericNegative = $extractFacts.Invoke($null,@('我不是学生',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($genericPositive[0].Subject) '自述:学生' 'generic identity condition normalized'
+Assert-Equal ($genericPositive[0].Value) $true 'generic positive self fact'
+Assert-Equal ($genericNegative[0].Value) $false 'generic negative self fact'
+$memberFact = $extractFacts.Invoke($null,@('我有会员',$factQuery,$null,[DateTime]::Now))
+Assert-Equal ($memberFact[0].Subject) '会员' 'known business subject takes precedence over generic identity'
+
+
+$factMemory = [Activator]::CreateInstance($memoryType)
+$factMemory.Seller = 'fact-seller'
+$factMemory.Buyer = 'fact-buyer'
+$factMemory.UpdatedAt = [DateTime]::Now
+$factMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$factList = [Activator]::CreateInstance($factListType)
+$factList.Add($openedFacts[0])
+$factMemory.FactStates = $factList
+$parseFact = $semantics.GetMethod('Parse', $flags)
+$followFact = $parseFact.Invoke($null,@('这个会员呢',$factMemory))
+Assert-Equal ($followFact.Entities.Contains('product:12345678')) $true 'single-product pronoun preserves product scope'
+Assert-Equal ($contextFactsProperty.GetValue($followFact,$null).Count) 1 'live fact copied into follow-up query'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($followFact,$null)) '' 'follow-up question particle is not current fact evidence'
+Assert-Equal ($conditionEvidenceProperty.GetValue($followFact,$null).Contains('商品ID:12345678')) $true 'fact evidence keeps exact product scope'
+$scopeTerm = $semantics.GetMethod('ScopeTermMatches', $flags)
+$quantityMemory = [Activator]::CreateInstance($memoryType)
+$quantityMemory.UpdatedAt = [DateTime]::Now
+$quantityMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$quantityMemory.FactStates = [Activator]::CreateInstance($factListType)
+$quantityMemory.FactStates.Add($quantityFacts[0])
+$quantityOtherProduct = $parseFact.Invoke($null,@('商品ID:87654321 数量条件',$quantityMemory))
+Assert-Equal ($scopeTerm.Invoke($null,@('数量>=3件',$quantityOtherProduct,$true))) $false 'unlabelled quantity cannot satisfy another product'
+$quantitySameProduct = $parseFact.Invoke($null,@('这个呢',$quantityMemory))
+Assert-Equal ($scopeTerm.Invoke($null,@('数量>=3件',$quantitySameProduct,$true))) $true 'contextual quantity remains scoped to its own product'
+$serviceType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
+$restrictQueryFacts = $serviceType.GetMethod('RestrictQueryContextFactsToCurrentScope', $flags)
+Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$followFact,$true))) $true 'cross-turn scoped fact satisfies required condition'
+$genericMemory = [Activator]::CreateInstance($memoryType)
+$genericMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$genericMemory.UpdatedAt = [DateTime]::Now
+$genericFactList = [Activator]::CreateInstance($factListType)
+$genericFactList.Add($genericPositive[0])
+$genericMemory.FactStates = $genericFactList
+$genericFollow = $parseFact.Invoke($null,@('这个呢',$genericMemory))
+$genericFollowFacts = $contextFactsProperty.GetValue($genericFollow,$null)
+Assert-Equal ($genericFollowFacts.Count) 1 'buyer-level identity fact remains available in context'
+Assert-Equal ([string]$factProductIdProperty.GetValue($genericFollowFacts[0],$null)) '' 'buyer-level identity fact is not rebound to a product'
+$correctedFact = $parseFact.Invoke($null,@('这个会员未开通',$factMemory))
+Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员未开通')) $true 'latest buyer correction enters condition evidence'
+Assert-Equal ($conditionEvidenceProperty.GetValue($correctedFact,$null).Contains('会员已开通')) $false 'superseded positive state removed from same-turn evidence'
+Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:会员',$correctedFact,$true))) $false 'latest negative state overrides old positive state'
+$questionOnlyMembership = $parseFact.Invoke($null,@('有会员吗',$null))
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($questionOnlyMembership,$null)) '' 'membership question is not affirmative condition evidence'
+Assert-Equal ($scopeTerm.Invoke($null,@('会员',$questionOnlyMembership,$true))) $false 'question cannot satisfy a positive membership condition'
+$currentAge = $parseFact.Invoke($null,@('我今年20岁',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('年龄>=18岁',$currentAge,$true))) $true 'current natural numeric fact normalized before condition evaluation'
+$ageMemory = [Activator]::CreateInstance($memoryType)
+$ageMemory.UpdatedAt = [DateTime]::Now
+$ageMemory.FactStates = [Activator]::CreateInstance($factListType)
+$ageMemory.FactStates.Add($ageFacts[0])
+$ageFollow = $parseFact.Invoke($null,@('年龄条件',$ageMemory))
+$ageFollowFacts = $contextFactsProperty.GetValue($ageFollow,$null)
+Assert-Equal ($ageFollowFacts.Count) 1 'cross-turn age fact hydrated into query context'
+Assert-Equal ([string]$ageFollowFacts[0].Subject) '年龄' 'cross-turn age fact subject preserved'
+Assert-Equal ($ageFollowFacts[0].NumericValue) ([decimal]20) 'cross-turn age fact numeric value preserved'
+Assert-Equal (($extractFacts.Invoke($null,@('年龄条件',$factQuery,$null,[DateTime]::Now))).Count) 0 'topic-only age mention is not a new numeric fact'
+Assert-Equal (($extractFacts.Invoke($null,@('数量要求',$factQuery,$null,[DateTime]::Now))).Count) 0 'topic-only quantity mention is not a new numeric fact'
+Assert-Equal (($extractFacts.Invoke($null,@('我不是20岁',$factQuery,$null,[DateTime]::Now))).Count) 0 'negated age is not an exact numeric fact'
+Assert-Equal (($extractFacts.Invoke($null,@('我朋友20岁',$factQuery,$null,[DateTime]::Now))).Count) 0 'third-party age cannot become buyer fact'
+Assert-Equal (($extractFacts.Invoke($null,@('年龄要求18岁',$factQuery,$null,[DateTime]::Now))).Count) 0 'required age is not actual buyer age'
+Assert-Equal (($extractFacts.Invoke($null,@('年龄18岁以上',$factQuery,$null,[DateTime]::Now))).Count) 0 'age lower bound is not an exact value'
+Assert-Equal ([string]$ageFollowFacts[0].Unit) '岁' 'cross-turn age fact unit preserved'
+$numericFactMethod = $semantics.GetMethod('TryEvaluateNumericFactCondition', $flags)
+$numericFactArgs = @($ageFollow,'年龄>=18岁','',$null)
+$numericFactHandled = $numericFactMethod.Invoke($null,$numericFactArgs)
+Assert-Equal ($numericFactHandled) $true 'typed numeric fact evaluator recognizes cross-turn condition'
+Assert-Equal ($numericFactArgs[3]) $true 'typed numeric fact evaluator compares the persisted value'
+Assert-Equal ($scopeTerm.Invoke($null,@('年龄>=18岁',$ageFollow,$true))) $true 'cross-turn natural numeric condition evaluated'
+$scopedAgeFact = ($extractFacts.Invoke($null,@('我今年20岁',$factQuery,$null,[DateTime]::Now)))[0]
+$scopedAgeFact.ProductId = '12345678'
+$scopedAgeQuery = [Activator]::CreateInstance($queryType)
+$scopedAgeQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$scopedAgeFacts = [Activator]::CreateInstance($factListType)
+$scopedAgeFacts.Add($scopedAgeFact)
+$contextFactsProperty.SetValue($scopedAgeQuery,$scopedAgeFacts,$null)
+$conditionEvidenceProperty.SetValue($scopedAgeQuery,'商品ID:12345678 年龄20岁',$null)
+$currentConditionEvidenceProperty.SetValue($scopedAgeQuery,'',$null)
+Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:年龄>=18岁',$scopedAgeQuery,$true))) $true 'numeric condition accepts exact product-scoped fact'
+Assert-Equal ($scopeTerm.Invoke($null,@('on:87654321:年龄>=18岁',$scopedAgeQuery,$true))) $false 'numeric condition cannot borrow another product fact'
+$finalScopeQuery = [Activator]::CreateInstance($queryType,$true)
+$finalScopeQuery.Entities = [System.Collections.Generic.List[string]]@('product:87654321')
+$finalScopeFacts = [Activator]::CreateInstance($factListType)
+$oldProductFact = [Activator]::CreateInstance($factType)
+$oldProductFact.ProductId = '12345678'
+$oldProductFact.Subject = '会员'
+$oldProductFact.Predicate = 'activation'
+$oldProductFact.Value = $true
+$oldProductFact.Evidence = '会员已开通'
+$oldProductFact.ObservedAt = [DateTime]::Now
+$newProductFact = [Activator]::CreateInstance($factType)
+$newProductFact.ProductId = '87654321'
+$newProductFact.Subject = '会员'
+$newProductFact.Predicate = 'activation'
+$newProductFact.Value = $true
+$newProductFact.Evidence = '会员已开通'
+$newProductFact.ObservedAt = [DateTime]::Now
+$buyerAgeFact = [Activator]::CreateInstance($factType)
+$buyerAgeFact.Subject = '年龄'
+$buyerAgeFact.Predicate = 'age'
+$buyerAgeFact.NumericValue = [decimal]20
+$buyerAgeFact.Unit = '岁'
+$buyerAgeFact.Evidence = '年龄20岁'
+$buyerAgeFact.ObservedAt = [DateTime]::Now
+$finalScopeFacts.Add($oldProductFact)
+$finalScopeFacts.Add($newProductFact)
+$finalScopeFacts.Add($buyerAgeFact)
+$contextFactsProperty.SetValue($finalScopeQuery,$finalScopeFacts,$null)
+$conditionEvidenceProperty.SetValue($finalScopeQuery,'商品ID:12345678 会员已开通；商品ID:87654321 会员已开通；年龄20岁',$null)
+$restrictQueryFacts.Invoke($null,@($finalScopeQuery)) | Out-Null
+$objectScopeQuery = [Activator]::CreateInstance($queryType,$true)
+$objectScopeQuery.Entities = [System.Collections.Generic.List[string]]@('型号:a')
+$objectReferencesProperty.SetValue($objectScopeQuery,[System.Collections.Generic.List[string]]@('型号:a'),$null)
+$clearObservedScope = $serviceType.GetMethod('ClearInheritedScopeForObservedProductChange', $flags)
+$changedProductQuery = [Activator]::CreateInstance($queryType,$true)
+$changedProductQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678','型号:a')
+$objectReferencesProperty.SetValue($changedProductQuery,[System.Collections.Generic.List[string]]@('型号:a'),$null)
+$clearObservedScope.Invoke($null,@($changedProductQuery,'这个呢','product:87654321')) | Out-Null
+Assert-Equal ($objectReferencesProperty.GetValue($changedProductQuery,$null).Count) 0 'OCR product switch without model clears inherited object'
+Assert-Equal ($changedProductQuery.Entities.Contains('型号:a')) $false 'OCR product switch removes stale model entity'
+$applyObservedObjectScope = $serviceType.GetMethod('ApplyObservedObjectScope', $flags)
+$applyObservedObjectScope.Invoke($null,@($objectScopeQuery,'这个呢','型号:B')) | Out-Null
+Assert-Equal ($objectReferencesProperty.GetValue($objectScopeQuery,$null).Contains('型号:b')) $true 'OCR object replaces inherited model reference'
+Assert-Equal ($objectScopeQuery.Entities.Contains('型号:a')) $false 'OCR object removes stale model entity'
+$objectScopeConflictQuery = [Activator]::CreateInstance($queryType,$true)
+$objectScopeConflictQuery.Entities = [System.Collections.Generic.List[string]]@('型号:a')
+$objectReferencesProperty.SetValue($objectScopeConflictQuery,[System.Collections.Generic.List[string]]@('型号:a'),$null)
+$applyObservedObjectScope.Invoke($null,@($objectScopeConflictQuery,'型号:A','型号:B')) | Out-Null
+Assert-Equal ($productConflictProperty.GetValue($objectScopeConflictQuery,$null)) $false 'object conflict is separate from product conflict'
+$objectConflictProperty = $queryType.GetProperty('ObjectEvidenceConflict',$instanceFlags)
+Assert-Equal ($objectConflictProperty.GetValue($objectScopeConflictQuery,$null)) $true 'buyer object and OCR object mismatch fails closed'
+$objectScopeFacts = [Activator]::CreateInstance($factListType)
+$oldObjectFact = [Activator]::CreateInstance($factType)
+$oldObjectFact.ObjectId = '型号:a'
+$oldObjectFact.Subject = '会员'
+$oldObjectFact.Predicate = 'activation'
+$oldObjectFact.Value = $true
+$oldObjectFact.Evidence = '会员已开通'
+$oldObjectFact.ObservedAt = [DateTime]::Now
+$newObjectFact = [Activator]::CreateInstance($factType)
+$newObjectFact.ObjectId = '型号:b'
+$newObjectFact.Subject = '会员'
+$newObjectFact.Predicate = 'activation'
+$newObjectFact.Value = $true
+$newObjectFact.Evidence = '会员已开通'
+$newObjectFact.ObservedAt = [DateTime]::Now
+$objectScopeFacts.Add($oldObjectFact)
+$objectScopeFacts.Add($newObjectFact)
+$contextFactsProperty.SetValue($objectScopeQuery,$objectScopeFacts,$null)
+$objectReferencesProperty.SetValue($objectScopeQuery,[System.Collections.Generic.List[string]]@('型号:b'),$null)
+$restrictQueryFacts.Invoke($null,@($objectScopeQuery)) | Out-Null
+$objectFinalFacts = $contextFactsProperty.GetValue($objectScopeQuery,$null)
+Assert-Equal ($objectFinalFacts.Count) 1 'final object scope retains only OCR-selected object fact'
+Assert-Equal ([string]$objectFinalFacts[0].ObjectId) '型号:b' 'final object fact matches OCR-selected object'
+$finalFacts = $contextFactsProperty.GetValue($finalScopeQuery,$null)
+Assert-Equal ($finalFacts.Count) 2 'final OCR product scope retains only current product and buyer facts'
+$finalProductIds = @($finalFacts | ForEach-Object { [string]$factProductIdProperty.GetValue($_,$null) })
+Assert-Equal ($finalProductIds -contains '87654321') $true 'final OCR product scope retains current product facts'
+Assert-Equal ($finalProductIds -contains '12345678') $false 'final OCR product scope removes stale product facts'
+Assert-Equal ($conditionEvidenceProperty.GetValue($finalScopeQuery,$null).Contains('商品ID:12345678')) $false 'final condition evidence drops stale product identifier'
+Assert-Equal ($conditionEvidenceProperty.GetValue($finalScopeQuery,$null).Contains('年龄20岁')) $true 'final condition evidence retains buyer-level facts'
+Assert-Equal ($scopeTerm.Invoke($null,@('on:87654321:年龄>=18岁',$finalScopeQuery,$true))) $true 'product-scoped numeric condition may use buyer-level age evidence'
+$expired = $openedFacts[0]
+$expired.ObservedAt = [DateTime]::Now.AddMinutes(-46)
+$expiredMemory = [Activator]::CreateInstance($memoryType)
+$expiredMemory.UpdatedAt = [DateTime]::Now
+$expiredMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$expiredMemory.FactStates = [Activator]::CreateInstance($factListType)
+$expiredMemory.FactStates.Add($expired)
+$expiredFollow = $parseFact.Invoke($null,@('这个会员呢',$expiredMemory))
+Assert-Equal ($contextFactsProperty.GetValue($expiredFollow,$null).Count) 0 'expired fact not restored into context'
+Assert-Equal ($conditionEvidenceProperty.GetValue($expiredFollow,$null)) '' 'expired fact cannot satisfy a condition'
+$multiMemory = [Activator]::CreateInstance($memoryType)
+$multiMemory.UpdatedAt = [DateTime]::Now
+$multiMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
+$multiMemory.FactStates = [Activator]::CreateInstance($factListType)
+$multiMemory.FactStates.Add($openedFacts[0])
+$ambiguousFollow = $parseFact.Invoke($null,@('这个呢',$multiMemory))
+Assert-Equal ($productConflictProperty.GetValue($ambiguousFollow,$null)) $true 'ambiguous multi-product pronoun fails closed'
+Assert-Equal ($conditionEvidenceProperty.GetValue($ambiguousFollow,$null)) '' 'ambiguous pronoun cannot borrow product facts'
+$secondProductFact = [Activator]::CreateInstance($factType)
+$secondProductFact.ProductId = '87654321'
+$secondProductFact.Subject = '会员'
+$secondProductFact.Predicate = 'activation'
+$secondProductFact.Value = $true
+$secondProductFact.Evidence = '会员已开通'
+$secondProductFact.ObservedAt = [DateTime]::Now
+$multiMemory.FactStates.Add($secondProductFact)
+$ordinalFollow = $parseFact.Invoke($null,@('第二个呢',$multiMemory))
+Assert-Equal ($ordinalReferenceProperty.GetValue($ordinalFollow,$null)) $true 'explicit ordinal pronoun resolved'
+Assert-Equal ($productConflictProperty.GetValue($ordinalFollow,$null)) $false 'explicit ordinal resolves ambiguity'
+Assert-Equal (($ordinalFollow.Entities | Where-Object { $_ -like 'product:*' }).Count) 1 'ordinal maps to exactly one product'
+Assert-Equal ($ordinalFollow.Entities.Contains('product:87654321')) $true 'second ordinal maps to second product'
+Assert-Equal ($conditionEvidenceProperty.GetValue($ordinalFollow,$null).Contains('商品ID:87654321')) $true 'ordinal follow-up gets only second product facts'
+$ordinalNumeric = $parseFact.Invoke($null,@('第二个的年龄是20岁',$multiMemory))
+Assert-Equal ($ordinalReferenceProperty.GetValue($ordinalNumeric,$null)) $true 'ordinal numeric statement keeps explicit object reference'
+Assert-Equal ($conditionEvidenceProperty.GetValue($ordinalNumeric,$null).Contains('商品ID:87654321')) $true 'ordinal numeric condition is scoped to the second product'
+
+$serviceType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
+$updateMemory = $serviceType.GetMethod('UpdateWorkingMemory', $flags)
+$getMemory = $serviceType.GetMethod('GetWorkingMemory', $flags)
+$quarantineProductFacts = $serviceType.GetMethod('QuarantineUnscopedProductFactsForScopeChange', $flags)
+$quarantineObjectFacts = $serviceType.GetMethod('QuarantineUnscopedObjectFactsForScopeChange', $flags)
+$objectFactMemory = [Activator]::CreateInstance($memoryType)
+$objectFactMemory.FactStates = [Activator]::CreateInstance($factListType)
+$unscopedModelFact = [Activator]::CreateInstance($factType)
+$unscopedModelFact.Subject = '型号'
+$unscopedModelFact.Predicate = 'model'
+$unscopedModelFact.Value = $true
+$unscopedModelFact.Evidence = '型号A'
+$unscopedModelFact.ObservedAt = [DateTime]::Now
+$objectFactMemory.FactStates.Add($unscopedModelFact)
+$objectFactMemory.FactStates.Add($ageFacts[0])
+$priorObjectScope = [System.Collections.Generic.List[string]]@('型号:a')
+$requestedObjectScope = [System.Collections.Generic.List[string]]@('型号:b')
+$quarantineObjectFacts.Invoke($null,@($objectFactMemory,$false,$false,$priorObjectScope,$requestedObjectScope)) | Out-Null
+Assert-Equal ($objectFactMemory.FactStates[0].IsConflicted) $true 'object switch quarantines unlabelled model facts'
+Assert-Equal ($objectFactMemory.FactStates[1].IsConflicted) $false 'object switch preserves buyer-level age facts'
+
+$priorProductScope = [System.Collections.Generic.List[string]]@('12345678')
+$requestedProductScope = [System.Collections.Generic.List[string]]@('87654321')
+$quarantineMemory = [Activator]::CreateInstance($memoryType)
+$quarantineMemory.FactStates = [Activator]::CreateInstance($factListType)
+$quarantineMemory.FactStates.Add(($extractFacts.Invoke($null,@('我买了3件商品',$factQuery,$null,[DateTime]::Now)))[0])
+$quarantineMemory.FactStates.Add($ageFacts[0])
+$quarantineProductFacts.Invoke($null,@($quarantineMemory,$false,$false,$priorProductScope,$requestedProductScope)) | Out-Null
+$quarantinedQuantity = @($quarantineMemory.FactStates | Where-Object { $_.Subject -eq '数量' })[0]
+$buyerAgeAfterSwitch = @($quarantineMemory.FactStates | Where-Object { $_.Subject -eq '年龄' })[0]
+Assert-Equal ($quarantinedQuantity.IsConflicted) $true 'product switch quarantines unlabelled quantity facts'
+Assert-Equal ($buyerAgeAfterSwitch.IsConflicted) $false 'product switch preserves buyer-level age facts'
+$sameProductMemory = [Activator]::CreateInstance($memoryType)
+$sameProductMemory.FactStates = [Activator]::CreateInstance($factListType)
+$sameProductMemory.FactStates.Add(($extractFacts.Invoke($null,@('我买了3件商品',$factQuery,$null,[DateTime]::Now)))[0])
+$quarantineProductFacts.Invoke($null,@($sameProductMemory,$false,$false,$priorProductScope,$priorProductScope)) | Out-Null
+Assert-Equal ($sameProductMemory.FactStates[0].IsConflicted) $false 'same product context does not quarantine its facts'
+$clearedProductMemory = [Activator]::CreateInstance($memoryType)
+$clearedProductMemory.FactStates = [Activator]::CreateInstance($factListType)
+$clearedProductMemory.FactStates.Add(($extractFacts.Invoke($null,@('我买了3件商品',$factQuery,$null,[DateTime]::Now)))[0])
+$quarantineProductFacts.Invoke($null,@($clearedProductMemory,$false,$false,$priorProductScope,[System.Collections.Generic.List[string]]::new())) | Out-Null
+Assert-Equal ($clearedProductMemory.FactStates[0].IsConflicted) $true 'clearing product scope quarantines prior product facts'
+$initialMemoryQuery = [Activator]::CreateInstance($queryType, $true)
+$initialMemoryQuery.Original = '商品ID:12345678 商品ID:87654321'
+$initialMemoryQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
+$initialMemoryQuery.ContextDependent = $false
+$initialMemoryQuery.Subject = '商品'
+$initialMemoryQuery.Predicate = 'general'
+$initialMemoryQuery.Intent = 'general'
+$updateMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer',$initialMemoryQuery)) | Out-Null
+$storedMemory = $getMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer'))
+$storedOrdinal = $parseFact.Invoke($null,@('第二个呢',$storedMemory))
+$updateMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer',$storedOrdinal)) | Out-Null
+$storedAfterOrdinal = $getMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer'))
+Assert-Equal (($storedAfterOrdinal.Entities | Where-Object { $_ -like 'product:*' }).Count) 2 'ordinal follow-up preserves original multi-product order'
+# An unresolved "this one" must not make a later explicit ordinal permanently unusable.
+$ambiguousTurn = $parseFact.Invoke($null,@('这个呢',$storedAfterOrdinal))
+Assert-Equal ($productConflictProperty.GetValue($ambiguousTurn,$null)) $true 'ambiguous product pronoun is blocked'
+$updateMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer',$ambiguousTurn)) | Out-Null
+$ambiguousMemory = $getMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer'))
+Assert-Equal ($memoryConflict.GetValue($ambiguousMemory,$null)) $true 'ambiguous pronoun state is retained'
+$recoveredOrdinal = $parseFact.Invoke($null,@('第一个呢',$ambiguousMemory))
+Assert-Equal ($productConflictProperty.GetValue($recoveredOrdinal,$null)) $false 'later explicit ordinal clears recoverable ambiguity'
+Assert-Equal ($recoveredOrdinal.Entities.Contains('product:12345678')) $true 'first product restored after ambiguity'
+$updateMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer',$recoveredOrdinal)) | Out-Null
+$recoveredMemory = $getMemory.Invoke($null,@('fact-order-shop','fact-order-seller','fact-order-buyer'))
+Assert-Equal ($memoryConflict.GetValue($recoveredMemory,$null)) $false 'resolved product scope is written back'
+Assert-Equal (($recoveredMemory.Entities | Where-Object { $_ -like 'product:*' }).Count) 2 'resolved ordinal retains complete original product list'
+$secondAfterRecovery = $parseFact.Invoke($null,@('第二个呢',$recoveredMemory))
+Assert-Equal ($secondAfterRecovery.Entities.Contains('product:87654321')) $true 'second product remains addressable after recovery'
+$identityQuery = [Activator]::CreateInstance($queryType, $true)
+$identityQuery.Original = '我不是学生'
+$identityObserved = $queryType.GetProperty('ObservedAt',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$identityTime = [DateTime]::Now.AddSeconds(-1)
+$identityObserved.SetValue($identityQuery,$identityTime,$null)
+$identityQuery.Entities = [System.Collections.Generic.List[string]]::new()
+$identityQuery.ContextDependent = $false
+$identityQuery.Subject = ''
+$identityQuery.Predicate = 'general'
+$identityQuery.Intent = 'general'
+$updateMemory.Invoke($null,@('fact-identity-shop','fact-identity-seller','fact-identity-buyer',$identityQuery)) | Out-Null
+$identityQuery.Original = '我是学生'
+$identityObserved.SetValue($identityQuery,$identityTime.AddMilliseconds(500),$null)
+$updateMemory.Invoke($null,@('fact-identity-shop','fact-identity-seller','fact-identity-buyer',$identityQuery)) | Out-Null
+$identityMemory = $getMemory.Invoke($null,@('fact-identity-shop','fact-identity-seller','fact-identity-buyer'))
+Assert-Equal ($identityMemory.FactStates.Count) 1 'new explicit identity supersedes old state'
+Assert-Equal ($identityMemory.FactStates[0].Value) $true 'latest identity state replaces prior negative'
+
+
+
+# Source event time, not asynchronous processing order, controls cross-turn fact state.
+$parseObserved = $semantics.GetMethod('ParseWithObservationTime', $flags)
+$eventNow = [DateTime]::Now
+$eventSeller = 'fact-event-seller'
+$eventBuyer = 'fact-event-buyer'
+$eventShop = 'fact-event-shop'
+$rewrittenOnly = $parseObserved.Invoke($null,@('我已开通会员',$null,$eventNow.AddSeconds(2)))
+$rewrittenOnly.UserOriginal = '有会员吗'
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,'rewritten-only-buyer',$rewrittenOnly)) | Out-Null
+$rewrittenOnlyMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,'rewritten-only-buyer'))
+Assert-Equal ($rewrittenOnlyMemory.FactStates.Count) 0 'contextual rewrite cannot create a buyer fact absent from the original message'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($rewrittenOnly,$null)) '' 'condition evidence is sourced from the original buyer message'
+$tooOldEvent = $parseObserved.Invoke($null,@('我已开通会员',$null,$eventNow.AddHours(-1)))
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,'too-old-buyer',$tooOldEvent)) | Out-Null
+$tooOldMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,'too-old-buyer'))
+Assert-Equal ($null -eq $tooOldMemory) $true 'too-old event cannot create a falsely fresh working-memory entry'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($tooOldEvent,$null)) '' 'too-old event contributes no current condition evidence'
+$newer = $parseObserved.Invoke($null,@('我已开通会员',$null,$eventNow))
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$newer)) | Out-Null
+$eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
+$stale = $parseObserved.Invoke($null,@('我未开通会员',$eventMemory,$eventNow.AddMinutes(-1)))
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$stale)) | Out-Null
+$eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
+Assert-Equal ($eventMemory.FactStates.Count) 1 'stale event does not add a second fact state'
+Assert-Equal ($eventMemory.FactStates[0].Value) $true 'out-of-order old negative cannot overwrite newer positive'
+Assert-Equal ($eventMemory.LastObservedAt) $eventNow 'last observed event time remains monotonic'
+Assert-Equal (($contextFactsProperty.GetValue($stale,$null)).Count) 0 'late stale event cannot leak its fact into the current answer context'
+Assert-Equal (($conditionEvidenceProperty.GetValue($stale,$null))) '' 'late stale event clears current condition evidence'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($stale,$null)) '' 'late stale event cannot use raw buyer text as condition evidence'
+$combinedConditionEvidence = $semantics.GetMethod('CombinedConditionEvidence', $flags)
+Assert-Equal ($combinedConditionEvidence.Invoke($null,@($stale)).Contains('会员未开通')) $false 'stale raw message is excluded from combined condition evidence'
+
+$equalTimeNegative = $parseObserved.Invoke($null,@('我未开通会员',$eventMemory,$eventNow))
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$equalTimeNegative)) | Out-Null
+$eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
+Assert-Equal ($eventMemory.FactStates[0].IsConflicted) $true 'same-time contradictory events fail closed'
+Assert-Equal ($eventMemory.FactStates[0].Value) $null 'same-time conflict has no selected polarity'
+Assert-Equal (($contextFactsProperty.GetValue($equalTimeNegative,$null)).Count) 1 'same-time event refreshes query from merged memory'
+Assert-Equal (($contextFactsProperty.GetValue($equalTimeNegative,$null))[0].IsConflicted) $true 'same-time query snapshot carries persisted conflict'
+Assert-Equal (($contextFactsProperty.GetValue($equalTimeNegative,$null))[0].Value) $null 'same-time query snapshot has no selected polarity'
+Assert-Equal (($conditionEvidenceProperty.GetValue($equalTimeNegative,$null))) '' 'conflicted fact is excluded from answer condition evidence'
+Assert-Equal ($currentConditionEvidenceProperty.GetValue($equalTimeNegative,$null)) '' 'same-time conflict disables current raw fact wording'
+Assert-Equal ($combinedConditionEvidence.Invoke($null,@($equalTimeNegative)).Contains('会员未开通')) $false 'same-time raw message cannot bypass the conflict gate'
+
+$laterNegative = $parseObserved.Invoke($null,@('我未开通会员',$eventMemory,$eventNow.AddSeconds(1)))
+$updateMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer,$laterNegative)) | Out-Null
+$eventMemory = $getMemory.Invoke($null,@($eventShop,$eventSeller,$eventBuyer))
+Assert-Equal ($eventMemory.FactStates[0].IsConflicted) $false 'later explicit event resolves same-time conflict'
+Assert-Equal ($eventMemory.FactStates[0].Value) $false 'later negative state supersedes conflicted state'
+Assert-Equal ($eventMemory.LastObservedAt) $eventNow.AddSeconds(1) 'latest source event time persisted'
+Assert-Equal (($contextFactsProperty.GetValue($laterNegative,$null))[0].IsConflicted) $false 'later query snapshot observes resolved fact state'
+Assert-Equal (($contextFactsProperty.GetValue($laterNegative,$null))[0].Value) $false 'later query snapshot uses the explicit correction'
+Assert-Equal (($currentConditionEvidenceProperty.GetValue($laterNegative,$null)).Contains('我未开通会员')) $true 'later explicit correction restores current condition evidence'
+Assert-Equal ($combinedConditionEvidence.Invoke($null,@($laterNegative)).Contains('我未开通会员')) $true 'later correction is visible to condition evaluation'
+
+$expiredEvent = $parseObserved.Invoke($null,@('我已开通会员',$null,[DateTime]::Now.AddMinutes(-46)))
+Assert-Equal (($contextFactsProperty.GetValue($expiredEvent,$null)).Count) 0 'historical event outside live window is not current evidence'
+$updateMemory.Invoke($null,@('fact-expired-shop','fact-expired-seller','fact-expired-buyer',$expiredEvent)) | Out-Null
+$expiredEventMemory = $getMemory.Invoke($null,@('fact-expired-shop','fact-expired-seller','fact-expired-buyer'))
+Assert-Equal ($expiredEventMemory.FactStates.Count) 0 'historical event cannot repopulate live working memory'
+
+
+# Bounded natural-language eligibility conditions compile into explicit V2 atoms.
+$naturalCompiler = $semantics.GetMethod('TryExtractNaturalConditionExpression', $flags)
+$ageExpression = $naturalCompiler.Invoke($null,@('年龄至少18岁'))
+Assert-Equal $ageExpression '年龄>=18岁' 'natural age threshold compiles to numeric expression'
+$peopleExpression = $naturalCompiler.Invoke($null,@('人数至少3人'))
+Assert-Equal $peopleExpression '人数>=3人' 'natural people-count threshold retains the correct subject'
+$registrationExpression = $naturalCompiler.Invoke($null,@('注册超过30天'))
+Assert-Equal $registrationExpression '注册时长>30天' 'registration duration threshold compiles'
+$registrationTimeExpression = $naturalCompiler.Invoke($null,@('注册时间超过30天'))
+Assert-Equal $registrationTimeExpression '注册时长>30天' 'registration time phrasing compiles to the same duration fact'
+$uncertainDuration = $naturalCompiler.Invoke($null,@('或许注册超过30天'))
+Assert-Equal $uncertainDuration $null 'uncertain duration claim is not compiled'
+$membershipDurationExpression = $naturalCompiler.Invoke($null,@('会员时长不少于1年'))
+Assert-Equal $membershipDurationExpression '会员时长>=1年' 'membership duration threshold compiles'
+$registered35 = $parse.Invoke($null,@('我已经注册35天',$null))
+Assert-Equal ((($contextFactsProperty.GetValue($registered35,$null)) | Where-Object { $_.Subject -eq '注册时长' }).Count) 1 'buyer registration duration is extracted as a structured fact'
+Assert-Equal ($scopeTerm.Invoke($null,@('注册超过30天',$registered35,$true))) $true 'registration duration threshold evaluates against buyer fact'
+$registered20 = $parse.Invoke($null,@('我已经注册20天',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('注册超过30天',$registered20,$true))) $false 'registration duration threshold rejects insufficient duration'
+$memberTwoYears = $parse.Invoke($null,@('我成为会员已经2年了',$null))
+Assert-Equal ((($contextFactsProperty.GetValue($memberTwoYears,$null)) | Where-Object { $_.Subject -eq '会员时长' }).Count) 1 'buyer membership duration is extracted'
+Assert-Equal ($scopeTerm.Invoke($null,@('会员时长不少于1年',$memberTwoYears,$true))) $true 'membership duration threshold evaluates against buyer fact'
+$peopleQuery = $parse.Invoke($null,@('我们人数5人',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('人数至少3人',$peopleQuery,$true))) $true 'people-count threshold uses people count, not frequency'
+$combinedExpression = $naturalCompiler.Invoke($null,@('已付款且已开通会员'))
+Assert-Equal $combinedExpression 'syn:付款成功/已付款/已支付/已付/支付成功/付款/支付 && syn:已开通/已激活/已启用/开通成功/激活成功/开通/激活/启用' 'payment and activation conjunction compiles'
+$commaExpression = $naturalCompiler.Invoke($null,@('新用户，购买数量至少3件'))
+Assert-Equal $commaExpression '新用户 && 数量>=3件' 'comma-separated natural conditions compile as conjunction'
+$semicolonExpression = $naturalCompiler.Invoke($null,@('新用户；购买数量至少3件'))
+Assert-Equal $semicolonExpression '新用户 && 数量>=3件' 'semicolon-separated natural conditions compile as conjunction'
+$simultaneousExpression = $naturalCompiler.Invoke($null,@('新用户，同时购买数量至少3件'))
+Assert-Equal $simultaneousExpression '新用户 && 数量>=3件' 'simultaneous natural conditions compile as conjunction'
+$commaBuyer = $parse.Invoke($null,@('我是新用户，购买了3件商品',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('新用户，购买数量至少3件',$commaBuyer,$true))) $true 'comma condition requires and matches both buyer facts'
+$commaBuyerMismatch = $parse.Invoke($null,@('我是老用户，购买了2件商品',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('新用户，购买数量至少3件',$commaBuyerMismatch,$true))) $false 'comma condition rejects if either conjunct is false'
+$groupedAge = $parse.Invoke($null,@('我是会员，我今年20岁，我未付款',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('（年龄至少18岁且会员）或者已付款',$groupedAge,$true))) $true 'nested natural group preserves numeric threshold and conjunction'
+Assert-Equal ($scopeTerm.Invoke($null,@('（年龄至少21岁且会员）或者已付款',$groupedAge,$true))) $false 'nested natural group rejects unmet alternatives'
+Assert-Equal ($scopeTerm.Invoke($null,@('年龄至少18岁，除非已付款',$groupedAge,$true))) $true 'explicit false exception permits qualifying rule'
+Assert-Equal ($scopeTerm.Invoke($null,@('年龄至少18岁，除非会员',$groupedAge,$true))) $false 'exception overrides eligible base condition'
+$unknownException = $parse.Invoke($null,@('我今年20岁',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('年龄至少18岁，除非会员',$unknownException,$true))) $false 'unknown exception does not authorize the rule'
+Assert-Equal ($naturalCompiler.Invoke($null,@('（年龄至少18岁且会员'))) $null 'unbalanced condition rejected'
+$comparisonQuery = $parse.Invoke($null,@('商品ID:12345678 数量3件，商品ID:87654321 数量2件',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('cmp:12345678:数量:件:>:87654321',$comparisonQuery,$true))) $true 'comparison reads distinct product-owned numeric facts'
+Assert-Equal ($scopeTerm.Invoke($null,@('cmp:87654321:数量:件:>:12345678',$comparisonQuery,$true))) $false 'comparison direction is not symmetric'
+Assert-Equal ($scopeTerm.Invoke($null,@('cmp:12345678:数量:台:>:87654321',$comparisonQuery,$true))) $false 'comparison cannot infer unit conversions'
+Assert-Equal ($scopeTerm.Invoke($null,@('cmp:12345678:数量:件:>:99999999',$comparisonQuery,$true))) $false 'comparison cannot use unobserved product'
+$modelCompare = $parse.Invoke($null,@('型号:A 数量3件，型号:B 数量2件',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:型号=a:数量:件:>:型号=b',$modelCompare,$true))) $true 'explicit model comparison uses independent typed facts'
+Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:型号=b:数量:件:>:型号=a',$modelCompare,$true))) $false 'model comparison is directional'
+$variantCompare = $parse.Invoke($null,@('型号:A 颜色:红色 数量3件，型号:A 颜色:蓝色 数量2件',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:型号=a+颜色=红色:数量:件:>:型号=a+颜色=蓝色',$variantCompare,$true))) $true 'full composite identities compare distinct variants'
+Assert-Equal ($scopeTerm.Invoke($null,@('ocmp:颜色=红色:数量:件:>:颜色=蓝色',$variantCompare,$true))) $false 'partial identity cannot compare composite facts'
+$propertyCompare = $parse.Invoke($null,@('型号:A 属性:材质=棉，型号:B 属性:材质=棉',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('oprop:型号=a:材质:==:型号=b',$propertyCompare,$true))) $true 'same explicit categorical property'
+Assert-Equal ($scopeTerm.Invoke($null,@('oprop:型号=a:材质:!=:型号=b',$propertyCompare,$true))) $false 'equal properties are not unequal'
+Assert-Equal ($scopeTerm.Invoke($null,@('oprop:型号=a:产地:==:型号=b',$propertyCompare,$true))) $false 'unknown property cannot be inferred'
+$dependency = $parse.Invoke($null,@('型号:A 依赖 型号:B',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=a:depends:型号=b',$dependency,$true))) $true 'explicit directed dependency'
+Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=b:depends:型号=a',$dependency,$true))) $false 'reverse dependency cannot be inferred'
+$noDependency = $parse.Invoke($null,@('型号:A 不依赖 型号:B',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('expr:!orel:型号=a:depends:型号=b',$noDependency,$true))) $true 'explicit negative dependency is known'
+$questionDependency = $parse.Invoke($null,@('型号:A 依赖 型号:B吗？',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=a:depends:型号=b',$questionDependency,$true))) $false 'question cannot establish dependency'
+$dependencyPath = $parse.Invoke($null,@('型号:A 依赖 型号:B，型号:B 依赖 型号:C',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('opath:型号=a:型号=c',$dependencyPath,$true))) $true 'explicit edges prove directed reachability'
+Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=a:depends:型号=c',$dependencyPath,$true))) $false 'indirect reachability does not establish direct dependency'
+Assert-Equal ($scopeTerm.Invoke($null,@('opath:型号=c:型号=a',$dependencyPath,$true))) $false 'path does not reverse edges'
+$brokenPath = $parse.Invoke($null,@('型号:A 依赖 型号:B，型号:B 不依赖 型号:C',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('opath:型号=a:型号=c',$brokenPath,$true))) $false 'negative edge cannot establish path'
+$contradictoryPath = $parse.Invoke($null,@('型号:A 依赖 型号:B，型号:B 依赖 型号:C，型号:B 不依赖 型号:C',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('opath:型号=a:型号=c',$contradictoryPath,$true))) $false 'contradictory edge cannot establish path'
+$unsafeExpression = $naturalCompiler.Invoke($null,@('如果付款成功就会开通'))
+Assert-Equal $unsafeExpression $null 'causal hypothetical is not compiled'
+$paidAndOpened = $parse.Invoke($null,@('我已付款，会员已开通',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('已付款且已开通会员',$paidAndOpened,$true))) $true 'natural conjunction matches explicit facts'
+$unpaidAndClosed = $parse.Invoke($null,@('我未付款，会员未开通',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('已付款且已开通会员',$unpaidAndClosed,$true))) $false 'natural conjunction rejects opposite states'
+$notMember = $parse.Invoke($null,@('我不是会员',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('非会员',$notMember,$true))) $true 'natural negative membership condition'
+$member = $parse.Invoke($null,@('我是会员',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('非会员',$member,$true))) $false 'natural negative membership rejects member'
+$paidProduct = $parse.Invoke($null,@('商品ID:12345678 已付款',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('商品ID:12345678已付款',$paidProduct,$true))) $true 'natural condition preserves explicit product ownership'
+Assert-Equal ($scopeTerm.Invoke($null,@('商品ID:87654321已付款',$paidProduct,$true))) $false 'natural condition cannot cross product ownership'
+Assert-Equal ($scopeTerm.Invoke($null,@('如果付款成功就会开通',$paidAndOpened,$true))) $false 'unsupported causal requirement fails closed'
+Assert-Equal ($scopeTerm.Invoke($null,@('如果付款成功就会开通',$paidAndOpened,$false))) $true 'unsupported exclusion fails closed'
+
+
+# Multi-object references are explicit, ordered, and never guessed from "it".
+$objectExtractor = $semantics.GetMethod('ExtractNamedObjectReferences', $flags)
+$objectRefs = $objectExtractor.Invoke($null,@('型号:A 颜色:红色'))
+Assert-Equal $objectRefs.Count 2 'extract model and color object references'
+Assert-Equal $objectRefs[0] '型号:a' 'normalize first object reference'
+$objectConflictProperty = $queryType.GetProperty('ObjectEvidenceConflict',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$objectRefsProperty = $queryType.GetProperty('ObjectReferences',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$ordinalObjectProperty = $queryType.GetProperty('IsOrdinalObjectReference',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$resolvedObjectProperty = $queryType.GetProperty('ResolvedObjectReference',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$objectMemory = [Activator]::CreateInstance($memoryType)
+$objectMemory.UpdatedAt = [DateTime]::Now
+$objectMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a','型号:b')
+$ambiguousObject = $parse.Invoke($null,@('它呢',$objectMemory))
+Assert-Equal ($objectConflictProperty.GetValue($ambiguousObject,$null)) $true 'ambiguous it across two models fails closed'
+$firstObject = $parse.Invoke($null,@('前者呢',$objectMemory))
+Assert-Equal ($objectConflictProperty.GetValue($firstObject,$null)) $false 'explicit first object resolves ambiguity'
+$frontObjectQuestion = $parse.Invoke($null,@('前一个支持防水吗',$objectMemory))
+Assert-Equal ($ordinalObjectProperty.GetValue($frontObjectQuestion,$null)) $true 'long front ordinal object question is context-dependent'
+Assert-Equal (($objectRefsProperty.GetValue($frontObjectQuestion,$null)).Contains('型号:a')) $true 'long front ordinal resolves first model'
+Assert-Equal ($ordinalObjectProperty.GetValue($firstObject,$null)) $true 'first object resolution is marked ordinal'
+Assert-Equal ($resolvedObjectProperty.GetValue($firstObject,$null)) '型号:a' 'first object reference resolved'
+$secondObject = $parse.Invoke($null,@('第二个多少钱',$objectMemory))
+Assert-Equal ($resolvedObjectProperty.GetValue($secondObject,$null)) '型号:b' 'second object reference resolved'
+$singleObjectMemory = [Activator]::CreateInstance($memoryType)
+$singleObjectMemory.UpdatedAt = [DateTime]::Now
+$singleObjectMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a')
+$singleObject = $parse.Invoke($null,@('它呢',$singleObjectMemory))
+Assert-Equal ($objectConflictProperty.GetValue($singleObject,$null)) $false 'single object pronoun resolves safely'
+Assert-Equal ($objectRefsProperty.GetValue($singleObject,$null)[0]) '型号:a' 'single object scope inherited'
+$compositeMemory = [Activator]::CreateInstance($memoryType)
+$compositeMemory.UpdatedAt = [DateTime]::Now
+$compositeMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a','颜色:红色','尺寸:55英寸')
+$compositeFollow = $parse.Invoke($null,@('它呢',$compositeMemory))
+Assert-Equal ($objectConflictProperty.GetValue($compositeFollow,$null)) $false 'unique model attributes form one composite object'
+Assert-Equal ($objectRefsProperty.GetValue($compositeFollow,$null).Count) 3 'all composite object attributes are inherited'
+$compositeFactFollow = $parse.Invoke($null,@('这个数量是3件',$compositeMemory))
+Assert-Equal ((($contextFactsProperty.GetValue($compositeFactFollow,$null)) | Where-Object { $_.ObjectId -eq '型号:a' }).Count) 1 'followup fact inherits composite model identity'
+Assert-Equal ((($contextFactsProperty.GetValue($compositeFactFollow,$null)) | Where-Object { $_.ObjectId -eq '颜色:红色' }).Count) 1 'followup fact retains composite color attribute'
+$compositeMemory.FactStates = $contextFactsProperty.GetValue($compositeFactFollow,$null)
+$changedColor = $parse.Invoke($null,@('型号:A 颜色:蓝色 尺寸:55英寸 数量条件',$compositeMemory))
+Assert-Equal ($contextFactsProperty.GetValue($changedColor,$null).Count) 0 'matching model and size cannot borrow red variant facts for blue'
+$missingColor = $parse.Invoke($null,@('型号:A 尺寸:55英寸 数量条件',$compositeMemory))
+Assert-Equal ($contextFactsProperty.GetValue($missingColor,$null).Count) 0 'partial composite identity cannot borrow fully scoped facts'
+$sameComposite = $parse.Invoke($null,@('型号:A 颜色:红色 尺寸:55英寸 数量条件',$compositeMemory))
+Assert-Equal ($contextFactsProperty.GetValue($sameComposite,$null).Count) 3 'complete composite identity preserves its facts'
+$crossDimensionMemory = [Activator]::CreateInstance($memoryType)
+$crossDimensionMemory.UpdatedAt = [DateTime]::Now
+$crossDimensionMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
+$crossDimensionMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a','型号:b')
+$genericCrossOrdinal = $parse.Invoke($null,@('第一个呢',$crossDimensionMemory))
+Assert-Equal ($conflictProperty.GetValue($genericCrossOrdinal,$null)) $true 'unqualified ordinal is ambiguous across product and model dimensions'
+Assert-Equal ($objectConflictProperty.GetValue($genericCrossOrdinal,$null)) $true 'model ambiguity also remains unresolved'
+$productCrossOrdinal = $parse.Invoke($null,@('第一个商品呢',$crossDimensionMemory))
+Assert-Equal ($conflictProperty.GetValue($productCrossOrdinal,$null)) $false 'explicit product ordinal resolves product dimension'
+Assert-Equal ($objectConflictProperty.GetValue($productCrossOrdinal,$null)) $true 'explicit product ordinal does not guess model dimension'
+$modelCrossOrdinal = $parse.Invoke($null,@('第一个型号呢',$crossDimensionMemory))
+Assert-Equal ($conflictProperty.GetValue($modelCrossOrdinal,$null)) $true 'explicit model ordinal does not guess product dimension'
+Assert-Equal ($objectConflictProperty.GetValue($modelCrossOrdinal,$null)) $false 'explicit model ordinal resolves model dimension'
+Assert-Equal (($objectRefsProperty.GetValue($modelCrossOrdinal,$null)).Contains('型号:a')) $true 'explicit model ordinal selects first model'
+
+$objectFactQuery = $parse.Invoke($null,@('型号:A 价格10元',$null))
+Assert-Equal (($contextFactsProperty.GetValue($objectFactQuery,$null)).Count) 1 'numeric fact extracted for named model'
+Assert-Equal (($contextFactsProperty.GetValue($objectFactQuery,$null))[0].ObjectId) '型号:a' 'numeric fact stores exact model ownership'
+Assert-Equal (($conditionEvidenceProperty.GetValue($objectFactQuery,$null)).Contains('型号:a')) $true 'model ownership is retained in condition evidence'
+$twoObjectFacts = $parse.Invoke($null,@('型号:A 价格10元，型号:B 价格20元',$null))
+Assert-Equal (($contextFactsProperty.GetValue($twoObjectFacts,$null)).Count) 2 'two model facts remain separate'
+Assert-Equal ((($contextFactsProperty.GetValue($twoObjectFacts,$null)) | Where-Object { $_.ObjectId -eq '型号:a' }).Count) 1 'first model has its own fact'
+Assert-Equal ((($contextFactsProperty.GetValue($twoObjectFacts,$null)) | Where-Object { $_.ObjectId -eq '型号:b' }).Count) 1 'second model has its own fact'
+
+$objectSeller = 'object-memory-seller'
+$objectBuyer = 'object-memory-buyer'
+$objectShop = 'object-memory-shop'
+$objectSeed = $parse.Invoke($null,@('型号:A 型号:B',$null))
+$updateMemory.Invoke($null,@($objectShop,$objectSeller,$objectBuyer,$objectSeed)) | Out-Null
+$storedObjectMemory = $getMemory.Invoke($null,@($objectShop,$objectSeller,$objectBuyer))
+$ordinalObjectTurn = $parse.Invoke($null,@('前者呢',$storedObjectMemory))
+$updateMemory.Invoke($null,@($objectShop,$objectSeller,$objectBuyer,$ordinalObjectTurn)) | Out-Null
+$objectMemoryAfterOrdinal = $getMemory.Invoke($null,@($objectShop,$objectSeller,$objectBuyer))
+Assert-Equal ($objectMemoryAfterOrdinal.ObjectReferences.Count) 2 'ordinal followup preserves original object order'
+
+
+# Human-evidence synonym discovery may bridge only bounded capability wording variants.
+$learningType = $assembly.GetType('Bot.ChromeNs.ConversationSessionLearningService', $true)
+$equivalentQuestions = $learningType.GetMethod('AreQuestionSemanticsEquivalent', $flags)
+$canUseQuestion = $parse.Invoke($null,@('电视能不能用吗',$null))
+$supportQuestion = $parse.Invoke($null,@('电视支持吗',$null))
+Assert-Equal ($equivalentQuestions.Invoke($null,@('电视能不能用吗','电视支持吗',$canUseQuestion,$supportQuestion))) $true 'verified capability paraphrases can share an alias family'
+$canUseWithoutMark = $parse.Invoke($null,@('电视可以用',$null))
+Assert-Equal ($equivalentQuestions.Invoke($null,@('电视能不能用吗','电视可以用',$canUseQuestion,$canUseWithoutMark))) $true 'explicit capability statements without punctuation remain equivalent'
+$priceQuestion = $parse.Invoke($null,@('电视多少钱',$null))
+Assert-Equal ($equivalentQuestions.Invoke($null,@('电视能不能用吗','电视多少钱',$canUseQuestion,$priceQuestion))) $false 'capability wording cannot alias a price question'
+$diagnosticQuestion = $parse.Invoke($null,@('为什么电视不能用',$null))
+Assert-Equal ($equivalentQuestions.Invoke($null,@('电视能不能用吗','为什么电视不能用',$canUseQuestion,$diagnosticQuestion))) $false 'capability wording cannot alias troubleshooting'
+Assert-Equal ($equivalentQuestions.Invoke($null,@('为什么电视不能用','电视能不能用吗',$diagnosticQuestion,$canUseQuestion))) $false 'diagnostic alias rejection is symmetric'
+
+# Automatic learning refuses mixed product/object facts and contradictory clauses.
+$repoType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
+$bundleValidator = $repoType.GetMethod('TryValidateAutomaticFactBundle', $flags)
+$oneProduct = [System.Collections.Generic.List[string]]@('12345678')
+$noObjects = [System.Collections.Generic.List[string]]::new()
+$bundleArgs = [object[]]@('商品ID:12345678 是否支持电视','商品ID:12345678 支持电视',$oneProduct,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'single product fact bundle accepted'
+$bundleArgs = [object[]]@('商品ID:12345678 是否支持电视','商品ID:87654321 支持电视',$oneProduct,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'answer cannot introduce another product'
+$twoProducts = [System.Collections.Generic.List[string]]@('12345678','87654321')
+$bundleArgs = [object[]]@('两个商品是否支持电视','商品ID:12345678 支持电视，商品ID:87654321 不支持电视',$twoProducts,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'combined multi-product auto-learn requires splitting'
+
+$twoModels = [System.Collections.Generic.List[string]]@('型号:a','型号:b')
+$oneModel = [System.Collections.Generic.List[string]]@('型号:a')
+$bundleArgs = [object[]]@('型号:A是否支持防水','型号:A支持防水',$noObjects,$oneModel,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'single object fact candidate accepted'
+$bundleArgs = [object[]]@('是否支持防水','型号:B支持防水',$noObjects,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'human answer cannot invent an unasked model scope'
+$bundleArgs = [object[]]@('型号:A是否支持防水','型号:B支持防水',$noObjects,$oneModel,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'human answer cannot transfer fact to another model'
+$compositeObject = [System.Collections.Generic.List[string]]@('型号:a','颜色:红色')
+$bundleArgs = [object[]]@('型号:A 颜色:红色价格多少','价格10元',$noObjects,$compositeObject,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'multiple attributes can describe one composite object'
+$bundleArgs = [object[]]@('型号:A和型号:B是否支持防水','型号:A支持防水，型号:B不支持防水',$noObjects,$twoModels,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'multi-object bundle must be split into independent evidence pairs'
+$bundleArgs = [object[]]@('型号:A和型号:B是否支持防水','型号:A支持防水',$noObjects,$twoModels,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'every requested object must be covered'
+$bundleArgs = [object[]]@('型号:A是否支持防水','型号:A支持防水，型号:A不支持防水',$noObjects,[System.Collections.Generic.List[string]]@('型号:a'),'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'same object opposite capability clauses rejected'
+$bundleArgs = [object[]]@('型号:A价格多少','型号:A价格10元，型号:A价格20元',$noObjects,[System.Collections.Generic.List[string]]@('型号:a'),'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'same object conflicting prices rejected'
+$oneModelB = [System.Collections.Generic.List[string]]@('型号:b')
+$bundleArgs = [object[]]@('型号:B价格多少','型号:B价格20元',$noObjects,$oneModelB,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'second object can be learned from its own evidence pair'
+$bundleArgs = [object[]]@('售价和退款金额','售价10元退款5元',$noObjects,[System.Collections.Generic.List[string]]::new(),'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'mixed sale and refund amounts require splitting'
+$bundleArgs = [object[]]@('商品价格和有效期','价格10元有效期30天',$noObjects,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'mixed price and validity values require splitting'
+$bundleArgs = [object[]]@('型号:A和型号:B是否支持防水','都支持防水',$noObjects,$twoModels,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'unlabeled collective answer cannot be auto-learned'
+$bundleArgs = [object[]]@('商品ID:12345678 价格多少','价格10元，并且价格20元',$oneProduct,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'independent price atoms detect conflicting conjunction'
+$bundleArgs = [object[]]@('商品ID:12345678 是否支持电视','如果是会员，支持电视',$oneProduct,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $false 'conditional human reply cannot become unconditional fact'
+$conditionalCompiler = $semantics.GetMethod('TryCompileVerifiedConditionalReply',$flags)
+$conditionalArgs = [object[]]@('仅当会员时，支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$conditionalArgs)) $true 'explicit known eligibility can be preserved'
+Assert-Equal $conditionalArgs[1] 'expr:syn:会员/会员用户' 'condition becomes required context'
+Assert-Equal $conditionalArgs[2] '支持电视' 'consequent is exact human source text'
+$bundleArgs = [object[]]@('商品ID:12345678 是否支持电视','仅当会员时，支持电视',$oneProduct,$noObjects,'')
+Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'explicit conditional candidate validates consequent only'
+$conditionalArgs = [object[]]@('仅当会员时，支持电视，否则不支持','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$conditionalArgs)) $false 'unmodeled else branch rejected'
+$compoundConditional = [object[]]@('仅当（会员或年龄至少18岁）且数量至少2件时，支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$compoundConditional)) $true 'bounded grouped conditional reply compiles'
+$exceptionConditional = [object[]]@('仅当年龄至少18岁，但排除会员时，支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$exceptionConditional)) $true 'explicit exclusion compiles'
+$sameBranches = [object[]]@('仅当会员时，支持电视；仅当年龄至少18岁时，支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$sameBranches)) $true 'identical consequences combine by OR'
+Assert-Equal ($sameBranches[1] -like '*||*') $true 'same consequent retains alternative eligibility'
+$differentBranches = [object[]]@('仅当会员时，支持电视；仅当非会员时，不支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$differentBranches)) $false 'different consequences never collapse into one rule'
+$badNumericCondition = [object[]]@('仅当年龄至少18岁且未知限制时，支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$badNumericCondition)) $false 'unknown conjunct cannot be discarded'
+$ambiguousException = [object[]]@('仅当会员，除非年龄至少18岁时，支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$ambiguousException)) $false 'ambiguous unless does not auto publish'
+$conditionalRecord = New-CloudRecord '仅当会员时，支持电视'
+$conditionalRecord.ProductIds = $oneProduct
+$conditionalRecord.Title = '商品ID:12345678 是否支持电视'
+$conditionalRecord.RequiredContext = [System.Collections.Generic.List[string]]@('expr:syn:会员/会员用户')
+$conditionalBuyer = $parse.Invoke($null,@('商品ID:12345678 我有会员',$null))
+$missingConditionBuyer = $parse.Invoke($null,@('商品ID:12345678 是否支持电视',$null))
+Assert-Equal ($applicable.Invoke($null,@($conditionalRecord,$conditionalBuyer,''))) $true 'conditional record applies to proven buyer status'
+Assert-Equal ($applicable.Invoke($null,@($conditionalRecord,$missingConditionBuyer,''))) $false 'conditional record does not authorize unknown status'
+$conditionalRecordAtoms = $validator.GetMethod('ComparableRecordFactAtoms',$flags)
+Assert-Equal (($conditionalRecordAtoms.Invoke($null,@($conditionalRecord,$true,$null))).Count) 1 'structured conditional consequence becomes scoped atom'
+$conditionalRecord.RequiredContext.Clear()
+Assert-Equal (($conditionalRecordAtoms.Invoke($null,@($conditionalRecord,$true,$null))).Count) 0 'unscoped conditional reply cannot yield production atom'
+$atomExtractor = $validator.GetMethod('ComparableFactAtoms',$flags)
+$atomicMap = $atomExtractor.Invoke($null,@('商品ID:12345678 价格和退款','价格10元，退款5元',$oneProduct,$true))
+Assert-Equal ($atomicMap.Count) 2 'different numeric business categories become separate atoms'
+$atomicMap = $atomExtractor.Invoke($null,@('商品ID:12345678 价格','价格10元，价格20元',$oneProduct,$true))
+Assert-Equal ($atomicMap.Count) 1 'same factual scope has one atom key'
+Assert-Equal (@($atomicMap.Values)[0].Count) 2 'same factual scope records both contradictory values'
+$buildAtomRows = $repoType.GetMethod('BuildAtomicFactRows',$flags)
+$atomRecord = New-CloudRecord '价格10元，退款5元'
+$atomRecord.Id = 'atomic-row-test'
+$atomRecord.Title = '商品ID:12345678 价格和退款'
+$atomRecord.ProductIds = $oneProduct
+$atomRecord.SourceId = 'verified-source'
+$atomRows = $buildAtomRows.Invoke($null,@($atomRecord,'revision-1','question-1,reply-1'))
+Assert-Equal ($atomRows.Count) 2 'each independent atom has a durable row'
+Assert-Equal (@($atomRows | Where-Object { $_.EvidenceReference -eq 'question-1,reply-1' -and $_.RevisionId -eq 'revision-1' }).Count) 2 'every atom retains revision and exact evidence references'
+Assert-Equal (@($atomRows | Where-Object { $_.EvidenceClause -eq '价格10元' }).Count) 1 'atom retains exact source clause'
+$priorVersion = $atomRows[0].ParentVersion
+$atomRecord.Answer = '价格20元，退款5元'
+$atomRows = $buildAtomRows.Invoke($null,@($atomRecord,'revision-2','operator-edit'))
+Assert-Equal ($atomRows[0].ParentVersion -eq $priorVersion) $false 'changed parent creates a new atom version'
+$buildAtomCorrection = $repoType.GetMethod('TryBuildAtomicFactCorrection',$flags)
+# High-risk refund bundles are intentionally not eligible for isolated edits.
+$highRiskAtom = @($atomRows | Where-Object { $_.EvidenceClause -eq '价格20元' })[0]
+$highRiskArgs = [object[]]@($atomRecord,$highRiskAtom.Id,'30元','')
+Assert-Equal ($buildAtomCorrection.Invoke($null,$highRiskArgs)) $false 'high risk parent requires full review'
+$atomRecord.Title = '商品ID:12345678 价格和有效期'
+$atomRecord.Answer = '价格20元，有效期30天'
+$atomRows = $buildAtomRows.Invoke($null,@($atomRecord,'revision-2','operator-edit'))
+$priceAtom = @($atomRows | Where-Object { $_.EvidenceClause -eq '价格20元' })[0]
+$editAtomArgs = [object[]]@($atomRecord,$priceAtom.Id,'30元','')
+Assert-Equal ($buildAtomCorrection.Invoke($null,$editAtomArgs)) $true 'typed price correction preserves independent validity atom'
+Assert-Equal $editAtomArgs[3] '价格30元，有效期30天' 'only targeted price token changes'
+$rollbackAtomBuilder = $repoType.GetMethod('TryBuildAtomicFactRollback',$flags)
+$priorAtomRecord = New-CloudRecord '价格20元，有效期30天'
+$priorAtomRecord.Id = $atomRecord.Id
+$priorAtomRecord.Title = $atomRecord.Title
+$priorAtomRecord.ProductIds = $oneProduct
+$priorAtomRecord.SourceId = $atomRecord.SourceId
+$atomRecord.Answer = '价格30元，有效期30天'
+$revisedAtomRows = $buildAtomRows.Invoke($null,@($atomRecord,'revision-3','operator-edit'))
+$revisedPriceAtom = @($revisedAtomRows | Where-Object { $_.EvidenceClause -eq '价格30元' })[0]
+$rollbackAtomArgs = [object[]]@($atomRecord,$priorAtomRecord,$revisedPriceAtom.Id,'')
+Assert-Equal ($rollbackAtomBuilder.Invoke($null,$rollbackAtomArgs)) $true 'single fact rollback validates original answer'
+Assert-Equal $rollbackAtomArgs[3] '20元' 'rollback restores prior typed value'
+$priorAtomRecord.Answer = '价格20元，有效期15天'
+Assert-Equal ($rollbackAtomBuilder.Invoke($null,$rollbackAtomArgs)) $false 'rollback cannot silently change unrelated facts'
+$restoreHistory = $repoType.GetMethod('TryBuildHistoricalAtomRestore',$flags)
+$priorAtomRecord.Answer = '价格20元，有效期15天'
+$historyRows = $buildAtomRows.Invoke($null,@($priorAtomRecord,'old-revision',''))
+$historyPrice = @($historyRows | Where-Object { $_.EvidenceClause -eq '价格20元' })[0]
+$historyArgs = [object[]]@($atomRecord,$priorAtomRecord,$historyPrice.Id,'','')
+Assert-Equal ($restoreHistory.Invoke($null,$historyArgs)) $true 'restore historical single fact while retaining unrelated recent edit'
+Assert-Equal $historyArgs[4] '20元' 'historical value preserved'
+$restoreCorrectionArgs = [object[]]@($atomRecord,$historyArgs[3],$historyArgs[4],'')
+Assert-Equal ($buildAtomCorrection.Invoke($null,$restoreCorrectionArgs)) $true 'historical restoration has valid independent correction'
+Assert-Equal $restoreCorrectionArgs[3] '价格20元，有效期30天' 'historical restoration keeps newer validity'
+$priorAtomRecord.Conditions = [System.Collections.Generic.List[string]]@('会员')
+Assert-Equal ($restoreHistory.Invoke($null,$historyArgs)) $false 'historical scope changes forbid isolated restoration'
+$priorAtomRecord.Conditions.Clear()
+$priorAtomRecord.Answer = $priorAtomRecord.ShortAnswer = '价格20元，有效期15天'
+$baseAtoms = $buildAtomRows.Invoke($null,@($priorAtomRecord,'base-revision',''))
+$basePrice = @($baseAtoms | Where-Object { $_.EvidenceClause -eq '价格20元' })[0]
+$baseValidity = @($baseAtoms | Where-Object { $_.EvidenceClause -eq '有效期15天' })[0]
+$mergeLeft = New-CloudRecord '价格30元，有效期15天'
+$mergeRight = New-CloudRecord '价格20元，有效期30天'
+foreach ($branchRecord in @($mergeLeft,$mergeRight)) {
+    $branchRecord.Id = $priorAtomRecord.Id
+    $branchRecord.Title = $priorAtomRecord.Title
+    $branchRecord.ProductIds = $priorAtomRecord.ProductIds
+    $branchRecord.SourceId = $priorAtomRecord.SourceId
+}
+$combine = $cloudType.GetMethod('TryBuildIndependentAtomicMerge',$flags)
+$combined = $combine.Invoke($null,@($priorAtomRecord,$mergeLeft,$mergeRight,$basePrice.Id,$baseValidity.Id))
+Assert-Equal $combined.Answer '价格30元，有效期30天' 'two independently verified clauses commute'
+Assert-Equal ($combine.Invoke($null,@($priorAtomRecord,$mergeLeft,$mergeRight,$basePrice.Id,$basePrice.Id))) $null 'same atomic edit cannot merge'
+$mergeRight.Conditions = [System.Collections.Generic.List[string]]@('会员')
+Assert-Equal ($combine.Invoke($null,@($priorAtomRecord,$mergeLeft,$mergeRight,$basePrice.Id,$baseValidity.Id))) $null 'scope edits cannot auto-merge'
+$atomRecord.Answer = '价格20元，有效期30天'
+$wrongUnitArgs = [object[]]@($atomRecord,$priceAtom.Id,'30天','')
+Assert-Equal ($buildAtomCorrection.Invoke($null,$wrongUnitArgs)) $false 'fact revision cannot change units'
+$staleAtom = $priceAtom.Id
+$atomRecord.Answer = '价格25元，有效期30天'
+$staleAtomArgs = [object[]]@($atomRecord,$staleAtom,'30元','')
+Assert-Equal ($buildAtomCorrection.Invoke($null,$staleAtomArgs)) $false 'stale atom id cannot edit newer parent'
+$atomRecord.Enabled = $false
+Assert-Equal (($buildAtomRows.Invoke($null,@($atomRecord,'revision-3','disable'))).Count) 0 'disabled parent has no current atoms'
+
+
+# Categorical buyer facts (region/platform) conflict on value, not only boolean polarity.
+$regionSeller = 'fact-region-seller'
+$regionBuyer = 'fact-region-buyer'
+$regionShop = 'fact-region-shop'
+$regionUs = $parseObserved.Invoke($null,@('我在美国',$null,$eventNow))
+$updateMemory.Invoke($null,@($regionShop,$regionSeller,$regionBuyer,$regionUs)) | Out-Null
+$regionCanadaSameTime = $parseObserved.Invoke($null,@('我在加拿大',$null,$eventNow))
+$updateMemory.Invoke($null,@($regionShop,$regionSeller,$regionBuyer,$regionCanadaSameTime)) | Out-Null
+$regionMemory = $getMemory.Invoke($null,@($regionShop,$regionSeller,$regionBuyer))
+Assert-Equal ($regionMemory.FactStates[0].IsConflicted) $true 'same-time region disagreement is unknown'
+Assert-Equal ($regionMemory.FactStates[0].TextValue) $null 'conflicted categorical value is cleared'
+$regionCanadaLater = $parseObserved.Invoke($null,@('我在加拿大',$regionMemory,$eventNow.AddSeconds(10)))
+$updateMemory.Invoke($null,@($regionShop,$regionSeller,$regionBuyer,$regionCanadaLater)) | Out-Null
+$regionMemory = $getMemory.Invoke($null,@($regionShop,$regionSeller,$regionBuyer))
+Assert-Equal ($regionMemory.FactStates[0].IsConflicted) $false 'later region evidence resolves conflict'
+Assert-Equal ($regionMemory.FactStates[0].TextValue) '加拿大' 'latest categorical region value retained'
+
+
+# A multi-product natural condition must prove each product independently.
+$bothPaid = $parse.Invoke($null,@('商品ID:12345678和商品ID:87654321都已付款',$null))
+$bothPaidCondition = '商品ID:12345678和商品ID:87654321都已付款'
+Assert-Equal ($scopeTerm.Invoke($null,@($bothPaidCondition,$bothPaid,$true))) $true 'collective natural condition proves both explicitly named products'
+$onePaid = $parse.Invoke($null,@('商品ID:12345678已付款',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@($bothPaidCondition,$onePaid,$true))) $false 'one product cannot satisfy collective condition'
+$ambiguousCondition = '商品ID:12345678和商品ID:87654321已付款'
+$ambiguousQuestion = $parse.Invoke($null,@($ambiguousCondition,$null))
+Assert-Equal ($scopeTerm.Invoke($null,@($ambiguousCondition,$ambiguousQuestion,$true))) $false 'unscoped multi-product natural condition fails closed'
+
+
+$overflowMemory = [Activator]::CreateInstance($memoryType)
+$overflowMemory.UpdatedAt = [DateTime]::Now
+$overflowProperty = $memoryType.GetProperty('ObjectReferenceOverflow',[Reflection.BindingFlags]'Instance,Public,NonPublic')
+$overflowProperty.SetValue($overflowMemory,$true,$null)
+$overflowMemory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a','型号:b','型号:c','型号:d','型号:e','型号:f','型号:g','型号:h','型号:i','型号:j')
+$overflowOrdinal = $parse.Invoke($null,@('第一个多少钱',$overflowMemory))
+Assert-Equal ($objectConflictProperty.GetValue($overflowOrdinal,$null)) $true 'ordinal cannot resolve against truncated object memory'
+
+$objectScopeValidator = $validator.GetMethod('NamedObjectScopeCompatible',$flags)
+Assert-Equal ($objectScopeValidator.Invoke($null,@('型号:A支持防水','支持防水','型号:A 颜色:红色','型号:A 颜色:红色'))) $true 'composite object attributes can ground a scoped capability claim'
+Assert-Equal ($objectScopeValidator.Invoke($null,@('型号:B支持防水','支持防水','型号:A 颜色:红色','型号:A 颜色:红色'))) $false 'a different model cannot borrow composite object evidence'
 Write-Host 'Knowledge V2 compiled fact and scope regression cases passed.'

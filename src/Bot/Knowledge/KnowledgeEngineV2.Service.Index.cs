@@ -50,11 +50,14 @@ namespace Bot.Knowledge
                 Intent = NewIndex(),
                 Predicate = NewIndex(),
                 Entity = NewIndex(),
-                Ngram = NewIndex()
+                Ngram = NewIndex(),
+                AtomicFactsByRecord = new Dictionary<string, Dictionary<string, HashSet<string>>>(StringComparer.Ordinal),
+                AtomicFactOwners = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase)
             };
             for (var i = 0; i < snapshot.Records.Count; i++)
             {
                 var record = snapshot.Records[i];
+                IndexAtomicFacts(snapshot, record, i, false);
                 Add(snapshot.Intent, record.Intent, i);
                 Add(snapshot.Predicate, record.Predicate, i);
                 foreach (var entity in RecordEntities(record))
@@ -67,6 +70,128 @@ namespace Bot.Knowledge
                 }
             }
             return snapshot;
+        }
+
+        private static void IndexAtomicFacts(Snapshot snapshot, KnowledgeV2Record record, int ordinal, bool incremental)
+        {
+            if (snapshot == null || record == null || string.IsNullOrWhiteSpace(record.Id)
+                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)) return;
+            var atoms = IndexableAtomicFacts(record);
+            snapshot.AtomicFactsByRecord[record.Id] = atoms;
+            foreach (var key in atoms.Keys)
+            {
+                if (incremental) AddIncremental(snapshot.AtomicFactOwners, key, ordinal);
+                else Add(snapshot.AtomicFactOwners, key, ordinal);
+            }
+        }
+
+        // Unbound knowledge is not a single shop-wide price or capability.
+        // Give each unbound atom a topic namespace derived from exact verified
+        // titles/aliases and, when available, a specific structured subject.
+        private static IEnumerable<string> AtomicTopics(string title, IEnumerable<string> aliases,
+            string subject, string predicate)
+        {
+            foreach (var text in new[] { title }.Concat(aliases ?? Enumerable.Empty<string>()))
+            {
+                var normalized = KnowledgeEngineV2Semantics.Compact(text);
+                if (normalized.Length >= 4)
+                    yield return "q:" + normalized + "|" + string.Join(",", NumericTokens(text));
+            }
+            var key = KnowledgeEngineV2Semantics.Compact(subject);
+            var kind = KnowledgeEngineV2Semantics.NormalizePredicate(predicate);
+            if (key.Length >= 2 && key.Length <= 48 && kind != "general"
+                && !Regex.IsMatch(key, @"^(?:商品|产品|服务|设备|东西|价格|金额|数量|问题|通用|其他|general)$"))
+                yield return "s:" + key + "|" + kind;
+        }
+
+        private static Dictionary<string, HashSet<string>> ScopeUnboundAtoms(
+            Dictionary<string, HashSet<string>> atoms, IEnumerable<string> topics)
+        {
+            var result = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            var keys = topics.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var atom in atoms)
+            {
+                var parts = atom.Key.Split('\u001f');
+                if (parts.Length != 4) continue;
+                if (parts[0].Length != 0 || parts[1].Length != 0) result[atom.Key] = atom.Value;
+                else foreach (var topic in keys)
+                    result["unbound:" + topic + atom.Key] = atom.Value;
+            }
+            return result;
+        }
+
+        private static Dictionary<string, HashSet<string>> IndexableAtomicFacts(KnowledgeV2Record record)
+        {
+            return ScopeUnboundAtoms(PreSendAnswerValidator.ComparableRecordFactAtoms(record, false),
+                AtomicTopics(record.Title, record.Aliases, record.Subject, record.Predicate));
+        }
+
+        private static bool UnboundTopicCompatible(string key, KnowledgeV2Record record, KnowledgeV2Record selected,
+            KnowledgeV2Query query)
+        {
+            if (!key.StartsWith("unbound:s:", StringComparison.Ordinal)) return true;
+            // A broad parser label alone never establishes shared business
+            // identity. Require a close wording witness with identical numbers.
+            var left = selected == null ? new[] { query.Original }
+                : new[] { selected.Title }.Concat(selected.Aliases ?? new List<string>());
+            return left.Any(a => new[] { record.Title }.Concat(record.Aliases ?? new List<string>())
+                .Any(b => SameAnswerNumbers(a, b) && KnowledgeEngineV2Semantics.TextSimilarity(a, b) >= 0.86));
+        }
+
+        // Check the full applicable atom bucket, not just ranked/visible matches.
+        // A conflict or an exhausted bucket is not a safe auto-send decision.
+        private static bool HasApplicableAtomicConflict(Snapshot snapshot, KnowledgeV2Query query,
+            string answer, KnowledgeV2Record selected, string seller)
+        {
+            if (snapshot == null || query == null || string.IsNullOrWhiteSpace(answer)) return false;
+            if (query.ProductEvidenceConflict || query.ObjectEvidenceConflict) return true;
+            var products = (query.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                .Select(x => x.Substring("product:".Length)).ToList();
+            var question = (query.Original ?? "") + " " + string.Join(" ", query.ObjectReferences ?? new List<string>());
+            Dictionary<string, HashSet<string>> claims;
+            if (selected == null || !snapshot.AtomicFactsByRecord.TryGetValue(selected.Id, out claims))
+                claims = ScopeUnboundAtoms(PreSendAnswerValidator.ComparableFactAtoms(question, answer, products, false),
+                    AtomicTopics(query.Original, null, query.Subject, query.Predicate));
+            var budget = 512;
+            foreach (var claim in claims)
+            {
+                if (claim.Value.Count > 1) return true;
+                HashSet<int> ordinals;
+                if (!snapshot.AtomicFactOwners.TryGetValue(claim.Key, out ordinals)) continue;
+                foreach (var ordinal in ordinals)
+                {
+                    var record = snapshot.Records[ordinal];
+                    // Duplicate aliases can share an atom bucket. The bounded
+                    // check still fails closed on a genuinely dense conflict set.
+                    if (--budget < 0) return true;
+                    Dictionary<string, HashSet<string>> atoms;
+                    HashSet<string> values;
+                    if (record == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)
+                        || !snapshot.AtomicFactsByRecord.TryGetValue(record.Id, out atoms)
+                        || !atoms.TryGetValue(claim.Key, out values)
+                        || values.All(claim.Value.Contains)) continue;
+                    string reason;
+                    if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out reason)
+                        || !UnboundTopicCompatible(claim.Key, record, selected, query)) continue;
+                    if (selected != null && KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(selected, record))
+                        continue;
+                    if (!string.IsNullOrWhiteSpace(seller)
+                        && ShopReceptionPolicy.IsQuarantined(seller, record.Id, record.Title, record.Answer)) continue;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        internal static bool HasCurrentAtomicAnswerConflict(string seller, string question, string answer, KnowledgeV2Decision decision)
+        {
+            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(answer)) return false;
+            var query = decision != null && decision.Query != null
+                ? decision.Query : KnowledgeEngineV2Semantics.Parse(question, null);
+            var snapshot = GetSnapshot(seller);
+            if (decision != null && !string.IsNullOrWhiteSpace(decision.SnapshotGeneration)
+                && decision.SnapshotGeneration != snapshot.Generation) return true;
+            return HasApplicableAtomicConflict(snapshot, query, answer, null, seller);
         }
 
         private static IEnumerable<string> RecordEntities(KnowledgeV2Record record)
@@ -389,13 +514,34 @@ namespace Bot.Knowledge
             if (!Working.TryGetValue(WorkingKey(shopKey, seller, buyer), out memory) || memory == null) return null;
             lock (memory)
             {
-                if (memory.UpdatedAt < DateTime.Now.AddMinutes(-45)) return null;
+                var now = DateTime.Now;
+                var lastObservedAt = memory.LastObservedAt == DateTime.MinValue
+                    ? memory.UpdatedAt : memory.LastObservedAt;
+                if (lastObservedAt < now.AddMinutes(-45)) return null;
+                var facts = (memory.FactStates ?? new List<KnowledgeV2ConversationFact>())
+                    .Where(x => x != null && x.ObservedAt >= now.AddMinutes(-45))
+                    .OrderByDescending(x => x.ObservedAt)
+                    .Take(32)
+                    .Select(x => new KnowledgeV2ConversationFact
+                    {
+                        ProductId = x.ProductId, ObjectId = x.ObjectId, CompositeObjectScope = x.CompositeObjectScope,
+                        Subject = x.Subject, Predicate = x.Predicate,
+                        Value = x.Value, NumericValue = x.NumericValue, Unit = x.Unit,
+                        TextValue = x.TextValue,
+                        Evidence = x.Evidence, ObservedAt = x.ObservedAt, IsConflicted = x.IsConflicted
+                    }).ToList();
                 return new KnowledgeV2WorkingMemory
                 {
                     Seller = memory.Seller, Buyer = memory.Buyer, Subject = memory.Subject,
                     Predicate = memory.Predicate, Intent = memory.Intent, UpdatedAt = memory.UpdatedAt,
+                    LastObservedAt = memory.LastObservedAt,
                     Entities = (memory.Entities ?? new List<string>()).ToList(),
-                    ProductEvidenceConflict = memory.ProductEvidenceConflict
+                    ObjectReferences = (memory.ObjectReferences ?? new List<string>()).ToList(),
+                    ProductEvidenceConflict = memory.ProductEvidenceConflict,
+                    ProductReferenceOverflow = memory.ProductReferenceOverflow,
+                    ObjectEvidenceConflict = memory.ObjectEvidenceConflict,
+                    ObjectReferenceOverflow = memory.ObjectReferenceOverflow,
+                    FactStates = facts
                 };
             }
         }
@@ -403,36 +549,261 @@ namespace Bot.Knowledge
         private static void UpdateWorkingMemory(string shopKey, string seller, string buyer, KnowledgeV2Query query)
         {
             if (query == null || string.IsNullOrWhiteSpace(buyer)) return;
+            var now = DateTime.Now;
+            var eventTime = query.ObservedAt == DateTime.MinValue ? now : query.ObservedAt;
+            // Reject replayed history before creating a cache entry; otherwise an
+            // old task for a new buyer leaves behind an empty, falsely fresh record.
+            if (eventTime < now.AddMinutes(-45) || eventTime > now.AddMinutes(2))
+            {
+                query.ContextFacts = new List<KnowledgeV2ConversationFact>();
+                query.CurrentConditionEvidence = string.Empty;
+                query.ConditionEvidence = string.Empty;
+                return;
+            }
             var key = WorkingKey(shopKey, seller, buyer);
             var current = Working.GetOrAdd(key, _ => new KnowledgeV2WorkingMemory
             {
                 Seller = seller ?? string.Empty,
                 Buyer = buyer ?? string.Empty,
-                UpdatedAt = DateTime.Now
+                UpdatedAt = now
             });
             lock (current)
             {
-                if (!query.ContextDependent || current.UpdatedAt < DateTime.Now.AddMinutes(-45))
+                var priorProductIds = (current.Entities ?? new List<string>())
+                    .Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                    .Select(x => x.Substring("product:".Length))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var priorObjectReferences = (current.ObjectReferences ?? new List<string>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                // Ignore out-of-order worker jobs. They must not overwrite newer
+                // state or extend its source-time freshness window.
+                if (current.LastObservedAt != DateTime.MinValue && eventTime < current.LastObservedAt)
                 {
-                    // A standalone/new turn starts a new context, including empty fields.
-                    // A timed-out object's previous product/intent must not be revived.
+                    // A late worker job must not feed its stale standalone facts
+                    // into the current answer even though persistence correctly
+                    // rejects the out-of-order event.
+                    query.ContextFacts = new List<KnowledgeV2ConversationFact>();
+                    query.CurrentConditionEvidence = string.Empty;
+                    query.ConditionEvidence = string.Empty;
+                    return;
+                }
+                if (current.FactStates == null) current.FactStates = new List<KnowledgeV2ConversationFact>();
+                current.FactStates = current.FactStates
+                    .Where(x => x != null && x.ObservedAt >= now.AddMinutes(-45))
+                    .ToList();
+                var lastObservedAt = current.LastObservedAt == DateTime.MinValue
+                    ? current.UpdatedAt : current.LastObservedAt;
+                var memoryExpired = lastObservedAt < now.AddMinutes(-45);
+                var requestedProductIds = (query.Entities ?? new List<string>())
+                    .Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                    .Select(x => x.Substring("product:".Length))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var explicitProductSwitch = !query.IsOrdinalProductReference
+                    && !query.ProductEvidenceConflict && requestedProductIds.Count > 0
+                    && !new HashSet<string>(priorProductIds, StringComparer.OrdinalIgnoreCase).SetEquals(requestedProductIds);
+                QuarantineUnscopedProductFactsForScopeChange(
+                    current, memoryExpired, query.ProductEvidenceConflict, priorProductIds, requestedProductIds);
+                QuarantineUnscopedObjectFactsForScopeChange(
+                    current, memoryExpired, query.ObjectEvidenceConflict, priorObjectReferences,
+                    query.ObjectReferences ?? new List<string>());
+                if (!query.ContextDependent || memoryExpired)
+                {
+                    // A standalone/new turn starts a new semantic context, including
+                    // empty fields. Explicit fact states remain individually scoped and
+                    // expire independently rather than being silently renewed.
                     current.Subject = query.Subject ?? string.Empty;
                     current.Predicate = query.Predicate ?? "general";
                     current.Intent = query.Intent ?? "general";
                     current.Entities = (query.Entities ?? new List<string>()).OrderByDescending(KnowledgeEngineV2Semantics.IsProductEntity).Take(10).ToList();
+                    if (memoryExpired) current.FactStates.Clear();
+                    current.ObjectReferences = (query.ObjectReferences ?? new List<string>()).ToList();
                 }
                 else
                 {
                     if (!string.IsNullOrWhiteSpace(query.Subject)) current.Subject = query.Subject;
+                    if (!query.IsOrdinalObjectReference && (explicitProductSwitch
+                        || (query.ObjectReferences != null && query.ObjectReferences.Count > 0)))
+                        current.ObjectReferences = (query.ObjectReferences ?? new List<string>()).ToList();
                     if (query.Predicate != "general") current.Predicate = query.Predicate;
                     if (query.Intent != "general") current.Intent = query.Intent;
-                    if (query.Entities != null && query.Entities.Count > 0)
+                    if (!query.IsOrdinalProductReference && query.Entities != null && query.Entities.Count > 0)
                         current.Entities = query.Entities.OrderByDescending(KnowledgeEngineV2Semantics.IsProductEntity).Take(10).ToList();
                 }
+
+                var buyerAuthoredMessage = string.IsNullOrWhiteSpace(query.UserOriginal)
+                    ? query.Original : query.UserOriginal;
+                var newFacts = KnowledgeEngineV2Semantics.ExtractConversationFacts(
+                    buyerAuthoredMessage, query, current, eventTime);
+                foreach (var fact in newFacts)
+                {
+                    var factKey = KnowledgeEngineV2Semantics.FactStateKey(fact);
+                    var existing = current.FactStates.FirstOrDefault(x =>
+                        string.Equals(KnowledgeEngineV2Semantics.FactStateKey(x), factKey,
+                            StringComparison.OrdinalIgnoreCase));
+                    if (existing == null)
+                    {
+                        current.FactStates.Add(fact);
+                        continue;
+                    }
+                    if (fact.ObservedAt < existing.ObservedAt) continue;
+                    if (fact.ObservedAt > existing.ObservedAt)
+                    {
+                        current.FactStates.Remove(existing);
+                        current.FactStates.Add(fact);
+                        continue;
+                    }
+
+                    // Two different assertions with indistinguishable source times
+                    // are not ordered. Preserve an explicit conflict until a later
+                    // timestamped message resolves it; never pick whichever job won.
+                    var conflict = existing.IsConflicted || fact.IsConflicted
+                        || existing.Value != fact.Value
+                        || (existing.NumericValue.HasValue != fact.NumericValue.HasValue)
+                        || (existing.NumericValue.HasValue && fact.NumericValue.HasValue
+                            && existing.NumericValue.Value != fact.NumericValue.Value)
+                        || (!string.IsNullOrWhiteSpace(existing.TextValue)
+                            && !string.IsNullOrWhiteSpace(fact.TextValue)
+                            && !string.Equals(existing.TextValue, fact.TextValue, StringComparison.OrdinalIgnoreCase));
+                    if (conflict)
+                    {
+                        existing.Value = null;
+                        existing.NumericValue = null;
+                        existing.TextValue = null;
+                        existing.IsConflicted = true;
+                        existing.Evidence = string.Join("；", new[] { existing.Evidence, fact.Evidence }
+                            .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal));
+                    }
+                    else
+                    {
+                        if (string.IsNullOrWhiteSpace(existing.TextValue) && !string.IsNullOrWhiteSpace(fact.TextValue))
+                            existing.TextValue = fact.TextValue;
+                    }
+                    if (!existing.IsConflicted && !string.IsNullOrWhiteSpace(fact.Evidence)
+                        && (existing.Evidence ?? string.Empty).IndexOf(fact.Evidence, StringComparison.Ordinal) < 0)
+                    {
+                        existing.Evidence = string.Join("；", new[] { existing.Evidence, fact.Evidence }
+                            .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal));
+                    }
+                }
+                current.FactStates = current.FactStates
+                    .OrderByDescending(x => x.ObservedAt)
+                    .Take(32)
+                    .ToList();
                 current.ProductEvidenceConflict = query.ProductEvidenceConflict;
-                current.UpdatedAt = DateTime.Now;
+                current.ProductReferenceOverflow = query.ProductReferenceOverflow;
+                current.ObjectEvidenceConflict = query.ObjectEvidenceConflict;
+                current.ObjectReferenceOverflow = query.ObjectReferenceOverflow;
+                current.LastObservedAt = eventTime > current.LastObservedAt ? eventTime : current.LastObservedAt;
+                current.UpdatedAt = now;
+
+                // Rebuild the query's evidence from the exact accepted memory
+                // snapshot after merge. ParseWithObservationTime runs before this
+                // write and therefore cannot see a same-timestamp conflict that
+                // UpdateWorkingMemory discovers while comparing persisted facts.
+
+                var requestedObjects = (query.ObjectReferences ?? new List<string>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var relevantFacts = KnowledgeEngineV2Semantics.ScopeConversationFactsToQueryContext(
+                    current.FactStates.Where(x =>
+                        (string.IsNullOrWhiteSpace(x.ProductId)
+                            || (!query.ProductEvidenceConflict && requestedProductIds.Count > 0
+                                && requestedProductIds.Contains(x.ProductId, StringComparer.OrdinalIgnoreCase)))
+                        && KnowledgeEngineV2Semantics.IsConversationFactObjectApplicable(x, requestedObjects, query.ObjectEvidenceConflict)),
+                    query, requestedProductIds,
+                    memoryExpired ? new List<string>() : priorProductIds)
+                    .OrderByDescending(x => x.ObservedAt)
+                    .Take(32)
+                    .ToList();
+                var conflictedCurrentKeys = new HashSet<string>(
+                    current.FactStates.Where(x => x != null && x.IsConflicted)
+                        .Select(KnowledgeEngineV2Semantics.FactStateKey),
+                    StringComparer.OrdinalIgnoreCase);
+                query.CurrentConditionEvidence = newFacts.Any(x =>
+                    conflictedCurrentKeys.Contains(KnowledgeEngineV2Semantics.FactStateKey(x)))
+                    ? string.Empty
+                    : KnowledgeEngineV2Semantics.BuildCurrentConditionEvidence(buyerAuthoredMessage);
+                query.ContextFacts = relevantFacts.Select(x => new KnowledgeV2ConversationFact
+                {
+                    ProductId = x.ProductId,
+                    ObjectId = x.ObjectId,
+                    CompositeObjectScope = x.CompositeObjectScope,
+                    Subject = x.Subject,
+                    Predicate = x.Predicate,
+                    Value = x.Value,
+                    NumericValue = x.NumericValue,
+                    Unit = x.Unit,
+                    TextValue = x.TextValue,
+                    Evidence = x.Evidence,
+                    ObservedAt = x.ObservedAt,
+                    IsConflicted = x.IsConflicted
+                }).ToList();
+                query.ConditionEvidence = string.Join("；", query.ContextFacts
+                    .Where(x => !x.IsConflicted && !string.IsNullOrWhiteSpace(x.Evidence))
+                    .Select(x => (string.IsNullOrWhiteSpace(x.ProductId) ? string.Empty : "商品ID:" + x.ProductId + " ")
+                        + (string.IsNullOrWhiteSpace(x.ObjectId) ? string.Empty : x.ObjectId + " ")
+                        + x.Evidence));
             }
             SweepExpiredWorkingMemoryIfDue();
+        }
+
+        internal static void QuarantineUnscopedObjectFactsForScopeChange(
+            KnowledgeV2WorkingMemory memory,
+            bool memoryExpired,
+            bool objectEvidenceConflict,
+            IList<string> priorObjectReferences,
+            IList<string> requestedObjectReferences)
+        {
+            if (memory == null || memoryExpired || objectEvidenceConflict) return;
+            var prior = (priorObjectReferences ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var requested = (requestedObjectReferences ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var sameObjectScope = prior.Count > 0 && requested.Count > 0
+                && new HashSet<string>(prior, StringComparer.OrdinalIgnoreCase).SetEquals(requested);
+            if ((prior.Count == 0 && requested.Count == 0) || sameObjectScope) return;
+
+            foreach (var fact in (memory.FactStates ?? new List<KnowledgeV2ConversationFact>())
+                .Where(x => x != null && string.IsNullOrWhiteSpace(x.ObjectId)
+                    && KnowledgeEngineV2Semantics.IsObjectScopedConversationFact(x.Subject, x.Predicate)))
+            {
+                fact.Value = null;
+                fact.NumericValue = null;
+                fact.TextValue = null;
+                fact.IsConflicted = true;
+            }
+        }
+
+        internal static void QuarantineUnscopedProductFactsForScopeChange(
+            KnowledgeV2WorkingMemory memory,
+            bool memoryExpired,
+            bool productEvidenceConflict,
+            IList<string> priorProductIds,
+            IList<string> requestedProductIds)
+        {
+            if (memory == null || memoryExpired || productEvidenceConflict) return;
+            var prior = (priorProductIds ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var requested = (requestedProductIds ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var sameSingleProductScope = prior.Count == 1 && requested.Count == 1
+                && string.Equals(prior[0], requested[0], StringComparison.OrdinalIgnoreCase);
+            if ((prior.Count == 0 && requested.Count == 0) || sameSingleProductScope) return;
+
+            foreach (var fact in (memory.FactStates ?? new List<KnowledgeV2ConversationFact>())
+                .Where(x => x != null && string.IsNullOrWhiteSpace(x.ProductId)
+                    && KnowledgeEngineV2Semantics.IsProductScopedConversationFact(x.Subject, x.Predicate)))
+            {
+                fact.Value = null;
+                fact.NumericValue = null;
+                fact.TextValue = null;
+                fact.IsConflicted = true;
+            }
         }
 
         private static void SweepExpiredWorkingMemoryIfDue()
@@ -450,13 +821,15 @@ namespace Bot.Knowledge
             // always remove entries idle for 24 hours, and pressure-prune
             // only entries outside the resolver's 45-minute context window.
             foreach (var pair in Working.ToArray().OrderBy(x =>
-                x.Value == null ? DateTime.MinValue : x.Value.UpdatedAt))
+                x.Value == null ? DateTime.MinValue
+                    : (x.Value.LastObservedAt == DateTime.MinValue ? x.Value.UpdatedAt : x.Value.LastObservedAt)))
             {
                 var memory = pair.Value;
                 if (memory == null) continue;
                 lock (memory)
                 {
-                    var idle = now - memory.UpdatedAt;
+                    var lastObservedAt = memory.LastObservedAt == DateTime.MinValue ? memory.UpdatedAt : memory.LastObservedAt;
+                    var idle = now - lastObservedAt;
                     if (idle < TimeSpan.FromDays(1)
                         && (Working.Count <= SoftWorkingMemoryLimit
                             || idle < TimeSpan.FromMinutes(60))) continue;

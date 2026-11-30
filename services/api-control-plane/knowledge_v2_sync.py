@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import hashlib
 import base64
 import math
@@ -60,6 +61,8 @@ class KnowledgeV2OperationInput(BaseModel):
     revision_id: str = ""
     fingerprint: str = ""
     fact_key: str = ""
+    atom_id: str = ""
+    replacement_value: str = ""
     checkpoint_id: str = ""
     reason: str = ""
     max_contacts: int = 5000
@@ -679,8 +682,9 @@ def runtime_sync(payload: KnowledgeV2SyncInput, request: Request, x_shop_key: st
 
 
 _OPERATION_ACTIONS = {"history_status","history_scan","history_resume","revision_generate","revision_list",
-    "revision_apply","revision_reject","conflict_list","conflict_resolve","rollback_list","rollback"}
-_OPERATION_MUTATIONS = {"history_scan","history_resume","revision_generate","revision_apply","revision_reject","conflict_resolve","rollback"}
+    "revision_apply","revision_reject","conflict_list","conflict_resolve","rollback_list","rollback",
+    "atomic_list","atomic_history","atomic_revise","atomic_rollback"}
+_OPERATION_MUTATIONS = {"history_scan","history_resume","revision_generate","revision_apply","revision_reject","conflict_resolve","rollback","atomic_revise","atomic_rollback"}
 
 @router.get("/api/bot-web/knowledge-v2/devices")
 def web_v2_devices(client=Depends(bot_web_console._web_client)):
@@ -720,7 +724,7 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
     action=payload.action
     if action not in _OPERATION_ACTIONS or (action in _OPERATION_MUTATIONS and not payload.confirmed):
         raise HTTPException(status_code=400,detail="操作无效或未明确确认")
-    for value in (payload.candidate_id,payload.knowledge_id,payload.revision_id,payload.checkpoint_id,payload.reason,payload.fact_key,payload.fingerprint):
+    for value in (payload.candidate_id,payload.knowledge_id,payload.revision_id,payload.checkpoint_id,payload.reason,payload.fact_key,payload.fingerprint,payload.atom_id,payload.replacement_value):
         if len(value)>1000:
             raise HTTPException(status_code=400,detail="操作参数过长")
     if not 1<=payload.max_contacts<=5000:
@@ -733,6 +737,15 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
         raise HTTPException(status_code=400,detail="缺少选中知识或版本指纹")
     if action=="conflict_resolve" and not payload.fact_key.strip():
         raise HTTPException(status_code=400,detail="缺少冲突事实键")
+    if action in {"atomic_list","atomic_history","atomic_revise","atomic_rollback"} and not payload.knowledge_id.strip():
+        raise HTTPException(status_code=400,detail="缺少目标知识ID")
+    if action in {"atomic_revise","atomic_rollback"}:
+        if not re.fullmatch(r"[0-9a-f]{64}",payload.atom_id) or not re.fullmatch(r"[0-9a-f]{64}",payload.fingerprint):
+            raise HTTPException(status_code=400,detail="原子事实ID或父版本无效")
+        if action=="atomic_revise" and payload.revision_id:
+            raise HTTPException(status_code=400,detail="单项修订不能引用历史版本")
+        if action=="atomic_revise" and not 1<=len(payload.replacement_value.strip())<=80:
+            raise HTTPException(status_code=400,detail="新事实值无效")
     if action=="rollback" and not payload.revision_id.strip():
         raise HTTPException(status_code=400,detail="缺少目标修订ID")
     client_id=int(client["id"])
@@ -743,7 +756,9 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
             AND shop_key=? AND device_id=?""",(client_id,shop_key,payload.device_id)).fetchone():
             raise HTTPException(status_code=400,detail="请选择本店已注册的Windows设备")
         active=conn.execute("""SELECT id FROM bot_commands WHERE client_id=? AND command_type='knowledge_v2_operation'
-            AND status IN ('pending','running','cancel_requested') ORDER BY id DESC LIMIT 1""",(client_id,)).fetchone()
+            AND status IN ('pending','running','cancel_requested')
+            AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.shop_key') END=?
+            ORDER BY id DESC LIMIT 1""",(client_id,shop_key)).fetchone()
         if active:
             raise HTTPException(status_code=409,detail={"message":"本店已有知识操作正在处理","command_id":active["id"]})
         data=payload.model_dump() if hasattr(payload,"model_dump") else payload.dict()
@@ -756,8 +771,12 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
 @router.get("/api/bot-web/knowledge-v2/operations")
 def web_v2_operations(client=Depends(bot_web_console._web_client)):
     with _cp.db() as conn:
+        client_id=int(client["id"])
+        shop_key=_feedback_binding(conn,client_id)
         rows=conn.execute("""SELECT id,status,payload_json,created_at,completed_at FROM bot_commands WHERE client_id=?
-            AND command_type='knowledge_v2_operation' ORDER BY id DESC LIMIT 30""",(int(client["id"]),)).fetchall()
+            AND command_type='knowledge_v2_operation'
+            AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.shop_key') END=?
+            ORDER BY id DESC LIMIT 30""",(client_id,shop_key)).fetchall()
     return {"items":[{"command_id":r["id"],"status":r["status"],"action":json.loads(r["payload_json"] or "{}").get("action"),
         "device_id":json.loads(r["payload_json"] or "{}").get("device_id"),
         "created_at":r["created_at"],"updated_at":r["completed_at"]} for r in rows]}
@@ -765,8 +784,12 @@ def web_v2_operations(client=Depends(bot_web_console._web_client)):
 @router.get("/api/bot-web/knowledge-v2/operations/{command_id}")
 def web_v2_operation_status(command_id:int,client=Depends(bot_web_console._web_client)):
     with _cp.db() as conn:
+        client_id=int(client["id"])
+        shop_key=_feedback_binding(conn,client_id)
         row=conn.execute("""SELECT status,result_json,error,payload_json,created_at,completed_at FROM bot_commands
-            WHERE id=? AND client_id=? AND command_type='knowledge_v2_operation'""",(command_id,int(client["id"]))).fetchone()
+            WHERE id=? AND client_id=? AND command_type='knowledge_v2_operation'
+            AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.shop_key') END=?""",
+            (command_id,client_id,shop_key)).fetchone()
     if not row:
         raise HTTPException(status_code=404,detail="知识操作不存在")
     return {"command_id":command_id,"status":row["status"],"result":json.loads(row["result_json"] or "{}"),
@@ -778,8 +801,12 @@ def web_v2_operation_status(command_id:int,client=Depends(bot_web_console._web_c
 def web_v2_operation_cancel(command_id:int,client=Depends(bot_web_console._web_client)):
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        client_id=int(client["id"])
+        shop_key=_feedback_binding(conn,client_id)
         row=conn.execute("""SELECT status,payload_json FROM bot_commands WHERE id=? AND client_id=?
-            AND command_type='knowledge_v2_operation'""",(command_id,int(client["id"]))).fetchone()
+            AND command_type='knowledge_v2_operation'
+            AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.shop_key') END=?""",
+            (command_id,client_id,shop_key)).fetchone()
         if not row:
             raise HTTPException(status_code=404,detail="知识操作不存在")
         if row["status"]=="pending":
@@ -800,9 +827,15 @@ def web_v2_operation_abandon(command_id:int,client=Depends(bot_web_console._web_
     from datetime import datetime,timezone,timedelta
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        client_id=int(client["id"])
+        shop_key=_feedback_binding(conn,client_id)
         row=conn.execute("""SELECT status,completed_at FROM bot_commands WHERE id=? AND client_id=?
-            AND command_type='knowledge_v2_operation'""",(command_id,int(client["id"]))).fetchone()
-        if not row or row["status"] not in ("running","cancel_requested"):
+            AND command_type='knowledge_v2_operation'
+            AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.shop_key') END=?""",
+            (command_id,client_id,shop_key)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404,detail="知识操作不存在")
+        if row["status"] not in ("running","cancel_requested"):
             raise HTTPException(status_code=409,detail="没有可放弃的执行中任务")
         try:
             last=datetime.fromisoformat(row["completed_at"])

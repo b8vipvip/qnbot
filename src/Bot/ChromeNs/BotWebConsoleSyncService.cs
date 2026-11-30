@@ -1257,7 +1257,8 @@ namespace Bot.ChromeNs
                 }
             }
             if (!completed && (action == "rollback" || action == "conflict_resolve"
-                || action == "revision_apply" || action == "revision_reject"))
+                || action == "revision_apply" || action == "revision_reject"
+                || action == "atomic_revise" || action == "atomic_rollback"))
             {
                 try
                 {
@@ -1266,6 +1267,7 @@ namespace Bot.ChromeNs
                     using (ShopSettingsScope.Enter(shop))
                     {
                         completed = action == "rollback" || action == "conflict_resolve"
+                            || action == "atomic_revise" || action == "atomic_rollback"
                             ? KnowledgeEngineV2Repository.HasRemoteMutationReceipt(
                                 shop.SellerNick, RemoteMutationKey(scope, id, claim, action), action)
                             : KnowledgeEngineV2RevisionService.HasCommittedCandidateOutcome(
@@ -1374,7 +1376,7 @@ namespace Bot.ChromeNs
             var action = (string)payload["action"];
             var token = job.Cancellation.Token;
             if (string.IsNullOrWhiteSpace(seller)) throw new InvalidOperationException("本店身份未识别。");
-            if (new[] { "history_scan", "history_resume", "revision_generate", "revision_apply", "revision_reject", "conflict_resolve", "rollback" }.Contains(action)
+            if (new[] { "history_scan", "history_resume", "revision_generate", "revision_apply", "revision_reject", "conflict_resolve", "rollback", "atomic_revise", "atomic_rollback" }.Contains(action)
                 && payload.Value<bool?>("confirmed") != true)
                 throw new InvalidOperationException("知识操作未经确认。");
             switch (action)
@@ -1459,6 +1461,43 @@ namespace Bot.ChromeNs
                         RemoteMutationKey(job.JournalScope, commandId, job.Claim, action)))
                         throw new InvalidOperationException("知识或冲突已变化，请刷新后重试。");
                     return new JObject { ["applied"] = true };
+                case "atomic_list":
+                case "atomic_history":
+                    var atomicKnowledgeId = (string)payload["knowledge_id"];
+                    if (string.IsNullOrWhiteSpace(atomicKnowledgeId))
+                        throw new InvalidOperationException("缺少知识ID。");
+                    var atomRows = action == "atomic_list"
+                        ? KnowledgeEngineV2Repository.GetCurrentAtomicFacts(seller, atomicKnowledgeId)
+                        : KnowledgeEngineV2Repository.GetAtomicFactHistory(seller, atomicKnowledgeId);
+                    var atomicParent = KnowledgeEngineV2Repository.LoadCommittedRecord(seller, atomicKnowledgeId);
+                    if (atomicParent == null) throw new InvalidOperationException("目标知识不存在。");
+                    return new JObject { ["knowledge_id"] = atomicKnowledgeId,
+                        ["title"] = atomicParent.Title,
+                        ["current_parent_version"] = KnowledgeEngineV2Repository.AtomicFactVersion(atomicParent),
+                        ["total"] = atomRows.Count,
+                        ["truncated"] = atomRows.Count > 100,
+                        ["items"] = JArray.FromObject(atomRows.Take(100).Select(x => new {
+                            x.Id, x.ParentVersion, x.FactValue, x.EvidenceClause, x.SourceId,
+                            x.RevisionId, x.EvidenceReference })) };
+                case "atomic_revise":
+                case "atomic_rollback":
+                    string atomicError;
+                    var atomicReceipt = RemoteMutationKey(job.JournalScope, commandId, job.Claim, action);
+                    var evidenceRef = "web-operation:" + atomicReceipt;
+                    var atomicOk = action == "atomic_revise"
+                        ? KnowledgeEngineV2Repository.TryReviseAtomicFact(seller,
+                            (string)payload["knowledge_id"], (string)payload["fingerprint"],
+                            (string)payload["atom_id"], (string)payload["replacement_value"], evidenceRef, out atomicError, atomicReceipt)
+                        : !string.IsNullOrWhiteSpace((string)payload["revision_id"])
+                            ? KnowledgeEngineV2Repository.TryRestoreHistoricalAtomicFact(seller,
+                                (string)payload["knowledge_id"], (string)payload["fingerprint"],
+                                (string)payload["revision_id"], (string)payload["atom_id"], evidenceRef, out atomicError, atomicReceipt)
+                            : KnowledgeEngineV2Repository.TryRollbackAtomicFact(seller,
+                                (string)payload["knowledge_id"], (string)payload["fingerprint"],
+                                (string)payload["atom_id"], evidenceRef, out atomicError, atomicReceipt);
+                    if (!atomicOk) throw new InvalidOperationException(atomicError);
+                    return new JObject { ["message"] = atomicError, ["applied"] = true,
+                        ["knowledge_id"] = (string)payload["knowledge_id"] };
                 case "rollback_list":
                     return new JObject { ["items"] = JArray.FromObject(KnowledgeEngineV2Repository.GetRollbackOptions(seller)) };
                 case "rollback":

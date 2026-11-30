@@ -23,6 +23,10 @@ namespace Bot.Knowledge
             public Dictionary<string, HashSet<int>> Predicate;
             public Dictionary<string, HashSet<int>> Entity;
             public Dictionary<string, HashSet<int>> Ngram;
+            // Immutable per-record derived atoms. Single-record updates replace
+            // only that entry; older snapshot readers retain their own map.
+            public Dictionary<string, Dictionary<string, HashSet<string>>> AtomicFactsByRecord;
+            public Dictionary<string, HashSet<int>> AtomicFactOwners;
         }
 
         private sealed class RuntimeSettings
@@ -131,28 +135,54 @@ namespace Bot.Knowledge
             }
         }
 
+        // Preserve the original public 3-argument entry point for existing callers.
         public static KnowledgeV2Decision Resolve(string seller, string buyer, string message)
         {
-            return ResolveInternal(seller, buyer, message, false, string.Empty, string.Empty, false);
+            return Resolve(seller, buyer, message, null, null);
+        }
+
+        public static KnowledgeV2Decision Resolve(
+            string seller, string buyer, string message,
+            DateTime? sourceObservedAt, string originalBuyerMessage)
+        {
+            return ResolveInternal(seller, buyer, message, false, string.Empty, string.Empty, false,
+                null, null, sourceObservedAt, originalBuyerMessage);
         }
 
         internal static KnowledgeV2Decision ResolveWithCommerceContext(
             string seller, string buyer, string message, CommerceContextSnapshot commerce)
         {
-            return ResolveInternal(seller, buyer, message, false, string.Empty, string.Empty, false, commerce);
+            return ResolveWithCommerceContext(seller, buyer, message, commerce, null, null);
+        }
+
+        internal static KnowledgeV2Decision ResolveWithCommerceContext(
+            string seller, string buyer, string message, CommerceContextSnapshot commerce,
+            DateTime? sourceObservedAt, string originalBuyerMessage)
+        {
+            return ResolveInternal(seller, buyer, message, false, string.Empty, string.Empty, false,
+                commerce, null, sourceObservedAt, originalBuyerMessage);
         }
 
         // Visual/OCR evidence enriches entity recall without becoming the buyer's question.
         // Intent, predicate, exact aliases, high-risk checks and working memory remain
         // derived only from the buyer's own message.
         public static KnowledgeV2Decision ResolveWithEvidence(
+            string seller, string buyer, string message, string evidenceText, string evidenceSubject)
+        {
+            return ResolveWithEvidence(seller, buyer, message, evidenceText, evidenceSubject, null, null);
+        }
+
+        public static KnowledgeV2Decision ResolveWithEvidence(
             string seller,
             string buyer,
             string message,
             string evidenceText,
-            string evidenceSubject)
+            string evidenceSubject,
+            DateTime? sourceObservedAt,
+            string originalBuyerMessage)
         {
-            return ResolveInternal(seller, buyer, message, false, evidenceText, evidenceSubject, false);
+            return ResolveInternal(seller, buyer, message, false, evidenceText, evidenceSubject, false,
+                null, null, sourceObservedAt, originalBuyerMessage);
         }
 
         // A ShopKey-scoped, operator-curated image match may complete a short visual
@@ -167,11 +197,26 @@ namespace Bot.Knowledge
             CommerceContextSnapshot commerce = null,
             string observedEvidenceText = null)
         {
+            return ResolveWithCuratedImageKnowledgeEvidence(
+                seller, buyer, message, evidenceText, evidenceSubject, commerce, observedEvidenceText, null, null);
+        }
+
+        public static KnowledgeV2Decision ResolveWithCuratedImageKnowledgeEvidence(
+            string seller,
+            string buyer,
+            string message,
+            string evidenceText,
+            string evidenceSubject,
+            CommerceContextSnapshot commerce,
+            string observedEvidenceText,
+            DateTime? sourceObservedAt,
+            string originalBuyerMessage)
+        {
             var hasCuratedImageKnowledge = !string.IsNullOrWhiteSpace(evidenceText)
                 && evidenceText.IndexOf("【已命中本店人工维护的图片知识】", StringComparison.Ordinal) >= 0;
             return ResolveInternal(
                 seller, buyer, message, false, evidenceText, evidenceSubject, hasCuratedImageKnowledge, commerce,
-                observedEvidenceText ?? string.Empty);
+                observedEvidenceText ?? string.Empty, sourceObservedAt, originalBuyerMessage);
         }
 
         // Simulator-specific safety evaluation: retain every knowledge, conflict,
@@ -180,6 +225,110 @@ namespace Bot.Knowledge
         internal static KnowledgeV2Decision ResolveSandbox(string seller, string buyer, string message)
         {
             return ResolveInternal(seller, buyer, message, true, string.Empty, string.Empty, false);
+        }
+
+        private static void ClearInheritedScopeForObservedProductChange(
+            KnowledgeV2Query query, string buyerAuthoredMessage, string observedProduct)
+        {
+            if (query == null || string.IsNullOrWhiteSpace(observedProduct)) return;
+            var priorProducts = (query.Entities ?? new List<string>())
+                .Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (priorProducts.Count == 1
+                && string.Equals(priorProducts[0], observedProduct, StringComparison.OrdinalIgnoreCase)) return;
+
+            var explicitObjects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(buyerAuthoredMessage);
+            var previousObjects = new HashSet<string>(query.ObjectReferences ?? new List<string>(),
+                StringComparer.OrdinalIgnoreCase);
+            query.ObjectReferences = explicitObjects.Take(10).ToList();
+            query.ObjectReferenceOverflow = explicitObjects.Count > 10;
+            query.ObjectEvidenceConflict = query.ObjectReferenceOverflow || explicitObjects
+                .GroupBy(x => x.Split(':')[0], StringComparer.OrdinalIgnoreCase)
+                .Any(g => g.Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1);
+            query.IsOrdinalObjectReference = false;
+            query.IsOrdinalProductReference = false;
+            query.ResolvedObjectReference = explicitObjects.Count == 1 ? explicitObjects[0] : null;
+            query.Entities = (query.Entities ?? new List<string>())
+                .Where(x => !previousObjects.Contains(x)).Concat(query.ObjectReferences)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            // A buyer-level fact (e.g. age) can survive a product change. A fact
+            // with no product owner but a product/model-specific subject cannot.
+            query.ContextFacts = (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>())
+                .Where(x => x != null && (!string.IsNullOrWhiteSpace(x.ProductId)
+                    || (!KnowledgeEngineV2Semantics.IsProductScopedConversationFact(x.Subject, x.Predicate)
+                        && !KnowledgeEngineV2Semantics.IsObjectScopedConversationFact(x.Subject, x.Predicate))))
+                .ToList();
+        }
+
+        private static void ApplyObservedObjectScope(
+            KnowledgeV2Query query, string buyerAuthoredMessage, string observedEvidenceText)
+        {
+            if (query == null || string.IsNullOrWhiteSpace(observedEvidenceText)) return;
+            var buyerObjects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(buyerAuthoredMessage);
+            var observedObjects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(observedEvidenceText);
+            if (observedObjects.Count == 0) return;
+
+            var observedOverflow = observedObjects.Count > 10;
+            var repeatedKind = observedObjects.GroupBy(x => x.Split(':')[0], StringComparer.OrdinalIgnoreCase)
+                .Any(g => g.Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1);
+            if (buyerObjects.Count > 0)
+            {
+                if (observedOverflow || !new HashSet<string>(buyerObjects, StringComparer.OrdinalIgnoreCase)
+                    .SetEquals(observedObjects))
+                    query.ObjectEvidenceConflict = true;
+                if (observedOverflow) query.ObjectReferenceOverflow = true;
+                return;
+            }
+
+            // OCR can supersede an inherited object just as an explicit current
+            // product ID supersedes the previous product. Never keep the old
+            // model/specification fact scope after the image identifies another one.
+            var previousObjects = new HashSet<string>(
+                query.ObjectReferences ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            query.ObjectEvidenceConflict = observedOverflow || repeatedKind;
+            query.ObjectReferenceOverflow = observedOverflow;
+            query.IsOrdinalObjectReference = false;
+            query.ResolvedObjectReference = observedObjects.Count == 1 && !query.ObjectEvidenceConflict
+                ? observedObjects[0] : null;
+            query.ObjectReferences = observedObjects.Take(10).ToList();
+            var remainingEntities = (query.Entities ?? new List<string>())
+                .Where(x => !previousObjects.Contains(x) && !string.IsNullOrWhiteSpace(x))
+                .ToList();
+            query.Entities = remainingEntities.Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                .Concat(query.ObjectReferences)
+                .Concat(remainingEntities.Where(x => !KnowledgeEngineV2Semantics.IsProductEntity(x)))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(10)
+                .ToList();
+        }
+
+        private static void RestrictQueryContextFactsToCurrentScope(KnowledgeV2Query query)
+        {
+            if (query == null) return;
+            var requestedProductIds = (query.Entities ?? new List<string>())
+                .Where(KnowledgeEngineV2Semantics.IsProductEntity)
+                .Select(x => x.Substring("product:".Length))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var requestedObjects = (query.ObjectReferences ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var relevantFacts = (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>())
+                .Where(x => x != null
+                    && (string.IsNullOrWhiteSpace(x.ProductId)
+                        || (!query.ProductEvidenceConflict && requestedProductIds.Count > 0
+                            && requestedProductIds.Contains(x.ProductId, StringComparer.OrdinalIgnoreCase)))
+                    && KnowledgeEngineV2Semantics.IsConversationFactObjectApplicable(x, requestedObjects, query.ObjectEvidenceConflict))
+                .OrderByDescending(x => x.ObservedAt)
+                .Take(32)
+                .ToList();
+            query.ContextFacts = relevantFacts;
+            query.ConditionEvidence = string.Join("；", relevantFacts
+                .Where(x => !x.IsConflicted && !string.IsNullOrWhiteSpace(x.Evidence))
+                .Select(x => (string.IsNullOrWhiteSpace(x.ProductId) ? string.Empty : "商品ID:" + x.ProductId + " ")
+                    + (string.IsNullOrWhiteSpace(x.ObjectId) ? string.Empty : x.ObjectId + " ")
+                    + x.Evidence));
         }
 
         private static KnowledgeV2Decision ResolveInternal(
@@ -191,7 +340,9 @@ namespace Bot.Knowledge
             string evidenceSubject,
             bool curatedImageEvidence,
             CommerceContextSnapshot commerce = null,
-            string observedEvidenceText = null)
+            string observedEvidenceText = null,
+            DateTime? sourceObservedAt = null,
+            string originalBuyerMessage = null)
         {
             var total = Stopwatch.StartNew();
             var settings = GetSettings(seller);
@@ -203,6 +354,8 @@ namespace Bot.Knowledge
                 return decision;
             }
             message = (message ?? string.Empty).Trim();
+            var buyerAuthoredMessage = string.IsNullOrWhiteSpace(originalBuyerMessage)
+                ? message : originalBuyerMessage.Trim();
             var hasEvidence = !string.IsNullOrWhiteSpace(evidenceText);
             if (IsMediaPlaceholder(message)) message = string.Empty;
             if (message.Length == 0 && !hasEvidence)
@@ -215,7 +368,13 @@ namespace Bot.Knowledge
             var parseSw = Stopwatch.StartNew();
             var shop = ResolveShopRequired(seller);
             var memory = GetWorkingMemory(shop.ShopKey, seller, buyer);
-            var query = KnowledgeEngineV2Semantics.Parse(message, memory);
+            var observedAt = sourceObservedAt.HasValue && sourceObservedAt.Value != DateTime.MinValue
+                ? sourceObservedAt.Value
+                : ResolveBuyerMessageObservedAt(seller, buyer, shop.ShopKey, message);
+            if (observedAt.Kind == DateTimeKind.Utc) observedAt = observedAt.ToLocalTime();
+            if (observedAt > DateTime.Now.AddMinutes(2)) observedAt = DateTime.Now;
+            var query = KnowledgeEngineV2Semantics.ParseWithObservationTime(message, memory, observedAt);
+            query.UserOriginal = buyerAuthoredMessage;
             if (commerce != null && commerce.HasStructuredOrder)
                 query.VerifiedCommerceScope = CommerceContextService.BuildPolicyScopeToken(commerce);
             // Persist only buyer-authored query semantics. OCR/menu labels must never
@@ -226,7 +385,7 @@ namespace Bot.Knowledge
                 UpdateWorkingMemory(shop.ShopKey, seller, buyer, query);
             if (hasEvidence)
             {
-                var buyerMessageHasProductId = KnowledgeEngineV2Semantics.ExtractEntities(message)
+                var buyerMessageHasProductId = KnowledgeEngineV2Semantics.ExtractEntities(buyerAuthoredMessage)
                     .Any(x => (x ?? string.Empty).StartsWith("product:", StringComparison.OrdinalIgnoreCase));
                 var evidenceEntities = KnowledgeEngineV2Semantics.ExtractEntities(evidenceText)
                     .Where(x => !string.IsNullOrWhiteSpace(x))
@@ -241,12 +400,24 @@ namespace Bot.Knowledge
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 var evidenceHasProductId = actualProducts.Count > 0;
                 if (actualProducts.Count > 10)
+                {
                     query.ProductEvidenceConflict = true;
-                var buyerProducts = KnowledgeEngineV2Semantics.ExtractEntities(message)
+                    query.ProductReferenceOverflow = true;
+                }
+                else if (!buyerMessageHasProductId && actualProducts.Count > 1)
+                    query.ProductEvidenceConflict = true;
+                var buyerProducts = KnowledgeEngineV2Semantics.ExtractEntities(buyerAuthoredMessage)
                     .Where(x => x.StartsWith("product:", StringComparison.OrdinalIgnoreCase)).ToList();
-                if (buyerMessageHasProductId && evidenceHasProductId &&
-                    !new HashSet<string>(buyerProducts, StringComparer.OrdinalIgnoreCase).SetEquals(actualProducts))
-                    query.ProductEvidenceConflict = true;
+                if (buyerMessageHasProductId && evidenceHasProductId)
+                {
+                    if (!new HashSet<string>(buyerProducts, StringComparer.OrdinalIgnoreCase).SetEquals(actualProducts))
+                        query.ProductEvidenceConflict = true;
+                    else if (actualProducts.Count == 1)
+                    {
+                        query.ProductEvidenceConflict = false;
+                        query.ProductReferenceOverflow = false;
+                    }
+                }
                 if (buyerMessageHasProductId)
                 {
                     // The current buyer-authored product ID is authoritative over OCR.
@@ -256,8 +427,16 @@ namespace Bot.Knowledge
                 }
                 else if (evidenceHasProductId)
                 {
-                    // A labeled product ID in the current image supersedes a stale product
-                    // inherited from working memory; keep memory only when OCR has no product ID.
+                    // A single labeled product ID in the current image supersedes an
+                    // inherited ambiguous/stale product scope. Multiple IDs remain ambiguous.
+                    if (actualProducts.Count == 1)
+                    {
+                        query.ProductEvidenceConflict = false;
+                        query.ProductReferenceOverflow = false;
+                        ClearInheritedScopeForObservedProductChange(query, buyerAuthoredMessage, actualProducts[0]);
+                    }
+                    else if (actualProducts.Count > 1)
+                        query.ProductEvidenceConflict = true;
                     query.Entities = (query.Entities ?? new List<string>())
                         .Where(x => !(x ?? string.Empty).StartsWith("product:", StringComparison.OrdinalIgnoreCase))
                         .ToList();
@@ -283,6 +462,7 @@ namespace Bot.Knowledge
                         .Where(x => !string.IsNullOrWhiteSpace(x))
                         .ToList();
                     query.Entities = evidenceProductIds
+                        .Concat(query.ObjectReferences ?? new List<string>())
                         .Concat(evidenceNonProductEntities)
                         .Concat(queryEntities)
                         .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -292,6 +472,7 @@ namespace Bot.Knowledge
                 else
                 {
                     query.Entities = (query.Entities ?? new List<string>())
+                        .Concat(query.ObjectReferences ?? new List<string>())
                         .Concat(evidenceEntities)
                         .Where(x => !string.IsNullOrWhiteSpace(x))
                         .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -302,6 +483,7 @@ namespace Bot.Knowledge
                     query.Subject = string.IsNullOrWhiteSpace(query.Subject)
                         ? configuredSubject
                         : configuredSubject + "/" + query.Subject;
+                ApplyObservedObjectScope(query, buyerAuthoredMessage, observedEvidenceText ?? evidenceText);
             }
             if (commerce != null && commerce.HasStructuredOrder && !string.IsNullOrWhiteSpace(commerce.ItemId))
             {
@@ -310,14 +492,25 @@ namespace Bot.Knowledge
                 if (queryProducts.Any(x => !string.Equals(x, authoritative, StringComparison.OrdinalIgnoreCase)))
                     query.ProductEvidenceConflict = true;
                 else if (!queryProducts.Contains(authoritative, StringComparer.OrdinalIgnoreCase))
+                {
+                    ClearInheritedScopeForObservedProductChange(query, buyerAuthoredMessage, authoritative);
                     query.Entities.Insert(0, authoritative);
+                }
             }
+            // OCR and verified order evidence can replace an inherited product
+            // after buyer-text memory was hydrated. Re-filter facts against the final
+            // query scope before retrieval so the old product cannot leak into evidence.
+            RestrictQueryContextFactsToCurrentScope(query);
             decision.Query = query;
             decision.ParseMs = parseSw.ElapsedMilliseconds;
-            if (query.ProductEvidenceConflict)
+            if (query.ProductEvidenceConflict || query.ObjectEvidenceConflict)
             {
                 decision.HasConflict = true;
-                decision.Reason = "买家问题、当前图片或已核验订单商品不一致，禁止自动采用知识答案";
+                decision.Reason = query.ObjectEvidenceConflict
+                    ? (query.ObjectReferenceOverflow
+                        ? "当前会话中的型号/规格对象超过安全解析上限，禁止截断后猜测指代"
+                        : "买家使用了多个型号/规格对象的代词，但当前指代无法唯一确定，禁止跨对象采用知识答案")
+                    : "买家问题、当前图片或已核验订单商品不一致，禁止自动采用知识答案";
                 decision.TotalMs = total.ElapsedMilliseconds;
                 return decision;
             }
@@ -379,7 +572,8 @@ namespace Bot.Knowledge
             // older generic answers; unrelated queries still use conflict rejection.
             decision.HasConflict = decision.HasConflict || manualExactConflict || (manualExact == null
                 && allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasConflict(best, x)))
-                || allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasApplicableScopedConflict(best, x, query));
+                || allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasApplicableScopedConflict(best, x, query))
+                || HasApplicableAtomicConflict(snapshot, query, best.Record.Answer, best.Record, seller);
             var margin = second == null ? best.Score : best.Score - second.Score;
             var threshold = settings.DirectThreshold;
             var minConfidence = settings.MinConfidence;
@@ -416,6 +610,47 @@ namespace Bot.Knowledge
 
         // Only explicit, separately labelled questions are decomposed. Never
         // infer which product a pronoun or an unlabeled follow-up refers to.
+        private static DateTime ResolveBuyerMessageObservedAt(
+            string seller, string buyer, string shopKey, string message)
+        {
+            var now = DateTime.Now;
+            var normalized = KnowledgeEngineV2Semantics.Compact(message);
+            if (normalized.Length == 0) return now;
+            try
+            {
+                // Use the message's source timestamp rather than processing time.
+                // This protects state updates when several asynchronous reply jobs
+                // reach the knowledge engine out of chronological order.
+                var turns = ConversationContextStore.GetRecentTurns(
+                    seller, buyer, string.Empty, 24, shopKey);
+                var turn = (turns ?? new List<ConversationContextTurn>())
+                    .Where(x => x != null && x.Role == "user" && !x.Withdrawn
+                        && KnowledgeEngineV2Semantics.Compact(x.Text) == normalized)
+                    .OrderByDescending(x => x.PreciseTimeTicks > DateTime.MinValue.Ticks
+                        ? x.PreciseTimeTicks
+                        : (x.Timestamp == DateTime.MinValue ? 0 : x.Timestamp.Ticks))
+                    .FirstOrDefault();
+                if (turn == null) return now;
+                DateTime observed;
+                if (turn.PreciseTimeTicks > DateTime.MinValue.Ticks
+                    && turn.PreciseTimeTicks <= DateTime.MaxValue.Ticks)
+                    observed = new DateTime(turn.PreciseTimeTicks, DateTimeKind.Local);
+                else if (turn.Timestamp != DateTime.MinValue)
+                    observed = turn.Timestamp.Kind == DateTimeKind.Utc
+                        ? turn.Timestamp.ToLocalTime()
+                        : turn.Timestamp;
+                else
+                    return now;
+                // Future timestamps are usually a platform clock anomaly; do not
+                // poison the buyer's memory with a future-dated event.
+                return observed > now.AddMinutes(2) ? now : observed;
+            }
+            catch
+            {
+                return now;
+            }
+        }
+
         internal static List<KnowledgeV2Query> SplitIndependentProductQuestions(KnowledgeV2Query parent)
         {
             var empty = new List<KnowledgeV2Query>();
@@ -500,6 +735,12 @@ namespace Bot.Knowledge
                 {
                     decision.HasConflict = true;
                     decision.Reason = "部分商品缺少独立精确知识或存在矛盾，需要逐项核实";
+                    return true;
+                }
+                if (HasApplicableAtomicConflict(snapshot, query, best.Record.Answer, best.Record, seller))
+                {
+                    decision.HasConflict = true;
+                    decision.Reason = "分商品知识存在原子事实冲突，需要核实";
                     return true;
                 }
                 matches.Add(best);
@@ -717,10 +958,22 @@ namespace Bot.Knowledge
 
         public static List<KnowledgeV2Conflict> GetConflicts(string seller)
         {
-            return GetConflictsForRecords(KnowledgeEngineV2Repository.LoadAll(seller));
+            var snapshot = GetSnapshot(seller);
+            var conflicts = GetConflictsForRecordsWithAtoms(snapshot.Records, snapshot.AtomicFactsByRecord);
+            // Management callers may edit returned records. Never expose
+            // mutable references from the immutable live retrieval snapshot.
+            foreach (var conflict in conflicts)
+                conflict.Records = conflict.Records.Select(Clone).ToList();
+            return conflicts;
         }
 
         internal static List<KnowledgeV2Conflict> GetConflictsForRecords(IEnumerable<KnowledgeV2Record> records)
+        {
+            return GetConflictsForRecordsWithAtoms(records, null);
+        }
+
+        private static List<KnowledgeV2Conflict> GetConflictsForRecordsWithAtoms(IEnumerable<KnowledgeV2Record> records,
+            Dictionary<string, Dictionary<string, HashSet<string>>> cachedAtoms)
         {
             var approved = records.Where(KnowledgeV2AuthorityPolicy.IsProductionApproved).ToList();
             var conflicts = new List<KnowledgeV2Conflict>();
@@ -743,6 +996,9 @@ namespace Bot.Knowledge
                 }
             }
             var scopedBudget = 100000;
+            AddAtomicScopeConflictReviews(approved, conflicts, ref scopedBudget, cachedAtoms);
+            if (scopedBudget <= 0 || conflicts.Any(c => c.FactKey.StartsWith("scope-budget-review:atomic-", StringComparison.Ordinal)))
+                return conflicts;
 
             // Different applicability signatures can conflict for a subset of
             // products/conditions. Surface these for scope editing, not the
@@ -808,7 +1064,8 @@ namespace Bot.Knowledge
                             var right = items[j];
                             if (factKeys[left.Id] == factKeys[right.Id]
                                 || !KnowledgeEngineV2Semantics.ProductScopesOverlap(left, right)) continue;
-                            if (AnswerFactsCompatible(left.Answer, right.Answer)) continue;
+                            if (AnswerFactsCompatible(left.Answer, right.Answer)
+                                || KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(left, right)) continue;
                             var ids = new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal);
                             var key = "scope-review:" + string.Join("|", ids);
                             if (!seen.Add(key)) continue;
@@ -825,6 +1082,79 @@ namespace Bot.Knowledge
                 }
             }
             return conflicts;
+        }
+
+        // Index explicit product/model atomic facts across record titles and
+        // applicability signatures. Conflicts here are advisory scope reviews,
+        // never permission to disable an entire record with unrelated facts.
+        private static void AddAtomicScopeConflictReviews(List<KnowledgeV2Record> records,
+            List<KnowledgeV2Conflict> conflicts, ref int budget,
+            Dictionary<string, Dictionary<string, HashSet<string>>> cachedAtoms)
+        {
+            var index = new Dictionary<string, Dictionary<string, List<KnowledgeV2Record>>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var record in records.OrderBy(x => x.Id, StringComparer.Ordinal))
+            foreach (var atom in GetAtomicReviewFacts(record, cachedAtoms))
+            foreach (var value in atom.Value)
+            {
+                if (budget-- <= 0)
+                {
+                    conflicts.Add(IncompleteScopeReview("atomic-index", records));
+                    return;
+                }
+                Dictionary<string, List<KnowledgeV2Record>> values;
+                if (!index.TryGetValue(atom.Key, out values))
+                    index[atom.Key] = values = new Dictionary<string, List<KnowledgeV2Record>>(StringComparer.OrdinalIgnoreCase);
+                List<KnowledgeV2Record> owners;
+                if (!values.TryGetValue(value, out owners)) values[value] = owners = new List<KnowledgeV2Record>();
+                owners.Add(record);
+            }
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in index.Where(x => x.Value.Count > 1))
+            {
+                // Same-title records are already handled by the original
+                // conflict governance. Partition before enumerating pairs so
+                // dense same-title groups do not consume the atomic budget.
+                var values = entry.Value.Values.Select(list => list.GroupBy(r =>
+                    KnowledgeEngineV2Semantics.Compact(r.Title) + "|" + string.Join(",", NumericTokens(r.Title)))
+                    .ToList()).ToList();
+                for (var i = 0; i < values.Count; i++)
+                for (var j = i + 1; j < values.Count; j++)
+                foreach (var leftGroup in values[i])
+                foreach (var rightGroup in values[j])
+                {
+                    if (budget-- <= 0)
+                    {
+                        conflicts.Add(IncompleteScopeReview("atomic-conflicts", records));
+                        return;
+                    }
+                    if (leftGroup.Key == rightGroup.Key) continue;
+                    foreach (var left in leftGroup)
+                    foreach (var right in rightGroup)
+                    {
+                    if (budget-- <= 0 || seen.Count >= 200)
+                    {
+                        conflicts.Add(IncompleteScopeReview("atomic-conflicts", records));
+                        return;
+                    }
+                    if (left.Id == right.Id
+                        || !UnboundTopicCompatible(entry.Key, right, left, null)
+                        || KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(left, right)) continue;
+                    var key = "atomic-scope-review:" + string.Join("|", new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal));
+                    if (!seen.Add(key)) continue;
+                    conflicts.Add(new KnowledgeV2Conflict { FactKey = key, Subject = left.Subject,
+                        Predicate = left.Predicate, RequiresScopeReview = true,
+                        Records = new List<KnowledgeV2Record> { left, right } });
+                    }
+                }
+            }
+        }
+
+        private static Dictionary<string, HashSet<string>> GetAtomicReviewFacts(KnowledgeV2Record record,
+            Dictionary<string, Dictionary<string, HashSet<string>>> cachedAtoms)
+        {
+            Dictionary<string, HashSet<string>> atoms;
+            if (cachedAtoms != null && cachedAtoms.TryGetValue(record.Id, out atoms)) return atoms;
+            return IndexableAtomicFacts(record);
         }
 
         private static void AddScopedConflictIndex(Dictionary<Tuple<string, int>, List<int>> index,

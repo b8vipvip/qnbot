@@ -36,7 +36,8 @@ def test_buyer_runtime_builds_a_cold_v2_snapshot_instead_of_skipping_retrieval()
     assert "public static bool IsSnapshotReady" in public
     assert "PrepareSeller(burst.ShopKey, burst.SellerNick);" in runtime
     assert "QueueWarm(shopKey, seller)" in runtime
-    assert "KnowledgeEngineV2Service.Resolve(burst.SellerNick, burst.BuyerNick, retrievalQuestion)" in runtime
+    assert "KnowledgeEngineV2Service.Resolve(" in runtime
+    assert "sourceObservedAt, originalBuyerMessage" in runtime
     assert "if (!KnowledgeEngineV2Service.IsSnapshotReady(burst.SellerNick))" not in runtime
     assert "builds the exact ShopKey snapshot under its per-shop build lock when cold" in runtime
     assert "return KnowledgeV2RuntimeResult.Continue(warmContext);" not in runtime
@@ -104,7 +105,7 @@ def test_conflict_is_scoped_to_same_fact_key():
 def test_working_memory_only_supplements_context_dependent_messages():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     assert 'if (query.ContextDependent && memory != null' in semantics
-    assert 'if (!hasCurrentProduct)' in semantics
+    assert 'if (currentProducts.Count == 0)' in semantics
     assert 'memory.Entities : memory.Entities.Where(IsProductEntity)' in semantics
     assert 'if (query.Predicate == "general") query.Predicate = memory.Predicate;' in semantics
 

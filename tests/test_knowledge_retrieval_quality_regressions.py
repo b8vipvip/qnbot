@@ -71,7 +71,9 @@ def test_ocr_evidence_enriches_knowledge_recall_without_rewriting_buyer_query_or
         service.index("internal static bool IsEligibleProductionMatch")
     ]
 
-    assert "ResolveInternal(seller, buyer, message, false, evidenceText, evidenceSubject, false)" in resolve
+    assert "ResolveInternal(seller, buyer, message, false, evidenceText, evidenceSubject, false," in resolve
+    assert "sourceObservedAt, originalBuyerMessage" in resolve
+    assert "ExtractEntities(buyerAuthoredMessage)" in internal
     assert "ResolveWithCuratedImageKnowledgeEvidence" in resolve
     assert "【已命中本店人工维护的图片知识】" in resolve
     assert "hasCuratedImageKnowledge" in resolve
@@ -86,7 +88,10 @@ def test_ocr_evidence_enriches_knowledge_recall_without_rewriting_buyer_query_or
     assert 'StartsWith("product:", StringComparison.OrdinalIgnoreCase)' in internal
     assert "if (buyerMessageHasProductId)" in internal
     assert "else if (evidenceHasProductId)" in internal
-    assert "current image supersedes a stale product" in internal
+    assert "A single labeled product ID in the current image supersedes an" in internal
+    assert "if (actualProducts.Count == 1)" in internal
+    assert "ApplyObservedObjectScope(query, buyerAuthoredMessage, observedEvidenceText ?? evidenceText)" in internal
+    assert "RestrictQueryContextFactsToCurrentScope(query)" in internal
     assert "OrderByDescending(x => x.StartsWith(\"product:\"" in internal
     assert "query.Entities = (query.Entities ?? new List<string>())" in internal
     assert "query.Subject = string.IsNullOrWhiteSpace(query.Subject)" in internal
@@ -717,8 +722,16 @@ def test_numeric_condition_and_claim_relation_guards():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     assert "TryEvaluateNumericCondition" in semantics
     assert "observed.Count != 1" in semantics
+    assert "TryEvaluateNumericFactCondition" in semantics
+    assert "subjectFacts.Count > 0" in semantics
+    assert "!IsProductScopedConversationFact(fact.Subject, fact.Predicate)" in semantics
+    assert "requestedProducts.Count == 0" in semantics
+    assert "requestedProducts.Count == 0 && !query.ProductEvidenceConflict" in semantics
+    assert "originalAtom" in semantics
+    assert "fact.NumericValue" in semantics
+    assert "matchingFacts.Any(x => x.IsConflicted || !x.NumericValue.HasValue)" in semantics
     assert "UncertainCondition" in semantics
-    assert "EvaluateConditionAtom(query.Original, term) == true" in semantics
+    assert "EvaluateConditionAtom(query, term)" in semantics
     validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
     assert "SameNumericClaim(candidate, clause, number)" in validator
     assert "NumericRelation(source, candidate) == relation" in validator

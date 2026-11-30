@@ -91,7 +91,6 @@ def test_ai_generated_question_answer_are_automatically_checked_against_source_e
     assert "HasMissingKnowledgeAnchors(sourceAnswer, candidateAnswer)" in generated
     assert "HasDifferentKnowledgeNumbers(sourceQuestion, candidateQuestion)" in generated
     assert "HasKnowledgeQualifierMismatch(sourceQuestion, candidateQuestion)" in generated
-    assert "HasMissingKnowledgeAnchors(sourceQuestion, value)" in generated
     assert "HasDifferentKnowledgeNumbers(sourceQuestion, value)" in generated
     assert "HasKnowledgeQualifierMismatch(sourceQuestion, value)" in generated
     assert "private static bool HasDifferentKnowledgeNumbers(" in generated
@@ -190,7 +189,9 @@ def test_repository_directly_publishes_ai_knowledge_with_aliases_and_reversible_
     assert "Type = knowledgeType" in method
     assert "Enabled = true" in method
     assert "Status = \"active\"" in method
-    assert "SaveRecordsInTransaction(new List<object> { ToRow(record), revision });" in method
+    assert "var writesWithAtoms = new List<object> { ToRow(record), revision }" in method
+    assert "writesWithAtoms.AddRange(atomRows.Cast<object>())" in method
+    assert "SaveRecordsInTransaction(writesWithAtoms)" in method
     assert "PreviousJson = JsonConvert.SerializeObject(tombstone)" in method
     assert "MirrorOneToLegacy" not in method
     assert "BotFeatureStore.SaveKnowledgeBase" not in method
@@ -374,19 +375,56 @@ def test_operator_delete_is_persisted_as_a_suppression_tombstone_for_future_auto
     assert "deleted.Aliases" in suppression
     assert "deletedVariants.Any(variants.Contains)" in suppression
 
-def test_generated_search_aliases_cannot_drop_platform_or_product_entities_from_buyer_question():
+def test_generated_search_aliases_must_be_real_buyer_questions_with_equivalent_human_answers():
     service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    equivalence = service.split("private static bool AreQuestionSemanticsEquivalent(", 1)[1].split(
+        "private static List<Tuple<string, string>> FindVerifiedBuyerQuestionAliases(", 1
+    )[0]
+    discovery = service.split("private static List<Tuple<string, string>> FindVerifiedBuyerQuestionAliases(", 1)[1].split(
+        "private static bool ApplyAiGeneratedKnowledgeContent(", 1
+    )[0]
     generated = service.split("private static bool ApplyAiGeneratedKnowledgeContent(", 1)[1].split(
         "private static bool TryCreateVerifiedNewKnowledgeCandidate(", 1
     )[0]
-    alias_validation = generated.split("foreach (var alias in generatedAliases", 1)[1].split(
-        "var sourceEntities =", 1
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    save = repository.split("public static bool TryCreateVerifiedSessionKnowledge(", 1)[1].split(
+        "private static bool IsSafeAutomaticNewKnowledge(", 1
     )[0]
 
-    assert "HasUnverifiedKnowledgeAnchors(sourceText, value)" in alias_validation
-    assert "HasMissingKnowledgeAnchors(sourceQuestion, value)" in alias_validation
-    assert "HasDifferentKnowledgeNumbers(sourceQuestion, value)" in alias_validation
-    assert "HasKnowledgeQualifierMismatch(sourceQuestion, value)" in alias_validation
+    assert "TryCreateVerifiedNewKnowledgeCandidate(" in discovery
+    assert "sourceParsed.ProductEvidenceConflict" in discovery
+    assert "sourceParsed.ObjectEvidenceConflict" in discovery
+    assert "aliasParsed.ObjectEvidenceConflict" in discovery
+    assert "IsBotTurn(x, cards)" in discovery
+    assert "TextSimilarity(sourceAnswer, verifiedPair.Answer) < 0.92" in discovery
+    assert "KnowledgeEngineV2Service.AnswerFactsCompatible(sourceAnswer, verifiedPair.Answer)" in discovery
+    assert "AreQuestionSemanticsEquivalent(sourceQuestion, aliasQuestion" in discovery
+    assert "sourceParsed.Intent" in equivalence and "sourceParsed.Predicate" in equivalence
+    assert "sourceParsed.Subject, aliasParsed.Subject" in discovery
+    assert "sourceProducts.SetEquals(aliasProducts)" in discovery
+    assert "sourceEntities.SetEquals(aliasEntities)" in discovery
+    assert "sourceObjects.SetEquals(aliasObjects)" in discovery
+    assert "aliasParsed.ObjectEvidenceConflict" in discovery
+    assert 'var evidenceRef = "alias-evidence:"' in discovery
+    assert "verifiedBuyerAliases" in generated
+    assert "var proposedAliasHints" in generated
+    assert ".Where(x => proposedAliasHints.Count > 0" not in generated
+    assert ".OrderByDescending(x => x.HintSimilarity)" in generated
+    assert "HasUnverifiedKnowledgeAnchors(sourceText, value)" not in generated
+    assert "hasSpecificSemanticLabel" in equivalence
+    assert "sameIntent && samePredicate && hasSpecificSemanticLabel" in equivalence
+    assert "capabilityIntents.Contains(sourceParsed.Intent" in equivalence
+    assert "capabilityPredicates.Contains(sourceParsed.Predicate" in equivalence
+    assert "为什么|怎么解决|如何修复" in equivalence
+    assert "TextSimilarity(sourceQuestion, aliasQuestion) < 0.45" not in discovery
+    assert "GetTurnMessageIds(buyerTurn)" in discovery
+    assert "GetTurnMessageIds(humanTurn)" in discovery
+    assert "AliasEvidenceRefs" in service
+    assert "evidenceCandidate.AliasEvidenceRefs = aliasEvidenceRefs" in generated
+    assert "verified.AliasEvidenceRefs" in service
+    assert "IEnumerable<string> aliasEvidenceRefs" in save
+    assert "normalizedAliasEvidenceRefs.Count > 5" in save
+    assert '";alias-evidence:" + string.Join("|", normalizedAliasEvidenceRefs)' in save
 
 def test_rollback_of_new_manual_direct_answer_is_also_an_explicit_auto_learning_suppression():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
@@ -499,7 +537,9 @@ def test_split_human_reply_bubbles_are_merged_and_all_native_ids_are_persisted()
     assert "verified.EvidenceMessageIds.Skip(1)" in apply
     assert "IEnumerable<string> answerMessageIds" in save
     assert 'string.Join(",", normalizedAnswerMessageIds)' in save
-    assert 'MessageRecordId = "session-human-evidence:" + questionMessageId + "," + string.Join' in save
+    assert 'MessageRecordId = "session-human-evidence:" + questionMessageId + ","' in save
+    assert 'string.Join(",", normalizedAnswerMessageIds)' in save
+    assert '";alias-evidence:" + string.Join("|", normalizedAliasEvidenceRefs)' in save
 
 
 
@@ -549,3 +589,38 @@ def test_bot_turns_are_not_merged_into_human_reply_bundle():
     assert "&& !IsBotTurn(x, cards)" in candidate
     assert "while (bundleStart > 0 && isHumanReply(replyWindow[bundleStart - 1]))" in candidate
     assert "while (bundleEnd + 1 < replyWindow.Count && isHumanReply(replyWindow[bundleEnd + 1]))" in candidate
+
+
+def test_auto_learning_persists_product_scope_and_rejects_mixed_fact_bundles():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    method = repository.split("public static bool TryCreateVerifiedSessionKnowledge(", 1)[1].split(
+        "private static bool IsSafeAutomaticNewKnowledge(", 1
+    )[0]
+    assert "var factProductIds = KnowledgeEngineV2Semantics.ExtractEntities(question)" in method
+    assert "TryValidateAutomaticFactBundle(question, answer, factProductIds, questionObjectRefs" in method
+    assert "ProductIds = factProductIds" in method
+    assert "ProductIds = record.ProductIds.ToList()" in method
+    assert "Concat(factObjectRefs)" in method
+    assert "priorProductIds.Count > 1" in method
+    assert "previousScope = FromRow(ToRow(priorEvidence))" in method
+    assert ";scope-migration" in method
+    assert "migrated.ProductIds" in method
+    validator = repository.split("private static bool TryValidateAutomaticFactBundle(", 1)[1].split(
+        "public static bool TryCreateVerifiedSessionKnowledge(", 1
+    )[0]
+    assert "requestedProducts.Count > 1" in validator
+    assert "answerProducts.Any(x => !requestedProducts.Contains(x))" in validator
+    assert "requestedObjectGroups.Any" in validator
+    assert "requestedOfKind.Count == 0" in validator
+    assert "!requestedOfKind.Contains(x" in validator
+    assert "answerObjectRefs.GroupBy" in validator
+    assert "clauseProducts.Any(x => !requestedProducts.Contains(x))" in validator
+    assert "polarities.Count > 1" in validator
+    assert "assertions.TryGetValue(key, out previous)" in validator
+    assert "numericValues" in validator
+    assert "numericKinds" in validator
+    assert "不同业务类别的数值事实" in validator
+    assert "混合售价与退款" in validator
+    learning = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    assert "每条候选只能对应一个商品ID和一个型号/规格对象" in learning
+    assert "各自独立的买家原始问题及对应真人回复" in learning
