@@ -1236,8 +1236,15 @@ namespace Bot.Knowledge
             var factObjectRefs = questionObjectRefs
                 .Concat(KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(answer))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var splitOutcomes = KnowledgeEngineV2Semantics.SplitVerifiedConditionalOutcomes(answer);
             string factBundleRejection;
-            if (!TryValidateAutomaticFactBundle(question, answer, factProductIds, questionObjectRefs, out factBundleRejection))
+            if (splitOutcomes != null)
+            {
+                foreach (var outcome in splitOutcomes)
+                    if (!TryValidateAutomaticFactBundle(question, outcome.Item1, factProductIds, questionObjectRefs, out factBundleRejection))
+                    { result = factBundleRejection; return false; }
+            }
+            else if (!TryValidateAutomaticFactBundle(question, answer, factProductIds, questionObjectRefs, out factBundleRejection))
             {
                 result = factBundleRejection;
                 return false;
@@ -1264,6 +1271,11 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             var sourceId = BuildHumanEvidenceSourceId(
                 shop.ShopKey, sessionId, questionMessageId, string.Join(",", normalizedAnswerMessageIds));
+            if (splitOutcomes != null)
+                return TryPublishVerifiedConditionalOutcomes(seller, state, sourceId, question, answer,
+                    knowledgeType, parsed, factProductIds, factObjectRefs, normalizedAliases, normalizedKeywords,
+                    questionMessageId, normalizedAnswerMessageIds, normalizedAliasEvidenceRefs,
+                    splitOutcomes, confidence, expectedCorpusFingerprint, out result, out savedKnowledgeId, out updatedCorpusFingerprint);
             var now = DateTime.Now;
             KnowledgeV2Record record = null;
             var recoveredExisting = false;
@@ -1555,6 +1567,121 @@ namespace Bot.Knowledge
             result = recoveredExisting
                 ? "该知识此前已持久化，已幂等恢复Knowledge V2检索索引（知识ID：" + record.Id + "）。"
                 : "AI已根据真人问答证据自动新增并发布Knowledge V2，已刷新检索索引（知识ID：" + record.Id + "）。";
+            return true;
+        }
+
+        // One evidence pair can produce several disjoint production rules.
+        // All rows, revisions and atom projections commit together or none do.
+        // Per-branch source IDs prevent cross-device evidence dedup from
+        // collapsing distinct outcomes. Recovery never reactivates a deleted branch.
+        private static bool TryPublishVerifiedConditionalOutcomes(string seller, RepositoryState state,
+            string sourceId, string question, string fullAnswer, string knowledgeType, KnowledgeV2Query parsed,
+            List<string> productIds, List<string> objectRefs, List<string> aliases, List<string> keywords,
+            string questionMessageId, List<string> answerMessageIds, List<string> aliasEvidenceRefs,
+            List<Tuple<string,string,string>> outcomes, double confidence, string expectedFingerprint,
+            out string result, out string savedKnowledgeId, out string updatedFingerprint)
+        {
+            result = ""; savedKnowledgeId = ""; updatedFingerprint = expectedFingerprint;
+            var sourceIds = outcomes.Select(x => sourceId + ":branch:" + AtomicHash(x.Item1)).ToList();
+            var records = new List<KnowledgeV2Record>();
+            lock (state.Sync)
+            {
+                var corpus = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                updatedFingerprint = ComputeRepositoryCorpusFingerprint(corpus);
+                if (updatedFingerprint != expectedFingerprint)
+                { result = "语料版本已变化，未新增任何条件分支。"; return false; }
+                var prior = corpus.Where(x => (x.SourceId ?? "").StartsWith(sourceId + ":branch:", StringComparison.Ordinal)).ToList();
+                if (prior.Count > 0)
+                {
+                    if (prior.Count != outcomes.Count)
+                    { result = "已有部分条件分支或历史变体，禁止重新创建。"; return false; }
+                    for (var i = 0; i < outcomes.Count; i++)
+                    {
+                        var matches = prior.Where(x => x.SourceId == sourceIds[i]).ToList();
+                        if (matches.Count != 1 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(matches[0])
+                            || !KnowledgeV2AuthorityPolicy.IsAutoPublishedHumanEvidenceSource(matches[0].SourceType)
+                            || matches[0].Title != question || matches[0].Answer != outcomes[i].Item1
+                            || !(matches[0].RequiredContext ?? new List<string>()).SequenceEqual(new[] { outcomes[i].Item2 }, StringComparer.Ordinal)
+                            || !KnowledgeEngineV2Semantics.NormalizeProductIds(matches[0].ProductIds).SequenceEqual(productIds, StringComparer.OrdinalIgnoreCase))
+                        { result = "历史分支已修订、停用或范围不一致，拒绝重建。"; return false; }
+                        records.Add(matches[0]);
+                    }
+                    foreach (var row in records) EnsureAtomicProjection(state, row, null, null);
+                }
+                else
+                {
+                    var variants = new[] { question }.Concat(aliases).Select(KnowledgeEngineV2Semantics.Compact)
+                        .Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+                    if (HasExplicitlyRemovedKnowledge(state, sourceId, variants)
+                        || sourceIds.Any(id => HasExplicitlyRemovedKnowledge(state, id, variants))
+                        || corpus.Where(BlocksVerifiedAutoAddRecreation).Any(existing =>
+                            new[] { existing.Title }.Concat(existing.Aliases ?? new List<string>()).Any(title =>
+                                variants.Any(v => KnowledgeEngineV2Semantics.TextSimilarity(v, title) >= 0.92))
+                            || (parsed.Subject ?? "").Length >= 4 && (existing.Subject ?? "").Length >= 4
+                                && parsed.Predicate != "general" && parsed.Predicate == existing.Predicate
+                                && parsed.Intent == existing.Intent
+                                && KnowledgeEngineV2Semantics.TextSimilarity(parsed.Subject, existing.Subject) >= 0.90))
+                    { result = "已存在相关知识或删除历史，禁止自动覆盖。"; return false; }
+                    var now = DateTime.Now;
+                    var writes = new List<object>();
+                    for (var i = 0; i < outcomes.Count; i++)
+                    {
+                        var outcome = outcomes[i];
+                        var row = new KnowledgeV2Record
+                        {
+                            Id = Guid.NewGuid().ToString("N"), Type = knowledgeType, Title = question,
+                            Intent = parsed.Intent, Subject = parsed.Subject, Predicate = parsed.Predicate,
+                            Entities = (parsed.Entities ?? new List<string>()).Concat(objectRefs).Concat(keywords)
+                                .Distinct(StringComparer.OrdinalIgnoreCase).Take(24).ToList(),
+                            Aliases = new[] { question }.Concat(aliases).Distinct(StringComparer.OrdinalIgnoreCase).Take(6).ToList(),
+                            Answer = outcome.Item1, ShortAnswer = outcome.Item1,
+                            Conditions = new List<string>(), Exclusions = new List<string>(),
+                            RequiredContext = new List<string> { outcome.Item2 }, ProductIds = productIds.ToList(),
+                            RiskLevel = "normal", SourceType = "ai_auto_learned_human_evidence",
+                            SourceId = sourceIds[i], Authority = 0.90, Confidence = Math.Max(0.90, Math.Min(0.99, confidence)),
+                            Enabled = true, Status = "active", CreatedAt = now, UpdatedAt = now, LastVerifiedAt = now
+                        };
+                        NormalizeForSave(row);
+                        var previous = FromRow(ToRow(row));
+                        previous.Enabled = false; previous.Status = "deleted";
+                        previous.Answer = previous.ShortAnswer = "";
+                        var revision = new KnowledgeV2ManualEditRevisionRow
+                        {
+                            Id = Guid.NewGuid().ToString("N"), KnowledgeId = row.Id, Action = "apply",
+                            MessageRecordId = "session-human-evidence:" + questionMessageId + "," + string.Join(",", answerMessageIds)
+                                + ";branch:" + (i + 1) + "/" + outcomes.Count + ";reply-sha256:" + AtomicHash(fullAnswer)
+                                + (aliasEvidenceRefs.Count == 0 ? "" : ";alias-evidence:" + string.Join("|", aliasEvidenceRefs)),
+                            PreviousJson = JsonConvert.SerializeObject(previous), CurrentJson = JsonConvert.SerializeObject(row),
+                            CreatedAtTicks = now.Ticks
+                        };
+                        writes.Add(ToRow(row)); writes.Add(revision);
+                        writes.AddRange(BuildAtomicFactRows(row, revision.Id, revision.MessageRecordId).Cast<object>());
+                        records.Add(row);
+                    }
+                    // One corpus invalidation fences all old snapshots; one SQLite
+                    // transaction publishes every disjoint branch.
+                    MarkCorpusMutation(state);
+                    state.Db.SaveRecordsInTransaction(writes);
+                    var committed = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                    if (records.Any(row => !committed.Any(x => x.Id == row.Id && AtomicFactVersion(x) == AtomicFactVersion(row))))
+                        throw new InvalidDataException("条件分支事务回读失败。");
+                    updatedFingerprint = ComputeRepositoryCorpusFingerprint(committed);
+                }
+            }
+            // Replace from the committed corpus rather than exposing half a
+            // bundle to direct replies during multiple incremental updates.
+            KnowledgeEngineV2Service.ReplaceSnapshot(seller, LoadAll(seller));
+            savedKnowledgeId = records[0].Id;
+            foreach (var row in records)
+            {
+                string auditError;
+                if (!KnowledgeEngineV2GovernanceAuditService.TryAppendAction(seller, "session_ai_auto_add",
+                    "knowledge", row.Id, questionMessageId + "," + string.Join(",", answerMessageIds), row.Title,
+                    "verified_disjoint_branch", KnowledgeEngineV2GovernanceAuditService.DescribeRecord(row),
+                    "真人原始回复条件分支；原文哈希=" + AtomicHash(fullAnswer), "success", out auditError))
+                    throw new InvalidOperationException("条件分支已提交，治理审计尚未确认；需幂等恢复：" + auditError);
+            }
+            result = "已发布 " + records.Count + " 条互斥条件事实：" + string.Join(",", records.Select(x => x.Id));
             return true;
         }
 

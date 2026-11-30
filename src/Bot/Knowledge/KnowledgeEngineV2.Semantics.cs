@@ -818,6 +818,31 @@ namespace Bot.Knowledge
             return requiredCondition.Length <= 1024;
         }
 
+        // For distinct outcomes, prove pairwise disjoint applicability before
+        // publishing any branch. Never guess an else rule or priority.
+        internal static List<Tuple<string, string, string>> SplitVerifiedConditionalOutcomes(string answer)
+        {
+            var source = (answer ?? "").Trim();
+            var parts = Regex.Split(source, @"[；;]").Select(x => x.Trim()).ToList();
+            if (source.Length > 900 || parts.Count < 2 || parts.Count > 3) return null;
+            var result = new List<Tuple<string, string, string>>();
+            foreach (var part in parts)
+            {
+                string condition, consequent;
+                if (!TryCompileVerifiedConditionalReply(part, out condition, out consequent)) return null;
+                result.Add(Tuple.Create(part, condition, consequent));
+            }
+            if (result.Select(x => x.Item3).Distinct(StringComparer.Ordinal).Count() < 2) return null;
+            for (var i = 0; i < result.Count; i++)
+            for (var j = i + 1; j < result.Count; j++)
+            {
+                var left = new KnowledgeV2Record { RequiredContext = new List<string> { result[i].Item2 } };
+                var right = new KnowledgeV2Record { RequiredContext = new List<string> { result[j].Item2 } };
+                if (!AreConditionScopesProvablyDisjoint(left, right)) return null;
+            }
+            return result;
+        }
+
         private static string CompileOverlapCondition(string term)
         {
             if (string.IsNullOrWhiteSpace(term)) return null;

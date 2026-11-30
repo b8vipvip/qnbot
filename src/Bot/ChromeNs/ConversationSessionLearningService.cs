@@ -2918,7 +2918,10 @@ namespace Bot.ChromeNs
             // introduce a new product/platform, or add facts absent from the source.
             // When a deterministic check is inconclusive, publish the original human
             // reply rather than losing a valid learning opportunity or trusting a guess.
-            var answer = answerGrounded ? candidateAnswer : sourceAnswer;
+            // A conditional source must retain its original branch boundaries,
+            // even if the AI paraphrase passes generic polarity/number checks.
+            var answer = Regex.IsMatch(sourceAnswer, @"仅当|如果|假如|只有|除非|否则|但排除|但不包括")
+                ? sourceAnswer : answerGrounded ? candidateAnswer : sourceAnswer;
 
             var parsed = KnowledgeEngineV2Semantics.Parse(question, null);
             if (parsed.ContextDependent || string.IsNullOrWhiteSpace(parsed.Subject))

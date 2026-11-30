@@ -1406,6 +1406,12 @@ Assert-Equal ($conditionalCompiler.Invoke($null,$sameBranches)) $true 'identical
 Assert-Equal ($sameBranches[1] -like '*||*') $true 'same consequent retains alternative eligibility'
 $differentBranches = [object[]]@('仅当会员时，支持电视；仅当非会员时，不支持电视','','')
 Assert-Equal ($conditionalCompiler.Invoke($null,$differentBranches)) $false 'different consequences never collapse into one rule'
+$splitOutcomes = $semantics.GetMethod('SplitVerifiedConditionalOutcomes',$flags)
+$split = $splitOutcomes.Invoke($null,@('仅当会员时，支持电视；仅当非会员时，不支持电视'))
+Assert-Equal $split.Count 2 'mutually exclusive outcomes split'
+Assert-Equal $split[0].Item3 '支持电视' 'first outcome exact human clause'
+Assert-Equal $split[1].Item3 '不支持电视' 'second outcome exact human clause'
+Assert-Equal ($splitOutcomes.Invoke($null,@('仅当会员时，支持电视；仅当年龄至少18岁时，不支持电视'))) $null 'overlapping opposite branches rejected'
 $badNumericCondition = [object[]]@('仅当年龄至少18岁且未知限制时，支持电视','','')
 Assert-Equal ($conditionalCompiler.Invoke($null,$badNumericCondition)) $false 'unknown conjunct cannot be discarded'
 $ambiguousException = [object[]]@('仅当会员，除非年龄至少18岁时，支持电视','','')
