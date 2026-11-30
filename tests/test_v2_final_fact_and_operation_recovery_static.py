@@ -211,7 +211,8 @@ def test_corpus_version_fences_all_active_mutation_paths_before_commit():
     inc = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
     assert "version != current.CorpusVersion + 1" in inc and "id, mutationId" in inc
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
-    assert "current.CorpusVersion == KnowledgeEngineV2Repository.GetCorpusVersion(seller)" in public
+    assert "current.CorpusVersion != KnowledgeEngineV2Repository.GetCorpusVersion(seller)" in public
+    assert "TouchSnapshot(current)" in public
 
 
 def test_claim_scoped_numbers_and_recall_overflow_are_final_send_gates():
