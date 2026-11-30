@@ -486,5 +486,9 @@ def test_multi_shop_cache_reports_real_process_memory_alongside_estimates():
     assert "process.PrivateMemorySize64" in index
     assert "process.WorkingSet64" in index
     assert "EstimatedSnapshotBytes" in index
+    assert "EstimatedWorkingMemoryBytes" in index
+    assert "EstimatedTotalCacheBytes" in index
+    assert "WorkingMemoryEntryCount" in index
+    assert "EstimateWorkingMemoryCacheBytes" in index
     assert "LogSnapshotCacheMetrics()" in index
     assert "TimeSpan.FromMinutes(10)" in index

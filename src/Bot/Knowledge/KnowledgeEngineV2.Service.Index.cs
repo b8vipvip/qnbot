@@ -53,8 +53,11 @@ namespace Bot.Knowledge
         internal sealed class SnapshotCacheMetrics
         {
             public int SnapshotCount;
-            public int WorkingMemoryShopCount;
+            public int WorkingMemoryEntryCount;
             public long EstimatedSnapshotBytes;
+            public long EstimatedWorkingMemoryBytes;
+            public long EstimatedSettingsBytes;
+            public long EstimatedTotalCacheBytes;
             public long ProcessPrivateBytes;
             public long ProcessWorkingSetBytes;
         }
@@ -62,17 +65,50 @@ namespace Bot.Knowledge
         internal static SnapshotCacheMetrics GetSnapshotCacheMetrics()
         {
             var entries = Snapshots.ToArray();
+            var workingEntries = Working.ToArray();
+            var snapshotBytes = entries.Sum(x => Math.Max(0L, x.Value.EstimatedCacheBytes));
+            var workingBytes = workingEntries.Sum(x => EstimateWorkingMemoryCacheBytes(x.Value));
+            var settingsBytes = SettingsCache.Count * 256L;
             using (var process = Process.GetCurrentProcess())
             {
                 process.Refresh();
                 return new SnapshotCacheMetrics
                 {
                     SnapshotCount = entries.Length,
-                    WorkingMemoryShopCount = Working.Count,
-                    EstimatedSnapshotBytes = entries.Sum(x => Math.Max(0L, x.Value.EstimatedCacheBytes)),
+                    WorkingMemoryEntryCount = workingEntries.Length,
+                    EstimatedSnapshotBytes = snapshotBytes,
+                    EstimatedWorkingMemoryBytes = workingBytes,
+                    EstimatedSettingsBytes = settingsBytes,
+                    EstimatedTotalCacheBytes = snapshotBytes + workingBytes + settingsBytes,
                     ProcessPrivateBytes = process.PrivateMemorySize64,
                     ProcessWorkingSetBytes = process.WorkingSet64
                 };
+            }
+        }
+
+        private static long EstimateWorkingMemoryCacheBytes(KnowledgeV2WorkingMemory memory)
+        {
+            if (memory == null) return 64L;
+            lock (memory)
+            {
+                var facts = memory.FactStates ?? new List<KnowledgeV2ConversationFact>();
+                var values = new List<string>
+                {
+                    memory.Seller, memory.Buyer, memory.Subject, memory.Predicate, memory.Intent
+                };
+                values.AddRange(memory.Entities ?? new List<string>());
+                values.AddRange(memory.ObjectReferences ?? new List<string>());
+                foreach (var fact in facts)
+                {
+                    if (fact == null) continue;
+                    values.AddRange(new[] { fact.ProductId, fact.ObjectId, fact.CompositeObjectScope,
+                        fact.Subject, fact.Predicate, fact.Unit, fact.TextValue, fact.Evidence });
+                }
+                var characters = values.Sum(x => (long)(x ?? "").Length);
+                var entries = (memory.Entities == null ? 0 : memory.Entities.Count)
+                    + (memory.ObjectReferences == null ? 0 : memory.ObjectReferences.Count) + facts.Count;
+                // Include the per-buyer object, collection, dictionary entry and fact payload overhead.
+                return 512L + 8L * characters + 192L * entries;
             }
         }
 
@@ -83,9 +119,12 @@ namespace Bot.Knowledge
             if (now - prior < TimeSpan.FromMinutes(10).Ticks
                 || Interlocked.CompareExchange(ref LastSnapshotCacheMetricsUtcTicks, now, prior) != prior) return;
             var metrics = GetSnapshotCacheMetrics();
-            BotLib.Log.Info("Knowledge V2缓存实测：shops=" + metrics.SnapshotCount
-                + ", workingMemoryShops=" + metrics.WorkingMemoryShopCount
-                + ", estimatedIndexBytes=" + metrics.EstimatedSnapshotBytes
+            BotLib.Log.Info("Knowledge V2缓存实测：snapshotShops=" + metrics.SnapshotCount
+                + ", workingMemoryEntries=" + metrics.WorkingMemoryEntryCount
+                + ", estimatedSnapshotBytes=" + metrics.EstimatedSnapshotBytes
+                + ", estimatedWorkingMemoryBytes=" + metrics.EstimatedWorkingMemoryBytes
+                + ", estimatedSettingsBytes=" + metrics.EstimatedSettingsBytes
+                + ", estimatedTotalCacheBytes=" + metrics.EstimatedTotalCacheBytes
                 + ", processPrivateBytes=" + metrics.ProcessPrivateBytes
                 + ", processWorkingSetBytes=" + metrics.ProcessWorkingSetBytes);
         }

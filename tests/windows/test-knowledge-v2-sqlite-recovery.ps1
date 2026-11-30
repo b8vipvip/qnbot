@@ -239,14 +239,28 @@ try {
         $pressureSnapshot = $build.Invoke($null,$args2)
         $publishCache.Invoke($null,@($pressureSnapshot)) | Out-Null
     }
+    $workingMemoryType = $working.GetType().GetGenericArguments()[1]
+    for ($buyer = 0; $buyer -lt 25; $buyer++) {
+        $memory = [Activator]::CreateInstance($workingMemoryType)
+        $memory.Seller = ("pressure-seller-" + $buyer)
+        $memory.Buyer = ("pressure-buyer-" + $buyer)
+        $memory.Subject = '会员'
+        $memory.Predicate = 'eligibility'
+        $memory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','product:87654321')
+        $memory.ObjectReferences = [System.Collections.Generic.List[string]]@('型号:a','颜色:红色')
+        $working.TryAdd(("pressure-memory-" + $buyer),$memory) | Out-Null
+    }
     $pressureMetrics = $metricsMethod.Invoke($null,@())
     $budgetField = $service.GetField('SnapshotCacheBudgetBytes',$flags)
     $maxShopsField = $service.GetField('SnapshotCacheMaxShops',$flags)
     Assert-True ($pressureMetrics.SnapshotCount -le $maxShopsField.GetValue($null)) 'Multi-shop cache stays within shop-count budget'
-    Assert-True ($pressureMetrics.EstimatedSnapshotBytes -le $budgetField.GetValue($null)) 'Multi-shop cache evicts until estimated total is within budget'
+    Assert-True ($pressureMetrics.EstimatedSnapshotBytes -le $budgetField.GetValue($null)) 'Multi-shop snapshot index stays within its budget'
+    Assert-True ($pressureMetrics.WorkingMemoryEntryCount -eq 25) 'Cache metrics count buyer working-memory entries separately from shops'
+    Assert-True ($pressureMetrics.EstimatedWorkingMemoryBytes -gt 0) 'Cache metrics estimate per-buyer working-memory bytes'
+    Assert-True ($pressureMetrics.EstimatedTotalCacheBytes -ge ($pressureMetrics.EstimatedSnapshotBytes + $pressureMetrics.EstimatedWorkingMemoryBytes)) 'Total estimate includes indexes and working memory'
     Assert-True ($pressureMetrics.ProcessPrivateBytes -gt 0 -and $pressureMetrics.ProcessWorkingSetBytes -gt 0) 'Multi-shop pressure records real process memory'
-    Write-Host ("Knowledge V2 multi-shop cache: shops={0}, estimatedBytes={1}, privateBytes={2}, workingSetBytes={3}" -f
-        $pressureMetrics.SnapshotCount,$pressureMetrics.EstimatedSnapshotBytes,$pressureMetrics.ProcessPrivateBytes,$pressureMetrics.ProcessWorkingSetBytes)
+    Write-Host ("Knowledge V2 multi-shop cache: shops={0}, workingMemoryEntries={1}, estimatedTotalBytes={2}, privateBytes={3}, workingSetBytes={4}" -f
+        $pressureMetrics.SnapshotCount,$pressureMetrics.WorkingMemoryEntryCount,$pressureMetrics.EstimatedTotalCacheBytes,$pressureMetrics.ProcessPrivateBytes,$pressureMetrics.ProcessWorkingSetBytes)
     Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     # Exercise actual revision sync code with two separate persistent SQLite files.
     # A simulated server envelope is sufficient for storage/ack replay tests;
