@@ -75,6 +75,24 @@ namespace Bot.Knowledge
         public long CreatedAtTicks { get; set; }
     }
 
+    // Immutable derived fact versions. A row is current only when its parent
+    // version matches the committed Knowledge V2 record; never an authority on its own.
+    internal sealed class KnowledgeV2AtomicFactRow
+    {
+        [PrimaryKey]
+        public string Id { get; set; }
+        [Indexed]
+        public string KnowledgeId { get; set; }
+        [Indexed]
+        public string ParentVersion { get; set; }
+        public string FactKey { get; set; }
+        public string FactValue { get; set; }
+        public string EvidenceClause { get; set; }
+        public string SourceId { get; set; }
+        public string RevisionId { get; set; }
+        public string EvidenceReference { get; set; }
+    }
+
     internal sealed class KnowledgeV2MetaRow
     {
         [PrimaryKey]

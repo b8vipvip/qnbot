@@ -920,6 +920,13 @@ namespace Bot.ChromeNs
         internal static Dictionary<string, HashSet<string>> ComparableFactAtoms(
             string question, string answer, IEnumerable<string> productIds, bool requireExplicitScope)
         {
+            return ComparableFactAtomsWithEvidence(question, answer, productIds, requireExplicitScope, null);
+        }
+
+        internal static Dictionary<string, HashSet<string>> ComparableFactAtomsWithEvidence(
+            string question, string answer, IEnumerable<string> productIds, bool requireExplicitScope,
+            Action<string, string, string> observe)
+        {
             var result = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             var products = KnowledgeEngineV2Semantics.NormalizeProductIds(productIds);
             var questionObjects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(question);
@@ -962,6 +969,7 @@ namespace Bot.ChromeNs
                             if (!result.TryGetValue(key, out values))
                                 result[key] = values = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                             values.Add(value);
+                            if (observe != null) observe(key, value, clause);
                         }
                     };
                     var directions = ProductAssertionPolarities(clean).Distinct().ToList();

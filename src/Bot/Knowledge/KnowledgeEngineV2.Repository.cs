@@ -108,6 +108,98 @@ namespace Bot.Knowledge
             }
         }
 
+        private static string AtomicHash(string text)
+        {
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text ?? "")))
+                    .Replace("-", "").ToLowerInvariant();
+        }
+
+        internal static string AtomicFactVersion(KnowledgeV2Record record)
+        {
+            // Include all applicability/authority fields and the edit timestamp,
+            // but not mutable usage statistics, which cannot change fact meaning.
+            return AtomicHash(JsonConvert.SerializeObject(new
+            {
+                schema = 1, record.Id, record.Title, record.Answer, record.Type,
+                record.Subject, record.Intent, record.Predicate, record.Entities,
+                record.Conditions, record.RequiredContext, record.Exclusions, record.ProductIds,
+                record.RiskLevel, record.SourceId, record.SourceType, record.Authority, record.Confidence,
+                record.Enabled, record.Status, UpdatedAt = record.UpdatedAt.Ticks
+            }, Formatting.None));
+        }
+
+        internal static List<KnowledgeV2AtomicFactRow> BuildAtomicFactRows(
+            KnowledgeV2Record record, string revisionId, string evidenceReference)
+        {
+            var rows = new Dictionary<string, KnowledgeV2AtomicFactRow>(StringComparer.Ordinal);
+            if (record == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
+                return rows.Values.ToList();
+            var version = AtomicFactVersion(record);
+            PreSendAnswerValidator.ComparableFactAtomsWithEvidence(record.Title, record.Answer,
+                record.ProductIds, false, (key, value, clause) =>
+                {
+                    var id = AtomicHash(JsonConvert.SerializeObject(new[] { version, key, value, clause }, Formatting.None));
+                    rows[id] = new KnowledgeV2AtomicFactRow
+                    {
+                        Id = id, KnowledgeId = record.Id, ParentVersion = version,
+                        FactKey = key, FactValue = value, EvidenceClause = clause,
+                        SourceId = record.SourceId, RevisionId = revisionId ?? "",
+                        EvidenceReference = evidenceReference ?? ""
+                    };
+                });
+            return rows.Values.OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
+        }
+
+        // Reads never expose stale rows as current. If a prior build, cloud sync
+        // or edit has not materialized the projection, rebuild just this record
+        // from the committed parent under the shop lock. Original source remains
+        // the parent record, not the independently stored derived facts.
+        internal static List<KnowledgeV2AtomicFactRow> GetCurrentAtomicFacts(string seller, string knowledgeId)
+        {
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var parent = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == knowledgeId));
+                if (parent == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(parent))
+                    return new List<KnowledgeV2AtomicFactRow>();
+                return EnsureAtomicProjection(state, parent, null, null);
+            }
+        }
+
+        private static List<KnowledgeV2AtomicFactRow> EnsureAtomicProjection(RepositoryState state,
+            KnowledgeV2Record record, string revisionId, string evidenceReference)
+        {
+            var version = AtomicFactVersion(record);
+            var stored = state.Db.Select(typeof(KnowledgeV2AtomicFactRow), "where ParentVersion = ?", version)
+                .OfType<KnowledgeV2AtomicFactRow>().OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
+            // Derive the expected rows to detect partial writes or incompatible
+            // projection versions. A stale or corrupted projection never grants authority.
+            var expected = BuildAtomicFactRows(record, revisionId, evidenceReference);
+            if (stored.Count == expected.Count && stored.Zip(expected, (a, b) =>
+                a.Id == b.Id && a.KnowledgeId == b.KnowledgeId && a.ParentVersion == b.ParentVersion
+                && a.FactKey == b.FactKey && a.FactValue == b.FactValue && a.EvidenceClause == b.EvidenceClause
+                && a.SourceId == b.SourceId).All(x => x)) return stored;
+            // Preserve known provenance on recovery; never attach a new message ID
+            // to content that the message did not actually prove.
+            foreach (var row in expected)
+            {
+                var prior = stored.FirstOrDefault(x => x.Id == row.Id && x.EvidenceClause == row.EvidenceClause);
+                if (prior != null && string.IsNullOrWhiteSpace(row.RevisionId))
+                {
+                    row.RevisionId = prior.RevisionId;
+                    row.EvidenceReference = prior.EvidenceReference;
+                }
+            }
+            state.Db.RunInTransaction(conn =>
+            {
+                conn.Execute("delete from KnowledgeV2AtomicFactRow where ParentVersion = ?", version);
+                foreach (var row in expected) conn.InsertOrReplace(row);
+            });
+            return expected;
+        }
+
         public static List<KnowledgeV2Record> LoadAll(string seller)
         {
             var shop = ResolveShopRequired(seller);
@@ -224,6 +316,8 @@ namespace Bot.Knowledge
                     };
                     var receipt = RemoteMutationReceipt(operationReceipt, "revision_apply");
                     if (receipt != null) writes.Add(receipt);
+                    var editRevision = writes.OfType<KnowledgeV2ManualEditRevisionRow>().Single();
+                    writes.AddRange(BuildAtomicFactRows(record, editRevision.Id, editRevision.MessageRecordId).Cast<object>());
                     MarkCorpusMutation(state, record.Id);
                     state.Db.SaveRecordsInTransaction(writes);
                 }
@@ -1021,6 +1115,9 @@ namespace Bot.Knowledge
                     {
                         record = priorEvidence;
                     }
+                    // Recovery re-materializes only the exact committed version.
+                    EnsureAtomicProjection(state, record, null,
+                        "session-human-evidence:" + questionMessageId + "," + string.Join(",", normalizedAnswerMessageIds));
                     recoveredExisting = true;
                 }
                 else
@@ -1165,8 +1262,11 @@ namespace Bot.Knowledge
                     CurrentJson = JsonConvert.SerializeObject(record),
                     CreatedAtTicks = now.Ticks
                 };
+                var atomRows = BuildAtomicFactRows(record, revision.Id, revision.MessageRecordId);
+                var writesWithAtoms = new List<object> { ToRow(record), revision };
+                writesWithAtoms.AddRange(atomRows.Cast<object>());
                 MarkCorpusMutation(state, record.Id);
-                state.Db.SaveRecordsInTransaction(new List<object> { ToRow(record), revision });
+                state.Db.SaveRecordsInTransaction(writesWithAtoms);
 
                 var readback = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == record.Id);
                 if (readback == null
@@ -2336,7 +2436,8 @@ namespace Bot.Knowledge
                     {
                         typeof(KnowledgeV2RecordRow),
                         typeof(KnowledgeV2MetaRow),
-                        typeof(KnowledgeV2ManualEditRevisionRow)
+                        typeof(KnowledgeV2ManualEditRevisionRow),
+                        typeof(KnowledgeV2AtomicFactRow)
                     })
                 };
             });

@@ -1305,6 +1305,22 @@ Assert-Equal ($atomicMap.Count) 2 'different numeric business categories become 
 $atomicMap = $atomExtractor.Invoke($null,@('商品ID:12345678 价格','价格10元，价格20元',$oneProduct,$true))
 Assert-Equal ($atomicMap.Count) 1 'same factual scope has one atom key'
 Assert-Equal (@($atomicMap.Values)[0].Count) 2 'same factual scope records both contradictory values'
+$buildAtomRows = $repoType.GetMethod('BuildAtomicFactRows',$flags)
+$atomRecord = New-CloudRecord '价格10元，退款5元'
+$atomRecord.Id = 'atomic-row-test'
+$atomRecord.Title = '商品ID:12345678 价格和退款'
+$atomRecord.ProductIds = $oneProduct
+$atomRecord.SourceId = 'verified-source'
+$atomRows = $buildAtomRows.Invoke($null,@($atomRecord,'revision-1','question-1,reply-1'))
+Assert-Equal ($atomRows.Count) 2 'each independent atom has a durable row'
+Assert-Equal (@($atomRows | Where-Object { $_.EvidenceReference -eq 'question-1,reply-1' -and $_.RevisionId -eq 'revision-1' }).Count) 2 'every atom retains revision and exact evidence references'
+Assert-Equal (@($atomRows | Where-Object { $_.EvidenceClause -eq '价格10元' }).Count) 1 'atom retains exact source clause'
+$priorVersion = $atomRows[0].ParentVersion
+$atomRecord.Answer = '价格20元，退款5元'
+$atomRows = $buildAtomRows.Invoke($null,@($atomRecord,'revision-2','operator-edit'))
+Assert-Equal ($atomRows[0].ParentVersion -eq $priorVersion) $false 'changed parent creates a new atom version'
+$atomRecord.Enabled = $false
+Assert-Equal (($buildAtomRows.Invoke($null,@($atomRecord,'revision-3','disable'))).Count) 0 'disabled parent has no current atoms'
 
 
 # Categorical buyer facts (region/platform) conflict on value, not only boolean polarity.
