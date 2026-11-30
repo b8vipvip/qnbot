@@ -74,7 +74,7 @@ namespace Bot.ChromeNs
             + @".{0,6}(?:(?:开通|激活|绑定|登录|付款|支付|退款|退货|发货|到账|取消|关闭|授权|验证|同步|生效|过期|失效|使用|运行|访问|配送|完成)(?:了|成功|失败|中)?|正常|异常|有效|无效|充足|不足|售罄|缺货|现货|有货|支持|不支持|兼容|不兼容|可用|不可用|成功|失败)(?=$|[，,。；;！？!?\s])",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex InferenceConnector = new Regex(
-            @"(?:由此可见|这说明|这意味着|也就是说|可以判断|足以证明|原因在于|原因是|是因为|是由于|既然如此|因此|所以|故而|因而|从而|进而|以致|导致|造成|使得|才会|于是|可见|说明|意味着|代表|证明|既然|因为|由于|那么|则)",
+            @"(?:由此可见|这说明|这意味着|也就是说|可以判断|足以证明|原因在于|原因是|是因为|是由于|既然如此|因此|所以|故而|因而|从而|进而|以致|导致|造成|使得|源于|归因于|引起|促成|缘于|才会|于是|可见|说明|意味着|代表|证明|既然|因为|由于|那么|则)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex NonAssertiveConclusion = new Regex(
             @"^(?:请问|请确认|需要确认|需要核实|无法确认|目前无法确认|暂时无法确认|不确定|是否|能否|可否|请提供|请补充)"
@@ -1134,6 +1134,13 @@ namespace Bot.ChromeNs
                     if (NonAssertiveConclusion.IsMatch(sentence)
                         && !Regex.IsMatch(sentence, @"[，,：:]|但|不过|然而|并且|同时|且")) continue;
                     if (!HasDirectCausalEvidence(sentence, question, approved, requestedProducts)) return true;
+                    // An exact approved chain is not sufficient if an applicable
+                    // record explicitly contradicts one of its intermediate states.
+                    foreach (var segment in FactClauses(sentence).SelectMany(ExtractConclusionClauses))
+                    {
+                        if (HasContradictoryScopedEvidence(question, segment, approvedV2ContextEvidence))
+                            return true;
+                    }
                     continue;
                 }
                 independent.Add(sentence);

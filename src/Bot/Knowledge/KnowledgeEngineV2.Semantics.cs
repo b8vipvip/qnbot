@@ -1461,7 +1461,40 @@ namespace Bot.Knowledge
             var products = NormalizeProductIds((query.Entities ?? new List<string>()).Where(IsProductEntity));
             if (products.Count > 1) return null;
             var product = products.FirstOrDefault() ?? "";
-            var condition = NumericCondition.Match(match.Groups["fact"].Value.Trim());
+            var inner = match.Groups["fact"].Value.Trim();
+            // Property/state selectors use the same exact identity as numeric
+            // selectors. Do not let generic text or another object prove them.
+            var property = Regex.Match(inner, @"^prop:(?<key>[\p{L}]{1,24})(?<op>==|!=)(?<value>[\p{L}\p{N}_-]{1,40})$", RegexOptions.IgnoreCase);
+            var state = Regex.Match(inner, @"^state:(?<subject>[\p{L}\p{N}_]{1,40}):(?<predicate>[a-z]{1,24}):(?<value>yes|no)$", RegexOptions.IgnoreCase);
+            if (property.Success || state.Success)
+            {
+                var exactSubject = property.Success ? "属性:" + property.Groups["key"].Value.ToLowerInvariant()
+                    : NormalizeConversationFactSubject(state.Groups["subject"].Value);
+                var predicate = property.Success ? "property" : state.Groups["predicate"].Value.ToLowerInvariant();
+                if (predicate == "relation" || (!property.Success && predicate == "property")) return null;
+                var owned = (query.ContextFacts ?? new List<KnowledgeV2ConversationFact>()).Where(f =>
+                    f != null && !string.IsNullOrWhiteSpace(f.ObjectId)
+                    && string.Equals(f.ProductId ?? "", product, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(NormalizeConversationFactSubject(f.Subject), exactSubject, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(f.Predicate, predicate, StringComparison.OrdinalIgnoreCase)
+                    && new HashSet<string>(string.IsNullOrWhiteSpace(f.CompositeObjectScope)
+                        ? new[] { f.ObjectId } : f.CompositeObjectScope.Split('\u001f'),
+                        StringComparer.OrdinalIgnoreCase).SetEquals(refs)).ToList();
+                if (owned.Count == 0 || owned.Any(f => f.IsConflicted || !f.Value.HasValue
+                    || f.NumericValue.HasValue || string.IsNullOrWhiteSpace(f.Evidence))) return null;
+                if (property.Success)
+                {
+                    if (owned.Any(f => f.Value != true || string.IsNullOrWhiteSpace(f.TextValue))) return null;
+                    var observed = owned.Select(f => f.TextValue).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    if (observed.Count != 1) return null;
+                    var same = string.Equals(observed[0], property.Groups["value"].Value, StringComparison.OrdinalIgnoreCase);
+                    return property.Groups["op"].Value == "==" ? same : !same;
+                }
+                var polarities = owned.Select(f => f.Value.Value).Distinct().ToList();
+                if (polarities.Count != 1) return null;
+                return polarities[0] == string.Equals(state.Groups["value"].Value, "yes", StringComparison.OrdinalIgnoreCase);
+            }
+            var condition = NumericCondition.Match(inner);
             if (!condition.Success) return null;
             var subject = NormalizeConversationFactSubject(condition.Groups["label"].Value);
             var unit = condition.Groups["unit"].Value;
@@ -1878,6 +1911,9 @@ namespace Bot.Knowledge
                 // A hypothetical antecedent also governs the following comma
                 // clause: "如果买了，会员已开通" is not a current state.
                 if (Regex.IsMatch(sentence.Value, @"如果|假如|假设|假定|万一|假使|倘若|假若|只要|只有.{1,80}才|一旦|假如说")) continue;
+                // A conclusion or reported premise cannot become a new observed
+                // fact merely because a comma separates it from the causal cue.
+                if (Regex.IsMatch(sentence.Value, @"因为|由于|所以|因此|因而|故而|从而|进而|以致|导致|造成|使得|源于|归因于|引起|促成|缘于|因[^。；;！？!?]{1,60}而|原因(?:在于|是)|由此可见|这说明|意味着|证明|推断|据说|听说|朋友说|别人说")) continue;
                 foreach (Match part in Regex.Matches(sentence.Value, @"(?:\d[,.]\d|[^，,！？!?])+[！？!?]?"))
                 {
                     var clause = Regex.Replace(part.Value, @"\s+", string.Empty);

@@ -741,6 +741,13 @@ foreach ($causalVariant in @('会员已开通源于付款成功','付款成功�
 $variantCause = $paymentOnly.Replace('答案：付款成功','答案：会员已开通源于付款成功')
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','会员已开通源于付款成功',$variantCause,''))) $false 'exact approved causal edge accepted'
 Assert-Equal ($derived.Invoke($null,@('会员状态是什么','请问是否因为付款成功而开通会员',$paymentOnly,''))) $false 'pure clarification is not a causal assertion'
+$chainText = '付款成功，因此会员已开通，从而服务已生效'
+$chainEvidence = $paymentOnly.Replace('答案：付款成功','答案：' + $chainText)
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么',$chainText,$chainEvidence,''))) $false 'exact approved multi-step chain accepted'
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么',$chainText,($chainEvidence + [char]10 + $negativeActivation),''))) $true 'opposite intermediate state invalidates otherwise approved chain'
+$edgeTwo = $activationEvidence.Replace('答案：会员已开通','答案：会员已开通，从而服务已生效')
+Assert-Equal ($derived.Invoke($null,@('会员状态是什么',$chainText,($explicitCauseEvidence + [char]10 + $edgeTwo),''))) $true 'two independent causal edges cannot authorize an unstated chain'
+
 
 
 $productActivation = @(
@@ -1370,6 +1377,14 @@ $propertyCompare = $parse.Invoke($null,@('型号:A 属性:材质=棉，型号:B 
 Assert-Equal ($scopeTerm.Invoke($null,@('oprop:型号=a:材质:==:型号=b',$propertyCompare,$true))) $true 'same explicit categorical property'
 Assert-Equal ($scopeTerm.Invoke($null,@('oprop:型号=a:材质:!=:型号=b',$propertyCompare,$true))) $false 'equal properties are not unequal'
 Assert-Equal ($scopeTerm.Invoke($null,@('oprop:型号=a:产地:==:型号=b',$propertyCompare,$true))) $false 'unknown property cannot be inferred'
+$jointPropertyPath = $parse.Invoke($null,@('型号:A 属性:材质=棉，型号:B 属性:材质=麻，型号:A 依赖 型号:B，型号:B 依赖 型号:C',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('expr: of:型号=a:prop:材质==棉 && of:型号=b:prop:材质==麻 && opath:型号=a:型号=c',$jointPropertyPath,$true))) $true 'independent properties and directed path support joint rule'
+Assert-Equal ($scopeTerm.Invoke($null,@('expr: of:型号=a:prop:材质==麻 && opath:型号=a:型号=c',$jointPropertyPath,$true))) $false 'path cannot transfer another object property'
+Assert-Equal ($scopeTerm.Invoke($null,@('of:型号=c:prop:材质!=棉',$jointPropertyPath,$true))) $false 'unknown property does not prove inequality'
+Assert-Equal ($scopeTerm.Invoke($null,@('of:型号=c:prop:材质!=棉',$jointPropertyPath,$false))) $true 'unknown object property blocks exclusion'
+$conflictingProperty = $parse.Invoke($null,@('型号:A 属性:材质=棉，型号:A 属性:材质=麻',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('of:型号=a:prop:材质==棉',$conflictingProperty,$true))) $false 'conflicting property cannot satisfy exact selector'
+
 $dependency = $parse.Invoke($null,@('型号:A 依赖 型号:B',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=a:depends:型号=b',$dependency,$true))) $true 'explicit directed dependency'
 Assert-Equal ($scopeTerm.Invoke($null,@('orel:型号=b:depends:型号=a',$dependency,$true))) $false 'reverse dependency cannot be inferred'
@@ -1407,6 +1422,11 @@ Assert-Equal ($scopeTerm.Invoke($null,@('商品ID:12345678已付款',$paidProduc
 Assert-Equal ($scopeTerm.Invoke($null,@('商品ID:87654321已付款',$paidProduct,$true))) $false 'natural condition cannot cross product ownership'
 Assert-Equal ($scopeTerm.Invoke($null,@('如果付款成功就会开通',$paidAndOpened,$true))) $false 'unsupported causal requirement fails closed'
 Assert-Equal ($scopeTerm.Invoke($null,@('如果付款成功就会开通',$paidAndOpened,$false))) $true 'unsupported exclusion fails closed'
+foreach ($causalObservation in @('因为付款成功，会员已开通','据说付款成功，会员已开通','付款成功引起会员已开通','付款成功，从而会员已开通')) {
+    $causalQuery = $parse.Invoke($null,@($causalObservation,$null))
+    Assert-Equal ($scopeTerm.Invoke($null,@('已开通会员',$causalQuery,$true))) $false ('inferred outcome cannot become current observation: ' + $causalObservation)
+}
+
 
 
 # Multi-object references are explicit, ordered, and never guessed from "it".
