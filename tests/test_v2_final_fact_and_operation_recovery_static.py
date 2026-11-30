@@ -105,6 +105,8 @@ def test_revision_sync_merges_only_immutable_history_and_checkpoint_atomically()
     apply = repo[repo.index("internal static bool ApplyRevisionSyncResponse"):repo.index("internal static Dictionary<string, long> GetCommittedRevisionCandidateReceipts")]
     assert "JToken.DeepEquals" in apply
     assert "RevisionSyncCheckpointKey(scope)" in apply
+    assert 'response["source_devices"] as JObject' in apply
+    assert 'key + ":sources:" + property.Name' in apply
     assert "SaveRecordsInTransaction(writes)" in apply
     assert "ToRow(" not in apply
     assert "ReplaceRecordsInTransaction(" not in apply

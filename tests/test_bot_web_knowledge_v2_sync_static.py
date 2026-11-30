@@ -779,10 +779,13 @@ def test_revision_history_two_devices_isolated_idempotent_and_never_replays_corp
          "CurrentJson":json.dumps(_v2_cas_record("after")),"CreatedAtTicks":638000000000000000}
     send=module.runtime_revision_sync
     model=module.KnowledgeV2RevisionHistoryInput
-    first=send(model(rows=[row]),None,"shop-a")
+    first=send(model(rows=[row],device_id="a"*32),None,"shop-a")
     assert first["ack_ids"]==[row["Id"]]
-    other=send(model(),None,"shop-a")
+    assert first["source_devices"][row["Id"]]==["a"*32]
+    other=send(model(epoch=first["epoch"],cursor=0,device_id="b"*32),None,"shop-a")
     assert other["rows"]==[row]
+    assert other["source_devices"][row["Id"]]==["a"*32,"b"*32]
+    assert module.web_revision_sync_status({"id":1})["revision_source_devices"]==2
     assert send(model(epoch=other["epoch"],cursor=other["cursor"],rows=[row]),None,"shop-a")["rows"]==[]
     with pytest.raises(HTTPException) as conflict:
         send(model(rows=[dict(row,Action="rollback")]),None,"shop-a")

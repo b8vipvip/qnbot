@@ -2400,6 +2400,7 @@ namespace Bot.Knowledge
             var incoming = response["rows"] as JArray;
             var ack = response["ack_ids"] as JArray;
             var uploaded = request["rows"] as JArray;
+            var sourceDevices = response["source_devices"] as JObject;
             var resetRequired = response.Value<bool?>("reset_required") == true;
             if (string.IsNullOrWhiteSpace(epoch) || !cursor.HasValue || cursor.Value < 0
                 || incoming == null || incoming.Count > 20 || ack == null || uploaded == null
@@ -2442,6 +2443,24 @@ namespace Bot.Knowledge
                 // record sync and rollback CAS independently verify current content.
                 foreach (var id in confirmedIds)
                     writes.Add(new KnowledgeV2MetaRow { Key = key + ":ack:" + id, Value = epoch });
+                if (sourceDevices != null)
+                {
+                    foreach (var property in sourceDevices.Properties())
+                    {
+                        if (!confirmedIds.Contains(property.Name) || !(property.Value is JArray))
+                            throw new InvalidDataException("修订来源设备映射无效");
+                        var devices = property.Value.Values<string>().ToList();
+                        if (devices.Count == 0 || devices.Count > 64
+                            || devices.Any(id => !Regex.IsMatch(id ?? "", @"^[0-9a-f]{32}$"))
+                            || devices.Distinct(StringComparer.Ordinal).Count() != devices.Count)
+                            throw new InvalidDataException("修订来源设备凭证无效");
+                        writes.Add(new KnowledgeV2MetaRow
+                        {
+                            Key = key + ":sources:" + property.Name,
+                            Value = new JArray(devices.OrderBy(id => id, StringComparer.Ordinal)).ToString(Formatting.None)
+                        });
+                    }
+                }
                 writes.Add(new KnowledgeV2MetaRow
                 {
                     Key = RevisionSyncCheckpointKey(scope),
