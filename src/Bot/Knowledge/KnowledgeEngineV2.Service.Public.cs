@@ -1171,7 +1171,7 @@ namespace Bot.Knowledge
                 (items ?? Enumerable.Empty<string>()).Select(x => (x ?? "").Trim().ToLowerInvariant())
                     .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal));
             return JsonConvert.SerializeObject(new[] {
-                list(record.ProductIds), list(record.Conditions), list(record.RequiredContext), list(record.Exclusions),
+                list(record.ProductIds), list(record.Conditions), list(record.RequiredContext), list(record.Exclusions), list(record.Entities),
                 record.Subject ?? "", record.Intent ?? "", record.Predicate ?? "", record.Type ?? "", record.RiskLevel ?? ""
             });
         }

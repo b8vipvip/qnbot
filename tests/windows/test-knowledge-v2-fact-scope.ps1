@@ -540,6 +540,9 @@ $batchPreviewArgs[1]=$batchGroup.FactKey
 $batchPreview = $buildConflictPreview.Invoke($null,$batchPreviewArgs)
 Assert-Equal $batchPreview.CanBatch $true 'equal-scope independent prices can batch correct'
 Assert-Equal $batchPreview.Items.Count 2 'batch preview includes both exact targets'
+$batchB.Entities = [System.Collections.Generic.List[string]]@('型号:other')
+$batchPreview = $buildConflictPreview.Invoke($null,$batchPreviewArgs)
+Assert-Equal $batchPreview.CanBatch $false 'different entity scopes cannot batch rewrite'
 
 
 # Current facts and numeric comparisons: past, third-party and hypothetical
@@ -1584,6 +1587,24 @@ $chainArgs[2]=$rightChain
 Assert-Equal ($chainMerge.Invoke($null,$chainArgs)).Answer '价格40元，有效期30天' 'multiple same-branch revisions and independent remote edit commute'
 $leftAgain.Conditions = [System.Collections.Generic.List[string]]@('会员')
 Assert-Equal ($chainMerge.Invoke($null,$chainArgs)) $null 'changed scope inside revision chain prevents merge'
+$compactCheck = $repoType.GetMethod('CanCompactAtomicVersion',$flags)
+$revRowType = $assembly.GetType('Bot.Knowledge.KnowledgeV2ManualEditRevisionRow',$true)
+$compactRevision = [Activator]::CreateInstance($revRowType)
+$compactRevision.Id = 'compact-revision'
+$compactRevision.KnowledgeId = $priorAtomRecord.Id
+$compactRevision.MessageRecordId = 'verified-source'
+$oldProjection = $buildAtomRows.Invoke($null,@($priorAtomRecord,$compactRevision.Id,$compactRevision.MessageRecordId))
+$compactArgs = [object[]]::new(4)
+$compactArgs[0]=$priorAtomRecord
+$compactArgs[1]=$mergeLeft
+$compactArgs[2]=$compactRevision
+$compactArgs[3]=$oldProjection
+Assert-Equal ($compactCheck.Invoke($null,$compactArgs)) $true 'exact reproducible noncurrent projection can compact'
+$compactArgs[1]=$priorAtomRecord
+Assert-Equal ($compactCheck.Invoke($null,$compactArgs)) $false 'current atom projection cannot compact'
+$compactArgs[1]=$mergeLeft
+$oldProjection[0].EvidenceReference='different-source'
+Assert-Equal ($compactCheck.Invoke($null,$compactArgs)) $false 'unique provenance prevents compaction'
 
 $atomRecord.Answer = '价格20元，有效期30天'
 $wrongUnitArgs = [object[]]@($atomRecord,$priceAtom.Id,'30天','')
