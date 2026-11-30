@@ -1750,6 +1750,19 @@ Add-AtomicChainStep $divergeChain $priorAtomRecord $mergeRight $baseValidity.Id
 Add-AtomicChainStep $divergeChain $mergeRight $divergingRight $rightPrice.Id
 $divergeArgs = [object[]]@($priorAtomRecord,$leftChain,$divergeChain)
 Assert-Equal ($chainMerge.Invoke($null,$divergeArgs)) $null 'different final values for shared atom still conflict'
+$chooseEquivalent = $cloudType.GetMethod('ChooseEquivalentAtomicStep',$flags)
+$duplicateSteps = [Activator]::CreateInstance($chainType)
+Add-AtomicChainStep $duplicateSteps $priorAtomRecord $mergeLeft $basePrice.Id
+Add-AtomicChainStep $duplicateSteps $priorAtomRecord $mergeLeft $basePrice.Id
+$chainStepType.GetField('RevisionId').SetValue($duplicateSteps[0],('f' * 32))
+$chainStepType.GetField('RevisionId').SetValue($duplicateSteps[1],('a' * 32))
+$chooseArgs = [object[]]::new(1)
+$chooseArgs[0] = $duplicateSteps
+$chosenStep = $chooseEquivalent.Invoke($null,$chooseArgs)
+Assert-Equal ($chainStepType.GetField('RevisionId').GetValue($chosenStep)) ('a' * 32) 'duplicate device transitions select deterministic witness'
+Add-AtomicChainStep $duplicateSteps $priorAtomRecord $mergeLeft $baseValidity.Id
+Assert-Equal ($chooseEquivalent.Invoke($null,$chooseArgs)) $null 'ambiguous same endpoint with different atom witness remains conflict'
+
 
 $leftAgain.Conditions = [System.Collections.Generic.List[string]]@('会员')
 Assert-Equal ($chainMerge.Invoke($null,$chainArgs)) $null 'changed scope inside revision chain prevents merge'

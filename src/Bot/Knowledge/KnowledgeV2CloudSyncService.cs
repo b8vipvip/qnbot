@@ -784,6 +784,25 @@ namespace Bot.Knowledge
             return merged;
         }
 
+        // Multiple devices can independently persist the same exact transition
+        // under different immutable revision IDs. Choose a deterministic witness
+        // only when all candidates prove precisely the same predecessor and atom.
+        // Divergent predecessors, scopes or atom IDs remain ambiguous.
+        private static AtomicEditStep ChooseEquivalentAtomicStep(List<AtomicEditStep> matches)
+        {
+            if (matches == null || matches.Count == 0 || matches.Count > 16
+                || matches.Any(x => x == null || x.Before == null || x.After == null
+                    || string.IsNullOrWhiteSpace(x.RevisionId) || string.IsNullOrWhiteSpace(x.AtomId)))
+                return null;
+            var chosen = matches.OrderBy(x => x.RevisionId, StringComparer.Ordinal).First();
+            var before = KnowledgeEngineV2Repository.AtomicFactVersion(chosen.Before);
+            var after = KnowledgeEngineV2Repository.AtomicFactVersion(chosen.After);
+            if (matches.Any(x => x.AtomId != chosen.AtomId
+                || KnowledgeEngineV2Repository.AtomicFactVersion(x.Before) != before
+                || KnowledgeEngineV2Repository.AtomicFactVersion(x.After) != after)) return null;
+            return chosen;
+        }
+
         private static KnowledgeEngineV2Repository.AtomicMergeProof FindIndependentAtomicMerge(
             string seller, KnowledgeV2Record cloud, KnowledgeV2Record local, string baselineFingerprint)
         {
@@ -810,10 +829,12 @@ namespace Bot.Knowledge
                     {
                         var version = KnowledgeEngineV2Repository.AtomicFactVersion(current);
                         List<AtomicEditStep> matches;
-                        if (chain.Count >= 8 || !seen.Add(version) || !byVersion.TryGetValue(version, out matches) || matches.Count != 1)
+                        if (chain.Count >= 8 || !seen.Add(version) || !byVersion.TryGetValue(version, out matches))
                             return null;
-                        chain.Add(matches[0]);
-                        current = matches[0].Before;
+                        var step = ChooseEquivalentAtomicStep(matches);
+                        if (step == null) return null;
+                        chain.Add(step);
+                        current = step.Before;
                     }
                     chain.Reverse();
                     return chain;

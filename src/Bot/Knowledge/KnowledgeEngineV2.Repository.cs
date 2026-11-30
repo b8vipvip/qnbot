@@ -2921,10 +2921,10 @@ namespace Bot.Knowledge
             var state = GetState(ResolveShopRequired(seller));
             EnsureSchemaInitialized(state);
             lock (state.Sync)
-                return state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow), "where KnowledgeId = ?", knowledgeId)
-                    .OfType<KnowledgeV2ManualEditRevisionRow>().Where(x => x.Action == "apply"
-                        && (x.MessageRecordId ?? "").StartsWith("atomic-fact:", StringComparison.Ordinal))
-                    .OrderByDescending(x => x.CreatedAtTicks).Take(200).ToList();
+                return state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                    "where KnowledgeId = ? and Action = ? and substr(MessageRecordId,1,12) = ? order by CreatedAtTicks desc, Id asc limit 200",
+                    knowledgeId, "apply", "atomic-fact:")
+                    .OfType<KnowledgeV2ManualEditRevisionRow>().ToList();
         }
 
         internal static bool TryReplaceAllIfUnchanged(
