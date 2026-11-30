@@ -2702,6 +2702,7 @@ namespace Bot.Knowledge
             public KnowledgeV2Record Merged;
             public string LeftRevisionId;
             public string RightRevisionId;
+            public List<string> SourceRevisionIds;
         }
 
         internal static List<KnowledgeV2ManualEditRevisionRow> GetAtomicEditRevisions(string seller, string knowledgeId)
@@ -2757,10 +2758,20 @@ namespace Bot.Knowledge
                     var right = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == proof.RightRevisionId);
                     if (left == null || right == null || left.KnowledgeId != merged.Id || right.KnowledgeId != merged.Id)
                         throw new InvalidOperationException("原子事实合并缺少已提交的来源修订。");
+                    var sources = (proof.SourceRevisionIds ?? new List<string> { left.Id, right.Id })
+                        .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
+                    if (sources.Count < 2 || sources.Count > 16 || !sources.Contains(left.Id) || !sources.Contains(right.Id)
+                        || sources.Any(id =>
+                        {
+                            var item = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == id);
+                            return item == null || item.KnowledgeId != merged.Id || item.Action != "apply"
+                                || !(item.MessageRecordId ?? "").StartsWith("atomic-fact:", StringComparison.Ordinal);
+                        }))
+                        throw new InvalidOperationException("原子事实连续合并缺少完整修订链。");
                     var revision = new KnowledgeV2ManualEditRevisionRow
                     {
                         Id = Guid.NewGuid().ToString("N"), KnowledgeId = merged.Id, Action = "apply",
-                        MessageRecordId = "atomic-merge:" + string.Join("+", new[] { left.Id, right.Id }.OrderBy(x => x, StringComparer.Ordinal)),
+                        MessageRecordId = "atomic-merge:" + string.Join("+", sources),
                         PreviousJson = JsonConvert.SerializeObject(before),
                         CurrentJson = JsonConvert.SerializeObject(merged), CreatedAtTicks = DateTime.Now.Ticks
                     };

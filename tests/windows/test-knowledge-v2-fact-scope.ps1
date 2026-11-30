@@ -1520,6 +1520,37 @@ Assert-Equal $combined.Answer '价格30元，有效期30天' 'two independently 
 Assert-Equal ($combine.Invoke($null,@($priorAtomRecord,$mergeLeft,$mergeRight,$basePrice.Id,$basePrice.Id))) $null 'same atomic edit cannot merge'
 $mergeRight.Conditions = [System.Collections.Generic.List[string]]@('会员')
 Assert-Equal ($combine.Invoke($null,@($priorAtomRecord,$mergeLeft,$mergeRight,$basePrice.Id,$baseValidity.Id))) $null 'scope edits cannot auto-merge'
+$mergeRight.Conditions.Clear()
+$chainStepType = $cloudType.GetNestedType('AtomicEditStep',[Reflection.BindingFlags]'NonPublic')
+$chainType = [System.Type]::GetType('System.Collections.Generic.List'+[char]96+'1').MakeGenericType($chainStepType)
+$leftChain = [Activator]::CreateInstance($chainType)
+$rightChain = [Activator]::CreateInstance($chainType)
+function Add-AtomicChainStep($chain,$before,$after,$atomId) {
+    $step = [Activator]::CreateInstance($chainStepType,$true)
+    $chainStepType.GetField('RevisionId').SetValue($step,[guid]::NewGuid().ToString('N'))
+    $chainStepType.GetField('Before').SetValue($step,$before)
+    $chainStepType.GetField('After').SetValue($step,$after)
+    $chainStepType.GetField('AtomId').SetValue($step,$atomId)
+    $chain.Add($step)
+}
+Add-AtomicChainStep $leftChain $priorAtomRecord $mergeLeft $basePrice.Id
+$leftAgain = New-CloudRecord '价格40元，有效期15天'
+$leftAgain.Id = $priorAtomRecord.Id
+$leftAgain.Title = $priorAtomRecord.Title
+$leftAgain.ProductIds = $priorAtomRecord.ProductIds
+$leftAgain.SourceId = $priorAtomRecord.SourceId
+$leftAgainAtom = @($buildAtomRows.Invoke($null,@($mergeLeft,'left','')) | Where-Object {$_.EvidenceClause -eq '价格30元'})[0]
+Add-AtomicChainStep $leftChain $mergeLeft $leftAgain $leftAgainAtom.Id
+Add-AtomicChainStep $rightChain $priorAtomRecord $mergeRight $baseValidity.Id
+$chainMerge = $cloudType.GetMethod('TryBuildAtomicChainMerge',$flags)
+$chainArgs = [object[]]::new(3)
+$chainArgs[0]=$priorAtomRecord
+$chainArgs[1]=$leftChain
+$chainArgs[2]=$rightChain
+Assert-Equal ($chainMerge.Invoke($null,$chainArgs)).Answer '价格40元，有效期30天' 'multiple same-branch revisions and independent remote edit commute'
+$leftAgain.Conditions = [System.Collections.Generic.List[string]]@('会员')
+Assert-Equal ($chainMerge.Invoke($null,$chainArgs)) $null 'changed scope inside revision chain prevents merge'
+
 $atomRecord.Answer = '价格20元，有效期30天'
 $wrongUnitArgs = [object[]]@($atomRecord,$priceAtom.Id,'30天','')
 Assert-Equal ($buildAtomCorrection.Invoke($null,$wrongUnitArgs)) $false 'fact revision cannot change units'
