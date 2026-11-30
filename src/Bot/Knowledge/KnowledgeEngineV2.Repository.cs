@@ -2400,9 +2400,11 @@ namespace Bot.Knowledge
             var incoming = response["rows"] as JArray;
             var ack = response["ack_ids"] as JArray;
             var uploaded = request["rows"] as JArray;
+            var resetRequired = response.Value<bool?>("reset_required") == true;
             if (string.IsNullOrWhiteSpace(epoch) || !cursor.HasValue || cursor.Value < 0
                 || incoming == null || incoming.Count > 20 || ack == null || uploaded == null
-                || ((string)request["epoch"] == epoch && cursor.Value < (request.Value<long?>("cursor") ?? 0L))
+                || (resetRequired && ((string)request["epoch"] != epoch || (request.Value<long?>("cursor") ?? 0L) <= 0))
+                || (!resetRequired && (string)request["epoch"] == epoch && cursor.Value < (request.Value<long?>("cursor") ?? 0L))
                 || !new HashSet<string>(ack.Values<string>(), StringComparer.Ordinal)
                     .SetEquals(uploaded.Select(x => (string)x["Id"])))
                 throw new InvalidDataException("修订同步响应或确认凭证无效");
@@ -2445,9 +2447,21 @@ namespace Bot.Knowledge
                     Key = RevisionSyncCheckpointKey(scope),
                     Value = new JObject { ["epoch"] = epoch, ["cursor"] = cursor.Value }.ToString(Formatting.None)
                 });
-                db.SaveRecordsInTransaction(writes);
+                if (resetRequired)
+                {
+                    // Clear only this endpoint/shop's acknowledgements. Keep
+                    // every immutable local revision and the active corpus.
+                    // A crash must not leave the rewound cursor with stale acks.
+                    var prefix = key + ":ack:";
+                    db.RunInTransaction(conn =>
+                    {
+                        conn.Execute("delete from KnowledgeV2MetaRow where substr(Key,1,?) = ?", prefix.Length, prefix);
+                        foreach (var item in writes) conn.InsertOrReplace(item);
+                    });
+                }
+                else db.SaveRecordsInTransaction(writes);
             }
-            return response.Value<bool?>("has_more") == true || uploaded.Count > 0 || incoming.Count > 0;
+            return resetRequired || response.Value<bool?>("has_more") == true || uploaded.Count > 0 || incoming.Count > 0;
         }
 
         // A received revision can supply provenance to a current projection

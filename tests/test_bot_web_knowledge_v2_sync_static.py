@@ -792,6 +792,17 @@ def test_revision_history_two_devices_isolated_idempotent_and_never_replays_corp
     assert isolated.value.status_code==403
     assert module._state(1)["records"]==[]
 
+    # Simulate restoring a backup retaining its epoch but missing history.
+    with module._cp.db() as conn:
+        conn.execute("DELETE FROM bot_knowledge_v2_revision_history WHERE client_id=1 AND shop_key='shop-a'")
+    reset=send(model(epoch=other["epoch"],cursor=other["cursor"]),None,"shop-a")
+    assert reset["epoch"]==other["epoch"] and reset["cursor"]==0
+    assert reset["reset_required"] is True
+    recovered=send(model(epoch=reset["epoch"],cursor=reset["cursor"],rows=[row]),None,"shop-a")
+    assert recovered["reset_required"] is False and recovered["rows"]==[row]
+    assert module._state(1)["records"]==[]
+
+
 
 @pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
 def test_sqlite_snapshot_sync_accepts_5001_records_and_preserves_cas(tmp_path):

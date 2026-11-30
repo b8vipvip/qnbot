@@ -311,6 +311,15 @@ try {
         $expectedDigest = [BitConverter]::ToString($referenceSha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($canonicalRows -join [char]10)))).Replace('-','').ToLowerInvariant()
     } finally { $referenceSha.Dispose() }
     Assert-True ($digestArgs[1] -eq 257 -and $actualDigest -eq $expectedDigest) 'Paged history digest preserves exact wire format and count'
+    # Same-epoch server rollback resets just the revision acknowledgements.
+    $resetRequest = Revision-Request $deviceB $scope
+    $resetResponse = Json-Object '{"epoch":"epoch-one","cursor":0,"reset_required":true,"has_more":false,"ack_ids":[],"rows":[]}'
+    $needReplay = Apply-Revision $deviceB $scope $resetRequest $resetResponse
+    Assert-True $needReplay 'Same-epoch reset must request another sync'
+    $deviceB = Open-Db $deviceBPath
+    $afterReset = (Revision-Request $deviceB $scope).ToString() | ConvertFrom-Json
+    Assert-True ($afterReset.cursor -eq 0 -and @($afterReset.rows).Count -eq 3) 'Reset persists replay of all local revisions'
+    Assert-True ((Read-Row $deviceB $rowType 'Id' 'r-atom').Answer -eq '价格10元') 'History reset does not overwrite current parent'
     Write-Host 'Independent SQLite revision sync and persisted acknowledgement regression passed.'
 
     # Continuous bounded recall with periodic persisted updates and index rebuilds.

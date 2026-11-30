@@ -297,6 +297,15 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
         seed=conn.execute("SELECT epoch FROM bot_knowledge_v2_feedback_epoch WHERE id=1").fetchone()["epoch"]
         epoch=uuid.uuid5(uuid.UUID(hex=seed),f"revision:{client_id}:{shop_key}").hex
         cursor=payload.cursor if payload.epoch==epoch else 0
+        # A restored backup can retain its epoch but lose later rows. A client
+        # ahead of this shop's highwater must re-acknowledge its local history.
+        # Detect before uploading new rows changes the highwater.
+        prior_highwater=conn.execute("""SELECT COALESCE(MAX(seq),0) AS highwater
+            FROM bot_knowledge_v2_revision_history WHERE client_id=? AND shop_key=?""",
+            (client_id,shop_key)).fetchone()["highwater"]
+        reset_required=payload.epoch==epoch and cursor>prior_highwater
+        if reset_required:
+            cursor=0
         for rid,encoded in incoming:
             conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_revision_history(client_id,shop_key,revision_id,row_json)
                 VALUES(?,?,?,?)""",(client_id,shop_key,rid,encoded))
@@ -314,7 +323,7 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                 WHERE client_id=? AND shop_key=? AND device_id=?""",
                 (client_id,shop_key,payload.device_id)).fetchone()):
             count,digest,highwater=_revision_digest(conn,client_id,shop_key)
-            verified=int(not incoming and payload.epoch==epoch and payload.cursor==highwater
+            verified=int(not reset_required and not incoming and payload.epoch==epoch and payload.cursor==highwater
                          and payload.local_revision_count==count and payload.local_revision_digest==digest)
             conn.execute("""INSERT INTO bot_knowledge_v2_revision_receipts
                 (client_id,shop_key,device_id,row_count,digest,verified,received_at)
@@ -323,6 +332,7 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                 received_at=excluded.received_at""",(client_id,shop_key,payload.device_id,
                 payload.local_revision_count,payload.local_revision_digest,verified,_cp.iso_now()))
         return {"epoch":epoch,"cursor":int(page[-1]["seq"]) if page else cursor,
+                "reset_required":reset_required,
                 "has_more":len(rows)>20,"ack_ids":[rid for rid,_ in incoming],
                 "rows":[json.loads(row["row_json"]) for row in page]}
 
