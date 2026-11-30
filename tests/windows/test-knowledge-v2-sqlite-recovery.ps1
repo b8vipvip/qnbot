@@ -203,6 +203,21 @@ try {
     Assert-True ($cache.Count -eq 0) 'Idle snapshot is reclaimable without new writes'
 
 
+    # Cache eviction releases shop-scoped working memory together with
+    # its idle immutable index; an active shop remains protected.
+    $trimCache = $service.GetMethod('TrimSnapshotCacheCore',$flags)
+    $cache = $service.GetField('Snapshots',$flags).GetValue($null)
+    $working = $service.GetField('Working',$flags).GetValue($null)
+    $idleSnapshot = [Activator]::CreateInstance($snapshotType)
+    $snapshotType.GetField('ShopKey').SetValue($idleSnapshot,'idle-shop')
+    $snapshotType.GetField('EstimatedCacheBytes').SetValue($idleSnapshot,[long]1)
+    $snapshotType.GetField('LastAccessUtcTicks').SetValue($idleSnapshot,[DateTime]::UtcNow.AddHours(-2).Ticks)
+    $cache.TryAdd('idle-shop',$idleSnapshot) | Out-Null
+    $memoryType = $working.GetType().GetGenericArguments()[1]
+    $working.TryAdd('idle-shop',[Activator]::CreateInstance($memoryType)) | Out-Null
+    $trimCache.Invoke($null,[object[]]@($null,[DateTime]::UtcNow.Ticks,0L,1,[TimeSpan]::FromMinutes(30).Ticks))
+    Assert-True (!$cache.ContainsKey('idle-shop')) 'Idle snapshot evicted'
+    Assert-True (!$working.ContainsKey('idle-shop')) 'Idle shop working memory released with index'
     Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     # Exercise actual revision sync code with two separate persistent SQLite files.
     # A simulated server envelope is sufficient for storage/ack replay tests;

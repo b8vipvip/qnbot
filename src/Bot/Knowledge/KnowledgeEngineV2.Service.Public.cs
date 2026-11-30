@@ -57,9 +57,11 @@ namespace Bot.Knowledge
             if (decision == null || string.IsNullOrWhiteSpace(decision.SnapshotGeneration)) return false;
             var shop = ResolveShop(seller);
             Snapshot current;
-            return shop != null && Snapshots.TryGetValue(shop.ShopKey, out current)
-                && current != null && current.CorpusVersion == KnowledgeEngineV2Repository.GetCorpusVersion(seller)
-                && string.Equals(current.Generation, decision.SnapshotGeneration, StringComparison.Ordinal);
+            if (shop == null || !Snapshots.TryGetValue(shop.ShopKey, out current) || current == null
+                || current.CorpusVersion != KnowledgeEngineV2Repository.GetCorpusVersion(seller)
+                || !string.Equals(current.Generation, decision.SnapshotGeneration, StringComparison.Ordinal)) return false;
+            TouchSnapshot(current);
+            return true;
         }
 
         public static bool IsSnapshotReady(string seller)
@@ -67,8 +69,10 @@ namespace Bot.Knowledge
             var shop = ResolveShop(seller);
             if (shop == null) return false;
             Snapshot snapshot;
-            return Snapshots.TryGetValue(shop.ShopKey, out snapshot) && snapshot != null
-                && snapshot.CorpusVersion == KnowledgeEngineV2Repository.GetCorpusVersion(seller);
+            if (!Snapshots.TryGetValue(shop.ShopKey, out snapshot) || snapshot == null
+                || snapshot.CorpusVersion != KnowledgeEngineV2Repository.GetCorpusVersion(seller)) return false;
+            TouchSnapshot(snapshot);
+            return true;
         }
 
         public static KnowledgeV2Settings GetSettingsView(string seller)

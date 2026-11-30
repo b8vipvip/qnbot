@@ -112,6 +112,13 @@ namespace Bot.Knowledge
                 {
                     bytes -= pair.Value.EstimatedCacheBytes;
                     count--;
+                    // Working memory is shop-scoped conversational state. Once
+                    // its idle index is evicted, discard it too so dormant shops
+                    // cannot retain unbounded buyer histories.
+                    KnowledgeV2WorkingMemory ignoredMemory;
+                    Working.TryRemove(pair.Key, out ignoredMemory);
+                    RuntimeSettings ignoredSettings;
+                    SettingsCache.TryRemove(pair.Key, out ignoredSettings);
                 }
             }
         }
