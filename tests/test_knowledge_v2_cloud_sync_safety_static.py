@@ -33,6 +33,7 @@ def test_v2_cloud_conflicts_preserve_local_facts_as_disabled_review_candidates()
 
     assert "MergeCloudAndLocalWithProof(records,latestLocal,true,state.RecordBaseline,shop.DisplayName,atomicMerges)" in service
     assert "FindIndependentAtomicMerge" in merge
+    assert "ChooseDistinctMergeWitnesses" in service
     assert "TryBuildIndependentAtomicMerge" in service
     assert "cloud_sync_conflict_candidate" in candidate
     assert 'candidate.Enabled=false;' in candidate

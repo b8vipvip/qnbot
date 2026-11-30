@@ -1122,6 +1122,25 @@ namespace Bot.Knowledge
             return chosen;
         }
 
+        // Pick distinct persisted leaf revisions even when both endpoints share
+        // the same final merge witness. A shared witness is not a reason to reject
+        // a valid three-way merge if another verified leaf exists in the union.
+        private static Tuple<string,string> ChooseDistinctMergeWitnesses(
+            IEnumerable<string> left, IEnumerable<string> right, IEnumerable<string> all)
+        {
+            Func<IEnumerable<string>,List<string>> clean = values => (values ?? Enumerable.Empty<string>())
+                .Where(x => Regex.IsMatch(x ?? "", @"^[0-9a-f]{32}$"))
+                .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            var leftIds = clean(left);
+            var rightIds = clean(right);
+            var allIds = clean(all);
+            var leftWitness = leftIds.FirstOrDefault() ?? allIds.FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(leftWitness)) return null;
+            var rightWitness = rightIds.FirstOrDefault(x => !string.Equals(x, leftWitness, StringComparison.Ordinal))
+                ?? allIds.FirstOrDefault(x => !string.Equals(x, leftWitness, StringComparison.Ordinal));
+            return string.IsNullOrWhiteSpace(rightWitness) ? null : Tuple.Create(leftWitness, rightWitness);
+        }
+
         private static KnowledgeEngineV2Repository.AtomicMergeProof FindIndependentAtomicMerge(
             string seller, KnowledgeV2Record cloud, KnowledgeV2Record local, string baselineFingerprint)
         {
@@ -1187,13 +1206,13 @@ namespace Bot.Knowledge
                 var sourceIds = l.Concat(r).SelectMany(x => x.SourceRevisionIds ?? new List<string> { x.RevisionId })
                     .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
                 if (sourceIds.Count < 2 || sourceIds.Count > 64) return null;
-                var leftWitness = (l.Last().SourceRevisionIds ?? new List<string> { l.Last().RevisionId }).FirstOrDefault();
-                var rightWitness = (r.Last().SourceRevisionIds ?? new List<string> { r.Last().RevisionId }).FirstOrDefault();
-                if (string.IsNullOrWhiteSpace(leftWitness) || string.IsNullOrWhiteSpace(rightWitness)
-                    || string.Equals(leftWitness, rightWitness, StringComparison.Ordinal)) return null;
+                var witnesses = ChooseDistinctMergeWitnesses(
+                    l.Last().SourceRevisionIds ?? new List<string> { l.Last().RevisionId },
+                    r.Last().SourceRevisionIds ?? new List<string> { r.Last().RevisionId }, sourceIds);
+                if (witnesses == null) return null;
                 return new KnowledgeEngineV2Repository.AtomicMergeProof
                 {
-                    Merged = merged, LeftRevisionId = leftWitness, RightRevisionId = rightWitness,
+                    Merged = merged, LeftRevisionId = witnesses.Item1, RightRevisionId = witnesses.Item2,
                     SourceRevisionIds = sourceIds
                 };
             }
