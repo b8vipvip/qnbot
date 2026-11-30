@@ -1014,6 +1014,14 @@ Assert-Equal ($finalProductIds -contains '12345678') $false 'final OCR product s
 Assert-Equal ($conditionEvidenceProperty.GetValue($finalScopeQuery,$null).Contains('商品ID:12345678')) $false 'final condition evidence drops stale product identifier'
 Assert-Equal ($conditionEvidenceProperty.GetValue($finalScopeQuery,$null).Contains('年龄20岁')) $true 'final condition evidence retains buyer-level facts'
 Assert-Equal ($scopeTerm.Invoke($null,@('on:87654321:年龄>=18岁',$finalScopeQuery,$true))) $true 'product-scoped numeric condition may use buyer-level age evidence'
+Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:年龄>=18岁',$finalScopeQuery,$true))) $false 'buyer age cannot establish condition for absent product'
+Assert-Equal ($scopeTerm.Invoke($null,@('on:12345678:年龄>=18岁',$finalScopeQuery,$false))) $true 'absent product condition remains unknown for exclusion'
+Assert-Equal ($scopeTerm.Invoke($null,@('expr: on:12345678:年龄>=18岁',$finalScopeQuery,$true))) $false 'expression cannot borrow buyer age for absent product'
+$ageOnlyQuery = $parseFact.Invoke($null,@('我今年20岁',$null))
+Assert-Equal ($scopeTerm.Invoke($null,@('on:87654321:年龄>=18岁',$ageOnlyQuery,$true))) $false 'buyer age alone does not establish product identity'
+$productConflictProperty.SetValue($finalScopeQuery,$true,$null)
+Assert-Equal ($scopeTerm.Invoke($null,@('on:87654321:年龄>=18岁',$finalScopeQuery,$true))) $false 'conflicting product identity cannot authorize scoped age condition'
+$productConflictProperty.SetValue($finalScopeQuery,$false,$null)
 $expired = $openedFacts[0]
 $expired.ObservedAt = [DateTime]::Now.AddMinutes(-46)
 $expiredMemory = [Activator]::CreateInstance($memoryType)

@@ -1304,6 +1304,12 @@ namespace Bot.Knowledge
             if (scoped.Success)
             {
                 requiredProductId = scoped.Groups["id"].Value;
+                // An explicit product condition cannot be satisfied by buyer-level
+                // facts when that product is absent from the current query scope.
+                // Return unknown (not false) so exclusions also fail closed.
+                if (query.ProductEvidenceConflict || !(query.Entities ?? new List<string>())
+                    .Where(IsProductEntity).Select(x => x.Substring("product:".Length))
+                    .Contains(requiredProductId, StringComparer.OrdinalIgnoreCase)) return null;
                 atom = scoped.Groups["fact"].Value.Trim();
                 if (atom.StartsWith("on:", StringComparison.OrdinalIgnoreCase)
                     || atom.StartsWith("expr:", StringComparison.OrdinalIgnoreCase)) return null;
