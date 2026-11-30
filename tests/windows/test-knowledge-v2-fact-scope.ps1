@@ -295,6 +295,37 @@ Assert-Equal ($merged.Count) 2 'both conflicting variants retained'
 Assert-Equal (@($merged | Where-Object { $_.Enabled }).Count) 0 'no arbitrary active cloud winner'
 Assert-Equal (@($merged | Where-Object { $_.Id -eq 'stable-cloud-id' }).Count) 1 'stable ID retained'
 
+# Concurrent typed edits use the existing cloud CAS/conflict variants. A
+# disabled conflict variant cannot resurrect itself as an active atomic fact.
+$atomCloudBase = New-CloudRecord '价格10元，有效期30天'
+$atomCloudBase.Title = '商品ID:12345678 价格和有效期'
+$atomCloudBase.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$atomBaseline = [System.Collections.Generic.Dictionary[string,string]]::new()
+$atomBaseline.Add($atomCloudBase.Id,$contentFingerprint.Invoke($null,@($atomCloudBase)))
+$atomCloud = [Activator]::CreateInstance($listType)
+$atomLocal = [Activator]::CreateInstance($listType)
+$cloudEdit = New-CloudRecord '价格20元，有效期30天'
+$cloudEdit.Title = $atomCloudBase.Title
+$cloudEdit.ProductIds = $atomCloudBase.ProductIds
+$localEdit = New-CloudRecord '价格30元，有效期30天'
+$localEdit.Title = $atomCloudBase.Title
+$localEdit.ProductIds = $atomCloudBase.ProductIds
+$atomCloud.Add($cloudEdit)
+$atomLocal.Add($localEdit)
+$atomMergeArgs = [object[]]::new(4)
+$atomMergeArgs[0] = $atomCloud
+$atomMergeArgs[1] = $atomLocal
+$atomMergeArgs[2] = $true
+$atomMergeArgs[3] = $atomBaseline
+$atomMerged = $merge.Invoke($null,$atomMergeArgs)
+Assert-Equal ($atomMerged.Count) 2 'concurrent price edits preserve both variants'
+Assert-Equal (@($atomMerged | Where-Object { $_.Enabled }).Count) 0 'concurrent conflicting atom values cannot become active winner'
+$atomicRepoType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository',$true)
+$atomRowBuilder = $atomicRepoType.GetMethod('BuildAtomicFactRows',$flags)
+foreach ($variant in $atomMerged) {
+    Assert-Equal (($atomRowBuilder.Invoke($null,@($variant,'',''))).Count) 0 'disabled cloud conflict has no active atomic projection'
+}
+
 
 # Three-valued conditions: lack of evidence cannot satisfy explicit negation.
 $record = [Activator]::CreateInstance($recordType)

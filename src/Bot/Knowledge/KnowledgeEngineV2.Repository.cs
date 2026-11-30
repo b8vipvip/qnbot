@@ -177,10 +177,12 @@ namespace Bot.Knowledge
             // Derive the expected rows to detect partial writes or incompatible
             // projection versions. A stale or corrupted projection never grants authority.
             var expected = BuildAtomicFactRows(record, revisionId, evidenceReference);
-            if (stored.Count == expected.Count && stored.Zip(expected, (a, b) =>
+            var exactProjection = stored.Count == expected.Count && stored.Zip(expected, (a, b) =>
                 a.Id == b.Id && a.KnowledgeId == b.KnowledgeId && a.ParentVersion == b.ParentVersion
                 && a.FactKey == b.FactKey && a.FactValue == b.FactValue && a.EvidenceClause == b.EvidenceClause
-                && a.SourceId == b.SourceId).All(x => x)) return stored;
+                && a.SourceId == b.SourceId).All(x => x);
+            if (exactProjection && stored.All(x => !string.IsNullOrWhiteSpace(x.RevisionId)
+                && !string.IsNullOrWhiteSpace(x.EvidenceReference))) return stored;
             // On a missing projection, recover provenance only from a committed
             // revision whose current snapshot exactly matches this parent version.
             if (string.IsNullOrWhiteSpace(revisionId))
@@ -210,6 +212,10 @@ namespace Bot.Knowledge
                     row.EvidenceReference = prior.EvidenceReference;
                 }
             }
+            // Revision synchronization can arrive after its parent snapshot.
+            // Re-check missing provenance on later reads; no write if still unchanged.
+            if (exactProjection && stored.Zip(expected, (a, b) => a.RevisionId == b.RevisionId
+                && a.EvidenceReference == b.EvidenceReference).All(x => x)) return stored;
             state.Db.RunInTransaction(conn =>
             {
                 conn.Execute("delete from KnowledgeV2AtomicFactRow where ParentVersion = ?", version);
@@ -2383,6 +2389,20 @@ namespace Bot.Knowledge
             return true;
         }
 
+        // V2 cloud sync transports authoritative parent records and immutable
+        // revision history. Atoms are deterministic derived data, not a second
+        // conflict winner or independent cloud authority. Persist missing versions
+        // in the same parent replacement transaction; retain historical versions.
+        private static void AppendMissingAtomicProjections(RepositoryState state,
+            IEnumerable<KnowledgeV2Record> records, List<object> writes)
+        {
+            var existing = new HashSet<string>(state.Db.ReadRecords<KnowledgeV2AtomicFactRow>(null)
+                .Select(x => x.Id), StringComparer.Ordinal);
+            foreach (var record in records.Where(KnowledgeV2AuthorityPolicy.IsProductionApproved))
+            foreach (var atom in BuildAtomicFactRows(record, null, null))
+                if (existing.Add(atom.Id)) writes.Add(atom);
+        }
+
         public static void ReplaceAll(string seller, IEnumerable<KnowledgeV2Record> records)
         {
             var shop = ResolveShopRequired(seller);
@@ -2398,6 +2418,7 @@ namespace Bot.Knowledge
                 if (pending != null && !string.IsNullOrWhiteSpace(pending.Value))
                     throw new InvalidOperationException("有尚未恢复完成的知识包操作，禁止再次覆盖知识。");
                 var replacementRows = normalized.Select(x => (object)ToRow(x)).ToList();
+                AppendMissingAtomicProjections(state, normalized, replacementRows);
                 replacementRows.Add(new KnowledgeV2MetaRow
                 {
                     Key = "schema_version",
@@ -2498,6 +2519,7 @@ namespace Bot.Knowledge
                 if (pending != null && !string.IsNullOrWhiteSpace(pending.Value))
                     throw new InvalidOperationException("有尚未恢复完成的知识包操作，禁止再次覆盖知识。");
                 var replacementRows = normalized.Select(x => (object)ToRow(x)).ToList();
+                AppendMissingAtomicProjections(state, normalized, replacementRows);
                 if (recovery != null)
                 {
                     if (!string.Equals(recovery.ShopKey, shop.ShopKey, StringComparison.Ordinal))
