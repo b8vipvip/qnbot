@@ -1920,17 +1920,23 @@ namespace Bot.Knowledge
                     ? new List<string> { string.Empty }
                     : objectIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-                var age = Regex.Match(clause, @"(?:我|本人|用户)?(?:今年|现在|目前)?(?<value>\d{1,3})\s*岁");
-                var quantity = Regex.Match(clause, @"(?:我|本人|用户)?(?:买了|购买了|下单了|有|持有|一共|共)?\s*(?<value>\d{1,5})\s*(?<unit>件|个|台|张|份|套)");
+                var age = Regex.Match(clause, @"(?:我|本人|用户)?(?:今年|现在|目前)?"
+                    + ExactObservedNumber + @"\s*岁");
+                var quantity = Regex.Match(clause, @"(?:我|本人|用户)?(?:买了|购买了|下单了|有|持有|一共|共)?\s*"
+                    + ExactObservedNumber + @"\s*(?<unit>件|个|台|张|份|套)");
                 var registrationDuration = Regex.Match(clause,
-                    @"(?:我|本人|用户)?(?:已经|已)?(?:账号注册|注册)(?:时间|时长)?(?:了|至今|已经|已)?(?<value>\d{1,5})(?<unit>工作日|天|日|个月|月|年)");
+                    @"(?:我|本人|用户)?(?:已经|已)?(?:账号注册|注册)(?:时间|时长)?(?:了|至今|已经|已)?"
+                    + ExactObservedNumber + @"(?<unit>工作日|天|日|个月|月|年)");
                 var membershipDuration = Regex.Match(clause,
-                    @"(?:我|本人|用户)?(?:已经|已)?(?:成为会员|开通会员|入会|会员)(?:时间|时长)?(?:了|至今|已经|已满|满|已)?(?<value>\d{1,5})(?<unit>工作日|天|日|个月|月|年)");
+                    @"(?:我|本人|用户)?(?:已经|已)?(?:成为会员|开通会员|入会|会员)(?:时间|时长)?(?:了|至今|已经|已满|满|已)?"
+                    + ExactObservedNumber + @"(?<unit>工作日|天|日|个月|月|年)");
                 var labeledNumeric = Regex.Match(clause,
-                    @"(?<label>订单金额|购买数量|购买次数|会员等级|年龄|数量|件数|等级|余额|金额|积分|版本|人数|次数|注册时长|注册天数|会员时长|会员天数|账号时长|账号天数|累计消费|累计充值|累计购买金额)\s*(?:为|是|有|达到|剩余|还有|目前|现在|[:：=])?\s*(?<value>\d+(?:,\d{3})*(?:\.\d+)?)\s*(?<unit>工作日|个月|分钟|小时|天|日|月|年|岁|件|个|台|张|份|套|元|美元|积分|级|次|人|GB|TB|%)?",
+                    @"(?<label>订单金额|购买数量|购买次数|会员等级|年龄|数量|件数|等级|余额|金额|积分|版本|人数|次数|注册时长|注册天数|会员时长|会员天数|账号时长|账号天数|累计消费|累计充值|累计购买金额)\s*(?:为|是|有|达到|剩余|还有|目前|现在|[:：=])?\s*"
+                    + ExactObservedNumber + @"\s*(?<unit>工作日|个月|分钟|小时|天|日|月|年|岁|件|个|台|张|份|套|元|美元|积分|级|次|人|GB|TB|%)?",
                     RegexOptions.IgnoreCase);
                 var unitNumeric = Regex.Match(clause,
-                    @"(?:(?:我|本人|用户)?(?:有|还有|剩余|目前|现在)?)(?<value>\d+(?:,\d{3})*(?:\.\d+)?)(?<unit>积分|元|级|次|人|GB|TB)",
+                    @"(?:(?:我|本人|用户)?(?:有|还有|剩余|目前|现在)?)"
+                    + ExactObservedNumber + @"(?<unit>积分|元|级|次|人|GB|TB)",
                     RegexOptions.IgnoreCase);
                 var numeric = age.Success ? age : quantity.Success ? quantity
                     : registrationDuration.Success ? registrationDuration
@@ -1953,6 +1959,8 @@ namespace Bot.Knowledge
                         : numeric.Groups["unit"].Value == "级" ? "等级"
                         : numeric.Groups["unit"].Value == "次" ? "次数"
                         : numeric.Groups["unit"].Value == "人" ? "人数" : "金额";
+                    if (numericValue < 0 && (numericSubject == "年龄" || numericSubject == "数量"
+                        || numericSubject == "件数")) continue;
                     var numericPredicate = age.Success ? "age" : quantity.Success ? "quantity"
                         : numericSubject == "年龄" ? "age"
                         : numericSubject == "数量" ? "quantity"
@@ -2283,6 +2291,11 @@ namespace Bot.Knowledge
             @"^(?<label>[\p{L}\p{N}_]{1,40})\s*(?<op>>=|<=|==|!=|>|<|≥|≤|不少于|不低于|至少|不超过|至多|最多|大于|小于|等于)\s*(?<value>[+-]?\d+(?:\.\d+)?)\s*(?<unit>[\p{L}%]{0,12})$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        // Preserve sign, grouping and fractional digits. A regex search must
+        // not interpret 20.5 as 5 or 1,200 as 200 when followed by a unit.
+        private const string ExactObservedNumber =
+            @"(?<![\d.,+\-])(?<value>[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?![\d.,])";
+
         private static bool IsNonExactNumericObservation(string clause)
         {
             // Keep the structured fact and text fallback paths on the same
@@ -2301,7 +2314,8 @@ namespace Bot.Knowledge
                 CultureInfo.InvariantCulture, out target)) return true;
             var label = condition.Groups["label"].Value;
             var unit = condition.Groups["unit"].Value;
-            var pattern = Regex.Escape(label) + @"(?:为|是|[:：=])?(?<value>[+-]?\d+(?:,\d{3})*(?:\.\d+)?)(?<unit>[\p{L}%]{0,12})";
+            var pattern = Regex.Escape(label) + @"(?:为|是|[:：=])?"
+                + ExactObservedNumber + @"(?<unit>[\p{L}%]{0,12})";
             var observed = new HashSet<decimal>();
             foreach (var clause in CurrentConditionClauses(text).Where(x => !IsNonExactNumericObservation(x)))
             foreach (Match hit in Regex.Matches(clause, pattern, RegexOptions.IgnoreCase))
@@ -2310,7 +2324,13 @@ namespace Bot.Knowledge
                     || !HasAffirmativeTerm(clause, hit.Value)) continue;
                 decimal value;
                 if (decimal.TryParse(hit.Groups["value"].Value, NumberStyles.Number,
-                    CultureInfo.InvariantCulture, out value)) observed.Add(value);
+                    CultureInfo.InvariantCulture, out value))
+                {
+                    var subject = NormalizeConversationFactSubject(label);
+                    if (value < 0 && (subject == "年龄" || subject == "数量" || subject == "件数"))
+                        continue;
+                    observed.Add(value);
+                }
             }
             if (observed.Count != 1) return true;
             var actual = observed.Single();

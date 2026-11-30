@@ -921,6 +921,19 @@ foreach ($nonExact in @('我朋友年龄20岁','最低年龄20岁','年龄20岁�
 }
 $exactNumericQuery = $parseFact.Invoke($null,@('年龄20岁',$null))
 Assert-Equal ($scopeTerm.Invoke($null,@('年龄>=18岁',$exactNumericQuery,$true))) $true 'exact buyer age still satisfies numeric condition'
+$decimalAgeQuery = $parseFact.Invoke($null,@('我20.5岁',$null))
+Assert-Equal (($contextFactsProperty.GetValue($decimalAgeQuery,$null))[0].NumericValue) ([decimal]20.5) 'fractional age is never truncated to suffix'
+$decimalQuantityQuery = $parseFact.Invoke($null,@('数量2.5件',$null))
+Assert-Equal (($contextFactsProperty.GetValue($decimalQuantityQuery,$null))[0].NumericValue) ([decimal]2.5) 'fractional quantity keeps the full value'
+Assert-Equal ($scopeTerm.Invoke($null,@('数量>=3件',$decimalQuantityQuery,$true))) $false 'fractional quantity cannot incorrectly satisfy higher threshold'
+$groupedQuantityQuery = $parseFact.Invoke($null,@('数量1,200件',$null))
+Assert-Equal (($contextFactsProperty.GetValue($groupedQuantityQuery,$null))[0].NumericValue) ([decimal]1200) 'grouped quantity preserves thousands'
+$negativeBalanceQuery = $parseFact.Invoke($null,@('余额-20元',$null))
+Assert-Equal (($contextFactsProperty.GetValue($negativeBalanceQuery,$null))[0].NumericValue) ([decimal]-20) 'signed balance is not converted to positive'
+$negativeAgeQuery = $parseFact.Invoke($null,@('年龄-20岁',$null))
+Assert-Equal ($contextFactsProperty.GetValue($negativeAgeQuery,$null).Count) 0 'negative age is not an observed age'
+Assert-Equal ($scopeTerm.Invoke($null,@('年龄<0岁',$negativeAgeQuery,$true))) $false 'negative age does not satisfy fallback condition'
+
 Assert-Equal ([string]$ageFollowFacts[0].Unit) '岁' 'cross-turn age fact unit preserved'
 $numericFactMethod = $semantics.GetMethod('TryEvaluateNumericFactCondition', $flags)
 $numericFactArgs = @($ageFollow,'年龄>=18岁','',$null)
