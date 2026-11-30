@@ -239,7 +239,7 @@ namespace Bot.Knowledge
             actions.Children.Add(refresh); actions.Children.Add(history);
             actions.Children.Add(value); actions.Children.Add(edit); actions.Children.Add(rollback);
             var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,8,0,0),
-                Text = "只允许修订明确独立的事实；输入新值后确认。历史仅供查阅。" };
+                Text = "只允许修订明确独立的事实；输入新值后确认。历史事实可独立恢复，其他事实保留当前值。" };
             DockPanel.SetDock(status, Dock.Bottom); root.Children.Add(status);
             var grid = new DataGrid { AutoGenerateColumns = false, IsReadOnly = true, CanUserAddRows = false,
                 SelectionMode = DataGridSelectionMode.Single };
@@ -262,9 +262,9 @@ namespace Bot.Knowledge
                     var loaded = await Task.Run(() => InShop(() =>
                     {
                         var parent = KnowledgeEngineV2Repository.LoadCommittedRecord(_seller, knowledgeId);
-                        var rows = showHistory ? KnowledgeEngineV2Repository.GetAtomicFactHistory(_seller, knowledgeId)
+                        var loadedRows = showHistory ? KnowledgeEngineV2Repository.GetAtomicFactHistory(_seller, knowledgeId)
                             : KnowledgeEngineV2Repository.GetCurrentAtomicFacts(_seller, knowledgeId);
-                        return Tuple.Create(parent == null ? "" : KnowledgeEngineV2Repository.AtomicFactVersion(parent), rows);
+                        return Tuple.Create(parent == null ? "" : KnowledgeEngineV2Repository.AtomicFactVersion(parent), loadedRows);
                     }));
                     var rows = loaded.Item2;
                     historyParentVersion = loaded.Item1;

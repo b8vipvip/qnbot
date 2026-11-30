@@ -778,23 +778,44 @@ namespace Bot.Knowledge
         {
             requiredCondition = null;
             consequent = null;
-            var match = Regex.Match((answer ?? "").Trim(),
-                @"^仅当(?<condition>[^，,。；;！？!?\r\n]{2,160})时[，,]\s*(?<answer>[^，,。；;！？!?\r\n]{2,240})[。！!]?$");
-            if (!match.Success) return false;
-            var condition = match.Groups["condition"].Value.Trim();
-            var conclusion = match.Groups["answer"].Value.Trim();
-            if (ExtractProductIds(condition).Count != 0 || ExtractNamedObjectReferences(condition).Count != 0
-                || IsUnsafeNaturalCondition(conclusion) || Regex.IsMatch(conclusion,
-                    @"如果|仅当|除非|只有|否则|仅限|或者|但|才会|才可以|需要确认|不确定")) return false;
-            var compiled = CompileOverlapCondition(condition);
-            if (string.IsNullOrWhiteSpace(compiled)) return false;
-            // Only the supported structured condition atoms, not arbitrary
-            // operator-created text or a multi-branch free-form rule.
-            if (!Regex.IsMatch(compiled, @"^(?:!?syn:[^!()&|:]+|[\p{L}\p{N}_]{1,40}(?:>=|<=|==|!=|>|<)\d+(?:\.\d+)?[\p{L}%]{1,12})$"))
-                return false;
-            requiredCondition = "expr:" + compiled;
-            consequent = conclusion;
-            return true;
+            var source = (answer ?? "").Trim();
+            if (source.Length > 900) return false;
+            var branches = Regex.Split(source, @"[；;]").Select(x => x.Trim()).ToList();
+            if (branches.Count == 0 || branches.Count > 3 || branches.Any(x => x.Length == 0)) return false;
+            var compiledBranches = new List<string>();
+            string shared = null;
+            foreach (var branch in branches)
+            {
+                var match = Regex.Match(branch,
+                    @"^仅当(?<condition>[^。；;！？!?\r\n]{2,160}?)时[，,]\s*(?<answer>[^，,。；;！？!?\r\n]{2,240})[。！!]?$");
+                if (!match.Success) return false;
+                var condition = match.Groups["condition"].Value.Trim();
+                var conclusion = match.Groups["answer"].Value.Trim();
+                if (ExtractProductIds(condition).Count != 0 || ExtractNamedObjectReferences(condition).Count != 0
+                    || Regex.IsMatch(condition, @"除非|否则")
+                    || IsUnsafeNaturalCondition(conclusion) || Regex.IsMatch(conclusion,
+                        @"如果|仅当|除非|只有|否则|仅限|或者|但|才会|才可以|需要确认|不确定")) return false;
+                // Use only the natural-language compiler's recognized tokens.
+                // Do not accept arbitrary raw expr/syn text as learned evidence.
+                var compiled = TryExtractNaturalConditionExpression(condition);
+                if (string.IsNullOrWhiteSpace(compiled) || compiled.Length > 300
+                    || CompileOverlapCondition("expr:" + compiled) == null) return false;
+                var atoms = Regex.Split(compiled, @"(&&|\|\||!(?!=)|\(|\))")
+                    .Select(x => x.Trim()).Where(x => x.Length > 0 && x != "&&" && x != "||"
+                        && x != "!" && x != "(" && x != ")").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (atoms.Count == 0 || atoms.Count > 4 || atoms.Any(x => !Regex.IsMatch(x,
+                    @"^(?:syn:[^!()&|:]+|[\p{L}\p{N}_]{1,40}(?:>=|<=|==|!=|>|<)\d+(?:\.\d+)?[\p{L}%]{1,12})$"))
+                    || !new ScopeExpressionParser(compiled, null, x => true).Evaluate().HasValue) return false;
+                if (shared != null && !string.Equals(shared, conclusion, StringComparison.Ordinal)) return false;
+                shared = conclusion;
+                compiledBranches.Add(compiled);
+            }
+            // All branches must share the exact same human consequent. Distinct
+            // outcomes require separate provenance-bound records, not a pooled OR.
+            requiredCondition = "expr:" + (compiledBranches.Count == 1 ? compiledBranches[0]
+                : string.Join(" || ", compiledBranches.Select(x => "(" + x + ")")));
+            consequent = shared;
+            return requiredCondition.Length <= 1024;
         }
 
         private static string CompileOverlapCondition(string term)
@@ -1043,7 +1064,7 @@ namespace Bot.Knowledge
             if (atom.Length < 2 || atom.Length > 100 || IsUnsafeNaturalCondition(atom)) return null;
 
             var numeric = Regex.Match(atom,
-                @"(?<label>购买数量|订单金额|会员等级|年龄|数量|件数|购买次数|次数|人数|等级|余额|金额|积分|版本|注册时长|注册天数|会员时长|会员天数|账号时长|账号天数|累计消费|累计充值|累计购买金额)\s*(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)\s*(?<value>\d+(?:\.\d+)?)\s*(?<unit>工作日|个月|分钟|小时|天|日|月|年|岁|件|个|台|张|份|套|元|级|次|人|积分|GB|TB|%)?",
+                @"^(?<label>购买数量|订单金额|会员等级|年龄|数量|件数|购买次数|次数|人数|等级|余额|金额|积分|版本|注册时长|注册天数|会员时长|会员天数|账号时长|账号天数|累计消费|累计充值|累计购买金额)\s*(?<op>不少于|至少|不低于|大于|超过|高于|不超过|至多|最多|不多于|低于|小于|少于|等于|达到|满)\s*(?<value>\d+(?:\.\d+)?)\s*(?<unit>工作日|个月|分钟|小时|天|日|月|年|岁|件|个|台|张|份|套|元|级|次|人|积分|GB|TB|%)?$",
                 RegexOptions.IgnoreCase);
             if (!numeric.Success)
                 numeric = Regex.Match(atom,

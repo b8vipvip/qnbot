@@ -1389,6 +1389,19 @@ $bundleArgs = [object[]]@('商品ID:12345678 是否支持电视','仅当会员�
 Assert-Equal ($bundleValidator.Invoke($null,$bundleArgs)) $true 'explicit conditional candidate validates consequent only'
 $conditionalArgs = [object[]]@('仅当会员时，支持电视，否则不支持','','')
 Assert-Equal ($conditionalCompiler.Invoke($null,$conditionalArgs)) $false 'unmodeled else branch rejected'
+$compoundConditional = [object[]]@('仅当（会员或年龄至少18岁）且数量至少2件时，支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$compoundConditional)) $true 'bounded grouped conditional reply compiles'
+$exceptionConditional = [object[]]@('仅当年龄至少18岁，但排除会员时，支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$exceptionConditional)) $true 'explicit exclusion compiles'
+$sameBranches = [object[]]@('仅当会员时，支持电视；仅当年龄至少18岁时，支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$sameBranches)) $true 'identical consequences combine by OR'
+Assert-Equal ($sameBranches[1] -like '*||*') $true 'same consequent retains alternative eligibility'
+$differentBranches = [object[]]@('仅当会员时，支持电视；仅当非会员时，不支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$differentBranches)) $false 'different consequences never collapse into one rule'
+$badNumericCondition = [object[]]@('仅当年龄至少18岁且未知限制时，支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$badNumericCondition)) $false 'unknown conjunct cannot be discarded'
+$ambiguousException = [object[]]@('仅当会员，除非年龄至少18岁时，支持电视','','')
+Assert-Equal ($conditionalCompiler.Invoke($null,$ambiguousException)) $false 'ambiguous unless does not auto publish'
 $conditionalRecord = New-CloudRecord '仅当会员时，支持电视'
 $conditionalRecord.ProductIds = $oneProduct
 $conditionalRecord.Title = '商品ID:12345678 是否支持电视'
