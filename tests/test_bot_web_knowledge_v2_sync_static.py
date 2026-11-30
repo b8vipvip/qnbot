@@ -485,7 +485,7 @@ def test_windows_cloud_sync_recovers_missing_tombstone_snapshot_from_cloud():
     assert "Backup(shop, latestLocal, cloudRevision)" in recovery
     assert recovery.index("Backup(shop, latestLocal, cloudRevision)") < recovery.index("TryReplaceAllIfUnchanged")
     assert "local_changed_during_tombstone_recovery" in recovery
-    assert "PersistState(shop, state, cloudRevision, cloudFingerprint, records)" in recovery
+    assert 'PersistState(shop, state, cloudRevision, cloudFingerprint, records, (string)root["transport_digest"])' in recovery
 
 @pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
 def test_feedback_two_devices_retry_and_paginate_without_duplicate_counts(tmp_path):
@@ -895,6 +895,13 @@ def test_paged_v2_upload_atomic_cas_tombstones_and_over_10000(tmp_path):
     base3=dict(revision=second["revision"],digest=second["digest"],upload_id="c"*32)
     send("begin",**base3,batch_count=1,delta_count=1,record_count=len(rows))
     send("append",**base3,batch_index=0,records=[rows[0]])
+    rejected=send("commit",**base3)
+    assert not rejected["committed"] and rejected["sync_warning"]["code"]=="cloud_delete_wins"
+    assert module._state(1)["revision"]==2
+    base4=dict(revision=second["revision"],digest=second["digest"],upload_id="d"*32)
+    send("begin",**base4,batch_count=1,delta_count=1,record_count=len(rows))
+    send("append",**base4,batch_index=0,records=[dict(rows[1],Answer="unpublished")])
+    assert send("abort",**base4)["aborted"]
     with pytest.raises(HTTPException):
-        send("commit",**base3)
+        send("commit",**base4)
     assert module._state(1)["revision"]==2

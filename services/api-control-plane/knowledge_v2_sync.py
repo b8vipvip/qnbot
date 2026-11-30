@@ -657,9 +657,9 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
     if not x_shop_key or payload.revision<0:
         raise HTTPException(status_code=400,detail="同步店铺或版本无效")
     operation=payload.operation
-    if operation not in {"manifest","page","begin","append","commit"}:
+    if operation not in {"manifest","page","begin","append","commit","abort"}:
         raise HTTPException(status_code=400,detail="同步操作无效")
-    if operation in {"begin","append","commit"} and not re.fullmatch(r"[0-9a-f]{32}",payload.upload_id):
+    if operation in {"begin","append","commit","abort"} and not re.fullmatch(r"[0-9a-f]{32}",payload.upload_id):
         raise HTTPException(status_code=400,detail="上传会话ID无效")
     with _cp.db() as conn:
         conn.execute("BEGIN" if operation in {"manifest","page"} else "BEGIN IMMEDIATE")
@@ -668,6 +668,11 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
         manifest=_paged_manifest(revision,digest,current)
         if operation=="manifest":
             return manifest
+        if operation=="abort":
+            key=(client_id,shop,payload.upload_id)
+            conn.execute("DELETE FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id=?",key)
+            conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key)
+            return dict(manifest,aborted=True,upload_id=payload.upload_id)
         if revision!=payload.revision or digest!=payload.digest:
             raise HTTPException(status_code=409,detail={"code":"revision_conflict","current_revision":revision})
         if operation=="page":
@@ -749,7 +754,10 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
                     raise HTTPException(status_code=400,detail="不同分批包含重复ID")
                 seen.add(rid)
                 if rid in merged and _deleted(merged[rid]) and not _deleted(row):
-                    raise HTTPException(status_code=409,detail="已删除的知识ID不能复活")
+                    conn.execute("DELETE FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id=?",key)
+                    conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key)
+                    return dict(manifest,committed=False,upload_id=payload.upload_id,
+                                sync_warning={"code":"cloud_delete_wins","conflict_count":1})
                 merged[rid]=row
         if len(seen)!=stage["delta_count"] or len(merged)!=stage["record_count"]:
             raise HTTPException(status_code=409,detail="上传清单与合并结果不一致")

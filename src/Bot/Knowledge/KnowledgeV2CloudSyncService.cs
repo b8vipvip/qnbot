@@ -629,6 +629,8 @@ namespace Bot.Knowledge
             begin["batch_count"]=batches.Count;
             begin["delta_count"]=changed.Count;
             begin["record_count"]=local.Count;
+            try
+            {
             await SendPagedSync(shop,url,token,http,begin).ConfigureAwait(false);
             for (var i=0;i<batches.Count;i++)
             {
@@ -639,12 +641,28 @@ namespace Bot.Knowledge
                     throw new InvalidOperationException("Knowledge V2 分批上传确认无效");
             }
             var committed = await SendPagedSync(shop,url,token,http,envelope("commit")).ConfigureAwait(false);
+            if ((bool?)committed["committed"]==false && (string)committed["upload_id"]==uploadId
+                && (string)committed["sync_warning"]?["code"]=="cloud_delete_wins")
+            {
+                snapshot = await ReadPagedSnapshot(shop,url,token,http,revision.Value,digest,count.Value).ConfigureAwait(false);
+                snapshot["sync_warning"]=committed["sync_warning"].DeepClone();
+                return snapshot;
+            }
             if ((bool?)committed["committed"]!=true || (string)committed["upload_id"]!=uploadId
                 || (int?)committed["revision"]!=revision.Value+1 || (int?)committed["record_count"]!=local.Count
                 || !ValidTransportDigest((string)committed["digest"]))
                 throw new InvalidOperationException("Knowledge V2 分批提交确认无效");
             return new JObject { ["revision"]=(int)committed["revision"], ["transport_digest"]=(string)committed["digest"],
                 ["records"]=JArray.FromObject(local) };
+            }
+            catch
+            {
+                // Best-effort abort; if the network is unavailable the server
+                // expires the scoped staging session without publishing rows.
+                try { await SendPagedSync(shop,url,token,http,envelope("abort")).ConfigureAwait(false); }
+                catch (Exception) { }
+                throw;
+            }
         }
 
         private static async Task SyncRevisionHistoryOnce(ShopContext shop, string url, string token)

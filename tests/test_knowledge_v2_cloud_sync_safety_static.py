@@ -11,7 +11,7 @@ def test_v2_cloud_replay_backs_up_before_any_shop_scoped_replace():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     apply = service[
         service.index("if(!string.Equals(mergedFingerprint,latestFingerprint"):
-        service.index("PersistState(shop,state,cloudRevision,cloudFingerprint,records);", service.index("if(!string.Equals(mergedFingerprint,latestFingerprint"))
+        service.index('PersistState(shop,state,cloudRevision,cloudFingerprint,records,(string)root["transport_digest"]);', service.index("if(!string.Equals(mergedFingerprint,latestFingerprint"))
     ]
 
     assert "Backup(shop,latestLocal,cloudRevision)" in apply
@@ -98,8 +98,8 @@ def test_v2_cloud_sync_checkpoint_advances_only_after_persisted_values_are_verif
     assert "{ RevisionKey, revision }" in persist
     assert "{ FingerprintKey, fingerprint }" in persist
     assert "store.SetString(" not in persist
-    assert 'PersistState(shop,state,cloudRevision,cloudFingerprint,records);' in sync
-    assert 'PersistState(shop,state,cloudRevision,localFingerprint,local);' in sync
+    assert 'PersistState(shop,state,cloudRevision,cloudFingerprint,records,(string)root["transport_digest"]);' in sync
+    assert 'PersistState(shop,state,cloudRevision,localFingerprint,local,(string)root["transport_digest"]);' in sync
     assert "state.Revision=cloudRevision;" not in sync
     assert "state.Fingerprint=Fingerprint(records);" not in sync
 
@@ -316,7 +316,7 @@ def test_own_upload_ack_preserves_edits_and_deletes_made_during_http_request():
     assert sync.index("if(cloudRevision>state.Revision && !snapshotAcknowledged)") < sync.index("MergeCloudAndLocalWithProof(records,latestLocal")
     ack = sync[sync.index("// Same-revision responses"):]
     assert "if(!snapshotAcknowledged)" in ack
-    assert ack.index("throw new InvalidOperationException") < ack.index("PersistState(shop,state,cloudRevision,localFingerprint,local)")
+    assert ack.index("throw new InvalidOperationException") < ack.index('PersistState(shop,state,cloudRevision,localFingerprint,local,(string)root["transport_digest"])')
     assert "KnowledgeEngineV2Repository.LoadAll(shop.DisplayName)" in ack
     assert "afterRequestFingerprint,localFingerprint" in ack
     assert "TryReplaceAllIfUnchanged" not in ack
