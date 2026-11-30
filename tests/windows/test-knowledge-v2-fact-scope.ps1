@@ -1349,6 +1349,21 @@ $priceAtom = @($atomRows | Where-Object { $_.EvidenceClause -eq '价格20元' })
 $editAtomArgs = [object[]]@($atomRecord,$priceAtom.Id,'30元','')
 Assert-Equal ($buildAtomCorrection.Invoke($null,$editAtomArgs)) $true 'typed price correction preserves independent validity atom'
 Assert-Equal $editAtomArgs[3] '价格30元，有效期30天' 'only targeted price token changes'
+$rollbackAtomBuilder = $repoType.GetMethod('TryBuildAtomicFactRollback',$flags)
+$priorAtomRecord = New-CloudRecord '价格20元，有效期30天'
+$priorAtomRecord.Id = $atomRecord.Id
+$priorAtomRecord.Title = $atomRecord.Title
+$priorAtomRecord.ProductIds = $oneProduct
+$priorAtomRecord.SourceId = $atomRecord.SourceId
+$atomRecord.Answer = '价格30元，有效期30天'
+$revisedAtomRows = $buildAtomRows.Invoke($null,@($atomRecord,'revision-3','operator-edit'))
+$revisedPriceAtom = @($revisedAtomRows | Where-Object { $_.EvidenceClause -eq '价格30元' })[0]
+$rollbackAtomArgs = [object[]]@($atomRecord,$priorAtomRecord,$revisedPriceAtom.Id,'')
+Assert-Equal ($rollbackAtomBuilder.Invoke($null,$rollbackAtomArgs)) $true 'single fact rollback validates original answer'
+Assert-Equal $rollbackAtomArgs[3] '20元' 'rollback restores prior typed value'
+$priorAtomRecord.Answer = '价格20元，有效期15天'
+Assert-Equal ($rollbackAtomBuilder.Invoke($null,$rollbackAtomArgs)) $false 'rollback cannot silently change unrelated facts'
+$atomRecord.Answer = '价格20元，有效期30天'
 $wrongUnitArgs = [object[]]@($atomRecord,$priceAtom.Id,'30天','')
 Assert-Equal ($buildAtomCorrection.Invoke($null,$wrongUnitArgs)) $false 'fact revision cannot change units'
 $staleAtom = $priceAtom.Id

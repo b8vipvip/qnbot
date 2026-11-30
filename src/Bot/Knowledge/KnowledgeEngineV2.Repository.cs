@@ -282,6 +282,87 @@ namespace Bot.Knowledge
             return true;
         }
 
+        // History is reconstructed from committed (including cloud-synced)
+        // parent revision snapshots. Never publish history as current evidence.
+        internal static List<KnowledgeV2AtomicFactRow> GetAtomicFactHistory(string seller, string knowledgeId)
+        {
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var result = new List<KnowledgeV2AtomicFactRow>();
+                foreach (var revision in state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                    "where KnowledgeId = ?", knowledgeId).OfType<KnowledgeV2ManualEditRevisionRow>()
+                    .OrderByDescending(x => x.CreatedAtTicks).ThenByDescending(x => x.Id).Take(100))
+                {
+                    KnowledgeV2Record record;
+                    try { record = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson ?? ""); }
+                    catch (JsonException) { continue; }
+                    if (record == null || record.Id != knowledgeId) continue;
+                    result.AddRange(BuildAtomicFactRows(record, revision.Id, revision.MessageRecordId));
+                }
+                return result;
+            }
+        }
+
+        // A rollback is permitted only when the current parent is still the
+        // exact result of the most recent atomic correction and reversing the
+        // value reproduces the prior full answer. Other facts cannot be changed.
+        internal static bool TryBuildAtomicFactRollback(KnowledgeV2Record current, KnowledgeV2Record previous,
+            string atomId, out string priorValue)
+        {
+            priorValue = null;
+            if (current == null || previous == null || current.Id != previous.Id) return false;
+            var currentAtoms = BuildAtomicFactRows(current, null, null);
+            var atom = currentAtoms.SingleOrDefault(x => x.Id == atomId);
+            if (atom == null) return false;
+            var prior = BuildAtomicFactRows(previous, null, null)
+                .Where(x => x.FactKey == atom.FactKey && x.FactValue != atom.FactValue).ToList();
+            if (prior.Count != 1) return false;
+            string restored;
+            if (!TryBuildAtomicFactCorrection(current, atomId, prior[0].FactValue, out restored)
+                || !string.Equals(restored, previous.Answer, StringComparison.Ordinal)) return false;
+            priorValue = prior[0].FactValue;
+            return true;
+        }
+
+        internal static bool TryRollbackAtomicFact(string seller, string knowledgeId, string expectedParentVersion,
+            string atomId, string operatorEvidenceReference, out string result)
+        {
+            result = "";
+            if (string.IsNullOrWhiteSpace(operatorEvidenceReference)) return false;
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            KnowledgeV2Record current;
+            string priorValue;
+            lock (state.Sync)
+            {
+                current = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == knowledgeId));
+                if (current == null || AtomicFactVersion(current) != expectedParentVersion)
+                { result = "当前知识版本已变化。"; return false; }
+                var latest = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow), "where KnowledgeId = ?", knowledgeId)
+                    .OfType<KnowledgeV2ManualEditRevisionRow>().OrderByDescending(x => x.CreatedAtTicks)
+                    .ThenByDescending(x => x.Id).Take(2).ToList();
+                if (latest.Count == 0 || (latest.Count == 2 && latest[0].CreatedAtTicks == latest[1].CreatedAtTicks)
+                    || !(latest[0].MessageRecordId ?? "").StartsWith("atomic-fact:", StringComparison.Ordinal))
+                { result = "最近一次变更不是可独立回滚的原子事实修订。"; return false; }
+                KnowledgeV2Record applied, previous;
+                try
+                {
+                    applied = JsonConvert.DeserializeObject<KnowledgeV2Record>(latest[0].CurrentJson ?? "");
+                    previous = JsonConvert.DeserializeObject<KnowledgeV2Record>(latest[0].PreviousJson ?? "");
+                }
+                catch (JsonException) { result = "修订证据损坏。"; return false; }
+                if (applied == null || AtomicFactVersion(applied) != expectedParentVersion
+                    || !TryBuildAtomicFactRollback(current, previous, atomId, out priorValue))
+                { result = "该事实不存在独立且可验证的回滚路径。"; return false; }
+            }
+            // Do not hold the repository lock while publishing the runtime index.
+            // CAS in TryReviseAtomicFact rejects intervening edits.
+            return TryReviseAtomicFact(seller, knowledgeId, expectedParentVersion, atomId, priorValue,
+                "rollback:" + operatorEvidenceReference, out result);
+        }
+
         public static List<KnowledgeV2Record> LoadAll(string seller)
         {
             var shop = ResolveShopRequired(seller);
