@@ -114,6 +114,21 @@ def test_revision_sync_merges_only_immutable_history_and_checkpoint_atomically()
     assert '"/api/runtime/v1/bot-web/knowledge-v2-revision-sync"' in cloud
 
 
+def test_atomic_fact_projection_revalidates_nonempty_revision_provenance():
+    repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    start = repo.index("private static List<KnowledgeV2AtomicFactRow> EnsureAtomicProjection")
+    end = repo.index("\n        // Derive and compare the complete before/after atom sets", start)
+    projection = repo[start:end]
+    assert "AtomicFactVersion(snapshot) != version" in projection
+    assert ".ThenByDescending(x => x.Id, StringComparer.Ordinal)" in projection
+    assert "a.RevisionId == b.RevisionId" in projection
+    assert "a.EvidenceReference == b.EvidenceReference" in projection
+    assert "stored.All(x => !string.IsNullOrWhiteSpace(x.RevisionId)" not in projection
+    windows = read("tests/windows/test-knowledge-v2-sqlite-recovery.ps1")
+    assert "forged-source" in windows
+    assert "Forged non-empty atomic provenance is repaired" in windows
+
+
 def test_rule_version_and_snapshot_generation_are_rechecked_on_send():
     visual = read("src/Bot/ChromeNs/VisualUnderstandingRuleService.cs")
     assert "best == null || tied" in visual
