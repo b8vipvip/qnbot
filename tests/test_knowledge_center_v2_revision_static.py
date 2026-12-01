@@ -105,7 +105,7 @@ def test_revision_clusters_require_factual_compatibility_and_strict_distinct_buy
 def test_revision_candidate_recovers_from_atomic_knowledge_receipt_without_reapplying():
     repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     revision = read("src/Bot/Knowledge/KnowledgeEngineV2RevisionService.cs")
-    assert 'MessageRecordId = revisionSource, Action = previous == null ? "create" : "apply"' in repo
+    assert "MessageRecordId = revisionSource," in repo and 'Action = previous == null ? "create" : "apply"' in repo
     assert "GetCommittedRevisionCandidateReceipts" in repo
     assert 'x.Action == "apply"' in repo
     assert "RecoverCommittedCandidates(seller);" in revision
