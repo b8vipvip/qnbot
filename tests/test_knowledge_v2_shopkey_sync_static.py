@@ -17,7 +17,7 @@ def test_v2_cloud_sync_dispatches_by_exact_shopkey_not_seller_nickname():
 
     assert "shop.ShopKey" in queue
     assert "States.GetOrAdd(shop.ShopKey" in queue
-    assert "Interlocked.Exchange(ref state.Syncing,1)" in queue
+    assert "TryAcquireState(shop.ShopKey,state)" in queue
     assert "sellerNick" not in queue
     assert "ResolveBySellerNick" not in queue
 
@@ -52,10 +52,11 @@ def test_v2_cloud_sync_serializes_jobs_per_shopkey_and_does_not_drop_manual_sync
         service.index("private static async Task SyncOnce")
     ]
 
-    assert "Interlocked.Exchange(ref state.Syncing,1)" in queue
+    assert "TryAcquireState(shop.ShopKey,state)" in queue
     assert "finally" in queue
-    assert "Interlocked.Exchange(ref state.Syncing,0)" in queue
-    assert "Interlocked.CompareExchange(ref state.Syncing, 1, 0)" in manual
+    assert "ReleaseStateAfterSync(shop.ShopKey,state)" in queue
+    assert "TryAcquireState(shop.ShopKey,state)" in manual
+    assert "Volatile.Read(ref state.Syncing) == -1" in manual
     assert "本店 Knowledge V2 正在同步" in manual
     assert "await SyncOnce(shop, state)" in manual
 
