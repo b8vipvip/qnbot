@@ -167,6 +167,49 @@ def test_legacy_revision_history_does_not_gain_a_false_first_reporter(tmp_path):
     assert status["first_reported_device_count"] == 0
 
 
+
+@needs_server_deps
+def test_manual_editor_create_revision_is_accepted_and_replicated(tmp_path):
+    from fastapi import HTTPException
+
+    module, _ = load_module(tmp_path)
+    with module._cp.db() as conn:
+        conn.execute(
+            "CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT)"
+        )
+        conn.execute("INSERT INTO bot_client_shop_binding VALUES (1,'shop-a')")
+
+    row = {
+        "Id": "f" * 32,
+        "KnowledgeId": "manual-created",
+        "MessageRecordId": "knowledge-center-editor",
+        "Action": "create",
+        "PreviousJson": "",
+        "CurrentJson": json.dumps(item("manual-created", "人工新增知识", "人工标准答案")),
+        "CreatedAtTicks": 638000000000000000,
+    }
+    response = module.runtime_revision_sync(
+        module.KnowledgeV2RevisionHistoryInput(rows=[row], device_id="a" * 32),
+        None,
+        "shop-a",
+    )
+    assert response["ack_ids"] == [row["Id"]]
+    assert any(x["Id"] == row["Id"] and x["Action"] == "create" for x in response["rows"])
+
+    with module._cp.db() as conn:
+        stored = conn.execute(
+            "SELECT row_json FROM bot_knowledge_v2_revision_history WHERE client_id=1 AND shop_key='shop-a' AND revision_id=?",
+            (row["Id"],),
+        ).fetchone()
+    assert json.loads(stored["row_json"])["Action"] == "create"
+
+    invalid = dict(row, Id="e" * 32, Action="unknown")
+    with pytest.raises(HTTPException) as rejected:
+        module._revision_rows([invalid])
+    assert rejected.value.status_code == 400
+
+
+
 @needs_server_deps
 def test_web_knowledge_v2_pages_are_revision_pinned_and_search_excludes_tombstones(tmp_path):
     from fastapi import HTTPException
