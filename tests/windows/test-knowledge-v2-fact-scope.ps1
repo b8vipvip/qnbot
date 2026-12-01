@@ -29,6 +29,23 @@ Assert-Equal ($scope.Invoke($null, @('如果有会员', '会员'))) $false 'hypo
 Assert-Equal ($scope.Invoke($null, @('版本1.50', '版本1.5'))) $false 'numeric prefix'
 
 $recordType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
+$repositoryType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
+$importIdentity = $repositoryType.GetMethod('HistoryImportIdentityHash', $flags)
+$importA = [Activator]::CreateInstance($recordType)
+$importB = [Activator]::CreateInstance($recordType)
+$importA.Title = '同一问题'
+$importA.Answer = '同一答案'
+$importB.Title = '同一问题'
+$importB.Answer = '同一答案'
+$importA.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$importB.ProductIds = [System.Collections.Generic.List[string]]@('87654321')
+Assert-Equal ($importIdentity.Invoke($null,@($importA)) -ne $importIdentity.Invoke($null,@($importB))) $true 'same answer remains distinct across product scopes'
+$importA.Conditions = [System.Collections.Generic.List[string]]@('首单','会员')
+$importB.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$importB.Conditions = [System.Collections.Generic.List[string]]@('会员','首单')
+Assert-Equal ($importIdentity.Invoke($null,@($importA))) ($importIdentity.Invoke($null,@($importB))) 'same scope identity is stable across list ordering'
+$importB.Conditions = [System.Collections.Generic.List[string]]@('续费')
+Assert-Equal ($importIdentity.Invoke($null,@($importA)) -ne $importIdentity.Invoke($null,@($importB))) $true 'same answer remains distinct across condition scopes'
 $queryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Query', $true)
 $learningType = $assembly.GetType('Bot.ChromeNs.ConversationSessionLearningService', $true)
 $questionSemanticsEquivalent = $learningType.GetMethod('AreQuestionSemanticsEquivalent', $flags)
