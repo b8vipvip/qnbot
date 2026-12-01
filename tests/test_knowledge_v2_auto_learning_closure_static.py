@@ -137,4 +137,5 @@ def test_governance_mark_disable_and_rollback_use_revisioned_compare_and_swap():
     assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(record)" in disable
     assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(record)" in rollback
     assert "record.ShortAnswer = record.Answer" in rollback
+    assert "NormalizeComparable(record.ShortAnswer)" in rollback
     assert '"governance-rollback:" + candidate.Id' in rollback
