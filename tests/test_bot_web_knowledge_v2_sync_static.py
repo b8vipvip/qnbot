@@ -996,8 +996,13 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert 'record_id = item.get("Id")' in state_all
     assert "record_id in records" in state_all
     assert "return records" in state_all
-    assert "_store_paged_delta(conn,client_id,revision,digest,current,merged,target_digest)" in runtime
-    commit = runtime[runtime.index("current=_paged_state_all"):runtime.index("_store_paged_delta(conn,client_id,revision,digest,current,merged,target_digest)")]
+    assert "_store_paged_delta_rows(conn,client_id,revision,digest,changed_rows if not delta_overflow else None,target_digest)" in runtime
+    assert "def _store_paged_delta_rows(" in server
+    commit = runtime[runtime.index("current=_paged_state_all"):runtime.index("_store_paged_delta_rows(conn,client_id,revision,digest,changed_rows if not delta_overflow else None,target_digest)")]
+    assert "merged=current" in commit
+    assert "merged=dict(current)" not in commit
+    assert "changed_rows.append(row)" in commit
+    assert "delta_overflow=True" in commit
     assert "encoder=json.JSONEncoder(ensure_ascii=False,separators=(\",\",\":\"),sort_keys=True)" in commit
     assert "stream=io.StringIO()" in commit
     assert "for index,row in enumerate(merged.values())" in commit
