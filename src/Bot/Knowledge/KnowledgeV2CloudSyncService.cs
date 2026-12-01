@@ -1210,6 +1210,7 @@ namespace Bot.Knowledge
                 var rightBranchSources = r.SelectMany(x => x.SourceRevisionIds != null && x.SourceRevisionIds.Count > 0
                     ? x.SourceRevisionIds : new List<string> { x.RevisionId }).ToList();
                 var sourceIds = leftBranchSources.Concat(rightBranchSources)
+                    .Where(x => Regex.IsMatch(x ?? "", @"^[0-9a-f]{32}$"))
                     .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
                 if (sourceIds.Count < 2 || sourceIds.Count > 64) return null;
                 // The last step may itself be a merge whose source set overlaps both sides.
