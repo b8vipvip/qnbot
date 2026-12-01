@@ -22,7 +22,8 @@ def test_human_edit_is_authoritative_provenance_not_ai_classification():
     assert "KnowledgeLearningService.LearnAsync(e.Question, wnd.EditedAnswer" not in ui
     assert "KnowledgeV2AuthorityPolicy.IsProductionApproved" in service
     assert 'SourceType = "manual_reviewed_direct"' in repository
-    assert "SaveRecordsInTransaction(new List<object> { ToRow(record), revision });" in repository
+    assert "AppendAtomicProjectionWrites(writes, record, revision)" in repository
+    assert "state.Db.SaveRecordsInTransaction(writes)" in repository
 
 def test_runtime_and_test_console_share_v2_authority_policy():
     service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
