@@ -118,9 +118,13 @@ def init_db():
                 records_json TEXT NOT NULL DEFAULT '[]',
                 updated_at TEXT NOT NULL DEFAULT '',
                 updated_by TEXT NOT NULL DEFAULT '',
+                digest TEXT NOT NULL DEFAULT '',
                 FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE
             )
         """)
+        state_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_knowledge_v2_state)")}
+        if "digest" not in state_columns:
+            conn.execute("ALTER TABLE bot_knowledge_v2_state ADD COLUMN digest TEXT NOT NULL DEFAULT ''")
 
         conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_delta (
             client_id INTEGER PRIMARY KEY, base_revision INTEGER NOT NULL,
@@ -580,7 +584,7 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
         # race with a web edit to N+1, then overwrite that newer state using its stale N.
         conn.execute("BEGIN IMMEDIATE")
         row=conn.execute(
-            "SELECT revision,records_json,updated_at,updated_by FROM bot_knowledge_v2_state WHERE client_id=?",
+            "SELECT revision,records_json,updated_at,updated_by,digest FROM bot_knowledge_v2_state WHERE client_id=?",
             (client_id,)
         ).fetchone()
         if not row:
@@ -621,17 +625,19 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
         if encoded==current_encoded:
             return current
         revision=current["revision"]+1
+        current_digest = (row["digest"] if row and row["digest"] else
+            hashlib.sha256((row["records_json"] if row else "[]").encode("utf-8")).hexdigest())
+        target_digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
         if updated_by=="web":
             conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_backups(client_id,revision,records_json,created_at,reason)
                 VALUES(?,?,?,?,?)""",(client_id,current["revision"],current_encoded,now,"before_web_write"))
             conn.execute("""DELETE FROM bot_knowledge_v2_backups WHERE client_id=? AND id NOT IN
                 (SELECT id FROM bot_knowledge_v2_backups WHERE client_id=? ORDER BY id DESC LIMIT 30)""",(client_id,client_id))
-        conn.execute("""INSERT INTO bot_knowledge_v2_state(client_id,revision,records_json,updated_at,updated_by)
-          VALUES(?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET revision=excluded.revision,records_json=excluded.records_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by""",
-          (client_id,revision,encoded,now,updated_by))
-        _store_paged_delta(conn,client_id,current["revision"],
-            hashlib.sha256((row["records_json"] if row else "[]").encode("utf-8")).hexdigest(),
-            current["records"],records,hashlib.sha256(encoded.encode("utf-8")).hexdigest())
+        conn.execute("""INSERT INTO bot_knowledge_v2_state(client_id,revision,records_json,updated_at,updated_by,digest)
+          VALUES(?,?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET revision=excluded.revision,records_json=excluded.records_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by,digest=excluded.digest""",
+          (client_id,revision,encoded,now,updated_by,target_digest))
+        _store_paged_delta(conn,client_id,current["revision"],current_digest,
+            current["records"],records,target_digest)
         return {"revision":revision,"records":records,"updated_at":now,"updated_by":updated_by}
 
 @router.get("/api/bot-web/knowledge-v2")
@@ -826,19 +832,47 @@ def _store_paged_delta(conn,client_id,base_revision,base_digest,before,after,tar
     conn.execute("INSERT INTO bot_knowledge_v2_delta VALUES(?,?,?,?,?,?)",
                  (client_id,base_revision,base_digest,base_revision+1,target_digest,encoded))
 
+_SNAPSHOT_HASH_CHUNK_CHARS = 262144
+
+
 def _paged_snapshot(conn, client_id):
-    # Keep the persisted JSON blob and decode only the requested page. Loading
-    # json.loads(records_json) here made every 128-row page materialize the full
-    # corpus again, multiplying peak memory and CPU by the number of pages.
-    row=conn.execute("SELECT revision,records_json FROM bot_knowledge_v2_state WHERE client_id=?",
-                     (client_id,)).fetchone()
-    encoded=row["records_json"] if row else "[]"
-    shape=conn.execute("SELECT json_type(?) AS kind,json_array_length(?) AS count",
-                       (encoded,encoded)).fetchone()
-    if not shape or shape["kind"]!="array" or shape["count"] is None:
-        raise HTTPException(status_code=500,detail="Knowledge V2 云端快照格式无效")
-    return (int(row["revision"]) if row else 0,
-            hashlib.sha256(encoded.encode("utf-8")).hexdigest(),int(shape["count"]),encoded)
+    # Read only scalar metadata from SQLite. Existing snapshots without a
+    # persisted digest are hashed in bounded character chunks and backfilled once.
+    row = conn.execute(
+        """SELECT revision,digest,length(records_json) AS char_count,
+                  json_type(records_json) AS kind,json_array_length(records_json) AS record_count
+           FROM bot_knowledge_v2_state WHERE client_id=?""",
+        (client_id,)
+    ).fetchone()
+    if not row:
+        return 0, hashlib.sha256(b"[]").hexdigest(), 0
+    if row["kind"] != "array" or row["record_count"] is None:
+        raise HTTPException(status_code=500, detail="Knowledge V2 云端快照格式无效")
+    digest = row["digest"] or ""
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        hasher = hashlib.sha256()
+        offset = 1
+        while offset <= int(row["char_count"] or 0):
+            chunk_row = conn.execute(
+                "SELECT substr(records_json,?,?) AS chunk FROM bot_knowledge_v2_state WHERE client_id=?",
+                (offset, _SNAPSHOT_HASH_CHUNK_CHARS, client_id)
+            ).fetchone()
+            chunk = chunk_row["chunk"] if chunk_row else ""
+            if not chunk:
+                raise HTTPException(status_code=500, detail="Knowledge V2 快照摘要读取提前结束")
+            hasher.update(chunk.encode("utf-8"))
+            offset += len(chunk)
+        digest = hasher.hexdigest()
+        try:
+            conn.execute(
+                "UPDATE bot_knowledge_v2_state SET digest=? WHERE client_id=? AND (digest='' OR digest IS NULL)",
+                (digest, client_id)
+            )
+        except sqlite3.OperationalError:
+            # A concurrent writer may have advanced the SQLite snapshot. The
+            # current read remains valid; the next request can backfill safely.
+            pass
+    return int(row["revision"] or 0), digest, int(row["record_count"])
 
 def _paged_json_array_query(query, value_expr="value"):
     query = str(query or "").strip().lower()
@@ -861,44 +895,6 @@ def _paged_json_array_query(query, value_expr="value"):
                 WHERE instr(lower(CAST(entity.value AS TEXT)),?) > 0)
     )"""
     return clause, (query, query, query, query, query, query)
-
-
-def _paged_json_array_length(conn, encoded):
-    # Used by the runtime delta manifest, whose delta payload is already a
-    # bounded serialized delta rather than the Web management snapshot.
-    shape = conn.execute(
-        "SELECT json_type(?) AS kind,json_array_length(?) AS count",
-        (encoded, encoded)
-    ).fetchone()
-    if not shape or shape["kind"] != "array" or shape["count"] is None:
-        raise HTTPException(status_code=500, detail="Knowledge V2 增量数据格式无效")
-    return int(shape["count"])
-
-
-def _paged_json_array_page(conn, encoded, offset, limit=_PAGE_RECORDS):
-    # Runtime delta pages are decoded from their pinned serialized delta.
-    limit = max(1, min(_MAX_PAGED_RECORDS, int(limit)))
-    rows = conn.execute(
-        "SELECT type,value FROM json_each(?) ORDER BY CAST(key AS INTEGER) LIMIT ? OFFSET ?",
-        (encoded, limit, offset)
-    )
-    page = []
-    size = 0
-    for row in rows:
-        if row["type"] != "object":
-            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录格式无效")
-        try:
-            item = json.loads(row["value"])
-        except (ValueError, TypeError):
-            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录JSON无效")
-        if not isinstance(item, dict):
-            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录格式无效")
-        weight = len(row["value"].encode("utf-8"))
-        if page and size + weight > _PAGE_BYTES:
-            break
-        page.append(item)
-        size += weight
-    return page
 
 
 def _paged_state_count(conn, client_id, query=""):
@@ -985,7 +981,7 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
     with _cp.db() as conn:
         conn.execute("BEGIN" if operation in {"manifest","page","delta_manifest","delta_page"} else "BEGIN IMMEDIATE")
         shop=_feedback_binding(conn,client_id,x_shop_key.strip())
-        revision,digest,record_count,records_json=_paged_snapshot(conn,client_id)
+        revision,digest,record_count=_paged_snapshot(conn,client_id)
         manifest=_paged_manifest(revision,digest,record_count)
         if operation=="manifest":
             return manifest
@@ -996,25 +992,25 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             return dict(manifest,aborted=True,upload_id=payload.upload_id)
         if revision!=payload.revision or digest!=payload.digest:
             raise HTTPException(status_code=409,detail={"code":"revision_conflict","current_revision":revision})
-        page_json=records_json
-        page_count=record_count
+        delta_count = None
         if operation in {"delta_manifest","delta_page"}:
-            delta=conn.execute("""SELECT records_json FROM bot_knowledge_v2_delta
-                WHERE client_id=? AND base_revision=? AND base_digest=?
-                AND target_revision=? AND target_digest=?""",
-                (client_id,payload.base_revision,payload.base_digest,revision,digest)).fetchone()
-            if not delta:
+            delta_count = _paged_delta_count(
+                conn, client_id, payload.base_revision, payload.base_digest, revision, digest
+            )
+            if delta_count is None:
                 return dict(manifest,available=False)
-            page_json=delta["records_json"]
-            page_count=_paged_json_array_length(conn,page_json)
-            manifest=dict(manifest,available=True,delta_count=page_count,
+            manifest=dict(manifest,available=True,delta_count=delta_count,
                           base_revision=payload.base_revision,base_digest=payload.base_digest)
             if operation=="delta_manifest":
                 return manifest
         if operation in {"page","delta_page"}:
+            page_count = record_count if operation == "page" else delta_count
             if not 0<=payload.offset<=page_count:
                 raise HTTPException(status_code=400,detail="分页位置无效")
-            page=_paged_json_array_page(conn,page_json,payload.offset)
+            page = (_paged_state_page(conn, client_id, payload.offset, _PAGE_RECORDS)
+                    if operation == "page" else
+                    _paged_delta_page(conn, client_id, payload.base_revision, payload.base_digest,
+                                      revision, digest, payload.offset))
             if payload.offset<page_count and not page:
                 raise HTTPException(status_code=500,detail="Knowledge V2 分页快照提前结束")
             return dict(manifest,offset=payload.offset,next_offset=payload.offset+len(page),records=page)
