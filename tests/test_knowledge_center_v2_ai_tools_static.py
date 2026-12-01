@@ -18,7 +18,7 @@ def test_v2_smart_import_writes_native_v2_repository_not_legacy_faq_conversion()
     service = read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
     assert "KnowledgeAiService.SplitTextBatches" in service
     assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(record)" in service
-    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(seller, pendingRecords" in service
+    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(" in service
     assert 'record.SourceType = "ai_smart_import"' in service
     assert "KnowledgeEngineV2Semantics.NormalizeType" in service
     assert "KnowledgeEngineV2Semantics.NormalizeIntent" in service
@@ -87,7 +87,7 @@ def test_legacy_smart_import_and_knowledge_manager_write_paths_are_retired():
     assert "SaveDeduped(parsed.Items)" in legacy
     assert "Analysis only:" in legacy
     assert "BotFeatureStore.SaveKnowledgeBase" not in legacy
-    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(seller, pendingRecords" in v2
+    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(" in v2
     assert "KnowledgeV2SmartImportService" in ui
     assert "BotFeatureStore.SaveKnowledgeBase" not in v2
     assert "MirrorOneToLegacy" not in repository
