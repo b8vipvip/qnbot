@@ -35,3 +35,22 @@ def test_v2_records_show_native_reliability_statistics():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     for name in ("UseCount", "AcceptedCount", "CorrectionCount", "WithdrawCount"):
         assert '"' + name + '"' in page
+
+
+
+def test_explicit_operator_promotion_supplies_missing_ai_draft_authority():
+    bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2LearningBridge.cs")
+    promote = bridge[
+        bridge.index("public static void Promote("):
+        bridge.index("private static void ApplyAutoPublished")
+    ]
+    assert "record.Authority = Math.Max(record.Authority, 0.90)" in promote
+    service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    promote_candidate = service[
+        service.index("internal static bool TryPromoteCandidate"):
+        service.index("\n    }\n}")
+    ]
+    assert 'record.SourceType = "manual_confirmed"' in promote_candidate
+    assert "record.Enabled = true" in promote_candidate
+    assert "KnowledgeV2AuthorityPolicy.Promote(record)" in promote_candidate
+    assert "TrySaveEditorRecord(seller, record, expectedFingerprint)" in promote_candidate
