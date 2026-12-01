@@ -97,7 +97,7 @@ namespace Bot.Knowledge
                     Log.Info("KnowledgeV2 AI一句话新增写库成功: seller=" + Safe(seller, 80)
                         + ", recordId=" + Safe(record == null ? string.Empty : record.Id, 64));
                     input.Clear(); page.RefreshView();
-                    MessageBox.Show(Window.GetWindow(page), "已由 AI 自动生成全部结构化字段并加入 Knowledge Center V2。\n\n标题：" + record.Title + "\n类型：" + record.Type + "\n标准答案：" + record.Answer, "新增完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                    MessageBox.Show(Window.GetWindow(page), "已由 AI 生成结构化知识并加入 Knowledge V2 候选区。人工确认提升后才会进入正式召回。\n\n标题：" + record.Title + "\n类型：" + record.Type + "\n标准答案：" + record.Answer, "候选已新增", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 catch (Exception ex)
                 {
