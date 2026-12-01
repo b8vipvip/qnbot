@@ -2377,6 +2377,7 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             KnowledgeV2Record corrected = null;
             KnowledgeV2Record before = null;
+            KnowledgeV2Record preserved = null;
             lock (state.Sync)
             {
                 var id = knowledgeId;
@@ -2448,11 +2449,30 @@ namespace Bot.Knowledge
                     CurrentJson = JsonConvert.SerializeObject(corrected),
                     CreatedAtTicks = DateTime.Now.Ticks
                 };
-                var writes = new List<object> { ToRow(corrected), revision };
+                var writes = new List<object>();
+                if (preserved != null)
+                {
+                    var preservedRevision = new KnowledgeV2ManualEditRevisionRow
+                    {
+                        Id = Guid.NewGuid().ToString("N"),
+                        KnowledgeId = preserved.Id,
+                        MessageRecordId = "commerce-scenario-preserve:" + AtomicHash(sourceId + "|" + normalizedCommerceScope),
+                        Action = "apply",
+                        PreviousJson = string.Empty,
+                        CurrentJson = JsonConvert.SerializeObject(preserved),
+                        CreatedAtTicks = DateTime.Now.Ticks
+                    };
+                    writes.Add(ToRow(preserved));
+                    writes.Add(preservedRevision);
+                    AppendAtomicProjectionWrites(writes, preserved, preservedRevision);
+                }
+                writes.Add(ToRow(corrected));
+                writes.Add(revision);
                 AppendAtomicProjectionWrites(writes, corrected, revision);
                 MarkCorpusMutation(state, corrected.Id);
                 state.Db.SaveRecordsInTransaction(writes);
             }
+            if (preserved != null) KnowledgeEngineV2Service.ApplyRecordUpdate(seller, preserved);
             KnowledgeEngineV2Service.ApplyRecordUpdate(seller, corrected);
             string auditError;
             KnowledgeEngineV2GovernanceAuditService.TryAppendAction(
@@ -2481,11 +2501,28 @@ namespace Bot.Knowledge
             IEnumerable<string> evidenceMessageIds,
             double confidence,
             string expectedCorpusFingerprint,
+            string commerceScopeToken,
+            string commerceOrderEvidenceRef,
+            string commerceItemId,
+            string imageKnowledgeId,
+            string imageMessageRef,
+            string imageSha256,
             out string updatedCorpusFingerprint,
             out string result)
         {
             result = string.Empty;
             updatedCorpusFingerprint = expectedCorpusFingerprint ?? string.Empty;
+            string normalizedCommerceScope, normalizedCommerceOrderRef, normalizedCommerceItemId;
+            string normalizedImageKnowledgeId, normalizedImageMessageRef, normalizedImageSha;
+            string evidenceError;
+            if (!TryNormalizeVerifiedEvidence(commerceScopeToken, commerceOrderEvidenceRef, commerceItemId,
+                imageKnowledgeId, imageMessageRef, imageSha256,
+                out normalizedCommerceScope, out normalizedCommerceOrderRef, out normalizedCommerceItemId,
+                out normalizedImageKnowledgeId, out normalizedImageMessageRef, out normalizedImageSha, out evidenceError))
+            {
+                result = evidenceError;
+                return false;
+            }
             knowledgeId = (knowledgeId ?? string.Empty).Trim();
             expectedQuestion = (expectedQuestion ?? string.Empty).Trim();
             observedAnswer = (observedAnswer ?? string.Empty).Trim();
@@ -2569,14 +2606,86 @@ namespace Bot.Knowledge
                     result = "知识原答案已变化，自动修订候选已失效，未覆盖新内容。";
                     return false;
                 }
-                if (string.Equals(before.Answer.Trim(), correctedAnswer, StringComparison.Ordinal))
+                var beforeProductIds = KnowledgeEngineV2Semantics.NormalizeProductIds(before.ProductIds);
+                if (normalizedCommerceItemId.Length > 0 && beforeProductIds.Count > 0
+                    && !beforeProductIds.Contains(normalizedCommerceItemId, StringComparer.OrdinalIgnoreCase))
                 {
-                    result = "人工纠正后的答案与现有知识一致，无需更新。";
+                    result = "当前知识商品范围与结构化订单商品不一致，拒绝自动修订。";
+                    return false;
+                }
+                var beforeScopeApplied = normalizedCommerceScope.Length == 0
+                    || (before.Conditions ?? new List<string>()).Contains(normalizedCommerceScope, StringComparer.Ordinal)
+                        && (before.RequiredContext ?? new List<string>()).Contains(normalizedCommerceScope, StringComparer.Ordinal);
+                var beforeImageIds = NormalizeList(before.EvidenceImageKnowledgeIds, 32);
+                var scopeChanges = normalizedCommerceScope.Length > 0 && !beforeScopeApplied;
+                if (normalizedImageKnowledgeId.Length > 0 && beforeImageIds.Count > 0
+                    && !beforeImageIds.Contains(normalizedImageKnowledgeId, StringComparer.Ordinal)
+                    && !scopeChanges)
+                {
+                    result = "当前知识已绑定其他图片知识，自动修订不能混合不同图片证据。";
+                    return false;
+                }
+                var sameAnswer = string.Equals(before.Answer.Trim(), correctedAnswer, StringComparison.Ordinal);
+                var imageAlreadyLinked = normalizedImageKnowledgeId.Length == 0
+                    || beforeImageIds.Contains(normalizedImageKnowledgeId, StringComparer.Ordinal);
+                var itemAlreadyLinked = normalizedCommerceItemId.Length == 0
+                    || beforeProductIds.Contains(normalizedCommerceItemId, StringComparer.OrdinalIgnoreCase);
+                var orderAlreadyLinked = normalizedCommerceOrderRef.Length == 0
+                    || NormalizeList(before.EvidenceOrderRefs, 32).Contains(normalizedCommerceOrderRef, StringComparer.Ordinal);
+                if (sameAnswer && beforeScopeApplied && imageAlreadyLinked && itemAlreadyLinked && orderAlreadyLinked)
+                {
+                    result = "人工纠正后的答案及证据范围与现有知识一致，无需更新。";
                     return true;
                 }
 
                 corrected = JsonConvert.DeserializeObject<KnowledgeV2Record>(
                     JsonConvert.SerializeObject(before));
+                if (normalizedCommerceItemId.Length > 0 && beforeProductIds.Count == 0)
+                    corrected.ProductIds = new List<string> { normalizedCommerceItemId };
+                if (normalizedCommerceScope.Length > 0)
+                {
+                    if (scopeChanges)
+                    {
+                        preserved = JsonConvert.DeserializeObject<KnowledgeV2Record>(
+                            JsonConvert.SerializeObject(before));
+                        preserved.Id = Guid.NewGuid().ToString("N");
+                        preserved.SourceType = "commerce_scenario_preserved";
+                        preserved.SourceId = "commerce-preserved:" + AtomicHash(sourceId + "|" + normalizedCommerceScope);
+                        preserved.Exclusions = NormalizeList(
+                            (preserved.Exclusions ?? new List<string>()).Concat(new[] { normalizedCommerceScope }), 40);
+                        preserved.CreatedAt = DateTime.Now;
+                        preserved.UpdatedAt = DateTime.Now;
+                        preserved.LastVerifiedAt = DateTime.Now;
+                        preserved.UseCount = 0;
+                        preserved.AcceptedCount = 0;
+                        preserved.CorrectionCount = 0;
+                        preserved.WithdrawCount = 0;
+                        preserved.Authority = Math.Min(0.86, Math.Max(0.70, before.Authority));
+                        preserved.Confidence = Math.Min(0.86, Math.Max(0.70, before.Confidence));
+                    }
+                    corrected.Conditions = NormalizeList(
+                        new[] { normalizedCommerceScope }.Concat((corrected.Conditions ?? new List<string>())
+                            .Where(x => !KnowledgeEngineV2Semantics.IsCommerceScope(x))), 40);
+                    corrected.RequiredContext = NormalizeList(
+                        new[] { normalizedCommerceScope }.Concat((corrected.RequiredContext ?? new List<string>())
+                            .Where(x => !KnowledgeEngineV2Semantics.IsCommerceScope(x))), 40);
+                    corrected.Exclusions = (corrected.Exclusions ?? new List<string>())
+                        .Where(x => !string.Equals(x, normalizedCommerceScope, StringComparison.OrdinalIgnoreCase)).ToList();
+                }
+                if (normalizedImageKnowledgeId.Length > 0)
+                {
+                    corrected.EvidenceImageKnowledgeIds = scopeChanges
+                        ? new List<string> { normalizedImageKnowledgeId }
+                        : NormalizeList((corrected.EvidenceImageKnowledgeIds ?? new List<string>())
+                            .Concat(new[] { normalizedImageKnowledgeId }), 32);
+                    corrected.EvidenceImageMessageRefs = scopeChanges
+                        ? new List<string> { normalizedImageMessageRef }
+                        : NormalizeList((corrected.EvidenceImageMessageRefs ?? new List<string>())
+                            .Concat(new[] { normalizedImageMessageRef }), 32);
+                }
+                if (normalizedCommerceOrderRef.Length > 0)
+                    corrected.EvidenceOrderRefs = NormalizeList((corrected.EvidenceOrderRefs ?? new List<string>())
+                        .Concat(new[] { normalizedCommerceOrderRef }), 32);
                 corrected.Answer = correctedAnswer;
                 if (string.IsNullOrWhiteSpace(corrected.ShortAnswer)
                     || string.Equals(corrected.ShortAnswer.Trim(), before.Answer.Trim(), StringComparison.Ordinal))
@@ -2595,7 +2704,9 @@ namespace Bot.Knowledge
                 {
                     Id = Guid.NewGuid().ToString("N"),
                     KnowledgeId = knowledgeId,
-                    MessageRecordId = "session-human-evidence:" + string.Join(",", evidenceIds),
+                    MessageRecordId = "session-human-evidence:" + string.Join(",", evidenceIds)
+                        + BuildVerifiedEvidenceProvenance(normalizedCommerceScope, normalizedCommerceOrderRef,
+                            normalizedCommerceItemId, normalizedImageKnowledgeId, normalizedImageMessageRef, normalizedImageSha),
                     Action = "apply",
                     PreviousJson = JsonConvert.SerializeObject(before),
                     CurrentJson = JsonConvert.SerializeObject(corrected),
