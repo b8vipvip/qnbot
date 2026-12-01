@@ -57,10 +57,14 @@ def test_v2_editor_rejects_stale_writes_and_does_not_mutate_selected_record():
     assert "JsonConvert.DeserializeObject<KnowledgeV2Record>" in editor
     assert 'TrySaveEditorRecord(_seller, record, expectedFingerprint, "knowledge-center-editor")' in editor
     method = repository[repository.index("internal static bool TrySaveEditorRecord"):repository.index("internal static string EditorRecordFingerprint")]
-    assert method.index("lock (state.Sync)") < method.index("ReadOneRecord<KnowledgeV2RecordRow>") < method.index("state.Db.SaveOneRecord")
-    assert "EditorRecordFingerprint(FromRow(row))" in method
-    assert 'string.Equals(row.Status, "deleted"' in method
-    assert "if (!string.IsNullOrEmpty(expectedFingerprint)) return false;" in method
+    assert method.index("lock (state.Sync)") < method.index("ReadOneRecord<KnowledgeV2RecordRow>") < method.index("state.Db.SaveRecordsInTransaction(writes)")
+    assert "EditorRecordFingerprint(previous)" in method
+    assert 'string.Equals(previous.Status, "deleted"' in method
+    assert "if (!string.IsNullOrEmpty(expectedFingerprint) || !string.IsNullOrEmpty(operationReceipt))" in method
+    assert 'Action = previous == null ? "create" : "apply"' in method
+    assert "BuildAtomicFactRows(record, editRevision.Id, editRevision.MessageRecordId)" in method
+    assert "state.Db.SaveOneRecord" not in method
+    assert "string.IsNullOrWhiteSpace(revisionSource)" in method
     assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record)" in method
 
 
