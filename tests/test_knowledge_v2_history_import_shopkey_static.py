@@ -104,12 +104,18 @@ def test_history_import_atomic_insert_respects_existing_rows_and_deleted_knowled
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     importer = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
     method = repository.split("internal static bool TryAddHistoryImportRecord(", 1)[1].split("// A knowledge editor", 1)[0]
-    assert method.index("lock (state.Sync)") < method.index("HasExplicitlyRemovedKnowledge(state, record)") < method.index("state.Db.SaveOneRecord")
+    assert method.index("lock (state.Sync)") < method.index("HasExplicitlyRemovedKnowledge(state, record)") < method.index("state.Db.SaveRecordsInTransaction")
     assert "existing.SourceId, record.SourceId" in method
     assert "existing.Aliases" in method
     assert "BlocksVerifiedAutoAddRecreation(existing)" in method
     assert "HasOverlappingKnowledgeScope(existing, record)" in method
     assert "HistoryImportIdentityHash(existing), hash, StringComparison.Ordinal" in method
+    assert 'MessageRecordId = "history-import:" + hash + ";source:" + sourceReference' in method
+    assert 'Action = "apply"' in method
+    assert "CurrentJson = JsonConvert.SerializeObject(record)" in method
+    assert "AppendAtomicProjectionWrites(writes, record, revision)" in method
+    assert "state.Db.SaveRecordsInTransaction(writes)" in method
+    assert "state.Db.SaveOneRecord(ToRow(record))" not in method
     helper = repository[repository.index("private static bool HasExplicitlyRemovedKnowledge("):
                         repository.index("internal static bool IsSafeHistoryImportForAutoPublish")]
     assert "HasExplicitlyRemovedKnowledgeCore(state, candidate.SourceId, variants, candidate)" in helper
