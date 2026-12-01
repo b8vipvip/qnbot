@@ -895,7 +895,7 @@ def test_paged_v2_upload_atomic_cas_tombstones_over_50000_and_survives_restart(t
         return module.runtime_paged_sync(model(operation=operation,**kwargs),None,"shop-a")
     first=send("manifest")
     base=dict(revision=first["revision"],digest=first["digest"],upload_id="a"*32)
-    rows=[dict(_v2_cas_record("answer"),Id=f"r-{i}") for i in range(50001)]
+    rows=[dict(_v2_cas_record("answer"),Id=f"r-{i}",Title=f"knowledge {i}"+(" needle" if i==49999 else "")) for i in range(50001)]
     pages=[rows[i:i+128] for i in range(0,len(rows),128)]
     send("begin",**base,batch_count=len(pages),delta_count=len(rows),record_count=len(rows))
     send("append",**base,batch_index=0,records=pages[0])
@@ -922,6 +922,10 @@ def test_paged_v2_upload_atomic_cas_tombstones_over_50000_and_survives_restart(t
     assert web_first["next_offset"]>0 and web_first["has_more"]
     web_last=module.web_get_page(offset=50000,limit=500,expected_revision=result["revision"],client={"id":1})
     assert len(web_last["records"])==1 and not web_last["has_more"]
+    web_search=module.web_get_page(offset=0,limit=500,q="NEEDLE",expected_revision=result["revision"],client={"id":1})
+    assert web_search["total_count"]==1 and web_search["records"][0]["Id"]=="r-49999"
+    with pytest.raises(HTTPException):
+        module.web_get_page(offset=0,limit=500,q="x"*201,client={"id":1})
     with pytest.raises(HTTPException):
         module.web_get_page(offset=0,limit=500,expected_revision=0,client={"id":1})
     actual=[]
@@ -963,6 +967,8 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert "json.loads(encoded)" not in snapshot
     assert "json_each(?)" in page
     assert "json.loads(row[\"value\"])" in page
+    assert "def _paged_json_array_query(query)" in server
+    assert "_paged_json_array_count(conn, encoded, q)" in server
     assert "_MAX_PAGED_RECORDS = 100000" in server
     client=read(WINDOWS)
     assert "count > 100000" in client
