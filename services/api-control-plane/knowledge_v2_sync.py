@@ -585,7 +585,7 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
         # race with a web edit to N+1, then overwrite that newer state using its stale N.
         conn.execute("BEGIN IMMEDIATE")
         row=conn.execute(
-            "SELECT revision,records_json,updated_at,updated_by,digest FROM bot_knowledge_v2_state WHERE client_id=?",
+            "SELECT revision,records_json,updated_at,updated_by FROM bot_knowledge_v2_state WHERE client_id=?",
             (client_id,)
         ).fetchone()
         if not row:
@@ -626,8 +626,9 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
         if encoded==current_encoded:
             return current
         revision=current["revision"]+1
-        current_digest = (row["digest"] if row and row["digest"] else
-            hashlib.sha256((row["records_json"] if row else "[]").encode("utf-8")).hexdigest())
+        current_digest = hashlib.sha256(
+            (row["records_json"] if row else "[]").encode("utf-8")
+        ).hexdigest()
         target_digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
         if updated_by=="web":
             conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_backups(client_id,revision,records_json,created_at,reason)
