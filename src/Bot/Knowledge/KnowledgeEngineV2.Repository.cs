@@ -652,9 +652,11 @@ namespace Bot.Knowledge
         internal static bool TryAddHistoryImportRecord(string seller, KnowledgeV2Record record)
         {
             List<KnowledgeV2Record> added;
-            return TryAddHistoryImportRecords(seller,
+            var count = TryAddHistoryImportRecords(seller,
                 record == null ? Enumerable.Empty<KnowledgeV2Record>() : new[] { record },
-                out added, true) > 0;
+                out added, false);
+            if (count > 0) KnowledgeEngineV2Service.ApplyRecordUpdate(seller, added[0]);
+            return count > 0;
         }
 
         internal static int TryAddHistoryImportRecords(
