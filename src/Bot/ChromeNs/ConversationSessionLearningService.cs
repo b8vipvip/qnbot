@@ -1508,11 +1508,12 @@ namespace Bot.ChromeNs
                 }
             }
 
-            if (buyerQuestion == null || !buyerQuestion.HasImage) return true;
+            if (buyerQuestion == null) return true;
             var observation = RecentVisualContextService.GetMatchedImageObservationForMessageKeys(
                 session.ShopKey, session.Seller, session.Buyer, GetTurnMessageIds(buyerQuestion));
             if (observation == null)
             {
+                if (!buyerQuestion.HasImage) return true;
                 rejection = "buyer_question_image_has_no_current_curated_image_knowledge_match";
                 return false;
             }
