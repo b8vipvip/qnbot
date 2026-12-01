@@ -3446,10 +3446,10 @@ namespace Bot.Knowledge
             // replacement must not create production atom rows without a durable
             // parent revision; if a newer delete/disable exists, reject resurrection.
             var current = records.Where(KnowledgeV2AuthorityPolicy.IsProductionApproved).ToList();
+            var suppressedRecords = LoadSuppressedKnowledgeRecords(state);
             for (var offset = 0; offset < current.Count; offset += 128)
             {
                 var page = current.Skip(offset).Take(128).ToList();
-                var suppressedRecords = LoadSuppressedKnowledgeRecords(state);
                 foreach (var record in page)
                     if (HasOverlappingSuppressedKnowledge(suppressedRecords, record))
                         throw new InvalidOperationException("全量知识同步试图重新引入已删除/停用的知识，拒绝覆盖：" + record.Id);
