@@ -116,6 +116,10 @@ def test_history_import_atomic_insert_respects_existing_rows_and_deleted_knowled
     assert "HasOverlappingKnowledgeScope(deleted, candidateScope)" in helper
     assert "ProductScopesOverlap(left, right)" in helper
     assert "AreConditionScopesProvablyDisjoint(left, right)" in helper
+    assert 'string.Equals(action, "disable"' in helper
+    assert '"governance-disable"' in helper
+    assert '"knowledge-center-editor"' in helper
+    assert "var snapshotJson = isDelete ? revision.PreviousJson : revision.CurrentJson" in helper
     assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record)" in method
     assert "if (!KnowledgeEngineV2Repository.TryAddHistoryImportRecord" in importer
     assert "KnowledgeEngineV2Repository.IsSafeHistoryImportForAutoPublish(title, answer)" in importer
@@ -162,3 +166,17 @@ def test_history_import_blocks_disabled_or_conflicting_same_scope_but_allows_dis
     assert "ProductScopesOverlap(left, right)" in repository
     assert "AreConditionScopesProvablyDisjoint(left, right)" in repository
     assert "if (sameQuestion && BlocksVerifiedAutoAddRecreation(existing)" in add
+
+
+def test_manual_disable_is_a_durable_no_resurrection_decision_for_auto_import():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    guard = repository[
+        repository.index("private static bool HasExplicitlyRemovedKnowledgeCore"):
+        repository.index("private static bool HasOverlappingKnowledgeScope")
+    ]
+    assert 'string.Equals(action, "disable"' in guard
+    assert '"governance-disable"' in guard
+    assert '"knowledge-center-editor"' in guard
+    assert "deleted.Enabled" in guard
+    assert 'deleted.Status, "disabled"' in guard
+    assert "HasOverlappingKnowledgeScope(deleted, candidateScope)" in guard
