@@ -2,6 +2,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICE = (ROOT / "src/Bot/Knowledge/KnowledgeEngineV2GovernanceService.cs").read_text(encoding="utf-8")
+REVISIONS = (ROOT / "src/Bot/Knowledge/KnowledgeEngineV2RevisionService.cs").read_text(encoding="utf-8")
+REPOSITORY = (ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs").read_text(encoding="utf-8")
 AUDIT = (ROOT / "src/Bot/Knowledge/KnowledgeEngineV2GovernanceAuditService.cs").read_text(encoding="utf-8")
 UI = (ROOT / "src/Bot/Knowledge/KnowledgeCenterV2GovernanceUi.cs").read_text(encoding="utf-8")
 BOOTSTRAP = (ROOT / "src/Bot/Knowledge/KnowledgeEngineV2GovernanceBootstrap.cs").read_text(encoding="utf-8")
@@ -45,9 +47,9 @@ def test_rollback_is_human_triggered_and_refuses_to_overwrite_later_edits():
     assert "NormalizeComparable(candidate.ProposedAnswer)" in SERVICE
     assert 'IsLatestRevisionFromSource(' in SERVICE
     assert '"revision-candidate:" + candidate.Id' in SERVICE
-    assert "private static bool IsLatestRevisionFromSource" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert "private static bool IsLatestRevisionFromSource" in REPOSITORY
     assert "latest[0].CreatedAtTicks == latest[1].CreatedAtTicks" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
-    assert "为避免覆盖后续人工修改，已拒绝自动回滚" in SERVICE
+    assert "为避免覆盖后续修改，已拒绝回滚" in SERVICE
     assert "record.Answer = candidate.OriginalAnswer.Trim();" in SERVICE
     assert "MessageBoxButton.YesNo" in UI
     assert "回滚所选修订" in UI
@@ -78,9 +80,9 @@ def test_governance_dashboard_exposes_queue_revision_effects_and_safe_actions():
 
 
 def test_rollback_moves_candidate_to_terminal_rolled_back_state_and_recovers_after_crash():
-    service = read("src/Bot/Knowledge/KnowledgeEngineV2GovernanceService.cs")
-    revisions = read("src/Bot/Knowledge/KnowledgeEngineV2RevisionService.cs")
-    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    service = SERVICE
+    revisions = REVISIONS
+    repository = REPOSITORY
     rollback = service.split("public static bool RollbackRevision", 1)[1].split(
         "private static KnowledgeV2GovernanceIssue BuildIssue", 1
     )[0]
