@@ -82,6 +82,7 @@ namespace Bot.ChromeNs
             public volatile bool AllowManualReply = true;
             public volatile int SyncIntervalSeconds = 3;
             public DateTime NextSyncUtc = DateTime.MinValue;
+            public DateTime LastFullConversationMirrorScanUtc = DateTime.MinValue;
             public int Syncing;
             public bool Loaded;
         }
@@ -358,8 +359,14 @@ namespace Bot.ChromeNs
             if (state == null || !state.MessageSyncEnabled || state.Shop == null) return;
             try
             {
+                // Keep the hot path bounded, but periodically replay the complete
+                // seven-day mirror so messages/images older than the latest 100 turns are
+                // eventually delivered after startup, cache recovery, or backpressure.
+                var nowUtc = DateTime.UtcNow;
+                var fullMirrorScan = state.LastFullConversationMirrorScanUtc == DateTime.MinValue
+                    || nowUtc - state.LastFullConversationMirrorScanUtc >= TimeSpan.FromMinutes(1);
                 var snapshots = ConversationContextStore.GetMirrorConversationSnapshots(
-                    state.Shop.ShopKey, int.MaxValue, 100);
+                    state.Shop.ShopKey, int.MaxValue, fullMirrorScan ? 0 : 100);
                 var liveKeys = state.CapturedMessageSignatures.Count > 30000
                     ? new HashSet<string>(StringComparer.Ordinal)
                     : null;
@@ -384,6 +391,8 @@ namespace Bot.ChromeNs
                         state.CapturedMessageSignatures.TryRemove(key, out ignored);
                     }
                 }
+                if (fullMirrorScan)
+                    state.LastFullConversationMirrorScanUtc = nowUtc;
             }
             catch (Exception ex)
             {
