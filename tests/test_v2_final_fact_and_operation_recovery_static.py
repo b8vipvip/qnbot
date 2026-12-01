@@ -608,3 +608,27 @@ def test_bot_correction_rollback_cannot_undo_governance_or_editor_state_changes(
     assert 'applied.SourceType, "manual_reviewed_direct"' in guard
     for prefix in ("governance-", "knowledge-center-", "commerce-scenario-", "candidate-promotion:", "revision-candidate:", "atomic-fact:", "atomic-merge:"):
         assert prefix in guard
+
+
+
+def test_all_production_mutations_write_revision_bound_atomic_projections():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    ranges = {
+        "reviewed_direct": ("public static bool TrySaveReviewedDirectAnswer", "public static bool TryApplyCommerceScenarioScope"),
+        "commerce_scope": ("public static bool TryApplyCommerceScenarioScope", "public static bool TryCreateVerifiedSessionKnowledge"),
+        "session_add": ("public static bool TryCreateVerifiedSessionKnowledge", "private static bool TryPublishVerifiedConditionalOutcomes"),
+        "buyer_direct": ("public static bool TryApplyBuyerDirect", "public static bool TryRollbackBuyerDirect"),
+        "buyer_rollback": ("public static bool TryRollbackBuyerDirect", "public static bool TryApplyManualBotAnswerCorrection"),
+        "manual_correction": ("public static bool TryApplyManualBotAnswerCorrection", "public static bool TryApplyVerifiedSessionCorrection"),
+        "session_correction": ("public static bool TryApplyVerifiedSessionCorrection", "private static string RevisionSyncCheckpointKey"),
+        "bot_rollback": ("public static bool TryRollbackLastBotCorrection", "internal static bool TryDeleteEditorRecords"),
+        "bulk_enable": ("internal static bool TrySetEditorRecordsEnabled", "public static bool Delete"),
+    }
+    for name, (start, end) in ranges.items():
+        method = repository[repository.index(start):repository.index(end, repository.index(start) + len(start))]
+        assert "AppendAtomicProjectionWrites" in method or "BuildAtomicFactRows" in method, name
+    helper = repository[
+        repository.index("private static void AppendAtomicProjectionWrites"):
+        repository.index("// Reads never expose stale rows as current")
+    ]
+    assert "BuildAtomicFactRows(record, revision.Id, revision.MessageRecordId)" in helper
