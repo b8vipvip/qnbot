@@ -171,6 +171,7 @@ async function loadMoreKnowledgeV2(){
  state.knowledgeV2Complete=!state.knowledgeV2HasMore&&!q;renderKnowledgeV2(page);return true;
 }
 async function ensureKnowledgeV2Complete(){
+ clearTimeout(state.knowledgeV2SearchTimer);state.knowledgeV2SearchTimer=null;
  if(state.knowledgeV2Complete)return state.knowledgeV2;
  const token=++state.knowledgeV2LoadToken,revision=state.knowledgeV2Revision,records=[];let offset=0,total=null;
  do{
