@@ -887,7 +887,7 @@ def _paged_json_array_page(conn, encoded, offset, limit=_PAGE_RECORDS, query="")
     where = (" WHERE " + clause) if clause else ""
     rows=conn.execute("SELECT type,value FROM json_each(?)" + where +
         " ORDER BY CAST(key AS INTEGER) LIMIT ? OFFSET ?",
-        (encoded, *params, limit, offset)).fetchall()
+        (encoded, *params, limit, offset))
     page=[]
     size=0
     for row in rows:
@@ -933,7 +933,7 @@ def _paged_state_page(conn, client_id, offset, limit=_WEB_PAGE_RECORDS, query=""
         "json_each(state.records_json) AS item WHERE state.client_id=?" + where +
         " ORDER BY CAST(item.key AS INTEGER) LIMIT ? OFFSET ?",
         (client_id, *params, limit, offset)
-    ).fetchall()
+    )
     page = []
     size = 0
     for row in rows:
