@@ -80,7 +80,10 @@ namespace Bot.Knowledge
             record.Status = "active";
             if (string.Equals(record.Type, "learning_candidate", StringComparison.OrdinalIgnoreCase))
                 record.Type = "business_fact";
+            // Explicit operator promotion is the trust boundary for AI-only drafts.
+            // It is the first point at which these scores may become production-grade.
             record.Confidence = Math.Max(record.Confidence, 0.82);
+            record.Authority = Math.Max(record.Authority, 0.90);
         }
 
         private static void ApplyAutoPublished(KnowledgeV2Record record)
