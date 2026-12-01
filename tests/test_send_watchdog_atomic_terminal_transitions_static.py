@@ -7,6 +7,23 @@ def read(path):
     return (ROOT / path).read_text(encoding="utf-8-sig")
 
 
+
+def test_send_watchdog_persists_pending_checks_and_recovers_without_replaying_sends():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    assert "class SendDeliveryWatchdogPendingRow" in source
+    assert "create table if not exists SendDeliveryWatchdogPendingRow" in source
+    assert "private static void PersistPending(" in source
+    assert "private static void PersistTerminal(" in source
+    recovery = source.split("private static void EnsureRecovered()", 1)[1].split(
+        "public static void OnBuyerMessageObserved", 1
+    )[0]
+    assert "where Terminal=0 order by UpdatedAtTicks desc" in recovery
+    assert "if (pending.Started == 0)" in recovery
+    assert "Activate(pending, remaining)" in recovery
+    assert "never replays a send" in source
+    assert "SendText" not in recovery
+
+
 def test_each_pending_delivery_has_one_terminalization_lock():
     source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
     pending = source.split("private sealed class PendingDelivery", 1)[1].split(
@@ -21,7 +38,7 @@ def test_submission_evidence_and_timeout_share_the_same_terminal_lock():
     submission = source.split("public static bool MarkSubmissionAccepted", 1)[1].split(
         "public static int CancelPending", 1
     )[0]
-    timeout = source.split("await Task.Delay(VerifyDelayMilliseconds);", 1)[1].split(
+    timeout = source.split("await Task.Delay(Math.Max(0, delayMilliseconds));", 1)[1].split(
         "public static bool ConfirmDelivery", 1
     )[0]
     assert "lock (pending.Sync)" in submission
