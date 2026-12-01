@@ -840,13 +840,6 @@ def _paged_snapshot(conn, client_id):
     return (int(row["revision"]) if row else 0,
             hashlib.sha256(encoded.encode("utf-8")).hexdigest(),int(shape["count"]),encoded)
 
-def _paged_json_array_length(conn, encoded):
-    shape=conn.execute("SELECT json_type(?) AS kind,json_array_length(?) AS count",
-                       (encoded,encoded)).fetchone()
-    if not shape or shape["kind"]!="array" or shape["count"] is None:
-        raise HTTPException(status_code=500,detail="Knowledge V2 增量数据格式无效")
-    return int(shape["count"])
-
 def _paged_json_array_query(query, value_expr="value"):
     query = str(query or "").strip().lower()
     if len(query) > 200:
@@ -869,42 +862,6 @@ def _paged_json_array_query(query, value_expr="value"):
     )"""
     return clause, (query, query, query, query, query, query)
 
-
-def _paged_json_array_count(conn, encoded, query=""):
-    clause, params = _paged_json_array_query(query)
-    if not clause:
-        return _paged_json_array_length(conn, encoded)
-    row = conn.execute("SELECT COUNT(*) AS count FROM json_each(?) WHERE " + clause,
-                       (encoded, *params)).fetchone()
-    return int(row["count"] or 0)
-
-
-def _paged_json_array_page(conn, encoded, offset, limit=_PAGE_RECORDS, query=""):
-    # SQLite JSON1 iterates the stored array without creating a Python list of
-    # every record. Only one bounded page is decoded into Python objects.
-    limit = max(1, min(_MAX_PAGED_RECORDS, int(limit)))
-    clause, params = _paged_json_array_query(query)
-    where = (" WHERE " + clause) if clause else ""
-    rows=conn.execute("SELECT type,value FROM json_each(?)" + where +
-        " ORDER BY CAST(key AS INTEGER) LIMIT ? OFFSET ?",
-        (encoded, *params, limit, offset))
-    page=[]
-    size=0
-    for row in rows:
-        if row["type"]!="object":
-            raise HTTPException(status_code=500,detail="Knowledge V2 云端记录格式无效")
-        try:
-            item=json.loads(row["value"])
-        except (ValueError,TypeError):
-            raise HTTPException(status_code=500,detail="Knowledge V2 云端记录JSON无效")
-        if not isinstance(item,dict):
-            raise HTTPException(status_code=500,detail="Knowledge V2 云端记录格式无效")
-        weight=len(row["value"].encode("utf-8"))
-        if page and size+weight>_PAGE_BYTES:
-            break
-        page.append(item)
-        size+=weight
-    return page
 
 def _paged_state_count(conn, client_id, query=""):
     clause, params = _paged_json_array_query(query, "item.value")
