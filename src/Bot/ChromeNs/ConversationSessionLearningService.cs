@@ -1037,16 +1037,20 @@ namespace Bot.ChromeNs
                             session.Seller, session.Buyer, string.Empty, turns);
                         var commerce = scopeState.CommerceContext
                             ?? CommerceContextService.Build(session.Seller, session.Buyer, string.Empty, turns, scopeState);
-                        report.CommercePolicyScopeToken = CommerceContextService.BuildPolicyScopeToken(commerce);
+                        var hasVerifiedOrder = commerce.HasStructuredOrder
+                            && !string.IsNullOrWhiteSpace(commerce.OrderId);
+                        report.CommercePolicyScopeToken = hasVerifiedOrder
+                            ? CommerceContextService.BuildPolicyScopeToken(commerce) : string.Empty;
                         report.CommercePolicyEvidenceJson = new JObject
                         {
                             ["scope_token"] = report.CommercePolicyScopeToken ?? string.Empty,
-                            ["order_ref"] = commerce.HasStructuredOrder && !string.IsNullOrWhiteSpace(commerce.OrderId)
+                            ["order_ref"] = hasVerifiedOrder
                                 ? "order-ref:" + BuildEvidenceReference("order", shop.ShopKey, commerce.OrderId) : string.Empty,
-                            ["item_id"] = Clean(commerce.ItemId, 80),
-                            ["sku_id"] = Clean(commerce.SkuId, 100),
-                            ["purchase_phase"] = Clean(commerce.PurchasePhase, 40),
-                            ["evidence_at_ticks"] = commerce.EvidenceTime == DateTime.MinValue ? 0 : commerce.EvidenceTime.Ticks
+                            ["item_id"] = hasVerifiedOrder ? Clean(commerce.ItemId, 80) : string.Empty,
+                            ["sku_id"] = hasVerifiedOrder ? Clean(commerce.SkuId, 100) : string.Empty,
+                            ["purchase_phase"] = hasVerifiedOrder ? Clean(commerce.PurchasePhase, 40) : string.Empty,
+                            ["evidence_at_ticks"] = !hasVerifiedOrder || commerce.EvidenceTime == DateTime.MinValue
+                                ? 0 : commerce.EvidenceTime.Ticks
                         }.ToString(Formatting.None);
                         report.CommercePolicyScopeCapturedAtTicks = DateTime.Now.Ticks;
                         report.UpdatedAtTicks = DateTime.Now.Ticks;
