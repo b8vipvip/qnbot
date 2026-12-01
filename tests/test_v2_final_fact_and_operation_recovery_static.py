@@ -782,3 +782,24 @@ def test_snapshot_eviction_releases_all_buyer_memory_for_exact_shop():
     script = read("tests/windows/test-knowledge-v2-sqlite-recovery.ps1")
     assert "idleWorkingKeyA" in script and "idleWorkingKeyB" in script
     assert "otherWorkingKey" in script
+
+def test_cloud_sync_state_baselines_are_evicted_for_disabled_and_removed_shops():
+    cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    state = cloud[cloud.index("private sealed class State"):cloud.index("private static readonly ShopScopedPathProvider")]
+    assert "public int EvictWhenIdle;" in state
+    settings = cloud[cloud.index("internal static void SetEnabledForShop"):cloud.index("private const string SettingsScope")]
+    assert "EvictStateForShop(shop.ShopKey)" in settings
+    queue_all = cloud[cloud.index("private static void QueueAll"):cloud.index("private static void Queue(ShopContext")]
+    assert "retainedShopKeys" in queue_all and "EvictStateForShop(stateKey)" in queue_all
+    queue = cloud[cloud.index("private static void Queue(ShopContext"):cloud.index("internal static void QueueSync")]
+    assert "TryAcquireState(shop.ShopKey,state)" in queue
+    assert "ReleaseStateAfterSync(shop.ShopKey,state)" in queue
+    eviction = cloud[cloud.index("private static bool TryAcquireState"):cloud.index("private static async Task SyncOnce")]
+    assert "CompareExchange(ref state.Syncing, -1, 0)" in eviction
+    assert "ICollection<KeyValuePair<string,State>>" in eviction
+    assert "EvictWhenIdle" in eviction
+
+    script = read("tests/windows/test-knowledge-v2-sqlite-recovery.ps1")
+    assert "Disabled shop cloud merge baseline is evicted immediately when idle" in script
+    assert "Busy cloud sync state defers eviction" in script
+    assert "Busy cloud sync state is evicted after sync completion" in script
