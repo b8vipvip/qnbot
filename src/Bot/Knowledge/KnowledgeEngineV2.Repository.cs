@@ -651,67 +651,144 @@ namespace Bot.Knowledge
 
         internal static bool TryAddHistoryImportRecord(string seller, KnowledgeV2Record record)
         {
-            if (record == null || string.IsNullOrWhiteSpace(record.Id)) return false;
+            List<KnowledgeV2Record> added;
+            return TryAddHistoryImportRecords(seller,
+                record == null ? Enumerable.Empty<KnowledgeV2Record>() : new[] { record },
+                out added, true) > 0;
+        }
+
+        internal static int TryAddHistoryImportRecords(
+            string seller, IEnumerable<KnowledgeV2Record> records,
+            out List<KnowledgeV2Record> addedRecords, bool refreshRuntime = true)
+        {
+            addedRecords = new List<KnowledgeV2Record>();
+            var incoming = (records ?? Enumerable.Empty<KnowledgeV2Record>())
+                .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Id)).ToList();
+            if (incoming.Count == 0) return 0;
             var shop = ResolveShopRequired(seller);
             var state = GetState(shop);
             EnsureSchemaInitialized(state);
-            NormalizeForSave(record);
-            var question = KnowledgeEngineV2Semantics.Compact(record.Title);
-            var hash = HistoryImportIdentityHash(record);
+            foreach (var record in incoming) NormalizeForSave(record);
+
+            var added = new List<KnowledgeV2Record>();
             lock (state.Sync)
             {
-                if (HasExplicitlyRemovedKnowledge(state, record))
-                    return false;
-                var variants = new HashSet<string>(
-                    new[] { record.Title }.Concat(record.Aliases ?? new List<string>())
-                        .Select(KnowledgeEngineV2Semantics.Compact).Where(x => x.Length > 0),
+                // Load the corpus and suppression ledger once per batch. The old
+                // single-row path scanned all 50k records and all delete revisions
+                // for every imported row, producing quadratic import time.
+                var existingRecords = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+                    .Select(FromRow).Where(x => x != null).ToList();
+                var suppressedRecords = LoadSuppressedKnowledgeRecords(state);
+                var existingIds = new HashSet<string>(
+                    existingRecords.Select(x => x.Id).Where(x => !string.IsNullOrWhiteSpace(x)),
                     StringComparer.Ordinal);
-                foreach (var existing in state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow))
+                var existingSources = new HashSet<string>(
+                    existingRecords.Select(x => x.SourceId).Where(x => !string.IsNullOrWhiteSpace(x)),
+                    StringComparer.Ordinal);
+                var existingHashes = new HashSet<string>(
+                    existingRecords.Select(HistoryImportIdentityHash), StringComparer.Ordinal);
+                var existingByVariant = new Dictionary<string, List<KnowledgeV2Record>>(StringComparer.Ordinal);
+                Action<KnowledgeV2Record> addToVariantIndex = item =>
                 {
-                    if (existing == null) continue;
-                    if (string.Equals(existing.Id, record.Id, StringComparison.Ordinal)
-                        || (!string.IsNullOrWhiteSpace(record.SourceId)
-                            && string.Equals(existing.SourceId, record.SourceId, StringComparison.Ordinal))
-                        || string.Equals(HistoryImportIdentityHash(existing), hash, StringComparison.Ordinal))
-                        return false;
-                    var existingVariants = new[] { existing.Title }
-                        .Concat(existing.Aliases ?? new List<string>())
-                        .Select(KnowledgeEngineV2Semantics.Compact);
-                    var sameQuestion = existingVariants.Any(x => x.Length > 0 && variants.Contains(x));
-                    // An active, disabled or deleted production decision for the
-                    // same question/scope blocks a different-answer reimport too.
-                    // Distinct products or provably disjoint conditions remain
-                    // independently learnable instead of being globally suppressed.
-                    if (sameQuestion && BlocksVerifiedAutoAddRecreation(existing)
-                        && HasOverlappingKnowledgeScope(existing, record))
-                        return false;
-                }
-                // Imports are immutable additions, not bare row inserts. Persist the
-                // exact source identity and parent snapshot in the revision ledger so
-                // atomic facts, rollback history and cross-device provenance share one
-                // transaction. Candidate rows naturally produce no production atoms.
-                var sourceReference = (record.SourceId ?? string.Empty).Trim();
-                if (sourceReference.Length > 12000) sourceReference = sourceReference.Substring(0, 12000);
-                var revision = new KnowledgeV2ManualEditRevisionRow
-                {
-                    Id = Guid.NewGuid().ToString("N"),
-                    KnowledgeId = record.Id,
-                    MessageRecordId = "history-import:" + hash + ";source:" + sourceReference,
-                    Action = "apply",
-                    PreviousJson = string.Empty,
-                    CurrentJson = JsonConvert.SerializeObject(record),
-                    CreatedAtTicks = DateTime.Now.Ticks
+                    foreach (var variant in new[] { item.Title }
+                        .Concat(item.Aliases ?? new List<string>())
+                        .Select(KnowledgeEngineV2Semantics.Compact)
+                        .Where(x => x.Length > 0)
+                        .Distinct(StringComparer.Ordinal))
+                    {
+                        List<KnowledgeV2Record> bucket;
+                        if (!existingByVariant.TryGetValue(variant, out bucket))
+                            existingByVariant[variant] = bucket = new List<KnowledgeV2Record>();
+                        bucket.Add(item);
+                    }
                 };
-                var writes = new List<object> { ToRow(record), revision };
-                AppendAtomicProjectionWrites(writes, record, revision);
-                MarkCorpusMutation(state, record.Id);
-                state.Db.SaveRecordsInTransaction(writes);
-                var committed = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == record.Id));
-                if (committed == null || AtomicFactVersion(committed) != AtomicFactVersion(record))
-                    throw new InvalidDataException("Knowledge V2导入记录事务回读失败。");
+                foreach (var existing in existingRecords) addToVariantIndex(existing);
+
+                var writes = new List<object>();
+                foreach (var record in incoming)
+                {
+                    if (string.IsNullOrWhiteSpace(record.Title) || string.IsNullOrWhiteSpace(record.Answer))
+                        continue;
+                    var hash = HistoryImportIdentityHash(record);
+                    var sourceId = (record.SourceId ?? string.Empty).Trim();
+                    var variants = new[] { record.Title }
+                        .Concat(record.Aliases ?? new List<string>())
+                        .Select(KnowledgeEngineV2Semantics.Compact)
+                        .Where(x => x.Length > 0)
+                        .Distinct(StringComparer.Ordinal)
+                        .ToList();
+                    if (variants.Count == 0 || HasOverlappingSuppressedKnowledge(suppressedRecords, record)
+                        || existingIds.Contains(record.Id)
+                        || (sourceId.Length > 0 && existingSources.Contains(sourceId))
+                        || existingHashes.Contains(hash))
+                        continue;
+
+                    var related = new Dictionary<string, KnowledgeV2Record>(StringComparer.Ordinal);
+                    foreach (var variant in variants)
+                    {
+                        List<KnowledgeV2Record> bucket;
+                        if (!existingByVariant.TryGetValue(variant, out bucket)) continue;
+                        foreach (var existing in bucket)
+                            if (existing != null && !string.IsNullOrWhiteSpace(existing.Id))
+                                related[existing.Id] = existing;
+                    }
+                    if (related.Values.Any(existing => BlocksVerifiedAutoAddRecreation(existing)
+                        && HasOverlappingKnowledgeScope(existing, record)))
+                        continue;
+
+                    var sourceReference = sourceId.Length > 12000
+                        ? sourceId.Substring(0, 12000) : sourceId;
+                    var revision = new KnowledgeV2ManualEditRevisionRow
+                    {
+                        Id = Guid.NewGuid().ToString("N"),
+                        KnowledgeId = record.Id,
+                        MessageRecordId = "history-import:" + hash + ";source:" + sourceReference,
+                        Action = "apply",
+                        PreviousJson = string.Empty,
+                        CurrentJson = JsonConvert.SerializeObject(record),
+                        CreatedAtTicks = DateTime.Now.Ticks
+                    };
+                    writes.Add(ToRow(record));
+                    writes.Add(revision);
+                    AppendAtomicProjectionWrites(writes, record, revision);
+                    added.Add(record);
+                    existingIds.Add(record.Id);
+                    if (sourceId.Length > 0) existingSources.Add(sourceId);
+                    existingHashes.Add(hash);
+                    addToVariantIndex(record);
+                }
+
+                if (added.Count > 0)
+                {
+                    MarkCorpusMutation(state);
+                    state.Db.SaveRecordsInTransaction(writes);
+                    // Verify the complete batch in bounded SQL pages. A partial
+                    // readback is a failed transaction, never a successful import.
+                    for (var offset = 0; offset < added.Count; offset += 128)
+                    {
+                        var page = added.Skip(offset).Take(128).ToList();
+                        var placeholders = string.Join(",", page.Select(_ => "?"));
+                        var rows = state.Db.Select(typeof(KnowledgeV2RecordRow),
+                            "where Id in (" + placeholders + ")",
+                            page.Select(x => (object)x.Id).ToArray())
+                            .OfType<KnowledgeV2RecordRow>()
+                            .Select(FromRow)
+                            .Where(x => x != null)
+                            .ToDictionary(x => x.Id, StringComparer.Ordinal);
+                        foreach (var record in page)
+                        {
+                            KnowledgeV2Record committed;
+                            if (!rows.TryGetValue(record.Id, out committed)
+                                || AtomicFactVersion(committed) != AtomicFactVersion(record))
+                                throw new InvalidDataException("Knowledge V2批量导入回读校验失败：" + record.Id);
+                        }
+                    }
+                }
             }
-            KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record);
-            return true;
+            addedRecords = added;
+            if (added.Count > 0 && refreshRuntime)
+                KnowledgeEngineV2Service.ReplaceSnapshot(seller, null);
+            return added.Count;
         }
 
         // A knowledge editor may remain open across a learning or cloud-sync update.
