@@ -141,7 +141,9 @@ def test_human_correction_preserves_old_answer_and_scopes_new_answer():
     bridge = read("src/Bot/ChromeNs/CommerceKnowledgeLearningBridge.cs")
     repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     assert "ConversationSessionLearningService.ReportsChanged += OnReportsChanged" in bridge
-    assert "BuildPolicyScopeToken" in bridge
+    session = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    assert "report.CommercePolicyScopeToken ?? string.Empty" in bridge
+    assert "CommerceContextService.BuildPolicyScopeToken(commerce)" in session
     assert "KnowledgeEngineV2Repository.TryApplyCommerceScenarioScope(" in bridge
     assert 'preserved.SourceType = "commerce_scenario_preserved"' in repo
     assert "preserved.Answer = oldAnswer" in repo
@@ -217,8 +219,9 @@ def test_commerce_knowledge_postprocessing_uses_the_reports_authoritative_shopke
     process = bridge[bridge.index("private static bool ProcessReport"):bridge.index("private static bool ApplyScenarioScope")]
     assert "ShopContextLocator.ResolveRuntimeByShopKey(report.ShopKey)" in process
     assert "using (ShopSettingsScope.Enter(shop))" in process
-    assert "ConversationContextStore.GetRecentTurns(report.Seller, report.Buyer, report.ShopKey, 24)" in process
-    assert "GetRecentTurns(report.Seller, report.Buyer, string.Empty" not in process
+    assert "report.CommercePolicyScopeToken ?? string.Empty" in process
+    assert "ConversationContextStore.GetRecentTurns" not in process
+    assert "CommerceContextService.BuildPolicyScopeToken(commerce)" not in process
 
 
 
