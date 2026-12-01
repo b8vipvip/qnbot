@@ -822,6 +822,19 @@ def runtime_bot_web_sync(
     client: Dict[str, Any] = Depends(_runtime_client),
 ) -> Dict[str, Any]:
     client_id = int(client["id"])
+    requested_shop_key = _safe(data.shop_key, 64)
+    if not requested_shop_key:
+        raise HTTPException(status_code=400, detail="缺少有效的 ShopKey")
+    # The middleware also enforces this binding from X-Shop-Key. Repeat the
+    # check at the data boundary so direct route invocation or a missing header
+    # cannot persist another shop's messages under this token.
+    with _cp.db() as conn:
+        binding = conn.execute(
+            "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",
+            (client_id,),
+        ).fetchone()
+    if not binding or str(binding["shop_key"] or "").strip() != requested_shop_key:
+        raise HTTPException(status_code=403, detail="客户端令牌未绑定请求中的 ShopKey")
     _ensure_state(client_id)
     status_data = dict(data.status or {})
     current_settings = dict(data.current_settings or {})
