@@ -135,6 +135,11 @@ def setup_cp(tmp_path):
             """
         )
     binding.init_db()
+    # Rebind coverage must use the complete production V2 schema, including
+    # upload staging, feedback receipts, and revision provenance tables.
+    v2sync._cp = cp
+    v2sync.bot_web_console = core
+    v2sync.init_db()
     return cp
 
 
