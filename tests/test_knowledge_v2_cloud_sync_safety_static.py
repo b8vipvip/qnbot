@@ -300,15 +300,18 @@ def test_two_device_knowledge_v2_comparator_requires_fresh_converged_fingerprint
 
 
 
+
 def test_acceptance_uses_same_process_local_hmac_shop_alias_and_current_sample():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     learning = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
     server = read("src/Bot/ChromeNs/MyWebSocketServer.cs")
     script = read("scripts/Compare-QnBotKnowledgeV2Devices.ps1")
-    assert 'ShopRef=MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop",shop.ShopKey)' in service
-    assert '["shopRef"]=MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop",report.ShopKey)' in learning
+    service_normalized = " ".join(service.split())
+    learning_normalized = " ".join(learning.split())
+    assert 'ShopRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop", shop.ShopKey)' in service_normalized
+    assert '["shopRef"]=MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop",report.ShopKey)' in learning_normalized
     assert "internal static string RuntimeAcceptanceDiagnosticRef" in server
-    assert "state.LastConverged=false;" in service
+    assert "state.LastConverged = false;" in service_normalized
     assert "$latest = $systemRows |" in script
     assert "latest system sample has no fresh" in script
     assert "CSV" in script and "Get-FileHash" in script
