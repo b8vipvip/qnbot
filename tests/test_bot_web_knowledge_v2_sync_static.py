@@ -967,7 +967,7 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert "json.loads(encoded)" not in snapshot
     assert "json_each(?)" in page
     assert "json.loads(row[\"value\"])" in page
-    assert "def _paged_json_array_query(query)" in server
+    assert 'def _paged_json_array_query(query, value_expr="value")' in server
     assert '@router.get("/api/bot-web/knowledge-v2/manifest")' in server
     assert "_paged_state_count(conn, client_id, q)" in server
     state_page=server[server.index("def _paged_state_page("):server.index("def _paged_json_array_all(")]
