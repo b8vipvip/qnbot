@@ -75,7 +75,7 @@ def test_unverified_broad_session_suggestions_remain_review_only_but_verified_co
     session = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
     assert "private const bool EnableAutomaticWrites = false;" in session
     assert "private const bool EnableVerifiedCorpusCorrectionWrites = true;" in session
-    assert "session, corpusAnalysis, turns, cards, expectedCurrentFingerprint, out corpusSkipped)" in session
+    assert "session, corpusAnalysis, turns, cards, ParseCommercePolicyEvidence(report.CommercePolicyEvidenceJson), expectedCurrentFingerprint, out corpusSkipped)" in session
     assert "HasVerifiedCorrectionTranscript(candidate, turns, cards)" in session
     assert "EnableVerifiedCorpusNewKnowledgeWrites = true" in session
     assert "ApplyVerifiedCorpusNewKnowledge(" in session
