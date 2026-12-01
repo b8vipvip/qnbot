@@ -1648,6 +1648,8 @@ namespace Bot.Knowledge
                 Aliases = normalizedAliases,
                 Entities = (parsed.Entities ?? new List<string>()).Concat(factObjectRefs).ToList(),
                 ProductIds = factProductIds.ToList(),
+                EvidenceImageKnowledgeIds = normalizedImageKnowledgeId.Length == 0
+                    ? new List<string>() : new List<string> { normalizedImageKnowledgeId },
                 Conditions = string.IsNullOrWhiteSpace(normalizedCommerceScope)
                     ? new List<string>() : new List<string> { normalizedCommerceScope },
                 RequiredContext = learnedRequiredContext.ToList()
