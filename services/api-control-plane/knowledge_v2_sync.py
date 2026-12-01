@@ -1124,14 +1124,20 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             return dict(manifest,upload_id=payload.upload_id,batch_index=payload.batch_index)
         # Commit all pages under the same revision/digest CAS. No staged row
         # becomes visible before the complete manifest and tombstones validate.
-        pages=conn.execute("""SELECT batch_index,records_json FROM bot_knowledge_v2_upload_page
-            WHERE client_id=? AND shop_key=? AND upload_id=? ORDER BY batch_index""",key).fetchall()
-        if len(pages)!=stage["batch_count"] or any(row["batch_index"]!=i for i,row in enumerate(pages)):
+        page_count=conn.execute("""SELECT COUNT(*) AS n FROM bot_knowledge_v2_upload_page
+            WHERE client_id=? AND shop_key=? AND upload_id=?""",key).fetchone()["n"]
+        if page_count!=stage["batch_count"]:
             raise HTTPException(status_code=409,detail="分批上传尚未完整")
         current=_paged_state_all(conn,client_id,record_count)
         merged={x["Id"]:x for x in current}
         seen=set()
+        pages=conn.execute("""SELECT batch_index,records_json FROM bot_knowledge_v2_upload_page
+            WHERE client_id=? AND shop_key=? AND upload_id=? ORDER BY batch_index""",key)
+        expected_batch=0
         for page in pages:
+            if page["batch_index"]!=expected_batch:
+                raise HTTPException(status_code=409,detail="分批上传尚未完整")
+            expected_batch+=1
             for row in json.loads(page["records_json"]):
                 rid=row["Id"]
                 if rid in seen:
@@ -1143,6 +1149,8 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
                     return dict(manifest,committed=False,upload_id=payload.upload_id,
                                 sync_warning={"code":"cloud_delete_wins","conflict_count":1})
                 merged[rid]=row
+        if expected_batch!=stage["batch_count"]:
+            raise HTTPException(status_code=409,detail="分批上传尚未完整")
         if len(seen)!=stage["delta_count"] or len(merged)!=stage["record_count"]:
             raise HTTPException(status_code=409,detail="上传清单与合并结果不一致")
         rows=list(merged.values())
