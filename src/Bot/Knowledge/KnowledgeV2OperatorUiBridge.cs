@@ -86,7 +86,12 @@ namespace Bot.Knowledge
                         + ", answerChars=" + (record == null || record.Answer == null ? 0 : record.Answer.Length));
                     await Task.Run(() =>
                     {
-                        KnowledgeEngineV2Repository.Save(seller, record);
+                        // AI-generated additions are add-only. Reuse the repository's
+                        // deletion ledger and semantic-scope duplicate guard so this
+                        // convenience UI cannot recreate an operator-deleted fact.
+                        if (!KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record))
+                            throw new InvalidOperationException(
+                                "该知识与现有记录重复，或此前已被人工删除；本次未重新创建。");
                         KnowledgeEngineV2Service.Warm(seller);
                     });
                     Log.Info("KnowledgeV2 AI一句话新增写库成功: seller=" + Safe(seller, 80)
