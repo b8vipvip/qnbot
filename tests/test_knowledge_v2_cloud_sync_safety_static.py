@@ -20,8 +20,10 @@ def test_v2_cloud_replay_backs_up_before_any_shop_scoped_replace():
     assert "return;" in apply
 
 
+
 def test_v2_cloud_conflicts_preserve_local_facts_as_disabled_review_candidates():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    normalized = " ".join(service.split())
     merge = service[
         service.index("internal static List<KnowledgeV2Record> MergeCloudAndLocal"):
         service.index("private static void AddUnique")
@@ -31,16 +33,16 @@ def test_v2_cloud_conflicts_preserve_local_facts_as_disabled_review_candidates()
         service.index("private static void AddUnique")
     ]
 
-    assert "MergeCloudAndLocalWithProof(records,latestLocal,true,state.RecordBaseline,shop.DisplayName,atomicMerges)" in service
+    assert "MergeCloudAndLocalWithProof(cloudRecords, localRecords, preserveLocalOnly, baseline, null, null)" in normalized
+    assert "state.Baseline, shop.DisplayName, atomicMerges" in normalized
     assert "FindIndependentAtomicMerge" in merge
     assert "ChooseDistinctMergeWitnesses" in service
     assert "TryBuildIndependentAtomicMerge" in service
     assert "cloud_sync_conflict_candidate" in candidate
-    assert 'candidate.Enabled=false;' in candidate
+    assert "candidate.Enabled=false;" in candidate
     assert 'candidate.Status="candidate";' in candidate
     assert "candidate.SourceId=originalId" in candidate
     assert "AddCandidate(merged, mergedIds, local, id)" in merge
-
 
 def test_v2_cloud_replacement_uses_atomic_repository_compare_and_swap_without_v1_mirror():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
@@ -58,13 +60,15 @@ def test_v2_cloud_replacement_uses_atomic_repository_compare_and_swap_without_v1
     assert "MirrorAllToLegacy" not in method
     assert "BotFeatureStore.SaveKnowledgeBase" not in method
 
+
 def test_v2_cloud_sync_uses_same_canonical_fingerprint_for_persistence_and_compare():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    normalized = " ".join(service.split())
 
     assert "KnowledgeEngineV2Repository.ComputeCloudSyncFingerprint(records)" in service
-    assert "new ShopScopedSettingsStore(shop,Paths)" in service
-    assert "store.TryGetString(FingerprintKey,out fingerprint)" in service
+    assert "new ShopScopedSettingsStore(shop, Paths)" in normalized
+    assert "store.TryGetString(FingerprintKey, out fingerprint)" in normalized
     persist = service[
         service.index("private static void PersistState"):
         service.index("internal static List<KnowledgeV2Record> MergeCloudAndLocal")
@@ -74,7 +78,7 @@ def test_v2_cloud_sync_uses_same_canonical_fingerprint_for_persistence_and_compa
     assert "{ FingerprintKey, fingerprint }" in persist
     assert "store.SetString(" not in persist
     assert "private static State LoadState(ShopContext shop)" in service
-    assert "private static void PersistState(ShopContext shop,State state,int targetRevision,string targetFingerprint," in service
+    assert "private static void PersistState(ShopContext shop, State state, int targetRevision, string targetFingerprint," in service
     assert "JsonConvert.SerializeObject(projection, Formatting.None)" in repository
     assert "sha.ComputeHash(Encoding.UTF8.GetBytes(json))" in repository
 
@@ -89,20 +93,20 @@ def test_v2_cloud_sync_checkpoint_advances_only_after_persisted_values_are_verif
         service.index("private static async Task SyncOnce"):
         service.index("private static State LoadState")
     ]
-
-    # A failed disk write/read-back must not advance the in-memory revision/hash.
-    verify = persist.index("if(!store.TryGetString(RevisionKey")
-    revision_advance = persist.index("state.Revision=Math.Max(0,targetRevision);")
-    fingerprint_advance = persist.index("state.Fingerprint=targetFingerprint??string.Empty;")
+    normalized_persist = " ".join(persist.split())
+    verify = normalized_persist.index("if (!store.TryGetString(RevisionKey")
+    revision_advance = normalized_persist.index("state.Revision = Math.Max(0, targetRevision);")
+    fingerprint_advance = normalized_persist.index("state.Fingerprint = targetFingerprint ?? string.Empty;")
     assert verify < revision_advance < fingerprint_advance
     assert "store.MergeValues(new Dictionary<string,string>(StringComparer.Ordinal)" in persist
     assert "{ RevisionKey, revision }" in persist
     assert "{ FingerprintKey, fingerprint }" in persist
     assert "store.SetString(" not in persist
-    assert 'PersistState(shop,state,cloudRevision,cloudFingerprint,records,(string)root["transport_digest"]);' in sync
-    assert 'PersistState(shop,state,cloudRevision,localFingerprint,local,(string)root["transport_digest"]);' in sync
-    assert "state.Revision=cloudRevision;" not in sync
-    assert "state.Fingerprint=Fingerprint(records);" not in sync
+    normalized_sync = " ".join(sync.split())
+    assert 'PersistState(shop, state, cloudRevision, cloudFingerprint, records, (string)root["transport_digest"]);' in normalized_sync
+    assert 'PersistState(shop, state, cloudRevision, localFingerprint, local, (string)root["transport_digest"]);' in normalized_sync
+    assert "state.Revision = cloudRevision;" not in sync
+    assert "state.Fingerprint = Fingerprint(records);" not in sync
 
 def test_v2_cloud_sync_publishes_privacy_safe_revision_and_fingerprint_diagnostics():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
@@ -128,16 +132,17 @@ def test_v2_cloud_sync_publishes_privacy_safe_revision_and_fingerprint_diagnosti
     assert '"answer"' not in snapshot
 
 
+
 def test_v2_cloud_sync_in_memory_checkpoint_and_diagnostic_snapshot_share_one_lock():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     persist = service[
         service.index("private static void PersistState"):
-        service.index("private static string FingerprintPrefix")
+        service.index("private static string RecordContentFingerprint")
     ]
-
-    assert "lock(state.SyncRoot)" in persist
-    assert "state.Revision=Math.Max(0,targetRevision);" in persist
-    assert "state.Fingerprint=targetFingerprint??string.Empty;" in persist
+    normalized = " ".join(persist.split())
+    assert "lock (state.SyncRoot)" in persist
+    assert "state.Revision = Math.Max(0, targetRevision);" in normalized
+    assert "state.Fingerprint = targetFingerprint ?? string.Empty;" in normalized
 
 def test_v2_cloud_replacement_clears_rows_and_writes_corpus_metadata_in_one_sqlite_transaction():
     helper = read("src/BotLib/Db/Sqlite/SQLiteHelper.cs")
@@ -294,20 +299,20 @@ def test_two_device_knowledge_v2_comparator_requires_fresh_converged_fingerprint
     assert "KnowledgeContentIncluded = $false" in script
     assert "ShopRef aliases are not compared across devices" in script
 
+
 def test_acceptance_uses_same_process_local_hmac_shop_alias_and_current_sample():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     learning = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
     server = read("src/Bot/ChromeNs/MyWebSocketServer.cs")
     script = read("scripts/Compare-QnBotKnowledgeV2Devices.ps1")
-    assert 'ShopRef=MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop",shop.ShopKey)' in service
-    assert '["shopRef"]=MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop",report.ShopKey)' in learning
+    assert 'ShopRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop", shop.ShopKey)' in service
+    assert '["shopRef"] = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop", report.ShopKey)' in learning
     assert "internal static string RuntimeAcceptanceDiagnosticRef" in server
-    assert "state.LastConverged=false;" in service
+    assert "state.LastConverged = false;" in service
     assert "$latest = $systemRows |" in script
     assert "latest system sample has no fresh" in script
     assert "CSV" in script and "Get-FileHash" in script
     assert "Device A last sync succeeded" in script
-
 
 def test_own_upload_ack_preserves_edits_and_deletes_made_during_http_request():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
@@ -441,13 +446,15 @@ def test_cloud_replay_preserves_unknown_timestamps_without_fabricating_verificat
     assert "record.LastVerifiedAt = record.UpdatedAt" not in normalize
 
 
+
 def test_cloud_three_way_merge_keeps_independent_same_id_edits_and_persists_record_baseline():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    normalized = " ".join(service.split())
     assert "{ BaselineKey, baselineJson }" in service
-    assert "store.TryGetString(BaselineKey,out baselineJson)" in service
+    assert "store.TryGetString(BaselineKey, out baselineJson)" in normalized
     assert 'stored["fingerprint"] == fingerprint' in service
-    assert "state.Baseline=baseline;" in service
-    assert "state.Baseline.Count == 0 && localFingerprint == state.Fingerprint" in service
+    assert "state.Baseline = baseline;" in normalized
+    assert "state.Baseline.Count == 0 && localFingerprint == state.Fingerprint" in normalized
     merge = service.split("internal static List<KnowledgeV2Record> MergeCloudAndLocal",1)[1].split("private static HashSet<string> DeletedEvidenceKeys",1)[0]
     assert "if (localUnchanged && !cloudUnchanged)" in merge
     assert "if (cloudUnchanged && !localUnchanged)" in merge
@@ -456,13 +463,14 @@ def test_cloud_three_way_merge_keeps_independent_same_id_edits_and_persists_reco
     assert "duplicate.SourceId=local.Id;" in merge
     assert "AddUnique(merged,mergedIds,duplicate)" in merge
 
+
 def test_steady_state_cloud_checkpoint_does_not_rehash_and_concurrent_demotion_wins():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
-    assert "state.BaselinePersisted && state.Revision==Math.Max(0,targetRevision)" in service
-    assert "state.BaselinePersisted=true;" in service
-    assert "if (!local.Enabled && cloud.Enabled)" in service
-    assert "merged[index]=inactive" in service
-
+    normalized = " ".join(service.split())
+    assert "state.BaselinePersisted && state.Revision == Math.Max(0, targetRevision)" in normalized
+    assert "state.BaselinePersisted = true;" in normalized
+    assert "if (!local.Enabled && cloud.Enabled)" in normalized
+    assert "merged[index]=inactive" in normalized
 
 def test_concurrent_conflicting_edits_do_not_publish_arbitrary_cloud_winner():
     code = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
@@ -475,6 +483,7 @@ def test_concurrent_conflicting_edits_do_not_publish_arbitrary_cloud_winner():
 
 
 
+
 def test_paged_transport_baseline_uses_compact_128_bit_record_hashes():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     assert "ValidTransportRecordFingerprint" in service
@@ -484,22 +493,25 @@ def test_paged_transport_baseline_uses_compact_128_bit_record_hashes():
         service.index("private static Dictionary<string,BaselineEntry> BuildRecordBaseline")
     ]
     assert "Fingerprint(new[]{identity}).Substring(0,32)" in content_baseline
-    assert "ContentHash = RecordContentFingerprint(record)" in content_baseline
-    assert "TransportHash = includeTransport ? TransportRecordFingerprint(record)" in content_baseline
+    build = service[
+        service.index("private static Dictionary<string,BaselineEntry> BuildRecordBaseline"):
+        service.index("internal static void GetKnowledgeV2CloudSyncCacheMetrics")
+    ]
+    assert "ContentHash = RecordContentFingerprint(record)" in build
+    assert "TransportHash = includeTransport ? TransportRecordFingerprint(record)" in build
     assert "Dictionary<string,BaselineEntry> Baseline" in service
     assert "TransportBaseline" not in service
     load = service[service.index("private static State LoadState"):service.index("private static void PersistState")]
     assert 'stored["baseline_version"]' in load
     assert "item.Value.Substring(0, 32)" in load
     assert "item.Value.Substring(32, 32)" in load
-    assert "transport_records" in load  # backward-compatible migration only
+    assert "transport_records" in load
     assert "HasCompleteTransportBaseline(baseline, baseline.Count)" in load
     persist = service[service.index("private static void PersistState"):service.index("private static string RecordContentFingerprint")]
     assert '["baseline_version"] = 2' in persist
-    assert "ContentHash + (includeTransport ? x.Value.TransportHash" in persist
+    assert "x.Value.ContentHash + (includeTransport ? x.Value.TransportHash" in persist
     assert '"transport_records"' not in persist
     assert "GetKnowledgeV2CloudSyncCacheMetrics" in service
-
 
 def test_multi_shop_cache_reports_real_process_memory_alongside_estimates():
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
@@ -528,13 +540,11 @@ def test_windows_suite_exercises_commutative_atomic_three_way_merge_and_same_fac
 
 
 
+
 def test_three_way_merge_unions_provenance_only_when_image_scope_is_compatible():
     cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
-    metadata = cloud[
-        cloud.index("private static void MergeRecordMetadata"):
-        cloud.index("private static string RecordContentFingerprint")
-    ]
+    metadata = cloud.split("private static void MergeRecordMetadata",1)[1].split("\n        private static ",1)[0]
     applicability = repository[
         repository.index("internal static string AtomicApplicabilitySignature"):
         repository.index("internal static List<KnowledgeV2AtomicFactRow> BuildAtomicFactRows")
@@ -545,3 +555,4 @@ def test_three_way_merge_unions_provenance_only_when_image_scope_is_compatible()
     assert "record.EvidenceImageKnowledgeIds" in applicability
     assert "record.EvidenceImageMessageRefs" not in applicability
     assert "record.EvidenceOrderRefs" not in applicability
+
