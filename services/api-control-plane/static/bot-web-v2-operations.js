@@ -32,10 +32,12 @@ async function v2BulkApply(action){
   if(!confirm(label+"所选 "+selected.length+" 条知识？全部修改将在同一云端版本中提交。"))return;
   v2BulkBusy=true;renderV2BulkSelection();
   try{
+    await ensureKnowledgeV2Complete();
+    if(state.knowledgeV2Revision!==expected)throw Object.assign(new Error("知识库版本已变化"),{status:409});
     const now=new Date().toISOString();
     const records=state.knowledgeV2.map(x=>!ids.has(x.Id)?x:action==="delete"?{...x,Enabled:false,Status:"deleted",UpdatedAt:now}:action==="disable"?{...x,Enabled:false,Status:x.Status==="active"?"disabled":x.Status,UpdatedAt:now}:{...x,Enabled:true,Status:"active",UpdatedAt:now});
     const r=await api("/api/bot-web/knowledge-v2?response_mode=summary",{method:"PUT",body:JSON.stringify({records,expected_revision:expected})});
-    state.knowledgeV2LoadToken++;state.knowledgeV2=records;v2BulkIds.clear();renderKnowledgeV2(r);toast(label+"完成，等待 Windows 同步");
+    state.knowledgeV2LoadToken++;state.knowledgeV2=records;state.knowledgeV2TotalCount=records.length;state.knowledgeV2NextOffset=records.length;state.knowledgeV2HasMore=false;state.knowledgeV2Complete=true;v2BulkIds.clear();renderKnowledgeV2(r);toast(label+"完成，等待 Windows 同步");
   }catch(err){toast(err.status===409?"云端知识已变化，未应用批量操作":err.message);await loadKnowledgeV2(false)}
   finally{v2BulkBusy=false;renderV2BulkSelection()}
 }
