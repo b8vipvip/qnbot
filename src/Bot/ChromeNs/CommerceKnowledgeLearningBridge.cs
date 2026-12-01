@@ -122,12 +122,12 @@ namespace Bot.ChromeNs
 
             using (ShopSettingsScope.Enter(shop))
             {
-                var turns = ConversationContextStore.GetRecentTurns(report.Seller, report.Buyer, report.ShopKey, 24);
-                var state = ConversationStateService.Build(report.Seller, report.Buyer, string.Empty, turns);
-                var commerce = state.CommerceContext
-                    ?? CommerceContextService.Build(report.Seller, report.Buyer, string.Empty, turns, state);
-                var scopeToken = CommerceContextService.BuildPolicyScopeToken(commerce);
-                if (string.IsNullOrWhiteSpace(scopeToken)) return true;
+                // Use the immutable scope captured when this exact report was
+                // completed. Rebuilding from the latest buyer turns could bind an
+                // older human answer to a newer order/SKU.
+                var scopeToken = report.CommercePolicyScopeToken ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(scopeToken)
+                    || !KnowledgeEngineV2Semantics.IsCommerceScope(scopeToken)) return true;
 
                 JArray suggestions;
                 try { suggestions = JArray.Parse(report.SuggestionsJson); }
