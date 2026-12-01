@@ -404,6 +404,71 @@ def test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pag
         assert index is not None
 
 
+def test_web_image_save_cannot_resurrect_a_tombstone_with_an_old_base_revision(tmp_path, monkeypatch):
+    binding = types.ModuleType("bot_client_shop_binding")
+    binding._seller_identity_matches = lambda left, right: left == right
+    monkeypatch.setitem(sys.modules, "bot_client_shop_binding", binding)
+
+    with loaded_modules() as (core, conversations):
+        cp = FakeControlPlane(tmp_path / "image-save-tombstone-cas.db")
+        core._cp = cp
+        with cp.db() as conn:
+            conn.execute("CREATE TABLE client_tokens(id INTEGER PRIMARY KEY)")
+            conn.execute("INSERT INTO client_tokens(id) VALUES(1)")
+            conn.execute(
+                "CREATE TABLE bot_client_shop_binding(client_id INTEGER PRIMARY KEY,shop_key TEXT,seller TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO bot_client_shop_binding(client_id,shop_key,seller) VALUES(1,'shop-a','seller-a')"
+            )
+            conn.execute(
+                "CREATE TABLE bot_client_state(client_id INTEGER PRIMARY KEY,seller_nicks_json TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO bot_client_state(client_id,seller_nicks_json) VALUES(1,'[\"seller-a\"]')"
+            )
+        conversations.init_db()
+        now = cp.iso_now()
+        with cp.db() as conn:
+            conn.execute(
+                """INSERT INTO bot_web_image_knowledge_tombstones
+                   (client_id,shop_key,id,revision,deleted_at,updated_by)
+                   VALUES(1,'shop-a','image-a',7,?,'windows')""",
+                (now,),
+            )
+            conn.execute(
+                """INSERT INTO bot_web_image_knowledge_sync_state(client_id,shop_key,revision,updated_at)
+                   VALUES(1,'shop-a',7,?)""",
+                (now,),
+            )
+
+        raw = b"test-image"
+        digest = hashlib.sha256(raw).hexdigest()
+        monkeypatch.setattr(conversations, "_decode_image_payload", lambda *_: (raw, digest, "image/png"))
+        payload = types.SimpleNamespace(
+            shop_key="shop-a", seller="seller-a", image_base64="ignored", mime_type="image/png",
+            image_sha256=digest, image_name="restored.png", ocr_text="识别结果",
+            hit_info="包含：账号", description="说明", enabled=True, id="image-a", base_revision=0,
+        )
+        with pytest.raises(conversations.HTTPException) as stale:
+            conversations.web_image_knowledge_save(payload, client={"id": 1})
+        assert stale.value.status_code == 409
+        assert stale.value.detail["current_revision"] == 7
+
+        payload.base_revision = 7
+        saved = conversations.web_image_knowledge_save(payload, client={"id": 1})
+        assert saved["revision"] == 8
+        with cp.db() as conn:
+            active = conn.execute(
+                "SELECT revision FROM bot_web_image_knowledge WHERE client_id=1 AND shop_key='shop-a' AND id='image-a'"
+            ).fetchone()
+            tombstone = conn.execute(
+                "SELECT 1 FROM bot_web_image_knowledge_tombstones WHERE client_id=1 AND shop_key='shop-a' AND id='image-a'"
+            ).fetchone()
+        assert active["revision"] == 8
+        assert tombstone is None
+
+
 def test_image_knowledge_revision_cursor_is_rebuilt_from_scoped_rows(tmp_path):
     with loaded_modules() as (core, conversations):
         cp = FakeControlPlane(tmp_path / "image-revision-recovery.db")
