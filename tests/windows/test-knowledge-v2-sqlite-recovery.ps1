@@ -232,6 +232,28 @@ try {
     $working.Clear()
     $pressureRecords = [Activator]::CreateInstance($listType)
     foreach ($record in $records | Select-Object -First 5001) { $pressureRecords.Add($record) }
+
+    # Equal-length aliases can create very different n-gram posting sets. The
+    # cache estimate must account for index cardinality, not only source text.
+    $estimateRecord = $service.GetMethod('EstimateRecordCacheBytes',$flags)
+    $indexHeavy = [Activator]::CreateInstance($recordType)
+    $indexHeavy.Title = '商品操作说明'
+    $indexHeavy.Answer = '支持常见商品问题'
+    $indexHeavy.ShortAnswer = $indexHeavy.Answer
+    $indexHeavy.Intent = 'general'
+    $indexHeavy.Predicate = 'operation'
+    $indexHeavy.Aliases = [System.Collections.Generic.List[string]]@('abcdef','ghijkl','mnopqr','stuvwx')
+    $lowEntropy = [Activator]::CreateInstance($recordType)
+    $lowEntropy.Title = $indexHeavy.Title
+    $lowEntropy.Answer = $indexHeavy.Answer
+    $lowEntropy.ShortAnswer = $lowEntropy.Answer
+    $lowEntropy.Intent = 'general'
+    $lowEntropy.Predicate = 'operation'
+    $lowEntropy.Aliases = [System.Collections.Generic.List[string]]@('aaaaaa','aaaaaa','aaaaaa','aaaaaa')
+    $heavyEstimate = [long]$estimateRecord.Invoke($null,[object[]]@($indexHeavy))
+    $lowEstimate = [long]$estimateRecord.Invoke($null,[object[]]@($lowEntropy))
+    Assert-True ($heavyEstimate -gt $lowEstimate) 'Cache estimate includes distinct n-gram index postings'
+
     $publishCache = $service.GetMethod('PublishSnapshot',$flags)
     for ($shop = 0; $shop -lt 25; $shop++) {
         $args2[0] = ('pressure-shop-' + $shop)
