@@ -3336,10 +3336,22 @@ namespace Bot.Knowledge
                         if (isDelete || isDisabled)
                             throw new InvalidOperationException("全量知识同步包含已删除/停用的旧记录，拒绝复活：" + record.Id);
                     }
-                    var revision = latestRevision != null
+                    var pendingRevision = writes.OfType<KnowledgeV2ManualEditRevisionRow>()
+                        .Where(x => x != null && string.Equals(x.KnowledgeId, record.Id, StringComparison.Ordinal))
+                        .OrderByDescending(x => x.CreatedAtTicks).ThenByDescending(x => x.Id, StringComparer.Ordinal)
+                        .FirstOrDefault(x =>
+                        {
+                            try
+                            {
+                                var snapshot = JsonConvert.DeserializeObject<KnowledgeV2Record>(x.CurrentJson ?? string.Empty);
+                                return snapshot != null && AtomicFactVersion(snapshot) == AtomicFactVersion(record);
+                            }
+                            catch (JsonException) { return false; }
+                        });
+                    var revision = pendingRevision ?? (latestRevision != null
                         && latestSnapshot != null
                         && AtomicFactVersion(latestSnapshot) == AtomicFactVersion(record)
-                            ? latestRevision : null;
+                            ? latestRevision : null);
                     if (revision == null)
                     {
                         // A portable snapshot or old installation may contain a
@@ -3359,9 +3371,13 @@ namespace Bot.Knowledge
                         writes.Add(revision);
                     }
 
+                    var queuedAtomIds = new HashSet<string>(
+                        writes.OfType<KnowledgeV2AtomicFactRow>().Where(x => x != null).Select(x => x.Id),
+                        StringComparer.Ordinal);
                     foreach (var atom in BuildAtomicFactRows(record, revision.Id, revision.MessageRecordId))
                     {
                         KnowledgeV2AtomicFactRow old;
+                        if (!queuedAtomIds.Add(atom.Id)) continue;
                         if (!existingRows.TryGetValue(atom.Id, out old)
                             || !string.Equals(old.RevisionId, atom.RevisionId, StringComparison.Ordinal)
                             || !string.Equals(old.EvidenceReference, atom.EvidenceReference, StringComparison.Ordinal))
@@ -3576,7 +3592,6 @@ namespace Bot.Knowledge
                 if (pending != null && !string.IsNullOrWhiteSpace(pending.Value))
                     throw new InvalidOperationException("有尚未恢复完成的知识包操作，禁止再次覆盖知识。");
                 var replacementRows = normalized.Select(x => (object)ToRow(x)).ToList();
-                AppendMissingAtomicProjections(state, normalized, replacementRows);
                 foreach (var proof in mergeProofs ?? new List<AtomicMergeProof>())
                 {
                     var merged = normalized.SingleOrDefault(x => x.Id == proof.Merged.Id);
@@ -3609,6 +3624,7 @@ namespace Bot.Knowledge
                     // newly materialized rows with the exact merge proof.
                     replacementRows.AddRange(BuildAtomicFactRows(merged, revision.Id, revision.MessageRecordId).Cast<object>());
                 }
+                AppendMissingAtomicProjections(state, normalized, replacementRows);
                 if (recovery != null)
                 {
                     if (!string.Equals(recovery.ShopKey, shop.ShopKey, StringComparison.Ordinal))
