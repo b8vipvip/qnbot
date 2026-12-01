@@ -72,6 +72,25 @@ def test_governance_dashboard_exposes_queue_revision_effects_and_safe_actions():
     assert "KnowledgeV2RevisionWindow" in UI
 
 
+
+def test_rollback_moves_candidate_to_terminal_rolled_back_state_and_recovers_after_crash():
+    service = read("src/Bot/Knowledge/KnowledgeEngineV2GovernanceService.cs")
+    revisions = read("src/Bot/Knowledge/KnowledgeEngineV2RevisionService.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    rollback = service.split("public static bool RollbackRevision", 1)[1].split(
+        "private static KnowledgeV2GovernanceIssue BuildIssue", 1
+    )[0]
+    recovery = revisions.split("private static void RecoverCommittedCandidates", 1)[1].split(
+        "private static KnowledgeV2RevisionCandidateRow FindRow", 1
+    )[0]
+    assert "KnowledgeEngineV2RevisionService.MarkRolledBack(seller, candidate.Id" in rollback
+    assert 'case "rolled_back": return "已回滚";' in revisions
+    assert 'row.Status = "rolled_back";' in revisions
+    assert "GetCommittedGovernanceRollbackCandidateIds(seller)" in recovery
+    assert "governance-rollback:" in repository
+    assert "MessageRecordId like ?" in repository
+
+
 def test_revision_review_and_governance_bridges_are_bootstrapped_for_app():
     assert "KnowledgeV2RevisionUiBridge.Initialize()" in BOOTSTRAP
     assert "KnowledgeV2GovernanceUiBridge.Initialize()" in BOOTSTRAP
