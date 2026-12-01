@@ -583,7 +583,7 @@ namespace Bot.Knowledge
                 ["conditions"] = canonicalList(record.Conditions),
                 ["exclusions"] = canonicalList(record.Exclusions),
                 ["required_context"] = canonicalList(record.RequiredContext),
-                ["risk_level"] = (record.RiskLevel ?? "normal").Trim().ToLowerInvariant()
+                ["risk_level"] = string.IsNullOrWhiteSpace(record.RiskLevel) ? "normal" : record.RiskLevel.Trim().ToLowerInvariant()
             }.ToString(Formatting.None);
             using (var sha = SHA256.Create())
                 return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(identity)))
