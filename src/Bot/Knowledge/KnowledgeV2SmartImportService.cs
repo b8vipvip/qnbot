@@ -119,7 +119,7 @@ namespace Bot.Knowledge
 
             var existing = KnowledgeEngineV2Repository.LoadAll(seller);
             var seen = new HashSet<string>(existing.Where(x => x != null)
-                .Select(x => KnowledgeAiService.ContentHash(x.Title, x.Answer)), StringComparer.Ordinal);
+                .Select(KnowledgeEngineV2Repository.HistoryImportIdentityHash), StringComparer.Ordinal);
 
             try
             {
@@ -186,15 +186,15 @@ namespace Bot.Knowledge
                             throw BuildCancelException(cancelSource == null ? SmartImportCancelSource.UserCancel : cancelSource(), i + 1, timeoutSeconds, batch.EndpointName);
                         if (record == null || string.IsNullOrWhiteSpace(record.Title) || string.IsNullOrWhiteSpace(record.Answer))
                             continue;
-                        var contentHash = KnowledgeAiService.ContentHash(record.Title, record.Answer);
-                        if (!seen.Add(contentHash))
+                        var importIdentity = KnowledgeEngineV2Repository.HistoryImportIdentityHash(record);
+                        if (!seen.Add(importIdentity))
                         {
                             result.DuplicateSkipped++;
                             continue;
                         }
                         record.SourceType = "ai_smart_import";
                         // Batch ID is audit provenance, not a unique record key.
-                        record.SourceId = importId + ":" + contentHash;
+                        record.SourceId = importId + ":" + importIdentity;
                         record.Enabled = true;
                         if (!KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record))
                         {
