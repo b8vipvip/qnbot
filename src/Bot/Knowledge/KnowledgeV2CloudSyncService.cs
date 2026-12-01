@@ -1603,6 +1603,18 @@ namespace Bot.Knowledge
             if(target==null||source==null) return;
             target.UseCount=Math.Max(Math.Max(0,target.UseCount),Math.Max(0,source.UseCount));
             target.AcceptedCount=Math.Max(Math.Max(0,target.AcceptedCount),Math.Max(0,source.AcceptedCount));
+            target.EvidenceImageKnowledgeIds=(target.EvidenceImageKnowledgeIds??new List<string>())
+                .Concat(source.EvidenceImageKnowledgeIds??new List<string>())
+                .Where(x=>!string.IsNullOrWhiteSpace(x)).Select(x=>x.Trim())
+                .Distinct(StringComparer.Ordinal).Take(32).ToList();
+            target.EvidenceImageMessageRefs=(target.EvidenceImageMessageRefs??new List<string>())
+                .Concat(source.EvidenceImageMessageRefs??new List<string>())
+                .Where(x=>!string.IsNullOrWhiteSpace(x)).Select(x=>x.Trim())
+                .Distinct(StringComparer.Ordinal).Take(32).ToList();
+            target.EvidenceOrderRefs=(target.EvidenceOrderRefs??new List<string>())
+                .Concat(source.EvidenceOrderRefs??new List<string>())
+                .Where(x=>!string.IsNullOrWhiteSpace(x)).Select(x=>x.Trim())
+                .Distinct(StringComparer.Ordinal).Take(32).ToList();
             target.CorrectionCount=Math.Max(Math.Max(0,target.CorrectionCount),Math.Max(0,source.CorrectionCount));
             target.WithdrawCount=Math.Max(Math.Max(0,target.WithdrawCount),Math.Max(0,source.WithdrawCount));
             if(target.CreatedAt==DateTime.MinValue
