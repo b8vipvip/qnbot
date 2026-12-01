@@ -543,6 +543,7 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
     # Fail scope mismatches before decoding a potentially large image; the same
     # binding is rechecked under BEGIN IMMEDIATE before any database mutation.
     _require_image_shop_scope(client_id, data.shop_key, data.seller)
+    image_id = _safe_image_id(data.id, allow_empty=True) or uuid.uuid4().hex
     raw, digest, mime = _decode_image_payload(data.image_base64, data.mime_type, data.image_sha256)
     name = _safe_text(data.image_name, 180) or "图片-" + digest[:12] + (mimetypes.guess_extension(mime) or ".img")
     hit_info = _safe_text(data.hit_info, 2400)
@@ -550,7 +551,6 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
     description = _safe_text(data.description, 1200)
     if not description:
         raise HTTPException(status_code=400, detail="图片说明不能为空")
-    image_id = _safe_image_id(data.id, allow_empty=True) or uuid.uuid4().hex
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
