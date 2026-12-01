@@ -1692,11 +1692,11 @@ namespace Bot.Knowledge
                         || !NormalizeList(priorEvidence.Conditions, 40).SequenceEqual(
                             string.IsNullOrWhiteSpace(normalizedCommerceScope) ? new List<string>() : new List<string> { normalizedCommerceScope },
                             StringComparer.Ordinal)
-                        || !NormalizeList(priorEvidence.EvidenceImageKnowledgeIds, 32).SequenceEqual(
+                        || !NormalizeExactList(priorEvidence.EvidenceImageKnowledgeIds, 32).SequenceEqual(
                             normalizedImageKnowledgeId.Length == 0 ? new List<string>() : new List<string> { normalizedImageKnowledgeId }, StringComparer.Ordinal)
-                        || !NormalizeList(priorEvidence.EvidenceImageMessageRefs, 32).SequenceEqual(
+                        || !NormalizeExactList(priorEvidence.EvidenceImageMessageRefs, 32).SequenceEqual(
                             normalizedImageMessageRef.Length == 0 ? new List<string>() : new List<string> { normalizedImageMessageRef }, StringComparer.Ordinal)
-                        || !NormalizeList(priorEvidence.EvidenceOrderRefs, 32).SequenceEqual(
+                        || !NormalizeExactList(priorEvidence.EvidenceOrderRefs, 32).SequenceEqual(
                             normalizedCommerceOrderRef.Length == 0 ? new List<string>() : new List<string> { normalizedCommerceOrderRef }, StringComparer.Ordinal)
                         || !KnowledgeV2AuthorityPolicy.IsAutoPublishedHumanEvidenceSource(priorEvidence.SourceType))
                     {
@@ -2017,9 +2017,9 @@ namespace Bot.Knowledge
                                 new[] { outcomes[i].Item2 }.Concat(expectedConditions).ToList(), StringComparer.Ordinal)
                             || !(matches[0].Conditions ?? new List<string>()).SequenceEqual(expectedConditions, StringComparer.Ordinal)
                             || !KnowledgeEngineV2Semantics.NormalizeProductIds(matches[0].ProductIds).SequenceEqual(productIds, StringComparer.OrdinalIgnoreCase)
-                            || !NormalizeList(matches[0].EvidenceImageKnowledgeIds, 32).SequenceEqual(expectedImageIds, StringComparer.Ordinal)
-                            || !NormalizeList(matches[0].EvidenceImageMessageRefs, 32).SequenceEqual(expectedImageMessageRefs, StringComparer.Ordinal)
-                            || !NormalizeList(matches[0].EvidenceOrderRefs, 32).SequenceEqual(expectedOrderRefs, StringComparer.Ordinal))
+                            || !NormalizeExactList(matches[0].EvidenceImageKnowledgeIds, 32).SequenceEqual(expectedImageIds, StringComparer.Ordinal)
+                            || !NormalizeExactList(matches[0].EvidenceImageMessageRefs, 32).SequenceEqual(expectedImageMessageRefs, StringComparer.Ordinal)
+                            || !NormalizeExactList(matches[0].EvidenceOrderRefs, 32).SequenceEqual(expectedOrderRefs, StringComparer.Ordinal))
                         { result = "历史分支已修订、停用或范围不一致，拒绝重建。"; return false; }
                         records.Add(matches[0]);
                     }
@@ -2297,8 +2297,8 @@ namespace Bot.Knowledge
         private static bool HasOverlappingKnowledgeScope(KnowledgeV2Record left, KnowledgeV2Record right)
         {
             if (!KnowledgeEngineV2Semantics.ProductScopesOverlap(left, right)) return false;
-            var leftImages = NormalizeList(left == null ? null : left.EvidenceImageKnowledgeIds, 32);
-            var rightImages = NormalizeList(right == null ? null : right.EvidenceImageKnowledgeIds, 32);
+            var leftImages = NormalizeExactList(left == null ? null : left.EvidenceImageKnowledgeIds, 32);
+            var rightImages = NormalizeExactList(right == null ? null : right.EvidenceImageKnowledgeIds, 32);
             if (leftImages.Count > 0 && rightImages.Count > 0
                 && !leftImages.Intersect(rightImages, StringComparer.Ordinal).Any())
                 return false;
@@ -2798,7 +2798,7 @@ namespace Bot.Knowledge
                 var beforeScopeApplied = normalizedCommerceScope.Length == 0
                     || (before.Conditions ?? new List<string>()).Contains(normalizedCommerceScope, StringComparer.Ordinal)
                         && (before.RequiredContext ?? new List<string>()).Contains(normalizedCommerceScope, StringComparer.Ordinal);
-                var beforeImageIds = NormalizeList(before.EvidenceImageKnowledgeIds, 32);
+                var beforeImageIds = NormalizeExactList(before.EvidenceImageKnowledgeIds, 32);
                 var productScopeChanges = normalizedCommerceItemId.Length > 0 && beforeProductIds.Count == 0;
                 var scopeChanges = (normalizedCommerceScope.Length > 0 && !beforeScopeApplied) || productScopeChanges;
                 var preservationScope = normalizedCommerceScope.Length > 0
@@ -2814,11 +2814,11 @@ namespace Bot.Knowledge
                 var imageAlreadyLinked = normalizedImageKnowledgeId.Length == 0
                     || beforeImageIds.Contains(normalizedImageKnowledgeId, StringComparer.Ordinal);
                 var imageMessageAlreadyLinked = normalizedImageMessageRef.Length == 0
-                    || NormalizeList(before.EvidenceImageMessageRefs, 32).Contains(normalizedImageMessageRef, StringComparer.Ordinal);
+                    || NormalizeExactList(before.EvidenceImageMessageRefs, 32).Contains(normalizedImageMessageRef, StringComparer.Ordinal);
                 var itemAlreadyLinked = normalizedCommerceItemId.Length == 0
                     || beforeProductIds.Contains(normalizedCommerceItemId, StringComparer.OrdinalIgnoreCase);
                 var orderAlreadyLinked = normalizedCommerceOrderRef.Length == 0
-                    || NormalizeList(before.EvidenceOrderRefs, 32).Contains(normalizedCommerceOrderRef, StringComparer.Ordinal);
+                    || NormalizeExactList(before.EvidenceOrderRefs, 32).Contains(normalizedCommerceOrderRef, StringComparer.Ordinal);
                 if (sameAnswer && beforeScopeApplied && imageAlreadyLinked && imageMessageAlreadyLinked && itemAlreadyLinked && orderAlreadyLinked)
                 {
                     result = "人工纠正后的答案及证据范围与现有知识一致，无需更新。";
@@ -2871,15 +2871,15 @@ namespace Bot.Knowledge
                 {
                     corrected.EvidenceImageKnowledgeIds = scopeChanges
                         ? new List<string> { normalizedImageKnowledgeId }
-                        : NormalizeList((corrected.EvidenceImageKnowledgeIds ?? new List<string>())
+                        : NormalizeExactList((corrected.EvidenceImageKnowledgeIds ?? new List<string>())
                             .Concat(new[] { normalizedImageKnowledgeId }), 32);
                     corrected.EvidenceImageMessageRefs = scopeChanges
                         ? new List<string> { normalizedImageMessageRef }
-                        : NormalizeList((corrected.EvidenceImageMessageRefs ?? new List<string>())
+                        : NormalizeExactList((corrected.EvidenceImageMessageRefs ?? new List<string>())
                             .Concat(new[] { normalizedImageMessageRef }), 32);
                 }
                 if (normalizedCommerceOrderRef.Length > 0)
-                    corrected.EvidenceOrderRefs = NormalizeList((corrected.EvidenceOrderRefs ?? new List<string>())
+                    corrected.EvidenceOrderRefs = NormalizeExactList((corrected.EvidenceOrderRefs ?? new List<string>())
                         .Concat(new[] { normalizedCommerceOrderRef }), 32);
                 corrected.Answer = correctedAnswer;
                 if (string.IsNullOrWhiteSpace(corrected.ShortAnswer)
@@ -4050,9 +4050,9 @@ namespace Bot.Knowledge
             record.Exclusions = NormalizeList(record.Exclusions, int.MaxValue);
             record.RequiredContext = NormalizeList(record.RequiredContext, int.MaxValue);
             record.ProductIds = NormalizeList(record.ProductIds, int.MaxValue);
-            record.EvidenceImageKnowledgeIds = NormalizeList(record.EvidenceImageKnowledgeIds, 32);
-            record.EvidenceImageMessageRefs = NormalizeList(record.EvidenceImageMessageRefs, 32);
-            record.EvidenceOrderRefs = NormalizeList(record.EvidenceOrderRefs, 32);
+            record.EvidenceImageKnowledgeIds = NormalizeExactList(record.EvidenceImageKnowledgeIds, 32);
+            record.EvidenceImageMessageRefs = NormalizeExactList(record.EvidenceImageMessageRefs, 32);
+            record.EvidenceOrderRefs = NormalizeExactList(record.EvidenceOrderRefs, 32);
             record.Authority = Clamp(record.Authority);
             record.Confidence = Clamp(record.Confidence);
             if (record.CreatedAt == DateTime.MinValue) record.CreatedAt = DateTime.Now;
@@ -4067,6 +4067,16 @@ namespace Bot.Knowledge
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Select(x => x.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(max)
+                .ToList();
+        }
+
+        private static List<string> NormalizeExactList(IEnumerable<string> values, int max)
+        {
+            return (values ?? Enumerable.Empty<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim())
+                .Distinct(StringComparer.Ordinal)
                 .Take(max)
                 .ToList();
         }
