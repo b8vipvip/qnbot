@@ -1065,6 +1065,23 @@ namespace Bot.Knowledge
                         return false;
                     }
 
+                    var currentAlreadyScoped = (current.Conditions ?? new List<string>()).Contains(scopeToken, StringComparer.Ordinal)
+                        && (current.RequiredContext ?? new List<string>()).Contains(scopeToken, StringComparer.Ordinal);
+                    if (currentAlreadyScoped)
+                    {
+                        var oldAnswerKey = KnowledgeEngineV2Semantics.Compact(oldAnswer);
+                        var preservedAlreadyScoped = oldAnswerKey.Length == 0
+                            || all.Any(x => x != null && x.Id != current.Id
+                                && string.Equals(KnowledgeEngineV2Semantics.Compact(x.Title), normalizedQuestion, StringComparison.Ordinal)
+                                && string.Equals(KnowledgeEngineV2Semantics.Compact(x.Answer), oldAnswerKey, StringComparison.Ordinal)
+                                && (x.Exclusions ?? new List<string>()).Contains(scopeToken, StringComparer.Ordinal));
+                        if (preservedAlreadyScoped)
+                        {
+                            result = "Knowledge V2已在同一事务中绑定该订单场景，跳过重复治理写入。";
+                            return true;
+                        }
+                    }
+
                     var now = DateTime.Now;
                     var currentPreviousJson = JsonConvert.SerializeObject(current);
                     var currentUpdated = CloneAndNormalize(current);
