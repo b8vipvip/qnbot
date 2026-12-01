@@ -594,7 +594,7 @@ namespace Bot.Knowledge
             var pendingRows = rows.Where(x => string.Equals(x.Status, "pending", StringComparison.OrdinalIgnoreCase)).ToList();
             if (pendingRows.Count > 0)
             {
-                var receipts = KnowledgeV2Repository.GetCommittedRevisionCandidateReceipts(seller);
+                var receipts = KnowledgeEngineV2Repository.GetCommittedRevisionCandidateReceipts(seller);
                 foreach (var row in pendingRows)
                 {
                     long committedAt;

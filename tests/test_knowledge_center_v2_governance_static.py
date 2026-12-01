@@ -47,8 +47,11 @@ def test_rollback_is_human_triggered_and_refuses_to_overwrite_later_edits():
     assert "NormalizeComparable(candidate.ProposedAnswer)" in SERVICE
     assert 'IsLatestRevisionFromSource(' in SERVICE
     assert '"revision-candidate:" + candidate.Id' in SERVICE
-    assert "private static bool IsLatestRevisionFromSource" in REPOSITORY
-    assert "latest[0].CreatedAtTicks == latest[1].CreatedAtTicks" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    latest_source = REPOSITORY.split("internal static bool IsLatestRevisionFromSource(", 1)[1]
+    latest_source = latest_source.split("internal static bool IsCommittedGovernanceRollback(", 1)[0]
+    assert "latest[0].CreatedAtTicks == latest[1].CreatedAtTicks" in latest_source
+    assert "return false;" in latest_source
+    assert "latest[0].MessageRecordId ?? string.Empty, expectedSource, StringComparison.Ordinal" in latest_source
     assert "为避免覆盖后续修改，已拒绝回滚" in SERVICE
     assert "record.Answer = candidate.OriginalAnswer.Trim();" in SERVICE
     assert "MessageBoxButton.YesNo" in UI
@@ -92,6 +95,8 @@ def test_rollback_moves_candidate_to_terminal_rolled_back_state_and_recovers_aft
     assert "KnowledgeEngineV2RevisionService.MarkRolledBack(seller, candidate.Id" in rollback
     assert 'case "rolled_back": return "已回滚";' in revisions
     assert 'row.Status = "rolled_back";' in revisions
+    assert "KnowledgeEngineV2Repository.GetCommittedRevisionCandidateReceipts(seller)" in recovery
+    assert "internal static Dictionary<string, long> GetCommittedRevisionCandidateReceipts(string seller)" in repository
     assert "IsCommittedGovernanceRollback(" in recovery
     assert "governance-rollback:" in repository
     assert "revision.PreviousJson" in repository
