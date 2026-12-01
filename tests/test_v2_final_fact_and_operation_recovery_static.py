@@ -741,3 +741,20 @@ def test_snapshot_cache_estimator_counts_verified_image_and_order_provenance():
     assert "row.EvidenceOrderRefs" in estimate
     assert "var characters = strings.Sum" in estimate
     assert "var entries = lists.Where" in estimate
+
+
+
+def test_image_and_order_provenance_ids_use_case_sensitive_normalization():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    helper = repository[
+        repository.index("private static List<string> NormalizeExactList"):
+        repository.index("private static KnowledgeV2RecordRow ToRow")
+    ]
+    assert "Distinct(StringComparer.Ordinal)" in helper
+    normalize = repository[
+        repository.index("private static void NormalizeForSave"):
+        repository.index("private static KnowledgeV2RecordRow ToRow")
+    ]
+    assert "record.EvidenceImageKnowledgeIds = NormalizeExactList" in normalize
+    assert "record.EvidenceImageMessageRefs = NormalizeExactList" in normalize
+    assert "record.EvidenceOrderRefs = NormalizeExactList" in normalize
