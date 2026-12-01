@@ -1397,6 +1397,15 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             var sourceId = BuildHumanEvidenceSourceId(
                 shop.ShopKey, sessionId, questionMessageId, string.Join(",", normalizedAnswerMessageIds));
+            var deletionScope = new KnowledgeV2Record
+            {
+                SourceId = sourceId,
+                Title = question,
+                Aliases = normalizedAliases,
+                Entities = (parsed.Entities ?? new List<string>()).Concat(factObjectRefs).ToList(),
+                ProductIds = factProductIds.ToList(),
+                RequiredContext = learnedRequiredContext.ToList()
+            };
             if (splitOutcomes != null)
                 return TryPublishVerifiedConditionalOutcomes(seller, state, sourceId, question, answer,
                     knowledgeType, parsed, factProductIds, factObjectRefs, normalizedAliases, normalizedKeywords,
@@ -1509,10 +1518,10 @@ namespace Bot.Knowledge
                     .Where(x => x.Length > 0)
                     .Distinct(StringComparer.Ordinal)
                     .ToList();
-                if (HasExplicitlyRemovedKnowledge(state, sourceId, questionVariants))
+                if (HasExplicitlyRemovedKnowledge(state, deletionScope))
                 {
                     updatedCorpusFingerprint = currentFingerprint;
-                    result = "该知识此前已被人工删除，或删除历史存在无法验证的记录；为尊重操作并防止复活，自动学习拒绝重新创建。";
+                    result = "该知识此前已被人工删除或停用，且商品/条件范围重叠；为尊重操作并防止复活，自动学习拒绝重新创建。";
                     return false;
                 }
 
@@ -1522,6 +1531,7 @@ namespace Bot.Knowledge
                 // decision and must block automatic recreation.
                 var exactMatches = currentRecords
                     .Where(BlocksVerifiedAutoAddRecreation)
+                    .Where(x => HasOverlappingKnowledgeScope(x, deletionScope))
                     .Where(x =>
                         questionVariants.Any(compact =>
                             string.Equals(KnowledgeEngineV2Semantics.Compact(x.Title), compact, StringComparison.Ordinal)
@@ -1540,6 +1550,7 @@ namespace Bot.Knowledge
 
                 var similar = currentRecords
                     .Where(BlocksVerifiedAutoAddRecreation)
+                    .Where(existing => HasOverlappingKnowledgeScope(existing, deletionScope))
                     .Any(existing =>
                 {
                     if (existing == null) return false;
@@ -1738,16 +1749,25 @@ namespace Bot.Knowledge
                 {
                     var variants = new[] { question }.Concat(aliases).Select(KnowledgeEngineV2Semantics.Compact)
                         .Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
-                    if (HasExplicitlyRemovedKnowledge(state, sourceId, variants)
-                        || sourceIds.Any(id => HasExplicitlyRemovedKnowledge(state, id, variants))
+                    var candidateScopes = outcomes.Select((outcome, index) => new KnowledgeV2Record
+                    {
+                        SourceId = sourceIds[index],
+                        Title = question,
+                        Aliases = aliases.ToList(),
+                        Entities = (parsed.Entities ?? new List<string>()).Concat(objectRefs).ToList(),
+                        ProductIds = productIds.ToList(),
+                        RequiredContext = new List<string> { outcome.Item2 }
+                    }).ToList();
+                    if (candidateScopes.Any(scope => HasExplicitlyRemovedKnowledge(state, scope))
                         || corpus.Where(BlocksVerifiedAutoAddRecreation).Any(existing =>
-                            new[] { existing.Title }.Concat(existing.Aliases ?? new List<string>()).Any(title =>
-                                variants.Any(v => KnowledgeEngineV2Semantics.TextSimilarity(v, title) >= 0.92))
-                            || (parsed.Subject ?? "").Length >= 4 && (existing.Subject ?? "").Length >= 4
-                                && parsed.Predicate != "general" && parsed.Predicate == existing.Predicate
-                                && parsed.Intent == existing.Intent
-                                && KnowledgeEngineV2Semantics.TextSimilarity(parsed.Subject, existing.Subject) >= 0.90))
-                    { result = "已存在相关知识或删除历史，禁止自动覆盖。"; return false; }
+                            candidateScopes.Any(scope => HasOverlappingKnowledgeScope(existing, scope)
+                                && (new[] { existing.Title }.Concat(existing.Aliases ?? new List<string>()).Any(title =>
+                                        variants.Any(v => KnowledgeEngineV2Semantics.TextSimilarity(v, title) >= 0.92))
+                                    || (parsed.Subject ?? "").Length >= 4 && (existing.Subject ?? "").Length >= 4
+                                        && parsed.Predicate != "general" && parsed.Predicate == existing.Predicate
+                                        && parsed.Intent == existing.Intent
+                                        && KnowledgeEngineV2Semantics.TextSimilarity(parsed.Subject, existing.Subject) >= 0.90))))
+                    { result = "已存在相关知识或重叠范围的删除历史，禁止自动覆盖。"; return false; }
                     var now = DateTime.Now;
                     var writes = new List<object>();
                     for (var i = 0; i < outcomes.Count; i++)
