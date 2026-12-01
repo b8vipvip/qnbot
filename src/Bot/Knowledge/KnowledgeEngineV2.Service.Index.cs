@@ -54,9 +54,12 @@ namespace Bot.Knowledge
         {
             public int SnapshotCount;
             public int WorkingMemoryEntryCount;
+            public int CloudSyncStateCount;
+            public int CloudSyncBaselineRecordCount;
             public long EstimatedSnapshotBytes;
             public long EstimatedWorkingMemoryBytes;
             public long EstimatedSettingsBytes;
+            public long EstimatedCloudSyncBaselineBytes;
             public long EstimatedTotalCacheBytes;
             public long ProcessPrivateBytes;
             public long ProcessWorkingSetBytes;
@@ -69,6 +72,10 @@ namespace Bot.Knowledge
             var snapshotBytes = entries.Sum(x => Math.Max(0L, x.Value.EstimatedCacheBytes));
             var workingBytes = workingEntries.Sum(x => EstimateWorkingMemoryCacheBytes(x.Value));
             var settingsBytes = SettingsCache.Count * 256L;
+            int cloudSyncStates, cloudSyncBaselineRecords;
+            long cloudSyncBaselineBytes;
+            Bot.App.GetKnowledgeV2CloudSyncCacheMetrics(
+                out cloudSyncStates, out cloudSyncBaselineRecords, out cloudSyncBaselineBytes);
             using (var process = Process.GetCurrentProcess())
             {
                 process.Refresh();
@@ -79,7 +86,10 @@ namespace Bot.Knowledge
                     EstimatedSnapshotBytes = snapshotBytes,
                     EstimatedWorkingMemoryBytes = workingBytes,
                     EstimatedSettingsBytes = settingsBytes,
-                    EstimatedTotalCacheBytes = snapshotBytes + workingBytes + settingsBytes,
+                    CloudSyncStateCount = cloudSyncStates,
+                    CloudSyncBaselineRecordCount = cloudSyncBaselineRecords,
+                    EstimatedCloudSyncBaselineBytes = cloudSyncBaselineBytes,
+                    EstimatedTotalCacheBytes = snapshotBytes + workingBytes + settingsBytes + cloudSyncBaselineBytes,
                     ProcessPrivateBytes = process.PrivateMemorySize64,
                     ProcessWorkingSetBytes = process.WorkingSet64
                 };
@@ -124,6 +134,9 @@ namespace Bot.Knowledge
                 + ", estimatedSnapshotBytes=" + metrics.EstimatedSnapshotBytes
                 + ", estimatedWorkingMemoryBytes=" + metrics.EstimatedWorkingMemoryBytes
                 + ", estimatedSettingsBytes=" + metrics.EstimatedSettingsBytes
+                + ", cloudSyncStates=" + metrics.CloudSyncStateCount
+                + ", cloudSyncBaselineRecords=" + metrics.CloudSyncBaselineRecordCount
+                + ", estimatedCloudSyncBaselineBytes=" + metrics.EstimatedCloudSyncBaselineBytes
                 + ", estimatedTotalCacheBytes=" + metrics.EstimatedTotalCacheBytes
                 + ", processPrivateBytes=" + metrics.ProcessPrivateBytes
                 + ", processWorkingSetBytes=" + metrics.ProcessWorkingSetBytes);
