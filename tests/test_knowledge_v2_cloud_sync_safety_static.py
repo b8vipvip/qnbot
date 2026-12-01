@@ -498,3 +498,12 @@ def test_multi_shop_cache_reports_real_process_memory_alongside_estimates():
     assert "EstimateWorkingMemoryCacheBytes" in index
     assert "LogSnapshotCacheMetrics()" in index
     assert "TimeSpan.FromMinutes(10)" in index
+
+
+
+def test_windows_suite_exercises_commutative_atomic_three_way_merge_and_same_fact_conflict():
+    script = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
+    assert "TryBuildIndependentAtomicMerge" in script
+    assert "different atomic facts merge from the same baseline" in script
+    assert "three-way atomic merge applies both edits" in script
+    assert "same atomic fact cannot be auto-merged" in script
