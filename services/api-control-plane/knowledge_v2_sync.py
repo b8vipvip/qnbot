@@ -826,13 +826,13 @@ def web_v2_restore(backup_id:int,payload:KnowledgeV2RestoreInput,client=Depends(
 def _store_paged_delta(conn,client_id,base_revision,base_digest,before,after,target_digest):
     # Only the immediately preceding revision is retained. Never expose a
     # partial or ambiguous delta; older clients fetch pinned snapshot pages.
-    old={row["Id"]:row for row in before}
-    new={row["Id"]:row for row in after}
+    # The paged commit path passes ID maps so this helper does not allocate
+    # another pair of full-corpus dictionaries at 50k-100k records.
+    old=before if isinstance(before,dict) else {row["Id"]:row for row in before}
+    new=after if isinstance(after,dict) else {row["Id"]:row for row in after}
     conn.execute("DELETE FROM bot_knowledge_v2_delta WHERE client_id=?",(client_id,))
     if not old.keys()<=new.keys():
         return
-    # Stop as soon as the delta exceeds its cap; do not allocate a second
-    # full-corpus list merely to discover that a snapshot needs full paging.
     changes=[]
     for rid,row in new.items():
         if rid not in old or row!=old[rid]:
@@ -1001,10 +1001,9 @@ def _paged_state_page(conn, client_id, offset, limit=_WEB_PAGE_RECORDS, query=""
 
 
 def _paged_state_all(conn, client_id, expected_count):
-    # Full materialization is reserved for the single atomic upload commit that
-    # must merge the corpus. Iterate JSON1 directly so no second full JSON string
-    # is copied into Python alongside the required list of record objects.
-    records = []
+    # Full materialization is reserved for the single atomic upload commit.
+    # Keep one ID map instead of a list plus a second full-corpus merge map.
+    records = {}
     cursor = conn.execute(
         """SELECT item.type AS type,item.value AS value
            FROM bot_knowledge_v2_state AS state, json_each(state.records_json) AS item
@@ -1020,7 +1019,10 @@ def _paged_state_all(conn, client_id, expected_count):
             raise HTTPException(status_code=500, detail="Knowledge V2 云端记录JSON无效")
         if not isinstance(item, dict):
             raise HTTPException(status_code=500, detail="Knowledge V2 云端记录格式无效")
-        records.append(item)
+        record_id = item.get("Id")
+        if not isinstance(record_id, str) or not record_id or record_id in records:
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端快照包含缺失或重复记录ID")
+        records[record_id] = item
     if len(records) != expected_count:
         raise HTTPException(status_code=500, detail="Knowledge V2 云端记录数量与清单不一致")
     return records
@@ -1140,7 +1142,9 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
         if page_count!=stage["batch_count"]:
             raise HTTPException(status_code=409,detail="分批上传尚未完整")
         current=_paged_state_all(conn,client_id,record_count)
-        merged={x["Id"]:x for x in current}
+        # Copy only the ID map; the existing record objects are immutable
+        # request snapshots and can be safely shared until an uploaded ID replaces one.
+        merged=dict(current)
         seen=set()
         pages=conn.execute("""SELECT batch_index,records_json FROM bot_knowledge_v2_upload_page
             WHERE client_id=? AND shop_key=? AND upload_id=? ORDER BY batch_index""",key)
@@ -1166,10 +1170,18 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             raise HTTPException(status_code=409,detail="上传清单与合并结果不一致")
         rows=list(merged.values())
         encoded=json.dumps(rows,ensure_ascii=False,separators=(",",":"),sort_keys=True)
-        if len(encoded.encode("utf-8"))>_MAX_PAGED_BYTES:
-            raise HTTPException(status_code=413,detail="知识库总量超过64MB")
-        target_digest=hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-        _store_paged_delta(conn,client_id,revision,digest,current,rows,target_digest)
+        # Hash in bounded UTF-8 chunks. The serialized string is needed for the
+        # atomic SQLite snapshot, but a second 64MB bytes object is not.
+        hasher=hashlib.sha256()
+        encoded_bytes=0
+        for start in range(0,len(encoded),262144):
+            chunk=encoded[start:start+262144].encode("utf-8")
+            encoded_bytes+=len(chunk)
+            if encoded_bytes>_MAX_PAGED_BYTES:
+                raise HTTPException(status_code=413,detail="知识库总量超过64MB")
+            hasher.update(chunk)
+        target_digest=hasher.hexdigest()
+        _store_paged_delta(conn,client_id,revision,digest,current,merged,target_digest)
         revision+=1
         conn.execute("""INSERT INTO bot_knowledge_v2_state(client_id,revision,records_json,updated_at,updated_by,digest)
             VALUES(?,?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET revision=excluded.revision,
