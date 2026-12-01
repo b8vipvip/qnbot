@@ -639,7 +639,9 @@ namespace Bot.Knowledge
                 ["predicate"] = KnowledgeEngineV2Semantics.NormalizePredicate(record.Predicate),
                 ["entities"] = canonicalList(record.Entities),
                 ["product_ids"] = canonicalList(record.ProductIds),
-                ["image_knowledge_ids"] = canonicalList(record.EvidenceImageKnowledgeIds),
+                ["image_knowledge_ids"] = JArray.FromObject((record.EvidenceImageKnowledgeIds ?? new List<string>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim())
+                    .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList()),
                 ["conditions"] = canonicalList(record.Conditions),
                 ["exclusions"] = canonicalList(record.Exclusions),
                 ["required_context"] = canonicalList(record.RequiredContext),
