@@ -139,10 +139,17 @@ namespace Bot.ChromeNs
             "建议.{0,24}申请退款|可以.{0,16}申请退款|请.{0,16}申请退款",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-        public static bool IsEvidenceRequirement(string value)
+        private static bool IsImageKnowledgeRequirement(string value)
         {
             value = (value ?? string.Empty).Trim();
             return string.Equals(value, ImageMatchesRecord, StringComparison.OrdinalIgnoreCase)
+                || value.StartsWith(ImageMatchesRecord + ":", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool IsEvidenceRequirement(string value)
+        {
+            value = (value ?? string.Empty).Trim();
+            return IsImageKnowledgeRequirement(value)
                 || string.Equals(value, OrderPaid, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(value, OrderOpen, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(value, OrderProductMatches, StringComparison.OrdinalIgnoreCase);
@@ -377,7 +384,7 @@ namespace Bot.ChromeNs
                         .Where(x => !string.IsNullOrWhiteSpace(x))
                         .Select(x => x.Trim()),
                     StringComparer.OrdinalIgnoreCase);
-                if (!required.Contains(ImageMatchesRecord)
+                if (!required.Any(IsImageKnowledgeRequirement)
                     || !required.Contains(OrderPaid)
                     || !required.Contains(OrderOpen)
                     || !required.Contains(OrderProductMatches))
@@ -1244,6 +1251,22 @@ namespace Bot.ChromeNs
 
         private static bool MatchesImage(KnowledgeV2Record record, ConditionalBusinessAdviceEvidence evidence)
         {
+            if (record == null || evidence == null) return false;
+            var expectedIds = (record.RequiredContext ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim())
+                .Where(x => x.StartsWith(ImageMatchesRecord + ":", StringComparison.OrdinalIgnoreCase))
+                .Select(x => x.Substring((ImageMatchesRecord + ":").Length).Trim())
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            // An explicitly bound image-knowledge ID is stronger than a text
+            // similarity match. A different image rule must never satisfy it.
+            if (expectedIds.Count > 1) return false;
+            if (expectedIds.Count == 1)
+                return string.Equals(expectedIds[0], (evidence.ImageKnowledgeId ?? string.Empty).Trim(),
+                    StringComparison.Ordinal);
+
             var imageText = Compact((evidence.ImageDescription ?? string.Empty) + " "
                 + (evidence.ImageTags ?? string.Empty) + " " + (evidence.ImageOcrText ?? string.Empty));
             return GetSpecificTerms(record).Any(term => imageText.Contains(term));
