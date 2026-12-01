@@ -898,6 +898,49 @@ def _paged_json_array_query(query, value_expr="value"):
     return clause, (query, query, query, query, query, query)
 
 
+def _paged_delta_count(conn, client_id, base_revision, base_digest, target_revision, target_digest):
+    row = conn.execute(
+        """SELECT json_type(records_json) AS kind,json_array_length(records_json) AS count
+           FROM bot_knowledge_v2_delta
+           WHERE client_id=? AND base_revision=? AND base_digest=?
+             AND target_revision=? AND target_digest=?""",
+        (client_id, base_revision, base_digest, target_revision, target_digest)
+    ).fetchone()
+    if not row:
+        return None
+    if row["kind"] != "array" or row["count"] is None:
+        raise HTTPException(status_code=500, detail="Knowledge V2 增量数据格式无效")
+    return int(row["count"])
+
+
+def _paged_delta_page(conn, client_id, base_revision, base_digest, target_revision, target_digest, offset):
+    rows = conn.execute(
+        """SELECT item.type AS type,item.value AS value
+           FROM bot_knowledge_v2_delta AS delta, json_each(delta.records_json) AS item
+           WHERE delta.client_id=? AND delta.base_revision=? AND delta.base_digest=?
+             AND delta.target_revision=? AND delta.target_digest=?
+           ORDER BY CAST(item.key AS INTEGER) LIMIT ? OFFSET ?""",
+        (client_id, base_revision, base_digest, target_revision, target_digest, _PAGE_RECORDS, offset)
+    )
+    page = []
+    size = 0
+    for row in rows:
+        if row["type"] != "object":
+            raise HTTPException(status_code=500, detail="Knowledge V2 增量记录格式无效")
+        try:
+            item = json.loads(row["value"])
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=500, detail="Knowledge V2 增量记录JSON无效")
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=500, detail="Knowledge V2 增量记录格式无效")
+        weight = len(row["value"].encode("utf-8"))
+        if page and size + weight > _PAGE_BYTES:
+            break
+        page.append(item)
+        size += weight
+    return page
+
+
 def _paged_state_count(conn, client_id, query=""):
     clause, params = _paged_json_array_query(query, "item.value")
     if not clause:
