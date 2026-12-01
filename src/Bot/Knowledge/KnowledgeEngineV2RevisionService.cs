@@ -91,6 +91,7 @@ namespace Bot.Knowledge
                     case "pending": return "待复核";
                     case "applied": return "已应用";
                     case "rejected": return "已驳回";
+                    case "rolled_back": return "已回滚";
                     case "stale": return "已过期";
                     default: return Status ?? string.Empty;
                 }
@@ -398,6 +399,33 @@ namespace Bot.Knowledge
             }
         }
 
+        internal static bool MarkRolledBack(string seller, string candidateId, out string error)
+        {
+            error = string.Empty;
+            var shop = ResolveShopRequired(seller);
+            using (ShopSettingsScope.Enter(shop))
+            lock (OperationLocks.GetOrAdd(shop.ShopKey, _ => new object()))
+            {
+                var row = FindRow(seller, candidateId);
+                if (row == null)
+                {
+                    error = "修订候选不存在。";
+                    return false;
+                }
+                if (string.Equals(row.Status, "rolled_back", StringComparison.OrdinalIgnoreCase)) return true;
+                if (!string.Equals(row.Status, "applied", StringComparison.OrdinalIgnoreCase))
+                {
+                    error = "只有已应用的修订候选可以标记回滚。";
+                    return false;
+                }
+                row.Status = "rolled_back";
+                row.ResolutionNote = "人工回滚已提交；原候选不再代表当前生产答案。";
+                row.UpdatedAtTicks = DateTime.Now.Ticks;
+                SaveRow(seller, row);
+                return true;
+            }
+        }
+
         public static bool RejectCandidate(string seller, string candidateId, string reason, out string error, string operationReceipt = null)
         {
             var shop = ResolveShopRequired(seller);
@@ -562,17 +590,33 @@ namespace Bot.Knowledge
 
         private static void RecoverCommittedCandidates(string seller)
         {
-            var rows = ReadRows(seller).Where(x => x != null
-                && string.Equals(x.Status, "pending", StringComparison.OrdinalIgnoreCase)).ToList();
-            if (rows.Count == 0) return;
-            var receipts = KnowledgeEngineV2Repository.GetCommittedRevisionCandidateReceipts(seller);
-            foreach (var row in rows)
+            var rows = ReadRows(seller).Where(x => x != null).ToList();
+            var pendingRows = rows.Where(x => string.Equals(x.Status, "pending", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (pendingRows.Count > 0)
             {
-                long committedAt;
-                if (!receipts.TryGetValue(row.Id + "\n" + row.KnowledgeId, out committedAt)) continue;
-                row.Status = "applied";
-                row.ResolutionNote = "根据知识库同事务修订凭证恢复已应用状态，未重复写入知识。";
-                row.AppliedAtTicks = committedAt;
+                var receipts = KnowledgeV2Repository.GetCommittedRevisionCandidateReceipts(seller);
+                foreach (var row in pendingRows)
+                {
+                    long committedAt;
+                    if (!receipts.TryGetValue(row.Id + "\\n" + row.KnowledgeId, out committedAt)) continue;
+                    row.Status = "applied";
+                    row.ResolutionNote = "根据知识库同事务修订凭证恢复已应用状态，未重复写入知识。";
+                    row.AppliedAtTicks = committedAt;
+                    row.UpdatedAtTicks = DateTime.Now.Ticks;
+                    SaveRow(seller, row);
+                }
+            }
+
+            // A process may stop after the knowledge rollback transaction commits
+            // but before the separate candidate DB records its terminal state.
+            var appliedRows = rows.Where(x => string.Equals(x.Status, "applied", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (appliedRows.Count == 0) return;
+            var rolledBackIds = KnowledgeEngineV2Repository.GetCommittedGovernanceRollbackCandidateIds(seller);
+            foreach (var row in appliedRows)
+            {
+                if (!rolledBackIds.Contains(row.Id)) continue;
+                row.Status = "rolled_back";
+                row.ResolutionNote = "根据知识库已提交的不可变回滚修订恢复候选终态。";
                 row.UpdatedAtTicks = DateTime.Now.Ticks;
                 SaveRow(seller, row);
             }
