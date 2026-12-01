@@ -110,5 +110,6 @@ def test_smart_import_pins_exact_shop_for_all_async_batches_and_add_only_writes(
     assert service.index("return await ImportInShopAsync") < service.index("KnowledgeEngineV2Repository.LoadAll(seller)")
     assert "KnowledgeEngineV2Repository.Save(seller, record)" not in service
     add = repo[repo.index("internal static bool TryAddHistoryImportRecord"):repo.index("internal static bool TrySaveEditorRecord")]
-    assert add.index("lock (state.Sync)") < add.index("HasExplicitlyRemovedKnowledge") < add.index("state.Db.SaveOneRecord")
+    assert add.index("lock (state.Sync)") < add.index("HasExplicitlyRemovedKnowledge") < add.index("state.Db.SaveRecordsInTransaction")
     assert "HistoryImportIdentityHash(existing), hash, StringComparison.Ordinal" in add
+    assert "AppendAtomicProjectionWrites(writes, record, revision)" in add
