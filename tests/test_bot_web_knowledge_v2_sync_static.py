@@ -972,6 +972,7 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert "_paged_state_count(conn, client_id, q)" in server
     state_page=server[server.index("def _paged_state_page("):server.index("def _paged_json_array_all(")]
     assert "json_each(state.records_json)" in state_page
+    assert ".fetchall()" not in state_page
     route=server[server.index('def web_get_page('):server.index('@router.put("/api/bot-web/knowledge-v2")')]
     assert "_paged_state_page(conn, client_id, offset, limit, q)" in route
     assert 'SELECT revision,records_json' not in route
