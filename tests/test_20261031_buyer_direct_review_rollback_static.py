@@ -59,7 +59,8 @@ def test_review_and_rollback_are_bound_to_exact_knowledge_revision():
     assert "evidence.Answer != evidenceAnswer" in apply
     assert "exact.Count > 1" in apply
     assert 'Action = "buyer_direct_apply"' in apply
-    assert "SaveRecordsInTransaction(new List<object> { ToRow(applied), revision })" in apply
+    assert "AppendAtomicProjectionWrites(writes, applied, revision)" in apply
+    assert "SaveRecordsInTransaction(writes)" in apply
     assert "previous == null ? \"\" : JsonConvert.SerializeObject(previous)" in apply
     assert "MirrorOneToLegacy" not in apply
     rollback = repo.split("public static bool TryRollbackBuyerDirect(",1)[1].split(
