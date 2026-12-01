@@ -46,7 +46,10 @@ def test_manual_bot_answer_edit_persists_reviewed_v2_answer_and_refreshes_runtim
     assert "TryCorrectBotAnswer(e.Seller" in editor
     assert "TrySaveReviewedDirectAnswer(" in editor
     assert 'record.SourceType = "manual_reviewed_direct";' in repository
-    assert "SaveRecordsInTransaction(new List<object> { ToRow(record), revision });" in repository
+    reviewed = repository.split("public static bool TrySaveReviewedDirectAnswer(string seller, string question,", 1)[1].split("public static bool TryApplyCommerceScenarioScope", 1)[0]
+    assert "var writes = new List<object> { ToRow(record), revision }" in reviewed
+    assert "AppendAtomicProjectionWrites(writes, record, revision)" in reviewed
+    assert reviewed.index("AppendAtomicProjectionWrites(writes, record, revision)") < reviewed.index("state.Db.SaveRecordsInTransaction(writes)", reviewed.index("AppendAtomicProjectionWrites(writes, record, revision)"))
     assert "MirrorOneToLegacy" not in repository
     assert "BotFeatureStore.SaveKnowledgeBase" not in repository
     assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record)" in repository
@@ -181,7 +184,9 @@ def test_manual_takeover_direct_answer_is_atomic_reversible_and_respects_operato
     assert "PreviousJson = previousJson" in method
     assert "CurrentJson = JsonConvert.SerializeObject(record)" in method
     assert "MessageRecordId = (sourceMessageId ?? string.Empty).Trim()" in method
-    assert "SaveRecordsInTransaction(new List<object> { ToRow(record), revision });" in method
+    assert "var writes = new List<object> { ToRow(record), revision }" in method
+    assert "AppendAtomicProjectionWrites(writes, record, revision)" in method
+    assert method.index("AppendAtomicProjectionWrites(writes, record, revision)") < method.index("state.Db.SaveRecordsInTransaction(writes)", method.index("AppendAtomicProjectionWrites(writes, record, revision)"))
     assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record);" in method
 
 

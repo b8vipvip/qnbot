@@ -113,10 +113,12 @@ def test_history_import_atomic_insert_respects_existing_rows_and_deleted_knowled
     helper = repository[repository.index("private static bool HasExplicitlyRemovedKnowledge("):
                         repository.index("internal static bool IsSafeHistoryImportForAutoPublish")]
     assert "HasExplicitlyRemovedKnowledgeCore(state, candidate.SourceId, variants, candidate)" in helper
-    assert "HasOverlappingKnowledgeScope(deleted, candidateScope)" in helper
+    assert "HasOverlappingKnowledgeScope(stateRecord, candidateScope)" in helper
     assert "ProductScopesOverlap(left, right)" in helper
     assert "AreConditionScopesProvablyDisjoint(left, right)" in helper
-    assert 'string.Equals(action, "disable"' in helper
+    assert '"delete", "disable", "enable", "rollback", "buyer_direct_rollback"' in helper
+    assert "order by CreatedAtTicks desc" in helper
+    assert "!seenKnowledgeIds.Add(revision.KnowledgeId)" in helper
     assert '"governance-disable"' in helper
     assert '"knowledge-center-editor"' in helper
     assert "var snapshotJson = isDelete ? revision.PreviousJson : revision.CurrentJson" in helper
@@ -181,12 +183,14 @@ def test_manual_disable_is_a_durable_no_resurrection_decision_for_auto_import():
         repository.index("private static bool HasExplicitlyRemovedKnowledgeCore"):
         repository.index("private static bool HasOverlappingKnowledgeScope")
     ]
-    assert 'string.Equals(action, "disable"' in guard
+    assert '"delete", "disable", "enable", "rollback", "buyer_direct_rollback"' in guard
+    assert "order by CreatedAtTicks desc" in guard
+    assert "!seenKnowledgeIds.Add(revision.KnowledgeId)" in guard
     assert '"governance-disable"' in guard
     assert '"knowledge-center-editor"' in guard
-    assert "deleted.Enabled" in guard
-    assert 'deleted.Status, "disabled"' in guard
-    assert "HasOverlappingKnowledgeScope(deleted, candidateScope)" in guard
+    assert "!stateRecord.Enabled" in guard
+    assert 'stateRecord.Status, "disabled"' in guard
+    assert "HasOverlappingKnowledgeScope(stateRecord, candidateScope)" in guard
 
 
 

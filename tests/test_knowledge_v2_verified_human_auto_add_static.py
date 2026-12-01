@@ -175,14 +175,14 @@ def test_repository_directly_publishes_ai_knowledge_with_aliases_and_reversible_
     assert "var exactMatches = currentRecords" in method
     assert "var exactMatches = currentRecords\n                    .Where(BlocksVerifiedAutoAddRecreation)" in method
     assert "var similar = currentRecords\n                    .Where(BlocksVerifiedAutoAddRecreation)" in method
-    assert "HasExplicitlyRemovedKnowledge(state, sourceId, questionVariants)" in method
+    assert "HasExplicitlyRemovedKnowledge(state, deletionScope)" in method
     assert "Enabled dry-run candidates are not production answers" in method
     assert "disabled candidate" in method
     assert "private static bool BlocksVerifiedAutoAddRecreation(" in repository
     assert "!record.Enabled" in repository
     assert "private static bool HasExplicitlyRemovedKnowledge(" in repository
-    assert "deleted.SourceId, sourceId" in repository
-    assert "deletedVariants.Any(variants.Contains)" in repository
+    assert "stateRecord.SourceId, sourceId" in repository
+    assert "suppressedVariants.Any(variants.Contains)" in repository
     assert "exactMatches.All(x =>" in method
     assert "if (similar)" in method
     assert "Aliases = new[] { question }.Concat(normalizedAliases)" in method
@@ -373,13 +373,13 @@ def test_operator_delete_is_persisted_as_a_suppression_tombstone_for_future_auto
     assert "CurrentJson = JsonConvert.SerializeObject(tombstone)" in delete
     assert "SaveRecordsInTransaction(new List<object> { ToRow(tombstone), revision });" in delete
     assert "state.Db.Delete(row);" not in delete
-    assert 'x.Action, "delete"' in suppression
-    assert 'x.Action, "buyer_direct_rollback"' in suppression
-    assert "string.IsNullOrWhiteSpace(x.CurrentJson)" in suppression
-    assert "deleted.SourceId, sourceId" in suppression
-    assert "deleted.Title" in suppression
-    assert "deleted.Aliases" in suppression
-    assert "deletedVariants.Any(variants.Contains)" in suppression
+    assert 'action, "delete"' in suppression
+    assert 'action, "buyer_direct_rollback"' in suppression
+    assert "string.IsNullOrWhiteSpace(revision.CurrentJson)" in suppression
+    assert "stateRecord.SourceId, sourceId" in suppression
+    assert "stateRecord.Title" in suppression
+    assert "stateRecord.Aliases" in suppression
+    assert "suppressedVariants.Any(variants.Contains)" in suppression
 
 def test_generated_search_aliases_must_be_real_buyer_questions_with_equivalent_human_answers():
     service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
@@ -447,8 +447,8 @@ def test_rollback_of_new_manual_direct_answer_is_also_an_explicit_auto_learning_
     assert 'tombstone.Status = "deleted";' in rollback
     assert "SaveRecordsInTransaction(new List<object> { ToRow(tombstone), rollback });" in rollback
     assert "state.Db.Delete(row);" not in rollback
-    assert 'x.Action, "buyer_direct_rollback"' in suppression
-    assert "string.IsNullOrWhiteSpace(x.CurrentJson)" in suppression
+    assert 'action, "buyer_direct_rollback"' in suppression
+    assert "string.IsNullOrWhiteSpace(revision.CurrentJson)" in suppression
 
 
 def test_auto_add_fails_closed_when_operator_delete_history_is_corrupt():
@@ -459,7 +459,7 @@ def test_auto_add_fails_closed_when_operator_delete_history_is_corrupt():
 
     assert "catch" in suppression
     assert "return true;" in suppression
-    assert "if (deleted == null) return true;" in suppression
+    assert "if (stateRecord == null) return true;" in suppression
     assert "防止复活" in repository
 
 
