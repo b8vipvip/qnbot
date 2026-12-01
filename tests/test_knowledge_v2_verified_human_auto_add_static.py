@@ -661,3 +661,96 @@ def test_commerce_scope_is_frozen_with_report_and_never_rebuilt_from_newer_turns
     assert "report.CommercePolicyScopeToken ?? string.Empty" in bridge
     assert "ConversationContextStore.GetRecentTurns" not in bridge
     assert "CommerceContextService.BuildPolicyScopeToken(commerce)" not in bridge
+
+
+
+def test_auto_learning_binds_exact_image_message_and_structured_order_before_publication():
+    session = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    recent = read("src/Bot/ChromeNs/RecentVisualContextService.cs")
+    visual = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    helper = session[
+        session.index("private static bool TryAttachMatchedImageEvidence"):
+        session.index("private static int ApplyVerifiedCorpusCorrections")
+    ]
+    assert "buyerQuestion.HasImage" in helper
+    assert "GetMatchedImageObservationForMessageKeys" in helper
+    assert "buyer_question_image_has_no_current_curated_image_knowledge_match" in helper
+    assert "candidate.ImageKnowledgeId = observation.MatchedImageKnowledgeId" in helper
+    assert "BuildEvidenceReference(\"image-message\"" in helper
+    lookup = recent[
+        recent.index("internal static VisualKnowledgeObservationEntity GetMatchedImageObservationForMessageKeys"):
+        recent.index("public static bool TryGetRecentAccountEvidence")
+    ]
+    assert "VisualKnowledgeLearningService.GetObservationForMessageKeys" in lookup
+    assert "IsWithdrawnObservation" in lookup
+    assert "VisualImageKnowledgeService.TryMatch" in lookup
+    assert "currentMatch.KnowledgeId" in lookup
+    source_lookup = visual[
+        visual.index("internal static VisualKnowledgeObservationEntity GetObservationForMessageKeys"):
+        visual.index("private static bool SameBuyerForWithdrawal")
+    ]
+    assert "MessageKey in (" in source_lookup
+    assert "SameBuyerForWithdrawal(seller, x.Buyer, buyer)" in source_lookup
+    assert "OrderByDescending(x => x.ObservedAtTicks)" in source_lookup
+    add = repository[
+        repository.index("public static bool TryCreateVerifiedSessionKnowledge"):
+        repository.index("private static bool IsSafeAutomaticNewKnowledge")
+    ]
+    assert "TryNormalizeVerifiedEvidence" in add
+    assert "factProductIds.Add(normalizedCommerceItemId)" in add
+    assert "Conditions = string.IsNullOrWhiteSpace(normalizedCommerceScope)" in add
+    assert "EvidenceImageKnowledgeIds = normalizedImageKnowledgeId.Length == 0" in add
+    assert "EvidenceImageMessageRefs = normalizedImageMessageRef.Length == 0" in add
+    assert "EvidenceOrderRefs = normalizedCommerceOrderRef.Length == 0" in add
+    assert "BuildVerifiedEvidenceProvenance(normalizedCommerceScope" in add
+    assert "AppendAtomicProjectionWrites" in add
+
+
+def test_report_freezes_structured_order_reference_and_bridge_refuses_unbound_replay():
+    session = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    bridge = read("src/Bot/ChromeNs/CommerceKnowledgeLearningBridge.cs")
+    entity = session[
+        session.index("class ConversationSessionLearningReportEntity"):
+        session.index("class StoreReplyStyleProfileEntity")
+    ]
+    view = session[
+        session.index("class ConversationSessionLearningReportView"):
+        session.index("internal static class ConversationSessionLearningService")
+    ]
+    assert "CommercePolicyEvidenceJson" in entity
+    assert "CommercePolicyEvidenceJson" in view
+    assert "alter table ConversationSessionLearningReportEntity add column CommercePolicyEvidenceJson text" in session
+    capture = session[
+        session.index("var hasVerifiedOrder = commerce.HasStructuredOrder"):
+        session.index("// Reuse the same resolved ShopKey", session.index("var hasVerifiedOrder = commerce.HasStructuredOrder"))
+    ]
+    assert "commerce.HasStructuredOrder" in capture
+    assert '["order_ref"]' in capture
+    assert "BuildEvidenceReference(\"order\"" in capture
+    assert "hasVerifiedOrder ? Clean(commerce.ItemId, 80)" in capture
+    process = bridge[
+        bridge.index("private static bool ProcessReport"):
+        bridge.index("private static bool ApplyScenarioScope")
+    ]
+    assert "JObject.Parse(report.CommercePolicyEvidenceJson" in process
+    assert 'orderRef.StartsWith("order-ref:"' in process
+    assert 'capturedScope, scopeToken' in process
+
+
+def test_auto_correction_preserves_old_variant_and_commits_new_evidence_scope_atomically():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    method = repository[
+        repository.index("public static bool TryApplyVerifiedSessionCorrection"):
+        repository.index("private static string RevisionSyncCheckpointKey")
+    ]
+    assert "TryNormalizeVerifiedEvidence" in method
+    assert "var scopeChanges" in method
+    assert 'preserved.SourceType = "commerce_scenario_preserved"' in method
+    assert 'preserved.Exclusions = NormalizeList' in method
+    assert 'MessageRecordId = "commerce-scenario-preserve:"' in method
+    assert "AppendAtomicProjectionWrites(writes, preserved, preservedRevision)" in method
+    assert "AppendAtomicProjectionWrites(writes, corrected, revision)" in method
+    assert "state.Db.SaveRecordsInTransaction(writes)" in method
+    assert "EvidenceImageKnowledgeIds" in method
+    assert "EvidenceOrderRefs" in method
