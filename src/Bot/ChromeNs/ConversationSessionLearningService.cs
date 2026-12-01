@@ -48,6 +48,7 @@ namespace Bot.ChromeNs
         public long UpdatedAtTicks { get; set; }
         public long CommerceScenarioProcessedAtTicks { get; set; }
         public string CommercePolicyScopeToken { get; set; }
+        public long CommercePolicyScopeCapturedAtTicks { get; set; }
     }
 
     internal sealed class StoreReplyStyleProfileEntity
@@ -73,6 +74,7 @@ namespace Bot.ChromeNs
         public string InputCoverageJson { get; set; }
         public string InputCoverageSummary { get; set; }
         public string CommercePolicyScopeToken { get; set; }
+        public long CommercePolicyScopeCapturedAtTicks { get; set; }
         public string Error { get; set; }
         public int AppliedCount { get; set; }
         public int SkippedCount { get; set; }
@@ -1019,6 +1021,23 @@ namespace Bot.ChromeNs
                 var newKnowledgeRetryNeeded = false;
                 var expectedCurrentFingerprint = corpusAnalysis == null
                     ? string.Empty : corpusAnalysis.SourceFingerprint;
+                // Capture once before any knowledge write. An empty token is also
+                // a durable result (no specific commerce scenario), not permission
+                // to infer a later order when this report is retried.
+                if (report.CommercePolicyScopeCapturedAtTicks <= 0)
+                {
+                    using (ShopSettingsScope.Enter(shop))
+                    {
+                        var scopeState = ConversationStateService.Build(
+                            session.Seller, session.Buyer, string.Empty, turns);
+                        var commerce = scopeState.CommerceContext
+                            ?? CommerceContextService.Build(session.Seller, session.Buyer, string.Empty, turns, scopeState);
+                        report.CommercePolicyScopeToken = CommerceContextService.BuildPolicyScopeToken(commerce);
+                        report.CommercePolicyScopeCapturedAtTicks = DateTime.Now.Ticks;
+                        report.UpdatedAtTicks = DateTime.Now.Ticks;
+                        SaveReport(report);
+                    }
+                }
                 // Reuse the same resolved ShopKey for analysis and knowledge writes.
                 // No alternate or ambient-shop fallback is allowed in an idle timer.
                 using (ShopSettingsScope.Enter(shop))
@@ -1069,20 +1088,6 @@ namespace Bot.ChromeNs
                 }
 
                 report = LoadReport(session.EntityId) ?? report ?? NewReport(session);
-                // Freeze the commerce scope at the same completion point as the
-                // exact source-message report. The later bridge must not rebuild
-                // this scope from a buyer's newer order or conversation.
-                if (string.IsNullOrWhiteSpace(report.CommercePolicyScopeToken))
-                {
-                    using (ShopSettingsScope.Enter(shop))
-                    {
-                        var scopeState = ConversationStateService.Build(
-                            session.Seller, session.Buyer, string.Empty, turns);
-                        var commerce = scopeState.CommerceContext
-                            ?? CommerceContextService.Build(session.Seller, session.Buyer, string.Empty, turns, scopeState);
-                        report.CommercePolicyScopeToken = CommerceContextService.BuildPolicyScopeToken(commerce);
-                    }
-                }
                 var allSuggestions = suggestions
                     .Concat(corpusAnalysis.Candidates)
                     .Concat(corpusAnalysis.NewCandidates)
@@ -4738,7 +4743,7 @@ namespace Bot.ChromeNs
             lock (DbSync)
             {
                 if (_schemaReady != 0) return;
-                DbHelper.Db.Execute("create table if not exists ConversationSessionLearningReportEntity (EntityId text primary key not null,ShopKey text,Seller text,Buyer text,CCode text,Status text,Summary text,StyleBefore text,StyleAfter text,SuggestionsJson text,InputCoverageJson text,Error text,AppliedCount integer not null default 0,SkippedCount integer not null default 0,RetryCount integer not null default 0,SessionStartedAtTicks integer not null default 0,LastBuyerAtTicks integer not null default 0,LastActivityAtTicks integer not null default 0,CompletedAtTicks integer not null default 0,CreatedAtTicks integer not null default 0,UpdatedAtTicks integer not null default 0,CommerceScenarioProcessedAtTicks integer not null default 0,CommercePolicyScopeToken text)");
+                DbHelper.Db.Execute("create table if not exists ConversationSessionLearningReportEntity (EntityId text primary key not null,ShopKey text,Seller text,Buyer text,CCode text,Status text,Summary text,StyleBefore text,StyleAfter text,SuggestionsJson text,InputCoverageJson text,Error text,AppliedCount integer not null default 0,SkippedCount integer not null default 0,RetryCount integer not null default 0,SessionStartedAtTicks integer not null default 0,LastBuyerAtTicks integer not null default 0,LastActivityAtTicks integer not null default 0,CompletedAtTicks integer not null default 0,CreatedAtTicks integer not null default 0,UpdatedAtTicks integer not null default 0,CommerceScenarioProcessedAtTicks integer not null default 0,CommercePolicyScopeToken text,CommercePolicyScopeCapturedAtTicks integer not null default 0)");
                 try
                 {
                     DbHelper.Db.Execute("alter table ConversationSessionLearningReportEntity add column ShopKey text");
@@ -4758,6 +4763,15 @@ namespace Bot.ChromeNs
                 try
                 {
                     DbHelper.Db.Execute("alter table ConversationSessionLearningReportEntity add column CommercePolicyScopeToken text");
+                }
+                catch (Exception ex)
+                {
+                    if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                        throw;
+                }
+                try
+                {
+                    DbHelper.Db.Execute("alter table ConversationSessionLearningReportEntity add column CommercePolicyScopeCapturedAtTicks integer not null default 0");
                 }
                 catch (Exception ex)
                 {
@@ -4807,6 +4821,7 @@ namespace Bot.ChromeNs
                 InputCoverageJson = entity.InputCoverageJson,
                 InputCoverageSummary = BuildInputCoverageSummary(entity.InputCoverageJson),
                 CommercePolicyScopeToken = entity.CommercePolicyScopeToken,
+                CommercePolicyScopeCapturedAtTicks = entity.CommercePolicyScopeCapturedAtTicks,
                 Error = entity.Error,
                 AppliedCount = entity.AppliedCount,
                 SkippedCount = entity.SkippedCount,
