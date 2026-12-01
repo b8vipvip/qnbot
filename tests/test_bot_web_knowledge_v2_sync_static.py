@@ -962,7 +962,7 @@ def test_paged_v2_upload_atomic_cas_tombstones_over_50000_and_survives_restart(t
 def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     server=read(SERVER)
     snapshot=server[server.index("def _paged_snapshot("):server.index("def _paged_json_array_query(")]
-    page=server[server.index("def _paged_state_page("):server.index("def _paged_json_array_all(")]
+    page=server[server.index("def _paged_state_page("):server.index("def _paged_state_all(")]
     assert "json_array_length" in snapshot
     assert "SELECT revision,digest,length(records_json)" in snapshot
     assert "substr(records_json" in snapshot
@@ -979,8 +979,11 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert "digest TEXT NOT NULL DEFAULT ''" in server
     assert "ALTER TABLE bot_knowledge_v2_state ADD COLUMN digest" in server
     assert "digest=excluded.digest" in server
-    state_page=server[server.index("def _paged_state_page("):server.index("def _paged_json_array_all(")]
+    state_page=server[server.index("def _paged_state_page("):server.index("def _paged_state_all(")]
     assert "json_each(state.records_json)" in state_page
+    state_all=server[server.index("def _paged_state_all("):server.index("def _paged_manifest(")]
+    assert "json_each(state.records_json)" in state_all
+    assert "_paged_state_all(conn,client_id,record_count)" in server
     assert ".fetchall()" not in state_page
     route=server[server.index('def web_get_page('):server.index('@router.put("/api/bot-web/knowledge-v2")')]
     assert "_paged_state_page(conn, client_id, offset, limit, q)" in route
