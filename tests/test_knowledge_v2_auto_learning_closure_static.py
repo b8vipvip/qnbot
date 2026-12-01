@@ -118,3 +118,23 @@ def test_import_deduplication_preserves_product_and_condition_scope():
         "src/Bot/Knowledge/KnowledgeAiService.cs",
     ):
         assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" in read(path)
+
+
+
+def test_governance_mark_disable_and_rollback_use_revisioned_compare_and_swap():
+    governance = read("src/Bot/Knowledge/KnowledgeEngineV2GovernanceService.cs")
+    mark = governance[governance.index("public static bool MarkVerified"):
+                     governance.index("public static bool DisableKnowledge")]
+    disable = governance[governance.index("public static bool DisableKnowledge"):
+                         governance.index("public static bool RollbackRevision")]
+    rollback = governance[governance.index("public static bool RollbackRevision"):
+                           governance.index("private static KnowledgeV2GovernanceIssue BuildIssue")]
+    for method in (mark, disable, rollback):
+        assert "KnowledgeEngineV2Repository.EditorRecordFingerprint(record)" in method
+        assert "KnowledgeEngineV2Repository.TrySaveEditorRecord(" in method
+        assert "KnowledgeEngineV2Repository.Save(seller, record)" not in method
+    assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(record)" in mark
+    assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(record)" in disable
+    assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(record)" in rollback
+    assert "record.ShortAnswer = record.Answer" in rollback
+    assert '"governance-rollback:" + candidate.Id' in rollback
