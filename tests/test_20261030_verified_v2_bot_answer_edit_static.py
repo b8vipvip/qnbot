@@ -57,7 +57,8 @@ def test_exact_id_edit_is_transactional_and_snapshot_is_immediate():
     assert "corrected.Aliases" in method
     assert "new KnowledgeV2ManualEditRevisionRow" in method
     assert 'Action = "apply"' in method
-    assert "state.Db.SaveRecordsInTransaction(new List<object> { ToRow(corrected), revision });" in method
+    assert "AppendAtomicProjectionWrites(writes, corrected, revision)" in method
+    assert "state.Db.SaveRecordsInTransaction(writes)" in method
     assert "MirrorOneToLegacy" not in method
     assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, corrected)" in method
     assert "GetRecords(seller).FirstOrDefault" not in method
