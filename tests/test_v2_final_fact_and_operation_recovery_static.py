@@ -693,3 +693,25 @@ def test_verified_order_and_image_provenance_survives_v2_sqlite_rows_and_atomic_
     assert "record.EvidenceImageKnowledgeIds" in atomic
     assert "record.EvidenceImageMessageRefs" in atomic
     assert "record.EvidenceOrderRefs" in atomic
+
+
+
+def test_snapshot_replacement_never_creates_orphan_atoms_or_resurrects_latest_tombstones():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    append = repository[
+        repository.index("private static void AppendMissingAtomicProjections"):
+        repository.index("// Only a byte-equivalent")
+    ]
+    replace = repository[
+        repository.index("internal static bool TryReplaceAllWithAtomicMergeProofs"):
+        repository.index("// Cross-store restore is a durable saga")
+    ]
+    assert "order by CreatedAtTicks desc, Id desc limit 1" in append
+    assert "var isDelete" in append
+    assert "var isDisabled" in append
+    assert "拒绝复活" in append
+    assert "snapshot-import:" in append
+    assert "pendingRevision" in append
+    assert "BuildAtomicFactRows(record, revision.Id, revision.MessageRecordId)" in append
+    assert "BuildAtomicFactRows(record, null, null)" not in append
+    assert replace.index("foreach (var proof") < replace.index("AppendMissingAtomicProjections(state, normalized, replacementRows)")
