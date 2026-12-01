@@ -584,3 +584,27 @@ def test_same_time_categorical_buyer_facts_conflict_and_later_values_supersede()
     ps = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
     assert "same-time region disagreement is unknown" in ps
     assert "latest categorical region value retained" in ps
+
+
+
+def test_bot_correction_rollback_cannot_undo_governance_or_editor_state_changes():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    rollback = repository[
+        repository.index("public static bool TryRollbackLastBotCorrection"):
+        repository.index("internal static bool TryDeleteEditorRecords")
+    ]
+    options = repository[
+        repository.index("internal static List<object> GetRollbackOptions"):
+        repository.index("private static KnowledgeV2MetaRow RemoteMutationReceipt")
+    ]
+    guard = repository[
+        repository.index("private static bool IsBotCorrectionRevision"):
+        repository.index("public static bool TryRollbackLastBotCorrection")
+    ]
+    assert "IsBotCorrectionRevision(latest, before, applied)" in rollback
+    assert "IsBotCorrectionRevision(latest, current, applied)" in options
+    assert "current.Enabled" in guard
+    assert 'current.Status, "active"' in guard
+    assert 'applied.SourceType, "manual_reviewed_direct"' in guard
+    for prefix in ("governance-", "knowledge-center-", "candidate-promotion:", "revision-candidate:", "atomic-fact:", "atomic-merge:"):
+        assert prefix in guard
