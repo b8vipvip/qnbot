@@ -180,3 +180,24 @@ def test_manual_disable_is_a_durable_no_resurrection_decision_for_auto_import():
     assert "deleted.Enabled" in guard
     assert 'deleted.Status, "disabled"' in guard
     assert "HasOverlappingKnowledgeScope(deleted, candidateScope)" in guard
+
+
+
+def test_verified_session_learning_suppresses_only_overlapping_product_and_condition_scopes():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    session = repository[
+        repository.index("public static bool TryCreateVerifiedSessionKnowledge"):
+        repository.index("private static bool TryPublishVerifiedConditionalOutcomes")
+    ]
+    conditional = repository[
+        repository.index("private static bool TryPublishVerifiedConditionalOutcomes"):
+        repository.index("private static bool BlocksVerifiedAutoAddRecreation")
+    ]
+    assert "var deletionScope = new KnowledgeV2Record" in session
+    assert "ProductIds = factProductIds.ToList()" in session
+    assert "RequiredContext = learnedRequiredContext.ToList()" in session
+    assert "HasExplicitlyRemovedKnowledge(state, deletionScope)" in session
+    assert ".Where(x => HasOverlappingKnowledgeScope(x, deletionScope))" in session
+    assert "var candidateScopes = outcomes.Select((outcome, index)" in conditional
+    assert "candidateScopes.Any(scope => HasExplicitlyRemovedKnowledge(state, scope))" in conditional
+    assert "candidateScopes.Any(scope => HasOverlappingKnowledgeScope(existing, scope)" in conditional
