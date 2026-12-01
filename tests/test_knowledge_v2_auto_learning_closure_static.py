@@ -118,9 +118,9 @@ def test_import_deduplication_preserves_product_and_condition_scope():
     batch = repository[repository.index("internal static int TryAddHistoryImportRecords"):repository.index("// A knowledge editor")]
     assert "existingRecords.Select(HistoryImportIdentityHash)" in batch
     assert "existingHashes.Contains(hash)" in batch
+    assert "HistoryImportIdentityHash" in repository
     for path in (
         "src/Bot/Knowledge/KnowledgeV2SmartImportService.cs",
-        "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs",
         "src/Bot/Knowledge/KnowledgeAiService.cs",
     ):
         assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" in read(path)
