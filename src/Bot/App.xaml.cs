@@ -79,6 +79,11 @@ namespace Bot
 
         void App_Startup(object sender, StartupEventArgs e)
         {
+            // Restore only the read-only delivery checks left by a previous process.
+            // This must run even when no new buyer message arrives after startup.
+            try { SendDeliveryWatchdog.InitializeForApp(); }
+            catch (Exception ex) { Log.ErrorWithMaxCount("启动时恢复发送回显监控失败: " + ex.GetType().Name, 10); }
+
             // The Qianniu runtime has several legacy synchronous UIA/CDP compatibility paths. Under
             // burst traffic they can temporarily occupy the CLR's very small default worker pool,
             // which in turn delays Task.Delay/CancelAfter continuations. A production log from
