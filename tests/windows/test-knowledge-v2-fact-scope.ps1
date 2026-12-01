@@ -281,6 +281,48 @@ Assert-Equal ($ambiguous.GetValue($exactQuery, $null)) $true 'exact overflow can
 $cloudType = $assembly.GetType('Bot.Knowledge.KnowledgeV2CloudSyncService', $true)
 $merge = $cloudType.GetMethod('MergeCloudAndLocal', $flags)
 $contentFingerprint = $cloudType.GetMethod('RecordContentFingerprint', $flags)
+$independentAtomicMerge = $cloudType.GetMethod('TryBuildIndependentAtomicMerge', $flags)
+$atomicRepoType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
+$atomicRowBuilder = $atomicRepoType.GetMethod('BuildAtomicFactRows', $flags)
+$independentBase = [Activator]::CreateInstance($recordType)
+$independentBase.Id = 'independent-atomic'
+$independentBase.Title = '商品ID:12345678 价格和有效期'
+$independentBase.Answer = '价格10元，有效期30天'
+$independentBase.ShortAnswer = $independentBase.Answer
+$independentBase.Type = 'business_fact'
+$independentBase.Status = 'active'
+$independentBase.Enabled = $true
+$independentBase.SourceType = 'manual_reviewed_direct'
+$independentBase.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$independentBase.Authority = 1
+$independentBase.Confidence = 1
+$independentAtoms = $atomicRowBuilder.Invoke($null,@($independentBase,'',''))
+Assert-Equal ($independentAtoms.Count -ge 2) $true 'baseline exposes multiple independently editable facts'
+$priceAtom = @($independentAtoms | Where-Object { $_.FactKey -like '*price*' })[0]
+$otherAtom = @($independentAtoms | Where-Object { $_.FactKey -ne $priceAtom.FactKey })[0]
+Assert-Equal ($null -ne $priceAtom -and $null -ne $otherAtom) $true 'independent atom identities resolved'
+$independentLeft = [Activator]::CreateInstance($recordType)
+$independentRight = [Activator]::CreateInstance($recordType)
+foreach ($branch in @($independentLeft,$independentRight)) {
+    $branch.Id = $independentBase.Id
+    $branch.Title = $independentBase.Title
+    $branch.Type = $independentBase.Type
+    $branch.Status = 'active'
+    $branch.Enabled = $true
+    $branch.SourceType = 'manual_reviewed_direct'
+    $branch.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+    $branch.Authority = 1
+    $branch.Confidence = 1
+}
+$independentLeft.Answer = '价格20元，有效期30天'
+$independentLeft.ShortAnswer = $independentLeft.Answer
+$independentRight.Answer = '价格10元，有效期60天'
+$independentRight.ShortAnswer = $independentRight.Answer
+$commuted = $independentAtomicMerge.Invoke($null,@($independentBase,$independentLeft,$independentRight,$priceAtom.Id,$otherAtom.Id))
+Assert-Equal ($null -ne $commuted) $true 'different atomic facts merge from the same baseline'
+Assert-Equal ($commuted.Answer) '价格20元，有效期60天' 'three-way atomic merge applies both edits'
+$sameFactConflict = $independentAtomicMerge.Invoke($null,@($independentBase,$independentLeft,$independentRight,$priceAtom.Id,$priceAtom.Id))
+Assert-Equal ($null -eq $sameFactConflict) $true 'same atomic fact cannot be auto-merged'
 function New-CloudRecord([string]$answer) {
     $r = [Activator]::CreateInstance($recordType)
     $r.Id = 'stable-cloud-id'
