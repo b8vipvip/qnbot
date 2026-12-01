@@ -129,6 +129,15 @@ namespace Bot.Knowledge
                 + ", processWorkingSetBytes=" + metrics.ProcessWorkingSetBytes);
         }
 
+        private static long EstimateIndexKeyBytes(IEnumerable<string> keys)
+        {
+            return (keys ?? Enumerable.Empty<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x)
+                    && !string.Equals(x.Trim(), "general", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Sum(x => 112L + 8L * x.Length);
+        }
+
         private static long EstimateRecordCacheBytes(KnowledgeV2Record row)
         {
             if (row == null) return 64;
@@ -138,9 +147,43 @@ namespace Bot.Knowledge
             var characters = strings.Sum(x => (long)(x ?? "").Length)
                 + lists.Where(x => x != null).SelectMany(x => x).Sum(x => (long)(x ?? "").Length);
             var entries = lists.Where(x => x != null).Sum(x => (long)x.Count);
-            // Include managed record/list overhead and estimated posting/atom
-            // allocations. Re-estimate just the changed record on an edit.
-            return 2048L + 8L * characters + 160L * entries;
+            var estimate = 2048L + 8L * characters + 160L * entries;
+
+            // Mirror the per-record contributions made by BuildSnapshot. These
+            // postings are part of the retained cache too; omitting n-gram and
+            // atomic indexes made the old 192 MiB eviction budget undercount
+            // large alias-heavy or fact-heavy shops. Shared keys are deliberately
+            // charged per record so the estimate remains conservative and can be
+            // adjusted incrementally when a single record changes.
+            estimate += EstimateIndexKeyBytes(new[] { row.Intent, row.Predicate });
+            estimate += EstimateIndexKeyBytes(RecordEntities(row)
+                .Select(KnowledgeEngineV2Semantics.Compact));
+
+            var exactKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ngramKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var alias in (row.Aliases ?? new List<string>()).Concat(new[] { row.Title }))
+            {
+                var exact = KnowledgeEngineV2Semantics.Compact(alias);
+                if (exact.Length >= 2 && !string.Equals(exact, "general", StringComparison.OrdinalIgnoreCase))
+                    exactKeys.Add(exact);
+                foreach (var gram in KnowledgeEngineV2Semantics.RecallNgrams(exact, 2, 24))
+                    if (!string.IsNullOrWhiteSpace(gram)) ngramKeys.Add(gram);
+            }
+            estimate += EstimateIndexKeyBytes(exactKeys);
+            estimate += EstimateIndexKeyBytes(ngramKeys);
+
+            if (KnowledgeV2AuthorityPolicy.IsProductionApproved(row))
+            {
+                var atoms = IndexableAtomicFacts(row);
+                estimate += 192L + 128L * atoms.Count;
+                foreach (var atom in atoms)
+                {
+                    var values = atom.Value ?? new HashSet<string>();
+                    estimate += 8L * (atom.Key ?? string.Empty).Length + 64L * values.Count;
+                    estimate += values.Sum(x => 8L * (x ?? string.Empty).Length);
+                }
+            }
+            return estimate;
         }
 
         private static Snapshot TouchSnapshot(Snapshot snapshot)
