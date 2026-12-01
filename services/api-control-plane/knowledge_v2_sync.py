@@ -687,8 +687,8 @@ def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
         }
 
 @router.put("/api/bot-web/knowledge-v2")
-def web_put(payload: KnowledgeV2WebInput, response_mode: str = "full",
-            client=Depends(bot_web_console._web_client)):
+def web_put(payload: KnowledgeV2WebInput, client=Depends(bot_web_console._web_client),
+            response_mode: str = "full"):
     if response_mode not in {"full", "summary"}:
         raise HTTPException(status_code=400, detail="Knowledge V2 响应模式无效")
     result = _save(
