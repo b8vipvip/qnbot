@@ -479,6 +479,7 @@ def web_image_knowledge_list(
 ):
     client_id = int(client["id"])
     with core._cp.db() as conn:
+        conn.execute("BEGIN")
         canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
         rows = conn.execute(
             """SELECT id,shop_key,seller,image_name,mime_type,image_sha256,ocr_text,hit_info,description,
@@ -508,6 +509,7 @@ def web_image_knowledge_image(
 ):
     client_id = int(client["id"])
     with core._cp.db() as conn:
+        conn.execute("BEGIN")
         canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
         row = conn.execute(
             "SELECT mime_type,image_bytes FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
@@ -521,6 +523,9 @@ def web_image_knowledge_image(
 @router.post("/api/bot-web/image-knowledge")
 def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, Any] = Depends(core._web_client)):
     client_id = int(client["id"])
+    # Fail scope mismatches before decoding a potentially large image; the same
+    # binding is rechecked under BEGIN IMMEDIATE before any database mutation.
+    _require_image_shop_scope(client_id, data.shop_key, data.seller)
     raw, digest, mime = _decode_image_payload(data.image_base64, data.mime_type, data.image_sha256)
     name = _safe_text(data.image_name, 180) or "图片-" + digest[:12] + (mimetypes.guess_extension(mime) or ".img")
     hit_info = _safe_text(data.hit_info, 2400)
