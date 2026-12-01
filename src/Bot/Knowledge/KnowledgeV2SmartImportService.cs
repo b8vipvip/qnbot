@@ -180,6 +180,7 @@ namespace Bot.Knowledge
 
                     result.UnsupportedImageSkipped += analyzed.UnsupportedImages;
                     result.AiGenerated += analyzed.Items.Count;
+                    var pendingRecords = new List<KnowledgeV2Record>();
                     foreach (var record in analyzed.Items)
                     {
                         if (userToken.IsCancellationRequested)
@@ -196,14 +197,16 @@ namespace Bot.Knowledge
                         // Batch ID is audit provenance, not a unique record key.
                         record.SourceId = importId + ":" + importIdentity;
                         record.Enabled = true;
-                        if (!KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record))
-                        {
-                            result.DuplicateSkipped++;
-                            continue;
-                        }
-                        result.AddedItems.Add(record);
-                        result.Added++;
+                        pendingRecords.Add(record);
                     }
+                    if (userToken.IsCancellationRequested)
+                        throw BuildCancelException(cancelSource == null ? SmartImportCancelSource.UserCancel : cancelSource(), i + 1, timeoutSeconds, batch.EndpointName);
+                    List<KnowledgeV2Record> addedRecords;
+                    var addedThisBatch = KnowledgeEngineV2Repository.TryAddHistoryImportRecords(
+                        seller, pendingRecords, out addedRecords, true);
+                    result.AddedItems.AddRange(addedRecords);
+                    result.Added += addedThisBatch;
+                    result.DuplicateSkipped += pendingRecords.Count - addedThisBatch;
 
                     Log.Info(string.Format(
                         "KnowledgeV2 SmartImport batch ok seller={0} endpoint={1} batch={2}/{3} input_chars={4} elapsed_ms={5} generated={6} added_total={7} dup_total={8} parse={9}",
@@ -212,7 +215,6 @@ namespace Bot.Knowledge
                     ReportProgress(progress, batch, i + 1, batches.Count, result, stopwatch.ElapsedMilliseconds);
                 }
 
-                if (result.Added > 0) KnowledgeEngineV2Service.Warm(seller);
                 AppendAudit(seller, result, "success", "AI智能导入完成：原生 Knowledge V2 结构已写入");
                 return result;
             }
