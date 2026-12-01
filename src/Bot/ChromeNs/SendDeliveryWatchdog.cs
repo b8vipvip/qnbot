@@ -211,6 +211,16 @@ namespace Bot.ChromeNs
         public static void InitializeForApp()
         {
             EnsureRecovered();
+            // Shop profiles may finish loading after WPF startup. Retry for a short
+            // bounded window so an idle shop can still resume a previous delivery check.
+            Task.Run(async () =>
+            {
+                for (var attempt = 0; attempt < 6 && Volatile.Read(ref _recoveryLoaded) == 0; attempt++)
+                {
+                    await Task.Delay(5000).ConfigureAwait(false);
+                    EnsureRecovered();
+                }
+            });
         }
 
         public static void OnBuyerMessageObserved(string seller, string buyer, DateTime observedAt)
