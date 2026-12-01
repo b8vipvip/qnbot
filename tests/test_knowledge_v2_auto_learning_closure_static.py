@@ -104,6 +104,7 @@ def test_human_direct_answer_updates_existing_exact_alias_without_creating_dupli
 
 
 
+
 def test_import_deduplication_preserves_product_and_condition_scope():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     identity = repository[
@@ -113,19 +114,18 @@ def test_import_deduplication_preserves_product_and_condition_scope():
     for field in ('["product_ids"]', '["conditions"]', '["exclusions"]', '["required_context"]', '["entities"]'):
         assert field in identity
     assert "KnowledgeAiService.ContentHash(record.Title, record.Answer)" in identity
-    history = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
-    assert "TryAddHistoryImportRecords(" in history
-    batch = repository[repository.index("internal static int TryAddHistoryImportRecords"):repository.index("// A knowledge editor")]
+    batch = repository[
+        repository.index("internal static int TryAddHistoryImportRecords"):
+        repository.index("internal static bool TrySaveEditorRecord")
+    ]
     assert "existingRecords.Select(HistoryImportIdentityHash)" in batch
+    assert "HistoryImportIdentityHash(record)" in batch
     assert "existingHashes.Contains(hash)" in batch
-    assert "HistoryImportIdentityHash" in repository
-    for path in (
-        "src/Bot/Knowledge/KnowledgeV2SmartImportService.cs",
-        "src/Bot/Knowledge/KnowledgeAiService.cs",
-    ):
-        assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" in read(path)
-
-
+    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" not in read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
+    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" not in read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
+    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" not in read("src/Bot/Knowledge/KnowledgeAiService.cs")
+    assert "TryAddHistoryImportRecords(" in read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
+    assert "TryAddHistoryImportRecords(" in read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
 
 def test_governance_mark_disable_and_rollback_use_revisioned_compare_and_swap():
     governance = read("src/Bot/Knowledge/KnowledgeEngineV2GovernanceService.cs")
