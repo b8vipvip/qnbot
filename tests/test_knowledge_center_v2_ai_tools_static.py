@@ -18,7 +18,7 @@ def test_v2_smart_import_writes_native_v2_repository_not_legacy_faq_conversion()
     service = read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
     assert "KnowledgeAiService.SplitTextBatches" in service
     assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(record)" in service
-    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" in service
+    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(seller, pendingRecords" in service
     assert 'record.SourceType = "ai_smart_import"' in service
     assert "KnowledgeEngineV2Semantics.NormalizeType" in service
     assert "KnowledgeEngineV2Semantics.NormalizeIntent" in service
@@ -87,7 +87,7 @@ def test_legacy_smart_import_and_knowledge_manager_write_paths_are_retired():
     assert "SaveDeduped(parsed.Items)" in legacy
     assert "Analysis only:" in legacy
     assert "BotFeatureStore.SaveKnowledgeBase" not in legacy
-    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" in v2
+    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(seller, pendingRecords" in v2
     assert "KnowledgeV2SmartImportService" in ui
     assert "BotFeatureStore.SaveKnowledgeBase" not in v2
     assert "MirrorOneToLegacy" not in repository
@@ -107,9 +107,11 @@ def test_smart_import_pins_exact_shop_for_all_async_batches_and_add_only_writes(
     assert "shop.ShopKey, shopKey, StringComparison.Ordinal" in service
     assert "DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller)" in service
     assert service.index("using (ShopSettingsScope.Enter(shop))") < service.index("return await ImportInShopAsync")
-    assert service.index("return await ImportInShopAsync") < service.index("KnowledgeEngineV2Repository.LoadAll(seller)")
+    assert service.index("return await ImportInShopAsync") < service.index("KnowledgeEngineV2Repository.TryAddHistoryImportRecords")
     assert "KnowledgeEngineV2Repository.Save(seller, record)" not in service
     add = repo[repo.index("internal static bool TryAddHistoryImportRecord"):repo.index("internal static bool TrySaveEditorRecord")]
-    assert add.index("lock (state.Sync)") < add.index("HasExplicitlyRemovedKnowledge") < add.index("state.Db.SaveRecordsInTransaction")
-    assert "HistoryImportIdentityHash(existing), hash, StringComparison.Ordinal" in add
+    assert add.index("lock (state.Sync)") < add.index("LoadSuppressedKnowledgeRecords(state)") < add.index("state.Db.SaveRecordsInTransaction")
+    assert "existingHashes.Contains(hash)" in add
+    assert "existingByVariant" in add
     assert "AppendAtomicProjectionWrites(writes, record, revision)" in add
+    assert "KnowledgeEngineV2Service.ReplaceSnapshot(seller, null)" in add
