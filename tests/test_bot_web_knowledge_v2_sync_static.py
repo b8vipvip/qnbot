@@ -1070,6 +1070,9 @@ def test_revision_history_tracks_first_reporter_separately_from_replica_receipts
     assert "bot_knowledge_v2_revision_origins" in server
     assert '"first_reported_by":first_reported_by' in server
     assert "INSERT OR IGNORE INTO bot_knowledge_v2_revision_origins" in server
+    assert "is_new_revision=prior_history is None" in server
+    assert "origin_device=device_id if is_new_revision else \"\"" in server
+    assert "first_reported_by_device_id<>''" in server
     assert 'response["first_reported_by"] as JObject' in repository
     assert 'key + ":first-reported-by:" + property.Name' in repository
     assert "修订首个报告设备凭证发生变化" in repository
