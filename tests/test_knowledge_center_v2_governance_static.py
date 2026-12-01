@@ -46,6 +46,7 @@ def test_rollback_is_human_triggered_and_refuses_to_overwrite_later_edits():
     assert 'IsLatestRevisionFromSource(' in SERVICE
     assert '"revision-candidate:" + candidate.Id' in SERVICE
     assert "private static bool IsLatestRevisionFromSource" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert "latest[0].CreatedAtTicks == latest[1].CreatedAtTicks" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     assert "为避免覆盖后续人工修改，已拒绝自动回滚" in SERVICE
     assert "record.Answer = candidate.OriginalAnswer.Trim();" in SERVICE
     assert "MessageBoxButton.YesNo" in UI
