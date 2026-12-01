@@ -208,8 +208,14 @@ namespace Bot.ChromeNs
             }
         }
 
+        public static void InitializeForApp()
+        {
+            EnsureRecovered();
+        }
+
         public static void OnBuyerMessageObserved(string seller, string buyer, DateTime observedAt)
         {
+            EnsureRecovered();
         }
 
         public static void ExpectDelivery(
