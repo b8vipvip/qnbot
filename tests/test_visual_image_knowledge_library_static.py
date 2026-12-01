@@ -191,3 +191,13 @@ def test_image_knowledge_prioritizes_exact_identity_and_rejects_same_priority_am
     assert "double.IsNaN(ocr.Confidence)" in ocr
     assert "observedEvidenceText ?? evidenceText" in public
     assert "query.ProductEvidenceConflict = true;" in public
+
+def test_image_knowledge_entity_ids_cannot_escape_the_managed_image_root():
+    source = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    save = source[source.index("public static VisualImageKnowledgeEntry Save("):source.index("public static bool Delete(")]
+    assert "if (!IsSafeEntityId(entry.EntityId))" in save
+    assert "if (!IsManagedImagePath(targetPath, imageRoot))" in save
+
+    validator = source[source.index("private static bool IsSafeEntityId"):source.index("private static bool IsManagedImagePath")]
+    assert "c == '-'" in validator and "c == '_'" in validator
+    assert "c >= '0' && c <= '9'" in validator
