@@ -590,6 +590,22 @@ namespace Bot.Knowledge
                 "rollback:" + operatorEvidenceReference, out result, operationReceipt);
         }
 
+        internal static HashSet<string> GetCommittedGovernanceRollbackCandidateIds(string seller)
+        {
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            const string prefix = "governance-rollback:";
+            lock (state.Sync)
+            {
+                return new HashSet<string>(state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                    "where MessageRecordId like ?", prefix + "%")
+                    .OfType<KnowledgeV2ManualEditRevisionRow>()
+                    .Select(x => (x.MessageRecordId ?? string.Empty).Trim())
+                    .Where(x => x.StartsWith(prefix, StringComparison.Ordinal) && x.Length > prefix.Length)
+                    .Select(x => x.Substring(prefix.Length)), StringComparer.Ordinal);
+            }
+        }
+
         public static List<KnowledgeV2Record> LoadAll(string seller)
         {
             var shop = ResolveShopRequired(seller);
