@@ -632,3 +632,20 @@ def test_all_production_mutations_write_revision_bound_atomic_projections():
         repository.index("// Reads never expose stale rows as current")
     ]
     assert "BuildAtomicFactRows(record, revision.Id, revision.MessageRecordId)" in helper
+
+
+
+def test_commerce_scope_preservation_is_revisioned_and_atomically_projected():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    method = repository[
+        repository.index("public static bool TryApplyCommerceScenarioScope"):
+        repository.index("public static bool TryCreateVerifiedSessionKnowledge")
+    ]
+    assert "currentPreviousJson = JsonConvert.SerializeObject(current)" in method
+    assert 'MessageRecordId = "commerce-scenario-preserve:"' in method
+    assert 'MessageRecordId = "commerce-scenario-scope:"' in method
+    assert "PreviousJson = preservedPreviousJson" in method
+    assert "PreviousJson = currentPreviousJson" in method
+    assert "AppendAtomicProjectionWrites(rowsToSave, preserved, preservedRevision)" in method
+    assert "AppendAtomicProjectionWrites(rowsToSave, currentUpdated, currentRevision)" in method
+    assert "state.Db.SaveRecordsInTransaction(rowsToSave)" in method
