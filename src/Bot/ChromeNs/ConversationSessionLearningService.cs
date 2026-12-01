@@ -1106,11 +1106,12 @@ namespace Bot.ChromeNs
 
                     if (EnableVerifiedCorpusNewKnowledgeWrites)
                         newKnowledgeApplied = ApplyVerifiedCorpusNewKnowledge(
-                            session, corpusAnalysis, turns, cards,
+                            session, corpusAnalysis, turns, cards, ParseCommercePolicyEvidence(report.CommercePolicyEvidenceJson),
                             ref expectedCurrentFingerprint, out newKnowledgeSkipped, out newKnowledgeRetryNeeded);
 
                     if (EnableVerifiedCorpusCorrectionWrites)
-                        corpusApplied = ApplyVerifiedCorpusCorrections(session, corpusAnalysis, turns, cards, expectedCurrentFingerprint, out corpusSkipped);
+                        corpusApplied = ApplyVerifiedCorpusCorrections(session, corpusAnalysis, turns, cards,
+                            ParseCommercePolicyEvidence(report.CommercePolicyEvidenceJson), expectedCurrentFingerprint, out corpusSkipped);
                 }
 
                 report = LoadReport(session.EntityId) ?? report ?? NewReport(session);
@@ -1269,12 +1270,17 @@ namespace Bot.ChromeNs
             KnowledgeCorpusAnalysisResult analysis,
             List<ConversationContextTurn> turns,
             List<BotConversationHistoryEntity> cards,
+            JObject commerceEvidence,
             ref string expectedCurrentFingerprint,
             out int skipped,
             out bool retryNeeded)
         {
             skipped = 0;
             retryNeeded = false;
+            commerceEvidence = commerceEvidence ?? new JObject();
+            var commerceScopeToken = Clean(Convert.ToString(commerceEvidence["scope_token"]), 500);
+            var commerceOrderEvidenceRef = Clean(Convert.ToString(commerceEvidence["order_ref"]), 100);
+            var commerceItemId = Clean(Convert.ToString(commerceEvidence["item_id"]), 80);
             if (!EnableVerifiedCorpusNewKnowledgeWrites || session == null || analysis == null
                 || !analysis.Complete
                 || !analysis.NewCandidateAnalysisComplete
@@ -1325,6 +1331,12 @@ namespace Bot.ChromeNs
                         verified.AliasEvidenceRefs,
                         verified.Confidence,
                         expectedCurrentFingerprint,
+                        commerceScopeToken,
+                        commerceOrderEvidenceRef,
+                        commerceItemId,
+                        verified.ImageKnowledgeId,
+                        verified.ImageMessageRef,
+                        verified.ImageSha256,
                         out applyMessage,
                         out savedKnowledgeId,
                         out nextFingerprint);
@@ -1512,10 +1524,15 @@ namespace Bot.ChromeNs
             KnowledgeCorpusAnalysisResult analysis,
             List<ConversationContextTurn> turns,
             List<BotConversationHistoryEntity> cards,
+            JObject commerceEvidence,
             string expectedCurrentFingerprint,
             out int skipped)
         {
             skipped = 0;
+            commerceEvidence = commerceEvidence ?? new JObject();
+            var commerceScopeToken = Clean(Convert.ToString(commerceEvidence["scope_token"]), 500);
+            var commerceOrderEvidenceRef = Clean(Convert.ToString(commerceEvidence["order_ref"]), 100);
+            var commerceItemId = Clean(Convert.ToString(commerceEvidence["item_id"]), 80);
             if (!EnableVerifiedCorpusCorrectionWrites || session == null || analysis == null
                 || !analysis.Complete
                 || !string.Equals(analysis.SourceFingerprint, analysis.AfterFingerprint, StringComparison.Ordinal))
@@ -1560,7 +1577,7 @@ namespace Bot.ChromeNs
             var applied = 0;
             foreach (var candidate in analysis.Candidates)
             {
-                string imageEvidenceRejection;
+                string imageEvidenceRejection = string.Empty;
                 if (!CanAutoApplyVerifiedCorpusCorrection(candidate, session.Seller, analysis.SourceFingerprint)
                     || !HasVerifiedCorrectionTranscript(candidate, turns, cards)
                     || !TryAttachMatchedImageEvidence(candidate, session, turns, true, out imageEvidenceRejection))
@@ -1585,6 +1602,12 @@ namespace Bot.ChromeNs
                         candidate.EvidenceMessageIds,
                         candidate.Confidence,
                         expectedCurrentFingerprint,
+                        commerceScopeToken,
+                        commerceOrderEvidenceRef,
+                        commerceItemId,
+                        candidate.ImageKnowledgeId,
+                        candidate.ImageMessageRef,
+                        candidate.ImageSha256,
                         out nextFingerprint,
                         out applyMessage);
                     candidate.Applied = success;
@@ -2224,6 +2247,12 @@ namespace Bot.ChromeNs
                 return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(canonical)))
                     .Replace("-", string.Empty).ToLowerInvariant();
             }
+        }
+
+        private static JObject ParseCommercePolicyEvidence(string json)
+        {
+            try { return string.IsNullOrWhiteSpace(json) ? new JObject() : JObject.Parse(json); }
+            catch { return new JObject(); }
         }
 
         private static JObject ParseCoverage(string json)
