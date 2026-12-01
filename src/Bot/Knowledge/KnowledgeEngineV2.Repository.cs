@@ -874,8 +874,10 @@ namespace Bot.Knowledge
                             return false;
                         }
                     }
+                    var writes = new List<object> { ToRow(record), revision };
+                    AppendAtomicProjectionWrites(writes, record, revision);
                     MarkCorpusMutation(state, record.Id);
-                    state.Db.SaveRecordsInTransaction(new List<object> { ToRow(record), revision });
+                    state.Db.SaveRecordsInTransaction(writes);
                     var readbackRow = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == record.Id);
                     var readback = readbackRow == null ? null : FromRow(readbackRow);
                     if (readback == null || !string.Equals(readback.Answer, answer, StringComparison.Ordinal)
@@ -1480,8 +1482,10 @@ namespace Bot.Knowledge
                             CurrentJson = JsonConvert.SerializeObject(priorEvidence),
                             CreatedAtTicks = now.Ticks
                         };
+                        var scopeWrites = new List<object> { ToRow(priorEvidence), scopeRevision };
+                        AppendAtomicProjectionWrites(scopeWrites, priorEvidence, scopeRevision);
                         MarkCorpusMutation(state, priorEvidence.Id);
-                        state.Db.SaveRecordsInTransaction(new List<object> { ToRow(priorEvidence), scopeRevision });
+                        state.Db.SaveRecordsInTransaction(scopeWrites);
                         var migrated = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == priorEvidence.Id));
                         if (migrated == null
                             || !KnowledgeEngineV2Semantics.NormalizeProductIds(migrated.ProductIds)
@@ -2056,8 +2060,10 @@ namespace Bot.Knowledge
                     CurrentJson = JsonConvert.SerializeObject(applied),
                     CreatedAtTicks = DateTime.Now.Ticks
                 };
+                var writes = new List<object> { ToRow(applied), revision };
+                AppendAtomicProjectionWrites(writes, applied, revision);
                 MarkCorpusMutation(state, applied.Id);
-                state.Db.SaveRecordsInTransaction(new List<object> { ToRow(applied), revision });
+                state.Db.SaveRecordsInTransaction(writes);
             }
             KnowledgeEngineV2Service.ApplyRecordUpdate(seller, applied);
             knowledgeId = applied.Id;
@@ -2126,7 +2132,13 @@ namespace Bot.Knowledge
                     MarkCorpusMutation(state, tombstone.Id);
                     state.Db.SaveRecordsInTransaction(new List<object> { ToRow(tombstone), rollback });
                 }
-                else { MarkCorpusMutation(state, restore.Id); state.Db.SaveRecordsInTransaction(new List<object> { ToRow(restore), rollback }); }
+                else
+                {
+                    var writes = new List<object> { ToRow(restore), rollback };
+                    AppendAtomicProjectionWrites(writes, restore, rollback);
+                    MarkCorpusMutation(state, restore.Id);
+                    state.Db.SaveRecordsInTransaction(writes);
+                }
             }
             if (delete)
             {
@@ -2242,8 +2254,10 @@ namespace Bot.Knowledge
                     CurrentJson = JsonConvert.SerializeObject(corrected),
                     CreatedAtTicks = DateTime.Now.Ticks
                 };
+                var writes = new List<object> { ToRow(corrected), revision };
+                AppendAtomicProjectionWrites(writes, corrected, revision);
                 MarkCorpusMutation(state, corrected.Id);
-                state.Db.SaveRecordsInTransaction(new List<object> { ToRow(corrected), revision });
+                state.Db.SaveRecordsInTransaction(writes);
             }
             KnowledgeEngineV2Service.ApplyRecordUpdate(seller, corrected);
             string auditError;
@@ -2393,8 +2407,10 @@ namespace Bot.Knowledge
                     CurrentJson = JsonConvert.SerializeObject(corrected),
                     CreatedAtTicks = DateTime.Now.Ticks
                 };
+                var writes = new List<object> { ToRow(corrected), revision };
+                AppendAtomicProjectionWrites(writes, corrected, revision);
                 MarkCorpusMutation(state, corrected.Id);
-                state.Db.SaveRecordsInTransaction(new List<object> { ToRow(corrected), revision });
+                state.Db.SaveRecordsInTransaction(writes);
                 updatedCorpusFingerprint = ComputeRepositoryCorpusFingerprint(
                     state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null));
             }
@@ -2782,6 +2798,7 @@ namespace Bot.Knowledge
                 var writes = new List<object> { ToRow(restored), rollback };
                 var receipt = RemoteMutationReceipt(operationReceipt, "rollback");
                 if (receipt != null) writes.Add(receipt);
+                AppendAtomicProjectionWrites(writes, restored, rollback);
                 MarkCorpusMutation(state, restored.Id);
                 state.Db.SaveRecordsInTransaction(writes);
             }
@@ -2861,12 +2878,14 @@ namespace Bot.Knowledge
                     else if (record.Status == "active") record.Status = "disabled";
                     record.UpdatedAt = DateTime.Now;
                     writes.Add(ToRow(record));
-                    writes.Add(new KnowledgeV2ManualEditRevisionRow
+                    var revision = new KnowledgeV2ManualEditRevisionRow
                     {
                         Id = Guid.NewGuid().ToString("N"), KnowledgeId = record.Id,
                         MessageRecordId = "knowledge-center-bulk-status", Action = enabled ? "enable" : "disable",
                         PreviousJson = before, CurrentJson = JsonConvert.SerializeObject(record), CreatedAtTicks = DateTime.Now.Ticks
-                    });
+                    };
+                    writes.Add(revision);
+                    if (enabled) AppendAtomicProjectionWrites(writes, record, revision);
                 }
                 MarkCorpusMutation(state);
                 state.Db.SaveRecordsInTransaction(writes);
