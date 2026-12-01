@@ -254,3 +254,16 @@ def test_history_and_smart_import_batch_deduplicates_once_and_commits_with_one_i
     assert "TryAddHistoryImportRecords(" in smart
     assert "KnowledgeEngineV2Repository.LoadAll(seller)" not in smart
     assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" not in smart
+
+
+
+def test_distinct_image_knowledge_ids_are_disjoint_import_and_suppression_scopes():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    scope = repository[
+        repository.index("private static bool HasOverlappingKnowledgeScope"):
+        repository.index("private static bool IsSafeHistoryImportForAutoPublish")
+    ]
+    assert "left.EvidenceImageKnowledgeIds" in scope
+    assert "right.EvidenceImageKnowledgeIds" in scope
+    assert "leftImages.Intersect(rightImages, StringComparer.Ordinal)" in scope
+    assert "AreConditionScopesProvablyDisjoint" in scope
