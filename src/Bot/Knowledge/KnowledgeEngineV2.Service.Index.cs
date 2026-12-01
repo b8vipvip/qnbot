@@ -74,7 +74,7 @@ namespace Bot.Knowledge
             var settingsBytes = SettingsCache.Count * 256L;
             int cloudSyncStates, cloudSyncBaselineRecords;
             long cloudSyncBaselineBytes;
-            Bot.App.GetKnowledgeV2CloudSyncCacheMetrics(
+            KnowledgeV2CloudSyncService.GetKnowledgeV2CloudSyncCacheMetrics(
                 out cloudSyncStates, out cloudSyncBaselineRecords, out cloudSyncBaselineBytes);
             using (var process = Process.GetCurrentProcess())
             {
