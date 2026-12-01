@@ -590,6 +590,21 @@ namespace Bot.Knowledge
                 "rollback:" + operatorEvidenceReference, out result, operationReceipt);
         }
 
+        internal static bool IsLatestRevisionFromSource(string seller, string knowledgeId, string expectedSource)
+        {
+            if (string.IsNullOrWhiteSpace(knowledgeId) || string.IsNullOrWhiteSpace(expectedSource)) return false;
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var latest = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                    "where KnowledgeId = ? order by CreatedAtTicks desc, Id desc limit 1", knowledgeId)
+                    .OfType<KnowledgeV2ManualEditRevisionRow>().FirstOrDefault();
+                return latest != null && string.Equals(
+                    latest.MessageRecordId ?? string.Empty, expectedSource, StringComparison.Ordinal);
+            }
+        }
+
         internal static HashSet<string> GetCommittedGovernanceRollbackCandidateIds(string seller)
         {
             var state = GetState(ResolveShopRequired(seller));
