@@ -1146,11 +1146,11 @@ namespace Bot.Knowledge
                         && (current.RequiredContext ?? new List<string>()).Contains(scopeToken, StringComparer.Ordinal);
                     if (currentAlreadyScoped)
                     {
-                        var oldAnswerKey = KnowledgeEngineV2Semantics.Compact(oldAnswer);
-                        var preservedAlreadyScoped = oldAnswerKey.Length == 0
+                        var scopedOldAnswerKey = KnowledgeEngineV2Semantics.Compact(oldAnswer);
+                        var preservedAlreadyScoped = scopedOldAnswerKey.Length == 0
                             || all.Any(x => x != null && x.Id != current.Id
                                 && string.Equals(KnowledgeEngineV2Semantics.Compact(x.Title), normalizedQuestion, StringComparison.Ordinal)
-                                && string.Equals(KnowledgeEngineV2Semantics.Compact(x.Answer), oldAnswerKey, StringComparison.Ordinal)
+                                && string.Equals(KnowledgeEngineV2Semantics.Compact(x.Answer), scopedOldAnswerKey, StringComparison.Ordinal)
                                 && (x.Exclusions ?? new List<string>()).Contains(scopeToken, StringComparer.Ordinal));
                         if (preservedAlreadyScoped)
                         {
@@ -2537,7 +2537,6 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             KnowledgeV2Record corrected = null;
             KnowledgeV2Record before = null;
-            KnowledgeV2Record preserved = null;
             lock (state.Sync)
             {
                 var id = knowledgeId;
@@ -2609,30 +2608,11 @@ namespace Bot.Knowledge
                     CurrentJson = JsonConvert.SerializeObject(corrected),
                     CreatedAtTicks = DateTime.Now.Ticks
                 };
-                var writes = new List<object>();
-                if (preserved != null)
-                {
-                    var preservedRevision = new KnowledgeV2ManualEditRevisionRow
-                    {
-                        Id = Guid.NewGuid().ToString("N"),
-                        KnowledgeId = preserved.Id,
-                        MessageRecordId = "commerce-scenario-preserve:" + AtomicHash(string.Join(",", evidenceIds) + "|" + preservationScope),
-                        Action = "apply",
-                        PreviousJson = string.Empty,
-                        CurrentJson = JsonConvert.SerializeObject(preserved),
-                        CreatedAtTicks = DateTime.Now.Ticks
-                    };
-                    writes.Add(ToRow(preserved));
-                    writes.Add(preservedRevision);
-                    AppendAtomicProjectionWrites(writes, preserved, preservedRevision);
-                }
-                writes.Add(ToRow(corrected));
-                writes.Add(revision);
+                var writes = new List<object> { ToRow(corrected), revision };
                 AppendAtomicProjectionWrites(writes, corrected, revision);
                 MarkCorpusMutation(state, corrected.Id);
                 state.Db.SaveRecordsInTransaction(writes);
             }
-            if (preserved != null) KnowledgeEngineV2Service.ApplyRecordUpdate(seller, preserved);
             KnowledgeEngineV2Service.ApplyRecordUpdate(seller, corrected);
             string auditError;
             KnowledgeEngineV2GovernanceAuditService.TryAppendAction(
