@@ -401,6 +401,18 @@ def test_image_save_and_remote_delete_commit_row_and_tombstone_as_single_sqlite_
     assert "TryDeleteManagedImage(old.ImagePath" in remote_delete
 
 
+def test_reusing_deleted_image_id_carries_tombstone_revision_into_explicit_restore():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    save = service.split("public static VisualImageKnowledgeEntry Save", 1)[1].split(
+        "public static bool Delete", 1
+    )[0]
+    assert "VisualImageKnowledgeSyncTombstone oldTombstone;" in save
+    assert 'SelectTombstones(' in save
+    assert '"where EntityId = ? and ShopKey = ? and Seller = ? limit 1"' in save
+    assert "oldTombstone == null ? 0 : oldTombstone.CloudRevision" in save
+    assert "entry.CloudRevision = Math.Max" in save
+
+
 def test_duplicate_id_conflict_mapping_is_applied_before_same_revision_cloud_delta_upsert():
     service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
     apply = service.split("public static void ApplyCloudSyncResponse", 1)[1].split(
