@@ -180,6 +180,17 @@ def test_force_rebind_clears_old_token_scoped_server_state_before_switch(tmp_pat
             "bot_client_data_backups",
         ):
             conn.execute(f"INSERT INTO {table}(client_id) VALUES(1)")
+        conn.execute("INSERT INTO bot_knowledge_v2_delta(client_id,base_revision,base_digest,target_revision,target_digest,records_json) VALUES(1,0,'base',1,'target','[]')")
+        conn.execute("INSERT INTO bot_knowledge_v2_upload(client_id,shop_key,upload_id,revision,digest,batch_count,delta_count,record_count,expires) VALUES(1,'shop_a','upload-a',1,'digest',1,0,1,9999999999)")
+        conn.execute("INSERT INTO bot_knowledge_v2_upload_page(client_id,shop_key,upload_id,batch_index,records_json) VALUES(1,'shop_a','upload-a',0,'[]')")
+        conn.execute("INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at) VALUES(1,'shop_a','device-a','2026-08-11')")
+        conn.execute("INSERT INTO bot_knowledge_v2_feedback_receipts(client_id,shop_key,device_id,event_count,event_digest,cursor,verified,received_at) VALUES(1,'shop_a','device-a',1,'digest',1,1,'2026-08-11')")
+        conn.execute("INSERT INTO bot_knowledge_v2_backups(client_id,revision,records_json,created_at,reason) VALUES(1,1,'[]','2026-08-11','test')")
+        conn.execute("INSERT INTO bot_knowledge_v2_feedback(client_id,shop_key,event_id,knowledge_id,event_type,utc_ticks) VALUES(1,'shop_a','event-a','knowledge-a','sent',1)")
+        conn.execute("INSERT INTO bot_knowledge_v2_revision_history(client_id,shop_key,revision_id,row_json) VALUES(1,'shop_a','revision-a','{}')")
+        conn.execute("INSERT INTO bot_knowledge_v2_revision_receipts(client_id,shop_key,device_id,row_count,digest,verified,received_at) VALUES(1,'shop_a','device-a',1,'digest',1,'2026-08-11')")
+        conn.execute("INSERT INTO bot_knowledge_v2_revision_sources(client_id,shop_key,revision_id,device_id,seen_at) VALUES(1,'shop_a','revision-a','device-a','2026-08-11')")
+        conn.execute("INSERT INTO bot_knowledge_v2_revision_origins(client_id,shop_key,revision_id,first_reported_by_device_id,first_reported_at,row_digest) VALUES(1,'shop_a','revision-a','device-a','2026-08-11','digest')")
         conn.execute("INSERT INTO bot_web_image_knowledge(client_id,shop_key,id) VALUES(1,'shop_a','image-a')")
         conn.execute("INSERT INTO bot_web_image_knowledge_sync_state(client_id,shop_key,revision) VALUES(1,'shop_a',12)")
         conn.execute("INSERT INTO bot_web_image_knowledge_tombstones(client_id,shop_key,id) VALUES(1,'shop_a','deleted-a')")
@@ -211,6 +222,17 @@ def test_force_rebind_clears_old_token_scoped_server_state_before_switch(tmp_pat
             "bot_conversation_reads",
             "bot_knowledge_state",
             "bot_knowledge_v2_state",
+            "bot_knowledge_v2_delta",
+            "bot_knowledge_v2_upload",
+            "bot_knowledge_v2_upload_page",
+            "bot_knowledge_v2_devices",
+            "bot_knowledge_v2_feedback_receipts",
+            "bot_knowledge_v2_backups",
+            "bot_knowledge_v2_feedback",
+            "bot_knowledge_v2_revision_history",
+            "bot_knowledge_v2_revision_receipts",
+            "bot_knowledge_v2_revision_sources",
+            "bot_knowledge_v2_revision_origins",
             "bot_knowledge_backups",
             "bot_web_settings_ack",
             "bot_web_auto_reply_rules",
@@ -228,6 +250,9 @@ def test_force_rebind_clears_old_token_scoped_server_state_before_switch(tmp_pat
         for table in ("wecom_handoff_tickets", "wecom_handoff_commands"):
             count = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             assert count == 0
+        # The epoch is intentionally global (no client_id); all client-owned V2
+        # feedback and revision rows must be gone while the global epoch survives.
+        assert conn.execute("SELECT COUNT(*) FROM bot_knowledge_v2_feedback_epoch").fetchone()[0] == 1
         # Image knowledge is explicitly ShopKey-scoped, so rebinding this token
         # hides the old shop's rows without deleting them; rebinding back can recover them.
         assert conn.execute("SELECT shop_key FROM bot_web_image_knowledge WHERE client_id=1").fetchone()[0] == "shop_a"
