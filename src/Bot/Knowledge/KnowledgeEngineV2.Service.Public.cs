@@ -1401,7 +1401,7 @@ namespace Bot.Knowledge
             record.Enabled = true;
             record.LastVerifiedAt = DateTime.Now;
             KnowledgeV2AuthorityPolicy.Promote(record);
-            return KnowledgeEngineV2Repository.TrySaveEditorRecord(seller, record, expectedFingerprint);
+            return KnowledgeEngineV2Repository.TrySaveEditorRecord(seller, record, expectedFingerprint, "candidate-promotion:" + id);
         }
     }
 }
