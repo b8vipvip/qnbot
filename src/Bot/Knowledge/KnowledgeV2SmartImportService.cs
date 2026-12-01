@@ -117,9 +117,10 @@ namespace Bot.Knowledge
                 VideoSkipped = data.Videos == null ? 0 : data.Videos.Count
             };
 
-            var existing = KnowledgeEngineV2Repository.LoadAll(seller);
-            var seen = new HashSet<string>(existing.Where(x => x != null)
-                .Select(KnowledgeEngineV2Repository.HistoryImportIdentityHash), StringComparer.Ordinal);
+            // The repository batch writer loads one committed corpus snapshot
+            // per batch. This set only deduplicates repeated AI outputs across the
+            // current task; avoid an extra full corpus read here.
+            var seen = new HashSet<string>(StringComparer.Ordinal);
 
             try
             {
