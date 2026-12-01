@@ -17,12 +17,12 @@ namespace Bot.Knowledge
             "你是电商客服 Knowledge Center V2 的结构化知识录入助手。" +
             "用户会用一句自然语言描述一条要新增的客服知识。你必须只依据这句话整理，不得补造价格、库存、时效、售后承诺、账号、密码或商品属性。" +
             "只输出一个严格 JSON 对象，不要 Markdown，不要解释。" +
-            "字段固定为：title,type,intent,subject,predicate,entities,aliases,answer,short_answer,conditions,exclusions,required_context,product_ids,risk_level,confidence,authority。" +
+            "字段固定为：title,type,intent,subject,predicate,entities,aliases,answer,short_answer,conditions,exclusions,required_context,product_ids,risk_level,confidence。" +
             "type 只能是 business_fact/procedure/presale/order_rule/after_sale/safety_rule/fixed_reply/product_knowledge/learning_candidate/temporary；" +
             "risk_level 只能 normal/high。记录状态由系统统一设为待审核候选，不接受模型决定生命周期。" +
             "entities/aliases/conditions/exclusions/required_context/product_ids 必须是 JSON 字符串数组。" +
             "title 是便于管理的短标题；answer 是可直接给买家的标准答案；aliases 生成常见同义问法；" +
-            "无法从用户原句确定的事实不要猜测，对可选字段使用空字符串或空数组。confidence/authority 范围 0~1。";
+            "无法从用户原句确定的事实不要猜测，对可选字段使用空字符串或空数组。confidence 仅是模型自评线索，不授予知识权威；权威等级由服务端证据治理规则决定。";
 
         public static async Task<KnowledgeV2Record> GenerateAsync(string naturalLanguage, KnowledgeV2RecordsPageMode mode, CancellationToken token)
         {
@@ -86,7 +86,7 @@ namespace Bot.Knowledge
                 RequiredContext = List(obj, "required_context"), ProductIds = List(obj, "product_ids"), RiskLevel = Text(obj, "risk_level"),
                 // AI-generated metadata is not operator verification. Missing scores
                 // remain zero, and the record stays an explicit candidate until promoted.
-                Confidence = Number(obj, "confidence", 0), Authority = Number(obj, "authority", 0), Enabled = false, Status = "candidate",
+                Confidence = Number(obj, "confidence", 0), Authority = 0, Enabled = false, Status = "candidate",
                 SourceType = "manual_ai_generated", SourceId = "manual:" + now.ToString("yyyyMMddHHmmssfff"), CreatedAt = now, UpdatedAt = now, LastVerifiedAt = DateTime.MinValue
             };
             ApplySafeDefaults(record, mode, naturalLanguage);
