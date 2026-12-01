@@ -1122,23 +1122,23 @@ namespace Bot.Knowledge
             return chosen;
         }
 
-        // Pick distinct persisted leaf revisions even when both endpoints share
-        // the same final merge witness. A shared witness is not a reason to reject
-        // a valid three-way merge if another verified leaf exists in the union.
+        // A merge proof must name one persisted leaf unique to each branch.
+        // Picking merely different IDs from overlapping source sets can label a
+        // shared ancestor as an independent edit and weaken provenance auditing.
         private static Tuple<string,string> ChooseDistinctMergeWitnesses(
-            IEnumerable<string> left, IEnumerable<string> right, IEnumerable<string> all)
+            IEnumerable<string> left, IEnumerable<string> right)
         {
             Func<IEnumerable<string>,List<string>> clean = values => (values ?? Enumerable.Empty<string>())
                 .Where(x => Regex.IsMatch(x ?? "", @"^[0-9a-f]{32}$"))
                 .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
             var leftIds = clean(left);
             var rightIds = clean(right);
-            var allIds = clean(all);
-            var leftWitness = leftIds.FirstOrDefault() ?? allIds.FirstOrDefault();
-            if (string.IsNullOrWhiteSpace(leftWitness)) return null;
-            var rightWitness = rightIds.FirstOrDefault(x => !string.Equals(x, leftWitness, StringComparison.Ordinal))
-                ?? allIds.FirstOrDefault(x => !string.Equals(x, leftWitness, StringComparison.Ordinal));
-            return string.IsNullOrWhiteSpace(rightWitness) ? null : Tuple.Create(leftWitness, rightWitness);
+            var rightSet = new HashSet<string>(rightIds, StringComparer.Ordinal);
+            var leftSet = new HashSet<string>(leftIds, StringComparer.Ordinal);
+            var leftOnly = leftIds.Where(x => !rightSet.Contains(x)).ToList();
+            var rightOnly = rightIds.Where(x => !leftSet.Contains(x)).ToList();
+            if (leftOnly.Count == 0 || rightOnly.Count == 0) return null;
+            return Tuple.Create(leftOnly[0], rightOnly[0]);
         }
 
         private static KnowledgeEngineV2Repository.AtomicMergeProof FindIndependentAtomicMerge(
@@ -1206,9 +1206,11 @@ namespace Bot.Knowledge
                 var sourceIds = l.Concat(r).SelectMany(x => x.SourceRevisionIds ?? new List<string> { x.RevisionId })
                     .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
                 if (sourceIds.Count < 2 || sourceIds.Count > 64) return null;
-                var witnesses = ChooseDistinctMergeWitnesses(
-                    l.Last().SourceRevisionIds ?? new List<string> { l.Last().RevisionId },
-                    r.Last().SourceRevisionIds ?? new List<string> { r.Last().RevisionId }, sourceIds);
+                // Use every persisted leaf in each reconstructed branch. The
+                // last step may itself be a merge whose source set overlaps both sides.
+                var leftBranchSources = l.SelectMany(x => x.SourceRevisionIds ?? new List<string> { x.RevisionId });
+                var rightBranchSources = r.SelectMany(x => x.SourceRevisionIds ?? new List<string> { x.RevisionId });
+                var witnesses = ChooseDistinctMergeWitnesses(leftBranchSources, rightBranchSources);
                 if (witnesses == null) return null;
                 return new KnowledgeEngineV2Repository.AtomicMergeProof
                 {
