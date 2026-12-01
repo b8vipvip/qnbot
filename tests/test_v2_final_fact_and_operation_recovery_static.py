@@ -606,5 +606,5 @@ def test_bot_correction_rollback_cannot_undo_governance_or_editor_state_changes(
     assert "current.Enabled" in guard
     assert 'current.Status, "active"' in guard
     assert 'applied.SourceType, "manual_reviewed_direct"' in guard
-    for prefix in ("governance-", "knowledge-center-", "candidate-promotion:", "revision-candidate:", "atomic-fact:", "atomic-merge:"):
+    for prefix in ("governance-", "knowledge-center-", "commerce-scenario-", "candidate-promotion:", "revision-candidate:", "atomic-fact:", "atomic-merge:"):
         assert prefix in guard
