@@ -32,7 +32,9 @@ def test_session_corpus_correction_is_exact_id_revision_guarded_and_rollbackable
     assert "ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == knowledgeId)" in method
     assert "observedAnswer, StringComparison.Ordinal" in method
     assert 'corrected.SourceType = "human_evidence_auto_reviewed";' in method
-    assert "var writes = new List<object> { ToRow(corrected), revision }" in method
+    assert "var writes = new List<object>()" in method
+    assert "KnowledgeV2Record preserved = null" in method
+    assert "AppendAtomicProjectionWrites(writes, preserved, preservedRevision)" in method
     assert "AppendAtomicProjectionWrites(writes, corrected, revision)" in method
     assert method.index("AppendAtomicProjectionWrites(writes, corrected, revision)") < method.index("state.Db.SaveRecordsInTransaction(writes)", method.index("AppendAtomicProjectionWrites(writes, corrected, revision)"))
     assert "MirrorOneToLegacy" not in method
