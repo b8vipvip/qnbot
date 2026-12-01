@@ -639,6 +639,7 @@ namespace Bot.Knowledge
                 ["predicate"] = KnowledgeEngineV2Semantics.NormalizePredicate(record.Predicate),
                 ["entities"] = canonicalList(record.Entities),
                 ["product_ids"] = canonicalList(record.ProductIds),
+                ["image_knowledge_ids"] = canonicalList(record.EvidenceImageKnowledgeIds),
                 ["conditions"] = canonicalList(record.Conditions),
                 ["exclusions"] = canonicalList(record.Exclusions),
                 ["required_context"] = canonicalList(record.RequiredContext),
@@ -2293,8 +2294,13 @@ namespace Bot.Knowledge
 
         private static bool HasOverlappingKnowledgeScope(KnowledgeV2Record left, KnowledgeV2Record right)
         {
-            return KnowledgeEngineV2Semantics.ProductScopesOverlap(left, right)
-                && !KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(left, right);
+            if (!KnowledgeEngineV2Semantics.ProductScopesOverlap(left, right)) return false;
+            var leftImages = NormalizeList(left == null ? null : left.EvidenceImageKnowledgeIds, 32);
+            var rightImages = NormalizeList(right == null ? null : right.EvidenceImageKnowledgeIds, 32);
+            if (leftImages.Count > 0 && rightImages.Count > 0
+                && !leftImages.Intersect(rightImages, StringComparer.Ordinal).Any())
+                return false;
+            return !KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(left, right);
         }
 
         internal static bool IsSafeHistoryImportForAutoPublish(string question, string answer)
