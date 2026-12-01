@@ -125,6 +125,7 @@ namespace Bot.Knowledge
                 schema = 1, record.Id, record.Title, record.Answer, record.Type,
                 record.Subject, record.Intent, record.Predicate, record.Entities,
                 record.Conditions, record.RequiredContext, record.Exclusions, record.ProductIds,
+                record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs, record.EvidenceOrderRefs,
                 record.RiskLevel, record.SourceId, record.SourceType, record.Authority, record.Confidence,
                 record.Enabled, record.Status, UpdatedAt = record.UpdatedAt.Ticks
             }, Formatting.None));
@@ -432,7 +433,8 @@ namespace Bot.Knowledge
             {
                 record.Id, record.Title, record.Type, record.Subject, record.Intent, record.Predicate,
                 record.Entities, record.Aliases, record.Conditions, record.RequiredContext, record.Exclusions,
-                record.ProductIds, record.RiskLevel, record.SourceId, record.Authority, record.Confidence,
+                record.ProductIds, record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs,
+                record.EvidenceOrderRefs, record.RiskLevel, record.SourceId, record.Authority, record.Confidence,
                 record.Enabled, record.Status
             }, Formatting.None));
         }
@@ -3356,6 +3358,7 @@ namespace Bot.Knowledge
             if (state == null) throw new ArgumentNullException("state");
             lock (state.Sync)
             {
+                EnsureEvidenceColumns(state);
                 var schema = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == "schema_version");
                 if (schema != null)
                 {
@@ -3380,6 +3383,27 @@ namespace Bot.Knowledge
                     Value = KnowledgeEngineV2Constants.SchemaVersion.ToString()
                 });
                 EnsureV2CandidateStatesNormalized(state);
+            }
+        }
+
+        private static void EnsureEvidenceColumns(RepositoryState state)
+        {
+            // Existing V2 databases gain provenance columns in place. A missing
+            // column is not interpreted as an empty successful migration until the
+            // SQLite error explicitly confirms that the column already exists.
+            foreach (var column in new[]
+            {
+                "EvidenceImageKnowledgeIdsJson",
+                "EvidenceImageMessageRefsJson",
+                "EvidenceOrderRefsJson"
+            })
+            {
+                try { state.Db.Execute("alter table KnowledgeV2RecordRow add column " + column + " text"); }
+                catch (Exception ex)
+                {
+                    if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                        throw;
+                }
             }
         }
 
@@ -3479,6 +3503,9 @@ namespace Bot.Knowledge
             record.Exclusions = NormalizeList(record.Exclusions, int.MaxValue);
             record.RequiredContext = NormalizeList(record.RequiredContext, int.MaxValue);
             record.ProductIds = NormalizeList(record.ProductIds, int.MaxValue);
+            record.EvidenceImageKnowledgeIds = NormalizeList(record.EvidenceImageKnowledgeIds, 32);
+            record.EvidenceImageMessageRefs = NormalizeList(record.EvidenceImageMessageRefs, 32);
+            record.EvidenceOrderRefs = NormalizeList(record.EvidenceOrderRefs, 32);
             record.Authority = Clamp(record.Authority);
             record.Confidence = Clamp(record.Confidence);
             if (record.CreatedAt == DateTime.MinValue) record.CreatedAt = DateTime.Now;
@@ -3515,6 +3542,9 @@ namespace Bot.Knowledge
                 ExclusionsJson = JsonConvert.SerializeObject(record.Exclusions ?? new List<string>()),
                 RequiredContextJson = JsonConvert.SerializeObject(record.RequiredContext ?? new List<string>()),
                 ProductIdsJson = JsonConvert.SerializeObject(record.ProductIds ?? new List<string>()),
+                EvidenceImageKnowledgeIdsJson = JsonConvert.SerializeObject(record.EvidenceImageKnowledgeIds ?? new List<string>()),
+                EvidenceImageMessageRefsJson = JsonConvert.SerializeObject(record.EvidenceImageMessageRefs ?? new List<string>()),
+                EvidenceOrderRefsJson = JsonConvert.SerializeObject(record.EvidenceOrderRefs ?? new List<string>()),
                 RiskLevel = record.RiskLevel,
                 SourceType = record.SourceType,
                 SourceId = record.SourceId,
@@ -3551,6 +3581,9 @@ namespace Bot.Knowledge
                 Exclusions = ParseList(row.ExclusionsJson),
                 RequiredContext = ParseList(row.RequiredContextJson),
                 ProductIds = ParseList(row.ProductIdsJson),
+                EvidenceImageKnowledgeIds = ParseList(row.EvidenceImageKnowledgeIdsJson),
+                EvidenceImageMessageRefs = ParseList(row.EvidenceImageMessageRefsJson),
+                EvidenceOrderRefs = ParseList(row.EvidenceOrderRefsJson),
                 RiskLevel = row.RiskLevel,
                 SourceType = row.SourceType,
                 SourceId = row.SourceId,
