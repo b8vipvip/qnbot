@@ -979,6 +979,12 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert "digest TEXT NOT NULL DEFAULT ''" in server
     assert "ALTER TABLE bot_knowledge_v2_state ADD COLUMN digest" in server
     assert "digest=excluded.digest" in server
+    runtime=server[server.index("def runtime_paged_sync("):server.index('@router.post("/api/runtime/v1/bot-web/knowledge-v2-sync")')]
+    assert "_paged_snapshot(conn,client_id)" in runtime
+    assert "_paged_state_page(conn, client_id, payload.offset, _PAGE_RECORDS)" in runtime
+    assert "_paged_delta_page(" in runtime
+    assert "_paged_state_all(conn,client_id,record_count)" in runtime
+    assert "records_json=_paged_snapshot" not in runtime
     state_page=server[server.index("def _paged_state_page("):server.index("def _paged_state_all(")]
     assert "json_each(state.records_json)" in state_page
     state_all=server[server.index("def _paged_state_all("):server.index("def _paged_manifest(")]
