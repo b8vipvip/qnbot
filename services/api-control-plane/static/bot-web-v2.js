@@ -170,7 +170,7 @@ async function loadMoreKnowledgeV2(){
  state.knowledgeV2Complete=!state.knowledgeV2HasMore&&!q;renderKnowledgeV2(page);return true;
 }
 async function ensureKnowledgeV2Complete(){
- if(state.knowledgeV2Complete&&!state.knowledgeV2Query.trim())return state.knowledgeV2;
+ if(state.knowledgeV2Complete)return state.knowledgeV2;
  const token=++state.knowledgeV2LoadToken,revision=state.knowledgeV2Revision,records=[];let offset=0,total=null;
  do{
   const url="/api/bot-web/knowledge-v2/page?offset="+offset+"&limit=500&expected_revision="+encodeURIComponent(revision);
