@@ -3295,21 +3295,82 @@ namespace Bot.Knowledge
         private static void AppendMissingAtomicProjections(RepositoryState state,
             IEnumerable<KnowledgeV2Record> records, List<object> writes)
         {
-            // Query only the current version IDs in bounded batches. Old
-            // history volume must not increase the memory of a cloud replay.
+            // Query only current version IDs in bounded batches. A full snapshot
+            // replacement must not create production atom rows without a durable
+            // parent revision; if a newer delete/disable exists, reject resurrection.
             var current = records.Where(KnowledgeV2AuthorityPolicy.IsProductionApproved).ToList();
             for (var offset = 0; offset < current.Count; offset += 128)
             {
                 var page = current.Skip(offset).Take(128).ToList();
                 var versions = page.Select(AtomicFactVersion).Distinct(StringComparer.Ordinal).ToList();
                 if (versions.Count == 0) continue;
-                var existing = new HashSet<string>(state.Db.Select(typeof(KnowledgeV2AtomicFactRow),
+                var existingRows = state.Db.Select(typeof(KnowledgeV2AtomicFactRow),
                     "where ParentVersion in (" + string.Join(",", versions.Select(x => "?")) + ")",
-                    versions.Cast<object>().ToArray()).OfType<KnowledgeV2AtomicFactRow>().Select(x => x.Id),
-                    StringComparer.Ordinal);
+                    versions.Cast<object>().ToArray()).OfType<KnowledgeV2AtomicFactRow>()
+                    .ToDictionary(x => x.Id, StringComparer.Ordinal);
                 foreach (var record in page)
-                foreach (var atom in BuildAtomicFactRows(record, null, null))
-                    if (existing.Add(atom.Id)) writes.Add(atom);
+                {
+                    var latestRevision = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                        "where KnowledgeId = ? order by CreatedAtTicks desc, Id desc limit 1", record.Id)
+                        .OfType<KnowledgeV2ManualEditRevisionRow>().FirstOrDefault();
+                    KnowledgeV2Record latestSnapshot = null;
+                    if (latestRevision != null)
+                    {
+                        try
+                        {
+                            latestSnapshot = JsonConvert.DeserializeObject<KnowledgeV2Record>(
+                                latestRevision.CurrentJson ?? string.Empty);
+                        }
+                        catch (JsonException)
+                        {
+                            throw new InvalidDataException("Knowledge V2最新修订快照损坏，拒绝通过全量同步覆盖：" + record.Id);
+                        }
+                        var action = (latestRevision.Action ?? string.Empty).Trim();
+                        var isDelete = string.Equals(action, "delete", StringComparison.OrdinalIgnoreCase)
+                            || (string.Equals(action, "buyer_direct_rollback", StringComparison.OrdinalIgnoreCase)
+                                && string.IsNullOrWhiteSpace(latestRevision.CurrentJson));
+                        var isDisabled = string.Equals(action, "disable", StringComparison.OrdinalIgnoreCase)
+                            || latestSnapshot == null || !latestSnapshot.Enabled
+                            || string.Equals(latestSnapshot.Status, "disabled", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(latestSnapshot.Status, "deleted", StringComparison.OrdinalIgnoreCase);
+                        if (isDelete || isDisabled)
+                            throw new InvalidOperationException("全量知识同步包含已删除/停用的旧记录，拒绝复活：" + record.Id);
+                    }
+                    var revision = latestRevision != null
+                        && latestSnapshot != null
+                        && AtomicFactVersion(latestSnapshot) == AtomicFactVersion(record)
+                            ? latestRevision : null;
+                    if (revision == null)
+                    {
+                        // A portable snapshot or old installation may contain a
+                        // production row without revision history. Record an explicit
+                        // snapshot-import event instead of manufacturing orphan atoms.
+                        revision = new KnowledgeV2ManualEditRevisionRow
+                        {
+                            Id = Guid.NewGuid().ToString("N"),
+                            KnowledgeId = record.Id,
+                            MessageRecordId = "snapshot-import:" + AtomicHash(
+                                (record.SourceId ?? record.Id) + "|" + AtomicFactVersion(record)),
+                            Action = "apply",
+                            PreviousJson = string.Empty,
+                            CurrentJson = JsonConvert.SerializeObject(record),
+                            CreatedAtTicks = DateTime.Now.Ticks
+                        };
+                        writes.Add(revision);
+                    }
+
+                    foreach (var atom in BuildAtomicFactRows(record, revision.Id, revision.MessageRecordId))
+                    {
+                        KnowledgeV2AtomicFactRow old;
+                        if (!existingRows.TryGetValue(atom.Id, out old)
+                            || !string.Equals(old.RevisionId, atom.RevisionId, StringComparison.Ordinal)
+                            || !string.Equals(old.EvidenceReference, atom.EvidenceReference, StringComparison.Ordinal))
+                        {
+                            writes.Add(atom);
+                            existingRows[atom.Id] = atom;
+                        }
+                    }
+                }
             }
         }
 
