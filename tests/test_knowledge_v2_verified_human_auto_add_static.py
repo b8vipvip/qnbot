@@ -701,6 +701,7 @@ def test_auto_learning_binds_exact_image_message_and_structured_order_before_pub
     assert "factProductIds.Add(normalizedCommerceItemId)" in add
     assert "Conditions = string.IsNullOrWhiteSpace(normalizedCommerceScope)" in add
     assert "EvidenceImageKnowledgeIds = normalizedImageKnowledgeId.Length == 0" in add
+    assert "deletionScope.EvidenceImageKnowledgeIds" in add
     assert "EvidenceImageMessageRefs = normalizedImageMessageRef.Length == 0" in add
     assert "EvidenceOrderRefs = normalizedCommerceOrderRef.Length == 0" in add
     assert "BuildVerifiedEvidenceProvenance(normalizedCommerceScope" in add
