@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import io
 import re
 import hashlib
 import sqlite3
@@ -1168,19 +1169,30 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             raise HTTPException(status_code=409,detail="分批上传尚未完整")
         if len(seen)!=stage["delta_count"] or len(merged)!=stage["record_count"]:
             raise HTTPException(status_code=409,detail="上传清单与合并结果不一致")
-        rows=list(merged.values())
-        encoded=json.dumps(rows,ensure_ascii=False,separators=(",",":"),sort_keys=True)
-        # Hash in bounded UTF-8 chunks. The serialized string is needed for the
-        # atomic SQLite snapshot, but a second 64MB bytes object is not.
+        # Stream each record into the one required snapshot string. Avoid a second
+        # 50k-100k element list and hash the UTF-8 bytes as they are emitted.
+        encoder=json.JSONEncoder(ensure_ascii=False,separators=(",",":"),sort_keys=True)
+        stream=io.StringIO()
         hasher=hashlib.sha256()
         encoded_bytes=0
-        for start in range(0,len(encoded),262144):
-            chunk=encoded[start:start+262144].encode("utf-8")
+        def write_json_part(part):
+            nonlocal encoded_bytes
+            chunk=part.encode("utf-8")
             encoded_bytes+=len(chunk)
             if encoded_bytes>_MAX_PAGED_BYTES:
                 raise HTTPException(status_code=413,detail="知识库总量超过64MB")
             hasher.update(chunk)
+            stream.write(part)
+        write_json_part("[")
+        for index,row in enumerate(merged.values()):
+            if index:
+                write_json_part(",")
+            for part in encoder.iterencode(row):
+                write_json_part(part)
+        write_json_part("]")
         target_digest=hasher.hexdigest()
+        encoded=stream.getvalue()
+        stream.close()
         _store_paged_delta(conn,client_id,revision,digest,current,merged,target_digest)
         revision+=1
         conn.execute("""INSERT INTO bot_knowledge_v2_state(client_id,revision,records_json,updated_at,updated_by,digest)
@@ -1190,7 +1202,7 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             (client_id,revision,encoded,_cp.iso_now(),"windows",target_digest))
         conn.execute("DELETE FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id=?",key)
         conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key)
-        return dict(_paged_manifest(revision,target_digest,len(rows)),
+        return dict(_paged_manifest(revision,target_digest,len(merged)),
                     committed=True,upload_id=payload.upload_id)
 
 @router.post("/api/runtime/v1/bot-web/knowledge-v2-sync")
