@@ -1590,7 +1590,8 @@ namespace Bot.Knowledge
                         || !string.Equals(priorEvidence.Title, question, StringComparison.Ordinal)
                         || !string.Equals(priorEvidence.Answer, answer, StringComparison.Ordinal)
                         || !(priorEvidence.RequiredContext ?? new List<string>()).SequenceEqual(learnedRequiredContext, StringComparer.Ordinal)
-                        || !KnowledgeV2Semantics.ProductIdsEquivalent(priorEvidence.ProductIds, factProductIds)
+                        || !KnowledgeEngineV2Semantics.NormalizeProductIds(priorEvidence.ProductIds).SequenceEqual(
+                            KnowledgeEngineV2Semantics.NormalizeProductIds(factProductIds), StringComparer.OrdinalIgnoreCase)
                         || !NormalizeList(priorEvidence.EvidenceImageKnowledgeIds, 32).SequenceEqual(
                             normalizedImageKnowledgeId.Length == 0 ? new List<string>() : new List<string> { normalizedImageKnowledgeId }, StringComparer.Ordinal)
                         || !NormalizeList(priorEvidence.EvidenceImageMessageRefs, 32).SequenceEqual(
