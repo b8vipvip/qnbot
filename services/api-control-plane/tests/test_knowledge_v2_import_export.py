@@ -208,6 +208,11 @@ def test_manual_editor_create_revision_is_accepted_and_replicated(tmp_path):
         module._revision_rows([invalid])
     assert rejected.value.status_code == 400
 
+    forged_create = dict(row, Id="d" * 32, PreviousJson=json.dumps(item("manual-created", "旧快照", "旧答案")))
+    with pytest.raises(HTTPException) as rejected_create:
+        module._revision_rows([forged_create])
+    assert rejected_create.value.status_code == 400
+
 
 
 @needs_server_deps
