@@ -578,6 +578,8 @@ def test_three_way_merge_unions_provenance_only_when_image_scope_is_compatible()
         assert "target." + prop in metadata
         assert "source." + prop in metadata
     assert "record.EvidenceImageKnowledgeIds" in applicability
-    assert "record.EvidenceImageMessageRefs" not in applicability
-    assert "record.EvidenceOrderRefs" not in applicability
+    assert "record.EvidenceImageMessageRefs" in applicability
+    assert "record.EvidenceOrderRefs" in applicability
+    assert "record.SourceType" in applicability
+    assert "AtomicApplicabilitySignature(baseline)" in cloud
 
