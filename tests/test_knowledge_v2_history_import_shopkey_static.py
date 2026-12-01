@@ -267,3 +267,15 @@ def test_distinct_image_knowledge_ids_are_disjoint_import_and_suppression_scopes
     assert "right.EvidenceImageKnowledgeIds" in scope
     assert "leftImages.Intersect(rightImages, StringComparer.Ordinal)" in scope
     assert "AreConditionScopesProvablyDisjoint" in scope
+
+
+
+def test_history_identity_distinguishes_exact_image_knowledge_evidence():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    identity = repository[
+        repository.index("internal static string HistoryImportIdentityHash"):
+        repository.index("internal static bool TryAddHistoryImportRecord")
+    ]
+    assert '["image_knowledge_ids"]' in identity
+    assert "Distinct(StringComparer.Ordinal)" in identity
+    assert "record.EvidenceImageKnowledgeIds" in identity
