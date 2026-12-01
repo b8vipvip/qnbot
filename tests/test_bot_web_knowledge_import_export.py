@@ -234,4 +234,4 @@ def test_v2_backup_restore_requires_confirmation_and_is_client_isolated(tmp_path
     assert restored["records"][0]["Id"] == "a"
     backups = module.web_v2_backups(limit=20, client={"id": 1})["backups"]
     assert backups[0]["revision"] == 2
-    assert backups[0]["reason"] == "web"
+    assert backups[0]["reason"] == "before_web_write"
