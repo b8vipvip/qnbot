@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import importlib.util
 import sqlite3
 import sys
@@ -361,15 +362,16 @@ def test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pag
             )
         conversations.init_db()
         now = cp.iso_now()
-        image_bytes = b"x" * (2 * 1024 * 1024)
         with cp.db() as conn:
             for revision in range(1, 7):
+                image_bytes = b"\\x89PNG\\r\\n\\x1a\\n" + bytes([revision]) * (2 * 1024 * 1024 - 8)
+                digest = hashlib.sha256(image_bytes).hexdigest()
                 conn.execute(
                     """INSERT INTO bot_web_image_knowledge
                        (id,client_id,shop_key,seller,image_name,mime_type,image_sha256,image_bytes,
                         ocr_text,hit_info,description,enabled,revision,updated_by,created_at,updated_at)
                        VALUES(?,1,'shop-a','seller-a',?,'image/png',?,?, 'ocr','命中','说明',1,?,'test',?,?)""",
-                    (f"image-{revision}", f"{revision}.png", f"{revision:064x}", image_bytes, revision, now, now),
+                    (f"image-{revision}", f"{revision}.png", digest, image_bytes, revision, now, now),
                 )
             conn.execute(
                 """INSERT INTO bot_web_image_knowledge_sync_state(client_id,shop_key,revision,updated_at)
