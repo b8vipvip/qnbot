@@ -649,3 +649,47 @@ def test_commerce_scope_preservation_is_revisioned_and_atomically_projected():
     assert "AppendAtomicProjectionWrites(rowsToSave, preserved, preservedRevision)" in method
     assert "AppendAtomicProjectionWrites(rowsToSave, currentUpdated, currentRevision)" in method
     assert "state.Db.SaveRecordsInTransaction(rowsToSave)" in method
+
+
+
+def test_verified_order_and_image_provenance_survives_v2_sqlite_rows_and_atomic_versions():
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    record = models[
+        models.index("internal sealed class KnowledgeV2RecordRow"):
+        models.index("internal sealed class KnowledgeV2ManualEditRevisionRow")
+    ]
+    domain = models[
+        models.index("public sealed class KnowledgeV2Record"):
+        models.index("internal static class KnowledgeV2ConfidencePolicy")
+    ]
+    assert "EvidenceImageKnowledgeIdsJson" in record
+    assert "EvidenceImageMessageRefsJson" in record
+    assert "EvidenceOrderRefsJson" in record
+    assert "EvidenceImageKnowledgeIds" in domain
+    assert "EvidenceImageMessageRefs" in domain
+    assert "EvidenceOrderRefs" in domain
+    migration = repository[
+        repository.index("private static void EnsureEvidenceColumns"):
+        repository.index("private static void EnsureV2CandidateStatesNormalized")
+    ]
+    for column in ("EvidenceImageKnowledgeIdsJson", "EvidenceImageMessageRefsJson", "EvidenceOrderRefsJson"):
+        assert column in migration
+    to_row = repository[
+        repository.index("private static KnowledgeV2RecordRow ToRow"):
+        repository.index("private static KnowledgeV2Record FromRow")
+    ]
+    from_row = repository[
+        repository.index("private static KnowledgeV2Record FromRow"):
+        repository.index("private static List<string> ParseList")
+    ]
+    for prop in ("EvidenceImageKnowledgeIds", "EvidenceImageMessageRefs", "EvidenceOrderRefs"):
+        assert prop + "Json" in to_row
+        assert prop + " = ParseList" in from_row
+    atomic = repository[
+        repository.index("internal static string AtomicFactVersion"):
+        repository.index("internal static List<KnowledgeV2AtomicFactRow> BuildAtomicFactRows")
+    ]
+    assert "record.EvidenceImageKnowledgeIds" in atomic
+    assert "record.EvidenceImageMessageRefs" in atomic
+    assert "record.EvidenceOrderRefs" in atomic
