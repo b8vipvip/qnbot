@@ -541,8 +541,6 @@ namespace Bot.Knowledge
         }
 
         private static async Task<JObject> SendPagedSync(ShopContext shop, string url, string token,
-
-                private static async Task<JObject> SendPagedSync(ShopContext shop, string url, string token,
             HttpClient http, JObject payload, bool probe = false)
         {
             using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(shop, token,
