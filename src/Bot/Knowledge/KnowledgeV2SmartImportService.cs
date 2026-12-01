@@ -450,9 +450,10 @@ namespace Bot.Knowledge
             if (intent.Length == 0) intent = KnowledgeEngineV2Semantics.DetectIntent(title + " " + answer);
             var predicate = Text(obj, "predicate");
             if (predicate.Length == 0) predicate = KnowledgeEngineV2Semantics.DetectPredicate(title + " " + answer);
-            var risk = Text(obj, "risk_level");
-            if (string.Equals(risk, "high", StringComparison.OrdinalIgnoreCase)
-                || KnowledgeEngineV2Semantics.IsHighRisk(title + " " + answer)) risk = "high"; else risk = "normal";
+            var requestedRisk = Text(obj, "risk_level");
+            var risk = string.Equals(requestedRisk, "normal", StringComparison.OrdinalIgnoreCase)
+                && !KnowledgeEngineV2Semantics.IsHighRisk(title + " " + answer)
+                ? "normal" : "high";
             var type = KnowledgeEngineV2Semantics.NormalizeType(Text(obj, "type"));
             // Scores and lifecycle are untrusted AI output. Missing scores must
             // stay zero, and an omitted/unknown status must not silently become
@@ -514,7 +515,8 @@ namespace Bot.Knowledge
         {
             double value;
             return double.TryParse(Text(obj, name), out value)
-                && !double.IsNaN(value) && !double.IsInfinity(value) ? value : fallback;
+                && !double.IsNaN(value) && !double.IsInfinity(value)
+                && value >= 0 && value <= 1 ? value : fallback;
         }
 
         private static List<string> Clean(IEnumerable<string> values)
