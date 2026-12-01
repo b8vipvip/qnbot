@@ -322,6 +322,8 @@ def _revision_rows(rows):
                     raise HTTPException(status_code=400, detail="修订快照JSON无效")
                 if snapshot is not None and (not isinstance(snapshot,dict) or snapshot.get("Id")!=kid):
                     raise HTTPException(status_code=400, detail="修订快照知识身份不匹配")
+        if action=="create" and (row["PreviousJson"] or not row["CurrentJson"]):
+            raise HTTPException(status_code=400, detail="新增修订必须只包含当前快照")
         encoded=json.dumps(row,ensure_ascii=False,sort_keys=True,separators=(",",":"))
         if len(encoded.encode("utf-8"))>256*1024:
             raise HTTPException(status_code=413, detail="单条修订历史超过256KB")
