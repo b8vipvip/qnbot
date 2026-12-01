@@ -168,6 +168,29 @@ namespace Bot.ChromeNs
             return latest;
         }
 
+        internal static VisualKnowledgeObservationEntity GetMatchedImageObservationForMessageKeys(
+            string shopKey, string seller, string buyer, IEnumerable<string> messageKeys)
+        {
+            var shop = ResolveShop(shopKey, seller);
+            if (shop == null) return null;
+            var observation = VisualKnowledgeLearningService.GetObservationForMessageKeys(
+                shop.ShopKey, seller, buyer, messageKeys);
+            if (observation == null || string.IsNullOrWhiteSpace(observation.MessageKey)
+                || string.IsNullOrWhiteSpace(observation.MatchedImageKnowledgeId)
+                || string.IsNullOrWhiteSpace(observation.OcrImageSha256)
+                || IsWithdrawnObservation(shop.ShopKey, seller, buyer, observation))
+                return null;
+
+            VisualImageKnowledgeMatch currentMatch;
+            if (!VisualImageKnowledgeService.TryMatch(
+                    shop.ShopKey, seller, observation.OcrText, observation.OcrImageSha256,
+                    observation.OcrConfidence, out currentMatch)
+                || currentMatch == null
+                || !string.Equals(currentMatch.KnowledgeId, observation.MatchedImageKnowledgeId, StringComparison.Ordinal))
+                return null;
+            return observation;
+        }
+
         public static bool TryGetRecentAccountEvidence(
             string seller,
             string buyer,
