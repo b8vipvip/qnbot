@@ -440,13 +440,14 @@ def test_cloud_replay_preserves_unknown_timestamps_without_fabricating_verificat
     normalize = repo.split("private static void NormalizeForSave(",1)[1].split("private static List<string> NormalizeList(",1)[0]
     assert "record.LastVerifiedAt = record.UpdatedAt" not in normalize
 
+
 def test_cloud_three_way_merge_keeps_independent_same_id_edits_and_persists_record_baseline():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     assert "{ BaselineKey, baselineJson }" in service
-    assert "store.TryGetString(BaselineKey,out storedBaseline)" in service
+    assert "store.TryGetString(BaselineKey,out baselineJson)" in service
     assert 'stored["fingerprint"] == fingerprint' in service
-    assert "state.RecordBaseline=baseline;" in service
-    assert "state.RecordBaseline.Count == 0 && localFingerprint == state.Fingerprint" in service
+    assert "state.Baseline=baseline;" in service
+    assert "state.Baseline.Count == 0 && localFingerprint == state.Fingerprint" in service
     merge = service.split("internal static List<KnowledgeV2Record> MergeCloudAndLocal",1)[1].split("private static HashSet<string> DeletedEvidenceKeys",1)[0]
     assert "if (localUnchanged && !cloudUnchanged)" in merge
     assert "if (cloudUnchanged && !localUnchanged)" in merge
@@ -473,33 +474,50 @@ def test_concurrent_conflicting_edits_do_not_publish_arbitrary_cloud_winner():
     assert 'cloud.Type = "learning_candidate"' in gate
 
 
+
 def test_paged_transport_baseline_uses_compact_128_bit_record_hashes():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     assert "ValidTransportRecordFingerprint" in service
-    assert 'Fingerprint(new[] { x }).Substring(0,32)' in service
-    content_baseline=service[service.index("private static string RecordContentFingerprint"):service.index("private static Dictionary<string,string> RecordBaseline")]
+    assert "Fingerprint(new[] { record }).Substring(0, 32)" in service
+    content_baseline = service[
+        service.index("private static string RecordContentFingerprint"):
+        service.index("private static Dictionary<string,BaselineEntry> BuildRecordBaseline")
+    ]
     assert "Fingerprint(new[]{identity}).Substring(0,32)" in content_baseline
-    load=service[service.index("private static State LoadState"):service.index("private static void PersistState")]
-    assert "x.Value.Length == 32" in load and "x.Value.Length == 64" in load
-    assert "x.Value.Length == 64 ? x.Value.Substring(0, 32) : x.Value" in load
-    assert "candidate.Values.All(ValidTransportRecordFingerprint)" in service
-    assert "ValidTransportDigest((string)stored[\"transport_digest\"])" in service
+    assert "ContentHash = RecordContentFingerprint(record)" in content_baseline
+    assert "TransportHash = includeTransport ? TransportRecordFingerprint(record)" in content_baseline
+    assert "Dictionary<string,BaselineEntry> Baseline" in service
+    assert "TransportBaseline" not in service
+    load = service[service.index("private static State LoadState"):service.index("private static void PersistState")]
+    assert 'stored["baseline_version"]' in load
+    assert "item.Value.Substring(0, 32)" in load
+    assert "item.Value.Substring(32, 32)" in load
+    assert "transport_records" in load  # backward-compatible migration only
+    assert "HasCompleteTransportBaseline(baseline, baseline.Count)" in load
+    persist = service[service.index("private static void PersistState"):service.index("private static string RecordContentFingerprint")]
+    assert '["baseline_version"] = 2' in persist
+    assert "ContentHash + (includeTransport ? x.Value.TransportHash" in persist
+    assert '"transport_records"' not in persist
+    assert "GetKnowledgeV2CloudSyncCacheMetrics" in service
 
 
 def test_multi_shop_cache_reports_real_process_memory_alongside_estimates():
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     assert "GetSnapshotCacheMetrics()" in index
     assert "process.PrivateMemorySize64" in index
     assert "process.WorkingSet64" in index
     assert "EstimatedSnapshotBytes" in index
     assert "EstimatedWorkingMemoryBytes" in index
-    assert "EstimatedTotalCacheBytes" in index
+    assert "EstimatedCloudSyncBaselineBytes" in index
+    assert "CloudSyncBaselineRecordCount" in index
+    assert "EstimatedTotalCacheBytes = snapshotBytes + workingBytes + settingsBytes + cloudSyncBaselineBytes" in index
+    assert "GetKnowledgeV2CloudSyncCacheMetrics" in cloud
+    assert "estimatedBaselineBytes += 144L" in cloud
     assert "WorkingMemoryEntryCount" in index
     assert "EstimateWorkingMemoryCacheBytes" in index
     assert "LogSnapshotCacheMetrics()" in index
     assert "TimeSpan.FromMinutes(10)" in index
-
-
 
 def test_windows_suite_exercises_commutative_atomic_three_way_merge_and_same_fact_conflict():
     script = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
