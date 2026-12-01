@@ -52,7 +52,7 @@ const v2OpsStatuses={pending:"等待设备领取",running:"执行中",cancel_req
 const v2OpsHint=t=>$("v2OpsStatus").textContent=t;
 function resetV2Operations(){
   v2Ops.epoch++;clearTimeout(v2Ops.timer);v2Ops.id=null;v2Ops.task=null;v2Ops.busy=false;v2Ops.checkpoint=null;v2Ops.checkpointDevice=null;
-  v2BulkIds.clear();v2BulkRevision=null;clearTimeout(state.knowledgeV2SearchTimer);state.knowledgeV2SearchTimer=null;state.knowledgeV2LoadToken++;state.knowledgeV2=[];state.knowledgeV2Revision=0;state.knowledgeV2Feedback=null;state.knowledgeV2TotalCount=0;state.knowledgeV2NextOffset=0;state.knowledgeV2HasMore=false;state.knowledgeV2Complete=true;state.knowledgeV2Query="";state.knowledgeV2DisplayLimit=200;
+  v2BulkIds.clear();v2BulkRevision=null;clearTimeout(state.knowledgeV2SearchTimer);state.knowledgeV2SearchTimer=null;state.knowledgeV2MoreRequestToken++;state.knowledgeV2LoadingMore=false;state.knowledgeV2LoadToken++;state.knowledgeV2=[];state.knowledgeV2Revision=0;state.knowledgeV2Feedback=null;state.knowledgeV2TotalCount=0;state.knowledgeV2NextOffset=0;state.knowledgeV2HasMore=false;state.knowledgeV2Complete=true;state.knowledgeV2Query="";state.knowledgeV2DisplayLimit=200;
   $("v2OpsResult").replaceChildren();$("v2OpsTaskList").replaceChildren();$("v2OpsDevice").replaceChildren(new Option("请选择 Windows 设备",""));
   v2OpsHint("请选择设备。");$("v2OpsFeedbackProof").textContent="等待双设备反馈同步核验";
   v2Ops.revisionProof=null;$("v2OpsRevisionProof").textContent="等待双设备修订历史核验";$("v2OpsExportProof").disabled=true;updateV2OpsControls();
