@@ -18,7 +18,7 @@ import bot_web_console as core
 
 
 router = APIRouter()
-_IMAGE_IMAGE_KNOWLEDGE_LOCK = threading.RLock()
+_IMAGE_KNOWLEDGE_LOCK = threading.RLock()
 _MAX_IMAGE_PIXELS = 25_000_000
 
 
