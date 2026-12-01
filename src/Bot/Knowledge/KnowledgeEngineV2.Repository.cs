@@ -159,6 +159,71 @@ namespace Bot.Knowledge
             writes.AddRange(BuildAtomicFactRows(record, revision.Id, revision.MessageRecordId).Cast<object>());
         }
 
+        private static string BuildVerifiedEvidenceProvenance(
+            string commerceScopeToken, string commerceOrderEvidenceRef, string commerceItemId,
+            string imageKnowledgeId, string imageMessageRef, string imageSha256)
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(commerceScopeToken)) parts.Add("commerce-scope:" + commerceScopeToken.Trim());
+            if (!string.IsNullOrWhiteSpace(commerceOrderEvidenceRef)) parts.Add("commerce-order-ref:" + commerceOrderEvidenceRef.Trim());
+            if (!string.IsNullOrWhiteSpace(commerceItemId)) parts.Add("commerce-item-id:" + commerceItemId.Trim());
+            if (!string.IsNullOrWhiteSpace(imageKnowledgeId)) parts.Add("image-knowledge:" + imageKnowledgeId.Trim());
+            if (!string.IsNullOrWhiteSpace(imageMessageRef)) parts.Add("image-message-ref:" + imageMessageRef.Trim());
+            if (!string.IsNullOrWhiteSpace(imageSha256)) parts.Add("image-sha256:" + imageSha256.Trim());
+            return parts.Count == 0 ? string.Empty : ";" + string.Join(";", parts);
+        }
+
+        private static bool TryNormalizeVerifiedEvidence(
+            string commerceScopeToken, string commerceOrderEvidenceRef, string commerceItemId,
+            string imageKnowledgeId, string imageMessageRef, string imageSha256,
+            out string normalizedScope, out string normalizedOrderRef, out string normalizedItemId,
+            out string normalizedImageId, out string normalizedImageMessageRef, out string normalizedImageSha,
+            out string error)
+        {
+            normalizedScope = (commerceScopeToken ?? string.Empty).Trim();
+            normalizedOrderRef = (commerceOrderEvidenceRef ?? string.Empty).Trim();
+            normalizedItemId = (commerceItemId ?? string.Empty).Trim();
+            normalizedImageId = (imageKnowledgeId ?? string.Empty).Trim();
+            normalizedImageMessageRef = (imageMessageRef ?? string.Empty).Trim().ToLowerInvariant();
+            normalizedImageSha = (imageSha256 ?? string.Empty).Trim().ToLowerInvariant();
+            error = string.Empty;
+            if (normalizedScope.Length > 0
+                && (!KnowledgeEngineV2Semantics.IsCommerceScope(normalizedScope)
+                    || !Regex.IsMatch(normalizedOrderRef, "^order-ref:[a-f0-9]{64}$", RegexOptions.IgnoreCase)))
+            {
+                error = "订单场景约束缺少可信结构化订单引用，拒绝自动发布。";
+                return false;
+            }
+            if (normalizedItemId.Length > 80 || normalizedItemId.Any(char.IsControl)
+                || (normalizedItemId.Length > 0 && !Regex.IsMatch(normalizedOrderRef, "^order-ref:[a-f0-9]{64}$", RegexOptions.IgnoreCase)))
+            {
+                error = "商品证据与结构化订单引用不匹配，拒绝自动发布。";
+                return false;
+            }
+            if (normalizedOrderRef.Length > 0
+                && !Regex.IsMatch(normalizedOrderRef, "^order-ref:[a-f0-9]{64}$", RegexOptions.IgnoreCase))
+            {
+                error = "订单证据引用格式无效。";
+                return false;
+            }
+            if (normalizedImageId.Length > 0)
+            {
+                if (normalizedImageId.Length > 80 || normalizedImageId.Any(char.IsControl)
+                    || !Regex.IsMatch(normalizedImageMessageRef, "^[a-f0-9]{64}$")
+                    || !Regex.IsMatch(normalizedImageSha, "^[a-f0-9]{64}$"))
+                {
+                    error = "图片知识ID、原图哈希或消息证据引用不完整，拒绝自动发布。";
+                    return false;
+                }
+            }
+            else if (normalizedImageMessageRef.Length > 0 || normalizedImageSha.Length > 0)
+            {
+                error = "缺少图片知识ID，拒绝保存孤立图片证据。";
+                return false;
+            }
+            return true;
+        }
+
         // Reads never expose stale rows as current. If a prior build, cloud sync
         // or edit has not materialized the projection, rebuild just this record
         // from the committed parent under the shop lock. Original source remains
@@ -1329,6 +1394,12 @@ namespace Bot.Knowledge
             IEnumerable<string> aliasEvidenceRefs,
             double confidence,
             string expectedCorpusFingerprint,
+            string commerceScopeToken,
+            string commerceOrderEvidenceRef,
+            string commerceItemId,
+            string imageKnowledgeId,
+            string imageMessageRef,
+            string imageSha256,
             out string result,
             out string savedKnowledgeId,
             out string updatedCorpusFingerprint)
@@ -1342,6 +1413,18 @@ namespace Bot.Knowledge
             question = (question ?? string.Empty).Trim();
             answer = (answer ?? string.Empty).Trim();
             questionMessageId = (questionMessageId ?? string.Empty).Trim();
+            string normalizedCommerceScope, normalizedCommerceOrderRef, normalizedCommerceItemId;
+            string normalizedImageKnowledgeId, normalizedImageMessageRef, normalizedImageSha;
+            string evidenceError;
+            if (!TryNormalizeVerifiedEvidence(commerceScopeToken, commerceOrderEvidenceRef, commerceItemId,
+                imageKnowledgeId, imageMessageRef, imageSha256,
+                out normalizedCommerceScope, out normalizedCommerceOrderRef, out normalizedCommerceItemId,
+                out normalizedImageKnowledgeId, out normalizedImageMessageRef, out normalizedImageSha, out evidenceError))
+            {
+                result = evidenceError;
+                savedKnowledgeId = string.Empty;
+                return false;
+            }
             var normalizedAnswerMessageIds = (answerMessageIds ?? Enumerable.Empty<string>())
                 .Select(x => (x ?? string.Empty).Trim())
                 .Where(x => x.Length > 0)
