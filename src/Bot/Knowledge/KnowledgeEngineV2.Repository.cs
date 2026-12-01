@@ -2512,6 +2512,7 @@ namespace Bot.Knowledge
         /// </summary>
         public static bool TryApplyVerifiedSessionCorrection(
             string seller,
+            string expectedShopKey,
             string knowledgeId,
             string expectedQuestion,
             string observedAnswer,
@@ -2541,6 +2542,7 @@ namespace Bot.Knowledge
                 result = evidenceError;
                 return false;
             }
+            expectedShopKey = (expectedShopKey ?? string.Empty).Trim();
             knowledgeId = (knowledgeId ?? string.Empty).Trim();
             expectedQuestion = (expectedQuestion ?? string.Empty).Trim();
             observedAnswer = (observedAnswer ?? string.Empty).Trim();
@@ -2568,6 +2570,11 @@ namespace Bot.Knowledge
             }
 
             var shop = ResolveShopRequired(seller);
+            if (expectedShopKey.Length == 0 || !string.Equals(shop.ShopKey, expectedShopKey, StringComparison.Ordinal))
+            {
+                result = "当前ShopKey与会话真人证据所属店铺不一致，拒绝自动修订。";
+                return false;
+            }
             var state = GetState(shop);
             EnsureSchemaInitialized(state);
             KnowledgeV2Record corrected = null;
@@ -2626,8 +2633,9 @@ namespace Bot.Knowledge
                     return false;
                 }
                 var beforeProductIds = KnowledgeEngineV2Semantics.NormalizeProductIds(before.ProductIds);
-                if (normalizedCommerceItemId.Length > 0 && beforeProductIds.Count > 0
-                    && !beforeProductIds.Contains(normalizedCommerceItemId, StringComparer.OrdinalIgnoreCase))
+                if (normalizedCommerceItemId.Length > 0 && (beforeProductIds.Count > 1
+                    || (beforeProductIds.Count > 0
+                        && !beforeProductIds.Contains(normalizedCommerceItemId, StringComparer.OrdinalIgnoreCase))))
                 {
                     result = "当前知识商品范围与结构化订单商品不一致，拒绝自动修订。";
                     return false;
