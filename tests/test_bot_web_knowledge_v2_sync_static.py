@@ -968,6 +968,7 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert "json_each(?)" in page
     assert "json.loads(row[\"value\"])" in page
     assert "def _paged_json_array_query(query)" in server
+    assert '@router.get("/api/bot-web/knowledge-v2/manifest")' in server
     assert "_paged_json_array_count(conn, encoded, q)" in server
     assert "_MAX_PAGED_RECORDS = 100000" in server
     client=read(WINDOWS)
