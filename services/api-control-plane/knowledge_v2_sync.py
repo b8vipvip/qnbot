@@ -683,14 +683,25 @@ def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
         }
 
 @router.put("/api/bot-web/knowledge-v2")
-def web_put(payload: KnowledgeV2WebInput, client=Depends(bot_web_console._web_client)):
-    return _save(
+def web_put(payload: KnowledgeV2WebInput, response_mode: str = "full",
+            client=Depends(bot_web_console._web_client)):
+    if response_mode not in {"full", "summary"}:
+        raise HTTPException(status_code=400, detail="Knowledge V2 响应模式无效")
+    result = _save(
         int(client["id"]),
         payload.records,
         "web",
         expected_revision=payload.expected_revision,
         raise_on_conflict=True,
     )
+    if response_mode == "summary":
+        return {
+            "revision": result["revision"],
+            "updated_at": result["updated_at"],
+            "updated_by": result["updated_by"],
+            "record_count": len(result["records"]),
+        }
+    return result
 
 def _package_records(package):
     if type(package.get("SchemaVersion")) is not int or package["SchemaVersion"]!=2 or not isinstance(package.get("Records"),list):
