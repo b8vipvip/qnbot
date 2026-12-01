@@ -532,3 +532,11 @@ def test_image_sync_revision_rejects_boolean_and_fractional_json_numbers():
     assert "not isinstance(value, int)" in revision
     assert "revision = int(" not in revision
     assert "必须是整数" in revision
+    save_model = api[api.index("class ImageKnowledgeSaveInput"):api.index("class ImageKnowledgeLegacyMigrationInput")]
+    sync_model = api[api.index("class ImageKnowledgeSyncInput"):api.index("class ConversationReadInput")]
+    save_route = api[api.index("def web_image_knowledge_save("):api.index("@router.", api.index("def web_image_knowledge_save("))]
+    sync_route = api[api.index("def runtime_image_knowledge_sync("):api.index("@router.", api.index("def runtime_image_knowledge_sync("))]
+    assert "base_revision: Any = 0" in save_model
+    assert "since_revision: Any = 0" in sync_model
+    assert '_sync_revision(data.base_revision, "base_revision")' in save_route
+    assert '_sync_revision(data.since_revision, "since_revision")' in sync_route
