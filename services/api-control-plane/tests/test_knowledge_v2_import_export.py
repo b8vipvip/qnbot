@@ -168,6 +168,39 @@ def test_legacy_revision_history_does_not_gain_a_false_first_reporter(tmp_path):
 
 
 @needs_server_deps
+def test_web_knowledge_v2_pages_are_revision_pinned_and_search_excludes_tombstones(tmp_path):
+    from fastapi import HTTPException
+
+    module, _ = load_module(tmp_path)
+    records = [item(f"page-{i}", f"问题{i}", f"答案{i}") for i in range(1205)]
+    records[777]["Title"] = "特殊关键词命中记录"
+    records[800]["Title"] = "特殊关键词已删除记录"
+    records[800]["Status"] = "deleted"
+    records[800]["Enabled"] = False
+    saved = module._save(1, records, "windows", expected_revision=0)
+    assert saved["revision"] == 1
+
+    first = module.web_get_page(offset=0, limit=500, client={"id": 1})
+    second = module.web_get_page(offset=500, limit=500, expected_revision=1, client={"id": 1})
+    third = module.web_get_page(offset=1000, limit=500, expected_revision=1, client={"id": 1})
+    assert len(first["records"]) == 500 and first["next_offset"] == 500 and first["has_more"]
+    assert len(second["records"]) == 500 and second["next_offset"] == 1000 and second["has_more"]
+    assert len(third["records"]) == 205 and third["next_offset"] == 1205 and not third["has_more"]
+    ids = [row["Id"] for page in (first, second, third) for row in page["records"]]
+    assert len(ids) == 1205 and len(set(ids)) == 1205
+
+    matched = module.web_get_page(offset=0, limit=500, q="特殊关键词", client={"id": 1})
+    assert matched["total_count"] == 1
+    assert [row["Id"] for row in matched["records"]] == ["page-777"]
+    manifest = module.web_v2_manifest(client={"id": 1})
+    assert manifest["revision"] == 1 and manifest["record_count"] == 1205
+
+    with pytest.raises(HTTPException) as stale:
+        module.web_get_page(offset=500, limit=500, expected_revision=0, client={"id": 1})
+    assert stale.value.status_code == 409
+
+
+@needs_server_deps
 def test_v2_export_merge_replace_and_backups_are_client_isolated(tmp_path):
     from fastapi import HTTPException
 
