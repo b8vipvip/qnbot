@@ -1853,53 +1853,49 @@ namespace Bot.Knowledge
                 (questionVariants ?? Enumerable.Empty<string>())
                     .Where(x => !string.IsNullOrWhiteSpace(x)),
                 StringComparer.Ordinal);
-            // Query only explicit suppression revisions. Do not materialize and
-            // sort the entire revision history for every auto-learning attempt.
+            // Only the newest state-changing revision per KnowledgeId decides
+            // whether an old suppression is still in force. A later explicit
+            // re-enable/editor restore supersedes an earlier disable.
             var suppressionRevisions = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
-                "where Action in (?,?,?) or (Action = ? and MessageRecordId in (?,?)) order by CreatedAtTicks desc",
-                "delete", "disable", "buyer_direct_rollback", "apply",
-                "governance-disable", "knowledge-center-editor")
+                "where Action in (?,?,?,?,?) or (Action = ? and MessageRecordId in (?,?)) order by CreatedAtTicks desc",
+                "delete", "disable", "enable", "rollback", "buyer_direct_rollback",
+                "apply", "governance-disable", "knowledge-center-editor")
                 .OfType<KnowledgeV2ManualEditRevisionRow>();
+            var seenKnowledgeIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var revision in suppressionRevisions)
             {
+                if (revision == null || string.IsNullOrWhiteSpace(revision.KnowledgeId)
+                    || !seenKnowledgeIds.Add(revision.KnowledgeId)) continue;
                 var action = (revision.Action ?? string.Empty).Trim();
                 var isDelete = string.Equals(action, "delete", StringComparison.OrdinalIgnoreCase)
                     || (string.Equals(action, "buyer_direct_rollback", StringComparison.OrdinalIgnoreCase)
                         && string.IsNullOrWhiteSpace(revision.CurrentJson));
-                var isDisable = string.Equals(action, "disable", StringComparison.OrdinalIgnoreCase);
-                var isEditorStateChange = string.Equals(action, "apply", StringComparison.OrdinalIgnoreCase)
-                    && (string.Equals(revision.MessageRecordId, "governance-disable", StringComparison.Ordinal)
-                        || string.Equals(revision.MessageRecordId, "knowledge-center-editor", StringComparison.Ordinal));
-                if (!isDelete && !isDisable && !isEditorStateChange) continue;
-
-                // Delete revisions keep the pre-delete scope in PreviousJson.
-                // Disable/editor revisions keep the explicit disabled state in CurrentJson.
                 var snapshotJson = isDelete ? revision.PreviousJson : revision.CurrentJson;
-                KnowledgeV2Record deleted;
+                KnowledgeV2Record stateRecord;
                 try
                 {
-                    deleted = JsonConvert.DeserializeObject<KnowledgeV2Record>(snapshotJson ?? string.Empty);
+                    stateRecord = JsonConvert.DeserializeObject<KnowledgeV2Record>(snapshotJson ?? string.Empty);
                 }
                 catch
                 {
-                    // A corrupt deletion/disable ledger cannot prove that this
-                    // question was never explicitly suppressed. Fail closed.
+                    // A corrupt latest state-changing ledger cannot prove that
+                    // an explicitly suppressed fact is safe to recreate.
                     return true;
                 }
-                if (deleted == null) return true;
-                if (!isDelete && deleted.Enabled
-                    && !string.Equals(deleted.Status, "disabled", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(deleted.Status, "deleted", StringComparison.OrdinalIgnoreCase))
-                    continue;
+                if (stateRecord == null) return true;
+                var suppressed = isDelete || !stateRecord.Enabled
+                    || string.Equals(stateRecord.Status, "disabled", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(stateRecord.Status, "deleted", StringComparison.OrdinalIgnoreCase);
+                if (!suppressed) continue;
                 if (!string.IsNullOrWhiteSpace(sourceId)
-                    && string.Equals(deleted.SourceId, sourceId, StringComparison.Ordinal))
+                    && string.Equals(stateRecord.SourceId, sourceId, StringComparison.Ordinal))
                     return true;
-                var deletedVariants = new[] { deleted.Title }
-                    .Concat(deleted.Aliases ?? new List<string>())
+                var suppressedVariants = new[] { stateRecord.Title }
+                    .Concat(stateRecord.Aliases ?? new List<string>())
                     .Select(KnowledgeEngineV2Semantics.Compact)
                     .Where(x => x.Length > 0);
-                if (deletedVariants.Any(variants.Contains)
-                    && (candidateScope == null || HasOverlappingKnowledgeScope(deleted, candidateScope)))
+                if (suppressedVariants.Any(variants.Contains)
+                    && (candidateScope == null || HasOverlappingKnowledgeScope(stateRecord, candidateScope)))
                     return true;
             }
             return false;
