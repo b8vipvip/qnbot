@@ -145,6 +145,7 @@ namespace Bot.ChromeNs
             Directory.CreateDirectory(imageRoot);
             var targetPath = Path.Combine(imageRoot, entry.EntityId + "-" + sha256.Substring(0, 12) + extension);
             VisualImageKnowledgeEntry old;
+            VisualImageKnowledgeSyncTombstone oldTombstone;
             lock (Sync)
             {
                 var globalId = Select("where EntityId = ? limit 1", entry.EntityId).FirstOrDefault();
@@ -153,6 +154,9 @@ namespace Bot.ChromeNs
                     throw new InvalidOperationException("图片知识ID已属于其他ShopKey，拒绝跨店覆盖。");
 
                 old = Select("where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
+                    entry.EntityId, shop.ShopKey, seller).FirstOrDefault();
+                oldTombstone = SelectTombstones(
+                    "where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
                     entry.EntityId, shop.ShopKey, seller).FirstOrDefault();
                 // The cloud uniqueness boundary is ShopKey + image hash. Enforce the same
                 // rule locally so two seller aliases of one shop cannot create divergent copies.
@@ -211,7 +215,12 @@ namespace Bot.ChromeNs
             entry.ImagePath = targetPath;
             entry.CreatedAtTicks = old == null ? now : old.CreatedAtTicks;
             entry.UpdatedAtTicks = now;
-            entry.CloudRevision = old == null ? entry.CloudRevision : old.CloudRevision;
+            // Reusing a deleted stable ID is an explicit restore. Carry the
+            // tombstone's acknowledged cloud revision so the server can distinguish
+            // that restore from a stale pre-delete upsert.
+            entry.CloudRevision = Math.Max(entry.CloudRevision, Math.Max(
+                old == null ? 0 : old.CloudRevision,
+                oldTombstone == null ? 0 : oldTombstone.CloudRevision));
             entry.SyncDirty = true;
             try
             {
