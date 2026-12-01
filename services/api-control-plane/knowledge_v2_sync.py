@@ -294,7 +294,7 @@ def runtime_feedback_sync(payload: KnowledgeV2FeedbackInput, request: Request, x
                        "UtcTicks":row["utc_ticks"]} for row in page]}
 
 _REVISION_FIELDS = {"Id", "KnowledgeId", "MessageRecordId", "Action", "PreviousJson", "CurrentJson", "CreatedAtTicks"}
-_REVISION_ACTIONS = {"apply", "rollback", "buyer_direct_apply", "buyer_direct_rollback", "delete", "enable", "disable"}
+_REVISION_ACTIONS = {"create", "apply", "rollback", "buyer_direct_apply", "buyer_direct_rollback", "delete", "enable", "disable"}
 
 def _revision_rows(rows):
     if len(rows) > 20:
