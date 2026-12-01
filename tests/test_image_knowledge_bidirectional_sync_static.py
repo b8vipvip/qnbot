@@ -135,6 +135,25 @@ def test_sync_preserves_local_edits_and_deletes_that_race_with_cloud_responses()
     assert "CloudRevision=?" in delete
 
 
+def test_image_knowledge_scope_check_and_revision_mutation_share_sqlite_transaction():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    assert "def _require_image_shop_scope(client_id: int, shop_key: str, seller: str, conn=None)" in api
+    assert "return _require_image_shop_scope(client_id, shop_key, seller, owned)" in api
+    for name in (
+        "web_image_knowledge_save",
+        "web_image_knowledge_delete",
+        "web_image_knowledge_migrate_legacy",
+        "runtime_image_knowledge_sync",
+    ):
+        body = api.split("def " + name, 1)[1].split("@router.", 1)[0]
+        assert 'conn.execute("BEGIN IMMEDIATE")' in body
+        assert "_require_image_shop_scope(" in body and ", conn)" in body
+    listing = api.split("def web_image_knowledge_list", 1)[1].split("@router.", 1)[0]
+    image = api.split("def web_image_knowledge_image", 1)[1].split("@router.", 1)[0]
+    assert 'conn.execute("BEGIN")' in listing and "_require_image_shop_scope" in listing
+    assert 'conn.execute("BEGIN")' in image and "_require_image_shop_scope" in image
+
+
 def test_cloud_image_sync_streams_event_metadata_before_loading_page_blobs():
     api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
     sync = api.split("def runtime_image_knowledge_sync", 1)[1].split(
