@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field
 
 import bot_web_console as core
 
@@ -271,7 +271,7 @@ class ImageKnowledgeSaveInput(BaseModel):
     id: str = Field(default="", max_length=80)
     shop_key: str = Field(min_length=1, max_length=64)
     seller: str = Field(min_length=1, max_length=160)
-    base_revision: StrictInt = Field(default=0, ge=0)
+    base_revision: Any = 0
     image_name: str = Field(default="", max_length=180)
     mime_type: str = Field(min_length=1, max_length=40)
     image_sha256: str = Field(min_length=64, max_length=64)
@@ -291,7 +291,7 @@ class ImageKnowledgeLegacyMigrationInput(BaseModel):
 class ImageKnowledgeSyncInput(BaseModel):
     shop_key: str = Field(min_length=1, max_length=64)
     seller: str = Field(min_length=1, max_length=160)
-    since_revision: StrictInt = Field(default=0, ge=0)
+    since_revision: Any = 0
     upserts: List[Dict[str, Any]] = Field(default_factory=list, max_length=5)
     deletes: List[Dict[str, Any]] = Field(default_factory=list, max_length=50)
 
@@ -523,6 +523,7 @@ def web_image_knowledge_image(
 @router.post("/api/bot-web/image-knowledge")
 def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, Any] = Depends(core._web_client)):
     client_id = int(client["id"])
+    base_revision = _sync_revision(data.base_revision, "base_revision")
     # Fail scope mismatches before decoding a potentially large image; the same
     # binding is rechecked under BEGIN IMMEDIATE before any database mutation.
     _require_image_shop_scope(client_id, data.shop_key, data.seller)
@@ -556,7 +557,7 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
             int(current["revision"] or 0) if current else 0,
             int(tombstone["revision"] or 0) if tombstone else 0,
         )
-        if current_revision != data.base_revision:
+        if current_revision != base_revision:
             raise HTTPException(status_code=409, detail={"code":"image_knowledge_revision_conflict","message":"图片知识已在另一端更新，请刷新后重新编辑","current_revision":current_revision})
         duplicate = conn.execute(
             "SELECT id FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND image_sha256=? AND id<>?",
@@ -692,6 +693,7 @@ def runtime_image_knowledge_sync(
     header_shop_key = (request.headers.get("x-shop-key") or "").strip()
     if header_shop_key != data.shop_key:
         raise HTTPException(status_code=409, detail="X-Shop-Key 与图片知识同步载荷不一致")
+    since_revision = _sync_revision(since_revision, "since_revision")
     conflicts: List[Dict[str, Any]] = []
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -826,7 +828,7 @@ def runtime_image_knowledge_sync(
             )
 
         current_revision = _current_image_revision(conn, client_id, data.shop_key)
-        if data.since_revision > initial_revision:
+        if since_revision > initial_revision:
             # A restored/rebuilt cloud database can legitimately have a lower revision
             # than a Windows cursor. Tell the client to re-stage local rows and perform
             # a full reconciliation instead of pinning it forever at a future cursor.
@@ -852,13 +854,13 @@ def runtime_image_knowledge_sync(
                SELECT revision,'delete' AS kind,id FROM bot_web_image_knowledge_tombstones
                WHERE client_id=? AND shop_key=? AND revision>?
                ORDER BY revision ASC,kind ASC,id ASC""",
-            (client_id, data.shop_key, data.since_revision,
-             client_id, data.shop_key, data.since_revision),
+            (client_id, data.shop_key, since_revision,
+             client_id, data.shop_key, since_revision),
         )
         upserts: List[Dict[str, Any]] = []
         deletes: List[Dict[str, Any]] = []
         response_bytes = 0
-        page_revision = data.since_revision
+        page_revision = since_revision
         for event in events:
             revision = int(event["revision"] or 0)
             image_id = str(event["id"])
@@ -896,7 +898,7 @@ def runtime_image_knowledge_sync(
             page_revision = revision
             if len(upserts) >= 5 or len(deletes) >= 50:
                 break
-        if not events or page_revision == data.since_revision:
+        if not events or page_revision == since_revision:
             page_revision = current_revision
         has_more = page_revision < current_revision
 
