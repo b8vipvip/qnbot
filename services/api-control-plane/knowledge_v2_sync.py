@@ -525,7 +525,7 @@ def _validate_records(records):
     encoded=json.dumps(records,ensure_ascii=False,separators=(",",":"))
     if len(encoded.encode("utf-8")) > _MAX_BODY_BYTES:
         raise HTTPException(status_code=413, detail="Knowledge V2 数据超过 64MB")
-    allowed={"Id","Type","Title","Intent","Subject","Predicate","Entities","Aliases","Answer","ShortAnswer","Conditions","Exclusions","RequiredContext","ProductIds","RiskLevel","SourceType","SourceId","Authority","Confidence","UseCount","AcceptedCount","CorrectionCount","WithdrawCount","Enabled","Status","CreatedAt","UpdatedAt","LastVerifiedAt"}
+    allowed={"Id","Type","Title","Intent","Subject","Predicate","Entities","Aliases","Answer","ShortAnswer","Conditions","Exclusions","RequiredContext","ProductIds","EvidenceImageKnowledgeIds","EvidenceImageMessageRefs","EvidenceOrderRefs","RiskLevel","SourceType","SourceId","Authority","Confidence","UseCount","AcceptedCount","CorrectionCount","WithdrawCount","Enabled","Status","CreatedAt","UpdatedAt","LastVerifiedAt"}
     clean=[]
     seen_ids=set()
     for item in records:
@@ -538,7 +538,7 @@ def _validate_records(records):
             value=row.get(field)
             if value is not None and not isinstance(value,str):
                 raise HTTPException(status_code=400,detail=f"Knowledge V2 {field} 必须是文本")
-        list_fields=("Entities","Aliases","Conditions","Exclusions","RequiredContext","ProductIds")
+        list_fields=("Entities","Aliases","Conditions","Exclusions","RequiredContext","ProductIds","EvidenceImageKnowledgeIds","EvidenceImageMessageRefs","EvidenceOrderRefs")
         for field in list_fields:
             value=row.get(field)
             if value is not None and (not isinstance(value,list) or any(not isinstance(x,str) for x in value)):
