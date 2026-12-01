@@ -135,6 +135,7 @@ function v2Lines(value){return Array.isArray(value)?value.join("\n"):""}
 function v2List(value){return String(value||"").split(/\r?\n|[,，]/).map(x=>x.trim()).filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i)}
 function v2NewId(){return "web-"+(globalThis.crypto?.randomUUID?crypto.randomUUID().replace(/-/g,""):Date.now().toString(36)+Math.random().toString(36).slice(2))}
 async function loadKnowledgeV2(show=true){
+ clearTimeout(state.knowledgeV2SearchTimer);state.knowledgeV2SearchTimer=null;
  const token=++state.knowledgeV2LoadToken;
  try{
   const pageSize=500,q=state.knowledgeV2Query.trim();
@@ -218,7 +219,7 @@ async function pollKnowledgeV2SmartImport(id){clearTimeout(knowledgeV2ImportPoll
 $("knowledgeV2SmartImportBtn").onclick=async()=>{const text=$("knowledgeV2SmartImportText").value.trim();if(!text){toast("请先粘贴要整理的知识资料");return}if(!confirm("AI 智能导入会把资料发送给当前 Windows Bot，并使用本店已配置的 AI 接口生成 Knowledge V2 记录。确定开始吗？"))return;$("knowledgeV2SmartImportBtn").disabled=true;$("knowledgeV2SmartImportHint").textContent="正在提交智能导入任务...";try{const r=await api("/api/bot-web/knowledge-v2/smart-import",{method:"POST",body:JSON.stringify({text,timeout_seconds:90})});pollKnowledgeV2SmartImport(r.command_id)}catch(err){$("knowledgeV2SmartImportHint").textContent="提交失败："+err.message;$("knowledgeV2SmartImportBtn").disabled=false}};
 $("addKnowledgeV2Btn").onclick=()=>openKnowledgeV2Dialog(null);
 $("refreshKnowledgeV2Btn").onclick=()=>loadKnowledgeV2();
-$("knowledgeV2Search").oninput=()=>{state.knowledgeV2Query=$("knowledgeV2Search").value.trim();state.knowledgeV2DisplayLimit=200;clearTimeout(state.knowledgeV2SearchTimer);state.knowledgeV2SearchTimer=setTimeout(()=>loadKnowledgeV2(false),250)};
+$("knowledgeV2Search").oninput=()=>{state.knowledgeV2Query=$("knowledgeV2Search").value.trim();state.knowledgeV2DisplayLimit=200;state.knowledgeV2LoadToken++;state.knowledgeV2HasMore=false;state.knowledgeV2NextOffset=0;state.knowledgeV2Complete=false;clearTimeout(state.knowledgeV2SearchTimer);state.knowledgeV2SearchTimer=setTimeout(()=>loadKnowledgeV2(false),250)};
 $("saveKnowledgeV2Btn").onclick=async()=>{const item=collectKnowledgeV2();if(!item.Title||!item.Answer){toast("V2 标题和答案不能为空");return}const records=[...state.knowledgeV2],id=$("knowledgeV2Id").value,index=records.findIndex(x=>x.Id===id);if(index>=0)records[index]=item;else records.push(item);await saveKnowledgeV2Records(records,"V2 知识已保存，等待 Windows 同步")};
 $("deleteKnowledgeV2Btn").onclick=async()=>{const id=$("knowledgeV2Id").value;if(!id||!confirm("确定删除这条 Knowledge V2 知识吗？删除后会同步到 Windows。"))return;await saveKnowledgeV2Records(state.knowledgeV2.map(x=>x.Id===id?{...x,Enabled:false,Status:"deleted",UpdatedAt:new Date().toISOString()}:x),"V2 知识已删除，等待 Windows 同步")};
 const botWebSettingKeys=["auto_reply_enabled","message_sync_enabled","allow_web_manual_reply","sync_interval_seconds","message_retention_days"];
