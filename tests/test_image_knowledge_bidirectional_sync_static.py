@@ -44,6 +44,10 @@ def test_cloud_image_knowledge_is_bound_to_client_shop_and_uses_revisioned_tombs
     assert "data.confirmed" in api
     assert "_require_image_shop_scope" in api
     assert "shop_scope_mismatch" in api
+    save = api.split("def web_image_knowledge_save", 1)[1].split("@router.", 1)[0]
+    assert "SELECT revision FROM bot_web_image_knowledge_tombstones" in save
+    assert "int(tombstone[\"revision\"] or 0) if tombstone else 0" in save
+    assert "test_web_image_save_cannot_resurrect_a_tombstone_with_an_old_base_revision" in read("tests/test_bot_web_conversation_api.py")
     assert "seller_scope_mismatch" in api
     assert '@router.post("/api/runtime/v1/bot-web/image-knowledge/sync")' in api
     assert "base_revision" in api
