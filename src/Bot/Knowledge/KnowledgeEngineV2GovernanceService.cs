@@ -451,6 +451,10 @@ namespace Bot.Knowledge
                 error = "知识已被其他操作修改，回滚未提交，请刷新后重试。";
                 return false;
             }
+            string candidateStateError;
+            if (!KnowledgeEngineV2RevisionService.MarkRolledBack(seller, candidate.Id, out candidateStateError))
+                Log.ErrorWithMaxCount("Knowledge V2回滚已提交，但候选终态更新待恢复: candidate="
+                    + candidate.Id + ", error=" + candidateStateError, 10);
             string auditError;
             KnowledgeEngineV2GovernanceAuditService.TryAppendAction(seller,
                 "rollback_revision", "revision", record.Id, candidate.Id, candidate.KnowledgeTitle,
