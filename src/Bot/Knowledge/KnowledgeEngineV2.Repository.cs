@@ -544,21 +544,6 @@ namespace Bot.Knowledge
             }
         }
 
-        public static void Save(string seller, KnowledgeV2Record record)
-        {
-            if (record == null) return;
-            var shop = ResolveShopRequired(seller);
-            var state = GetState(shop);
-            EnsureSchemaInitialized(state);
-            NormalizeForSave(record);
-            lock (state.Sync)
-            {
-                MarkCorpusMutation(state, record.Id);
-                state.Db.SaveOneRecord(ToRow(record));
-            }
-            KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record);
-        }
-
         // AI imports (historical or explicit smart import) are add-only. Check committed data and deletion ledger
         // under the same lock as the insert, including concurrent imports/cloud applies.
         internal static string HistoryImportIdentityHash(KnowledgeV2Record record)
