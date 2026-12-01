@@ -125,6 +125,8 @@ namespace Bot.ChromeNs
 
             entry.EntityId = Clean(entry.EntityId, 80);
             entry.EntityId = entry.EntityId.Length == 0 ? Guid.NewGuid().ToString("N") : entry.EntityId;
+            if (!IsSafeEntityId(entry.EntityId))
+                throw new InvalidOperationException("图片知识ID格式无效，拒绝使用路径分隔符或特殊字符。");
             entry.ShopKey = shop.ShopKey;
             entry.Seller = seller;
             entry.ImageSha256 = sha256;
@@ -142,8 +144,10 @@ namespace Bot.ChromeNs
 
             EnsureSchema();
             var imageRoot = GetImageDirectory(shop);
-            Directory.CreateDirectory(imageRoot);
             var targetPath = Path.Combine(imageRoot, entry.EntityId + "-" + sha256.Substring(0, 12) + extension);
+            if (!IsManagedImagePath(targetPath, imageRoot))
+                throw new InvalidOperationException("图片知识文件路径超出店铺受管目录，已拒绝写入。");
+            Directory.CreateDirectory(imageRoot);
             VisualImageKnowledgeEntry old;
             VisualImageKnowledgeSyncTombstone oldTombstone;
             lock (Sync)
@@ -1171,6 +1175,19 @@ namespace Bot.ChromeNs
         private static string GetImageDirectory(ShopContext shop)
         {
             return Path.Combine(Paths.GetKnowledgeRoot(shop), "visual-images");
+        }
+
+        private static bool IsSafeEntityId(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value.Length > 80) return false;
+            for (var i = 0; i < value.Length; i++)
+            {
+                var c = value[i];
+                if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '-' || c == '_'))
+                    return false;
+            }
+            return true;
         }
 
         private static bool IsManagedImagePath(string path, string root)
