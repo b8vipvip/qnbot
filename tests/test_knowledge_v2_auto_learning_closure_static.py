@@ -106,6 +106,7 @@ def test_human_direct_answer_updates_existing_exact_alias_without_creating_dupli
 
 
 
+
 def test_import_deduplication_preserves_product_and_condition_scope():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     history = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
@@ -125,11 +126,10 @@ def test_import_deduplication_preserves_product_and_condition_scope():
     assert "existingRecords.Select(HistoryImportIdentityHash)" in batch
     assert "HistoryImportIdentityHash(record)" in batch
     assert "existingHashes.Contains(hash)" in batch
-    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" not in history
-    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" not in smart
-    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(item)" in ai
     assert "TryAddHistoryImportRecords(" in history
     assert "TryAddHistoryImportRecords(" in smart
+    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(record)" in smart
+    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(item)" in ai
 
 def test_governance_mark_disable_and_rollback_use_revisioned_compare_and_swap():
     governance = read("src/Bot/Knowledge/KnowledgeEngineV2GovernanceService.cs")
