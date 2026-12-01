@@ -338,10 +338,15 @@ function New-CloudRecord([string]$answer) {
     return $r
 }
 $baseRecord = New-CloudRecord '旧答案'
-$baseline = [System.Collections.Generic.Dictionary[string,string]]::new()
+$baselineEntryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2CloudSyncService+BaselineEntry', $true)
+$genericDictionaryType = [type]::GetType('System.Collections.Generic.Dictionary' + [char]96 + '2')
+$baselineDictionaryType = $genericDictionaryType.MakeGenericType([type[]]@([string], $baselineEntryType))
+$baseline = [Activator]::CreateInstance($baselineDictionaryType)
 $baseHash = $contentFingerprint.Invoke($null, [object[]]@($baseRecord))
 Assert-Equal ($baseHash.Length) 32 'three-way record baseline uses compact 128-bit fingerprint'
-$baseline.Add($baseRecord.Id, $baseHash)
+$baseEntry = [Activator]::CreateInstance($baselineEntryType)
+$baselineEntryType.GetField('CombinedHash').SetValue($baseEntry, $baseHash)
+$baseline.Add($baseRecord.Id, $baseEntry)
 $cloud = [Activator]::CreateInstance($listType)
 $local = [Activator]::CreateInstance($listType)
 $cloud.Add((New-CloudRecord '支持'))
@@ -361,8 +366,10 @@ Assert-Equal (@($merged | Where-Object { $_.Id -eq 'stable-cloud-id' }).Count) 1
 $atomCloudBase = New-CloudRecord '价格10元，有效期30天'
 $atomCloudBase.Title = '商品ID:12345678 价格和有效期'
 $atomCloudBase.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
-$atomBaseline = [System.Collections.Generic.Dictionary[string,string]]::new()
-$atomBaseline.Add($atomCloudBase.Id,$contentFingerprint.Invoke($null,@($atomCloudBase)))
+$atomBaseline = [Activator]::CreateInstance($baselineDictionaryType)
+$atomEntry = [Activator]::CreateInstance($baselineEntryType)
+$baselineEntryType.GetField('CombinedHash').SetValue($atomEntry, $contentFingerprint.Invoke($null,@($atomCloudBase)))
+$atomBaseline.Add($atomCloudBase.Id,$atomEntry)
 $atomCloud = [Activator]::CreateInstance($listType)
 $atomLocal = [Activator]::CreateInstance($listType)
 $cloudEdit = New-CloudRecord '价格20元，有效期30天'
