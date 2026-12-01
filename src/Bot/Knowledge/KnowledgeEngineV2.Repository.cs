@@ -2124,6 +2124,70 @@ namespace Bot.Knowledge
             return false;
         }
 
+        private static List<KnowledgeV2Record> LoadSuppressedKnowledgeRecords(RepositoryState state)
+        {
+            if (state == null) throw new ArgumentNullException("state");
+            var rows = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                "where Action in (?,?,?,?,?) or (Action = ? and MessageRecordId in (?,?)) or (Action = ? and MessageRecordId like ?) order by CreatedAtTicks desc, Id desc",
+                "delete", "disable", "enable", "rollback", "buyer_direct_rollback",
+                "apply", "governance-disable", "knowledge-center-editor", "apply", "candidate-promotion:%")
+                .OfType<KnowledgeV2ManualEditRevisionRow>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var suppressed = new List<KnowledgeV2Record>();
+            foreach (var revision in rows)
+            {
+                if (revision == null || string.IsNullOrWhiteSpace(revision.KnowledgeId)
+                    || !seen.Add(revision.KnowledgeId)) continue;
+                var action = (revision.Action ?? string.Empty).Trim();
+                var isDelete = string.Equals(action, "delete", StringComparison.OrdinalIgnoreCase)
+                    || (string.Equals(action, "buyer_direct_rollback", StringComparison.OrdinalIgnoreCase)
+                        && string.IsNullOrWhiteSpace(revision.CurrentJson));
+                KnowledgeV2Record snapshot;
+                try
+                {
+                    snapshot = JsonConvert.DeserializeObject<KnowledgeV2Record>(
+                        (isDelete ? revision.PreviousJson : revision.CurrentJson) ?? string.Empty);
+                }
+                catch (JsonException)
+                {
+                    throw new InvalidDataException("Knowledge V2删除/停用修订损坏，拒绝全量同步覆盖。");
+                }
+                if (snapshot == null)
+                    throw new InvalidDataException("Knowledge V2删除/停用修订缺少快照，拒绝全量同步覆盖。");
+                if (isDelete || !snapshot.Enabled
+                    || string.Equals(snapshot.Status, "disabled", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(snapshot.Status, "deleted", StringComparison.OrdinalIgnoreCase))
+                    suppressed.Add(snapshot);
+            }
+            return suppressed;
+        }
+
+        private static bool HasOverlappingSuppressedKnowledge(
+            IEnumerable<KnowledgeV2Record> suppressedRecords, KnowledgeV2Record candidate)
+        {
+            if (candidate == null) return false;
+            var variants = new[] { candidate.Title }
+                .Concat(candidate.Aliases ?? new List<string>())
+                .Select(KnowledgeEngineV2Semantics.Compact)
+                .Where(x => x.Length > 0)
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (var suppressed in suppressedRecords ?? Enumerable.Empty<KnowledgeV2Record>())
+            {
+                if (suppressed == null) continue;
+                if (!string.IsNullOrWhiteSpace(candidate.SourceId)
+                    && string.Equals(suppressed.SourceId, candidate.SourceId, StringComparison.Ordinal))
+                    return true;
+                var suppressedVariants = new[] { suppressed.Title }
+                    .Concat(suppressed.Aliases ?? new List<string>())
+                    .Select(KnowledgeEngineV2Semantics.Compact)
+                    .Where(x => x.Length > 0);
+                if (suppressedVariants.Any(variants.Contains)
+                    && HasOverlappingKnowledgeScope(suppressed, candidate))
+                    return true;
+            }
+            return false;
+        }
+
         private static bool HasOverlappingKnowledgeScope(KnowledgeV2Record left, KnowledgeV2Record right)
         {
             return KnowledgeEngineV2Semantics.ProductScopesOverlap(left, right)
@@ -3302,6 +3366,10 @@ namespace Bot.Knowledge
             for (var offset = 0; offset < current.Count; offset += 128)
             {
                 var page = current.Skip(offset).Take(128).ToList();
+                var suppressedRecords = LoadSuppressedKnowledgeRecords(state);
+                foreach (var record in page)
+                    if (HasOverlappingSuppressedKnowledge(suppressedRecords, record))
+                        throw new InvalidOperationException("全量知识同步试图重新引入已删除/停用的知识，拒绝覆盖：" + record.Id);
                 var versions = page.Select(AtomicFactVersion).Distinct(StringComparer.Ordinal).ToList();
                 if (versions.Count == 0) continue;
                 var existingRows = state.Db.Select(typeof(KnowledgeV2AtomicFactRow),
