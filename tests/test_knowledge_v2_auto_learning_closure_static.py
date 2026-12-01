@@ -97,3 +97,22 @@ def test_human_direct_answer_updates_existing_exact_alias_without_creating_dupli
     assert "record.CorrectionCount++" in repository
     assert "拒绝覆盖原知识" in repository
 
+
+
+
+def test_import_deduplication_preserves_product_and_condition_scope():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    identity = repository[
+        repository.index("internal static string HistoryImportIdentityHash"):
+        repository.index("internal static bool TryAddHistoryImportRecord")
+    ]
+    for field in ('["product_ids"]', '["conditions"]', '["exclusions"]', '["required_context"]', '["entities"]'):
+        assert field in identity
+    assert "KnowledgeAiService.ContentHash(record.Title, record.Answer)" in identity
+    assert "HistoryImportIdentityHash(existing)" in repository
+    for path in (
+        "src/Bot/Knowledge/KnowledgeV2SmartImportService.cs",
+        "src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs",
+        "src/Bot/Knowledge/KnowledgeAiService.cs",
+    ):
+        assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" in read(path)
