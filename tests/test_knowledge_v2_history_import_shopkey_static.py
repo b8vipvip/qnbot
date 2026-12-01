@@ -123,6 +123,10 @@ def test_history_import_atomic_insert_respects_existing_rows_and_deleted_knowled
     assert "state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow)" in helper
     assert "state.Db.ReadRecords<KnowledgeV2ManualEditRevisionRow>" not in helper
     assert "order by CreatedAtTicks desc" in helper
+    assert '"enable"' in helper
+    assert '"rollback"' in helper
+    assert "seenKnowledgeIds.Add(revision.KnowledgeId)" in helper
+    assert "A later explicit" in helper
     assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record)" in method
     assert "if (!KnowledgeEngineV2Repository.TryAddHistoryImportRecord" in importer
     assert "KnowledgeEngineV2Repository.IsSafeHistoryImportForAutoPublish(title, answer)" in importer
