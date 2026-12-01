@@ -48,6 +48,7 @@ namespace Bot.ChromeNs
         public long UpdatedAtTicks { get; set; }
         public long CommerceScenarioProcessedAtTicks { get; set; }
         public string CommercePolicyScopeToken { get; set; }
+        public string CommercePolicyEvidenceJson { get; set; }
         public long CommercePolicyScopeCapturedAtTicks { get; set; }
     }
 
@@ -74,6 +75,7 @@ namespace Bot.ChromeNs
         public string InputCoverageJson { get; set; }
         public string InputCoverageSummary { get; set; }
         public string CommercePolicyScopeToken { get; set; }
+        public string CommercePolicyEvidenceJson { get; set; }
         public long CommercePolicyScopeCapturedAtTicks { get; set; }
         public string Error { get; set; }
         public int AppliedCount { get; set; }
@@ -1036,10 +1038,31 @@ namespace Bot.ChromeNs
                         var commerce = scopeState.CommerceContext
                             ?? CommerceContextService.Build(session.Seller, session.Buyer, string.Empty, turns, scopeState);
                         report.CommercePolicyScopeToken = CommerceContextService.BuildPolicyScopeToken(commerce);
+                        report.CommercePolicyEvidenceJson = new JObject
+                        {
+                            ["scope_token"] = report.CommercePolicyScopeToken ?? string.Empty,
+                            ["order_ref"] = commerce.HasStructuredOrder && !string.IsNullOrWhiteSpace(commerce.OrderId)
+                                ? "order-ref:" + BuildEvidenceReference("order", shop.ShopKey, commerce.OrderId) : string.Empty,
+                            ["item_id"] = Clean(commerce.ItemId, 80),
+                            ["sku_id"] = Clean(commerce.SkuId, 100),
+                            ["purchase_phase"] = Clean(commerce.PurchasePhase, 40),
+                            ["evidence_at_ticks"] = commerce.EvidenceTime == DateTime.MinValue ? 0 : commerce.EvidenceTime.Ticks
+                        }.ToString(Formatting.None);
                         report.CommercePolicyScopeCapturedAtTicks = DateTime.Now.Ticks;
                         report.UpdatedAtTicks = DateTime.Now.Ticks;
                         SaveReport(report);
                     }
+                }
+                else if (string.IsNullOrWhiteSpace(report.CommercePolicyEvidenceJson))
+                {
+                    // Older reports already froze their scope. Do not reconstruct an
+                    // order from newer turns; retain only the immutable fields we have.
+                    report.CommercePolicyEvidenceJson = new JObject
+                    {
+                        ["scope_token"] = report.CommercePolicyScopeToken ?? string.Empty
+                    }.ToString(Formatting.None);
+                    report.UpdatedAtTicks = DateTime.Now.Ticks;
+                    SaveReport(report);
                 }
                 // Reuse the same resolved ShopKey for analysis and knowledge writes.
                 // No alternate or ambient-shop fallback is allowed in an idle timer.
@@ -4812,7 +4835,7 @@ namespace Bot.ChromeNs
             lock (DbSync)
             {
                 if (_schemaReady != 0) return;
-                DbHelper.Db.Execute("create table if not exists ConversationSessionLearningReportEntity (EntityId text primary key not null,ShopKey text,Seller text,Buyer text,CCode text,Status text,Summary text,StyleBefore text,StyleAfter text,SuggestionsJson text,InputCoverageJson text,Error text,AppliedCount integer not null default 0,SkippedCount integer not null default 0,RetryCount integer not null default 0,SessionStartedAtTicks integer not null default 0,LastBuyerAtTicks integer not null default 0,LastActivityAtTicks integer not null default 0,CompletedAtTicks integer not null default 0,CreatedAtTicks integer not null default 0,UpdatedAtTicks integer not null default 0,CommerceScenarioProcessedAtTicks integer not null default 0,CommercePolicyScopeToken text,CommercePolicyScopeCapturedAtTicks integer not null default 0)");
+                DbHelper.Db.Execute("create table if not exists ConversationSessionLearningReportEntity (EntityId text primary key not null,ShopKey text,Seller text,Buyer text,CCode text,Status text,Summary text,StyleBefore text,StyleAfter text,SuggestionsJson text,InputCoverageJson text,Error text,AppliedCount integer not null default 0,SkippedCount integer not null default 0,RetryCount integer not null default 0,SessionStartedAtTicks integer not null default 0,LastBuyerAtTicks integer not null default 0,LastActivityAtTicks integer not null default 0,CompletedAtTicks integer not null default 0,CreatedAtTicks integer not null default 0,UpdatedAtTicks integer not null default 0,CommerceScenarioProcessedAtTicks integer not null default 0,CommercePolicyScopeToken text,CommercePolicyEvidenceJson text,CommercePolicyScopeCapturedAtTicks integer not null default 0)");
                 try
                 {
                     DbHelper.Db.Execute("alter table ConversationSessionLearningReportEntity add column ShopKey text");
@@ -4841,6 +4864,15 @@ namespace Bot.ChromeNs
                 try
                 {
                     DbHelper.Db.Execute("alter table ConversationSessionLearningReportEntity add column CommercePolicyScopeCapturedAtTicks integer not null default 0");
+                }
+                catch (Exception ex)
+                {
+                    if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                        throw;
+                }
+                try
+                {
+                    DbHelper.Db.Execute("alter table ConversationSessionLearningReportEntity add column CommercePolicyEvidenceJson text");
                 }
                 catch (Exception ex)
                 {
@@ -4890,6 +4922,7 @@ namespace Bot.ChromeNs
                 InputCoverageJson = entity.InputCoverageJson,
                 InputCoverageSummary = BuildInputCoverageSummary(entity.InputCoverageJson),
                 CommercePolicyScopeToken = entity.CommercePolicyScopeToken,
+                CommercePolicyEvidenceJson = entity.CommercePolicyEvidenceJson,
                 CommercePolicyScopeCapturedAtTicks = entity.CommercePolicyScopeCapturedAtTicks,
                 Error = entity.Error,
                 AppliedCount = entity.AppliedCount,
