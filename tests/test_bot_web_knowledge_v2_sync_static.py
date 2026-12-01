@@ -990,6 +990,13 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     state_all=server[server.index("def _paged_state_all("):server.index("def _paged_manifest(")]
     assert "json_each(state.records_json)" in state_all
     assert "_paged_state_all(conn,client_id,record_count)" in server
+    assert "records = {}" in state_all
+    assert 'record_id = item.get("Id")' in state_all
+    assert "record_id in records" in state_all
+    assert "return records" in state_all
+    assert "_store_paged_delta(conn,client_id,revision,digest,current,merged,target_digest)" in runtime
+    assert "for start in range(0,len(encoded),262144)" in runtime
+    assert "encoded.encode(\"utf-8\")" not in runtime
     assert ".fetchall()" not in state_page
     route=server[server.index('def web_get_page('):server.index('@router.put("/api/bot-web/knowledge-v2")')]
     assert "_paged_state_page(conn, client_id, offset, limit, q)" in route
