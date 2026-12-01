@@ -611,12 +611,12 @@ namespace Bot.Knowledge
             // but before the separate candidate DB records its terminal state.
             var appliedRows = rows.Where(x => string.Equals(x.Status, "applied", StringComparison.OrdinalIgnoreCase)).ToList();
             if (appliedRows.Count == 0) return;
-            var rolledBackIds = KnowledgeEngineV2Repository.GetCommittedGovernanceRollbackCandidateIds(seller);
             foreach (var row in appliedRows)
             {
-                if (!rolledBackIds.Contains(row.Id)) continue;
+                if (!KnowledgeEngineV2Repository.IsCommittedGovernanceRollback(
+                    seller, row.Id, row.KnowledgeId, row.OriginalAnswer, row.ProposedAnswer)) continue;
                 row.Status = "rolled_back";
-                row.ResolutionNote = "根据知识库已提交的不可变回滚修订恢复候选终态。";
+                row.ResolutionNote = "根据知识库已提交且仍为当前版本的不可变回滚修订恢复候选终态。";
                 row.UpdatedAtTicks = DateTime.Now.Ticks;
                 SaveRow(seller, row);
             }
