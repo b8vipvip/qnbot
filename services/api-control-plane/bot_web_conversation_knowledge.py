@@ -240,6 +240,21 @@ def _safe_text(value: Any, limit: int) -> str:
     return text if len(text) <= limit else text[:limit]
 
 
+def _safe_image_id(value: Any, *, allow_empty: bool = False) -> str:
+    image_id = _safe_text(value, 80)
+    if not image_id:
+        if allow_empty:
+            return ""
+        raise HTTPException(status_code=400, detail="图片知识ID不能为空")
+    if not all(
+        ("a" <= char <= "z") or ("A" <= char <= "Z") or ("0" <= char <= "9")
+        or char in "-_"
+        for char in image_id
+    ):
+        raise HTTPException(status_code=400, detail="图片知识ID只能包含字母、数字、连字符和下划线")
+    return image_id
+
+
 def _sync_revision(value: Any, field: str) -> int:
     # base_revision is a JSON integer on the Windows wire contract. Python's int()
     # silently truncates floats and accepts bool (a subclass of int), which can turn
@@ -508,6 +523,7 @@ def web_image_knowledge_image(
     client: Dict[str, Any] = Depends(core._web_client),
 ):
     client_id = int(client["id"])
+    image_id = _safe_image_id(image_id)
     with core._cp.db() as conn:
         conn.execute("BEGIN")
         canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
@@ -534,7 +550,7 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
     description = _safe_text(data.description, 1200)
     if not description:
         raise HTTPException(status_code=400, detail="图片说明不能为空")
-    image_id = _safe_text(data.id, 80) or uuid.uuid4().hex
+    image_id = _safe_image_id(data.id, allow_empty=True) or uuid.uuid4().hex
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -598,6 +614,7 @@ def web_image_knowledge_delete(
     client: Dict[str, Any] = Depends(core._web_client),
 ):
     client_id = int(client["id"])
+    image_id = _safe_image_id(image_id)
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -700,9 +717,7 @@ def runtime_image_knowledge_sync(
         canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller, conn)
         initial_revision = _current_image_revision(conn, client_id, data.shop_key)
         for item in data.upserts:
-            image_id = _safe_text(item.get("id"), 80)
-            if not image_id:
-                raise HTTPException(status_code=400, detail="图片知识缺少稳定ID")
+            image_id = _safe_image_id(item.get("id"))
             raw, digest, mime = _decode_image_payload(
                 str(item.get("image_base64") or ""),
                 str(item.get("mime_type") or ""),
@@ -790,7 +805,7 @@ def runtime_image_knowledge_sync(
             )
 
         for item in data.deletes:
-            image_id = _safe_text(item.get("id"), 80)
+            image_id = _safe_image_id(item.get("id"), allow_empty=True)
             if not image_id:
                 continue
             base_revision = _sync_revision(item.get("base_revision"), "base_revision")
