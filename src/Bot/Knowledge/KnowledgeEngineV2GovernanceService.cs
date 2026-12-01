@@ -349,14 +349,22 @@ namespace Bot.Knowledge
             error = string.Empty;
             seller = Clean(seller);
             var record = FindRecord(seller, knowledgeId);
-            if (record == null)
+            if (!KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
             {
-                error = "知识不存在。";
+                error = "只有当前启用的正式知识可以标记验证。";
                 return false;
             }
+            var expected = KnowledgeV2Repository.EditorRecordFingerprint(record);
             var beforeState = KnowledgeEngineV2GovernanceAuditService.DescribeRecord(record);
             record.LastVerifiedAt = DateTime.Now;
-            KnowledgeEngineV2Repository.Save(seller, record);
+            // Verification is a governed state change too: compare-and-swap the
+            // committed version and persist an immutable revision with the record.
+            if (!KnowledgeEngineV2Repository.TrySaveEditorRecord(
+                seller, record, expected, "governance-mark-verified"))
+            {
+                error = "知识已被其他操作修改，请刷新后重新验证。";
+                return false;
+            }
             string auditError;
             KnowledgeEngineV2GovernanceAuditService.TryAppendAction(seller,
                 "mark_verified", "knowledge", record.Id, string.Empty, record.Title,
@@ -372,21 +380,24 @@ namespace Bot.Knowledge
             error = string.Empty;
             seller = Clean(seller);
             var record = FindRecord(seller, knowledgeId);
-            if (record == null)
+            if (!KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
             {
-                error = "知识不存在。";
+                error = "只有当前启用的正式知识可以停用。";
                 return false;
             }
-            if (!record.Enabled)
-            {
-                error = "该知识已经停用。";
-                return false;
-            }
+            var expected = KnowledgeEngineV2Repository.EditorRecordFingerprint(record);
             var beforeState = KnowledgeEngineV2GovernanceAuditService.DescribeRecord(record);
             record.Enabled = false;
             record.Status = "disabled";
             record.LastVerifiedAt = DateTime.Now;
-            KnowledgeEngineV2Repository.Save(seller, record);
+            // Keep disable and its immutable before/after revision on the same
+            // repository CAS path; a stale UI action must not overwrite a newer edit.
+            if (!KnowledgeEngineV2Repository.TrySaveEditorRecord(
+                seller, record, expected, "governance-disable"))
+            {
+                error = "知识已被其他操作修改，请刷新后重新停用。";
+                return false;
+            }
             string auditError;
             KnowledgeEngineV2GovernanceAuditService.TryAppendAction(seller,
                 "disable_knowledge", "knowledge", record.Id, string.Empty, record.Title,
@@ -410,11 +421,12 @@ namespace Bot.Knowledge
                 return false;
             }
             var record = FindRecord(seller, candidate.KnowledgeId);
-            if (record == null)
+            if (!KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
             {
-                error = "原知识已不存在，不能回滚。";
+                error = "原知识已不存在、已删除或已停用，不能通过修订回滚重新启用。";
                 return false;
             }
+            var expected = KnowledgeV2Repository.EditorRecordFingerprint(record);
             if (!string.Equals(NormalizeComparable(record.Answer), NormalizeComparable(candidate.ProposedAnswer), StringComparison.Ordinal))
             {
                 error = "当前知识在修订后又发生了变化，为避免覆盖后续人工修改，已拒绝自动回滚。";
@@ -428,13 +440,21 @@ namespace Bot.Knowledge
 
             var beforeState = KnowledgeEngineV2GovernanceAuditService.DescribeRecord(record);
             record.Answer = candidate.OriginalAnswer.Trim();
+            // The short answer is also served to buyers. Never leave the proposed
+            // correction there after restoring the full answer.
+            record.ShortAnswer = record.Answer;
             record.LastVerifiedAt = DateTime.Now;
-            KnowledgeEngineV2Repository.Save(seller, record);
+            if (!KnowledgeV2Repository.TrySaveEditorRecord(
+                seller, record, expected, "governance-rollback:" + candidate.Id))
+            {
+                error = "知识已被其他操作修改，回滚未提交，请刷新后重试。";
+                return false;
+            }
             string auditError;
             KnowledgeEngineV2GovernanceAuditService.TryAppendAction(seller,
                 "rollback_revision", "revision", record.Id, candidate.Id, candidate.KnowledgeTitle,
                 beforeState, KnowledgeEngineV2GovernanceAuditService.DescribeRecord(record),
-                "人工确认后恢复修订前答案；后续人工编辑保护已通过。", "success", out auditError);
+                "人工确认后恢复修订前答案和简短答案；已通过版本比较并写入不可变修订记录。", "success", out auditError);
             KnowledgeEngineV2Service.Warm(seller);
             Log.Info("Knowledge V2治理：人工回滚修订: seller=" + seller + ", knowledgeId=" + candidate.KnowledgeId
                 + ", candidateId=" + candidate.Id + ", beforeNegative=" + candidate.OriginalAnswer.Length
