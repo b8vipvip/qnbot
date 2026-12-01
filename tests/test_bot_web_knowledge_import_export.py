@@ -161,7 +161,8 @@ def test_v2_export_merge_replace_and_backups_are_client_isolated(tmp_path):
         client={"id": 1},
     )
     assert replaced["revision"] == 3
-    assert [row["Id"] for row in replaced["records"]] == ["c"]
+    assert [row["Id"] for row in replaced["records"] if row["Status"] != "deleted"] == ["c"]
+    assert {row["Id"] for row in replaced["records"] if row["Status"] == "deleted"} >= {"a", "b"}
     assert len(module.web_v2_backups(limit=20, client={"id": 1})["backups"]) == 2
 
     module._save(2, [item("z", "店铺二", "答案")], "windows", expected_revision=0)
@@ -204,7 +205,7 @@ def test_v2_backup_restore_requires_confirmation_and_is_client_isolated(tmp_path
 
     module, _ = load_module(tmp_path)
     module._save(1, [item("a", "初始问题", "初始答案")], "windows", expected_revision=0)
-    module._save(1, [item("b", "当前问题", "当前答案")], "web", expected_revision=1)
+    module._save(1, [item("a", "初始问题", "初始答案"), item("b", "新增问题", "新增答案")], "web", expected_revision=1)
     backup = module.web_v2_backups(limit=20, client={"id": 1})["backups"][0]
     assert backup["revision"] == 1
 
@@ -231,7 +232,9 @@ def test_v2_backup_restore_requires_confirmation_and_is_client_isolated(tmp_path
     )
     assert restored["restored_from_revision"] == 1
     assert restored["revision"] == 3
-    assert restored["records"][0]["Id"] == "a"
+    restored_by_id = {row["Id"]: row for row in restored["records"]}
+    assert restored_by_id["a"]["Status"] == "active"
+    assert restored_by_id["b"]["Status"] == "deleted"
     backups = module.web_v2_backups(limit=20, client={"id": 1})["backups"]
     assert backups[0]["revision"] == 2
     assert backups[0]["reason"] == "before_web_write"
