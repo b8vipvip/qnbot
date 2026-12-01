@@ -34,8 +34,8 @@ async function v2BulkApply(action){
   try{
     const now=new Date().toISOString();
     const records=state.knowledgeV2.map(x=>!ids.has(x.Id)?x:action==="delete"?{...x,Enabled:false,Status:"deleted",UpdatedAt:now}:action==="disable"?{...x,Enabled:false,Status:x.Status==="active"?"disabled":x.Status,UpdatedAt:now}:{...x,Enabled:true,Status:"active",UpdatedAt:now});
-    const r=await api("/api/bot-web/knowledge-v2",{method:"PUT",body:JSON.stringify({records,expected_revision:expected})});
-    state.knowledgeV2LoadToken++;state.knowledgeV2=r.records||[];v2BulkIds.clear();renderKnowledgeV2(r);toast(label+"完成，等待 Windows 同步");
+    const r=await api("/api/bot-web/knowledge-v2?response_mode=summary",{method:"PUT",body:JSON.stringify({records,expected_revision:expected})});
+    state.knowledgeV2LoadToken++;state.knowledgeV2=records;v2BulkIds.clear();renderKnowledgeV2(r);toast(label+"完成，等待 Windows 同步");
   }catch(err){toast(err.status===409?"云端知识已变化，未应用批量操作":err.message);await loadKnowledgeV2(false)}
   finally{v2BulkBusy=false;renderV2BulkSelection()}
 }
