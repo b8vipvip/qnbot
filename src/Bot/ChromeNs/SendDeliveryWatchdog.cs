@@ -185,11 +185,15 @@ namespace Bot.ChromeNs
                             // Expire it instead of restarting or duplicating a reply.
                             pending.Terminal = 1;
                             PersistTerminal(pending);
-                            Pending.TryRemove(pending.Id, out _);
+                            PendingDelivery ignored;
+                            Pending.TryRemove(pending.Id, out ignored);
                             continue;
                         }
                         if (pending.WatchStartedAt == DateTime.MinValue)
+                        {
                             pending.WatchStartedAt = DateTime.Now;
+                            PersistPending(pending);
+                        }
                         var elapsed = Math.Max(0d, (DateTime.Now - pending.WatchStartedAt).TotalMilliseconds);
                         var remaining = elapsed >= VerifyDelayMilliseconds
                             ? 0 : VerifyDelayMilliseconds - (int)elapsed;
@@ -385,8 +389,7 @@ namespace Bot.ChromeNs
             var normalized = Normalize(answer);
             var matches = Pending
                 .Where(pair => pair.Value != null
-                    && pair.Value.Shop != null
-                    && string.Equals(pair.Value.Shop.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(pair.Value.ShopKey, shopKey, StringComparison.Ordinal)
                     && string.Equals(pair.Value.Seller, (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && string.Equals(pair.Value.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && pair.Value.Started == 0
@@ -462,8 +465,7 @@ namespace Bot.ChromeNs
             shopKey = ScopeKey(seller, shopKey);
             var matches = Pending
                 .Where(pair => pair.Value != null
-                    && pair.Value.Shop != null
-                    && string.Equals(pair.Value.Shop.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(pair.Value.ShopKey, shopKey, StringComparison.Ordinal)
                     && string.Equals(pair.Value.Seller, (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && string.Equals(pair.Value.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal))
                 .ToList();
@@ -632,8 +634,7 @@ namespace Bot.ChromeNs
 
             var matched = Pending
                 .Where(pair => pair.Value != null
-                    && pair.Value.Shop != null
-                    && string.Equals(pair.Value.Shop.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(pair.Value.ShopKey, shopKey, StringComparison.Ordinal)
                     && pair.Value.Started != 0
                     && string.Equals(pair.Value.Seller, (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && string.Equals(pair.Value.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal)
@@ -665,7 +666,7 @@ namespace Bot.ChromeNs
                 ResponseProgressTracker.MarkDeliveryConfirmed(
                     removed.Seller, removed.Buyer, removed.Answer,
                     "已通过卖家消息回显确认真实发送",
-                    removed.Shop == null ? null : removed.Shop.ShopKey);
+                    removed.ShopKey);
             }
             if (confirmed)
             {
