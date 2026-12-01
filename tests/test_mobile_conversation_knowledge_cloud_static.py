@@ -55,6 +55,7 @@ def test_legacy_general_knowledge_routes_are_retired_and_v2_is_the_only_kb_api()
     assert "bot_knowledge_backups" not in source
     assert '@router.get("/api/bot-web/knowledge-v2")' in v2
     assert '@router.get("/api/bot-web/knowledge-v2/page")' in v2
+    assert '@router.get("/api/bot-web/knowledge-v2/manifest")' in v2
     assert '@router.put("/api/bot-web/knowledge-v2")' in v2
     assert '@router.post("/api/runtime/v1/bot-web/knowledge-v2-sync")' in v2
 
