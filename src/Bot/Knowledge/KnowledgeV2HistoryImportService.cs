@@ -50,10 +50,7 @@ namespace Bot.Knowledge
                 var sourceItems = (importResult.AddedItems ?? new List<KnowledgeV2Record>())
                     .Where(x => x != null).ToList();
                 var result = new KnowledgeV2HistoryPromotionResult { SourceItems = sourceItems.Count };
-                var existingHashes = new HashSet<string>(
-                    KnowledgeEngineV2Repository.LoadAll(seller).Where(x => x != null)
-                        .Select(KnowledgeEngineV2Repository.HistoryImportIdentityHash),
-                    StringComparer.Ordinal);
+                var pendingRecords = new List<KnowledgeV2Record>();
                 var importId = "chat-history-" + DateTime.Now.ToString("yyyyMMddHHmmss")
                     + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
 
@@ -62,13 +59,6 @@ namespace Bot.Knowledge
                     var title = (source.Title ?? string.Empty).Trim();
                     var answer = (source.Answer ?? string.Empty).Trim();
                     if (title.Length < 4 || answer.Length < 2) continue;
-                    var hash = KnowledgeEngineV2Repository.HistoryImportIdentityHash(source);
-                    if (!existingHashes.Add(hash))
-                    {
-                        result.DuplicateSkipped++;
-                        continue;
-                    }
-
                     var tokens = (source.ImportEvidenceTokens ?? new List<string>())
                         .Select(x => (x ?? string.Empty).Trim())
                         .Where(x => x.Length > 0)
@@ -193,18 +183,17 @@ namespace Bot.Knowledge
                     record.LastVerifiedAt = autoPublish ? DateTime.Now : DateTime.MinValue;
                     record.ImportEvidenceTokens = new List<string>();
 
-                    if (!KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record))
-                    {
-                        result.DuplicateSkipped++;
-                        continue;
-                    }
-                    result.AddedItems.Add(record);
-                    result.Added++;
-                    if (autoPublish) result.Published++;
-                    else result.Candidates++;
+                    pendingRecords.Add(record);
                 }
 
-                if (result.Added > 0) KnowledgeEngineV2Service.Warm(seller);
+                List<KnowledgeV2Record> addedRecords;
+                result.Added = KnowledgeEngineV2Repository.TryAddHistoryImportRecords(
+                    seller, pendingRecords, out addedRecords, true);
+                result.AddedItems.AddRange(addedRecords);
+                result.DuplicateSkipped += pendingRecords.Count - result.Added;
+                result.Published = addedRecords.Count(x => x != null && x.Enabled
+                    && string.Equals(x.Status, "active", StringComparison.OrdinalIgnoreCase));
+                result.Candidates = result.Added - result.Published;
                 AppendAudit(seller, importId, result);
                 Log.Info(string.Format(
                     "Knowledge V2 history import complete shopRef={0} source={1} added={2} duplicate_skipped={3}",
