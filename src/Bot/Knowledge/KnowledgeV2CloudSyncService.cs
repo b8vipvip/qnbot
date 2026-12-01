@@ -62,10 +62,25 @@ namespace Bot.Knowledge
         private const string FingerprintKey = "KnowledgeV2CloudFingerprint";
         private const string BaselineKey = "KnowledgeV2CloudRecordBaseline";
 
-        internal sealed class BaselineEntry
+        internal struct BaselineEntry
         {
-            public string ContentHash = string.Empty;
-            public string TransportHash = string.Empty;
+            // Store both 128-bit hashes in one string and keep the value inline in
+            // Dictionary buckets. This avoids a second string object and one heap
+            // object per record across every active shop.
+            public string CombinedHash;
+            public bool HasContentHash { get { return !string.IsNullOrEmpty(CombinedHash) && CombinedHash.Length >= 32; } }
+            public bool HasTransportHash { get { return CombinedHash != null && CombinedHash.Length == 64; } }
+            public string ContentHash { get { return HasContentHash ? CombinedHash.Substring(0, 32) : string.Empty; } }
+            public bool ContentHashEquals(string value)
+            {
+                return HasContentHash && value != null && value.Length == 32
+                    && string.CompareOrdinal(CombinedHash, 0, value, 0, 32) == 0;
+            }
+            public bool TransportHashEquals(string value)
+            {
+                return HasTransportHash && value != null && value.Length == 32
+                    && string.CompareOrdinal(CombinedHash, 32, value, 0, 32) == 0;
+            }
         }
 
         private sealed class State
@@ -522,7 +537,7 @@ namespace Bot.Knowledge
         private static bool HasCompleteTransportBaseline(IDictionary<string,BaselineEntry> baseline, int expectedCount)
         {
             return baseline != null && baseline.Count == expectedCount
-                && baseline.Values.All(x => x != null && ValidTransportRecordFingerprint(x.TransportHash));
+                && baseline.Values.All(x => x.HasTransportHash);
         }
 
         private static async Task<JObject> SendPagedSync(ShopContext shop, string url, string token,
@@ -679,9 +694,8 @@ namespace Bot.Knowledge
             var changed = local.Where(row =>
             {
                 BaselineEntry old;
-                return !baseline.TryGetValue(row.Id, out old) || old == null
-                    || !ValidTransportRecordFingerprint(old.TransportHash)
-                    || !string.Equals(old.TransportHash, TransportRecordFingerprint(row), StringComparison.Ordinal);
+                return !baseline.TryGetValue(row.Id, out old)
+                    || !old.TransportHashEquals(TransportRecordFingerprint(row));
             }).ToList();
             if (changed.Count == 0)
                 return new JObject { ["revision"]=revision.Value, ["transport_digest"]=digest, ["records"]=JArray.FromObject(local) };
@@ -845,11 +859,7 @@ namespace Bot.Knowledge
                             {
                                 foreach (var item in storedRecords)
                                 {
-                                    baseline[item.Key] = new BaselineEntry
-                                    {
-                                        ContentHash = item.Value.Substring(0, 32),
-                                        TransportHash = item.Value.Length == 64 ? item.Value.Substring(32, 32) : string.Empty
-                                    };
+                                    baseline[item.Key] = new BaselineEntry { CombinedHash = item.Value };
                                 }
                                 var candidateDigest = (string)stored["transport_digest"];
                                 if (ValidTransportDigest(candidateDigest)
@@ -875,11 +885,12 @@ namespace Bot.Knowledge
                                 }
                                 foreach (var item in storedRecords)
                                 {
+                                    var contentHash = item.Value.Length == 64 ? item.Value.Substring(0, 32) : item.Value;
+                                    string transportHash;
                                     baseline[item.Key] = new BaselineEntry
                                     {
-                                        ContentHash = item.Value.Length == 64 ? item.Value.Substring(0, 32) : item.Value,
-                                        TransportHash = candidate.TryGetValue(item.Key, out var transportHash)
-                                            ? transportHash : string.Empty
+                                        CombinedHash = contentHash + (candidate.TryGetValue(item.Key, out transportHash)
+                                            ? transportHash : string.Empty)
                                     };
                                 }
                                 if (candidate.Count > 0) transportDigest = candidateDigest;
@@ -928,7 +939,7 @@ namespace Bot.Knowledge
             var includeTransport = ValidTransportDigest(transportDigest);
             var baseline = BuildRecordBaseline(baselineRecords, includeTransport);
             var serialized = baseline.ToDictionary(x => x.Key,
-                x => x.Value.ContentHash + (includeTransport ? x.Value.TransportHash : string.Empty),
+                x => x.Value.CombinedHash,
                 StringComparer.Ordinal);
             var baselineJson = new JObject
             {
@@ -990,8 +1001,8 @@ namespace Bot.Knowledge
                     var record = g.First();
                     return new BaselineEntry
                     {
-                        ContentHash = RecordContentFingerprint(record),
-                        TransportHash = includeTransport ? TransportRecordFingerprint(record) : string.Empty
+                        CombinedHash = RecordContentFingerprint(record)
+                            + (includeTransport ? TransportRecordFingerprint(record) : string.Empty)
                     };
                 }, StringComparer.Ordinal);
         }
@@ -1012,9 +1023,7 @@ namespace Bot.Knowledge
                     foreach (var item in state.Baseline)
                     {
                         baselineRecordCount++;
-                        var entry = item.Value;
-                        var hashChars = (entry == null ? 0 : (entry.ContentHash ?? string.Empty).Length
-                            + (entry.TransportHash ?? string.Empty).Length);
+                        var hashChars = (item.Value.CombinedHash ?? string.Empty).Length;
                         estimatedBaselineBytes += 144L + 8L * (item.Key ?? string.Empty).Length + 8L * hashChars;
                     }
                 }
@@ -1421,11 +1430,10 @@ namespace Bot.Knowledge
                         continue;
                     }
                     BaselineEntry prior;
-                    if (baseline != null && baseline.TryGetValue(id, out prior) && prior != null
-                        && ValidTransportRecordFingerprint(prior.ContentHash))
+                    if (baseline != null && baseline.TryGetValue(id, out prior) && prior.HasContentHash)
                     {
-                        var localUnchanged=string.Equals(RecordContentFingerprint(local),prior.ContentHash,StringComparison.Ordinal);
-                        var cloudUnchanged=string.Equals(RecordContentFingerprint(cloud),prior.ContentHash,StringComparison.Ordinal);
+                        var localUnchanged = prior.ContentHashEquals(RecordContentFingerprint(local));
+                        var cloudUnchanged = prior.ContentHashEquals(RecordContentFingerprint(cloud));
                         if (localUnchanged && !cloudUnchanged)
                         {
                             // Independent cloud edit: retain the cloud record, no false
