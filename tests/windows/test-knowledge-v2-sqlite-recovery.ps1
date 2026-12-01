@@ -19,6 +19,7 @@ $atomType = $bot.GetType('Bot.Knowledge.KnowledgeV2AtomicFactRow', $true)
 $recordType = $bot.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
 $repo = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
 $service = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
+$cloudSyncType = $bot.GetType('Bot.Knowledge.KnowledgeV2CloudSyncService', $true)
 $semantics = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Semantics', $true)
 $flags = [Reflection.BindingFlags]'Public,NonPublic,Static'
 $toRow = $repo.GetMethod('ToRow', $flags)
@@ -185,6 +186,25 @@ try {
     Assert-True (!$compactCheck.Invoke($null,[object[]]@($snapshot))) 'Previous snapshot inactive counter is independent'
     # Exercise the real cache eviction policy without requiring multiple shops
     # or mutating the SQLite corpus. Older readers retain the original object.
+    $cloudFlags = [Reflection.BindingFlags]'Public,NonPublic,Static'
+    $states = $cloudSyncType.GetField('States',$cloudFlags).GetValue($null)
+    $stateType = $states.GetType().GetGenericArguments()[1]
+    $evictState = $cloudSyncType.GetMethod('EvictStateForShop',$cloudFlags)
+    $releaseState = $cloudSyncType.GetMethod('ReleaseStateAfterSync',$cloudFlags)
+    $syncingField = $stateType.GetField('Syncing',$cloudFlags)
+    $evictWhenIdleField = $stateType.GetField('EvictWhenIdle',$cloudFlags)
+    $idleCloudState = [Activator]::CreateInstance($stateType,$true)
+    $states.TryAdd('disabled-shop-memory-test',$idleCloudState) | Out-Null
+    $evictState.Invoke($null,@('disabled-shop-memory-test'))
+    Assert-True (!$states.ContainsKey('disabled-shop-memory-test')) 'Disabled shop cloud merge baseline is evicted immediately when idle'
+    $busyCloudState = [Activator]::CreateInstance($stateType,$true)
+    $syncingField.SetValue($busyCloudState,1)
+    $states.TryAdd('busy-shop-memory-test',$busyCloudState) | Out-Null
+    $evictState.Invoke($null,@('busy-shop-memory-test'))
+    Assert-True ($evictWhenIdleField.GetValue($busyCloudState) -eq 1 -and $states.ContainsKey('busy-shop-memory-test')) 'Busy cloud sync state defers eviction until its lease is released'
+    $releaseState.Invoke($null,@('busy-shop-memory-test',$busyCloudState))
+    Assert-True (!$states.ContainsKey('busy-shop-memory-test')) 'Busy cloud sync state is evicted after sync completion'
+
     $cache = $service.GetField('Snapshots',$flags).GetValue($null)
     $trimCache = $service.GetMethod('TrimSnapshotCacheCore',$flags)
     $lastAccess = $snapshotType.GetField('LastAccessUtcTicks')
