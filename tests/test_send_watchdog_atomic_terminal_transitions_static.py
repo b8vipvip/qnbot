@@ -34,6 +34,11 @@ def test_send_watchdog_persists_pending_checks_and_recovers_without_replaying_se
     assert "Activate(pending, remaining)" in recovery
     assert "never replays a send" in source
     assert "SendText" not in recovery
+    assert "Delivered integer not null default 0" in source
+    assert "alter table SendDeliveryWatchdogPendingRow add column Delivered" in source
+    assert "where Terminal<>0 and Delivered<>0 and UpdatedAtTicks>=?" in recovery
+    assert "PersistTerminal(pending, delivered || submissionTicks > 0)" in recovery
+    assert "RememberKnownBotAnswer(pending)" in recovery
 
 
 def test_each_pending_delivery_has_one_terminalization_lock():
