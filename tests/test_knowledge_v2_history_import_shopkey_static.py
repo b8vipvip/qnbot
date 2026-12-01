@@ -17,6 +17,7 @@ def test_history_scan_captures_attached_shopkey_and_refuses_nickname_only_write(
     assert "ScanBuyerMessagesAsync" in page
 
 
+
 def test_history_promotion_uses_exact_shopkey_and_v2_repository_only():
     service = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
     props = read("src/Bot/Directory.Build.props")
@@ -32,11 +33,12 @@ def test_history_promotion_uses_exact_shopkey_and_v2_repository_only():
     assert method.index("pendingRecords.Add(record)") < method.index(
         "KnowledgeEngineV2Repository.TryAddHistoryImportRecords("
     ) < method.index("AppendAudit(seller, importId, result)")
+    assert "KnowledgeEngineV2Repository.LoadAll(seller)" not in method
+    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" not in method
     assert "KnowledgeV2HistoryImportService.cs" in props
     assert "KnowledgeV2LegacyDeltaImportService.cs" not in props
     assert not (ROOT / "src/Bot/Knowledge/KnowledgeV2LegacyDeltaImportService.cs").exists()
     assert "BotFeatureStore.SaveKnowledgeBase" not in service
-
 
 def test_history_import_uses_exact_buyer_and_human_message_ids_and_excludes_bot_echoes():
     source = read("src/Bot/Knowledge/ChatHistoryScanService.cs")
@@ -98,48 +100,52 @@ def test_verified_history_source_identity_is_stable_across_device_scans():
     assert "return (record.SourceId ?? string.Empty).Trim();" in cloud
 
 
+
 def test_history_import_atomic_insert_respects_existing_rows_and_deleted_knowledge():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     importer = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
-    method = repository.split("internal static int TryAddHistoryImportRecords(", 1)[1].split("// A knowledge editor", 1)[0]
-    assert method.index("lock (state.Sync)") < method.index("LoadSuppressedKnowledgeRecords(state)") < method.index("state.Db.SaveRecordsInTransaction")
-    assert "existingSources.Contains(sourceId)" in method
-    assert "existingByVariant" in method
-    assert "BlocksVerifiedAutoAddRecreation(existing)" in method
-    assert "HasOverlappingKnowledgeScope(existing, record)" in method
-    assert "existingHashes.Contains(hash)" in method
-    assert 'MessageRecordId = "history-import:" + hash + ";source:" + sourceReference' in method
-    assert 'Action = "apply"' in method
-    assert "CurrentJson = JsonConvert.SerializeObject(record)" in method
-    assert "AppendAtomicProjectionWrites(writes, record, revision)" in method
-    assert "state.Db.SaveRecordsInTransaction(writes)" in method
-    assert "state.Db.SaveOneRecord(ToRow(record))" not in method
-    helper = repository[repository.index("private static bool HasExplicitlyRemovedKnowledge("):
-                        repository.index("internal static bool IsSafeHistoryImportForAutoPublish")]
-    assert "HasExplicitlyRemovedKnowledgeCore(state, candidate.SourceId, variants, candidate)" in helper
-    assert "HasOverlappingKnowledgeScope(stateRecord, candidateScope)" in helper
-    assert "ProductScopesOverlap(left, right)" in helper
-    assert "AreConditionScopesProvablyDisjoint(left, right)" in helper
-    assert '"delete", "disable", "enable", "rollback", "buyer_direct_rollback"' in helper
-    assert "order by CreatedAtTicks desc" in helper
-    assert "!seenKnowledgeIds.Add(revision.KnowledgeId)" in helper
-    assert '"governance-disable"' in helper
-    assert '"knowledge-center-editor"' in helper
-    assert '"candidate-promotion:%"' in helper
-    assert "order by CreatedAtTicks desc, Id desc" in helper
-    assert "var snapshotJson = isDelete ? revision.PreviousJson : revision.CurrentJson" in helper
-    assert "state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow)" in helper
-    assert "state.Db.ReadRecords<KnowledgeV2ManualEditRevisionRow>" not in helper
-    assert "order by CreatedAtTicks desc" in helper
-    assert '"enable"' in helper
-    assert '"rollback"' in helper
-    assert "seenKnowledgeIds.Add(revision.KnowledgeId)" in helper
-    assert "A later explicit" in helper
-    assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, added[0])" in repository
+    wrapper = repository[
+        repository.index("internal static bool TryAddHistoryImportRecord"):
+        repository.index("internal static int TryAddHistoryImportRecords")
+    ]
+    batch = repository[
+        repository.index("internal static int TryAddHistoryImportRecords"):
+        repository.index("internal static bool TrySaveEditorRecord")
+    ]
+    assert "TryAddHistoryImportRecords(seller" in wrapper
+    assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, added[0])" in wrapper
+    assert batch.index("lock (state.Sync)") < batch.index("LoadSuppressedKnowledgeRecords(state)") < batch.index("state.Db.SaveRecordsInTransaction(writes)")
+    assert "existingRecords.Select(HistoryImportIdentityHash)" in batch
+    assert "HistoryImportIdentityHash(record)" in batch
+    assert "existingHashes.Contains(hash)" in batch
+    assert "existingIds.Contains(record.Id)" in batch
+    assert "existingSources.Contains(sourceId)" in batch
+    assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in batch
+    assert "related.Values.Any(existing => BlocksVerifiedAutoAddRecreation(existing)" in batch
+    assert "HasOverlappingKnowledgeScope(existing, record)" in batch
+    assert 'MessageRecordId = "history-import:" + hash + ";source:" + sourceReference' in batch
+    assert 'Action = "apply"' in batch
+    assert "CurrentJson = JsonConvert.SerializeObject(record)" in batch
+    assert "AppendAtomicProjectionWrites(writes, record, revision)" in batch
+    assert "state.Db.SaveRecordsInTransaction(writes)" in batch
+    assert "state.Db.SaveOneRecord(ToRow(record))" not in batch
+    suppression = repository[
+        repository.index("private static bool HasExplicitlyRemovedKnowledgeCore"):
+        repository.index("internal static bool IsSafeHistoryImportForAutoPublish")
+    ]
+    assert "LoadSuppressedKnowledgeRecords(RepositoryState state)" in suppression
+    assert "order by CreatedAtTicks desc, Id desc" in suppression
+    assert "!seen.Add(revision.KnowledgeId)" in suppression
+    assert '"governance-disable"' in suppression
+    assert '"knowledge-center-editor"' in suppression
+    assert '"candidate-promotion:%"' in suppression
+    assert "index.SourceIds.Add(snapshot.SourceId)" in suppression
+    assert "HasOverlappingKnowledgeScope(stateRecord, candidateScope)" in suppression
+    assert "ProductScopesOverlap(left, right)" in suppression
+    assert "AreConditionScopesProvablyDisjoint(left, right)" in suppression
+    assert "return IsSafeAutomaticNewKnowledge(question, answer);" in repository
     assert "TryAddHistoryImportRecords(" in importer
     assert "KnowledgeEngineV2Repository.IsSafeHistoryImportForAutoPublish(title, answer)" in importer
-    assert "return IsSafeAutomaticNewKnowledge(question, answer);" in repository
-
 
 def test_history_scan_rejects_unbound_or_changed_desk_before_promoting_evidence():
     source = read("src/Bot/Knowledge/ChatHistoryScanService.cs")
@@ -170,18 +176,23 @@ def test_verified_history_does_not_promote_unproven_model_scope_or_retrieval_met
     assert "autoPublish || record.Entities == null" in importer
 
 
+
 def test_history_import_blocks_disabled_or_conflicting_same_scope_but_allows_disjoint_products():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
-    add = repository[
+    batch = repository[
         repository.index("internal static int TryAddHistoryImportRecords"):
-        repository.index("// A knowledge editor")
+        repository.index("internal static bool TrySaveEditorRecord")
     ]
-    assert "BlocksVerifiedAutoAddRecreation(existing)" in add
-    assert "HasOverlappingKnowledgeScope(existing, record)" in add
-    assert "ProductScopesOverlap(left, right)" in repository
-    assert "AreConditionScopesProvablyDisjoint(left, right)" in repository
-    assert "related.Values.Any(existing => BlocksVerifiedAutoAddRecreation(existing)" in add
-
+    scope = repository[
+        repository.index("private static bool HasOverlappingKnowledgeScope"):
+        repository.index("internal static bool IsSafeHistoryImportForAutoPublish")
+    ]
+    assert "LoadSuppressedKnowledgeRecords(state)" in batch
+    assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in batch
+    assert "related.Values.Any(existing => BlocksVerifiedAutoAddRecreation(existing)" in batch
+    assert "HasOverlappingKnowledgeScope(existing, record)" in batch
+    assert "ProductScopesOverlap(left, right)" in scope
+    assert "AreConditionScopesProvablyDisjoint(left, right)" in scope
 
 def test_manual_disable_is_a_durable_no_resurrection_decision_for_auto_import():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
