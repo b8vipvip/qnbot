@@ -8,6 +8,18 @@ def read(path):
 
 
 
+
+def test_app_startup_bootstraps_durable_send_watchdog_recovery():
+    app = read("src/Bot/App.xaml.cs")
+    watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    assert "SendDeliveryWatchdog.InitializeForApp()" in app
+    assert "public static void InitializeForApp()" in watchdog
+    observed = watchdog.split("public static void OnBuyerMessageObserved", 1)[1].split(
+        "public static void ExpectDelivery", 1
+    )[0]
+    assert "EnsureRecovered();" in observed
+
+
 def test_send_watchdog_persists_pending_checks_and_recovers_without_replaying_sends():
     source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
     assert "class SendDeliveryWatchdogPendingRow" in source
