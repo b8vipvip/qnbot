@@ -2661,9 +2661,15 @@ namespace Bot.Knowledge
                     KnowledgeV2Record current;
                     if (latest.Action != "apply" || !records.TryGetValue(latest.KnowledgeId, out current)
                         || string.Equals(current.Status, "deleted", StringComparison.OrdinalIgnoreCase)) continue;
-                    var applied = JsonConvert.DeserializeObject<KnowledgeV2Record>(latest.CurrentJson ?? "");
-                    var previous = JsonConvert.DeserializeObject<KnowledgeV2Record>(latest.PreviousJson ?? "");
-                    if (applied == null || previous == null
+                    KnowledgeV2Record applied;
+                    KnowledgeV2Record previous;
+                    try
+                    {
+                        applied = JsonConvert.DeserializeObject<KnowledgeV2Record>(latest.CurrentJson ?? "");
+                        previous = JsonConvert.DeserializeObject<KnowledgeV2Record>(latest.PreviousJson ?? "");
+                    }
+                    catch (JsonException) { continue; }
+                    if (previous == null || !IsBotCorrectionRevision(latest, current, applied)
                         || EditorRecordFingerprint(current) != EditorRecordFingerprint(applied)) continue;
                     result.Add(new { revision_id = latest.Id, knowledge_id = current.Id, title = current.Title,
                         current_answer = current.Answer, previous_answer = previous.Answer,
@@ -2691,6 +2697,31 @@ namespace Bot.Knowledge
                 var found = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == receipt.Key);
                 return found != null && found.Value == action;
             }
+        }
+
+        private static bool IsBotCorrectionRevision(
+            KnowledgeV2ManualEditRevisionRow revision,
+            KnowledgeV2Record current,
+            KnowledgeV2Record applied)
+        {
+            if (revision == null || current == null || applied == null
+                || !string.Equals(revision.Action, "apply", StringComparison.OrdinalIgnoreCase)
+                || !current.Enabled || !applied.Enabled
+                || !string.Equals(current.Status, "active", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(applied.Status, "active", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(applied.SourceType, "manual_reviewed_direct", StringComparison.OrdinalIgnoreCase))
+                return false;
+            var source = (revision.MessageRecordId ?? string.Empty).Trim();
+            // These are governance/editor/promotion/atomic revisions, not a
+            // reviewed direct-answer correction. Undo must never re-enable a stop.
+            if (source.StartsWith("governance-", StringComparison.Ordinal)
+                || source.StartsWith("knowledge-center-", StringComparison.Ordinal)
+                || source.StartsWith("candidate-promotion:", StringComparison.Ordinal)
+                || source.StartsWith("revision-candidate:", StringComparison.Ordinal)
+                || source.StartsWith("atomic-fact:", StringComparison.Ordinal)
+                || source.StartsWith("atomic-merge:", StringComparison.Ordinal))
+                return false;
+            return true;
         }
 
         public static bool TryRollbackLastBotCorrection(string seller, string knowledgeId, out string result,
@@ -2723,7 +2754,7 @@ namespace Bot.Knowledge
                 var applied = JsonConvert.DeserializeObject<KnowledgeV2Record>(latest.CurrentJson ?? "");
                 restored = JsonConvert.DeserializeObject<KnowledgeV2Record>(latest.PreviousJson ?? "");
                 if (applied == null || restored == null
-                    || string.Equals(before.Status, "deleted", StringComparison.OrdinalIgnoreCase)
+                    || !IsBotCorrectionRevision(latest, before, applied)
                     || EditorRecordFingerprint(before) != EditorRecordFingerprint(applied)
                     || (!string.IsNullOrEmpty(expectedFingerprint) && EditorRecordFingerprint(before) != expectedFingerprint))
                 {
