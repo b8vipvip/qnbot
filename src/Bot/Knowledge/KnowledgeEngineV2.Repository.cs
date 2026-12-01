@@ -608,19 +608,47 @@ namespace Bot.Knowledge
             }
         }
 
-        internal static HashSet<string> GetCommittedGovernanceRollbackCandidateIds(string seller)
+        internal static bool IsCommittedGovernanceRollback(
+            string seller, string candidateId, string knowledgeId, string originalAnswer, string proposedAnswer)
         {
+            if (string.IsNullOrWhiteSpace(candidateId) || string.IsNullOrWhiteSpace(knowledgeId)) return false;
             var state = GetState(ResolveShopRequired(seller));
             EnsureSchemaInitialized(state);
-            const string prefix = "governance-rollback:";
             lock (state.Sync)
             {
-                return new HashSet<string>(state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
-                    "where MessageRecordId like ?", prefix + "%")
-                    .OfType<KnowledgeV2ManualEditRevisionRow>()
-                    .Select(x => (x.MessageRecordId ?? string.Empty).Trim())
-                    .Where(x => x.StartsWith(prefix, StringComparison.Ordinal) && x.Length > prefix.Length)
-                    .Select(x => x.Substring(prefix.Length)), StringComparer.Ordinal);
+                var latest = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                    "where KnowledgeId = ? order by CreatedAtTicks desc, Id desc limit 2", knowledgeId)
+                    .OfType<KnowledgeV2ManualEditRevisionRow>().ToList();
+                if (latest.Count == 0
+                    || (latest.Count > 1 && latest[0].CreatedAtTicks == latest[1].CreatedAtTicks))
+                    return false;
+                var revision = latest[0];
+                if (!string.Equals(revision.MessageRecordId ?? string.Empty,
+                        "governance-rollback:" + candidateId, StringComparison.Ordinal)
+                    || !string.Equals(revision.Action ?? string.Empty, "apply", StringComparison.OrdinalIgnoreCase)
+                    || string.IsNullOrWhiteSpace(revision.PreviousJson)
+                    || string.IsNullOrWhiteSpace(revision.CurrentJson))
+                    return false;
+                KnowledgeV2Record previous;
+                KnowledgeV2Record restored;
+                try
+                {
+                    previous = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.PreviousJson);
+                    restored = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson);
+                }
+                catch { return false; }
+                if (previous == null || restored == null
+                    || !string.Equals(previous.Id, knowledgeId, StringComparison.Ordinal)
+                    || !string.Equals(restored.Id, knowledgeId, StringComparison.Ordinal)
+                    || !string.Equals((previous.Answer ?? string.Empty).Trim(), (proposedAnswer ?? string.Empty).Trim(), StringComparison.Ordinal)
+                    || !string.Equals((previous.ShortAnswer ?? string.Empty).Trim(), (proposedAnswer ?? string.Empty).Trim(), StringComparison.Ordinal)
+                    || !string.Equals((restored.Answer ?? string.Empty).Trim(), (originalAnswer ?? string.Empty).Trim(), StringComparison.Ordinal)
+                    || !string.Equals((restored.ShortAnswer ?? string.Empty).Trim(), (originalAnswer ?? string.Empty).Trim(), StringComparison.Ordinal))
+                    return false;
+                var currentRow = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == knowledgeId);
+                var current = currentRow == null ? null : FromRow(currentRow);
+                return current != null
+                    && string.Equals(AtomicFactVersion(current), AtomicFactVersion(restored), StringComparison.Ordinal);
             }
         }
 
@@ -3942,7 +3970,7 @@ namespace Bot.Knowledge
             lock (state.Sync)
             {
                 EnsureEvidenceColumns(state);
-                state.Db.Execute("create index if not exists IX_KnowledgeV2ManualEditRevision_MessageRecordId on KnowledgeV2ManualEditRevisionRow(MessageRecordId)");
+                state.Db.Execute("create index if not exists IX_KnowledgeV2ManualEditRevision_KnowledgeOrder on KnowledgeV2ManualEditRevisionRow(KnowledgeId,CreatedAtTicks,Id)");
                 var schema = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == "schema_version");
                 if (schema != null)
                 {
