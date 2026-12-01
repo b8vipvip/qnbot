@@ -364,7 +364,7 @@ def test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pag
         now = cp.iso_now()
         with cp.db() as conn:
             for revision in range(1, 7):
-                image_bytes = b"\\x89PNG\\r\\n\\x1a\\n" + bytes([revision]) * (2 * 1024 * 1024 - 8)
+                image_bytes = b"\x89PNG\r\n\x1a\n" + bytes([revision]) * (2 * 1024 * 1024 - 8)
                 digest = hashlib.sha256(image_bytes).hexdigest()
                 conn.execute(
                     """INSERT INTO bot_web_image_knowledge
