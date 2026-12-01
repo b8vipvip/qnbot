@@ -371,6 +371,12 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
         if reset_required:
             cursor=0
         for rid,encoded in incoming:
+            # Distinguish a revision first observed by this server from a legacy
+            # history row that predates immutable origin receipts. Never attribute
+            # an old row to whichever device happens to replay it first today.
+            prior_history=conn.execute("""SELECT row_json FROM bot_knowledge_v2_revision_history
+                WHERE client_id=? AND shop_key=? AND revision_id=?""",(client_id,shop_key,rid)).fetchone()
+            is_new_revision=prior_history is None
             conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_revision_history(client_id,shop_key,revision_id,row_json)
                 VALUES(?,?,?,?)""",(client_id,shop_key,rid,encoded))
             prior=conn.execute("""SELECT row_json FROM bot_knowledge_v2_revision_history
@@ -382,13 +388,16 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                 conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_revision_sources
                     (client_id,shop_key,revision_id,device_id,seen_at) VALUES(?,?,?,?,?)""",
                     (client_id,shop_key,rid,device_id,reported_at))
-                # First reporter is immutable. The separate sources table records
-                # devices that later receive and acknowledge the same revision.
+                # Origin and replica receipts are deliberately separate. An
+                # existing history row without an origin is legacy/unknown;
+                # the current replaying device cannot become its historical author.
                 row_digest=hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+                origin_device=device_id if is_new_revision else ""
+                origin_time=reported_at if is_new_revision else ""
                 conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_revision_origins
                     (client_id,shop_key,revision_id,first_reported_by_device_id,first_reported_at,row_digest)
-                    VALUES(?,?,?,?,?,?)""",(client_id,shop_key,rid,device_id,reported_at,row_digest))
-                origin=conn.execute("""SELECT row_digest FROM bot_knowledge_v2_revision_origins
+                    VALUES(?,?,?,?,?,?)""",(client_id,shop_key,rid,origin_device,origin_time,row_digest))
+                origin=conn.execute("""SELECT first_reported_by_device_id,row_digest FROM bot_knowledge_v2_revision_origins
                     WHERE client_id=? AND shop_key=? AND revision_id=?""",(client_id,shop_key,rid)).fetchone()
                 if origin is None or (origin["row_digest"] and origin["row_digest"]!=row_digest):
                     raise HTTPException(status_code=409,detail="修订首报凭证与修订内容不一致")
@@ -417,7 +426,7 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                 source_devices.setdefault(source["revision_id"],[]).append(source["device_id"])
             for origin in conn.execute("""SELECT revision_id,first_reported_by_device_id
                 FROM bot_knowledge_v2_revision_origins WHERE client_id=? AND shop_key=?
-                AND revision_id IN ("""+placeholders+""") ORDER BY revision_id""",
+                AND first_reported_by_device_id<>'' AND revision_id IN ("""+placeholders+""") ORDER BY revision_id""",
                 (client_id,shop_key,*source_ids)):
                 first_reported_by[origin["revision_id"]]=origin["first_reported_by_device_id"]
         if (device_id and payload.local_revision_count is not None
@@ -463,9 +472,11 @@ def web_revision_sync_status(client=Depends(bot_web_console._web_client)):
         source_devices=conn.execute("""SELECT COUNT(DISTINCT device_id) AS n FROM bot_knowledge_v2_revision_sources
             WHERE client_id=? AND shop_key=?""",(client_id,shop_key)).fetchone()["n"]
         first_reported_count=conn.execute("""SELECT COUNT(*) AS n FROM bot_knowledge_v2_revision_origins
-            WHERE client_id=? AND shop_key=?""",(client_id,shop_key)).fetchone()["n"]
+            WHERE client_id=? AND shop_key=? AND first_reported_by_device_id<>''""",
+            (client_id,shop_key)).fetchone()["n"]
         first_reported_devices=conn.execute("""SELECT COUNT(DISTINCT first_reported_by_device_id) AS n
-            FROM bot_knowledge_v2_revision_origins WHERE client_id=? AND shop_key=?""",
+            FROM bot_knowledge_v2_revision_origins WHERE client_id=? AND shop_key=?
+              AND first_reported_by_device_id<>''""",
             (client_id,shop_key)).fetchone()["n"]
     cutoff=datetime.now(timezone.utc)-timedelta(minutes=5)
     def fresh(value):
