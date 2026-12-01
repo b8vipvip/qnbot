@@ -714,9 +714,17 @@ def runtime_image_knowledge_sync(
                 "SELECT * FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
                 (client_id, data.shop_key, image_id),
             ).fetchone()
-            current_revision = int(current["revision"] or 0) if current else int(tombstone["revision"] or 0) if tombstone else 0
+            current_row_revision = int(current["revision"] or 0) if current else 0
+            tombstone_revision = int(tombstone["revision"] or 0) if tombstone else 0
+            current_revision = max(current_row_revision, tombstone_revision)
             if current_revision != base_revision:
-                if current:
+                # Active rows and tombstones should normally be mutually exclusive.
+                # If a restore/old migration left both behind, the highest revision is
+                # authoritative; a tombstone wins ties so stale uploads cannot resurrect
+                # a deleted image.
+                if tombstone and tombstone_revision >= current_row_revision:
+                    conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
+                elif current:
                     conflicts.append({"kind":"upsert","item":_image_row_payload(current, True)})
                 elif tombstone:
                     conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
@@ -785,9 +793,13 @@ def runtime_image_knowledge_sync(
                 "SELECT * FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
                 (client_id, data.shop_key, image_id),
             ).fetchone()
-            current_revision = int(current["revision"] or 0) if current else int(tombstone["revision"] or 0) if tombstone else 0
+            current_row_revision = int(current["revision"] or 0) if current else 0
+            tombstone_revision = int(tombstone["revision"] or 0) if tombstone else 0
+            current_revision = max(current_row_revision, tombstone_revision)
             if current_revision != base_revision:
-                if current:
+                if tombstone and tombstone_revision >= current_row_revision:
+                    conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
+                elif current:
                     conflicts.append({"kind":"upsert","item":_image_row_payload(current, True)})
                 elif tombstone:
                     conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
