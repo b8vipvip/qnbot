@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 import bot_web_console as core
 
@@ -271,7 +271,7 @@ class ImageKnowledgeSaveInput(BaseModel):
     id: str = Field(default="", max_length=80)
     shop_key: str = Field(min_length=1, max_length=64)
     seller: str = Field(min_length=1, max_length=160)
-    base_revision: int = Field(default=0, ge=0)
+    base_revision: StrictInt = Field(default=0, ge=0)
     image_name: str = Field(default="", max_length=180)
     mime_type: str = Field(min_length=1, max_length=40)
     image_sha256: str = Field(min_length=64, max_length=64)
@@ -291,7 +291,7 @@ class ImageKnowledgeLegacyMigrationInput(BaseModel):
 class ImageKnowledgeSyncInput(BaseModel):
     shop_key: str = Field(min_length=1, max_length=64)
     seller: str = Field(min_length=1, max_length=160)
-    since_revision: int = Field(default=0, ge=0)
+    since_revision: StrictInt = Field(default=0, ge=0)
     upserts: List[Dict[str, Any]] = Field(default_factory=list, max_length=5)
     deletes: List[Dict[str, Any]] = Field(default_factory=list, max_length=50)
 
