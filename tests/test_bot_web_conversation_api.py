@@ -405,36 +405,15 @@ def test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pag
 
 
 def test_image_sync_and_save_revision_fields_reject_boolean_and_fractional_numbers():
-    from pydantic import ValidationError
-
     with loaded_modules() as (_, conversations):
-        save_base = {
-            "id": "image-a",
-            "shop_key": "shop-a",
-            "seller": "seller-a",
-            "image_name": "a.png",
-            "mime_type": "image/png",
-            "image_sha256": "a" * 64,
-            "image_base64": "A" * 16,
-            "ocr_text": "ocr",
-            "hit_info": "包含：账号",
-            "description": "说明",
-            "enabled": True,
-        }
-        for invalid in (True, 1.5):
-            with pytest.raises(ValidationError):
-                conversations.ImageKnowledgeSaveInput(**dict(save_base, base_revision=invalid))
-            with pytest.raises(ValidationError):
-                conversations.ImageKnowledgeSyncInput(
-                    shop_key="shop-a", seller="seller-a", since_revision=invalid,
-                )
+        for invalid in (True, 1.5, -1):
+            with pytest.raises(conversations.HTTPException):
+                conversations._sync_revision(invalid, "base_revision")
+            with pytest.raises(conversations.HTTPException):
+                conversations._sync_revision(invalid, "since_revision")
 
-        restored = conversations.ImageKnowledgeSaveInput(**dict(save_base, base_revision=7))
-        sync = conversations.ImageKnowledgeSyncInput(
-            shop_key="shop-a", seller="seller-a", since_revision=7,
-        )
-        assert restored.base_revision == 7
-        assert sync.since_revision == 7
+        assert conversations._sync_revision(7, "base_revision") == 7
+        assert conversations._sync_revision(7, "since_revision") == 7
 
 
 def test_web_image_save_cannot_resurrect_a_tombstone_with_an_old_base_revision(tmp_path, monkeypatch):
