@@ -1252,6 +1252,14 @@ namespace Bot.ChromeNs
         private static bool MatchesImage(KnowledgeV2Record record, ConditionalBusinessAdviceEvidence evidence)
         {
             if (record == null || evidence == null) return false;
+            var linkedImageIds = (record.EvidenceImageKnowledgeIds ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (linkedImageIds.Count > 0
+                && !linkedImageIds.Contains((evidence.ImageKnowledgeId ?? string.Empty).Trim(), StringComparer.Ordinal))
+                return false;
             var expectedIds = (record.RequiredContext ?? new List<string>())
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Select(x => x.Trim())
