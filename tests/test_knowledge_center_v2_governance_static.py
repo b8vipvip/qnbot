@@ -89,6 +89,7 @@ def test_rollback_moves_candidate_to_terminal_rolled_back_state_and_recovers_aft
     assert "GetCommittedGovernanceRollbackCandidateIds(seller)" in recovery
     assert "governance-rollback:" in repository
     assert "MessageRecordId like ?" in repository
+    assert "IX_KnowledgeV2ManualEditRevision_MessageRecordId" in repository
 
 
 def test_revision_review_and_governance_bridges_are_bootstrapped_for_app():
