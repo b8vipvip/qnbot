@@ -693,7 +693,7 @@ def runtime_image_knowledge_sync(
     header_shop_key = (request.headers.get("x-shop-key") or "").strip()
     if header_shop_key != data.shop_key:
         raise HTTPException(status_code=409, detail="X-Shop-Key 与图片知识同步载荷不一致")
-    since_revision = _sync_revision(since_revision, "since_revision")
+    since_revision = _sync_revision(data.since_revision, "since_revision")
     conflicts: List[Dict[str, Any]] = []
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
