@@ -369,6 +369,23 @@ try {
     $atoms = @($deviceB.ReadTable($atomType) | Where-Object { $_.KnowledgeId -eq 'r-atom' })
     Assert-True ($atoms.Count -eq 1) 'Received exact parent revision materializes one persisted atomic projection'
     Assert-True ($atoms[0].RevisionId -eq $atomRevision.Id -and $atoms[0].EvidenceReference -eq 'exact-source') 'Projection persists immutable revision evidence'
+    # A non-empty but forged provenance pair must not pass the current-projection fast path.
+    $tamperedAtom = $atoms[0]
+    $tamperedAtom.RevisionId = 'f' * 32
+    $tamperedAtom.EvidenceReference = 'forged-source'
+    $stateType = $repo.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic')
+    $state = [Activator]::CreateInstance($stateType, $true)
+    $stateType.GetField('Db', [Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($state, $deviceB)
+    $ensureAtomic = $repo.GetMethod('EnsureAtomicProjection', $flags)
+    $ensureArgs = [object[]]::new(4)
+    $ensureArgs[0] = $state
+    $ensureArgs[1] = $snapshotRecord
+    $ensureArgs[2] = $null
+    $ensureArgs[3] = $null
+    $repairedAtoms = @($ensureAtomic.Invoke($null, $ensureArgs))
+    Assert-True ($repairedAtoms.Count -eq 1 -and $repairedAtoms[0].RevisionId -eq $atomRevision.Id -and $repairedAtoms[0].EvidenceReference -eq 'exact-source') 'Forged non-empty atomic provenance is repaired from the matching committed revision'
+    $atoms = @($deviceB.ReadTable($atomType) | Where-Object { $_.KnowledgeId -eq 'r-atom' })
+    Assert-True ($atoms.Count -eq 1 -and $atoms[0].RevisionId -eq $atomRevision.Id -and $atoms[0].EvidenceReference -eq 'exact-source') 'SQLite atomic projection persists repaired provenance'
     Assert-True ((Read-Row $deviceB $rowType 'Id' 'r-atom').Answer -eq '价格10元') 'Projection sync never changes parent'
     $foreignRevision = [Activator]::CreateInstance($revType)
     $foreignRevision.Id = 'e' * 32
