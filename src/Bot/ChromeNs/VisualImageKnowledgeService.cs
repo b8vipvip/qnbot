@@ -501,6 +501,11 @@ namespace Bot.ChromeNs
                 var pendingTombstones = tombstones.Where(x => x.SyncDirty).ToList();
                 if (pendingTombstones.Count == 0)
                 {
+                    // An acknowledged tombstone is superseded only by a strictly
+                    // newer cloud upsert. Delayed pages must never resurrect an
+                    // image whose delete revision is already at or beyond this event.
+                    if (tombstones.Any(x => IsStaleCloudImageRevision(x.CloudRevision, revision)))
+                        return true;
                     DbHelper.Db.RunInTransaction(conn =>
                     {
                         foreach (var stale in tombstones)
@@ -545,12 +550,14 @@ namespace Bot.ChromeNs
                     if (canonicalTombstone != null)
                         conn.Execute(
                             "update VisualImageKnowledgeSyncTombstone set DeletedAtTicks=?,SyncDirty=1,CloudRevision=?,ImageSha256=? where EntityId=? and ShopKey=? and Seller=?",
-                            mergedDeletedAt, revision, imageSha256, cloudId, shop.ShopKey, seller);
+                            mergedDeletedAt, MaxCloudImageRevision(canonicalTombstone.CloudRevision, revision),
+                            imageSha256, cloudId, shop.ShopKey, seller);
                     else
                     {
                         var changed = conn.Execute(
                             "update VisualImageKnowledgeSyncTombstone set EntityId=?,SyncDirty=1,CloudRevision=?,ImageSha256=? where EntityId=? and ShopKey=? and Seller=?",
-                            cloudId, revision, imageSha256, latest.EntityId, shop.ShopKey, seller);
+                            cloudId, MaxCloudImageRevision(latest.CloudRevision, revision),
+                            imageSha256, latest.EntityId, shop.ShopKey, seller);
                         if (changed != 1) throw new InvalidOperationException("图片知识删除墓碑规范ID迁移失败，已回滚。");
                     }
                     foreach (var stale in tombstones.Where(x =>
@@ -613,7 +620,8 @@ namespace Bot.ChromeNs
                 {
                     var changed = conn.Execute(
                         "update VisualImageKnowledgeEntry set EntityId=?,CloudRevision=? where EntityId=? and ShopKey=? and Seller=?",
-                        cloudId, revision, localId, shop.ShopKey, seller);
+                        cloudId, MaxCloudImageRevision(local.CloudRevision, revision),
+                        localId, shop.ShopKey, seller);
                     if (changed != 1)
                         throw new InvalidOperationException("图片知识冲突ID原子迁移未更新唯一记录；已回滚本次迁移。");
                     conn.Execute(
@@ -672,6 +680,8 @@ namespace Bot.ChromeNs
                         || !string.Equals(local.HitInfo ?? string.Empty, cloudHitInfo, StringComparison.Ordinal)
                         || !string.Equals(local.Description ?? string.Empty, cloudDescription, StringComparison.Ordinal)
                         || local.Enabled != cloudEnabled);
+                if (local != null && IsStaleCloudImageRevision(local.CloudRevision, revision))
+                    return;
                 if (local != null && local.SyncDirty
                     && (local.UpdatedAtTicks > cloudUpdatedAt || localContentChanged))
                 {
@@ -680,7 +690,7 @@ namespace Bot.ChromeNs
                     // comparison also protects against a Windows clock that lags the server.
                     DbHelper.Db.Execute(
                         "update VisualImageKnowledgeEntry set CloudRevision=? where EntityId=? and ShopKey=? and Seller=?",
-                        revision, id, shop.ShopKey, seller);
+                        MaxCloudImageRevision(local.CloudRevision, revision), id, shop.ShopKey, seller);
                     return;
                 }
                 var localDelete = SelectTombstones("where EntityId=? and ShopKey=? and Seller=? limit 1",
@@ -690,9 +700,11 @@ namespace Bot.ChromeNs
                     // An unacknowledged delete wins regardless of device clock skew.
                     DbHelper.Db.Execute(
                         "update VisualImageKnowledgeSyncTombstone set CloudRevision=? where EntityId=? and ShopKey=? and Seller=?",
-                        revision, id, shop.ShopKey, seller);
+                        MaxCloudImageRevision(localDelete.CloudRevision, revision), id, shop.ShopKey, seller);
                     return;
                 }
+                if (localDelete != null && IsStaleCloudImageRevision(localDelete.CloudRevision, revision))
+                    return;
 
                 try
                 {
@@ -741,14 +753,14 @@ namespace Bot.ChromeNs
                 var localDelete = SelectTombstones("where EntityId=? and ShopKey=? and Seller=? limit 1",
                     id, shop.ShopKey, seller).FirstOrDefault();
 
-                if (old != null && old.SyncDirty && old.CloudRevision >= revision)
+                if (old != null && IsStaleCloudImageRevision(old.CloudRevision, revision))
                 {
-                    // This delete is older than the cloud revision the local edit already
-                    // acknowledged. Use the monotonic server revision, not cross-device wall
-                    // clocks, to recognize a genuinely stale delete event.
-                    DbHelper.Db.Execute(
-                        "update VisualImageKnowledgeEntry set CloudRevision=? where EntityId=? and ShopKey=? and Seller=?",
-                        revision, id, shop.ShopKey, seller);
+                    // Never let an out-of-order delete roll an already-applied
+                    // upsert backwards, whether that row is clean or locally dirty.
+                    if (old.SyncDirty)
+                        DbHelper.Db.Execute(
+                            "update VisualImageKnowledgeEntry set CloudRevision=? where EntityId=? and ShopKey=? and Seller=?",
+                            MaxCloudImageRevision(old.CloudRevision, revision), id, shop.ShopKey, seller);
                     return;
                 }
                 if (localDelete != null && localDelete.SyncDirty)
@@ -756,9 +768,11 @@ namespace Bot.ChromeNs
                     // Preserve an unacknowledged local delete regardless of device clock skew.
                     DbHelper.Db.Execute(
                         "update VisualImageKnowledgeSyncTombstone set CloudRevision=? where EntityId=? and ShopKey=? and Seller=?",
-                        revision, id, shop.ShopKey, seller);
+                        MaxCloudImageRevision(localDelete.CloudRevision, revision), id, shop.ShopKey, seller);
                     return;
                 }
+                if (localDelete != null && IsStaleCloudImageRevision(localDelete.CloudRevision, revision))
+                    return;
 
                 var deletedAtTicks = deletedAt > 0 ? deletedAt : DateTime.Now.Ticks;
                 var preservedSha = old != null ? old.ImageSha256
@@ -774,6 +788,16 @@ namespace Bot.ChromeNs
                 });
                 if (old != null) TryDeleteManagedImage(old.ImagePath, GetImageDirectory(shop));
             }
+        }
+
+        internal static long MaxCloudImageRevision(long current, long incoming)
+        {
+            return Math.Max(Math.Max(0L, current), Math.Max(0L, incoming));
+        }
+
+        internal static bool IsStaleCloudImageRevision(long current, long incoming)
+        {
+            return current > 0 && current >= incoming;
         }
 
         private static VisualImageKnowledgeSyncState SelectSyncState(string shopKey, string seller)
