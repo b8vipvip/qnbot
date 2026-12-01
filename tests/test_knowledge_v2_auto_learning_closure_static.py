@@ -53,6 +53,12 @@ def test_smart_import_does_not_default_missing_scores_or_forge_verification():
     assert 'Status = candidate ? "candidate" : "active"' in parse
     assert "LastVerifiedAt = DateTime.MinValue" in parse
     assert "LastVerifiedAt = now" not in parse
+    assert 'string.Equals(requestedRisk, "normal"' in parse
+    number = importer[
+        importer.index("private static double Number("):
+        importer.index("private static List<string> Clean(")
+    ]
+    assert "value >= 0 && value <= 1" in number
 
 
 def test_ai_auto_learned_source_is_production_approved_without_claiming_human_confirmation():
