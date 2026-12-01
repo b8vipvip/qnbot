@@ -2080,9 +2080,9 @@ namespace Bot.Knowledge
             // whether an old suppression is still in force. A later explicit
             // re-enable/editor restore supersedes an earlier disable.
             var suppressionRevisions = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
-                "where Action in (?,?,?,?,?) or (Action = ? and MessageRecordId in (?,?)) order by CreatedAtTicks desc",
+                "where Action in (?,?,?,?,?) or (Action = ? and MessageRecordId in (?,?)) or (Action = ? and MessageRecordId like ?) order by CreatedAtTicks desc, Id desc",
                 "delete", "disable", "enable", "rollback", "buyer_direct_rollback",
-                "apply", "governance-disable", "knowledge-center-editor")
+                "apply", "governance-disable", "knowledge-center-editor", "apply", "candidate-promotion:%")
                 .OfType<KnowledgeV2ManualEditRevisionRow>();
             var seenKnowledgeIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var revision in suppressionRevisions)
