@@ -105,13 +105,17 @@ def test_human_direct_answer_updates_existing_exact_alias_without_creating_dupli
 
 
 
+
 def test_import_deduplication_preserves_product_and_condition_scope():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    history = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
+    smart = read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
+    ai = read("src/Bot/Knowledge/KnowledgeAiService.cs")
     identity = repository[
         repository.index("internal static string HistoryImportIdentityHash"):
         repository.index("internal static bool TryAddHistoryImportRecord")
     ]
-    for field in ('["product_ids"]', '["conditions"]', '["exclusions"]', '["required_context"]', '["entities"]'):
+    for field in ('["product_ids"]', '["conditions"]', '["exclusions"]', '["required_context"]', '["entities"]', '["image_knowledge_ids"]'):
         assert field in identity
     assert "KnowledgeAiService.ContentHash(record.Title, record.Answer)" in identity
     batch = repository[
@@ -121,11 +125,11 @@ def test_import_deduplication_preserves_product_and_condition_scope():
     assert "existingRecords.Select(HistoryImportIdentityHash)" in batch
     assert "HistoryImportIdentityHash(record)" in batch
     assert "existingHashes.Contains(hash)" in batch
-    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" not in read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
-    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" not in read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
-    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" not in read("src/Bot/Knowledge/KnowledgeAiService.cs")
-    assert "TryAddHistoryImportRecords(" in read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
-    assert "TryAddHistoryImportRecords(" in read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
+    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" not in history
+    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash" not in smart
+    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(item)" in ai
+    assert "TryAddHistoryImportRecords(" in history
+    assert "TryAddHistoryImportRecords(" in smart
 
 def test_governance_mark_disable_and_rollback_use_revisioned_compare_and_swap():
     governance = read("src/Bot/Knowledge/KnowledgeEngineV2GovernanceService.cs")
