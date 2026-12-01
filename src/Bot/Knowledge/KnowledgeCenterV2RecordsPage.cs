@@ -592,7 +592,7 @@ namespace Bot.Knowledge
             _count.Text = "正在保存...";
             Task.Run(() =>
             {
-                return InShop(() => KnowledgeEngineV2Repository.TrySaveEditorRecord(_seller, record, expectedFingerprint));
+                return InShop(() => KnowledgeEngineV2Repository.TrySaveEditorRecord(_seller, record, expectedFingerprint, "knowledge-center-editor"));
             }).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
             {
                 _recordSaving = false;
