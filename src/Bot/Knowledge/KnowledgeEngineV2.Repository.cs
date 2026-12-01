@@ -2166,11 +2166,12 @@ namespace Bot.Knowledge
             IEnumerable<KnowledgeV2Record> suppressedRecords, KnowledgeV2Record candidate)
         {
             if (candidate == null) return false;
-            var variants = new[] { candidate.Title }
-                .Concat(candidate.Aliases ?? new List<string>())
-                .Select(KnowledgeEngineV2Semantics.Compact)
-                .Where(x => x.Length > 0)
-                .ToHashSet(StringComparer.Ordinal);
+            var variants = new HashSet<string>(
+                new[] { candidate.Title }
+                    .Concat(candidate.Aliases ?? new List<string>())
+                    .Select(KnowledgeEngineV2Semantics.Compact)
+                    .Where(x => x.Length > 0),
+                StringComparer.Ordinal);
             foreach (var suppressed in suppressedRecords ?? Enumerable.Empty<KnowledgeV2Record>())
             {
                 if (suppressed == null) continue;
