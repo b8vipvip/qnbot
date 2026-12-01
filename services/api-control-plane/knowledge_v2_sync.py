@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import hashlib
+import sqlite3
 import base64
 import math
 import time
