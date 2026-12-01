@@ -29,11 +29,9 @@ def test_history_promotion_uses_exact_shopkey_and_v2_repository_only():
     assert "shop == null || !shop.HasStableSellerId" in method
     assert "string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)" in method
     assert "using (ShopSettingsScope.Enter(shop))" in method
-    assert method.index("KnowledgeEngineV2Repository.LoadAll(seller)") < method.index(
-        "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)"
-    ) < method.index("KnowledgeEngineV2Service.Warm(seller)") < method.index(
-        "AppendAudit(seller, importId, result)"
-    )
+    assert method.index("pendingRecords.Add(record)") < method.index(
+        "KnowledgeEngineV2Repository.TryAddHistoryImportRecords("
+    ) < method.index("AppendAudit(seller, importId, result)")
     assert "KnowledgeV2HistoryImportService.cs" in props
     assert "KnowledgeV2LegacyDeltaImportService.cs" not in props
     assert not (ROOT / "src/Bot/Knowledge/KnowledgeV2LegacyDeltaImportService.cs").exists()
@@ -103,13 +101,13 @@ def test_verified_history_source_identity_is_stable_across_device_scans():
 def test_history_import_atomic_insert_respects_existing_rows_and_deleted_knowledge():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     importer = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
-    method = repository.split("internal static bool TryAddHistoryImportRecord(", 1)[1].split("// A knowledge editor", 1)[0]
-    assert method.index("lock (state.Sync)") < method.index("HasExplicitlyRemovedKnowledge(state, record)") < method.index("state.Db.SaveRecordsInTransaction")
-    assert "existing.SourceId, record.SourceId" in method
-    assert "existing.Aliases" in method
+    method = repository.split("internal static int TryAddHistoryImportRecords(", 1)[1].split("// A knowledge editor", 1)[0]
+    assert method.index("lock (state.Sync)") < method.index("LoadSuppressedKnowledgeRecords(state)") < method.index("state.Db.SaveRecordsInTransaction")
+    assert "existingSources.Contains(sourceId)" in method
+    assert "existingByVariant" in method
     assert "BlocksVerifiedAutoAddRecreation(existing)" in method
     assert "HasOverlappingKnowledgeScope(existing, record)" in method
-    assert "HistoryImportIdentityHash(existing), hash, StringComparison.Ordinal" in method
+    assert "existingHashes.Contains(hash)" in method
     assert 'MessageRecordId = "history-import:" + hash + ";source:" + sourceReference' in method
     assert 'Action = "apply"' in method
     assert "CurrentJson = JsonConvert.SerializeObject(record)" in method
@@ -137,8 +135,8 @@ def test_history_import_atomic_insert_respects_existing_rows_and_deleted_knowled
     assert '"rollback"' in helper
     assert "seenKnowledgeIds.Add(revision.KnowledgeId)" in helper
     assert "A later explicit" in helper
-    assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record)" in method
-    assert "if (!KnowledgeEngineV2Repository.TryAddHistoryImportRecord" in importer
+    assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, added[0])" in repository
+    assert "TryAddHistoryImportRecords(" in importer
     assert "KnowledgeEngineV2Repository.IsSafeHistoryImportForAutoPublish(title, answer)" in importer
     assert "return IsSafeAutomaticNewKnowledge(question, answer);" in repository
 
@@ -175,14 +173,14 @@ def test_verified_history_does_not_promote_unproven_model_scope_or_retrieval_met
 def test_history_import_blocks_disabled_or_conflicting_same_scope_but_allows_disjoint_products():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     add = repository[
-        repository.index("internal static bool TryAddHistoryImportRecord"):
+        repository.index("internal static int TryAddHistoryImportRecords"):
         repository.index("// A knowledge editor")
     ]
     assert "BlocksVerifiedAutoAddRecreation(existing)" in add
     assert "HasOverlappingKnowledgeScope(existing, record)" in add
     assert "ProductScopesOverlap(left, right)" in repository
     assert "AreConditionScopesProvablyDisjoint(left, right)" in repository
-    assert "if (sameQuestion && BlocksVerifiedAutoAddRecreation(existing)" in add
+    assert "related.Values.Any(existing => BlocksVerifiedAutoAddRecreation(existing)" in add
 
 
 def test_manual_disable_is_a_durable_no_resurrection_decision_for_auto_import():
