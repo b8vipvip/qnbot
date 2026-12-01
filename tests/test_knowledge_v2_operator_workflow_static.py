@@ -21,6 +21,7 @@ def test_manual_new_knowledge_is_one_sentence_ai_generated():
     assert "此前已被人工删除" in ui
 
 
+
 def test_history_chat_organizer_is_native_v2_and_uses_evidence_gated_promotion():
     shell = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     operator = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
@@ -36,8 +37,10 @@ def test_history_chat_organizer_is_native_v2_and_uses_evidence_gated_promotion()
     assert "ai_auto_learned_human_evidence" in importer
     assert "chat_history_unverified_candidate" in importer
     assert "SourceEvidenceByToken" in importer or "SourceEvidenceByToken" in read("src/Bot/Knowledge/KnowledgeAiService.cs")
-    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(" in importer
     assert "pendingRecords.Add(record)" in importer
+    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(" in importer
+    assert "KnowledgeEngineV2Repository.LoadAll(seller)" not in importer
+    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" not in importer
     assert "using (ShopSettingsScope.Enter(shop))" in importer
     assert "BotFeatureStore.SaveKnowledgeBase" not in importer
     assert "KnowledgeV2LegacyDeltaImportService" not in shell
@@ -49,24 +52,28 @@ def test_operator_bridge_is_bootstrapped():
 
 
 
+
 def test_ai_one_sentence_add_uses_add_only_repository_and_respects_deletion_ledger():
     ui = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
     write = ui[ui.index("KnowledgeV2 AI一句话新增生成成功，准备写库"):
                ui.index("KnowledgeV2 AI一句话新增写库成功")]
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
-    add = repository[
+    wrapper = repository[
+        repository.index("internal static bool TryAddHistoryImportRecord"):
+        repository.index("internal static int TryAddHistoryImportRecords")
+    ]
+    batch = repository[
         repository.index("internal static int TryAddHistoryImportRecords"):
-        repository.index("// A knowledge editor")
+        repository.index("internal static bool TrySaveEditorRecord")
     ]
     assert "TryAddHistoryImportRecord(seller, record)" in write
     assert "KnowledgeEngineV2Repository.Save(seller, record)" not in write
-    assert "LoadSuppressedKnowledgeRecords(state)" in add
-    assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in add
-    assert "existingHashes.Contains(hash)" in add
-    assert "BlocksVerifiedAutoAddRecreation(existing)" in add
-    assert "HasOverlappingKnowledgeScope(existing, record)" in add
-
-
+    assert "TryAddHistoryImportRecords(seller" in wrapper
+    assert "LoadSuppressedKnowledgeRecords(state)" in batch
+    assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in batch
+    assert "existingHashes.Contains(hash)" in batch
+    assert "BlocksVerifiedAutoAddRecreation(existing)" in batch
+    assert "HasOverlappingKnowledgeScope(existing, record)" in batch
 
 def test_ai_one_sentence_draft_has_no_fabricated_confidence_or_verification():
     service = read("src/Bot/Knowledge/KnowledgeV2NaturalLanguageService.cs")
