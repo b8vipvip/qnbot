@@ -28,6 +28,7 @@ namespace Bot.ChromeNs
         public string SubmissionEvidence { get; set; }
         public int SupersededByManual { get; set; }
         public int Terminal { get; set; }
+        public int Delivered { get; set; }
         public long UpdatedAtTicks { get; set; }
     }
 
@@ -70,7 +71,16 @@ namespace Bot.ChromeNs
             lock (StoreSync)
             {
                 if (_storeReady != 0) return;
-                DbHelper.Db.Execute("create table if not exists SendDeliveryWatchdogPendingRow (Id text primary key not null,ShopKey text,Seller text,Buyer text,Question text,Answer text,Source text,DetectedAtTicks integer not null default 0,AnswerReadyAtTicks integer not null default 0,WatchStartedAtTicks integer not null default 0,Started integer not null default 0,SubmissionAcceptedTicks integer not null default 0,SubmissionEvidence text,SupersededByManual integer not null default 0,Terminal integer not null default 0,UpdatedAtTicks integer not null default 0)");
+                DbHelper.Db.Execute("create table if not exists SendDeliveryWatchdogPendingRow (Id text primary key not null,ShopKey text,Seller text,Buyer text,Question text,Answer text,Source text,DetectedAtTicks integer not null default 0,AnswerReadyAtTicks integer not null default 0,WatchStartedAtTicks integer not null default 0,Started integer not null default 0,SubmissionAcceptedTicks integer not null default 0,SubmissionEvidence text,SupersededByManual integer not null default 0,Terminal integer not null default 0,Delivered integer not null default 0,UpdatedAtTicks integer not null default 0)");
+                try
+                {
+                    DbHelper.Db.Execute("alter table SendDeliveryWatchdogPendingRow add column Delivered integer not null default 0");
+                }
+                catch (Exception ex)
+                {
+                    if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                        throw;
+                }
                 DbHelper.Db.Execute("create index if not exists IX_SendDeliveryWatchdogPending_ShopBuyer on SendDeliveryWatchdogPendingRow(ShopKey,Seller,Buyer,Terminal,UpdatedAtTicks)");
                 DbHelper.Db.Execute("delete from SendDeliveryWatchdogPendingRow where Terminal<>0 and UpdatedAtTicks<?",
                     DateTime.Now.AddDays(-30).Ticks);
@@ -118,20 +128,28 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static void PersistTerminal(PendingDelivery pending)
+        private static void PersistTerminal(PendingDelivery pending, bool delivered = false)
         {
             if (pending == null || string.IsNullOrWhiteSpace(pending.Id)) return;
             try
             {
                 EnsureStoreInitialized();
                 lock (StoreSync)
-                    DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set Terminal=1,UpdatedAtTicks=? where Id=?",
-                        DateTime.Now.Ticks, pending.Id);
+                    DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set Terminal=1,Delivered=?,UpdatedAtTicks=? where Id=?",
+                        delivered ? 1 : 0, DateTime.Now.Ticks, pending.Id);
             }
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("持久化发送回显监控终态失败：" + ex.GetType().Name, 10);
             }
+        }
+
+        private static void RememberKnownBotAnswer(PendingDelivery pending)
+        {
+            if (pending == null || string.IsNullOrWhiteSpace(pending.ShopKey)) return;
+            KnownBotAnswers[AnswerKey(pending.Seller, pending.Buyer, pending.Answer, pending.ShopKey)] =
+                DateTime.Now.AddMinutes(2);
+            CleanupKnownAnswers();
         }
 
         // The watchdog never replays a send. After restart it only resumes the
@@ -145,6 +163,23 @@ namespace Bot.ChromeNs
                 lock (StoreSync)
                 {
                     if (_recoveryLoaded != 0) return;
+                    var now = DateTime.Now;
+                    var recentDelivered = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
+                        "where Terminal<>0 and Delivered<>0 and UpdatedAtTicks>=?",
+                        now.AddMinutes(-2).Ticks) ?? new List<object>())
+                        .OfType<SendDeliveryWatchdogPendingRow>().ToList();
+                    foreach (var delivered in recentDelivered)
+                    {
+                        if (delivered == null || string.IsNullOrWhiteSpace(delivered.ShopKey)
+                            || string.IsNullOrWhiteSpace(delivered.Answer)) continue;
+                        var terminalAt = SafeTicks(delivered.UpdatedAtTicks);
+                        if (terminalAt == DateTime.MinValue) continue;
+                        var expiresAt = terminalAt.AddMinutes(2);
+                        if (expiresAt < now) continue;
+                        KnownBotAnswers[AnswerKey(delivered.Seller, delivered.Buyer,
+                            delivered.Answer, delivered.ShopKey)] = expiresAt;
+                    }
+                    CleanupKnownAnswers();
                     var rows = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
                         "where Terminal=0 order by UpdatedAtTicks desc") ?? new List<object>())
                         .OfType<SendDeliveryWatchdogPendingRow>().ToList();
@@ -570,13 +605,14 @@ namespace Bot.ChromeNs
                             || !Pending.TryGetValue(pending.Id, out currentPending)
                             || !ReferenceEquals(currentPending, pending)) return;
                         if (!Pending.TryRemove(pending.Id, out removed) || !ReferenceEquals(removed, pending)) return;
-                        pending.Terminal = 1;
-                        PersistTerminal(pending);
                         submissionTicks = Interlocked.Read(ref pending.SubmissionAcceptedTicks);
                         supersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0) != 0;
+                        pending.Terminal = 1;
+                        PersistTerminal(pending, delivered || submissionTicks > 0);
                     }
                     if (!delivered && submissionTicks > 0)
                     {
+                        RememberKnownBotAnswer(pending);
                         ReplyQualityMetricsService.RecordSendResult(
                             true,
                             Math.Max(0, (long)(DateTime.Now - pending.DetectedAt).TotalMilliseconds));
@@ -628,6 +664,7 @@ namespace Bot.ChromeNs
                         return;
                     }
 
+                    RememberKnownBotAnswer(pending);
                     ReplyQualityMetricsService.RecordSendResult(
                         true,
                         Math.Max(0, (long)(DateTime.Now - pending.DetectedAt).TotalMilliseconds));
@@ -672,7 +709,7 @@ namespace Bot.ChromeNs
                         || !ReferenceEquals(current, pending)) continue;
                     if (!Pending.TryRemove(pair.Key, out removed) || !ReferenceEquals(removed, pending)) continue;
                     pending.Terminal = 1;
-                    PersistTerminal(pending);
+                    PersistTerminal(pending, true);
                 }
                 confirmed = true;
                 confirmedCount++;
