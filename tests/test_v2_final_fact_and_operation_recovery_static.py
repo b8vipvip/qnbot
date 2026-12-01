@@ -727,3 +727,17 @@ def test_snapshot_replacement_never_creates_orphan_atoms_or_resurrects_latest_to
     assert "HasOverlappingKnowledgeScope(suppressed, candidate)" in suppressed
     assert "candidate-promotion:%" in suppressed
     assert "CreatedAtTicks desc, Id desc" in suppressed
+
+
+
+def test_snapshot_cache_estimator_counts_verified_image_and_order_provenance():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    estimate = index[
+        index.index("private static long EstimateRecordCacheBytes"):
+        index.index("private static Snapshot TouchSnapshot")
+    ]
+    assert "row.EvidenceImageKnowledgeIds" in estimate
+    assert "row.EvidenceImageMessageRefs" in estimate
+    assert "row.EvidenceOrderRefs" in estimate
+    assert "var characters = strings.Sum" in estimate
+    assert "var entries = lists.Where" in estimate
