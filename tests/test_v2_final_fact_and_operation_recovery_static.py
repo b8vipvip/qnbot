@@ -758,3 +758,14 @@ def test_image_and_order_provenance_ids_use_case_sensitive_normalization():
     assert "record.EvidenceImageKnowledgeIds = NormalizeExactList" in normalize
     assert "record.EvidenceImageMessageRefs = NormalizeExactList" in normalize
     assert "record.EvidenceOrderRefs = NormalizeExactList" in normalize
+
+def test_historical_atomic_restore_and_three_way_merge_require_exact_evidence_scope():
+    repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    start = repo.index("internal static string AtomicApplicabilitySignature")
+    end = repo.index("internal static bool TryBuildHistoricalAtomRestore", start)
+    scope = repo[start:end]
+    for field in ("EvidenceImageKnowledgeIds", "EvidenceImageMessageRefs", "EvidenceOrderRefs", "SourceType"):
+        assert f"record.{field}" in scope
+
+    cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    assert "AtomicApplicabilitySignature(baseline)" in cloud

@@ -498,8 +498,9 @@ namespace Bot.Knowledge
             {
                 record.Id, record.Title, record.Type, record.Subject, record.Intent, record.Predicate,
                 record.Entities, record.Aliases, record.Conditions, record.RequiredContext, record.Exclusions,
-                record.ProductIds, record.EvidenceImageKnowledgeIds,
-                record.RiskLevel, record.SourceId, record.Authority, record.Confidence,
+                record.ProductIds, record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs,
+                record.EvidenceOrderRefs, record.RiskLevel, record.SourceId, record.SourceType,
+                record.Authority, record.Confidence,
                 record.Enabled, record.Status
             }, Formatting.None));
         }

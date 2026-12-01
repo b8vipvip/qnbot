@@ -1763,6 +1763,15 @@ Assert-Equal $restoreCorrectionArgs[3] '价格20元，有效期30天' 'historica
 $priorAtomRecord.Conditions = [System.Collections.Generic.List[string]]@('会员')
 Assert-Equal ($restoreHistory.Invoke($null,$historyArgs)) $false 'historical scope changes forbid isolated restoration'
 $priorAtomRecord.Conditions.Clear()
+$priorAtomRecord.EvidenceImageMessageRefs = [System.Collections.Generic.List[string]]@('image-message:historical')
+Assert-Equal ($restoreHistory.Invoke($null,$historyArgs)) $false 'historical image message evidence changes forbid isolated restoration'
+$priorAtomRecord.EvidenceImageMessageRefs.Clear()
+$priorAtomRecord.EvidenceOrderRefs = [System.Collections.Generic.List[string]]@('order-ref:historical')
+Assert-Equal ($restoreHistory.Invoke($null,$historyArgs)) $false 'historical order evidence changes forbid isolated restoration'
+$priorAtomRecord.EvidenceOrderRefs.Clear()
+$priorAtomRecord.SourceType = 'ai_auto_learned_human_evidence'
+Assert-Equal ($restoreHistory.Invoke($null,$historyArgs)) $false 'historical source type changes forbid isolated restoration'
+$priorAtomRecord.SourceType = $atomRecord.SourceType
 $priorAtomRecord.Answer = $priorAtomRecord.ShortAnswer = '价格20元，有效期15天'
 $baseAtoms = $buildAtomRows.Invoke($null,@($priorAtomRecord,'base-revision',''))
 $basePrice = @($baseAtoms | Where-Object { $_.EvidenceClause -eq '价格20元' })[0]
