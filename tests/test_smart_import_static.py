@@ -92,5 +92,6 @@ def test_smart_import_rechecks_cancellation_and_dedup_at_commit_boundary():
     assert "record.SourceId = importId + \":\" + importIdentity" in write
     assert "KnowledgeEngineV2Repository.Save(seller, record)" not in write
     method = repository.split("internal static bool TryAddHistoryImportRecord", 1)[1].split("internal static bool TrySaveEditorRecord", 1)[0]
-    assert method.index("lock (state.Sync)") < method.index("HasExplicitlyRemovedKnowledge") < method.index("state.Db.SaveOneRecord")
+    assert method.index("lock (state.Sync)") < method.index("HasExplicitlyRemovedKnowledge") < method.index("state.Db.SaveRecordsInTransaction")
     assert "HistoryImportIdentityHash(existing), hash, StringComparison.Ordinal" in method
+    assert "AppendAtomicProjectionWrites(writes, record, revision)" in method
