@@ -128,6 +128,16 @@ namespace Bot.ChromeNs
                 var scopeToken = report.CommercePolicyScopeToken ?? string.Empty;
                 if (string.IsNullOrWhiteSpace(scopeToken)
                     || !KnowledgeEngineV2Semantics.IsCommerceScope(scopeToken)) return true;
+                JObject evidenceSnapshot;
+                try { evidenceSnapshot = JObject.Parse(report.CommercePolicyEvidenceJson ?? string.Empty); }
+                catch { return true; }
+                var orderRef = Clean(Convert.ToString(evidenceSnapshot["order_ref"]), 100);
+                var capturedScope = Clean(Convert.ToString(evidenceSnapshot["scope_token"]), 500);
+                if (!string.Equals(capturedScope, scopeToken, StringComparison.Ordinal)
+                    || !orderRef.StartsWith("order-ref:", StringComparison.Ordinal)
+                    || orderRef.Length != 74
+                    || orderRef.Substring("order-ref:".Length).Any(c => !Uri.IsHexDigit(c)))
+                    return true;
 
                 JArray suggestions;
                 try { suggestions = JArray.Parse(report.SuggestionsJson); }
