@@ -112,7 +112,7 @@ def test_newer_unmatched_or_withdrawn_image_supersedes_an_older_match():
     recent = read("src/Bot/ChromeNs/RecentVisualContextService.cs")
     method = recent[
         recent.index("internal static VisualKnowledgeObservationEntity GetLatestImageObservation"):
-        recent.index("public static bool TryGetRecentAccountEvidence")
+        recent.index("internal static VisualKnowledgeObservationEntity GetMatchedImageObservationForMessageKeys")
     ]
     assert "LoadRecent(" in method
     assert "MessageKey" in method
