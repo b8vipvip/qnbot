@@ -28,7 +28,9 @@ def test_server_exposes_client_isolated_v2_bridge():
     assert '@router.post("/api/runtime/v1/bot-web/knowledge-v2-sync")' in s
     assert "Depends(bot_web_console._web_client)" in s
     assert "bot_web_console._runtime_client(request)" in s
-    assert "_MAX_RECORDS = 10000" in s and "16 * 1024 * 1024" in s
+    assert "_MAX_RECORDS = 100000" in s and "64 * 1024 * 1024" in s
+    assert "_WEB_PAGE_RECORDS = 500" in s
+    assert '@router.get("/api/bot-web/knowledge-v2/page")' in s
     assert "seen_ids=set()" in s
     assert "记录 ID 不允许重复" in s
     assert "math.isfinite(number)" in s
@@ -901,6 +903,15 @@ def test_paged_v2_upload_atomic_cas_tombstones_over_50000_and_survives_restart(t
         send("append",**base,batch_index=i,records=page)
     result=send("commit",**base)
     assert result["committed"] and result["revision"]==1 and result["record_count"]==50001
+    # The Web management reader must page the same 50k+ snapshot without
+    # materializing the entire JSON array and must pin all pages to one revision.
+    web_first=module.web_get_page(offset=0,limit=500,expected_revision=result["revision"],client={"id":1})
+    assert web_first["total_count"]==50001 and len(web_first["records"])<=500
+    assert web_first["next_offset"]>0 and web_first["has_more"]
+    web_last=module.web_get_page(offset=50000,limit=500,expected_revision=result["revision"],client={"id":1})
+    assert len(web_last["records"])==1 and not web_last["has_more"]
+    with pytest.raises(HTTPException):
+        module.web_get_page(offset=0,limit=500,expected_revision=0,client={"id":1})
     actual=[]
     offset=0
     while offset<result["record_count"]:
