@@ -824,6 +824,19 @@ def web_v2_restore(backup_id:int,payload:KnowledgeV2RestoreInput,client=Depends(
     result=_save(client_id,merged,"web",expected_revision=payload.expected_revision,raise_on_conflict=True)
     return dict(result,restored_from_revision=row["revision"])
 
+def _store_paged_delta_rows(conn,client_id,base_revision,base_digest,changes,target_digest):
+    # The paged commit already owns the authoritative ID map. Persist only the
+    # bounded changed-row list; do not clone a second 50k-100k key dictionary.
+    conn.execute("DELETE FROM bot_knowledge_v2_delta WHERE client_id=?",(client_id,))
+    if changes is None or len(changes)>4096:
+        return
+    encoded=json.dumps(changes,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+    if len(encoded.encode("utf-8"))>4*1024*1024:
+        return
+    conn.execute("INSERT INTO bot_knowledge_v2_delta VALUES(?,?,?,?,?,?)",
+                 (client_id,base_revision,base_digest,base_revision+1,target_digest,encoded))
+
+
 def _store_paged_delta(conn,client_id,base_revision,base_digest,before,after,target_digest):
     # Only the immediately preceding revision is retained. Never expose a
     # partial or ambiguous delta; older clients fetch pinned snapshot pages.
@@ -1143,9 +1156,11 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
         if page_count!=stage["batch_count"]:
             raise HTTPException(status_code=409,detail="分批上传尚未完整")
         current=_paged_state_all(conn,client_id,record_count)
-        # Copy only the ID map; the existing record objects are immutable
-        # request snapshots and can be safely shared until an uploaded ID replaces one.
-        merged=dict(current)
+        # Reuse the authoritative ID map in place. Keep only the bounded delta
+        # candidates needed for the previous-revision download endpoint.
+        merged=current
+        changed_rows=[]
+        delta_overflow=False
         seen=set()
         pages=conn.execute("""SELECT batch_index,records_json FROM bot_knowledge_v2_upload_page
             WHERE client_id=? AND shop_key=? AND upload_id=? ORDER BY batch_index""",key)
@@ -1164,6 +1179,13 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
                     conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key)
                     return dict(manifest,committed=False,upload_id=payload.upload_id,
                                 sync_warning={"code":"cloud_delete_wins","conflict_count":1})
+                prior=merged.get(rid)
+                if prior is None or prior!=row:
+                    if not delta_overflow:
+                        changed_rows.append(row)
+                        if len(changed_rows)>4096:
+                            changed_rows=[]
+                            delta_overflow=True
                 merged[rid]=row
         if expected_batch!=stage["batch_count"]:
             raise HTTPException(status_code=409,detail="分批上传尚未完整")
@@ -1193,7 +1215,7 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
         target_digest=hasher.hexdigest()
         encoded=stream.getvalue()
         stream.close()
-        _store_paged_delta(conn,client_id,revision,digest,current,merged,target_digest)
+        _store_paged_delta_rows(conn,client_id,revision,digest,changed_rows if not delta_overflow else None,target_digest)
         revision+=1
         conn.execute("""INSERT INTO bot_knowledge_v2_state(client_id,revision,records_json,updated_at,updated_by,digest)
             VALUES(?,?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET revision=excluded.revision,
