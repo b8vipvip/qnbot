@@ -2821,27 +2821,35 @@ namespace Bot.Knowledge
                     JsonConvert.SerializeObject(before));
                 if (normalizedCommerceItemId.Length > 0 && beforeProductIds.Count == 0)
                     corrected.ProductIds = new List<string> { normalizedCommerceItemId };
+                if (normalizedCommerceItemId.Length > 0
+                    && (before.Exclusions ?? new List<string>()).Any(x =>
+                        string.Equals((x ?? string.Empty).Trim(), "product:" + normalizedCommerceItemId,
+                            StringComparison.OrdinalIgnoreCase)))
+                {
+                    result = "当前知识已明确排除该商品，真人纠正不能自动覆盖人工排除范围。";
+                    return false;
+                }
+                if (scopeChanges)
+                {
+                    preserved = JsonConvert.DeserializeObject<KnowledgeV2Record>(
+                        JsonConvert.SerializeObject(before));
+                    preserved.Id = Guid.NewGuid().ToString("N");
+                    preserved.SourceType = "commerce_scenario_preserved";
+                    preserved.SourceId = "commerce-preserved:" + AtomicHash(string.Join(",", evidenceIds) + "|" + preservationScope);
+                    preserved.Exclusions = NormalizeList(
+                        (preserved.Exclusions ?? new List<string>()).Concat(new[] { preservationScope }), 40);
+                    preserved.CreatedAt = DateTime.Now;
+                    preserved.UpdatedAt = DateTime.Now;
+                    preserved.LastVerifiedAt = DateTime.Now;
+                    preserved.UseCount = 0;
+                    preserved.AcceptedCount = 0;
+                    preserved.CorrectionCount = 0;
+                    preserved.WithdrawCount = 0;
+                    preserved.Authority = Math.Min(0.86, Math.Max(0.70, before.Authority));
+                    preserved.Confidence = Math.Min(0.86, Math.Max(0.70, before.Confidence));
+                }
                 if (normalizedCommerceScope.Length > 0)
                 {
-                    if (scopeChanges)
-                    {
-                        preserved = JsonConvert.DeserializeObject<KnowledgeV2Record>(
-                            JsonConvert.SerializeObject(before));
-                        preserved.Id = Guid.NewGuid().ToString("N");
-                        preserved.SourceType = "commerce_scenario_preserved";
-                        preserved.SourceId = "commerce-preserved:" + AtomicHash(string.Join(",", evidenceIds) + "|" + preservationScope);
-                        preserved.Exclusions = NormalizeList(
-                            (preserved.Exclusions ?? new List<string>()).Concat(new[] { preservationScope }), 40);
-                        preserved.CreatedAt = DateTime.Now;
-                        preserved.UpdatedAt = DateTime.Now;
-                        preserved.LastVerifiedAt = DateTime.Now;
-                        preserved.UseCount = 0;
-                        preserved.AcceptedCount = 0;
-                        preserved.CorrectionCount = 0;
-                        preserved.WithdrawCount = 0;
-                        preserved.Authority = Math.Min(0.86, Math.Max(0.70, before.Authority));
-                        preserved.Confidence = Math.Min(0.86, Math.Max(0.70, before.Confidence));
-                    }
                     corrected.Conditions = NormalizeList(
                         new[] { normalizedCommerceScope }.Concat((corrected.Conditions ?? new List<string>())
                             .Where(x => !KnowledgeEngineV2Semantics.IsCommerceScope(x))), 40);
