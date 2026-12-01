@@ -548,7 +548,14 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
             "SELECT revision FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
             (client_id, data.shop_key, canonical, image_id),
         ).fetchone()
-        current_revision = int(current["revision"] or 0) if current else 0
+        tombstone = conn.execute(
+            "SELECT revision FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
+            (client_id, data.shop_key, image_id),
+        ).fetchone()
+        current_revision = max(
+            int(current["revision"] or 0) if current else 0,
+            int(tombstone["revision"] or 0) if tombstone else 0,
+        )
         if current_revision != data.base_revision:
             raise HTTPException(status_code=409, detail={"code":"image_knowledge_revision_conflict","message":"图片知识已在另一端更新，请刷新后重新编辑","current_revision":current_revision})
         duplicate = conn.execute(
