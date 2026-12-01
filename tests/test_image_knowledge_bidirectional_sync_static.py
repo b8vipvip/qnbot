@@ -391,7 +391,7 @@ def test_invalid_old_image_tombstone_cannot_starve_later_valid_deletes():
 def test_image_sync_rejects_invalid_revision_timestamp_and_enabled_metadata():
     api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
     revision = api.split("def _sync_revision", 1)[1].split("def _sync_timestamp", 1)[0]
-    timestamp = api.split("def _sync_timestamp", 1)[1].split("def _normalize_item", 1)[0]
+    timestamp = api.split("def _sync_timestamp", 1)[1].split("class ImageKnowledgeSaveInput", 1)[0]
     sync = api.split("def runtime_image_knowledge_sync", 1)[1].split(
         "def web_image_knowledge_list", 1
     )[0]
