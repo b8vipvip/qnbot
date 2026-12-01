@@ -978,8 +978,10 @@ namespace Bot.Knowledge
                     }
 
                     var now = DateTime.Now;
+                    var currentPreviousJson = JsonConvert.SerializeObject(current);
                     var currentUpdated = CloneAndNormalize(current);
                     var rowsToSave = new List<object>();
+                    var preservedPreviousJson = string.Empty;
                     var oldAnswerKey = KnowledgeEngineV2Semantics.Compact(oldAnswer);
                     var currentAnswerKey = KnowledgeEngineV2Semantics.Compact(answer);
                     if (oldAnswerKey.Length > 0 && oldAnswerKey != currentAnswerKey)
@@ -1007,13 +1009,29 @@ namespace Bot.Knowledge
                             preserved.Confidence = Math.Min(0.86, Math.Max(0.70, current.Confidence));
                             preservedCreated = true;
                         }
-                        else preserved = CloneAndNormalize(preserved);
+                        else
+                        {
+                            preserved = CloneAndNormalize(preserved);
+                            preservedPreviousJson = JsonConvert.SerializeObject(preserved);
+                        }
 
                         preserved.Exclusions = NormalizeList(
                             (preserved.Exclusions ?? new List<string>()).Concat(new[] { scopeToken }), 40);
                         preserved.UpdatedAt = now;
                         NormalizeForSave(preserved);
+                        var preservedRevision = new KnowledgeV2ManualEditRevisionRow
+                        {
+                            Id = Guid.NewGuid().ToString("N"),
+                            KnowledgeId = preserved.Id,
+                            MessageRecordId = "commerce-scenario-preserve:" + (sourceId ?? string.Empty),
+                            Action = "apply",
+                            PreviousJson = preservedPreviousJson,
+                            CurrentJson = JsonConvert.SerializeObject(preserved),
+                            CreatedAtTicks = now.Ticks
+                        };
                         rowsToSave.Add(ToRow(preserved));
+                        rowsToSave.Add(preservedRevision);
+                        AppendAtomicProjectionWrites(rowsToSave, preserved, preservedRevision);
                     }
 
                     // The corrected answer is verified for this scenario, not every
@@ -1033,9 +1051,22 @@ namespace Bot.Knowledge
                     currentUpdated.UpdatedAt = now;
                     currentUpdated.LastVerifiedAt = now;
                     NormalizeForSave(currentUpdated);
+                    var currentRevision = new KnowledgeV2ManualEditRevisionRow
+                    {
+                        Id = Guid.NewGuid().ToString("N"),
+                        KnowledgeId = currentUpdated.Id,
+                        MessageRecordId = "commerce-scenario-scope:" + (sourceId ?? string.Empty)
+                            + ";evidence:" + (evidenceType ?? string.Empty),
+                        Action = "apply",
+                        PreviousJson = currentPreviousJson,
+                        CurrentJson = JsonConvert.SerializeObject(currentUpdated),
+                        CreatedAtTicks = now.Ticks
+                    };
                     rowsToSave.Add(ToRow(currentUpdated));
+                    rowsToSave.Add(currentRevision);
+                    AppendAtomicProjectionWrites(rowsToSave, currentUpdated, currentRevision);
 
-                    MarkCorpusMutation(state);
+                    MarkCorpusMutation(state, currentUpdated.Id);
                     state.Db.SaveRecordsInTransaction(rowsToSave);
                     current = currentUpdated;
                 }
