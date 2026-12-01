@@ -25,8 +25,9 @@ def test_server_registers_conversation_and_knowledge_extension():
     assert "bot_web_conversation_knowledge.init_db()" in bootstrap
     assert "bot_web_conversation_knowledge.py" in dockerfile
     assert "CREATE TABLE IF NOT EXISTS bot_conversation_reads" in server
-    assert "CREATE TABLE IF NOT EXISTS bot_knowledge_state" in server
-    assert "CREATE TABLE IF NOT EXISTS bot_knowledge_backups" in server
+    assert "CREATE TABLE IF NOT EXISTS bot_web_image_knowledge" in server
+    assert "CREATE TABLE IF NOT EXISTS bot_knowledge_state" not in server
+    assert "CREATE TABLE IF NOT EXISTS bot_knowledge_backups" not in server
 
 
 def test_conversation_list_is_sorted_by_latest_message_and_supports_read_state():
@@ -39,21 +40,23 @@ def test_conversation_list_is_sorted_by_latest_message_and_supports_read_state()
     assert '@router.post("/api/bot-web/conversation/read")' in source
 
 
-def test_web_knowledge_crud_and_runtime_cloud_sync_are_client_isolated():
+def test_legacy_general_knowledge_routes_are_retired_and_v2_is_the_only_kb_api():
     source = read(SERVER)
-    assert '@router.get("/api/bot-web/knowledge")' in source
-    assert '@router.post("/api/bot-web/knowledge")' in source
-    assert '@router.put("/api/bot-web/knowledge/{knowledge_id}")' in source
-    assert '@router.delete("/api/bot-web/knowledge/{knowledge_id}")' in source
-    assert '@router.get("/api/bot-web/knowledge/export")' in source
-    assert '@router.get("/api/bot-web/knowledge/backups")' in source
-    assert '@router.post("/api/bot-web/knowledge/import")' in source
-    assert "replace_confirmed" in source
-    assert "web-import-replace" in source
-    assert '@router.post("/api/runtime/v1/bot-web/knowledge-sync")' in source
-    assert "client_id = int(client[\"id\"])" in source
-    assert "updated_by" in source
-    assert "content_hash" in source
+    v2 = read(ROOT / "services" / "api-control-plane" / "knowledge_v2_sync.py")
+    for route in (
+        '@router.get("/api/bot-web/knowledge")',
+        '@router.post("/api/bot-web/knowledge")',
+        '@router.put("/api/bot-web/knowledge/{knowledge_id}")',
+        '@router.delete("/api/bot-web/knowledge/{knowledge_id}")',
+        '@router.post("/api/runtime/v1/bot-web/knowledge-sync")',
+    ):
+        assert route not in source
+    assert "bot_knowledge_state" not in source
+    assert "bot_knowledge_backups" not in source
+    assert '@router.get("/api/bot-web/knowledge-v2")' in v2
+    assert '@router.get("/api/bot-web/knowledge-v2/page")' in v2
+    assert '@router.put("/api/bot-web/knowledge-v2")' in v2
+    assert '@router.post("/api/runtime/v1/bot-web/knowledge-v2-sync")' in v2
 
 
 def test_mobile_page_has_buyer_list_detail_long_press_and_knowledge_management():
@@ -76,7 +79,8 @@ def test_mobile_page_has_buyer_list_detail_long_press_and_knowledge_management()
     assert "saveKnowledgeAction" in js
     assert "inferKnowledgePair" in js
     assert "/api/bot-web/conversations" in js
-    assert "/api/bot-web/knowledge" in js
+    assert '\"/api/bot-web/knowledge-v2/page?offset=0&limit=' in js
+    assert '\"/api/bot-web/knowledge\"' not in js
     assert "/api/bot-web/knowledge-v2/export" in js
     assert "/api/bot-web/knowledge-v2/import" in js
     assert "replace_confirmed" in js
