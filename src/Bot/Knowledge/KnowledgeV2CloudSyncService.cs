@@ -1203,13 +1203,16 @@ namespace Bot.Knowledge
                         != KnowledgeEngineV2Repository.AtomicFactVersion(r[0].Before)) return null;
                 var merged = TryBuildAtomicChainMerge(l[0].Before, l, r);
                 if (merged == null) return null;
-                var sourceIds = l.Concat(r).SelectMany(x => x.SourceRevisionIds ?? new List<string> { x.RevisionId })
+                // An empty source list is not evidence: fall back to the persisted
+                // revision ID for that step, then compare the complete branch histories.
+                var leftBranchSources = l.SelectMany(x => x.SourceRevisionIds != null && x.SourceRevisionIds.Count > 0
+                    ? x.SourceRevisionIds : new List<string> { x.RevisionId }).ToList();
+                var rightBranchSources = r.SelectMany(x => x.SourceRevisionIds != null && x.SourceRevisionIds.Count > 0
+                    ? x.SourceRevisionIds : new List<string> { x.RevisionId }).ToList();
+                var sourceIds = leftBranchSources.Concat(rightBranchSources)
                     .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
                 if (sourceIds.Count < 2 || sourceIds.Count > 64) return null;
-                // Use every persisted leaf in each reconstructed branch. The
-                // last step may itself be a merge whose source set overlaps both sides.
-                var leftBranchSources = l.SelectMany(x => x.SourceRevisionIds ?? new List<string> { x.RevisionId });
-                var rightBranchSources = r.SelectMany(x => x.SourceRevisionIds ?? new List<string> { x.RevisionId });
+                // The last step may itself be a merge whose source set overlaps both sides.
                 var witnesses = ChooseDistinctMergeWitnesses(leftBranchSources, rightBranchSources);
                 if (witnesses == null) return null;
                 return new KnowledgeEngineV2Repository.AtomicMergeProof
