@@ -127,6 +127,8 @@ def test_history_import_atomic_insert_respects_existing_rows_and_deleted_knowled
     assert "!seenKnowledgeIds.Add(revision.KnowledgeId)" in helper
     assert '"governance-disable"' in helper
     assert '"knowledge-center-editor"' in helper
+    assert '"candidate-promotion:%"' in helper
+    assert "order by CreatedAtTicks desc, Id desc" in helper
     assert "var snapshotJson = isDelete ? revision.PreviousJson : revision.CurrentJson" in helper
     assert "state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow)" in helper
     assert "state.Db.ReadRecords<KnowledgeV2ManualEditRevisionRow>" not in helper
