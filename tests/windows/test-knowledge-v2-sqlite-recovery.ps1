@@ -20,6 +20,7 @@ $recordType = $bot.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
 $repo = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
 $service = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
 $cloudSyncType = $bot.GetType('Bot.Knowledge.KnowledgeV2CloudSyncService', $true)
+$imageServiceType = $bot.GetType('Bot.ChromeNs.VisualImageKnowledgeService', $true)
 $semantics = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Semantics', $true)
 $flags = [Reflection.BindingFlags]'Public,NonPublic,Static'
 $toRow = $repo.GetMethod('ToRow', $flags)
@@ -29,6 +30,16 @@ $receiptKey = 'a' * 64
 function Assert-True([bool]$value, [string]$message) {
     if (!$value) { throw $message }
 }
+$imageIdValidator = $imageServiceType.GetMethod('IsSafeEntityId',$flags)
+$imagePathValidator = $imageServiceType.GetMethod('IsManagedImagePath',$flags)
+Assert-True ($imageIdValidator.Invoke($null,@('image-abc_123'))) 'Safe image knowledge IDs are accepted'
+Assert-True (!$imageIdValidator.Invoke($null,@('../outside'))) 'Path traversal image knowledge IDs are rejected'
+Assert-True (!$imageIdValidator.Invoke($null,@('folder\\outside'))) 'Backslash image knowledge IDs are rejected'
+$imageRoot = Join-Path $env:TEMP ('qnbot-image-guard-' + [Guid]::NewGuid().ToString('N'))
+$imageInside = Join-Path $imageRoot 'image.png'
+$imageOutside = Join-Path $imageRoot '..\\outside.png'
+Assert-True ($imagePathValidator.Invoke($null,@($imageInside,$imageRoot))) 'Managed image paths inside the shop root are accepted'
+Assert-True (!$imagePathValidator.Invoke($null,@($imageOutside,$imageRoot))) 'Managed image paths outside the shop root are rejected'
 function Open-Db([string]$path) {
     $constructor = $helperType.GetConstructors() | Where-Object { $_.GetParameters().Count -eq 2 } | Select-Object -First 1
     if ($null -eq $constructor) { throw 'SQLiteHelper constructor not found' }
