@@ -1785,15 +1785,15 @@ Add-AtomicChainStep $divergeChain $mergeRight $divergingRight $rightPrice.Id
 $divergeArgs = [object[]]@($priorAtomRecord,$leftChain,$divergeChain)
 Assert-Equal ($chainMerge.Invoke($null,$divergeArgs)) $null 'different final values for shared atom still conflict'
 $chooseWitnesses = $cloudType.GetMethod('ChooseDistinctMergeWitnesses',$flags)
-$leftWitnessIds = [System.Collections.Generic.List[string]]@(('a' * 32))
-$rightWitnessIds = [System.Collections.Generic.List[string]]@(('a' * 32))
-$allWitnessIds = [System.Collections.Generic.List[string]]@(('a' * 32),('b' * 32))
-$witnessArgs = [object[]]@($leftWitnessIds,$rightWitnessIds,$allWitnessIds)
+$leftWitnessIds = [System.Collections.Generic.List[string]]@(('a' * 32),('b' * 32),('d' * 32))
+$rightWitnessIds = [System.Collections.Generic.List[string]]@(('a' * 32),('b' * 32),('c' * 32))
+$witnessArgs = [object[]]@($leftWitnessIds,$rightWitnessIds)
 $witnesses = $chooseWitnesses.Invoke($null,$witnessArgs)
-Assert-Equal $witnesses.Item1 ('a' * 32) 'shared last revision remains a valid left merge witness'
-Assert-Equal $witnesses.Item2 ('b' * 32) 'overlapping branch witnesses select a distinct verified source leaf'
-$witnessArgs[2] = [System.Collections.Generic.List[string]]@(('a' * 32))
-Assert-Equal ($chooseWitnesses.Invoke($null,$witnessArgs)) $null 'one shared source cannot prove a two-source merge'
+Assert-Equal $witnesses.Item1 ('d' * 32) 'left merge witness must be exclusive to the left branch'
+Assert-Equal $witnesses.Item2 ('c' * 32) 'right merge witness must be exclusive to the right branch'
+$witnessArgs[0] = [System.Collections.Generic.List[string]]@(('a' * 32),('b' * 32))
+$witnessArgs[1] = [System.Collections.Generic.List[string]]@(('a' * 32),('b' * 32))
+Assert-Equal ($chooseWitnesses.Invoke($null,$witnessArgs)) $null 'shared ancestors alone cannot prove independent branch edits'
 
 $chooseEquivalent = $cloudType.GetMethod('ChooseEquivalentAtomicStep',$flags)
 $duplicateSteps = [Activator]::CreateInstance($chainType)
