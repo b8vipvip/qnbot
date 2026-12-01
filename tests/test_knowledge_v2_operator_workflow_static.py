@@ -36,8 +36,8 @@ def test_history_chat_organizer_is_native_v2_and_uses_evidence_gated_promotion()
     assert "ai_auto_learned_human_evidence" in importer
     assert "chat_history_unverified_candidate" in importer
     assert "SourceEvidenceByToken" in importer or "SourceEvidenceByToken" in read("src/Bot/Knowledge/KnowledgeAiService.cs")
-    assert "KnowledgeEngineV2Repository.LoadAll" in importer
-    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord" in importer
+    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(" in importer
+    assert "pendingRecords.Add(record)" in importer
     assert "using (ShopSettingsScope.Enter(shop))" in importer
     assert "BotFeatureStore.SaveKnowledgeBase" not in importer
     assert "KnowledgeV2LegacyDeltaImportService" not in shell
@@ -55,13 +55,14 @@ def test_ai_one_sentence_add_uses_add_only_repository_and_respects_deletion_ledg
                ui.index("KnowledgeV2 AI一句话新增写库成功")]
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     add = repository[
-        repository.index("internal static bool TryAddHistoryImportRecord"):
+        repository.index("internal static int TryAddHistoryImportRecords"):
         repository.index("// A knowledge editor")
     ]
     assert "TryAddHistoryImportRecord(seller, record)" in write
     assert "KnowledgeEngineV2Repository.Save(seller, record)" not in write
-    assert "HasExplicitlyRemovedKnowledge(state, record)" in add
-    assert "HistoryImportIdentityHash(existing), hash" in add
+    assert "LoadSuppressedKnowledgeRecords(state)" in add
+    assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in add
+    assert "existingHashes.Contains(hash)" in add
     assert "BlocksVerifiedAutoAddRecreation(existing)" in add
     assert "HasOverlappingKnowledgeScope(existing, record)" in add
 
