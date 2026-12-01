@@ -62,7 +62,7 @@ namespace Bot.Knowledge
         private const string FingerprintKey = "KnowledgeV2CloudFingerprint";
         private const string BaselineKey = "KnowledgeV2CloudRecordBaseline";
 
-        private sealed class BaselineEntry
+        internal sealed class BaselineEntry
         {
             public string ContentHash = string.Empty;
             public string TransportHash = string.Empty;
