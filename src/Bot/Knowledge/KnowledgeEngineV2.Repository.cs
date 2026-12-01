@@ -601,8 +601,12 @@ namespace Bot.Knowledge
             var hash = HistoryImportIdentityHash(record);
             lock (state.Sync)
             {
-                if (HasExplicitlyRemovedKnowledge(state, record.SourceId, new[] { question }))
+                if (HasExplicitlyRemovedKnowledge(state, record))
                     return false;
+                var variants = new HashSet<string>(
+                    new[] { record.Title }.Concat(record.Aliases ?? new List<string>())
+                        .Select(KnowledgeEngineV2Semantics.Compact).Where(x => x.Length > 0),
+                    StringComparer.Ordinal);
                 foreach (var existing in state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow))
                 {
                     if (existing == null) continue;
@@ -611,9 +615,16 @@ namespace Bot.Knowledge
                             && string.Equals(existing.SourceId, record.SourceId, StringComparison.Ordinal))
                         || string.Equals(HistoryImportIdentityHash(existing), hash, StringComparison.Ordinal))
                         return false;
-                    if (string.Equals(existing.Status, "deleted", StringComparison.OrdinalIgnoreCase)
-                        && new[] { existing.Title }.Concat(existing.Aliases ?? new List<string>())
-                            .Select(KnowledgeEngineV2Semantics.Compact).Contains(question, StringComparer.Ordinal))
+                    var existingVariants = new[] { existing.Title }
+                        .Concat(existing.Aliases ?? new List<string>())
+                        .Select(KnowledgeEngineV2Semantics.Compact);
+                    var sameQuestion = existingVariants.Any(x => x.Length > 0 && variants.Contains(x));
+                    // An active, disabled or deleted production decision for the
+                    // same question/scope blocks a different-answer reimport too.
+                    // Distinct products or provably disjoint conditions remain
+                    // independently learnable instead of being globally suppressed.
+                    if (sameQuestion && BlocksVerifiedAutoAddRecreation(existing)
+                        && HasOverlappingKnowledgeScope(existing, record))
                         return false;
                 }
                 MarkCorpusMutation(state, record.Id);
@@ -1814,6 +1825,24 @@ namespace Bot.Knowledge
             string sourceId,
             IEnumerable<string> questionVariants)
         {
+            return HasExplicitlyRemovedKnowledgeCore(state, sourceId, questionVariants, null);
+        }
+
+        private static bool HasExplicitlyRemovedKnowledge(
+            RepositoryState state, KnowledgeV2Record candidate)
+        {
+            if (candidate == null) return false;
+            var variants = new[] { candidate.Title }
+                .Concat(candidate.Aliases ?? new List<string>())
+                .Select(KnowledgeEngineV2Semantics.Compact)
+                .Where(x => x.Length > 0);
+            return HasExplicitlyRemovedKnowledgeCore(state, candidate.SourceId, variants, candidate);
+        }
+
+        private static bool HasExplicitlyRemovedKnowledgeCore(
+            RepositoryState state, string sourceId, IEnumerable<string> questionVariants,
+            KnowledgeV2Record candidateScope)
+        {
             if (state == null) return false;
             var variants = new HashSet<string>(
                 (questionVariants ?? Enumerable.Empty<string>())
@@ -1846,9 +1875,17 @@ namespace Bot.Knowledge
                     .Concat(deleted.Aliases ?? new List<string>())
                     .Select(KnowledgeEngineV2Semantics.Compact)
                     .Where(x => x.Length > 0);
-                if (deletedVariants.Any(variants.Contains)) return true;
+                if (deletedVariants.Any(variants.Contains)
+                    && (candidateScope == null || HasOverlappingKnowledgeScope(deleted, candidateScope)))
+                    return true;
             }
             return false;
+        }
+
+        private static bool HasOverlappingKnowledgeScope(KnowledgeV2Record left, KnowledgeV2Record right)
+        {
+            return KnowledgeEngineV2Semantics.ProductScopesOverlap(left, right)
+                && !KnowledgeEngineV2Semantics.AreConditionScopesProvablyDisjoint(left, right);
         }
 
         internal static bool IsSafeHistoryImportForAutoPublish(string question, string answer)
