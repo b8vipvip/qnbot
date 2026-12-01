@@ -598,7 +598,7 @@ namespace Bot.Knowledge
                 foreach (var row in pendingRows)
                 {
                     long committedAt;
-                    if (!receipts.TryGetValue(row.Id + "\\n" + row.KnowledgeId, out committedAt)) continue;
+                    if (!receipts.TryGetValue(row.Id + "\n" + row.KnowledgeId, out committedAt)) continue;
                     row.Status = "applied";
                     row.ResolutionNote = "根据知识库同事务修订凭证恢复已应用状态，未重复写入知识。";
                     row.AppliedAtTicks = committedAt;
