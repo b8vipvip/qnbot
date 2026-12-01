@@ -143,7 +143,8 @@ namespace Bot.Knowledge
             if (row == null) return 64;
             var strings = new[] { row.Id,row.Title,row.Answer,row.ShortAnswer,row.Subject,row.Intent,row.Predicate,
                 row.Type,row.RiskLevel,row.SourceId,row.SourceType,row.Status };
-            var lists = new[] { row.Entities,row.Aliases,row.Conditions,row.Exclusions,row.RequiredContext,row.ProductIds };
+            var lists = new[] { row.Entities,row.Aliases,row.Conditions,row.Exclusions,row.RequiredContext,row.ProductIds,
+                row.EvidenceImageKnowledgeIds,row.EvidenceImageMessageRefs,row.EvidenceOrderRefs };
             var characters = strings.Sum(x => (long)(x ?? "").Length)
                 + lists.Where(x => x != null).SelectMany(x => x).Sum(x => (long)(x ?? "").Length);
             var entries = lists.Where(x => x != null).Sum(x => (long)x.Count);
