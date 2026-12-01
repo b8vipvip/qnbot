@@ -105,6 +105,19 @@ def test_original_buyer_images_are_captured_from_shop_cache_sent_and_rendered_in
     assert "new File([bytes]" in script
 
 
+
+def test_web_mirror_includes_empty_caption_images_and_replays_full_retained_history():
+    turns = read("src/Bot/ChromeNs/ConversationContextStore.cs")
+    sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    mirror = turns.split("public static List<ConversationMirrorSnapshot> GetMirrorConversationSnapshots", 1)[1]
+    assert "maxTurns <= 0 ? int.MaxValue" in mirror
+    assert "|| t.HasImage" in mirror
+    assert "LastFullConversationMirrorScanUtc" in sync
+    assert "fullMirrorScan ? 0 : 100" in sync
+    assert "TimeSpan.FromMinutes(1)" in sync
+    assert "if (fullMirrorScan)" in sync
+
+
 def test_message_attachment_storage_is_cleared_on_withdrawal_and_never_returned_inline():
     console = read("services/api-control-plane/bot_web_console.py")
     snapshot = console.split("def bot_web_snapshot", 1)[1].split("@router.get", 1)[0]
