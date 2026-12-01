@@ -1489,6 +1489,17 @@ namespace Bot.Knowledge
                 .Where(KnowledgeEngineV2Semantics.IsProductEntity)
                 .Select(x => x.Substring("product:".Length))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (!string.IsNullOrWhiteSpace(normalizedCommerceItemId))
+            {
+                if (factProductIds.Count > 1
+                    || (factProductIds.Count == 1
+                        && !string.Equals(factProductIds[0], normalizedCommerceItemId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    result = "买家问题商品与结构化订单商品不一致，拒绝跨商品自动学习。";
+                    return false;
+                }
+                if (factProductIds.Count == 0) factProductIds.Add(normalizedCommerceItemId);
+            }
             var questionObjectRefs = parsed.ObjectReferences ?? new List<string>();
             var factObjectRefs = questionObjectRefs
                 .Concat(KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(answer))
@@ -1511,6 +1522,9 @@ namespace Bot.Knowledge
             var conditional = KnowledgeEngineV2Semantics.TryCompileVerifiedConditionalReply(answer,
                 out automaticRequirement, out automaticConsequent);
             var learnedRequiredContext = conditional ? new List<string> { automaticRequirement } : new List<string>();
+            if (!string.IsNullOrWhiteSpace(normalizedCommerceScope))
+                learnedRequiredContext.Add(normalizedCommerceScope);
+            learnedRequiredContext = NormalizeList(learnedRequiredContext, 40);
 
             var shop = ResolveShopRequired(seller);
             if (!string.Equals(shop.ShopKey, expectedShopKey, StringComparison.Ordinal))
@@ -1535,13 +1549,18 @@ namespace Bot.Knowledge
                 Aliases = normalizedAliases,
                 Entities = (parsed.Entities ?? new List<string>()).Concat(factObjectRefs).ToList(),
                 ProductIds = factProductIds.ToList(),
+                Conditions = string.IsNullOrWhiteSpace(normalizedCommerceScope)
+                    ? new List<string>() : new List<string> { normalizedCommerceScope },
                 RequiredContext = learnedRequiredContext.ToList()
             };
             if (splitOutcomes != null)
                 return TryPublishVerifiedConditionalOutcomes(seller, state, sourceId, question, answer,
                     knowledgeType, parsed, factProductIds, factObjectRefs, normalizedAliases, normalizedKeywords,
                     questionMessageId, normalizedAnswerMessageIds, normalizedAliasEvidenceRefs,
-                    splitOutcomes, confidence, expectedCorpusFingerprint, out result, out savedKnowledgeId, out updatedCorpusFingerprint);
+                    splitOutcomes, confidence, expectedCorpusFingerprint,
+                    normalizedCommerceScope, normalizedCommerceOrderRef, normalizedCommerceItemId,
+                    normalizedImageKnowledgeId, normalizedImageMessageRef, normalizedImageSha,
+                    out result, out savedKnowledgeId, out updatedCorpusFingerprint);
             var now = DateTime.Now;
             KnowledgeV2Record record = null;
             var recoveredExisting = false;
@@ -1571,6 +1590,13 @@ namespace Bot.Knowledge
                         || !string.Equals(priorEvidence.Title, question, StringComparison.Ordinal)
                         || !string.Equals(priorEvidence.Answer, answer, StringComparison.Ordinal)
                         || !(priorEvidence.RequiredContext ?? new List<string>()).SequenceEqual(learnedRequiredContext, StringComparer.Ordinal)
+                        || !KnowledgeV2Semantics.ProductIdsEquivalent(priorEvidence.ProductIds, factProductIds)
+                        || !NormalizeList(priorEvidence.EvidenceImageKnowledgeIds, 32).SequenceEqual(
+                            normalizedImageKnowledgeId.Length == 0 ? new List<string>() : new List<string> { normalizedImageKnowledgeId }, StringComparer.Ordinal)
+                        || !NormalizeList(priorEvidence.EvidenceImageMessageRefs, 32).SequenceEqual(
+                            normalizedImageMessageRef.Length == 0 ? new List<string>() : new List<string> { normalizedImageMessageRef }, StringComparer.Ordinal)
+                        || !NormalizeList(priorEvidence.EvidenceOrderRefs, 32).SequenceEqual(
+                            normalizedCommerceOrderRef.Length == 0 ? new List<string>() : new List<string> { normalizedCommerceOrderRef }, StringComparer.Ordinal)
                         || !KnowledgeV2AuthorityPolicy.IsAutoPublishedHumanEvidenceSource(priorEvidence.SourceType))
                     {
                         result = "该证据此前已处理，但对应知识已被停用、回滚或内容发生变化；为尊重现有状态，自动发布不会重新启用或覆盖。";
@@ -1729,10 +1755,17 @@ namespace Bot.Knowledge
                         .Select(x => x.First()).Take(6).ToList(),
                     Answer = answer,
                     ShortAnswer = answer,
-                    Conditions = new List<string>(),
+                    Conditions = string.IsNullOrWhiteSpace(normalizedCommerceScope)
+                        ? new List<string>() : new List<string> { normalizedCommerceScope },
                     Exclusions = new List<string>(),
                     RequiredContext = learnedRequiredContext,
                     ProductIds = factProductIds,
+                    EvidenceImageKnowledgeIds = normalizedImageKnowledgeId.Length == 0
+                        ? new List<string>() : new List<string> { normalizedImageKnowledgeId },
+                    EvidenceImageMessageRefs = normalizedImageMessageRef.Length == 0
+                        ? new List<string>() : new List<string> { normalizedImageMessageRef },
+                    EvidenceOrderRefs = normalizedCommerceOrderRef.Length == 0
+                        ? new List<string>() : new List<string> { normalizedCommerceOrderRef },
                     RiskLevel = "normal",
                     SourceType = "ai_auto_learned_human_evidence",
                     SourceId = sourceId,
@@ -1782,7 +1815,9 @@ namespace Bot.Knowledge
                     MessageRecordId = "session-human-evidence:" + questionMessageId + ","
                         + string.Join(",", normalizedAnswerMessageIds)
                         + (normalizedAliasEvidenceRefs.Count == 0 ? string.Empty
-                            : ";alias-evidence:" + string.Join("|", normalizedAliasEvidenceRefs)),
+                            : ";alias-evidence:" + string.Join("|", normalizedAliasEvidenceRefs))
+                        + BuildVerifiedEvidenceProvenance(normalizedCommerceScope, normalizedCommerceOrderRef,
+                            normalizedCommerceItemId, normalizedImageKnowledgeId, normalizedImageMessageRef, normalizedImageSha),
                     Action = "apply",
                     PreviousJson = JsonConvert.SerializeObject(tombstone),
                     CurrentJson = JsonConvert.SerializeObject(record),
