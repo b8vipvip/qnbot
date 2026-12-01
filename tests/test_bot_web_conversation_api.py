@@ -337,6 +337,43 @@ def test_original_buyer_image_attachment_is_persisted_served_and_removed_on_with
 
 
 
+
+def test_runtime_web_sync_rejects_messages_for_a_different_shop_before_writing(tmp_path):
+    with loaded_modules() as (core, _):
+        cp = FakeControlPlane(tmp_path / "runtime-web-sync-binding.db")
+        core._cp = cp
+        with cp.db() as conn:
+            conn.execute(
+                "CREATE TABLE bot_client_shop_binding(client_id INTEGER PRIMARY KEY,shop_key TEXT)"
+            )
+            conn.execute("INSERT INTO bot_client_shop_binding(client_id,shop_key) VALUES(1,'shop-a')")
+
+        data = types.SimpleNamespace(
+            shop_key="shop-b",
+            status={},
+            current_settings={},
+            knowledge_device_id="",
+            messages=[{
+                "message_key": "cross-shop-image",
+                "seller": "seller-b",
+                "buyer": "buyer-b",
+                "role": "user",
+                "text": "image",
+            }],
+            command_results=[],
+        )
+        with pytest.raises(core.HTTPException) as rejected:
+            core.runtime_bot_web_sync(data, client={"id": 1})
+        assert rejected.value.status_code == 403
+        with cp.db() as conn:
+            assert conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_client_state'"
+            ).fetchone() is None
+            assert conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_messages'"
+            ).fetchone() is None
+
+
 def test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pages(tmp_path, monkeypatch):
     binding = types.ModuleType("bot_client_shop_binding")
     binding._seller_identity_matches = lambda left, right: left == right
