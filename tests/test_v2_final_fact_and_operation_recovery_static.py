@@ -712,6 +712,16 @@ def test_snapshot_replacement_never_creates_orphan_atoms_or_resurrects_latest_to
     assert "拒绝复活" in append
     assert "snapshot-import:" in append
     assert "pendingRevision" in append
+    assert "LoadSuppressedKnowledgeRecords(state)" in append
+    assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in append
     assert "BuildAtomicFactRows(record, revision.Id, revision.MessageRecordId)" in append
     assert "BuildAtomicFactRows(record, null, null)" not in append
     assert replace.index("foreach (var proof") < replace.index("AppendMissingAtomicProjections(state, normalized, replacementRows)")
+    suppressed = repository[
+        repository.index("private static List<KnowledgeV2Record> LoadSuppressedKnowledgeRecords"):
+        repository.index("private static bool HasOverlappingKnowledgeScope")
+    ]
+    assert "candidate.SourceId" in suppressed
+    assert "HasOverlappingKnowledgeScope(suppressed, candidate)" in suppressed
+    assert "candidate-promotion:%" in suppressed
+    assert "CreatedAtTicks desc, Id desc" in suppressed
