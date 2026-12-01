@@ -917,6 +917,11 @@ def test_paged_v2_upload_atomic_cas_tombstones_over_50000_and_survives_restart(t
         send("append",**base,batch_index=i,records=page)
     result=send("commit",**base)
     assert result["committed"] and result["revision"]==1 and result["record_count"]==50001
+    # A 50k+ change set is too large for the bounded delta cache; clients
+    # must fall back to the pinned snapshot rather than allocate an unbounded delta.
+    unavailable=send("delta_manifest",revision=result["revision"],digest=result["digest"],
+        base_revision=first["revision"],base_digest=first["digest"])
+    assert not unavailable["available"]
     # The Web management reader must page the same 50k+ snapshot without
     # materializing the entire JSON array and must pin all pages to one revision.
     web_first=module.web_get_page(offset=0,limit=500,expected_revision=result["revision"],client={"id":1})
@@ -944,6 +949,13 @@ def test_paged_v2_upload_atomic_cas_tombstones_over_50000_and_survives_restart(t
     send("append",**base2,batch_index=0,records=[deleted])
     second=send("commit",**base2)
     assert len(module._state(1)["records"])==50001
+    available=send("delta_manifest",revision=second["revision"],digest=second["digest"],
+        base_revision=result["revision"],base_digest=result["digest"])
+    assert available["available"] and available["delta_count"]==1
+    delta=send("delta_page",revision=second["revision"],digest=second["digest"],
+        base_revision=result["revision"],base_digest=result["digest"],offset=0)
+    assert len(delta["records"])==1
+    assert delta["records"][0]["Id"]=="r-0" and delta["records"][0]["Status"]=="deleted"
     with pytest.raises(HTTPException):
         send("page",revision=result["revision"],digest=result["digest"],offset=0)
     base3=dict(revision=second["revision"],digest=second["digest"],upload_id="c"*32)
