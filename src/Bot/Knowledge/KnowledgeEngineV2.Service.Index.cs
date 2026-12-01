@@ -253,11 +253,26 @@ namespace Bot.Knowledge
                     // Working memory is shop-scoped conversational state. Once
                     // its idle index is evicted, discard it too so dormant shops
                     // cannot retain unbounded buyer histories.
-                    KnowledgeV2WorkingMemory ignoredMemory;
-                    Working.TryRemove(pair.Key, out ignoredMemory);
+                    RemoveWorkingMemoryForShop(pair.Key);
                     RuntimeSettings ignoredSettings;
                     SettingsCache.TryRemove(pair.Key, out ignoredSettings);
                 }
+            }
+        }
+
+        // Working is keyed by a length-prefixed shop/seller/buyer tuple, not by ShopKey.
+        // Remove every exact-shop buyer entry when its idle snapshot is evicted.
+        private static void RemoveWorkingMemoryForShop(string shopKey)
+        {
+            var shop = (shopKey ?? string.Empty).Trim();
+            if (shop.Length == 0) return;
+            var prefix = shop.Length + ":" + shop;
+            foreach (var pair in Working.ToArray())
+            {
+                if (!pair.Key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                // Conditional key/value removal cannot delete a newer entry that
+                // was recreated for the same buyer while this eviction was running.
+                ((ICollection<KeyValuePair<string,KnowledgeV2WorkingMemory>>)Working).Remove(pair);
             }
         }
 

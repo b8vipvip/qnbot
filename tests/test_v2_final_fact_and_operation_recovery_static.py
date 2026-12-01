@@ -769,3 +769,16 @@ def test_historical_atomic_restore_and_three_way_merge_require_exact_evidence_sc
 
     cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     assert "AtomicApplicabilitySignature(baseline)" in cloud
+
+def test_snapshot_eviction_releases_all_buyer_memory_for_exact_shop():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    trim = index[index.index("private static void TrimSnapshotCacheCore"):index.index("private static Snapshot BuildSnapshot")]
+    assert "RemoveWorkingMemoryForShop(pair.Key)" in trim
+    cleanup = index[index.index("private static void RemoveWorkingMemoryForShop"):index.index("private static Snapshot BuildSnapshot")]
+    assert "var prefix = shop.Length + \":\" + shop;" in cleanup
+    assert "StartsWith(prefix, StringComparison.Ordinal)" in cleanup
+    assert "ICollection<KeyValuePair<string,KnowledgeV2WorkingMemory>>" in cleanup
+
+    script = read("tests/windows/test-knowledge-v2-sqlite-recovery.ps1")
+    assert "idleWorkingKeyA" in script and "idleWorkingKeyB" in script
+    assert "otherWorkingKey" in script

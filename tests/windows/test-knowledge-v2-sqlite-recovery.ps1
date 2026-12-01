@@ -214,16 +214,25 @@ try {
     $trimCache = $service.GetMethod('TrimSnapshotCacheCore',$flags)
     $cache = $service.GetField('Snapshots',$flags).GetValue($null)
     $working = $service.GetField('Working',$flags).GetValue($null)
+    $cache.Clear()
+    $working.Clear()
+    $workingKeyMethod = $service.GetMethod('WorkingKey',$flags)
+    $memoryType = $working.GetType().GetGenericArguments()[1]
+    $idleWorkingKeyA = $workingKeyMethod.Invoke($null,@('idle-shop','idle-seller','buyer-a'))
+    $idleWorkingKeyB = $workingKeyMethod.Invoke($null,@('idle-shop','idle-seller','buyer-b'))
+    $otherWorkingKey = $workingKeyMethod.Invoke($null,@('other-shop','other-seller','buyer-a'))
     $idleSnapshot = [Activator]::CreateInstance($snapshotType)
     $snapshotType.GetField('ShopKey').SetValue($idleSnapshot,'idle-shop')
     $snapshotType.GetField('EstimatedCacheBytes').SetValue($idleSnapshot,[long]1)
     $snapshotType.GetField('LastAccessUtcTicks').SetValue($idleSnapshot,[DateTime]::UtcNow.AddHours(-2).Ticks)
     $cache.TryAdd('idle-shop',$idleSnapshot) | Out-Null
-    $memoryType = $working.GetType().GetGenericArguments()[1]
-    $working.TryAdd('idle-shop',[Activator]::CreateInstance($memoryType)) | Out-Null
+    $working.TryAdd($idleWorkingKeyA,[Activator]::CreateInstance($memoryType)) | Out-Null
+    $working.TryAdd($idleWorkingKeyB,[Activator]::CreateInstance($memoryType)) | Out-Null
+    $working.TryAdd($otherWorkingKey,[Activator]::CreateInstance($memoryType)) | Out-Null
     $trimCache.Invoke($null,[object[]]@($null,[DateTime]::UtcNow.Ticks,0L,1,[TimeSpan]::FromMinutes(30).Ticks))
     Assert-True (!$cache.ContainsKey('idle-shop')) 'Idle snapshot evicted'
-    Assert-True (!$working.ContainsKey('idle-shop')) 'Idle shop working memory released with index'
+    Assert-True (!$working.ContainsKey($idleWorkingKeyA) -and !$working.ContainsKey($idleWorkingKeyB)) 'All buyer working memory for the evicted shop is released'
+    Assert-True ($working.ContainsKey($otherWorkingKey)) 'Evicting one shop preserves another shop working memory'
 
     # Build real indexes for 25 shops from the same 5k-record corpus. This
     # exercises aggregate cache pressure and compares estimates with process
