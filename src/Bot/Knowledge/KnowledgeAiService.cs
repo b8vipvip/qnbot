@@ -743,14 +743,14 @@ namespace Bot.Knowledge
             var oldTypes = new HashSet<string>(
                 existing.Select(x => x.Type ?? string.Empty).Where(x => x.Length > 0),
                 StringComparer.OrdinalIgnoreCase);
-            var seen = new HashSet<string>(existing.Select(x => ContentHash(x.Title, x.Answer)), StringComparer.Ordinal);
+            var seen = new HashSet<string>(existing.Select(KnowledgeEngineV2Repository.HistoryImportIdentityHash), StringComparer.Ordinal);
             var added = new List<KnowledgeV2Record>();
             var duplicateCount = 0;
 
             foreach (var item in generated)
             {
                 if (item == null) continue;
-                var key = ContentHash(item.Title, item.Answer);
+                var key = KnowledgeEngineV2Repository.HistoryImportIdentityHash(item);
                 if (string.IsNullOrWhiteSpace(NormalizeQuestion(item.Title)) || !seen.Add(key))
                 {
                     duplicateCount++;
