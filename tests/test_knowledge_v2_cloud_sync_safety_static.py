@@ -549,6 +549,24 @@ def test_windows_suite_exercises_commutative_atomic_three_way_merge_and_same_fac
 
 
 
+
+def test_three_way_metadata_merge_keeps_recent_provenance_from_both_devices():
+    service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    metadata = service.split("private static void MergeRecordMetadata", 1)[1].split(
+        "private static KnowledgeV2Record CloneRecord", 1
+    )[0]
+    helper = service.split("private static List<string> MergeEvidenceReferences", 1)[1].split(
+        "private static void MergeRecordMetadata", 1
+    )[0]
+    assert "MergeEvidenceReferences(" in metadata
+    assert "source.UpdatedAt >= target.UpdatedAt" in metadata
+    assert "while (selected.Count < 32" in helper
+    assert "sourceIsNewer ? source : target" in helper
+    assert "sourceIsNewer ? target : source" in helper
+    assert "selected.Reverse()" in helper
+    assert ".Take(32).ToList()" not in metadata
+
+
 def test_three_way_merge_unions_provenance_only_when_image_scope_is_compatible():
     cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
