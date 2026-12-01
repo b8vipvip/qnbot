@@ -1,6 +1,8 @@
 using Bot.ShopScope;
 using BotLib;
+using BotLib.Db.Sqlite;
 using System;
+using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -9,6 +11,26 @@ using System.Threading.Tasks;
 
 namespace Bot.ChromeNs
 {
+    internal sealed class SendDeliveryWatchdogPendingRow
+    {
+        [PrimaryKey] public string Id { get; set; }
+        public string ShopKey { get; set; }
+        public string Seller { get; set; }
+        public string Buyer { get; set; }
+        public string Question { get; set; }
+        public string Answer { get; set; }
+        public string Source { get; set; }
+        public long DetectedAtTicks { get; set; }
+        public long AnswerReadyAtTicks { get; set; }
+        public long WatchStartedAtTicks { get; set; }
+        public int Started { get; set; }
+        public long SubmissionAcceptedTicks { get; set; }
+        public string SubmissionEvidence { get; set; }
+        public int SupersededByManual { get; set; }
+        public int Terminal { get; set; }
+        public long UpdatedAtTicks { get; set; }
+    }
+
     internal static class SendDeliveryWatchdog
     {
         private const int VerifyDelayMilliseconds = 9000;
@@ -16,12 +38,17 @@ namespace Bot.ChromeNs
             new ConcurrentDictionary<string, PendingDelivery>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, DateTime> KnownBotAnswers =
             new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
+        private static readonly object StoreSync = new object();
+        private static int _storeReady;
+        private static int _recoveryLoaded;
 
         private sealed class PendingDelivery
         {
             public string Id;
+            public string ShopKey;
             public readonly object Sync = new object();
             public int Terminal;
+            public int VerificationScheduled;
             public ShopContext Shop;
             public string Seller;
             public string Buyer;
@@ -35,6 +62,146 @@ namespace Bot.ChromeNs
             public long SubmissionAcceptedTicks;
             public string SubmissionEvidence;
             public int SupersededByManual;
+        }
+
+        private static void EnsureStoreInitialized()
+        {
+            if (Volatile.Read(ref _storeReady) != 0) return;
+            lock (StoreSync)
+            {
+                if (_storeReady != 0) return;
+                DbHelper.Db.Execute("create table if not exists SendDeliveryWatchdogPendingRow (Id text primary key not null,ShopKey text,Seller text,Buyer text,Question text,Answer text,Source text,DetectedAtTicks integer not null default 0,AnswerReadyAtTicks integer not null default 0,WatchStartedAtTicks integer not null default 0,Started integer not null default 0,SubmissionAcceptedTicks integer not null default 0,SubmissionEvidence text,SupersededByManual integer not null default 0,Terminal integer not null default 0,UpdatedAtTicks integer not null default 0)");
+                DbHelper.Db.Execute("create index if not exists IX_SendDeliveryWatchdogPending_ShopBuyer on SendDeliveryWatchdogPendingRow(ShopKey,Seller,Buyer,Terminal,UpdatedAtTicks)");
+                DbHelper.Db.Execute("delete from SendDeliveryWatchdogPendingRow where Terminal<>0 and UpdatedAtTicks<?",
+                    DateTime.Now.AddDays(-30).Ticks);
+                _storeReady = 1;
+            }
+        }
+
+        private static DateTime SafeTicks(long ticks)
+        {
+            try { return ticks <= 0 ? DateTime.MinValue : new DateTime(ticks); }
+            catch { return DateTime.MinValue; }
+        }
+
+        private static void PersistPending(PendingDelivery pending)
+        {
+            if (pending == null || string.IsNullOrWhiteSpace(pending.Id)) return;
+            try
+            {
+                EnsureStoreInitialized();
+                var row = new SendDeliveryWatchdogPendingRow
+                {
+                    Id = pending.Id,
+                    ShopKey = pending.ShopKey ?? (pending.Shop == null ? string.Empty : pending.Shop.ShopKey),
+                    Seller = pending.Seller ?? string.Empty,
+                    Buyer = pending.Buyer ?? string.Empty,
+                    Question = pending.Question ?? string.Empty,
+                    Answer = pending.Answer ?? string.Empty,
+                    Source = pending.Source ?? string.Empty,
+                    DetectedAtTicks = pending.DetectedAt == DateTime.MinValue ? 0 : pending.DetectedAt.Ticks,
+                    AnswerReadyAtTicks = pending.AnswerReadyAt == DateTime.MinValue ? 0 : pending.AnswerReadyAt.Ticks,
+                    WatchStartedAtTicks = pending.WatchStartedAt == DateTime.MinValue ? 0 : pending.WatchStartedAt.Ticks,
+                    Started = Interlocked.CompareExchange(ref pending.Started, 0, 0),
+                    SubmissionAcceptedTicks = Interlocked.Read(ref pending.SubmissionAcceptedTicks),
+                    SubmissionEvidence = pending.SubmissionEvidence ?? string.Empty,
+                    SupersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0),
+                    Terminal = pending.Terminal,
+                    UpdatedAtTicks = DateTime.Now.Ticks
+                };
+                lock (StoreSync)
+                    DbHelper.Db.SaveRecordsInTransaction(new List<object> { row });
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("持久化发送回显监控检查点失败：" + ex.GetType().Name, 10);
+            }
+        }
+
+        private static void PersistTerminal(PendingDelivery pending)
+        {
+            if (pending == null || string.IsNullOrWhiteSpace(pending.Id)) return;
+            try
+            {
+                EnsureStoreInitialized();
+                lock (StoreSync)
+                    DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set Terminal=1,UpdatedAtTicks=? where Id=?",
+                        DateTime.Now.Ticks, pending.Id);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("持久化发送回显监控终态失败：" + ex.GetType().Name, 10);
+            }
+        }
+
+        // The watchdog never replays a send. After restart it only resumes the
+        // read-only seller-echo check for a physical attempt that had already started.
+        private static void EnsureRecovered()
+        {
+            try
+            {
+                EnsureStoreInitialized();
+                if (Volatile.Read(ref _recoveryLoaded) != 0) return;
+                lock (StoreSync)
+                {
+                    if (_recoveryLoaded != 0) return;
+                    var rows = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
+                        "where Terminal=0 order by UpdatedAtTicks desc") ?? new List<object>())
+                        .OfType<SendDeliveryWatchdogPendingRow>().ToList();
+                    var unresolved = false;
+                    foreach (var row in rows)
+                    {
+                        if (row == null || string.IsNullOrWhiteSpace(row.Id)
+                            || string.IsNullOrWhiteSpace(row.ShopKey)
+                            || Pending.ContainsKey(row.Id)) continue;
+                        var shop = ResolveShop(row.Seller, row.ShopKey);
+                        if (shop == null)
+                        {
+                            unresolved = true;
+                            continue;
+                        }
+                        var pending = new PendingDelivery
+                        {
+                            Id = row.Id,
+                            ShopKey = row.ShopKey,
+                            Shop = shop,
+                            Seller = row.Seller ?? string.Empty,
+                            Buyer = row.Buyer ?? string.Empty,
+                            Question = row.Question ?? string.Empty,
+                            Answer = row.Answer ?? string.Empty,
+                            Source = row.Source ?? string.Empty,
+                            DetectedAt = SafeTicks(row.DetectedAtTicks),
+                            AnswerReadyAt = SafeTicks(row.AnswerReadyAtTicks),
+                            WatchStartedAt = SafeTicks(row.WatchStartedAtTicks),
+                            Started = row.Started,
+                            SubmissionAcceptedTicks = row.SubmissionAcceptedTicks,
+                            SubmissionEvidence = row.SubmissionEvidence ?? string.Empty,
+                            SupersededByManual = row.SupersededByManual
+                        };
+                        if (!Pending.TryAdd(pending.Id, pending)) continue;
+                        if (pending.Started == 0)
+                        {
+                            // A pre-send expectation is not proof a physical click happened.
+                            // Expire it instead of restarting or duplicating a reply.
+                            pending.Terminal = 1;
+                            PersistTerminal(pending);
+                            Pending.TryRemove(pending.Id, out _);
+                            continue;
+                        }
+                        if (pending.WatchStartedAt == DateTime.MinValue)
+                            pending.WatchStartedAt = DateTime.Now;
+                        var elapsed = Math.Max(0d, (DateTime.Now - pending.WatchStartedAt).TotalMilliseconds);
+                        var remaining = elapsed >= VerifyDelayMilliseconds
+                            ? 0 : VerifyDelayMilliseconds - (int)elapsed;
+                        Activate(pending, remaining);
+                    }
+                    if (!unresolved) Volatile.Write(ref _recoveryLoaded, 1);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("恢复发送回显监控检查点失败：" + ex.GetType().Name, 10);
+            }
         }
 
         public static void OnBuyerMessageObserved(string seller, string buyer, DateTime observedAt)
@@ -52,6 +219,7 @@ namespace Bot.ChromeNs
             bool force = false,
             string shopKey = null)
         {
+            EnsureRecovered();
             answer = (answer ?? string.Empty).Trim();
             if (answer.Length == 0 || answer.StartsWith("错误：", StringComparison.Ordinal)) return;
 
@@ -82,6 +250,7 @@ namespace Bot.ChromeNs
                     {
                         existing.Question = question ?? existing.Question;
                         existing.Source = source ?? existing.Source;
+                        PersistPending(existing);
                         return;
                     }
                 }
@@ -91,6 +260,7 @@ namespace Bot.ChromeNs
             var pending = new PendingDelivery
             {
                 Id = shop.ShopKey + "-" + Guid.NewGuid().ToString("N"),
+                ShopKey = shop.ShopKey,
                 Shop = shop,
                 Seller = seller,
                 Buyer = buyer,
@@ -105,6 +275,7 @@ namespace Bot.ChromeNs
                 SubmissionEvidence = string.Empty
             };
             Pending[pending.Id] = pending;
+            PersistPending(pending);
             Log.Info("已准备本店真实发送回显监控（尚未开始计时）: shop=" + shop.ShopKey
                 + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                 + ", watchdogId=" + pending.Id + ", force=" + force);
@@ -112,6 +283,7 @@ namespace Bot.ChromeNs
 
         public static string EnsurePending(string seller, string buyer, string answer, string shopKey = null)
         {
+            EnsureRecovered();
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
             answer = (answer ?? string.Empty).Trim();
@@ -126,6 +298,7 @@ namespace Bot.ChromeNs
                 pending = new PendingDelivery
                 {
                     Id = shop.ShopKey + "-" + Guid.NewGuid().ToString("N"),
+                    ShopKey = shop.ShopKey,
                     Shop = shop,
                     Seller = seller,
                     Buyer = buyer,
@@ -140,6 +313,7 @@ namespace Bot.ChromeNs
                     SubmissionEvidence = string.Empty
                 };
                 Pending[pending.Id] = pending;
+                PersistPending(pending);
             }
             Activate(pending);
             return pending.Id;
@@ -154,6 +328,7 @@ namespace Bot.ChromeNs
         public static bool MarkSubmissionAccepted(
             string seller, string buyer, string answer, string evidence, string shopKey = null)
         {
+            EnsureRecovered();
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
             answer = (answer ?? string.Empty).Trim();
@@ -164,8 +339,7 @@ namespace Bot.ChromeNs
             shopKey = ScopeKey(seller, shopKey);
             var matches = Pending
                 .Where(pair => pair.Value != null
-                    && pair.Value.Shop != null
-                    && string.Equals(pair.Value.Shop.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(pair.Value.ShopKey, shopKey, StringComparison.Ordinal)
                     && pair.Value.Started != 0
                     && string.Equals(pair.Value.Seller, seller, StringComparison.Ordinal)
                     && string.Equals(pair.Value.Buyer, buyer, StringComparison.Ordinal)
@@ -187,6 +361,7 @@ namespace Bot.ChromeNs
                         || !ReferenceEquals(current, pending)) continue;
                     pending.SubmissionEvidence = evidence;
                     Interlocked.Exchange(ref pending.SubmissionAcceptedTicks, now.Ticks);
+                    PersistPending(pending);
                     acceptedCount++;
                 }
             }
@@ -205,6 +380,7 @@ namespace Bot.ChromeNs
 
         public static int CancelPending(string seller, string buyer, string answer, string reason, string shopKey = null)
         {
+            EnsureRecovered();
             shopKey = ScopeKey(seller, shopKey);
             var normalized = Normalize(answer);
             var matches = Pending
@@ -232,6 +408,7 @@ namespace Bot.ChromeNs
                     if (Pending.TryRemove(pair.Key, out removed) && ReferenceEquals(removed, pending))
                     {
                         pending.Terminal = 1;
+                        PersistTerminal(pending);
                         removedCount++;
                     }
                 }
@@ -248,13 +425,13 @@ namespace Bot.ChromeNs
         public static int MarkManualTakeover(
             string seller, string buyer, string answer, string shopKey = null)
         {
+            EnsureRecovered();
             shopKey = ScopeKey(seller, shopKey);
             var normalized = Normalize(answer);
             if (shopKey.Length == 0 || normalized.Length == 0) return 0;
             var matches = Pending.Values
                 .Where(x => x != null
-                    && x.Shop != null
-                    && string.Equals(x.Shop.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
                     && string.Equals(x.Seller, (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && string.Equals(x.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && Normalize(x.Answer) == normalized)
@@ -269,6 +446,7 @@ namespace Bot.ChromeNs
                         || !Pending.TryGetValue(pending.Id, out current)
                         || !ReferenceEquals(current, pending)) continue;
                     Interlocked.Exchange(ref pending.SupersededByManual, 1);
+                    PersistPending(pending);
                     markedCount++;
                 }
             }
@@ -280,6 +458,7 @@ namespace Bot.ChromeNs
 
         public static int CancelConversation(string seller, string buyer, string reason, string shopKey = null)
         {
+            EnsureRecovered();
             shopKey = ScopeKey(seller, shopKey);
             var matches = Pending
                 .Where(pair => pair.Value != null
@@ -303,6 +482,7 @@ namespace Bot.ChromeNs
                     if (Pending.TryRemove(pair.Key, out removed) && ReferenceEquals(removed, pending))
                     {
                         pending.Terminal = 1;
+                        PersistTerminal(pending);
                         removedCount++;
                     }
                 }
@@ -320,24 +500,30 @@ namespace Bot.ChromeNs
         {
             var normalized = Normalize(answer);
             return Pending.Values.FirstOrDefault(value => value != null
-                && value.Shop != null
-                && string.Equals(value.Shop.ShopKey, shop.ShopKey, StringComparison.Ordinal)
+                && string.Equals(value.ShopKey, shop.ShopKey, StringComparison.Ordinal)
                 && string.Equals(value.Seller, seller, StringComparison.Ordinal)
                 && string.Equals(value.Buyer, buyer, StringComparison.Ordinal)
                 && Normalize(value.Answer) == normalized);
         }
 
-        private static void Activate(PendingDelivery pending)
+        private static void Activate(PendingDelivery pending, int delayMilliseconds = VerifyDelayMilliseconds)
         {
-            if (pending == null || Interlocked.CompareExchange(ref pending.Started, 1, 0) != 0) return;
-            pending.WatchStartedAt = DateTime.Now;
+            if (pending == null) return;
+            var startedNow = Interlocked.CompareExchange(ref pending.Started, 1, 0) == 0;
+            if (startedNow)
+            {
+                pending.WatchStartedAt = DateTime.Now;
+                PersistPending(pending);
+            }
+            else if (Interlocked.CompareExchange(ref pending.Started, 0, 0) == 0) return;
+            if (Interlocked.CompareExchange(ref pending.VerificationScheduled, 1, 0) != 0) return;
             Log.Info("已启动本店真实发送回显监控: shop=" + pending.Shop.ShopKey
                 + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                 + ", watchdogId=" + pending.Id);
 
             Task.Run(async () =>
             {
-                await Task.Delay(VerifyDelayMilliseconds);
+                await Task.Delay(Math.Max(0, delayMilliseconds));
                 PendingDelivery current;
                 if (!Pending.TryGetValue(pending.Id, out current)
                     || current == null || !ReferenceEquals(current, pending)) return;
@@ -367,6 +553,7 @@ namespace Bot.ChromeNs
                             || !ReferenceEquals(currentPending, pending)) return;
                         if (!Pending.TryRemove(pending.Id, out removed) || !ReferenceEquals(removed, pending)) return;
                         pending.Terminal = 1;
+                        PersistTerminal(pending);
                         submissionTicks = Interlocked.Read(ref pending.SubmissionAcceptedTicks);
                         supersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0) != 0;
                     }
@@ -438,6 +625,7 @@ namespace Bot.ChromeNs
 
         public static bool ConfirmDelivery(string seller, string buyer, string answer, string shopKey = null)
         {
+            EnsureRecovered();
             shopKey = ScopeKey(seller, shopKey);
             var normalized = Normalize(answer);
             if (normalized.Length == 0) return false;
@@ -467,6 +655,7 @@ namespace Bot.ChromeNs
                         || !ReferenceEquals(current, pending)) continue;
                     if (!Pending.TryRemove(pair.Key, out removed) || !ReferenceEquals(removed, pending)) continue;
                     pending.Terminal = 1;
+                    PersistTerminal(pending);
                 }
                 confirmed = true;
                 confirmedCount++;
@@ -495,6 +684,7 @@ namespace Bot.ChromeNs
 
         public static bool IsKnownBotAnswer(string seller, string buyer, string answer, string shopKey = null)
         {
+            EnsureRecovered();
             DateTime expiresAt;
             return KnownBotAnswers.TryGetValue(AnswerKey(seller, buyer, answer, shopKey), out expiresAt)
                 && expiresAt >= DateTime.Now;
