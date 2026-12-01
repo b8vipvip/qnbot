@@ -151,6 +151,13 @@ namespace Bot.Knowledge
             return rows.Values.OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
         }
 
+        private static void AppendAtomicProjectionWrites(
+            List<object> writes, KnowledgeV2Record record, KnowledgeV2ManualEditRevisionRow revision)
+        {
+            if (writes == null || record == null || revision == null) return;
+            writes.AddRange(BuildAtomicFactRows(record, revision.Id, revision.MessageRecordId).Cast<object>());
+        }
+
         // Reads never expose stale rows as current. If a prior build, cloud sync
         // or edit has not materialized the projection, rebuild just this record
         // from the committed parent under the shop lock. Original source remains
