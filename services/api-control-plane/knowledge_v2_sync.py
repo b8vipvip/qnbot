@@ -638,6 +638,27 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
 def web_get(client=Depends(bot_web_console._web_client)):
     return _state(int(client["id"]))
 
+@router.get("/api/bot-web/knowledge-v2/manifest")
+def web_v2_manifest(client=Depends(bot_web_console._web_client)):
+    with _cp.db() as conn:
+        row = conn.execute(
+            """SELECT revision,json_type(records_json) AS kind,
+                      json_array_length(records_json) AS record_count,updated_at,updated_by
+               FROM bot_knowledge_v2_state WHERE client_id=?""",
+            (int(client["id"]),)
+        ).fetchone()
+    if not row:
+        return {"revision": 0, "record_count": 0, "updated_at": "", "updated_by": ""}
+    if row["kind"] != "array" or row["record_count"] is None:
+        raise HTTPException(status_code=500, detail="Knowledge V2 云端快照格式无效")
+    return {
+        "revision": int(row["revision"] or 0),
+        "record_count": int(row["record_count"]),
+        "updated_at": row["updated_at"] or "",
+        "updated_by": row["updated_by"] or "",
+    }
+
+
 @router.get("/api/bot-web/knowledge-v2/page")
 def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
                  expected_revision: int | None = None, q: str = "",
