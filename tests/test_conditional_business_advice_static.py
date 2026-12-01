@@ -487,3 +487,22 @@ def test_order_evidence_is_loaded_lazily_only_after_a_knowledge_record_requires_
     assert "conditionalOnly || typedEvidenceGateAttempted" in runtime
     assert "设备|电视|会员|充值" not in authority
 
+
+
+
+def test_image_bound_knowledge_requires_the_exact_curated_image_knowledge_id():
+    source = read("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
+    helper = source[
+        source.index("private static bool IsImageKnowledgeRequirement"):
+        source.index("public static bool TryBuild")
+    ]
+    match = source[
+        source.index("private static bool MatchesImage"):
+        source.index("private static bool MatchesOrderProduct")
+    ]
+    assert "StartsWith(ImageMatchesRecord + \":\"" in helper
+    assert "required.Any(IsImageKnowledgeRequirement)" in source
+    assert "record.EvidenceImageKnowledgeIds" in match
+    assert "linkedImageIds.Contains" in match
+    assert "expectedIds.Count > 1" in match
+    assert "expectedIds[0]" in match
