@@ -90,10 +90,12 @@ def test_rollback_moves_candidate_to_terminal_rolled_back_state_and_recovers_aft
     assert "KnowledgeEngineV2RevisionService.MarkRolledBack(seller, candidate.Id" in rollback
     assert 'case "rolled_back": return "已回滚";' in revisions
     assert 'row.Status = "rolled_back";' in revisions
-    assert "GetCommittedGovernanceRollbackCandidateIds(seller)" in recovery
+    assert "IsCommittedGovernanceRollback(" in recovery
     assert "governance-rollback:" in repository
-    assert "MessageRecordId like ?" in repository
-    assert "IX_KnowledgeV2ManualEditRevision_MessageRecordId" in repository
+    assert "revision.PreviousJson" in repository
+    assert "revision.CurrentJson" in repository
+    assert "AtomicFactVersion(current), AtomicFactVersion(restored)" in repository
+    assert "IX_KnowledgeV2ManualEditRevision_KnowledgeOrder" in repository
 
 
 def test_revision_review_and_governance_bridges_are_bootstrapped_for_app():
