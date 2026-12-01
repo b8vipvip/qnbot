@@ -16,7 +16,9 @@ def test_manual_new_knowledge_is_one_sentence_ai_generated():
     for field in ["title", "type", "intent", "subject", "predicate", "entities", "aliases", "answer", "conditions", "exclusions", "required_context", "product_ids", "risk_level", "confidence", "authority", "status"]:
         assert '"' + field + '"' in svc
     assert 'SourceType = "manual_ai_generated"' in svc
-    assert "KnowledgeEngineV2Repository.Save(seller, record)" in ui
+    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" in ui
+    assert "KnowledgeEngineV2Repository.Save(seller, record)" not in ui
+    assert "此前已被人工删除" in ui
 
 
 def test_history_chat_organizer_is_native_v2_and_uses_evidence_gated_promotion():
@@ -44,3 +46,20 @@ def test_history_chat_organizer_is_native_v2_and_uses_evidence_gated_promotion()
 def test_operator_bridge_is_bootstrapped():
     bootstrap = read("src/Bot/Knowledge/KnowledgeEngineV2GovernanceBootstrap.cs")
     assert "KnowledgeV2OperatorUiBridge.Initialize" in bootstrap
+
+
+
+def test_ai_one_sentence_add_uses_add_only_repository_and_respects_deletion_ledger():
+    ui = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
+    write = ui[ui.index("KnowledgeV2 AI一句话新增生成成功，准备写库"):
+               ui.index("KnowledgeV2 AI一句话新增写库成功")]
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    add = repository[
+        repository.index("internal static bool TryAddHistoryImportRecord"):
+        repository.index("// A knowledge editor")
+    ]
+    assert "TryAddHistoryImportRecord(seller, record)" in write
+    assert "KnowledgeEngineV2Repository.Save(seller, record)" not in write
+    assert "HasExplicitlyRemovedKnowledge(state, record.SourceId, new[] { question })" in add
+    assert "HistoryImportIdentityHash(existing), hash" in add
+    assert 'existing.Status, "deleted"' in add
