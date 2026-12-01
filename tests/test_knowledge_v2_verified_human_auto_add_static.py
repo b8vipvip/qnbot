@@ -630,3 +630,34 @@ def test_auto_learning_persists_product_scope_and_rejects_mixed_fact_bundles():
     learning = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
     assert "每条候选只能对应一个商品ID和一个型号/规格对象" in learning
     assert "各自独立的买家原始问题及对应真人回复" in learning
+
+
+
+def test_commerce_scope_is_frozen_with_report_and_never_rebuilt_from_newer_turns():
+    session = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    bridge = read("src/Bot/ChromeNs/CommerceKnowledgeLearningBridge.cs")
+    entity = session[
+        session.index("class ConversationSessionLearningReportEntity"):
+        session.index("class ConversationSessionLearningReportView")
+    ]
+    view = session[
+        session.index("class ConversationSessionLearningReportView"):
+        session.index("private static void EnsureSchema")
+    ]
+    assert "CommercePolicyScopeToken" in entity
+    assert "CommercePolicyScopeCapturedAtTicks" in entity
+    assert "CommercePolicyScopeToken" in view
+    assert "CommercePolicyScopeCapturedAtTicks" in view
+    assert "alter table ConversationSessionLearningReportEntity add column CommercePolicyScopeToken text" in session
+    assert "alter table ConversationSessionLearningReportEntity add column CommercePolicyScopeCapturedAtTicks" in session
+    capture = session[
+        session.index("if (report.CommercePolicyScopeCapturedAtTicks <= 0)"):
+        session.index("// Reuse the same resolved ShopKey", session.index("if (report.CommercePolicyScopeCapturedAtTicks <= 0)"))
+    ]
+    assert "ConversationStateService.Build(" in capture
+    assert "CommerceContextService.BuildPolicyScopeToken(commerce)" in capture
+    assert "SaveReport(report)" in capture
+    assert "report.CommercePolicyScopeCapturedAtTicks = DateTime.Now.Ticks" in capture
+    assert "report.CommercePolicyScopeToken ?? string.Empty" in bridge
+    assert "ConversationContextStore.GetRecentTurns" not in bridge
+    assert "CommerceContextService.BuildPolicyScopeToken(commerce)" not in bridge
