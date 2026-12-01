@@ -142,13 +142,16 @@ def test_bot_web_mirror_exports_all_buyers_and_matches_desktop_100_turn_window()
     sync = read(WINDOWS)
 
     assert "var conversationLimit = maxConversations <= 0 ? int.MaxValue : maxConversations;" in context
-    assert "var turnLimit = Math.Max(10, Math.Min(100, maxTurns));" in context
+    assert "var turnLimit = maxTurns <= 0 ? int.MaxValue : Math.Max(10, Math.Min(100, maxTurns));" in context
     assert "var take = Math.Max(10, Math.Min(100, maxTurns));" in context
     assert "GetMirrorTurns(seller, buyer, 100)" in sync
     assert "GetMirrorConversationSnapshots(" in sync
     assert "state.Shop.ShopKey, int.MaxValue, 100" in sync
     assert "Math.Min(256, maxConversations)" not in context
 
+
+    assert "|| t.HasImage" in context
+    assert "maxTurns <= 0 ? int.MaxValue" in context
 
 def test_bot_web_sync_queue_uses_backpressure_instead_of_silently_evicting_unsent_messages():
     sync = read(WINDOWS)
