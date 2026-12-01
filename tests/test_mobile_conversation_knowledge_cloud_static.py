@@ -79,8 +79,8 @@ def test_mobile_page_has_buyer_list_detail_long_press_and_knowledge_management()
     assert "saveKnowledgeAction" in js
     assert "inferKnowledgePair" in js
     assert "/api/bot-web/conversations" in js
-    assert '\"/api/bot-web/knowledge-v2/page?offset=0&limit=' in js
-    assert '\"/api/bot-web/knowledge\"' not in js
+    assert '"/api/bot-web/knowledge-v2/page?offset=0&limit=' in js
+    assert '"/api/bot-web/knowledge"' not in js
     assert "/api/bot-web/knowledge-v2/export" in js
     assert "/api/bot-web/knowledge-v2/import" in js
     assert "replace_confirmed" in js
