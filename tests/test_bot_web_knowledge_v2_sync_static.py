@@ -964,6 +964,8 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     snapshot=server[server.index("def _paged_snapshot("):server.index("def _paged_json_array_query(")]
     page=server[server.index("def _paged_state_page("):server.index("def _paged_json_array_all(")]
     assert "json_array_length" in snapshot
+    assert "SELECT revision,digest,length(records_json)" in snapshot
+    assert "substr(records_json" in snapshot
     assert "json.loads(encoded)" not in snapshot
     assert "json_each(state.records_json)" in page
     assert "json.loads(row[\"value\"])" in page
@@ -971,6 +973,12 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert 'def _paged_json_array_query(query, value_expr="value")' in server
     assert '@router.get("/api/bot-web/knowledge-v2/manifest")' in server
     assert "_paged_state_count(conn, client_id, q)" in server
+    delta_page=server[server.index("def _paged_delta_page("):server.index("def _paged_state_count(")]
+    assert "json_each(delta.records_json)" in delta_page
+    assert ".fetchall()" not in delta_page
+    assert "digest TEXT NOT NULL DEFAULT ''" in server
+    assert "ALTER TABLE bot_knowledge_v2_state ADD COLUMN digest" in server
+    assert "digest=excluded.digest" in server
     state_page=server[server.index("def _paged_state_page("):server.index("def _paged_json_array_all(")]
     assert "json_each(state.records_json)" in state_page
     assert ".fetchall()" not in state_page
