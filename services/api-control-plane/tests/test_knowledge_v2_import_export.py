@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import hashlib
+import json
 import sqlite3
 import sys
 import types
@@ -115,6 +116,55 @@ def package(rows):
         "Settings": None,
         "FeedbackEvents": None,
     }
+
+
+@needs_server_deps
+def test_legacy_revision_history_does_not_gain_a_false_first_reporter(tmp_path):
+    module, _ = load_module(tmp_path)
+    with module._cp.db() as conn:
+        conn.execute("CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT)")
+        conn.execute("INSERT INTO bot_client_shop_binding VALUES (1,'shop-a')")
+    row = {
+        "Id": "d" * 32,
+        "KnowledgeId": "knowledge-legacy",
+        "MessageRecordId": "legacy-message",
+        "Action": "apply",
+        "PreviousJson": json.dumps({"Id": "knowledge-legacy", "Answer": "before"}),
+        "CurrentJson": json.dumps({"Id": "knowledge-legacy", "Answer": "after"}),
+        "CreatedAtTicks": 638000000000000000,
+    }
+    encoded = json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    with module._cp.db() as conn:
+        conn.execute(
+            "INSERT INTO bot_knowledge_v2_revision_history(client_id,shop_key,revision_id,row_json) VALUES(1,?,?,?)",
+            ("shop-a", row["Id"], encoded),
+        )
+        conn.execute(
+            "INSERT INTO bot_knowledge_v2_revision_sources(client_id,shop_key,revision_id,device_id,seen_at) VALUES(1,?,?,?,?)",
+            ("shop-a", row["Id"], "a" * 32, module._cp.iso_now()),
+        )
+
+    response = module.runtime_revision_sync(
+        module.KnowledgeV2RevisionHistoryInput(rows=[row], device_id="b" * 32),
+        None,
+        "shop-a",
+    )
+    assert response["source_devices"][row["Id"]] == ["a" * 32, "b" * 32]
+    assert row["Id"] not in response["first_reported_by"]
+
+    with module._cp.db() as conn:
+        origin = conn.execute(
+            """SELECT first_reported_by_device_id,first_reported_at,row_digest
+               FROM bot_knowledge_v2_revision_origins
+               WHERE client_id=1 AND shop_key='shop-a' AND revision_id=?""",
+            (row["Id"],),
+        ).fetchone()
+    assert origin["first_reported_by_device_id"] == ""
+    assert origin["first_reported_at"] == ""
+    assert origin["row_digest"] == hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    status = module.web_revision_sync_status({"id": 1})
+    assert status["first_reported_revision_count"] == 0
+    assert status["first_reported_device_count"] == 0
 
 
 @needs_server_deps
