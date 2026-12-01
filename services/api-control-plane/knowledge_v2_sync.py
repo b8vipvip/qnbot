@@ -1099,16 +1099,17 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
         encoded=json.dumps(rows,ensure_ascii=False,separators=(",",":"),sort_keys=True)
         if len(encoded.encode("utf-8"))>_MAX_PAGED_BYTES:
             raise HTTPException(status_code=413,detail="知识库总量超过64MB")
-        _store_paged_delta(conn,client_id,revision,digest,current,rows,
-                           hashlib.sha256(encoded.encode("utf-8")).hexdigest())
+        target_digest=hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        _store_paged_delta(conn,client_id,revision,digest,current,rows,target_digest)
         revision+=1
-        conn.execute("""INSERT INTO bot_knowledge_v2_state(client_id,revision,records_json,updated_at,updated_by)
-            VALUES(?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET revision=excluded.revision,
-            records_json=excluded.records_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by""",
-            (client_id,revision,encoded,_cp.iso_now(),"windows"))
+        conn.execute("""INSERT INTO bot_knowledge_v2_state(client_id,revision,records_json,updated_at,updated_by,digest)
+            VALUES(?,?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET revision=excluded.revision,
+            records_json=excluded.records_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by,
+            digest=excluded.digest""",
+            (client_id,revision,encoded,_cp.iso_now(),"windows",target_digest))
         conn.execute("DELETE FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id=?",key)
         conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key)
-        return dict(_paged_manifest(revision,hashlib.sha256(encoded.encode("utf-8")).hexdigest(),len(rows)),
+        return dict(_paged_manifest(revision,target_digest,len(rows)),
                     committed=True,upload_id=payload.upload_id)
 
 @router.post("/api/runtime/v1/bot-web/knowledge-v2-sync")
