@@ -62,7 +62,7 @@ namespace Bot.Knowledge
                     var title = (source.Title ?? string.Empty).Trim();
                     var answer = (source.Answer ?? string.Empty).Trim();
                     if (title.Length < 4 || answer.Length < 2) continue;
-                    var hash = KnowledgeAiService.ContentHash(title, answer);
+                    var hash = KnowledgeEngineV2Repository.HistoryImportIdentityHash(source);
                     if (!existingHashes.Add(hash))
                     {
                         result.DuplicateSkipped++;
