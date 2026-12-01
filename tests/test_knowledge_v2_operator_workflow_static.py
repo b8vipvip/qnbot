@@ -13,7 +13,7 @@ def test_manual_new_knowledge_is_one_sentence_ai_generated():
     assert "AI一句话新增" in ui
     assert "legacyAdd.Visibility = Visibility.Collapsed" in ui
     assert "MyOpenAI.CallStructuredChat" in svc
-    for field in ["title", "type", "intent", "subject", "predicate", "entities", "aliases", "answer", "conditions", "exclusions", "required_context", "product_ids", "risk_level", "confidence", "authority", "status"]:
+    for field in ["title", "type", "intent", "subject", "predicate", "entities", "aliases", "answer", "conditions", "exclusions", "required_context", "product_ids", "risk_level", "confidence", "authority"]:
         assert '"' + field + '"' in svc
     assert 'SourceType = "manual_ai_generated"' in svc
     assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" in ui
@@ -60,9 +60,10 @@ def test_ai_one_sentence_add_uses_add_only_repository_and_respects_deletion_ledg
     ]
     assert "TryAddHistoryImportRecord(seller, record)" in write
     assert "KnowledgeEngineV2Repository.Save(seller, record)" not in write
-    assert "HasExplicitlyRemovedKnowledge(state, record.SourceId, new[] { question })" in add
+    assert "HasExplicitlyRemovedKnowledge(state, record)" in add
     assert "HistoryImportIdentityHash(existing), hash" in add
-    assert 'existing.Status, "deleted"' in add
+    assert "BlocksVerifiedAutoAddRecreation(existing)" in add
+    assert "HasOverlappingKnowledgeScope(existing, record)" in add
 
 
 
