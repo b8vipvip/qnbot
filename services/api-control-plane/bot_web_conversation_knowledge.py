@@ -607,7 +607,14 @@ def web_image_knowledge_delete(
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="图片知识不存在")
-        current_revision = int(row["revision"] or 0)
+        tombstone = conn.execute(
+            "SELECT revision FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
+            (client_id, shop_key, image_id),
+        ).fetchone()
+        current_revision = max(
+            int(row["revision"] or 0),
+            int(tombstone["revision"] or 0) if tombstone else 0,
+        )
         if current_revision != expected_revision:
             raise HTTPException(status_code=409, detail={"code":"image_knowledge_revision_conflict","message":"图片知识已在另一端更新，请刷新后重试","current_revision":current_revision})
         revision = _next_image_revision(conn, client_id, shop_key)
