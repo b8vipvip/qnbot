@@ -52,7 +52,7 @@ namespace Bot.Knowledge
                 var result = new KnowledgeV2HistoryPromotionResult { SourceItems = sourceItems.Count };
                 var existingHashes = new HashSet<string>(
                     KnowledgeEngineV2Repository.LoadAll(seller).Where(x => x != null)
-                        .Select(x => KnowledgeAiService.ContentHash(x.Title, x.Answer)),
+                        .Select(KnowledgeEngineV2Repository.HistoryImportIdentityHash),
                     StringComparer.Ordinal);
                 var importId = "chat-history-" + DateTime.Now.ToString("yyyyMMddHHmmss")
                     + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
