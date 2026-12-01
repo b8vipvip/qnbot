@@ -453,12 +453,24 @@ namespace Bot.Knowledge
             var risk = Text(obj, "risk_level");
             if (string.Equals(risk, "high", StringComparison.OrdinalIgnoreCase)
                 || KnowledgeEngineV2Semantics.IsHighRisk(title + " " + answer)) risk = "high"; else risk = "normal";
+            var type = KnowledgeEngineV2Semantics.NormalizeType(Text(obj, "type"));
+            // Scores and lifecycle are untrusted AI output. Missing scores must
+            // stay zero, and an omitted/unknown status must not silently become
+            // production knowledge. Explicitly requested active records are still
+            // added directly when both scores are present and the content is low-risk.
+            var confidence = Clamp(Number(obj, "confidence", 0));
+            var authority = Clamp(Number(obj, "authority", 0));
+            var requestedActive = string.Equals(Text(obj, "status"), "active", StringComparison.OrdinalIgnoreCase);
+            var candidate = !requestedActive
+                || string.Equals(type, "learning_candidate", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(risk, "high", StringComparison.OrdinalIgnoreCase)
+                || confidence <= 0 || authority <= 0;
             var now = DateTime.Now;
             return new KnowledgeV2Record
             {
                 Id = Guid.NewGuid().ToString("N"),
                 Title = title,
-                Type = KnowledgeEngineV2Semantics.NormalizeType(Text(obj, "type")),
+                Type = type,
                 Intent = KnowledgeEngineV2Semantics.NormalizeIntent(intent),
                 Subject = subject,
                 Predicate = KnowledgeEngineV2Semantics.NormalizePredicate(predicate),
@@ -471,13 +483,15 @@ namespace Bot.Knowledge
                 RequiredContext = Clean(Strings(obj, "required_context")),
                 ProductIds = Clean(Strings(obj, "product_ids").Concat(entities.Where(x => x.StartsWith("product:", StringComparison.OrdinalIgnoreCase)).Select(x => x.Substring(8))).ToList()),
                 RiskLevel = risk,
-                Confidence = Clamp(Number(obj, "confidence", 0.86)),
-                Authority = Clamp(Number(obj, "authority", 0.90)),
-                Enabled = true,
-                Status = string.Equals(Text(obj, "status"), "candidate", StringComparison.OrdinalIgnoreCase) ? "candidate" : "active",
+                Confidence = confidence,
+                Authority = authority,
+                Enabled = !candidate,
+                Status = candidate ? "candidate" : "active",
                 CreatedAt = now,
                 UpdatedAt = now,
-                LastVerifiedAt = now
+                // AI extraction is not a verification event. Only the explicit
+                // human/evidence review paths may set LastVerifiedAt.
+                LastVerifiedAt = DateTime.MinValue
             };
         }
 
