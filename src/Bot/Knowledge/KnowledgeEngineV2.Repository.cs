@@ -798,9 +798,11 @@ namespace Bot.Knowledge
 
         // A knowledge editor may remain open across a learning or cloud-sync update.
         // Use the exact record fingerprint, not a wall-clock timestamp, to reject stale writes.
-        internal static bool TrySaveEditorRecord(string seller, KnowledgeV2Record record, string expectedFingerprint, string revisionSource = null, string operationReceipt = null)
+        internal static bool TrySaveEditorRecord(string seller, KnowledgeV2Record record, string expectedFingerprint,
+            string revisionSource, string operationReceipt = null)
         {
-            if (record == null || string.IsNullOrWhiteSpace(record.Id)) return false;
+            if (record == null || string.IsNullOrWhiteSpace(record.Id)
+                || string.IsNullOrWhiteSpace(revisionSource)) return false;
             var shop = ResolveShopRequired(seller);
             var state = GetState(shop);
             EnsureSchemaInitialized(state);
@@ -808,46 +810,44 @@ namespace Bot.Knowledge
             lock (state.Sync)
             {
                 var row = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == record.Id);
-                if (row == null)
+                KnowledgeV2Record previous = row == null ? null : FromRow(row);
+                if (previous == null)
                 {
-                    if (!string.IsNullOrEmpty(expectedFingerprint)) return false;
-                }
-                else
-                {
-                    if (string.IsNullOrEmpty(expectedFingerprint)
-                        || string.Equals(row.Status, "deleted", StringComparison.OrdinalIgnoreCase)
-                        || !string.Equals(EditorRecordFingerprint(FromRow(row)), expectedFingerprint, StringComparison.Ordinal))
+                    // An empty expected fingerprint is a create-only CAS. It must
+                    // never overwrite a row that appeared after the editor opened.
+                    if (!string.IsNullOrEmpty(expectedFingerprint) || !string.IsNullOrEmpty(operationReceipt))
                         return false;
                 }
-                if (!string.IsNullOrEmpty(revisionSource) && row != null)
+                else if (string.IsNullOrEmpty(expectedFingerprint)
+                    || string.Equals(previous.Status, "deleted", StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(EditorRecordFingerprint(previous), expectedFingerprint, StringComparison.Ordinal))
                 {
-                    var writes = new List<object>
-                    {
-                        ToRow(record),
-                        new KnowledgeV2ManualEditRevisionRow
-                        {
-                            Id = Guid.NewGuid().ToString("N"), KnowledgeId = record.Id,
-                            MessageRecordId = revisionSource, Action = "apply",
-                            PreviousJson = JsonConvert.SerializeObject(FromRow(row)),
-                            CurrentJson = JsonConvert.SerializeObject(record), CreatedAtTicks = DateTime.Now.Ticks
-                        }
-                    };
-                    var receiptAction = revisionSource.StartsWith("atomic-fact:", StringComparison.Ordinal)
-                        ? (revisionSource.Contains(";operator:rollback:") ? "atomic_rollback" : "atomic_revise")
-                        : "revision_apply";
-                    var receipt = RemoteMutationReceipt(operationReceipt, receiptAction);
-                    if (receipt != null) writes.Add(receipt);
-                    var editRevision = writes.OfType<KnowledgeV2ManualEditRevisionRow>().Single();
-                    writes.AddRange(BuildAtomicFactRows(record, editRevision.Id, editRevision.MessageRecordId).Cast<object>());
-                    MarkCorpusMutation(state, record.Id);
-                    state.Db.SaveRecordsInTransaction(writes);
+                    return false;
                 }
-                else
+
+                // Creates and edits share the same durable transaction: parent,
+                // immutable revision, remote receipt (when applicable), and the
+                // exact atomic-fact projection. The old create-only SaveOneRecord
+                // path silently skipped both the revision ledger and fact index.
+                var editRevision = new KnowledgeV2ManualEditRevisionRow
                 {
-                    if (!string.IsNullOrEmpty(operationReceipt)) return false;
-                    MarkCorpusMutation(state, record.Id);
-                    state.Db.SaveOneRecord(ToRow(record));
-                }
+                    Id = Guid.NewGuid().ToString("N"),
+                    KnowledgeId = record.Id,
+                    MessageRecordId = revisionSource,
+                    Action = previous == null ? "create" : "apply",
+                    PreviousJson = previous == null ? string.Empty : JsonConvert.SerializeObject(previous),
+                    CurrentJson = JsonConvert.SerializeObject(record),
+                    CreatedAtTicks = DateTime.Now.Ticks
+                };
+                var writes = new List<object> { ToRow(record), editRevision };
+                var receiptAction = revisionSource.StartsWith("atomic-fact:", StringComparison.Ordinal)
+                    ? (revisionSource.Contains(";operator:rollback:") ? "atomic_rollback" : "atomic_revise")
+                    : "revision_apply";
+                var receipt = RemoteMutationReceipt(operationReceipt, receiptAction);
+                if (receipt != null) writes.Add(receipt);
+                writes.AddRange(BuildAtomicFactRows(record, editRevision.Id, editRevision.MessageRecordId).Cast<object>());
+                MarkCorpusMutation(state, record.Id);
+                state.Db.SaveRecordsInTransaction(writes);
             }
             KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record);
             return true;
