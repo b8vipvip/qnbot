@@ -20,6 +20,8 @@ def test_mobile_exposes_native_knowledge_v2_editor():
     assert "const first=await api(url)" in s
     assert "async function loadMoreKnowledgeV2()" in s
     assert "async function ensureKnowledgeV2Complete()" in s
+    assert 'api("/api/bot-web/knowledge-v2/manifest")' in s
+    assert "refreshKnowledgeV2IfChanged()" in s
     assert "encodeURIComponent(q)" in s
     assert "state.knowledgeV2HasMore" in s
     assert 'api("/api/bot-web/knowledge-v2?response_mode=summary"' in s
