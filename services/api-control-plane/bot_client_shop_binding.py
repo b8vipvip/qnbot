@@ -177,6 +177,21 @@ TOKEN_SCOPED_STATE_TABLES = (
     # Knowledge Center V2 cloud snapshots are token-scoped too. A confirmed
     # token rebind must not expose the previous shop's corpus to the new shop.
     "bot_knowledge_v2_state",
+    # Every token-owned V2 side table must be cleared on a confirmed shop rebind:
+    # staged pages before upload parents, deltas/backups, device receipts, feedback,
+    # and the complete revision/provenance ledger.
+    "bot_knowledge_v2_upload_page",
+    "bot_knowledge_v2_upload",
+    "bot_knowledge_v2_delta",
+    "bot_knowledge_v2_devices",
+    "bot_knowledge_v2_feedback_receipts",
+    "bot_knowledge_v2_backups",
+    "bot_knowledge_v2_feedback",
+    "bot_knowledge_v2_revision_history",
+    "bot_knowledge_v2_revision_receipts",
+    "bot_knowledge_v2_revision_sources",
+    "bot_knowledge_v2_revision_origins",
+    # Retain cleanup for pre-V2 data left by older installations.
     "bot_knowledge_backups",
     "bot_web_settings_ack",
     "bot_web_auto_reply_rules",
