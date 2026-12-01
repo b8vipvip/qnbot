@@ -2203,7 +2203,14 @@ namespace Bot.Knowledge
             return false;
         }
 
-        private static List<KnowledgeV2Record> LoadSuppressedKnowledgeRecords(RepositoryState state)
+        private sealed class SuppressedKnowledgeIndex
+        {
+            public readonly HashSet<string> SourceIds = new HashSet<string>(StringComparer.Ordinal);
+            public readonly Dictionary<string, List<KnowledgeV2Record>> ByVariant =
+                new Dictionary<string, List<KnowledgeV2Record>>(StringComparer.Ordinal);
+        }
+
+        private static SuppressedKnowledgeIndex LoadSuppressedKnowledgeRecords(RepositoryState state)
         {
             if (state == null) throw new ArgumentNullException("state");
             var rows = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
@@ -2212,7 +2219,7 @@ namespace Bot.Knowledge
                 "apply", "governance-disable", "knowledge-center-editor", "apply", "candidate-promotion:%")
                 .OfType<KnowledgeV2ManualEditRevisionRow>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            var suppressed = new List<KnowledgeV2Record>();
+            var index = new SuppressedKnowledgeIndex();
             foreach (var revision in rows)
             {
                 if (revision == null || string.IsNullOrWhiteSpace(revision.KnowledgeId)
@@ -2233,37 +2240,53 @@ namespace Bot.Knowledge
                 }
                 if (snapshot == null)
                     throw new InvalidDataException("Knowledge V2删除/停用修订缺少快照，拒绝全量同步覆盖。");
-                if (isDelete || !snapshot.Enabled
+                if (!(isDelete || !snapshot.Enabled
                     || string.Equals(snapshot.Status, "disabled", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(snapshot.Status, "deleted", StringComparison.OrdinalIgnoreCase))
-                    suppressed.Add(snapshot);
+                    || string.Equals(snapshot.Status, "deleted", StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                if (!string.IsNullOrWhiteSpace(snapshot.SourceId))
+                    index.SourceIds.Add(snapshot.SourceId);
+                foreach (var variant in new[] { snapshot.Title }
+                    .Concat(snapshot.Aliases ?? new List<string>())
+                    .Select(KnowledgeEngineV2Semantics.Compact)
+                    .Where(x => x.Length > 0)
+                    .Distinct(StringComparer.Ordinal))
+                {
+                    List<KnowledgeV2Record> bucket;
+                    if (!index.ByVariant.TryGetValue(variant, out bucket))
+                        index.ByVariant[variant] = bucket = new List<KnowledgeV2Record>();
+                    bucket.Add(snapshot);
+                }
             }
-            return suppressed;
+            return index;
         }
 
         private static bool HasOverlappingSuppressedKnowledge(
-            IEnumerable<KnowledgeV2Record> suppressedRecords, KnowledgeV2Record candidate)
+            SuppressedKnowledgeIndex suppressedRecords, KnowledgeV2Record candidate)
         {
-            if (candidate == null) return false;
+            if (candidate == null || suppressedRecords == null) return false;
+            if (!string.IsNullOrWhiteSpace(candidate.SourceId)
+                && suppressedRecords.SourceIds.Contains(candidate.SourceId))
+                return true;
             var variants = new HashSet<string>(
                 new[] { candidate.Title }
                     .Concat(candidate.Aliases ?? new List<string>())
                     .Select(KnowledgeEngineV2Semantics.Compact)
                     .Where(x => x.Length > 0),
                 StringComparer.Ordinal);
-            foreach (var suppressed in suppressedRecords ?? Enumerable.Empty<KnowledgeV2Record>())
+            var checkedIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var variant in variants)
             {
-                if (suppressed == null) continue;
-                if (!string.IsNullOrWhiteSpace(candidate.SourceId)
-                    && string.Equals(suppressed.SourceId, candidate.SourceId, StringComparison.Ordinal))
-                    return true;
-                var suppressedVariants = new[] { suppressed.Title }
-                    .Concat(suppressed.Aliases ?? new List<string>())
-                    .Select(KnowledgeEngineV2Semantics.Compact)
-                    .Where(x => x.Length > 0);
-                if (suppressedVariants.Any(variants.Contains)
-                    && HasOverlappingKnowledgeScope(suppressed, candidate))
-                    return true;
+                List<KnowledgeV2Record> bucket;
+                if (!suppressedRecords.ByVariant.TryGetValue(variant, out bucket)) continue;
+                foreach (var suppressed in bucket)
+                {
+                    if (suppressed == null || string.IsNullOrWhiteSpace(suppressed.Id)
+                        || !checkedIds.Add(suppressed.Id)) continue;
+                    if (HasOverlappingKnowledgeScope(suppressed, candidate))
+                        return true;
+                }
             }
             return false;
         }
