@@ -1696,23 +1696,56 @@ namespace Bot.Knowledge
                 && string.Equals(left.Intent??string.Empty,right.Intent??string.Empty,StringComparison.OrdinalIgnoreCase);
         }
 
+        private static List<string> MergeEvidenceReferences(
+            IEnumerable<string> targetValues, IEnumerable<string> sourceValues, bool sourceIsNewer)
+        {
+            var target = (targetValues ?? Enumerable.Empty<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim())
+                .Distinct(StringComparer.Ordinal).ToList();
+            var source = (sourceValues ?? Enumerable.Empty<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim())
+                .Distinct(StringComparer.Ordinal).ToList();
+            var combined = target.Concat(source).Distinct(StringComparer.Ordinal).ToList();
+            if (combined.Count <= 32) return combined;
+
+            // Keep the newest tail from both devices instead of allowing the first
+            // device's 32 historical references to starve every reference from the
+            // other branch. Each branch's insertion order is chronological.
+            var first = (sourceIsNewer ? source : target).AsEnumerable().Reverse().ToList();
+            var second = (sourceIsNewer ? target : source).AsEnumerable().Reverse().ToList();
+            var selected = new List<string>(32);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var firstIndex = 0;
+            var secondIndex = 0;
+            while (selected.Count < 32 && (firstIndex < first.Count || secondIndex < second.Count))
+            {
+                if (firstIndex < first.Count)
+                {
+                    var value = first[firstIndex++];
+                    if (seen.Add(value)) selected.Add(value);
+                }
+                if (selected.Count < 32 && secondIndex < second.Count)
+                {
+                    var value = second[secondIndex++];
+                    if (seen.Add(value)) selected.Add(value);
+                }
+            }
+            selected.Reverse();
+            return selected;
+        }
+
         private static void MergeRecordMetadata(KnowledgeV2Record target,KnowledgeV2Record source)
         {
             if(target==null||source==null) return;
             target.UseCount=Math.Max(Math.Max(0,target.UseCount),Math.Max(0,source.UseCount));
             target.AcceptedCount=Math.Max(Math.Max(0,target.AcceptedCount),Math.Max(0,source.AcceptedCount));
-            target.EvidenceImageKnowledgeIds=(target.EvidenceImageKnowledgeIds??new List<string>())
-                .Concat(source.EvidenceImageKnowledgeIds??new List<string>())
-                .Where(x=>!string.IsNullOrWhiteSpace(x)).Select(x=>x.Trim())
-                .Distinct(StringComparer.Ordinal).Take(32).ToList();
-            target.EvidenceImageMessageRefs=(target.EvidenceImageMessageRefs??new List<string>())
-                .Concat(source.EvidenceImageMessageRefs??new List<string>())
-                .Where(x=>!string.IsNullOrWhiteSpace(x)).Select(x=>x.Trim())
-                .Distinct(StringComparer.Ordinal).Take(32).ToList();
-            target.EvidenceOrderRefs=(target.EvidenceOrderRefs??new List<string>())
-                .Concat(source.EvidenceOrderRefs??new List<string>())
-                .Where(x=>!string.IsNullOrWhiteSpace(x)).Select(x=>x.Trim())
-                .Distinct(StringComparer.Ordinal).Take(32).ToList();
+            var sourceIsNewer = source.UpdatedAt >= target.UpdatedAt;
+            target.EvidenceImageKnowledgeIds=MergeEvidenceReferences(
+                target.EvidenceImageKnowledgeIds, source.EvidenceImageKnowledgeIds, sourceIsNewer);
+            target.EvidenceImageMessageRefs=MergeEvidenceReferences(
+                target.EvidenceImageMessageRefs, source.EvidenceImageMessageRefs, sourceIsNewer);
+            target.EvidenceOrderRefs=MergeEvidenceReferences(
+                target.EvidenceOrderRefs, source.EvidenceOrderRefs, sourceIsNewer);
             target.CorrectionCount=Math.Max(Math.Max(0,target.CorrectionCount),Math.Max(0,source.CorrectionCount));
             target.WithdrawCount=Math.Max(Math.Max(0,target.WithdrawCount),Math.Max(0,source.WithdrawCount));
             if(target.CreatedAt==DateTime.MinValue
