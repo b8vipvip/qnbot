@@ -2456,7 +2456,7 @@ namespace Bot.Knowledge
                     {
                         Id = Guid.NewGuid().ToString("N"),
                         KnowledgeId = preserved.Id,
-                        MessageRecordId = "commerce-scenario-preserve:" + AtomicHash(sourceId + "|" + normalizedCommerceScope),
+                        MessageRecordId = "commerce-scenario-preserve:" + AtomicHash(string.Join(",", evidenceIds) + "|" + normalizedCommerceScope),
                         Action = "apply",
                         PreviousJson = string.Empty,
                         CurrentJson = JsonConvert.SerializeObject(preserved),
@@ -2628,11 +2628,13 @@ namespace Bot.Knowledge
                 var sameAnswer = string.Equals(before.Answer.Trim(), correctedAnswer, StringComparison.Ordinal);
                 var imageAlreadyLinked = normalizedImageKnowledgeId.Length == 0
                     || beforeImageIds.Contains(normalizedImageKnowledgeId, StringComparer.Ordinal);
+                var imageMessageAlreadyLinked = normalizedImageMessageRef.Length == 0
+                    || NormalizeList(before.EvidenceImageMessageRefs, 32).Contains(normalizedImageMessageRef, StringComparer.Ordinal);
                 var itemAlreadyLinked = normalizedCommerceItemId.Length == 0
                     || beforeProductIds.Contains(normalizedCommerceItemId, StringComparer.OrdinalIgnoreCase);
                 var orderAlreadyLinked = normalizedCommerceOrderRef.Length == 0
                     || NormalizeList(before.EvidenceOrderRefs, 32).Contains(normalizedCommerceOrderRef, StringComparer.Ordinal);
-                if (sameAnswer && beforeScopeApplied && imageAlreadyLinked && itemAlreadyLinked && orderAlreadyLinked)
+                if (sameAnswer && beforeScopeApplied && imageAlreadyLinked && imageMessageAlreadyLinked && itemAlreadyLinked && orderAlreadyLinked)
                 {
                     result = "人工纠正后的答案及证据范围与现有知识一致，无需更新。";
                     return true;
