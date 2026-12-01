@@ -507,3 +507,23 @@ def test_windows_suite_exercises_commutative_atomic_three_way_merge_and_same_fac
     assert "different atomic facts merge from the same baseline" in script
     assert "three-way atomic merge applies both edits" in script
     assert "same atomic fact cannot be auto-merged" in script
+
+
+
+def test_three_way_merge_unions_provenance_only_when_image_scope_is_compatible():
+    cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    metadata = cloud[
+        cloud.index("private static void MergeRecordMetadata"):
+        cloud.index("private static string RecordContentFingerprint")
+    ]
+    applicability = repository[
+        repository.index("internal static string AtomicApplicabilitySignature"):
+        repository.index("internal static List<KnowledgeV2AtomicFactRow> BuildAtomicFactRows")
+    ]
+    for prop in ("EvidenceImageKnowledgeIds", "EvidenceImageMessageRefs", "EvidenceOrderRefs"):
+        assert "target." + prop in metadata
+        assert "source." + prop in metadata
+    assert "record.EvidenceImageKnowledgeIds" in applicability
+    assert "record.EvidenceImageMessageRefs" not in applicability
+    assert "record.EvidenceOrderRefs" not in applicability
