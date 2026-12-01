@@ -152,6 +152,35 @@ def test_cloud_image_sync_streams_event_metadata_before_loading_page_blobs():
     assert "test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pages" in integration
 
 
+def test_out_of_order_image_events_never_lower_cloud_revision_or_resurrect_deletes():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    upsert = service.split("private static void ApplyCloudUpsert", 1)[1].split(
+        "private static void ApplyCloudDelete", 1
+    )[0]
+    delete = service.split("private static void ApplyCloudDelete", 1)[1].split(
+        "internal static long MaxCloudImageRevision", 1
+    )[0]
+    reconcile = service.split("private static bool ReconcileDeletedImageByHash", 1)[1].split(
+        "private static void RekeyLocalDuplicateForCloudUpsert", 1
+    )[0]
+    assert "internal static long MaxCloudImageRevision" in service
+    assert "internal static bool IsStaleCloudImageRevision" in service
+    assert "IsStaleCloudImageRevision(local.CloudRevision, revision)" in upsert
+    assert "IsStaleCloudImageRevision(localDelete.CloudRevision, revision)" in upsert
+    assert "MaxCloudImageRevision(local.CloudRevision, revision)" in upsert
+    assert "MaxCloudImageRevision(localDelete.CloudRevision, revision)" in upsert
+    assert "IsStaleCloudImageRevision(old.CloudRevision, revision)" in delete
+    assert "IsStaleCloudImageRevision(localDelete.CloudRevision, revision)" in delete
+    assert "MaxCloudImageRevision(old.CloudRevision, revision)" in delete
+    assert "MaxCloudImageRevision(localDelete.CloudRevision, revision)" in delete
+    assert "tombstones.Any(x => IsStaleCloudImageRevision(x.CloudRevision, revision))" in reconcile
+    assert "MaxCloudImageRevision(canonicalTombstone.CloudRevision, revision)" in reconcile
+    assert "MaxCloudImageRevision(latest.CloudRevision, revision)" in reconcile
+    assert "MaxCloudImageRevision(local.CloudRevision, revision)" in service.split(
+        "private static void RekeyLocalDuplicateForCloudUpsert", 1
+    )[1].split("private static void ApplyCloudUpsert", 1)[0]
+
+
 def test_cloud_cursor_rollback_triggers_full_shop_reconciliation():
     api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
     service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
