@@ -302,39 +302,43 @@ class ConversationReadInput(BaseModel):
     message_id: int = Field(default=0, ge=0)
 
 
-def _require_image_shop_scope(client_id: int, shop_key: str, seller: str) -> str:
+def _require_image_shop_scope(client_id: int, shop_key: str, seller: str, conn=None) -> str:
     import bot_client_shop_binding as shop_binding
     shop_key = _safe_text(shop_key, 64)
     seller = _safe_text(seller, 160)
     if not shop_key or not seller:
         raise HTTPException(status_code=400, detail="图片知识必须指定ShopKey和客服账号")
-    with core._cp.db() as conn:
-        binding = conn.execute(
-            "SELECT shop_key,seller FROM bot_client_shop_binding WHERE client_id=?",
-            (client_id,),
-        ).fetchone()
-        if not binding or not str(binding["shop_key"] or "").strip():
-            raise HTTPException(status_code=409, detail="Bot客户端尚未绑定权威ShopKey")
-        if str(binding["shop_key"]).strip() != shop_key:
-            raise HTTPException(status_code=409, detail={"code":"shop_scope_mismatch","message":"图片知识请求的ShopKey与当前客户端令牌绑定不一致"})
-        canonical = str(binding["seller"] or "").strip()
-        known = []
-        state = conn.execute(
-            "SELECT seller_nicks_json FROM bot_client_state WHERE client_id=?",
-            (client_id,),
-        ).fetchone()
-        if state:
-            try:
-                values = json.loads(state["seller_nicks_json"] or "[]")
-                if isinstance(values, list):
-                    known = [str(x or "").strip() for x in values if str(x or "").strip()]
-            except Exception:
-                known = []
-        matches = (canonical and shop_binding._seller_identity_matches(seller, canonical)) or any(
-            shop_binding._seller_identity_matches(seller, value) for value in known
-        )
-        if not matches:
-            raise HTTPException(status_code=409, detail={"code":"seller_scope_mismatch","message":"客服账号不属于当前Bot令牌绑定的店铺"})
+    if conn is None:
+        with core._cp.db() as owned:
+            return _require_image_shop_scope(client_id, shop_key, seller, owned)
+    # Callers that also read/write image rows pass their transaction connection,
+    # so a concurrent token rebind cannot slip between scope validation and access.
+    binding = conn.execute(
+        "SELECT shop_key,seller FROM bot_client_shop_binding WHERE client_id=?",
+        (client_id,),
+    ).fetchone()
+    if not binding or not str(binding["shop_key"] or "").strip():
+        raise HTTPException(status_code=409, detail="Bot客户端尚未绑定权威ShopKey")
+    if str(binding["shop_key"]).strip() != shop_key:
+        raise HTTPException(status_code=409, detail={"code":"shop_scope_mismatch","message":"图片知识请求的ShopKey与当前客户端令牌绑定不一致"})
+    canonical = str(binding["seller"] or "").strip()
+    known = []
+    state = conn.execute(
+        "SELECT seller_nicks_json FROM bot_client_state WHERE client_id=?",
+        (client_id,),
+    ).fetchone()
+    if state:
+        try:
+            values = json.loads(state["seller_nicks_json"] or "[]")
+            if isinstance(values, list):
+                known = [str(x or "").strip() for x in values if str(x or "").strip()]
+        except Exception:
+            known = []
+    matches = (canonical and shop_binding._seller_identity_matches(seller, canonical)) or any(
+        shop_binding._seller_identity_matches(seller, value) for value in known
+    )
+    if not matches:
+        raise HTTPException(status_code=409, detail={"code":"seller_scope_mismatch","message":"客服账号不属于当前Bot令牌绑定的店铺"})
     return canonical or seller
 
 
@@ -474,8 +478,8 @@ def web_image_knowledge_list(
     client: Dict[str, Any] = Depends(core._web_client),
 ):
     client_id = int(client["id"])
-    canonical = _require_image_shop_scope(client_id, shop_key, seller)
     with core._cp.db() as conn:
+        canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
         rows = conn.execute(
             """SELECT id,shop_key,seller,image_name,mime_type,image_sha256,ocr_text,hit_info,description,
                       enabled,revision,created_at,updated_at
@@ -503,8 +507,8 @@ def web_image_knowledge_image(
     client: Dict[str, Any] = Depends(core._web_client),
 ):
     client_id = int(client["id"])
-    canonical = _require_image_shop_scope(client_id, shop_key, seller)
     with core._cp.db() as conn:
+        canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
         row = conn.execute(
             "SELECT mime_type,image_bytes FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
             (client_id, shop_key, canonical, image_id),
@@ -517,7 +521,6 @@ def web_image_knowledge_image(
 @router.post("/api/bot-web/image-knowledge")
 def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, Any] = Depends(core._web_client)):
     client_id = int(client["id"])
-    canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller)
     raw, digest, mime = _decode_image_payload(data.image_base64, data.mime_type, data.image_sha256)
     name = _safe_text(data.image_name, 180) or "图片-" + digest[:12] + (mimetypes.guess_extension(mime) or ".img")
     hit_info = _safe_text(data.hit_info, 2400)
@@ -528,6 +531,8 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
     image_id = _safe_text(data.id, 80) or uuid.uuid4().hex
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller, conn)
         global_id = conn.execute(
             "SELECT client_id,shop_key FROM bot_web_image_knowledge WHERE id=?",
             (image_id,),
@@ -580,9 +585,10 @@ def web_image_knowledge_delete(
     client: Dict[str, Any] = Depends(core._web_client),
 ):
     client_id = int(client["id"])
-    canonical = _require_image_shop_scope(client_id, shop_key, seller)
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
         row = conn.execute(
             "SELECT revision FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
             (client_id, shop_key, canonical, image_id),
@@ -615,11 +621,12 @@ def web_image_knowledge_migrate_legacy(
     if not data.confirmed:
         raise HTTPException(status_code=400, detail="迁移旧版图片知识必须明确确认归属当前店铺")
     client_id = int(client["id"])
-    canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller)
     migrated = []
     skipped_duplicates = []
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller, conn)
         legacy_rows = conn.execute(
             """SELECT id,image_sha256 FROM bot_web_image_knowledge
                WHERE client_id=? AND shop_key='' ORDER BY created_at ASC""",
@@ -666,9 +673,10 @@ def runtime_image_knowledge_sync(
     header_shop_key = (request.headers.get("x-shop-key") or "").strip()
     if header_shop_key != data.shop_key:
         raise HTTPException(status_code=409, detail="X-Shop-Key 与图片知识同步载荷不一致")
-    canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller)
     conflicts: List[Dict[str, Any]] = []
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller, conn)
         initial_revision = _current_image_revision(conn, client_id, data.shop_key)
         for item in data.upserts:
             image_id = _safe_text(item.get("id"), 80)
