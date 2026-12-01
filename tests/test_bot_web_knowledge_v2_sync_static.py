@@ -77,16 +77,18 @@ def test_cloud_replay_preserves_record_updated_at_for_idempotent_poll():
     assert "clone.LastVerifiedAt = verifiedAt;" in part
 
 
+
 def test_windows_v2_cloud_revision_and_fingerprint_survive_process_restart():
-    s=read(WINDOWS)
+    s = read(WINDOWS)
+    normalized = " ".join(s.split())
     assert 'private const string RevisionKey = "KnowledgeV2CloudRevision"' in s
     assert 'private const string FingerprintKey = "KnowledgeV2CloudFingerprint"' in s
-    assert "States.GetOrAdd(shop.ShopKey,_=>LoadState(shop))" in s
-    assert "new ShopScopedSettingsStore(shop,Paths)" in s
-    assert "store.TryGetString(RevisionKey,out revisionText)" in s
-    assert "store.MergeValues(new Dictionary<string,string>(StringComparer.Ordinal)" in s
-    assert "{ RevisionKey, revision }" in s
-    assert "{ FingerprintKey, fingerprint }" in s
+    assert "States.GetOrAdd(shop.ShopKey, _ => LoadState(shop))" in normalized
+    assert "new ShopScopedSettingsStore(shop, Paths)" in normalized
+    assert "store.TryGetString(RevisionKey, out revisionText)" in normalized
+    assert "store.MergeValues(new Dictionary<string,string>(StringComparer.Ordinal)" in normalized
+    assert "{ RevisionKey, revision }" in normalized
+    assert "{ FingerprintKey, fingerprint }" in normalized
 
 def test_runtime_sync_save_uses_atomic_revision_compare_and_swap():
     s=read(SERVER)
