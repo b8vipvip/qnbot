@@ -561,6 +561,35 @@ namespace Bot.Knowledge
 
         // AI imports (historical or explicit smart import) are add-only. Check committed data and deletion ledger
         // under the same lock as the insert, including concurrent imports/cloud applies.
+        internal static string HistoryImportIdentityHash(KnowledgeV2Record record)
+        {
+            if (record == null) return string.Empty;
+            Func<IEnumerable<string>, JArray> canonicalList = values => JArray.FromObject(
+                (values ?? Enumerable.Empty<string>())
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Select(x => x.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+                    .ToList());
+            var identity = new JObject
+            {
+                ["content"] = KnowledgeAiService.ContentHash(record.Title, record.Answer),
+                ["type"] = KnowledgeEngineV2Semantics.NormalizeType(record.Type),
+                ["intent"] = KnowledgeEngineV2Semantics.NormalizeIntent(record.Intent),
+                ["subject"] = KnowledgeEngineV2Semantics.Compact(record.Subject),
+                ["predicate"] = KnowledgeEngineV2Semantics.NormalizePredicate(record.Predicate),
+                ["entities"] = canonicalList(record.Entities),
+                ["product_ids"] = canonicalList(record.ProductIds),
+                ["conditions"] = canonicalList(record.Conditions),
+                ["exclusions"] = canonicalList(record.Exclusions),
+                ["required_context"] = canonicalList(record.RequiredContext),
+                ["risk_level"] = (record.RiskLevel ?? "normal").Trim().ToLowerInvariant()
+            }.ToString(Formatting.None);
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(identity)))
+                    .Replace("-", string.Empty).ToLowerInvariant();
+        }
+
         internal static bool TryAddHistoryImportRecord(string seller, KnowledgeV2Record record)
         {
             if (record == null || string.IsNullOrWhiteSpace(record.Id)) return false;
@@ -569,7 +598,7 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             NormalizeForSave(record);
             var question = KnowledgeEngineV2Semantics.Compact(record.Title);
-            var hash = KnowledgeAiService.ContentHash(record.Title, record.Answer);
+            var hash = HistoryImportIdentityHash(record);
             lock (state.Sync)
             {
                 if (HasExplicitlyRemovedKnowledge(state, record.SourceId, new[] { question }))
@@ -580,7 +609,7 @@ namespace Bot.Knowledge
                     if (string.Equals(existing.Id, record.Id, StringComparison.Ordinal)
                         || (!string.IsNullOrWhiteSpace(record.SourceId)
                             && string.Equals(existing.SourceId, record.SourceId, StringComparison.Ordinal))
-                        || string.Equals(KnowledgeAiService.ContentHash(existing.Title, existing.Answer), hash, StringComparison.Ordinal))
+                        || string.Equals(HistoryImportIdentityHash(existing), hash, StringComparison.Ordinal))
                         return false;
                     if (string.Equals(existing.Status, "deleted", StringComparison.OrdinalIgnoreCase)
                         && new[] { existing.Title }.Concat(existing.Aliases ?? new List<string>())
