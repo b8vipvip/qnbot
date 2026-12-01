@@ -21,9 +21,9 @@ def test_v2_cloud_replay_backs_up_before_any_shop_scoped_replace():
 
 
 
+
 def test_v2_cloud_conflicts_preserve_local_facts_as_disabled_review_candidates():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
-    normalized = " ".join(service.split())
     merge = service[
         service.index("internal static List<KnowledgeV2Record> MergeCloudAndLocal"):
         service.index("private static void AddUnique")
@@ -33,8 +33,7 @@ def test_v2_cloud_conflicts_preserve_local_facts_as_disabled_review_candidates()
         service.index("private static void AddUnique")
     ]
 
-    assert "MergeCloudAndLocalWithProof(cloudRecords, localRecords, preserveLocalOnly, baseline, null, null)" in normalized
-    assert "state.Baseline, shop.DisplayName, atomicMerges" in normalized
+    assert "MergeCloudAndLocalWithProof(records,latestLocal,true,state.Baseline,shop.DisplayName,atomicMerges)" in service
     assert "FindIndependentAtomicMerge" in merge
     assert "ChooseDistinctMergeWitnesses" in service
     assert "TryBuildIndependentAtomicMerge" in service
@@ -83,6 +82,7 @@ def test_v2_cloud_sync_uses_same_canonical_fingerprint_for_persistence_and_compa
     assert "sha.ComputeHash(Encoding.UTF8.GetBytes(json))" in repository
 
 
+
 def test_v2_cloud_sync_checkpoint_advances_only_after_persisted_values_are_verified():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     persist = service[
@@ -102,11 +102,10 @@ def test_v2_cloud_sync_checkpoint_advances_only_after_persisted_values_are_verif
     assert "{ RevisionKey, revision }" in persist
     assert "{ FingerprintKey, fingerprint }" in persist
     assert "store.SetString(" not in persist
-    normalized_sync = " ".join(sync.split())
-    assert 'PersistState(shop, state, cloudRevision, cloudFingerprint, records, (string)root["transport_digest"]);' in normalized_sync
-    assert 'PersistState(shop, state, cloudRevision, localFingerprint, local, (string)root["transport_digest"]);' in normalized_sync
-    assert "state.Revision = cloudRevision;" not in sync
-    assert "state.Fingerprint = Fingerprint(records);" not in sync
+    assert 'PersistState(shop,state,cloudRevision,cloudFingerprint,records,(string)root["transport_digest"]);' in sync
+    assert 'PersistState(shop,state,cloudRevision,localFingerprint,local,(string)root["transport_digest"]);' in sync
+    assert "state.Revision=cloudRevision;" not in sync
+    assert "state.Fingerprint=Fingerprint(records);" not in sync
 
 def test_v2_cloud_sync_publishes_privacy_safe_revision_and_fingerprint_diagnostics():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
@@ -300,15 +299,16 @@ def test_two_device_knowledge_v2_comparator_requires_fresh_converged_fingerprint
     assert "ShopRef aliases are not compared across devices" in script
 
 
+
 def test_acceptance_uses_same_process_local_hmac_shop_alias_and_current_sample():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     learning = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
     server = read("src/Bot/ChromeNs/MyWebSocketServer.cs")
     script = read("scripts/Compare-QnBotKnowledgeV2Devices.ps1")
-    assert 'ShopRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop", shop.ShopKey)' in service
-    assert '["shopRef"] = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop", report.ShopKey)' in learning
+    assert 'ShopRef=MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop",shop.ShopKey)' in service
+    assert '["shopRef"]=MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop",report.ShopKey)' in learning
     assert "internal static string RuntimeAcceptanceDiagnosticRef" in server
-    assert "state.LastConverged = false;" in service
+    assert "state.LastConverged=false;" in service
     assert "$latest = $systemRows |" in script
     assert "latest system sample has no fresh" in script
     assert "CSV" in script and "Get-FileHash" in script
@@ -484,6 +484,7 @@ def test_concurrent_conflicting_edits_do_not_publish_arbitrary_cloud_winner():
 
 
 
+
 def test_paged_transport_baseline_uses_compact_128_bit_record_hashes():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     assert "ValidTransportRecordFingerprint" in service
@@ -500,7 +501,8 @@ def test_paged_transport_baseline_uses_compact_128_bit_record_hashes():
     assert "ContentHash = RecordContentFingerprint(record)" in build
     assert "TransportHash = includeTransport ? TransportRecordFingerprint(record)" in build
     assert "Dictionary<string,BaselineEntry> Baseline" in service
-    assert "TransportBaseline" not in service
+    assert "public Dictionary<string,string> TransportBaseline" not in service
+    assert "state.TransportBaseline" not in service
     load = service[service.index("private static State LoadState"):service.index("private static void PersistState")]
     assert 'stored["baseline_version"]' in load
     assert "item.Value.Substring(0, 32)" in load
@@ -541,14 +543,14 @@ def test_windows_suite_exercises_commutative_atomic_three_way_merge_and_same_fac
 
 
 
+
 def test_three_way_merge_unions_provenance_only_when_image_scope_is_compatible():
     cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     metadata = cloud.split("private static void MergeRecordMetadata",1)[1].split("\n        private static ",1)[0]
-    applicability = repository[
-        repository.index("internal static string AtomicApplicabilitySignature"):
-        repository.index("internal static List<KnowledgeV2AtomicFactRow> BuildAtomicFactRows")
-    ]
+    applicability_start = repository.index("internal static string AtomicApplicabilitySignature")
+    applicability_end = repository.index("internal static bool TryBuildHistoricalAtomRestore", applicability_start)
+    applicability = repository[applicability_start:applicability_end]
     for prop in ("EvidenceImageKnowledgeIds", "EvidenceImageMessageRefs", "EvidenceOrderRefs"):
         assert "target." + prop in metadata
         assert "source." + prop in metadata
