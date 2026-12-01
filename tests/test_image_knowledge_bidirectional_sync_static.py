@@ -212,7 +212,7 @@ def test_cloud_cursor_rollback_triggers_full_shop_reconciliation():
     assert "def _current_image_revision(conn, client_id: int, shop_key: str)" in api
     assert "legacy_events" in api
     assert "revision = _current_image_revision(conn, client_id, shop_key) + 1" in api
-    assert "data.since_revision > initial_revision" in api
+    assert "since_revision > initial_revision" in api
     assert '"reset_cursor": True' in api
     assert 'response.Value<bool?>("reset_cursor") == true' in service
     assert "set SyncDirty=1,CloudRevision=0 where ShopKey=? and Seller=?" in service

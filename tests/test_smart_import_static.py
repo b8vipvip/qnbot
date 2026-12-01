@@ -36,7 +36,7 @@ def test_batching_rules_are_encoded_and_reused_by_v2_import():
 
 
 def test_incremental_idempotent_save_and_hashes_use_v2_repository_only():
-    assert "KnowledgeAiService.ContentHash" in V2
+    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(record)" in V2
     assert "var existing = KnowledgeEngineV2Repository.LoadAll(seller)" in V2
     assert "var seen = new HashSet<string>" in V2
     assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" in V2
@@ -89,8 +89,8 @@ def test_smart_import_rechecks_cancellation_and_dedup_at_commit_boundary():
     repository = (ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs").read_text(encoding="utf-8-sig")
     write = V2.split("foreach (var record in analyzed.Items)", 1)[1].split("Log.Info", 1)[0]
     assert write.index("userToken.IsCancellationRequested") < write.index("TryAddHistoryImportRecord")
-    assert "record.SourceId = importId + \":\" + contentHash" in write
+    assert "record.SourceId = importId + \":\" + importIdentity" in write
     assert "KnowledgeEngineV2Repository.Save(seller, record)" not in write
     method = repository.split("internal static bool TryAddHistoryImportRecord", 1)[1].split("internal static bool TrySaveEditorRecord", 1)[0]
     assert method.index("lock (state.Sync)") < method.index("HasExplicitlyRemovedKnowledge") < method.index("state.Db.SaveOneRecord")
-    assert "KnowledgeAiService.ContentHash(existing.Title, existing.Answer)" in method
+    assert "HistoryImportIdentityHash(existing), hash, StringComparison.Ordinal" in method

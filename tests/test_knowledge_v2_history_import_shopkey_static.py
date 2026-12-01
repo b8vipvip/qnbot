@@ -108,7 +108,7 @@ def test_history_import_atomic_insert_respects_existing_rows_and_deleted_knowled
     assert "existing.SourceId, record.SourceId" in method
     assert 'existing.Status, "deleted"' in method
     assert "existing.Aliases" in method
-    assert "KnowledgeAiService.ContentHash(existing.Title, existing.Answer)" in method
+    assert "HistoryImportIdentityHash(existing), hash, StringComparison.Ordinal" in method
     assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record)" in method
     assert "if (!KnowledgeEngineV2Repository.TryAddHistoryImportRecord" in importer
     assert "KnowledgeEngineV2Repository.IsSafeHistoryImportForAutoPublish(title, answer)" in importer

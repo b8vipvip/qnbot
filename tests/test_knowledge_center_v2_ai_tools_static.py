@@ -17,7 +17,7 @@ def test_v2_navigation_exposes_smart_import_history_and_ai_history():
 def test_v2_smart_import_writes_native_v2_repository_not_legacy_faq_conversion():
     service = read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
     assert "KnowledgeAiService.SplitTextBatches" in service
-    assert "KnowledgeAiService.ContentHash" in service
+    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(record)" in service
     assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" in service
     assert 'record.SourceType = "ai_smart_import"' in service
     assert "KnowledgeEngineV2Semantics.NormalizeType" in service
@@ -111,4 +111,4 @@ def test_smart_import_pins_exact_shop_for_all_async_batches_and_add_only_writes(
     assert "KnowledgeEngineV2Repository.Save(seller, record)" not in service
     add = repo[repo.index("internal static bool TryAddHistoryImportRecord"):repo.index("internal static bool TrySaveEditorRecord")]
     assert add.index("lock (state.Sync)") < add.index("HasExplicitlyRemovedKnowledge") < add.index("state.Db.SaveOneRecord")
-    assert "KnowledgeAiService.ContentHash(existing.Title, existing.Answer)" in add
+    assert "HistoryImportIdentityHash(existing), hash, StringComparison.Ordinal" in add
