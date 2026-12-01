@@ -2554,6 +2554,7 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             KnowledgeV2Record corrected = null;
             KnowledgeV2Record before = null;
+            KnowledgeV2Record preserved = null;
             lock (state.Sync)
             {
                 var current = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
@@ -2652,7 +2653,7 @@ namespace Bot.Knowledge
                             JsonConvert.SerializeObject(before));
                         preserved.Id = Guid.NewGuid().ToString("N");
                         preserved.SourceType = "commerce_scenario_preserved";
-                        preserved.SourceId = "commerce-preserved:" + AtomicHash(sourceId + "|" + normalizedCommerceScope);
+                        preserved.SourceId = "commerce-preserved:" + AtomicHash(string.Join(",", evidenceIds) + "|" + normalizedCommerceScope);
                         preserved.Exclusions = NormalizeList(
                             (preserved.Exclusions ?? new List<string>()).Concat(new[] { normalizedCommerceScope }), 40);
                         preserved.CreatedAt = DateTime.Now;
@@ -2714,13 +2715,32 @@ namespace Bot.Knowledge
                     CurrentJson = JsonConvert.SerializeObject(corrected),
                     CreatedAtTicks = DateTime.Now.Ticks
                 };
-                var writes = new List<object> { ToRow(corrected), revision };
+                var writes = new List<object>();
+                if (preserved != null)
+                {
+                    var preservedRevision = new KnowledgeV2ManualEditRevisionRow
+                    {
+                        Id = Guid.NewGuid().ToString("N"),
+                        KnowledgeId = preserved.Id,
+                        MessageRecordId = "commerce-scenario-preserve:" + AtomicHash(string.Join(",", evidenceIds) + "|" + normalizedCommerceScope),
+                        Action = "apply",
+                        PreviousJson = string.Empty,
+                        CurrentJson = JsonConvert.SerializeObject(preserved),
+                        CreatedAtTicks = DateTime.Now.Ticks
+                    };
+                    writes.Add(ToRow(preserved));
+                    writes.Add(preservedRevision);
+                    AppendAtomicProjectionWrites(writes, preserved, preservedRevision);
+                }
+                writes.Add(ToRow(corrected));
+                writes.Add(revision);
                 AppendAtomicProjectionWrites(writes, corrected, revision);
                 MarkCorpusMutation(state, corrected.Id);
                 state.Db.SaveRecordsInTransaction(writes);
                 updatedCorpusFingerprint = ComputeRepositoryCorpusFingerprint(
                     state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null));
             }
+            if (preserved != null) KnowledgeEngineV2Service.ApplyRecordUpdate(seller, preserved);
             KnowledgeEngineV2Service.ApplyRecordUpdate(seller, corrected);
             string auditError;
             KnowledgeEngineV2GovernanceAuditService.TryAppendAction(
@@ -2730,7 +2750,8 @@ namespace Bot.Knowledge
                 KnowledgeEngineV2GovernanceAuditService.DescribeRecord(corrected),
                 "仅基于完整且版本稳定的语料扫描中可追溯的真人纠正消息自动修订；confidence="
                     + confidence.ToString("0.00") + "; evidence_count=" + evidenceIds.Count
-                    + "; 原答案已保存，可回滚。",
+                    + "; 原答案已保存，可回滚。"
+                    + (preserved == null ? string.Empty : "; prior scenario preserved=" + preserved.Id),
                 "success", out auditError);
             result = "已根据完整聊天中的真人纠正自动更新Knowledge V2，并保存可回滚历史。";
             return true;
