@@ -122,6 +122,8 @@ def test_v2_export_merge_replace_and_backups_are_client_isolated(tmp_path):
 
     module, _ = load_module(tmp_path)
     module._save(1, [item("a", "问题A", "答案A")], "windows", expected_revision=0)
+    manifest = module.web_v2_manifest(client={"id": 1})
+    assert manifest["revision"] == 1 and manifest["record_count"] == 1
     exported = module.web_v2_export(client={"id": 1})
     assert exported["SchemaVersion"] == 2
     assert exported["Records"][0]["Title"] == "问题A"
