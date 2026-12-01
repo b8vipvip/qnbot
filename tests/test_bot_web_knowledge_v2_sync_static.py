@@ -100,6 +100,15 @@ def test_runtime_sync_save_uses_atomic_revision_compare_and_swap():
     assert 'return current' in save
 
 
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_web_put_summary_mode_avoids_returning_the_full_knowledge_corpus(tmp_path):
+    module=_load_v2_cas_module(tmp_path)
+    payload=module.KnowledgeV2WebInput(records=[_v2_cas_record("summary answer")],expected_revision=0)
+    result=module.web_put(payload,response_mode="summary",client={"id":1})
+    assert result["revision"]==1 and result["record_count"]==1
+    assert "records" not in result
+
+
 def test_web_v2_edits_use_compare_and_swap_to_prevent_stale_device_overwrites():
     server = read(SERVER)
     js = read(ROOT / "services/api-control-plane/static/bot-web-v2.js")
@@ -124,6 +133,9 @@ def test_web_v2_edits_use_compare_and_swap_to_prevent_stale_device_overwrites():
     assert '"code": "revision_conflict"' in save
     assert "expected_revision=payload.expected_revision" in web_put
     assert "raise_on_conflict=True" in web_put
+    assert 'response_mode: str = "full"' in web_put
+    assert 'if response_mode == "summary"' in web_put
+    assert '"record_count"' in web_put
     assert "knowledgeV2Revision:0" in js
     assert "expected_revision:state.knowledgeV2EditRevision" in js
     assert "err.status===409" in js
