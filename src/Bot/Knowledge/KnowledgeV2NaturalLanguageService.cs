@@ -84,8 +84,10 @@ namespace Bot.Knowledge
                 Subject = Text(obj, "subject"), Predicate = Text(obj, "predicate"), Entities = List(obj, "entities"), Aliases = List(obj, "aliases"),
                 Answer = Text(obj, "answer"), ShortAnswer = Text(obj, "short_answer"), Conditions = List(obj, "conditions"), Exclusions = List(obj, "exclusions"),
                 RequiredContext = List(obj, "required_context"), ProductIds = List(obj, "product_ids"), RiskLevel = Text(obj, "risk_level"),
-                Confidence = Number(obj, "confidence", 0.86), Authority = Number(obj, "authority", 0.90), Enabled = true, Status = Text(obj, "status"),
-                SourceType = "manual_ai_generated", SourceId = "manual:" + now.ToString("yyyyMMddHHmmssfff"), CreatedAt = now, UpdatedAt = now, LastVerifiedAt = now
+                // AI-generated metadata is not operator verification. Missing scores
+                // remain zero, and the record stays an explicit candidate until promoted.
+                Confidence = Number(obj, "confidence", 0), Authority = Number(obj, "authority", 0), Enabled = false, Status = "candidate",
+                SourceType = "manual_ai_generated", SourceId = "manual:" + now.ToString("yyyyMMddHHmmssfff"), CreatedAt = now, UpdatedAt = now, LastVerifiedAt = DateTime.MinValue
             };
             ApplySafeDefaults(record, mode, naturalLanguage);
             Log.Info("KnowledgeV2 AI一句话新增字段标准化完成: type=" + record.Type
@@ -146,9 +148,14 @@ namespace Bot.Knowledge
             if (string.IsNullOrWhiteSpace(record.Intent)) record.Intent = "general";
             if (string.IsNullOrWhiteSpace(record.Predicate)) record.Predicate = "general";
             record.RiskLevel = string.Equals(record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase) ? "high" : "normal";
-            record.Status = mode == KnowledgeV2RecordsPageMode.Learning ? "candidate" : string.Equals(record.Status, "candidate", StringComparison.OrdinalIgnoreCase) ? "candidate" : "active";
-            record.Confidence = Clamp(record.Confidence <= 0 ? 0.86 : record.Confidence);
-            record.Authority = Clamp(record.Authority <= 0 ? 0.90 : record.Authority);
+            // This workflow creates AI-assisted drafts, not verified production facts.
+            // Preserve zero scores and the candidate lifecycle; explicit promotion
+            // supplies human-confirmed authority later.
+            record.Enabled = false;
+            record.Status = "candidate";
+            record.Confidence = Clamp(record.Confidence);
+            record.Authority = Clamp(record.Authority);
+            record.LastVerifiedAt = DateTime.MinValue;
         }
 
         private static bool TryParseObject(string raw, out JObject obj, out string strategy, out Exception error)
@@ -352,7 +359,13 @@ namespace Bot.Knowledge
             var array = obj == null ? null : obj[name] as JArray; if (array == null) return new List<string>();
             return array.Select(x => (x == null ? string.Empty : x.ToString()).Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(48).ToList();
         }
-        private static double Number(JObject obj, string name, double fallback) { double value; return double.TryParse(Text(obj, name), out value) && !double.IsNaN(value) && !double.IsInfinity(value) ? Clamp(value) : fallback; }
+        private static double Number(JObject obj, string name, double fallback)
+        {
+            double value;
+            return double.TryParse(Text(obj, name), out value)
+                && !double.IsNaN(value) && !double.IsInfinity(value)
+                && value >= 0 && value <= 1 ? value : fallback;
+        }
         private static double Clamp(double value) { return double.IsNaN(value) || double.IsInfinity(value) ? 0 : Math.Max(0, Math.Min(1, value)); }
     }
 }
