@@ -664,6 +664,7 @@ def test_commerce_scope_is_frozen_with_report_and_never_rebuilt_from_newer_turns
 
 
 
+
 def test_auto_learning_binds_exact_image_message_and_structured_order_before_publication():
     session = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
     recent = read("src/Bot/ChromeNs/RecentVisualContextService.cs")
@@ -695,18 +696,23 @@ def test_auto_learning_binds_exact_image_message_and_structured_order_before_pub
     assert "OrderByDescending(x => x.ObservedAtTicks)" in source_lookup
     add = repository[
         repository.index("public static bool TryCreateVerifiedSessionKnowledge"):
-        repository.index("private static bool IsSafeAutomaticNewKnowledge")
+        repository.index("internal static bool IsSafeHistoryImportForAutoPublish")
     ]
     assert "TryNormalizeVerifiedEvidence" in add
     assert "factProductIds.Add(normalizedCommerceItemId)" in add
     assert "Conditions = string.IsNullOrWhiteSpace(normalizedCommerceScope)" in add
     assert "EvidenceImageKnowledgeIds = normalizedImageKnowledgeId.Length == 0" in add
-    assert "deletionScope.EvidenceImageKnowledgeIds" in add
+    assert "HasExplicitlyRemovedKnowledge(state, deletionScope)" in add
     assert "EvidenceImageMessageRefs = normalizedImageMessageRef.Length == 0" in add
     assert "EvidenceOrderRefs = normalizedCommerceOrderRef.Length == 0" in add
     assert "BuildVerifiedEvidenceProvenance(normalizedCommerceScope" in add
     assert "AppendAtomicProjectionWrites" in add
-
+    scope = repository[
+        repository.index("private static bool HasOverlappingKnowledgeScope"):
+        repository.index("internal static bool IsSafeHistoryImportForAutoPublish")
+    ]
+    assert "left.EvidenceImageKnowledgeIds" in scope
+    assert "right.EvidenceImageKnowledgeIds" in scope
 
 def test_report_freezes_structured_order_reference_and_bridge_refuses_unbound_replay():
     session = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
