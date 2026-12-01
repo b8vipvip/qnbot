@@ -2474,7 +2474,7 @@ namespace Bot.Knowledge
                     {
                         Id = Guid.NewGuid().ToString("N"),
                         KnowledgeId = preserved.Id,
-                        MessageRecordId = "commerce-scenario-preserve:" + AtomicHash(string.Join(",", evidenceIds) + "|" + normalizedCommerceScope),
+                        MessageRecordId = "commerce-scenario-preserve:" + AtomicHash(string.Join(",", evidenceIds) + "|" + preservationScope),
                         Action = "apply",
                         PreviousJson = string.Empty,
                         CurrentJson = JsonConvert.SerializeObject(preserved),
@@ -2644,7 +2644,10 @@ namespace Bot.Knowledge
                     || (before.Conditions ?? new List<string>()).Contains(normalizedCommerceScope, StringComparer.Ordinal)
                         && (before.RequiredContext ?? new List<string>()).Contains(normalizedCommerceScope, StringComparer.Ordinal);
                 var beforeImageIds = NormalizeList(before.EvidenceImageKnowledgeIds, 32);
-                var scopeChanges = normalizedCommerceScope.Length > 0 && !beforeScopeApplied;
+                var productScopeChanges = normalizedCommerceItemId.Length > 0 && beforeProductIds.Count == 0;
+                var scopeChanges = (normalizedCommerceScope.Length > 0 && !beforeScopeApplied) || productScopeChanges;
+                var preservationScope = normalizedCommerceScope.Length > 0
+                    ? normalizedCommerceScope : (productScopeChanges ? "product:" + normalizedCommerceItemId : string.Empty);
                 if (normalizedImageKnowledgeId.Length > 0 && beforeImageIds.Count > 0
                     && !beforeImageIds.Contains(normalizedImageKnowledgeId, StringComparer.Ordinal)
                     && !scopeChanges)
@@ -2679,9 +2682,9 @@ namespace Bot.Knowledge
                             JsonConvert.SerializeObject(before));
                         preserved.Id = Guid.NewGuid().ToString("N");
                         preserved.SourceType = "commerce_scenario_preserved";
-                        preserved.SourceId = "commerce-preserved:" + AtomicHash(string.Join(",", evidenceIds) + "|" + normalizedCommerceScope);
+                        preserved.SourceId = "commerce-preserved:" + AtomicHash(string.Join(",", evidenceIds) + "|" + preservationScope);
                         preserved.Exclusions = NormalizeList(
-                            (preserved.Exclusions ?? new List<string>()).Concat(new[] { normalizedCommerceScope }), 40);
+                            (preserved.Exclusions ?? new List<string>()).Concat(new[] { preservationScope }), 40);
                         preserved.CreatedAt = DateTime.Now;
                         preserved.UpdatedAt = DateTime.Now;
                         preserved.LastVerifiedAt = DateTime.Now;
