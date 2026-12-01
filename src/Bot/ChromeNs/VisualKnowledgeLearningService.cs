@@ -244,6 +244,45 @@ namespace Bot.ChromeNs
             }
         }
 
+        internal static VisualKnowledgeObservationEntity GetObservationForMessageKeys(
+            string shopKey, string seller, string buyer, IEnumerable<string> messageKeys)
+        {
+            shopKey = Clean(shopKey, 200);
+            seller = Clean(seller, 160);
+            buyer = Clean(buyer, 160);
+            var keys = (messageKeys ?? Enumerable.Empty<string>())
+                .Select(x => Clean(x, 500))
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .Take(32)
+                .ToList();
+            if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0 || keys.Count == 0)
+                return null;
+            try
+            {
+                EnsureInitialized();
+                BackfillLegacyShopRows(shopKey, seller);
+                var placeholders = string.Join(",", keys.Select(_ => "?"));
+                var args = new List<object> { shopKey, seller };
+                args.AddRange(keys.Cast<object>());
+                lock (DbSync)
+                {
+                    return SelectObservations(
+                            "where ShopKey = ? and Seller = ? and MessageKey in (" + placeholders + ")",
+                            args.ToArray())
+                        .Where(x => x != null && SameBuyerForWithdrawal(seller, x.Buyer, buyer))
+                        .OrderByDescending(x => x.ObservedAtTicks)
+                        .ThenByDescending(x => x.UpdatedAtTicks)
+                        .FirstOrDefault();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("读取指定会话图片证据失败，按缺少证据处理：" + ex.GetType().Name, 10);
+                return null;
+            }
+        }
+
         private static bool SameBuyerForWithdrawal(string seller, string left, string right)
         {
             if (string.Equals(left, right, StringComparison.OrdinalIgnoreCase)) return true;
