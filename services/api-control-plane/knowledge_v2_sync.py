@@ -988,23 +988,29 @@ def _paged_state_page(conn, client_id, offset, limit=_WEB_PAGE_RECORDS, query=""
     return page
 
 
-def _paged_json_array_all(conn, encoded, expected_count):
-    # Full materialization is reserved for the single atomic commit that must
-    # merge the upload with the current corpus; manifest and page reads never do it.
-    records=[]
-    cursor=conn.execute("SELECT type,value FROM json_each(?) ORDER BY CAST(key AS INTEGER)",(encoded,))
+def _paged_state_all(conn, client_id, expected_count):
+    # Full materialization is reserved for the single atomic upload commit that
+    # must merge the corpus. Iterate JSON1 directly so no second full JSON string
+    # is copied into Python alongside the required list of record objects.
+    records = []
+    cursor = conn.execute(
+        """SELECT item.type AS type,item.value AS value
+           FROM bot_knowledge_v2_state AS state, json_each(state.records_json) AS item
+           WHERE state.client_id=? ORDER BY CAST(item.key AS INTEGER)""",
+        (client_id,)
+    )
     for row in cursor:
-        if row["type"]!="object":
-            raise HTTPException(status_code=500,detail="Knowledge V2 云端记录格式无效")
+        if row["type"] != "object":
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录格式无效")
         try:
-            item=json.loads(row["value"])
-        except (ValueError,TypeError):
-            raise HTTPException(status_code=500,detail="Knowledge V2 云端记录JSON无效")
-        if not isinstance(item,dict):
-            raise HTTPException(status_code=500,detail="Knowledge V2 云端记录格式无效")
+            item = json.loads(row["value"])
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录JSON无效")
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录格式无效")
         records.append(item)
-    if len(records)!=expected_count:
-        raise HTTPException(status_code=500,detail="Knowledge V2 云端记录数量与清单不一致")
+    if len(records) != expected_count:
+        raise HTTPException(status_code=500, detail="Knowledge V2 云端记录数量与清单不一致")
     return records
 
 def _paged_manifest(revision,digest,record_count):
@@ -1121,7 +1127,7 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             WHERE client_id=? AND shop_key=? AND upload_id=? ORDER BY batch_index""",key).fetchall()
         if len(pages)!=stage["batch_count"] or any(row["batch_index"]!=i for i,row in enumerate(pages)):
             raise HTTPException(status_code=409,detail="分批上传尚未完整")
-        current=_paged_json_array_all(conn,records_json,record_count)
+        current=_paged_state_all(conn,client_id,record_count)
         merged={x["Id"]:x for x in current}
         seen=set()
         for page in pages:
