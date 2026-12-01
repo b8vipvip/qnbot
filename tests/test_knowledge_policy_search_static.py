@@ -51,10 +51,27 @@ def test_v2_editor_rejects_stale_writes_and_does_not_mutate_selected_record():
     assert "KnowledgeEngineV2Repository.EditorRecordFingerprint(item)" in editor
     assert "selected == null ? string.Empty : _selectedFingerprint" in editor
     assert "JsonConvert.DeserializeObject<KnowledgeV2Record>" in editor
-    assert "TrySaveEditorRecord(_seller, record, expectedFingerprint)" in editor
+    assert 'TrySaveEditorRecord(_seller, record, expectedFingerprint, "knowledge-center-editor")' in editor
     method = repository[repository.index("internal static bool TrySaveEditorRecord"):repository.index("internal static string EditorRecordFingerprint")]
     assert method.index("lock (state.Sync)") < method.index("ReadOneRecord<KnowledgeV2RecordRow>") < method.index("state.Db.SaveOneRecord")
     assert "EditorRecordFingerprint(FromRow(row))" in method
     assert 'string.Equals(row.Status, "deleted"' in method
     assert "if (!string.IsNullOrEmpty(expectedFingerprint)) return false;" in method
     assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record)" in method
+
+
+def test_manual_editor_and_candidate_promotion_create_immutable_revisions_and_atoms():
+    page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    save = page[page.index("private void SaveCurrent()"):page.index("private void DeleteCurrent()")]
+    assert 'TrySaveEditorRecord(_seller, record, expectedFingerprint, "knowledge-center-editor")' in save
+
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    promote = public[public.index("internal static bool TryPromoteCandidate"):public.index("\n    }\n}")]
+    assert '"candidate-promotion:" + id' in promote
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    editor = repository[
+        repository.index("internal static bool TrySaveEditorRecord"):
+        repository.index("internal static string EditorRecordFingerprint")
+    ]
+    assert "BuildAtomicFactRows(record, editRevision.Id, editRevision.MessageRecordId)" in editor
+    assert "state.Db.SaveRecordsInTransaction(writes)" in editor
