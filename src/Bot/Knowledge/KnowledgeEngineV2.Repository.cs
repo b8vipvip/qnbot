@@ -619,8 +619,29 @@ namespace Bot.Knowledge
                         && HasOverlappingKnowledgeScope(existing, record))
                         return false;
                 }
+                // Imports are immutable additions, not bare row inserts. Persist the
+                // exact source identity and parent snapshot in the revision ledger so
+                // atomic facts, rollback history and cross-device provenance share one
+                // transaction. Candidate rows naturally produce no production atoms.
+                var sourceReference = (record.SourceId ?? string.Empty).Trim();
+                if (sourceReference.Length > 12000) sourceReference = sourceReference.Substring(0, 12000);
+                var revision = new KnowledgeV2ManualEditRevisionRow
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    KnowledgeId = record.Id,
+                    MessageRecordId = "history-import:" + hash + ";source:" + sourceReference,
+                    Action = "apply",
+                    PreviousJson = string.Empty,
+                    CurrentJson = JsonConvert.SerializeObject(record),
+                    CreatedAtTicks = DateTime.Now.Ticks
+                };
+                var writes = new List<object> { ToRow(record), revision };
+                AppendAtomicProjectionWrites(writes, record, revision);
                 MarkCorpusMutation(state, record.Id);
-                state.Db.SaveOneRecord(ToRow(record));
+                state.Db.SaveRecordsInTransaction(writes);
+                var committed = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == record.Id));
+                if (committed == null || AtomicFactVersion(committed) != AtomicFactVersion(record))
+                    throw new InvalidDataException("Knowledge V2导入记录事务回读失败。");
             }
             KnowledgeEngineV2Service.ApplyRecordUpdate(seller, record);
             return true;
