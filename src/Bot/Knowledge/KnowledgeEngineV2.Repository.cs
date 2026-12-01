@@ -174,48 +174,56 @@ namespace Bot.Knowledge
             var version = AtomicFactVersion(record);
             var stored = state.Db.Select(typeof(KnowledgeV2AtomicFactRow), "where ParentVersion = ?", version)
                 .OfType<KnowledgeV2AtomicFactRow>().OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
-            // Derive the expected rows to detect partial writes or incompatible
-            // projection versions. A stale or corrupted projection never grants authority.
-            var expected = BuildAtomicFactRows(record, revisionId, evidenceReference);
-            var exactProjection = stored.Count == expected.Count && stored.Zip(expected, (a, b) =>
-                a.Id == b.Id && a.KnowledgeId == b.KnowledgeId && a.ParentVersion == b.ParentVersion
-                && a.FactKey == b.FactKey && a.FactValue == b.FactValue && a.EvidenceClause == b.EvidenceClause
-                && a.SourceId == b.SourceId).All(x => x);
-            if (exactProjection && stored.All(x => !string.IsNullOrWhiteSpace(x.RevisionId)
-                && !string.IsNullOrWhiteSpace(x.EvidenceReference))) return stored;
-            // On a missing projection, recover provenance only from a committed
-            // revision whose current snapshot exactly matches this parent version.
-            if (string.IsNullOrWhiteSpace(revisionId))
+
+            // Provenance is valid only when the referenced immutable revision
+            // actually contains this exact committed parent snapshot. A non-empty
+            // RevisionId/EvidenceReference pair alone is not proof.
+            if (!string.IsNullOrWhiteSpace(revisionId))
+            {
+                var revision = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == revisionId);
+                KnowledgeV2Record snapshot = null;
+                try { snapshot = revision == null ? null
+                    : JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson ?? ""); }
+                catch (JsonException) { }
+                if (revision == null || revision.KnowledgeId != record.Id || snapshot == null
+                    || AtomicFactVersion(snapshot) != version)
+                {
+                    revisionId = null;
+                    evidenceReference = null;
+                }
+                else evidenceReference = revision.MessageRecordId;
+            }
+            else
             {
                 var revisions = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow), "where KnowledgeId = ?", record.Id)
-                    .OfType<KnowledgeV2ManualEditRevisionRow>().OrderByDescending(x => x.CreatedAtTicks);
+                    .OfType<KnowledgeV2ManualEditRevisionRow>()
+                    .OrderByDescending(x => x.CreatedAtTicks)
+                    .ThenByDescending(x => x.Id, StringComparer.Ordinal);
                 foreach (var revision in revisions)
                 {
                     KnowledgeV2Record snapshot;
                     try { snapshot = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson ?? ""); }
                     catch (JsonException) { continue; }
-                    if (snapshot == null || AtomicFactVersion(snapshot) != version) continue;
+                    if (snapshot == null || snapshot.Id != record.Id || AtomicFactVersion(snapshot) != version) continue;
                     revisionId = revision.Id;
                     evidenceReference = revision.MessageRecordId;
-                    expected = BuildAtomicFactRows(record, revisionId, evidenceReference);
                     break;
                 }
             }
-            // Preserve known provenance on recovery; never attach a new message ID
-            // to content that the message did not actually prove.
-            foreach (var row in expected)
-            {
-                var prior = stored.FirstOrDefault(x => x.Id == row.Id && x.EvidenceClause == row.EvidenceClause);
-                if (prior != null && string.IsNullOrWhiteSpace(row.RevisionId))
-                {
-                    row.RevisionId = prior.RevisionId;
-                    row.EvidenceReference = prior.EvidenceReference;
-                }
-            }
-            // Revision synchronization can arrive after its parent snapshot.
-            // Re-check missing provenance on later reads; no write if still unchanged.
-            if (exactProjection && stored.Zip(expected, (a, b) => a.RevisionId == b.RevisionId
-                && a.EvidenceReference == b.EvidenceReference).All(x => x)) return stored;
+
+            var expected = BuildAtomicFactRows(record, revisionId, evidenceReference);
+            // Compare provenance as well as derived content. A corrupted or stale
+            // non-empty receipt must be repaired, not returned as if it were valid.
+            var exactProjection = stored.Count == expected.Count && stored.Zip(expected, (a, b) =>
+                a.Id == b.Id && a.KnowledgeId == b.KnowledgeId && a.ParentVersion == b.ParentVersion
+                && a.FactKey == b.FactKey && a.FactValue == b.FactValue && a.EvidenceClause == b.EvidenceClause
+                && a.SourceId == b.SourceId && a.RevisionId == b.RevisionId
+                && a.EvidenceReference == b.EvidenceReference).All(x => x);
+            if (exactProjection) return stored;
+
+            // If revision synchronization arrives after the parent snapshot, the
+            // next read finds the now-committed matching revision and repairs the
+            // projection. Until then, provenance remains explicitly unknown.
             state.Db.RunInTransaction(conn =>
             {
                 conn.Execute("delete from KnowledgeV2AtomicFactRow where ParentVersion = ?", version);
