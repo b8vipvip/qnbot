@@ -1849,25 +1849,37 @@ namespace Bot.Knowledge
                     .Where(x => !string.IsNullOrWhiteSpace(x)),
                 StringComparer.Ordinal);
             foreach (var revision in state.Db.ReadRecords<KnowledgeV2ManualEditRevisionRow>(null)
-                .Where(x => x != null
-                    && (string.Equals(x.Action, "delete", StringComparison.OrdinalIgnoreCase)
-                        || (string.Equals(x.Action, "buyer_direct_rollback", StringComparison.OrdinalIgnoreCase)
-                            && string.IsNullOrWhiteSpace(x.CurrentJson))))
-                .OrderByDescending(x => x.CreatedAtTicks))
+                .Where(x => x != null).OrderByDescending(x => x.CreatedAtTicks))
             {
+                var action = (revision.Action ?? string.Empty).Trim();
+                var isDelete = string.Equals(action, "delete", StringComparison.OrdinalIgnoreCase)
+                    || (string.Equals(action, "buyer_direct_rollback", StringComparison.OrdinalIgnoreCase)
+                        && string.IsNullOrWhiteSpace(revision.CurrentJson));
+                var isDisable = string.Equals(action, "disable", StringComparison.OrdinalIgnoreCase);
+                var isEditorStateChange = string.Equals(action, "apply", StringComparison.OrdinalIgnoreCase)
+                    && (string.Equals(revision.MessageRecordId, "governance-disable", StringComparison.Ordinal)
+                        || string.Equals(revision.MessageRecordId, "knowledge-center-editor", StringComparison.Ordinal));
+                if (!isDelete && !isDisable && !isEditorStateChange) continue;
+
+                // Delete revisions keep the pre-delete scope in PreviousJson.
+                // Disable/editor revisions keep the explicit disabled state in CurrentJson.
+                var snapshotJson = isDelete ? revision.PreviousJson : revision.CurrentJson;
                 KnowledgeV2Record deleted;
                 try
                 {
-                    deleted = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.PreviousJson ?? string.Empty);
+                    deleted = JsonConvert.DeserializeObject<KnowledgeV2Record>(snapshotJson ?? string.Empty);
                 }
                 catch
                 {
-                    // A corrupt deletion ledger cannot prove that this question was
-                    // never explicitly removed. Fail closed instead of resurrecting
-                    // operator-deleted production knowledge.
+                    // A corrupt deletion/disable ledger cannot prove that this
+                    // question was never explicitly suppressed. Fail closed.
                     return true;
                 }
                 if (deleted == null) return true;
+                if (!isDelete && deleted.Enabled
+                    && !string.Equals(deleted.Status, "disabled", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(deleted.Status, "deleted", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 if (!string.IsNullOrWhiteSpace(sourceId)
                     && string.Equals(deleted.SourceId, sourceId, StringComparison.Ordinal))
                     return true;
