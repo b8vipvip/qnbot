@@ -892,9 +892,9 @@ namespace Bot.Knowledge
                                     };
                                 }
                                 if (candidate.Count > 0) transportDigest = candidateDigest;
-                                baselinePersisted = storedRecords.All(x => x.Value.Length == 32)
-                                    && (!ValidTransportDigest(candidateDigest)
-                                        || HasCompleteTransportBaseline(baseline, baseline.Count));
+                                // Force one verified write in the compact v2 format after
+                                // loading the legacy two-map checkpoint.
+                                baselinePersisted = false;
                             }
                         }
                     }
