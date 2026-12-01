@@ -19,7 +19,7 @@ namespace Bot.Knowledge
             "只输出一个严格 JSON 对象，不要 Markdown，不要解释。" +
             "字段固定为：title,type,intent,subject,predicate,entities,aliases,answer,short_answer,conditions,exclusions,required_context,product_ids,risk_level,confidence,authority,status。" +
             "type 只能是 business_fact/procedure/presale/order_rule/after_sale/safety_rule/fixed_reply/product_knowledge/learning_candidate/temporary；" +
-            "risk_level 只能 normal/high；status 只能 active/candidate。" +
+            "risk_level 只能 normal/high。记录状态由系统统一设为待审核候选，不接受模型决定生命周期。" +
             "entities/aliases/conditions/exclusions/required_context/product_ids 必须是 JSON 字符串数组。" +
             "title 是便于管理的短标题；answer 是可直接给买家的标准答案；aliases 生成常见同义问法；" +
             "无法从用户原句确定的事实不要猜测，对可选字段使用空字符串或空数组。confidence/authority 范围 0~1。";
