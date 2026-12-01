@@ -48,11 +48,6 @@ def setup_cp(tmp_path):
             CREATE TABLE bot_web_image_knowledge_sync_state(client_id INTEGER,shop_key TEXT,revision INTEGER);
             CREATE TABLE bot_web_image_knowledge_tombstones(client_id INTEGER,shop_key TEXT,id TEXT);
             CREATE TABLE bot_knowledge_state(client_id INTEGER);
-            CREATE TABLE bot_knowledge_v2_state(
-                client_id INTEGER PRIMARY KEY,
-                revision INTEGER NOT NULL DEFAULT 0,
-                records_json TEXT NOT NULL DEFAULT '[]'
-            );
             CREATE TABLE bot_knowledge_backups(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 client_id INTEGER NOT NULL,
