@@ -469,6 +469,120 @@ def test_web_image_save_cannot_resurrect_a_tombstone_with_an_old_base_revision(t
         assert tombstone is None
 
 
+def test_runtime_image_sync_uses_newer_tombstone_when_stale_active_row_coexists(tmp_path, monkeypatch):
+    binding = types.ModuleType("bot_client_shop_binding")
+    binding._seller_identity_matches = lambda left, right: left == right
+    monkeypatch.setitem(sys.modules, "bot_client_shop_binding", binding)
+
+    with loaded_modules() as (core, conversations):
+        cp = FakeControlPlane(tmp_path / "image-sync-coexisting-tombstones.db")
+        core._cp = cp
+        with cp.db() as conn:
+            conn.execute("CREATE TABLE client_tokens(id INTEGER PRIMARY KEY)")
+            conn.execute("INSERT INTO client_tokens(id) VALUES(1)")
+            conn.execute(
+                "CREATE TABLE bot_client_shop_binding(client_id INTEGER PRIMARY KEY,shop_key TEXT,seller TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO bot_client_shop_binding(client_id,shop_key,seller) VALUES(1,'shop-a','seller-a')"
+            )
+            conn.execute(
+                "CREATE TABLE bot_client_state(client_id INTEGER PRIMARY KEY,seller_nicks_json TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO bot_client_state(client_id,seller_nicks_json) VALUES(1,'[\"seller-a\"]')"
+            )
+        conversations.init_db()
+        now = cp.iso_now()
+        raw = b"new-image-content"
+        digest = hashlib.sha256(raw).hexdigest()
+        old_delete_bytes = b"old-delete-image"
+        old_delete_digest = hashlib.sha256(old_delete_bytes).hexdigest()
+        with cp.db() as conn:
+            conn.execute(
+                """INSERT INTO bot_web_image_knowledge
+                   (id,client_id,shop_key,seller,image_name,mime_type,image_sha256,image_bytes,
+                    ocr_text,hit_info,description,enabled,revision,updated_by,created_at,updated_at)
+                   VALUES('image-upsert',1,'shop-a','seller-a','upsert.png','image/png',?,?,
+                          'ocr','命中','说明',1,5,'windows',?,?)""",
+                (digest, raw, now, now),
+            )
+            conn.execute(
+                """INSERT INTO bot_web_image_knowledge_tombstones
+                   (client_id,shop_key,id,revision,deleted_at,updated_by)
+                   VALUES(1,'shop-a','image-upsert',7,?,'windows')""",
+                (now,),
+            )
+            conn.execute(
+                """INSERT INTO bot_web_image_knowledge
+                   (id,client_id,shop_key,seller,image_name,mime_type,image_sha256,image_bytes,
+                    ocr_text,hit_info,description,enabled,revision,updated_by,created_at,updated_at)
+                   VALUES('image-delete',1,'shop-a','seller-a','delete.png','image/png',?,?,
+                          'ocr','命中','说明',1,4,'windows',?,?)""",
+                (old_delete_digest, old_delete_bytes, now, now),
+            )
+            conn.execute(
+                """INSERT INTO bot_web_image_knowledge_tombstones
+                   (client_id,shop_key,id,revision,deleted_at,updated_by)
+                   VALUES(1,'shop-a','image-delete',6,?,'windows')""",
+                (now,),
+            )
+            conn.execute(
+                """INSERT INTO bot_web_image_knowledge_sync_state(client_id,shop_key,revision,updated_at)
+                   VALUES(1,'shop-a',7,?)""",
+                (now,),
+            )
+
+        monkeypatch.setattr(
+            conversations, "_decode_image_payload",
+            lambda *_: (raw, digest, "image/png"),
+        )
+        data = types.SimpleNamespace(
+            shop_key="shop-a",
+            seller="seller-a",
+            since_revision=7,
+            upserts=[{
+                "id": "image-upsert",
+                "base_revision": 5,
+                "image_base64": "ignored",
+                "mime_type": "image/png",
+                "image_sha256": digest,
+                "image_name": "stale.png",
+                "ocr_text": "stale OCR",
+                "hit_info": "包含：账号",
+                "description": "stale description",
+                "enabled": True,
+            }],
+            deletes=[{"id": "image-delete", "base_revision": 4}],
+        )
+        request = types.SimpleNamespace(headers={"x-shop-key": "shop-a"})
+        result = conversations.runtime_image_knowledge_sync(data, request, client={"id": 1})
+
+        conflicts = {item["item"]["id"]: item for item in result["conflicts"]}
+        assert conflicts["image-upsert"]["kind"] == "delete"
+        assert conflicts["image-upsert"]["item"]["revision"] == 7
+        assert conflicts["image-delete"]["kind"] == "delete"
+        assert conflicts["image-delete"]["item"]["revision"] == 6
+        assert result["current_revision"] == 7
+
+        with cp.db() as conn:
+            active_upsert = conn.execute(
+                "SELECT revision,image_name FROM bot_web_image_knowledge WHERE id='image-upsert'"
+            ).fetchone()
+            active_delete = conn.execute(
+                "SELECT revision FROM bot_web_image_knowledge WHERE id='image-delete'"
+            ).fetchone()
+            tombstones = {
+                row["id"]: row["revision"]
+                for row in conn.execute(
+                    "SELECT id,revision FROM bot_web_image_knowledge_tombstones WHERE client_id=1 AND shop_key='shop-a'"
+                ).fetchall()
+            }
+        assert active_upsert["revision"] == 5 and active_upsert["image_name"] == "upsert.png"
+        assert active_delete["revision"] == 4
+        assert tombstones == {"image-upsert": 7, "image-delete": 6}
+
+
 def test_image_knowledge_revision_cursor_is_rebuilt_from_scoped_rows(tmp_path):
     with loaded_modules() as (core, conversations):
         cp = FakeControlPlane(tmp_path / "image-revision-recovery.db")
