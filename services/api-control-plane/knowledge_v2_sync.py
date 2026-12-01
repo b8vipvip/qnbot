@@ -673,25 +673,27 @@ def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
     with _cp.db() as conn:
         conn.execute("BEGIN")
         row = conn.execute(
-            "SELECT revision,records_json,updated_at,updated_by FROM bot_knowledge_v2_state WHERE client_id=?",
+            """SELECT revision,json_type(records_json) AS kind,
+                      json_array_length(records_json) AS record_count,updated_at,updated_by
+               FROM bot_knowledge_v2_state WHERE client_id=?""",
             (client_id,)
         ).fetchone()
-        revision = int(row["revision"] or 0) if row else 0
-        encoded = (row["records_json"] or "[]") if row else "[]"
-        shape = conn.execute("SELECT json_type(?) AS kind,json_array_length(?) AS count",
-                             (encoded, encoded)).fetchone()
-        if not shape or shape["kind"] != "array" or shape["count"] is None:
+        if not row:
+            return {"revision": 0, "records": [], "offset": offset, "next_offset": offset,
+                    "total_count": 0, "has_more": False, "query": q, "updated_at": "", "updated_by": ""}
+        revision = int(row["revision"] or 0)
+        if row["kind"] != "array" or row["record_count"] is None:
             raise HTTPException(status_code=500, detail="Knowledge V2 云端快照格式无效")
-        total_count = _paged_json_array_count(conn, encoded, q)
         if expected_revision is not None and revision != expected_revision:
             raise HTTPException(status_code=409, detail={
                 "code": "revision_conflict",
                 "message": "Knowledge V2 云端版本在分页读取期间发生变化，请重新加载",
                 "current_revision": revision,
             })
+        total_count = _paged_state_count(conn, client_id, q) if q else int(row["record_count"])
         if offset > total_count:
             raise HTTPException(status_code=400, detail="Knowledge V2 分页位置超出记录范围")
-        records = _paged_json_array_page(conn, encoded, offset, limit, q)
+        records = _paged_state_page(conn, client_id, offset, limit, q)
         next_offset = offset + len(records)
         if offset < total_count and next_offset <= offset:
             raise HTTPException(status_code=500, detail="Knowledge V2 分页快照提前结束")
@@ -703,8 +705,8 @@ def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
             "total_count": total_count,
             "has_more": next_offset < total_count,
             "query": q,
-            "updated_at": row["updated_at"] or "" if row else "",
-            "updated_by": row["updated_by"] or "" if row else "",
+            "updated_at": row["updated_at"] or "",
+            "updated_by": row["updated_by"] or "",
         }
 
 @router.put("/api/bot-web/knowledge-v2")
@@ -845,7 +847,7 @@ def _paged_json_array_length(conn, encoded):
         raise HTTPException(status_code=500,detail="Knowledge V2 增量数据格式无效")
     return int(shape["count"])
 
-def _paged_json_array_query(query):
+def _paged_json_array_query(query, value_expr="value"):
     query = str(query or "").strip().lower()
     if len(query) > 200:
         raise HTTPException(status_code=400, detail="Knowledge V2 搜索词最多 200 个字符")
@@ -854,13 +856,15 @@ def _paged_json_array_query(query):
     # Use bound parameters and instr() so %, _ and quotes are literal search
     # characters. Deleted tombstones are hidden from search results but remain
     # in unfiltered snapshots and in the write/merge path.
-    clause = """COALESCE(json_extract(value,'$.Status'),'') <> 'deleted' AND (
-        instr(lower(COALESCE(json_extract(value,'$.Title'),'')),?) > 0 OR
-        instr(lower(COALESCE(json_extract(value,'$.Answer'),'')),?) > 0 OR
-        instr(lower(COALESCE(json_extract(value,'$.Intent'),'')),?) > 0 OR
-        instr(lower(COALESCE(json_extract(value,'$.Subject'),'')),?) > 0 OR
-        instr(lower(COALESCE(json_extract(value,'$.Predicate'),'')),?) > 0 OR
-        EXISTS (SELECT 1 FROM json_each(value,'$.Entities') AS entity
+    if value_expr not in {"value", "item.value"}:
+        raise ValueError("Unsupported Knowledge V2 JSON value expression")
+    clause = f"""COALESCE(json_extract({value_expr},'$.Status'),'') <> 'deleted' AND (
+        instr(lower(COALESCE(json_extract({value_expr},'$.Title'),'')),?) > 0 OR
+        instr(lower(COALESCE(json_extract({value_expr},'$.Answer'),'')),?) > 0 OR
+        instr(lower(COALESCE(json_extract({value_expr},'$.Intent'),'')),?) > 0 OR
+        instr(lower(COALESCE(json_extract({value_expr},'$.Subject'),'')),?) > 0 OR
+        instr(lower(COALESCE(json_extract({value_expr},'$.Predicate'),'')),?) > 0 OR
+        EXISTS (SELECT 1 FROM json_each({value_expr},'$.Entities') AS entity
                 WHERE instr(lower(CAST(entity.value AS TEXT)),?) > 0)
     )"""
     return clause, (query, query, query, query, query, query)
@@ -901,6 +905,53 @@ def _paged_json_array_page(conn, encoded, offset, limit=_PAGE_RECORDS, query="")
         page.append(item)
         size+=weight
     return page
+
+def _paged_state_count(conn, client_id, query=""):
+    clause, params = _paged_json_array_query(query, "item.value")
+    if not clause:
+        row = conn.execute(
+            "SELECT json_array_length(records_json) AS count FROM bot_knowledge_v2_state WHERE client_id=?",
+            (client_id,)
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT COUNT(*) AS count FROM bot_knowledge_v2_state AS state, "
+            "json_each(state.records_json) AS item WHERE state.client_id=? AND " + clause,
+            (client_id, *params)
+        ).fetchone()
+    return int(row["count"] or 0) if row else 0
+
+
+def _paged_state_page(conn, client_id, offset, limit=_WEB_PAGE_RECORDS, query=""):
+    # Keep the serialized corpus inside SQLite. Only the bounded page crosses
+    # into Python; the complete records_json string is never fetched per request.
+    limit = max(1, min(_WEB_PAGE_RECORDS, int(limit)))
+    clause, params = _paged_json_array_query(query, "item.value")
+    where = (" AND " + clause) if clause else ""
+    rows = conn.execute(
+        "SELECT item.type AS type,item.value AS value FROM bot_knowledge_v2_state AS state, "
+        "json_each(state.records_json) AS item WHERE state.client_id=?" + where +
+        " ORDER BY CAST(item.key AS INTEGER) LIMIT ? OFFSET ?",
+        (client_id, *params, limit, offset)
+    ).fetchall()
+    page = []
+    size = 0
+    for row in rows:
+        if row["type"] != "object":
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录格式无效")
+        try:
+            item = json.loads(row["value"])
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录JSON无效")
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录格式无效")
+        weight = len(row["value"].encode("utf-8"))
+        if page and size + weight > _PAGE_BYTES:
+            break
+        page.append(item)
+        size += weight
+    return page
+
 
 def _paged_json_array_all(conn, encoded, expected_count):
     # Full materialization is reserved for the single atomic commit that must
