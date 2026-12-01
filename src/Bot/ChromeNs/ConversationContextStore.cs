@@ -469,7 +469,7 @@ namespace Bot.ChromeNs
             // is already bounded by the timeline's explicit 7-day retention and
             // inactive-state sweep; silently cutting it to 100 turns hid real messages.
             var conversationLimit = maxConversations <= 0 ? int.MaxValue : maxConversations;
-            var turnLimit = Math.Max(10, Math.Min(100, maxTurns));
+            var turnLimit = maxTurns <= 0 ? int.MaxValue : Math.Max(10, Math.Min(100, maxTurns));
             var now = DateTime.Now;
             var result = new List<ConversationMirrorSnapshot>();
 
@@ -485,7 +485,7 @@ namespace Bot.ChromeNs
                     var eligible = state.Turns
                         .Where(t => t != null
                             && (t.Role == "user" || t.Role == "assistant")
-                            && (!string.IsNullOrWhiteSpace(t.Text) || t.Withdrawn))
+                            && (!string.IsNullOrWhiteSpace(t.Text) || t.Withdrawn || t.HasImage))
                         .OrderBy(t => t.Timestamp)
                         .ToList();
                     if (eligible.Count == 0
