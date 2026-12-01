@@ -1600,6 +1600,7 @@ namespace Bot.ChromeNs
                     string nextFingerprint;
                     var success = KnowledgeEngineV2Repository.TryApplyVerifiedSessionCorrection(
                         session.Seller,
+                        session.ShopKey,
                         candidate.KnowledgeId,
                         candidate.Question,
                         candidate.OldAnswer,
