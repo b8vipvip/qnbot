@@ -54,7 +54,14 @@ namespace Bot.Knowledge
                 BotLib.Db.Sqlite.PersistentParams.TrySaveParam2Key(
                     SyncPreferenceEnabledKey, SyncPreferenceScope, enabled ? "true" : "false");
             }
-            if (enabled && queueSync) QueueSync(shop);
+            if (enabled)
+            {
+                if (queueSync) QueueSync(shop);
+            }
+            else
+            {
+                EvictStateForShop(shop.ShopKey);
+            }
         }
 
         private const string SettingsScope = "knowledge-v2-cloud";
@@ -87,6 +94,7 @@ namespace Bot.Knowledge
         {
             public readonly object SyncRoot = new object();
             public int Syncing;
+            public int EvictWhenIdle;
             public int Revision;
             public string Fingerprint = string.Empty;
             // One dictionary shares the ID keys for semantic three-way merge and
@@ -133,6 +141,7 @@ namespace Bot.Knowledge
 
             // A damaged/removed profile or one shop's bad local settings must not abort
             // the timer pass and starve every later ShopKey in the same process.
+            var retainedShopKeys = new HashSet<string>(StringComparer.Ordinal);
             foreach (var profile in profiles ?? new List<ShopProfile>())
             {
                 if (profile == null) continue;
@@ -142,8 +151,12 @@ namespace Bot.Knowledge
                     // Recover even when cloud sync is disabled. The durable import intent
                     // must finish before sending a replacement corpus to another device.
                     if (shop != null && shop.HasStableSellerId)
+                    {
+                        var shopKey = (shop.ShopKey ?? string.Empty).Trim();
+                        if (shopKey.Length > 0) retainedShopKeys.Add(shopKey);
                         using (ShopSettingsScope.Enter(shop))
                             KnowledgeEngineV2Repository.ResumePortableImport(shop.DisplayName);
+                    }
                     Queue(shop);
                 }
                 catch (Exception ex)
@@ -152,13 +165,20 @@ namespace Bot.Knowledge
                         + ex.Message, 10);
                 }
             }
+            foreach (var stateKey in States.Keys.ToArray())
+                if (!retainedShopKeys.Contains(stateKey))
+                    EvictStateForShop(stateKey);
         }
         private static void Queue(ShopContext shop)
         {
-            if(shop==null || !IsEnabledForShop(shop)
-                || !ShopTokenBindingService.ShouldAttemptSync(shop)) return;
+            if (shop == null) return;
+            if (!IsEnabledForShop(shop) || !ShopTokenBindingService.ShouldAttemptSync(shop))
+            {
+                EvictStateForShop(shop.ShopKey);
+                return;
+            }
             var state=States.GetOrAdd(shop.ShopKey,_=>LoadState(shop));
-            if(Interlocked.Exchange(ref state.Syncing,1)!=0) return;
+            if(!TryAcquireState(shop.ShopKey,state)) return;
             lock(state.SyncRoot)
             {
                 state.LastAttemptUtc=DateTime.UtcNow;
@@ -179,7 +199,7 @@ namespace Bot.Knowledge
                 }
                 finally
                 {
-                    Interlocked.Exchange(ref state.Syncing,0);
+                    ReleaseStateAfterSync(shop.ShopKey,state);
                     WriteDiagnosticsSnapshot();
                 }
             });
@@ -197,10 +217,17 @@ namespace Bot.Knowledge
             var acquired = false;
             for (var i = 0; i < 80; i++)
             {
-                if (Interlocked.CompareExchange(ref state.Syncing, 1, 0) == 0)
+                if (TryAcquireState(shop.ShopKey,state))
                 {
                     acquired = true;
                     break;
+                }
+                if (Volatile.Read(ref state.Syncing) == -1
+                    || Volatile.Read(ref state.EvictWhenIdle) != 0)
+                {
+                    State current;
+                    if (!States.TryGetValue(shop.ShopKey,out current) || !ReferenceEquals(current,state))
+                        state = States.GetOrAdd(shop.ShopKey, _ => LoadState(shop));
                 }
                 await Task.Delay(125).ConfigureAwait(false);
             }
@@ -232,9 +259,58 @@ namespace Bot.Knowledge
             }
             finally
             {
-                Interlocked.Exchange(ref state.Syncing, 0);
+                ReleaseStateAfterSync(shop.ShopKey,state);
                 WriteDiagnosticsSnapshot();
             }
+        }
+
+        private static bool TryAcquireState(string shopKey, State state)
+        {
+            if (state == null || Volatile.Read(ref state.EvictWhenIdle) != 0) return false;
+            if (Interlocked.CompareExchange(ref state.Syncing, 1, 0) != 0) return false;
+            if (Volatile.Read(ref state.EvictWhenIdle) != 0)
+            {
+                Interlocked.Exchange(ref state.Syncing, 0);
+                TryRemoveEvictedState(shopKey,state);
+                return false;
+            }
+            return true;
+        }
+
+        private static void EvictStateForShop(string shopKey)
+        {
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0) return;
+            State state;
+            if (!States.TryGetValue(shopKey,out state) || state == null) return;
+            if (Interlocked.CompareExchange(ref state.Syncing, -1, 0) == 0)
+            {
+                RemoveStateIfCurrent(shopKey,state);
+                return;
+            }
+            Interlocked.Exchange(ref state.EvictWhenIdle, 1);
+            TryRemoveEvictedState(shopKey,state);
+        }
+
+        private static void ReleaseStateAfterSync(string shopKey, State state)
+        {
+            if (state == null) return;
+            Interlocked.Exchange(ref state.Syncing, 0);
+            TryRemoveEvictedState(shopKey,state);
+        }
+
+        private static void TryRemoveEvictedState(string shopKey, State state)
+        {
+            if (state == null || Volatile.Read(ref state.EvictWhenIdle) == 0) return;
+            if (Interlocked.CompareExchange(ref state.Syncing, -1, 0) != 0) return;
+            Interlocked.Exchange(ref state.EvictWhenIdle, 0);
+            RemoveStateIfCurrent(shopKey,state);
+        }
+
+        private static void RemoveStateIfCurrent(string shopKey, State state)
+        {
+            ((ICollection<KeyValuePair<string,State>>)States).Remove(
+                new KeyValuePair<string,State>(shopKey,state));
         }
 
         private static async Task SyncOnce(ShopContext shop,State state)
