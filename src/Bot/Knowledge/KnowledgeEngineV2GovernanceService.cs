@@ -427,6 +427,12 @@ namespace Bot.Knowledge
                 return false;
             }
             var expected = KnowledgeEngineV2Repository.EditorRecordFingerprint(record);
+            if (!KnowledgeEngineV2Repository.IsLatestRevisionFromSource(
+                seller, record.Id, "revision-candidate:" + candidate.Id))
+            {
+                error = "该候选不是当前知识的最近一次修订，为避免覆盖后续修改，已拒绝回滚。";
+                return false;
+            }
             if (!string.Equals(NormalizeComparable(record.Answer), NormalizeComparable(candidate.ProposedAnswer), StringComparison.Ordinal)
                 || !string.Equals(NormalizeComparable(record.ShortAnswer), NormalizeComparable(candidate.ProposedAnswer), StringComparison.Ordinal))
             {
