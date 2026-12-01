@@ -354,7 +354,7 @@ namespace Bot.Knowledge
                 error = "只有当前启用的正式知识可以标记验证。";
                 return false;
             }
-            var expected = KnowledgeV2Repository.EditorRecordFingerprint(record);
+            var expected = KnowledgeEngineV2Repository.EditorRecordFingerprint(record);
             var beforeState = KnowledgeEngineV2GovernanceAuditService.DescribeRecord(record);
             record.LastVerifiedAt = DateTime.Now;
             // Verification is a governed state change too: compare-and-swap the
@@ -426,7 +426,7 @@ namespace Bot.Knowledge
                 error = "原知识已不存在、已删除或已停用，不能通过修订回滚重新启用。";
                 return false;
             }
-            var expected = KnowledgeV2Repository.EditorRecordFingerprint(record);
+            var expected = KnowledgeEngineV2Repository.EditorRecordFingerprint(record);
             if (!string.Equals(NormalizeComparable(record.Answer), NormalizeComparable(candidate.ProposedAnswer), StringComparison.Ordinal))
             {
                 error = "当前知识在修订后又发生了变化，为避免覆盖后续人工修改，已拒绝自动回滚。";
@@ -444,7 +444,7 @@ namespace Bot.Knowledge
             // correction there after restoring the full answer.
             record.ShortAnswer = record.Answer;
             record.LastVerifiedAt = DateTime.Now;
-            if (!KnowledgeV2Repository.TrySaveEditorRecord(
+            if (!KnowledgeEngineV2Repository.TrySaveEditorRecord(
                 seller, record, expected, "governance-rollback:" + candidate.Id))
             {
                 error = "知识已被其他操作修改，回滚未提交，请刷新后重试。";
