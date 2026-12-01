@@ -2751,7 +2751,7 @@ namespace Bot.Knowledge
                     {
                         Id = Guid.NewGuid().ToString("N"),
                         KnowledgeId = preserved.Id,
-                        MessageRecordId = "commerce-scenario-preserve:" + AtomicHash(string.Join(",", evidenceIds) + "|" + normalizedCommerceScope),
+                        MessageRecordId = "commerce-scenario-preserve:" + AtomicHash(string.Join(",", evidenceIds) + "|" + preservationScope),
                         Action = "apply",
                         PreviousJson = string.Empty,
                         CurrentJson = JsonConvert.SerializeObject(preserved),
