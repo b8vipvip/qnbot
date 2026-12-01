@@ -427,9 +427,10 @@ namespace Bot.Knowledge
                 return false;
             }
             var expected = KnowledgeEngineV2Repository.EditorRecordFingerprint(record);
-            if (!string.Equals(NormalizeComparable(record.Answer), NormalizeComparable(candidate.ProposedAnswer), StringComparison.Ordinal))
+            if (!string.Equals(NormalizeComparable(record.Answer), NormalizeComparable(candidate.ProposedAnswer), StringComparison.Ordinal)
+                || !string.Equals(NormalizeComparable(record.ShortAnswer), NormalizeComparable(candidate.ProposedAnswer), StringComparison.Ordinal))
             {
-                error = "当前知识在修订后又发生了变化，为避免覆盖后续人工修改，已拒绝自动回滚。";
+                error = "当前知识的完整答案或简短答案在修订后又发生了变化，为避免覆盖后续人工修改，已拒绝自动回滚。";
                 return false;
             }
             if (string.IsNullOrWhiteSpace(candidate.OriginalAnswer))
