@@ -485,6 +485,7 @@ def test_concurrent_conflicting_edits_do_not_publish_arbitrary_cloud_winner():
 
 
 
+
 def test_paged_transport_baseline_uses_compact_128_bit_record_hashes():
     service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     assert "ValidTransportRecordFingerprint" in service
@@ -498,20 +499,21 @@ def test_paged_transport_baseline_uses_compact_128_bit_record_hashes():
         service.index("private static Dictionary<string,BaselineEntry> BuildRecordBaseline"):
         service.index("internal static void GetKnowledgeV2CloudSyncCacheMetrics")
     ]
-    assert "ContentHash = RecordContentFingerprint(record)" in build
-    assert "TransportHash = includeTransport ? TransportRecordFingerprint(record)" in build
+    assert "CombinedHash = RecordContentFingerprint(record)" in build
+    assert "TransportRecordFingerprint(record)" in build
+    assert "internal struct BaselineEntry" in service
     assert "Dictionary<string,BaselineEntry> Baseline" in service
     assert "public Dictionary<string,string> TransportBaseline" not in service
     assert "state.TransportBaseline" not in service
     load = service[service.index("private static State LoadState"):service.index("private static void PersistState")]
     assert 'stored["baseline_version"]' in load
+    assert "CombinedHash = item.Value" in load
     assert "item.Value.Substring(0, 32)" in load
-    assert "item.Value.Substring(32, 32)" in load
     assert "transport_records" in load
     assert "HasCompleteTransportBaseline(baseline, baseline.Count)" in load
     persist = service[service.index("private static void PersistState"):service.index("private static string RecordContentFingerprint")]
     assert '["baseline_version"] = 2' in persist
-    assert "x.Value.ContentHash + (includeTransport ? x.Value.TransportHash" in persist
+    assert "x.Value.CombinedHash" in persist
     assert '"transport_records"' not in persist
     assert "GetKnowledgeV2CloudSyncCacheMetrics" in service
 
