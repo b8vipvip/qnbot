@@ -220,3 +220,28 @@ def test_verified_session_learning_suppresses_only_overlapping_product_and_condi
     assert "var candidateScopes = outcomes.Select((outcome, index)" in conditional
     assert "candidateScopes.Any(scope => HasExplicitlyRemovedKnowledge(state, scope))" in conditional
     assert "candidateScopes.Any(scope => HasOverlappingKnowledgeScope(existing, scope)" in conditional
+
+
+
+def test_history_and_smart_import_batch_deduplicates_once_and_commits_with_one_index_refresh():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    history = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
+    smart = read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
+    batch = repository[
+        repository.index("internal static int TryAddHistoryImportRecords"):
+        repository.index("internal static bool TrySaveEditorRecord")
+    ]
+    assert "state.Db.ReadRecords<KnowledgeV2RecordRow>(null)" in batch
+    assert "LoadSuppressedKnowledgeRecords(state)" in batch
+    assert "existingByVariant" in batch
+    assert "existingHashes" in batch
+    assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in batch
+    assert "AppendAtomicProjectionWrites(writes, record, revision)" in batch
+    assert "state.Db.SaveRecordsInTransaction(writes)" in batch
+    assert "KnowledgeEngineV2Service.ReplaceSnapshot(seller, null)" in batch
+    assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, added[0])" in repository
+    assert "pendingRecords.Add(record)" in history
+    assert "TryAddHistoryImportRecords(" in history
+    assert "TryAddHistoryImportRecords(" in smart
+    assert "KnowledgeEngineV2Repository.LoadAll(seller)" not in smart
+    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" not in smart
