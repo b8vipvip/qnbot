@@ -787,7 +787,9 @@ def test_cloud_sync_state_baselines_are_evicted_for_disabled_and_removed_shops()
     cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     state = cloud[cloud.index("private sealed class State"):cloud.index("private static readonly ShopScopedPathProvider")]
     assert "public int EvictWhenIdle;" in state
-    settings = cloud[cloud.index("internal static void SetEnabledForShop"):cloud.index("private const string SettingsScope")]
+    settings_start = cloud.index("internal static void SetEnabledForShop")
+    settings_end = cloud.index("\n        }", settings_start) + len("\n        }")
+    settings = cloud[settings_start:settings_end]
     assert "EvictStateForShop(shop.ShopKey)" in settings
     queue_all = cloud[cloud.index("private static void QueueAll"):cloud.index("private static void Queue(ShopContext")]
     assert "retainedShopKeys" in queue_all and "EvictStateForShop(stateKey)" in queue_all
