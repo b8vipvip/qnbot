@@ -961,12 +961,13 @@ def test_paged_v2_upload_atomic_cas_tombstones_over_50000_and_survives_restart(t
 
 def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     server=read(SERVER)
-    snapshot=server[server.index("def _paged_snapshot("):server.index("def _paged_json_array_length(")]
-    page=server[server.index("def _paged_json_array_page("):server.index("def _paged_json_array_all(")]
+    snapshot=server[server.index("def _paged_snapshot("):server.index("def _paged_json_array_query(")]
+    page=server[server.index("def _paged_state_page("):server.index("def _paged_json_array_all(")]
     assert "json_array_length" in snapshot
     assert "json.loads(encoded)" not in snapshot
-    assert "json_each(?)" in page
+    assert "json_each(state.records_json)" in page
     assert "json.loads(row[\"value\"])" in page
+    assert ".fetchall()" not in page
     assert 'def _paged_json_array_query(query, value_expr="value")' in server
     assert '@router.get("/api/bot-web/knowledge-v2/manifest")' in server
     assert "_paged_state_count(conn, client_id, q)" in server
