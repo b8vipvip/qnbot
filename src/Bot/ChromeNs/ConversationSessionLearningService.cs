@@ -164,6 +164,9 @@ namespace Bot.ChromeNs
             // Durable provenance for aliases discovered from separate verified
             // buyer-question / human-answer pairs in this same session.
             public List<string> AliasEvidenceRefs = new List<string>();
+            public string ImageKnowledgeId;
+            public string ImageMessageRef;
+            public string ImageSha256;
         }
 
         private sealed class KnowledgeCorpusAnalysisResult
@@ -1407,6 +1410,11 @@ namespace Bot.ChromeNs
                 verified = null;
                 return false;
             }
+            if (!TryAttachMatchedImageEvidence(verified, session, turns, false, out rejection))
+            {
+                verified = null;
+                return false;
+            }
             return true;
         }
 
@@ -1416,6 +1424,64 @@ namespace Bot.ChromeNs
             if (!string.IsNullOrWhiteSpace(turn.MessageKey)) yield return turn.MessageKey.Trim();
             foreach (var alias in turn.NativeAliases ?? new string[0])
                 if (!string.IsNullOrWhiteSpace(alias)) yield return alias.Trim();
+        }
+
+        private static string BuildEvidenceReference(string kind, string shopKey, string value)
+        {
+            var canonical = (kind ?? string.Empty) + "|" + (shopKey ?? string.Empty) + "|" + (value ?? string.Empty);
+            using (var sha = SHA256.Create())
+            {
+                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(canonical)))
+                    .Replace("-", string.Empty).ToLowerInvariant();
+            }
+        }
+
+        private static bool TryAttachMatchedImageEvidence(
+            Suggestion candidate, ActiveSession session, List<ConversationContextTurn> turns,
+            bool correction, out string rejection)
+        {
+            rejection = string.Empty;
+            if (candidate == null || session == null || turns == null
+                || candidate.EvidenceMessageIds == null || candidate.EvidenceMessageIds.Count == 0)
+                return true;
+
+            ConversationContextTurn buyerQuestion = null;
+            var ordered = turns.Where(x => x != null)
+                .OrderBy(x => x.PreciseTimeTicks > 0 ? x.PreciseTimeTicks : x.Timestamp.Ticks)
+                .ToList();
+            if (!correction)
+            {
+                buyerQuestion = FindUniqueTurnByMessageId(turns, candidate.EvidenceMessageIds[0]);
+                if (buyerQuestion == null || buyerQuestion.Role != "user" || buyerQuestion.Withdrawn)
+                    return true;
+            }
+            else
+            {
+                var firstEvidence = candidate.EvidenceMessageIds
+                    .Select(id => FindUniqueTurnByMessageId(turns, id))
+                    .Where(x => x != null).OrderBy(x => ordered.IndexOf(x)).FirstOrDefault();
+                var firstIndex = firstEvidence == null ? -1 : ordered.IndexOf(firstEvidence);
+                if (firstIndex > 0)
+                {
+                    var buyerIndex = ordered.FindLastIndex(firstIndex - 1,
+                        x => x != null && x.Role == "user" && !x.Withdrawn);
+                    if (buyerIndex >= 0) buyerQuestion = ordered[buyerIndex];
+                }
+            }
+
+            if (buyerQuestion == null || !buyerQuestion.HasImage) return true;
+            var observation = RecentVisualContextService.GetMatchedImageObservationForMessageKeys(
+                session.ShopKey, session.Seller, session.Buyer, GetTurnMessageIds(buyerQuestion));
+            if (observation == null)
+            {
+                rejection = "buyer_question_image_has_no_current_curated_image_knowledge_match";
+                return false;
+            }
+
+            candidate.ImageKnowledgeId = observation.MatchedImageKnowledgeId;
+            candidate.ImageMessageRef = BuildEvidenceReference("image-message", session.ShopKey, observation.MessageKey);
+            candidate.ImageSha256 = observation.OcrImageSha256;
+            return true;
         }
 
         private static int ApplyVerifiedCorpusCorrections(
@@ -1471,11 +1537,14 @@ namespace Bot.ChromeNs
             var applied = 0;
             foreach (var candidate in analysis.Candidates)
             {
+                string imageEvidenceRejection;
                 if (!CanAutoApplyVerifiedCorpusCorrection(candidate, session.Seller, analysis.SourceFingerprint)
-                    || !HasVerifiedCorrectionTranscript(candidate, turns, cards))
+                    || !HasVerifiedCorrectionTranscript(candidate, turns, cards)
+                    || !TryAttachMatchedImageEvidence(candidate, session, turns, true, out imageEvidenceRejection))
                 {
                     if (candidate != null)
-                        candidate.ApplyMessage = "未达到高置信真人纠正自动应用门槛，保留候选供人工审核";
+                        candidate.ApplyMessage = "未达到高置信真人纠正或图片证据自动应用门槛，保留候选供人工审核"
+                            + (string.IsNullOrWhiteSpace(imageEvidenceRejection) ? string.Empty : "：" + imageEvidenceRejection);
                     skipped++;
                     continue;
                 }
