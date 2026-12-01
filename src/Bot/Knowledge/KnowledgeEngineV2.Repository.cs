@@ -1868,8 +1868,14 @@ namespace Bot.Knowledge
                 (questionVariants ?? Enumerable.Empty<string>())
                     .Where(x => !string.IsNullOrWhiteSpace(x)),
                 StringComparer.Ordinal);
-            foreach (var revision in state.Db.ReadRecords<KnowledgeV2ManualEditRevisionRow>(null)
-                .Where(x => x != null).OrderByDescending(x => x.CreatedAtTicks))
+            // Query only explicit suppression revisions. Do not materialize and
+            // sort the entire revision history for every auto-learning attempt.
+            var suppressionRevisions = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                "where Action in (?,?,?) or (Action = ? and MessageRecordId in (?,?)) order by CreatedAtTicks desc",
+                "delete", "disable", "buyer_direct_rollback", "apply",
+                "governance-disable", "knowledge-center-editor")
+                .OfType<KnowledgeV2ManualEditRevisionRow>();
+            foreach (var revision in suppressionRevisions)
             {
                 var action = (revision.Action ?? string.Empty).Trim();
                 var isDelete = string.Equals(action, "delete", StringComparison.OrdinalIgnoreCase)
