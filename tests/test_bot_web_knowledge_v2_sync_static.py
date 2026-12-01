@@ -995,9 +995,16 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert "record_id in records" in state_all
     assert "return records" in state_all
     assert "_store_paged_delta(conn,client_id,revision,digest,current,merged,target_digest)" in runtime
-    assert "for start in range(0,len(encoded),262144)" in runtime
     commit = runtime[runtime.index("current=_paged_state_all"):runtime.index("_store_paged_delta(conn,client_id,revision,digest,current,merged,target_digest)")]
-    assert "for start in range(0,len(encoded),262144)" in commit
+    assert "encoder=json.JSONEncoder(ensure_ascii=False,separators=(\",\",\":\"),sort_keys=True)" in commit
+    assert "stream=io.StringIO()" in commit
+    assert "for index,row in enumerate(merged.values())" in commit
+    assert "encoder.iterencode(row)" in commit
+    assert "encoded_bytes+=len(chunk)" in commit
+    assert "hasher.update(chunk)" in commit
+    assert "target_digest=hasher.hexdigest()" in commit
+    assert "rows=list(merged.values())" not in runtime
+    assert "for start in range(0,len(encoded),262144)" not in runtime
     assert "target_digest=hashlib.sha256(encoded.encode" not in commit
     assert "len(encoded.encode(\"utf-8\"))" not in commit
     assert ".fetchall()" not in state_page
