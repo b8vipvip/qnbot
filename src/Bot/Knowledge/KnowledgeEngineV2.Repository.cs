@@ -1885,9 +1885,15 @@ namespace Bot.Knowledge
             List<string> productIds, List<string> objectRefs, List<string> aliases, List<string> keywords,
             string questionMessageId, List<string> answerMessageIds, List<string> aliasEvidenceRefs,
             List<Tuple<string,string,string>> outcomes, double confidence, string expectedFingerprint,
+            string commerceScopeToken, string commerceOrderEvidenceRef, string commerceItemId,
+            string imageKnowledgeId, string imageMessageRef, string imageSha256,
             out string result, out string savedKnowledgeId, out string updatedFingerprint)
         {
             result = ""; savedKnowledgeId = ""; updatedFingerprint = expectedFingerprint;
+            var expectedImageIds = string.IsNullOrWhiteSpace(imageKnowledgeId) ? new List<string>() : new List<string> { imageKnowledgeId };
+            var expectedImageMessageRefs = string.IsNullOrWhiteSpace(imageMessageRef) ? new List<string>() : new List<string> { imageMessageRef };
+            var expectedOrderRefs = string.IsNullOrWhiteSpace(commerceOrderEvidenceRef) ? new List<string>() : new List<string> { commerceOrderEvidenceRef };
+            var expectedConditions = string.IsNullOrWhiteSpace(commerceScopeToken) ? new List<string>() : new List<string> { commerceScopeToken };
             var sourceIds = outcomes.Select(x => sourceId + ":branch:" + AtomicHash(x.Item1)).ToList();
             var records = new List<KnowledgeV2Record>();
             lock (state.Sync)
@@ -1907,8 +1913,13 @@ namespace Bot.Knowledge
                         if (matches.Count != 1 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(matches[0])
                             || !KnowledgeV2AuthorityPolicy.IsAutoPublishedHumanEvidenceSource(matches[0].SourceType)
                             || matches[0].Title != question || matches[0].Answer != outcomes[i].Item1
-                            || !(matches[0].RequiredContext ?? new List<string>()).SequenceEqual(new[] { outcomes[i].Item2 }, StringComparer.Ordinal)
-                            || !KnowledgeEngineV2Semantics.NormalizeProductIds(matches[0].ProductIds).SequenceEqual(productIds, StringComparer.OrdinalIgnoreCase))
+                            || !(matches[0].RequiredContext ?? new List<string>()).SequenceEqual(
+                                new[] { outcomes[i].Item2 }.Concat(expectedConditions).ToList(), StringComparer.Ordinal)
+                            || !(matches[0].Conditions ?? new List<string>()).SequenceEqual(expectedConditions, StringComparer.Ordinal)
+                            || !KnowledgeEngineV2Semantics.NormalizeProductIds(matches[0].ProductIds).SequenceEqual(productIds, StringComparer.OrdinalIgnoreCase)
+                            || !NormalizeList(matches[0].EvidenceImageKnowledgeIds, 32).SequenceEqual(expectedImageIds, StringComparer.Ordinal)
+                            || !NormalizeList(matches[0].EvidenceImageMessageRefs, 32).SequenceEqual(expectedImageMessageRefs, StringComparer.Ordinal)
+                            || !NormalizeList(matches[0].EvidenceOrderRefs, 32).SequenceEqual(expectedOrderRefs, StringComparer.Ordinal))
                         { result = "历史分支已修订、停用或范围不一致，拒绝重建。"; return false; }
                         records.Add(matches[0]);
                     }
@@ -1925,7 +1936,11 @@ namespace Bot.Knowledge
                         Aliases = aliases.ToList(),
                         Entities = (parsed.Entities ?? new List<string>()).Concat(objectRefs).ToList(),
                         ProductIds = productIds.ToList(),
-                        RequiredContext = new List<string> { outcome.Item2 }
+                        Conditions = expectedConditions.ToList(),
+                        RequiredContext = new[] { outcome.Item2 }.Concat(expectedConditions).ToList(),
+                        EvidenceImageKnowledgeIds = expectedImageIds.ToList(),
+                        EvidenceImageMessageRefs = expectedImageMessageRefs.ToList(),
+                        EvidenceOrderRefs = expectedOrderRefs.ToList()
                     }).ToList();
                     if (candidateScopes.Any(scope => HasExplicitlyRemovedKnowledge(state, scope))
                         || corpus.Where(BlocksVerifiedAutoAddRecreation).Any(existing =>
@@ -1950,8 +1965,12 @@ namespace Bot.Knowledge
                                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(24).ToList(),
                             Aliases = new[] { question }.Concat(aliases).Distinct(StringComparer.OrdinalIgnoreCase).Take(6).ToList(),
                             Answer = outcome.Item1, ShortAnswer = outcome.Item1,
-                            Conditions = new List<string>(), Exclusions = new List<string>(),
-                            RequiredContext = new List<string> { outcome.Item2 }, ProductIds = productIds.ToList(),
+                            Conditions = expectedConditions.ToList(), Exclusions = new List<string>(),
+                            RequiredContext = new[] { outcome.Item2 }.Concat(expectedConditions).ToList(),
+                            ProductIds = productIds.ToList(),
+                            EvidenceImageKnowledgeIds = expectedImageIds.ToList(),
+                            EvidenceImageMessageRefs = expectedImageMessageRefs.ToList(),
+                            EvidenceOrderRefs = expectedOrderRefs.ToList(),
                             RiskLevel = "normal", SourceType = "ai_auto_learned_human_evidence",
                             SourceId = sourceIds[i], Authority = 0.90, Confidence = Math.Max(0.90, Math.Min(0.99, confidence)),
                             Enabled = true, Status = "active", CreatedAt = now, UpdatedAt = now, LastVerifiedAt = now
@@ -1965,7 +1984,9 @@ namespace Bot.Knowledge
                             Id = Guid.NewGuid().ToString("N"), KnowledgeId = row.Id, Action = "apply",
                             MessageRecordId = "session-human-evidence:" + questionMessageId + "," + string.Join(",", answerMessageIds)
                                 + ";branch:" + (i + 1) + "/" + outcomes.Count + ";reply-sha256:" + AtomicHash(fullAnswer)
-                                + (aliasEvidenceRefs.Count == 0 ? "" : ";alias-evidence:" + string.Join("|", aliasEvidenceRefs)),
+                                + (aliasEvidenceRefs.Count == 0 ? "" : ";alias-evidence:" + string.Join("|", aliasEvidenceRefs))
+                                + BuildVerifiedEvidenceProvenance(commerceScopeToken, commerceOrderEvidenceRef,
+                                    commerceItemId, imageKnowledgeId, imageMessageRef, imageSha256),
                             PreviousJson = JsonConvert.SerializeObject(previous), CurrentJson = JsonConvert.SerializeObject(row),
                             CreatedAtTicks = now.Ticks
                         };
