@@ -128,7 +128,8 @@ def test_sync_preserves_local_edits_and_deletes_that_race_with_cloud_responses()
     assert upsert.index("lock (Sync)") < upsert.index("Save(shop.ShopKey, seller, entry, temp)")
     assert "set Enabled=?,SyncDirty=0,CloudRevision=?" in upsert
     assert "cloudEnabled ? 1 : 0" in upsert
-    assert "old.SyncDirty && old.CloudRevision >= revision" in delete
+    assert "IsStaleCloudImageRevision(old.CloudRevision, revision)" in delete
+    assert "MaxCloudImageRevision(old.CloudRevision, revision)" in delete
     assert "old.UpdatedAtTicks > deletedAt" not in delete
     assert "localDelete != null && localDelete.SyncDirty" in delete
     assert "localDelete.DeletedAtTicks > deletedAt" not in delete
@@ -501,9 +502,11 @@ def test_remote_image_delete_uses_cloud_revision_not_cross_device_wall_clock():
     delete = service.split("private static void ApplyCloudDelete", 1)[1].split(
         "private static VisualImageKnowledgeSyncState SelectSyncState", 1
     )[0]
-    assert "old != null && old.SyncDirty && old.CloudRevision >= revision" in delete
+    assert "IsStaleCloudImageRevision(old.CloudRevision, revision)" in delete
+    assert "IsStaleCloudImageRevision(localDelete.CloudRevision, revision)" in delete
+    assert "MaxCloudImageRevision(old.CloudRevision, revision)" in delete
     assert "old.UpdatedAtTicks > deletedAt" not in delete
-    assert "monotonic server revision" in delete
+    assert "out-of-order delete" in delete
 
 
 def test_image_sync_revision_rejects_boolean_and_fractional_json_numbers():
