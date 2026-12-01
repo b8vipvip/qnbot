@@ -922,8 +922,7 @@ namespace Bot.Knowledge
             lock (state.SyncRoot)
                 if (state.BaselinePersisted && state.Revision == Math.Max(0, targetRevision)
                     && string.Equals(state.Fingerprint, fingerprint, StringComparison.Ordinal)
-                    && string.Equals(state.TransportDigest, transportDigest ?? string.Empty, StringComparison.Ordinal)
-                    && state.Baseline.Count > 0)
+                    && string.Equals(state.TransportDigest, transportDigest ?? string.Empty, StringComparison.Ordinal))
                     return;
 
             var includeTransport = ValidTransportDigest(transportDigest);
@@ -1021,8 +1020,6 @@ namespace Bot.Knowledge
                 }
             }
         }
-
-        //
 
                 // Verify that each branch is exactly one independent typed edit of
         // the same baseline and that applying them in either order commutes.
