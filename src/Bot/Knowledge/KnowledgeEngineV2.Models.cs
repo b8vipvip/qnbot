@@ -45,6 +45,9 @@ namespace Bot.Knowledge
         public string ExclusionsJson { get; set; }
         public string RequiredContextJson { get; set; }
         public string ProductIdsJson { get; set; }
+        public string EvidenceImageKnowledgeIdsJson { get; set; }
+        public string EvidenceImageMessageRefsJson { get; set; }
+        public string EvidenceOrderRefsJson { get; set; }
         public string RiskLevel { get; set; }
         public string SourceType { get; set; }
         public string SourceId { get; set; }
@@ -119,6 +122,11 @@ namespace Bot.Knowledge
         public List<string> Exclusions { get; set; }
         public List<string> RequiredContext { get; set; }
         public List<string> ProductIds { get; set; }
+        // Verified provenance links. These are identifiers/references, not facts
+        // inferred from OCR or buyer-provided text.
+        public List<string> EvidenceImageKnowledgeIds { get; set; }
+        public List<string> EvidenceImageMessageRefs { get; set; }
+        public List<string> EvidenceOrderRefs { get; set; }
         public string RiskLevel { get; set; }
         public string SourceType { get; set; }
         public string SourceId { get; set; }
@@ -150,6 +158,9 @@ namespace Bot.Knowledge
             Exclusions = new List<string>();
             RequiredContext = new List<string>();
             ProductIds = new List<string>();
+            EvidenceImageKnowledgeIds = new List<string>();
+            EvidenceImageMessageRefs = new List<string>();
+            EvidenceOrderRefs = new List<string>();
             ImportEvidenceTokens = new List<string>();
         }
 
