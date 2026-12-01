@@ -16,9 +16,10 @@ import bot_web_console
 
 router = APIRouter()
 _cp = None
-_MAX_RECORDS = 10000
-_MAX_BODY_BYTES = 16 * 1024 * 1024
-# Bounded paged protocol; legacy full-body limits remain unchanged.
+_MAX_RECORDS = 100000
+_MAX_BODY_BYTES = 64 * 1024 * 1024
+# Web management reads bounded JSON1 pages; runtime sync uses smaller upload batches.
+_WEB_PAGE_RECORDS = 500
 _MAX_PAGED_RECORDS = 100000
 _MAX_PAGED_BYTES = 64 * 1024 * 1024
 _PAGE_RECORDS = 128
@@ -501,10 +502,10 @@ def _validate_records(records):
     if not isinstance(records, list):
         raise HTTPException(status_code=400, detail="records 必须是数组")
     if len(records) > _MAX_RECORDS:
-        raise HTTPException(status_code=400, detail="Knowledge V2 记录最多 10000 条")
+        raise HTTPException(status_code=400, detail="Knowledge V2 记录最多 100000 条")
     encoded=json.dumps(records,ensure_ascii=False,separators=(",",":"))
     if len(encoded.encode("utf-8")) > _MAX_BODY_BYTES:
-        raise HTTPException(status_code=413, detail="Knowledge V2 数据超过 16MB")
+        raise HTTPException(status_code=413, detail="Knowledge V2 数据超过 64MB")
     allowed={"Id","Type","Title","Intent","Subject","Predicate","Entities","Aliases","Answer","ShortAnswer","Conditions","Exclusions","RequiredContext","ProductIds","RiskLevel","SourceType","SourceId","Authority","Confidence","UseCount","AcceptedCount","CorrectionCount","WithdrawCount","Enabled","Status","CreatedAt","UpdatedAt","LastVerifiedAt"}
     clean=[]
     seen_ids=set()
@@ -637,6 +638,50 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
 def web_get(client=Depends(bot_web_console._web_client)):
     return _state(int(client["id"]))
 
+@router.get("/api/bot-web/knowledge-v2/page")
+def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
+                 expected_revision: int | None = None,
+                 client=Depends(bot_web_console._web_client)):
+    if offset < 0 or limit < 1:
+        raise HTTPException(status_code=400, detail="Knowledge V2 分页参数无效")
+    limit = min(_WEB_PAGE_RECORDS, limit)
+    client_id = int(client["id"])
+    with _cp.db() as conn:
+        conn.execute("BEGIN")
+        row = conn.execute(
+            "SELECT revision,records_json,updated_at,updated_by FROM bot_knowledge_v2_state WHERE client_id=?",
+            (client_id,)
+        ).fetchone()
+        revision = int(row["revision"] or 0) if row else 0
+        encoded = (row["records_json"] or "[]") if row else "[]"
+        shape = conn.execute("SELECT json_type(?) AS kind,json_array_length(?) AS count",
+                             (encoded, encoded)).fetchone()
+        if not shape or shape["kind"] != "array" or shape["count"] is None:
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端快照格式无效")
+        total_count = int(shape["count"])
+        if expected_revision is not None and revision != expected_revision:
+            raise HTTPException(status_code=409, detail={
+                "code": "revision_conflict",
+                "message": "Knowledge V2 云端版本在分页读取期间发生变化，请重新加载",
+                "current_revision": revision,
+            })
+        if offset > total_count:
+            raise HTTPException(status_code=400, detail="Knowledge V2 分页位置超出记录范围")
+        records = _paged_json_array_page(conn, encoded, offset, limit)
+        next_offset = offset + len(records)
+        if offset < total_count and next_offset <= offset:
+            raise HTTPException(status_code=500, detail="Knowledge V2 分页快照提前结束")
+        return {
+            "revision": revision,
+            "records": records,
+            "offset": offset,
+            "next_offset": next_offset,
+            "total_count": total_count,
+            "has_more": next_offset < total_count,
+            "updated_at": row["updated_at"] or "" if row else "",
+            "updated_by": row["updated_by"] or "" if row else "",
+        }
+
 @router.put("/api/bot-web/knowledge-v2")
 def web_put(payload: KnowledgeV2WebInput, client=Depends(bot_web_console._web_client)):
     return _save(
@@ -764,12 +809,13 @@ def _paged_json_array_length(conn, encoded):
         raise HTTPException(status_code=500,detail="Knowledge V2 增量数据格式无效")
     return int(shape["count"])
 
-def _paged_json_array_page(conn, encoded, offset):
+def _paged_json_array_page(conn, encoded, offset, limit=_PAGE_RECORDS):
     # SQLite JSON1 iterates the stored array without creating a Python list of
     # every record. Only one bounded page is decoded into Python objects.
+    limit = max(1, min(_MAX_PAGED_RECORDS, int(limit)))
     rows=conn.execute("""SELECT type,value FROM json_each(?)
         ORDER BY CAST(key AS INTEGER) LIMIT ? OFFSET ?""",
-        (encoded,_PAGE_RECORDS,offset)).fetchall()
+        (encoded,limit,offset)).fetchall()
     page=[]
     size=0
     for row in rows:
