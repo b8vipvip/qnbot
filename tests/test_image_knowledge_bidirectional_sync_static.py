@@ -135,6 +135,23 @@ def test_sync_preserves_local_edits_and_deletes_that_race_with_cloud_responses()
     assert "CloudRevision=?" in delete
 
 
+def test_cloud_image_sync_streams_event_metadata_before_loading_page_blobs():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    sync = api.split("def runtime_image_knowledge_sync", 1)[1].split(
+        "@router.", 1
+    )[0]
+    assert "SELECT revision,'upsert' AS kind,id FROM bot_web_image_knowledge" in sync
+    assert "UNION ALL" in sync
+    assert "for event in events:" in sync
+    assert "SELECT length(image_bytes) AS size" in sync
+    assert "SELECT * FROM bot_web_image_knowledge" in sync
+    assert "event_rows" not in sync and "delete_rows" not in sync
+    assert "events = conn.execute" in sync
+    assert "idx_bot_web_image_knowledge_scope_revision" in api
+    integration = read("tests/test_bot_web_conversation_api.py")
+    assert "test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pages" in integration
+
+
 def test_cloud_cursor_rollback_triggers_full_shop_reconciliation():
     api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
     service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
