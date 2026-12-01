@@ -119,7 +119,7 @@ jobs:
         run: .\tests\windows\test-knowledge-v2-fact-scope.ps1
       - name: Run persisted Knowledge V2 SQLite and crash recovery regressions
         shell: powershell
-        run: .\tests\windows\test-knowledge-v2-sqlite-recovery.ps1
+        run: .\tests\windows\test-knowledge-v2-sqlite-recovery.ps1 -CorpusSize 50001 -SoakSeconds 180
       - name: Upload MSBuild diagnostics
         if: always()
         uses: actions/upload-artifact@v7
