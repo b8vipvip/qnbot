@@ -52,3 +52,17 @@ def test_image_hit_info_rejects_exclusion_only_or_empty_positive_rules(value):
 )
 def test_image_hit_info_accepts_a_positive_rule_and_optional_exclusions(value):
     module._validate_image_hit_info(value)
+
+@pytest.mark.parametrize(
+    "value",
+    ["../escape", r"..\\escape", "C:\\temp", "folder/name", "id:name", "id.with.dot", "id space"],
+)
+def test_image_knowledge_ids_reject_path_separators_and_special_characters(value):
+    with pytest.raises(HTTPException) as caught:
+        module._safe_image_id(value)
+    assert caught.value.status_code == 400
+
+
+def test_image_knowledge_ids_allow_stable_tokens_and_empty_create_ids():
+    assert module._safe_image_id("image-knowledge_123") == "image-knowledge_123"
+    assert module._safe_image_id("", allow_empty=True) == ""
