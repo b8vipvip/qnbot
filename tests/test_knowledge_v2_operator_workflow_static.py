@@ -86,6 +86,12 @@ def test_ai_one_sentence_draft_has_no_fabricated_confidence_or_verification():
     assert "record.Authority = Clamp(record.Authority)" in defaults
     assert "record.Confidence <= 0 ? 0.86" not in defaults
     assert "record.Authority <= 0 ? 0.90" not in defaults
+    number = service[
+        service.index("private static double Number("):
+        service.index("private static double Clamp(")
+    ]
+    assert "value >= 0 && value <= 1" in number
+    assert "authority,status" not in service
 
 
 def test_only_explicit_candidate_promotion_assigns_production_authority():
