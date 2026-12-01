@@ -2770,6 +2770,7 @@ namespace Bot.Knowledge
             // reviewed direct-answer correction. Undo must never re-enable a stop.
             if (source.StartsWith("governance-", StringComparison.Ordinal)
                 || source.StartsWith("knowledge-center-", StringComparison.Ordinal)
+                || source.StartsWith("commerce-scenario-", StringComparison.Ordinal)
                 || source.StartsWith("candidate-promotion:", StringComparison.Ordinal)
                 || source.StartsWith("revision-candidate:", StringComparison.Ordinal)
                 || source.StartsWith("atomic-fact:", StringComparison.Ordinal)
