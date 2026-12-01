@@ -640,11 +640,14 @@ def web_get(client=Depends(bot_web_console._web_client)):
 
 @router.get("/api/bot-web/knowledge-v2/page")
 def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
-                 expected_revision: int | None = None,
+                 expected_revision: int | None = None, q: str = "",
                  client=Depends(bot_web_console._web_client)):
     if offset < 0 or limit < 1:
         raise HTTPException(status_code=400, detail="Knowledge V2 分页参数无效")
     limit = min(_WEB_PAGE_RECORDS, limit)
+    q = str(q or "").strip()
+    if len(q) > 200:
+        raise HTTPException(status_code=400, detail="Knowledge V2 搜索词最多 200 个字符")
     client_id = int(client["id"])
     with _cp.db() as conn:
         conn.execute("BEGIN")
@@ -658,7 +661,7 @@ def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
                              (encoded, encoded)).fetchone()
         if not shape or shape["kind"] != "array" or shape["count"] is None:
             raise HTTPException(status_code=500, detail="Knowledge V2 云端快照格式无效")
-        total_count = int(shape["count"])
+        total_count = _paged_json_array_count(conn, encoded, q)
         if expected_revision is not None and revision != expected_revision:
             raise HTTPException(status_code=409, detail={
                 "code": "revision_conflict",
@@ -667,7 +670,7 @@ def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
             })
         if offset > total_count:
             raise HTTPException(status_code=400, detail="Knowledge V2 分页位置超出记录范围")
-        records = _paged_json_array_page(conn, encoded, offset, limit)
+        records = _paged_json_array_page(conn, encoded, offset, limit, q)
         next_offset = offset + len(records)
         if offset < total_count and next_offset <= offset:
             raise HTTPException(status_code=500, detail="Knowledge V2 分页快照提前结束")
@@ -678,6 +681,7 @@ def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
             "next_offset": next_offset,
             "total_count": total_count,
             "has_more": next_offset < total_count,
+            "query": q,
             "updated_at": row["updated_at"] or "" if row else "",
             "updated_by": row["updated_by"] or "" if row else "",
         }
@@ -820,13 +824,45 @@ def _paged_json_array_length(conn, encoded):
         raise HTTPException(status_code=500,detail="Knowledge V2 增量数据格式无效")
     return int(shape["count"])
 
-def _paged_json_array_page(conn, encoded, offset, limit=_PAGE_RECORDS):
+def _paged_json_array_query(query):
+    query = str(query or "").strip().lower()
+    if len(query) > 200:
+        raise HTTPException(status_code=400, detail="Knowledge V2 搜索词最多 200 个字符")
+    if not query:
+        return "", ()
+    # Use bound parameters and instr() so %, _ and quotes are literal search
+    # characters. Deleted tombstones are hidden from search results but remain
+    # in unfiltered snapshots and in the write/merge path.
+    clause = """COALESCE(json_extract(value,'$.Status'),'') <> 'deleted' AND (
+        instr(lower(COALESCE(json_extract(value,'$.Title'),'')),?) > 0 OR
+        instr(lower(COALESCE(json_extract(value,'$.Answer'),'')),?) > 0 OR
+        instr(lower(COALESCE(json_extract(value,'$.Intent'),'')),?) > 0 OR
+        instr(lower(COALESCE(json_extract(value,'$.Subject'),'')),?) > 0 OR
+        instr(lower(COALESCE(json_extract(value,'$.Predicate'),'')),?) > 0 OR
+        EXISTS (SELECT 1 FROM json_each(value,'$.Entities') AS entity
+                WHERE instr(lower(CAST(entity.value AS TEXT)),?) > 0)
+    )"""
+    return clause, (query, query, query, query, query, query)
+
+
+def _paged_json_array_count(conn, encoded, query=""):
+    clause, params = _paged_json_array_query(query)
+    if not clause:
+        return _paged_json_array_length(conn, encoded)
+    row = conn.execute("SELECT COUNT(*) AS count FROM json_each(?) WHERE " + clause,
+                       (encoded, *params)).fetchone()
+    return int(row["count"] or 0)
+
+
+def _paged_json_array_page(conn, encoded, offset, limit=_PAGE_RECORDS, query=""):
     # SQLite JSON1 iterates the stored array without creating a Python list of
     # every record. Only one bounded page is decoded into Python objects.
     limit = max(1, min(_MAX_PAGED_RECORDS, int(limit)))
-    rows=conn.execute("""SELECT type,value FROM json_each(?)
-        ORDER BY CAST(key AS INTEGER) LIMIT ? OFFSET ?""",
-        (encoded,limit,offset)).fetchall()
+    clause, params = _paged_json_array_query(query)
+    where = (" WHERE " + clause) if clause else ""
+    rows=conn.execute("SELECT type,value FROM json_each(?)" + where +
+        " ORDER BY CAST(key AS INTEGER) LIMIT ? OFFSET ?",
+        (encoded, *params, limit, offset)).fetchall()
     page=[]
     size=0
     for row in rows:
