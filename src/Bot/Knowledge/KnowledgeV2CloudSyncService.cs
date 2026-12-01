@@ -62,16 +62,24 @@ namespace Bot.Knowledge
         private const string FingerprintKey = "KnowledgeV2CloudFingerprint";
         private const string BaselineKey = "KnowledgeV2CloudRecordBaseline";
 
+        private sealed class BaselineEntry
+        {
+            public string ContentHash = string.Empty;
+            public string TransportHash = string.Empty;
+        }
+
         private sealed class State
         {
             public readonly object SyncRoot = new object();
             public int Syncing;
             public int Revision;
             public string Fingerprint = string.Empty;
-            public Dictionary<string,string> RecordBaseline = new Dictionary<string,string>(StringComparer.Ordinal);
+            // One dictionary shares the ID keys for semantic three-way merge and
+            // transport delta detection. Two full dictionaries doubled key/object
+            // overhead for every record in every active shop.
+            public Dictionary<string,BaselineEntry> Baseline = new Dictionary<string,BaselineEntry>(StringComparer.Ordinal);
             public bool BaselinePersisted;
             public string TransportDigest = "";
-            public Dictionary<string,string> TransportBaseline = new Dictionary<string,string>(StringComparer.Ordinal);
             public string ShopRef = string.Empty;
             public DateTime? LastAttemptUtc;
             public DateTime? LastSuccessUtc;
@@ -261,8 +269,8 @@ namespace Bot.Knowledge
                 var localFingerprint=Fingerprint(local);
                 // Upgrade an older aggregate-only checkpoint only when the local
                 // snapshot is provably identical to the acknowledged server state.
-                if (state.RecordBaseline.Count == 0 && localFingerprint == state.Fingerprint)
-                    state.RecordBaseline = RecordBaseline(local);
+                if (state.Baseline.Count == 0 && localFingerprint == state.Fingerprint)
+                    state.Baseline = BuildRecordBaseline(local, ValidTransportDigest(state.TransportDigest));
                 // An acknowledged local snapshot can already contain independently
                 // generated duplicate evidence IDs. Repair those deletes before uploading.
                 var normalizedLocal = NormalizeEvidenceDeletes(local, DeletedEvidenceKeys(local));
@@ -345,7 +353,7 @@ namespace Bot.Knowledge
                             // conflict candidates. Never retry the unsafe snapshot as an overwrite.
                             var latestLocal = KnowledgeEngineV2Repository.LoadAll(shop.DisplayName);
                             var latestFingerprint = Fingerprint(latestLocal);
-                            var merged = MergeCloudAndLocal(records, latestLocal, preserveLocalOnly: true, baseline: state.RecordBaseline);
+                            var merged = MergeCloudAndLocal(records, latestLocal, preserveLocalOnly: true, baseline: state.Baseline);
                             var mergedFingerprint = Fingerprint(merged);
                             if(!string.Equals(mergedFingerprint, latestFingerprint, StringComparison.Ordinal))
                             {
@@ -429,7 +437,7 @@ namespace Bot.Knowledge
                                 : latestLocal.Count>0;
                             var atomicMerges = new List<KnowledgeEngineV2Repository.AtomicMergeProof>();
                             var merged=localDirty
-                                ? MergeCloudAndLocalWithProof(records,latestLocal,true,state.RecordBaseline,shop.DisplayName,atomicMerges)
+                                ? MergeCloudAndLocalWithProof(records,latestLocal,true,state.Baseline,shop.DisplayName,atomicMerges)
                                 : MergeCloudAndLocal(records, Enumerable.Empty<KnowledgeV2Record>(), preserveLocalOnly:true);
                             var mergedFingerprint=Fingerprint(merged);
 
@@ -506,13 +514,20 @@ namespace Bot.Knowledge
             return value != null && Regex.IsMatch(value, @"^[0-9a-f]{32}$");
         }
 
-        private static Dictionary<string,string> TransportRecordBaseline(IEnumerable<KnowledgeV2Record> records)
+        private static string TransportRecordFingerprint(KnowledgeV2Record record)
         {
-            return (records ?? Enumerable.Empty<KnowledgeV2Record>()).ToDictionary(x => x.Id,
-                x => Fingerprint(new[] { x }).Substring(0,32), StringComparer.Ordinal);
+            return record == null ? string.Empty : Fingerprint(new[] { record }).Substring(0, 32);
+        }
+
+        private static bool HasCompleteTransportBaseline(IDictionary<string,BaselineEntry> baseline, int expectedCount)
+        {
+            return baseline != null && baseline.Count == expectedCount
+                && baseline.Values.All(x => x != null && ValidTransportRecordFingerprint(x.TransportHash));
         }
 
         private static async Task<JObject> SendPagedSync(ShopContext shop, string url, string token,
+
+                private static async Task<JObject> SendPagedSync(ShopContext shop, string url, string token,
             HttpClient http, JObject payload, bool probe = false)
         {
             using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(shop, token,
@@ -630,7 +645,7 @@ namespace Bot.Knowledge
             {
                 if (revision==state.Revision+1 && (bool?)manifest["delta_download"]==true
                     && state.BaselinePersisted && ValidTransportDigest(state.TransportDigest)
-                    && localFingerprint==state.Fingerprint && state.TransportBaseline.Count==local.Count)
+                    && localFingerprint==state.Fingerprint && HasCompleteTransportBaseline(state.Baseline, local.Count))
                 {
                     var delta=await ReadPagedDelta(shop,url,token,http,state,local,revision.Value,digest,count.Value).ConfigureAwait(false);
                     if(delta!=null) return delta;
@@ -638,9 +653,9 @@ namespace Bot.Knowledge
                 return await ReadPagedSnapshot(shop,url,token,http,revision.Value,digest,count.Value).ConfigureAwait(false);
             }
 
-            var baseline = state.TransportBaseline;
+            var baseline = state.Baseline;
             JObject snapshot = null;
-            if (state.TransportDigest != digest || baseline.Count != count.Value)
+            if (state.TransportDigest != digest || !HasCompleteTransportBaseline(baseline, count.Value))
             {
                 snapshot = await ReadPagedSnapshot(shop,url,token,http,revision.Value,digest,count.Value).ConfigureAwait(false);
                 var cloud = snapshot["records"].ToObject<List<KnowledgeV2Record>>();
@@ -651,11 +666,11 @@ namespace Bot.Knowledge
                     snapshot["sync_warning"] = new JObject { ["code"]="missing_tombstones" };
                     return snapshot;
                 }
-                baseline = TransportRecordBaseline(cloud);
+                baseline = BuildRecordBaseline(cloud, true);
             }
 
-            var localHashes = TransportRecordBaseline(local);
-            if (baseline.Keys.Any(id => !localHashes.ContainsKey(id)))
+            var localIds = new HashSet<string>(local.Select(x => x.Id), StringComparer.Ordinal);
+            if (baseline.Keys.Any(id => !localIds.Contains(id)))
             {
                 snapshot = snapshot ?? await ReadPagedSnapshot(shop,url,token,http,revision.Value,digest,count.Value).ConfigureAwait(false);
                 snapshot["sync_warning"] = new JObject { ["code"]="missing_tombstones" };
@@ -663,8 +678,10 @@ namespace Bot.Knowledge
             }
             var changed = local.Where(row =>
             {
-                string old;
-                return !baseline.TryGetValue(row.Id,out old) || old != localHashes[row.Id];
+                BaselineEntry old;
+                return !baseline.TryGetValue(row.Id, out old) || old == null
+                    || !ValidTransportRecordFingerprint(old.TransportHash)
+                    || !string.Equals(old.TransportHash, TransportRecordFingerprint(row), StringComparison.Ordinal);
             }).ToList();
             if (changed.Count == 0)
                 return new JObject { ["revision"]=revision.Value, ["transport_digest"]=digest, ["records"]=JArray.FromObject(local) };
@@ -794,52 +811,81 @@ namespace Bot.Knowledge
 
         private static State LoadState(ShopContext shop)
         {
-            using(ShopSettingsScope.Enter(shop))
+            using (ShopSettingsScope.Enter(shop))
             {
-                var store=new ShopScopedSettingsStore(shop,Paths);
+                var store = new ShopScopedSettingsStore(shop, Paths);
                 string revisionText;
                 int revision;
-                if(!store.TryGetString(RevisionKey,out revisionText)
-                    || !int.TryParse(revisionText,out revision))
-                    revision=0;
+                if (!store.TryGetString(RevisionKey, out revisionText)
+                    || !int.TryParse(revisionText, out revision))
+                    revision = 0;
                 string fingerprint;
-                store.TryGetString(FingerprintKey,out fingerprint);
+                store.TryGetString(FingerprintKey, out fingerprint);
                 string baselineJson;
-                store.TryGetString(BaselineKey,out baselineJson);
-                var baseline = new Dictionary<string,string>(StringComparer.Ordinal);
+                store.TryGetString(BaselineKey, out baselineJson);
+
+                var baseline = new Dictionary<string,BaselineEntry>(StringComparer.Ordinal);
                 var baselinePersisted = false;
-                var transportDigest = "";
-                var transportBaseline = new Dictionary<string,string>(StringComparer.Ordinal);
+                var transportDigest = string.Empty;
                 if (!string.IsNullOrWhiteSpace(baselineJson))
                 {
                     try
                     {
                         var stored = JObject.Parse(baselineJson);
-                        if ((string)stored["fingerprint"] == fingerprint && (int?)stored["revision"] == revision
+                        if ((string)stored["fingerprint"] == fingerprint
+                            && (int?)stored["revision"] == revision
                             && stored["records"] is JObject)
                         {
                             var storedRecords = stored["records"].ToObject<Dictionary<string,string>>();
-                            var validBaseline = storedRecords != null && storedRecords.All(x =>
-                                !string.IsNullOrWhiteSpace(x.Key) && Regex.IsMatch(x.Value ?? "", @"^(?:[0-9a-f]{32}|[0-9a-f]{64})$"));
-                            if (validBaseline)
-                                baseline = storedRecords.ToDictionary(x => x.Key,
-                                    x => x.Value.Length == 64 ? x.Value.Substring(0, 32) : x.Value,
-                                    StringComparer.Ordinal);
-                            else
-                                baseline = new Dictionary<string,string>(StringComparer.Ordinal);
-                            // Legacy 256-bit hashes are still safe to compare after truncation,
-                            // but trigger a checkpoint rewrite in the compact 128-bit form.
-                            baselinePersisted = validBaseline && storedRecords.All(x => x.Value.Length == 32);
-                            if (baselinePersisted && ValidTransportDigest((string)stored["transport_digest"])
-                                && stored["transport_records"] is JObject)
+                            var version = (int?)stored["baseline_version"] ?? 1;
+                            var valid = storedRecords != null && storedRecords.All(x =>
+                                !string.IsNullOrWhiteSpace(x.Key)
+                                && Regex.IsMatch(x.Value ?? string.Empty, @"^(?:[0-9a-f]{32}|[0-9a-f]{64})$"));
+                            if (valid && version >= 2)
                             {
-                                var candidate = stored["transport_records"].ToObject<Dictionary<string,string>>();
-                                if (candidate != null && new HashSet<string>(candidate.Keys,StringComparer.Ordinal).SetEquals(baseline.Keys)
-                                    && candidate.Values.All(ValidTransportRecordFingerprint))
+                                foreach (var item in storedRecords)
                                 {
-                                    transportDigest = (string)stored["transport_digest"];
-                                    transportBaseline = candidate;
+                                    baseline[item.Key] = new BaselineEntry
+                                    {
+                                        ContentHash = item.Value.Substring(0, 32),
+                                        TransportHash = item.Value.Length == 64 ? item.Value.Substring(32, 32) : string.Empty
+                                    };
                                 }
+                                var candidateDigest = (string)stored["transport_digest"];
+                                if (ValidTransportDigest(candidateDigest)
+                                    && HasCompleteTransportBaseline(baseline, baseline.Count))
+                                    transportDigest = candidateDigest;
+                                baselinePersisted = !ValidTransportDigest(candidateDigest)
+                                    || transportDigest.Length > 0;
+                            }
+                            else if (valid)
+                            {
+                                // Migrate the previous two-map format. Older 256-bit
+                                // semantic hashes are compacted to 128 bits; the optional
+                                // transport map is joined by ID into the same entry.
+                                var candidateDigest = (string)stored["transport_digest"];
+                                var candidate = new Dictionary<string,string>(StringComparer.Ordinal);
+                                if (ValidTransportDigest(candidateDigest) && stored["transport_records"] is JObject)
+                                {
+                                    var parsed = stored["transport_records"].ToObject<Dictionary<string,string>>();
+                                    if (parsed != null
+                                        && new HashSet<string>(parsed.Keys, StringComparer.Ordinal).SetEquals(storedRecords.Keys)
+                                        && parsed.Values.All(ValidTransportRecordFingerprint))
+                                        candidate = parsed;
+                                }
+                                foreach (var item in storedRecords)
+                                {
+                                    baseline[item.Key] = new BaselineEntry
+                                    {
+                                        ContentHash = item.Value.Length == 64 ? item.Value.Substring(0, 32) : item.Value,
+                                        TransportHash = candidate.TryGetValue(item.Key, out var transportHash)
+                                            ? transportHash : string.Empty
+                                    };
+                                }
+                                if (candidate.Count > 0) transportDigest = candidateDigest;
+                                baselinePersisted = storedRecords.All(x => x.Value.Length == 32)
+                                    && (!ValidTransportDigest(candidateDigest)
+                                        || HasCompleteTransportBaseline(baseline, baseline.Count));
                             }
                         }
                     }
@@ -847,75 +893,86 @@ namespace Bot.Knowledge
                     {
                         // Missing/invalid baseline must never authorize an overwrite.
                         baseline.Clear();
+                        transportDigest = string.Empty;
                     }
                 }
+
                 return new State
                 {
-                    Revision=Math.Max(0,revision),
-                    Fingerprint=fingerprint??string.Empty,
-                    RecordBaseline=baseline,
-                    BaselinePersisted=baselinePersisted,
-                    TransportDigest=transportDigest,
-                    TransportBaseline=transportBaseline,
-                    ShopRef=MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop",shop.ShopKey),
-                    LastCloudFingerprintPrefix=FingerprintPrefix(fingerprint??string.Empty),
-                    LastStatus="loaded"
+                    Revision = Math.Max(0, revision),
+                    Fingerprint = fingerprint ?? string.Empty,
+                    Baseline = baseline,
+                    BaselinePersisted = baselinePersisted,
+                    TransportDigest = transportDigest,
+                    ShopRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop", shop.ShopKey),
+                    LastCloudFingerprintPrefix = FingerprintPrefix(fingerprint ?? string.Empty),
+                    LastStatus = "loaded"
                 };
             }
         }
 
-        private static void PersistState(ShopContext shop,State state,int targetRevision,string targetFingerprint,
+                private static void PersistState(ShopContext shop, State state, int targetRevision, string targetFingerprint,
             IEnumerable<KnowledgeV2Record> baselineRecords = null, string transportDigest = null)
         {
-            if(state==null) throw new ArgumentNullException(nameof(state));
-            var revision=Math.Max(0,targetRevision).ToString();
-            var fingerprint=targetFingerprint??string.Empty;
+            if (state == null) throw new ArgumentNullException(nameof(state));
+            var revision = Math.Max(0, targetRevision).ToString();
+            var fingerprint = targetFingerprint ?? string.Empty;
             // Steady-state polling should not serialize thousands of record hashes
             // or rewrite shop settings every ten seconds.
-            lock(state.SyncRoot)
-                if (state.BaselinePersisted && state.Revision==Math.Max(0,targetRevision)
-                    && string.Equals(state.Fingerprint,fingerprint,StringComparison.Ordinal)
-                    && string.Equals(state.TransportDigest,transportDigest??"",StringComparison.Ordinal)) return;
-            var baseline=RecordBaseline(baselineRecords);
-            var fullBaseline=ValidTransportDigest(transportDigest) ? TransportRecordBaseline(baselineRecords)
-                : new Dictionary<string,string>(StringComparer.Ordinal);
-            var baselineJson=new JObject { ["revision"]=Math.Max(0,targetRevision), ["fingerprint"]=fingerprint,
-                ["records"]=JObject.FromObject(baseline), ["transport_digest"]=transportDigest??"",
-                ["transport_records"]=JObject.FromObject(fullBaseline) }.ToString(Formatting.None);
-            using(ShopSettingsScope.Enter(shop))
+            lock (state.SyncRoot)
+                if (state.BaselinePersisted && state.Revision == Math.Max(0, targetRevision)
+                    && string.Equals(state.Fingerprint, fingerprint, StringComparison.Ordinal)
+                    && string.Equals(state.TransportDigest, transportDigest ?? string.Empty, StringComparison.Ordinal)
+                    && state.Baseline.Count > 0)
+                    return;
+
+            var includeTransport = ValidTransportDigest(transportDigest);
+            var baseline = BuildRecordBaseline(baselineRecords, includeTransport);
+            var serialized = baseline.ToDictionary(x => x.Key,
+                x => x.Value.ContentHash + (includeTransport ? x.Value.TransportHash : string.Empty),
+                StringComparer.Ordinal);
+            var baselineJson = new JObject
             {
-                var store=new ShopScopedSettingsStore(shop,Paths);
+                ["baseline_version"] = 2,
+                ["revision"] = Math.Max(0, targetRevision),
+                ["fingerprint"] = fingerprint,
+                ["records"] = JObject.FromObject(serialized),
+                ["transport_digest"] = includeTransport ? transportDigest : string.Empty
+            }.ToString(Formatting.None);
+
+            using (ShopSettingsScope.Enter(shop))
+            {
+                var store = new ShopScopedSettingsStore(shop, Paths);
                 store.MergeValues(new Dictionary<string,string>(StringComparer.Ordinal)
                 {
                     { RevisionKey, revision },
                     { FingerprintKey, fingerprint },
                     { BaselineKey, baselineJson }
                 }, true);
-                string storedRevision,storedFingerprint,storedBaseline;
-                if(!store.TryGetString(RevisionKey,out storedRevision)
-                    || !store.TryGetString(FingerprintKey,out storedFingerprint)
-                    || !string.Equals(storedRevision,revision,StringComparison.Ordinal)
-                    || !string.Equals(storedFingerprint,fingerprint,StringComparison.Ordinal)
-                    || !store.TryGetString(BaselineKey,out storedBaseline)
-                    || !string.Equals(storedBaseline,baselineJson,StringComparison.Ordinal))
+                string storedRevision, storedFingerprint, storedBaseline;
+                if (!store.TryGetString(RevisionKey, out storedRevision)
+                    || !store.TryGetString(FingerprintKey, out storedFingerprint)
+                    || !string.Equals(storedRevision, revision, StringComparison.Ordinal)
+                    || !string.Equals(storedFingerprint, fingerprint, StringComparison.Ordinal)
+                    || !store.TryGetString(BaselineKey, out storedBaseline)
+                    || !string.Equals(storedBaseline, baselineJson, StringComparison.Ordinal))
                     throw new InvalidOperationException("Knowledge V2 云同步 revision/hash 持久化失败；已保留上次成功检查点。");
             }
 
             // Do not advance the in-memory checkpoint until both persisted values have
             // been read back successfully. A transient disk/DPAPI error must cause the
             // next poll to retry from the previous revision instead of skipping changes.
-            lock(state.SyncRoot)
+            lock (state.SyncRoot)
             {
-                state.Revision=Math.Max(0,targetRevision);
-                state.Fingerprint=targetFingerprint??string.Empty;
-                state.RecordBaseline=baseline;
-                state.TransportDigest=transportDigest??"";
-                state.TransportBaseline=fullBaseline;
-                state.BaselinePersisted=true;
+                state.Revision = Math.Max(0, targetRevision);
+                state.Fingerprint = targetFingerprint ?? string.Empty;
+                state.Baseline = baseline;
+                state.TransportDigest = includeTransport ? transportDigest : string.Empty;
+                state.BaselinePersisted = true;
             }
         }
 
-        private static string RecordContentFingerprint(KnowledgeV2Record source)
+                private static string RecordContentFingerprint(KnowledgeV2Record source)
         {
             var identity=CloneRecord(source);
             identity.UseCount=identity.AcceptedCount=identity.CorrectionCount=identity.WithdrawCount=0;
@@ -923,14 +980,51 @@ namespace Bot.Knowledge
             return Fingerprint(new[]{identity}).Substring(0,32);
         }
 
-        private static Dictionary<string,string> RecordBaseline(IEnumerable<KnowledgeV2Record> records)
+        private static Dictionary<string,BaselineEntry> BuildRecordBaseline(
+            IEnumerable<KnowledgeV2Record> records, bool includeTransport)
         {
-            return (records??Enumerable.Empty<KnowledgeV2Record>()).Where(x=>x!=null&&!string.IsNullOrWhiteSpace(x.Id))
-                .GroupBy(x=>x.Id,StringComparer.Ordinal)
-                .ToDictionary(g=>g.Key,g=>RecordContentFingerprint(g.First()),StringComparer.Ordinal);
+            return (records ?? Enumerable.Empty<KnowledgeV2Record>())
+                .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Id))
+                .GroupBy(x => x.Id, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g =>
+                {
+                    var record = g.First();
+                    return new BaselineEntry
+                    {
+                        ContentHash = RecordContentFingerprint(record),
+                        TransportHash = includeTransport ? TransportRecordFingerprint(record) : string.Empty
+                    };
+                }, StringComparer.Ordinal);
         }
 
-        // Verify that each branch is exactly one independent typed edit of
+        internal static void GetKnowledgeV2CloudSyncCacheMetrics(
+            out int stateCount, out int baselineRecordCount, out long estimatedBaselineBytes)
+        {
+            var states = States.ToArray();
+            stateCount = states.Length;
+            baselineRecordCount = 0;
+            estimatedBaselineBytes = states.Length * 512L;
+            foreach (var pair in states)
+            {
+                var state = pair.Value;
+                if (state == null) continue;
+                lock (state.SyncRoot)
+                {
+                    foreach (var item in state.Baseline)
+                    {
+                        baselineRecordCount++;
+                        var entry = item.Value;
+                        var hashChars = (entry == null ? 0 : (entry.ContentHash ?? string.Empty).Length
+                            + (entry.TransportHash ?? string.Empty).Length);
+                        estimatedBaselineBytes += 144L + 8L * (item.Key ?? string.Empty).Length + 8L * hashChars;
+                    }
+                }
+            }
+        }
+
+        //
+
+                // Verify that each branch is exactly one independent typed edit of
         // the same baseline and that applying them in either order commutes.
         internal static KnowledgeV2Record TryBuildIndependentAtomicMerge(KnowledgeV2Record baseline,
             KnowledgeV2Record left, KnowledgeV2Record right, string leftAtomId, string rightAtomId)
@@ -1233,14 +1327,14 @@ namespace Bot.Knowledge
             IEnumerable<KnowledgeV2Record> cloudRecords,
             IEnumerable<KnowledgeV2Record> localRecords,
             bool preserveLocalOnly,
-            IDictionary<string,string> baseline = null)
+            IDictionary<string,BaselineEntry> baseline = null)
         {
             return MergeCloudAndLocalWithProof(cloudRecords, localRecords, preserveLocalOnly, baseline, null, null);
         }
 
         private static List<KnowledgeV2Record> MergeCloudAndLocalWithProof(
             IEnumerable<KnowledgeV2Record> cloudRecords, IEnumerable<KnowledgeV2Record> localRecords,
-            bool preserveLocalOnly, IDictionary<string,string> baseline, string seller,
+            bool preserveLocalOnly, IDictionary<string,BaselineEntry> baseline, string seller,
             List<KnowledgeEngineV2Repository.AtomicMergeProof> mergeProofs)
         {
             // Determine the delete set across both snapshots before iterating either.
@@ -1329,11 +1423,12 @@ namespace Bot.Knowledge
                         MergeRecordMetadata(cloud, local);
                         continue;
                     }
-                    string prior;
-                    if (baseline != null && baseline.TryGetValue(id, out prior))
+                    BaselineEntry prior;
+                    if (baseline != null && baseline.TryGetValue(id, out prior) && prior != null
+                        && ValidTransportRecordFingerprint(prior.ContentHash))
                     {
-                        var localUnchanged=string.Equals(RecordContentFingerprint(local),prior,StringComparison.Ordinal);
-                        var cloudUnchanged=string.Equals(RecordContentFingerprint(cloud),prior,StringComparison.Ordinal);
+                        var localUnchanged=string.Equals(RecordContentFingerprint(local),prior.ContentHash,StringComparison.Ordinal);
+                        var cloudUnchanged=string.Equals(RecordContentFingerprint(cloud),prior.ContentHash,StringComparison.Ordinal);
                         if (localUnchanged && !cloudUnchanged)
                         {
                             // Independent cloud edit: retain the cloud record, no false
@@ -1360,7 +1455,7 @@ namespace Bot.Knowledge
                     // Only proven independent edits may bypass conflict isolation.
                     if (mergeProofs != null && baseline != null && baseline.ContainsKey(id))
                     {
-                        var proof = FindIndependentAtomicMerge(seller, cloud, local, baseline[id]);
+                        var proof = FindIndependentAtomicMerge(seller, cloud, local, baseline[id].ContentHash);
                         if (proof != null)
                         {
                             var replacement = proof.Merged;
