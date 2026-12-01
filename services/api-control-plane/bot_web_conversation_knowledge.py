@@ -142,6 +142,10 @@ def init_db() -> None:
             """CREATE INDEX IF NOT EXISTS idx_bot_web_image_knowledge_scope_updated
                ON bot_web_image_knowledge(client_id,shop_key,seller,updated_at DESC)"""
         )
+        conn.execute(
+            """CREATE INDEX IF NOT EXISTS idx_bot_web_image_knowledge_scope_revision
+               ON bot_web_image_knowledge(client_id,shop_key,revision)"""
+        )
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS bot_web_image_knowledge_sync_state (
@@ -799,31 +803,56 @@ def runtime_image_knowledge_sync(
                 "deletes": [],
                 "conflicts": conflicts,
             }
-        event_rows = conn.execute(
-            "SELECT * FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND revision>? ORDER BY revision ASC",
-            (client_id, data.shop_key, data.since_revision),
-        ).fetchall()
-        delete_rows = conn.execute(
-            "SELECT id,revision,deleted_at FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND revision>? ORDER BY revision ASC",
-            (client_id, data.shop_key, data.since_revision),
-        ).fetchall()
-        events = [(int(row["revision"]), "upsert", row) for row in event_rows]
-        events.extend((int(row["revision"]), "delete", row) for row in delete_rows)
-        events.sort(key=lambda x: x[0])
+        # Stream only small event descriptors first. The previous fetchall()
+        # loaded every image BLOB after the client's cursor into Python even though
+        # a response is capped at five images / 8 MiB; fetch bytes only for this page.
+        events = conn.execute(
+            """SELECT revision,'upsert' AS kind,id FROM bot_web_image_knowledge
+               WHERE client_id=? AND shop_key=? AND revision>?
+               UNION ALL
+               SELECT revision,'delete' AS kind,id FROM bot_web_image_knowledge_tombstones
+               WHERE client_id=? AND shop_key=? AND revision>?
+               ORDER BY revision ASC,kind ASC,id ASC""",
+            (client_id, data.shop_key, data.since_revision,
+             client_id, data.shop_key, data.since_revision),
+        )
         upserts: List[Dict[str, Any]] = []
         deletes: List[Dict[str, Any]] = []
         response_bytes = 0
         page_revision = data.since_revision
-        for revision, kind, row in events:
-            if kind == "upsert":
-                raw_size = len(bytes(row["image_bytes"] or b""))
+        for event in events:
+            revision = int(event["revision"] or 0)
+            image_id = str(event["id"])
+            if event["kind"] == "upsert":
+                size_row = conn.execute(
+                    """SELECT length(image_bytes) AS size FROM bot_web_image_knowledge
+                       WHERE client_id=? AND shop_key=? AND id=? AND revision=?""",
+                    (client_id, data.shop_key, image_id, revision),
+                ).fetchone()
+                if not size_row:
+                    raise HTTPException(status_code=500, detail="图片知识同步事件已丢失")
+                raw_size = int(size_row["size"] or 0)
+                if raw_size <= 0 or raw_size > 8 * 1024 * 1024:
+                    raise HTTPException(status_code=500, detail="云端图片知识数据大小无效")
                 if response_bytes and response_bytes + raw_size > 8 * 1024 * 1024:
                     break
-                if raw_size > 8 * 1024 * 1024:
-                    raise HTTPException(status_code=500, detail="云端图片知识数据超过同步大小限制")
+                row = conn.execute(
+                    """SELECT * FROM bot_web_image_knowledge
+                       WHERE client_id=? AND shop_key=? AND id=? AND revision=?""",
+                    (client_id, data.shop_key, image_id, revision),
+                ).fetchone()
+                if not row:
+                    raise HTTPException(status_code=500, detail="图片知识同步事件已丢失")
                 upserts.append(_image_row_payload(row, True))
                 response_bytes += raw_size
             else:
+                row = conn.execute(
+                    """SELECT id,revision,deleted_at FROM bot_web_image_knowledge_tombstones
+                       WHERE client_id=? AND shop_key=? AND id=? AND revision=?""",
+                    (client_id, data.shop_key, image_id, revision),
+                ).fetchone()
+                if not row:
+                    raise HTTPException(status_code=500, detail="图片知识删除同步事件已丢失")
                 deletes.append(_image_tombstone_payload(row))
             page_revision = revision
             if len(upserts) >= 5 or len(deletes) >= 50:
