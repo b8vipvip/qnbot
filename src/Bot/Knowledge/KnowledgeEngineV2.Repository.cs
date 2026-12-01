@@ -3924,6 +3924,7 @@ namespace Bot.Knowledge
             lock (state.Sync)
             {
                 EnsureEvidenceColumns(state);
+                state.Db.Execute("create index if not exists IX_KnowledgeV2ManualEditRevision_MessageRecordId on KnowledgeV2ManualEditRevisionRow(MessageRecordId)");
                 var schema = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == "schema_version");
                 if (schema != null)
                 {
