@@ -5,6 +5,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src" / "Bot" / "Knowledge" / "KnowledgeCenterV2RecordsPage.cs"
 
 
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8-sig")
+
+
 def source_text() -> str:
     return SOURCE.read_text(encoding="utf-8-sig")
 
