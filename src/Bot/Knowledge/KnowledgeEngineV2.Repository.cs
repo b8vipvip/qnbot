@@ -598,10 +598,13 @@ namespace Bot.Knowledge
             lock (state.Sync)
             {
                 var latest = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
-                    "where KnowledgeId = ? order by CreatedAtTicks desc, Id desc limit 1", knowledgeId)
-                    .OfType<KnowledgeV2ManualEditRevisionRow>().FirstOrDefault();
-                return latest != null && string.Equals(
-                    latest.MessageRecordId ?? string.Empty, expectedSource, StringComparison.Ordinal);
+                    "where KnowledgeId = ? order by CreatedAtTicks desc, Id desc limit 2", knowledgeId)
+                    .OfType<KnowledgeV2ManualEditRevisionRow>().ToList();
+                if (latest.Count == 0
+                    || (latest.Count > 1 && latest[0].CreatedAtTicks == latest[1].CreatedAtTicks))
+                    return false;
+                return string.Equals(
+                    latest[0].MessageRecordId ?? string.Empty, expectedSource, StringComparison.Ordinal);
             }
         }
 
