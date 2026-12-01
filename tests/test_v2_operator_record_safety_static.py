@@ -53,4 +53,4 @@ def test_explicit_operator_promotion_supplies_missing_ai_draft_authority():
     assert 'record.SourceType = "manual_confirmed"' in promote_candidate
     assert "record.Enabled = true" in promote_candidate
     assert "KnowledgeV2AuthorityPolicy.Promote(record)" in promote_candidate
-    assert "TrySaveEditorRecord(seller, record, expectedFingerprint)" in promote_candidate
+    assert 'TrySaveEditorRecord(seller, record, expectedFingerprint, "candidate-promotion:" + id)' in promote_candidate
