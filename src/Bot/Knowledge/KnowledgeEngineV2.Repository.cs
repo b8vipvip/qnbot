@@ -1750,8 +1750,7 @@ namespace Bot.Knowledge
                         ? new List<string>() : new List<string> { normalizedImageKnowledgeId },
                     string.IsNullOrWhiteSpace(normalizedImageMessageRef)
                         ? new List<string>() : new List<string> { normalizedImageMessageRef },
-                    string.IsNullOrWhiteSpace(normalizedImageSha)
-                        ? new List<string>() : new List<string> { normalizedImageSha }))
+                    normalizedImageSha)
                 {
                     updatedCorpusFingerprint = currentFingerprint;
                     result = "图片来源已撤回、失效或不再匹配当前图片知识，拒绝自动发布。";
@@ -2072,14 +2071,13 @@ namespace Bot.Knowledge
             result = ""; savedKnowledgeId = ""; updatedFingerprint = expectedFingerprint;
             var expectedImageIds = string.IsNullOrWhiteSpace(imageKnowledgeId) ? new List<string>() : new List<string> { imageKnowledgeId };
             var expectedImageMessageRefs = string.IsNullOrWhiteSpace(imageMessageRef) ? new List<string>() : new List<string> { imageMessageRef };
-            var expectedImageSha256s = string.IsNullOrWhiteSpace(imageSha256) ? new List<string>() : new List<string> { imageSha256 };
             var expectedOrderRefs = string.IsNullOrWhiteSpace(commerceOrderEvidenceRef) ? new List<string>() : new List<string> { commerceOrderEvidenceRef };
             var expectedConditions = string.IsNullOrWhiteSpace(commerceScopeToken) ? new List<string>() : new List<string> { commerceScopeToken };
             var sourceIds = outcomes.Select(x => sourceId + ":branch:" + AtomicHash(x.Item1)).ToList();
             var records = new List<KnowledgeV2Record>();
             lock (state.Sync)
             {
-                if (!HasCurrentImageEvidence(shopKey, seller, expectedImageIds, expectedImageMessageRefs, expectedImageSha256s))
+                if (!HasCurrentImageEvidence(shopKey, seller, expectedImageIds, expectedImageMessageRefs, imageSha256))
                 { result = "图片来源已撤回、失效或不再匹配当前图片知识，拒绝发布条件分支。"; return false; }
                 var corpus = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
                 updatedFingerprint = ComputeRepositoryCorpusFingerprint(corpus);
@@ -3461,21 +3459,18 @@ namespace Bot.Knowledge
 
         private static bool HasCurrentImageEvidence(
             string shopKey, string seller, IEnumerable<string> imageKnowledgeIds,
-            IEnumerable<string> imageMessageRefs, IEnumerable<string> imageSha256s = null)
+            IEnumerable<string> imageMessageRefs, string expectedImageSha256 = null)
         {
             var ids = NormalizeExactList(imageKnowledgeIds, 32);
             var refs = NormalizeExactList(imageMessageRefs, 32);
-            var shas = NormalizeExactList(imageSha256s, 32);
-            if (ids.Count == 0 && refs.Count == 0 && shas.Count == 0) return true;
-            if (ids.Count == 0 || refs.Count == 0
-                || (shas.Count > 0 && shas.Count != refs.Count)) return false;
-            return refs.Select((imageRef, index) => new { imageRef, index }).All(item =>
-                    ids.Any(imageId => VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
-                        shopKey, seller, imageId, item.imageRef,
-                        shas.Count == 0 ? null : shas[item.index])))
+            if (ids.Count == 0 && refs.Count == 0) return string.IsNullOrWhiteSpace(expectedImageSha256);
+            if (ids.Count == 0 || refs.Count == 0) return false;
+            return refs.All(imageRef => ids.Any(imageId =>
+                    VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
+                        shopKey, seller, imageId, imageRef, expectedImageSha256)))
                 && ids.All(imageId => refs.Any(imageRef =>
                     VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
-                        shopKey, seller, imageId, imageRef)));
+                        shopKey, seller, imageId, imageRef, expectedImageSha256)));
         }
 
         internal static int DisableKnowledgeByWithdrawnImageEvidence(
