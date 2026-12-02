@@ -3540,7 +3540,10 @@ namespace Bot.Knowledge
                         Id = Guid.NewGuid().ToString("N"),
                         KnowledgeId = record.Id,
                         MessageRecordId = "image-evidence-withdrawn:" + imageMessageRef,
-                        Action = "disable",
+                        // Source withdrawal disables this exact record but is not
+                        // an operator revocation: a later, independently verified image
+                        // message may establish the same fact again.
+                        Action = "image_evidence_withdrawn",
                         PreviousJson = previous,
                         CurrentJson = JsonConvert.SerializeObject(record),
                         CreatedAtTicks = now.Ticks
