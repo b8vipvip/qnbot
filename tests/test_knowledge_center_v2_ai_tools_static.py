@@ -10,7 +10,7 @@ def read(path: str) -> str:
 def test_v2_navigation_exposes_smart_import_history_and_ai_history():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     assert 'new KnowledgeV2HubTab("智能导入", "AI 智能导入", () => new KnowledgeV2SmartImportPage' in ui
-    assert 'Nav("历史聊天整理", () => new KnowledgeV2ChatHistoryPage' in ui
+    assert 'new KnowledgeV2HubTab("历史聊天整理", "历史聊天学习", () => new KnowledgeV2ChatHistoryPage' in ui
     assert 'new KnowledgeV2HubTab("优化记录", "AI 优化记录", () => new KnowledgeV2AiOptimizationHistoryPage' in ui
 
 
