@@ -24,6 +24,20 @@ def test_send_watchdog_requires_real_shop_seller_echo_and_queues_ai_report():
     assert "Pending.TryRemove(pending.Id" in source
 
 
+def test_watchdog_recovery_retries_missing_shop_bindings_with_bounded_indexed_scans():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    recovery = source[
+        source.index("private static void EnsureRecovered"):
+        source.index("public static void InitializeForApp")
+    ]
+    assert "IX_SendDeliveryWatchdogPending_Active" in source
+    assert "where Terminal=0 order by UpdatedAtTicks desc" in recovery
+    assert "_lastRecoveryAttemptUtcTicks" in recovery
+    assert "RecoveryRetryIntervalTicks" in recovery
+    assert "Interlocked.CompareExchange(ref _lastRecoveryAttemptUtcTicks" in recovery
+    assert "if (!unresolved) Volatile.Write(ref _recoveryLoaded, 1);" in recovery
+
+
 def test_unknown_qianniu_version_cannot_fall_into_smart_tip_false_success_path():
     monitor = read("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
     assert 'qn.QnVersion = "999.999.999N"' in monitor
