@@ -32,6 +32,7 @@ namespace Bot.Knowledge
         private DataGrid _grid;
         private TextBox _search;
         private ComboBox _statusFilter;
+        private ComboBox _typeFilter;
         private TextBlock _count;
         private TextBlock _summaryTotal;
         private TextBlock _summaryEnabled;
@@ -241,6 +242,28 @@ namespace Bot.Knowledge
             _statusFilter.SelectionChanged += delegate { ApplyFilter(); };
             DockPanel.SetDock(_statusFilter, Dock.Left);
             filters.Children.Add(_statusFilter);
+            _typeFilter = new ComboBox
+            {
+                Width = 160,
+                Height = 34,
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "按知识用途筛选，例如商品说明、售后政策或操作流程"
+            };
+            _typeFilter.Items.Add(new ComboBoxItem { Content = "全部分类", Tag = "all" });
+            _typeFilter.Items.Add(new ComboBoxItem { Content = "普通业务知识", Tag = "business_fact" });
+            _typeFilter.Items.Add(new ComboBoxItem { Content = "商品知识", Tag = "product_knowledge" });
+            _typeFilter.Items.Add(new ComboBoxItem { Content = "使用教程 / 操作流程", Tag = "procedure" });
+            _typeFilter.Items.Add(new ComboBoxItem { Content = "订单规则", Tag = "order_rule" });
+            _typeFilter.Items.Add(new ComboBoxItem { Content = "售前说明", Tag = "presale" });
+            _typeFilter.Items.Add(new ComboBoxItem { Content = "售后政策", Tag = "after_sale" });
+            _typeFilter.Items.Add(new ComboBoxItem { Content = "安全规则", Tag = "safety_rule" });
+            _typeFilter.Items.Add(new ComboBoxItem { Content = "固定回复", Tag = "fixed_reply" });
+            _typeFilter.Items.Add(new ComboBoxItem { Content = "学习候选", Tag = "learning_candidate" });
+            _typeFilter.SelectedIndex = 0;
+            _typeFilter.SelectionChanged += delegate { ApplyFilter(); };
+            DockPanel.SetDock(_typeFilter, Dock.Left);
+            filters.Children.Add(_typeFilter);
             Grid.SetRow(filters, 3);
             root.Children.Add(filters);
 
@@ -736,10 +759,12 @@ namespace Bot.Knowledge
             if (_view == null) return;
             var query = string.Join(" ", new[] { _globalSearch, _search == null ? string.Empty : _search.Text }).Trim();
             var statusFilter = GetComboRawValue(_statusFilter);
+            var typeFilter = GetComboRawValue(_typeFilter);
             var filtered = (_all ?? new List<KnowledgeV2Record>())
                 .Where(x => x != null && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase))
                 .Where(MatchesMode)
                 .Where(x => MatchesStatusFilter(x, statusFilter))
+                .Where(x => MatchesTypeFilter(x, typeFilter))
                 .Where(x => MatchesQuery(x, query))
                 .OrderByDescending(x => x.UpdatedAt)
                 .ThenBy(x => x.Title)
@@ -784,6 +809,12 @@ namespace Bot.Knowledge
                     && !string.Equals(status, "candidate", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(status, "disabled", StringComparison.OrdinalIgnoreCase);
             return true;
+        }
+
+        private static bool MatchesTypeFilter(KnowledgeV2Record item, string filter)
+        {
+            if (item == null || string.IsNullOrWhiteSpace(filter) || filter == "all") return true;
+            return string.Equals(item.Type, filter, StringComparison.OrdinalIgnoreCase);
         }
 
         private void UpdateSummary()
