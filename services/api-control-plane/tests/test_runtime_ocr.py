@@ -13,7 +13,7 @@ import runtime_ocr
 
 
 def test_runtime_ocr_admission_is_bounded_and_observable():
-    assert runtime_ocr._MAX_QUEUED_REQUESTS == 16
+    assert runtime_ocr._MAX_QUEUED_REQUESTS == 8
     assert runtime_ocr._QUEUE_WAIT_TIMEOUT_SECONDS == 5.0
     assert runtime_ocr._queued_request_count() == 0
 
