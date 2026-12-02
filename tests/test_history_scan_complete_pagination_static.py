@@ -111,3 +111,15 @@ def test_history_learning_retries_missing_exact_source_coverage_and_preserves_sa
     assert "IsSafeHistoryImportForAutoPublish(pair.QuestionText, pair.AnswerText)" in importer
     assert "total.AnalyzedItems.AddRange(parsed.Items)" in ai
     assert "confidence = 0;" in ai and "authority = 0;" in ai
+
+def test_history_import_omitted_evidence_handles_null_provenance_lists_safely():
+    importer = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
+    referenced = importer.split("internal static HashSet<string> GetExactlyReferencedTokens", 1)[1].split(
+        "internal static bool IsReusableOmittedPair", 1
+    )[0]
+    reusable = importer.split("internal static bool IsReusableOmittedPair", 1)[1].split(
+        "private static string BuildVerifiedHistorySourceId", 1
+    )[0]
+    assert "if (evidence == null) return covered;" in referenced
+    assert "pair.QuestionMessageIds != null && pair.QuestionMessageIds.Count > 0" in reusable
+    assert "pair.AnswerMessageIds != null && pair.AnswerMessageIds.Count > 0" in reusable
