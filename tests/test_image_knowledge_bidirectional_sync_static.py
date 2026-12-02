@@ -564,7 +564,10 @@ def test_image_sync_revision_rejects_boolean_and_fractional_json_numbers():
 
 def test_image_sync_preflights_aggregate_base64_and_preserves_ocr_queue_http_errors():
     api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
-    assert "_MAX_IMAGE_SYNC_BASE64_CHARS = 12 * 1024 * 1024" in api
+    assert "_MAX_IMAGE_SYNC_RAW_BYTES = 8 * 1024 * 1024" in api
+    assert "_MAX_IMAGE_SYNC_BASE64_CHARS = 11_184_812" in api
+    assert "total_raw_bytes += max(0, (len(image_base64) * 3) // 4 - padding)" in api
+    assert "total_raw_bytes > _MAX_IMAGE_SYNC_RAW_BYTES" in api
     helper = api.split("def _validate_image_sync_payload_size", 1)[1].split(
         "def _decode_image_payload", 1
     )[0]
