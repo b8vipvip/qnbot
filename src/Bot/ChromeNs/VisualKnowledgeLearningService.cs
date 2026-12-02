@@ -3,11 +3,14 @@ using Bot.Common;
 using BotLib;
 using BotLib.Db.Sqlite;
 using Bot.ShopScope;
+using Bot.Knowledge;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -210,6 +213,73 @@ namespace Bot.ChromeNs
             Log.Info("已记录视觉知识学习候选: seller=" + seller + ", buyer=" + buyer + ", summary=" + Short(visualSummary, 120));
         }
 
+        internal static string BuildImageMessageEvidenceReference(string shopKey, string messageKey)
+        {
+            shopKey = (shopKey ?? string.Empty).Trim();
+            messageKey = (messageKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0 || messageKey.Length == 0) return string.Empty;
+            var canonical = "image-message|" + shopKey + "|" + messageKey;
+            using (var sha = SHA256.Create())
+            {
+                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(canonical)))
+                    .Replace("-", string.Empty).ToLowerInvariant();
+            }
+        }
+
+        // Revalidate the exact source observation and current curated image match at
+        // the Knowledge V2 commit boundary. The model never supplies these identifiers.
+        internal static bool IsCurrentMatchedImageEvidence(
+            string shopKey, string seller, string imageKnowledgeId, string imageMessageRef)
+        {
+            shopKey = Clean(shopKey, 200);
+            seller = Clean(seller, 160);
+            imageKnowledgeId = Clean(imageKnowledgeId, 80);
+            imageMessageRef = Clean(imageMessageRef, 64).ToLowerInvariant();
+            if (shopKey.Length == 0 || seller.Length == 0 || imageKnowledgeId.Length == 0
+                || !Regex.IsMatch(imageMessageRef, "^[a-f0-9]{64}$"))
+                return false;
+
+            VisualKnowledgeObservationEntity observation;
+            try
+            {
+                EnsureInitialized();
+                lock (DbSync)
+                {
+                    var candidates = SelectObservations(
+                        "where ShopKey = ? and Seller = ? and MatchedImageKnowledgeId = ?",
+                        shopKey, seller, imageKnowledgeId)
+                        .Where(x => x != null
+                            && !string.IsNullOrWhiteSpace(x.MessageKey)
+                            && string.Equals(BuildImageMessageEvidenceReference(shopKey, x.MessageKey),
+                                imageMessageRef, StringComparison.Ordinal))
+                        .ToList();
+                    if (candidates.Count == 0
+                        || candidates.Any(x => string.Equals(x.Status, "图片已撤回", StringComparison.Ordinal)))
+                        return false;
+                    observation = candidates.OrderByDescending(x => x.UpdatedAtTicks)
+                        .ThenByDescending(x => x.ObservedAtTicks).FirstOrDefault();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("复核Knowledge V2图片来源失败，按缺少证据处理：" + ex.GetType().Name, 10);
+                return false;
+            }
+
+            if (observation == null || string.IsNullOrWhiteSpace(observation.OcrImageSha256)
+                || IsObservationWithdrawn(shopKey, seller, observation.Buyer, observation.MessageKey)
+                || VisionImageCacheService.IsMessageKeyWithdrawn(
+                    seller, observation.Buyer, observation.MessageKey, shopKey))
+                return false;
+
+            VisualImageKnowledgeMatch currentMatch;
+            return VisualImageKnowledgeService.TryMatch(
+                    shopKey, seller, observation.OcrText, observation.OcrImageSha256,
+                    observation.OcrConfidence, out currentMatch)
+                && currentMatch != null
+                && string.Equals(currentMatch.KnowledgeId, imageKnowledgeId, StringComparison.Ordinal);
+        }
+
         internal static bool IsObservationWithdrawn(
             string shopKey, string seller, string buyer, string messageKey)
         {
@@ -392,6 +462,21 @@ namespace Bot.ChromeNs
                 {
                     try { timer.Dispose(); } catch { }
                 }
+            }
+
+            // A Knowledge V2 fact may have been published while the withdrawal was
+            // racing an asynchronous learning pass. Revoke every fact tied to this
+            // exact image-message reference; the immutable revision retains provenance.
+            try
+            {
+                var imageMessageRef = BuildImageMessageEvidenceReference(shopKey, messageKey);
+                if (!string.IsNullOrWhiteSpace(imageMessageRef))
+                    KnowledgeEngineV2Repository.DisableKnowledgeByWithdrawnImageEvidence(
+                        seller, shopKey, imageMessageRef);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("撤回图片对应的Knowledge V2知识失效处理失败：" + ex.GetType().Name, 10);
             }
         }
 
