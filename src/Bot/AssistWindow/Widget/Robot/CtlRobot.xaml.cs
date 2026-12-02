@@ -339,14 +339,20 @@ namespace Bot.AssistWindow.Widget.Robot
                 var resendStartedAt = DateTime.Now;
                 using (ShopSettingsScope.Enter(shop))
                 {
-                    SendDeliveryWatchdog.ExpectDelivery(
+                    if (!SendDeliveryWatchdog.ExpectDelivery(
                         e.Seller,
                         e.Buyer,
                         e.Question,
                         e.Answer,
                         "手动重发",
                         resendStartedAt,
-                        resendStartedAt);
+                        resendStartedAt,
+                        force: true,
+                        shopKey: shop.ShopKey))
+                    {
+                        ctl.SetSendResult(false, "重发失败：无法持久化发送监控检查点，已阻止发送");
+                        return;
+                    }
                     KnowledgeLearningService.AllowNextManualSend(e.Seller, e.Buyer, e.Answer);
                     var ok = await qn.SendTextWithRetryAsync(e.Buyer, e.Answer, 1);
                     ctl.SetSendResult(ok, ok ? "重发成功" : "重发失败，已重试1次");
