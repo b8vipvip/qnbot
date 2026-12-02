@@ -194,7 +194,7 @@ def test_order_plan_master_switch_is_resolved_from_the_plan_shop_not_global_fall
 def test_delivery_watchdog_reads_send_switches_under_resolved_shop_scope():
     source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
     method = source[
-        source.index("public static void ExpectDelivery("):
+        source.index("public static bool ExpectDelivery("):
         source.index("public static string EnsurePending")
     ]
 
