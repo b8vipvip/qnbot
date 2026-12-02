@@ -20,7 +20,8 @@ import bot_web_console as core
 router = APIRouter()
 _IMAGE_KNOWLEDGE_LOCK = threading.RLock()
 _MAX_IMAGE_PIXELS = 25_000_000
-_MAX_IMAGE_SYNC_BASE64_CHARS = 12 * 1024 * 1024
+_MAX_IMAGE_SYNC_RAW_BYTES = 8 * 1024 * 1024
+_MAX_IMAGE_SYNC_BASE64_CHARS = 11_184_812
 
 
 def install(control_plane: Any) -> None:
@@ -424,14 +425,19 @@ def _validate_image_hit_info(value: str) -> None:
 
 def _validate_image_sync_payload_size(upserts: List[Dict[str, Any]]) -> int:
     total_chars = 0
+    total_raw_bytes = 0
     for item in upserts or []:
         image_base64 = item.get("image_base64")
         if not isinstance(image_base64, str):
             raise HTTPException(status_code=400, detail="图片知识同步缺少有效的Base64图片数据")
         total_chars += len(image_base64)
         if total_chars > _MAX_IMAGE_SYNC_BASE64_CHARS:
-            raise HTTPException(status_code=413, detail="单次图片知识同步的图片总量超过8 MB限制")
-    return total_chars
+            raise HTTPException(status_code=413, detail="单次图片知识同步的Base64数据超过8 MB原图预算")
+        padding = 2 if image_base64.endswith("==") else (1 if image_base64.endswith("=") else 0)
+        total_raw_bytes += max(0, (len(image_base64) * 3) // 4 - padding)
+        if total_raw_bytes > _MAX_IMAGE_SYNC_RAW_BYTES:
+            raise HTTPException(status_code=413, detail="单次图片知识同步的原图总量超过8 MB限制")
+    return total_raw_bytes
 
 
 def _decode_image_payload(image_base64: str, mime_type: str, expected_sha: str):
