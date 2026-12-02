@@ -49,6 +49,6 @@ def test_knowledge_policy_editor_is_available_from_knowledge_manager():
     for label in ("适用条件", "排除条件", "必要上下文", "绑定商品ID", "可信度", "权威度"):
         assert label in ui
     assert "TrySaveEditorRecord" in ui
-    assert 'Nav("知识"' in shell
+    assert 'new KnowledgeV2HubTab("知识"' in shell
     assert "KnowledgeCenterV2RecordsPage.cs" in props
 

@@ -81,7 +81,7 @@ def test_knowledge_center_exposes_scoped_read_only_audit():
     ui = text("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     audit = text("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
     build = text("src/Directory.Build.targets")
-    assert 'Nav("接待决策", () => new KnowledgeV2ReceptionAuditPage(_seller))' in ui
+    assert 'new KnowledgeV2HubTab("接待决策", "接待决策记录", () => new KnowledgeV2ReceptionAuditPage(_seller))' in ui
     assert "ShopReceptionPolicy.GetAuditJson(_seller)" in audit
     assert "IsReadOnly = true" in audit
     assert "导出脱敏JSON" in audit
@@ -104,7 +104,7 @@ def test_shop_rule_editor_is_validated_versioned_and_reversible():
     assert ".backup." in rules
     assert "RestoreLatestBackup(" in rules
     assert "ShopReceptionPolicy.ResolveShopForSeller(seller)" in rules
-    assert 'Nav("接待规则", () => new KnowledgeV2ReceptionRulesPage(_seller))' in nav
+    assert 'new KnowledgeV2HubTab("接待规则", "接待规则", () => new KnowledgeV2ReceptionRulesPage(_seller))' in nav
     assert "ShopReceptionConfigService.SaveJson(_seller, _editor.Text, _expectedFingerprint)" in ui
     assert "ShopReceptionConfigService.RestoreLatestBackup(_seller, _expectedFingerprint)" in ui
     assert "ComputeFingerprint(_editor.Text)" in ui

@@ -308,43 +308,49 @@ namespace Bot.Knowledge
             {
                 Section("工作台"),
                 Nav("总览", () => new KnowledgeV2OverviewPage(_owner, _seller, _shopKey, name => SelectNav(name))),
-
-                Section("知识库"),
-                Nav("知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All)),
-                Nav("商品知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Product)),
-                Nav("图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey)),
-                Nav("流程", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Process)),
-
-                Section("接待中心"),
-                Nav("接待规则", () => new KnowledgeV2ReceptionRulesPage(_seller)),
-                Nav("Reception Agent 接待流程", () => new KnowledgeV2WorkflowDraftPage(_seller, _shopKey)),
-                Nav("接待决策", () => new KnowledgeV2ReceptionAuditPage(_seller)),
-
-                Section("学习与质量"),
-                Nav("学习", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Learning)),
-                Nav("冲突", () => new KnowledgeV2ConflictPage(_owner, _seller)),
-                Nav("知识质量", () => new KnowledgeV2ModalLauncherPage("知识质量与真实反馈",
-                    "查看知识被使用、采纳、纠正和撤回的真实情况。该页面只读，不会自动修改知识。",
-                    "打开知识质量", () => new KnowledgeV2QualityWindow(_owner, _seller).ShowDialog())),
-                Nav("修订候选", () => new KnowledgeV2ModalLauncherPage("AI 知识修订候选",
-                    "根据真实人工纠正记录生成修订建议。只有人工明确应用后才会修改知识，过期候选会被拒绝。",
-                    "打开修订候选", () => new KnowledgeV2RevisionWindow(_owner, _seller).ShowDialog())),
-                Nav("知识治理", () => new KnowledgeV2ModalLauncherPage("知识治理中心",
-                    "统一检查低质量知识、冲突、待复核和过期记录，并查看修订前后的真实效果。",
-                    "打开知识治理", () => new KnowledgeV2GovernanceWindow(_owner, _seller).ShowDialog())),
-                Nav("优化记录", () => new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)),
-
-                Section("回复与来源"),
-                Nav("Bot回复管理", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey)),
-                Nav("历史聊天整理", () => new KnowledgeV2ChatHistoryPage(_owner, _seller)),
-                Nav("买家消息管理", () => new BuyerMessageManagementPage(_owner, _seller)),
-                Nav("短消息回复", () => new LocalShortReplyManagerControl(_seller)),
-
-                Section("更多工具"),
-                Nav("测试台", () => new KnowledgeV2DebuggerPage(_owner, _seller)),
-                Nav("智能导入", () => new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey)),
-                Nav("导入导出", () => new KnowledgeV2ImportExportPage(_owner, _seller, _shopKey)),
-                Nav("设置", () => new KnowledgeV2SettingsPage(_owner, _seller))
+                Section("日常运营"),
+                Nav("知识库", () => new KnowledgeV2SectionHubPage(new[]
+                {
+                    new KnowledgeV2HubTab("知识", "全部知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All)),
+                    new KnowledgeV2HubTab("商品知识", "商品知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Product)),
+                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey)),
+                    new KnowledgeV2HubTab("流程", "业务流程知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Process))
+                })),
+                Nav("接待中心", () => new KnowledgeV2SectionHubPage(new[]
+                {
+                    new KnowledgeV2HubTab("接待规则", "接待规则", () => new KnowledgeV2ReceptionRulesPage(_seller)),
+                    new KnowledgeV2HubTab("Reception Agent 接待流程", "自动接待流程", () => new KnowledgeV2WorkflowDraftPage(_seller, _shopKey)),
+                    new KnowledgeV2HubTab("接待决策", "接待决策记录", () => new KnowledgeV2ReceptionAuditPage(_seller))
+                })),
+                Nav("学习与质量", () => new KnowledgeV2SectionHubPage(new[]
+                {
+                    new KnowledgeV2HubTab("学习", "AI 学习候选", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Learning)),
+                    new KnowledgeV2HubTab("冲突", "知识冲突检查", () => new KnowledgeV2ConflictPage(_owner, _seller)),
+                    new KnowledgeV2HubTab("知识质量", "知识质量反馈", () => new KnowledgeV2ModalLauncherPage("知识质量与真实反馈",
+                        "查看知识被使用、采纳、纠正和撤回的真实情况。该页面只读，不会自动修改知识。",
+                        "打开知识质量", () => new KnowledgeV2QualityWindow(_owner, _seller).ShowDialog())),
+                    new KnowledgeV2HubTab("修订候选", "AI 修订候选", () => new KnowledgeV2ModalLauncherPage("AI 知识修订候选",
+                        "根据真实人工纠正记录生成修订建议。只有人工明确应用后才会修改知识，过期候选会被拒绝。",
+                        "打开修订候选", () => new KnowledgeV2RevisionWindow(_owner, _seller).ShowDialog())),
+                    new KnowledgeV2HubTab("知识治理", "知识治理中心", () => new KnowledgeV2ModalLauncherPage("知识治理中心",
+                        "统一检查低质量知识、冲突、待复核和过期记录，并查看修订前后的真实效果。",
+                        "打开知识治理", () => new KnowledgeV2GovernanceWindow(_owner, _seller).ShowDialog())),
+                    new KnowledgeV2HubTab("优化记录", "AI 优化记录", () => new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey))
+                })),
+                Nav("回复与来源", () => new KnowledgeV2SectionHubPage(new[]
+                {
+                    new KnowledgeV2HubTab("Bot回复管理", "Bot 回复溯源", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey)),
+                    new KnowledgeV2HubTab("历史聊天整理", "历史聊天学习", () => new KnowledgeV2ChatHistoryPage(_owner, _seller)),
+                    new KnowledgeV2HubTab("买家消息管理", "买家消息记录", () => new BuyerMessageManagementPage(_owner, _seller)),
+                    new KnowledgeV2HubTab("短消息回复", "短消息固定回复", () => new LocalShortReplyManagerControl(_seller))
+                })),
+                Nav("更多工具", () => new KnowledgeV2SectionHubPage(new[]
+                {
+                    new KnowledgeV2HubTab("测试台", "模拟接待测试", () => new KnowledgeV2DebuggerPage(_owner, _seller)),
+                    new KnowledgeV2HubTab("智能导入", "AI 智能导入", () => new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey)),
+                    new KnowledgeV2HubTab("导入导出", "备份与迁移", () => new KnowledgeV2ImportExportPage(_owner, _seller, _shopKey)),
+                    new KnowledgeV2HubTab("设置", "高级设置", () => new KnowledgeV2SettingsPage(_owner, _seller))
+                }))
             };
             foreach (var item in items) _nav.Items.Add(item);
             _nav.SelectionChanged += delegate
@@ -457,7 +463,7 @@ namespace Bot.Knowledge
         internal void OpenImageKnowledge(string imagePath)
         {
             SelectNav("图片知识");
-            var page = _content.Content as KnowledgeV2VisualUnderstandingPage;
+            var page = GetHubPage<KnowledgeV2VisualUnderstandingPage>("图片知识");
             if (page != null && !string.IsNullOrWhiteSpace(imagePath))
                 page.ImportImageFile(imagePath);
         }
@@ -465,35 +471,35 @@ namespace Bot.Knowledge
         internal void OpenReplySourceById(string sourceRecordId, string answer)
         {
             SelectNav("Bot回复管理");
-            var page = _content.Content as KnowledgeV2BotReplyManagementPage;
+            var page = GetHubPage<KnowledgeV2BotReplyManagementPage>("Bot回复管理");
             if (page != null) page.OpenSourceById(sourceRecordId, answer);
         }
 
         internal bool OpenPresetById(string presetId)
         {
             SelectNav("Bot回复管理");
-            var page = _content.Content as KnowledgeV2BotReplyManagementPage;
+            var page = GetHubPage<KnowledgeV2BotReplyManagementPage>("Bot回复管理");
             return page != null && page.OpenPresetById(presetId);
         }
 
         internal void OpenKnowledgeRecordById(string recordId)
         {
             SelectNav("知识");
-            var page = _content.Content as KnowledgeV2RecordsPage;
+            var page = GetHubPage<KnowledgeV2RecordsPage>("知识");
             if (page != null) page.OpenRecordById(recordId);
         }
 
         internal void OpenReplySource(string reply)
         {
             SelectNav("Bot回复管理");
-            var page = _content.Content as KnowledgeV2BotReplyManagementPage;
+            var page = GetHubPage<KnowledgeV2BotReplyManagementPage>("Bot回复管理");
             if (page != null) page.OpenSourceSearch(reply);
         }
 
         internal void OpenPresetManager(string reply)
         {
             SelectNav("Bot回复管理");
-            var page = _content.Content as KnowledgeV2BotReplyManagementPage;
+            var page = GetHubPage<KnowledgeV2BotReplyManagementPage>("Bot回复管理");
             if (page != null) page.OpenPresetSearch(reply);
         }
 
@@ -512,6 +518,11 @@ namespace Bot.Knowledge
             switch (name)
             {
                 case "总览": return "知识总览";
+                case "知识库": return "知识库";
+                case "接待中心": return "接待中心";
+                case "学习与质量": return "学习与质量";
+                case "回复与来源": return "回复与来源";
+                case "更多工具": return "更多工具";
                 case "知识": return "全部知识";
                 case "图片知识": return "图片知识";
                 case "商品知识": return "商品知识";
@@ -571,20 +582,43 @@ namespace Bot.Knowledge
             if (searchable != null) searchable.ApplyGlobalSearch(_globalSearch.Text);
         }
 
+        private static string ResolveHubName(string name)
+        {
+            switch (name)
+            {
+                case "知识": case "商品知识": case "图片知识": case "流程": return "知识库";
+                case "接待规则": case "Reception Agent 接待流程": case "接待决策": return "接待中心";
+                case "学习": case "冲突": case "知识质量": case "修订候选": case "知识治理": case "优化记录": return "学习与质量";
+                case "Bot回复管理": case "历史聊天整理": case "买家消息管理": case "短消息回复": return "回复与来源";
+                case "测试台": case "智能导入": case "导入导出": case "设置": return "更多工具";
+                default: return name;
+            }
+        }
+
         private void SelectNav(string name)
         {
+            var hubName = ResolveHubName(name);
             foreach (var item in _nav.Items.OfType<NavItem>())
             {
-                if (item.Name != name) continue;
+                if (item.Name != hubName) continue;
                 _nav.SelectedItem = item;
-                return;
+                break;
             }
+            var hub = _content.Content as KnowledgeV2SectionHubPage;
+            if (hub != null && !string.Equals(hubName, name, StringComparison.Ordinal))
+                hub.SelectPage(name);
+        }
+
+        private T GetHubPage<T>(string key) where T : class
+        {
+            var hub = _content.Content as KnowledgeV2SectionHubPage;
+            return hub == null ? null : hub.GetPage(key) as T;
         }
 
         public void OpenBotReplySearch(string question, string answer)
         {
             SelectNav("Bot回复管理");
-            var page = _content.Content as KnowledgeV2BotReplyManagementPage;
+            var page = GetHubPage<KnowledgeV2BotReplyManagementPage>("Bot回复管理");
             if (page != null) page.OpenKnowledgeSearch(question, answer);
         }
 
@@ -601,6 +635,108 @@ namespace Bot.Knowledge
     }
 
 
+
+
+    internal sealed class KnowledgeV2HubTab
+    {
+        public string Key { get; private set; }
+        public string Title { get; private set; }
+        public Func<UIElement> Factory { get; private set; }
+
+        public KnowledgeV2HubTab(string key, string title, Func<UIElement> factory)
+        {
+            Key = key ?? string.Empty;
+            Title = title ?? key ?? string.Empty;
+            Factory = factory;
+        }
+    }
+
+    /// <summary>
+    /// Groups related Knowledge V2 pages behind a small set of clear work areas.
+    /// Child pages are created on first use and remain cached for the lifetime
+    /// of the center, preserving their editor state and exact source routing.
+    /// </summary>
+    internal sealed class KnowledgeV2SectionHubPage : UserControl, IKnowledgeV2Searchable, IKnowledgeV2Refreshable
+    {
+        private readonly TabControl _tabs;
+        private readonly Dictionary<string, TabItem> _tabItems =
+            new Dictionary<string, TabItem>(StringComparer.Ordinal);
+        private readonly Dictionary<string, UIElement> _pages =
+            new Dictionary<string, UIElement>(StringComparer.Ordinal);
+        private string _globalSearch = string.Empty;
+
+        public KnowledgeV2SectionHubPage(IEnumerable<KnowledgeV2HubTab> tabs)
+        {
+            _tabs = new TabControl { Margin = new Thickness(2, 0, 2, 2) };
+            foreach (var spec in tabs ?? Enumerable.Empty<KnowledgeV2HubTab>())
+            {
+                if (spec == null || string.IsNullOrWhiteSpace(spec.Key) || spec.Factory == null
+                    || _tabItems.ContainsKey(spec.Key)) continue;
+                var item = new TabItem { Header = spec.Title, Tag = spec };
+                _tabItems.Add(spec.Key, item);
+                _tabs.Items.Add(item);
+            }
+            _tabs.SelectionChanged += (s, e) =>
+            {
+                if (!ReferenceEquals(e.Source, _tabs)) return;
+                var selected = _tabs.SelectedItem as TabItem;
+                if (selected != null) EnsurePage(selected);
+            };
+            Content = _tabs;
+            if (_tabs.Items.Count > 0) _tabs.SelectedIndex = 0;
+        }
+
+        public void SelectPage(string key)
+        {
+            TabItem item;
+            if (string.IsNullOrWhiteSpace(key) || !_tabItems.TryGetValue(key, out item)) return;
+            _tabs.SelectedItem = item;
+            EnsurePage(item);
+        }
+
+        public UIElement GetPage(string key)
+        {
+            TabItem item;
+            if (string.IsNullOrWhiteSpace(key) || !_tabItems.TryGetValue(key, out item)) return null;
+            return EnsurePage(item);
+        }
+
+        public void ApplyGlobalSearch(string text)
+        {
+            _globalSearch = text ?? string.Empty;
+            var searchable = CurrentPage() as IKnowledgeV2Searchable;
+            if (searchable != null) searchable.ApplyGlobalSearch(_globalSearch);
+        }
+
+        public void RefreshView()
+        {
+            var refreshable = CurrentPage() as IKnowledgeV2Refreshable;
+            if (refreshable != null) refreshable.RefreshView();
+        }
+
+        private UIElement CurrentPage()
+        {
+            var item = _tabs.SelectedItem as TabItem;
+            return item == null ? null : EnsurePage(item);
+        }
+
+        private UIElement EnsurePage(TabItem item)
+        {
+            var spec = item == null ? null : item.Tag as KnowledgeV2HubTab;
+            if (spec == null) return null;
+            UIElement page;
+            if (!_pages.TryGetValue(spec.Key, out page))
+            {
+                page = spec.Factory();
+                if (page == null) return null;
+                _pages[spec.Key] = page;
+                item.Content = page;
+            }
+            var searchable = page as IKnowledgeV2Searchable;
+            if (searchable != null) searchable.ApplyGlobalSearch(_globalSearch);
+            return page;
+        }
+    }
 
     /// <summary>Places advanced governance tools inside the main navigation while
     /// preserving their existing audited modal workflows.</summary>

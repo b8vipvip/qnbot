@@ -190,8 +190,11 @@ def test_disabled_records_remain_visible_to_knowledge_center_management():
 def test_new_knowledge_center_has_required_navigation_and_debugger():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     ops = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
-    for label in ["知识", "商品知识", "流程", "学习", "冲突", "测试台", "导入导出", "设置"]:
+    for label in ["知识库", "接待中心", "学习与质量", "回复与来源", "更多工具"]:
         assert f'Nav("{label}"' in ui
+    for key in ["知识", "商品知识", "流程", "学习", "冲突", "测试台", "导入导出", "设置"]:
+        assert f'new KnowledgeV2HubTab("{key}"' in ui
+    assert "KnowledgeV2SectionHubPage" in ui
     assert '30次性能测试' in ops
     assert 'P95 ≤ 50ms' in ops
     assert '导出V2完整包' in ops
@@ -284,9 +287,9 @@ def test_knowledge_center_has_a_shop_scoped_operator_overview_and_clear_navigati
 
 def test_advanced_knowledge_quality_revision_and_governance_are_reachable_from_main_navigation():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert 'Nav("知识质量"' in ui
-    assert 'Nav("修订候选"' in ui
-    assert 'Nav("知识治理"' in ui
+    assert 'new KnowledgeV2HubTab("知识质量"' in ui
+    assert 'new KnowledgeV2HubTab("修订候选"' in ui
+    assert 'new KnowledgeV2HubTab("知识治理"' in ui
     assert "new KnowledgeV2QualityWindow(_owner, _seller).ShowDialog()" in ui
     assert "new KnowledgeV2RevisionWindow(_owner, _seller).ShowDialog()" in ui
     assert "new KnowledgeV2GovernanceWindow(_owner, _seller).ShowDialog()" in ui
@@ -312,4 +315,17 @@ def test_bot_reply_source_page_exposes_direct_answer_editing_and_knowledge_reloc
     assert "IsSentBotReply(row.Entity)" in page
     assert "用该回复检索知识" in page
     assert "定位原知识" in page
+
+
+def test_knowledge_center_navigation_uses_five_lazy_loaded_work_hubs():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    assert "internal sealed class KnowledgeV2SectionHubPage" in ui
+    assert "Dictionary<string, UIElement> _pages" in ui
+    assert "private UIElement EnsurePage(TabItem item)" in ui
+    assert "ResolveHubName(name)" in ui
+    assert 'GetHubPage<KnowledgeV2RecordsPage>("知识")' in ui
+    assert 'GetHubPage<KnowledgeV2BotReplyManagementPage>("Bot回复管理")' in ui
+    assert "hub.SelectPage(name)" in ui
+    for hub in ["知识库", "接待中心", "学习与质量", "回复与来源", "更多工具"]:
+        assert f'Nav("{hub}"' in ui
 
