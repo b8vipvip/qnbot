@@ -97,55 +97,67 @@ namespace Bot.ChromeNs
         private static bool PersistPending(PendingDelivery pending)
         {
             if (pending == null || string.IsNullOrWhiteSpace(pending.Id)) return false;
-            try
+            Exception lastError = null;
+            for (var attempt = 0; attempt < 3; attempt++)
             {
-                EnsureStoreInitialized();
-                var row = new SendDeliveryWatchdogPendingRow
+                try
                 {
-                    Id = pending.Id,
-                    ShopKey = pending.ShopKey ?? (pending.Shop == null ? string.Empty : pending.Shop.ShopKey),
-                    Seller = pending.Seller ?? string.Empty,
-                    Buyer = pending.Buyer ?? string.Empty,
-                    Question = pending.Question ?? string.Empty,
-                    Answer = pending.Answer ?? string.Empty,
-                    Source = pending.Source ?? string.Empty,
-                    DetectedAtTicks = pending.DetectedAt == DateTime.MinValue ? 0 : pending.DetectedAt.Ticks,
-                    AnswerReadyAtTicks = pending.AnswerReadyAt == DateTime.MinValue ? 0 : pending.AnswerReadyAt.Ticks,
-                    WatchStartedAtTicks = pending.WatchStartedAt == DateTime.MinValue ? 0 : pending.WatchStartedAt.Ticks,
-                    Started = Interlocked.CompareExchange(ref pending.Started, 0, 0),
-                    SubmissionAcceptedTicks = Interlocked.Read(ref pending.SubmissionAcceptedTicks),
-                    SubmissionEvidence = pending.SubmissionEvidence ?? string.Empty,
-                    SupersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0),
-                    Terminal = pending.Terminal,
-                    UpdatedAtTicks = DateTime.Now.Ticks
-                };
-                lock (StoreSync)
-                    DbHelper.Db.SaveRecordsInTransaction(new List<object> { row });
-                return true;
+                    EnsureStoreInitialized();
+                    var row = new SendDeliveryWatchdogPendingRow
+                    {
+                        Id = pending.Id,
+                        ShopKey = pending.ShopKey ?? (pending.Shop == null ? string.Empty : pending.Shop.ShopKey),
+                        Seller = pending.Seller ?? string.Empty,
+                        Buyer = pending.Buyer ?? string.Empty,
+                        Question = pending.Question ?? string.Empty,
+                        Answer = pending.Answer ?? string.Empty,
+                        Source = pending.Source ?? string.Empty,
+                        DetectedAtTicks = pending.DetectedAt == DateTime.MinValue ? 0 : pending.DetectedAt.Ticks,
+                        AnswerReadyAtTicks = pending.AnswerReadyAt == DateTime.MinValue ? 0 : pending.AnswerReadyAt.Ticks,
+                        WatchStartedAtTicks = pending.WatchStartedAt == DateTime.MinValue ? 0 : pending.WatchStartedAt.Ticks,
+                        Started = Interlocked.CompareExchange(ref pending.Started, 0, 0),
+                        SubmissionAcceptedTicks = Interlocked.Read(ref pending.SubmissionAcceptedTicks),
+                        SubmissionEvidence = pending.SubmissionEvidence ?? string.Empty,
+                        SupersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0),
+                        Terminal = pending.Terminal,
+                        UpdatedAtTicks = DateTime.Now.Ticks
+                    };
+                    lock (StoreSync)
+                        DbHelper.Db.SaveRecordsInTransaction(new List<object> { row });
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    if (attempt < 2) Thread.Sleep(40 * (attempt + 1));
+                }
             }
-            catch (Exception ex)
-            {
-                Log.ErrorWithMaxCount("持久化发送回显监控检查点失败：" + ex.GetType().Name, 10);
-                return false;
-            }
+            Log.ErrorWithMaxCount("持久化发送回显监控检查点失败：" + (lastError == null ? "unknown" : lastError.GetType().Name), 10);
+            return false;
         }
 
         private static bool PersistTerminal(PendingDelivery pending, bool delivered = false)
         {
             if (pending == null || string.IsNullOrWhiteSpace(pending.Id)) return false;
-            try
+            Exception lastError = null;
+            for (var attempt = 0; attempt < 3; attempt++)
             {
-                EnsureStoreInitialized();
-                lock (StoreSync)
-                    DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set Terminal=1,Delivered=?,UpdatedAtTicks=? where Id=?",
-                        delivered ? 1 : 0, DateTime.Now.Ticks, pending.Id);
-                return true;
+                try
+                {
+                    EnsureStoreInitialized();
+                    lock (StoreSync)
+                        DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set Terminal=1,Delivered=?,UpdatedAtTicks=? where Id=?",
+                            delivered ? 1 : 0, DateTime.Now.Ticks, pending.Id);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    if (attempt < 2) Thread.Sleep(40 * (attempt + 1));
+                }
             }
-            catch (Exception ex)
-            {
-                Log.ErrorWithMaxCount("持久化发送回显监控终态失败：" + ex.GetType().Name, 10);
-                return false;
-            }
+            Log.ErrorWithMaxCount("持久化发送回显监控终态失败：" + (lastError == null ? "unknown" : lastError.GetType().Name), 10);
+            return false;
         }
 
         private static void RememberKnownBotAnswer(PendingDelivery pending)
