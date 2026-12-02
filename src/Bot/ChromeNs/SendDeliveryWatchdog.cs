@@ -373,6 +373,11 @@ namespace Bot.ChromeNs
             if (shop == null) return string.Empty;
 
             var pending = FindPending(shop, seller, buyer, answer);
+            // An unresolved physical attempt for the same exact buyer-visible text is
+            // already protected by its watchdog. Do not let a second caller reuse the
+            // checkpoint and dispatch the same answer again.
+            if (pending != null && Interlocked.CompareExchange(ref pending.Started, 0, 0) != 0)
+                return string.Empty;
             if (pending == null)
             {
                 var now = DateTime.Now;
