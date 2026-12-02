@@ -226,7 +226,7 @@ namespace Bot.Knowledge
                 Margin = new Thickness(0, 8, 0, 4)
             });
             advancedPanel.Children.Add(_editor);
-            advanced.Children = advancedPanel;
+            advanced.Content = advancedPanel;
             form.Children.Add(advanced);
 
             _notes = Field(form, "备注（可选）", true, 54, null);
@@ -438,7 +438,9 @@ namespace Bot.Knowledge
                 .Where(x => x.Length > 0)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            return new JArray(values);
+            var result = new JArray();
+            foreach (var value in values) result.Add(value);
+            return result;
         }
     }
 }
