@@ -761,3 +761,47 @@ def test_auto_correction_preserves_old_variant_and_commits_new_evidence_scope_at
     assert "state.Db.SaveRecordsInTransaction(writes)" in method
     assert "EvidenceImageKnowledgeIds" in method
     assert "EvidenceOrderRefs" in method
+
+def test_withdrawn_image_evidence_cannot_publish_or_reactivate_knowledge_v2():
+    visual = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    session = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+
+    reference = visual.split("internal static string BuildImageMessageEvidenceReference", 1)[1].split(
+        "internal static bool IsCurrentMatchedImageEvidence", 1
+    )[0]
+    current = visual.split("internal static bool IsCurrentMatchedImageEvidence", 1)[1].split(
+        "internal static bool IsObservationWithdrawn", 1
+    )[0]
+    withdrawal = visual.split("internal static void MarkObservationWithdrawn", 1)[1].split(
+        "internal static bool TrySaveManualVisualKnowledge", 1
+    )[0]
+    guard = repository.split("private static bool HasCurrentImageEvidence", 1)[1].split(
+        "internal static int DisableKnowledgeByWithdrawnImageEvidence", 1
+    )[0]
+    revoke = repository.split("internal static int DisableKnowledgeByWithdrawnImageEvidence", 1)[1].split(
+        "internal static bool TrySetEditorRecordsEnabled", 1
+    )[0]
+    save = repository.split("internal static bool TrySaveEditorRecord", 1)[1].split(
+        "internal static string EditorRecordFingerprint", 1
+    )[0]
+    enable = repository.split("internal static bool TrySetEditorRecordsEnabled", 1)[1].split(
+        "public static bool Delete", 1
+    )[0]
+    create = repository.split("public static bool TryCreateVerifiedSessionKnowledge", 1)[1].split(
+        "internal static bool IsSafeHistoryImportForAutoPublish", 1
+    )[0]
+
+    assert '"image-message|" + shopKey + "|" + messageKey' in reference
+    assert "IsObservationWithdrawn" in current
+    assert "VisionImageCacheService.IsMessageKeyWithdrawn" in current
+    assert "VisualImageKnowledgeService.TryMatch" in current
+    assert "KnowledgeEngineV2Repository.DisableKnowledgeByWithdrawnImageEvidence" in withdrawal
+    assert "image-evidence-withdrawn:" in revoke
+    assert 'Action = "disable"' in revoke
+    assert "VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence" in guard
+    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in save
+    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in enable
+    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in create
+    assert "HasCurrentImageEvidence(shopKey, seller, expectedImageIds, expectedImageMessageRefs)" in repository
+    assert "VisualKnowledgeLearningService.BuildImageMessageEvidenceReference(shopKey, value)" in session
