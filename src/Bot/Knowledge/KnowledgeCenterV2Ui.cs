@@ -2,6 +2,7 @@ using Bot.ChromeNs;
 using Bot.Options;
 using Bot.ShopScope;
 using BotLib;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -305,29 +306,32 @@ namespace Bot.Knowledge
 
             var items = new[]
             {
-                Section("知识管理"),
+                Section("工作台"),
+                Nav("总览", () => new KnowledgeV2OverviewPage(_owner, _seller, _shopKey, name => SelectNav(name))),
+
+                Section("知识库"),
                 Nav("知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All)),
                 Nav("商品知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Product)),
                 Nav("图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey)),
                 Nav("流程", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Process)),
 
-                Section("接待设置"),
+                Section("接待中心"),
                 Nav("接待规则", () => new KnowledgeV2ReceptionRulesPage(_seller)),
                 Nav("Reception Agent 接待流程", () => new KnowledgeV2WorkflowDraftPage(_seller, _shopKey)),
                 Nav("接待决策", () => new KnowledgeV2ReceptionAuditPage(_seller)),
 
-                Section("学习与治理"),
+                Section("学习与质量"),
                 Nav("学习", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Learning)),
                 Nav("冲突", () => new KnowledgeV2ConflictPage(_owner, _seller)),
                 Nav("优化记录", () => new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)),
 
-                Section("回复溯源"),
+                Section("回复与来源"),
                 Nav("Bot回复管理", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey)),
                 Nav("历史聊天整理", () => new KnowledgeV2ChatHistoryPage(_owner, _seller)),
                 Nav("买家消息管理", () => new BuyerMessageManagementPage(_owner, _seller)),
                 Nav("短消息回复", () => new LocalShortReplyManagerControl(_seller)),
 
-                Section("工具与系统"),
+                Section("更多工具"),
                 Nav("测试台", () => new KnowledgeV2DebuggerPage(_owner, _seller)),
                 Nav("智能导入", () => new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey)),
                 Nav("导入导出", () => new KnowledgeV2ImportExportPage(_owner, _seller, _shopKey)),
@@ -344,7 +348,7 @@ namespace Bot.Knowledge
                 }
                 Navigate();
             };
-            _nav.SelectedItem = _nav.Items.OfType<NavItem>().FirstOrDefault(x => x.Name == "知识");
+            _nav.SelectedItem = _nav.Items.OfType<NavItem>().FirstOrDefault(x => x.Name == "总览");
             Content = root;
 
             Loaded += delegate
@@ -498,22 +502,23 @@ namespace Bot.Knowledge
         {
             switch (name)
             {
+                case "总览": return "知识总览";
                 case "知识": return "全部知识";
-                case "图片知识": return "图片与附件";
+                case "图片知识": return "图片知识";
                 case "商品知识": return "商品知识";
-                case "流程": return "业务流程";
-                case "接待决策": return "接待记录";
-                case "接待规则": return "店铺接待规则";
+                case "流程": return "业务流程知识";
+                case "接待决策": return "接待决策记录";
+                case "接待规则": return "接待规则";
                 case "Reception Agent 接待流程": return "自动接待流程";
                 case "学习": return "AI 学习候选";
-                case "冲突": return "知识冲突";
-                case "测试台": return "模拟接待";
-                case "导入导出": return "数据导入与备份";
+                case "冲突": return "知识冲突检查";
+                case "测试台": return "模拟接待测试";
+                case "导入导出": return "备份与迁移";
                 case "智能导入": return "AI 智能导入";
-                case "历史聊天整理": return "历史聊天";
-                case "买家消息管理": return "买家消息";
-                case "Bot回复管理": return "Bot 回复与来源";
-                case "短消息回复": return "短消息回复";
+                case "历史聊天整理": return "历史聊天学习";
+                case "买家消息管理": return "买家消息记录";
+                case "Bot回复管理": return "Bot 回复溯源";
+                case "短消息回复": return "短消息固定回复";
                 case "优化记录": return "AI 优化记录";
                 case "设置": return "高级设置";
                 default: return name;
@@ -580,6 +585,348 @@ namespace Bot.Knowledge
                 return;
             }
             _status.Text = "当前店铺：" + _seller + "　·　店铺知识与回复配置已隔离";
+        }
+    }
+
+
+    /// <summary>
+    /// Operator landing page: a single, shop-scoped overview of the Knowledge V2
+    /// corpus, learning queue, conflicts, images and reception configuration.
+    /// It contains navigation shortcuts but never changes production data.
+    /// </summary>
+    internal sealed class KnowledgeV2OverviewPage : UserControl, IKnowledgeV2Refreshable
+    {
+        private sealed class OverviewSnapshot
+        {
+            public int Total;
+            public int LearningCandidates;
+            public int Conflicts;
+            public int ProductBound;
+            public int Images;
+            public int Procedures;
+            public bool EngineEnabled;
+            public string EngineMode = string.Empty;
+            public bool ReceptionRulesEnabled;
+            public int WorkflowCount;
+            public long WorkflowRevision;
+            public DateTime IndexBuiltAt;
+            public readonly List<string> Errors = new List<string>();
+        }
+
+        private readonly string _seller;
+        private readonly string _shopKey;
+        private readonly Action<string> _navigate;
+        private bool _loading;
+        private readonly TextBlock _total = new TextBlock();
+        private readonly TextBlock _candidates = new TextBlock();
+        private readonly TextBlock _conflicts = new TextBlock();
+        private readonly TextBlock _products = new TextBlock();
+        private readonly TextBlock _images = new TextBlock();
+        private readonly TextBlock _procedures = new TextBlock();
+        private readonly TextBlock _engineState = new TextBlock();
+        private readonly TextBlock _rulesState = new TextBlock();
+        private readonly TextBlock _workflowState = new TextBlock();
+        private readonly TextBlock _indexState = new TextBlock();
+        private readonly TextBlock _status = new TextBlock();
+
+        public KnowledgeV2OverviewPage(Window owner, string seller, string shopKey, Action<string> navigate)
+        {
+            _seller = (seller ?? string.Empty).Trim();
+            _shopKey = (shopKey ?? string.Empty).Trim();
+            _navigate = navigate;
+            Build();
+            Loaded += delegate { RefreshView(); };
+        }
+
+        private void Build()
+        {
+            var body = new StackPanel { Margin = new Thickness(6, 2, 8, 12) };
+            body.Children.Add(new TextBlock
+            {
+                Text = "知识总览",
+                FontSize = 24,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(31, 42, 58))
+            });
+            body.Children.Add(new TextBlock
+            {
+                Text = "先整理可信知识，再检查 AI 学习和冲突，最后配置接待规则与自动流程。所有数据均属于当前店铺。",
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(Color.FromRgb(111, 123, 140)),
+                Margin = new Thickness(0, 5, 0, 12)
+            });
+
+            var metrics = new Grid { Margin = new Thickness(0, 0, 0, 14) };
+            for (var i = 0; i < 3; i++)
+                metrics.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            for (var i = 0; i < 2; i++)
+                metrics.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            AddMetric(metrics, 0, 0, "知识总量", _total, "当前店铺的 V2 知识记录");
+            AddMetric(metrics, 0, 1, "AI 学习候选", _candidates, "等待人工核实或确认");
+            AddMetric(metrics, 0, 2, "待核实冲突", _conflicts, "可能存在答案或适用范围冲突");
+            AddMetric(metrics, 1, 0, "关联商品", _products, "已绑定商品范围的知识");
+            AddMetric(metrics, 1, 1, "图片知识", _images, "图片、OCR 与命中规则");
+            AddMetric(metrics, 1, 2, "业务流程知识", _procedures, "可作为业务说明的流程记录");
+            body.Children.Add(metrics);
+
+            AddSection(body, "运行状态", "这些状态只读取当前店铺配置，不会自动启用或修改任何接待能力。");
+            var statusCard = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(248, 250, 253)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(226, 231, 238)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12),
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            var statusPanel = new StackPanel();
+            statusPanel.Children.Add(StatusRow("知识引擎", _engineState));
+            statusPanel.Children.Add(StatusRow("店铺接待规则", _rulesState));
+            statusPanel.Children.Add(StatusRow("自动接待流程", _workflowState));
+            statusPanel.Children.Add(StatusRow("检索索引", _indexState));
+            statusCard.Child = statusPanel;
+            body.Children.Add(statusCard);
+
+            AddSection(body, "日常操作", "按日常运营顺序进入对应功能，不必在多个技术页面之间来回寻找。");
+            AddQuickGroup(body, "整理知识", new[]
+            {
+                new KeyValuePair<string, string>("查看全部知识", "知识"),
+                new KeyValuePair<string, string>("管理商品知识", "商品知识"),
+                new KeyValuePair<string, string>("管理图片知识", "图片知识"),
+                new KeyValuePair<string, string>("整理业务流程知识", "流程")
+            });
+            AddQuickGroup(body, "改善 AI 接待", new[]
+            {
+                new KeyValuePair<string, string>("审核 AI 学习候选", "学习"),
+                new KeyValuePair<string, string>("检查知识冲突", "冲突"),
+                new KeyValuePair<string, string>("配置店铺接待规则", "接待规则"),
+                new KeyValuePair<string, string>("配置自动接待流程", "Reception Agent 接待流程"),
+                new KeyValuePair<string, string>("查看接待决策记录", "接待决策")
+            });
+            AddQuickGroup(body, "检查回复与维护", new[]
+            {
+                new KeyValuePair<string, string>("查看 Bot 回复来源", "Bot回复管理"),
+                new KeyValuePair<string, string>("模拟买家提问", "测试台"),
+                new KeyValuePair<string, string>("AI 智能导入", "智能导入"),
+                new KeyValuePair<string, string>("备份与数据迁移", "导入导出")
+            });
+
+            _status = new TextBlock
+            {
+                Margin = new Thickness(0, 10, 0, 0),
+                Foreground = new SolidColorBrush(Color.FromRgb(111, 123, 140)),
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 11
+            };
+            body.Children.Add(_status);
+            var scroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = body
+            };
+            Content = scroll;
+        }
+
+        public void RefreshView()
+        {
+            if (_loading) return;
+            if (string.IsNullOrWhiteSpace(_seller) || string.IsNullOrWhiteSpace(_shopKey))
+            {
+                _status.Text = "当前店铺身份尚未确认，无法读取知识总览。请先完成店铺绑定。";
+                return;
+            }
+            _loading = true;
+            _status.Text = "正在读取当前店铺的知识与接待状态…";
+            Task.Run(() => LoadSnapshot())
+                .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _loading = false;
+                    if (t.IsFaulted)
+                    {
+                        _status.Text = "读取总览失败：" + t.Exception.GetBaseException().Message;
+                        return;
+                    }
+                    ApplySnapshot(t.Result);
+                })));
+        }
+
+        private OverviewSnapshot LoadSnapshot()
+        {
+            var result = new OverviewSnapshot();
+            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+            if (shop == null || !shop.HasStableSellerId
+                || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+                || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
+                    && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
+                throw new InvalidOperationException("当前店铺身份与 ShopKey 不匹配，已停止读取。");
+
+            using (ShopSettingsScope.Enter(shop))
+            {
+                try
+                {
+                    var stats = KnowledgeEngineV2Service.GetStats(_seller);
+                    result.Total = stats.Total;
+                    result.LearningCandidates = stats.LearningCandidates;
+                    result.Conflicts = stats.Conflicts;
+                    result.ProductBound = stats.ProductBound;
+                    result.Procedures = stats.Procedures;
+                    result.IndexBuiltAt = stats.SnapshotBuiltAt;
+                    result.EngineEnabled = KnowledgeEngineV2Service.IsEnabled(_seller);
+                    result.EngineMode = KnowledgeEngineV2Service.GetMode(_seller) ?? string.Empty;
+                }
+                catch (Exception ex) { result.Errors.Add("知识数据：" + ex.Message); }
+
+                try
+                {
+                    var rules = JObject.Parse(ShopReceptionConfigService.GetJson(_seller));
+                    result.ReceptionRulesEnabled = rules.Value<bool?>("enabled") == true;
+                }
+                catch (Exception ex) { result.Errors.Add("接待规则：" + ex.Message); }
+
+                try
+                {
+                    var catalog = JObject.Parse(ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey));
+                    var flows = catalog["flows"] as JArray;
+                    result.WorkflowCount = flows == null ? 0 : flows.Count;
+                    result.WorkflowRevision = catalog.Value<long?>("published_revision")
+                        ?? catalog.Value<long?>("catalog_revision") ?? 0;
+                }
+                catch (Exception ex) { result.Errors.Add("自动接待流程：" + ex.Message); }
+            }
+
+            try
+            {
+                result.Images = VisualImageKnowledgeService.Load(_shopKey, _seller)
+                    .Count(x => x != null && x.Enabled);
+            }
+            catch (Exception ex) { result.Errors.Add("图片知识：" + ex.Message); }
+            return result;
+        }
+
+        private void ApplySnapshot(OverviewSnapshot snapshot)
+        {
+            _total.Text = snapshot.Total.ToString();
+            _candidates.Text = snapshot.LearningCandidates.ToString();
+            _conflicts.Text = snapshot.Conflicts.ToString();
+            _products.Text = snapshot.ProductBound.ToString();
+            _images.Text = snapshot.Images.ToString();
+            _procedures.Text = snapshot.Procedures.ToString();
+            _engineState.Text = (snapshot.EngineEnabled ? "已启用" : "未启用")
+                + (string.IsNullOrWhiteSpace(snapshot.EngineMode) ? string.Empty : " · " + snapshot.EngineMode);
+            _rulesState.Text = snapshot.ReceptionRulesEnabled ? "已启用" : "未启用（默认安全关闭）";
+            _workflowState.Text = snapshot.WorkflowCount + " 条流程 · 已发布版本 " + snapshot.WorkflowRevision;
+            _indexState.Text = snapshot.IndexBuiltAt == DateTime.MinValue
+                ? "尚未构建"
+                : snapshot.IndexBuiltAt.ToString("yyyy-MM-dd HH:mm:ss");
+            _status.Text = snapshot.Errors.Count == 0
+                ? "已更新。统计范围：当前 ShopKey；总览不会触发 AI 学习、自动回复或配置修改。"
+                : "部分统计暂不可用：" + string.Join("；", snapshot.Errors)
+                    + "。其余可用统计已更新。";
+        }
+
+        private static void AddMetric(Grid grid, int row, int column, string title, TextBlock value, string hint)
+        {
+            var panel = new StackPanel();
+            panel.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(113, 125, 142))
+            });
+            value.FontSize = 23;
+            value.FontWeight = FontWeights.SemiBold;
+            value.Foreground = new SolidColorBrush(Color.FromRgb(36, 49, 68));
+            value.Margin = new Thickness(0, 4, 0, 2);
+            panel.Children.Add(value);
+            panel.Children.Add(new TextBlock
+            {
+                Text = hint,
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(145, 155, 168)),
+                TextWrapping = TextWrapping.Wrap
+            });
+            var card = new Border
+            {
+                Background = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(230, 234, 239)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12),
+                Margin = new Thickness(0, 0, 8, 8),
+                Child = panel
+            };
+            Grid.SetRow(card, row);
+            Grid.SetColumn(card, column);
+            grid.Children.Add(card);
+        }
+
+        private static void AddSection(Panel panel, string title, string description)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 15,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+                Margin = new Thickness(0, 5, 0, 2)
+            });
+            panel.Children.Add(new TextBlock
+            {
+                Text = description,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(119, 131, 148)),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 7)
+            });
+        }
+
+        private static UIElement StatusRow(string label, TextBlock value)
+        {
+            var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var title = new TextBlock
+            {
+                Text = label,
+                FontSize = 12,
+                Foreground = new SolidColorBrush(Color.FromRgb(102, 116, 135)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            value.FontSize = 12;
+            value.Foreground = new SolidColorBrush(Color.FromRgb(45, 59, 78));
+            value.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(title, 0);
+            Grid.SetColumn(value, 1);
+            row.Children.Add(title);
+            row.Children.Add(value);
+            return row;
+        }
+
+        private void AddQuickGroup(Panel panel, string title, IEnumerable<KeyValuePair<string, string>> actions)
+        {
+            AddSection(panel, title, string.Empty);
+            var buttons = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+            foreach (var action in actions)
+            {
+                var button = new Button
+                {
+                    Content = action.Key,
+                    Height = 34,
+                    MinWidth = 118,
+                    Padding = new Thickness(10, 0, 10, 0),
+                    Margin = new Thickness(0, 0, 8, 8),
+                    ToolTip = "打开：" + FriendlyNavigationName(action.Value)
+                };
+                var target = action.Value;
+                button.Click += delegate
+                {
+                    if (_navigate != null) _navigate(target);
+                };
+                buttons.Children.Add(button);
+            }
+            panel.Children.Add(buttons);
         }
     }
 

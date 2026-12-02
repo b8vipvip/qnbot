@@ -267,3 +267,17 @@ def test_ocr_cold_snapshot_resolves_instead_of_skipping_the_only_knowledge_engin
     assert "KnowledgeEngineV2Service.ResolveWithEvidence(" in ocr
     assert "KnowledgeEngineV2Service.ResolveWithCuratedImageKnowledgeEvidence(" in ocr
     assert "cancellationToken.ThrowIfCancellationRequested();" in ocr
+
+def test_knowledge_center_has_a_shop_scoped_operator_overview_and_clear_navigation():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    assert 'Nav("总览", () => new KnowledgeV2OverviewPage(_owner, _seller, _shopKey' in ui
+    assert 'FirstOrDefault(x => x.Name == "总览")' in ui
+    assert "KnowledgeEngineV2Service.GetStats(_seller)" in ui
+    assert "VisualImageKnowledgeService.Load(_shopKey, _seller)" in ui
+    assert "ShopReceptionConfigService.GetJson(_seller)" in ui
+    assert "ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey)" in ui
+    assert "当前 ShopKey" in ui
+    assert "模拟买家提问" in ui
+    assert "知识冲突检查" in ui
+
+
