@@ -129,3 +129,7 @@ def test_reception_audit_is_rendered_as_human_readable_rows_not_raw_json():
     assert "_output = new TextBox" not in page
     assert "IsReadOnly = true" in page
 
+
+def test_reception_audit_switches_rule_column_label_for_evidence_confidence():
+    page = source("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
+    assert '_grid.Columns[4].Header = evidenceMode ? "识别可信度" : "规则编号";' in page

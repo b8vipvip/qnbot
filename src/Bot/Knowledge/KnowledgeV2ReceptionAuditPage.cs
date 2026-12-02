@@ -162,6 +162,8 @@ namespace Bot.Knowledge
         {
             _items.Clear();
             _details.Text = "选择一条记录查看详情。";
+            if (_grid.Columns.Count > 4)
+                _grid.Columns[4].Header = evidenceMode ? "识别可信度" : "规则编号";
             if (string.IsNullOrWhiteSpace(raw))
             {
                 _status.Text = "当前没有可显示的记录。";
