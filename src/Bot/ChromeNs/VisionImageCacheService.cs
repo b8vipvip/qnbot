@@ -62,6 +62,7 @@ namespace Bot.ChromeNs
             public int DownloadAttempts;
             public Task<CacheDownloadResult> DownloadTask;
             public Task<CacheDownloadResult> OcrScheduledDownloadTask;
+            public int OcrPrewarmPending;
         }
 
         public const int CacheRetentionHours = 24;
@@ -255,6 +256,7 @@ namespace Bot.ChromeNs
                     return;
                 }
                 record.OcrScheduledDownloadTask = downloadTask;
+                Interlocked.Exchange(ref record.OcrPrewarmPending, 1);
             }
 
             // This is deliberately detached from the buyer reply generation. A slow text-AI,
@@ -336,6 +338,7 @@ namespace Bot.ChromeNs
                 }
                 finally
                 {
+                    Interlocked.Exchange(ref record.OcrPrewarmPending, 0);
                     if (ocrSlotAcquired) OcrPrewarmSlots.Release();
                     Interlocked.Decrement(ref _ocrPrewarmPending);
                 }
@@ -358,7 +361,8 @@ namespace Bot.ChromeNs
             var exactEntries = (ICollection<KeyValuePair<string, CacheRecord>>)Records;
             var candidates = Records
                 .Where(x => x.Value == null
-                    || (x.Value.ObservedAt < recentCutoff
+                    || (Volatile.Read(ref x.Value.OcrPrewarmPending) == 0
+                        && x.Value.ObservedAt < recentCutoff
                         && x.Value.DownloadTask != null
                         && x.Value.DownloadTask.IsCompleted))
                 .OrderBy(x => x.Value == null ? DateTime.MinValue : x.Value.ObservedAt)
@@ -1081,15 +1085,41 @@ namespace Bot.ChromeNs
                         .OrderByDescending(x => x.LastWriteTimeUtc)
                         .ToList();
                     var cutoff = DateTime.UtcNow.AddHours(-CacheRetentionHours);
-                    long keptBytes = 0;
-                    var keptCount = 0;
+                    var protectedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var record in Records.Values)
+                    {
+                        if (record == null || Volatile.Read(ref record.OcrPrewarmPending) == 0
+                            || !IsTaskSuccessful(record.DownloadTask)) continue;
+                        try
+                        {
+                            var cached = record.DownloadTask.GetAwaiter().GetResult();
+                            if (cached != null && !string.IsNullOrWhiteSpace(cached.FilePath))
+                                protectedPaths.Add(Path.GetFullPath(cached.FilePath));
+                        }
+                        catch { }
+                    }
+                    var protectedFiles = files.Where(file =>
+                    {
+                        try { return protectedPaths.Contains(Path.GetFullPath(file.FullName)); }
+                        catch { return false; }
+                    }).ToList();
+                    var keptPaths = new HashSet<string>(
+                        protectedFiles.Select(file => Path.GetFullPath(file.FullName)),
+                        StringComparer.OrdinalIgnoreCase);
+                    long keptBytes = protectedFiles.Sum(file => file.Length);
+                    var keptCount = protectedFiles.Count;
                     foreach (var file in files)
                     {
+                        string fullPath;
+                        try { fullPath = Path.GetFullPath(file.FullName); }
+                        catch { fullPath = file.FullName; }
+                        if (keptPaths.Contains(fullPath)) continue;
                         var keep = file.LastWriteTimeUtc >= cutoff
                             && keptCount < MaxCacheFiles
                             && keptBytes + file.Length <= MaxCacheBytes;
                         if (keep)
                         {
+                            keptPaths.Add(fullPath);
                             keptCount++;
                             keptBytes += file.Length;
                         }
@@ -1121,7 +1151,9 @@ namespace Bot.ChromeNs
                     var recordCutoff = now.AddHours(-CacheRetentionHours);
                     foreach (var pair in Records.ToArray())
                     {
-                        if (pair.Value == null || pair.Value.ObservedAt < recordCutoff)
+                        if (pair.Value == null
+                            || (pair.Value.ObservedAt < recordCutoff
+                                && Volatile.Read(ref pair.Value.OcrPrewarmPending) == 0))
                             exactEntries.Remove(pair);
                     }
 
