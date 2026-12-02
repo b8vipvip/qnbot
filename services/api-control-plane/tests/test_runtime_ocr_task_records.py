@@ -56,6 +56,9 @@ class FakeRequest:
     async def body(self):
         return self.data
 
+    async def stream(self):
+        yield self.data
+
 
 def png_bytes():
     buffer = io.BytesIO()
