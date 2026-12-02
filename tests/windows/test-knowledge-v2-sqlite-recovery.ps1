@@ -295,8 +295,9 @@ try {
     $stateType = $states.GetType().GetGenericArguments()[1]
     $evictState = $cloudSyncType.GetMethod('EvictStateForShop',$cloudFlags)
     $releaseState = $cloudSyncType.GetMethod('ReleaseStateAfterSync',$cloudFlags)
-    $syncingField = $stateType.GetField('Syncing',$cloudFlags)
-    $evictWhenIdleField = $stateType.GetField('EvictWhenIdle',$cloudFlags)
+    $stateFlags = [Reflection.BindingFlags]'Public,NonPublic,Instance'
+    $syncingField = $stateType.GetField('Syncing',$stateFlags)
+    $evictWhenIdleField = $stateType.GetField('EvictWhenIdle',$stateFlags)
     $idleCloudState = [Activator]::CreateInstance($stateType,$true)
     $states.TryAdd('disabled-shop-memory-test',$idleCloudState) | Out-Null
     $evictState.Invoke($null,@('disabled-shop-memory-test'))
