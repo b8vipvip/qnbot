@@ -233,6 +233,15 @@ namespace Bot.ChromeNs
                     // Recheck inside the same critical section as the write. The earlier
                     // validation is only a fast failure path; another seller alias may have
                     // inserted the same ShopKey/hash while this image was being copied.
+                    var currentOld = Select("where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
+                        entry.EntityId, shop.ShopKey, seller).FirstOrDefault();
+                    var currentTombstone = SelectTombstones(
+                        "where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
+                        entry.EntityId, shop.ShopKey, seller).FirstOrDefault();
+                    if (!SameImageEntryState(old, currentOld)
+                        || !SameImageTombstoneState(oldTombstone, currentTombstone))
+                        throw new InvalidOperationException("图片知识在保存期间发生并发修改或删除，请刷新后重试。");
+
                     var currentGlobalId = Select("where EntityId = ? limit 1", entry.EntityId).FirstOrDefault();
                     if (currentGlobalId != null
                         && !string.Equals(currentGlobalId.ShopKey, shop.ShopKey, StringComparison.Ordinal))
@@ -256,12 +265,12 @@ namespace Bot.ChromeNs
                 // row referenced this same digest, replacement only repaired its bytes.
                 if ((createdImage || replacedImage)
                     && (old == null || !SamePath(old.ImagePath, targetPath)))
-                    TryDeleteManagedImage(targetPath, imageRoot);
+                    TryDeleteManagedImageIfUnreferenced(targetPath, imageRoot, shop.ShopKey);
                 throw;
             }
 
             if (old != null && !SamePath(old.ImagePath, targetPath))
-                TryDeleteManagedImage(old.ImagePath, imageRoot);
+                TryDeleteManagedImageIfUnreferenced(old.ImagePath, imageRoot, shop.ShopKey);
 
             Log.Info("图片知识已保存: shopRef="
                 + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
@@ -296,7 +305,7 @@ namespace Bot.ChromeNs
                         throw new InvalidOperationException("图片知识删除事务未删除唯一记录，已回滚墓碑写入。");
                 });
             }
-            TryDeleteManagedImage(item.ImagePath, imageRoot);
+            TryDeleteManagedImageIfUnreferenced(item.ImagePath, imageRoot, shop.ShopKey);
             Log.Info("图片知识已删除: shopRef="
                 + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey) + ", knowledgeId=" + id);
             return true;
@@ -582,7 +591,8 @@ namespace Bot.ChromeNs
                         conn.Execute("delete from VisualImageKnowledgeSyncTombstone where EntityId=? and ShopKey=? and Seller=?",
                             latest.EntityId, shop.ShopKey, seller);
                 });
-                if (canonicalEntry != null) TryDeleteManagedImage(canonicalEntry.ImagePath, imageRoot);
+                if (canonicalEntry != null)
+                    TryDeleteManagedImageIfUnreferenced(canonicalEntry.ImagePath, imageRoot, shop.ShopKey);
                 Log.Info("图片知识删除优先冲突已按图片哈希迁移墓碑，阻止云端副本复活: shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey) + ", knowledgeId=" + cloudId);
                 return true;
@@ -799,7 +809,8 @@ namespace Bot.ChromeNs
                         "insert or replace into VisualImageKnowledgeSyncTombstone(EntityId,ShopKey,Seller,ImageSha256,DeletedAtTicks,SyncDirty,CloudRevision) values(?,?,?,?,?,0,?)",
                         id, shop.ShopKey, seller, preservedSha, deletedAtTicks, revision);
                 });
-                if (old != null) TryDeleteManagedImage(old.ImagePath, GetImageDirectory(shop));
+                if (old != null)
+                    TryDeleteManagedImageIfUnreferenced(old.ImagePath, GetImageDirectory(shop), shop.ShopKey);
             }
         }
 
@@ -1201,6 +1212,61 @@ namespace Bot.ChromeNs
                 return fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
             }
             catch { return false; }
+        }
+
+        private static bool SameImageEntryState(
+            VisualImageKnowledgeEntry expected, VisualImageKnowledgeEntry current)
+        {
+            if (expected == null || current == null) return expected == current;
+            return string.Equals(expected.EntityId, current.EntityId, StringComparison.Ordinal)
+                && string.Equals(expected.ShopKey, current.ShopKey, StringComparison.Ordinal)
+                && string.Equals(expected.Seller, current.Seller, StringComparison.Ordinal)
+                && string.Equals(expected.ImageSha256, current.ImageSha256, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(expected.ImagePath, current.ImagePath, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(expected.ImageName, current.ImageName, StringComparison.Ordinal)
+                && string.Equals(expected.OcrText, current.OcrText, StringComparison.Ordinal)
+                && string.Equals(expected.HitInfo, current.HitInfo, StringComparison.Ordinal)
+                && string.Equals(expected.Description, current.Description, StringComparison.Ordinal)
+                && expected.Enabled == current.Enabled
+                && expected.CreatedAtTicks == current.CreatedAtTicks
+                && expected.UpdatedAtTicks == current.UpdatedAtTicks
+                && expected.SyncDirty == current.SyncDirty
+                && expected.CloudRevision == current.CloudRevision;
+        }
+
+        private static bool SameImageTombstoneState(
+            VisualImageKnowledgeSyncTombstone expected, VisualImageKnowledgeSyncTombstone current)
+        {
+            if (expected == null || current == null) return expected == current;
+            return string.Equals(expected.EntityId, current.EntityId, StringComparison.Ordinal)
+                && string.Equals(expected.ShopKey, current.ShopKey, StringComparison.Ordinal)
+                && string.Equals(expected.Seller, current.Seller, StringComparison.Ordinal)
+                && string.Equals(expected.ImageSha256, current.ImageSha256, StringComparison.OrdinalIgnoreCase)
+                && expected.DeletedAtTicks == current.DeletedAtTicks
+                && expected.SyncDirty == current.SyncDirty
+                && expected.CloudRevision == current.CloudRevision;
+        }
+
+        private static void TryDeleteManagedImageIfUnreferenced(string path, string root, string shopKey)
+        {
+            if (!IsManagedImagePath(path, root)) return;
+            try
+            {
+                lock (Sync)
+                {
+                    // A concurrent restore/upsert may already have reused the same
+                    // content-addressed path after the old row was deleted.
+                    var referenced = Select("where ShopKey = ?", shopKey ?? string.Empty)
+                        .Any(x => x != null && SamePath(x.ImagePath, path));
+                    if (!referenced) TryDeleteManagedImage(path, root);
+                }
+            }
+            catch (Exception ex)
+            {
+                // A failed reference check must leak the old file rather than risk
+                // deleting bytes owned by a newly committed knowledge row.
+                Log.ErrorWithMaxCount("检查图片文件是否仍被知识记录引用失败，保留文件: " + ex.GetType().Name, 10);
+            }
         }
 
         private static void TryDeleteManagedImage(string path, string root)
