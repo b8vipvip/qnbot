@@ -510,7 +510,9 @@ def test_paged_transport_baseline_uses_compact_128_bit_record_hashes():
     assert "state.TransportBaseline" not in service
     load = service[service.index("private static State LoadState"):service.index("private static void PersistState")]
     assert 'stored["baseline_version"]' in load
-    assert "CombinedHash = item.Value" in load
+    assert "CombinedHash = (string)item.Value" in load
+    assert "storedRecords.Properties()" in load
+    assert "ToObject<Dictionary<string,string>>()" not in load
     assert "item.Value.Substring(0, 32)" in load
     assert "transport_records" in load
     assert "HasCompleteTransportBaseline(baseline, baseline.Count)" in load
