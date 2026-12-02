@@ -14,10 +14,10 @@ def test_send_watchdog_requires_real_shop_seller_echo_and_queues_ai_report():
     assert "SendFailureAnomalyService.Queue" in source
     assert "答案已经生成并进入自动发送流程" in source
     assert "VerifyDelayMilliseconds = 9000" in source
-    assert "Pending[pending.Id] = pending;" in source
+    assert "Pending.TryAdd(pending.Id, pending);" in source
     assert "public static void OnBuyerMessageObserved" in source
     observe_start = source.index("public static void OnBuyerMessageObserved")
-    observe_end = source.index("public static void ExpectDelivery", observe_start)
+    observe_end = source.index("public static bool ExpectDelivery", observe_start)
     assert "Pending.TryRemove" not in source[observe_start:observe_end]
     assert "pending.Shop.ShopKey" in source
     assert "FindQn(pending.Shop, pending.Seller)" in source
@@ -256,7 +256,7 @@ def test_manual_takeover_marks_pending_delivery_and_suppresses_only_unsubmitted_
         watchdog.index("public static int CancelConversation")
     ]
     activation = watchdog[
-        watchdog.index("private static void Activate"):
+        watchdog.index("private static bool Activate"):
         watchdog.index("public static bool ConfirmDelivery")
     ]
 
