@@ -221,7 +221,7 @@ def test_image_save_delete_and_cloud_cleanup_are_fenced_against_concurrent_resto
     assert "TryDeleteManagedImageIfUnreferenced(targetPath, imageRoot, shop.ShopKey)" in save
     assert "TryDeleteManagedImageIfUnreferenced(old.ImagePath, imageRoot, shop.ShopKey)" in save
     assert "TryDeleteManagedImageIfUnreferenced(item.ImagePath, imageRoot, shop.ShopKey)" in delete
-    assert 'Select("where ShopKey = ?", shopKey ?? string.Empty)' in helper
-    assert "SamePath(x.ImagePath, path)" in helper
+    assert '"where ShopKey = ? and ImagePath COLLATE NOCASE = ? limit 1"' in helper
+    assert "shopKey ?? string.Empty, path" in helper
     assert "if (!referenced) TryDeleteManagedImage(path, root)" in helper
     assert "TryDeleteManagedImageIfUnreferenced(old.ImagePath, GetImageDirectory(shop), shop.ShopKey)" in source
