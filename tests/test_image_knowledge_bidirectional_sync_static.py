@@ -411,7 +411,7 @@ def test_image_save_and_remote_delete_commit_row_and_tombstone_as_single_sqlite_
     assert "delete from VisualImageKnowledgeEntry" in delete
     assert "DbHelper.Db.RunInTransaction(conn =>" in remote_delete
     assert "ImageSha256" in remote_delete
-    assert "TryDeleteManagedImage(old.ImagePath" in remote_delete
+    assert "TryDeleteManagedImageIfUnreferenced(old.ImagePath, GetImageDirectory(shop), shop.ShopKey)" in remote_delete
 
 
 def test_reusing_deleted_image_id_carries_tombstone_revision_into_explicit_restore():
