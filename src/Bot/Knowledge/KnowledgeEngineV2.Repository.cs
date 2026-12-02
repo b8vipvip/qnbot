@@ -992,6 +992,13 @@ namespace Bot.Knowledge
                     result = "存在多条完全同题的启用知识，请先在知识中心消除冲突。";
                     return false;
                 }
+                var shop = ResolveShopRequired(seller);
+                if (exact.Count == 1 && !HasCurrentImageEvidence(shop.ShopKey, seller,
+                    exact[0].EvidenceImageKnowledgeIds, exact[0].EvidenceImageMessageRefs))
+                {
+                    result = "原有知识引用的图片证据已失效，拒绝在旧证据上继续覆盖。";
+                    return false;
+                }
                 var record = exact.Count == 1 ? exact[0] : new KnowledgeV2Record
                 {
                     Id = Guid.NewGuid().ToString("N"),
@@ -1065,7 +1072,6 @@ namespace Bot.Knowledge
                 record.Confidence = 0.99;
                 record.LastVerifiedAt = DateTime.Now;
                 NormalizeForSave(record);
-                var shop = ResolveShopRequired(seller);
                 var state = GetState(shop);
                 EnsureSchemaInitialized(state);
                 var revision = new KnowledgeV2ManualEditRevisionRow
@@ -2476,9 +2482,11 @@ namespace Bot.Knowledge
                     || string.Equals(evidence.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
                     || (evidence.Conditions != null && evidence.Conditions.Count > 0)
                     || (evidence.RequiredContext != null && evidence.RequiredContext.Count > 0)
-                    || (evidence.ProductIds != null && evidence.ProductIds.Count > 0))
+                    || (evidence.ProductIds != null && evidence.ProductIds.Count > 0)
+                    || !HasCurrentImageEvidence(shop.ShopKey, seller,
+                        evidence.EvidenceImageKnowledgeIds, evidence.EvidenceImageMessageRefs))
                 {
-                    result = "知识依据已经失效或发生变化，请重新分析。"; return false;
+                    result = "知识依据已经失效、图片证据已撤回或发生变化，请重新分析。"; return false;
                 }
                 var exact = records.Where(x => x.Enabled && x.Status == "active"
                     && KnowledgeEngineV2Semantics.Compact(x.Title)
@@ -2488,6 +2496,11 @@ namespace Bot.Knowledge
                     result = "知识库存在多个同题答案，请先消除冲突。"; return false;
                 }
                 var previous = exact.Count == 1 ? exact[0] : null;
+                if (previous != null && !HasCurrentImageEvidence(shop.ShopKey, seller,
+                    previous.EvidenceImageKnowledgeIds, previous.EvidenceImageMessageRefs))
+                {
+                    result = "目标知识引用的图片证据已失效，拒绝通过直答流程重新激活。"; return false;
+                }
                 if (previous != null && (string.Equals(previous.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
                     || (previous.Conditions != null && previous.Conditions.Count > 0)
                     || (previous.RequiredContext != null && previous.RequiredContext.Count > 0)
