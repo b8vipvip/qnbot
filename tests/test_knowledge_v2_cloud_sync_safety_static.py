@@ -612,3 +612,42 @@ def test_windows_runtime_merge_covers_delete_wins_for_independent_human_evidence
     assert "Local delete tombstone wins across independently generated cloud evidence IDs" in script
     assert "Original local tombstone ID is preserved during evidence-key delete reconciliation" in script
     assert "Cloud delete tombstone wins across independently generated local evidence IDs" in script
+
+
+def test_knowledge_v2_image_evidence_is_bound_to_the_original_ocr_sha_across_replay_and_rollback():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    visual = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    helper = repository.split("private static bool HasCurrentImageEvidence", 1)[1].split(
+        "private static bool IsLatestImageEvidenceWithdrawal", 1
+    )[0]
+    resolver = helper.split("private static string ResolveImageEvidenceSha256", 1)[1].split(
+        "private static bool IsSha256Evidence", 1
+    )[0]
+    assert "ResolveImageEvidenceSha256(state, knowledgeId, imageRef)" in helper
+    assert "expectedImageSha256" in helper
+    assert "IsSha256Evidence(expectedSha)" in helper
+    assert "where KnowledgeId = ? order by CreatedAtTicks desc, Id desc" in resolver
+    assert '"image-message-ref:" + imageMessageRef.Trim()' in resolver
+    assert '"image-sha256:"' in resolver
+    assert "return sha.ToLowerInvariant();" in resolver
+    assert "observation.OcrImageSha256, expectedImageSha256" in visual
+    assert "StringComparison.OrdinalIgnoreCase" in visual
+
+    direct = repository.split(
+        "public static bool TrySaveReviewedDirectAnswer(string seller, string question,\n"
+        "            string answer, string sourceMessageId, out string result, out string savedKnowledgeId)",
+        1,
+    )[1].split("Atomically scopes an applied human-evidence correction", 1)[0]
+    locked = direct.split("lock (state.Sync)", 1)[1].split(
+        "state.Db.SaveRecordsInTransaction(writes)", 1
+    )[0]
+    assert "HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id" in locked
+
+    rollback = repository.split("public static bool TryRollbackLastBotCorrection", 1)[1].split(
+        "private static bool HasCurrentImageEvidence", 1
+    )[0]
+    assert "HasCurrentImageEvidence(state, shop.ShopKey, seller, restored.Id" in rollback
+    withdrawal = repository.split("internal static int DisableKnowledgeByWithdrawnImageEvidence", 1)[1].split(
+        "internal static bool TrySetEditorRecordsEnabled", 1
+    )[0]
+    assert 'Action = "image_evidence_withdrawn"' in withdrawal
