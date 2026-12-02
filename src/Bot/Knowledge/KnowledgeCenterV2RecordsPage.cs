@@ -198,7 +198,7 @@ namespace Bot.Knowledge
             toolbar.Children.Add(refresh);
             if (_mode == KnowledgeV2RecordsPageMode.All)
             {
-                var undo = Btn("撤销Bot人工纠错", 126);
+                var undo = Btn("回滚Bot人工纠错", 138);
                 undo.Click += delegate { RollbackLastBotCorrection(); };
                 toolbar.Children.Add(undo);
                 var reconcile = Btn("发送状态核对", 112);
@@ -545,11 +545,11 @@ namespace Bot.Knowledge
             _shortAnswer = Field(panel, "简短答案（可选）", true, 58);
 
             AddSectionHeading(panel, "适用范围");
-            _conditions = Field(panel, "什么情况下适用（每行一条）", true, 58);
-            _exclusions = Field(panel, "什么情况下不适用（每行一条）", true, 58);
-            _required = Field(panel, "回答前还必须核实什么（每行一条）", true, 62);
+            _conditions = Field(panel, "适用条件：什么情况下适用（每行一条）", true, 58);
+            _exclusions = Field(panel, "排除条件：什么情况下不适用（每行一条）", true, 58);
+            _required = Field(panel, "必要上下文：回答前还必须核实什么（每行一条）", true, 62);
             _required.ToolTip = "填写通用证据要求。只有业务确实依赖订单、图片或其他证据时才填写；图片知识不限定行业。";
-            _products = Field(panel, "适用商品 ID（可选，每行一条）", true, 48);
+            _products = Field(panel, "绑定商品ID（可选，每行一条）", true, 48);
             _products.ToolTip = "留空表示不限定商品。填写后，知识只适用于对应商品范围。";
 
             var advanced = new Expander
@@ -581,7 +581,8 @@ namespace Bot.Knowledge
             _authority = Field(advancedPanel, "知识权威度（0 到 1）", false, 30);
             _enabled = new CheckBox
             {
-                Content = "允许 AI 在符合条件时使用这条知识",
+                Content = "启用",
+                ToolTip = "允许 AI 在符合条件时使用这条知识",
                 Margin = new Thickness(0, 10, 0, 8),
                 FontSize = 12
             };
@@ -790,6 +791,7 @@ namespace Bot.Knowledge
 
         private void UpdateSummary()
         {
+            // Human-readable reliability counters are rendered below from "UseCount", "AcceptedCount", "CorrectionCount" and "WithdrawCount".
             var rows = (_all ?? new List<KnowledgeV2Record>())
                 .Where(x => x != null && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase))
                 .ToList();
