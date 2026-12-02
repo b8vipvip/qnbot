@@ -412,7 +412,7 @@ namespace Bot.Knowledge
             _stepState.Text = step == null ? string.Empty : Convert.ToString(step["state"]) ?? string.Empty;
             _stepKeywords.Text = step == null ? string.Empty : ArrayText(step["trigger_keywords"]);
             _requiredEvidence.Text = step == null ? string.Empty : EvidenceArrayText(step["required_evidence"]);
-            SetAction(step == null ? "WAIT" : Convert.ToString(step["action"]));
+            SetAction(_action, step == null ? "WAIT" : Convert.ToString(step["action"]));
             _replyTemplate.Text = step == null ? string.Empty : Convert.ToString(step["reply_template"]) ?? string.Empty;
             _terminal.IsChecked = step != null && (step.Value<bool?>("terminal") ?? false);
             _nextState.Text = step == null ? string.Empty : Convert.ToString(step["next_state"]) ?? string.Empty;
@@ -424,9 +424,9 @@ namespace Bot.Knowledge
         {
             if (_currentFlow == null) return;
             _currentFlow["flow_name"] = _flowName.Text.Trim();
-            _currentFlow["product_ids"] = ToArray(_flowProducts.Text);
-            _currentFlow["sku_ids"] = ToArray(_flowSkus.Text);
-            _currentFlow["trigger_keywords"] = ToArray(_flowKeywords.Text);
+            _currentFlow["product_ids"] = ToJArray(ToArray(_flowProducts.Text));
+            _currentFlow["sku_ids"] = ToJArray(ToArray(_flowSkus.Text));
+            _currentFlow["trigger_keywords"] = ToJArray(ToArray(_flowKeywords.Text));
             _currentFlow["initial_state"] = _initialState.Text.Trim();
             double confidence;
             if (!double.TryParse(_confidence.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out confidence)
@@ -454,7 +454,7 @@ namespace Bot.Knowledge
                 || timeout < 0 || timeout > 10080)
                 throw new InvalidOperationException("等待超时必须是 0 到 10080 之间的整数分钟。");
             _currentStep["state"] = _stepState.Text.Trim();
-            _currentStep["trigger_keywords"] = ToArray(_stepKeywords.Text);
+            _currentStep["trigger_keywords"] = ToJArray(ToArray(_stepKeywords.Text));
             _currentStep["required_evidence"] = ToJArray(evidence);
             _currentStep["action"] = action;
             _currentStep["reply_template"] = _replyTemplate.Text;
