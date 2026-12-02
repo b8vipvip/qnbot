@@ -42,6 +42,47 @@ Assert-True (!$imageIdValidator.Invoke($null,@('folder\\outside'))) 'Backslash i
 [object[]]$imageOutsideArgs = @([string]$imageOutside, [string]$imageRoot)
 Assert-True ($imagePathValidator.Invoke($null,$imageInsideArgs)) 'Managed image paths inside the shop root are accepted'
 Assert-True (!$imagePathValidator.Invoke($null,$imageOutsideArgs)) 'Managed image paths outside the shop root are rejected'
+$imageEntryType = $bot.GetType('Bot.ChromeNs.VisualImageKnowledgeEntry', $true)
+$imageTombstoneType = $bot.GetType('Bot.ChromeNs.VisualImageKnowledgeSyncTombstone', $true)
+$entryStateComparer = $imageServiceType.GetMethod('SameImageEntryState',$flags)
+$tombstoneStateComparer = $imageServiceType.GetMethod('SameImageTombstoneState',$flags)
+$expectedEntry = [Activator]::CreateInstance($imageEntryType,$true)
+$currentEntry = [Activator]::CreateInstance($imageEntryType,$true)
+foreach ($entry in @($expectedEntry,$currentEntry)) {
+    $entry.EntityId = 'image-state-test'
+    $entry.ShopKey = 'shop-state-test'
+    $entry.Seller = 'seller-state-test'
+    $entry.ImageSha256 = 'a' * 64
+    $entry.ImagePath = $imageInside
+    $entry.ImageName = 'test.png'
+    $entry.OcrText = 'ocr'
+    $entry.HitInfo = ''
+    $entry.Description = 'test'
+    $entry.Enabled = $true
+    $entry.CreatedAtTicks = 100
+    $entry.UpdatedAtTicks = 200
+    $entry.SyncDirty = $true
+    $entry.CloudRevision = 3
+}
+[object[]]$entryStateArgs = @($expectedEntry,$currentEntry)
+Assert-True ($entryStateComparer.Invoke($null,$entryStateArgs)) 'Unchanged image row passes save compare-and-swap'
+$currentEntry.UpdatedAtTicks = 201
+Assert-True (!$entryStateComparer.Invoke($null,$entryStateArgs)) 'Concurrent image edit invalidates stale save compare-and-swap'
+$expectedTombstone = [Activator]::CreateInstance($imageTombstoneType,$true)
+$currentTombstone = [Activator]::CreateInstance($imageTombstoneType,$true)
+foreach ($tombstone in @($expectedTombstone,$currentTombstone)) {
+    $tombstone.EntityId = 'image-state-test'
+    $tombstone.ShopKey = 'shop-state-test'
+    $tombstone.Seller = 'seller-state-test'
+    $tombstone.ImageSha256 = 'a' * 64
+    $tombstone.DeletedAtTicks = 300
+    $tombstone.SyncDirty = $true
+    $tombstone.CloudRevision = 3
+}
+[object[]]$tombstoneStateArgs = @($expectedTombstone,$currentTombstone)
+Assert-True ($tombstoneStateComparer.Invoke($null,$tombstoneStateArgs)) 'Unchanged image tombstone passes save compare-and-swap'
+$currentTombstone.CloudRevision = 4
+Assert-True (!$tombstoneStateComparer.Invoke($null,$tombstoneStateArgs)) 'Concurrent image delete invalidates stale save compare-and-swap'
 function Open-Db([string]$path) {
     $constructor = $helperType.GetConstructors() | Where-Object { $_.GetParameters().Count -eq 2 } | Select-Object -First 1
     if ($null -eq $constructor) { throw 'SQLiteHelper constructor not found' }
