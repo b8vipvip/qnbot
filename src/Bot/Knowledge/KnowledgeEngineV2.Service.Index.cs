@@ -431,7 +431,14 @@ namespace Bot.Knowledge
                 .Select(x => x.Substring("product:".Length)).ToList();
             var question = (query.Original ?? "") + " " + string.Join(" ", query.ObjectReferences ?? new List<string>());
             Dictionary<string, HashSet<string>> claims;
-            if (selected == null || !snapshot.AtomicFactsByRecord.TryGetValue(selected.Id, out claims))
+            if (selected != null && KnowledgeV2AuthorityPolicy.IsProductionApproved(selected))
+            {
+                // Compute only the selected record's atom map on demand. Keeping
+                // this duplicate graph in every hot snapshot costs O(corpus atoms)
+                // memory and forces a full dictionary copy on each incremental edit.
+                claims = IndexableAtomicFacts(selected);
+            }
+            else
             {
                 var raw = PreSendAnswerValidator.ComparableFactAtoms(question, answer, products, false);
                 claims = ScopeUnboundAtoms(raw, AtomicTopics(query.Original, null, query.Subject, query.Predicate));
@@ -463,11 +470,10 @@ namespace Bot.Knowledge
                     // Duplicate aliases can share an atom bucket. The bounded
                     // check still fails closed on a genuinely dense conflict set.
                     if (--budget < 0) return true;
-                    Dictionary<string, HashSet<string>> atoms;
                     HashSet<string> values;
-                    if (record == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)
-                        || !snapshot.AtomicFactsByRecord.TryGetValue(record.Id, out atoms)
-                        || !atoms.TryGetValue(lookupKey, out values)
+                    var atoms = record == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)
+                        ? null : IndexableAtomicFacts(record);
+                    if (atoms == null || !atoms.TryGetValue(lookupKey, out values)
                         || values.All(claim.Value.Contains)) continue;
                     string reason;
                     if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out reason)
