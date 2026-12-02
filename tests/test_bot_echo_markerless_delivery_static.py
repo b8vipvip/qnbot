@@ -72,3 +72,28 @@ def test_legacy_fixed_reply_rechecks_manual_takeover_before_send_and_retry():
     assert "item.ShopKey" in method
     assert "item.BuyerNick, answer, 3, generationToken, preSendGuard" in method
 
+def test_send_watchdog_checkpoint_must_be_durable_before_any_physical_dispatch():
+    watchdog = text("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    rpa = text("src/Bot/ChromeNs/QNRpa.cs")
+    qn = text("src/Bot/ChromeNs/QN.cs")
+    manual_resend = text("src/Bot/AssistWindow/Widget/Robot/CtlRobot.xaml.cs")
+
+    persist = watchdog.split("private static bool PersistPending", 1)[1].split(
+        "private static bool PersistTerminal", 1
+    )[0]
+    activate = watchdog.split("private static bool Activate", 1)[1].split(
+        "public static bool ConfirmDelivery", 1
+    )[0]
+    ensure = watchdog.split("public static string EnsurePending", 1)[1].split(
+        "public static bool MarkSubmissionAccepted", 1
+    )[0]
+    assert "return true;" in persist and "return false;" in persist
+    assert "if (!PersistPending(pending))" in activate
+    assert "Interlocked.Exchange(ref pending.Started, 0)" in activate
+    assert "return Activate(pending) ? pending.Id : string.Empty;" in ensure
+    assert "var watchdogId = SendDeliveryWatchdog.EnsurePending(" in rpa
+    assert "if (string.IsNullOrWhiteSpace(watchdogId))" in rpa
+    assert rpa.index("if (string.IsNullOrWhiteSpace(watchdogId))") < rpa.index("TrySendTextNativeFirstAsync(", rpa.index("var watchdogId"))
+    assert "if (!SendDeliveryWatchdog.ExpectDelivery(" in qn
+    assert "if (!SendDeliveryWatchdog.ExpectDelivery(" in manual_resend
+    assert "force: true" in manual_resend
