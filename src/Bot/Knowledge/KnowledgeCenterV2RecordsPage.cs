@@ -39,7 +39,11 @@ namespace Bot.Knowledge
         private TextBlock _summaryCandidates;
         private TextBlock _summaryProducts;
         private TextBlock _sourceInfo;
+        private TextBlock _evidenceInfo;
         private TextBlock _usageSummary;
+        private Button _copySourceButton;
+        private Button _sourceUsageButton;
+        private readonly Action<string, string> _openReplySearch;
         private TextBox _title;
         private ComboBox _type;
         private TextBox _intent;
@@ -66,11 +70,13 @@ namespace Bot.Knowledge
         private bool _recordsLoading;
         private bool _recordSaving;
 
-        public KnowledgeV2RecordsPage(Window owner, string seller, KnowledgeV2RecordsPageMode mode)
+        public KnowledgeV2RecordsPage(Window owner, string seller, KnowledgeV2RecordsPageMode mode,
+            Action<string, string> openReplySearch = null)
         {
             _owner = owner;
             _seller = seller ?? string.Empty;
             _mode = mode;
+            _openReplySearch = openReplySearch;
             _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
             Build();
             Loaded += delegate { RefreshView(); };
@@ -630,6 +636,25 @@ namespace Bot.Knowledge
                 Margin = new Thickness(0, 2, 0, 6)
             };
             panel.Children.Add(_sourceInfo);
+            _evidenceInfo = new TextBlock
+            {
+                Text = "证据关联：选中知识后显示",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(106, 119, 137)),
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            panel.Children.Add(_evidenceInfo);
+            var sourceActions = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+            _copySourceButton = Btn("复制来源编号", 104);
+            _copySourceButton.IsEnabled = false;
+            _copySourceButton.Click += delegate { CopySourceId(); };
+            _sourceUsageButton = Btn("查看 Bot 回复使用记录", 154);
+            _sourceUsageButton.IsEnabled = false;
+            _sourceUsageButton.Click += delegate { OpenSourceUsage(); };
+            sourceActions.Children.Add(_copySourceButton);
+            sourceActions.Children.Add(_sourceUsageButton);
+            panel.Children.Add(sourceActions);
             _usageSummary = new TextBlock
             {
                 Text = "使用情况：选中知识后显示",
@@ -936,6 +961,7 @@ namespace Bot.Knowledge
         {
             if (item == null)
             {
+                _selected = null;
                 _selectedFingerprint = string.Empty;
                 _title.Text = string.Empty;
                 SetComboRawValue(_type, "business_fact");
@@ -956,11 +982,15 @@ namespace Bot.Knowledge
                 _enabled.IsChecked = false;
                 SetComboRawValue(_status, "active");
                 if (_sourceInfo != null) _sourceInfo.Text = "来源：尚未选择知识";
+                if (_evidenceInfo != null) _evidenceInfo.Text = "证据关联：尚未选择知识";
                 if (_usageSummary != null) _usageSummary.Text = "使用情况：尚未选择知识";
+                if (_copySourceButton != null) _copySourceButton.IsEnabled = false;
+                if (_sourceUsageButton != null) _sourceUsageButton.IsEnabled = false;
                 return;
             }
             // Capture the version being edited, not whichever version happens to
             // be present in a later refresh of the list.
+            _selected = item;
             _selectedFingerprint = _all.Any(x => x != null && string.Equals(x.Id, item.Id, StringComparison.Ordinal))
                 ? KnowledgeEngineV2Repository.EditorRecordFingerprint(item)
                 : string.Empty;
@@ -984,10 +1014,45 @@ namespace Bot.Knowledge
             SetComboRawValue(_status, string.IsNullOrWhiteSpace(item.Status) ? "active" : item.Status);
             if (_sourceInfo != null)
                 _sourceInfo.Text = "来源：" + FriendlySourceLabel(item.SourceType)
-                    + (string.IsNullOrWhiteSpace(item.SourceId) ? string.Empty : " · 来源记录 " + item.SourceId);
+                    + (string.IsNullOrWhiteSpace(item.SourceId) ? string.Empty : " · 来源编号 " + item.SourceId);
+            if (_evidenceInfo != null)
+                _evidenceInfo.Text = "证据关联：图片知识 " + Count(item.EvidenceImageKnowledgeIds)
+                    + " 条 · 图片消息 " + Count(item.EvidenceImageMessageRefs)
+                    + " 条 · 订单引用 " + Count(item.EvidenceOrderRefs) + " 条";
+            if (_copySourceButton != null)
+                _copySourceButton.IsEnabled = !string.IsNullOrWhiteSpace(item.SourceId);
+            if (_sourceUsageButton != null)
+                _sourceUsageButton.IsEnabled = item.UseCount > 0 && _openReplySearch != null;
             if (_usageSummary != null)
                 _usageSummary.Text = "历史使用 " + item.UseCount + " 次 · 被采纳 " + item.AcceptedCount
                     + " 次 · 被纠正 " + item.CorrectionCount + " 次 · 被撤回 " + item.WithdrawCount + " 次";
+        }
+
+        private static int Count(IEnumerable<string> values)
+        {
+            return values == null ? 0 : values.Count(x => !string.IsNullOrWhiteSpace(x));
+        }
+
+        private void CopySourceId()
+        {
+            if (_selected == null || string.IsNullOrWhiteSpace(_selected.SourceId)) return;
+            try
+            {
+                Clipboard.SetText(_selected.SourceId);
+                if (_count != null) _count.Text = "已复制来源编号。";
+            }
+            catch (Exception ex)
+            {
+                if (_count != null) _count.Text = "复制来源编号失败：" + ex.Message;
+            }
+        }
+
+        private void OpenSourceUsage()
+        {
+            if (_selected == null || _openReplySearch == null || _selected.UseCount <= 0) return;
+            _openReplySearch(
+                string.IsNullOrWhiteSpace(_selected.Intent) ? _selected.Title : _selected.Intent,
+                _selected.Answer ?? string.Empty);
         }
 
         private void SaveCurrent()

@@ -311,10 +311,10 @@ namespace Bot.Knowledge
                 Section("日常运营"),
                 Nav("知识库", () => new KnowledgeV2SectionHubPage(new[]
                 {
-                    new KnowledgeV2HubTab("知识", "全部知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All)),
-                    new KnowledgeV2HubTab("商品知识", "商品知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Product)),
+                    new KnowledgeV2HubTab("知识", "全部知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySearch)),
+                    new KnowledgeV2HubTab("商品知识", "商品知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Product, OpenBotReplySearch)),
                     new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey)),
-                    new KnowledgeV2HubTab("流程", "业务流程知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Process))
+                    new KnowledgeV2HubTab("流程", "业务流程知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Process, OpenBotReplySearch))
                 })),
                 Nav("接待中心", () => new KnowledgeV2SectionHubPage(new[]
                 {
@@ -324,7 +324,7 @@ namespace Bot.Knowledge
                 })),
                 Nav("学习与质量", () => new KnowledgeV2SectionHubPage(new[]
                 {
-                    new KnowledgeV2HubTab("学习", "AI 学习候选", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Learning)),
+                    new KnowledgeV2HubTab("学习", "AI 学习候选", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Learning, OpenBotReplySearch)),
                     new KnowledgeV2HubTab("冲突", "知识冲突检查", () => new KnowledgeV2ConflictPage(_owner, _seller)),
                     new KnowledgeV2HubTab("知识质量", "知识质量反馈", () => new KnowledgeV2ModalLauncherPage("知识质量与真实反馈",
                         "查看知识被使用、采纳、纠正和撤回的真实情况。该页面只读，不会自动修改知识。",
