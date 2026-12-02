@@ -101,8 +101,9 @@ $localDeletedEvidence.SourceType = 'ai_auto_learned_human_evidence'
 $localDeletedEvidence.SourceId = $evidenceKey
 $localDeletedEvidence.Enabled = $false
 $localDeletedEvidence.Status = 'deleted'
-$cloudRecords = [System.Collections.Generic.List[object]]::new()
-$localRecords = [System.Collections.Generic.List[object]]::new()
+$recordListType = [System.Collections.Generic.List[object]].GetGenericTypeDefinition().MakeGenericType([type[]]@($recordType))
+$cloudRecords = [Activator]::CreateInstance($recordListType)
+$localRecords = [Activator]::CreateInstance($recordListType)
 $cloudRecords.Add($cloudActiveEvidence)
 $localRecords.Add($localDeletedEvidence)
 [object[]]$mergeArgs = @($cloudRecords,$localRecords,$true,$null)
