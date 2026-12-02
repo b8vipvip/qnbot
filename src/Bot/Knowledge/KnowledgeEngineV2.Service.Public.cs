@@ -28,6 +28,8 @@ namespace Bot.Knowledge
             public Dictionary<string, HashSet<int>> Entity;
             public Dictionary<string, HashSet<int>> Ngram;
             public Dictionary<string, HashSet<int>> AtomicFactOwners;
+            // Bitmask of maps still shared with an older published generation.
+            public int SharedIndexMask;
         }
 
         private sealed class RuntimeSettings
