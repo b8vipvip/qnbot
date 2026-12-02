@@ -323,6 +323,15 @@ namespace Bot.Knowledge
                 Section("学习与质量"),
                 Nav("学习", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Learning)),
                 Nav("冲突", () => new KnowledgeV2ConflictPage(_owner, _seller)),
+                Nav("知识质量", () => new KnowledgeV2ModalLauncherPage("知识质量与真实反馈",
+                    "查看知识被使用、采纳、纠正和撤回的真实情况。该页面只读，不会自动修改知识。",
+                    "打开知识质量", () => new KnowledgeV2QualityWindow(_owner, _seller).ShowDialog())),
+                Nav("修订候选", () => new KnowledgeV2ModalLauncherPage("AI 知识修订候选",
+                    "根据真实人工纠正记录生成修订建议。只有人工明确应用后才会修改知识，过期候选会被拒绝。",
+                    "打开修订候选", () => new KnowledgeV2RevisionWindow(_owner, _seller).ShowDialog())),
+                Nav("知识治理", () => new KnowledgeV2ModalLauncherPage("知识治理中心",
+                    "统一检查低质量知识、冲突、待复核和过期记录，并查看修订前后的真实效果。",
+                    "打开知识治理", () => new KnowledgeV2GovernanceWindow(_owner, _seller).ShowDialog())),
                 Nav("优化记录", () => new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)),
 
                 Section("回复与来源"),
@@ -512,6 +521,9 @@ namespace Bot.Knowledge
                 case "Reception Agent 接待流程": return "自动接待流程";
                 case "学习": return "AI 学习候选";
                 case "冲突": return "知识冲突检查";
+                case "知识质量": return "知识质量反馈";
+                case "修订候选": return "AI 修订候选";
+                case "知识治理": return "知识治理中心";
                 case "测试台": return "模拟接待测试";
                 case "导入导出": return "备份与迁移";
                 case "智能导入": return "AI 智能导入";
@@ -588,6 +600,60 @@ namespace Bot.Knowledge
         }
     }
 
+
+
+    /// <summary>Places advanced governance tools inside the main navigation while
+    /// preserving their existing audited modal workflows.</summary>
+    internal sealed class KnowledgeV2ModalLauncherPage : UserControl
+    {
+        public KnowledgeV2ModalLauncherPage(string title, string description, string actionLabel, Action open)
+        {
+            var root = new StackPanel { Margin = new Thickness(8, 4, 12, 12) };
+            root.Children.Add(new TextBlock
+            {
+                Text = title ?? string.Empty,
+                FontSize = 22,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(34, 47, 66))
+            });
+            root.Children.Add(new TextBlock
+            {
+                Text = description ?? string.Empty,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(Color.FromRgb(112, 124, 141)),
+                Margin = new Thickness(0, 6, 0, 14),
+                MaxWidth = 820
+            });
+            var button = new Button
+            {
+                Content = actionLabel ?? "打开",
+                Width = 142,
+                Height = 36,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            button.Click += delegate
+            {
+                try { if (open != null) open(); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(Window.GetWindow(this), "打开功能失败：" + ex.Message,
+                        title ?? "知识中心", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            };
+            root.Children.Add(button);
+            root.Children.Add(new TextBlock
+            {
+                Text = "该工具仍使用 Knowledge V2 的原有数据、店铺隔离和版本校验；关闭窗口不会清除或回退数据。",
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(Color.FromRgb(132, 143, 158)),
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+            Content = root;
+        }
+    }
 
     /// <summary>
     /// Operator landing page: a single, shop-scoped overview of the Knowledge V2
@@ -707,6 +773,9 @@ namespace Bot.Knowledge
             AddQuickGroup(body, "检查回复与维护", new[]
             {
                 new KeyValuePair<string, string>("查看 Bot 回复来源", "Bot回复管理"),
+                new KeyValuePair<string, string>("查看知识质量", "知识质量"),
+                new KeyValuePair<string, string>("审核 AI 修订候选", "修订候选"),
+                new KeyValuePair<string, string>("打开知识治理", "知识治理"),
                 new KeyValuePair<string, string>("模拟买家提问", "测试台"),
                 new KeyValuePair<string, string>("AI 智能导入", "智能导入"),
                 new KeyValuePair<string, string>("备份与数据迁移", "导入导出")

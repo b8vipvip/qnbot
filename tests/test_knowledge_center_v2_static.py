@@ -281,3 +281,15 @@ def test_knowledge_center_has_a_shop_scoped_operator_overview_and_clear_navigati
     assert "知识冲突检查" in ui
 
 
+
+def test_advanced_knowledge_quality_revision_and_governance_are_reachable_from_main_navigation():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    assert 'Nav("知识质量"' in ui
+    assert 'Nav("修订候选"' in ui
+    assert 'Nav("知识治理"' in ui
+    assert "new KnowledgeV2QualityWindow(_owner, _seller).ShowDialog()" in ui
+    assert "new KnowledgeV2RevisionWindow(_owner, _seller).ShowDialog()" in ui
+    assert "new KnowledgeV2GovernanceWindow(_owner, _seller).ShowDialog()" in ui
+    assert "KnowledgeV2ModalLauncherPage" in ui
+    assert "审核 AI 修订候选" in ui
+
