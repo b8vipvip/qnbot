@@ -317,7 +317,7 @@ namespace Bot.Knowledge
             var atoms = IndexableAtomicFacts(record);
             foreach (var key in atoms.Keys)
             {
-                if (incremental) AddIncremental(snapshot.AtomicFactOwners, key, ordinal);
+                if (incremental) AddIncremental(snapshot, AtomicFactOwnersIndexMask, key, ordinal);
                 else Add(snapshot.AtomicFactOwners, key, ordinal);
             }
         }
