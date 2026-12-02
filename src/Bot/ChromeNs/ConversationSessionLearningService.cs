@@ -1467,6 +1467,8 @@ namespace Bot.ChromeNs
 
         private static string BuildEvidenceReference(string kind, string shopKey, string value)
         {
+            if (string.Equals(kind, "image-message", StringComparison.Ordinal))
+                return VisualKnowledgeLearningService.BuildImageMessageEvidenceReference(shopKey, value);
             var canonical = (kind ?? string.Empty) + "|" + (shopKey ?? string.Empty) + "|" + (value ?? string.Empty);
             using (var sha = SHA256.Create())
             {
