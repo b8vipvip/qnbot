@@ -661,7 +661,7 @@ namespace Bot.Knowledge
                 Margin = new Thickness(0, 0, 0, 4),
                 VerticalContentAlignment = VerticalAlignment.Center
             };
-            foreach (var option in options ?? new string[0])
+            foreach (var option in options ?? new string[0][])
             {
                 if (option == null || option.Length < 2) continue;
                 box.Items.Add(new ComboBoxItem { Content = option[0], Tag = option[1] });
