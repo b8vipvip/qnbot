@@ -897,7 +897,31 @@ namespace Bot.Knowledge
 
         private void LoadEditor(KnowledgeV2Record item)
         {
-            if (item == null) return;
+            if (item == null)
+            {
+                _selectedFingerprint = string.Empty;
+                _title.Text = string.Empty;
+                SetComboRawValue(_type, "business_fact");
+                _intent.Text = string.Empty;
+                _subject.Text = string.Empty;
+                _predicate.Text = string.Empty;
+                _entities.Text = string.Empty;
+                _aliases.Text = string.Empty;
+                _answer.Text = string.Empty;
+                _shortAnswer.Text = string.Empty;
+                _conditions.Text = string.Empty;
+                _exclusions.Text = string.Empty;
+                _required.Text = string.Empty;
+                _products.Text = string.Empty;
+                SetComboRawValue(_risk, "normal");
+                _confidence.Text = "0.80";
+                _authority.Text = "0.90";
+                _enabled.IsChecked = false;
+                SetComboRawValue(_status, "active");
+                if (_sourceInfo != null) _sourceInfo.Text = "来源：尚未选择知识";
+                if (_usageSummary != null) _usageSummary.Text = "使用情况：尚未选择知识";
+                return;
+            }
             // Capture the version being edited, not whichever version happens to
             // be present in a later refresh of the list.
             _selectedFingerprint = _all.Any(x => x != null && string.Equals(x.Id, item.Id, StringComparison.Ordinal))
