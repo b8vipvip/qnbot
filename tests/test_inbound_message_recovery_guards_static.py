@@ -203,7 +203,7 @@ def test_delivery_watchdog_reads_send_switches_under_resolved_shop_scope():
     bot = method.index("botEnabledForShop = Params.Robot.CanUseRobotReal;")
     auto = method.index("autoReplyEnabledForShop = Params.Robot.GetIsAutoReply();")
     assert resolve < scope < bot < auto
-    assert "if (!botEnabledForShop || (!force && !autoReplyEnabledForShop)) return;" in method
+    assert "if (!botEnabledForShop || (!force && !autoReplyEnabledForShop)) return false;" in method
 
 
 def test_configured_order_template_reads_bot_switch_inside_runtime_shop_scope():
