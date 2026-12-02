@@ -136,7 +136,7 @@ namespace Bot.Knowledge
             root.Children.Add(intro);
 
             _tabs.Margin = new Thickness(0, 0, 0, 0);
-            _tabs.Items.Add(new TabItem { Header = "Bot消息来源", Content = BuildSourceTab() });
+            _tabs.Items.Add(new TabItem { Header = "已发送回复来源", Content = BuildSourceTab() });
             _tabs.Items.Add(new TabItem { Header = "内置固定话术", Content = BuildPresetTab() });
             _tabs.Items.Add(new TabItem { Header = "用Bot回复检索知识", Content = BuildKnowledgeSearchTab() });
             Grid.SetRow(_tabs, 1);

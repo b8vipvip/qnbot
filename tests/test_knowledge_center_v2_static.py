@@ -407,3 +407,9 @@ def test_help_and_user_doc_do_not_point_to_removed_flat_navigation_paths():
     assert "查看测试台原因" not in doc
     assert "更多工具 → 模拟接待测试" in doc
 
+
+def test_bot_reply_trace_uses_human_friendly_sent_reply_tab_label():
+    page = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
+    assert 'Header = "已发送回复来源"' in page
+    assert "查看已发送 Bot 回复来自哪条知识或固定话术" in page
+
