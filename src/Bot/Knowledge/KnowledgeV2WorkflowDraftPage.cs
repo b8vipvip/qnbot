@@ -1,5 +1,10 @@
 using Bot.ChromeNs;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -8,87 +13,594 @@ using System.Windows.Media;
 namespace Bot.Knowledge
 {
     /// <summary>
-    /// Shop-scoped reception workflow editor. Validated saves publish immediately;
-    /// the Agent does not wait for administrator approval or a manual activation stage.
+    /// Shop-scoped visual editor for Reception Agent workflow catalogs.
+    /// The canonical JSON remains available in Advanced mode; publication is still validated,
+    /// revision-CAS protected and immediately versioned by ReceptionWorkflowCatalogService.
     /// </summary>
     internal sealed class KnowledgeV2WorkflowDraftPage : UserControl, IKnowledgeV2Refreshable
     {
+        private sealed class StepOption
+        {
+            public JObject Step { get; set; }
+            public string Label { get; set; }
+            public override string ToString() { return Label; }
+        }
+
         private readonly string _seller;
         private readonly string _shopKey;
         private readonly TextBlock _status;
         private readonly TextBox _editor;
+        private readonly ComboBox _flowSelector;
+        private readonly ListBox _steps;
+        private readonly TextBox _flowName;
+        private readonly TextBlock _flowId;
+        private readonly TextBox _flowProducts;
+        private readonly TextBox _flowSkus;
+        private readonly TextBox _flowKeywords;
+        private readonly TextBox _initialState;
+        private readonly TextBox _confidence;
+        private readonly TextBox _stepState;
+        private readonly TextBox _stepKeywords;
+        private readonly TextBox _requiredEvidence;
+        private readonly ComboBox _action;
+        private readonly TextBox _replyTemplate;
+        private readonly CheckBox _terminal;
+        private readonly TextBox _nextState;
+        private readonly TextBox _timeout;
+        private JObject _catalog;
+        private JObject _currentFlow;
+        private JObject _currentStep;
+        private bool _loading;
 
         public KnowledgeV2WorkflowDraftPage(string seller, string shopKey)
         {
             _seller = (seller ?? string.Empty).Trim();
             _shopKey = (shopKey ?? string.Empty).Trim();
-            var root = new DockPanel { Margin = new Thickness(12) };
-            var top = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-            top.Children.Add(new TextBlock { Text = "Reception Agent 接待流程", FontSize = 20,
-                FontWeight = FontWeights.SemiBold });
-            top.Children.Add(new TextBlock {
-                Text = "按当前店铺管理商品/SKU 接待流程。保存前自动校验；校验通过后立即发布并生效，无需管理员审批。发布版本自动留档，可直接回滚。流程仅能编排等待、补充证据、转人工、只读查询和受现有发送安全门控约束的回复意图；不会授予付款、充值、退款、账号修改或实际履约权限。",
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 9),
-                Foreground = Brushes.DimGray
+
+            var root = new DockPanel { Margin = new Thickness(12), LastChildFill = true };
+            var header = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            header.Children.Add(new TextBlock
+            {
+                Text = "自动接待流程",
+                FontSize = 22,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(34, 47, 66))
             });
-            var buttons = new WrapPanel();
-            var reload = new Button { Content = "读取当前发布版本", Width = 145, Height = 30,
-                Margin = new Thickness(0, 0, 8, 0) };
+            header.Children.Add(new TextBlock
+            {
+                Text = "把客服接待拆成清晰步骤：何时触发、需要什么证据、机器人下一步做什么。发布前自动校验，成功后立即生效并保留历史版本。",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 5, 0, 8),
+                Foreground = new SolidColorBrush(Color.FromRgb(112, 124, 141))
+            });
+
+            var actions = new WrapPanel();
+            var reload = ActionButton("刷新流程", 86);
             reload.Click += (s, e) => RefreshView();
-            buttons.Children.Add(reload);
-
-            var publish = new Button { Content = "校验并立即发布", Width = 130, Height = 30,
-                Margin = new Thickness(0, 0, 8, 0) };
+            actions.Children.Add(reload);
+            var addFlow = ActionButton("新增流程", 86);
+            addFlow.Click += (s, e) => AddFlow();
+            actions.Children.Add(addFlow);
+            var deleteFlow = ActionButton("删除流程", 86);
+            deleteFlow.Click += (s, e) => DeleteFlow();
+            actions.Children.Add(deleteFlow);
+            var addStep = ActionButton("新增步骤", 86);
+            addStep.Click += (s, e) => AddStep();
+            actions.Children.Add(addStep);
+            var deleteStep = ActionButton("删除步骤", 86);
+            deleteStep.Click += (s, e) => DeleteStep();
+            actions.Children.Add(deleteStep);
+            var publish = ActionButton("校验并立即发布", 124);
             publish.Click += (s, e) => Publish();
-            buttons.Children.Add(publish);
-
-            var rollback = new Button { Content = "回滚上一发布版本", Width = 140, Height = 30 };
+            actions.Children.Add(publish);
+            var rollback = ActionButton("回滚上一版本", 112);
             rollback.Click += (s, e) => Rollback();
-            buttons.Children.Add(rollback);
+            actions.Children.Add(rollback);
+            header.Children.Add(actions);
 
-            top.Children.Add(buttons);
-            _status = new TextBlock { Foreground = Brushes.DimGray,
-                Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
-            top.Children.Add(_status);
-            DockPanel.SetDock(top, Dock.Top);
-            root.Children.Add(top);
+            _status = new TextBlock
+            {
+                Foreground = new SolidColorBrush(Color.FromRgb(102, 116, 135)),
+                Margin = new Thickness(0, 8, 0, 0),
+                TextWrapping = TextWrapping.Wrap
+            };
+            header.Children.Add(_status);
+            DockPanel.SetDock(header, Dock.Top);
+            root.Children.Add(header);
 
-            _editor = new TextBox {
-                AcceptsReturn = true, AcceptsTab = true,
+            var flowBar = new DockPanel { Margin = new Thickness(0, 0, 0, 10), LastChildFill = true };
+            var flowLabel = new TextBlock
+            {
+                Text = "当前流程",
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0)
+            };
+            DockPanel.SetDock(flowLabel, Dock.Left);
+            flowBar.Children.Add(flowLabel);
+            _flowSelector = new ComboBox
+            {
+                Height = 34,
+                MinWidth = 280,
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+            _flowSelector.SelectionChanged += (s, e) => OnFlowSelectionChanged();
+            flowBar.Children.Add(_flowSelector);
+            DockPanel.SetDock(flowBar, Dock.Top);
+            root.Children.Add(flowBar);
+
+            var main = new Grid();
+            main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34, GridUnitType.Star) });
+            main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(66, GridUnitType.Star) });
+
+            var stepPanel = new DockPanel
+            {
+                Margin = new Thickness(0, 0, 10, 0),
+                Background = Brushes.White
+            };
+            var stepHeading = new StackPanel { Margin = new Thickness(8, 6, 8, 8) };
+            stepHeading.Children.Add(new TextBlock
+            {
+                Text = "流程步骤",
+                FontSize = 15,
+                FontWeight = FontWeights.SemiBold
+            });
+            stepHeading.Children.Add(new TextBlock
+            {
+                Text = "选择步骤后，在右侧编辑动作和证据要求。",
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(122, 134, 151)),
+                Margin = new Thickness(0, 3, 0, 0)
+            });
+            DockPanel.SetDock(stepHeading, Dock.Top);
+            stepPanel.Children.Add(stepHeading);
+            _steps = new ListBox
+            {
+                Margin = new Thickness(4),
+                BorderThickness = new Thickness(0),
+                Background = Brushes.Transparent
+            };
+            _steps.SelectionChanged += (s, e) => OnStepSelectionChanged();
+            stepPanel.Children.Add(_steps);
+            Grid.SetColumn(stepPanel, 0);
+            main.Children.Add(stepPanel);
+
+            var detailBorder = new Border
+            {
+                Background = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(226, 231, 238)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12)
+            };
+            var detailScroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            };
+            var detail = new StackPanel { Margin = new Thickness(2, 0, 6, 10) };
+            detailScroll.Content = detail;
+
+            AddSection(detail, "流程基本信息");
+            _flowName = Field(detail, "流程名称", false, 34);
+            _flowId = new TextBlock
+            {
+                Text = "流程 ID：加载后显示",
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(133, 145, 160)),
+                Margin = new Thickness(0, 2, 0, 8)
+            };
+            detail.Children.Add(_flowId);
+            _flowProducts = Field(detail, "适用商品 ID（每行一项）", true, 52);
+            _flowSkus = Field(detail, "适用 SKU ID（每行一项，可选）", true, 52);
+            _flowKeywords = Field(detail, "买家触发关键词（每行一项，最多 8 项）", true, 52);
+            _initialState = Field(detail, "流程起始状态", false, 32);
+            _confidence = Field(detail, "流程置信度（0 到 1）", false, 32);
+
+            AddSection(detail, "当前步骤");
+            _stepState = Field(detail, "步骤名称 / 状态 ID", false, 32);
+            _stepKeywords = Field(detail, "此步骤触发关键词（每行一项）", true, 48);
+            _requiredEvidence = Field(detail, "必须具备的证据（每行一项）", true, 72);
+            _requiredEvidence.ToolTip = "可填写：买家消息、图片消息、订单快照、视觉识别结果、人工纠正记录、已核验账户快照。每个步骤至少需要一种证据。";
+            _action = ActionCombo(detail);
+            _replyTemplate = Field(detail, "发给买家的回复 / 补充资料提示", true, 78);
+            _replyTemplate.ToolTip = "ASK_EVIDENCE、REPLY 和 REPLY_REVIEWED 必须填写。REPLY / REPLY_REVIEWED 还必须具备人工纠正证据。";
+            _terminal = new CheckBox
+            {
+                Content = "这是流程的结束步骤",
+                Margin = new Thickness(0, 8, 0, 6)
+            };
+            detail.Children.Add(_terminal);
+            _nextState = Field(detail, "下一步状态 ID（结束步骤可填写自身状态）", false, 32);
+            _timeout = Field(detail, "等待超时分钟（0 到 10080）", false, 32);
+
+            var flowHint = new TextBlock
+            {
+                Text = "安全限制：流程只能等待、索取证据、转人工或在证据满足时提出回复意图；不能授权付款、充值、退款、账号修改或实际履约。",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(125, 136, 151)),
+                Margin = new Thickness(0, 12, 0, 8)
+            };
+            detail.Children.Add(flowHint);
+
+            var advanced = new Expander
+            {
+                Header = "高级模式：查看 / 编辑完整流程 JSON",
+                IsExpanded = false,
+                Margin = new Thickness(0, 8, 0, 8)
+            };
+            var advancedPanel = new StackPanel { Margin = new Thickness(8) };
+            advancedPanel.Children.Add(new TextBlock
+            {
+                Text = "普通维护建议使用上方表单。若直接修改 JSON，请点击“从 JSON 同步表单”后再发布；发布仍会执行完整 schema、证据、状态跳转和 ShopKey 修订校验。",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(125, 136, 151)),
+                Margin = new Thickness(0, 0, 0, 6)
+            });
+            var applyJson = ActionButton("从 JSON 同步表单", 126);
+            applyJson.Click += (s, e) => ApplyAdvancedJson();
+            advancedPanel.Children.Add(applyJson);
+            _editor = new TextBox
+            {
+                AcceptsReturn = true,
+                AcceptsTab = true,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 TextWrapping = TextWrapping.NoWrap,
-                FontFamily = new FontFamily("Consolas"), FontSize = 12
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11,
+                Height = 190,
+                Margin = new Thickness(0, 8, 0, 0),
+                Background = new SolidColorBrush(Color.FromRgb(248, 249, 252))
             };
-            root.Children.Add(_editor);
+            advancedPanel.Children.Add(_editor);
+            advanced.Content = advancedPanel;
+            detail.Children.Add(advanced);
+
+            detailBorder.Child = detailScroll;
+            Grid.SetColumn(detailBorder, 1);
+            main.Children.Add(detailBorder);
+            root.Children.Add(main);
             Content = root;
             Loaded += (s, e) => RefreshView();
         }
 
         public void RefreshView()
         {
-            _status.Text = "读取当前店铺已发布流程...";
+            _status.Text = "正在读取当前店铺已发布流程...";
             Task.Run(() => ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey))
-                .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => {
-                    if (t.IsFaulted) {
+                .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (t.IsFaulted)
+                    {
                         _status.Text = "读取失败：" + t.Exception.GetBaseException().Message;
                         return;
                     }
-                    _editor.Text = t.Result;
-                    _status.Text = "已读取当前发布版本；目录修订号以 JSON 中的 catalog_revision 为准。";
+                    try
+                    {
+                        _editor.Text = t.Result ?? string.Empty;
+                        LoadCatalog(_editor.Text);
+                        _status.Text = "已读取当前发布版本。目录修订号会在发布时自动递增；其他设备已发布新版本时，本次发布会被拒绝并要求刷新。";
+                    }
+                    catch (Exception ex)
+                    {
+                        _status.Text = "流程目录解析失败，原始 JSON 保留在高级模式中：" + ex.Message;
+                    }
                 })));
+        }
+
+        private void LoadCatalog(string json)
+        {
+            var catalog = JObject.Parse(json ?? string.Empty);
+            if (!(catalog["flows"] is JArray))
+                throw new InvalidOperationException("流程目录缺少 flows 列表。");
+            _catalog = catalog;
+            LoadFlowSelector(null);
+        }
+
+        private void LoadFlowSelector(JObject selectFlow)
+        {
+            _loading = true;
+            _flowSelector.Items.Clear();
+            var flows = _catalog == null ? null : _catalog["flows"] as JArray;
+            if (flows != null)
+            {
+                foreach (var flow in flows.OfType<JObject>())
+                {
+                    var name = Convert.ToString(flow["flow_name"]);
+                    var id = Convert.ToString(flow["flow_id"]);
+                    _flowSelector.Items.Add(new ComboBoxItem
+                    {
+                        Content = (string.IsNullOrWhiteSpace(name) ? "未命名流程" : name) + "  ·  " + id,
+                        Tag = flow
+                    });
+                }
+            }
+            ComboBoxItem selected = null;
+            if (selectFlow != null)
+                selected = _flowSelector.Items.OfType<ComboBoxItem>().FirstOrDefault(x => ReferenceEquals(x.Tag, selectFlow));
+            if (selected == null) selected = _flowSelector.Items.OfType<ComboBoxItem>().FirstOrDefault();
+            _flowSelector.SelectedItem = selected;
+            _loading = false;
+            LoadFlow(selected == null ? null : selected.Tag as JObject);
+        }
+
+        private void OnFlowSelectionChanged()
+        {
+            if (_loading) return;
+            CommitStepEditor();
+            CommitFlowEditor();
+            var selected = _flowSelector.SelectedItem as ComboBoxItem;
+            LoadFlow(selected == null ? null : selected.Tag as JObject);
+        }
+
+        private void LoadFlow(JObject flow)
+        {
+            _loading = true;
+            _currentFlow = flow;
+            _currentStep = null;
+            _flowName.Text = flow == null ? string.Empty : Convert.ToString(flow["flow_name"]) ?? string.Empty;
+            _flowId.Text = flow == null
+                ? "尚无流程。点击“新增流程”创建第一条。"
+                : "流程 ID：" + Convert.ToString(flow["flow_id"]) + "  ·  版本 " + Convert.ToString(flow["flow_version"]);
+            _flowProducts.Text = flow == null ? string.Empty : ArrayText(flow["product_ids"]);
+            _flowSkus.Text = flow == null ? string.Empty : ArrayText(flow["sku_ids"]);
+            _flowKeywords.Text = flow == null ? string.Empty : ArrayText(flow["trigger_keywords"]);
+            _initialState.Text = flow == null ? string.Empty : Convert.ToString(flow["initial_state"]) ?? string.Empty;
+            _confidence.Text = flow == null
+                ? "0"
+                : (flow.Value<double?>("confidence") ?? 0).ToString("0.00", CultureInfo.InvariantCulture);
+
+            _steps.Items.Clear();
+            var steps = flow == null ? null : flow["steps"] as JArray;
+            if (steps != null)
+            {
+                foreach (var step in steps.OfType<JObject>())
+                    _steps.Items.Add(new StepOption { Step = step, Label = StepLabel(step) });
+            }
+            if (_steps.Items.Count > 0) _steps.SelectedIndex = 0;
+            _loading = false;
+            var option = _steps.SelectedItem as StepOption;
+            LoadStep(option == null ? null : option.Step);
+        }
+
+        private void OnStepSelectionChanged()
+        {
+            if (_loading) return;
+            CommitStepEditor();
+            var option = _steps.SelectedItem as StepOption;
+            LoadStep(option == null ? null : option.Step);
+        }
+
+        private void LoadStep(JObject step)
+        {
+            _loading = true;
+            _currentStep = step;
+            _stepState.Text = step == null ? string.Empty : Convert.ToString(step["state"]) ?? string.Empty;
+            _stepKeywords.Text = step == null ? string.Empty : ArrayText(step["trigger_keywords"]);
+            _requiredEvidence.Text = step == null ? string.Empty : EvidenceArrayText(step["required_evidence"]);
+            SetAction(step == null ? "WAIT" : Convert.ToString(step["action"]));
+            _replyTemplate.Text = step == null ? string.Empty : Convert.ToString(step["reply_template"]) ?? string.Empty;
+            _terminal.IsChecked = step != null && (step.Value<bool?>("terminal") ?? false);
+            _nextState.Text = step == null ? string.Empty : Convert.ToString(step["next_state"]) ?? string.Empty;
+            _timeout.Text = step == null ? "60" : Convert.ToString(step["timeout_minutes"]) ?? "60";
+            _loading = false;
+        }
+
+        private void CommitFlowEditor()
+        {
+            if (_currentFlow == null) return;
+            _currentFlow["flow_name"] = _flowName.Text.Trim();
+            _currentFlow["product_ids"] = ToArray(_flowProducts.Text);
+            _currentFlow["sku_ids"] = ToArray(_flowSkus.Text);
+            _currentFlow["trigger_keywords"] = ToArray(_flowKeywords.Text);
+            _currentFlow["initial_state"] = _initialState.Text.Trim();
+            double confidence;
+            if (!double.TryParse(_confidence.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out confidence)
+                || double.IsNaN(confidence) || double.IsInfinity(confidence) || confidence < 0 || confidence > 1)
+                throw new InvalidOperationException("流程置信度必须是 0 到 1 之间的数字。");
+            _currentFlow["confidence"] = confidence;
+            _currentFlow["updated_at_utc"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+        }
+
+        private void CommitStepEditor()
+        {
+            if (_currentStep == null) return;
+            var action = GetAction();
+            var evidence = ToArray(_requiredEvidence.Text);
+            if (evidence.Count == 0) evidence.Add("buyer_message");
+            if ((action == "REPLY" || action == "REPLY_REVIEWED")
+                && !evidence.Contains("manual_correction", StringComparer.Ordinal))
+                evidence.Add("manual_correction");
+            int timeout;
+            if (!int.TryParse(_timeout.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out timeout)
+                || timeout < 0 || timeout > 10080)
+                throw new InvalidOperationException("等待超时必须是 0 到 10080 之间的整数分钟。");
+            _currentStep["state"] = _stepState.Text.Trim();
+            _currentStep["trigger_keywords"] = ToArray(_stepKeywords.Text);
+            _currentStep["required_evidence"] = ToJArray(evidence);
+            _currentStep["action"] = action;
+            _currentStep["reply_template"] = _replyTemplate.Text;
+            _currentStep["terminal"] = _terminal.IsChecked == true;
+            _currentStep["next_state"] = _nextState.Text.Trim();
+            _currentStep["timeout_minutes"] = timeout;
+            if (_currentFlow != null)
+                _currentFlow["updated_at_utc"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+        }
+
+        private void AddFlow()
+        {
+            try
+            {
+                CommitStepEditor();
+                CommitFlowEditor();
+                if (_catalog == null) throw new InvalidOperationException("请先刷新当前流程目录。");
+                var flows = _catalog["flows"] as JArray;
+                if (flows == null) { flows = new JArray(); _catalog["flows"] = flows; }
+                var id = "flow-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                var step = new JObject
+                {
+                    ["state"] = "start",
+                    ["trigger_keywords"] = new JArray(),
+                    ["required_evidence"] = ToJArray(new List<string> { "buyer_message" }),
+                    ["action"] = "WAIT",
+                    ["reply_template"] = string.Empty,
+                    ["terminal"] = false,
+                    ["next_state"] = "start",
+                    ["timeout_minutes"] = 60
+                };
+                var flow = new JObject
+                {
+                    ["flow_id"] = id,
+                    ["flow_version"] = 1,
+                    ["status"] = "active",
+                    ["flow_name"] = "新接待流程",
+                    ["trigger_keywords"] = new JArray(),
+                    ["initial_state"] = "start",
+                    ["product_ids"] = new JArray(),
+                    ["sku_ids"] = new JArray(),
+                    ["confidence"] = 0,
+                    ["source_evidence"] = new JArray(),
+                    ["updated_at_utc"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
+                    ["steps"] = new JArray(step)
+                };
+                flows.Add(flow);
+                _editor.Text = _catalog.ToString(Formatting.Indented);
+                LoadFlowSelector(flow);
+                _status.Text = "已新增流程草稿。填写商品范围、触发条件和步骤后，点击“校验并立即发布”。";
+            }
+            catch (Exception ex) { _status.Text = "新增流程失败：" + ex.Message; }
+        }
+
+        private void DeleteFlow()
+        {
+            if (_currentFlow == null || _catalog == null) return;
+            if (MessageBox.Show("确定删除当前流程？删除只会在下一次成功发布时生效。",
+                "删除接待流程", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            CommitStepEditor();
+            CommitFlowEditor();
+            var flows = _catalog["flows"] as JArray;
+            if (flows != null) flows.Remove(_currentFlow);
+            _currentFlow = null;
+            _currentStep = null;
+            _editor.Text = _catalog.ToString(Formatting.Indented);
+            LoadFlowSelector(null);
+            _status.Text = "当前流程已从编辑目录移除；尚未发布，线上版本未改变。";
+        }
+
+        private void AddStep()
+        {
+            try
+            {
+                if (_currentFlow == null) throw new InvalidOperationException("请先选择或新增一个流程。");
+                CommitStepEditor();
+                CommitFlowEditor();
+                var steps = _currentFlow["steps"] as JArray;
+                if (steps == null) { steps = new JArray(); _currentFlow["steps"] = steps; }
+                var index = steps.Count + 1;
+                var state = "step-" + index.ToString(CultureInfo.InvariantCulture);
+                while (steps.OfType<JObject>().Any(x => string.Equals(Convert.ToString(x["state"]), state, StringComparison.Ordinal)))
+                {
+                    index++;
+                    state = "step-" + index.ToString(CultureInfo.InvariantCulture);
+                }
+                var step = new JObject
+                {
+                    ["state"] = state,
+                    ["trigger_keywords"] = new JArray(),
+                    ["required_evidence"] = ToJArray(new List<string> { "buyer_message" }),
+                    ["action"] = "WAIT",
+                    ["reply_template"] = string.Empty,
+                    ["terminal"] = false,
+                    ["next_state"] = state,
+                    ["timeout_minutes"] = 60
+                };
+                steps.Add(step);
+                _editor.Text = _catalog.ToString(Formatting.Indented);
+                RefreshStepList(step);
+                _status.Text = "已新增步骤。请配置证据要求、动作和下一状态。";
+            }
+            catch (Exception ex) { _status.Text = "新增步骤失败：" + ex.Message; }
+        }
+
+        private void DeleteStep()
+        {
+            if (_currentFlow == null || _currentStep == null) return;
+            var steps = _currentFlow["steps"] as JArray;
+            if (steps == null || steps.Count <= 1)
+            {
+                _status.Text = "每条流程至少需要保留一个步骤。";
+                return;
+            }
+            if (MessageBox.Show("确定删除当前步骤？指向该步骤的下一状态会调整到第一条保留步骤。",
+                "删除流程步骤", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            CommitStepEditor();
+            CommitFlowEditor();
+            var removedState = Convert.ToString(_currentStep["state"]);
+            steps.Remove(_currentStep);
+            var firstState = Convert.ToString(((JObject)steps[0])["state"]);
+            foreach (var step in steps.OfType<JObject>())
+                if (string.Equals(Convert.ToString(step["next_state"]), removedState, StringComparison.Ordinal))
+                    step["next_state"] = firstState;
+            if (string.Equals(Convert.ToString(_currentFlow["initial_state"]), removedState, StringComparison.Ordinal))
+                _currentFlow["initial_state"] = firstState;
+            _editor.Text = _catalog.ToString(Formatting.Indented);
+            RefreshStepList(null);
+            _status.Text = "步骤已移除；请检查剩余步骤的跳转关系后再发布。";
+        }
+
+        private void RefreshStepList(JObject selectStep)
+        {
+            _loading = true;
+            _steps.Items.Clear();
+            var steps = _currentFlow == null ? null : _currentFlow["steps"] as JArray;
+            if (steps != null)
+            {
+                foreach (var step in steps.OfType<JObject>())
+                    _steps.Items.Add(new StepOption { Step = step, Label = StepLabel(step) });
+            }
+            StepOption selected = null;
+            if (selectStep != null)
+                selected = _steps.Items.OfType<StepOption>().FirstOrDefault(x => ReferenceEquals(x.Step, selectStep));
+            if (selected == null) selected = _steps.Items.OfType<StepOption>().FirstOrDefault();
+            _steps.SelectedItem = selected;
+            _loading = false;
+            LoadStep(selected == null ? null : selected.Step);
+        }
+
+        private void ApplyAdvancedJson()
+        {
+            try
+            {
+                var catalog = JObject.Parse(_editor.Text ?? string.Empty);
+                if (!(catalog["flows"] is JArray))
+                    throw new InvalidOperationException("JSON 中必须包含 flows 数组。");
+                _catalog = catalog;
+                LoadFlowSelector(null);
+                _status.Text = "已从高级 JSON 同步表单。请检查流程和步骤后再发布。";
+            }
+            catch (Exception ex) { _status.Text = "JSON 无法解析，表单未更新：" + ex.Message; }
         }
 
         private void Publish()
         {
             try
             {
+                CommitStepEditor();
+                CommitFlowEditor();
+                if (_catalog == null) throw new InvalidOperationException("请先读取当前流程目录。");
+                _editor.Text = _catalog.ToString(Formatting.Indented);
                 _status.Text = ReceptionWorkflowCatalogService.Publish(_seller, _editor.Text, _shopKey);
-                RefreshView(); // Reload the incremented active revision before the next edit.
+                RefreshView();
             }
             catch (Exception ex)
             {
-                _status.Text = "发布失败；当前生效版本未被覆盖：" + ex.Message;
+                _status.Text = "发布失败；当前生效版本未被覆盖：" + ex.Message
+                    + "。如果提示目录已被其他设备更新，请先刷新再重新编辑。";
             }
         }
 
@@ -106,6 +618,172 @@ namespace Bot.Knowledge
             {
                 _status.Text = "回滚失败；当前生效版本未被覆盖：" + ex.Message;
             }
+        }
+
+        private static string StepLabel(JObject step)
+        {
+            var state = Convert.ToString(step["state"]);
+            var action = Convert.ToString(step["action"]);
+            return (string.IsNullOrWhiteSpace(state) ? "未命名步骤" : state) + "  ·  " + ActionLabel(action);
+        }
+
+        private static string ActionLabel(string action)
+        {
+            switch (action)
+            {
+                case "WAIT": return "等待";
+                case "ASK_EVIDENCE": return "请求补充证据";
+                case "HANDOFF": return "转人工";
+                case "REPLY": return "有证据后回复";
+                case "REPLY_REVIEWED": return "人工回复证据确认";
+                case "READ_ONLY_TOOL": return "只读工具（暂不可用）";
+                default: return string.IsNullOrWhiteSpace(action) ? "未设置动作" : action;
+            }
+        }
+
+        private static void AddSection(Panel panel, string title)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(52, 66, 86)),
+                Margin = new Thickness(0, 12, 0, 5)
+            });
+        }
+
+        private static TextBox Field(Panel panel, string label, bool multiline, double height)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(88, 101, 120)),
+                Margin = new Thickness(0, 7, 0, 3)
+            });
+            var box = new TextBox
+            {
+                Height = height,
+                AcceptsReturn = multiline,
+                AcceptsTab = multiline,
+                TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled,
+                VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center,
+                Padding = new Thickness(7, 5, 7, 5),
+                FontSize = 12,
+                Margin = new Thickness(0, 0, 0, 4)
+            };
+            panel.Children.Add(box);
+            return box;
+        }
+
+        private static ComboBox ActionCombo(Panel panel)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = "机器人执行动作",
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(88, 101, 120)),
+                Margin = new Thickness(0, 7, 0, 3)
+            });
+            var combo = new ComboBox
+            {
+                Height = 34,
+                Margin = new Thickness(0, 0, 0, 4),
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+            combo.Items.Add(new ComboBoxItem { Content = "等待后续消息", Tag = "WAIT" });
+            combo.Items.Add(new ComboBoxItem { Content = "请求买家补充证据", Tag = "ASK_EVIDENCE" });
+            combo.Items.Add(new ComboBoxItem { Content = "转人工客服", Tag = "HANDOFF" });
+            combo.Items.Add(new ComboBoxItem { Content = "有证据后回复", Tag = "REPLY" });
+            combo.Items.Add(new ComboBoxItem { Content = "人工回复证据确认后回复", Tag = "REPLY_REVIEWED" });
+            panel.Children.Add(combo);
+            return combo;
+        }
+
+        private static void SetAction(ComboBox combo, string action)
+        {
+            var selected = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(x =>
+                string.Equals(Convert.ToString(x.Tag), action, StringComparison.Ordinal));
+            combo.SelectedItem = selected ?? combo.Items.OfType<ComboBoxItem>().FirstOrDefault();
+        }
+
+        private string GetAction()
+        {
+            var selected = _action.SelectedItem as ComboBoxItem;
+            return selected == null ? "WAIT" : Convert.ToString(selected.Tag);
+        }
+
+        private static string EvidenceArrayText(JToken token)
+        {
+            var values = ArrayTextValues(token).Select(EvidenceLabel);
+            return string.Join(Environment.NewLine, values);
+        }
+
+        private static string EvidenceLabel(string value)
+        {
+            switch (value)
+            {
+                case "order_snapshot": return "订单快照";
+                case "buyer_message": return "买家消息";
+                case "image_message": return "图片消息";
+                case "vision_observation": return "视觉识别结果";
+                case "manual_correction": return "人工纠正记录";
+                case "verified_account_snapshot": return "已核验账户快照";
+                default: return value;
+            }
+        }
+
+        private static string EvidenceValue(string value)
+        {
+            switch ((value ?? string.Empty).Trim())
+            {
+                case "订单快照": return "order_snapshot";
+                case "买家消息": return "buyer_message";
+                case "图片消息": return "image_message";
+                case "视觉识别结果": return "vision_observation";
+                case "人工纠正记录": return "manual_correction";
+                case "已核验账户快照": return "verified_account_snapshot";
+                default: return (value ?? string.Empty).Trim();
+            }
+        }
+
+        private static List<string> ArrayTextValues(JToken token)
+        {
+            var array = token as JArray;
+            if (array == null) return new List<string>();
+            return array.Where(x => x != null && x.Type == JTokenType.String)
+                .Select(x => Convert.ToString(x)).ToList();
+        }
+
+        private static string ArrayText(JToken token)
+        {
+            return string.Join(Environment.NewLine, ArrayTextValues(token));
+        }
+
+        private static List<string> ToArray(string text)
+        {
+            return (text ?? string.Empty)
+                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim())
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+        }
+
+        private static JArray ToJArray(IEnumerable<string> values)
+        {
+            var array = new JArray();
+            foreach (var value in values ?? Enumerable.Empty<string>()) array.Add(value);
+            return array;
+        }
+
+        private static Button ActionButton(string text, double width)
+        {
+            return new Button { Content = text, Width = width, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
         }
     }
 }
