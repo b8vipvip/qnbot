@@ -67,6 +67,7 @@ def test_cache_cleanup_never_evicts_files_waiting_for_background_ocr():
     assert "Interlocked.Exchange(ref record.OcrPrewarmPending, 1)" in cache
     assert "Interlocked.Exchange(ref record.OcrPrewarmPending, 0)" in cache
     assert "protectedPaths" in cleanup and "protectedFiles" in cleanup
-    assert "protectedPaths.Contains(Path.GetFullPath(cached.FilePath))" in cleanup
+    assert "protectedPaths.Add(Path.GetFullPath(cached.FilePath))" in cleanup
+    assert "protectedPaths.Contains(Path.GetFullPath(file.FullName))" in cleanup
     assert "Volatile.Read(ref pair.Value.OcrPrewarmPending) == 0" in cleanup
     assert "Volatile.Read(ref x.Value.OcrPrewarmPending) == 0" in admission
