@@ -553,3 +553,20 @@ def test_image_sync_revision_rejects_boolean_and_fractional_json_numbers():
     assert "since_revision: Any = 0" in sync_model
     assert '_sync_revision(data.base_revision, "base_revision")' in save_route
     assert '_sync_revision(data.since_revision, "since_revision")' in sync_route
+
+def test_image_sync_preflights_aggregate_base64_and_preserves_ocr_queue_http_errors():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    assert "_MAX_IMAGE_SYNC_BASE64_CHARS = 12 * 1024 * 1024" in api
+    helper = api.split("def _validate_image_sync_payload_size", 1)[1].split(
+        "def _decode_image_payload", 1
+    )[0]
+    assert "if not isinstance(image_base64, str)" in helper
+    assert "total_chars += len(image_base64)" in helper
+    assert "total_chars > _MAX_IMAGE_SYNC_BASE64_CHARS" in helper
+    sync = api.split("def runtime_image_knowledge_sync", 1)[1].split("@router.", 1)[0]
+    assert "_validate_image_sync_payload_size(data.upserts)" in sync
+    recognize = api.split('@router.post("/api/bot-web/image-knowledge/recognize")', 1)[1].split(
+        '@router.get("/api/bot-web/image-knowledge")', 1
+    )[0]
+    assert "except HTTPException:" in recognize
+    assert recognize.index("except HTTPException:") < recognize.index("except Exception as exc:")
