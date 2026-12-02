@@ -3524,7 +3524,8 @@ namespace Bot.Knowledge
         internal static bool TrySetEditorRecordsEnabled(string seller, IDictionary<string, string> expected, bool enabled)
         {
             if (expected == null || expected.Count == 0) return false;
-            var state = GetState(ResolveShopRequired(seller));
+            var shop = ResolveShopRequired(seller);
+            var state = GetState(shop);
             EnsureSchemaInitialized(state);
             lock (state.Sync)
             {
@@ -3538,7 +3539,7 @@ namespace Bot.Knowledge
                     if (enabled && (record.Type == "learning_candidate"
                         || (record.SourceType ?? string.Empty).IndexOf("candidate", StringComparison.OrdinalIgnoreCase) >= 0
                         || (record.Status != "active" && record.Status != "disabled"))) return false;
-                    if (enabled && !HasCurrentImageEvidence(state.Shop.ShopKey, seller,
+                    if (enabled && !HasCurrentImageEvidence(shop.ShopKey, seller,
                         record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs)) return false;
                     var before = JsonConvert.SerializeObject(record);
                     record.Enabled = enabled;
