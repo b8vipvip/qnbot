@@ -91,6 +91,7 @@ def test_send_watchdog_checkpoint_must_be_durable_before_any_physical_dispatch()
     assert "if (!PersistPending(pending))" in activate
     assert "Interlocked.Exchange(ref pending.Started, 0)" in activate
     assert "return Activate(pending) ? pending.Id : string.Empty;" in ensure
+    assert "pending != null && Interlocked.CompareExchange(ref pending.Started, 0, 0) != 0" in ensure
     assert "var watchdogId = SendDeliveryWatchdog.EnsurePending(" in rpa
     assert "if (string.IsNullOrWhiteSpace(watchdogId))" in rpa
     assert rpa.index("if (string.IsNullOrWhiteSpace(watchdogId))") < rpa.index("TrySendTextNativeFirstAsync(", rpa.index("var watchdogId"))
