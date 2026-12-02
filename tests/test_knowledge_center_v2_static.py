@@ -61,6 +61,24 @@ def test_v2_edits_use_atomic_incremental_snapshot_updates():
     assert "internal static KnowledgeV2Record LoadCommittedRecord" in repo
 
 
+def test_incremental_snapshot_shares_unchanged_index_maps_and_copies_only_mutated_maps():
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    snapshot = public.split("private sealed class Snapshot", 1)[1].split("private sealed class RuntimeSettings", 1)[0]
+    clone = incremental.split("private static Snapshot CloneSnapshot", 1)[1].split("private static Dictionary<string, HashSet<int>> CloneIndex", 1)[0]
+    assert "SharedIndexMask" in snapshot
+    assert "SharedIndexMask = AllIndexMasks" in clone
+    for name in ("Exact", "Intent", "Predicate", "Entity", "Ngram", "AtomicFactOwners"):
+        assert f"{name} = source.{name}" in clone
+        assert f"case {name}IndexMask:" in incremental
+    assert "EnsureIndexWritable(snapshot, mask)" in incremental
+    assert "removed.Count == 0 && added.Count == 0" in incremental
+    assert "UpdateIndexEntries(snapshot, IntentIndexMask" in incremental
+    assert "AddIncremental(snapshot, AtomicFactOwnersIndexMask" in index
+    assert "Records = source.Records.ToList()" in clone
+
+
 def test_v2_disable_delete_and_bulk_replace_keep_snapshot_hot():
     repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
