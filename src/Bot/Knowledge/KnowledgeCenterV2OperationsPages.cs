@@ -40,7 +40,7 @@ namespace Bot.Knowledge
         public void RefreshView()
         {
             if (string.IsNullOrWhiteSpace(_seller)) return;
-            _status.Text = "正在检查同一 Subject / Predicate 下的事实冲突...";
+            _status.Text = "正在检查相同业务对象和问题属性下，是否存在互相矛盾的答案...";
             Task.Run(() => InConflictShop(() =>
             {
                 var records = KnowledgeEngineV2Repository.LoadAll(_seller);
@@ -60,7 +60,7 @@ namespace Bot.Knowledge
                     foreach (var item in t.Result.Item2) _conflicts.Add(item);
                     _status.Text = _conflicts.Count == 0
                         ? "未发现同范围冲突或同问法的跨范围疑似冲突。"
-                        : "发现 " + _conflicts.Count + " 组冲突或待审查范围；预算不足的范围不代表无冲突，禁止一键停用。";
+                        : "发现 " + _conflicts.Count + " 组需要核实的知识。商品或适用条件不同的记录可能都正确，请先检查范围，不要直接批量停用。";
                 })));
         }
 
@@ -71,19 +71,36 @@ namespace Bot.Knowledge
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            var header = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var header = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+            header.Children.Add(new TextBlock
+            {
+                Text = "知识冲突",
+                FontSize = 21,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(34, 47, 66))
+            });
+            header.Children.Add(new TextBlock
+            {
+                Text = "对比相互矛盾的答案，确认商品和适用条件。范围不同的知识不要误删；处理前会检查是否有其他设备同时修改。",
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(Color.FromRgb(116, 128, 145)),
+                Margin = new Thickness(0, 4, 0, 8)
+            });
+            var actions = new WrapPanel();
             var refresh = Btn("重新检查", 90);
             refresh.Click += delegate { RefreshView(); };
             var keep = Btn("保留所选答案", 110);
             keep.Click += delegate { KeepSelected(); };
             var review = Btn("其余转学习候选", 124);
             review.Click += delegate { MarkOthersCandidate(); };
-            header.Children.Add(refresh);
-            header.Children.Add(keep);
-            header.Children.Add(review);
-            var atoms = Btn("原子冲突详情", 124);
+            actions.Children.Add(refresh);
+            actions.Children.Add(keep);
+            actions.Children.Add(review);
+            var atoms = Btn("查看详细证据", 112);
             atoms.Click += delegate { OpenAtomicConflictPreview(); };
-            header.Children.Add(atoms);
+            actions.Children.Add(atoms);
+            header.Children.Add(actions);
             Grid.SetRow(header, 0);
             root.Children.Add(header);
 
@@ -101,10 +118,10 @@ namespace Bot.Knowledge
                 ItemsSource = _conflicts,
                 Margin = new Thickness(0, 0, 8, 0)
             };
-            _conflictGrid.Columns.Add(new DataGridTextColumn { Header = "Subject", Binding = new Binding("Subject"), Width = 160 });
-            _conflictGrid.Columns.Add(new DataGridTextColumn { Header = "Predicate", Binding = new Binding("Predicate"), Width = 150 });
-            _conflictGrid.Columns.Add(new DataGridTextColumn { Header = "处理方式", Binding = new Binding("ResolutionMode"), Width = 140 });
-            _conflictGrid.Columns.Add(new DataGridTextColumn { Header = "事实键", Binding = new Binding("FactKey"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+            _conflictGrid.Columns.Add(new DataGridTextColumn { Header = "业务对象", Binding = new Binding("Subject"), Width = 160 });
+            _conflictGrid.Columns.Add(new DataGridTextColumn { Header = "问题属性", Binding = new Binding("Predicate"), Width = 150 });
+            _conflictGrid.Columns.Add(new DataGridTextColumn { Header = "系统识别类型", Binding = new Binding("ResolutionMode"), Width = 140 });
+            _conflictGrid.Columns.Add(new DataGridTextColumn { Header = "冲突编号", Binding = new Binding("FactKey"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
             _conflictGrid.SelectionChanged += delegate { LoadConflictRecords(); };
             main.Children.Add(_conflictGrid);
 
@@ -115,10 +132,10 @@ namespace Bot.Knowledge
                 CanUserAddRows = false,
                 ItemsSource = _records
             };
-            _recordGrid.Columns.Add(new DataGridTextColumn { Header = "标题", Binding = new Binding("Title"), Width = 180 });
-            _recordGrid.Columns.Add(new DataGridTextColumn { Header = "答案", Binding = new Binding("Answer"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
-            _recordGrid.Columns.Add(new DataGridTextColumn { Header = "可信度", Binding = new Binding("ConfidenceText"), Width = 72 });
-            _recordGrid.Columns.Add(new DataGridTextColumn { Header = "来源", Binding = new Binding("SourceType"), Width = 110 });
+            _recordGrid.Columns.Add(new DataGridTextColumn { Header = "知识名称", Binding = new Binding("Title"), Width = 180 });
+            _recordGrid.Columns.Add(new DataGridTextColumn { Header = "标准答案", Binding = new Binding("Answer"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+            _recordGrid.Columns.Add(new DataGridTextColumn { Header = "AI可信度", Binding = new Binding("ConfidenceText"), Width = 72 });
+            _recordGrid.Columns.Add(new DataGridTextColumn { Header = "知识来源", Binding = new Binding("SourceType"), Width = 110 });
             Grid.SetColumn(_recordGrid, 1);
             main.Children.Add(_recordGrid);
 
