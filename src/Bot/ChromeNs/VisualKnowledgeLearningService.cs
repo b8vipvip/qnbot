@@ -229,7 +229,8 @@ namespace Bot.ChromeNs
         // Revalidate the exact source observation and current curated image match at
         // the Knowledge V2 commit boundary. The model never supplies these identifiers.
         internal static bool IsCurrentMatchedImageEvidence(
-            string shopKey, string seller, string imageKnowledgeId, string imageMessageRef)
+            string shopKey, string seller, string imageKnowledgeId, string imageMessageRef,
+            string expectedImageSha256 = null)
         {
             shopKey = Clean(shopKey, 200);
             seller = Clean(seller, 160);
@@ -267,6 +268,9 @@ namespace Bot.ChromeNs
             }
 
             if (observation == null || string.IsNullOrWhiteSpace(observation.OcrImageSha256)
+                || (!string.IsNullOrWhiteSpace(expectedImageSha256)
+                    && !string.Equals(observation.OcrImageSha256, expectedImageSha256,
+                        StringComparison.OrdinalIgnoreCase))
                 || IsObservationWithdrawn(shopKey, seller, observation.Buyer, observation.MessageKey)
                 || VisionImageCacheService.IsMessageKeyWithdrawn(
                     seller, observation.Buyer, observation.MessageKey, shopKey))
