@@ -318,6 +318,20 @@ class ConversationReadInput(BaseModel):
     message_id: int = Field(default=0, ge=0)
 
 
+_MAX_IMAGE_KNOWLEDGE_JSON_BODY_BYTES = 13 * 1024 * 1024
+
+
+async def _parse_bounded_json_body(request: Request, model: Any, max_bytes: int):
+    import runtime_ocr
+    raw = await runtime_ocr._read_bounded_body(request, max_bytes)
+    if not raw:
+        raise HTTPException(status_code=400, detail="图片知识请求体不能为空")
+    try:
+        return model.parse_raw(raw)
+    except Exception:
+        raise HTTPException(status_code=422, detail="图片知识请求JSON格式或字段不合法")
+
+
 def _require_image_shop_scope(client_id: int, shop_key: str, seller: str, conn=None) -> str:
     import bot_client_shop_binding as shop_binding
     shop_key = _safe_text(shop_key, 64)
@@ -551,8 +565,7 @@ def web_image_knowledge_image(
     return {"mime_type": row["mime_type"], "image_base64": base64.b64encode(bytes(row["image_bytes"])).decode("ascii")}
 
 
-@router.post("/api/bot-web/image-knowledge")
-def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, Any] = Depends(core._web_client)):
+def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, Any]):
     client_id = int(client["id"])
     base_revision = _sync_revision(data.base_revision, "base_revision")
     # Fail scope mismatches before decoding a potentially large image; the same
@@ -618,6 +631,16 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
         )
     return {"ok": True, "id": image_id, "shop_key": data.shop_key, "seller": canonical,
             "image_name": name, "image_sha256": digest, "revision": revision, "updated_at": now}
+
+
+@router.post("/api/bot-web/image-knowledge")
+async def web_image_knowledge_save_http(
+    request: Request, client: Dict[str, Any] = Depends(core._web_client)
+):
+    data = await _parse_bounded_json_body(
+        request, ImageKnowledgeSaveInput, _MAX_IMAGE_KNOWLEDGE_JSON_BODY_BYTES
+    )
+    return web_image_knowledge_save(data, client)
 
 
 @router.delete("/api/bot-web/image-knowledge/{image_id}")
@@ -715,11 +738,10 @@ def web_image_knowledge_migrate_legacy(
     }
 
 
-@router.post("/api/runtime/v1/bot-web/image-knowledge/sync")
 def runtime_image_knowledge_sync(
     data: ImageKnowledgeSyncInput,
     request: Request,
-    client: Dict[str, Any] = Depends(core._runtime_client),
+    client: Dict[str, Any],
 ):
     client_id = int(client["id"])
     header_shop_key = (request.headers.get("x-shop-key") or "").strip()
@@ -946,6 +968,16 @@ def runtime_image_knowledge_sync(
         "conflicts": conflicts,
     }
 
+
+
+@router.post("/api/runtime/v1/bot-web/image-knowledge/sync")
+async def runtime_image_knowledge_sync_http(
+    request: Request, client: Dict[str, Any] = Depends(core._runtime_client)
+):
+    data = await _parse_bounded_json_body(
+        request, ImageKnowledgeSyncInput, _MAX_IMAGE_KNOWLEDGE_JSON_BODY_BYTES
+    )
+    return runtime_image_knowledge_sync(data, request, client)
 
 @router.get("/api/bot-web/conversations")
 def web_conversations(
