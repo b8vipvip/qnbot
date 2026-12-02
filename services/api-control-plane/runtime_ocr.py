@@ -65,8 +65,9 @@ _SETTINGS_LOCK = threading.RLock()
 _SETTINGS: Dict[str, Any] = dict(_DEFAULT_SETTINGS)
 _ACTIVE_LOCK = threading.Lock()
 _ACTIVE_REQUESTS = 0
-_SEMAPHORE: Optional[asyncio.Semaphore] = None
-_SEMAPHORE_LOOP: Optional[asyncio.AbstractEventLoop] = None
+_WAITING_REQUESTS = 0
+_MAX_QUEUED_REQUESTS = 16
+_QUEUE_WAIT_TIMEOUT_SECONDS = 5.0
 _INSTALLED = False
 _CONTROL_PLANE: Optional[Any] = None
 
@@ -79,38 +80,35 @@ class RuntimeOcrSettingsUpdate(BaseModel):
     max_text_chars: int = Field(ge=256, le=12000)
 
 
-def _get_semaphore() -> asyncio.Semaphore:
-    """Return a loop-local mutex used by the dynamic OCR admission gate.
-
-    The actual concurrency limit is checked against _ACTIVE_REQUESTS on every admission, so a
-    control-console max_concurrency change applies to new requests without recreating a fixed-size
-    semaphore or requiring a service restart.
-    """
-    global _SEMAPHORE, _SEMAPHORE_LOOP
-    loop = asyncio.get_running_loop()
-    if _SEMAPHORE is None or _SEMAPHORE_LOOP is not loop:
-        _SEMAPHORE = asyncio.Semaphore(1)
-        _SEMAPHORE_LOOP = loop
-    return _SEMAPHORE
-
-
 async def _acquire_ocr_slot(limit: int) -> None:
-    global _ACTIVE_REQUESTS
+    """Admit a bounded number of OCR requests without retaining an unbounded body queue."""
+    global _ACTIVE_REQUESTS, _WAITING_REQUESTS
     safe_limit = max(1, min(8, int(limit)))
-    mutex = _get_semaphore()
-    while True:
-        await mutex.acquire()
-        admitted = False
-        try:
+    with _ACTIVE_LOCK:
+        if _ACTIVE_REQUESTS < safe_limit:
+            _ACTIVE_REQUESTS += 1
+            return
+        if _WAITING_REQUESTS >= _MAX_QUEUED_REQUESTS:
+            raise HTTPException(status_code=429, detail="OCR排队已满，请稍后重试")
+        _WAITING_REQUESTS += 1
+
+    waiting = True
+    deadline = time.monotonic() + _QUEUE_WAIT_TIMEOUT_SECONDS
+    try:
+        while True:
+            await asyncio.sleep(0.025)
             with _ACTIVE_LOCK:
                 if _ACTIVE_REQUESTS < safe_limit:
                     _ACTIVE_REQUESTS += 1
-                    admitted = True
-        finally:
-            mutex.release()
-        if admitted:
-            return
-        await asyncio.sleep(0.025)
+                    _WAITING_REQUESTS = max(0, _WAITING_REQUESTS - 1)
+                    waiting = False
+                    return
+            if time.monotonic() >= deadline:
+                raise HTTPException(status_code=429, detail="OCR等待推理槽位超时，请稍后重试")
+    finally:
+        if waiting:
+            with _ACTIVE_LOCK:
+                _WAITING_REQUESTS = max(0, _WAITING_REQUESTS - 1)
 
 
 def _release_ocr_slot() -> None:
@@ -123,6 +121,11 @@ def _release_ocr_slot() -> None:
 def _active_request_count() -> int:
     with _ACTIVE_LOCK:
         return max(0, int(_ACTIVE_REQUESTS))
+
+
+def _queued_request_count() -> int:
+    with _ACTIVE_LOCK:
+        return max(0, int(_WAITING_REQUESTS))
 
 
 def _get_engine() -> Any:
@@ -225,6 +228,8 @@ def _settings_payload(settings: Dict[str, Any], source: str, updated_at: str = "
         "engine": "RapidOCR/ONNXRuntime",
         "engine_loaded": _ENGINE is not None,
         "active_requests": _active_request_count(),
+        "queued_requests": _queued_request_count(),
+        "max_queued_requests": _MAX_QUEUED_REQUESTS,
         "source": source,
         "updated_at": updated_at or "",
         "updated_by": updated_by or "",
@@ -844,11 +849,12 @@ def install(control_plane: Any) -> None:
                 error_code = {
                     400: "invalid_image_or_hash",
                     413: "image_too_large",
+                    429: "ocr_queue_full_or_timeout",
                     503: "ocr_disabled_or_unavailable",
                     504: "inference_timeout",
                 }.get(exc.status_code, "http_error")
                 state = "timeout" if exc.status_code == 504 else (
-                    "rejected" if stage == "validation" else "failed")
+                    "rejected" if stage == "validation" or exc.status_code == 429 else "failed")
                 _update_task_record(
                     cp, task_id, state, stage, http_status=exc.status_code,
                     error_code=error_code, queue_ms=queue_ms,
@@ -857,6 +863,7 @@ def install(control_plane: Any) -> None:
                     event_message={
                         400: "图片请求校验失败或哈希不匹配",
                         413: "图片超过服务端大小限制",
+                        429: "OCR 排队已满或等待超时，请求已安全拒绝",
                         503: "OCR 服务已停用或推理暂不可用",
                         504: "OCR 推理超时，任务已记录超时终态",
                     }.get(exc.status_code, "OCR 请求失败"),
