@@ -141,3 +141,26 @@ def test_private_profile_migration_is_explicit_and_never_auto_enables_old_store_
     assert "专属接待保持关闭" in ui
     assert "私有商品ID" in ui
     assert "ShopKey" in ui
+
+def test_reception_rule_visual_conditions_are_editable_without_handwritten_json():
+    ui = text("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
+    rules = text("src/Bot/ChromeNs/ShopReceptionConfigService.cs")
+    for label in [
+        "新增图片规则",
+        "删除当前规则",
+        "必须同时满足的线索",
+        "正向证据组合",
+        "至少命中一项的线索",
+        "禁止命中的线索",
+        "符合规则时的回复内容",
+        "适用阶段 / 场景",
+    ]:
+        assert label in ui
+    assert "private void AddVisualRule()" in ui
+    assert "private void DeleteVisualRule()" in ui
+    assert "private void CommitVisualRuleEditor()" in ui
+    assert 'document["visual_rules"] = _visualRuleCatalog' in ui
+    assert "all_cue_groups" in ui and "positive_cue_groups" in ui
+    assert "none_positive_cues" in ui
+    assert "ValidateVisualRule" in rules
+

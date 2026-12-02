@@ -18,11 +18,31 @@ namespace Bot.Knowledge
     /// </summary>
     internal sealed class KnowledgeV2ReceptionRulesPage : UserControl, IKnowledgeV2Refreshable
     {
+        private sealed class VisualRuleOption
+        {
+            public JObject Rule { get; set; }
+            public string Label { get; set; }
+            public override string ToString() { return Label; }
+        }
+
         private readonly string _seller;
         private string _expectedFingerprint = string.Empty;
         // Retained as the canonical validated document buffer and for the advanced editor.
         private readonly TextBox _editor;
         private readonly TextBox _visualRules;
+        private readonly ListBox _visualRuleList;
+        private readonly TextBox _visualRuleId;
+        private readonly TextBox _visualRuleAllGroups;
+        private readonly TextBox _visualRulePositiveGroups;
+        private readonly TextBox _visualRuleAny;
+        private readonly TextBox _visualRuleNone;
+        private readonly TextBox _visualRuleNonePositive;
+        private readonly TextBox _visualRuleReply;
+        private readonly TextBox _visualRuleReason;
+        private readonly TextBox _visualRuleStage;
+        private JArray _visualRuleCatalog = new JArray();
+        private JObject _selectedVisualRule;
+        private bool _visualRuleLoading;
         private readonly TextBlock _status;
         private readonly CheckBox _enabled;
         private readonly CheckBox _enableAutoGuidance;
@@ -156,6 +176,49 @@ namespace Bot.Knowledge
             _screenshotQuestionCues = Field(form, "截图问题识别线索（每行一条）", true, 58, null);
             _screenshotReplyPattern = Field(form, "截图问题回复模板 / 模式", true, 58, null);
 
+            AddSection(form, "图片识别规则", "每条规则说明什么图片证据可以触发哪种回复。每行填写一组线索，同一行用 | 分隔同义词；先配置正向线索，再填写排除线索。");
+            var visualRulePanel = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(248, 250, 253)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(226, 231, 238)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(10),
+                Margin = new Thickness(0, 2, 0, 10)
+            };
+            var visualRuleBody = new StackPanel();
+            var visualRuleToolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+            var addVisualRule = ActionButton("新增图片规则", 108);
+            addVisualRule.Click += (s, e) => AddVisualRule();
+            var deleteVisualRule = ActionButton("删除当前规则", 108);
+            deleteVisualRule.Click += (s, e) => DeleteVisualRule();
+            visualRuleToolbar.Children.Add(addVisualRule);
+            visualRuleToolbar.Children.Add(deleteVisualRule);
+            visualRuleBody.Children.Add(visualRuleToolbar);
+            _visualRuleList = new ListBox
+            {
+                Height = 92,
+                Margin = new Thickness(0, 0, 0, 6),
+                SelectionMode = SelectionMode.Single
+            };
+            _visualRuleList.SelectionChanged += (s, e) => OnVisualRuleSelectionChanged();
+            visualRuleBody.Children.Add(_visualRuleList);
+            _visualRuleId = Field(visualRuleBody, "规则编号（自动生成）", false, 32, null);
+            _visualRuleId.IsReadOnly = true;
+            _visualRuleStage = Field(visualRuleBody, "适用阶段 / 场景", false, 32, "例如：售前核实、订单核对、售后处理。");
+            _visualRuleAllGroups = Field(visualRuleBody, "必须同时满足的线索（每行一组）", true, 54,
+                "每行代表一组必须命中的线索；同一行用 | 分隔同义词。");
+            _visualRulePositiveGroups = Field(visualRuleBody, "正向证据组合（每行一组）", true, 54,
+                "用于需要多个线索共同证明的图片场景。");
+            _visualRuleAny = Field(visualRuleBody, "至少命中一项的线索（每行一条）", true, 48, null);
+            _visualRuleNone = Field(visualRuleBody, "禁止命中的线索（每行一条）", true, 48, null);
+            _visualRuleNonePositive = Field(visualRuleBody, "正向证据排除线索（每行一条）", true, 48, null);
+            _visualRuleReply = Field(visualRuleBody, "符合规则时的回复内容", true, 64,
+                "只能描述已核验的下一步或请求补充资料，不要将图片描述当作付款、履约或授权证明。");
+            _visualRuleReason = Field(visualRuleBody, "规则用途说明", false, 32, null);
+            visualRulePanel.Child = visualRuleBody;
+            form.Children.Add(visualRulePanel);
+
             AddSection(form, "等待与补充信息", "只有真实业务需要时才启用等待机制，并明确告诉买家为什么需要补充信息。");
             _phoneWaitReason = Field(form, "等待原因说明", true, 58,
                 "启用手机号等待前必须填写，并配置相应的图片指令证据条件。");
@@ -263,6 +326,134 @@ namespace Bot.Knowledge
                 })));
         }
 
+
+        private void OnVisualRuleSelectionChanged()
+        {
+            if (_visualRuleLoading) return;
+            CommitVisualRuleEditor();
+            var option = _visualRuleList.SelectedItem as VisualRuleOption;
+            LoadVisualRule(option == null ? null : option.Rule);
+        }
+
+        private void AddVisualRule()
+        {
+            CommitVisualRuleEditor();
+            if (_visualRuleCatalog == null) _visualRuleCatalog = new JArray();
+            var rule = new JObject
+            {
+                ["id"] = "visual-" + Guid.NewGuid().ToString("N").Substring(0, 10),
+                ["all_cue_groups"] = new JArray(),
+                ["positive_cue_groups"] = new JArray(),
+                ["any_cues"] = new JArray(),
+                ["none_cues"] = new JArray(),
+                ["none_positive_cues"] = new JArray(),
+                ["reply"] = string.Empty,
+                ["reason"] = string.Empty,
+                ["stage"] = string.Empty
+            };
+            _visualRuleCatalog.Add(rule);
+            RefreshVisualRuleList(rule);
+            _status.Text = "已新增图片规则。请至少填写一项正向线索，并补充回复、用途和适用阶段后再保存。";
+        }
+
+        private void DeleteVisualRule()
+        {
+            if (_selectedVisualRule == null || _visualRuleCatalog == null) return;
+            if (MessageBox.Show("确定删除当前图片规则？保存后该规则将不再参与图片判断。",
+                "删除图片规则", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            CommitVisualRuleEditor();
+            _visualRuleCatalog.Remove(_selectedVisualRule);
+            RefreshVisualRuleList(null);
+            _status.Text = "图片规则已从编辑列表移除；点击“校验并保存”后才会生效。";
+        }
+
+        private void RefreshVisualRuleList(JObject selectRule)
+        {
+            _visualRuleLoading = true;
+            _visualRuleList.Items.Clear();
+            if (_visualRuleCatalog != null)
+            {
+                foreach (var rule in _visualRuleCatalog.OfType<JObject>())
+                {
+                    var id = Convert.ToString(rule["id"]);
+                    var stage = Convert.ToString(rule["stage"]);
+                    _visualRuleList.Items.Add(new VisualRuleOption
+                    {
+                        Rule = rule,
+                        Label = (string.IsNullOrWhiteSpace(stage) ? "未设置场景" : stage)
+                            + " · " + (string.IsNullOrWhiteSpace(id) ? "未编号" : id)
+                    });
+                }
+            }
+            VisualRuleOption selected = null;
+            if (selectRule != null)
+                selected = _visualRuleList.Items.OfType<VisualRuleOption>()
+                    .FirstOrDefault(x => ReferenceEquals(x.Rule, selectRule));
+            if (selected == null) selected = _visualRuleList.Items.OfType<VisualRuleOption>().FirstOrDefault();
+            _visualRuleList.SelectedItem = selected;
+            _visualRuleLoading = false;
+            LoadVisualRule(selected == null ? null : selected.Rule);
+        }
+
+        private void LoadVisualRule(JObject rule)
+        {
+            _visualRuleLoading = true;
+            _selectedVisualRule = rule;
+            _visualRuleId.Text = rule == null ? string.Empty : Convert.ToString(rule["id"]) ?? string.Empty;
+            _visualRuleStage.Text = rule == null ? string.Empty : Convert.ToString(rule["stage"]) ?? string.Empty;
+            _visualRuleAllGroups.Text = rule == null ? string.Empty : CueGroupsText(rule["all_cue_groups"]);
+            _visualRulePositiveGroups.Text = rule == null ? string.Empty : CueGroupsText(rule["positive_cue_groups"]);
+            _visualRuleAny.Text = rule == null ? string.Empty : ArrayText(rule["any_cues"]);
+            _visualRuleNone.Text = rule == null ? string.Empty : ArrayText(rule["none_cues"]);
+            _visualRuleNonePositive.Text = rule == null ? string.Empty : ArrayText(rule["none_positive_cues"]);
+            _visualRuleReply.Text = rule == null ? string.Empty : Convert.ToString(rule["reply"]) ?? string.Empty;
+            _visualRuleReason.Text = rule == null ? string.Empty : Convert.ToString(rule["reason"]) ?? string.Empty;
+            _visualRuleLoading = false;
+        }
+
+        private void CommitVisualRuleEditor()
+        {
+            if (_visualRuleLoading || _selectedVisualRule == null) return;
+            _selectedVisualRule["stage"] = _visualRuleStage.Text.Trim();
+            _selectedVisualRule["all_cue_groups"] = ToCueGroups(_visualRuleAllGroups.Text);
+            _selectedVisualRule["positive_cue_groups"] = ToCueGroups(_visualRulePositiveGroups.Text);
+            _selectedVisualRule["any_cues"] = ToArray(_visualRuleAny.Text);
+            _selectedVisualRule["none_cues"] = ToArray(_visualRuleNone.Text);
+            _selectedVisualRule["none_positive_cues"] = ToArray(_visualRuleNonePositive.Text);
+            _selectedVisualRule["reply"] = _visualRuleReply.Text;
+            _selectedVisualRule["reason"] = _visualRuleReason.Text.Trim();
+            if (_visualRules != null)
+                _visualRules.Text = (_visualRuleCatalog ?? new JArray()).ToString(Formatting.Indented);
+        }
+
+        private static string CueGroupsText(JToken token)
+        {
+            var groups = token as JArray;
+            if (groups == null) return string.Empty;
+            return string.Join(Environment.NewLine, groups.OfType<JArray>().Select(group =>
+                string.Join(" | ", group.Where(x => x != null && x.Type == JTokenType.String)
+                    .Select(x => Convert.ToString(x))));
+        }
+
+        private static JArray ToCueGroups(string text)
+        {
+            var result = new JArray();
+            foreach (var line in (text ?? string.Empty)
+                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var terms = line.Split('|').Select(x => x.Trim())
+                    .Where(x => x.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (terms.Count == 0) continue;
+                var group = new JArray();
+                foreach (var term in terms) group.Add(term);
+                result.Add(group);
+            }
+            return result;
+        }
+
         private void ApplyAdvancedJson()
         {
             try
@@ -297,9 +488,11 @@ namespace Bot.Knowledge
             _phoneWaitReason.Text = Convert.ToString(document["phone_wait_reason"]) ?? string.Empty;
             _screenshotQuestionCues.Text = ArrayText(document["screenshot_question_cues"]);
             _screenshotReplyPattern.Text = Convert.ToString(document["screenshot_reply_pattern"]) ?? string.Empty;
-            _visualRules.Text = document["visual_rules"] == null
-                ? "[]"
-                : document["visual_rules"].ToString(Formatting.Indented);
+            _visualRuleCatalog = document["visual_rules"] as JArray == null
+                ? new JArray()
+                : (JArray)((JArray)document["visual_rules"]).DeepClone();
+            _visualRules.Text = _visualRuleCatalog.ToString(Formatting.Indented);
+            RefreshVisualRuleList(null);
             _notes.Text = Convert.ToString(document["notes"]) ?? string.Empty;
         }
 
@@ -331,7 +524,11 @@ namespace Bot.Knowledge
                 document["phone_wait_reason"] = _phoneWaitReason.Text;
                 document["screenshot_question_cues"] = ToArray(_screenshotQuestionCues.Text);
                 document["screenshot_reply_pattern"] = _screenshotReplyPattern.Text;
-                document["visual_rules"] = JArray.Parse(string.IsNullOrWhiteSpace(_visualRules.Text) ? "[]" : _visualRules.Text);
+                CommitVisualRuleEditor();
+                document["visual_rules"] = _visualRuleCatalog == null
+                    ? new JArray()
+                    : (JArray)_visualRuleCatalog.DeepClone();
+                _visualRules.Text = document["visual_rules"].ToString(Formatting.Indented);
                 document["manual_review_required"] = true;
                 document["automatic_recharge_enabled"] = false;
                 document["notes"] = _notes.Text;
