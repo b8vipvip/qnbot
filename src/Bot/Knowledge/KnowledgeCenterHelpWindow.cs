@@ -177,7 +177,7 @@ namespace Bot.Knowledge
                 "店铺隔离是第一原则",
                 "知识、V2 引擎设置、反馈、修订和治理历史都按 ShopKey 独立保存。先确认右上角店铺正确；未识别店铺时不要继续导入或编辑。"));
             document.Blocks.Add(Numbered(
-                "确认店铺与备份：在“设置 → 店铺与连接 → 店铺绑定”核对当前店铺。首次调整前进入知识中心“导入导出”，先点“导出V2完整包”。云同步是可选项，也只同步当前 ShopKey。",
+                "确认店铺与备份：在“设置 → 店铺与连接 → 店铺绑定”核对当前店铺。首次调整前进入“更多工具 → 备份与迁移”，先点“导出V2完整包”。云同步是可选项，也只同步当前 ShopKey。",
                 "选择回复模式：在“设置 → 回复与通知 → 自动回复规则 → 回复模式”选择 AI优先 或 本地优先。AI优先把本地知识作为上下文交给 AI 生成最终答案；本地优先才允许高置信知识零 AI 直答，未达到条件仍回退兼容 AI 链路。",
                 "录入结构化知识：进入“知识库”，在“全部知识 / 商品知识 / 业务流程知识”标签中点击“新增知识”。至少认真填写标题、Intent、Subject、Predicate、Aliases、标准答案、风险等级、可信度、权威度，并保持 Enabled=true、Status=active。",
                 "先以 Shadow 验证：进入“设置”，启用 Knowledge Engine V2，运行模式先选 shadow；建议先保留默认本地直答匹配阈值 0.82、最低知识可信度 0.68，保存后点“立即预热索引”。",
@@ -200,7 +200,7 @@ namespace Bot.Knowledge
                 "同一 Subject + Predicate 下没有相互矛盾的 active 答案。",
                 "只有完整历史、稳定语料指纹和真人消息证据均通过门禁的新增/纠正才会自动发布；无来源ID、Bot-only、高风险或不完整语料不会进入生产。",
                 "退款、赔偿、密码、验证码、银行卡、法律等内容标为 high；高风险知识不会本地直答。",
-                "测试台的常见问法能命中预期知识，近似问题不会误命中。",
+                "“更多工具 → 模拟接待测试”中的常见问法能命中预期知识，近似问题不会误命中。",
                 "已导出当前店铺 V2 完整包；生产切换只针对当前店铺。"));
             return document;
         }
@@ -319,7 +319,7 @@ namespace Bot.Knowledge
                 "Predicate 足够明确或 Alias 高度匹配，并且第一、第二候选分差足够。"));
             document.Blocks.Add(Callout(
                 "阈值不是唯一条件",
-                "把阈值调低并不能绕过冲突、高风险、候选状态、Alias/Predicate 明确度或候选分差检查。遇到未直答请先看“测试台”的拒绝原因。"));
+                "把阈值调低并不能绕过冲突、高风险、候选状态、Alias/Predicate 明确度或候选分差检查。遇到未直答请先看“更多工具 → 模拟接待测试”的拒绝原因。"));
 
             document.Blocks.Add(HeadingBlock("5. 失败时安全回退"));
             document.Blocks.Add(BodyBlock(
@@ -383,7 +383,7 @@ namespace Bot.Knowledge
             document.Blocks.Add(BodyBlock(
                 "程序升级不会用安装包覆盖 data、params.db、店铺配置、账号信息或上述知识数据库。云同步启用后也只同步当前 ShopKey；写入云端版本前保留本店备份。"));
 
-            document.Blocks.Add(HeadingBlock("导入导出怎么选"));
+            document.Blocks.Add(HeadingBlock("备份与迁移怎么选"));
             document.Blocks.Add(LabelBlock("导出V2完整包", "包含全部结构化知识、V2 设置和 Schema Version；推荐在批量操作或调整生产设置前使用。"));
             document.Blocks.Add(LabelBlock("导入V2完整包", "会替换当前店铺的 V2 结构化知识和包内设置；客户端会先自动创建 JSON 备份，并要求 Yes/No 确认。"));
             document.Blocks.Add(LabelBlock("仅导出结构化知识", "只导出记录，不包含完整 V2 设置，适合审阅或转换。"));
@@ -411,7 +411,7 @@ namespace Bot.Knowledge
 
             document.Blocks.Add(HeadingBlock("阈值怎么调"));
             document.Blocks.Add(BodyBlock(
-                "默认值是直答匹配 0.82、最低可信度 0.68。误答时优先补结构化字段、拆分混合事实、解决冲突或提高阈值；漏答时先补 Alias / Entities 并查看测试台原因。每次只改一个变量，用相同测试问题复测，稳定后再进入 production。"));
+                "默认值是直答匹配 0.82、最低可信度 0.68。误答时优先补结构化字段、拆分混合事实、解决冲突或提高阈值；漏答时先补 Alias / Entities 并查看“更多工具 → 模拟接待测试”原因。每次只改一个变量，用相同测试问题复测，稳定后再进入 production。"));
             return document;
         }
 

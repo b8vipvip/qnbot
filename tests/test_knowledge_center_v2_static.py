@@ -397,3 +397,13 @@ def test_knowledge_center_new_ui_compile_regressions_are_guarded():
     assert "DateTimeStyles.AdjustToUniversal" in audit
     assert ".ToLocalTime().ToString(\"yyyy-MM-dd HH:mm:ss\")" in audit
 
+
+def test_help_and_user_doc_do_not_point_to_removed_flat_navigation_paths():
+    help = read("src/Bot/Knowledge/KnowledgeCenterHelpWindow.cs")
+    doc = read("docs/KNOWLEDGE_CENTER_V2_USER_HELP.md")
+    assert "更多工具 → 备份与迁移" in help
+    assert "更多工具 → 模拟接待测试" in help
+    assert "知识中心“导入导出”" not in help
+    assert "查看测试台原因" not in doc
+    assert "更多工具 → 模拟接待测试" in doc
+
