@@ -118,6 +118,21 @@ def _release_ocr_slot() -> None:
             _ACTIVE_REQUESTS -= 1
 
 
+async def _read_bounded_body(request: Request, max_bytes: int) -> bytes:
+    """Read a request body incrementally and stop before retaining an oversized payload."""
+    limit = max(1, int(max_bytes))
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(status_code=413, detail="请求数据超过大小限制")
+        chunks.append(bytes(chunk))
+    return b"".join(chunks)
+
+
 def _active_request_count() -> int:
     with _ACTIVE_LOCK:
         return max(0, int(_ACTIVE_REQUESTS))
@@ -763,7 +778,7 @@ def install(control_plane: Any) -> None:
                 except ValueError:
                     pass
 
-            raw = await request.body()
+            raw = await _read_bounded_body(request, max_image_bytes)
             image_size = len(raw)
             if not raw:
                 raise HTTPException(status_code=400, detail="OCR图片不能为空")
