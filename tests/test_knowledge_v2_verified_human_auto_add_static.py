@@ -814,7 +814,11 @@ def test_withdrawn_image_evidence_cannot_publish_or_reactivate_knowledge_v2():
     assert "VisualImageKnowledgeService.TryMatch" in current
     assert "KnowledgeEngineV2Repository.DisableKnowledgeByWithdrawnImageEvidence" in withdrawal
     assert "image-evidence-withdrawn:" in revoke
-    assert 'Action = "disable"' in revoke
+    assert 'Action = "image_evidence_withdrawn"' in revoke
+    suppression = repository.split("private static bool HasExplicitlyRemovedKnowledgeCore", 1)[1].split(
+        "private sealed class SuppressedKnowledgeIndex", 1
+    )[0]
+    assert "image_evidence_withdrawn" not in suppression
     assert "VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence" in guard
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in save
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in enable
