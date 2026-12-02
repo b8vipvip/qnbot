@@ -86,7 +86,7 @@ def test_old_echo_text_similarity_cannot_forge_preset_navigation():
     assert "BotReplyPresetService.BuildSourceLabel(preset)" not in resolver
 
 def test_bot_reply_source_paths_match_knowledge_center_work_hubs():
-    ui = source("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    ui = src("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     assert 'Path = "回复与来源 → Bot 回复溯源"' in ui
     assert 'Path = "回复与来源 → Bot 回复溯源 → 内置固定话术 → " + id' in ui
     assert 'Path = "知识库 → 全部知识 → " + id' in ui
