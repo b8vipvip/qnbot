@@ -570,3 +570,11 @@ def test_image_sync_preflights_aggregate_base64_and_preserves_ocr_queue_http_err
     )[0]
     assert "except HTTPException:" in recognize
     assert recognize.index("except HTTPException:") < recognize.index("except Exception as exc:")
+
+def test_web_image_recognize_uses_the_same_bounded_stream_reader():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    recognize = api.split('@router.post("/api/bot-web/image-knowledge/recognize")', 1)[1].split(
+        '@router.get("/api/bot-web/image-knowledge")', 1
+    )[0]
+    assert "_read_bounded_body(request, 8 * 1024 * 1024)" in recognize
+    assert "await request.body()" not in recognize
