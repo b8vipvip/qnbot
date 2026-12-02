@@ -42,6 +42,8 @@ namespace Bot.ChromeNs
         private static readonly object StoreSync = new object();
         private static int _storeReady;
         private static int _recoveryLoaded;
+        private static long _lastRecoveryAttemptUtcTicks;
+        private static readonly long RecoveryRetryIntervalTicks = TimeSpan.FromSeconds(5).Ticks;
 
         private sealed class PendingDelivery
         {
@@ -82,6 +84,7 @@ namespace Bot.ChromeNs
                         throw;
                 }
                 DbHelper.Db.Execute("create index if not exists IX_SendDeliveryWatchdogPending_ShopBuyer on SendDeliveryWatchdogPendingRow(ShopKey,Seller,Buyer,Terminal,UpdatedAtTicks)");
+                DbHelper.Db.Execute("create index if not exists IX_SendDeliveryWatchdogPending_Active on SendDeliveryWatchdogPendingRow(Terminal,UpdatedAtTicks)");
                 DbHelper.Db.Execute("delete from SendDeliveryWatchdogPendingRow where Terminal<>0 and UpdatedAtTicks<?",
                     DateTime.Now.AddDays(-30).Ticks);
                 _storeReady = 1;
@@ -176,6 +179,12 @@ namespace Bot.ChromeNs
             {
                 EnsureStoreInitialized();
                 if (Volatile.Read(ref _recoveryLoaded) != 0) return;
+                var attemptTicks = DateTime.UtcNow.Ticks;
+                var priorAttemptTicks = Interlocked.Read(ref _lastRecoveryAttemptUtcTicks);
+                if (attemptTicks - priorAttemptTicks < RecoveryRetryIntervalTicks
+                    || Interlocked.CompareExchange(ref _lastRecoveryAttemptUtcTicks,
+                        attemptTicks, priorAttemptTicks) != priorAttemptTicks)
+                    return;
                 lock (StoreSync)
                 {
                     if (_recoveryLoaded != 0) return;
