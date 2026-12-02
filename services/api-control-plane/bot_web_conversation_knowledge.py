@@ -20,6 +20,7 @@ import bot_web_console as core
 router = APIRouter()
 _IMAGE_KNOWLEDGE_LOCK = threading.RLock()
 _MAX_IMAGE_PIXELS = 25_000_000
+_MAX_IMAGE_SYNC_BASE64_CHARS = 12 * 1024 * 1024
 
 
 def install(control_plane: Any) -> None:
@@ -407,6 +408,18 @@ def _validate_image_hit_info(value: str) -> None:
         )
 
 
+def _validate_image_sync_payload_size(upserts: List[Dict[str, Any]]) -> int:
+    total_chars = 0
+    for item in upserts or []:
+        image_base64 = item.get("image_base64")
+        if not isinstance(image_base64, str):
+            raise HTTPException(status_code=400, detail="图片知识同步缺少有效的Base64图片数据")
+        total_chars += len(image_base64)
+        if total_chars > _MAX_IMAGE_SYNC_BASE64_CHARS:
+            raise HTTPException(status_code=413, detail="单次图片知识同步的图片总量超过8 MB限制")
+    return total_chars
+
+
 def _decode_image_payload(image_base64: str, mime_type: str, expected_sha: str):
     try:
         raw = base64.b64decode(image_base64, validate=True)
@@ -474,6 +487,8 @@ async def web_image_knowledge_recognize(request: Request, client: Dict[str, Any]
             result = await asyncio.to_thread(runtime_ocr._run_ocr, raw)
         finally:
             runtime_ocr._release_ocr_slot()
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=422, detail="服务端 OCR 识别失败：" + str(exc)[:240])
     return {
@@ -711,6 +726,7 @@ def runtime_image_knowledge_sync(
     if header_shop_key != data.shop_key:
         raise HTTPException(status_code=409, detail="X-Shop-Key 与图片知识同步载荷不一致")
     since_revision = _sync_revision(data.since_revision, "since_revision")
+    _validate_image_sync_payload_size(data.upserts)
     conflicts: List[Dict[str, Any]] = []
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
