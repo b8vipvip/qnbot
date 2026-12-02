@@ -42,7 +42,7 @@ def test_runtime_ocr_applies_live_limits_without_restart():
     assert 'timeout=float(settings["timeout_seconds"])' in runtime
     assert 'max_text_chars = int(_current_settings()["max_text_chars"])' in runtime
     assert "_ACTIVE_REQUESTS" in runtime
-    assert "_MAX_QUEUED_REQUESTS = 16" in runtime
+    assert "_MAX_QUEUED_REQUESTS = 8" in runtime
     assert "_WAITING_REQUESTS" in runtime
     assert "OCR排队已满，请稍后重试" in runtime
     assert "_queued_request_count()" in runtime
