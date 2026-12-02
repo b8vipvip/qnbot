@@ -75,14 +75,17 @@ def test_image_sync_payload_preflight_rejects_non_string_image_data():
 
 def test_image_sync_payload_preflight_caps_aggregate_base64_before_decoding(monkeypatch):
     monkeypatch.setattr(module, "_MAX_IMAGE_SYNC_BASE64_CHARS", 12)
+    monkeypatch.setattr(module, "_MAX_IMAGE_SYNC_RAW_BYTES", 100)
+    # Exactly 12 encoded characters, but only 7 decoded bytes (1 + 6).
     assert module._validate_image_sync_payload_size([
-        {"image_base64": "a" * 6}, {"image_base64": "b" * 6}
-    ]) == 12
+        {"image_base64": "YQ=="}, {"image_base64": "YmJiYmJi"}
+    ]) == 7
     with pytest.raises(HTTPException) as caught:
         module._validate_image_sync_payload_size([
-            {"image_base64": "a" * 7}, {"image_base64": "b" * 6}
+            {"image_base64": "YWFhYWFh"}, {"image_base64": "YmJiYmJi"}
         ])
     assert caught.value.status_code == 413
+    assert "Base64" in caught.value.detail
 
 def test_image_knowledge_json_uploads_are_incrementally_bounded_before_model_parsing():
     class FakeRequest:
