@@ -12,6 +12,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
+using System.Threading.Tasks;
 
 namespace Bot.Knowledge
 {
@@ -836,7 +837,7 @@ namespace Bot.Knowledge
         private readonly TextBlock _rulesState = new TextBlock();
         private readonly TextBlock _workflowState = new TextBlock();
         private readonly TextBlock _indexState = new TextBlock();
-        private readonly TextBlock _status = new TextBlock();
+        private TextBlock _status = new TextBlock();
 
         public KnowledgeV2OverviewPage(Window owner, string seller, string shopKey, Action<string> navigate)
         {
@@ -1129,7 +1130,7 @@ namespace Bot.Knowledge
                     MinWidth = 118,
                     Padding = new Thickness(10, 0, 10, 0),
                     Margin = new Thickness(0, 0, 8, 8),
-                    ToolTip = "打开：" + FriendlyNavigationName(action.Value)
+                    ToolTip = "打开：" + action.Key
                 };
                 var target = action.Value;
                 button.Click += delegate

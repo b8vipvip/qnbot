@@ -385,3 +385,15 @@ def test_knowledge_center_branding_matches_knowledge_center_2_0():
     assert "自动流程、AI 学习与回复来源" in ui
     assert 'window.Title = "AI客服 - 知识库"' in ui
 
+
+def test_knowledge_center_new_ui_compile_regressions_are_guarded():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
+    assert "using System.Threading.Tasks;" in ui
+    assert "private TextBlock _status = new TextBlock();" in ui
+    assert 'ToolTip = "打开：" + action.Key' in ui
+    assert "System.Convert.ToString(value)" in records
+    assert "DateTimeStyles.AdjustToUniversal" in audit
+    assert ".ToLocalTime().ToString(\"yyyy-MM-dd HH:mm:ss\")" in audit
+

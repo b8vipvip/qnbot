@@ -1350,7 +1350,7 @@ namespace Bot.Knowledge
                 case "fixed_reply": return "固定回复";
                 case "learning_candidate": return "学习候选";
                 case "temporary": return "临时知识";
-                default: return string.IsNullOrWhiteSpace(Convert.ToString(value)) ? "未分类" : value.ToString();
+                default: return string.IsNullOrWhiteSpace(System.Convert.ToString(value)) ? "未分类" : value.ToString();
             }
         }
 

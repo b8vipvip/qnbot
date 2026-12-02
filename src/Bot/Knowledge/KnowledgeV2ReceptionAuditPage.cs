@@ -262,8 +262,8 @@ namespace Bot.Knowledge
         {
             DateTime value;
             return DateTime.TryParse(Convert.ToString(token), CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToLocal, out value)
-                ? value.ToString("yyyy-MM-dd HH:mm:ss")
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out value)
+                ? value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
                 : "时间未记录";
         }
 
