@@ -94,9 +94,9 @@ namespace Bot.ChromeNs
             catch { return DateTime.MinValue; }
         }
 
-        private static void PersistPending(PendingDelivery pending)
+        private static bool PersistPending(PendingDelivery pending)
         {
-            if (pending == null || string.IsNullOrWhiteSpace(pending.Id)) return;
+            if (pending == null || string.IsNullOrWhiteSpace(pending.Id)) return false;
             try
             {
                 EnsureStoreInitialized();
@@ -121,26 +121,30 @@ namespace Bot.ChromeNs
                 };
                 lock (StoreSync)
                     DbHelper.Db.SaveRecordsInTransaction(new List<object> { row });
+                return true;
             }
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("持久化发送回显监控检查点失败：" + ex.GetType().Name, 10);
+                return false;
             }
         }
 
-        private static void PersistTerminal(PendingDelivery pending, bool delivered = false)
+        private static bool PersistTerminal(PendingDelivery pending, bool delivered = false)
         {
-            if (pending == null || string.IsNullOrWhiteSpace(pending.Id)) return;
+            if (pending == null || string.IsNullOrWhiteSpace(pending.Id)) return false;
             try
             {
                 EnsureStoreInitialized();
                 lock (StoreSync)
                     DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set Terminal=1,Delivered=?,UpdatedAtTicks=? where Id=?",
                         delivered ? 1 : 0, DateTime.Now.Ticks, pending.Id);
+                return true;
             }
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("持久化发送回显监控终态失败：" + ex.GetType().Name, 10);
+                return false;
             }
         }
 
@@ -219,20 +223,37 @@ namespace Bot.ChromeNs
                             // A pre-send expectation is not proof a physical click happened.
                             // Expire it instead of restarting or duplicating a reply.
                             pending.Terminal = 1;
-                            PersistTerminal(pending);
-                            PendingDelivery ignored;
-                            Pending.TryRemove(pending.Id, out ignored);
+                            if (!PersistTerminal(pending))
+                            {
+                                PendingDelivery ignored;
+                                Pending.TryRemove(pending.Id, out ignored);
+                                unresolved = true;
+                                continue;
+                            }
+                            PendingDelivery removed;
+                            Pending.TryRemove(pending.Id, out removed);
                             continue;
                         }
                         if (pending.WatchStartedAt == DateTime.MinValue)
                         {
                             pending.WatchStartedAt = DateTime.Now;
-                            PersistPending(pending);
+                            if (!PersistPending(pending))
+                            {
+                                PendingDelivery ignored;
+                                Pending.TryRemove(pending.Id, out ignored);
+                                unresolved = true;
+                                continue;
+                            }
                         }
                         var elapsed = Math.Max(0d, (DateTime.Now - pending.WatchStartedAt).TotalMilliseconds);
                         var remaining = elapsed >= VerifyDelayMilliseconds
                             ? 0 : VerifyDelayMilliseconds - (int)elapsed;
-                        Activate(pending, remaining);
+                        if (!Activate(pending, remaining))
+                        {
+                            PendingDelivery ignored;
+                            Pending.TryRemove(pending.Id, out ignored);
+                            unresolved = true;
+                        }
                     }
                     if (!unresolved) Volatile.Write(ref _recoveryLoaded, 1);
                 }
@@ -263,7 +284,7 @@ namespace Bot.ChromeNs
             EnsureRecovered();
         }
 
-        public static void ExpectDelivery(
+        public static bool ExpectDelivery(
             string seller,
             string buyer,
             string question,
@@ -276,13 +297,13 @@ namespace Bot.ChromeNs
         {
             EnsureRecovered();
             answer = (answer ?? string.Empty).Trim();
-            if (answer.Length == 0 || answer.StartsWith("错误：", StringComparison.Ordinal)) return;
+            if (answer.Length == 0 || answer.StartsWith("错误：", StringComparison.Ordinal)) return false;
 
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
-            if (seller.Length == 0 || buyer.Length == 0) return;
+            if (seller.Length == 0 || buyer.Length == 0) return false;
             var shop = ResolveShop(seller, shopKey);
-            if (shop == null) return;
+            if (shop == null) return false;
 
             bool botEnabledForShop;
             bool autoReplyEnabledForShop;
@@ -291,7 +312,7 @@ namespace Bot.ChromeNs
                 botEnabledForShop = Params.Robot.CanUseRobotReal;
                 autoReplyEnabledForShop = Params.Robot.GetIsAutoReply();
             }
-            if (!botEnabledForShop || (!force && !autoReplyEnabledForShop)) return;
+            if (!botEnabledForShop || (!force && !autoReplyEnabledForShop)) return false;
 
             var existing = FindPending(shop, seller, buyer, answer);
             if (existing != null)
@@ -305,8 +326,7 @@ namespace Bot.ChromeNs
                     {
                         existing.Question = question ?? existing.Question;
                         existing.Source = source ?? existing.Source;
-                        PersistPending(existing);
-                        return;
+                        return PersistPending(existing);
                     }
                 }
             }
@@ -329,11 +349,17 @@ namespace Bot.ChromeNs
                 SubmissionAcceptedTicks = 0,
                 SubmissionEvidence = string.Empty
             };
-            Pending[pending.Id] = pending;
-            PersistPending(pending);
+            if (!Pending.TryAdd(pending.Id, pending)) return false;
+            if (!PersistPending(pending))
+            {
+                PendingDelivery ignored;
+                Pending.TryRemove(pending.Id, out ignored);
+                return false;
+            }
             Log.Info("已准备本店真实发送回显监控（尚未开始计时）: shop=" + shop.ShopKey
                 + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                 + ", watchdogId=" + pending.Id + ", force=" + force);
+            return true;
         }
 
         public static string EnsurePending(string seller, string buyer, string answer, string shopKey = null)
@@ -367,11 +393,15 @@ namespace Bot.ChromeNs
                     SubmissionAcceptedTicks = 0,
                     SubmissionEvidence = string.Empty
                 };
-                Pending[pending.Id] = pending;
-                PersistPending(pending);
+                if (!Pending.TryAdd(pending.Id, pending)) return string.Empty;
+                if (!PersistPending(pending))
+                {
+                    PendingDelivery ignored;
+                    Pending.TryRemove(pending.Id, out ignored);
+                    return string.Empty;
+                }
             }
-            Activate(pending);
-            return pending.Id;
+            return Activate(pending) ? pending.Id : string.Empty;
         }
 
         /// <summary>
@@ -559,17 +589,22 @@ namespace Bot.ChromeNs
                 && Normalize(value.Answer) == normalized);
         }
 
-        private static void Activate(PendingDelivery pending, int delayMilliseconds = VerifyDelayMilliseconds)
+        private static bool Activate(PendingDelivery pending, int delayMilliseconds = VerifyDelayMilliseconds)
         {
-            if (pending == null) return;
+            if (pending == null) return false;
             var startedNow = Interlocked.CompareExchange(ref pending.Started, 1, 0) == 0;
             if (startedNow)
             {
                 pending.WatchStartedAt = DateTime.Now;
-                PersistPending(pending);
+                if (!PersistPending(pending))
+                {
+                    pending.WatchStartedAt = DateTime.MinValue;
+                    Interlocked.Exchange(ref pending.Started, 0);
+                    return false;
+                }
             }
-            else if (Interlocked.CompareExchange(ref pending.Started, 0, 0) == 0) return;
-            if (Interlocked.CompareExchange(ref pending.VerificationScheduled, 1, 0) != 0) return;
+            else if (Interlocked.CompareExchange(ref pending.Started, 0, 0) == 0) return false;
+            if (Interlocked.CompareExchange(ref pending.VerificationScheduled, 1, 0) != 0) return true;
             Log.Info("已启动本店真实发送回显监控: shop=" + pending.Shop.ShopKey
                 + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                 + ", watchdogId=" + pending.Id);
@@ -676,6 +711,7 @@ namespace Bot.ChromeNs
                         + ", watchdogId=" + pending.Id);
                 }
             });
+            return true;
         }
 
         public static bool ConfirmDelivery(string seller, string buyer, string answer, string shopKey = null)
