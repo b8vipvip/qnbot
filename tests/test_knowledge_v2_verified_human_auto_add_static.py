@@ -791,6 +791,15 @@ def test_withdrawn_image_evidence_cannot_publish_or_reactivate_knowledge_v2():
     create = repository.split("public static bool TryCreateVerifiedSessionKnowledge", 1)[1].split(
         "internal static bool IsSafeHistoryImportForAutoPublish", 1
     )[0]
+    rollback = repository.split("public static bool TryRollbackLastBotCorrection", 1)[1].split(
+        "internal static bool TryDeleteEditorRecords", 1
+    )[0]
+    correction = repository.split("public static bool TryApplyVerifiedSessionCorrection", 1)[1].split(
+        "private static string RevisionSyncCheckpointKey", 1
+    )[0]
+    manual = repository.split("public static bool TryCorrectBotAnswer", 1)[1].split(
+        "private static string RevisionSyncCheckpointKey", 1
+    )[0]
 
     assert '"image-message|" + shopKey + "|" + messageKey' in reference
     assert "IsObservationWithdrawn" in current
@@ -803,6 +812,10 @@ def test_withdrawn_image_evidence_cannot_publish_or_reactivate_knowledge_v2():
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in save
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in enable
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in create
+    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in rollback
+    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in correction
+    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in manual
+    assert "VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(" in correction
     assert "HasCurrentImageEvidence(shopKey, seller, expectedImageIds, expectedImageMessageRefs, imageSha256)" in repository
     assert "expectedImageSha256 = null" in repository
     assert "observation.OcrImageSha256, expectedImageSha256" in visual
