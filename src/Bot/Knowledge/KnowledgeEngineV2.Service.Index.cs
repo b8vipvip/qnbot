@@ -288,7 +288,6 @@ namespace Bot.Knowledge
                 Predicate = NewIndex(),
                 Entity = NewIndex(),
                 Ngram = NewIndex(),
-                AtomicFactsByRecord = new Dictionary<string, Dictionary<string, HashSet<string>>>(StringComparer.Ordinal),
                 AtomicFactOwners = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase)
             };
             for (var i = 0; i < snapshot.Records.Count; i++)
@@ -316,7 +315,6 @@ namespace Bot.Knowledge
             if (snapshot == null || record == null || string.IsNullOrWhiteSpace(record.Id)
                 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)) return;
             var atoms = IndexableAtomicFacts(record);
-            snapshot.AtomicFactsByRecord[record.Id] = atoms;
             foreach (var key in atoms.Keys)
             {
                 if (incremental) AddIncremental(snapshot.AtomicFactOwners, key, ordinal);
