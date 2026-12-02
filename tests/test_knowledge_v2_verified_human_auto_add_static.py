@@ -827,6 +827,8 @@ def test_withdrawn_image_evidence_cannot_publish_or_reactivate_knowledge_v2():
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in correction
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in manual
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in reviewed
+    assert "IsLatestImageEvidenceWithdrawal(state, x.Id)" in reviewed
+    assert 'latest.Action, "image_evidence_withdrawn"' in repository
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in buyer_direct
     assert "VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(" in correction
     assert "HasCurrentImageEvidence(shopKey, seller, expectedImageIds, expectedImageMessageRefs, imageSha256)" in repository
