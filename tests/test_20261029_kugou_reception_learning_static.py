@@ -105,8 +105,17 @@ def test_shop_rule_editor_is_validated_versioned_and_reversible():
     assert "RestoreLatestBackup(" in rules
     assert "ShopReceptionPolicy.ResolveShopForSeller(seller)" in rules
     assert 'Nav("接待规则", () => new KnowledgeV2ReceptionRulesPage(_seller))' in nav
-    assert "ShopReceptionConfigService.SaveJson(_seller, _editor.Text)" in ui
-    assert "ShopReceptionConfigService.RestoreLatestBackup(_seller)" in ui
+    assert "ShopReceptionConfigService.SaveJson(_seller, _editor.Text, _expectedFingerprint)" in ui
+    assert "ShopReceptionConfigService.RestoreLatestBackup(_seller, _expectedFingerprint)" in ui
+    assert "ComputeFingerprint(_editor.Text)" in ui
+    assert "internal static string ComputeFingerprint(string raw)" in rules
+    assert "接待规则已被其他窗口或设备修改" in rules
+    save = rules.split("public static string SaveJson(string seller, string raw, string expectedFingerprint)", 1)[1].split(
+        "public static string RestoreLatestBackup(string seller)", 1
+    )[0]
+    assert save.index("currentFingerprint") < save.index('File.Copy(path, backup, false)')
+    restore = rules.split("public static string RestoreLatestBackup(string seller, string expectedFingerprint)", 1)[1]
+    assert restore.index("ComputeFingerprint(current)") < restore.index("var backups =")
     assert "ShopReceptionConfigService.cs" in target
     assert "KnowledgeV2ReceptionRulesPage.cs" in target
 

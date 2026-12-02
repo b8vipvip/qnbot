@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -467,6 +468,18 @@ namespace Bot.ChromeNs
             return ReadDocument(shop).ToString(Formatting.Indented);
         }
 
+        // Fingerprint the exact normalized document shown in the editor. The caller
+        // supplies this token when saving so a stale window cannot overwrite another
+        // operator's newer changes.
+        internal static string ComputeFingerprint(string raw)
+        {
+            using (var sha = SHA256.Create())
+            {
+                var bytes = sha.ComputeHash(Encoding.UTF8.GetBytes(raw ?? string.Empty));
+                return BitConverter.ToString(bytes).Replace("-", string.Empty).ToLowerInvariant();
+            }
+        }
+
         // A lightweight revision token lets the policy cache notice profile changes
         // made by another Bot process without reparsing the JSON on every buyer message.
         internal static string GetProfileRevision(ShopContext shop)
@@ -513,13 +526,25 @@ namespace Bot.ChromeNs
 
         public static string SaveJson(string seller, string raw)
         {
+            var expected = ComputeFingerprint(GetJson(seller));
+            return SaveJson(seller, raw, expected);
+        }
+
+        public static string SaveJson(string seller, string raw, string expectedFingerprint)
+        {
             var shop = ResolveShop(seller);
             ReadDocument(shop); // migrate an existing legacy profile before the first generic write
+            if (string.IsNullOrWhiteSpace(expectedFingerprint))
+                throw new InvalidOperationException("缺少接待规则版本指纹，请先刷新后再保存。");
             var validated = Validate(raw).ToString(Formatting.Indented);
             var path = PathForShop(shop);
             using (var lease = CrossProcessAtomicStateFile.Acquire(path, "ShopReceptionRules", 3000))
             {
                 if (lease == null || !lease.Acquired) throw new IOException("配置锁未获取，未修改任何规则。");
+                var current = ReadDocument(shop).ToString(Formatting.Indented);
+                var currentFingerprint = ComputeFingerprint(current);
+                if (!string.Equals(currentFingerprint, expectedFingerprint, StringComparison.Ordinal))
+                    throw new InvalidOperationException("接待规则已被其他窗口或设备修改；本次保存未覆盖任何数据，请先刷新并重新检查。");
                 var directory = Path.GetDirectoryName(path);
                 if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
                 if (File.Exists(path))
@@ -538,12 +563,24 @@ namespace Bot.ChromeNs
 
         public static string RestoreLatestBackup(string seller)
         {
+            var expected = ComputeFingerprint(GetJson(seller));
+            return RestoreLatestBackup(seller, expected);
+        }
+
+        public static string RestoreLatestBackup(string seller, string expectedFingerprint)
+        {
             var shop = ResolveShop(seller);
+            ReadDocument(shop);
+            if (string.IsNullOrWhiteSpace(expectedFingerprint))
+                throw new InvalidOperationException("缺少接待规则版本指纹，请先刷新后再恢复。");
             var path = PathForShop(shop);
             string selectedBackup = null;
             using (var lease = CrossProcessAtomicStateFile.Acquire(path, "ShopReceptionRules", 3000))
             {
                 if (lease == null || !lease.Acquired) throw new IOException("恢复锁未获取。");
+                var current = ReadDocument(shop).ToString(Formatting.Indented);
+                if (!string.Equals(ComputeFingerprint(current), expectedFingerprint, StringComparison.Ordinal))
+                    throw new InvalidOperationException("接待规则已被其他窗口或设备修改；本次恢复已取消，请先刷新。");
                 var directory = Path.GetDirectoryName(path);
                 if (!Directory.Exists(directory)) throw new FileNotFoundException("尚无历史备份。");
                 var backups = Directory.GetFiles(directory, Path.GetFileName(path) + ".backup.*")

@@ -19,6 +19,7 @@ namespace Bot.Knowledge
     internal sealed class KnowledgeV2ReceptionRulesPage : UserControl, IKnowledgeV2Refreshable
     {
         private readonly string _seller;
+        private string _expectedFingerprint = string.Empty;
         // Retained as the canonical validated document buffer and for the advanced editor.
         private readonly TextBox _editor;
         private readonly TextBox _visualRules;
@@ -251,6 +252,7 @@ namespace Bot.Knowledge
                     try
                     {
                         _editor.Text = t.Result ?? string.Empty;
+                        _expectedFingerprint = ShopReceptionConfigService.ComputeFingerprint(_editor.Text);
                         ApplyJsonToForm(_editor.Text);
                         _status.Text = "已加载当前店铺规则。未启用的规则不会参与专属接待；所有业务仍受人工审核和发送安全门禁约束。";
                     }
@@ -334,9 +336,12 @@ namespace Bot.Knowledge
                 document["automatic_recharge_enabled"] = false;
                 document["notes"] = _notes.Text;
 
+                if (string.IsNullOrWhiteSpace(_expectedFingerprint))
+                    throw new InvalidOperationException("规则版本尚未加载，请先刷新后再保存。");
                 _editor.Text = document.ToString(Formatting.Indented);
-                _status.Text = ShopReceptionConfigService.SaveJson(_seller, _editor.Text);
+                _status.Text = ShopReceptionConfigService.SaveJson(_seller, _editor.Text, _expectedFingerprint);
                 _document = document;
+                _expectedFingerprint = ShopReceptionConfigService.ComputeFingerprint(_editor.Text);
             }
             catch (Exception ex)
             {
@@ -352,7 +357,9 @@ namespace Bot.Knowledge
                 return;
             try
             {
-                _status.Text = ShopReceptionConfigService.RestoreLatestBackup(_seller);
+                if (string.IsNullOrWhiteSpace(_expectedFingerprint))
+                    throw new InvalidOperationException("规则版本尚未加载，请先刷新后再恢复。");
+                _status.Text = ShopReceptionConfigService.RestoreLatestBackup(_seller, _expectedFingerprint);
                 RefreshView();
             }
             catch (Exception ex)
