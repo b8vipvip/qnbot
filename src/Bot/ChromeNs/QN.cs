@@ -179,9 +179,13 @@ namespace Bot.ChromeNs
 
                 var seller = Seller == null ? string.Empty : (Seller.Nick ?? string.Empty).Trim();
                 var now = DateTime.Now;
-                SendDeliveryWatchdog.ExpectDelivery(
+                if (!SendDeliveryWatchdog.ExpectDelivery(
                     seller, buyer, string.Empty, text, "旧版SendSmartTipMsg", now, now,
-                    force: true, shopKey: shop.ShopKey);
+                    force: true, shopKey: shop.ShopKey))
+                {
+                    rpa.SetSendCancellation("旧版接口发送监控检查点", "发送前监控检查点无法持久化，已阻止旧版接口发送");
+                    return false;
+                }
                 try
                 {
                     var response = await client.SendPinnedTimiMsgAsync(buyer, text, dispatch =>
