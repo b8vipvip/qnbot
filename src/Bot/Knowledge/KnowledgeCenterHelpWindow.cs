@@ -66,6 +66,7 @@ namespace Bot.Knowledge
 
             var tabs = new TabControl { Margin = new Thickness(14, 10, 14, 10) };
             tabs.Items.Add(Tab("快速配置", BuildQuickStartDocument()));
+            tabs.Items.Add(Tab("功能地图", BuildNavigationDocument()));
             tabs.Items.Add(Tab("字段说明", BuildFieldReferenceDocument()));
             tabs.Items.Add(Tab("工作原理", BuildRuntimeDocument()));
             tabs.Items.Add(Tab("学习与治理", BuildGovernanceDocument()));
@@ -178,10 +179,10 @@ namespace Bot.Knowledge
             document.Blocks.Add(Numbered(
                 "确认店铺与备份：在“设置 → 店铺与连接 → 店铺绑定”核对当前店铺。首次调整前进入知识中心“导入导出”，先点“导出V2完整包”。云同步是可选项，也只同步当前 ShopKey。",
                 "选择回复模式：在“设置 → 回复与通知 → 自动回复规则 → 回复模式”选择 AI优先 或 本地优先。AI优先把本地知识作为上下文交给 AI 生成最终答案；本地优先才允许高置信知识零 AI 直答，未达到条件仍回退兼容 AI 链路。",
-                "录入结构化知识：在“知识 / 商品知识 / 流程”页点击“新增知识”。至少认真填写标题、Intent、Subject、Predicate、Aliases、标准答案、风险等级、可信度、权威度，并保持 Enabled=true、Status=active。",
+                "录入结构化知识：进入“知识库”，在“全部知识 / 商品知识 / 业务流程知识”标签中点击“新增知识”。至少认真填写标题、Intent、Subject、Predicate、Aliases、标准答案、风险等级、可信度、权威度，并保持 Enabled=true、Status=active。",
                 "先以 Shadow 验证：进入“设置”，启用 Knowledge Engine V2，运行模式先选 shadow；建议先保留默认本地直答匹配阈值 0.82、最低知识可信度 0.68，保存后点“立即预热索引”。",
-                "在测试台验证：用真实但脱敏的典型问法、同义问法、上下文短句和容易混淆的问题逐条测试，查看 Intent / Subject / Predicate / Top Matches / 拒绝原因；同时处理“冲突”和“学习”页的待办。",
-                "确认后再切 Production：只有“本地优先 + V2已启用 + production + active知识 + 无冲突 + 非高风险 + 分数达标”时才可能本地直答。切换后继续观察顶部“质量 / 修订 / 治理”。"));
+                "在“更多工具 → 模拟接待测试”验证：用真实但脱敏的典型问法、同义问法、上下文短句和容易混淆的问题逐条测试，查看 Intent / Subject / Predicate / Top Matches / 拒绝原因；再到“学习与质量”处理学习候选和知识冲突。",
+                "确认后再切 Production：只有“本地优先 + V2已启用 + production + active知识 + 无冲突 + 非高风险 + 分数达标”时才可能本地直答。切换后到“学习与质量”查看知识质量、AI 修订候选和知识治理。"));
 
             document.Blocks.Add(HeadingBlock("最小可用知识示例"));
             document.Blocks.Add(LabelBlock("标题", "电视会员是什么"));
@@ -201,6 +202,53 @@ namespace Bot.Knowledge
                 "退款、赔偿、密码、验证码、银行卡、法律等内容标为 high；高风险知识不会本地直答。",
                 "测试台的常见问法能命中预期知识，近似问题不会误命中。",
                 "已导出当前店铺 V2 完整包；生产切换只针对当前店铺。"));
+            return document;
+        }
+
+
+        private static FlowDocument BuildNavigationDocument()
+        {
+            var document = NewDocument();
+            document.Blocks.Add(TitleBlock("知识中心 2.0 功能地图"));
+            document.Blocks.Add(BodyBlock(
+                "左侧只保留五个日常工作区；进入工作区后，通过顶部标签切换具体功能。下面说明每项功能负责什么，以及什么时候应该使用。"));
+
+            document.Blocks.Add(HeadingBlock("知识库：维护可被检索的业务事实"));
+            document.Blocks.Add(Bullets(
+                "全部知识：查看、搜索、编辑标准答案、适用条件、排除条件和必要上下文。",
+                "商品知识：维护明确绑定商品 ID 的商品说明、能力、规格和购买事实。",
+                "图片知识：维护原始图片、OCR 结果、命中信息和图片说明；图片识别规则另在接待规则中配置。",
+                "业务流程知识：把操作步骤作为知识记录供检索和答复；它是“描述业务怎么做”的知识，不是自动接待状态机。"));
+
+            document.Blocks.Add(HeadingBlock("接待中心：决定机器人如何安全接待"));
+            document.Blocks.Add(LabelBlock("接待规则", "当前店铺的接待边界与策略：适用商品、排除知识、视觉证据条件、禁止外发内容和需要补充的信息。默认关闭，保存时校验并自动备份。"));
+            document.Blocks.Add(LabelBlock("自动接待流程", "Reception Agent 的状态机：定义什么消息触发流程、每一步需要什么证据、下一步等待/询证/转人工/安全回复，以及超时和版本回滚。"));
+            document.Blocks.Add(LabelBlock("接待决策记录", "只读时间线，查看系统为什么等待、请求证据、回复或拦截，以及图片证据的状态变化。它记录已经发生的事情，不负责编辑规则。"));
+            document.Blocks.Add(Callout(
+                "三个概念不要混淆",
+                "业务流程知识 = 可检索的操作说明；接待规则 = 当前店铺的约束与边界；自动接待流程 = 运行中的多步骤状态机；接待决策记录 = 运行结果与证据审计。"));
+
+            document.Blocks.Add(HeadingBlock("学习与质量：检查 AI 学习是否可信"));
+            document.Blocks.Add(Bullets(
+                "AI 学习候选：查看尚未达到自动发布证据门槛的候选；候选不参与本地直答。",
+                "知识冲突检查：比较相同业务对象和属性下的不同答案；先核对商品范围、适用条件和排除条件，再决定保留或转候选。",
+                "知识质量反馈：查看真实发送、采纳、纠正和撤回情况；质量页只读展示，不会自动停用知识。",
+                "AI 修订候选：根据真人纠正证据生成修订建议；应用或驳回由人工明确触发，过期候选不会覆盖新答案。",
+                "知识治理中心：扫描低质量、冲突、过期和长期未使用知识；扫描只读，停用和回滚需要人工确认。",
+                "AI 优化记录：查看历史学习、修订与优化动作。"));
+
+            document.Blocks.Add(HeadingBlock("回复与来源：找到实际发送内容及其来源"));
+            document.Blocks.Add(LabelBlock("Bot 回复溯源", "查看已经发送的 Bot 回复及其知识/固定话术来源。选中已发送回复后，点击“修改回复并设为直答”会影响后续回复，不会改写历史消息。"));
+            document.Blocks.Add(LabelBlock("修改 Knowledge V2 标准答案", "进入“知识库 → 全部知识”，选择记录并编辑“标准答案”；保存会进行版本核对，防止旧窗口覆盖其他设备的新修改。"));
+            document.Blocks.Add(LabelBlock("从知识反查已发送回复", "在知识详情中点击“按答案查找已发送回复”，会到 Bot 回复溯源页按答案内容检索历史发送记录。"));
+            document.Blocks.Add(LabelBlock("短消息固定回复", "维护短消息自动回复使用的固定话术；它与 Knowledge V2 标准答案是不同的数据入口。"));
+
+            document.Blocks.Add(HeadingBlock("更多工具：验证和维护"));
+            document.Blocks.Add(Bullets(
+                "模拟接待测试：用脱敏问题检查匹配、拒绝原因和安全回退，不会真的发送给买家。",
+                "AI 智能导入：导入并整理历史资料；导入结果仍受 V2 校验和店铺隔离约束。",
+                "备份与迁移：导出/恢复当前店铺的 V2 完整包，操作前自动备份。",
+                "高级设置：配置 V2 引擎、运行模式、阈值和索引预热。"));
             return document;
         }
 
@@ -295,19 +343,19 @@ namespace Bot.Knowledge
                 "共同安全原则",
                 "Knowledge V2 只在完整历史、稳定语料版本、真实买家问题与真人客服回复证据均通过校验后，才自动新增或修订生产知识；不要求人工批准或灰度。Bot-only、来源不明、高风险和不完整语料均不会自动发布。"));
 
-            document.Blocks.Add(HeadingBlock("学习页"));
+            document.Blocks.Add(HeadingBlock("AI 学习候选"));
             document.Blocks.Add(BodyBlock(
                 "接待结束复盘先完整读取当前 ShopKey 的历史消息，再对 Knowledge V2 全库分批分析并校验源版本指纹。自动新增必须同时关联真实买家问题消息ID和真人客服回复消息ID，且答案通过高置信度、风险、实体与极性校验；通过后直接写入 active 并刷新索引，不进入人工审批或灰度。自动修订仅接受 manual_correction 或 withdrawn_bot_then_manual 等真人纠正证据，并保存可回滚版本。普通AI建议、Bot-only、缺少原始消息ID、全库覆盖不完整或高风险内容只保留候选/跳过，不自动发布。"));
 
-            document.Blocks.Add(HeadingBlock("质量入口"));
+            document.Blocks.Add(HeadingBlock("知识质量反馈"));
             document.Blocks.Add(BodyBlock(
                 "真实发送成功才记录 sent；买家明确认可或人工采用相同答案记录 accepted；明确否定后人工给出不同答案记录 correction；撤回记录 withdrawal；发送失败记录 send_failed，但不惩罚知识正确性。质量页展示健康、观察、低质量和未使用状态，当前不会自动禁用知识。"));
 
-            document.Blocks.Add(HeadingBlock("修订入口"));
+            document.Blocks.Add(HeadingBlock("AI 修订候选"));
             document.Blocks.Add(BodyBlock(
                 "修订候选来自最近 120 天的真实人工纠正聚类，不由 AI 编造事实。普通候选至少需要 2 次纠正、2 个不同买家和足够一致度；高风险知识至少 3 次纠正、3 个不同买家。应用和驳回都由人工触发；如果原答案已被后来人工修改，候选会变为 stale 并拒绝覆盖。"));
 
-            document.Blocks.Add(HeadingBlock("治理队列与修订效果"));
+            document.Blocks.Add(HeadingBlock("知识治理中心与修订效果"));
             document.Blocks.Add(BodyBlock(
                 "治理集中显示低质量、冲突、待复核修订、验证过期、长期未使用和建议回滚等问题。扫描本身只读。“确认仍有效”只刷新验证时间；停用、应用修订和回滚都要求人工确认。"));
             document.Blocks.Add(LabelBlock("回滚建议门槛", "修订后至少 3 次有效发送、至少 2 次负向证据、负向率至少 25%，并且比修订前恶化至少 15 个百分点。满足条件也只提示，不自动回滚。"));
@@ -350,13 +398,13 @@ namespace Bot.Knowledge
                 "先确认当前店铺正确，自动回复已开启，回复模式是“本地优先”。",
                 "确认 V2 已启用且运行模式是 production；Shadow 只计算、不发送。",
                 "确认知识 Enabled=true、Status=active，不是 learning_candidate，也不是 high 风险。",
-                "打开“冲突”检查同一 Subject + Predicate 是否存在不同答案。",
-                "在“测试台”输入同一问法，查看 Top Matches、匹配分、综合可信度和具体拒绝原因。",
+                "打开“学习与质量 → 知识冲突检查”，检查同一 Subject + Predicate 是否存在不同答案。",
+                "在“更多工具 → 模拟接待测试”输入同一问法，查看 Top Matches、匹配分、综合可信度和具体拒绝原因。",
                 "补充准确 Alias、Entities、Intent、Subject 和 Predicate；不要第一步就降低全店阈值。"));
 
             document.Blocks.Add(HeadingBlock("编辑或导入后没有更新"));
             document.Blocks.Add(Bullets(
-                "先点知识中心顶部“刷新”，再到“设置”点“立即预热索引”。",
+                "先点知识中心顶部“刷新”，再到“更多工具 → 高级设置”点“立即预热索引”。",
                 "确认编辑的是当前店铺，不要只按相似的店铺显示名判断。",
                 "learning_candidate 仅代表未达到自动发布证据门槛的候选；已通过完整真人证据校验的新增/修订会由 V2 自动发布。disabled 记录保留用于管理但不进入运行时索引。",
                 "云同步问题请回到“设置 → 店铺与连接 → 店铺绑定”检查 Token、ShopKey 和本店云同步开关。"));

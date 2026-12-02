@@ -354,3 +354,16 @@ def test_conflict_review_displays_scope_and_evidence_context_before_resolution()
     assert "DisplayValues(record.Conditions, \"未设置\")" in page
     assert "范围不同的知识不要误删" in page
 
+
+def test_knowledge_center_help_explains_the_new_work_hubs_and_answer_source_paths():
+    help = read("src/Bot/Knowledge/KnowledgeCenterHelpWindow.cs")
+    assert 'Tab("功能地图", BuildNavigationDocument())' in help
+    assert 'TitleBlock("知识中心 2.0 功能地图")' in help
+    assert "业务流程知识 = 可检索的操作说明" in help
+    assert "接待规则 = 当前店铺的约束与边界" in help
+    assert "自动接待流程 = 运行中的多步骤状态机" in help
+    assert "接待决策记录 = 运行结果与证据审计" in help
+    assert "Bot 回复溯源" in help
+    assert "修改回复并设为直答" in help
+    assert "按答案查找已发送回复" in help
+
