@@ -433,7 +433,7 @@ namespace Bot.Knowledge
             if (groups == null) return string.Empty;
             return string.Join(Environment.NewLine, groups.OfType<JArray>().Select(group =>
                 string.Join(" | ", group.Where(x => x != null && x.Type == JTokenType.String)
-                    .Select(x => Convert.ToString(x))));
+                    .Select(x => Convert.ToString(x)))));
         }
 
         private static JArray ToCueGroups(string text)
