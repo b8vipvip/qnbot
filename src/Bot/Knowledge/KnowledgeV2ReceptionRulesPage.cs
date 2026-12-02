@@ -58,7 +58,7 @@ namespace Bot.Knowledge
             });
             header.Children.Add(new TextBlock
             {
-                Text = "用表单配置当前店铺的接待范围和安全要求。规则按店铺隔离；默认关闭，保存前会自动校验并备份。",
+                Text = "用表单配置当前店铺的接待范围和安全要求。规则按店铺隔离；默认关闭，未启用前专属接待保持关闭，保存前会自动校验并备份。",
                 Foreground = new SolidColorBrush(Color.FromRgb(112, 124, 141)),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 5, 0, 8)
