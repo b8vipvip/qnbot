@@ -419,7 +419,54 @@ try {
     $estimatePrivateRatio = [math]::Round(($pressureMetrics.EstimatedTotalCacheBytes / [double]$pressureMetrics.ProcessPrivateBytes), 3)
     Write-Host ("Knowledge V2 multi-shop cache: shops={0}, workingMemoryEntries={1}, estimatedTotalBytes={2}, privateBytes={3}, workingSetBytes={4}, estimatePrivateRatio={5}" -f
         $pressureMetrics.SnapshotCount,$pressureMetrics.WorkingMemoryEntryCount,$pressureMetrics.EstimatedTotalCacheBytes,$pressureMetrics.ProcessPrivateBytes,$pressureMetrics.ProcessWorkingSetBytes,$estimatePrivateRatio)
-    Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
+    # Even continuously active buyers cannot grow the in-memory context cache
+# without bound, and one shop cannot monopolize the global budget.
+$working.Clear()
+$workingKeyMethod = $service.GetMethod('WorkingKey',$flags)
+$shopPrefixMethod = $service.GetMethod('WorkingShopPrefix',$flags)
+$sweepWorking = $service.GetMethod('SweepExpiredWorkingMemoryIfDue',$flags)
+$lastSweepField = $service.GetField('_lastWorkingMemorySweepTicks',$flags)
+$hardWorkingLimit = [int]$service.GetField('HardWorkingMemoryLimit',$flags).GetValue($null)
+$hardPerShopLimit = [int]$service.GetField('HardWorkingMemoryLimitPerShop',$flags).GetValue($null)
+$workingMemoryType = $working.GetType().GetGenericArguments()[1]
+$lastSweepField.SetValue($null,[long]0)
+for ($buyer = 0; $buyer -lt ($hardPerShopLimit + 188); $buyer++) {
+    $memory = [Activator]::CreateInstance($workingMemoryType)
+    $memory.Seller = 'hard-cap-seller'
+    $memory.Buyer = ('hard-cap-buyer-' + $buyer)
+    $memory.UpdatedAt = [DateTime]::Now
+    $memory.LastObservedAt = [DateTime]::Now
+    $key = $workingKeyMethod.Invoke($null,@('hard-cap-shop',$memory.Seller,$memory.Buyer))
+    $working.TryAdd($key,$memory) | Out-Null
+}
+$sweepWorking.Invoke($null,@())
+Assert-True ($working.Count -le $hardPerShopLimit) 'One busy shop is capped even while all buyer contexts are active'
+$working.Clear()
+$lastSweepField.SetValue($null,[long]0)
+for ($buyer = 0; $buyer -lt ($hardWorkingLimit + 904); $buyer++) {
+    $shopIndex = $buyer % 20
+    $shopKey = 'global-cap-shop-' + $shopIndex
+    $memory = [Activator]::CreateInstance($workingMemoryType)
+    $memory.Seller = ('global-cap-seller-' + $shopIndex)
+    $memory.Buyer = ('global-cap-buyer-' + $buyer)
+    $memory.UpdatedAt = [DateTime]::Now
+    $memory.LastObservedAt = [DateTime]::Now
+    $key = $workingKeyMethod.Invoke($null,@($shopKey,$memory.Seller,$memory.Buyer))
+    $working.TryAdd($key,$memory) | Out-Null
+}
+$sweepWorking.Invoke($null,@())
+Assert-True ($working.Count -le $hardWorkingLimit) 'Global active buyer context cache is hard capped'
+$shopCounts = @{}
+foreach ($pair in $working.ToArray()) {
+    $prefix = [string]$shopPrefixMethod.Invoke($null,@($pair.Key))
+    if (!$shopCounts.ContainsKey($prefix)) { $shopCounts[$prefix] = 0 }
+    $shopCounts[$prefix]++
+}
+$maxShopWorking = 0
+foreach ($value in $shopCounts.Values) { if ($value -gt $maxShopWorking) { $maxShopWorking = $value } }
+Assert-True ($maxShopWorking -le $hardPerShopLimit) 'Global pressure also preserves the per-shop hard limit'
+$working.Clear()
+Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     # Exercise actual revision sync code with two separate persistent SQLite files.
     # A simulated server envelope is sufficient for storage/ack replay tests;
     # this is not a live two-PC or network acceptance result.
