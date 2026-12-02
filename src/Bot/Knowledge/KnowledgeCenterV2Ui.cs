@@ -9,6 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 
 namespace Bot.Knowledge
@@ -219,7 +220,7 @@ namespace Bot.Knowledge
 
             try
             {
-                window.Title = "AI客服 - 知识库";
+                window.Title = "AI客服 - 智能知识中心 2.0";
                 window.MinWidth = 1100;
                 window.MinHeight = 720;
                 window.Width = Math.Max(window.Width, 1320);
@@ -251,8 +252,10 @@ namespace Bot.Knowledge
         private sealed class NavItem
         {
             public string Name { get; set; }
+            public string DisplayName { get; set; }
+            public bool IsSection { get; set; }
             public Func<UIElement> Factory { get; set; }
-            public override string ToString() { return Name; }
+            public override string ToString() { return DisplayName ?? Name; }
         }
 
         private readonly KnowledgeCenterWindow _owner;
@@ -286,42 +289,67 @@ namespace Bot.Knowledge
 
             _nav = new ListBox
             {
-                Margin = new Thickness(10, 8, 6, 10),
+                Margin = new Thickness(8, 10, 6, 10),
                 BorderThickness = new Thickness(0),
-                Background = new SolidColorBrush(Color.FromRgb(247, 249, 252)),
-                FontSize = 14
+                Background = Brushes.Transparent,
+                FontSize = 13,
+                ItemContainerStyle = BuildNavigationItemStyle()
             };
+            ScrollViewer.SetVerticalScrollBarVisibility(_nav, ScrollBarVisibility.Auto);
             Grid.SetColumn(_nav, 0);
             body.Children.Add(_nav);
 
-            _content = new ContentControl { Margin = new Thickness(6, 8, 10, 10) };
+            _content = new ContentControl
+
+                    _content = new ContentControl { Margin = new Thickness(6, 8, 10, 10) };
             Grid.SetColumn(_content, 1);
             body.Children.Add(_content);
 
             var items = new[]
             {
+                Section("知识管理"),
                 Nav("知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All)),
-                Nav("图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey)),
                 Nav("商品知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Product)),
+                Nav("图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey)),
                 Nav("流程", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Process)),
-                Nav("接待决策", () => new KnowledgeV2ReceptionAuditPage(_seller)),
+
+                Section("接待设置"),
                 Nav("接待规则", () => new KnowledgeV2ReceptionRulesPage(_seller)),
                 Nav("Reception Agent 接待流程", () => new KnowledgeV2WorkflowDraftPage(_seller, _shopKey)),
+                Nav("接待决策", () => new KnowledgeV2ReceptionAuditPage(_seller)),
+
+                Section("学习与治理"),
                 Nav("学习", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Learning)),
                 Nav("冲突", () => new KnowledgeV2ConflictPage(_owner, _seller)),
-                Nav("测试台", () => new KnowledgeV2DebuggerPage(_owner, _seller)),
-                Nav("导入导出", () => new KnowledgeV2ImportExportPage(_owner, _seller, _shopKey)),
-                Nav("智能导入", () => new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey)),
+                Nav("优化记录", () => new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)),
+
+                Section("回复溯源"),
+                Nav("Bot回复管理", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey)),
                 Nav("历史聊天整理", () => new KnowledgeV2ChatHistoryPage(_owner, _seller)),
                 Nav("买家消息管理", () => new BuyerMessageManagementPage(_owner, _seller)),
-                Nav("Bot回复管理", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey)),
                 Nav("短消息回复", () => new LocalShortReplyManagerControl(_seller)),
-                Nav("优化记录", () => new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)),
+
+                Section("工具与系统"),
+                Nav("测试台", () => new KnowledgeV2DebuggerPage(_owner, _seller)),
+                Nav("智能导入", () => new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey)),
+                Nav("导入导出", () => new KnowledgeV2ImportExportPage(_owner, _seller, _shopKey)),
                 Nav("设置", () => new KnowledgeV2SettingsPage(_owner, _seller))
             };
             foreach (var item in items) _nav.Items.Add(item);
-            _nav.SelectionChanged += delegate { Navigate(); };
-            _nav.SelectedIndex = 0;
+            _nav.SelectionChanged += delegate
+            {
+                var selected = _nav.SelectedItem as NavItem;
+                if (selected != null && selected.IsSection)
+                {
+                    _nav.SelectedItem = null;
+                    return;
+                }
+                Navigate();
+            };
+            _nav.SelectedItem = _nav.Items.OfType<NavItem>().FirstOrDefault(x => x.Name == "知识");
+            _nav.SelectedIndex = _nav.SelectedItem == null ? 0 : _nav.SelectedIndex;
+
+                    _nav.SelectedIndex = 0;
             Content = root;
 
             Loaded += delegate
@@ -354,10 +382,10 @@ namespace Bot.Knowledge
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var titlePanel = new StackPanel { Margin = new Thickness(12, 8, 20, 8) };
-            titlePanel.Children.Add(new TextBlock { Text = "知识库", FontSize = 22, FontWeight = FontWeights.SemiBold });
+            titlePanel.Children.Add(new TextBlock { Text = "智能知识中心 2.0", FontSize = 23, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(28, 39, 56)) });
             _status = new TextBlock
             {
-                Text = "结构化知识 + 本地倒排索引 + Working Memory补全",
+                Text = "管理店铺知识、检查机器人回复，让 AI 持续学会正确接待。",
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(0, 4, 0, 0)
             };
@@ -379,7 +407,7 @@ namespace Bot.Knowledge
                 BorderThickness = new Thickness(0),
                 FontSize = 14,
                 VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "搜索标题、答案、Intent、Subject、Predicate、实体或别名"
+                ToolTip = "搜索知识名称、客户问题、标准答案或商品信息"
             };
             _globalSearch.TextChanged += delegate
             {
@@ -398,10 +426,10 @@ namespace Bot.Knowledge
                 if (page != null) page.RefreshView();
                 UpdateStatus();
             };
-            var debug = Button("测试台", 82);
+            var debug = Button("模拟接待", 92);
             debug.Click += delegate { SelectNav("测试台"); };
-            var transfer = Button("导入导出", 92);
-            transfer.Click += delegate { SelectNav("导入导出"); };
+            var transfer = Button("导入知识", 92);
+            transfer.Click += delegate { SelectNav("智能导入"); };
             var help = Button("使用帮助", 92);
             help.Click += delegate { KnowledgeCenterHelpWindow.MyShow(_owner, _seller); };
             buttonPanel.Children.Add(refresh);
@@ -463,13 +491,63 @@ namespace Bot.Knowledge
 
         private static NavItem Nav(string name, Func<UIElement> factory)
         {
-            return new NavItem { Name = name, Factory = factory };
+            return new NavItem { Name = name, DisplayName = FriendlyNavigationName(name), Factory = factory };
+        }
+
+        private static NavItem Section(string title)
+        {
+            return new NavItem { Name = "__section__" + title, DisplayName = title, IsSection = true };
+        }
+
+        private static string FriendlyNavigationName(string name)
+        {
+            switch (name)
+            {
+                case "知识": return "全部知识";
+                case "图片知识": return "图片与附件";
+                case "商品知识": return "商品知识";
+                case "流程": return "业务流程";
+                case "接待决策": return "接待记录";
+                case "接待规则": return "店铺接待规则";
+                case "Reception Agent 接待流程": return "自动接待流程";
+                case "学习": return "AI 学习候选";
+                case "冲突": return "知识冲突";
+                case "测试台": return "模拟接待";
+                case "导入导出": return "数据导入与备份";
+                case "智能导入": return "AI 智能导入";
+                case "历史聊天整理": return "历史聊天";
+                case "买家消息管理": return "买家消息";
+                case "Bot回复管理": return "Bot 回复与来源";
+                case "短消息回复": return "短消息回复";
+                case "优化记录": return "AI 优化记录";
+                case "设置": return "高级设置";
+                default: return name;
+            }
+        }
+
+        private static Style BuildNavigationItemStyle()
+        {
+            var style = new Style(typeof(ListBoxItem));
+            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12, 8, 8, 8)));
+            style.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(4, 1, 4, 1)));
+            style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+            style.Setters.Add(new Setter(Control.FontSizeProperty, 13.0));
+            var section = new DataTrigger { Binding = new Binding("IsSection"), Value = true };
+            section.Setters.Add(new Setter(UIElement.IsHitTestVisibleProperty, false));
+            section.Setters.Add(new Setter(Control.ForegroundProperty, new SolidColorBrush(Color.FromRgb(125, 136, 151))));
+            section.Setters.Add(new Setter(Control.FontSizeProperty, 11.0));
+            section.Setters.Add(new Setter(Control.FontWeightProperty, FontWeights.Bold));
+            section.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12, 15, 8, 5)));
+            section.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+            style.Triggers.Add(section);
+            return style;
         }
 
         private void Navigate()
         {
             var item = _nav.SelectedItem as NavItem;
-            if (item == null) return;
+            if (item == null || item.IsSection || item.Factory == null) return;
             UIElement page;
             if (!_pages.TryGetValue(item.Name, out page))
             {
@@ -503,11 +581,10 @@ namespace Bot.Knowledge
             if (_status == null) return;
             if (string.IsNullOrWhiteSpace(_seller) || string.IsNullOrWhiteSpace(_shopKey))
             {
-                _status.Text = "当前未确认唯一ShopKey，知识页只读/不可执行店铺级检索或修改。";
+                _status.Text = "当前店铺身份尚未确认，知识编辑和店铺级检索暂不可用。";
                 return;
             }
-            _status.Text = "店铺：" + _seller + "　ShopKey：" + _shopKey
-                + "　V2本地知识引擎（查询不触发定时全量重建）";
+            _status.Text = "当前店铺：" + _seller + "　·　店铺知识与回复配置已隔离";
         }
     }
 
