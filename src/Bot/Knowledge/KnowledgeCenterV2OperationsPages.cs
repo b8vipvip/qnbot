@@ -26,6 +26,7 @@ namespace Bot.Knowledge
         private readonly ObservableCollection<KnowledgeV2Record> _records = new ObservableCollection<KnowledgeV2Record>();
         private DataGrid _conflictGrid;
         private DataGrid _recordGrid;
+        private TextBlock _scopeInfo;
         private TextBlock _status;
 
         public KnowledgeV2ConflictPage(Window owner, string seller)
@@ -125,19 +126,37 @@ namespace Bot.Knowledge
             _conflictGrid.SelectionChanged += delegate { LoadConflictRecords(); };
             main.Children.Add(_conflictGrid);
 
+            var rightPanel = new Grid();
+            rightPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(3, GridUnitType.Star) });
+            rightPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             _recordGrid = new DataGrid
             {
                 AutoGenerateColumns = false,
                 IsReadOnly = true,
                 CanUserAddRows = false,
-                ItemsSource = _records
+                ItemsSource = _records,
+                Margin = new Thickness(0, 0, 0, 8)
             };
             _recordGrid.Columns.Add(new DataGridTextColumn { Header = "知识名称", Binding = new Binding("Title"), Width = 180 });
             _recordGrid.Columns.Add(new DataGridTextColumn { Header = "标准答案", Binding = new Binding("Answer"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
             _recordGrid.Columns.Add(new DataGridTextColumn { Header = "AI可信度", Binding = new Binding("ConfidenceText"), Width = 72 });
             _recordGrid.Columns.Add(new DataGridTextColumn { Header = "知识来源", Binding = new Binding("SourceType"), Width = 110 });
-            Grid.SetColumn(_recordGrid, 1);
-            main.Children.Add(_recordGrid);
+            _recordGrid.SelectionChanged += delegate { UpdateScopeInfo(); };
+            rightPanel.Children.Add(_recordGrid);
+            _scopeInfo = new TextBlock
+            {
+                Text = "选择一条知识，查看它的商品范围、适用条件和排除条件。",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(92, 107, 126)),
+                Background = new SolidColorBrush(Color.FromRgb(248, 250, 253)),
+                Padding = new Thickness(9),
+                Margin = new Thickness(0, 0, 0, 2)
+            };
+            Grid.SetRow(_scopeInfo, 1);
+            rightPanel.Children.Add(_scopeInfo);
+            Grid.SetColumn(rightPanel, 1);
+            main.Children.Add(rightPanel);
 
             _status = new TextBlock { Margin = new Thickness(0, 8, 0, 0), Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
             Grid.SetRow(_status, 2);
@@ -152,6 +171,33 @@ namespace Bot.Knowledge
             if (conflict == null) return;
             foreach (var record in conflict.Records.OrderByDescending(x => x.Confidence)) _records.Add(record);
             if (_records.Count > 0) _recordGrid.SelectedIndex = 0;
+            else UpdateScopeInfo();
+        }
+
+        private void UpdateScopeInfo()
+        {
+            if (_scopeInfo == null) return;
+            var record = _recordGrid == null ? null : _recordGrid.SelectedItem as KnowledgeV2Record;
+            if (record == null)
+            {
+                _scopeInfo.Text = "选择一条知识，查看它的商品范围、适用条件和排除条件。";
+                return;
+            }
+            _scopeInfo.Text = "适用商品：" + DisplayValues(record.ProductIds, "全店通用")
+                + Environment.NewLine + "适用条件：" + DisplayValues(record.Conditions, "未设置")
+                + Environment.NewLine + "排除条件：" + DisplayValues(record.Exclusions, "未设置")
+                + Environment.NewLine + "回答前需核实：" + DisplayValues(record.RequiredContext, "无额外要求")
+                + Environment.NewLine + "状态：" + (record.Enabled ? "启用" : "停用")
+                + " · " + (record.Status ?? "未设置");
+        }
+
+        private static string DisplayValues(IEnumerable<string> values, string emptyLabel)
+        {
+            var items = (values ?? Enumerable.Empty<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim())
+                .ToList();
+            return items.Count == 0 ? emptyLabel : string.Join("；", items);
         }
 
         private T InConflictShop<T>(Func<T> action)

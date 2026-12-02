@@ -343,3 +343,14 @@ def test_knowledge_editor_exposes_provenance_evidence_and_bot_reply_usage_route(
     assert "OpenBotReplySourceSearch(string answer)" in shell
     assert "page.OpenSourceSearch(answer)" in shell
 
+
+def test_conflict_review_displays_scope_and_evidence_context_before_resolution():
+    page = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
+    assert "适用商品：" in page
+    assert "适用条件：" in page
+    assert "排除条件：" in page
+    assert "回答前需核实：" in page
+    assert "_recordGrid.SelectionChanged += delegate { UpdateScopeInfo(); };" in page
+    assert "DisplayValues(record.Conditions, \"未设置\")" in page
+    assert "范围不同的知识不要误删" in page
+
