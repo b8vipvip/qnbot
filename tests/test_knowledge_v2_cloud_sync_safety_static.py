@@ -583,3 +583,23 @@ def test_three_way_merge_unions_provenance_only_when_image_scope_is_compatible()
     assert "record.SourceType" in applicability
     assert "AtomicApplicabilitySignature(baseline)" in cloud
 
+def test_cloud_baseline_materialization_avoids_duplicate_full_size_dictionaries():
+    cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    load = cloud.split("private static State LoadState", 1)[1].split(
+        "private static void PersistState", 1
+    )[0]
+    persist = cloud.split("private static void PersistState", 1)[1].split(
+        "private static string RecordContentFingerprint", 1
+    )[0]
+    build = cloud.split("private static Dictionary<string,BaselineEntry> BuildRecordBaseline", 1)[1].split(
+        "internal static void GetKnowledgeV2CloudSyncCacheMetrics", 1
+    )[0]
+    assert "ToObject<Dictionary<string,string>>()" not in load
+    assert "storedRecords.Properties()" in load
+    assert "transportRecords.Property(item.Name)" in load
+    assert "baseline.ToDictionary" not in persist
+    assert "var serializedRecords = new JObject()" in persist
+    assert "foreach (var item in baseline)" in persist
+    assert ".GroupBy(" not in build
+    assert "baseline.ContainsKey(record.Id)" in build
+    assert "baseline.Add(record.Id" in build
