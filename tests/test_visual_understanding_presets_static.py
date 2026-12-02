@@ -29,7 +29,7 @@ def test_visual_understanding_is_shop_scoped_and_uses_only_a_generic_template():
     assert "EnsureDefaultMobileAccountTemplate" in service
     assert "EnsureDefaultKugouPreset" not in service
     assert "rule.Enabled = false;" in template
-    assert 'Nav("图片知识"' in shell
+    assert 'new KnowledgeV2HubTab("图片知识"' in shell
     assert "KnowledgeV2VisualUnderstandingPage.cs" in targets
     assert 'Text = "知识库", FontSize = 22' in shell
     assert 'window.Title = "AI客服 - 知识库"' in shell

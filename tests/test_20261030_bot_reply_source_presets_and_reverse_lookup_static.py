@@ -13,7 +13,7 @@ def test_only_one_store_and_editor_owns_bot_source():
     assert "BotReplySourceLedger.cs" not in targets
     assert "KnowledgeV2BotReplySourcePage.cs" not in targets
     assert "KnowledgeV2BotReplyManagementPage.cs" in props
-    assert 'Nav("Bot回复管理", () => new KnowledgeV2BotReplyManagementPage' in ui
+    assert 'new KnowledgeV2HubTab("Bot回复管理", "Bot 回复溯源", () => new KnowledgeV2BotReplyManagementPage' in ui
     assert "OpenBotReplySearch" in ui
     assert "OpenReplySource" in ui
 

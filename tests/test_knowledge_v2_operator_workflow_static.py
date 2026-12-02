@@ -29,7 +29,7 @@ def test_history_chat_organizer_is_native_v2_and_uses_evidence_gated_promotion()
     page = read("src/Bot/Knowledge/ChatHistoryScanWindow.cs")
     importer = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
 
-    assert 'Nav("历史聊天整理", () => new KnowledgeV2ChatHistoryPage(_owner, _seller))' in shell
+    assert 'new KnowledgeV2HubTab("历史聊天整理", "历史聊天学习", () => new KnowledgeV2ChatHistoryPage(_owner, _seller))' in shell
     assert "new ChatHistoryScanWindow" not in operator
     assert "InjectHistoryButton" not in operator
     assert "KnowledgeV2ChatHistoryPage" in page
