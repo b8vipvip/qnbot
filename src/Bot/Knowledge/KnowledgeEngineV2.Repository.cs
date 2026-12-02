@@ -1108,23 +1108,6 @@ namespace Bot.Knowledge
                             return false;
                         }
                     }
-                    if (record.Enabled && !HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
-                        record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
-                    {
-                        result = "图片原始附件哈希与当前OCR来源不一致，拒绝发布或覆盖知识。";
-                        return false;
-                    }
-                    if (exact.Count == 0)
-                    {
-                        // The create-only branch is rechecked under the same repository lock.
-                        var concurrent = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
-                            .Select(FromRow).Where(matchingQuestion).ToList();
-                        if (concurrent.Count > 0)
-                        {
-                            result = "保存期间已有同题知识写入；为避免重复或覆盖，自动学习已拒绝本次写入。";
-                            return false;
-                        }
-                    }
                     else
                     {
                         var concurrentExact = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
@@ -1134,6 +1117,12 @@ namespace Bot.Knowledge
                             result = "保存期间已有同题知识写入；为避免重复或覆盖，自动学习已拒绝本次写入。";
                             return false;
                         }
+                    }
+                    if (record.Enabled && !HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
+                        record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
+                    {
+                        result = "图片原始附件哈希与当前OCR来源不一致，拒绝发布或覆盖知识。";
+                        return false;
                     }
                     var writes = new List<object> { ToRow(record), revision };
                     AppendAtomicProjectionWrites(writes, record, revision);
