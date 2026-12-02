@@ -800,6 +800,13 @@ def test_withdrawn_image_evidence_cannot_publish_or_reactivate_knowledge_v2():
     manual = repository.split("public static bool TryCorrectBotAnswer", 1)[1].split(
         "private static string RevisionSyncCheckpointKey", 1
     )[0]
+    reviewed = repository.split(
+        "public static bool TrySaveReviewedDirectAnswer(string seller, string question,",
+        1
+    )[1].split("internal static bool TryCreateVerifiedSessionKnowledge", 1)[0]
+    buyer_direct = repository.split("public static bool TryApplyBuyerDirect(", 1)[1].split(
+        "public static bool TryApplyVerifiedSessionCorrection", 1
+    )[0]
 
     assert '"image-message|" + shopKey + "|" + messageKey' in reference
     assert "IsObservationWithdrawn" in current
@@ -815,6 +822,8 @@ def test_withdrawn_image_evidence_cannot_publish_or_reactivate_knowledge_v2():
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in rollback
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in correction
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in manual
+    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in reviewed
+    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in buyer_direct
     assert "VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(" in correction
     assert "HasCurrentImageEvidence(shopKey, seller, expectedImageIds, expectedImageMessageRefs, imageSha256)" in repository
     assert "expectedImageSha256 = null" in repository
