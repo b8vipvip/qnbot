@@ -966,6 +966,9 @@ namespace Bot.Knowledge
             }
             try
             {
+                var shop = ResolveShopRequired(seller);
+                var state = GetState(shop);
+                EnsureSchemaInitialized(state);
                 var all = LoadAll(seller);
                 var compactQuestion = KnowledgeEngineV2Semantics.Compact(question);
                 var matchingQuestion = new Func<KnowledgeV2Record, bool>(x => x != null
@@ -978,6 +981,7 @@ namespace Bot.Knowledge
                     .Where(x => !x.Enabled
                         || string.Equals(x.Status, "disabled", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase))
+                    .Where(x => !IsLatestImageEvidenceWithdrawal(state, x.Id))
                     .ToList();
                 if (suppressed.Count > 0)
                 {
@@ -992,7 +996,6 @@ namespace Bot.Knowledge
                     result = "存在多条完全同题的启用知识，请先在知识中心消除冲突。";
                     return false;
                 }
-                var shop = ResolveShopRequired(seller);
                 if (exact.Count == 1 && !HasCurrentImageEvidence(shop.ShopKey, seller,
                     exact[0].EvidenceImageKnowledgeIds, exact[0].EvidenceImageMessageRefs))
                 {
@@ -3506,6 +3509,19 @@ namespace Bot.Knowledge
                 && ids.All(imageId => refs.Any(imageRef =>
                     VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
                         shopKey, seller, imageId, imageRef, expectedImageSha256)));
+        }
+
+        private static bool IsLatestImageEvidenceWithdrawal(RepositoryState state, string knowledgeId)
+        {
+            if (state == null || string.IsNullOrWhiteSpace(knowledgeId)) return false;
+            lock (state.Sync)
+            {
+                var latest = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                    "where KnowledgeId = ? order by CreatedAtTicks desc, Id desc limit 1",
+                    knowledgeId).OfType<KnowledgeV2ManualEditRevisionRow>().FirstOrDefault();
+                return latest != null
+                    && string.Equals(latest.Action, "image_evidence_withdrawn", StringComparison.OrdinalIgnoreCase);
+            }
         }
 
         internal static int DisableKnowledgeByWithdrawnImageEvidence(
