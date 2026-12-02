@@ -299,9 +299,7 @@ namespace Bot.Knowledge
             Grid.SetColumn(_nav, 0);
             body.Children.Add(_nav);
 
-            _content = new ContentControl
-
-                    _content = new ContentControl { Margin = new Thickness(6, 8, 10, 10) };
+            _content = new ContentControl { Margin = new Thickness(6, 8, 10, 10) };
             Grid.SetColumn(_content, 1);
             body.Children.Add(_content);
 
@@ -347,9 +345,6 @@ namespace Bot.Knowledge
                 Navigate();
             };
             _nav.SelectedItem = _nav.Items.OfType<NavItem>().FirstOrDefault(x => x.Name == "知识");
-            _nav.SelectedIndex = _nav.SelectedItem == null ? 0 : _nav.SelectedIndex;
-
-                    _nav.SelectedIndex = 0;
             Content = root;
 
             Loaded += delegate

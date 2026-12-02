@@ -363,7 +363,7 @@ namespace Bot.Knowledge
             };
         }
 
-                private async void OpenAtomicFacts()
+        private async void OpenAtomicFacts()
         {
             if (_selected == null || _grid.SelectedItems.Count != 1 || _recordSaving) return;
             var knowledgeId = _selected.Id;
@@ -709,7 +709,7 @@ namespace Bot.Knowledge
             return value;
         }
 
-                private static TextBox Field(Panel panel, string label, bool multiline, double height)
+        private static TextBox Field(Panel panel, string label, bool multiline, double height)
         {
             panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 7, 0, 3), FontWeight = FontWeights.SemiBold });
             var box = new TextBox
@@ -805,7 +805,7 @@ namespace Bot.Knowledge
                 _summaryProducts.Text = rows.Count(x => x.ProductIds != null && x.ProductIds.Count > 0).ToString();
         }
 
-                private bool MatchesMode(KnowledgeV2Record item)
+        private bool MatchesMode(KnowledgeV2Record item)
         {
             if (item == null) return false;
             switch (_mode)
