@@ -41,7 +41,10 @@ def test_server_ocr_runtime_is_authenticated_bounded_and_windows_release_exclude
     assert 'request.headers.get("content-length"' in runtime
     assert 'request.headers.get("x-image-sha256"' in runtime
     assert "hashlib.sha256(raw).hexdigest()" in runtime
-    assert "asyncio.Semaphore" in runtime
+    assert "_MAX_QUEUED_REQUESTS = 16" in runtime
+    assert "_WAITING_REQUESTS" in runtime
+    assert "OCR等待推理槽位超时" in runtime
+    assert "_queued_request_count()" in runtime
     assert "asyncio.shield(worker_task)" in runtime
     assert "_release_when_done(worker_task)" in runtime
     assert "run_in_threadpool(_run_ocr, raw)" in runtime
