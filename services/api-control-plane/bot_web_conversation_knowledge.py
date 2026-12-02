@@ -474,10 +474,10 @@ def _image_tombstone_payload(row) -> Dict[str, Any]:
 
 @router.post("/api/bot-web/image-knowledge/recognize")
 async def web_image_knowledge_recognize(request: Request, client: Dict[str, Any] = Depends(core._web_client)):
-    raw = await request.body()
-    if not raw or len(raw) > 8 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="图片必须为 1 字节至 8 MB")
     import runtime_ocr
+    raw = await runtime_ocr._read_bounded_body(request, 8 * 1024 * 1024)
+    if not raw:
+        raise HTTPException(status_code=413, detail="图片必须为 1 字节至 8 MB")
     settings = runtime_ocr._current_settings()
     if not settings.get("enabled", True):
         raise HTTPException(status_code=503, detail="服务端 OCR 当前已关闭")
