@@ -166,3 +166,33 @@ def test_ocr_admission_hands_off_released_slot_to_waiter(monkeypatch):
         runtime_ocr._release_ocr_slot()
 
     asyncio.run(run())
+
+def test_bounded_body_reader_accepts_exact_limit_without_buffering_request_body():
+    class FakeRequest:
+        async def stream(self):
+            yield b"1234"
+            yield b"5678"
+
+    result = asyncio.run(runtime_ocr._read_bounded_body(FakeRequest(), 8))
+    assert result == b"12345678"
+
+
+def test_bounded_body_reader_stops_at_first_oversized_chunk():
+    class FakeRequest:
+        def __init__(self):
+            self.consumed = 0
+
+        async def stream(self):
+            for chunk in (b"1234", b"5678", b"not-read"):
+                self.consumed += 1
+                yield chunk
+
+    request = FakeRequest()
+
+    async def run():
+        with pytest.raises(HTTPException) as caught:
+            await runtime_ocr._read_bounded_body(request, 6)
+        assert caught.value.status_code == 413
+
+    asyncio.run(run())
+    assert request.consumed == 2
