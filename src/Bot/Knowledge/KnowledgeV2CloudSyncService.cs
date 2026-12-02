@@ -924,16 +924,18 @@ namespace Bot.Knowledge
                             && (int?)stored["revision"] == revision
                             && stored["records"] is JObject)
                         {
-                            var storedRecords = stored["records"].ToObject<Dictionary<string,string>>();
+                            var storedRecords = stored["records"] as JObject;
                             var version = (int?)stored["baseline_version"] ?? 1;
-                            var valid = storedRecords != null && storedRecords.All(x =>
-                                !string.IsNullOrWhiteSpace(x.Key)
-                                && Regex.IsMatch(x.Value ?? string.Empty, @"^(?:[0-9a-f]{32}|[0-9a-f]{64})$"));
+                            var valid = storedRecords != null && storedRecords.Properties().All(item =>
+                                !string.IsNullOrWhiteSpace(item.Name)
+                                && item.Value.Type == JTokenType.String
+                                && Regex.IsMatch((string)item.Value ?? string.Empty,
+                                    @"^(?:[0-9a-f]{32}|[0-9a-f]{64})$"));
                             if (valid && version >= 2)
                             {
-                                foreach (var item in storedRecords)
+                                foreach (var item in storedRecords.Properties())
                                 {
-                                    baseline[item.Key] = new BaselineEntry { CombinedHash = item.Value };
+                                    baseline[item.Name] = new BaselineEntry { CombinedHash = (string)item.Value };
                                 }
                                 var candidateDigest = (string)stored["transport_digest"];
                                 if (ValidTransportDigest(candidateDigest)
@@ -944,30 +946,30 @@ namespace Bot.Knowledge
                             }
                             else if (valid)
                             {
-                                // Migrate the previous two-map format. Older 256-bit
-                                // semantic hashes are compacted to 128 bits; the optional
-                                // transport map is joined by ID into the same entry.
+                                // Migrate the previous two-map format without materializing
+                                // a second full Dictionary<string,string> beside the baseline.
                                 var candidateDigest = (string)stored["transport_digest"];
-                                var candidate = new Dictionary<string,string>(StringComparer.Ordinal);
-                                if (ValidTransportDigest(candidateDigest) && stored["transport_records"] is JObject)
-                                {
-                                    var parsed = stored["transport_records"].ToObject<Dictionary<string,string>>();
-                                    if (parsed != null
-                                        && new HashSet<string>(parsed.Keys, StringComparer.Ordinal).SetEquals(storedRecords.Keys)
-                                        && parsed.Values.All(ValidTransportRecordFingerprint))
-                                        candidate = parsed;
-                                }
-                                foreach (var item in storedRecords)
-                                {
-                                    var contentHash = item.Value.Length == 64 ? item.Value.Substring(0, 32) : item.Value;
-                                    string transportHash;
-                                    baseline[item.Key] = new BaselineEntry
+                                var transportRecords = stored["transport_records"] as JObject;
+                                var transportValid = ValidTransportDigest(candidateDigest)
+                                    && transportRecords != null
+                                    && transportRecords.Properties().Count() == storedRecords.Properties().Count()
+                                    && storedRecords.Properties().All(item =>
                                     {
-                                        CombinedHash = contentHash + (candidate.TryGetValue(item.Key, out transportHash)
-                                            ? transportHash : string.Empty)
+                                        var transport = transportRecords.Property(item.Name);
+                                        return transport != null && transport.Value.Type == JTokenType.String
+                                            && ValidTransportRecordFingerprint((string)transport.Value);
+                                    });
+                                foreach (var item in storedRecords.Properties())
+                                {
+                                    var contentHash = ((string)item.Value).Length == 64
+                                        ? ((string)item.Value).Substring(0, 32) : (string)item.Value;
+                                    var transport = transportValid ? (string)transportRecords.Property(item.Name).Value : string.Empty;
+                                    baseline[item.Name] = new BaselineEntry
+                                    {
+                                        CombinedHash = contentHash + (transport ?? string.Empty)
                                     };
                                 }
-                                if (candidate.Count > 0) transportDigest = candidateDigest;
+                                if (transportValid) transportDigest = candidateDigest;
                                 // Force one verified write in the compact v2 format after
                                 // loading the legacy two-map checkpoint.
                                 baselinePersisted = false;
@@ -1012,15 +1014,15 @@ namespace Bot.Knowledge
 
             var includeTransport = ValidTransportDigest(transportDigest);
             var baseline = BuildRecordBaseline(baselineRecords, includeTransport);
-            var serialized = baseline.ToDictionary(x => x.Key,
-                x => x.Value.CombinedHash,
-                StringComparer.Ordinal);
+            var serializedRecords = new JObject();
+            foreach (var item in baseline)
+                serializedRecords[item.Key] = item.Value.CombinedHash ?? string.Empty;
             var baselineJson = new JObject
             {
                 ["baseline_version"] = 2,
                 ["revision"] = Math.Max(0, targetRevision),
                 ["fingerprint"] = fingerprint,
-                ["records"] = JObject.FromObject(serialized),
+                ["records"] = serializedRecords,
                 ["transport_digest"] = includeTransport ? transportDigest : string.Empty
             }.ToString(Formatting.None);
 
@@ -1067,18 +1069,18 @@ namespace Bot.Knowledge
         private static Dictionary<string,BaselineEntry> BuildRecordBaseline(
             IEnumerable<KnowledgeV2Record> records, bool includeTransport)
         {
-            return (records ?? Enumerable.Empty<KnowledgeV2Record>())
-                .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Id))
-                .GroupBy(x => x.Id, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g =>
+            var baseline = new Dictionary<string,BaselineEntry>(StringComparer.Ordinal);
+            foreach (var record in records ?? Enumerable.Empty<KnowledgeV2Record>())
+            {
+                if (record == null || string.IsNullOrWhiteSpace(record.Id)
+                    || baseline.ContainsKey(record.Id)) continue;
+                baseline.Add(record.Id, new BaselineEntry
                 {
-                    var record = g.First();
-                    return new BaselineEntry
-                    {
-                        CombinedHash = RecordContentFingerprint(record)
-                            + (includeTransport ? TransportRecordFingerprint(record) : string.Empty)
-                    };
-                }, StringComparer.Ordinal);
+                    CombinedHash = RecordContentFingerprint(record)
+                        + (includeTransport ? TransportRecordFingerprint(record) : string.Empty)
+                });
+            }
+            return baseline;
         }
 
         internal static void GetKnowledgeV2CloudSyncCacheMetrics(
