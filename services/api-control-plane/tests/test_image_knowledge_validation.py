@@ -83,3 +83,35 @@ def test_image_sync_payload_preflight_caps_aggregate_base64_before_decoding(monk
             {"image_base64": "a" * 7}, {"image_base64": "b" * 6}
         ])
     assert caught.value.status_code == 413
+
+def test_image_knowledge_json_uploads_are_incrementally_bounded_before_model_parsing():
+    class FakeRequest:
+        def __init__(self, chunks):
+            self.chunks = chunks
+            self.consumed = 0
+
+        async def stream(self):
+            for chunk in self.chunks:
+                self.consumed += 1
+                yield chunk
+
+    async def run_exact_limit():
+        request = FakeRequest([b'{"shop_key":"shop-a",', b'"seller":"seller-a"}'])
+        parsed = await module._parse_bounded_json_body(
+            request, module.ImageKnowledgeLegacyMigrationInput, 64
+        )
+        assert parsed.shop_key == "shop-a"
+        assert request.consumed == 2
+
+    async def run_oversized():
+        request = FakeRequest([b"x" * 8, b"y" * 8, b"not-read"])
+        with pytest.raises(HTTPException) as caught:
+            await module._parse_bounded_json_body(
+                request, module.ImageKnowledgeLegacyMigrationInput, 12
+            )
+        assert caught.value.status_code == 413
+        assert request.consumed == 2
+
+    import asyncio
+    asyncio.run(run_exact_limit())
+    asyncio.run(run_oversized())
