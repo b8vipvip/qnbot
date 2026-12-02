@@ -81,3 +81,18 @@ def test_50001_record_hot_snapshots_do_not_duplicate_per_record_atomic_fact_maps
     )[0]
     assert "new Dictionary<string, Dictionary<string, HashSet<string>>>" not in clone
     assert "test-knowledge-v2-sqlite-recovery.ps1 -CorpusSize 50001 -SoakSeconds 180" in workflow
+
+def test_multi_shop_working_memory_has_global_and_per_shop_hard_caps():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    windows = read("tests/windows/test-knowledge-v2-sqlite-recovery.ps1")
+    sweep = index.split("private static void SweepExpiredWorkingMemoryIfDue", 1)[1].split(
+        "private static Dictionary<string, HashSet<int>> NewIndex", 1
+    )[0]
+    assert "HardWorkingMemoryLimit = 4096" in index
+    assert "HardWorkingMemoryLimitPerShop = 512" in index
+    assert "WorkingShopPrefix(pair.Key)" in sweep
+    assert "remaining > HardWorkingMemoryLimit" in sweep
+    assert "shopCount > HardWorkingMemoryLimitPerShop" in sweep
+    assert "One busy shop is capped even while all buyer contexts are active" in windows
+    assert "Global active buyer context cache is hard capped" in windows
+    assert "Global pressure also preserves the per-shop hard limit" in windows
