@@ -207,6 +207,7 @@ namespace Bot.Knowledge
             IDictionary<string, KnowledgeV2ImportEvidence> evidence)
         {
             var covered = new HashSet<string>(StringComparer.Ordinal);
+            if (evidence == null) return covered;
             foreach (var record in records ?? Enumerable.Empty<KnowledgeV2Record>())
             {
                 if (record == null) continue;
@@ -227,7 +228,8 @@ namespace Bot.Knowledge
             return pair != null && pair.EvidenceType == "historical_human_reply"
                 && (pair.QuestionText ?? string.Empty).Trim().Length >= 4
                 && (pair.AnswerText ?? string.Empty).Trim().Length >= 2
-                && pair.QuestionMessageIds.Count > 0 && pair.AnswerMessageIds.Count > 0
+                && pair.QuestionMessageIds != null && pair.QuestionMessageIds.Count > 0
+                && pair.AnswerMessageIds != null && pair.AnswerMessageIds.Count > 0
                 && !KnowledgeEngineV2Semantics.Parse(pair.QuestionText, null).ContextDependent
                 && KnowledgeEngineV2Repository.IsSafeHistoryImportForAutoPublish(pair.QuestionText, pair.AnswerText);
         }
