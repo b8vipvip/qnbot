@@ -276,7 +276,9 @@ namespace Bot.Knowledge
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star),
                 ElementStyle = answerStyle
             });
-            _grid.Columns.Add(Col("状态", "Status", 80));
+            var statusColumn = Col("状态", "Status", 80);
+            statusColumn.Binding = new Binding("Status") { Converter = new KnowledgeV2StatusLabelConverter() };
+            _grid.Columns.Add(statusColumn);
             _grid.Columns.Add(Col("更新", "UpdatedAtText", 126));
             _grid.SelectionChanged += delegate
             {
@@ -591,7 +593,7 @@ namespace Bot.Knowledge
                 new[] { "正常使用", "active" },
                 new[] { "待确认", "candidate" },
                 new[] { "已停用", "disabled" });
-            advanced.Children = advancedPanel;
+            advanced.Content = advancedPanel;
             panel.Children.Add(advanced);
 
             AddSectionHeading(panel, "来源与使用情况");
@@ -794,6 +796,7 @@ namespace Bot.Knowledge
             // Human-readable reliability counters are rendered below from "UseCount", "AcceptedCount", "CorrectionCount" and "WithdrawCount".
             var rows = (_all ?? new List<KnowledgeV2Record>())
                 .Where(x => x != null && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase))
+                .Where(MatchesMode)
                 .ToList();
             if (_summaryTotal != null) _summaryTotal.Text = rows.Count.ToString();
             if (_summaryEnabled != null)
@@ -1210,4 +1213,22 @@ namespace Bot.Knowledge
             })));
         }
     }
+
+    internal sealed class KnowledgeV2StatusLabelConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        {
+            var status = (value ?? string.Empty).ToString().Trim();
+            if (string.Equals(status, "active", StringComparison.OrdinalIgnoreCase)) return "正常使用";
+            if (string.Equals(status, "candidate", StringComparison.OrdinalIgnoreCase)) return "待确认";
+            if (string.Equals(status, "disabled", StringComparison.OrdinalIgnoreCase)) return "已停用";
+            return status.Length == 0 ? "未设置" : status;
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        {
+            return value;
+        }
+    }
+
 }
