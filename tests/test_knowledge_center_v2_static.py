@@ -303,3 +303,13 @@ def test_knowledge_list_shows_human_category_and_product_scope():
     assert 'case "product_knowledge": return "商品知识";' in page
     assert 'if (values.Count == 0) return "全店通用";' in page
 
+
+def test_bot_reply_source_page_exposes_direct_answer_editing_and_knowledge_relocation():
+    page = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
+    assert 'Button("修改回复并设为直答", 154)' in page
+    assert "_correctSourceButton.IsEnabled = false" in page
+    assert "CorrectSelectedReplyAsDirect()" in page
+    assert "IsSentBotReply(row.Entity)" in page
+    assert "用该回复检索知识" in page
+    assert "定位原知识" in page
+

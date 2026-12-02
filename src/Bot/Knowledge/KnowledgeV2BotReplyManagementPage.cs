@@ -29,6 +29,7 @@ namespace Bot.Knowledge
         private TextBox _sourceSearch, _sourceQuestion, _sourceAnswer, _sourceEditor;
         private TextBlock _sourceStatus;
         private DataGrid _sourceGrid;
+        private Button _correctSourceButton;
         private BotConversationHistoryEntity _selectedSource;
         private string _pendingSourceRecordId = string.Empty;
         private bool _sourcesLoading;
@@ -125,8 +126,8 @@ namespace Bot.Knowledge
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             var intro = new TextBlock
             {
-                Text = "管理已发送 Bot 消息的来源。右键某条回复可修改答案并经人工确认立即设为本店直答；"
-                    + "历史已发送内容不会被覆盖或重新发送。图片、链接及依赖上下文的问题须补全完整独立问题。",
+                Text = "查看已发送 Bot 回复来自哪条知识或固定话术。选中已发送回复后，可点击“修改回复并设为直答”；"
+                    + "若要修改 Knowledge V2 标准答案，请使用“用该回复检索知识”定位原知识。历史已发送内容不会被覆盖或重新发送。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(4, 2, 4, 10)
@@ -157,7 +158,11 @@ namespace Bot.Knowledge
             var refresh = Button("刷新来源", 84); refresh.Click += delegate { RefreshSources(); };
             var save = Button("保存来源", 84); save.Click += delegate { SaveSource(); };
             var find = Button("用该回复检索知识", 140); find.Click += delegate { SearchKnowledgeFromSelected(); };
+            _correctSourceButton = Button("修改回复并设为直答", 154);
+            _correctSourceButton.IsEnabled = false;
+            _correctSourceButton.Click += delegate { CorrectSelectedReplyAsDirect(); };
             toolbar.Children.Add(refresh); toolbar.Children.Add(save); toolbar.Children.Add(find);
+            toolbar.Children.Add(_correctSourceButton);
             Grid.SetRow(toolbar, 0); root.Children.Add(toolbar);
 
             _sourceGrid = new DataGrid
@@ -177,6 +182,8 @@ namespace Bot.Knowledge
                 var row = _sourceGrid.SelectedItem as BotReplySourceRow;
                 _selectedSource = row == null ? null : row.Entity;
                 LoadSourceEditor(_selectedSource);
+                if (_correctSourceButton != null)
+                    _correctSourceButton.IsEnabled = row != null && row.Entity != null && IsSentBotReply(row.Entity);
             };
             // Select the row under the pointer BEFORE opening the menu. A
             // previously selected row must never receive a correction by mistake.
