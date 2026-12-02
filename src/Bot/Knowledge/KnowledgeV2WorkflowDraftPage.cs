@@ -97,10 +97,10 @@ namespace Bot.Knowledge
             var deleteStep = ActionButton("删除步骤", 86);
             deleteStep.Click += (s, e) => DeleteStep();
             actions.Children.Add(deleteStep);
-            var publish = ActionButton("校验并立即发布", 124);
+            var publish = new Button { Content = "校验并立即发布", Width = 124, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
             publish.Click += (s, e) => Publish();
             actions.Children.Add(publish);
-            var rollback = ActionButton("回滚上一版本", 112);
+            var rollback = new Button { Content = "回滚上一发布版本", Width = 124, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
             rollback.Click += (s, e) => Rollback();
             actions.Children.Add(rollback);
             header.Children.Add(actions);
