@@ -74,6 +74,10 @@ def test_web_image_knowledge_uses_the_same_shop_scoped_cloud_records_as_windows_
     assert "seller: str = Query" in api
     assert "def web_image_knowledge_list(" in api
     assert "def web_image_knowledge_save(" in api
+    assert "async def web_image_knowledge_save_http(" in api
+    assert "async def runtime_image_knowledge_sync_http(" in api
+    assert "_parse_bounded_json_body(request, ImageKnowledgeSaveInput" in api
+    assert "_parse_bounded_json_body(request, ImageKnowledgeSyncInput" in api
     assert "def web_image_knowledge_delete(" in api
 
 
@@ -553,6 +557,10 @@ def test_image_sync_revision_rejects_boolean_and_fractional_json_numbers():
     assert "since_revision: Any = 0" in sync_model
     assert '_sync_revision(data.base_revision, "base_revision")' in save_route
     assert '_sync_revision(data.since_revision, "since_revision")' in sync_route
+    assert "async def web_image_knowledge_save_http" in api
+    assert "async def runtime_image_knowledge_sync_http" in api
+    assert "_MAX_IMAGE_KNOWLEDGE_JSON_BODY_BYTES = 13 * 1024 * 1024" in api
+    assert "await runtime_ocr._read_bounded_body(request, max_bytes)" in api
 
 def test_image_sync_preflights_aggregate_base64_and_preserves_ocr_queue_http_errors():
     api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
