@@ -41,7 +41,7 @@ def test_server_ocr_runtime_is_authenticated_bounded_and_windows_release_exclude
     assert 'request.headers.get("content-length"' in runtime
     assert 'request.headers.get("x-image-sha256"' in runtime
     assert "hashlib.sha256(raw).hexdigest()" in runtime
-    assert "_MAX_QUEUED_REQUESTS = 16" in runtime
+    assert "_MAX_QUEUED_REQUESTS = 8" in runtime
     assert "_WAITING_REQUESTS" in runtime
     assert "OCR等待推理槽位超时" in runtime
     assert "_queued_request_count()" in runtime
