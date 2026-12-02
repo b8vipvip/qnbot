@@ -324,6 +324,8 @@ namespace Bot.ChromeNs
                         && Pending.TryGetValue(existing.Id, out current)
                         && ReferenceEquals(current, existing))
                     {
+                        if (Interlocked.CompareExchange(ref existing.Started, 0, 0) != 0)
+                            return false;
                         existing.Question = question ?? existing.Question;
                         existing.Source = source ?? existing.Source;
                         return PersistPending(existing);
