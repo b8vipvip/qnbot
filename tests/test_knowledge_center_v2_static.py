@@ -378,3 +378,10 @@ def test_user_help_doc_matches_knowledge_center_v2_workspaces_and_source_paths()
     assert "按答案查找已发送回复" in doc
     assert "版本指纹核对" in doc
 
+
+def test_knowledge_center_branding_matches_knowledge_center_2_0():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    assert 'Text = "智能知识中心 2.0", FontSize = 22' in ui
+    assert "自动流程、AI 学习与回复来源" in ui
+    assert 'window.Title = "AI客服 - 知识库"' in ui
+

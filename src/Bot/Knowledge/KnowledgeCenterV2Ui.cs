@@ -396,10 +396,10 @@ namespace Bot.Knowledge
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var titlePanel = new StackPanel { Margin = new Thickness(12, 8, 20, 8) };
-            titlePanel.Children.Add(new TextBlock { Text = "知识库", FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(28, 39, 56)) });
+            titlePanel.Children.Add(new TextBlock { Text = "智能知识中心 2.0", FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(28, 39, 56)) });
             _status = new TextBlock
             {
-                Text = "智能知识中心 2.0 · 管理店铺知识、检查机器人回复，让 AI 持续学会正确接待。",
+                Text = "统一管理当前店铺的知识、接待规则、自动流程、AI 学习与回复来源。",
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(0, 4, 0, 0)
             };
