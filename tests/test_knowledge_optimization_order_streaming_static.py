@@ -66,3 +66,18 @@ def test_streaming_pipeline_hard_cancels_only_invalid_work_and_allows_relevant_p
     assert "true" in fallback_call
     assert "BuyerStreamingReplyPipeline.Initialize();" in app; assert "ChromeNs\\BuyerStreamingReplyPipeline.cs" in targets
     assert 'StreamAbortMarker = "[[QN_STREAM_ABORTED]]"' in formatter; assert "value.IndexOf(StreamAbortMarker" in formatter; assert "已阻止发送半截答案" in formatter; assert "return \"错误：AI流式输出中断" in formatter
+
+def test_50001_record_hot_snapshots_do_not_duplicate_per_record_atomic_fact_maps():
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
+    workflow = read(".github/workflows/windows-build.yml")
+    assert "AtomicFactsByRecord" not in public + index + incremental
+    assert "GetConflictsForRecordsWithAtoms(snapshot.Records, null)" in public
+    assert "IndexableAtomicFacts(record)" in index
+    assert "IndexableAtomicFacts(previous)" in incremental
+    clone = incremental.split("private static Snapshot CloneSnapshot", 1)[1].split(
+        "private static Dictionary<string, HashSet<int>> CloneIndex", 1
+    )[0]
+    assert "new Dictionary<string, Dictionary<string, HashSet<string>>>" not in clone
+    assert "test-knowledge-v2-sqlite-recovery.ps1 -CorpusSize 50001 -SoakSeconds 180" in workflow
