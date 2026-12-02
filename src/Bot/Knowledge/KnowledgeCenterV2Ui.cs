@@ -1165,7 +1165,7 @@ namespace Bot.Knowledge
             {
                 Kind = RouteKind.SourceRecord,
                 TargetId = string.Empty,
-                Path = "知识库 → Bot回复管理 → Bot消息来源",
+                Path = "回复与来源 → Bot 回复溯源",
                 Evidence = manuallyCorrected
                     ? "此消息的来源已被人工更正。仅能确认更正记录，不能据此证明原始生成配置。"
                     : "没有保存可验证的配置条目ID。可查看这条消息的溯源记录，不能凭回复相似度定位配置。"
@@ -1183,7 +1183,7 @@ namespace Bot.Knowledge
                         return new Route
                         {
                             Kind = RouteKind.Preset, TargetId = id,
-                            Path = "知识中心 V2 → Bot回复管理 → 内置固定话术 → " + id,
+                            Path = "回复与来源 → Bot 回复溯源 → 内置固定话术 → " + id,
                             Evidence = "发送时保存的话术ID；如该条目之后已删除，管理页会明确提示。"
                         };
                 }
@@ -1199,7 +1199,7 @@ namespace Bot.Knowledge
                     return new Route
                     {
                         Kind = RouteKind.KnowledgeRecord, TargetId = id,
-                        Path = "知识中心 V2 → 知识 → " + id,
+                        Path = "知识库 → 全部知识 → " + id,
                         Evidence = "本地知识引擎直接回复时保存的命中记录ID。"
                     };
             }
