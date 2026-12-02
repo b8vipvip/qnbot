@@ -605,3 +605,10 @@ def test_cloud_baseline_materialization_avoids_duplicate_full_size_dictionaries(
     assert ".GroupBy(" not in build
     assert "baseline.ContainsKey(record.Id)" in build
     assert "baseline.Add(record.Id" in build
+
+def test_windows_runtime_merge_covers_delete_wins_for_independent_human_evidence_ids():
+    script = read("tests/windows/test-knowledge-v2-sqlite-recovery.ps1")
+    assert "MergeCloudAndLocal" in script
+    assert "Local delete tombstone wins across independently generated cloud evidence IDs" in script
+    assert "Original local tombstone ID is preserved during evidence-key delete reconciliation" in script
+    assert "Cloud delete tombstone wins across independently generated local evidence IDs" in script
