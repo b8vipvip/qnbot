@@ -280,6 +280,8 @@ try {
     $replacementRecord.Title = '独立新标题'
     $nextTitleKey = $compact.Invoke($null, [object[]]@($replacementRecord.Title))
     $replaceIndexes.Invoke($null, [object[]]@($nextSnapshot,$priorRecord,$replacementRecord,$target)) | Out-Null
+    $nextExact = $exactField.GetValue($nextSnapshot)
+    Assert-True (![object]::ReferenceEquals($oldExact,$nextExact)) 'Changed exact index map is copied only when its postings change'
     Assert-True ($oldBucket.Contains($target) -and $oldBucket.Count -eq $CorpusSize) 'Prior snapshot readers retain unchanged bucket'
     Assert-True (!$nextExact[$titleKey].Contains($target) -and $nextExact[$nextTitleKey].Contains($target)) 'Changed postings move only updated record'
     $compactCheck = $service.GetMethod('ShouldCompactSnapshot',$flags)
