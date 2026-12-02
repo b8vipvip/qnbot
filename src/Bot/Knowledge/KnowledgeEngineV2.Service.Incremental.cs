@@ -165,13 +165,55 @@ namespace Bot.Knowledge
                 Records = source.Records.ToList(),
                 InactiveCount = source.InactiveCount,
                 EstimatedCacheBytes = source.EstimatedCacheBytes,
-                Exact = CloneIndex(source.Exact),
-                Intent = CloneIndex(source.Intent),
-                Predicate = CloneIndex(source.Predicate),
-                Entity = CloneIndex(source.Entity),
-                Ngram = CloneIndex(source.Ngram),
-                AtomicFactOwners = CloneIndex(source.AtomicFactOwners)
+                // The previous generation remains immutable for in-flight readers.
+                // Share its index maps until this generation actually changes a posting.
+                Exact = source.Exact,
+                Intent = source.Intent,
+                Predicate = source.Predicate,
+                Entity = source.Entity,
+                Ngram = source.Ngram,
+                AtomicFactOwners = source.AtomicFactOwners,
+                SharedIndexMask = AllIndexMasks
             };
+        }
+
+        private const int ExactIndexMask = 1;
+        private const int IntentIndexMask = 2;
+        private const int PredicateIndexMask = 4;
+        private const int EntityIndexMask = 8;
+        private const int NgramIndexMask = 16;
+        private const int AtomicFactOwnersIndexMask = 32;
+        private const int AllIndexMasks = ExactIndexMask | IntentIndexMask | PredicateIndexMask
+            | EntityIndexMask | NgramIndexMask | AtomicFactOwnersIndexMask;
+
+        private static void EnsureIndexWritable(Snapshot snapshot, int mask)
+        {
+            if (snapshot == null || (snapshot.SharedIndexMask & mask) == 0) return;
+            switch (mask)
+            {
+                case ExactIndexMask: snapshot.Exact = CloneIndex(snapshot.Exact); break;
+                case IntentIndexMask: snapshot.Intent = CloneIndex(snapshot.Intent); break;
+                case PredicateIndexMask: snapshot.Predicate = CloneIndex(snapshot.Predicate); break;
+                case EntityIndexMask: snapshot.Entity = CloneIndex(snapshot.Entity); break;
+                case NgramIndexMask: snapshot.Ngram = CloneIndex(snapshot.Ngram); break;
+                case AtomicFactOwnersIndexMask: snapshot.AtomicFactOwners = CloneIndex(snapshot.AtomicFactOwners); break;
+                default: throw new ArgumentOutOfRangeException(nameof(mask));
+            }
+            snapshot.SharedIndexMask &= ~mask;
+        }
+
+        private static Dictionary<string, HashSet<int>> GetIndex(Snapshot snapshot, int mask)
+        {
+            switch (mask)
+            {
+                case ExactIndexMask: return snapshot.Exact;
+                case IntentIndexMask: return snapshot.Intent;
+                case PredicateIndexMask: return snapshot.Predicate;
+                case EntityIndexMask: return snapshot.Entity;
+                case NgramIndexMask: return snapshot.Ngram;
+                case AtomicFactOwnersIndexMask: return snapshot.AtomicFactOwners;
+                default: throw new ArgumentOutOfRangeException(nameof(mask));
+            }
         }
 
         private static Dictionary<string, HashSet<int>> CloneIndex(Dictionary<string, HashSet<int>> source)
@@ -196,12 +238,15 @@ namespace Bot.Knowledge
                 (row.Aliases ?? new List<string>()).Concat(new[] { row.Title })
                     .SelectMany(alias => KnowledgeEngineV2Semantics.RecallNgrams(
                         KnowledgeEngineV2Semantics.Compact(alias), 2, 24));
-            UpdateIndexEntries(snapshot.Intent, new[] { previous.Intent }, new[] { replacement.Intent }, ordinal);
-            UpdateIndexEntries(snapshot.Predicate, new[] { previous.Predicate }, new[] { replacement.Predicate }, ordinal);
-            UpdateIndexEntries(snapshot.Entity, RecordEntities(previous).Select(KnowledgeEngineV2Semantics.Compact),
+            UpdateIndexEntries(snapshot, IntentIndexMask,
+                new[] { previous.Intent }, new[] { replacement.Intent }, ordinal);
+            UpdateIndexEntries(snapshot, PredicateIndexMask,
+                new[] { previous.Predicate }, new[] { replacement.Predicate }, ordinal);
+            UpdateIndexEntries(snapshot, EntityIndexMask,
+                RecordEntities(previous).Select(KnowledgeEngineV2Semantics.Compact),
                 RecordEntities(replacement).Select(KnowledgeEngineV2Semantics.Compact), ordinal);
-            UpdateIndexEntries(snapshot.Exact, exact(previous), exact(replacement), ordinal);
-            UpdateIndexEntries(snapshot.Ngram, grams(previous), grams(replacement), ordinal);
+            UpdateIndexEntries(snapshot, ExactIndexMask, exact(previous), exact(replacement), ordinal);
+            UpdateIndexEntries(snapshot, NgramIndexMask, grams(previous), grams(replacement), ordinal);
 
             var oldAtoms = KnowledgeV2AuthorityPolicy.IsProductionApproved(previous)
                 ? IndexableAtomicFacts(previous)
@@ -209,32 +254,38 @@ namespace Bot.Knowledge
             var approved = KnowledgeV2AuthorityPolicy.IsProductionApproved(replacement);
             var newAtoms = approved ? IndexableAtomicFacts(replacement)
                 : new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-            UpdateIndexEntries(snapshot.AtomicFactOwners, oldAtoms.Keys, newAtoms.Keys, ordinal);
+            UpdateIndexEntries(snapshot, AtomicFactOwnersIndexMask, oldAtoms.Keys, newAtoms.Keys, ordinal);
         }
 
-        private static void UpdateIndexEntries(Dictionary<string, HashSet<int>> index,
+        private static void UpdateIndexEntries(Snapshot snapshot, int mask,
             IEnumerable<string> oldKeys, IEnumerable<string> newKeys, int ordinal)
         {
+            var index = GetIndex(snapshot, mask);
             var before = new HashSet<string>(oldKeys.Select(x => (x ?? "").Trim()), index.Comparer);
             var after = new HashSet<string>(newKeys.Select(x => (x ?? "").Trim()), index.Comparer);
-            foreach (var key in before.Where(x => !after.Contains(x))) Remove(index, key, ordinal);
-            foreach (var key in after.Where(x => !before.Contains(x))) AddIncremental(index, key, ordinal);
+            var removed = before.Where(x => !after.Contains(x)).ToList();
+            var added = after.Where(x => !before.Contains(x)).ToList();
+            if (removed.Count == 0 && added.Count == 0) return;
+            EnsureIndexWritable(snapshot, mask);
+            index = GetIndex(snapshot, mask);
+            foreach (var key in removed) Remove(index, key, ordinal);
+            foreach (var key in added) AddIncremental(index, key, ordinal);
         }
 
         private static void AddRecordToIndexes(Snapshot snapshot, KnowledgeV2Record record, int id)
         {
             if (snapshot == null || record == null || !record.Enabled) return;
             IndexAtomicFacts(snapshot, record, id, true);
-            AddIncremental(snapshot.Intent, record.Intent, id);
-            AddIncremental(snapshot.Predicate, record.Predicate, id);
+            AddIncremental(snapshot, IntentIndexMask, record.Intent, id);
+            AddIncremental(snapshot, PredicateIndexMask, record.Predicate, id);
             foreach (var entity in RecordEntities(record))
-                AddIncremental(snapshot.Entity, KnowledgeEngineV2Semantics.Compact(entity), id);
+                AddIncremental(snapshot, EntityIndexMask, KnowledgeEngineV2Semantics.Compact(entity), id);
             foreach (var alias in (record.Aliases ?? new List<string>()).Concat(new[] { record.Title }))
             {
                 var exact = KnowledgeEngineV2Semantics.Compact(alias);
-                if (exact.Length >= 2) AddIncremental(snapshot.Exact, exact, id);
+                if (exact.Length >= 2) AddIncremental(snapshot, ExactIndexMask, exact, id);
                 foreach (var gram in KnowledgeEngineV2Semantics.RecallNgrams(exact, 2, 24))
-                    AddIncremental(snapshot.Ngram, gram, id);
+                    AddIncremental(snapshot, NgramIndexMask, gram, id);
             }
         }
 
@@ -244,19 +295,31 @@ namespace Bot.Knowledge
             if (KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
             {
                 var atoms = IndexableAtomicFacts(record);
-                foreach (var key in atoms.Keys) Remove(snapshot.AtomicFactOwners, key, id);
+                foreach (var key in atoms.Keys) Remove(snapshot, AtomicFactOwnersIndexMask, key, id);
             }
-            Remove(snapshot.Intent, record.Intent, id);
-            Remove(snapshot.Predicate, record.Predicate, id);
+            Remove(snapshot, IntentIndexMask, record.Intent, id);
+            Remove(snapshot, PredicateIndexMask, record.Predicate, id);
             foreach (var entity in RecordEntities(record))
-                Remove(snapshot.Entity, KnowledgeEngineV2Semantics.Compact(entity), id);
+                Remove(snapshot, EntityIndexMask, KnowledgeEngineV2Semantics.Compact(entity), id);
             foreach (var alias in (record.Aliases ?? new List<string>()).Concat(new[] { record.Title }))
             {
                 var exact = KnowledgeEngineV2Semantics.Compact(alias);
-                if (exact.Length >= 2) Remove(snapshot.Exact, exact, id);
+                if (exact.Length >= 2) Remove(snapshot, ExactIndexMask, exact, id);
                 foreach (var gram in KnowledgeEngineV2Semantics.RecallNgrams(exact, 2, 24))
-                    Remove(snapshot.Ngram, gram, id);
+                    Remove(snapshot, NgramIndexMask, gram, id);
             }
+        }
+
+        private static void AddIncremental(Snapshot snapshot, int mask, string key, int id)
+        {
+            key = (key ?? string.Empty).Trim();
+            if (snapshot == null || key.Length == 0 || key == "general") return;
+            var index = GetIndex(snapshot, mask);
+            HashSet<int> previous;
+            if (index.TryGetValue(key, out previous) && previous != null && previous.Contains(id)) return;
+            EnsureIndexWritable(snapshot, mask);
+            index = GetIndex(snapshot, mask);
+            AddIncremental(index, key, id);
         }
 
         private static void AddIncremental(Dictionary<string, HashSet<int>> index, string key, int id)
@@ -268,6 +331,18 @@ namespace Bot.Knowledge
             var next = previous == null ? new HashSet<int>() : new HashSet<int>(previous);
             next.Add(id);
             index[key] = next;
+        }
+
+        private static void Remove(Snapshot snapshot, int mask, string key, int id)
+        {
+            key = (key ?? string.Empty).Trim();
+            if (snapshot == null || key.Length == 0 || key == "general") return;
+            var index = GetIndex(snapshot, mask);
+            HashSet<int> values;
+            if (!index.TryGetValue(key, out values) || values == null || !values.Contains(id)) return;
+            EnsureIndexWritable(snapshot, mask);
+            index = GetIndex(snapshot, mask);
+            Remove(index, key, id);
         }
 
         private static void Remove(Dictionary<string, HashSet<int>> index, string key, int id)
