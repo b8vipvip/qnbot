@@ -40,3 +40,14 @@ def test_premerge_queue_and_rule_execution_are_logged_separately():
     assert "买家消息合并队列派发" in coordinator
     assert "durationMs=" in coordinator
     assert "queueMs=" in coordinator
+
+def test_background_ocr_prewarm_is_bounded_and_leaves_capacity_for_foreground_requests():
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    prewarm = cache[cache.index("private static void StartOcrPrewarm"):cache.index("private static void EnsureCleanupTimer")]
+    assert "MaxConcurrentOcrPrewarms = 1" in cache
+    assert "MaxPendingOcrPrewarms = 8" in cache
+    assert "Interlocked.Increment(ref _ocrPrewarmPending)" in prewarm
+    assert "Interlocked.Decrement(ref _ocrPrewarmPending)" in prewarm
+    assert "await OcrPrewarmSlots.WaitAsync()" in prewarm
+    assert "if (ocrSlotAcquired) OcrPrewarmSlots.Release()" in prewarm
+    assert "跳过后台预热并保留前台按需OCR" in prewarm
