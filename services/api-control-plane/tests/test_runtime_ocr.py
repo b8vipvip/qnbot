@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import io
 from pathlib import Path
 from types import SimpleNamespace
 
 from PIL import Image
 import pytest
+from fastapi import HTTPException
 
 import runtime_ocr
 
@@ -97,3 +99,63 @@ def test_validate_image_rejects_oversized_pixel_dimensions_before_verify(monkeyp
     monkeypatch.setattr(runtime_ocr.Image, "open", lambda *_args, **_kwargs: OversizedImage())
     with pytest.raises(ValueError, match="2500 万像素"):
         runtime_ocr._validate_image(b"synthetic-image")
+
+def test_ocr_admission_rejects_requests_when_bounded_queue_is_full(monkeypatch):
+    monkeypatch.setattr(runtime_ocr, "_ACTIVE_REQUESTS", 1)
+    monkeypatch.setattr(runtime_ocr, "_WAITING_REQUESTS", runtime_ocr._MAX_QUEUED_REQUESTS)
+
+    async def run():
+        with pytest.raises(HTTPException) as caught:
+            await runtime_ocr._acquire_ocr_slot(1)
+        assert caught.value.status_code == 429
+
+    asyncio.run(run())
+    assert runtime_ocr._WAITING_REQUESTS == runtime_ocr._MAX_QUEUED_REQUESTS
+
+
+def test_ocr_admission_timeout_releases_waiting_counter(monkeypatch):
+    monkeypatch.setattr(runtime_ocr, "_ACTIVE_REQUESTS", 1)
+    monkeypatch.setattr(runtime_ocr, "_WAITING_REQUESTS", 0)
+    monkeypatch.setattr(runtime_ocr, "_QUEUE_WAIT_TIMEOUT_SECONDS", 0.05)
+
+    async def run():
+        with pytest.raises(HTTPException) as caught:
+            await runtime_ocr._acquire_ocr_slot(1)
+        assert caught.value.status_code == 429
+        assert "超时" in str(caught.value.detail)
+
+    asyncio.run(run())
+    assert runtime_ocr._WAITING_REQUESTS == 0
+
+
+def test_ocr_admission_cancellation_releases_waiting_counter(monkeypatch):
+    monkeypatch.setattr(runtime_ocr, "_ACTIVE_REQUESTS", 1)
+    monkeypatch.setattr(runtime_ocr, "_WAITING_REQUESTS", 0)
+
+    async def run():
+        task = asyncio.create_task(runtime_ocr._acquire_ocr_slot(1))
+        await asyncio.sleep(0.05)
+        assert runtime_ocr._WAITING_REQUESTS == 1
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert runtime_ocr._WAITING_REQUESTS == 0
+
+    asyncio.run(run())
+
+
+def test_ocr_admission_hands_off_released_slot_to_waiter(monkeypatch):
+    monkeypatch.setattr(runtime_ocr, "_ACTIVE_REQUESTS", 1)
+    monkeypatch.setattr(runtime_ocr, "_WAITING_REQUESTS", 0)
+
+    async def run():
+        task = asyncio.create_task(runtime_ocr._acquire_ocr_slot(1))
+        await asyncio.sleep(0.05)
+        assert runtime_ocr._WAITING_REQUESTS == 1
+        runtime_ocr._release_ocr_slot()
+        await asyncio.wait_for(task, timeout=1)
+        assert runtime_ocr._ACTIVE_REQUESTS == 1
+        assert runtime_ocr._WAITING_REQUESTS == 0
+        runtime_ocr._release_ocr_slot()
+
+    asyncio.run(run())
