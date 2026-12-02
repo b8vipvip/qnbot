@@ -798,14 +798,14 @@ def test_withdrawn_image_evidence_cannot_publish_or_reactivate_knowledge_v2():
         "private static string RevisionSyncCheckpointKey", 1
     )[0]
     manual = repository.split("public static bool TryCorrectBotAnswer", 1)[1].split(
-        "private static string RevisionSyncCheckpointKey", 1
+        "public static bool TryApplyVerifiedSessionCorrection", 1
     )[0]
     reviewed = repository.split(
         "public static bool TrySaveReviewedDirectAnswer(string seller, string question,",
         1
-    )[1].split("internal static bool TryCreateVerifiedSessionKnowledge", 1)[0]
+    )[1].split("public static bool TryApplyCommerceScenarioScope", 1)[0]
     buyer_direct = repository.split("public static bool TryApplyBuyerDirect(", 1)[1].split(
-        "public static bool TryApplyVerifiedSessionCorrection", 1
+        "public static bool TryRollbackBuyerDirect", 1
     )[0]
 
     assert '"image-message|" + shopKey + "|" + messageKey' in reference
@@ -820,18 +820,45 @@ def test_withdrawn_image_evidence_cannot_publish_or_reactivate_knowledge_v2():
     )[0]
     assert "image_evidence_withdrawn" not in suppression
     assert "VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence" in guard
-    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in save
-    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in enable
-    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in create
-    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in rollback
-    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in correction
-    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in manual
-    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in reviewed
+    for operation, body, records in (
+        ("editor save", save, ("record",)),
+        ("re-enable", enable, ("record",)),
+        ("rollback", rollback, ("restored",)),
+        ("session correction", correction, ("before",)),
+        ("manual correction", manual, ("before",)),
+        ("reviewed answer", reviewed, ("record",)),
+        ("buyer direct answer", buyer_direct, ("evidence", "previous")),
+    ):
+        locked = " ".join(body.split("lock (state.Sync)", 1)[1].split())
+        for record in records:
+            call = (
+                f"!HasCurrentImageEvidence(state, shop.ShopKey, seller, {record}.Id, "
+                f"{record}.EvidenceImageKnowledgeIds, {record}.EvidenceImageMessageRefs)"
+            )
+            assert call in locked, f"{operation} must validate the exact persisted image evidence for {record}"
+
+    create_locked = " ".join(create.split("lock (state.Sync)", 1)[1].split())
+    assert (
+        "!HasCurrentImageEvidence(state, shop.ShopKey, seller, null, "
+        "string.IsNullOrWhiteSpace(normalizedImageKnowledgeId) "
+        "? new List<string>() : new List<string> { normalizedImageKnowledgeId }, "
+        "string.IsNullOrWhiteSpace(normalizedImageMessageRef) "
+        "? new List<string>() : new List<string> { normalizedImageMessageRef }, normalizedImageSha)"
+    ) in create_locked
+    reviewed_precheck = " ".join(reviewed.split("lock (state.Sync)", 1)[0].split())
+    assert (
+        "!HasCurrentImageEvidence(state, shop.ShopKey, seller, exact[0].Id, "
+        "exact[0].EvidenceImageKnowledgeIds, exact[0].EvidenceImageMessageRefs)"
+    ) in reviewed_precheck
     assert "IsLatestImageEvidenceWithdrawal(state, x.Id)" in reviewed
     assert 'latest.Action, "image_evidence_withdrawn"' in repository
-    assert "HasCurrentImageEvidence(shop.ShopKey, seller" in buyer_direct
     assert "VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(" in correction
-    assert "HasCurrentImageEvidence(shopKey, seller, expectedImageIds, expectedImageMessageRefs, imageSha256)" in repository
+    conditional = repository.split("private static bool TryPublishVerifiedConditionalOutcomes", 1)[1].split(
+        "private static bool HasOverlappingKnowledgeScope", 1
+    )[0]
+    assert (
+        "!HasCurrentImageEvidence(state, shopKey, seller, null, expectedImageIds, expectedImageMessageRefs, imageSha256)"
+    ) in conditional.split("lock (state.Sync)", 1)[1]
     assert "expectedImageSha256 = null" in repository
     assert "observation.OcrImageSha256, expectedImageSha256" in visual
     assert "VisualKnowledgeLearningService.BuildImageMessageEvidenceReference(shopKey, value)" in session
