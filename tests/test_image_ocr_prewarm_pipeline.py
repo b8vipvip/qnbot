@@ -51,3 +51,22 @@ def test_background_ocr_prewarm_is_bounded_and_leaves_capacity_for_foreground_re
     assert "await OcrPrewarmSlots.WaitAsync()" in prewarm
     assert "if (ocrSlotAcquired) OcrPrewarmSlots.Release()" in prewarm
     assert "跳过后台预热并保留前台按需OCR" in prewarm
+
+def test_cache_cleanup_never_evicts_files_waiting_for_background_ocr():
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    record = cache.split("private sealed class CacheRecord", 1)[1].split(
+        "public const int CacheRetentionHours", 1
+    )[0]
+    cleanup = cache.split("private static void CleanupIfNeeded", 1)[1].split(
+        "private static string BuildKey", 1
+    )[0]
+    admission = cache.split("private static void TrimCompletedRecordsForAdmission", 1)[1].split(
+        "private static void CleanupIfNeeded", 1
+    )[0]
+    assert "public int OcrPrewarmPending;" in record
+    assert "Interlocked.Exchange(ref record.OcrPrewarmPending, 1)" in cache
+    assert "Interlocked.Exchange(ref record.OcrPrewarmPending, 0)" in cache
+    assert "protectedPaths" in cleanup and "protectedFiles" in cleanup
+    assert "protectedPaths.Contains(Path.GetFullPath(cached.FilePath))" in cleanup
+    assert "Volatile.Read(ref pair.Value.OcrPrewarmPending) == 0" in cleanup
+    assert "Volatile.Read(ref x.Value.OcrPrewarmPending) == 0" in admission
