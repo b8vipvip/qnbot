@@ -1680,8 +1680,14 @@ namespace Bot.ChromeNs
                     await ClearExpectedDraftIfSafeAsync(buyer, text, "人工接管").ConfigureAwait(false);
                     return false;
                 }
-                SendDeliveryWatchdog.EnsurePending(
+                var watchdogId = SendDeliveryWatchdog.EnsurePending(
                     SellerNick, buyer, text, shopKey);
+                if (string.IsNullOrWhiteSpace(watchdogId))
+                {
+                    SetSendCancellation("发送监控检查点", "发送监控检查点无法持久化，已阻止物理发送以避免重启后丢失结果核验");
+                    await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason()).ConfigureAwait(false);
+                    return false;
+                }
                 var sendStart = DateTime.Now;
                 sendResult = await TrySendTextNativeFirstAsync(
                     buyer, text, sendStart, shopKey, manualTakeoverCheck, preSendGuard).ConfigureAwait(false);
