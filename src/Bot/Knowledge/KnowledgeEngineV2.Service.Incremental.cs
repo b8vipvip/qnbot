@@ -170,8 +170,6 @@ namespace Bot.Knowledge
                 Predicate = CloneIndex(source.Predicate),
                 Entity = CloneIndex(source.Entity),
                 Ngram = CloneIndex(source.Ngram),
-                AtomicFactsByRecord = new Dictionary<string, Dictionary<string, HashSet<string>>>(
-                    source.AtomicFactsByRecord, StringComparer.Ordinal),
                 AtomicFactOwners = CloneIndex(source.AtomicFactOwners)
             };
         }
@@ -205,15 +203,13 @@ namespace Bot.Knowledge
             UpdateIndexEntries(snapshot.Exact, exact(previous), exact(replacement), ordinal);
             UpdateIndexEntries(snapshot.Ngram, grams(previous), grams(replacement), ordinal);
 
-            Dictionary<string, HashSet<string>> oldAtoms;
-            if (!snapshot.AtomicFactsByRecord.TryGetValue(previous.Id, out oldAtoms))
-                oldAtoms = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            var oldAtoms = KnowledgeV2AuthorityPolicy.IsProductionApproved(previous)
+                ? IndexableAtomicFacts(previous)
+                : new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             var approved = KnowledgeV2AuthorityPolicy.IsProductionApproved(replacement);
             var newAtoms = approved ? IndexableAtomicFacts(replacement)
                 : new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             UpdateIndexEntries(snapshot.AtomicFactOwners, oldAtoms.Keys, newAtoms.Keys, ordinal);
-            if (approved) snapshot.AtomicFactsByRecord[replacement.Id] = newAtoms;
-            else snapshot.AtomicFactsByRecord.Remove(previous.Id);
         }
 
         private static void UpdateIndexEntries(Dictionary<string, HashSet<int>> index,
@@ -245,14 +241,10 @@ namespace Bot.Knowledge
         private static void RemoveRecordFromIndexes(Snapshot snapshot, KnowledgeV2Record record, int id)
         {
             if (snapshot == null || record == null) return;
-            if (!string.IsNullOrWhiteSpace(record.Id))
+            if (KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
             {
-                Dictionary<string, HashSet<string>> atoms;
-                if (snapshot.AtomicFactsByRecord.TryGetValue(record.Id, out atoms))
-                {
-                    foreach (var key in atoms.Keys) Remove(snapshot.AtomicFactOwners, key, id);
-                    snapshot.AtomicFactsByRecord.Remove(record.Id);
-                }
+                var atoms = IndexableAtomicFacts(record);
+                foreach (var key in atoms.Keys) Remove(snapshot.AtomicFactOwners, key, id);
             }
             Remove(snapshot.Intent, record.Intent, id);
             Remove(snapshot.Predicate, record.Predicate, id);
