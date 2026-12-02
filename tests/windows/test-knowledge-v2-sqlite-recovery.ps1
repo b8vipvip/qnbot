@@ -83,6 +83,55 @@ foreach ($tombstone in @($expectedTombstone,$currentTombstone)) {
 Assert-True ($tombstoneStateComparer.Invoke($null,$tombstoneStateArgs)) 'Unchanged image tombstone passes save compare-and-swap'
 $currentTombstone.CloudRevision = 4
 Assert-True (!$tombstoneStateComparer.Invoke($null,$tombstoneStateArgs)) 'Concurrent image delete invalidates stale save compare-and-swap'
+$mergeMethod = $cloudSyncType.GetMethod('MergeCloudAndLocal',$flags)
+$evidenceKey = 'human-evidence-auto-add:' + ('c' * 64)
+$cloudActiveEvidence = [Activator]::CreateInstance($recordType)
+$cloudActiveEvidence.Id = 'cloud-generated-id'
+$cloudActiveEvidence.Title = 'verified human answer'
+$cloudActiveEvidence.Answer = 'verified answer'
+$cloudActiveEvidence.SourceType = 'ai_auto_learned_human_evidence'
+$cloudActiveEvidence.SourceId = $evidenceKey
+$cloudActiveEvidence.Enabled = $true
+$cloudActiveEvidence.Status = 'active'
+$localDeletedEvidence = [Activator]::CreateInstance($recordType)
+$localDeletedEvidence.Id = 'local-generated-id'
+$localDeletedEvidence.Title = 'verified human answer'
+$localDeletedEvidence.Answer = 'verified answer'
+$localDeletedEvidence.SourceType = 'ai_auto_learned_human_evidence'
+$localDeletedEvidence.SourceId = $evidenceKey
+$localDeletedEvidence.Enabled = $false
+$localDeletedEvidence.Status = 'deleted'
+$cloudRecords = [System.Collections.Generic.List[object]]::new()
+$localRecords = [System.Collections.Generic.List[object]]::new()
+$cloudRecords.Add($cloudActiveEvidence)
+$localRecords.Add($localDeletedEvidence)
+[object[]]$mergeArgs = @($cloudRecords,$localRecords,$true,$null)
+$mergedEvidence = $mergeMethod.Invoke($null,$mergeArgs)
+$mergedCloudId = @($mergedEvidence | Where-Object { $_.Id -eq 'cloud-generated-id' })
+$mergedLocalId = @($mergedEvidence | Where-Object { $_.Id -eq 'local-generated-id' })
+Assert-True ($mergedCloudId.Count -eq 1 -and !$mergedCloudId[0].Enabled -and $mergedCloudId[0].Status -eq 'deleted') 'Local delete tombstone wins across independently generated cloud evidence IDs'
+Assert-True ($mergedLocalId.Count -eq 1 -and !$mergedLocalId[0].Enabled -and $mergedLocalId[0].Status -eq 'deleted') 'Original local tombstone ID is preserved during evidence-key delete reconciliation'
+$cloudDeletedEvidence = [Activator]::CreateInstance($recordType)
+$cloudDeletedEvidence.Id = 'cloud-deleted-id'
+$cloudDeletedEvidence.Title = 'verified human answer'
+$cloudDeletedEvidence.Answer = 'verified answer'
+$cloudDeletedEvidence.SourceType = 'ai_auto_learned_human_evidence'
+$cloudDeletedEvidence.SourceId = $evidenceKey
+$cloudDeletedEvidence.Enabled = $false
+$cloudDeletedEvidence.Status = 'deleted'
+$localActiveEvidence = [Activator]::CreateInstance($recordType)
+$localActiveEvidence.Id = 'local-active-id'
+$localActiveEvidence.Title = 'verified human answer'
+$localActiveEvidence.Answer = 'verified answer'
+$localActiveEvidence.SourceType = 'ai_auto_learned_human_evidence'
+$localActiveEvidence.SourceId = $evidenceKey
+$localActiveEvidence.Enabled = $true
+$localActiveEvidence.Status = 'active'
+$cloudRecords.Clear(); $localRecords.Clear()
+$cloudRecords.Add($cloudDeletedEvidence); $localRecords.Add($localActiveEvidence)
+$mergedEvidence = $mergeMethod.Invoke($null,[object[]]@($cloudRecords,$localRecords,$true,$null))
+$mergedLocalActiveId = @($mergedEvidence | Where-Object { $_.Id -eq 'local-active-id' })
+Assert-True ($mergedLocalActiveId.Count -eq 1 -and !$mergedLocalActiveId[0].Enabled -and $mergedLocalActiveId[0].Status -eq 'deleted') 'Cloud delete tombstone wins across independently generated local evidence IDs'
 function Open-Db([string]$path) {
     $constructor = $helperType.GetConstructors() | Where-Object { $_.GetParameters().Count -eq 2 } | Select-Object -First 1
     if ($null -eq $constructor) { throw 'SQLiteHelper constructor not found' }
