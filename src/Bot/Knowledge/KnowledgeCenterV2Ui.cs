@@ -220,7 +220,7 @@ namespace Bot.Knowledge
 
             try
             {
-                window.Title = "AI客服 - 智能知识中心 2.0";
+                window.Title = "AI客服 - 知识库";
                 window.MinWidth = 1100;
                 window.MinHeight = 720;
                 window.Width = Math.Max(window.Width, 1320);

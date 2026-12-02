@@ -581,13 +581,8 @@ namespace Bot.Knowledge
                 new[] { "普通风险", "normal" }, new[] { "高风险", "high" });
             _confidence = Field(advancedPanel, "AI 可信度（0 到 1）", false, 30);
             _authority = Field(advancedPanel, "知识权威度（0 到 1）", false, 30);
-            _enabled = new CheckBox
-            {
-                Content = "启用",
-                ToolTip = "允许 AI 在符合条件时使用这条知识",
-                Margin = new Thickness(0, 10, 0, 8),
-                FontSize = 12
-            };
+            _enabled = new CheckBox { Content = "启用", Margin = new Thickness(0, 10, 0, 8), FontSize = 12 };
+            _enabled.ToolTip = "允许 AI 在符合条件时使用这条知识";
             advancedPanel.Children.Add(_enabled);
             _status = FriendlyCombo(advancedPanel, "知识状态",
                 new[] { "正常使用", "active" },
