@@ -201,3 +201,27 @@ def test_image_knowledge_entity_ids_cannot_escape_the_managed_image_root():
     validator = source[source.index("private static bool IsSafeEntityId"):source.index("private static bool IsManagedImagePath")]
     assert "c == '-'" in validator and "c == '_'" in validator
     assert "c >= '0' && c <= '9'" in validator
+
+def test_image_save_delete_and_cloud_cleanup_are_fenced_against_concurrent_restore():
+    source = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    save = source.split("public static VisualImageKnowledgeEntry Save", 1)[1].split(
+        "public static bool Delete", 1
+    )[0]
+    delete = source.split("public static bool Delete", 1)[1].split(
+        "public static JObject BuildCloudSyncRequest", 1
+    )[0]
+    helper = source.split("private static void TryDeleteManagedImageIfUnreferenced", 1)[1].split(
+        "private static void TryDeleteManagedImage(", 1
+    )[0]
+
+    assert "SameImageEntryState(old, currentOld)" in save
+    assert "SameImageTombstoneState(oldTombstone, currentTombstone)" in save
+    assert "图片知识在保存期间发生并发修改或删除" in save
+    assert save.index("File.Copy(sourceImagePath, tempPath, false)") < save.index("DbHelper.Db.RunInTransaction")
+    assert "TryDeleteManagedImageIfUnreferenced(targetPath, imageRoot, shop.ShopKey)" in save
+    assert "TryDeleteManagedImageIfUnreferenced(old.ImagePath, imageRoot, shop.ShopKey)" in save
+    assert "TryDeleteManagedImageIfUnreferenced(item.ImagePath, imageRoot, shop.ShopKey)" in delete
+    assert 'Select("where ShopKey = ?", shopKey ?? string.Empty)' in helper
+    assert "SamePath(x.ImagePath, path)" in helper
+    assert "if (!referenced) TryDeleteManagedImage(path, root)" in helper
+    assert "TryDeleteManagedImageIfUnreferenced(old.ImagePath, GetImageDirectory(shop), shop.ShopKey)" in source
