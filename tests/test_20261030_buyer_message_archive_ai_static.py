@@ -50,7 +50,7 @@ def test_message_management_is_in_v2_and_compiled():
     nav = src("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     targets = src("src/Directory.Build.targets")
     ui = src("src/Bot/Knowledge/BuyerMessageManagementPage.cs")
-    assert 'Nav("买家消息管理", () => new BuyerMessageManagementPage(_owner, _seller))' in nav
+    assert 'new KnowledgeV2HubTab("买家消息管理", "买家消息记录", () => new BuyerMessageManagementPage(_owner, _seller))' in nav
     assert "BuyerMessageArchiveService.cs" in targets
     assert "BuyerMessageManagementPage.cs" in targets
     assert "new DataGrid" in ui

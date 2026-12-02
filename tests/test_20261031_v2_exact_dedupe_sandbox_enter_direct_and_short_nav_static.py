@@ -49,7 +49,7 @@ def test_direct_answer_requires_explicit_independent_business_subject_before_con
 def test_short_reply_management_is_visible_in_v2_and_uses_explicit_shop():
     nav = source("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     service = source("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
-    assert 'Nav("短消息回复", () => new LocalShortReplyManagerControl(_seller))' in nav
+    assert 'new KnowledgeV2HubTab("短消息回复", "短消息固定回复", () => new LocalShortReplyManagerControl(_seller))' in nav
     assert 'public LocalShortReplyManagerControl(string seller = null)' in service
     assert 'LocalShortReplyService.LoadForSellerUi(_seller)' in service
     assert 'LocalShortReplyService.SaveForSellerUi(_seller, _all)' in service

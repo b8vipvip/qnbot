@@ -10,7 +10,7 @@ def read(path: str) -> str:
 def test_history_chat_is_a_left_navigation_page():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     history = read("src/Bot/Knowledge/ChatHistoryScanWindow.cs")
-    assert 'Nav("历史聊天整理", () => new KnowledgeV2ChatHistoryPage(_owner, _seller))' in ui
+    assert 'new KnowledgeV2HubTab("历史聊天整理", "历史聊天学习", () => new KnowledgeV2ChatHistoryPage(_owner, _seller))' in ui
     assert "internal sealed class KnowledgeV2ChatHistoryPage : UserControl, IKnowledgeV2Refreshable" in history
     assert "options.LearnKnowledge = true" in history
     assert "ScanBuyerMessagesAsync" in history

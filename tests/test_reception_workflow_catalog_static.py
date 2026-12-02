@@ -146,7 +146,7 @@ def test_reception_agent_ui_exposes_direct_publish_and_rollback():
     assert "ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey)" in page
     assert "ReceptionWorkflowCatalogService.Publish(_seller, _editor.Text, _shopKey)" in page
     assert "ReceptionWorkflowCatalogService.RollbackToPreviousPublished(_seller, _shopKey)" in page
-    assert 'Nav("Reception Agent 接待流程", () => new KnowledgeV2WorkflowDraftPage(_seller, _shopKey))' in navigation
+    assert 'new KnowledgeV2HubTab("Reception Agent 接待流程", "自动接待流程", () => new KnowledgeV2WorkflowDraftPage(_seller, _shopKey))' in navigation
     assert "ReceptionWorkflowCatalogService.cs" in build
     assert "KnowledgeV2WorkflowDraftPage.cs" in build
 

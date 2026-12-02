@@ -26,7 +26,7 @@ def test_answer_source_badges_are_explicit():
 def test_history_scan_has_one_native_v2_navigation_entry():
     shell = text("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     smart = text("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
-    assert shell.count('Nav("历史聊天整理",') == 1
+    assert shell.count('new KnowledgeV2HubTab("历史聊天整理",') == 1
     assert "KnowledgeV2ChatHistoryPage" in shell
     assert "new ChatHistoryScanWindow" not in smart
     assert not (ROOT / "src/Bot/Knowledge/KnowledgeManagerControl.cs").exists()

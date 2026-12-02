@@ -10,7 +10,7 @@ def text(path):
 def test_history_scan_button_and_options():
     shell = text("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     window = text("src/Bot/Knowledge/ChatHistoryScanWindow.cs")
-    assert 'Nav("历史聊天整理", () => new KnowledgeV2ChatHistoryPage(_owner, _seller))' in shell
+    assert 'new KnowledgeV2HubTab("历史聊天整理", "历史聊天学习", () => new KnowledgeV2ChatHistoryPage(_owner, _seller))' in shell
     assert 'MakeButton("开始整理", 100, Start_Click)' in window
     assert "options.LearnKnowledge = true" in window
     assert "ScanBuyerMessagesAsync" in window
