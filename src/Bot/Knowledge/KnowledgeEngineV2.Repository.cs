@@ -1075,7 +1075,6 @@ namespace Bot.Knowledge
                 record.Confidence = 0.99;
                 record.LastVerifiedAt = DateTime.Now;
                 NormalizeForSave(record);
-                var state = GetState(shop);
                 EnsureSchemaInitialized(state);
                 var revision = new KnowledgeV2ManualEditRevisionRow
                 {
