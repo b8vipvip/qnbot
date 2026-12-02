@@ -113,3 +113,19 @@ def test_evidence_dedup_identity_includes_state_transition_fields():
     assert '"|" + (authority ?? "")' in append
     assert 'withdrawn ? "withdrawn_image_seen" : "image_analyzed"' in code
     assert "records.Any(x => x != null && x.Id == id)" in append
+
+def test_reception_audit_is_rendered_as_human_readable_rows_not_raw_json():
+    page = source("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
+    assert "ObservableCollection<ReceptionAuditViewRow>" in page
+    assert "new DataGrid" in page
+    assert 'Header = "决策 / 观察"' in page
+    assert 'Header = "阶段 / 结果"' in page
+    assert "ParseDecisionRow" in page
+    assert "ParseEvidenceRow" in page
+    assert "FriendlyDecision" in page
+    assert "FriendlyObservation" in page
+    assert "匿名买家引用" in page
+    assert "仅视觉观察，不是履约证明" in page
+    assert "_output = new TextBox" not in page
+    assert "IsReadOnly = true" in page
+
