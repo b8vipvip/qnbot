@@ -2667,6 +2667,12 @@ namespace Bot.Knowledge
                     result = "原始知识不是已启用的生产知识，请在知识中心手工审核。";
                     return false;
                 }
+                if (!HasCurrentImageEvidence(shop.ShopKey, seller,
+                    before.EvidenceImageKnowledgeIds, before.EvidenceImageMessageRefs))
+                {
+                    result = "原始知识引用的图片证据已撤回或失效，请先在知识中心核查来源。";
+                    return false;
+                }
                 if (!string.Equals((before.Answer ?? string.Empty).Trim(), observedAnswer, StringComparison.Ordinal))
                 {
                     result = "知识答案已被其他操作修改，或消息与来源记录不匹配；未覆盖现有内容。请在知识中心刷新后编辑。";
@@ -2845,6 +2851,16 @@ namespace Bot.Knowledge
                     || string.Equals(before.Status, "deleted", StringComparison.OrdinalIgnoreCase))
                 {
                     result = "目标知识不是启用的生产记录，未应用自动修订。";
+                    return false;
+                }
+                if (!HasCurrentImageEvidence(shop.ShopKey, seller,
+                    before.EvidenceImageKnowledgeIds, before.EvidenceImageMessageRefs)
+                    || (normalizedImageKnowledgeId.Length > 0
+                        && !VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
+                            shop.ShopKey, seller, normalizedImageKnowledgeId,
+                            normalizedImageMessageRef, normalizedImageSha)))
+                {
+                    result = "当前或新增图片来源已撤回、失效或哈希不匹配，拒绝自动修订。";
                     return false;
                 }
 
@@ -3384,6 +3400,12 @@ namespace Bot.Knowledge
                     || (!string.IsNullOrEmpty(expectedFingerprint) && EditorRecordFingerprint(before) != expectedFingerprint))
                 {
                     result = "知识在纠错后又发生变化，禁止覆盖新的编辑。请人工处理冲突。";
+                    return false;
+                }
+                if (restored.Enabled && !HasCurrentImageEvidence(shop.ShopKey, seller,
+                    restored.EvidenceImageKnowledgeIds, restored.EvidenceImageMessageRefs))
+                {
+                    result = "历史版本引用的图片证据已撤回或失效，拒绝通过回滚重新激活。";
                     return false;
                 }
                 NormalizeForSave(restored);
