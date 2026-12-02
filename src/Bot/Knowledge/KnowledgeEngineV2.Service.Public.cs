@@ -27,9 +27,6 @@ namespace Bot.Knowledge
             public Dictionary<string, HashSet<int>> Predicate;
             public Dictionary<string, HashSet<int>> Entity;
             public Dictionary<string, HashSet<int>> Ngram;
-            // Immutable per-record derived atoms. Single-record updates replace
-            // only that entry; older snapshot readers retain their own map.
-            public Dictionary<string, Dictionary<string, HashSet<string>>> AtomicFactsByRecord;
             public Dictionary<string, HashSet<int>> AtomicFactOwners;
         }
 
@@ -967,7 +964,10 @@ namespace Bot.Knowledge
         public static List<KnowledgeV2Conflict> GetConflicts(string seller)
         {
             var snapshot = GetSnapshot(seller);
-            var conflicts = GetConflictsForRecordsWithAtoms(snapshot.Records, snapshot.AtomicFactsByRecord);
+            // Conflict governance is a management path; derive atomic review facts
+            // on demand instead of retaining a second full per-record atom graph in
+            // every hot retrieval snapshot.
+            var conflicts = GetConflictsForRecordsWithAtoms(snapshot.Records, null);
             // Management callers may edit returned records. Never expose
             // mutable references from the immutable live retrieval snapshot.
             foreach (var conflict in conflicts)
