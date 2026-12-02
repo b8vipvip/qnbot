@@ -15,7 +15,7 @@ def test_app_startup_bootstraps_durable_send_watchdog_recovery():
     assert "SendDeliveryWatchdog.InitializeForApp()" in app
     assert "public static void InitializeForApp()" in watchdog
     observed = watchdog.split("public static void OnBuyerMessageObserved", 1)[1].split(
-        "public static void ExpectDelivery", 1
+        "public static bool ExpectDelivery", 1
     )[0]
     assert "EnsureRecovered();" in observed
 
@@ -24,8 +24,8 @@ def test_send_watchdog_persists_pending_checks_and_recovers_without_replaying_se
     source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
     assert "class SendDeliveryWatchdogPendingRow" in source
     assert "create table if not exists SendDeliveryWatchdogPendingRow" in source
-    assert "private static void PersistPending(" in source
-    assert "private static void PersistTerminal(" in source
+    assert "private static bool PersistPending(" in source
+    assert "private static bool PersistTerminal(" in source
     recovery = source.split("private static void EnsureRecovered()", 1)[1].split(
         "public static void OnBuyerMessageObserved", 1
     )[0]
