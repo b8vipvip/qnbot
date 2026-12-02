@@ -1256,8 +1256,9 @@ namespace Bot.ChromeNs
                 {
                     // A concurrent restore/upsert may already have reused the same
                     // content-addressed path after the old row was deleted.
-                    var referenced = Select("where ShopKey = ?", shopKey ?? string.Empty)
-                        .Any(x => x != null && SamePath(x.ImagePath, path));
+                    var referenced = Select(
+                        "where ShopKey = ? and ImagePath COLLATE NOCASE = ? limit 1",
+                        shopKey ?? string.Empty, path).Any();
                     if (!referenced) TryDeleteManagedImage(path, root);
                 }
             }
