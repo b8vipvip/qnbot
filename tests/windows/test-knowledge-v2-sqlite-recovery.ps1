@@ -577,6 +577,23 @@ try {
     # Continuous bounded recall with periodic persisted updates and index rebuilds.
     # Report per-window latency and post-GC retained heap; keep only a bounded window
     # of measurements so the test harness cannot itself cause unbounded growth.
+    # The copy-on-write and multi-shop fixtures above intentionally retain the
+    # original corpus. Give the soak its own fully rebuilt snapshot before
+    # measuring so the first periodic rebuild replaces an equivalent live set.
+    function Read-SoakSnapshot {
+        $soakRecords = [Activator]::CreateInstance($listType)
+        $soakTarget = -1
+        foreach ($row in $db.ReadTable($rowType)) {
+            if ($row.Id -eq 'r-00000') { $soakTarget = $soakRecords.Count }
+            $soakRecords.Add($fromRow.Invoke($null, [object[]]@($row)))
+        }
+        Assert-True ($soakTarget -ge 0) 'Soak corpus contains the applicable product'
+        return [pscustomobject]@{
+            Snapshot = $build.Invoke($null, [object[]]@('sqlite-soak', $soakRecords))
+            Target = $soakTarget
+        }
+    }
+    $soakState = Read-SoakSnapshot
     $warm = [GC]::GetTotalMemory($true)
     $process = [Diagnostics.Process]::GetCurrentProcess()
     $process.Refresh()
@@ -589,20 +606,13 @@ try {
     $maxP95 = 0.0
     while ($soak.Elapsed.TotalSeconds -lt $SoakSeconds) {
         $timer.Restart()
-        $matches = $recall.Invoke($null, [object[]]@($snapshot, $query))
-        Assert-True ($matches.Contains($target)) 'Soak lost applicable product'
+        $matches = $recall.Invoke($null, [object[]]@($soakState.Snapshot, $query))
+        Assert-True ($matches.Contains($soakState.Target)) 'Soak lost applicable product'
         $window.Add($timer.Elapsed.TotalMilliseconds)
         $count++
         if ($count % 250 -eq 0) {
             $db.SaveOneRecord((New-TestRow 'r-00000' 'committed' '12345678'))
-            $records = [Activator]::CreateInstance($listType)
-            $target = -1
-            foreach ($row in $db.ReadTable($rowType)) {
-                if ($row.Id -eq 'r-00000') { $target = $records.Count }
-                $records.Add($fromRow.Invoke($null, [object[]]@($row)))
-            }
-            $args2[1] = $records
-            $snapshot = $build.Invoke($null, $args2)
+            $soakState = Read-SoakSnapshot
         }
         if ($soak.Elapsed.TotalSeconds -ge $nextReport -or $soak.Elapsed.TotalSeconds -ge $SoakSeconds) {
             $ordered = @($window | Sort-Object)
