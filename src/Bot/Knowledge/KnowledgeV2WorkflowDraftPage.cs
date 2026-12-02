@@ -68,6 +68,13 @@ namespace Bot.Knowledge
             });
             header.Children.Add(new TextBlock
             {
+                Text = "Reception Agent 接待流程",
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(145, 155, 168)),
+                Margin = new Thickness(0, 2, 0, 2)
+            });
+            header.Children.Add(new TextBlock
+            {
                 Text = "把客服接待拆成清晰步骤：何时触发、需要什么证据、机器人下一步做什么。发布前自动校验，成功后立即生效并保留历史版本。",
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 5, 0, 8),
