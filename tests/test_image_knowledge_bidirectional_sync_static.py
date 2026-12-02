@@ -76,8 +76,9 @@ def test_web_image_knowledge_uses_the_same_shop_scoped_cloud_records_as_windows_
     assert "def web_image_knowledge_save(" in api
     assert "async def web_image_knowledge_save_http(" in api
     assert "async def runtime_image_knowledge_sync_http(" in api
-    assert "_parse_bounded_json_body(request, ImageKnowledgeSaveInput" in api
-    assert "_parse_bounded_json_body(request, ImageKnowledgeSyncInput" in api
+    assert "_parse_bounded_json_body(" in api
+    assert "request, ImageKnowledgeSaveInput, _MAX_IMAGE_KNOWLEDGE_JSON_BODY_BYTES" in api
+    assert "request, ImageKnowledgeSyncInput, _MAX_IMAGE_KNOWLEDGE_JSON_BODY_BYTES" in api
     assert "def web_image_knowledge_delete(" in api
 
 
