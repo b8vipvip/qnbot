@@ -91,6 +91,8 @@ def test_send_watchdog_checkpoint_must_be_durable_before_any_physical_dispatch()
         "public static string EnsurePending", 1
     )[0]
     assert "return true;" in persist and "return false;" in persist
+    assert "for (var attempt = 0; attempt < 3; attempt++)" in persist
+    assert "Thread.Sleep(40 * (attempt + 1))" in persist
     assert "if (!PersistPending(pending))" in activate
     assert "Interlocked.Exchange(ref pending.Started, 0)" in activate
     assert "return Activate(pending) ? pending.Id : string.Empty;" in ensure
