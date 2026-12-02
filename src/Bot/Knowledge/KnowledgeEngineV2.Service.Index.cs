@@ -808,6 +808,10 @@ namespace Bot.Knowledge
         }
 
         private const int SoftWorkingMemoryLimit = 256;
+        // Bound the total buyer-context cache even during a burst of continuously
+        // active conversations; one busy shop must not consume every shop's budget.
+        private const int HardWorkingMemoryLimit = 4096;
+        private const int HardWorkingMemoryLimitPerShop = 512;
         private static long _lastWorkingMemorySweepTicks;
 
         internal static int CachedWorkingMemoryCount { get { return Working.Count; } }
@@ -1127,24 +1131,42 @@ namespace Bot.Knowledge
             // Retain slightly longer to avoid races with in-flight queries;
             // always remove entries idle for 24 hours, and pressure-prune
             // only entries outside the resolver's 45-minute context window.
-            foreach (var pair in Working.ToArray().OrderBy(x =>
+            var entries = Working.ToArray().OrderBy(x =>
                 x.Value == null ? DateTime.MinValue
-                    : (x.Value.LastObservedAt == DateTime.MinValue ? x.Value.UpdatedAt : x.Value.LastObservedAt)))
+                    : (x.Value.LastObservedAt == DateTime.MinValue ? x.Value.UpdatedAt : x.Value.LastObservedAt))
+                .ThenBy(x => x.Key, StringComparer.Ordinal).ToList();
+            var shopCounts = entries.GroupBy(x => WorkingShopPrefix(x.Key), StringComparer.Ordinal)
+                .ToDictionary(x => x.Key, x => x.Count(), StringComparer.Ordinal);
+            var remaining = entries.Count;
+            foreach (var pair in entries)
             {
                 var memory = pair.Value;
-                if (memory == null) continue;
+                if (memory == null)
+                {
+                    KnowledgeV2WorkingMemory nullEntry;
+                    if (Working.TryRemove(pair.Key, out nullEntry)) remaining--;
+                    continue;
+                }
                 lock (memory)
                 {
                     var lastObservedAt = memory.LastObservedAt == DateTime.MinValue ? memory.UpdatedAt : memory.LastObservedAt;
                     var idle = now - lastObservedAt;
-                    if (idle < TimeSpan.FromDays(1)
-                        && (Working.Count <= SoftWorkingMemoryLimit
-                            || idle < TimeSpan.FromMinutes(60))) continue;
+                    var shopPrefix = WorkingShopPrefix(pair.Key);
+                    int shopCount;
+                    shopCounts.TryGetValue(shopPrefix, out shopCount);
+                    var overHardLimit = remaining > HardWorkingMemoryLimit
+                        || shopCount > HardWorkingMemoryLimitPerShop;
+                    if (idle < TimeSpan.FromDays(1) && !overHardLimit
+                        && (remaining <= SoftWorkingMemoryLimit || idle < TimeSpan.FromMinutes(60))) continue;
                     KnowledgeV2WorkingMemory current;
                     if (!Working.TryGetValue(pair.Key, out current)
                         || !ReferenceEquals(current, memory)) continue;
                     KnowledgeV2WorkingMemory ignored;
-                    Working.TryRemove(pair.Key, out ignored);
+                    if (Working.TryRemove(pair.Key, out ignored))
+                    {
+                        remaining--;
+                        if (shopCounts.ContainsKey(shopPrefix)) shopCounts[shopPrefix] = Math.Max(0, shopCount - 1);
+                    }
                 }
             }
         }
@@ -1273,6 +1295,18 @@ namespace Bot.Knowledge
             var account = (seller ?? string.Empty).Trim();
             var contact = (buyer ?? string.Empty).Trim();
             return shop.Length + ":" + shop + account.Length + ":" + account + contact.Length + ":" + contact;
+        }
+
+        private static string WorkingShopPrefix(string workingKey)
+        {
+            workingKey = workingKey ?? string.Empty;
+            var separator = workingKey.IndexOf(':');
+            int shopLength;
+            if (separator <= 0
+                || !int.TryParse(workingKey.Substring(0, separator), out shopLength)
+                || shopLength < 0 || separator + 1 + shopLength > workingKey.Length)
+                return string.Empty;
+            return workingKey.Substring(0, separator + 1 + shopLength);
         }
 
         private static bool IsMediaPlaceholder(string value)
