@@ -115,3 +115,11 @@ def test_image_knowledge_json_uploads_are_incrementally_bounded_before_model_par
     import asyncio
     asyncio.run(run_exact_limit())
     asyncio.run(run_oversized())
+
+def test_image_sync_preflight_caps_decoded_bytes_not_only_base64_characters(monkeypatch):
+    monkeypatch.setattr(module, "_MAX_IMAGE_SYNC_BASE64_CHARS", 100)
+    monkeypatch.setattr(module, "_MAX_IMAGE_SYNC_RAW_BYTES", 8)
+    assert module._validate_image_sync_payload_size([{"image_base64": "a" * 8}]) == 6
+    with pytest.raises(HTTPException) as caught:
+        module._validate_image_sync_payload_size([{"image_base64": "a" * 12}])
+    assert caught.value.status_code == 413
