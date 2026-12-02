@@ -43,7 +43,7 @@ namespace Bot.Knowledge
         private TextBlock _usageSummary;
         private Button _copySourceButton;
         private Button _sourceUsageButton;
-        private readonly Action<string, string> _openReplySearch;
+        private readonly Action<string> _openReplySearch;
         private TextBox _title;
         private ComboBox _type;
         private TextBox _intent;
@@ -71,7 +71,7 @@ namespace Bot.Knowledge
         private bool _recordSaving;
 
         public KnowledgeV2RecordsPage(Window owner, string seller, KnowledgeV2RecordsPageMode mode,
-            Action<string, string> openReplySearch = null)
+            Action<string> openReplySearch = null)
         {
             _owner = owner;
             _seller = seller ?? string.Empty;
@@ -649,7 +649,7 @@ namespace Bot.Knowledge
             _copySourceButton = Btn("复制来源编号", 104);
             _copySourceButton.IsEnabled = false;
             _copySourceButton.Click += delegate { CopySourceId(); };
-            _sourceUsageButton = Btn("查看 Bot 回复使用记录", 154);
+            _sourceUsageButton = Btn("按答案查找已发送回复", 154);
             _sourceUsageButton.IsEnabled = false;
             _sourceUsageButton.Click += delegate { OpenSourceUsage(); };
             sourceActions.Children.Add(_copySourceButton);
@@ -1050,9 +1050,7 @@ namespace Bot.Knowledge
         private void OpenSourceUsage()
         {
             if (_selected == null || _openReplySearch == null || _selected.UseCount <= 0) return;
-            _openReplySearch(
-                string.IsNullOrWhiteSpace(_selected.Intent) ? _selected.Title : _selected.Intent,
-                _selected.Answer ?? string.Empty);
+            _openReplySearch(_selected.Answer ?? string.Empty);
         }
 
         private void SaveCurrent()

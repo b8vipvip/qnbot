@@ -334,11 +334,12 @@ def test_knowledge_editor_exposes_provenance_evidence_and_bot_reply_usage_route(
     page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     shell = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     assert "复制来源编号" in page
-    assert "查看 Bot 回复使用记录" in page
+    assert "按答案查找已发送回复" in page
     assert "EvidenceImageKnowledgeIds" in page
     assert "EvidenceImageMessageRefs" in page
     assert "EvidenceOrderRefs" in page
     assert "_openReplySearch(_selected.Intent" in page or "_openReplySearch(" in page
     assert "OpenBotReplySearch)" in shell
-    assert "OpenBotReplySearch(question, answer)" in shell
+    assert "OpenBotReplySourceSearch(string answer)" in shell
+    assert "page.OpenSourceSearch(answer)" in shell
 
