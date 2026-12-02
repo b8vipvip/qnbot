@@ -215,9 +215,10 @@ namespace Bot.ChromeNs
 
         internal static string BuildImageMessageEvidenceReference(string shopKey, string messageKey)
         {
-            shopKey = (shopKey ?? string.Empty).Trim();
-            messageKey = (messageKey ?? string.Empty).Trim();
-            if (shopKey.Length == 0 || messageKey.Length == 0) return string.Empty;
+            shopKey = shopKey ?? string.Empty;
+            messageKey = messageKey ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(messageKey)) return string.Empty;
+            // Preserve the exact canonical bytes used by the original evidence builder.
             var canonical = "image-message|" + shopKey + "|" + messageKey;
             using (var sha = SHA256.Create())
             {
