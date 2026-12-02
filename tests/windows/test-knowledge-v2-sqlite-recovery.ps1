@@ -275,6 +275,7 @@ try {
     $priorRecord = $records[$target]
     $replacementRecord = $fromRow.Invoke($null, [object[]]@((New-TestRow 'r-00000' '价格10元' '12345678')))
     $replaceIndexes.Invoke($null, [object[]]@($nextSnapshot,$priorRecord,$replacementRecord,$target)) | Out-Null
+    Assert-True ([object]::ReferenceEquals($oldExact,$nextExact)) 'Answer-only update shares the unchanged exact index map'
     Assert-True ([object]::ReferenceEquals($oldBucket,$nextExact[$titleKey])) 'Answer-only update must retain common posting bucket by reference'
     Assert-True ($oldBucket.Count -eq $CorpusSize) 'Shared posting bucket retains all requested owners'
     $replacementRecord.Title = '独立新标题'
