@@ -887,6 +887,9 @@ namespace Bot.Knowledge
                 {
                     return false;
                 }
+                if (record.Enabled && !HasCurrentImageEvidence(shop.ShopKey, seller,
+                    record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
+                    return false;
 
                 // Creates and edits share the same durable transaction: parent,
                 // immutable revision, remote receipt (when applicable), and the
@@ -1718,7 +1721,7 @@ namespace Bot.Knowledge
                 RequiredContext = learnedRequiredContext.ToList()
             };
             if (splitOutcomes != null)
-                return TryPublishVerifiedConditionalOutcomes(seller, state, sourceId, question, answer,
+                return TryPublishVerifiedConditionalOutcomes(seller, shop.ShopKey, state, sourceId, question, answer,
                     knowledgeType, parsed, factProductIds, factObjectRefs, normalizedAliases, normalizedKeywords,
                     questionMessageId, normalizedAnswerMessageIds, normalizedAliasEvidenceRefs,
                     splitOutcomes, confidence, expectedCorpusFingerprint,
@@ -1740,6 +1743,16 @@ namespace Bot.Knowledge
                 {
                     updatedCorpusFingerprint = currentFingerprint;
                     result = "Knowledge V2语料版本在自动新增前发生变化，候选已保留并拒绝写入。";
+                    return false;
+                }
+                if (!HasCurrentImageEvidence(shop.ShopKey, seller,
+                    string.IsNullOrWhiteSpace(normalizedImageKnowledgeId)
+                        ? new List<string>() : new List<string> { normalizedImageKnowledgeId },
+                    string.IsNullOrWhiteSpace(normalizedImageMessageRef)
+                        ? new List<string>() : new List<string> { normalizedImageMessageRef }))
+                {
+                    updatedCorpusFingerprint = currentFingerprint;
+                    result = "图片来源已撤回、失效或不再匹配当前图片知识，拒绝自动发布。";
                     return false;
                 }
 
@@ -2045,7 +2058,7 @@ namespace Bot.Knowledge
         // All rows, revisions and atom projections commit together or none do.
         // Per-branch source IDs prevent cross-device evidence dedup from
         // collapsing distinct outcomes. Recovery never reactivates a deleted branch.
-        private static bool TryPublishVerifiedConditionalOutcomes(string seller, RepositoryState state,
+        private static bool TryPublishVerifiedConditionalOutcomes(string seller, string shopKey, RepositoryState state,
             string sourceId, string question, string fullAnswer, string knowledgeType, KnowledgeV2Query parsed,
             List<string> productIds, List<string> objectRefs, List<string> aliases, List<string> keywords,
             string questionMessageId, List<string> answerMessageIds, List<string> aliasEvidenceRefs,
@@ -2063,6 +2076,8 @@ namespace Bot.Knowledge
             var records = new List<KnowledgeV2Record>();
             lock (state.Sync)
             {
+                if (!HasCurrentImageEvidence(shopKey, seller, expectedImageIds, expectedImageMessageRefs))
+                { result = "图片来源已撤回、失效或不再匹配当前图片知识，拒绝发布条件分支。"; return false; }
                 var corpus = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
                 updatedFingerprint = ComputeRepositoryCorpusFingerprint(corpus);
                 if (updatedFingerprint != expectedFingerprint)
@@ -3441,6 +3456,71 @@ namespace Bot.Knowledge
             return true;
         }
 
+        private static bool HasCurrentImageEvidence(
+            string shopKey, string seller, IEnumerable<string> imageKnowledgeIds,
+            IEnumerable<string> imageMessageRefs)
+        {
+            var ids = NormalizeExactList(imageKnowledgeIds, 32);
+            var refs = NormalizeExactList(imageMessageRefs, 32);
+            if (ids.Count == 0 && refs.Count == 0) return true;
+            if (ids.Count == 0 || refs.Count == 0) return false;
+            return refs.All(imageRef => ids.Any(imageId =>
+                    VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
+                        shopKey, seller, imageId, imageRef)))
+                && ids.All(imageId => refs.Any(imageRef =>
+                    VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
+                        shopKey, seller, imageId, imageRef)));
+        }
+
+        internal static int DisableKnowledgeByWithdrawnImageEvidence(
+            string seller, string expectedShopKey, string imageMessageRef)
+        {
+            if (string.IsNullOrWhiteSpace(imageMessageRef)) return 0;
+            var shop = ResolveShopRequired(seller);
+            if (!string.Equals(shop.ShopKey, (expectedShopKey ?? string.Empty).Trim(), StringComparison.Ordinal))
+                return 0;
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            var disabled = 0;
+            lock (state.Sync)
+            {
+                var writes = new List<object>();
+                var now = DateTime.Now;
+                var rows = state.Db.ReadRecords<KnowledgeV2RecordRow>(null);
+                foreach (var row in rows)
+                {
+                    var record = row == null ? null : FromRow(row);
+                    if (record == null || !record.Enabled
+                        || !(record.EvidenceImageMessageRefs ?? new List<string>())
+                            .Contains(imageMessageRef, StringComparer.Ordinal))
+                        continue;
+                    var previous = JsonConvert.SerializeObject(record);
+                    record.Enabled = false;
+                    record.Status = "disabled";
+                    record.UpdatedAt = now;
+                    writes.Add(ToRow(record));
+                    writes.Add(new KnowledgeV2ManualEditRevisionRow
+                    {
+                        Id = Guid.NewGuid().ToString("N"),
+                        KnowledgeId = record.Id,
+                        MessageRecordId = "image-evidence-withdrawn:" + imageMessageRef,
+                        Action = "disable",
+                        PreviousJson = previous,
+                        CurrentJson = JsonConvert.SerializeObject(record),
+                        CreatedAtTicks = now.Ticks
+                    });
+                    disabled++;
+                }
+                if (writes.Count > 0)
+                {
+                    MarkCorpusMutation(state);
+                    state.Db.SaveRecordsInTransaction(writes);
+                }
+            }
+            if (disabled > 0) KnowledgeEngineV2Service.ReplaceSnapshot(seller, null);
+            return disabled;
+        }
+
         internal static bool TrySetEditorRecordsEnabled(string seller, IDictionary<string, string> expected, bool enabled)
         {
             if (expected == null || expected.Count == 0) return false;
@@ -3458,6 +3538,8 @@ namespace Bot.Knowledge
                     if (enabled && (record.Type == "learning_candidate"
                         || (record.SourceType ?? string.Empty).IndexOf("candidate", StringComparison.OrdinalIgnoreCase) >= 0
                         || (record.Status != "active" && record.Status != "disabled"))) return false;
+                    if (enabled && !HasCurrentImageEvidence(state.Shop.ShopKey, seller,
+                        record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs)) return false;
                     var before = JsonConvert.SerializeObject(record);
                     record.Enabled = enabled;
                     if (enabled) record.Status = "active";
