@@ -66,3 +66,20 @@ def test_image_knowledge_ids_reject_path_separators_and_special_characters(value
 def test_image_knowledge_ids_allow_stable_tokens_and_empty_create_ids():
     assert module._safe_image_id("image-knowledge_123") == "image-knowledge_123"
     assert module._safe_image_id("", allow_empty=True) == ""
+
+def test_image_sync_payload_preflight_rejects_non_string_image_data():
+    with pytest.raises(HTTPException) as caught:
+        module._validate_image_sync_payload_size([{"image_base64": ["not", "base64"]}])
+    assert caught.value.status_code == 400
+
+
+def test_image_sync_payload_preflight_caps_aggregate_base64_before_decoding(monkeypatch):
+    monkeypatch.setattr(module, "_MAX_IMAGE_SYNC_BASE64_CHARS", 12)
+    assert module._validate_image_sync_payload_size([
+        {"image_base64": "a" * 6}, {"image_base64": "b" * 6}
+    ]) == 12
+    with pytest.raises(HTTPException) as caught:
+        module._validate_image_sync_payload_size([
+            {"image_base64": "a" * 7}, {"image_base64": "b" * 6}
+        ])
+    assert caught.value.status_code == 413
