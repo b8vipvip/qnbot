@@ -293,3 +293,13 @@ def test_advanced_knowledge_quality_revision_and_governance_are_reachable_from_m
     assert "KnowledgeV2ModalLauncherPage" in ui
     assert "审核 AI 修订候选" in ui
 
+
+def test_knowledge_list_shows_human_category_and_product_scope():
+    page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert 'Col("知识分类", "Type", 104)' in page
+    assert "KnowledgeV2TypeLabelConverter" in page
+    assert 'Col("适用商品", "ProductIds", 132)' in page
+    assert "KnowledgeV2ProductScopeConverter" in page
+    assert 'case "product_knowledge": return "商品知识";' in page
+    assert 'if (values.Count == 0) return "全店通用";' in page
+

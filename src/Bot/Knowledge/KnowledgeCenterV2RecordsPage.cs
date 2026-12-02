@@ -287,7 +287,10 @@ namespace Bot.Knowledge
                 AlternationCount = 2,
                 Margin = new Thickness(0, 0, 10, 0)
             };
-            _grid.Columns.Add(Col("知识名称", "Title", 178));
+            _grid.Columns.Add(Col("知识名称", "Title", 160));
+            var typeColumn = Col("知识分类", "Type", 104);
+            typeColumn.Binding = new Binding("Type") { Converter = new KnowledgeV2TypeLabelConverter() };
+            _grid.Columns.Add(typeColumn);
             var answerStyle = new Style(typeof(TextBlock));
             answerStyle.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
             answerStyle.Setters.Add(new Setter(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center));
@@ -299,6 +302,9 @@ namespace Bot.Knowledge
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star),
                 ElementStyle = answerStyle
             });
+            var productScopeColumn = Col("适用商品", "ProductIds", 132);
+            productScopeColumn.Binding = new Binding("ProductIds") { Converter = new KnowledgeV2ProductScopeConverter() };
+            _grid.Columns.Add(productScopeColumn);
             var statusColumn = Col("状态", "Status", 80);
             statusColumn.Binding = new Binding("Status") { Converter = new KnowledgeV2StatusLabelConverter() };
             _grid.Columns.Add(statusColumn);
@@ -1261,6 +1267,54 @@ namespace Bot.Knowledge
                 _status.Text = task.Result.Reason;
                 if (task.Result.Ok) RefreshItems();
             })));
+        }
+    }
+
+
+    internal sealed class KnowledgeV2TypeLabelConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        {
+            switch ((value ?? string.Empty).ToString().Trim().ToLowerInvariant())
+            {
+                case "business_fact": return "普通业务";
+                case "product_knowledge": return "商品知识";
+                case "procedure": return "操作流程";
+                case "order_rule": return "订单规则";
+                case "presale": return "售前说明";
+                case "after_sale": return "售后政策";
+                case "safety_rule": return "安全规则";
+                case "fixed_reply": return "固定回复";
+                case "learning_candidate": return "学习候选";
+                case "temporary": return "临时知识";
+                default: return string.IsNullOrWhiteSpace(Convert.ToString(value)) ? "未分类" : value.ToString();
+            }
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        {
+            return value;
+        }
+    }
+
+    internal sealed class KnowledgeV2ProductScopeConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        {
+            var ids = value as IEnumerable<string>;
+            var values = (ids ?? Enumerable.Empty<string>())
+                .Select(x => (x ?? string.Empty).Trim())
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (values.Count == 0) return "全店通用";
+            if (values.Count == 1) return values[0];
+            return values[0] + " 等 " + values.Count + " 个商品";
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        {
+            return value;
         }
     }
 
