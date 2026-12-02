@@ -513,12 +513,12 @@ def test_paged_transport_baseline_uses_compact_128_bit_record_hashes():
     assert "CombinedHash = (string)item.Value" in load
     assert "storedRecords.Properties()" in load
     assert "ToObject<Dictionary<string,string>>()" not in load
-    assert "item.Value.Substring(0, 32)" in load
+    assert "((string)item.Value).Substring(0, 32)" in load
     assert "transport_records" in load
     assert "HasCompleteTransportBaseline(baseline, baseline.Count)" in load
     persist = service[service.index("private static void PersistState"):service.index("private static string RecordContentFingerprint")]
     assert '["baseline_version"] = 2' in persist
-    assert "x.Value.CombinedHash" in persist
+    assert "item.Value.CombinedHash" in persist
     assert '"transport_records"' not in persist
     assert "GetKnowledgeV2CloudSyncCacheMetrics" in service
 
