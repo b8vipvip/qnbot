@@ -14,7 +14,7 @@ def test_send_watchdog_requires_real_shop_seller_echo_and_queues_ai_report():
     assert "SendFailureAnomalyService.Queue" in source
     assert "答案已经生成并进入自动发送流程" in source
     assert "VerifyDelayMilliseconds = 9000" in source
-    assert "Pending.TryAdd(pending.Id, pending);" in source
+    assert "Pending.TryAdd(pending.Id, pending)" in source
     assert "public static void OnBuyerMessageObserved" in source
     observe_start = source.index("public static void OnBuyerMessageObserved")
     observe_end = source.index("public static bool ExpectDelivery", observe_start)
