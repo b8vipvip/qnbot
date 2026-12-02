@@ -330,10 +330,22 @@ namespace Bot.Knowledge
         private void OnFlowSelectionChanged()
         {
             if (_loading) return;
-            CommitStepEditor();
-            CommitFlowEditor();
-            var selected = _flowSelector.SelectedItem as ComboBoxItem;
-            LoadFlow(selected == null ? null : selected.Tag as JObject);
+            try
+            {
+                CommitStepEditor();
+                CommitFlowEditor();
+                var selected = _flowSelector.SelectedItem as ComboBoxItem;
+                LoadFlow(selected == null ? null : selected.Tag as JObject);
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "当前流程有未完成或无效的编辑，已保留原选择：" + ex.Message;
+                _loading = true;
+                var current = _flowSelector.Items.OfType<ComboBoxItem>()
+                    .FirstOrDefault(x => ReferenceEquals(x.Tag, _currentFlow));
+                _flowSelector.SelectedItem = current;
+                _loading = false;
+            }
         }
 
         private void LoadFlow(JObject flow)
@@ -369,9 +381,21 @@ namespace Bot.Knowledge
         private void OnStepSelectionChanged()
         {
             if (_loading) return;
-            CommitStepEditor();
-            var option = _steps.SelectedItem as StepOption;
-            LoadStep(option == null ? null : option.Step);
+            try
+            {
+                CommitStepEditor();
+                var option = _steps.SelectedItem as StepOption;
+                LoadStep(option == null ? null : option.Step);
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "当前步骤有未完成或无效的编辑，已保留原步骤：" + ex.Message;
+                _loading = true;
+                var current = _steps.Items.OfType<StepOption>()
+                    .FirstOrDefault(x => ReferenceEquals(x.Step, _currentStep));
+                _steps.SelectedItem = current;
+                _loading = false;
+            }
         }
 
         private void LoadStep(JObject step)
@@ -409,7 +433,11 @@ namespace Bot.Knowledge
         {
             if (_currentStep == null) return;
             var action = GetAction();
-            var evidence = ToArray(_requiredEvidence.Text);
+            if (action == "READ_ONLY_TOOL"
+                || (action != "WAIT" && action != "ASK_EVIDENCE" && action != "HANDOFF"
+                    && action != "REPLY" && action != "REPLY_REVIEWED"))
+                throw new InvalidOperationException("当前步骤包含暂不可发布的动作，请改为等待、补充证据、转人工或安全回复。");
+            var evidence = ToArray(_requiredEvidence.Text).Select(EvidenceValue).ToList();
             if (evidence.Count == 0) evidence.Add("buyer_message");
             if ((action == "REPLY" || action == "REPLY_REVIEWED")
                 && !evidence.Contains("manual_correction", StringComparer.Ordinal))
@@ -480,15 +508,19 @@ namespace Bot.Knowledge
             if (MessageBox.Show("确定删除当前流程？删除只会在下一次成功发布时生效。",
                 "删除接待流程", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
-            CommitStepEditor();
-            CommitFlowEditor();
-            var flows = _catalog["flows"] as JArray;
-            if (flows != null) flows.Remove(_currentFlow);
-            _currentFlow = null;
-            _currentStep = null;
-            _editor.Text = _catalog.ToString(Formatting.Indented);
-            LoadFlowSelector(null);
-            _status.Text = "当前流程已从编辑目录移除；尚未发布，线上版本未改变。";
+            try
+            {
+                CommitStepEditor();
+                CommitFlowEditor();
+                var flows = _catalog["flows"] as JArray;
+                if (flows != null) flows.Remove(_currentFlow);
+                _currentFlow = null;
+                _currentStep = null;
+                _editor.Text = _catalog.ToString(Formatting.Indented);
+                LoadFlowSelector(null);
+                _status.Text = "当前流程已从编辑目录移除；尚未发布，线上版本未改变。";
+            }
+            catch (Exception ex) { _status.Text = "删除失败，当前流程未移除：" + ex.Message; }
         }
 
         private void AddStep()
@@ -538,19 +570,23 @@ namespace Bot.Knowledge
             if (MessageBox.Show("确定删除当前步骤？指向该步骤的下一状态会调整到第一条保留步骤。",
                 "删除流程步骤", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
-            CommitStepEditor();
-            CommitFlowEditor();
-            var removedState = Convert.ToString(_currentStep["state"]);
-            steps.Remove(_currentStep);
-            var firstState = Convert.ToString(((JObject)steps[0])["state"]);
-            foreach (var step in steps.OfType<JObject>())
-                if (string.Equals(Convert.ToString(step["next_state"]), removedState, StringComparison.Ordinal))
-                    step["next_state"] = firstState;
-            if (string.Equals(Convert.ToString(_currentFlow["initial_state"]), removedState, StringComparison.Ordinal))
-                _currentFlow["initial_state"] = firstState;
-            _editor.Text = _catalog.ToString(Formatting.Indented);
-            RefreshStepList(null);
-            _status.Text = "步骤已移除；请检查剩余步骤的跳转关系后再发布。";
+            try
+            {
+                CommitStepEditor();
+                CommitFlowEditor();
+                var removedState = Convert.ToString(_currentStep["state"]);
+                steps.Remove(_currentStep);
+                var firstState = Convert.ToString(((JObject)steps[0])["state"]);
+                foreach (var step in steps.OfType<JObject>())
+                    if (string.Equals(Convert.ToString(step["next_state"]), removedState, StringComparison.Ordinal))
+                        step["next_state"] = firstState;
+                if (string.Equals(Convert.ToString(_currentFlow["initial_state"]), removedState, StringComparison.Ordinal))
+                    _currentFlow["initial_state"] = firstState;
+                _editor.Text = _catalog.ToString(Formatting.Indented);
+                RefreshStepList(null);
+                _status.Text = "步骤已移除；请检查剩余步骤的跳转关系后再发布。";
+            }
+            catch (Exception ex) { _status.Text = "删除步骤失败，当前步骤未移除：" + ex.Message; }
         }
 
         private void RefreshStepList(JObject selectStep)
@@ -708,6 +744,16 @@ namespace Bot.Knowledge
         {
             var selected = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(x =>
                 string.Equals(Convert.ToString(x.Tag), action, StringComparison.Ordinal));
+            if (selected == null && !string.IsNullOrWhiteSpace(action))
+            {
+                selected = new ComboBoxItem
+                {
+                    Content = "旧配置动作（不可发布）： " + action,
+                    Tag = action,
+                    IsEnabled = false
+                };
+                combo.Items.Add(selected);
+            }
             combo.SelectedItem = selected ?? combo.Items.OfType<ComboBoxItem>().FirstOrDefault();
         }
 
