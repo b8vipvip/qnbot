@@ -70,6 +70,10 @@ namespace Bot.ChromeNs
         private const long MaxCacheBytes = 512L * 1024L * 1024L;
         private const int MaxCacheRecords = 512;
         private const int MaxConcurrentDownloads = 2;
+        // Background prewarm is intentionally lower priority than foreground vision/OCR.
+        // Keep at most one prewarm request active and eight total (including queued downloads).
+        private const int MaxConcurrentOcrPrewarms = 1;
+        private const int MaxPendingOcrPrewarms = 8;
         private const int RecentMessageReferenceRetentionMinutes = 6;
         private const int DefaultMaxImageSizeMb = 5;
         private const int DefaultTimeoutSeconds = 45;
@@ -86,6 +90,9 @@ namespace Bot.ChromeNs
         private static readonly object CleanupSync = new object();
         private static readonly SemaphoreSlim DownloadSlots =
             new SemaphoreSlim(MaxConcurrentDownloads, MaxConcurrentDownloads);
+        private static readonly SemaphoreSlim OcrPrewarmSlots =
+            new SemaphoreSlim(MaxConcurrentOcrPrewarms, MaxConcurrentOcrPrewarms);
+        private static int _ocrPrewarmPending;
         private static Timer _cleanupTimer;
         private static int _cleanupTimerStarted;
         private static DateTime _lastCleanup = DateTime.MinValue;
@@ -239,14 +246,26 @@ namespace Bot.ChromeNs
             lock (record)
             {
                 if (ReferenceEquals(record.OcrScheduledDownloadTask, downloadTask)) return;
+                if (Interlocked.Increment(ref _ocrPrewarmPending) > MaxPendingOcrPrewarms)
+                {
+                    Interlocked.Decrement(ref _ocrPrewarmPending);
+                    Log.Info("图片独立OCR预热队列已满，跳过后台预热并保留前台按需OCR: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", record.ShopKey)
+                        + ", messageKey=" + Short(record.MessageKey, 100));
+                    return;
+                }
                 record.OcrScheduledDownloadTask = downloadTask;
             }
 
             // This is deliberately detached from the buyer reply generation. A slow text-AI,
             // short-rule, or send path must not postpone OCR after the image bytes are durable.
+            // Background prewarm uses one slot so foreground OCR can still use the server's
+            // remaining inference capacity; the bounded pending count prevents an image burst
+            // from creating an unbounded client-side queue of HTTP bodies and tasks.
             Task.Run(async () =>
             {
                 var startedAt = DateTime.UtcNow;
+                var ocrSlotAcquired = false;
                 try
                 {
                     var downloaded = await downloadTask.ConfigureAwait(false);
@@ -291,6 +310,8 @@ namespace Bot.ChromeNs
                         + ", bytes=" + downloaded.Bytes
                         + ", downloadMs=" + downloadMs
                         + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", record.ShopKey));
+                    await OcrPrewarmSlots.WaitAsync().ConfigureAwait(false);
+                    ocrSlotAcquired = true;
                     var ocr = await LocalOcrService.TryRecognizeAsync(
                         downloaded.FilePath,
                         record.SellerNick,
@@ -312,6 +333,11 @@ namespace Bot.ChromeNs
                         + ", buyer=" + record.BuyerNick
                         + ", messageKey=" + Short(record.MessageKey, 100)
                         + ", error=" + Short(ex.Message, 220), 20);
+                }
+                finally
+                {
+                    if (ocrSlotAcquired) OcrPrewarmSlots.Release();
+                    Interlocked.Decrement(ref _ocrPrewarmPending);
                 }
             });
         }
