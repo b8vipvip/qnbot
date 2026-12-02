@@ -887,7 +887,7 @@ namespace Bot.Knowledge
                 {
                     return false;
                 }
-                if (record.Enabled && !HasCurrentImageEvidence(shop.ShopKey, seller,
+                if (record.Enabled && !HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
                     record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
                     return false;
 
@@ -996,7 +996,7 @@ namespace Bot.Knowledge
                     result = "存在多条完全同题的启用知识，请先在知识中心消除冲突。";
                     return false;
                 }
-                if (exact.Count == 1 && !HasCurrentImageEvidence(shop.ShopKey, seller,
+                if (exact.Count == 1 && !HasCurrentImageEvidence(state, shop.ShopKey, seller, exact[0].Id,
                     exact[0].EvidenceImageKnowledgeIds, exact[0].EvidenceImageMessageRefs))
                 {
                     result = "原有知识引用的图片证据已失效，拒绝在旧证据上继续覆盖。";
@@ -1105,6 +1105,23 @@ namespace Bot.Knowledge
                             .Any(x => matchingQuestion(x) && !string.Equals(x.Id, record.Id, StringComparison.Ordinal)))
                         {
                             result = "保存期间出现同题知识冲突；请重新处理。";
+                            return false;
+                        }
+                    }
+                    if (record.Enabled && !HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
+                        record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
+                    {
+                        result = "图片原始附件哈希与当前OCR来源不一致，拒绝发布或覆盖知识。";
+                        return false;
+                    }
+                    if (exact.Count == 0)
+                    {
+                        // The create-only branch is rechecked under the same repository lock.
+                        var concurrent = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+                            .Select(FromRow).Where(matchingQuestion).ToList();
+                        if (concurrent.Count > 0)
+                        {
+                            result = "保存期间已有同题知识写入；为避免重复或覆盖，自动学习已拒绝本次写入。";
                             return false;
                         }
                     }
@@ -1753,7 +1770,7 @@ namespace Bot.Knowledge
                     result = "Knowledge V2语料版本在自动新增前发生变化，候选已保留并拒绝写入。";
                     return false;
                 }
-                if (!HasCurrentImageEvidence(shop.ShopKey, seller,
+                if (!HasCurrentImageEvidence(state, shop.ShopKey, seller, null,
                     string.IsNullOrWhiteSpace(normalizedImageKnowledgeId)
                         ? new List<string>() : new List<string> { normalizedImageKnowledgeId },
                     string.IsNullOrWhiteSpace(normalizedImageMessageRef)
@@ -2085,7 +2102,7 @@ namespace Bot.Knowledge
             var records = new List<KnowledgeV2Record>();
             lock (state.Sync)
             {
-                if (!HasCurrentImageEvidence(shopKey, seller, expectedImageIds, expectedImageMessageRefs, imageSha256))
+                if (!HasCurrentImageEvidence(state, shopKey, seller, null, expectedImageIds, expectedImageMessageRefs, imageSha256))
                 { result = "图片来源已撤回、失效或不再匹配当前图片知识，拒绝发布条件分支。"; return false; }
                 var corpus = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
                 updatedFingerprint = ComputeRepositoryCorpusFingerprint(corpus);
@@ -2485,7 +2502,7 @@ namespace Bot.Knowledge
                     || (evidence.Conditions != null && evidence.Conditions.Count > 0)
                     || (evidence.RequiredContext != null && evidence.RequiredContext.Count > 0)
                     || (evidence.ProductIds != null && evidence.ProductIds.Count > 0)
-                    || !HasCurrentImageEvidence(shop.ShopKey, seller,
+                    || !HasCurrentImageEvidence(state, shop.ShopKey, seller, evidence.Id,
                         evidence.EvidenceImageKnowledgeIds, evidence.EvidenceImageMessageRefs))
                 {
                     result = "知识依据已经失效、图片证据已撤回或发生变化，请重新分析。"; return false;
@@ -2498,7 +2515,7 @@ namespace Bot.Knowledge
                     result = "知识库存在多个同题答案，请先消除冲突。"; return false;
                 }
                 var previous = exact.Count == 1 ? exact[0] : null;
-                if (previous != null && !HasCurrentImageEvidence(shop.ShopKey, seller,
+                if (previous != null && !HasCurrentImageEvidence(state, shop.ShopKey, seller, previous.Id,
                     previous.EvidenceImageKnowledgeIds, previous.EvidenceImageMessageRefs))
                 {
                     result = "目标知识引用的图片证据已失效，拒绝通过直答流程重新激活。"; return false;
@@ -2682,7 +2699,7 @@ namespace Bot.Knowledge
                     result = "原始知识不是已启用的生产知识，请在知识中心手工审核。";
                     return false;
                 }
-                if (!HasCurrentImageEvidence(shop.ShopKey, seller,
+                if (!HasCurrentImageEvidence(state, shop.ShopKey, seller, before.Id,
                     before.EvidenceImageKnowledgeIds, before.EvidenceImageMessageRefs))
                 {
                     result = "原始知识引用的图片证据已撤回或失效，请先在知识中心核查来源。";
@@ -2868,7 +2885,7 @@ namespace Bot.Knowledge
                     result = "目标知识不是启用的生产记录，未应用自动修订。";
                     return false;
                 }
-                if (!HasCurrentImageEvidence(shop.ShopKey, seller,
+                if (!HasCurrentImageEvidence(state, shop.ShopKey, seller, before.Id,
                     before.EvidenceImageKnowledgeIds, before.EvidenceImageMessageRefs)
                     || (normalizedImageKnowledgeId.Length > 0
                         && !VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
@@ -3417,7 +3434,7 @@ namespace Bot.Knowledge
                     result = "知识在纠错后又发生变化，禁止覆盖新的编辑。请人工处理冲突。";
                     return false;
                 }
-                if (restored.Enabled && !HasCurrentImageEvidence(shop.ShopKey, seller,
+                if (restored.Enabled && !HasCurrentImageEvidence(state, shop.ShopKey, seller, restored.Id,
                     restored.EvidenceImageKnowledgeIds, restored.EvidenceImageMessageRefs))
                 {
                     result = "历史版本引用的图片证据已撤回或失效，拒绝通过回滚重新激活。";
@@ -3495,19 +3512,65 @@ namespace Bot.Knowledge
         }
 
         private static bool HasCurrentImageEvidence(
-            string shopKey, string seller, IEnumerable<string> imageKnowledgeIds,
-            IEnumerable<string> imageMessageRefs, string expectedImageSha256 = null)
+            RepositoryState state, string shopKey, string seller, string knowledgeId,
+            IEnumerable<string> imageKnowledgeIds, IEnumerable<string> imageMessageRefs,
+            string expectedImageSha256 = null)
         {
             var ids = NormalizeExactList(imageKnowledgeIds, 32);
             var refs = NormalizeExactList(imageMessageRefs, 32);
             if (ids.Count == 0 && refs.Count == 0) return string.IsNullOrWhiteSpace(expectedImageSha256);
-            if (ids.Count == 0 || refs.Count == 0) return false;
-            return refs.All(imageRef => ids.Any(imageId =>
-                    VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
-                        shopKey, seller, imageId, imageRef, expectedImageSha256)))
-                && ids.All(imageId => refs.Any(imageRef =>
-                    VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
-                        shopKey, seller, imageId, imageRef, expectedImageSha256)));
+            if (state == null || ids.Count == 0 || refs.Count == 0) return false;
+
+            foreach (var imageRef in refs)
+            {
+                var expectedSha = (expectedImageSha256 ?? string.Empty).Trim();
+                if (expectedSha.Length == 0)
+                    expectedSha = ResolveImageEvidenceSha256(state, knowledgeId, imageRef);
+                if (!IsSha256Evidence(expectedSha)
+                    || !ids.Any(imageId => VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
+                        shopKey, seller, imageId, imageRef, expectedSha)))
+                    return false;
+            }
+            return ids.All(imageId => refs.Any(imageRef =>
+                VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
+                    shopKey, seller, imageId, imageRef,
+                    (expectedImageSha256 ?? string.Empty).Trim().Length > 0
+                        ? expectedImageSha256 : ResolveImageEvidenceSha256(state, knowledgeId, imageRef))));
+        }
+
+        private static string ResolveImageEvidenceSha256(
+            RepositoryState state, string knowledgeId, string imageMessageRef)
+        {
+            if (state == null || string.IsNullOrWhiteSpace(knowledgeId)
+                || string.IsNullOrWhiteSpace(imageMessageRef)) return string.Empty;
+            var refMarker = "image-message-ref:" + imageMessageRef.Trim();
+            var revisions = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
+                "where KnowledgeId = ? order by CreatedAtTicks desc, Id desc", knowledgeId)
+                .OfType<KnowledgeV2ManualEditRevisionRow>();
+            foreach (var revision in revisions)
+            {
+                var source = revision.MessageRecordId ?? string.Empty;
+                var refIndex = source.IndexOf(refMarker, StringComparison.Ordinal);
+                if (refIndex < 0) continue;
+                var shaMarker = "image-sha256:";
+                var shaIndex = source.IndexOf(shaMarker, refIndex + refMarker.Length, StringComparison.Ordinal);
+                if (shaIndex < 0) continue;
+                var start = shaIndex + shaMarker.Length;
+                if (start + 64 > source.Length) continue;
+                var sha = source.Substring(start, 64);
+                if (!IsSha256Evidence(sha)) continue;
+                var end = start + 64;
+                if (end < source.Length && source[end] != ';' && source[end] != '|'
+                    && !char.IsWhiteSpace(source[end])) continue;
+                return sha.ToLowerInvariant();
+            }
+            return string.Empty;
+        }
+
+        private static bool IsSha256Evidence(string value)
+        {
+            value = (value ?? string.Empty).Trim();
+            return value.Length == 64 && value.All(Uri.IsHexDigit);
         }
 
         private static bool IsLatestImageEvidenceWithdrawal(RepositoryState state, string knowledgeId)
@@ -3593,7 +3656,7 @@ namespace Bot.Knowledge
                     if (enabled && (record.Type == "learning_candidate"
                         || (record.SourceType ?? string.Empty).IndexOf("candidate", StringComparison.OrdinalIgnoreCase) >= 0
                         || (record.Status != "active" && record.Status != "disabled"))) return false;
-                    if (enabled && !HasCurrentImageEvidence(shop.ShopKey, seller,
+                    if (enabled && !HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
                         record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs)) return false;
                     var before = JsonConvert.SerializeObject(record);
                     record.Enabled = enabled;
