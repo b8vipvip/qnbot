@@ -1756,7 +1756,7 @@ namespace Bot.Knowledge
                         ? new List<string>() : new List<string> { normalizedImageKnowledgeId },
                     string.IsNullOrWhiteSpace(normalizedImageMessageRef)
                         ? new List<string>() : new List<string> { normalizedImageMessageRef },
-                    normalizedImageSha)
+                    normalizedImageSha))
                 {
                     updatedCorpusFingerprint = currentFingerprint;
                     result = "图片来源已撤回、失效或不再匹配当前图片知识，拒绝自动发布。";
