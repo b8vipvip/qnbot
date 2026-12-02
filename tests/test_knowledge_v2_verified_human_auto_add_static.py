@@ -803,5 +803,7 @@ def test_withdrawn_image_evidence_cannot_publish_or_reactivate_knowledge_v2():
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in save
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in enable
     assert "HasCurrentImageEvidence(shop.ShopKey, seller" in create
-    assert "HasCurrentImageEvidence(shopKey, seller, expectedImageIds, expectedImageMessageRefs)" in repository
+    assert "HasCurrentImageEvidence(shopKey, seller, expectedImageIds, expectedImageMessageRefs, imageSha256)" in repository
+    assert "expectedImageSha256 = null" in repository
+    assert "observation.OcrImageSha256, expectedImageSha256" in visual
     assert "VisualKnowledgeLearningService.BuildImageMessageEvidenceReference(shopKey, value)" in session
