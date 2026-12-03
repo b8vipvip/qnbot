@@ -703,3 +703,16 @@ def test_overview_distinguishes_builtin_agent_from_optional_legacy_overrides():
     assert 'StatusRow("高级人工覆盖", _rulesState)' in ui
     assert "由机器人自动回复管线驱动" in ui
     assert "默认无需配置" in ui
+
+
+def test_knowledge_center_back_navigation_preserves_page_instances_and_isolates_shop_windows():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    window = read("src/Bot/Knowledge/KnowledgeCenterWindow.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert "private readonly Dictionary<string, UserControl> _pages" in ui
+    assert "_pages.TryGetValue(item.Name, out page)" in ui
+    assert "page = spec.Factory();" in ui
+    assert "ResolveRuntimeByShopKey(shopKey)" in window
+    assert "RequestedShopKey = shop.ShopKey" in window
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in records
+    assert "ShopSettingsScope.Enter(RequireShop())" in records
