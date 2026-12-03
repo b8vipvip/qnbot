@@ -2590,8 +2590,11 @@ namespace Bot.Knowledge
                 if (row == null) { result = "知识已删除，拒绝回滚。"; return false; }
                 current = FromRow(row);
                 var applied = JsonConvert.DeserializeObject<KnowledgeV2Record>(latest.CurrentJson ?? "");
-                if (applied == null || current.UpdatedAt.Ticks != applied.UpdatedAt.Ticks
-                    || current.Answer != applied.Answer)
+                // Timestamp plus answer is not a compare-and-swap token: two
+                // writes can share one clock tick while changing scope or evidence.
+                // Compare the complete persisted record before restoring its snapshot.
+                if (applied == null
+                    || EditorRecordFingerprint(current) != EditorRecordFingerprint(applied))
                 {
                     result = "直答已被其他操作修改，拒绝覆盖。"; return false;
                 }
