@@ -439,7 +439,7 @@ def test_cached_knowledge_editors_load_once_and_keep_selection_through_search_fi
     assert "当前编辑记录被筛选隐藏，编辑内容仍保留。" in records
     assert "ConfirmDiscardEditorChanges" in records
     assert "当前图片知识有未保存修改" in read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
-    assert "当前接待规则有未保存修改" in read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
+    assert "放弃未保存修改" in read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
 
 
 def test_manual_refresh_drops_an_editor_selection_deleted_by_another_device():
