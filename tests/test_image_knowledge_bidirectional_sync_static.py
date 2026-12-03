@@ -690,7 +690,7 @@ def test_disabling_image_knowledge_records_a_suppressed_evidence_revocation():
     assert '"image_knowledge_disabled"' in image
     assert '"image-knowledge-disabled:"' in image
     assert 'Action = action' in shared
-    assert "Contains(imageKnowledgeId, StringComparer.Ordinal)" in shared
+    assert "imageKnowledgeIdSet.Contains" in shared
 
 
 def test_image_restore_and_save_compare_and_swap_preserve_evidence_revocation_state():
