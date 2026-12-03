@@ -607,13 +607,13 @@ namespace Bot.ChromeNs
                             cloudId, shop.ShopKey, seller);
                     if (canonicalTombstone != null)
                         conn.Execute(
-                            "update VisualImageKnowledgeSyncTombstone set DeletedAtTicks=?,SyncDirty=1,CloudRevision=?,ImageSha256=? where EntityId=? and ShopKey=? and Seller=?",
+                            "update VisualImageKnowledgeSyncTombstone set DeletedAtTicks=?,SyncDirty=1,CloudRevision=?,ImageSha256=?,DependentKnowledgeRevoked=0 where EntityId=? and ShopKey=? and Seller=?",
                             mergedDeletedAt, MaxCloudImageRevision(canonicalTombstone.CloudRevision, revision),
                             imageSha256, cloudId, shop.ShopKey, seller);
                     else
                     {
                         var changed = conn.Execute(
-                            "update VisualImageKnowledgeSyncTombstone set EntityId=?,SyncDirty=1,CloudRevision=?,ImageSha256=? where EntityId=? and ShopKey=? and Seller=?",
+                            "update VisualImageKnowledgeSyncTombstone set EntityId=?,SyncDirty=1,CloudRevision=?,ImageSha256=?,DependentKnowledgeRevoked=0 where EntityId=? and ShopKey=? and Seller=?",
                             cloudId, MaxCloudImageRevision(latest.CloudRevision, revision),
                             imageSha256, latest.EntityId, shop.ShopKey, seller);
                         if (changed != 1) throw new InvalidOperationException("图片知识删除墓碑规范ID迁移失败，已回滚。");
