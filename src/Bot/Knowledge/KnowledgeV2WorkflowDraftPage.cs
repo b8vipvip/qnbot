@@ -55,6 +55,9 @@ namespace Bot.Knowledge
         private bool _loading;
         private bool _dirty;
         private int _loadGeneration;
+        private WrapPanel _editActions;
+        private Button _publishButton;
+        private Button _discardButton;
 
         public KnowledgeV2WorkflowDraftPage(string seller, string shopKey)
         {
@@ -85,17 +88,14 @@ namespace Bot.Knowledge
                 Foreground = new SolidColorBrush(Color.FromRgb(112, 124, 141))
             });
 
-            var actions = new WrapPanel();
-            var publish = ActionButton("发布人工覆盖", 104);
-            publish.Click += (s, e) => Publish();
-            actions.Children.Add(publish);
-            var discard = ActionButton("放弃修改", 88);
-            discard.Click += (s, e) => DiscardChanges();
-            actions.Children.Add(discard);
-            var rollback = ActionButton("回滚上一发布版本", 124);
-            rollback.Click += (s, e) => Rollback();
-            actions.Children.Add(rollback);
-            header.Children.Add(actions);
+            _editActions = new WrapPanel { Visibility = Visibility.Collapsed };
+            _publishButton = ActionButton("发布人工覆盖", 104);
+            _publishButton.Click += (s, e) => Publish();
+            _editActions.Children.Add(_publishButton);
+            _discardButton = ActionButton("放弃修改", 88);
+            _discardButton.Click += (s, e) => DiscardChanges();
+            _editActions.Children.Add(_discardButton);
+            header.Children.Add(_editActions);
 
             _status = new TextBlock
             {
@@ -282,6 +282,9 @@ namespace Bot.Knowledge
                 Margin = new Thickness(0, 8, 0, 8)
             };
             var advancedPanel = new StackPanel { Margin = new Thickness(8) };
+            var rollback = ActionButton("回滚上一发布版本", 124);
+            rollback.Click += (s, e) => Rollback();
+            advancedPanel.Children.Add(rollback);
             advancedPanel.Children.Add(new TextBlock
             {
                 Text = "普通维护建议使用上方表单。若直接修改 JSON，请点击“从 JSON 同步表单”后再发布；发布仍会执行完整 schema、证据、状态跳转和 ShopKey 修订校验。",
@@ -325,7 +328,7 @@ namespace Bot.Knowledge
                 "当前有尚未发布的人工修改。刷新将放弃这些修改，是否继续？",
                 "放弃未发布修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
-            _dirty = false;
+            SetClean();
             var generation = ++_loadGeneration;
             _status.Text = "正在读取当前店铺已发布流程...";
             Task.Run(() => ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey))
@@ -343,7 +346,7 @@ namespace Bot.Knowledge
                         _loading = true;
                         _editor.Text = t.Result ?? string.Empty;
                         LoadCatalog(_editor.Text);
-                        _dirty = false;
+                        SetClean();
                         _status.Text = "已读取当前发布版本。目录修订号会在发布时自动递增；其他设备已发布新版本时，本次发布会被拒绝并要求刷新。";
                     }
                     catch (Exception ex)
@@ -363,13 +366,33 @@ namespace Bot.Knowledge
                 _requiredEvidence, _replyTemplate, _nextState, _timeout
             };
             foreach (var field in fields)
-                if (field != null) field.TextChanged += delegate { if (!_loading) _dirty = true; };
-            if (_action != null) _action.SelectionChanged += delegate { if (!_loading) _dirty = true; };
+                if (field != null) field.TextChanged += delegate { if (!_loading) MarkDirty(); };
+            if (_action != null) _action.SelectionChanged += delegate { if (!_loading) MarkDirty(); };
             if (_terminal != null)
             {
-                _terminal.Checked += delegate { if (!_loading) _dirty = true; };
-                _terminal.Unchecked += delegate { if (!_loading) _dirty = true; };
+                _terminal.Checked += delegate { if (!_loading) MarkDirty(); };
+                _terminal.Unchecked += delegate { if (!_loading) MarkDirty(); };
             }
+        }
+
+        private void MarkDirty()
+        {
+            _dirty = true;
+            UpdateEditActions();
+        }
+
+        private void SetClean()
+        {
+            _dirty = false;
+            UpdateEditActions();
+        }
+
+        private void UpdateEditActions()
+        {
+            var visible = _dirty ? Visibility.Visible : Visibility.Collapsed;
+            if (_editActions != null) _editActions.Visibility = visible;
+            if (_publishButton != null) _publishButton.IsEnabled = _dirty;
+            if (_discardButton != null) _discardButton.IsEnabled = _dirty;
         }
 
         private void DiscardChanges()
@@ -654,7 +677,7 @@ namespace Bot.Knowledge
                 flows.Add(flow);
                 _editor.Text = _catalog.ToString(Formatting.Indented);
                 LoadFlowSelector(flow);
-                _dirty = true;
+                MarkDirty();
                 _status.Text = "已新增人工流程草稿。填写商品范围、触发条件和步骤后，确认保留其他 Agent 流程再发布。";
             }
             catch (Exception ex) { _status.Text = "新增流程失败：" + ex.Message; }
