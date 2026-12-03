@@ -3634,7 +3634,9 @@ namespace Bot.Knowledge
                     state.Db.SaveRecordsInTransaction(writes);
                 }
             }
-            if (disabled > 0) KnowledgeEngineV2Service.ReplaceSnapshot(seller, null);
+            // Always refresh, including idempotent retries after a previous
+            // database commit succeeded but the in-memory snapshot refresh failed.
+            KnowledgeEngineV2Service.ReplaceSnapshot(seller, null);
             return disabled;
         }
 
