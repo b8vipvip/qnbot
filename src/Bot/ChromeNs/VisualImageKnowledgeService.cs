@@ -41,6 +41,7 @@ namespace Bot.ChromeNs
         public bool SyncDirty { get; set; }
         public long CloudRevision { get; set; }
         public bool DependentKnowledgeRevoked { get; set; }
+        public bool IdentityRetiredOnly { get; set; }
     }
 
     internal sealed class VisualImageKnowledgeSyncState
@@ -548,7 +549,7 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 var tombstones = SelectTombstones(
-                    "where ShopKey=? and Seller=? and ImageSha256=? order by DeletedAtTicks desc",
+                    "where ShopKey=? and Seller=? and ImageSha256=? and IdentityRetiredOnly=0 order by DeletedAtTicks desc",
                     shop.ShopKey, seller, imageSha256).Where(x => x != null).ToList();
                 if (tombstones.Count == 0) return false;
                 // Wall clocks on two Windows devices are not a safe conflict-ordering
@@ -692,7 +693,7 @@ namespace Bot.ChromeNs
                     // local-only revocation outbox so any V2 facts still pointing at
                     // the old ID are disabled even if this process restarts mid-sync.
                     conn.Execute(
-                        "insert or replace into VisualImageKnowledgeSyncTombstone(EntityId,ShopKey,Seller,ImageSha256,DeletedAtTicks,SyncDirty,CloudRevision,DependentKnowledgeRevoked) values(?,?,?,?,?,0,?,0)",
+                        "insert or replace into VisualImageKnowledgeSyncTombstone(EntityId,ShopKey,Seller,ImageSha256,DeletedAtTicks,SyncDirty,CloudRevision,DependentKnowledgeRevoked,IdentityRetiredOnly) values(?,?,?,?,?,0,?,0,1)",
                         localId, shop.ShopKey, seller, imageSha256, DateTime.Now.Ticks,
                         MaxCloudImageRevision(local.CloudRevision, revision));
                 });
@@ -1445,6 +1446,12 @@ namespace Bot.ChromeNs
                 DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeSyncTombstone (EntityId text primary key not null,ShopKey text not null,Seller text not null,ImageSha256 text not null default '',DeletedAtTicks integer not null default 0,SyncDirty integer not null default 1,CloudRevision integer not null default 0)");
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeSyncTombstone add column ImageSha256 text not null default ''"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeSyncTombstone add column DependentKnowledgeRevoked integer not null default 0"); }
+                catch (Exception ex)
+                {
+                    if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                        throw;
+                }
+                try { DbHelper.Db.Execute("alter table VisualImageKnowledgeSyncTombstone add column IdentityRetiredOnly integer not null default 0"); }
                 catch (Exception ex)
                 {
                     if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
