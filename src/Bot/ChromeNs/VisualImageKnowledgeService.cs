@@ -1507,6 +1507,10 @@ namespace Bot.ChromeNs
                     if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
                         throw;
                 }
+                // Backfill old disabled image entries so their dependent Knowledge V2
+                // facts are revoked once after upgrading from versions without this outbox.
+                DbHelper.Db.Execute(
+                    "update VisualImageKnowledgeEntry set EvidenceRevocationPending=1 where Enabled=0 and EvidenceRevocationPending=0");
                 DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeSyncTombstone (EntityId text primary key not null,ShopKey text not null,Seller text not null,ImageSha256 text not null default '',DeletedAtTicks integer not null default 0,SyncDirty integer not null default 1,CloudRevision integer not null default 0)");
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeSyncTombstone add column ImageSha256 text not null default ''"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeSyncTombstone add column DependentKnowledgeRevoked integer not null default 0"); }
