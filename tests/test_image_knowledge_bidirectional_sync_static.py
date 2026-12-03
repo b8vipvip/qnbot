@@ -633,6 +633,7 @@ def test_image_delete_revocation_has_a_durable_retry_outbox():
     assert "ReconcilePendingDeletedImageKnowledge(shop);" in service
     assert "ReconcileDeletedImageKnowledge(shop, id);" in delete
     assert "DependentKnowledgeRevoked=1" in reconcile
+    assert "DeletedAtTicks=? and ImageSha256=? and CloudRevision=? and SyncDirty=? and IdentityRetiredOnly=?" in reconcile
     apply = service.split("public static void ApplyCloudSyncResponse", 1)[1].split("private static bool ReconcileDeletedImageByHash", 1)[0]
     assert "ReconcilePendingDeletedImageKnowledge(shop);" in apply
 
