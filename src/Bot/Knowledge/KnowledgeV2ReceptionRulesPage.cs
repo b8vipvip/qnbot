@@ -744,8 +744,9 @@ namespace Bot.Knowledge
                 VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center,
                 Padding = new Thickness(7, 5, 7, 5),
                 FontSize = 12,
-                Margin = new Thickness(0, 0, 0, 5)
+                Margin = new Thickness(0, 0, 0, 6)
             };
+            KnowledgeV2ControlStyle.ApplyTextBox(box);
             if (!string.IsNullOrWhiteSpace(tooltip)) box.ToolTip = tooltip;
             panel.Children.Add(box);
             return box;
@@ -753,13 +754,7 @@ namespace Bot.Knowledge
 
         private static Button ActionButton(string text, double width)
         {
-            return new Button
-            {
-                Content = text,
-                Width = width,
-                Height = 32,
-                Margin = new Thickness(0, 0, 8, 0)
-            };
+            return KnowledgeV2ControlStyle.Button(text, width);
         }
 
         private static string ArrayText(JToken token)

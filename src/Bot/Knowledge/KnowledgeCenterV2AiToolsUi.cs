@@ -169,7 +169,7 @@ namespace Bot.Knowledge
 
         private static Button Button(string text, double width)
         {
-            return new Button { Content = text, Width = width, Height = 30, Margin = new Thickness(0, 0, 8, 0) };
+            return KnowledgeV2ControlStyle.Button(text, width);
         }
 
         private void OnKeyDown(object sender, KeyEventArgs e)

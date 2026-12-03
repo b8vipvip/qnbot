@@ -843,6 +843,7 @@ namespace Bot.Knowledge
                 VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled,
                 VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center
             };
+            KnowledgeV2ControlStyle.ApplyTextBox(box);
             panel.Children.Add(box);
             return box;
         }
@@ -850,7 +851,13 @@ namespace Bot.Knowledge
         private static ComboBox Combo(Panel panel, string label, IEnumerable<string> values)
         {
             panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 7, 0, 3), FontWeight = FontWeights.SemiBold });
-            var box = new ComboBox { Height = 30, IsEditable = true };
+            var box = new ComboBox
+            {
+                Height = 32,
+                IsEditable = true,
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 12
+            };
             foreach (var value in values) box.Items.Add(value);
             panel.Children.Add(box);
             return box;
@@ -1347,7 +1354,7 @@ namespace Bot.Knowledge
 
         private static Button Btn(string text, double width)
         {
-            return new Button { Content = text, Width = width, Height = 30, Margin = new Thickness(8, 0, 0, 0) };
+            return KnowledgeV2ControlStyle.Button(text, width, true);
         }
 
         private static DataGridTextColumn Col(string header, string path, double width)

@@ -537,14 +537,7 @@ namespace Bot.Knowledge
 
         private static Button Button(string text)
         {
-            return new Button
-            {
-                Content = text,
-                MinWidth = 86,
-                Height = 28,
-                Margin = new Thickness(0, 0, 7, 0),
-                Padding = new Thickness(8, 2, 8, 2)
-            };
+            return KnowledgeV2ControlStyle.Button(text, 92);
         }
 
         private static TextBlock Label(string text)
@@ -566,9 +559,12 @@ namespace Bot.Knowledge
                 TextWrapping = TextWrapping.Wrap,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Padding = new Thickness(6),
-                FontFamily = new FontFamily("Microsoft YaHei UI")
+                Padding = new Thickness(7, 5, 7, 5),
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 12,
+                Margin = new Thickness(0, 0, 0, 6)
             };
+            KnowledgeV2ControlStyle.ApplyTextBox(box);
         }
     }
 }

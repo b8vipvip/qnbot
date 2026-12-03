@@ -1478,4 +1478,31 @@ namespace Bot.Knowledge
             catch { return string.Empty; }
         }
     }
+
+    internal static class KnowledgeV2ControlStyle
+    {
+        internal static Button Button(string text, double width, bool leftMargin = false)
+        {
+            return new Button
+            {
+                Content = text,
+                Width = width,
+                Height = 32,
+                Margin = leftMargin ? new Thickness(8, 0, 0, 0) : new Thickness(0, 0, 8, 0),
+                Padding = new Thickness(10, 4, 10, 4),
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 12,
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+        }
+
+        internal static void ApplyTextBox(TextBox box)
+        {
+            if (box == null) return;
+            box.FontFamily = new FontFamily("Microsoft YaHei UI");
+            box.FontSize = 12;
+            box.Padding = new Thickness(7, 5, 7, 5);
+            if (box.MinHeight < 30) box.MinHeight = 30;
+        }
+    }
 }

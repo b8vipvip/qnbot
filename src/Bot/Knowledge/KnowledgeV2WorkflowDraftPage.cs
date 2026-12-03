@@ -84,13 +84,13 @@ namespace Bot.Knowledge
             });
 
             var actions = new WrapPanel();
-            var publish = new Button { Content = "发布人工覆盖", Width = 104, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
+            var publish = ActionButton("发布人工覆盖", 104);
             publish.Click += (s, e) => Publish();
             actions.Children.Add(publish);
             var discard = ActionButton("放弃修改", 88);
             discard.Click += (s, e) => DiscardChanges();
             actions.Children.Add(discard);
-            var rollback = new Button { Content = "回滚上一发布版本", Width = 124, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
+            var rollback = ActionButton("回滚上一发布版本", 124);
             rollback.Click += (s, e) => Rollback();
             actions.Children.Add(rollback);
             header.Children.Add(actions);
@@ -798,8 +798,9 @@ namespace Bot.Knowledge
                 VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center,
                 Padding = new Thickness(7, 5, 7, 5),
                 FontSize = 12,
-                Margin = new Thickness(0, 0, 0, 4)
+                Margin = new Thickness(0, 0, 0, 6)
             };
+            KnowledgeV2ControlStyle.ApplyTextBox(box);
             panel.Children.Add(box);
             return box;
         }
@@ -816,9 +817,11 @@ namespace Bot.Knowledge
             });
             var combo = new ComboBox
             {
-                Height = 34,
-                Margin = new Thickness(0, 0, 0, 4),
-                VerticalContentAlignment = VerticalAlignment.Center
+                Height = 32,
+                Margin = new Thickness(0, 0, 0, 6),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 12
             };
             combo.Items.Add(new ComboBoxItem { Content = "等待后续消息", Tag = "WAIT" });
             combo.Items.Add(new ComboBoxItem { Content = "请求买家补充证据", Tag = "ASK_EVIDENCE" });
@@ -918,7 +921,7 @@ namespace Bot.Knowledge
 
         private static Button ActionButton(string text, double width)
         {
-            return new Button { Content = text, Width = width, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
+            return KnowledgeV2ControlStyle.Button(text, width);
         }
     }
 }
