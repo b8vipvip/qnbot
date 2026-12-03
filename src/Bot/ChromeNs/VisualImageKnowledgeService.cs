@@ -15,6 +15,8 @@ namespace Bot.ChromeNs
 {
     internal sealed class VisualImageKnowledgeEntry
     {
+        public VisualImageKnowledgeEntry() { Enabled = true; }
+
         [PrimaryKey] public string EntityId { get; set; }
         public string ShopKey { get; set; }
         public string Seller { get; set; }
@@ -25,6 +27,7 @@ namespace Bot.ChromeNs
         public string HitInfo { get; set; }
         public string Description { get; set; }
         public bool Enabled { get; set; }
+        public bool EvidenceRevocationPending { get; set; }
         public long CreatedAtTicks { get; set; }
         public long UpdatedAtTicks { get; set; }
         public bool SyncDirty { get; set; }
@@ -140,7 +143,6 @@ namespace Bot.ChromeNs
             if (entry.HitInfo.Length > 0 && !TryParseHitInfoRules(entry.HitInfo, out configuredHitInfo))
                 throw new InvalidOperationException("命中信息规则无效：请至少配置一条必须包含或任一命中规则。");
             entry.Description = Clean(entry.Description, MaxDescriptionChars);
-            entry.Enabled = true;
             if (entry.Description.Length == 0)
                 throw new InvalidOperationException("请填写图片说明后再保存。");
 
@@ -185,6 +187,9 @@ namespace Bot.ChromeNs
             entry.CloudRevision = Math.Max(entry.CloudRevision, Math.Max(
                 old == null ? 0 : old.CloudRevision,
                 oldTombstone == null ? 0 : oldTombstone.CloudRevision));
+            // Preserve an unprocessed disable even if a later upsert re-enables the
+            // image before reconciliation; dependent facts still need explicit review.
+            entry.EvidenceRevocationPending = (old != null && old.EvidenceRevocationPending) || !entry.Enabled;
             entry.SyncDirty = true;
             try
             {
@@ -353,6 +358,7 @@ namespace Bot.ChromeNs
             seller = (shop.SellerNick ?? string.Empty).Trim();
             EnsureSchema();
             ReconcilePendingDeletedImageKnowledge(shop);
+            ReconcilePendingDisabledImageKnowledge(shop);
             lock (Sync)
             {
                 var state = SelectSyncState(shop.ShopKey, seller);
@@ -540,6 +546,7 @@ namespace Bot.ChromeNs
             // Remote deletes are evidence revocations too. Apply them immediately
             // after the image DB transaction, then retry durably on later sync cycles.
             ReconcilePendingDeletedImageKnowledge(shop);
+            ReconcilePendingDisabledImageKnowledge(shop);
         }
 
         private static bool ReconcileDeletedImageByHash(
@@ -896,6 +903,50 @@ namespace Bot.ChromeNs
                     Log.ErrorWithMaxCount("图片删除后的知识证据撤销待重试: " + ex.GetType().Name, 10);
                 }
             }
+        }
+
+        private static void ReconcilePendingDisabledImageKnowledge(ShopContext shop)
+        {
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
+            var seller = (shop.SellerNick ?? string.Empty).Trim();
+            List<string> pendingIds;
+            lock (Sync)
+            {
+                pendingIds = Select("where ShopKey=? and Seller=? and EvidenceRevocationPending=1 order by UpdatedAtTicks asc, EntityId asc",
+                    shop.ShopKey, seller).Select(x => x.EntityId)
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.Ordinal).ToList();
+            }
+            foreach (var id in pendingIds)
+            {
+                try
+                {
+                    using (ShopSettingsScope.Enter(shop))
+                    {
+                        KnowledgeEngineV2Repository.DisableKnowledgeByDisabledImageKnowledge(
+                            seller, shop.ShopKey, id);
+                    }
+                    lock (Sync)
+                    {
+                        DbHelper.Db.Execute(
+                            "update VisualImageKnowledgeEntry set EvidenceRevocationPending=0 where EntityId=? and ShopKey=? and Seller=? and EvidenceRevocationPending=1",
+                            id, shop.ShopKey, seller);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Keep the durable flag set; the next image save/sync cycle retries.
+                    Log.ErrorWithMaxCount("停用图片知识后的关联知识撤销待重试: " + ex.GetType().Name, 10);
+                }
+            }
+        }
+
+        public static void ReconcilePendingEvidenceRevocations(string shopKey, string seller)
+        {
+            var shop = ResolveScope(shopKey, seller);
+            EnsureSchema();
+            ReconcilePendingDeletedImageKnowledge(shop);
+            ReconcilePendingDisabledImageKnowledge(shop);
         }
 
         private static void ReconcileDeletedImageKnowledge(ShopContext shop, string entityId)
@@ -1443,6 +1494,12 @@ namespace Bot.ChromeNs
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeEntry add column HitInfo text not null default ''"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeEntry add column SyncDirty integer not null default 1"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeEntry add column CloudRevision integer not null default 0"); } catch { }
+                try { DbHelper.Db.Execute("alter table VisualImageKnowledgeEntry add column EvidenceRevocationPending integer not null default 0"); }
+                catch (Exception ex)
+                {
+                    if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                        throw;
+                }
                 DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeSyncTombstone (EntityId text primary key not null,ShopKey text not null,Seller text not null,ImageSha256 text not null default '',DeletedAtTicks integer not null default 0,SyncDirty integer not null default 1,CloudRevision integer not null default 0)");
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeSyncTombstone add column ImageSha256 text not null default ''"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeSyncTombstone add column DependentKnowledgeRevoked integer not null default 0"); }
