@@ -355,18 +355,25 @@ namespace Bot.Knowledge
             var rowMenu = new ContextMenu();
             var factsMenuItem = new MenuItem { Header = "查看事实与修订历史" };
             factsMenuItem.Click += delegate { OpenAtomicFacts(); };
+            var approveCandidateMenuItem = new MenuItem { Header = "确认候选并入库…" };
+            approveCandidateMenuItem.Click += delegate { PromoteSelectedCandidate(); };
             var rollbackMenuItem = new MenuItem { Header = "回滚最近一次 Bot 人工纠错…" };
             rollbackMenuItem.Click += delegate { RollbackLastBotCorrection(); };
             var reconcileMenuItem = new MenuItem { Header = "核对条件性建议发送状态…" };
             reconcileMenuItem.Click += delegate { OpenConditionalAdviceReconciliation(); };
             rowMenu.Items.Add(factsMenuItem);
+            if (_mode == KnowledgeV2RecordsPageMode.All)
+                rowMenu.Items.Add(approveCandidateMenuItem);
             rowMenu.Items.Add(rollbackMenuItem);
             if (_mode == KnowledgeV2RecordsPageMode.All)
                 rowMenu.Items.Add(reconcileMenuItem);
             rowMenu.Opened += delegate
             {
                 var single = _grid != null && _grid.SelectedItems.Count == 1 && !_recordSaving;
+                var candidate = _selected != null
+                    && string.Equals(_selected.Status, "candidate", StringComparison.OrdinalIgnoreCase);
                 factsMenuItem.IsEnabled = single;
+                approveCandidateMenuItem.IsEnabled = single && candidate;
                 rollbackMenuItem.IsEnabled = single;
                 reconcileMenuItem.IsEnabled = !_recordSaving;
             };
@@ -1048,6 +1055,26 @@ namespace Bot.Knowledge
             };
             LoadEditor(_selected);
             _title.Focus();
+        }
+
+        private void PromoteSelectedCandidate()
+        {
+            if (_selected == null || _grid.SelectedItems.Count != 1 || _recordSaving
+                || !string.Equals(_selected.Status, "candidate", StringComparison.OrdinalIgnoreCase)) return;
+            var id = _selected.Id;
+            var expected = _selectedFingerprint;
+            if (MessageBox.Show(_owner,
+                "确认将所选待确认知识发布为可用于生产检索的知识？系统会再次校验证据、风险和当前版本。",
+                "确认候选并入库", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            _recordSaving = true;
+            Task.Run(() => InShop(() => KnowledgeV2Service.TryPromoteCandidate(_seller, id, expected)))
+                .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _recordSaving = false;
+                    if (t.IsFaulted) MessageBox.Show(_owner, "候选确认失败：" + t.Exception.GetBaseException().Message);
+                    else if (!t.Result) MessageBox.Show(_owner, "候选证据或版本校验未通过，未发布；请刷新后重新核实。");
+                    else RefreshView();
+                })));
         }
 
         private void RollbackLastBotCorrection()
