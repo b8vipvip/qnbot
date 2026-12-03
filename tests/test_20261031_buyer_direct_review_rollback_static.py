@@ -66,7 +66,8 @@ def test_review_and_rollback_are_bound_to_exact_knowledge_revision():
     rollback = repo.split("public static bool TryRollbackBuyerDirect(",1)[1].split(
         "public static bool TryCorrectBotAnswer(",1)[0]
     assert 'latest.Action != "buyer_direct_apply"' in rollback
-    assert "current.UpdatedAt.Ticks != applied.UpdatedAt.Ticks" in rollback
+    assert "EditorRecordFingerprint(current) != EditorRecordFingerprint(applied)" in rollback
+    assert "current.UpdatedAt.Ticks != applied.UpdatedAt.Ticks" not in rollback
     assert 'Action = "buyer_direct_rollback"' in rollback
     assert "MirrorDeleteToLegacy" not in rollback
     assert "KnowledgeEngineV2Service.ApplyRecordDelete(seller, knowledgeId)" in rollback
