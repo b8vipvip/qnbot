@@ -141,6 +141,7 @@ namespace Bot.Knowledge
                 Margin = new Thickness(0, 0, 8, 0),
                 ToolTip = "搜索知识标题、问题类型、证据或建议"
             };
+            KnowledgeV2ControlStyle.ApplyTextBox(_search);
             _search.TextChanged += delegate { ApplyIssueFilter(); };
             _issueSummary = new TextBlock
             {
@@ -692,7 +693,7 @@ namespace Bot.Knowledge
 
         private static TextBox ReadOnlyDetails()
         {
-            return new TextBox
+            var box = new TextBox
             {
                 IsReadOnly = true,
                 AcceptsReturn = true,
@@ -702,17 +703,21 @@ namespace Bot.Knowledge
                 Margin = new Thickness(0, 8, 0, 0),
                 Background = new SolidColorBrush(Color.FromRgb(248, 250, 253))
             };
+            KnowledgeV2ControlStyle.ApplyTextBox(box);
+            return box;
         }
 
         private static TextBox SettingTextBox()
         {
-            return new TextBox
+            var box = new TextBox
             {
                 Width = 90,
-                Height = 30,
+                Height = 32,
                 HorizontalContentAlignment = HorizontalAlignment.Right,
                 VerticalContentAlignment = VerticalAlignment.Center
             };
+            KnowledgeV2ControlStyle.ApplyTextBox(box);
+            return box;
         }
 
         private static UIElement SettingsRow(string title, TextBox input, string description)
