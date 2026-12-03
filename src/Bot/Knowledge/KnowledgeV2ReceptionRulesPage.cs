@@ -551,7 +551,7 @@ namespace Bot.Knowledge
                 return;
             CommitVisualRuleEditor();
             _visualRuleCatalog.Remove(_selectedVisualRule);
-            _dirty = true;
+            MarkDirty();
             RefreshVisualRuleList(null);
             _status.Text = "图片规则已从编辑列表移除；点击“校验并保存”后才会生效。";
         }
