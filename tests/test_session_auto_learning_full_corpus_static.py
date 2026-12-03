@@ -716,7 +716,7 @@ def test_corpus_prompt_uses_random_local_aliases_and_restores_real_evidence_ids_
     assert 'GetOrCreatePromptIdentifier(promptIdentifiers, "source", record.SourceId)' in prompt
     assert '["intent"] = Redact(record.Intent)' in prompt
     assert '["predicate"] = Redact(record.Predicate)' in prompt
-    assert "KnowledgeCorpusPromptVersion = 3" in service
+    assert "KnowledgeCorpusPromptVersion = 4" in service
 
 
 
@@ -735,7 +735,7 @@ def test_corpus_prompt_never_exposes_raw_knowledge_record_ids():
         service.index("private static bool IsRetryableKnowledgeCorpusError")
     ]
 
-    assert "KnowledgeCorpusPromptVersion = 3" in service
+    assert "KnowledgeCorpusPromptVersion = 4" in service
     assert 'promptId.StartsWith("knowledge_", StringComparison.Ordinal)' in helpers
     assert '["id"] = GetOrCreatePromptIdentifier(promptIdentifiers, "knowledge", record.Id)' in prompt
     assert "匿名knowledge token" in prompt
@@ -1106,7 +1106,8 @@ def test_auto_correction_revalidates_real_human_text_and_corpus_for_each_write()
     assert "FindUniqueTurnByMessageId(turns, id)" in apply
     assert "IsBotTurn(x, cards)" in apply
     assert "candidate.OldAnswer, StringComparison.Ordinal" in apply
-    assert "bundle.Any(x => !evidence.Contains(x))" in apply
+    assert "evidenceTurns.Count != bundle.Count" in apply
+    assert "bundle.Any(x => !evidenceTurns.Contains(x))" in apply
     assert "string.Equals(actual, candidate.Answer, StringComparison.Ordinal)" in apply
     assert "expectedCurrentFingerprint = nextFingerprint;" in apply
     write = repo.split("public static bool TryApplyVerifiedSessionCorrection(", 1)[1].split("public static bool TryRollbackLastBotCorrection", 1)[0]
