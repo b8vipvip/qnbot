@@ -641,3 +641,14 @@ def test_cloud_image_rekey_retires_old_local_identity_through_revoke_outbox():
     assert "localId, shop.ShopKey, seller, imageSha256" in rekey
     assert "SyncDirty,CloudRevision,DependentKnowledgeRevoked) values(?,?,?,?,?,0,?,0)" in rekey
     assert "ReconcilePendingDeletedImageKnowledge(shop);" in service
+
+
+def test_local_image_identity_retirement_does_not_block_canonical_image_by_hash():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    rekey = service.split("private static void RekeyLocalDuplicateForCloudUpsert", 1)[1].split("private static void ReconcilePendingDeletedImageKnowledge", 1)[0]
+    by_hash = service.split("private static bool ReconcileDeletedImageByHash", 1)[1].split("private static void RekeyLocalDuplicateForCloudUpsert", 1)[0]
+    schema = service.split("private static void EnsureSchema()", 1)[1]
+    assert "public bool IdentityRetiredOnly { get; set; }" in service
+    assert "IdentityRetiredOnly integer not null default 0" in schema
+    assert "DependentKnowledgeRevoked,IdentityRetiredOnly) values(?,?,?,?,?,0,?,0,1)" in rekey
+    assert "ImageSha256=? and IdentityRetiredOnly=0" in by_hash
