@@ -26,6 +26,8 @@ namespace Bot.Knowledge
         private readonly ObservableCollection<KnowledgeV2Record> _records = new ObservableCollection<KnowledgeV2Record>();
         private DataGrid _conflictGrid;
         private DataGrid _recordGrid;
+        private TextBox _conflictSearch;
+        private TextBox _recordSearch;
         private TextBlock _scopeInfo;
         private TextBlock _status;
 
@@ -59,6 +61,7 @@ namespace Bot.Knowledge
                     }
                     _conflictFingerprint = t.Result.Item1;
                     foreach (var item in t.Result.Item2) _conflicts.Add(item);
+                    ApplyConflictSearch();
                     _status.Text = _conflicts.Count == 0
                         ? "未发现同范围冲突或同问法的跨范围疑似冲突。"
                         : "发现 " + _conflicts.Count + " 组需要核实的知识。商品或适用条件不同的记录可能都正确，请先检查范围，不要直接批量停用。";
@@ -111,24 +114,52 @@ namespace Bot.Knowledge
             Grid.SetRow(main, 1);
             root.Children.Add(main);
 
+            var leftPanel = new Grid { Margin = new Thickness(0, 0, 8, 0) };
+            leftPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            leftPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            _conflictSearch = new TextBox
+            {
+                Height = 30,
+                Margin = new Thickness(0, 0, 0, 8),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "搜索业务对象、问题属性、冲突类型或编号"
+            };
+            _conflictSearch.TextChanged += delegate { ApplyConflictSearch(); };
+            Grid.SetRow(_conflictSearch, 0);
+            leftPanel.Children.Add(_conflictSearch);
+
             _conflictGrid = new DataGrid
             {
                 AutoGenerateColumns = false,
                 IsReadOnly = true,
                 CanUserAddRows = false,
-                ItemsSource = _conflicts,
-                Margin = new Thickness(0, 0, 8, 0)
+                ItemsSource = _conflicts
             };
             _conflictGrid.Columns.Add(new DataGridTextColumn { Header = "业务对象", Binding = new Binding("Subject"), Width = 160 });
             _conflictGrid.Columns.Add(new DataGridTextColumn { Header = "问题属性", Binding = new Binding("Predicate"), Width = 150 });
             _conflictGrid.Columns.Add(new DataGridTextColumn { Header = "系统识别类型", Binding = new Binding("ResolutionMode"), Width = 140 });
             _conflictGrid.Columns.Add(new DataGridTextColumn { Header = "冲突编号", Binding = new Binding("FactKey"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
             _conflictGrid.SelectionChanged += delegate { LoadConflictRecords(); };
-            main.Children.Add(_conflictGrid);
+            Grid.SetRow(_conflictGrid, 1);
+            leftPanel.Children.Add(_conflictGrid);
+            Grid.SetColumn(leftPanel, 0);
+            main.Children.Add(leftPanel);
 
             var rightPanel = new Grid();
+            rightPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             rightPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(3, GridUnitType.Star) });
             rightPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _recordSearch = new TextBox
+            {
+                Height = 30,
+                Margin = new Thickness(0, 0, 0, 8),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "搜索当前冲突下的知识名称、答案、来源或适用范围"
+            };
+            _recordSearch.TextChanged += delegate { ApplyRecordSearch(); };
+            Grid.SetRow(_recordSearch, 0);
+            rightPanel.Children.Add(_recordSearch);
+
             _recordGrid = new DataGrid
             {
                 AutoGenerateColumns = false,
@@ -142,7 +173,9 @@ namespace Bot.Knowledge
             _recordGrid.Columns.Add(new DataGridTextColumn { Header = "AI可信度", Binding = new Binding("ConfidenceText"), Width = 72 });
             _recordGrid.Columns.Add(new DataGridTextColumn { Header = "知识来源", Binding = new Binding("SourceType"), Width = 110 });
             _recordGrid.SelectionChanged += delegate { UpdateScopeInfo(); };
+            Grid.SetRow(_recordGrid, 1);
             rightPanel.Children.Add(_recordGrid);
+
             _scopeInfo = new TextBlock
             {
                 Text = "选择一条知识，查看它的商品范围、适用条件和排除条件。",
@@ -153,15 +186,58 @@ namespace Bot.Knowledge
                 Padding = new Thickness(9),
                 Margin = new Thickness(0, 0, 0, 2)
             };
-            Grid.SetRow(_scopeInfo, 1);
+            Grid.SetRow(_scopeInfo, 2);
             rightPanel.Children.Add(_scopeInfo);
             Grid.SetColumn(rightPanel, 1);
-            main.Children.Add(rightPanel);
+            main.Children.Add(rightPanel);            main.Children.Add(rightPanel);
 
             _status = new TextBlock { Margin = new Thickness(0, 8, 0, 0), Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
             Grid.SetRow(_status, 2);
             root.Children.Add(_status);
             Content = root;
+        }
+
+        private void ApplyConflictSearch()
+        {
+            if (_conflictGrid == null) return;
+            var query = (_conflictSearch == null ? string.Empty : _conflictSearch.Text ?? string.Empty).Trim();
+            var view = CollectionViewSource.GetDefaultView(_conflicts);
+            if (view == null) return;
+            view.Filter = value =>
+            {
+                var item = value as KnowledgeV2Conflict;
+                if (item == null) return false;
+                if (query.Length == 0) return true;
+                var own = string.Join(" ", new[] { item.Subject, item.Predicate, item.ResolutionMode, item.FactKey });
+                return own.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                    || (item.Records ?? new List<KnowledgeV2Record>()).Any(x =>
+                        ((x.Title ?? string.Empty) + " " + (x.Answer ?? string.Empty))
+                            .IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+            };
+            view.Refresh();
+        }
+
+        private void ApplyRecordSearch()
+        {
+            if (_recordGrid == null) return;
+            var query = (_recordSearch == null ? string.Empty : _recordSearch.Text ?? string.Empty).Trim();
+            var view = CollectionViewSource.GetDefaultView(_records);
+            if (view == null) return;
+            view.Filter = value =>
+            {
+                var item = value as KnowledgeV2Record;
+                if (item == null) return false;
+                if (query.Length == 0) return true;
+                var haystack = string.Join(" ", new[]
+                {
+                    item.Title, item.Answer, item.Subject, item.Predicate, item.SourceType,
+                    string.Join(" ", item.ProductIds ?? new List<string>()),
+                    string.Join(" ", item.Conditions ?? new List<string>()),
+                    string.Join(" ", item.Exclusions ?? new List<string>())
+                });
+                return haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+            };
+            view.Refresh();
         }
 
         private void LoadConflictRecords()
@@ -170,7 +246,8 @@ namespace Bot.Knowledge
             var conflict = _conflictGrid.SelectedItem as KnowledgeV2Conflict;
             if (conflict == null) return;
             foreach (var record in conflict.Records.OrderByDescending(x => x.Confidence)) _records.Add(record);
-            if (_records.Count > 0) _recordGrid.SelectedIndex = 0;
+            ApplyRecordSearch();
+            if (_recordGrid.Items.Count > 0) _recordGrid.SelectedIndex = 0;
             else UpdateScopeInfo();
         }
 
