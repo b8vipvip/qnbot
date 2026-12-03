@@ -788,6 +788,16 @@ def test_knowledge_center_sandbox_and_image_editor_factories_compile_cleanly():
 
 
 
+def test_governance_mutation_actions_are_hidden_until_a_row_is_selected():
+    governance = read("src/Bot/Knowledge/KnowledgeCenterV2GovernanceUi.cs")
+    assert "_verify.Visibility = Visibility.Collapsed" in governance
+    assert "_disable.Visibility = Visibility.Collapsed" in governance
+    assert "_rollback.Visibility = Visibility.Collapsed" in governance
+    assert "private void UpdateSelectedActions()" in governance
+    assert "var hasIssue = _issueGrid != null && _issueGrid.SelectedItem != null;" in governance
+    assert "var hasImpact = _impactGrid != null && _impactGrid.SelectedItem != null;" in governance
+
+
 def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filtered_results():
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     image = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
