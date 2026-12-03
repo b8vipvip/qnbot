@@ -309,20 +309,34 @@ namespace Bot.ChromeNs
             {
                 item = Select("where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
                     id, shop.ShopKey, seller).FirstOrDefault();
-                if (item == null) return false;
-                DbHelper.Db.RunInTransaction(conn =>
+                if (item != null)
                 {
-                    conn.Execute(
-                        "insert or replace into VisualImageKnowledgeSyncTombstone(EntityId,ShopKey,Seller,ImageSha256,DeletedAtTicks,SyncDirty,CloudRevision) values(?,?,?,?,?,1,?)",
-                        item.EntityId, shop.ShopKey, seller, item.ImageSha256, DateTime.Now.Ticks, item.CloudRevision);
-                    var deleted = conn.Execute(
-                        "delete from VisualImageKnowledgeEntry where EntityId = ? and ShopKey = ? and Seller = ?",
-                        id, shop.ShopKey, seller);
-                    if (deleted != 1)
-                        throw new InvalidOperationException("图片知识删除事务未删除唯一记录，已回滚墓碑写入。");
-                });
+                    DbHelper.Db.RunInTransaction(conn =>
+                    {
+                        conn.Execute(
+                            "insert or replace into VisualImageKnowledgeSyncTombstone(EntityId,ShopKey,Seller,ImageSha256,DeletedAtTicks,SyncDirty,CloudRevision) values(?,?,?,?,?,1,?)",
+                            item.EntityId, shop.ShopKey, seller, item.ImageSha256, DateTime.Now.Ticks, item.CloudRevision);
+                        var deleted = conn.Execute(
+                            "delete from VisualImageKnowledgeEntry where EntityId = ? and ShopKey = ? and Seller = ?",
+                            id, shop.ShopKey, seller);
+                        if (deleted != 1)
+                            throw new InvalidOperationException("图片知识删除事务未删除唯一记录，已回滚墓碑写入。");
+                    });
+                }
+                else if (!SelectTombstones("where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
+                    id, shop.ShopKey, seller).Any())
+                {
+                    return false;
+                }
             }
-            TryDeleteManagedImageIfUnreferenced(item.ImagePath, imageRoot, shop.ShopKey);
+            // Idempotent retry: if the image row was tombstoned but dependent V2
+            // records could not be disabled on the first attempt, repeat the revoke.
+            KnowledgeEngineV2Repository.DisableKnowledgeByDeletedImageKnowledge(
+                seller, shop.ShopKey, id);
+            if (item != null)
+                TryDeleteManagedImageIfUnreferenced(item.ImagePath, imageRoot, shop.ShopKey);
+            else
+                TryDeleteManagedImagesForEntity(id, imageRoot, shop.ShopKey);
             Log.Info("图片知识已删除: shopRef="
                 + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey) + ", knowledgeId=" + id);
             return true;
@@ -1262,6 +1276,21 @@ namespace Bot.ChromeNs
                 && expected.DeletedAtTicks == current.DeletedAtTicks
                 && expected.SyncDirty == current.SyncDirty
                 && expected.CloudRevision == current.CloudRevision;
+        }
+
+        private static void TryDeleteManagedImagesForEntity(string entityId, string root, string shopKey)
+        {
+            if (!Regex.IsMatch(entityId ?? string.Empty, @"^[0-9a-fA-F]{32}$")
+                || !Directory.Exists(root)) return;
+            try
+            {
+                foreach (var path in Directory.GetFiles(root, entityId + "-*"))
+                    TryDeleteManagedImageIfUnreferenced(path, root, shopKey);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("重试清理已删除图片知识文件失败: " + ex.GetType().Name, 5);
+            }
         }
 
         private static void TryDeleteManagedImageIfUnreferenced(string path, string root, string shopKey)
