@@ -228,9 +228,9 @@ namespace Bot.Knowledge
                 "三个概念不要混淆",
                 "业务流程知识 = Agent 可检索的业务事实；Agent 自动接待 = 内置的策略推导、流程学习与实时决策；高级人工覆盖 = 少数特殊场景的可选约束；接待决策记录 = 运行结果与证据审计。"));
 
-            document.Blocks.Add(HeadingBlock("学习与质量：检查 AI 学习是否可信"));
+            document.Blocks.Add(HeadingBlock("质量与治理：检查知识质量与修订效果"));
             document.Blocks.Add(Bullets(
-                "AI 学习候选：查看尚未达到自动发布证据门槛的候选；候选不参与本地直答。",
+                "待确认知识：在“知识库 → 知识记录”中使用“待确认”状态筛选查看；候选不参与本地直答，不再单独设置重复列表。",
                 "质量与治理：统一进入冲突检查、真实使用质量、AI 修订候选、知识治理和 AI 优化记录；各工具仍保留独立审核与审计流程。"));
 
             document.Blocks.Add(HeadingBlock("回复与来源：找到实际发送内容及其来源"));
@@ -337,7 +337,7 @@ namespace Bot.Knowledge
                 "共同安全原则",
                 "Knowledge V2 只在完整历史、稳定语料版本、真实买家问题与真人客服回复证据均通过校验后，才自动新增或修订生产知识；不要求人工批准或灰度。Bot-only、来源不明、高风险和不完整语料均不会自动发布。"));
 
-            document.Blocks.Add(HeadingBlock("AI 学习候选"));
+            document.Blocks.Add(HeadingBlock("待确认知识"));
             document.Blocks.Add(BodyBlock(
                 "接待结束复盘先完整读取当前 ShopKey 的历史消息，再对 Knowledge V2 全库分批分析并校验源版本指纹。自动新增必须同时关联真实买家问题消息ID和真人客服回复消息ID，且答案通过高置信度、风险、实体与极性校验；通过后直接写入 active 并刷新索引，不进入人工审批或灰度。自动修订仅接受 manual_correction 或 withdrawn_bot_then_manual 等真人纠正证据，并保存可回滚版本。普通AI建议、Bot-only、缺少原始消息ID、全库覆盖不完整或高风险内容只保留候选/跳过，不自动发布。"));
 
@@ -392,13 +392,13 @@ namespace Bot.Knowledge
                 "先确认当前店铺正确，自动回复已开启，回复模式是“本地优先”。",
                 "确认 V2 已启用且运行模式是 production；Shadow 只计算、不发送。",
                 "确认知识 Enabled=true、Status=active，不是 learning_candidate，也不是 high 风险。",
-                "打开“学习与质量 → 质量与治理 → 知识冲突检查”，检查同一 Subject + Predicate 是否存在不同答案。",
+                "打开“质量与治理 → 知识冲突检查”，检查同一 Subject + Predicate 是否存在不同答案。",
                 "在“接待中心 → 模拟接待测试”输入同一问法，查看 Top Matches、匹配分、综合可信度和具体拒绝原因。",
                 "补充准确 Alias、Entities、Intent、Subject 和 Predicate；不要第一步就降低全店阈值。"));
 
             document.Blocks.Add(HeadingBlock("编辑或导入后没有更新"));
             document.Blocks.Add(Bullets(
-                "知识中心顶部“刷新”用于获取当前工作区最新数据；只有检索异常时，才到“更多工具 → 备份与迁移 → 高级维护”点“重建检索索引”。",
+                "进入对应工作区后使用列表自身的搜索、筛选和页面刷新入口；只有检索异常时，才到“更多工具 → 备份与迁移 → 高级维护”点“重建检索索引”。",
                 "确认编辑的是当前店铺，不要只按相似的店铺显示名判断。",
                 "learning_candidate 仅代表未达到自动发布证据门槛的候选；已通过完整真人证据校验的新增/修订会由 V2 自动发布。disabled 记录保留用于管理但不进入运行时索引。",
                 "云同步问题请回到“设置 → 店铺与连接 → 店铺绑定”检查 Token、ShopKey 和本店云同步开关。"));
