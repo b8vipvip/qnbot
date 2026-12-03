@@ -17,8 +17,7 @@ namespace Bot.Knowledge
     {
         All,
         Product,
-        Process,
-        Learning
+        Process
     }
 
     internal sealed class KnowledgeV2RecordsPage : UserControl, IKnowledgeV2Searchable, IKnowledgeV2Refreshable
@@ -32,6 +31,7 @@ namespace Bot.Knowledge
         private DataGrid _grid;
         private ComboBox _statusFilter;
         private ComboBox _typeFilter;
+        private TextBox _search;
         private TextBlock _count;
         private TextBlock _editorHint;
         private Button _editorSaveButton;
@@ -151,7 +151,10 @@ namespace Bot.Knowledge
         public void ApplyGlobalSearch(string text)
         {
             _globalSearch = (text ?? string.Empty).Trim();
-            ApplyFilter();
+            if (_search != null && !string.Equals(_search.Text, _globalSearch, StringComparison.Ordinal))
+                _search.Text = _globalSearch;
+            else
+                ApplyFilter();
         }
 
         public void PrepareForEvidenceSearch()
@@ -219,96 +222,64 @@ namespace Bot.Knowledge
             Grid.SetRow(intro, 0);
             root.Children.Add(intro);
 
-            // Keep the hidden-compatible "新增知识" anchor for the AI one-sentence entry.
             var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
             var add = Btn("新增知识", 86);
             add.Click += delegate { NewRecord(); };
-
-            var menu = new ContextMenu();
-            MenuItem smartImport = null;
-            if (_mode == KnowledgeV2RecordsPageMode.All)
-            {
-                smartImport = new MenuItem
-                {
-                    Header = "批量智能导入…",
-                    ToolTip = "整理剪贴板中的多段文字和图片，批量生成候选知识；只新增，不覆盖已有知识"
-                };
-                smartImport.Click += delegate { OpenSmartImport(); };
-                menu.Items.Add(smartImport);
-                menu.Items.Add(new Separator());
-            }
-            var selectAll = new MenuItem { Header = "全选当前结果" };
-            selectAll.Click += delegate { _grid.SelectAll(); };
-            var clearSelection = new MenuItem { Header = "取消选择" };
-            clearSelection.Click += delegate { _grid.UnselectAll(); };
-            var enableSelected = new MenuItem { Header = "启用所选知识" };
-            enableSelected.Click += delegate { SetSelectedEnabled(true); };
-            var disableSelected = new MenuItem { Header = "停用所选知识" };
-            disableSelected.Click += delegate { SetSelectedEnabled(false); };
-            var deleteSelected = new MenuItem { Header = "删除所选知识…" };
-            deleteSelected.Click += delegate { DeleteCurrent(); };
-            var facts = new MenuItem { Header = "查看事实与修订历史" };
-            facts.Click += delegate { OpenAtomicFacts(); };
-            menu.Items.Add(selectAll);
-            menu.Items.Add(clearSelection);
-            menu.Items.Add(new Separator());
-            menu.Items.Add(enableSelected);
-            menu.Items.Add(disableSelected);
-            menu.Items.Add(deleteSelected);
-            menu.Items.Add(new Separator());
-            menu.Items.Add(facts);
-
-            MenuItem rollback = null;
-            MenuItem reconcile = null;
-            MenuItem approve = null;
-            if (_mode == KnowledgeV2RecordsPageMode.All)
-            {
-                menu.Items.Add(new Separator());
-                rollback = new MenuItem { Header = "回滚最近一次 Bot 人工纠错…" };
-                rollback.Click += delegate { RollbackLastBotCorrection(); };
-                reconcile = new MenuItem { Header = "核对条件性建议发送状态…" };
-                reconcile.Click += delegate { OpenConditionalAdviceReconciliation(); };
-                menu.Items.Add(rollback);
-                menu.Items.Add(reconcile);
-            }
-            if (_mode == KnowledgeV2RecordsPageMode.Learning)
-            {
-                menu.Items.Add(new Separator());
-                approve = new MenuItem { Header = "确认所选候选并入库…" };
-                approve.Click += delegate { ApproveCurrent(); };
-                menu.Items.Add(approve);
-            }
-            menu.Opened += delegate
-            {
-                var selectedCount = _grid == null ? 0 : _grid.SelectedItems.Count;
-                var hasSelection = selectedCount > 0 && !_recordSaving;
-                if (smartImport != null) smartImport.IsEnabled = !_recordSaving;
-                selectAll.IsEnabled = _view.Count > 0 && !_recordSaving;
-                clearSelection.IsEnabled = selectedCount > 0 && !_recordSaving;
-                enableSelected.IsEnabled = hasSelection;
-                disableSelected.IsEnabled = hasSelection;
-                deleteSelected.IsEnabled = hasSelection;
-                facts.IsEnabled = selectedCount == 1 && !_recordSaving;
-                if (rollback != null) rollback.IsEnabled = selectedCount == 1 && !_recordSaving;
-                if (reconcile != null) reconcile.IsEnabled = !_recordSaving;
-                if (approve != null) approve.IsEnabled = selectedCount == 1 && !_recordSaving;
-            };
-
-            var more = Btn("更多操作", 92);
-            more.ToolTip = _mode == KnowledgeV2RecordsPageMode.All
-                ? "批量智能导入、批量启用、停用、删除，以及查看事实修订和高级核对工具"
-                : "批量选择、启用、停用、删除或确认学习候选";
-            more.Click += delegate
-            {
-                menu.PlacementTarget = more;
-                menu.IsOpen = true;
-            };
             toolbar.Children.Add(add);
-            toolbar.Children.Add(more);
+
+            if (_mode == KnowledgeV2RecordsPageMode.All)
+            {
+                var smartImport = Btn("批量智能导入", 112);
+                smartImport.ToolTip = "从剪贴板批量提取文字和图片，生成待核实的 Knowledge V2 候选；只新增，不覆盖已有记录。";
+                smartImport.Click += delegate { OpenSmartImport(); };
+                toolbar.Children.Add(smartImport);
+            }
+
+            var selectAll = Btn("检索结果全选", 112);
+            selectAll.ToolTip = "只选择当前搜索和筛选后显示的记录。";
+            selectAll.Click += delegate { if (_grid != null) _grid.SelectAll(); };
+            toolbar.Children.Add(selectAll);
+
+            var clearSelection = Btn("取消选择", 82);
+            clearSelection.Click += delegate { if (_grid != null) _grid.UnselectAll(); };
+            toolbar.Children.Add(clearSelection);
+
+            var enableSelected = Btn("批量启用", 88);
+            enableSelected.Click += delegate { SetSelectedEnabled(true); };
+            toolbar.Children.Add(enableSelected);
+
+            var disableSelected = Btn("批量停用", 88);
+            disableSelected.Click += delegate { SetSelectedEnabled(false); };
+            toolbar.Children.Add(disableSelected);
+
+            var editSelected = Btn("批量修改", 88);
+            editSelected.Click += delegate { BulkEditSelected(); };
+            toolbar.Children.Add(editSelected);
+
+            var deleteSelected = Btn("批量删除", 88);
+            deleteSelected.Click += delegate { DeleteCurrent(); };
+            toolbar.Children.Add(deleteSelected);
+
             Grid.SetRow(toolbar, 1);
             root.Children.Add(toolbar);
 
             var filters = new DockPanel { Margin = new Thickness(0, 0, 0, 10), LastChildFill = false };
+            _search = new TextBox
+            {
+                Width = 250,
+                Height = 34,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "搜索知识标题、问题、标准答案、商品、条件、来源或证据"
+            };
+            _search.TextChanged += delegate
+            {
+                _globalSearch = _search.Text ?? string.Empty;
+                ApplyFilter();
+            };
+            DockPanel.SetDock(_search, Dock.Left);
+            filters.Children.Add(_search);
+
             _statusFilter = new ComboBox
             {
                 Width = 138,
@@ -410,7 +381,7 @@ namespace Bot.Knowledge
                     LoadEditor(null);
                     if (_editorHint != null)
                         _editorHint.Text = "已选择 " + _grid.SelectedItems.Count
-                            + " 条知识。请在“更多操作”中执行批量操作；取消多选后可编辑单条知识。";
+                            + " 条知识。可使用上方批量操作按钮；取消多选后可编辑单条知识。";
                     return;
                 }
                 _selected = _grid.SelectedItem as KnowledgeV2Record;
@@ -448,7 +419,6 @@ namespace Bot.Knowledge
             {
                 case KnowledgeV2RecordsPageMode.Product: return "商品知识";
                 case KnowledgeV2RecordsPageMode.Process: return "业务流程";
-                case KnowledgeV2RecordsPageMode.Learning: return "AI 学习候选";
                 default: return "知识记录";
             }
         }
@@ -459,7 +429,6 @@ namespace Bot.Knowledge
             {
                 case KnowledgeV2RecordsPageMode.Product: return "维护商品功能、规格、适用范围和购买前后常见问题。";
                 case KnowledgeV2RecordsPageMode.Process: return "维护店铺办理步骤、订单规则和业务处理说明。";
-                case KnowledgeV2RecordsPageMode.Learning: return "查看 AI 从真实客服对话中提取、仍需核实的知识候选。";
                 default: return "把店铺业务整理成 AI 能理解、能正确回答的知识。选中一条即可查看和修改。";
             }
         }
@@ -1010,8 +979,6 @@ namespace Bot.Knowledge
                     return item.Type == "product_knowledge" || (item.ProductIds != null && item.ProductIds.Count > 0);
                 case KnowledgeV2RecordsPageMode.Process:
                     return item.Type == "procedure" || item.Type == "order_rule";
-                case KnowledgeV2RecordsPageMode.Learning:
-                    return item.Type == "learning_candidate" || item.Status == "candidate";
                 default:
                     return true;
             }
@@ -1341,6 +1308,123 @@ namespace Bot.Knowledge
                     else if (!t.Result) MessageBox.Show(_owner, "知识已发生变化，整批未删除，请刷新后重试。");
                     else { LoadEditor(null); RefreshView(); }
                 })));
+        }
+
+        private void BulkEditSelected()
+        {
+            if (_recordSaving || _grid == null) return;
+            var selected = _grid.SelectedItems.Cast<KnowledgeV2Record>()
+                .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Id))
+                .GroupBy(x => x.Id, StringComparer.Ordinal)
+                .Select(g => g.First()).ToList();
+            if (selected.Count == 0)
+            {
+                MessageBox.Show(_owner, "请先选择要批量修改的知识记录。", "批量修改", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var expected = selected.ToDictionary(x => x.Id,
+                KnowledgeEngineV2Repository.EditorRecordFingerprint, StringComparer.Ordinal);
+            var dialog = new Window
+            {
+                Owner = _owner,
+                Title = "批量修改知识",
+                Width = 460,
+                Height = 300,
+                MinWidth = 420,
+                MinHeight = 260,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            };
+            var panel = new StackPanel { Margin = new Thickness(18) };
+            panel.Children.Add(new TextBlock
+            {
+                Text = "将对选中的 " + selected.Count + " 条记录应用相同修改。留空或选择“保持不变”的字段不会被修改。",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 14)
+            });
+
+            panel.Children.Add(new TextBlock { Text = "知识分类", FontWeight = FontWeights.SemiBold });
+            var type = new ComboBox { Height = 32, Margin = new Thickness(0, 4, 0, 12) };
+            AddBulkOption(type, "保持不变", "");
+            AddBulkOption(type, "普通业务知识", "business_fact");
+            AddBulkOption(type, "商品知识", "product_knowledge");
+            AddBulkOption(type, "操作流程", "procedure");
+            AddBulkOption(type, "订单规则", "order_rule");
+            AddBulkOption(type, "售前说明", "presale");
+            AddBulkOption(type, "售后政策", "after_sale");
+            AddBulkOption(type, "安全规则", "safety_rule");
+            AddBulkOption(type, "固定回复", "fixed_reply");
+            AddBulkOption(type, "学习候选", "learning_candidate");
+            AddBulkOption(type, "临时知识", "temporary");
+            type.SelectedIndex = 0;
+            panel.Children.Add(type);
+
+            panel.Children.Add(new TextBlock { Text = "风险等级", FontWeight = FontWeights.SemiBold });
+            var risk = new ComboBox { Height = 32, Margin = new Thickness(0, 4, 0, 14) };
+            AddBulkOption(risk, "保持不变", "");
+            AddBulkOption(risk, "低", "low");
+            AddBulkOption(risk, "中", "medium");
+            AddBulkOption(risk, "高", "high");
+            AddBulkOption(risk, "严重", "critical");
+            risk.SelectedIndex = 0;
+            panel.Children.Add(risk);
+
+            var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+            var cancel = Btn("取消", 76);
+            cancel.Click += delegate { dialog.DialogResult = false; dialog.Close(); };
+            var apply = Btn("应用修改", 96);
+            apply.Click += async delegate
+            {
+                var nextType = GetBulkOptionValue(type);
+                var nextRisk = GetBulkOptionValue(risk);
+                if (string.IsNullOrWhiteSpace(nextType) && string.IsNullOrWhiteSpace(nextRisk))
+                {
+                    MessageBox.Show(dialog, "至少选择一个需要修改的字段。", "批量修改", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                if (MessageBox.Show(dialog, "确认修改选中的 " + expected.Count + " 条知识？系统会逐条校验版本；任意一条发生并发变化时整批拒绝。", "批量修改确认",
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                apply.IsEnabled = false;
+                _recordSaving = true;
+                try
+                {
+                    var saved = await Task.Run(() => InShop(() =>
+                        KnowledgeEngineV2Repository.TryUpdateEditorRecords(_seller, expected, nextType, nextRisk)));
+                    _recordSaving = false;
+                    if (!saved)
+                    {
+                        MessageBox.Show(dialog, "知识记录已变化或批量修改校验失败；整批未修改，请刷新后重试。", "批量修改未完成", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        apply.IsEnabled = true;
+                        return;
+                    }
+                    dialog.DialogResult = true;
+                    dialog.Close();
+                    RefreshView();
+                }
+                catch (Exception ex)
+                {
+                    _recordSaving = false;
+                    apply.IsEnabled = true;
+                    MessageBox.Show(dialog, "批量修改失败：" + ex.Message, "批量修改", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            };
+            buttons.Children.Add(cancel);
+            buttons.Children.Add(apply);
+            panel.Children.Add(buttons);
+            dialog.Content = panel;
+            dialog.ShowDialog();
+        }
+
+        private static void AddBulkOption(ComboBox combo, string label, string value)
+        {
+            combo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+        }
+
+        private static string GetBulkOptionValue(ComboBox combo)
+        {
+            var item = combo == null ? null : combo.SelectedItem as ComboBoxItem;
+            return item == null ? string.Empty : Convert.ToString(item.Tag) ?? string.Empty;
         }
 
         private void SetSelectedEnabled(bool enabled)
