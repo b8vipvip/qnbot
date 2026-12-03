@@ -695,3 +695,12 @@ def test_ai_one_sentence_add_uses_the_exact_shop_bound_to_the_knowledge_window()
     assert "return InShop(() =>" in page
     assert "var seller = page.Seller;" in operator
     assert "page.TryAddAiCreatedRecord(record)" in operator
+
+
+def test_overview_distinguishes_builtin_agent_from_optional_legacy_overrides():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    assert "ManualOverridesEnabled" in ui
+    assert 'StatusRow("Agent 自动接待", _agentState)' in ui
+    assert 'StatusRow("高级人工覆盖", _rulesState)' in ui
+    assert "由机器人自动回复管线驱动" in ui
+    assert "默认无需配置" in ui

@@ -1059,7 +1059,7 @@ namespace Bot.Knowledge
             public int Procedures;
             public bool EngineEnabled;
             public string EngineMode = string.Empty;
-            public bool ReceptionRulesEnabled;
+            public bool ManualOverridesEnabled;
             public int WorkflowCount;
             public long WorkflowRevision;
             public DateTime IndexBuiltAt;
@@ -1076,6 +1076,7 @@ namespace Bot.Knowledge
         private readonly TextBlock _images = new TextBlock();
         private readonly TextBlock _procedures = new TextBlock();
         private readonly TextBlock _engineState = new TextBlock();
+        private readonly TextBlock _agentState = new TextBlock();
         private readonly TextBlock _rulesState = new TextBlock();
         private readonly TextBlock _workflowState = new TextBlock();
         private readonly TextBlock _indexState = new TextBlock();
@@ -1101,7 +1102,7 @@ namespace Bot.Knowledge
             });
             body.Children.Add(new TextBlock
             {
-                Text = "先整理可信知识，再检查 AI 学习和冲突，最后配置接待规则与自动流程。所有数据均属于当前店铺。",
+                Text = "先整理可信知识，再检查 AI 学习和冲突；Knowledge V2 Agent 会自动学习接待策略和流程，通常不需要手动配置。所有数据均属于当前店铺。",
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = new SolidColorBrush(Color.FromRgb(111, 123, 140)),
@@ -1121,7 +1122,7 @@ namespace Bot.Knowledge
             AddMetric(metrics, 1, 2, "业务流程知识", _procedures, "可作为业务说明的流程记录");
             body.Children.Add(metrics);
 
-            AddSection(body, "运行状态", "这些状态只读取当前店铺配置，不会自动启用或修改任何接待能力。");
+            AddSection(body, "运行状态", "这些状态只读取当前店铺的 Agent 流程和可选人工覆盖，不会修改配置。");
             var statusCard = new Border
             {
                 Background = new SolidColorBrush(Color.FromRgb(248, 250, 253)),
@@ -1133,8 +1134,9 @@ namespace Bot.Knowledge
             };
             var statusPanel = new StackPanel();
             statusPanel.Children.Add(StatusRow("知识引擎", _engineState));
-            statusPanel.Children.Add(StatusRow("店铺接待规则", _rulesState));
-            statusPanel.Children.Add(StatusRow("自动接待流程", _workflowState));
+            statusPanel.Children.Add(StatusRow("Agent 自动接待", _agentState));
+            statusPanel.Children.Add(StatusRow("高级人工覆盖", _rulesState));
+            statusPanel.Children.Add(StatusRow("已生效流程", _workflowState));
             statusPanel.Children.Add(StatusRow("检索索引", _indexState));
             statusCard.Child = statusPanel;
             body.Children.Add(statusCard);
@@ -1149,7 +1151,7 @@ namespace Bot.Knowledge
                 Padding = new Thickness(12),
                 Child = new TextBlock
                 {
-                    Text = "常用操作：知识维护进入“知识库”；处理学习候选和质量问题进入“学习与质量”；模拟接待、智能导入和备份进入“更多工具”。",
+                    Text = "常用操作：知识维护进入“知识库”；Agent 接待、决策记录和模拟测试进入“接待中心”；学习候选和质量问题进入“学习与质量”；备份进入“更多工具”。",
                     TextWrapping = TextWrapping.Wrap,
                     FontSize = 12,
                     Foreground = new SolidColorBrush(Color.FromRgb(91, 103, 122))
@@ -1226,7 +1228,7 @@ namespace Bot.Knowledge
                 try
                 {
                     var rules = JObject.Parse(ShopReceptionConfigService.GetJson(_seller));
-                    result.ReceptionRulesEnabled = rules.Value<bool?>("enabled") == true;
+                    result.ManualOverridesEnabled = rules.Value<bool?>("enabled") == true;
                 }
                 catch (Exception ex) { result.Errors.Add("接待规则：" + ex.Message); }
 
@@ -1260,8 +1262,9 @@ namespace Bot.Knowledge
             _procedures.Text = snapshot.Procedures.ToString();
             _engineState.Text = (snapshot.EngineEnabled ? "已启用" : "未启用")
                 + (string.IsNullOrWhiteSpace(snapshot.EngineMode) ? string.Empty : " · " + snapshot.EngineMode);
-            _rulesState.Text = snapshot.ReceptionRulesEnabled ? "已启用" : "未启用（默认安全关闭）";
-            _workflowState.Text = snapshot.WorkflowCount + " 条流程 · 已发布版本 " + snapshot.WorkflowRevision;
+            _agentState.Text = "内置运行 · 由机器人自动回复管线驱动";
+            _rulesState.Text = snapshot.ManualOverridesEnabled ? "已启用" : "未启用（默认无需配置）";
+            _workflowState.Text = snapshot.WorkflowCount + " 条流程 · 目录修订 " + snapshot.WorkflowRevision;
             _indexState.Text = snapshot.IndexBuiltAt == DateTime.MinValue
                 ? "尚未构建"
                 : snapshot.IndexBuiltAt.ToString("yyyy-MM-dd HH:mm:ss");
