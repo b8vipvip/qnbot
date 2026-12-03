@@ -67,9 +67,11 @@ namespace Bot.Knowledge
             var viewModeSelector = new ComboBox
             {
                 Width = 218,
-                Height = 30,
+                Height = 32,
                 Margin = new Thickness(0, 0, 8, 0),
                 VerticalContentAlignment = VerticalAlignment.Center,
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 12,
                 ToolTip = "选择要查看的接待记录类型"
             };
             viewModeSelector.Items.Add(new ComboBoxItem { Content = "接待决策", Tag = 0 });
@@ -83,11 +85,7 @@ namespace Bot.Knowledge
                 RefreshView();
             };
             bar.Children.Add(viewModeSelector);
-            var export = new Button
-            {
-                Content = "导出脱敏JSON", Width = 130, Height = 30,
-                Margin = new Thickness(0, 0, 8, 0)
-            };
+            var export = KnowledgeV2ControlStyle.Button("导出脱敏JSON", 130);
             export.Click += (s, e) => ExportAudit();
             bar.Children.Add(export);
             header.Children.Add(bar);

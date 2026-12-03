@@ -779,16 +779,18 @@ namespace Bot.Knowledge
             {
                 Text = label,
                 Margin = new Thickness(0, 7, 0, 3),
-                FontSize = 11,
+                FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(Color.FromRgb(89, 102, 121))
             });
             var box = new ComboBox
             {
-                Height = 34,
+                Height = 32,
                 IsEditable = false,
-                Margin = new Thickness(0, 0, 0, 4),
-                VerticalContentAlignment = VerticalAlignment.Center
+                Margin = new Thickness(0, 0, 0, 6),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 12
             };
             foreach (var option in options ?? new string[0][])
             {
@@ -838,7 +840,14 @@ namespace Bot.Knowledge
 
         private static TextBox Field(Panel panel, string label, bool multiline, double height)
         {
-            panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 7, 0, 3), FontWeight = FontWeights.SemiBold });
+            panel.Children.Add(new TextBlock
+            {
+                Text = label,
+                Margin = new Thickness(0, 7, 0, 3),
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(89, 102, 121))
+            });
             var box = new TextBox
             {
                 Height = height,
@@ -854,7 +863,14 @@ namespace Bot.Knowledge
 
         private static ComboBox Combo(Panel panel, string label, IEnumerable<string> values)
         {
-            panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 7, 0, 3), FontWeight = FontWeights.SemiBold });
+            panel.Children.Add(new TextBlock
+            {
+                Text = label,
+                Margin = new Thickness(0, 7, 0, 3),
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(89, 102, 121))
+            });
             var box = new ComboBox
             {
                 Height = 32,
@@ -1426,13 +1442,13 @@ namespace Bot.Knowledge
             _status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.DimGray };
             footer.Children.Add(_status);
             var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-            var refresh = new Button { Content = "刷新", Width = 70, Height = 30, Margin = new Thickness(6, 0, 0, 0) };
+            var refresh = KnowledgeV2ControlStyle.Button("刷新", 70, true);
             refresh.Click += delegate { RefreshItems(); };
-            var delivered = new Button { Content = "确认已发送", Width = 100, Height = 30, Margin = new Thickness(6, 0, 0, 0) };
+            var delivered = KnowledgeV2ControlStyle.Button("确认已发送", 100, true);
             delivered.Click += delegate { ResolveSelected(true); };
-            var notDelivered = new Button { Content = "确认未发送并允许重试", Width = 160, Height = 30, Margin = new Thickness(6, 0, 0, 0) };
+            var notDelivered = KnowledgeV2ControlStyle.Button("确认未发送并允许重试", 160, true);
             notDelivered.Click += delegate { ResolveSelected(false); };
-            var close = new Button { Content = "关闭", Width = 70, Height = 30, Margin = new Thickness(6, 0, 0, 0) };
+            var close = KnowledgeV2ControlStyle.Button("关闭", 70, true);
             close.Click += delegate { Close(); };
             buttons.Children.Add(refresh);
             buttons.Children.Add(delivered);

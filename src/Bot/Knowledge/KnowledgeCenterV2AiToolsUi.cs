@@ -89,9 +89,10 @@ namespace Bot.Knowledge
             _timeout = new TextBox
             {
                 Width = 58,
-                Height = 28,
+                Height = 32,
                 Text = BotFeatureStore.GetSmartImportTimeoutSeconds().ToString()
             };
+            KnowledgeV2ControlStyle.ApplyTextBox(_timeout);
             buttons.Children.Add(_timeout);
             buttons.Children.Add(new TextBlock
             {
@@ -141,9 +142,12 @@ namespace Bot.Knowledge
                 AcceptsReturn = true,
                 TextWrapping = TextWrapping.Wrap,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                FontFamily = new FontFamily("Microsoft YaHei"),
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 12,
+                Padding = new Thickness(7, 5, 7, 5),
                 AllowDrop = true
             };
+            KnowledgeV2ControlStyle.ApplyTextBox(_text);
             _text.TextChanged += delegate { RefreshSummary(); };
             Grid.SetColumn(_text, 0);
             grid.Children.Add(_text);
@@ -363,7 +367,7 @@ namespace Bot.Knowledge
             root.Children.Add(header);
 
             var tools = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            _filter = new ComboBox { Width = 150, Height = 28, Margin = new Thickness(0, 0, 8, 0) };
+            _filter = new ComboBox { Width = 150, Height = 32, Margin = new Thickness(0, 0, 8, 0), FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 12 };
             _filter.Items.Add("全部记录");
             _filter.Items.Add("AI优化");
             _filter.Items.Add("人工优化");
@@ -372,16 +376,17 @@ namespace Bot.Knowledge
             _filter.SelectedIndex = 0;
             _filter.SelectionChanged += delegate { ApplyFilter(); };
             tools.Children.Add(_filter);
-            _resultFilter = new ComboBox { Width = 108, Height = 28,
-                Margin = new Thickness(0, 0, 8, 0) };
+            _resultFilter = new ComboBox { Width = 108, Height = 32,
+                Margin = new Thickness(0, 0, 8, 0), FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 12 };
             foreach (var item in new[] { "全部结果", "成功", "失败", "跳过", "进行中" })
                 _resultFilter.Items.Add(item);
             _resultFilter.SelectedIndex = 0;
             _resultFilter.SelectionChanged += delegate { ApplyFilter(); };
             tools.Children.Add(_resultFilter);
-            _search = new TextBox { Width = 270, Height = 28,
+            _search = new TextBox { Width = 270, Height = 32,
                 Margin = new Thickness(0, 0, 8, 0),
                 ToolTip = "可按问题、操作类别、记录内容、知识ID或结果关键字查询" };
+            KnowledgeV2ControlStyle.ApplyTextBox(_search);
             _search.TextChanged += delegate { ApplyFilter(); };
             tools.Children.Add(_search);
             DockPanel.SetDock(tools, Dock.Top);
