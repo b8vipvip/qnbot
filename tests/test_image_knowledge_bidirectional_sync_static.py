@@ -652,6 +652,7 @@ def test_local_image_identity_retirement_does_not_block_canonical_image_by_hash(
     assert "IdentityRetiredOnly integer not null default 0" in schema
     assert "DependentKnowledgeRevoked,IdentityRetiredOnly) values(?,?,?,?,?,0,?,0,1)" in rekey
     assert "ImageSha256=? and IdentityRetiredOnly=0" in by_hash
+    assert "ImageSha256=?,DependentKnowledgeRevoked=0" in by_hash
     request = service.split("public static JObject BuildCloudSyncRequest", 1)[1].split("public static void ApplyCloudSyncResponse", 1)[0]
     assert "SyncDirty = 1 and IdentityRetiredOnly = 0" in request
     apply = service.split("public static void ApplyCloudSyncResponse", 1)[1].split("private static bool ReconcileDeletedImageByHash", 1)[0]
