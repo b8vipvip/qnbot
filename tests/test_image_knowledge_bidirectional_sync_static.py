@@ -632,3 +632,12 @@ def test_image_delete_revocation_has_a_durable_retry_outbox():
     assert "DependentKnowledgeRevoked=1" in reconcile
     apply = service.split("public static void ApplyCloudSyncResponse", 1)[1].split("private static bool ReconcileDeletedImageByHash", 1)[0]
     assert "ReconcilePendingDeletedImageKnowledge(shop);" in apply
+
+
+def test_cloud_image_rekey_retires_old_local_identity_through_revoke_outbox():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    rekey = service.split("private static void RekeyLocalDuplicateForCloudUpsert", 1)[1].split("private static void ReconcilePendingDeletedImageKnowledge", 1)[0]
+    assert "insert or replace into VisualImageKnowledgeSyncTombstone" in rekey
+    assert "localId, shop.ShopKey, seller, imageSha256" in rekey
+    assert "SyncDirty,CloudRevision,DependentKnowledgeRevoked) values(?,?,?,?,?,0,?,0)" in rekey
+    assert "ReconcilePendingDeletedImageKnowledge(shop);" in service
