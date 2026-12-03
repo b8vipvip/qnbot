@@ -2814,12 +2814,11 @@ namespace Bot.Knowledge
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Select(x => x.Trim())
                 .Distinct(StringComparer.Ordinal)
-                .Take(12)
                 .ToList();
 
             if (knowledgeId.Length == 0 || expectedQuestion.Length < 5 || observedAnswer.Length == 0
                 || correctedAnswer.Length < 2 || correctedAnswer.Length > 1200
-                || evidenceIds.Count == 0
+                || evidenceIds.Count == 0 || evidenceIds.Count > 12
                 || double.IsNaN(confidence) || double.IsInfinity(confidence)
                 || confidence < 0.95 || confidence > 1.0)
             {
