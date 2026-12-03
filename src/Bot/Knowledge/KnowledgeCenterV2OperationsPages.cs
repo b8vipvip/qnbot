@@ -323,6 +323,11 @@ namespace Bot.Knowledge
             using (ShopSettingsScope.Enter(RequireShop())) return action();
         }
 
+        private void InShop(Action action)
+        {
+            using (ShopSettingsScope.Enter(RequireShop())) action();
+        }
+
         public void RefreshView()
         {
             if (string.IsNullOrWhiteSpace(_seller)) return;
