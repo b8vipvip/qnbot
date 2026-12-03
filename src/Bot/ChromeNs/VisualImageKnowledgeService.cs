@@ -1,3 +1,4 @@
+using Bot.Knowledge;
 using Bot.ShopScope;
 using BotLib;
 using BotLib.Db.Sqlite;
