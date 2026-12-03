@@ -233,7 +233,7 @@ def test_cloud_cursor_rollback_triggers_full_shop_reconciliation():
     assert "since_revision > initial_revision" in api
     assert '"reset_cursor": True' in api
     assert 'response.Value<bool?>("reset_cursor") == true' in service
-    assert "set SyncDirty=1,CloudRevision=0 where ShopKey=? and Seller=?" in service
+    assert "set SyncDirty=1,CloudRevision=0 where ShopKey=? and Seller=? and IdentityRetiredOnly=0" in service
     assert "LastCloudRevision,UpdatedAtTicks) values(?,?,0,?)" in service
 
 
