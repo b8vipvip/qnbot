@@ -30,6 +30,10 @@ namespace Bot.Knowledge
         private readonly ObservableCollection<KnowledgeV2Record> _view = new ObservableCollection<KnowledgeV2Record>();
         private List<KnowledgeV2Record> _all = new List<KnowledgeV2Record>();
         private DataGrid _grid;
+        private Button _selectAllButton;
+        private Button _clearSelectionButton;
+        private Button _editSelectedButton;
+        private TextBlock _selectionCountLabel;
         private ComboBox _statusFilter;
         private ComboBox _typeFilter;
         private TextBox _search;
@@ -237,7 +241,7 @@ namespace Bot.Knowledge
                 toolbar.Children.Add(smartImport);
             }
 
-            var selectionCount = new TextBlock
+            _selectionCountLabel = new TextBlock
             {
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(10, 0, 4, 0),
@@ -245,33 +249,23 @@ namespace Bot.Knowledge
                 FontSize = 12,
                 Visibility = Visibility.Collapsed
             };
-            var selectAll = Btn("检索结果全选", 112);
-            selectAll.ToolTip = "只选择当前搜索和筛选后显示的记录。";
-            selectAll.Visibility = Visibility.Collapsed;
-            selectAll.Click += delegate { if (_grid != null) _grid.SelectAll(); };
-            toolbar.Children.Add(selectAll);
+            toolbar.Children.Add(_selectionCountLabel);
 
-            var clearSelection = Btn("取消选择", 82);
-            clearSelection.Visibility = Visibility.Collapsed;
-            clearSelection.Click += delegate { if (_grid != null) _grid.UnselectAll(); };
-            toolbar.Children.Add(clearSelection);
+            _selectAllButton = Btn("检索结果全选", 112);
+            _selectAllButton.ToolTip = "只选择当前搜索和筛选后显示的记录。";
+            _selectAllButton.Visibility = Visibility.Collapsed;
+            _selectAllButton.Click += delegate { if (_grid != null) _grid.SelectAll(); };
+            toolbar.Children.Add(_selectAllButton);
 
-            var editSelected = Btn("批量修改", 88);
-            editSelected.Visibility = Visibility.Collapsed;
-            editSelected.Click += delegate { BulkEditSelected(); };
-            toolbar.Children.Add(editSelected);
+            _clearSelectionButton = Btn("取消选择", 82);
+            _clearSelectionButton.Visibility = Visibility.Collapsed;
+            _clearSelectionButton.Click += delegate { if (_grid != null) _grid.UnselectAll(); };
+            toolbar.Children.Add(_clearSelectionButton);
 
-            Action updateSelectionActions = () =>
-            {
-                var selectedCount = _grid == null ? 0 : _grid.SelectedItems.Count;
-                var visible = selectedCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-                selectionCount.Text = selectedCount > 0 ? "已选 " + selectedCount + " 条" : string.Empty;
-                selectionCount.Visibility = visible;
-                selectAll.Visibility = visible;
-                clearSelection.Visibility = visible;
-                editSelected.Visibility = visible;
-            };
-            toolbar.Children.Add(selectionCount);
+            _editSelectedButton = Btn("批量修改", 88);
+            _editSelectedButton.Visibility = Visibility.Collapsed;
+            _editSelectedButton.Click += delegate { BulkEditSelected(); };
+            toolbar.Children.Add(_editSelectedButton);
 
             Grid.SetRow(toolbar, 1);
             root.Children.Add(toolbar);
@@ -418,10 +412,10 @@ namespace Bot.Knowledge
                     else
                         _grid.UnselectAll();
                     _suppressSelectionChanged = false;
-                    updateSelectionActions();
+                    UpdateSelectionToolbar();
                     return;
                 }
-                updateSelectionActions();
+                UpdateSelectionToolbar();
                 if (_grid.SelectedItems.Count > 1)
                 {
                     _selected = null;
@@ -979,6 +973,7 @@ namespace Bot.Knowledge
                 _grid.SelectedItem = visibleSelection;
             }
             finally { _suppressSelectionChanged = false; }
+            UpdateSelectionToolbar();
             if (!string.IsNullOrWhiteSpace(_pendingRecordId) && _recordsLoaded)
             {
                 var targetId = _pendingRecordId;
@@ -989,6 +984,7 @@ namespace Bot.Knowledge
                 {
                     _grid.SelectedItem = exact;
                     _grid.ScrollIntoView(exact);
+                    UpdateSelectionToolbar();
                     LoadEditor(exact);
                     if (_count != null) _count.Text = "已定位到对应知识；当前显示 " + _view.Count + " 条";
                     return;
@@ -1004,6 +1000,20 @@ namespace Bot.Knowledge
                     ? "共 " + visibleCount + " 条知识，当前显示 " + _view.Count
                         + " 条；当前编辑记录被筛选隐藏，编辑内容仍保留。"
                     : "共 " + visibleCount + " 条知识，当前显示 " + _view.Count + " 条";
+        }
+
+        private void UpdateSelectionToolbar()
+        {
+            var selectedCount = _grid == null ? 0 : _grid.SelectedItems.Count;
+            var visible = selectedCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (_selectionCountLabel != null)
+            {
+                _selectionCountLabel.Text = selectedCount > 0 ? "已选 " + selectedCount + " 条" : string.Empty;
+                _selectionCountLabel.Visibility = visible;
+            }
+            if (_selectAllButton != null) _selectAllButton.Visibility = visible;
+            if (_clearSelectionButton != null) _clearSelectionButton.Visibility = visible;
+            if (_editSelectedButton != null) _editSelectedButton.Visibility = visible;
         }
 
         private static bool MatchesStatusFilter(KnowledgeV2Record item, string filter)
