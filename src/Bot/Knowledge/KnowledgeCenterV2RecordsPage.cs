@@ -1101,7 +1101,7 @@ namespace Bot.Knowledge
                 "确认将所选待确认知识发布为可用于生产检索的知识？系统会再次校验证据、风险和当前版本。",
                 "确认候选并入库", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             _recordSaving = true;
-            Task.Run(() => InShop(() => KnowledgeV2Service.TryPromoteCandidate(_seller, id, expected)))
+            Task.Run(() => InShop(() => KnowledgeEngineV2Service.TryPromoteCandidate(_seller, id, expected)))
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
                 {
                     _recordSaving = false;
