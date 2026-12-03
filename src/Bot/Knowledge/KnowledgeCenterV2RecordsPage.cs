@@ -1522,6 +1522,7 @@ namespace Bot.Knowledge
         private readonly ObservableCollection<ConditionalBusinessAdviceReconciliationItem> _items =
             new ObservableCollection<ConditionalBusinessAdviceReconciliationItem>();
         private DataGrid _grid;
+        private TextBox _search;
         private TextBlock _status;
 
         public ConditionalBusinessAdviceReconciliationWindow(Window owner, string shopKey, string seller)
@@ -1551,6 +1552,15 @@ namespace Bot.Knowledge
                 Foreground = Brushes.DarkRed,
                 Margin = new Thickness(0, 0, 0, 10)
             });
+            _search = new TextBox
+            {
+                Height = 30,
+                Margin = new Thickness(0, 0, 0, 8),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "搜索买家、订单、知识记录、来源或更新时间"
+            };
+            _search.TextChanged += delegate { ApplySearch(); };
+            header.Children.Add(_search);
             DockPanel.SetDock(header, Dock.Top);
             root.Children.Add(header);
 
@@ -1613,6 +1623,7 @@ namespace Bot.Knowledge
                 _items.Clear();
                 foreach (var item in task.Result.Items ?? new List<ConditionalBusinessAdviceReconciliationItem>())
                     _items.Add(item);
+                ApplySearch();
                 _status.Text = "待核对记录：" + _items.Count + "；" + task.Result.RemoteStatus;
                 _status.Foreground = task.Result.RemoteStatus.IndexOf(
                     "失败", StringComparison.Ordinal) >= 0
@@ -1620,6 +1631,26 @@ namespace Bot.Knowledge
                     ? Brushes.DarkRed
                     : Brushes.DimGray;
             })));
+        }
+
+        private void ApplySearch()
+        {
+            if (_grid == null) return;
+            var query = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
+            var view = CollectionViewSource.GetDefaultView(_items);
+            if (view == null) return;
+            view.Filter = value =>
+            {
+                var item = value as ConditionalBusinessAdviceReconciliationItem;
+                if (item == null) return false;
+                if (query.Length == 0) return true;
+                var haystack = string.Join(" ", new[]
+                {
+                    item.Buyer, item.OrderId, item.AdviceKey, item.SourceLabel, item.UpdatedAt
+                });
+                return haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+            };
+            view.Refresh();
         }
 
         private void ResolveSelected(bool confirmedDelivered)
