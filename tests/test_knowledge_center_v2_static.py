@@ -774,6 +774,8 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
     governance = read("src/Bot/Knowledge/KnowledgeCenterV2GovernanceUi.cs")
     workflow = read("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
     replies = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
+    smart_import = read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
+    reconciliation = records.split("internal sealed class ConditionalBusinessAdviceReconciliationWindow", 1)[1]
 
     for source, marker in (
         (records, "检索结果全选"),
@@ -787,8 +789,8 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
         (workflow, "ApplyFlowSearch"),
         (workflow, "ApplyStepSearch"),
         (replies, "ApplyKnowledgeResultFilter"),
-        (read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs"), "ApplyMediaSearch"),
-        (records, "ConditionalBusinessAdviceReconciliationWindow"),
+        (smart_import, "ApplyMediaSearch"),
+        (reconciliation, "private void ApplySearch()"),
     ):
         assert marker in source
 
