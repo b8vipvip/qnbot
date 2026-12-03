@@ -11,8 +11,8 @@ Last updated / 最后更新：2026-12-03
 - **学习发布边界**：有完整原始买家问题与后续人工回复证据的低风险 FAQ 可走证据门禁自动发布；通用 AI 建议仍 dry-run；付款、退款、账号和履约动作保持独立安全门禁。
 - **编辑一致性**：知识详情、图片知识和高级接待覆盖均提供明确的保存/放弃行为；取消、刷新、远端删除和店铺切换不会静默覆盖尚未保存的编辑。AI 一句话新增与批量智能导入走 add-only 写入和身份去重，不覆盖已有记录。
 - **店铺隔离**：导航、调试器、模拟器、AI 新增、接待覆盖及知识写入均绑定精确 ShopKey；Seller 与 ShopKey 不匹配或身份不稳定时拒绝读写。
-- **数据完整性与规模**：原子事实投影绑定不可变修订和来源凭证；多设备独立原子编辑支持受限三方/修订链合并；删除墓碑参与导入和云同步抑制；Windows 工作流已配置 50,001 条 SQLite 语料及 180 秒持续检索/内存压力测试。
-- **构建状态**：API CI 在 `16b3a6488bd6112cb437203384501e33a77583e5` 通过。该 SHA 的 Windows 构建发现 `KnowledgeV2SandboxConversation.cs` 未初始化 `status`、`KnowledgeV2VisualUnderstandingPage.cs` 引用未声明 `box` 两个编译错误；两处修复及回归测试已提交到上述知识中心代码检查点，精确 SHA 的 API/Windows 工作流仍需完成验证。50,001 条压力步骤只有在编译通过后才会运行。
+- **数据完整性与规模**：原子事实投影绑定不可变修订和来源凭证；多设备独立原子编辑支持受限三方/修订链合并；删除墓碑参与导入和云同步抑制；历史学习的证据令牌/原始消息 ID 超过保存上限时降级候选并记录 overflow，不再截断后自动发布；Windows 工作流已配置 50,001 条 SQLite 语料及 180 秒持续检索/内存压力测试。
+- **构建状态**：API CI 在 `7e41df2673afa6d8819f65e2f3deb58c3b0cf51d` 通过。该 SHA 的 Windows 构建已通过 x64 编译及已编译的 Knowledge V2 fact/scope 回归；50,001 条 SQLite/180 秒压力步骤仍在运行。随后提交的历史证据超限 fail-closed 修复 SHA `881c672993da458a4823b1639402376fa76a5d44` 的 API/Windows 工作流正在排队验证；当前 master 尚未产生包含这些后续修改的新稳定包。
 - **真实验收边界**：CI 通过不等于真实千牛客户端验收。仍需在 Windows/千牛验证 150+ 条消息完整学习与重启恢复、双设备并发编辑收敛、A→B→A 多店切换、图片原始附件/OCR 端到端关联及人工接管/撤回/重试。
 - **追踪规则**：历史统一追踪 Issue #366 于 2026-11-30 关闭；本轮没有新建分支或 Issue。后续继续在 master 推进，运行中的 CI 不作为阻塞其他代码工作的理由。
 
@@ -24,7 +24,7 @@ Last updated / 最后更新：2026-12-03
 - Latest stable client：bot-v1.1.5165
 - Release target：9e8241ecc92e5945eca75eef7585f17902f19465
 - x64 package SHA-256：469cd5ec65f5da9e9afcfb4fc0243a775754f9c14699236d8143aabf0c3c7277
-- Knowledge Center 2.0 code checkpoint before this documentation update：7e41df2673afa6d8819f65e2f3deb58c3b0cf51d
+- Knowledge Center 2.0 code checkpoint：881c672993da458a4823b1639402376fa76a5d44
 - Release bot-v1.1.5165 已发布；后续 2026-12-03 知识中心界面和编译修复提交尚未进入该稳定包。
 - master 后续源码修复不会自动等同于已发布客户端；以 Release target SHA 为准判断客户端包含哪些代码。
 
