@@ -478,7 +478,7 @@ namespace Bot.Knowledge
                 case "接待决策": return "接待决策记录";
                 case "接待规则": return "接待规则";
                 case "Reception Agent 接待流程": return "自动接待流程";
-                case "学习": return "AI 学习候选";
+                case "学习": return "待确认知识";
                 case "冲突": case "知识冲突检查": return "知识冲突检查";
                 case "知识质量": case "知识质量反馈": return "知识质量反馈";
                 case "修订候选": case "AI 修订候选": return "AI 修订候选";
@@ -1039,7 +1039,7 @@ namespace Bot.Knowledge
             for (var i = 0; i < 2; i++)
                 metrics.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             AddMetric(metrics, 0, 0, "知识总量", _total, "当前店铺的 V2 知识记录");
-            AddMetric(metrics, 0, 1, "AI 学习候选", _candidates, "等待人工核实或确认");
+            AddMetric(metrics, 0, 1, "待确认知识", _candidates, "在知识记录中筛选并核实");
             AddMetric(metrics, 0, 2, "待核实冲突", _conflicts, "可能存在答案或适用范围冲突");
             AddMetric(metrics, 1, 0, "关联商品", _products, "已绑定商品范围的知识");
             AddMetric(metrics, 1, 1, "图片知识", _images, "图片、OCR 与命中规则");
@@ -1075,7 +1075,7 @@ namespace Bot.Knowledge
                 Padding = new Thickness(12),
                 Child = new TextBlock
                 {
-                    Text = "常用操作：知识维护进入“知识库”；Agent 接待、决策记录和模拟测试进入“接待中心”；学习候选和质量问题进入“学习与质量”；备份进入“更多工具”。",
+                    Text = "常用操作：知识维护进入“知识库”；待确认知识在知识记录中筛选；Agent 接待、决策记录和模拟测试进入“接待中心”；质量问题进入“质量与治理”；备份进入“更多工具”。",
                     TextWrapping = TextWrapping.Wrap,
                     FontSize = 12,
                     Foreground = new SolidColorBrush(Color.FromRgb(91, 103, 122))
