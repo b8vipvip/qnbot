@@ -361,7 +361,7 @@ namespace Bot.Knowledge
 
         private static Button Btn(string text, double width)
         {
-            return new Button { Content = text, Width = width, Height = 30, Margin = new Thickness(0, 0, 8, 0) };
+            return KnowledgeV2ControlStyle.Button(text, width);
         }
     }
 
@@ -435,12 +435,13 @@ namespace Bot.Knowledge
             query.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             query.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _question = new TextBox { Height = 34, VerticalContentAlignment = VerticalAlignment.Center, Text = "这个是电视机上的会员服务吗？" };
+            KnowledgeV2ControlStyle.ApplyTextBox(_question);
             query.Children.Add(_question);
-            var test = new Button { Content = "测试检索", Width = 90, Height = 34, Margin = new Thickness(8, 0, 0, 0) };
+            var test = KnowledgeV2ControlStyle.Button("测试检索", 90, true);
             test.Click += async delegate { await RunOneAsync(); };
             Grid.SetColumn(test, 1);
             query.Children.Add(test);
-            var bench = new Button { Content = "30次性能测试", Width = 110, Height = 34, Margin = new Thickness(8, 0, 0, 0) };
+            var bench = KnowledgeV2ControlStyle.Button("30次性能测试", 110, true);
             bench.Click += async delegate { await RunBenchmarkAsync(); };
             Grid.SetColumn(bench, 2);
             query.Children.Add(bench);
@@ -929,7 +930,9 @@ namespace Bot.Knowledge
 
         private static Button Btn(string text, double width)
         {
-            return new Button { Content = text, Width = width, Height = 32, Margin = new Thickness(0, 0, 8, 8) };
+            var button = KnowledgeV2ControlStyle.Button(text, width);
+            button.Margin = new Thickness(0, 0, 8, 8);
+            return button;
         }
     }
 
@@ -1004,13 +1007,15 @@ namespace Bot.Knowledge
             _mode.Items.Add(KnowledgeEngineV2Constants.ModeProduction);
             _mode.SelectedIndex = 0;
             panel.Children.Add(new TextBlock { Text = "本地直答匹配阈值（0.70~0.96）", FontWeight = FontWeights.SemiBold });
-            _threshold = new TextBox { Width = 220, Height = 30, Margin = new Thickness(0, 4, 0, 10), HorizontalAlignment = HorizontalAlignment.Left };
+            _threshold = new TextBox { Width = 220, Height = 32, Margin = new Thickness(0, 4, 0, 10), HorizontalAlignment = HorizontalAlignment.Left };
+            KnowledgeV2ControlStyle.ApplyTextBox(_threshold);
             panel.Children.Add(_threshold);
             panel.Children.Add(new TextBlock { Text = "最低知识可信度（0.50~0.95）", FontWeight = FontWeights.SemiBold });
-            _confidence = new TextBox { Width = 220, Height = 30, Margin = new Thickness(0, 4, 0, 12), HorizontalAlignment = HorizontalAlignment.Left };
+            _confidence = new TextBox { Width = 220, Height = 32, Margin = new Thickness(0, 4, 0, 12), HorizontalAlignment = HorizontalAlignment.Left };
+            KnowledgeV2ControlStyle.ApplyTextBox(_confidence);
             panel.Children.Add(_confidence);
             var actions = new WrapPanel();
-            var save = new Button { Content = "保存设置", Width = 90, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
+            var save = KnowledgeV2ControlStyle.Button("保存设置", 90);
             save.Click += delegate { Save(); };
             actions.Children.Add(save);
             panel.Children.Add(actions);
