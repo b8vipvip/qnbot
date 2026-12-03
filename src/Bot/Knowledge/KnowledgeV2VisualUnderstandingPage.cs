@@ -24,6 +24,7 @@ namespace Bot.Knowledge
         private readonly ObservableCollection<VisualImageKnowledgeEntry> _items =
             new ObservableCollection<VisualImageKnowledgeEntry>();
         private DataGrid _grid;
+        private TextBox _search;
         private Image _preview;
         private TextBox _ocrText;
         private TextBox _hitInfo;
@@ -83,13 +84,35 @@ namespace Bot.Knowledge
                     foreach (var item in t.Result ?? new System.Collections.Generic.List<VisualImageKnowledgeEntry>())
                         _items.Add(item);
                     _suppressSelection = false;
+                    ApplySearch();
 
-                    var selected = _items.FirstOrDefault(x =>
+                    var selected = _grid.Items.OfType<VisualImageKnowledgeEntry>().FirstOrDefault(x =>
                         string.Equals(x.EntityId, selectedId, StringComparison.Ordinal));
+                    if (selected == null) selected = _grid.Items.OfType<VisualImageKnowledgeEntry>().FirstOrDefault();
                     _grid.SelectedItem = selected;
                     Select(selected);
                     _status.Text = "共 " + _items.Count + " 条图片知识；仅当前店铺可用。";
                 })));
+        }
+
+        private void ApplySearch()
+        {
+            if (_grid == null) return;
+            var query = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
+            var view = System.Windows.Data.CollectionViewSource.GetDefaultView(_items);
+            if (view == null) return;
+            view.Filter = value =>
+            {
+                var item = value as VisualImageKnowledgeEntry;
+                if (item == null) return false;
+                if (query.Length == 0) return true;
+                var haystack = string.Join(" ", new[]
+                {
+                    item.EntityId, item.ImageName, item.Description, item.HitInfo, item.OcrText
+                });
+                return haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+            };
+            view.Refresh();
         }
 
         private void SetEditorEnabled(bool enabled)
@@ -162,6 +185,18 @@ namespace Bot.Knowledge
             Grid.SetRow(body, 1);
             root.Children.Add(body);
 
+            var listPanel = new DockPanel { Margin = new Thickness(0, 0, 8, 0) };
+            _search = new TextBox
+            {
+                Height = 32,
+                Margin = new Thickness(0, 0, 0, 8),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "搜索图片名称、说明、命中信息、OCR 内容或图片 ID"
+            };
+            _search.TextChanged += delegate { ApplySearch(); };
+            DockPanel.SetDock(_search, Dock.Top);
+            listPanel.Children.Add(_search);
+
             _grid = new DataGrid
             {
                 AutoGenerateColumns = false,
@@ -169,7 +204,6 @@ namespace Bot.Knowledge
                 CanUserAddRows = false,
                 ItemsSource = _items,
                 SelectionMode = DataGridSelectionMode.Single,
-                Margin = new Thickness(0, 0, 8, 0),
                 HeadersVisibility = DataGridHeadersVisibility.Column,
                 GridLinesVisibility = DataGridGridLinesVisibility.Horizontal
             };
@@ -210,8 +244,9 @@ namespace Bot.Knowledge
                 }
                 Select(next);
             };
-            Grid.SetColumn(_grid, 0);
-            body.Children.Add(_grid);
+            listPanel.Children.Add(_grid);
+            Grid.SetColumn(listPanel, 0);
+            body.Children.Add(listPanel);
 
             var editor = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
             var uploadRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 6) };
