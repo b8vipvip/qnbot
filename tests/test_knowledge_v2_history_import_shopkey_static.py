@@ -278,3 +278,18 @@ def test_history_identity_distinguishes_exact_image_knowledge_evidence():
     assert '["image_knowledge_ids"]' in identity
     assert "Distinct(StringComparer.Ordinal)" in identity
     assert "record.EvidenceImageKnowledgeIds" in identity
+
+
+def test_history_promotion_fails_closed_when_evidence_references_exceed_bounds():
+    importer = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
+    assert "var tokenOverflow = suppliedTokens.Count > 12;" in importer
+    assert "var questionIdOverflow = questionIdCandidates.Count > 40;" in importer
+    assert "var answerIdOverflow = answerIdCandidates.Count > 40;" in importer
+    assert "var contextIdOverflow = contextIdCandidates.Count > 12;" in importer
+    assert "var evidenceValid = allTokensKnown" in importer
+    assert "&& !questionIdOverflow && !answerIdOverflow && !contextIdOverflow" in importer
+    assert "evidence_token_overflow = tokenOverflow" in importer
+    assert "question_message_id_overflow = questionIdOverflow" in importer
+    assert "answer_message_id_overflow = answerIdOverflow" in importer
+    assert "context_message_id_overflow = contextIdOverflow" in importer
+
