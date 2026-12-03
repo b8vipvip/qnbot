@@ -12,7 +12,8 @@ def test_v2_record_operations_pin_shop_and_bulk_delete_commits_only_after_all_ca
     assert "using (ShopSettingsScope.Enter(RequireShop())) return action();" in page
     assert "InShop(() => KnowledgeEngineV2Repository.LoadAll(_seller))" in page
     assert "InShop(() => KnowledgeEngineV2Repository.TrySaveEditorRecord" in page
-    assert "InShop(() => KnowledgeEngineV2Repository.TryDeleteEditorRecords" in page
+    assert "TryDeleteEditorRecords(_seller, expected)" in page
+    assert "var changed = await Task.Run(() => InShop(() =>" in page
     assert "SelectionMode = DataGridSelectionMode.Extended" in page
     method = repo.split("internal static bool TryDeleteEditorRecords(", 1)[1].split("public static bool Delete(", 1)[0]
     assert method.index("lock (state.Sync)") < method.index("EditorRecordFingerprint(record), pair.Value") < method.index("state.Db.SaveRecordsInTransaction(writes)")
