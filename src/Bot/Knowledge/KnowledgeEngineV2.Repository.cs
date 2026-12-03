@@ -933,7 +933,7 @@ namespace Bot.Knowledge
                 "business_fact", "product_knowledge", "procedure", "order_rule", "presale",
                 "after_sale", "safety_rule", "fixed_reply", "learning_candidate", "temporary"
             }, StringComparer.Ordinal);
-            var allowedRisks = new HashSet<string>(new[] { "low", "medium", "high", "critical" }, StringComparer.Ordinal);
+            var allowedRisks = new HashSet<string>(new[] { "normal", "low", "medium", "high", "critical" }, StringComparer.Ordinal);
             if (type.Length == 0 && riskLevel.Length == 0) return false;
             if (type.Length > 0 && !allowedTypes.Contains(type)) return false;
             if (riskLevel.Length > 0 && !allowedRisks.Contains(riskLevel)) return false;
@@ -951,6 +951,9 @@ namespace Bot.Knowledge
                     var record = row == null ? null : FromRow(row);
                     if (record == null || string.Equals(record.Status, "deleted", StringComparison.OrdinalIgnoreCase)
                         || !string.Equals(EditorRecordFingerprint(record), pair.Value, StringComparison.Ordinal))
+                        return false;
+                    if (record.Enabled && !HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
+                        record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
                         return false;
 
                     var before = JsonConvert.SerializeObject(record);
