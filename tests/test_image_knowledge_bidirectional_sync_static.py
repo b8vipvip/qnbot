@@ -609,9 +609,11 @@ def test_deleting_image_knowledge_disables_dependent_knowledge_and_is_retryable(
     delete = service.split("public static bool Delete(string shopKey, string seller, string id)", 1)[1].split("/// <summary>", 1)[0]
     revoke = repository.split("internal static int DisableKnowledgeByDeletedImageKnowledge(", 1)[1].split("internal static int DisableKnowledgeByWithdrawnImageEvidence(", 1)[0]
     assert "SelectTombstones(\"where EntityId = ? and ShopKey = ? and Seller = ? limit 1\"" in delete
-    assert "DisableKnowledgeByDeletedImageKnowledge" in delete
-    assert "using (ShopSettingsScope.Enter(shop))" in delete
+    assert "ReconcileDeletedImageKnowledge(shop, id)" in delete
     assert "TryDeleteManagedImagesForEntity" in delete
+    revoke_flow = service.split("private static void ReconcileDeletedImageKnowledge(", 1)[1].split("private static List<VisualImageKnowledgeSyncTombstone> SelectTombstones", 1)[0]
+    assert "DisableKnowledgeByDeletedImageKnowledge" in revoke_flow
+    assert "using (ShopSettingsScope.Enter(shop))" in revoke_flow
     assert 'Action = "image_knowledge_deleted"' in revoke
     assert 'MessageRecordId = "image-knowledge-deleted:" + imageKnowledgeId' in revoke
     assert 'Contains(imageKnowledgeId, StringComparer.Ordinal)' in revoke
