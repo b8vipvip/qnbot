@@ -595,6 +595,19 @@ namespace Bot.Knowledge
             _products = Field(panel, "绑定商品ID（可选，每行一条）", true, 48);
             _products.ToolTip = "留空表示不限定商品。填写后，知识只适用于对应商品范围。";
 
+            AddSectionHeading(panel, "使用状态与风险");
+            _enabled = new CheckBox { Content = "启用", Margin = new Thickness(0, 8, 0, 6), FontSize = 12 };
+            _enabled.ToolTip = "控制这条知识是否参与接待检索；可临时停用，不必删除知识。";
+            panel.Children.Add(_enabled);
+            _status = FriendlyCombo(panel, "知识状态",
+                new[] { "正常使用", "active" },
+                new[] { "待确认", "candidate" },
+                new[] { "已停用", "disabled" });
+            _status.ToolTip = "生命周期状态与启用开关分别保存：待确认知识不会作为正式答案参与直答。";
+            _risk = FriendlyCombo(panel, "风险等级",
+                new[] { "普通风险", "normal" }, new[] { "高风险", "high" });
+            _risk.ToolTip = "高风险知识不会本地直答；涉及付款、退款、账号和凭据时应谨慎标记。";
+
             var advanced = new Expander
             {
                 Header = "AI 高级信息（一般不需要修改）",
@@ -618,17 +631,8 @@ namespace Bot.Knowledge
             _subject = Field(advancedPanel, "业务对象（Subject）", false, 30);
             _predicate = Field(advancedPanel, "询问属性（Predicate）", false, 30);
             _entities = Field(advancedPanel, "业务实体（每行一项）", true, 54);
-            _risk = FriendlyCombo(advancedPanel, "风险等级",
-                new[] { "普通风险", "normal" }, new[] { "高风险", "high" });
             _confidence = Field(advancedPanel, "AI 可信度（0 到 1）", false, 30);
             _authority = Field(advancedPanel, "知识权威度（0 到 1）", false, 30);
-            _enabled = new CheckBox { Content = "启用", Margin = new Thickness(0, 10, 0, 8), FontSize = 12 };
-            _enabled.ToolTip = "允许 AI 在符合条件时使用这条知识";
-            advancedPanel.Children.Add(_enabled);
-            _status = FriendlyCombo(advancedPanel, "知识状态",
-                new[] { "正常使用", "active" },
-                new[] { "待确认", "candidate" },
-                new[] { "已停用", "disabled" });
             advanced.Content = advancedPanel;
             panel.Children.Add(advanced);
 

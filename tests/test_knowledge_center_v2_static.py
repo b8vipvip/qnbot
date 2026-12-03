@@ -590,3 +590,17 @@ def test_reception_rules_keep_everyday_fields_visible_and_collapse_advanced_cont
     assert '_visualRules' not in rules
     assert 'Field(advancedPanel, "复杂视觉规则（JSON 数组）"' not in rules
     assert '自动充值授权（始终关闭）' in rules
+
+
+def test_record_editor_surfaces_operational_state_and_risk_without_expanding_ai_metadata():
+    page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    main = page.split("var advanced = new Expander", 1)[0]
+    advanced = page.split("var advanced = new Expander", 1)[1].split("var sourceExpander", 1)[0]
+    assert 'AddSectionHeading(panel, "使用状态与风险")' in main
+    assert '_enabled = new CheckBox { Content = "启用"' in main
+    assert '_status = FriendlyCombo(panel, "知识状态"' in main
+    assert '_risk = FriendlyCombo(panel, "风险等级"' in main
+    assert '_status = FriendlyCombo(advancedPanel' not in advanced
+    assert '_risk = FriendlyCombo(advancedPanel' not in advanced
+    assert "参与接待检索" in page
+    assert "生命周期状态与启用开关分别保存" in page
