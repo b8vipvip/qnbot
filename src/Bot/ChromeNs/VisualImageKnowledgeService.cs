@@ -910,16 +910,17 @@ namespace Bot.ChromeNs
         {
             if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
             var seller = (shop.SellerNick ?? string.Empty).Trim();
-            List<string> pendingIds;
+            List<Tuple<string, long>> pending;
             lock (Sync)
             {
-                pendingIds = Select("where ShopKey=? and Seller=? and EvidenceRevocationPending=1 order by UpdatedAtTicks asc, EntityId asc",
-                    shop.ShopKey, seller).Select(x => x.EntityId)
-                    .Where(x => !string.IsNullOrWhiteSpace(x))
-                    .Distinct(StringComparer.Ordinal).ToList();
+                pending = Select("where ShopKey=? and Seller=? and EvidenceRevocationPending=1 order by UpdatedAtTicks asc, EntityId asc",
+                    shop.ShopKey, seller)
+                    .Where(x => x != null && !string.IsNullOrWhiteSpace(x.EntityId))
+                    .Select(x => Tuple.Create(x.EntityId, x.UpdatedAtTicks)).ToList();
             }
-            foreach (var id in pendingIds)
+            foreach (var pendingItem in pending)
             {
+                var id = pendingItem.Item1;
                 try
                 {
                     using (ShopSettingsScope.Enter(shop))
@@ -929,9 +930,11 @@ namespace Bot.ChromeNs
                     }
                     lock (Sync)
                     {
+                        // Do not clear a newer disable/edit request that arrived while
+                        // the dependent Knowledge V2 rows were being revoked.
                         DbHelper.Db.Execute(
-                            "update VisualImageKnowledgeEntry set EvidenceRevocationPending=0 where EntityId=? and ShopKey=? and Seller=? and EvidenceRevocationPending=1",
-                            id, shop.ShopKey, seller);
+                            "update VisualImageKnowledgeEntry set EvidenceRevocationPending=0 where EntityId=? and ShopKey=? and Seller=? and UpdatedAtTicks=? and EvidenceRevocationPending=1",
+                            id, shop.ShopKey, seller, pendingItem.Item2);
                     }
                 }
                 catch (Exception ex)
