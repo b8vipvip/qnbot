@@ -67,6 +67,7 @@ def test_review_and_rollback_are_bound_to_exact_knowledge_revision():
         "public static bool TryCorrectBotAnswer(",1)[0]
     assert 'latest.Action != "buyer_direct_apply"' in rollback
     assert "EditorRecordFingerprint(current) != EditorRecordFingerprint(applied)" in rollback
+    assert "HasCurrentImageEvidence(state, shop.ShopKey, seller, restore.Id" in rollback
     assert "current.UpdatedAt.Ticks != applied.UpdatedAt.Ticks" not in rollback
     assert 'Action = "buyer_direct_rollback"' in rollback
     assert "MirrorDeleteToLegacy" not in rollback
