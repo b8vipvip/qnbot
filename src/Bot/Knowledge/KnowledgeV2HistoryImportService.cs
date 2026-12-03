@@ -59,12 +59,16 @@ namespace Bot.Knowledge
                     var title = (source.Title ?? string.Empty).Trim();
                     var answer = (source.Answer ?? string.Empty).Trim();
                     if (title.Length < 4 || answer.Length < 2) continue;
-                    var tokens = (source.ImportEvidenceTokens ?? new List<string>())
+                    // Bounds are fail-closed: never auto-publish after silently truncating
+                    // a source-token or native-message provenance set.
+                    var suppliedTokens = (source.ImportEvidenceTokens ?? new List<string>())
                         .Select(x => (x ?? string.Empty).Trim())
                         .Where(x => x.Length > 0)
                         .Distinct(StringComparer.Ordinal)
-                        .Take(12)
+                        .Take(41)
                         .ToList();
+                    var tokenOverflow = suppliedTokens.Count > 12;
+                    var tokens = suppliedTokens.Take(12).ToList();
                     var evidenceMap = importResult.SourceEvidenceByToken
                         ?? new Dictionary<string, KnowledgeV2ImportEvidence>(StringComparer.Ordinal);
                     var evidence = tokens.Select(token =>
@@ -72,26 +76,33 @@ namespace Bot.Knowledge
                         KnowledgeV2ImportEvidence item;
                         return evidenceMap.TryGetValue(token, out item) ? item : null;
                     }).ToList();
-                    var allTokensKnown = tokens.Count > 0
+                    var allTokensKnown = !tokenOverflow && tokens.Count > 0
                         && evidence.Count == tokens.Count
                         && evidence.All(x => x != null
                             && string.Equals(x.EvidenceType, "historical_human_reply", StringComparison.Ordinal));
-                    var questionIds = evidence.Where(x => x != null)
+                    var questionIdCandidates = evidence.Where(x => x != null)
                         .SelectMany(x => x.QuestionMessageIds ?? new List<string>())
                         .Select(x => (x ?? string.Empty).Trim())
                         .Where(x => x.Length > 0 && !x.StartsWith("scan-turn:", StringComparison.Ordinal))
-                        .Distinct(StringComparer.Ordinal).Take(40).ToList();
-                    var answerIds = evidence.Where(x => x != null)
+                        .Distinct(StringComparer.Ordinal).Take(41).ToList();
+                    var questionIdOverflow = questionIdCandidates.Count > 40;
+                    var questionIds = questionIdCandidates.Take(40).ToList();
+                    var answerIdCandidates = evidence.Where(x => x != null)
                         .SelectMany(x => x.AnswerMessageIds ?? new List<string>())
                         .Select(x => (x ?? string.Empty).Trim())
                         .Where(x => x.Length > 0 && !x.StartsWith("scan-turn:", StringComparison.Ordinal))
-                        .Distinct(StringComparer.Ordinal).Take(40).ToList();
-                    var contextIds = evidence.Where(x => x != null)
+                        .Distinct(StringComparer.Ordinal).Take(41).ToList();
+                    var answerIdOverflow = answerIdCandidates.Count > 40;
+                    var answerIds = answerIdCandidates.Take(40).ToList();
+                    var contextIdCandidates = evidence.Where(x => x != null)
                         .SelectMany(x => x.ContextMessageIds ?? new List<string>())
                         .Select(x => (x ?? string.Empty).Trim())
                         .Where(x => x.Length > 0 && !x.StartsWith("scan-turn:", StringComparison.Ordinal))
-                        .Distinct(StringComparer.Ordinal).Take(12).ToList();
+                        .Distinct(StringComparer.Ordinal).Take(13).ToList();
+                    var contextIdOverflow = contextIdCandidates.Count > 12;
+                    var contextIds = contextIdCandidates.Take(12).ToList();
                     var evidenceValid = allTokensKnown
+                        && !questionIdOverflow && !answerIdOverflow && !contextIdOverflow
                         && evidence.All(x => x.QuestionMessageIds != null && x.QuestionMessageIds.Count > 0
                             && x.AnswerMessageIds != null && x.AnswerMessageIds.Count > 0)
                         && questionIds.Count > 0
@@ -170,9 +181,13 @@ namespace Bot.Knowledge
                             import_id = importId,
                             evidence_type = "unverified_history_import",
                             source_evidence_ids = tokens,
+                            evidence_token_overflow = tokenOverflow,
                             question_message_ids = questionIds,
+                            question_message_id_overflow = questionIdOverflow,
                             answer_message_ids = answerIds,
-                            context_message_ids = contextIds
+                            answer_message_id_overflow = answerIdOverflow,
+                            context_message_ids = contextIds,
+                            context_message_id_overflow = contextIdOverflow
                         });
                     record.Authority = autoPublish ? Math.Max(record.Authority, 0.90) : Math.Min(record.Authority, 0.69);
                     record.Confidence = autoPublish ? Math.Max(record.Confidence, 0.90) : Math.Min(record.Confidence, 0.69);
