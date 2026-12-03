@@ -176,6 +176,7 @@ namespace Bot.Knowledge
                 ToolTip = "搜索待导入图片或视频文件名"
             };
             _mediaSearch.TextChanged += delegate { ApplyMediaSearch(); };
+            DockPanel.SetDock(_mediaSearch, Dock.Top);
             side.Children.Add(_mediaSearch);
             _media = new ListBox { Margin = new Thickness(0, 6, 0, 8) };
             side.Children.Add(_media);
