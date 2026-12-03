@@ -947,7 +947,7 @@ namespace Bot.Knowledge
 
         private void ApplyFilter()
         {
-            if (_view == null) return;
+            if (_view == null || _grid == null) return;
             var query = (_globalSearch ?? string.Empty).Trim();
             var statusFilter = GetComboRawValue(_statusFilter);
             var typeFilter = GetComboRawValue(_typeFilter);
