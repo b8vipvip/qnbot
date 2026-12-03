@@ -65,7 +65,7 @@ def test_evidence_audit_read_failure_is_not_misreported_as_an_empty_ledger():
     assert "return string.IsNullOrWhiteSpace(raw) ? \"[]\" : raw;" in audit
     assert "catch (Exception ex)" not in audit
     assert "if (t.IsFaulted)" in refresh
-    assert '_status.Text = "读取失败";' in refresh
+    assert '_status.Text = "读取失败：" + t.Exception.GetBaseException().Message;' in refresh
 
 
 
@@ -132,7 +132,8 @@ def test_reception_audit_is_rendered_as_human_readable_rows_not_raw_json():
 
 def test_reception_audit_switches_rule_column_label_for_evidence_confidence():
     page = source("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
-    assert '_grid.Columns[4].Header = evidenceMode ? "识别可信度" : "规则编号";' in page
+    assert '_grid.Columns[4].Header = viewMode == 0 ? "规则编号"' in page
+    assert ': viewMode == 1 ? "识别可信度" : "处理结果";' in page
 
 def test_reception_audit_exposes_shop_scoped_conditional_advice_evidence_view():
     service = source("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
