@@ -608,6 +608,7 @@ def test_record_editor_surfaces_operational_state_and_risk_without_expanding_ai_
     assert '_risk = FriendlyCombo(advancedPanel' not in advanced
     assert "参与接待检索" in page
     assert "生命周期状态与启用开关分别保存" in page
+    assert 'more.ToolTip = _mode == KnowledgeV2RecordsPageMode.All' in page
 
 
 def test_reception_audit_uses_explicit_record_type_selector_instead_of_hidden_cycle_button():

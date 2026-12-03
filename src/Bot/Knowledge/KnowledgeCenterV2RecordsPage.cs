@@ -266,7 +266,9 @@ namespace Bot.Knowledge
             };
 
             var more = Btn("更多操作", 92);
-            more.ToolTip = "AI 智能导入、批量启用、停用、删除，以及查看事实修订和高级核对工具";
+            more.ToolTip = _mode == KnowledgeV2RecordsPageMode.All
+                ? "AI 智能导入、批量启用、停用、删除，以及查看事实修订和高级核对工具"
+                : "批量选择、启用、停用、删除或确认学习候选";
             more.Click += delegate
             {
                 menu.PlacementTarget = more;
