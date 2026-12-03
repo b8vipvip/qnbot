@@ -391,7 +391,8 @@ def test_user_help_doc_matches_knowledge_center_v2_workspaces_and_source_paths()
 
 def test_knowledge_center_branding_matches_knowledge_center_2_0():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert 'Text = "智能知识中心 2.0", FontSize = 22' in ui
+    assert 'Text = "智能知识中心 2.0"' in ui
+    assert "FontSize = 22" in ui
     assert "图片知识、接待规则、质量治理与回复来源" in ui
     assert 'window.Title = "AI客服 - 知识库"' in ui
 
@@ -436,7 +437,9 @@ def test_cached_knowledge_editors_load_once_and_keep_selection_through_search_fi
     assert "KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView)" in records
     assert "if (_suppressSelectionChanged) return;" in records
     assert "当前编辑记录被筛选隐藏，编辑内容仍保留。" in records
-    assert "可能覆盖未保存编辑" in ui
+    assert "ConfirmDiscardEditorChanges" in records
+    assert "当前图片知识有未保存修改" in read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    assert "当前接待规则有未保存修改" in read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
 
 
 def test_manual_refresh_drops_an_editor_selection_deleted_by_another_device():
@@ -549,25 +552,26 @@ def test_legacy_knowledge_navigation_names_remain_supported_after_tab_consolidat
     assert 'default: return "知识记录";' in records
 
 
-def test_cached_workspaces_use_one_global_refresh_instead_of_repeated_local_buttons():
+def test_each_list_owns_search_without_a_global_header_refresh():
     shell = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    images = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
     rules = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
     workflow = read("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
-    audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
-    replies = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
-    buyer_messages = read("src/Bot/Knowledge/BuyerMessageManagementPage.cs")
-    history = read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
-    assert 'var refresh = Button("刷新", 74);' in shell
-    assert 'ActionButton("刷新规则"' not in rules
-    assert 'ActionButton("刷新流程"' not in workflow
-    assert 'Content = "刷新记录"' not in audit
-    assert 'Button("刷新来源"' not in replies
-    assert 'Button("刷新", 64)' not in replies
-    assert 'Button("刷新", 70)' not in buyer_messages
-    assert "public void RefreshView()" in buyer_messages
-    assert 'Content = "刷新"' not in history
-    assert "public void RefreshView()" in replies
-    assert "RefreshSources();" in replies and "RefreshPresets();" in replies
+    header = shell[shell.index("private UIElement BuildHeader()"):shell.index("private static Button Button")]
+    assert "TextBox" not in header
+    assert "刷新" not in header
+    assert "_refreshButton = Button" not in shell
+    for source, marker in (
+        (records, "_search.TextChanged"),
+        (images, "ApplySearch"),
+        (audit, "ApplySearch"),
+        (rules, "ApplyVisualRuleSearch"),
+        (workflow, "ApplyFlowSearch"),
+        (workflow, "ApplyStepSearch"),
+    ):
+        assert marker in source
 
 
 def test_import_export_actions_are_consolidated_with_safe_merge_as_default():
@@ -652,7 +656,13 @@ def test_record_editor_surfaces_operational_state_and_risk_without_expanding_ai_
     assert '_risk = FriendlyCombo(advancedPanel' not in advanced
     assert "参与接待检索" in page
     assert "生命周期状态与启用开关分别保存" in page
-    assert 'more.ToolTip = _mode == KnowledgeV2RecordsPageMode.All' in page
+    assert 'Btn("批量修改"' in page
+    assert "修改分类和风险等级" in page
+    assert "启用所选知识" in page
+    assert "停用所选知识" in page
+    assert "删除所选知识" in page
+    assert "确认候选并入库" in page
+    assert 'Btn("更多操作"' not in page
 
 
 def test_reception_audit_uses_explicit_record_type_selector_instead_of_hidden_cycle_button():
@@ -683,8 +693,9 @@ def test_primary_knowledge_editors_share_common_control_style():
     assert "internal static class KnowledgeV2ControlStyle" in style
     assert "Height = 32" in style
     assert "Microsoft YaHei UI" in style
-    for page in (records, rules, workflow, image, audit, ai_tools, operator):
+    for page in (records, rules, workflow, image, audit, ai_tools):
         assert "KnowledgeV2ControlStyle.Button" in page
+    assert "KnowledgeV2ControlStyle.Button" not in operator
     for page in (records, rules, workflow, image, ai_tools):
         assert "KnowledgeV2ControlStyle.ApplyTextBox" in page
 
@@ -722,15 +733,18 @@ def test_advanced_reception_override_is_always_scoped_to_exact_shopkey():
     assert "InShop(() => ShopReceptionConfigService.RestoreLatestBackup" in page
 
 
-def test_ai_one_sentence_add_uses_the_exact_shop_bound_to_the_knowledge_window():
+def test_ai_one_sentence_entry_is_removed_but_structured_add_remains_shop_scoped():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     operator = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
     assert "private ShopContext RequireShop()" in page
     assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in page
     assert "TryAddAiCreatedRecord(KnowledgeV2Record record)" in page
     assert "return InShop(() =>" in page
-    assert "var seller = page.Seller;" in operator
-    assert "page.TryAddAiCreatedRecord(record)" in operator
+    assert 'Btn("新增知识"' in page
+    assert "InjectAiCreate" not in operator
+    assert "AI一句话新增" not in operator
+    assert "var seller = page.Seller;" not in operator
+    assert "page.TryAddAiCreatedRecord(record)" not in operator
 
 
 def test_overview_distinguishes_builtin_agent_from_optional_legacy_overrides():
