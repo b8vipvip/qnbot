@@ -401,7 +401,7 @@ namespace Bot.Knowledge
                         _editor.Text = result.RulesJson;
                         _expectedFingerprint = ShopReceptionConfigService.ComputeFingerprint(_editor.Text);
                         ApplyJsonToForm(_editor.Text);
-                        _dirty = false;
+                        SetClean();
                     }
                     _status.Text = !string.IsNullOrWhiteSpace(result.RulesError)
                         ? "Agent 状态已读取；可选店铺覆盖配置暂不可用：" + result.RulesError
@@ -468,7 +468,7 @@ namespace Bot.Knowledge
                 "放弃当前所有未保存的高级覆盖修改，并重新读取已保存版本？",
                 "放弃修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
-            _dirty = false;
+            SetClean();
             RefreshView();
         }
 
@@ -680,7 +680,7 @@ namespace Bot.Knowledge
             try
             {
                 ApplyJsonToForm(_editor.Text);
-                _dirty = true;
+                MarkDirty();
                 _status.Text = "已从高级 JSON 同步表单。请检查字段后再保存。";
             }
             catch (Exception ex)
@@ -718,7 +718,7 @@ namespace Bot.Knowledge
             RefreshVisualRuleList(null);
             _notes.Text = Convert.ToString(document["notes"]) ?? string.Empty;
             _loading = false;
-            _dirty = false;
+            SetClean();
         }
 
         private void Save()
@@ -763,7 +763,7 @@ namespace Bot.Knowledge
                 _status.Text = InShop(() => ShopReceptionConfigService.SaveJson(_seller, _editor.Text, _expectedFingerprint));
                 _document = document;
                 _expectedFingerprint = ShopReceptionConfigService.ComputeFingerprint(_editor.Text);
-                _dirty = false;
+                SetClean();
             }
             catch (Exception ex)
             {
@@ -781,7 +781,7 @@ namespace Bot.Knowledge
                 "确定恢复上一份规则备份？当前版本也会被单独备份。",
                 "恢复历史版本", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
-            _dirty = false;
+            SetClean();
             try
             {
                 if (string.IsNullOrWhiteSpace(_expectedFingerprint))
