@@ -299,6 +299,7 @@ namespace Bot.Knowledge
             _presetTrigger = new TextBox { Height = 32,
                 ToolTip = "通用：买家消息包含商品链接；指定商品：商品ID:1234567890123，"
                     + "或直接粘贴含id参数的淘宝/天猫完整商品链接。专属规则优先于通用话术。" };
+            KnowledgeV2ControlStyle.ApplyTextBox(_presetTrigger);
             editor.Children.Add(_presetTrigger);
             editor.Children.Add(Label("话术内容"));
             _presetText = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 120 };
@@ -359,6 +360,7 @@ namespace Bot.Knowledge
                 VerticalContentAlignment = VerticalAlignment.Center,
                 ToolTip = "在当前检索结果中搜索标题、答案、来源或匹配依据"
             };
+            KnowledgeV2ControlStyle.ApplyTextBox(_kbSearch);
             _kbSearch.TextChanged += delegate { ApplyKnowledgeResultFilter(); };
             arow.Children.Add(_kbSearch);
             toolbar.Children.Add(arow);
