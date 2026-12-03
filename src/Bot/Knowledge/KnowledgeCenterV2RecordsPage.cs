@@ -17,7 +17,8 @@ namespace Bot.Knowledge
     {
         All,
         Product,
-        Process
+        Process,
+        Learning
     }
 
     internal sealed class KnowledgeV2RecordsPage : UserControl, IKnowledgeV2Searchable, IKnowledgeV2Refreshable
@@ -144,6 +145,7 @@ namespace Bot.Knowledge
             // knowledge item to edit. Do not select a similar knowledge candidate.
             _pendingRecordId = (recordId ?? string.Empty).Trim();
             _globalSearch = string.Empty;
+            if (_search != null) _search.Text = string.Empty;
             if (_recordsLoaded) ApplyFilter();
             else RefreshView();
         }
