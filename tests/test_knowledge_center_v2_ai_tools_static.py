@@ -131,7 +131,7 @@ def test_one_line_and_batch_ai_import_are_add_only_and_share_semantic_dedup():
 
     assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" in operator
     assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(" in smart
-    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(record)" in operator
+    assert "HistoryImportIdentityHash(record)" in repository
     assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(record)" in smart
     assert "existingHashes.Contains(hash)" in repository
     assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in repository
