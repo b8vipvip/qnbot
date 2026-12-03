@@ -403,7 +403,9 @@ def test_knowledge_center_new_ui_compile_regressions_are_guarded():
     assert "using System.Threading.Tasks;" in ui
     assert "private TextBlock _status = new TextBlock();" in ui
     assert "从左侧导航进入对应工作区" in ui
-    assert 'ToolTip = "搜索当前工作区的知识名称' in ui
+    header = ui[ui.index("private UIElement BuildHeader()"):ui.index("private static Button Button")]
+    assert "TextBox" not in header
+    assert "刷新" not in header
     assert "System.Convert.ToString(value)" in records
     assert "DateTimeStyles.AdjustToUniversal" in audit
     assert ".ToLocalTime().ToString(\"yyyy-MM-dd HH:mm:ss\")" in audit
@@ -585,13 +587,18 @@ def test_second_round_workspaces_place_tools_with_their_business_context():
     assert 'new KnowledgeV2HubTab("测试台"' not in more
 
 
-def test_global_search_and_refresh_are_disabled_when_the_active_page_does_not_support_them():
+def test_knowledge_center_header_removes_global_search_and_refresh_in_favor_of_list_search():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert "SupportsCurrentPageSearch" in ui
-    assert "SupportsCurrentPageRefresh" in ui
-    assert "_globalSearch.IsEnabled = canSearch;" in ui
-    assert "_refreshButton.IsEnabled = canRefresh;" in ui
-    assert "ActivePageChanged" in ui
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    image = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    header = ui[ui.index("private UIElement BuildHeader()"):ui.index("private static Button Button")]
+    assert "TextBox" not in header
+    assert "刷新" not in header
+    assert "_globalSearch = new TextBox" not in ui
+    assert "_refreshButton = Button" not in ui
+    assert "private TextBox _search;" in records
+    assert "private TextBox _search;" in image
+    assert "ApplyGlobalSearch" in records
 
 
 def test_agent_reception_is_default_and_legacy_manual_overrides_are_collapsed():
