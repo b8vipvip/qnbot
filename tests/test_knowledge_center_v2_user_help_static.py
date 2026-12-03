@@ -27,7 +27,7 @@ def test_help_explains_complete_first_run_configuration_and_modes():
         "production",
         "0.82",
         "0.68",
-        "立即预热索引",
+        "重建检索索引",
         "模拟接待测试",
     ]:
         assert text in HELP

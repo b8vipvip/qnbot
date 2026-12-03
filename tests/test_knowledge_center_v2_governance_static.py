@@ -68,13 +68,14 @@ def test_governance_actions_do_not_delete_knowledge():
 
 
 def test_governance_dashboard_exposes_queue_revision_effects_and_safe_actions():
-    assert 'Content = "治理"' in UI
+    assert 'Text = "Knowledge V2 自适应知识治理"' in UI
     assert 'Header = "治理队列"' in UI
     assert 'Header = "修订效果"' in UI
     assert 'Header = "治理历史"' in UI
     assert 'Header = "治理设置"' in UI
-    assert 'Btn("生成修订候选"' in UI
-    assert 'Btn("打开修订"' in UI
+    assert 'Btn("管理修订候选", 118)' in UI
+    assert 'Btn("生成修订候选"' not in UI
+    assert 'Btn("打开修订"' not in UI
     assert 'Btn("确认仍有效"' in UI
     assert 'Btn("停用所选"' in UI
     assert 'Btn("回滚所选修订"' in UI
@@ -105,11 +106,22 @@ def test_rollback_moves_candidate_to_terminal_rolled_back_state_and_recovers_aft
     assert "IX_KnowledgeV2ManualEditRevision_KnowledgeOrder" in repository
 
 
-def test_revision_review_and_governance_bridges_are_bootstrapped_for_app():
-    assert "KnowledgeV2RevisionUiBridge.Initialize()" in BOOTSTRAP
-    assert "KnowledgeV2GovernanceUiBridge.Initialize()" in BOOTSTRAP
-    assert "public partial class App" in BOOTSTRAP
+def test_only_active_operator_ui_bridge_is_bootstrapped():
+    assert "KnowledgeV2OperatorUiBridge.Initialize()" in BOOTSTRAP
+    assert "KnowledgeV2RevisionUiBridge" not in BOOTSTRAP
+    assert "KnowledgeV2GovernanceUiBridge" not in BOOTSTRAP
     assert "InitializeForApp()" in BOOTSTRAP
+
+
+def test_governance_has_one_persistent_refresh_and_one_revision_management_entry():
+    assert 'Btn("刷新数据", 88)' in UI
+    assert UI.count('Btn("刷新数据", 88)') == 1
+    assert 'Btn("管理修订候选", 118)' in UI
+    assert 'Btn("生成修订候选"' not in UI
+    assert 'Btn("打开修订"' not in UI
+    assert 'Btn("刷新效果"' not in UI
+    assert 'Btn("刷新历史"' not in UI
+    assert "KnowledgeV2RevisionWindow" in UI
 
 
 def test_legacy_msbuild_and_wpf_temp_projects_receive_governance_sources():

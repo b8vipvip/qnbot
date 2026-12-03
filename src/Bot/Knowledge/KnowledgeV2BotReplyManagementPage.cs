@@ -155,13 +155,12 @@ namespace Bot.Knowledge
             _sourceSearch = new TextBox { Width = 230, Height = 30, Margin = new Thickness(0, 0, 8, 0), ToolTip = "搜索买家、问题、回复内容或来源" };
             _sourceSearch.TextChanged += delegate { FilterSources(); };
             toolbar.Children.Add(_sourceSearch);
-            var refresh = Button("刷新来源", 84); refresh.Click += delegate { RefreshSources(); };
             var save = Button("保存来源", 84); save.Click += delegate { SaveSource(); };
             var find = Button("用该回复检索知识", 140); find.Click += delegate { SearchKnowledgeFromSelected(); };
             _correctSourceButton = Button("修改回复并设为直答", 154);
             _correctSourceButton.IsEnabled = false;
             _correctSourceButton.Click += delegate { CorrectSelectedReplyAsDirect(); };
-            toolbar.Children.Add(refresh); toolbar.Children.Add(save); toolbar.Children.Add(find);
+            toolbar.Children.Add(save); toolbar.Children.Add(find);
             toolbar.Children.Add(_correctSourceButton);
             Grid.SetRow(toolbar, 0); root.Children.Add(toolbar);
 
@@ -254,10 +253,9 @@ namespace Bot.Knowledge
             _presetSearch = new TextBox { Width = 230, Height = 30, Margin = new Thickness(0, 0, 8, 0), ToolTip = "筛选话术" };
             _presetSearch.TextChanged += delegate { FilterPresets(); };
             toolbar.Children.Add(_presetSearch);
-            var refresh = Button("刷新", 64); refresh.Click += delegate { RefreshPresets(); };
             var add = Button("新增话术", 84); add.Click += delegate { NewPreset(); };
             var delete = Button("删除话术", 84); delete.Click += delegate { DeletePreset(); };
-            toolbar.Children.Add(refresh); toolbar.Children.Add(add); toolbar.Children.Add(delete);
+            toolbar.Children.Add(add); toolbar.Children.Add(delete);
             Grid.SetRow(toolbar, 0); root.Children.Add(toolbar);
 
             var body = new Grid();

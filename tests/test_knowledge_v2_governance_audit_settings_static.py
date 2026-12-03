@@ -61,7 +61,7 @@ def test_governance_ui_exposes_history_filters_and_confirmed_setting_save():
     for label in [
         'Header = "治理历史"',
         'Header = "治理设置"',
-        'Btn("刷新历史"',
+        'Btn("刷新数据"',
         'Btn("保存设置"',
         'Btn("填入默认值"',
         "操作前状态",

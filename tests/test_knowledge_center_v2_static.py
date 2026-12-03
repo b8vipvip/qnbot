@@ -199,8 +199,12 @@ def test_new_knowledge_center_has_required_navigation_and_debugger():
     assert "KnowledgeV2SectionHubPage" in ui
     assert '30次性能测试' in ops
     assert 'P95 ≤ 50ms' in ops
-    assert '导出V2完整包' in ops
-    assert '导入V2完整包' in ops
+    assert '导出完整备份' in ops
+    assert '导出结构化知识' in ops
+    assert '导入知识包' in ops
+    assert '安全合并（推荐）' in ops
+    assert 'Tag = "merge"' in ops and 'Tag = "append"' in ops and 'Tag = "replace"' in ops
+    assert '重建检索索引' in ops
     assert 'CreateAutomaticBackup' in ops
 
 
@@ -479,7 +483,10 @@ def test_knowledge_quality_and_governance_tools_are_grouped_without_placeholder_
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     assert 'new KnowledgeV2HubTab("质量与治理"' in ui
     assert "internal sealed class KnowledgeV2QualityGovernancePage" in ui
-    assert "检查冲突" in ui and "查看质量" in ui and "审核修订" in ui and "打开治理" in ui
+    governance = read("src/Bot/Knowledge/KnowledgeCenterV2GovernanceUi.cs")
+    assert "检查冲突" in ui and "查看质量" in ui and "打开治理" in ui
+    assert "审核修订" not in ui
+    assert 'Btn("管理修订候选"' in governance
     assert "KnowledgeV2ModalLauncherPage" not in ui
     assert 'case "冲突":' in ui and 'case "知识质量":' in ui
     assert "quality.OpenTool(requestedKey)" in ui
@@ -507,3 +514,36 @@ def test_legacy_knowledge_navigation_names_remain_supported_after_tab_consolidat
     assert 'case "AI 修订候选":' in ui
     assert 'case "知识治理中心":' in ui
     assert 'default: return "知识记录";' in records
+
+
+def test_cached_workspaces_use_one_global_refresh_instead_of_repeated_local_buttons():
+    shell = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    rules = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
+    workflow = read("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
+    audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
+    replies = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
+    history = read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
+    assert 'var refresh = Button("刷新", 74);' in shell
+    assert 'ActionButton("刷新规则"' not in rules
+    assert 'ActionButton("刷新流程"' not in workflow
+    assert 'Content = "刷新记录"' not in audit
+    assert 'Button("刷新来源"' not in replies
+    assert 'Button("刷新", 64)' not in replies
+    assert 'Content = "刷新"' not in history
+    assert "public void RefreshView()" in replies
+    assert "RefreshSources();" in replies and "RefreshPresets();" in replies
+
+
+def test_import_export_actions_are_consolidated_with_safe_merge_as_default():
+    page = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
+    block = page[page.index("internal sealed class KnowledgeV2ImportExportPage"):
+                 page.index("internal sealed class KnowledgeV2SettingsPage")]
+    assert 'Content = "导出完整备份"' in block
+    assert 'Content = "导出结构化知识"' in block
+    assert 'Content = "导入知识包"' in block
+    assert 'Content = "安全合并（推荐）"' in block
+    assert 'Tag = "merge"' in block and '_importMode.SelectedIndex = 0;' in block
+    assert 'Tag = "append"' in block and 'Tag = "replace"' in block
+    assert 'Header = "高级维护（仅检索异常时使用）"' in block
+    assert 'private void ImportPackage() { ImportPackage("replace"); }' not in block
+

@@ -480,6 +480,7 @@ namespace Bot.Knowledge
         private readonly string _seller;
         private readonly string _shopKey;
         private TextBlock _status;
+        private ComboBox _importMode;
 
         public KnowledgeV2ImportExportPage(Window owner, string seller, string shopKey)
         {
@@ -538,14 +539,54 @@ namespace Bot.Knowledge
                 Margin = new Thickness(0, 5, 0, 14)
             });
             var actions = new WrapPanel();
-            var export = Btn("导出V2完整包", 124); export.Click += delegate { InShop(ExportPackage); };
-            var import = Btn("导入V2完整包", 124); import.Click += delegate { InShop(ImportPackage); };
-            var merge = Btn("合并V2知识包", 124); merge.Click += delegate { InShop(() => ImportPackage("merge")); };
-            var append = Btn("追加V2知识包", 124); append.Click += delegate { InShop(() => ImportPackage("append")); };
-            var exportRecords = Btn("仅导出结构化知识", 142); exportRecords.Click += delegate { InShop(ExportRecords); };
-            var rebuild = Btn("重建V2检索索引", 140); rebuild.Click += delegate { InShop(RebuildIndex); };
-            actions.Children.Add(export); actions.Children.Add(import); actions.Children.Add(merge); actions.Children.Add(append); actions.Children.Add(exportRecords); actions.Children.Add(rebuild);
+            var export = Btn("导出完整备份", 112);
+            export.ToolTip = "包含当前店铺 V2 知识、检索设置和反馈事件；请妥善保管";
+            export.Click += delegate { InShop(ExportPackage); };
+            var exportRecords = Btn("导出结构化知识", 132);
+            exportRecords.ToolTip = "适合跨店迁移；不包含店铺反馈事件和检索设置";
+            exportRecords.Click += delegate { InShop(ExportRecords); };
+            _importMode = new ComboBox
+            {
+                Width = 188, Height = 32, Margin = new Thickness(0, 0, 8, 8),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "默认安全合并；只有明确选择完整替换才会替换当前店铺知识"
+            };
+            _importMode.Items.Add(new ComboBoxItem { Content = "安全合并（推荐）", Tag = "merge" });
+            _importMode.Items.Add(new ComboBoxItem { Content = "仅追加新知识", Tag = "append" });
+            _importMode.Items.Add(new ComboBoxItem { Content = "完整替换当前知识", Tag = "replace" });
+            _importMode.SelectedIndex = 0;
+            var import = Btn("导入知识包", 104);
+            import.Click += delegate
+            {
+                var selected = _importMode.SelectedItem as ComboBoxItem;
+                var mode = selected == null ? "merge" : Convert.ToString(selected.Tag);
+                InShop(() => ImportPackage(string.IsNullOrWhiteSpace(mode) ? "merge" : mode));
+            };
+            actions.Children.Add(export);
+            actions.Children.Add(exportRecords);
+            actions.Children.Add(_importMode);
+            actions.Children.Add(import);
             root.Children.Add(actions);
+
+            var advanced = new Expander
+            {
+                Header = "高级维护（仅检索异常时使用）",
+                IsExpanded = false,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            var advancedPanel = new StackPanel { Margin = new Thickness(8, 8, 8, 4) };
+            advancedPanel.Children.Add(new TextBlock
+            {
+                Text = "重建前会自动备份当前知识；此操作不会删除或重写知识记录，只重建当前店铺的 V2 检索索引。",
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Brushes.DimGray,
+                Margin = new Thickness(0, 0, 0, 8)
+            });
+            var rebuild = Btn("重建检索索引", 112);
+            rebuild.Click += delegate { InShop(RebuildIndex); };
+            advancedPanel.Children.Add(rebuild);
+            advanced.Content = advancedPanel;
+            root.Children.Add(advanced);
             _status = new TextBlock { Margin = new Thickness(0, 16, 0, 0), TextWrapping = TextWrapping.Wrap };
             root.Children.Add(_status);
             Content = root;
@@ -595,8 +636,6 @@ namespace Bot.Knowledge
             }
             catch (Exception ex) { MessageBox.Show(_owner, "导出失败：" + ex.Message); }
         }
-
-        private void ImportPackage() { ImportPackage("replace"); }
 
         private void ImportPackage(string mode)
         {
@@ -871,19 +910,15 @@ namespace Bot.Knowledge
             var actions = new WrapPanel();
             var save = new Button { Content = "保存设置", Width = 90, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
             save.Click += delegate { Save(); };
-            var warm = new Button { Content = "立即预热索引", Width = 110, Height = 32 };
-            warm.Click += delegate
-            {
-                _stats.Text = "正在预热本店索引。";
-                Task.Run(() => InShop(() => { KnowledgeEngineV2Service.Warm(_seller); return true; }))
-                    .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        if (t.IsFaulted) _stats.Text = "预热失败：" + t.Exception.GetBaseException().Message;
-                        else RefreshView();
-                    })));
-            };
-            actions.Children.Add(save); actions.Children.Add(warm);
+            actions.Children.Add(save);
             panel.Children.Add(actions);
+            panel.Children.Add(new TextBlock
+            {
+                Text = "检索索引会在知识更新后按需刷新。只有出现检索异常时，才到“更多工具 → 备份与迁移 → 高级维护”手动重建。",
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Brushes.DimGray,
+                Margin = new Thickness(0, 10, 0, 0)
+            });
             _stats = new TextBlock { Margin = new Thickness(0, 16, 0, 0), TextWrapping = TextWrapping.Wrap };
             panel.Children.Add(_stats);
             panel.Children.Add(new TextBlock

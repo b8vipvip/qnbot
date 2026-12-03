@@ -86,9 +86,6 @@ namespace Bot.Knowledge
             });
 
             var buttons = new WrapPanel();
-            var refresh = ActionButton("刷新规则", 88);
-            refresh.Click += (s, e) => RefreshView();
-            buttons.Children.Add(refresh);
             var save = ActionButton("校验并保存", 104);
             save.Click += (s, e) => Save();
             buttons.Children.Add(save);

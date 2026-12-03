@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -14,79 +13,6 @@ using System.Windows.Media;
 
 namespace Bot.Knowledge
 {
-    internal static class KnowledgeV2RevisionUiBridge
-    {
-        private static readonly ConditionalWeakTable<KnowledgeCenterWindow, object> Installed =
-            new ConditionalWeakTable<KnowledgeCenterWindow, object>();
-        private static int _initialized;
-
-        public static void Initialize()
-        {
-            if (Interlocked.Exchange(ref _initialized, 1) != 0) return;
-            EventManager.RegisterClassHandler(typeof(KnowledgeCenterWindow), FrameworkElement.LoadedEvent,
-                new RoutedEventHandler(OnLoaded), true);
-        }
-
-        public static object InitializeForApp()
-        {
-            Initialize();
-            return new object();
-        }
-
-        private static void OnLoaded(object sender, RoutedEventArgs e)
-        {
-            var window = sender as KnowledgeCenterWindow;
-            if (window == null) return;
-            object marker;
-            if (Installed.TryGetValue(window, out marker)) return;
-            try { Installed.Add(window, new object()); } catch { return; }
-            window.Dispatcher.BeginInvoke(new Action(() => InjectButton(window)));
-        }
-
-        private static void InjectButton(KnowledgeCenterWindow window)
-        {
-            try
-            {
-                var toolbar = FindHeaderToolbar(window.Content as DependencyObject);
-                if (toolbar == null) return;
-                if (toolbar.Children.OfType<Button>().Any(x => string.Equals(Convert.ToString(x.Content), "修订", StringComparison.Ordinal))) return;
-                var button = new Button
-                {
-                    Content = "修订",
-                    Width = 74,
-                    Height = 30,
-                    Margin = new Thickness(0, 0, 8, 0),
-                    ToolTip = "根据真实人工纠正聚类生成知识修订候选；必须人工复核后才会应用"
-                };
-                button.Click += delegate
-                {
-                    var seller = KnowledgeCenterV2Context.ResolveSeller(window);
-                    new KnowledgeV2RevisionWindow(window, seller).ShowDialog();
-                };
-                toolbar.Children.Insert(Math.Max(0, toolbar.Children.Count - 1), button);
-            }
-            catch { }
-        }
-
-        private static WrapPanel FindHeaderToolbar(DependencyObject root)
-        {
-            if (root == null) return null;
-            var wrap = root as WrapPanel;
-            if (wrap != null)
-            {
-                var labels = wrap.Children.OfType<Button>().Select(x => Convert.ToString(x.Content)).ToList();
-                if (labels.Contains("刷新") && labels.Contains("测试台") && labels.Contains("导入导出")) return wrap;
-            }
-            var count = VisualTreeHelper.GetChildrenCount(root);
-            for (var i = 0; i < count; i++)
-            {
-                var found = FindHeaderToolbar(VisualTreeHelper.GetChild(root, i));
-                if (found != null) return found;
-            }
-            return null;
-        }
-    }
-
     internal sealed class KnowledgeV2RevisionWindow : Window
     {
         private readonly string _seller;
@@ -379,13 +305,5 @@ namespace Bot.Knowledge
         {
             return new DataGridTextColumn { Header = header, Binding = new Binding(path), Width = width };
         }
-    }
-}
-
-namespace Bot
-{
-    public partial class App
-    {
-        private readonly object _knowledgeV2RevisionUiBootstrap = Knowledge.KnowledgeV2RevisionUiBridge.InitializeForApp();
     }
 }

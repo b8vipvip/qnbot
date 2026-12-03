@@ -177,12 +177,12 @@ namespace Bot.Knowledge
                 "店铺隔离是第一原则",
                 "知识、V2 引擎设置、反馈、修订和治理历史都按 ShopKey 独立保存。先确认右上角店铺正确；未识别店铺时不要继续导入或编辑。"));
             document.Blocks.Add(Numbered(
-                "确认店铺与备份：在“设置 → 店铺与连接 → 店铺绑定”核对当前店铺。首次调整前进入“更多工具 → 备份与迁移”，先点“导出V2完整包”。云同步是可选项，也只同步当前 ShopKey。",
+                "确认店铺与备份：在“设置 → 店铺与连接 → 店铺绑定”核对当前店铺。首次调整前进入“更多工具 → 备份与迁移”，先点“导出完整备份”。云同步是可选项，也只同步当前 ShopKey。",
                 "选择回复模式：在“设置 → 回复与通知 → 自动回复规则 → 回复模式”选择 AI优先 或 本地优先。AI优先把本地知识作为上下文交给 AI 生成最终答案；本地优先才允许高置信知识零 AI 直答，未达到条件仍回退兼容 AI 链路。",
                 "录入结构化知识：进入“知识库 → 知识记录”，点击“AI 一句话新增”或选择新增入口。商品和流程知识通过分类筛选；至少认真填写标题、Intent、Subject、Predicate、Aliases、标准答案、风险等级、可信度、权威度，并保持 Enabled=true、Status=active。",
-                "先以 Shadow 验证：进入“设置”，启用 Knowledge Engine V2，运行模式先选 shadow；建议先保留默认本地直答匹配阈值 0.82、最低知识可信度 0.68，保存后点“立即预热索引”。",
+                "先以 Shadow 验证：进入“设置”，启用 Knowledge Engine V2，运行模式先选 shadow；建议先保留默认本地直答匹配阈值 0.82、最低知识可信度 0.68，保存后索引会按需刷新；只有检索异常时，才到“更多工具 → 备份与迁移 → 高级维护”执行“重建检索索引”。",
                 "在“更多工具 → 模拟接待测试”验证：用真实但脱敏的典型问法、同义问法、上下文短句和容易混淆的问题逐条测试，查看 Intent / Subject / Predicate / Top Matches / 拒绝原因；再到“学习与质量”处理学习候选和知识冲突。",
-                "确认后再切 Production：只有“本地优先 + V2已启用 + production + active知识 + 无冲突 + 非高风险 + 分数达标”时才可能本地直答。切换后到“学习与质量”查看知识质量、AI 修订候选和知识治理。"));
+                "确认后再切 Production：只有“本地优先 + V2已启用 + production + active知识 + 无冲突 + 非高风险 + 分数达标”时才可能本地直答。切换后到“学习与质量”查看知识质量与治理；AI 修订候选统一从知识治理中心进入。"));
 
             document.Blocks.Add(HeadingBlock("最小可用知识示例"));
             document.Blocks.Add(LabelBlock("标题", "电视会员是什么"));
@@ -379,9 +379,9 @@ namespace Bot.Knowledge
                 "程序升级不会用安装包覆盖 data、params.db、店铺配置、账号信息或上述知识数据库。云同步启用后也只同步当前 ShopKey；写入云端版本前保留本店备份。"));
 
             document.Blocks.Add(HeadingBlock("备份与迁移怎么选"));
-            document.Blocks.Add(LabelBlock("导出V2完整包", "包含全部结构化知识、V2 设置和 Schema Version；推荐在批量操作或调整生产设置前使用。"));
-            document.Blocks.Add(LabelBlock("导入V2完整包", "会替换当前店铺的 V2 结构化知识和包内设置；客户端会先自动创建 JSON 备份，并要求 Yes/No 确认。"));
-            document.Blocks.Add(LabelBlock("仅导出结构化知识", "只导出记录，不包含完整 V2 设置，适合审阅或转换。"));
+            document.Blocks.Add(LabelBlock("导出完整备份", "包含当前店铺结构化知识、V2 设置和反馈事件；推荐在批量操作或调整生产设置前使用。"));
+            document.Blocks.Add(LabelBlock("导入知识包", "默认安全合并；可选仅追加或完整替换。完整替换会先自动创建 JSON 备份并要求 Yes/No 确认。"));
+            document.Blocks.Add(LabelBlock("导出结构化知识", "只导出记录，不包含完整 V2 设置和店铺反馈事件，适合跨店迁移。"));
             document.Blocks.Add(LabelBlock("V2 完整包恢复", "只支持导入 Knowledge V2 完整包；导入前自动备份当前 V2 数据，不读取旧版知识库。"));
 
             document.Blocks.Add(HeadingBlock("单一知识引擎"));
@@ -399,7 +399,7 @@ namespace Bot.Knowledge
 
             document.Blocks.Add(HeadingBlock("编辑或导入后没有更新"));
             document.Blocks.Add(Bullets(
-                "先点知识中心顶部“刷新”，再到“更多工具 → 高级设置”点“立即预热索引”。",
+                "知识中心顶部“刷新”用于获取当前工作区最新数据；只有检索异常时，才到“更多工具 → 备份与迁移 → 高级维护”点“重建检索索引”。",
                 "确认编辑的是当前店铺，不要只按相似的店铺显示名判断。",
                 "learning_candidate 仅代表未达到自动发布证据门槛的候选；已通过完整真人证据校验的新增/修订会由 V2 自动发布。disabled 记录保留用于管理但不进入运行时索引。",
                 "云同步问题请回到“设置 → 店铺与连接 → 店铺绑定”检查 Token、ShopKey 和本店云同步开关。"));

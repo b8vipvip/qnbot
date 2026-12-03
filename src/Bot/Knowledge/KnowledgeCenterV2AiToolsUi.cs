@@ -384,9 +384,6 @@ namespace Bot.Knowledge
                 ToolTip = "可按问题、操作类别、记录内容、知识ID或结果关键字查询" };
             _search.TextChanged += delegate { ApplyFilter(); };
             tools.Children.Add(_search);
-            var refresh = new Button { Content = "刷新", Width = 74, Height = 30 };
-            refresh.Click += delegate { RefreshView(); };
-            tools.Children.Add(refresh);
             DockPanel.SetDock(tools, Dock.Top);
             root.Children.Add(tools);
 

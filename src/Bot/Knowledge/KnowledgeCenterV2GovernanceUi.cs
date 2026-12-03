@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
-using System.Runtime.CompilerServices;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,73 +10,6 @@ using System.Windows.Media;
 
 namespace Bot.Knowledge
 {
-    internal static class KnowledgeV2GovernanceUiBridge
-    {
-        private static readonly ConditionalWeakTable<KnowledgeCenterWindow, object> Installed =
-            new ConditionalWeakTable<KnowledgeCenterWindow, object>();
-        private static int _initialized;
-
-        public static void Initialize()
-        {
-            if (Interlocked.Exchange(ref _initialized, 1) != 0) return;
-            EventManager.RegisterClassHandler(typeof(KnowledgeCenterWindow), FrameworkElement.LoadedEvent,
-                new RoutedEventHandler(OnLoaded), true);
-        }
-
-        private static void OnLoaded(object sender, RoutedEventArgs e)
-        {
-            var window = sender as KnowledgeCenterWindow;
-            if (window == null) return;
-            object marker;
-            if (Installed.TryGetValue(window, out marker)) return;
-            try { Installed.Add(window, new object()); } catch { return; }
-            window.Dispatcher.BeginInvoke(new Action(() => InjectButton(window)));
-        }
-
-        private static void InjectButton(KnowledgeCenterWindow window)
-        {
-            try
-            {
-                var toolbar = FindHeaderToolbar(window.Content as DependencyObject);
-                if (toolbar == null) return;
-                if (toolbar.Children.OfType<Button>().Any(x => string.Equals(Convert.ToString(x.Content), "治理", StringComparison.Ordinal))) return;
-                var button = new Button
-                {
-                    Content = "治理",
-                    Width = 74,
-                    Height = 30,
-                    Margin = new Thickness(0, 0, 8, 0),
-                    ToolTip = "统一处理低质量、冲突、待修订、长期未验证知识，并评估修订前后真实效果"
-                };
-                button.Click += delegate
-                {
-                    var seller = KnowledgeCenterV2Context.ResolveSeller(window);
-                    new KnowledgeV2GovernanceWindow(window, seller).ShowDialog();
-                };
-                toolbar.Children.Insert(Math.Max(0, toolbar.Children.Count - 1), button);
-            }
-            catch { }
-        }
-
-        private static WrapPanel FindHeaderToolbar(DependencyObject root)
-        {
-            if (root == null) return null;
-            var wrap = root as WrapPanel;
-            if (wrap != null)
-            {
-                var labels = wrap.Children.OfType<Button>().Select(x => Convert.ToString(x.Content)).ToList();
-                if (labels.Contains("刷新") && labels.Contains("测试台") && labels.Contains("导入导出")) return wrap;
-            }
-            var count = VisualTreeHelper.GetChildrenCount(root);
-            for (var i = 0; i < count; i++)
-            {
-                var found = FindHeaderToolbar(VisualTreeHelper.GetChild(root, i));
-                if (found != null) return found;
-            }
-            return null;
-        }
-    }
-
     internal sealed class KnowledgeV2GovernanceWindow : Window
     {
         private sealed class GovernanceLoadResult
@@ -141,6 +72,7 @@ namespace Bot.Knowledge
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
+            var header = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 10) };
             var title = new StackPanel();
             title.Children.Add(new TextBlock
             {
@@ -150,12 +82,19 @@ namespace Bot.Knowledge
             });
             title.Children.Add(new TextBlock
             {
-                Text = "把低质量、事实冲突、待复核修订、长期未验证/未使用知识统一放进治理队列；修订效果按真实发送与纠错证据比较。任何停用、确认或回滚都必须人工触发。",
+                Text = "集中处理知识质量、冲突、过期与修订效果；所有生产变更都需要人工确认。",
                 Foreground = Brushes.DimGray,
-                Margin = new Thickness(0, 5, 0, 10),
+                Margin = new Thickness(0, 5, 0, 0),
                 TextWrapping = TextWrapping.Wrap
             });
-            root.Children.Add(title);
+            _refresh = Btn("刷新数据", 88);
+            _refresh.ToolTip = "刷新治理队列、修订效果、治理历史和阈值设置";
+            _refresh.Click += delegate { RefreshAll(); };
+            DockPanel.SetDock(_refresh, Dock.Right);
+            header.Children.Add(_refresh);
+            header.Children.Add(title);
+            Grid.SetRow(header, 0);
+            root.Children.Add(header);
 
             var tabs = new TabControl();
             tabs.Items.Add(new TabItem { Header = "治理队列", Content = BuildGovernanceTab() });
@@ -175,12 +114,9 @@ namespace Bot.Knowledge
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(190) });
 
             var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            _refresh = Btn("刷新治理", 86);
-            _refresh.Click += delegate { RefreshAll(); };
-            var generate = Btn("生成修订候选", 112);
-            generate.Click += async delegate { await GenerateRevisionCandidatesAsync(); };
-            var openRevision = Btn("打开修订", 86);
-            openRevision.Click += delegate
+            var manageRevisions = Btn("管理修订候选", 118);
+            manageRevisions.ToolTip = "分析真实人工纠正、复核候选、应用或驳回；不会自动覆盖知识";
+            manageRevisions.Click += delegate
             {
                 var win = new KnowledgeV2RevisionWindow(this, _seller);
                 win.ShowDialog();
@@ -211,9 +147,7 @@ namespace Bot.Knowledge
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(8, 6, 0, 0)
             };
-            toolbar.Children.Add(_refresh);
-            toolbar.Children.Add(generate);
-            toolbar.Children.Add(openRevision);
+            toolbar.Children.Add(manageRevisions);
             toolbar.Children.Add(_verify);
             toolbar.Children.Add(_disable);
             toolbar.Children.Add(_filter);
@@ -266,8 +200,6 @@ namespace Bot.Knowledge
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(230) });
 
             var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            var refresh = Btn("刷新效果", 86);
-            refresh.Click += delegate { RefreshAll(); };
             _rollback = Btn("回滚所选修订", 112);
             _rollback.IsEnabled = false;
             _rollback.Click += delegate { RollbackSelected(); };
@@ -277,7 +209,6 @@ namespace Bot.Knowledge
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(8, 6, 0, 0)
             };
-            toolbar.Children.Add(refresh);
             toolbar.Children.Add(_rollback);
             toolbar.Children.Add(_impactSummary);
             root.Children.Add(toolbar);
@@ -322,8 +253,6 @@ namespace Bot.Knowledge
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(210) });
 
             var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            var refresh = Btn("刷新历史", 86);
-            refresh.Click += delegate { RefreshAll(); };
             _auditFilter = new ComboBox { Width = 132, Height = 30, Margin = new Thickness(0, 0, 8, 0) };
             foreach (var value in new[] { "全部", "确认仍有效", "停用知识", "应用修订", "驳回修订", "回滚修订", "生成修订候选", "更新治理设置" })
                 _auditFilter.Items.Add(value);
@@ -343,7 +272,6 @@ namespace Bot.Knowledge
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(8, 6, 0, 0)
             };
-            toolbar.Children.Add(refresh);
             toolbar.Children.Add(_auditFilter);
             toolbar.Children.Add(_auditSearch);
             toolbar.Children.Add(_auditSummary);
@@ -568,25 +496,6 @@ namespace Bot.Knowledge
             var settingActions = _allAudits.Count(x => x.ActionType == "update_settings");
             _auditSummary.Text = "历史 " + _allAudits.Count + "｜知识动作 " + knowledgeActions
                 + "｜修订动作 " + revisionActions + "｜设置变更 " + settingActions + "｜当前显示 " + _auditView.Count;
-        }
-
-        private async Task GenerateRevisionCandidatesAsync()
-        {
-            if (string.IsNullOrWhiteSpace(_seller)) return;
-            if (_issueSummary != null) _issueSummary.Text = "正在从真实人工纠正聚类生成修订候选...";
-            try
-            {
-                var result = await Task.Run(() => KnowledgeEngineV2RevisionService.GenerateCandidates(_seller));
-                MessageBox.Show(this,
-                    "扫描知识 " + result.ScannedKnowledge + " 条；新增候选 " + result.Generated
-                    + "；已有待复核 " + result.ExistingPending + "；证据不足 " + result.SkippedInsufficientEvidence + "。",
-                    "修订候选生成完成", MessageBoxButton.OK, MessageBoxImage.Information);
-                RefreshAll();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, "生成修订候选失败：" + ex.Message, "知识治理", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
         }
 
         private void MarkSelectedVerified()

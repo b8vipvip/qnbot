@@ -10,9 +10,7 @@ namespace Bot.Knowledge
         {
             if (System.Threading.Interlocked.Exchange(ref _initialized, 1) == 0)
             {
-                try { KnowledgeV2RevisionUiBridge.Initialize(); } catch { }
-                try { KnowledgeV2GovernanceUiBridge.Initialize(); } catch { }
-                try { KnowledgeV2OperatorUiBridge.Initialize(); } catch { }
+                KnowledgeV2OperatorUiBridge.Initialize();
             }
             return new object();
         }

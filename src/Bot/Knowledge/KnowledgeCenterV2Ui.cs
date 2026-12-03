@@ -849,7 +849,7 @@ namespace Bot.Knowledge
             });
             root.Children.Add(new TextBlock
             {
-                Text = "把冲突核对、真实使用质量、AI 修订和知识治理集中在一个入口。这里只整理入口，不会自动修改、停用或回滚生产知识。",
+                Text = "把冲突核对、真实使用质量和知识治理集中在一个入口。AI 修订候选统一从知识治理中心管理，避免重复入口；所有生产变更仍须人工确认。",
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = new SolidColorBrush(Color.FromRgb(112, 124, 141)),
@@ -858,22 +858,17 @@ namespace Bot.Knowledge
             });
 
             var grid = new Grid();
-            for (var i = 0; i < 2; i++)
-            {
+            for (var i = 0; i < 3; i++)
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            }
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             AddToolCard(grid, 0, 0, "知识冲突检查",
-                "比较同一业务对象和属性下的不同答案；先核对商品范围、适用条件和排除条件，再决定如何处理。",
+                "核对同一业务对象下的不同答案、商品范围和适用条件，避免把不同规格误判为冲突。",
                 "检查冲突", OpenConflict);
             AddToolCard(grid, 0, 1, "知识质量反馈",
-                "查看真实发送、买家认可、人工纠正和撤回记录。质量统计只读，不会自动停用知识。",
+                "查看真实发送、买家认可、人工纠正和撤回记录；此处只读，不会自动修改知识。",
                 "查看质量", OpenQuality);
-            AddToolCard(grid, 1, 0, "AI 修订候选",
-                "根据真实人工纠正证据生成修订建议；只有人工明确应用后才会修改知识，过期候选不会覆盖新版本。",
-                "审核修订", OpenRevisions);
-            AddToolCard(grid, 1, 1, "知识治理中心",
-                "集中查看低质量、冲突、待复核、过期和长期未使用知识，并检查修订效果、审计历史与治理设置。",
+            AddToolCard(grid, 0, 2, "知识治理中心",
+                "集中处理低质量、待复核、过期和长期未使用知识；修订候选也在这里统一管理。",
                 "打开治理", OpenGovernance);
             root.Children.Add(grid);
             Content = new ScrollViewer

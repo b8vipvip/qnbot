@@ -62,13 +62,6 @@ namespace Bot.Knowledge
                 TextWrapping = TextWrapping.Wrap
             });
             var bar = new WrapPanel();
-            var refresh = new Button
-            {
-                Content = "刷新记录", Width = 100, Height = 30,
-                Margin = new Thickness(0, 0, 8, 0)
-            };
-            refresh.Click += (s, e) => RefreshView();
-            bar.Children.Add(refresh);
             var evidence = new Button
             {
                 Content = "切换记录类型", Width = 118, Height = 30,

@@ -82,9 +82,6 @@ namespace Bot.Knowledge
             });
 
             var actions = new WrapPanel();
-            var reload = ActionButton("刷新流程", 86);
-            reload.Click += (s, e) => RefreshView();
-            actions.Children.Add(reload);
             var addFlow = ActionButton("新增流程", 86);
             addFlow.Click += (s, e) => AddFlow();
             actions.Children.Add(addFlow);

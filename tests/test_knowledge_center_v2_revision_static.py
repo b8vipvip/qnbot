@@ -83,8 +83,9 @@ def test_revision_components_compile_and_bootstrap_for_wpf_projects():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2RevisionUi.cs")
     assert "KnowledgeEngineV2RevisionService.cs" in props
     assert "KnowledgeCenterV2RevisionUi.cs" in props
-    assert "KnowledgeV2RevisionUiBridge.InitializeForApp()" in ui
-    assert "_knowledgeV2RevisionUiBootstrap" in ui
+    assert "internal sealed class KnowledgeV2RevisionWindow : Window" in ui
+    assert "KnowledgeV2RevisionUiBridge" not in ui
+    assert "InitializeForApp()" not in ui
 
 def test_revision_generation_is_shop_serialized_cancellable_and_not_capped_to_first_120():
     service = read("src/Bot/Knowledge/KnowledgeEngineV2RevisionService.cs")

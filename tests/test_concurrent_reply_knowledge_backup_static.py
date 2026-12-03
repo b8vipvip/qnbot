@@ -19,7 +19,7 @@ def test_policy_switch_is_shop_scoped_and_neutral_when_disabled():
 def test_policy_window_has_explicit_switch_and_full_import_export():
     source = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     assert "运行状态：始终启用（不可关闭）" in source
-    assert "导入V2完整包" in source and "导出V2完整包" in source
+    assert "导入知识包" in source and "导出完整备份" in source
     assert "合并V2知识包" in source and "追加V2知识包" in source
     assert "TryReplaceAllIfUnchanged" in source
 
@@ -37,8 +37,9 @@ def test_knowledge_center_has_complete_package_import_export():
     center = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     io = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     assert 'new KnowledgeV2ImportExportPage(_owner, _seller, _shopKey)' in center
-    assert '导入V2完整包' in io
-    assert '导出V2完整包' in io
+    assert '导入知识包' in io
+    assert '导出完整备份' in io
+    assert '安全合并（推荐）' in io
     assert "KnowledgeEngineV2Repository.TryReplaceAllIfUnchanged(_seller, expectedFingerprint, replacement, recovery)" in io
     assert "Settings = KnowledgeEngineV2Service.GetSettingsView(_seller)" in io
     assert "ParseValidatedPackage" in io
