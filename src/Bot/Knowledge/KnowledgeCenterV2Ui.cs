@@ -315,8 +315,7 @@ namespace Bot.Knowledge
                 })),
                 Nav("接待中心", () => new KnowledgeV2SectionHubPage(new[]
                 {
-                    new KnowledgeV2HubTab("接待规则", "接待规则", () => new KnowledgeV2ReceptionRulesPage(_seller)),
-                    new KnowledgeV2HubTab("Reception Agent 接待流程", "自动接待流程", () => new KnowledgeV2WorkflowDraftPage(_seller, _shopKey)),
+                    new KnowledgeV2HubTab("Agent 自动接待", "Agent 自动接待", () => new KnowledgeV2ReceptionRulesPage(_seller, _shopKey)),
                     new KnowledgeV2HubTab("接待决策", "接待决策记录", () => new KnowledgeV2ReceptionAuditPage(_seller, _shopKey)),
                     new KnowledgeV2HubTab("测试台", "模拟接待测试", () => new KnowledgeV2DebuggerPage(_owner, _seller))
                 })),

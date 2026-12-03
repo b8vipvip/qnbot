@@ -133,20 +133,22 @@ def test_history_snapshots_are_immutable_and_keep_revision_identity():
     assert "CrossProcessAtomicStateFile.WriteAllTextAtomic" in history
 
 
-def test_reception_agent_ui_exposes_direct_publish_and_rollback():
+def test_reception_agent_manual_workflow_editor_is_advanced_and_explicitly_warns_about_overrides():
     page = source("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
     navigation = source("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     build = source("src/Directory.Build.targets")
 
     assert "KnowledgeV2WorkflowDraftPage(string seller, string shopKey)" in page
     assert "private readonly string _shopKey;" in page
-    assert 'Text = "Reception Agent 接待流程"' in page
-    assert 'Content = "校验并立即发布"' in page
+    assert 'Text = "高级流程覆盖"' in page
+    assert 'Content = "发布人工覆盖"' in page
+    assert "发布会覆盖 Agent 已学习的同店铺流程版本" in page
     assert 'Content = "回滚上一发布版本"' in page
     assert "ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey)" in page
     assert "ReceptionWorkflowCatalogService.Publish(_seller, _editor.Text, _shopKey)" in page
     assert "ReceptionWorkflowCatalogService.RollbackToPreviousPublished(_seller, _shopKey)" in page
-    assert 'new KnowledgeV2HubTab("Reception Agent 接待流程", "自动接待流程", () => new KnowledgeV2WorkflowDraftPage(_seller, _shopKey))' in navigation
+    assert 'new KnowledgeV2HubTab("Agent 自动接待", "Agent 自动接待", () => new KnowledgeV2ReceptionRulesPage(_seller, _shopKey))' in navigation
+    assert 'new KnowledgeV2HubTab("Reception Agent 接待流程"' not in navigation
     assert "ReceptionWorkflowCatalogService.cs" in build
     assert "KnowledgeV2WorkflowDraftPage.cs" in build
 
@@ -165,7 +167,7 @@ def test_workflow_editor_keeps_publish_actions_visible_and_moves_crud_to_context
     page = source("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
     toolbar = page[page.index("var actions = new WrapPanel();"):
                    page.index("header.Children.Add(actions);")]
-    assert 'Content = "校验并立即发布"' in toolbar
+    assert 'Content = "发布人工覆盖"' in toolbar
     assert 'Content = "回滚上一发布版本"' in toolbar
     for label in ['ActionButton("新增流程"', 'ActionButton("删除流程"',
                   'ActionButton("新增步骤"', 'ActionButton("删除步骤"']:

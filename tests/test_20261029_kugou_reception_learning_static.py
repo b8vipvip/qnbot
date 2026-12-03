@@ -104,7 +104,7 @@ def test_shop_rule_editor_is_validated_versioned_and_reversible():
     assert ".backup." in rules
     assert "RestoreLatestBackup(" in rules
     assert "ShopReceptionPolicy.ResolveShopForSeller(seller)" in rules
-    assert 'new KnowledgeV2HubTab("接待规则", "接待规则", () => new KnowledgeV2ReceptionRulesPage(_seller))' in nav
+    assert 'new KnowledgeV2HubTab("Agent 自动接待", "Agent 自动接待", () => new KnowledgeV2ReceptionRulesPage(_seller, _shopKey))' in nav
     assert "ShopReceptionConfigService.SaveJson(_seller, _editor.Text, _expectedFingerprint)" in ui
     assert "ShopReceptionConfigService.RestoreLatestBackup(_seller, _expectedFingerprint)" in ui
     assert "ComputeFingerprint(_editor.Text)" in ui

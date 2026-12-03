@@ -441,7 +441,7 @@ namespace Bot.ChromeNs
                 .Distinct(StringComparer.Ordinal).Take(20).ToList();
             if (productIds.Count == 0)
             {
-                reason = "订单商品不属于当前店铺已配置的Reception Agent商品范围";
+                reason = "订单商品范围无法从当前店铺已核验的订单证据中确定";
                 return false;
             }
             var skuIds = selected.Where(x => x.Kind == "order_snapshot" && productIds.Contains(x.ProductId, StringComparer.Ordinal))

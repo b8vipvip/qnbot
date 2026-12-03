@@ -26,7 +26,11 @@ namespace Bot.Knowledge
         }
 
         private readonly string _seller;
+        private readonly string _shopKey;
         private string _expectedFingerprint = string.Empty;
+        private bool _loading;
+        private bool _dirty;
+        private int _loadGeneration;
         // Retained as the canonical validated document buffer and for the advanced editor.
         private readonly TextBox _editor;
         private readonly ListBox _visualRuleList;
@@ -43,6 +47,7 @@ namespace Bot.Knowledge
         private JObject _selectedVisualRule;
         private bool _visualRuleLoading;
         private readonly TextBlock _status;
+        private readonly TextBlock _agentSummary;
         private readonly CheckBox _enabled;
         private readonly CheckBox _enableAutoGuidance;
         private readonly CheckBox _enablePhoneWait;
@@ -63,39 +68,41 @@ namespace Bot.Knowledge
         private readonly TextBox _notes;
         private JObject _document;
 
-        public KnowledgeV2ReceptionRulesPage(string seller)
+        public KnowledgeV2ReceptionRulesPage(string seller, string shopKey)
         {
             _seller = (seller ?? string.Empty).Trim();
+            _shopKey = (shopKey ?? string.Empty).Trim();
             var root = new DockPanel { Margin = new Thickness(12), LastChildFill = true };
 
             var header = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             header.Children.Add(new TextBlock
             {
-                Text = "店铺接待规则",
+                Text = "Agent 自动接待",
                 FontSize = 22,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(Color.FromRgb(34, 47, 66))
             });
             header.Children.Add(new TextBlock
             {
-                Text = "用表单配置当前店铺的接待范围和安全要求。规则按店铺隔离；默认关闭，未启用前专属接待保持关闭；请先核验私有商品ID、知识隔离范围和业务资料，保存前会自动校验并备份。",
+                Text = "Knowledge V2 Agent 内置理解买家问题、检索知识、核验订单与图片证据、学习人工接待并生成流程。正常使用无需手动添加接待规则或绘制流程；只有特殊店铺约束才需要打开下方高级人工覆盖。",
                 Foreground = new SolidColorBrush(Color.FromRgb(112, 124, 141)),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 5, 0, 8)
             });
 
-            var buttons = new WrapPanel();
-            var save = ActionButton("校验并保存", 104);
-            save.Click += (s, e) => Save();
-            buttons.Children.Add(save);
-            var restore = ActionButton("恢复上个备份", 118);
-            restore.Click += (s, e) => Restore();
-            buttons.Children.Add(restore);
-            header.Children.Add(buttons);
-
+            _agentSummary = new TextBlock
+            {
+                Text = "正在读取当前店铺的 Agent 接待状态…",
+                Margin = new Thickness(0, 8, 0, 4),
+                Padding = new Thickness(10),
+                Background = new SolidColorBrush(Color.FromRgb(247, 249, 252)),
+                Foreground = new SolidColorBrush(Color.FromRgb(63, 79, 101)),
+                TextWrapping = TextWrapping.Wrap
+            };
+            header.Children.Add(_agentSummary);
             _status = new TextBlock
             {
-                Margin = new Thickness(0, 8, 0, 0),
+                Margin = new Thickness(0, 4, 0, 0),
                 Foreground = new SolidColorBrush(Color.FromRgb(102, 116, 135)),
                 TextWrapping = TextWrapping.Wrap
             };
@@ -109,9 +116,30 @@ namespace Bot.Knowledge
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
             };
             var form = new StackPanel { Margin = new Thickness(2, 2, 8, 12) };
-            scroll.Content = form;
+            var actions = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var save = ActionButton("校验并保存", 104);
+            save.Click += (s, e) => Save();
+            actions.Children.Add(save);
+            var discard = ActionButton("放弃修改", 88);
+            discard.Click += (s, e) => DiscardEdits();
+            actions.Children.Add(discard);
+            var restore = ActionButton("恢复上个备份", 118);
+            restore.Click += (s, e) => Restore();
+            actions.Children.Add(restore);
+            var workflowEditor = ActionButton("高级流程覆盖", 112);
+            workflowEditor.Click += (s, e) => OpenWorkflowEditor();
+            actions.Children.Add(workflowEditor);
+            form.Children.Add(actions);
+            form.Children.Add(new TextBlock
+            {
+                Text = "以下是可选的旧版店铺专项覆盖，不是 Agent 正常运行的前置条件。Agent 自动学习和接待不依赖这里的商品白名单或手工流程配置。",
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(Color.FromRgb(116, 128, 145)),
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 0, 10)
+            });
 
-            AddSection(form, "接待开关", "默认关闭。只有完成商品范围和人工审核资料核验后，才建议启用。");
+            AddSection(form, "专项接待覆盖", "仅当你确实需要限制特定商品或补充店铺专属约束时使用；不配置不影响 Knowledge V2 Agent 的自动学习与证据化接待。");
             var switchCard = new Border
             {
                 Background = new SolidColorBrush(Color.FromRgb(247, 249, 252)),
@@ -278,6 +306,16 @@ namespace Bot.Knowledge
             advancedPanel.Children.Add(_editor);
             advanced.Content = advancedPanel;
             form.Children.Add(advanced);
+            var manualOverride = new Expander
+            {
+                Header = "高级人工覆盖（一般无需修改）",
+                IsExpanded = false,
+                Margin = new Thickness(0, 4, 0, 8),
+                Foreground = new SolidColorBrush(Color.FromRgb(76, 91, 111))
+            };
+            manualOverride.Content = form;
+            scroll.Content = manualOverride;
+            AttachDirtyTracking();
             Grid.SetRow(scroll, 0);
             DockPanel.SetDock(scroll, Dock.Bottom);
             root.Children.Add(scroll);
@@ -287,27 +325,136 @@ namespace Bot.Knowledge
 
         public void RefreshView()
         {
-            _status.Text = "正在读取当前店铺的接待规则...";
-            Task.Run(() => ShopReceptionConfigService.GetJson(_seller))
-                .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
+            if (_dirty && MessageBox.Show(Window.GetWindow(this),
+                "当前有尚未保存的高级覆盖修改。刷新将放弃这些修改，是否继续？",
+                "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+
+            _dirty = false;
+            var generation = ++_loadGeneration;
+            _status.Text = "正在读取 Agent 状态与可选店铺覆盖…";
+            Task.Run(() =>
+            {
+                string rulesJson = string.Empty;
+                string rulesError = string.Empty;
+                string catalogJson = string.Empty;
+                string catalogError = string.Empty;
+                try { rulesJson = ShopReceptionConfigService.GetJson(_seller); }
+                catch (Exception ex) { rulesError = ex.Message; }
+                try
                 {
-                    if (t.IsFaulted)
+                    if (string.IsNullOrWhiteSpace(_shopKey))
+                        throw new InvalidOperationException("当前店铺缺少稳定 ShopKey。");
+                    catalogJson = ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey);
+                }
+                catch (Exception ex) { catalogError = ex.Message; }
+                return new { RulesJson = rulesJson, RulesError = rulesError, CatalogJson = catalogJson, CatalogError = catalogError };
+            }).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (generation != _loadGeneration) return;
+                if (t.IsFaulted)
+                {
+                    _status.Text = "读取 Agent 状态失败：" + t.Exception.GetBaseException().Message;
+                    return;
+                }
+                var result = t.Result;
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(result.CatalogJson))
                     {
-                        _status.Text = "读取失败：" + t.Exception.GetBaseException().Message;
-                        return;
+                        var catalog = JObject.Parse(result.CatalogJson);
+                        var flows = catalog["flows"] as JArray ?? new JArray();
+                        var revision = catalog.Value<long?>("published_revision")
+                            ?? catalog.Value<long?>("catalog_revision") ?? 0;
+                        _agentSummary.Text = flows.Count == 0
+                            ? "Agent 自动接待已内置启用。当前尚无满足证据门槛的已学习流程；Agent 会从真实买家问题、人工纠正和订单/图片证据中持续学习，无需手动创建。"
+                            : "Agent 自动接待已内置启用。当前店铺已学习并发布 " + flows.Count
+                                + " 条证据化流程；目录修订号 " + revision
+                                + "。每次执行仍会重新核对当前订单、商品范围、证据有效性和发送安全门禁。";
                     }
-                    try
+                    else
                     {
-                        _editor.Text = t.Result ?? string.Empty;
+                        _agentSummary.Text = "Agent 自动接待由 Knowledge V2 内置管理；当前状态暂时无法读取："
+                            + (string.IsNullOrWhiteSpace(result.CatalogError) ? "流程目录不可用" : result.CatalogError);
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(result.RulesJson))
+                    {
+                        _loading = true;
+                        _editor.Text = result.RulesJson;
                         _expectedFingerprint = ShopReceptionConfigService.ComputeFingerprint(_editor.Text);
                         ApplyJsonToForm(_editor.Text);
-                        _status.Text = "已加载当前店铺规则。未启用的规则不会参与专属接待；所有业务仍受人工审核和发送安全门禁约束。";
+                        _dirty = false;
                     }
-                    catch (Exception ex)
-                    {
-                        _status.Text = "配置读取成功，但表单解析失败；原始配置保留在高级 JSON 中：" + ex.Message;
-                    }
-                })));
+                    _status.Text = !string.IsNullOrWhiteSpace(result.RulesError)
+                        ? "Agent 状态已读取；可选店铺覆盖配置暂不可用：" + result.RulesError
+                        : "已刷新 Agent 状态。高级人工覆盖不是自动接待的启用前置条件。";
+                }
+                catch (Exception ex)
+                {
+                    _loading = false;
+                    _status.Text = "状态读取成功，但高级配置解析失败：" + ex.Message;
+                }
+            })));
+        }
+
+        private void AttachDirtyTracking()
+        {
+            var textBoxes = new[]
+            {
+                _editor, _productIds, _quarantineKnowledgeIds, _guideUrl, _policyPrompt,
+                _quarantineTextPatterns, _blockedOutgoingPatterns, _visualUncertainPatterns,
+                _visualUncertainReply, _photoInstructionAllCues, _photoInstructionAnyCues,
+                _photoInstructionExcludedCues, _phoneWaitReason, _screenshotQuestionCues,
+                _screenshotReplyPattern, _notes, _visualRuleId, _visualRuleAllGroups,
+                _visualRulePositiveGroups, _visualRuleAny, _visualRuleNone,
+                _visualRuleNonePositive, _visualRuleReply, _visualRuleReason, _visualRuleStage
+            };
+            foreach (var box in textBoxes)
+                if (box != null) box.TextChanged += delegate { if (!_loading) _dirty = true; };
+            foreach (var check in new[] { _enabled, _enableAutoGuidance, _enablePhoneWait })
+            {
+                if (check == null) continue;
+                check.Checked += delegate { if (!_loading) _dirty = true; };
+                check.Unchecked += delegate { if (!_loading) _dirty = true; };
+            }
+        }
+
+        private void DiscardEdits()
+        {
+            if (!_dirty)
+            {
+                _status.Text = "当前没有未保存的高级覆盖修改。";
+                return;
+            }
+            if (MessageBox.Show(Window.GetWindow(this),
+                "放弃当前所有未保存的高级覆盖修改，并重新读取已保存版本？",
+                "放弃修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            _dirty = false;
+            RefreshView();
+        }
+
+        private void OpenWorkflowEditor()
+        {
+            if (string.IsNullOrWhiteSpace(_shopKey))
+            {
+                _status.Text = "当前店铺缺少稳定 ShopKey，不能打开高级流程覆盖。";
+                return;
+            }
+            var window = new Window
+            {
+                Owner = Window.GetWindow(this),
+                Title = "高级流程覆盖（默认由 Agent 自动管理）",
+                Width = 1180,
+                Height = 760,
+                MinWidth = 920,
+                MinHeight = 600,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = new KnowledgeV2WorkflowDraftPage(_seller, _shopKey)
+            };
+            window.ShowDialog();
+            RefreshView();
         }
 
 
@@ -451,6 +598,7 @@ namespace Bot.Knowledge
 
         private void ApplyJsonToForm(string raw)
         {
+            _loading = true;
             var document = JObject.Parse(raw ?? string.Empty);
             _document = document;
             _enabled.IsChecked = document.Value<bool?>("enabled") ?? false;
@@ -475,6 +623,8 @@ namespace Bot.Knowledge
                 : (JArray)((JArray)document["visual_rules"]).DeepClone();
             RefreshVisualRuleList(null);
             _notes.Text = Convert.ToString(document["notes"]) ?? string.Empty;
+            _loading = false;
+            _dirty = false;
         }
 
         private void Save()
@@ -519,6 +669,7 @@ namespace Bot.Knowledge
                 _status.Text = ShopReceptionConfigService.SaveJson(_seller, _editor.Text, _expectedFingerprint);
                 _document = document;
                 _expectedFingerprint = ShopReceptionConfigService.ComputeFingerprint(_editor.Text);
+                _dirty = false;
             }
             catch (Exception ex)
             {
@@ -528,10 +679,15 @@ namespace Bot.Knowledge
 
         private void Restore()
         {
+            if (_dirty && MessageBox.Show(Window.GetWindow(this),
+                "恢复备份会放弃当前未保存的修改，是否继续？",
+                "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
             if (MessageBox.Show(
                 "确定恢复上一份规则备份？当前版本也会被单独备份。",
                 "恢复历史版本", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
+            _dirty = false;
             try
             {
                 if (string.IsNullOrWhiteSpace(_expectedFingerprint))

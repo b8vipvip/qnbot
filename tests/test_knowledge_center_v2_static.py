@@ -581,13 +581,18 @@ def test_global_search_and_refresh_are_disabled_when_the_active_page_does_not_su
     assert "ActivePageChanged" in ui
 
 
-def test_reception_rules_keep_everyday_fields_visible_and_collapse_advanced_controls():
+def test_agent_reception_is_default_and_legacy_manual_overrides_are_collapsed():
     rules = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
-    main = rules.split('var advanced = new Expander', 1)[0]
+    assert 'Header = "高级人工覆盖（一般无需修改）"' in rules
     assert 'Header = "高级规则（消息过滤、视觉证据与原始 JSON）"' in rules
     assert 'IsExpanded = false' in rules
-    assert '_productIds = Field(form,' in main
-    assert '_policyPrompt = Field(form,' in main
+    assert 'Text = "Agent 自动接待"' in rules
+    assert 'Knowledge V2 Agent 内置理解买家问题' in rules
+    assert '_agentSummary = new TextBlock' in rules
+    assert '_productIds = Field(form,' in rules
+    assert '_policyPrompt = Field(form,' in rules
+    assert 'private void OpenWorkflowEditor()' in rules
+    assert 'new KnowledgeV2WorkflowDraftPage(_seller, _shopKey)' in rules
     assert '_quarantineKnowledgeIds = Field(advancedPanel,' in rules
     assert '_visualUncertainPatterns = Field(advancedPanel,' in rules
     assert '_phoneWaitReason = Field(advancedPanel,' in rules

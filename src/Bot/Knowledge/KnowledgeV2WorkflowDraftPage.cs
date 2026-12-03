@@ -61,7 +61,7 @@ namespace Bot.Knowledge
             var header = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             header.Children.Add(new TextBlock
             {
-                Text = "自动接待流程",
+                Text = "高级流程覆盖",
                 FontSize = 22,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(Color.FromRgb(34, 47, 66))
@@ -75,14 +75,14 @@ namespace Bot.Knowledge
             });
             header.Children.Add(new TextBlock
             {
-                Text = "把客服接待拆成清晰步骤：何时触发、需要什么证据、机器人下一步做什么。发布前自动校验，成功后立即生效并保留历史版本。",
+                Text = "正常情况下由 Knowledge V2 Agent 从真实会话证据自动学习和更新流程。只有需要人工修正 Agent 已生成策略时才进入此高级编辑器；发布会覆盖当前流程目录，务必确认保留其他有效流程。",
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 5, 0, 8),
                 Foreground = new SolidColorBrush(Color.FromRgb(112, 124, 141))
             });
 
             var actions = new WrapPanel();
-            var publish = new Button { Content = "校验并立即发布", Width = 124, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
+            var publish = new Button { Content = "发布人工覆盖", Width = 104, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
             publish.Click += (s, e) => Publish();
             actions.Children.Add(publish);
             var rollback = new Button { Content = "回滚上一发布版本", Width = 124, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
@@ -653,6 +653,10 @@ namespace Bot.Knowledge
                 CommitFlowEditor();
                 if (_catalog == null) throw new InvalidOperationException("请先读取当前流程目录。");
                 _editor.Text = _catalog.ToString(Formatting.Indented);
+                if (MessageBox.Show(Window.GetWindow(this),
+                    "这会发布当前流程目录，并覆盖 Agent 已学习的同店铺流程版本。确认已保留所有仍需使用的流程后再继续。",
+                    "确认发布人工覆盖", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                    return;
                 _status.Text = ReceptionWorkflowCatalogService.Publish(_seller, _editor.Text, _shopKey);
                 RefreshView();
             }
