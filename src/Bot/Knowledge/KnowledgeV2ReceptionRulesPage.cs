@@ -35,6 +35,7 @@ namespace Bot.Knowledge
         // Retained as the canonical validated document buffer and for the advanced editor.
         private readonly TextBox _editor;
         private readonly ListBox _visualRuleList;
+        private readonly TextBox _visualRuleSearch;
         private readonly TextBox _visualRuleId;
         private readonly TextBox _visualRuleAllGroups;
         private readonly TextBox _visualRulePositiveGroups;
@@ -258,6 +259,15 @@ namespace Bot.Knowledge
             visualRuleToolbar.Children.Add(addVisualRule);
             visualRuleToolbar.Children.Add(deleteVisualRule);
             visualRuleBody.Children.Add(visualRuleToolbar);
+            _visualRuleSearch = new TextBox
+            {
+                Height = 30,
+                Margin = new Thickness(0, 0, 0, 6),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "搜索图片规则的场景、编号和线索"
+            };
+            _visualRuleSearch.TextChanged += delegate { ApplyVisualRuleSearch(); };
+            visualRuleBody.Children.Add(_visualRuleSearch);
             _visualRuleList = new ListBox
             {
                 Height = 92,
@@ -520,6 +530,36 @@ namespace Bot.Knowledge
             _status.Text = "图片规则已从编辑列表移除；点击“校验并保存”后才会生效。";
         }
 
+        private void ApplyVisualRuleSearch()
+        {
+            if (_visualRuleList == null || _visualRuleLoading) return;
+            var selectedRule = _selectedVisualRule;
+            var query = (_visualRuleSearch == null ? string.Empty : _visualRuleSearch.Text ?? string.Empty).Trim();
+            _visualRuleLoading = true;
+            _visualRuleList.Items.Clear();
+            if (_visualRuleCatalog != null)
+            {
+                foreach (var rule in _visualRuleCatalog.OfType<JObject>())
+                {
+                    var id = Convert.ToString(rule["id"]) ?? string.Empty;
+                    var stage = Convert.ToString(rule["stage"]) ?? string.Empty;
+                    var haystack = stage + " " + id + " " + ArrayText(rule["any_cues"])
+                        + " " + ArrayText(rule["none_cues"]) + " " + Convert.ToString(rule["reply"]);
+                    if (query.Length > 0 && haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
+                        continue;
+                    _visualRuleList.Items.Add(new VisualRuleOption
+                    {
+                        Rule = rule,
+                        Label = (string.IsNullOrWhiteSpace(stage) ? "未设置场景" : stage)
+                            + " · " + (string.IsNullOrWhiteSpace(id) ? "未编号" : id)
+                    });
+                }
+            }
+            _visualRuleList.SelectedItem = _visualRuleList.Items.OfType<VisualRuleOption>()
+                .FirstOrDefault(x => ReferenceEquals(x.Rule, selectedRule));
+            _visualRuleLoading = false;
+        }
+
         private void RefreshVisualRuleList(JObject selectRule)
         {
             _visualRuleLoading = true;
@@ -530,6 +570,11 @@ namespace Bot.Knowledge
                 {
                     var id = Convert.ToString(rule["id"]);
                     var stage = Convert.ToString(rule["stage"]);
+                    var query = (_visualRuleSearch == null ? string.Empty : _visualRuleSearch.Text ?? string.Empty).Trim();
+                    var haystack = (stage ?? string.Empty) + " " + (id ?? string.Empty) + " "
+                        + ArrayText(rule["any_cues"]) + " " + ArrayText(rule["none_cues"])
+                        + " " + Convert.ToString(rule["reply"]);
+                    if (query.Length > 0 && haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
                     _visualRuleList.Items.Add(new VisualRuleOption
                     {
                         Rule = rule,
