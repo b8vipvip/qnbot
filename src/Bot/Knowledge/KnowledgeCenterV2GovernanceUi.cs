@@ -38,6 +38,7 @@ namespace Bot.Knowledge
         private TextBox _auditDetails;
         private TextBox _search;
         private TextBox _auditSearch;
+        private TextBox _impactSearch;
         private ComboBox _filter;
         private ComboBox _auditFilter;
         private TextBlock _issueSummary;
@@ -203,6 +204,14 @@ namespace Bot.Knowledge
             _rollback = Btn("回滚所选修订", 112);
             _rollback.IsEnabled = false;
             _rollback.Click += delegate { RollbackSelected(); };
+            _impactSearch = new TextBox
+            {
+                Width = 220,
+                Height = 30,
+                Margin = new Thickness(0, 0, 8, 0),
+                ToolTip = "搜索知识标题、修订状态、回滚建议或效果说明"
+            };
+            _impactSearch.TextChanged += delegate { ApplyImpactFilter(); };
             _impactSummary = new TextBlock
             {
                 VerticalAlignment = VerticalAlignment.Center,
@@ -210,6 +219,7 @@ namespace Bot.Knowledge
                 Margin = new Thickness(8, 6, 0, 0)
             };
             toolbar.Children.Add(_rollback);
+            toolbar.Children.Add(_impactSearch);
             toolbar.Children.Add(_impactSummary);
             root.Children.Add(toolbar);
 
@@ -417,9 +427,7 @@ namespace Bot.Knowledge
                 _allIssues = t.Result.Issues ?? new List<KnowledgeV2GovernanceIssue>();
                 _allImpacts = t.Result.Impacts ?? new List<KnowledgeV2RevisionImpactItem>();
                 ApplyIssueFilter();
-                _impactView.Clear();
-                foreach (var item in _allImpacts) _impactView.Add(item);
-                UpdateImpactSummary();
+                ApplyImpactFilter();
                 _allAudits = t.Result.Audits ?? new List<KnowledgeV2GovernanceAuditEntry>();
                 ApplyAuditFilter();
                 LoadSettingsValues(t.Result.Settings);
@@ -458,6 +466,26 @@ namespace Bot.Knowledge
                 + "｜待修订 " + pending + "｜验证过期 " + due + "｜当前显示 " + _issueView.Count;
         }
 
+        private void ApplyImpactFilter()
+        {
+            var query = (_impactSearch == null ? string.Empty : _impactSearch.Text ?? string.Empty).Trim();
+            IEnumerable<KnowledgeV2RevisionImpactItem> items = _allImpacts ?? new List<KnowledgeV2RevisionImpactItem>();
+            if (query.Length > 0)
+            {
+                items = items.Where(x => Contains(x.KnowledgeTitle, query)
+                    || Contains(x.Status, query)
+                    || Contains(x.Recommendation, query)
+                    || Contains(x.RollbackText, query)
+                    || Contains(x.AppliedAtText, query)
+                    || Contains(x.BeforeNegativeRateText, query)
+                    || Contains(x.AfterNegativeRateText, query));
+            }
+            var filtered = items.ToList();
+            _impactView.Clear();
+            foreach (var item in filtered) _impactView.Add(item);
+            UpdateImpactSummary();
+        }
+
         private void UpdateImpactSummary()
         {
             if (_impactSummary == null) return;
@@ -465,7 +493,7 @@ namespace Bot.Knowledge
             var observing = _allImpacts.Count(x => x.Status == "观察中");
             var improved = _allImpacts.Count(x => x.Status == "效果改善");
             _impactSummary.Text = "已应用修订 " + _allImpacts.Count + "｜建议回滚 " + rollback
-                + "｜观察中 " + observing + "｜效果改善 " + improved;
+                + "｜观察中 " + observing + "｜效果改善 " + improved + "｜当前显示 " + _impactView.Count;
         }
 
         private void ApplyAuditFilter()
