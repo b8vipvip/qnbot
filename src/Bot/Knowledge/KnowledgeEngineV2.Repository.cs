@@ -919,6 +919,67 @@ namespace Bot.Knowledge
             return true;
         }
 
+        // Atomic all-or-nothing bulk metadata edits. Every row is checked against the
+        // exact fingerprint displayed in the editor; revisions and fact projections share
+        // the same transaction so no partially edited selection can become visible.
+        internal static bool TryUpdateEditorRecords(string seller, IDictionary<string, string> expected,
+            string type, string riskLevel)
+        {
+            if (expected == null || expected.Count == 0) return false;
+            type = (type ?? string.Empty).Trim();
+            riskLevel = (riskLevel ?? string.Empty).Trim().ToLowerInvariant();
+            var allowedTypes = new HashSet<string>(new[]
+            {
+                "business_fact", "product_knowledge", "procedure", "order_rule", "presale",
+                "after_sale", "safety_rule", "fixed_reply", "learning_candidate", "temporary"
+            }, StringComparer.Ordinal);
+            var allowedRisks = new HashSet<string>(new[] { "low", "medium", "high", "critical" }, StringComparer.Ordinal);
+            if (type.Length == 0 && riskLevel.Length == 0) return false;
+            if (type.Length > 0 && !allowedTypes.Contains(type)) return false;
+            if (riskLevel.Length > 0 && !allowedRisks.Contains(riskLevel)) return false;
+
+            var shop = ResolveShopRequired(seller);
+            var state = GetState(shop);
+            EnsureSchemaInitialized(state);
+            lock (state.Sync)
+            {
+                var writes = new List<object>();
+                foreach (var pair in expected)
+                {
+                    if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value)) return false;
+                    var row = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == pair.Key);
+                    var record = row == null ? null : FromRow(row);
+                    if (record == null || string.Equals(record.Status, "deleted", StringComparison.OrdinalIgnoreCase)
+                        || !string.Equals(EditorRecordFingerprint(record), pair.Value, StringComparison.Ordinal))
+                        return false;
+
+                    var before = JsonConvert.SerializeObject(record);
+                    if (type.Length > 0) record.Type = type;
+                    if (riskLevel.Length > 0) record.RiskLevel = riskLevel;
+                    record.UpdatedAt = DateTime.Now;
+                    NormalizeForSave(record);
+
+                    var revision = new KnowledgeV2ManualEditRevisionRow
+                    {
+                        Id = Guid.NewGuid().ToString("N"),
+                        KnowledgeId = record.Id,
+                        MessageRecordId = "knowledge-center-bulk-edit",
+                        Action = "bulk_edit",
+                        PreviousJson = before,
+                        CurrentJson = JsonConvert.SerializeObject(record),
+                        CreatedAtTicks = DateTime.Now.Ticks
+                    };
+                    writes.Add(ToRow(record));
+                    writes.Add(revision);
+                    writes.AddRange(BuildAtomicFactRows(record, revision.Id, revision.MessageRecordId).Cast<object>());
+                }
+                MarkCorpusMutation(state);
+                state.Db.SaveRecordsInTransaction(writes);
+            }
+            KnowledgeEngineV2Service.ReplaceSnapshot(seller, null);
+            return true;
+        }
+
         internal static string EditorRecordFingerprint(KnowledgeV2Record record)
         {
             return record == null ? string.Empty : ComputeCloudSyncFingerprint(new[] { record });
