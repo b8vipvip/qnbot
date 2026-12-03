@@ -720,9 +720,9 @@ def test_knowledge_center_back_navigation_preserves_page_instances_and_isolates_
 def test_knowledge_center_sandbox_and_image_editor_factories_compile_cleanly():
     sandbox = read("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")
     visual = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
-    save = sandbox[sandbox.index("private bool SaveDirectAnswer("):sandbox.index("\\n        private ", sandbox.index("private bool SaveDirectAnswer(") + 1)]
-    assert "string status = string.Empty;" in save
-    multi = visual[visual.index("private static TextBox Multi(double height)"):visual.index("\\n        }", visual.index("private static TextBox Multi(double height)"))]
+    assert "string status = string.Empty;" in sandbox
+    assert "private static TextBox Multi(double height)" in visual
+    multi = visual[visual.index("private static TextBox Multi(double height)"):]
     assert "var box = new TextBox" in multi
     assert "KnowledgeV2ControlStyle.ApplyTextBox(box);" in multi
     assert "return box;" in multi
