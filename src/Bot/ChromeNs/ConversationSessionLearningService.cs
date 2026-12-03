@@ -1649,7 +1649,8 @@ namespace Bot.ChromeNs
         private static bool HasVerifiedCorrectionTranscript(
             Suggestion candidate, List<ConversationContextTurn> turns, List<BotConversationHistoryEntity> cards)
         {
-            if (candidate == null || cards == null || turns == null || candidate.EvidenceMessageIds == null)
+            if (candidate == null || cards == null || turns == null || candidate.EvidenceMessageIds == null
+                || candidate.EvidenceMessageIds.Count == 0 || candidate.EvidenceMessageIds.Count > 12)
                 return false;
             var ordered = turns.Where(x => x != null)
                 .OrderBy(x => x.PreciseTimeTicks > 0 ? x.PreciseTimeTicks : x.Timestamp.Ticks).ToList();
@@ -1657,6 +1658,16 @@ namespace Bot.ChromeNs
             if (evidence.Count == 0 || evidence.Any(x => x == null || x.Withdrawn || x.Role != "assistant"
                 || IsBotTurn(x, cards) || x.Timestamp == DateTime.MinValue
                 || !(x.NativeAliases ?? new string[0]).Any(id => !string.IsNullOrWhiteSpace(id))))
+                return false;
+            // Every cited ID must be an original native message ID, not a synthetic
+            // mirror key. The exact final human reply bundle is the only evidence
+            // allowed to authorize this correction.
+            var nativeEvidenceIds = new HashSet<string>(evidence
+                .SelectMany(x => x.NativeAliases ?? new string[0])
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim()), StringComparer.Ordinal);
+            if (candidate.EvidenceMessageIds.Any(id => string.IsNullOrWhiteSpace(id)
+                || !nativeEvidenceIds.Contains(id.Trim())))
                 return false;
             var first = ordered.IndexOf(evidence[0]);
             if (first < 1) return false;
@@ -1680,7 +1691,9 @@ namespace Bot.ChromeNs
             while (start > 0 && window[start - 1].Role == "assistant"
                 && !window[start - 1].Withdrawn && !IsBotTurn(window[start - 1], cards)) start--;
             var bundle = window.Skip(start).Take(last - start + 1).ToList();
-            if (bundle.Any(x => !evidence.Contains(x))) return false;
+            var evidenceTurns = evidence.Distinct().ToList();
+            if (evidenceTurns.Count != bundle.Count || bundle.Any(x => !evidenceTurns.Contains(x)))
+                return false;
             var actual = StripAi(Redact(Clean(string.Join("\n", bundle.Select(x => x.Text)), 1200)));
             return string.Equals(actual, candidate.Answer, StringComparison.Ordinal);
         }
