@@ -486,7 +486,19 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     for action in ("启用所选知识", "停用所选知识", "删除所选知识"):
         assert action in records
     assert "TryUpdateEditorRecords" in records
-    assert "TryUpdateEditorRecords" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    bulk = records.split("private void BulkEditSelected()", 1)[1].split("private static void AddBulkOption", 1)[0]
+    for method in ("TryUpdateEditorRecords", "TrySetEditorRecordsEnabled", "TryDeleteEditorRecords"):
+        assert method in bulk
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    bulk_repository = repository.split("internal static bool TryUpdateEditorRecords", 1)[1].split(
+        "internal static string EditorRecordFingerprint", 1
+    )[0]
+    assert "EditorRecordFingerprint(record)" in bulk_repository
+    assert "HasCurrentImageEvidence" in bulk_repository
+    assert "BuildAtomicFactRows" in bulk_repository
+    assert "SaveRecordsInTransaction(writes)" in bulk_repository
+    assert "KnowledgeV2EngineService.ReplaceSnapshot" not in bulk_repository
+    assert "TryUpdateEditorRecords" in repository
     assert 'Btn("保存修改", 104)' in records
     assert 'Btn("保存修改", 90)' not in records
     assert 'Btn("刷新", 68)' not in records
