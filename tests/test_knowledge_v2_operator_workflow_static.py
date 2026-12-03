@@ -56,10 +56,13 @@ def test_operator_bridge_is_bootstrapped():
 
 
 
-def test_ai_one_sentence_add_uses_add_only_repository_and_respects_deletion_ledger():
+def test_removed_ai_one_sentence_toolbar_keeps_parser_and_add_only_repository_safety():
     ui = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
-    write = ui[ui.index("KnowledgeV2 AI一句话新增生成成功，准备写库"):
-               ui.index("KnowledgeV2 AI一句话新增写库成功")]
+    service = read("src/Bot/Knowledge/KnowledgeV2NaturalLanguageService.cs")
+    assert "InjectAiCreate" not in ui
+    assert "AI一句话新增" not in ui
+    assert "GenerateAsync" in service
+    assert "TryAddHistoryImportRecord" in read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     wrapper = repository[
         repository.index("internal static bool TryAddHistoryImportRecord"):
@@ -70,8 +73,7 @@ def test_ai_one_sentence_add_uses_add_only_repository_and_respects_deletion_ledg
         repository.index("internal static bool TrySaveEditorRecord")
     ]
     recordsPage = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
-    assert "page.TryAddAiCreatedRecord(record)" in write
-    assert "KnowledgeEngineV2Repository.Save(seller, record)" not in write
+    assert "KnowledgeEngineV2Repository.Save(seller, record)" not in ui
     assert "TryAddHistoryImportRecord(_seller, record)" in recordsPage
     assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in recordsPage
     assert "TryAddHistoryImportRecords(seller" in wrapper
