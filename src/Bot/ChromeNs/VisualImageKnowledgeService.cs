@@ -536,6 +536,9 @@ namespace Bot.ChromeNs
                     "insert or replace into VisualImageKnowledgeSyncState(ShopKey,Seller,LastCloudRevision,UpdatedAtTicks) values(?,?,?,?)",
                     shop.ShopKey, seller, revision, DateTime.Now.Ticks);
             }
+            // Remote deletes are evidence revocations too. Apply them immediately
+            // after the image DB transaction, then retry durably on later sync cycles.
+            ReconcilePendingDeletedImageKnowledge(shop);
         }
 
         private static bool ReconcileDeletedImageByHash(
