@@ -29,6 +29,8 @@ namespace Bot.Knowledge
         private TextBox _sourceSearch, _sourceQuestion, _sourceAnswer, _sourceEditor;
         private TextBlock _sourceStatus;
         private DataGrid _sourceGrid;
+        private Button _saveSourceButton;
+        private Button _findSourceButton;
         private Button _correctSourceButton;
         private BotConversationHistoryEntity _selectedSource;
         private string _pendingSourceRecordId = string.Empty;
@@ -155,12 +157,18 @@ namespace Bot.Knowledge
             _sourceSearch = new TextBox { Width = 230, Height = 30, Margin = new Thickness(0, 0, 8, 0), ToolTip = "搜索买家、问题、回复内容或来源" };
             _sourceSearch.TextChanged += delegate { FilterSources(); };
             toolbar.Children.Add(_sourceSearch);
-            var save = Button("保存来源", 84); save.Click += delegate { SaveSource(); };
-            var find = Button("用该回复检索知识", 140); find.Click += delegate { SearchKnowledgeFromSelected(); };
+            _saveSourceButton = Button("保存来源", 84);
+            _saveSourceButton.Visibility = Visibility.Collapsed;
+            _saveSourceButton.Click += delegate { SaveSource(); };
+            _findSourceButton = Button("用该回复检索知识", 140);
+            _findSourceButton.Visibility = Visibility.Collapsed;
+            _findSourceButton.Click += delegate { SearchKnowledgeFromSelected(); };
             _correctSourceButton = Button("修改回复并设为直答", 154);
             _correctSourceButton.IsEnabled = false;
+            _correctSourceButton.Visibility = Visibility.Collapsed;
             _correctSourceButton.Click += delegate { CorrectSelectedReplyAsDirect(); };
-            toolbar.Children.Add(save); toolbar.Children.Add(find);
+            toolbar.Children.Add(_saveSourceButton);
+            toolbar.Children.Add(_findSourceButton);
             toolbar.Children.Add(_correctSourceButton);
             Grid.SetRow(toolbar, 0); root.Children.Add(toolbar);
 
@@ -181,8 +189,7 @@ namespace Bot.Knowledge
                 var row = _sourceGrid.SelectedItem as BotReplySourceRow;
                 _selectedSource = row == null ? null : row.Entity;
                 LoadSourceEditor(_selectedSource);
-                if (_correctSourceButton != null)
-                    _correctSourceButton.IsEnabled = row != null && row.Entity != null && IsSentBotReply(row.Entity);
+                UpdateSourceActions();
             };
             // Select the row under the pointer BEFORE opening the menu. A
             // previously selected row must never receive a correction by mistake.
@@ -447,6 +454,22 @@ namespace Bot.Knowledge
                 .Take(2000))
             {
                 _sourceView.Add(new BotReplySourceRow(entity));
+            }
+            UpdateSourceActions();
+        }
+
+        private void UpdateSourceActions()
+        {
+            var hasSelection = _selectedSource != null;
+            var canCorrect = hasSelection && IsSentBotReply(_selectedSource);
+            if (_saveSourceButton != null)
+                _saveSourceButton.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
+            if (_findSourceButton != null)
+                _findSourceButton.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
+            if (_correctSourceButton != null)
+            {
+                _correctSourceButton.Visibility = canCorrect ? Visibility.Visible : Visibility.Collapsed;
+                _correctSourceButton.IsEnabled = canCorrect;
             }
         }
 
@@ -850,7 +873,7 @@ namespace Bot.Knowledge
 
         private static Button Button(string text, double width)
         {
-            return new Button { Content = text, Width = width, Height = 30, Margin = new Thickness(0, 0, 8, 0) };
+            return KnowledgeV2ControlStyle.Button(text, width);
         }
 
         private static TextBlock Label(string text)
