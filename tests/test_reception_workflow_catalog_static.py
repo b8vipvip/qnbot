@@ -168,7 +168,7 @@ def test_workflow_editor_keeps_publish_actions_visible_and_moves_crud_to_context
     toolbar = page[page.index("var actions = new WrapPanel();"):
                    page.index("header.Children.Add(actions);")]
     assert 'ActionButton("发布人工覆盖", 104)' in toolbar
-    assert 'Content = "放弃修改"' in toolbar
+    assert 'ActionButton("放弃修改", 88)' in toolbar
     assert 'ActionButton("回滚上一发布版本", 124)' in toolbar
     assert "private void DiscardChanges()" in page
     assert "当前有尚未发布的人工修改" in page
@@ -196,7 +196,7 @@ def test_workflow_editor_does_not_offer_the_reserved_read_only_tool_placeholder(
 
 def test_workflow_editor_requires_explicit_discard_for_unpublished_changes():
     page = source("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
-    assert 'Content = "放弃修改"' in page
+    assert 'ActionButton("放弃修改", 88)' in page
     assert "private void DiscardChanges()" in page
     assert "当前有尚未发布的人工修改" in page
     assert "generation != _loadGeneration" in page
