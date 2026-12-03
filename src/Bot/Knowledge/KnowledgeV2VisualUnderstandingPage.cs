@@ -573,7 +573,7 @@ namespace Bot.Knowledge
 
         private static TextBox Multi(double height)
         {
-            return new TextBox
+            var box = new TextBox
             {
                 Height = height,
                 AcceptsReturn = true,
@@ -586,6 +586,7 @@ namespace Bot.Knowledge
                 Margin = new Thickness(0, 0, 0, 6)
             };
             KnowledgeV2ControlStyle.ApplyTextBox(box);
+            return box;
         }
     }
 }
