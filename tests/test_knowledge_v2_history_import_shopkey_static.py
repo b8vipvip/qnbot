@@ -293,3 +293,12 @@ def test_history_promotion_fails_closed_when_evidence_references_exceed_bounds()
     assert "answer_message_id_overflow = answerIdOverflow" in importer
     assert "context_message_id_overflow = contextIdOverflow" in importer
 
+
+
+def test_deleted_image_knowledge_revocation_suppresses_history_recreation():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    explicit = repository.split("private static bool HasExplicitlyRemovedKnowledgeCore", 1)[1].split("private sealed class SuppressedKnowledgeIndex", 1)[0]
+    indexed = repository.split("private static SuppressedKnowledgeIndex LoadSuppressedKnowledgeRecords", 1)[1].split("private static bool HasOverlappingKnowledgeScope", 1)[0]
+    assert '"image_knowledge_deleted"' in explicit
+    assert '"image_knowledge_deleted"' in indexed
+    assert 'MessageRecordId = "image-knowledge-deleted:" + imageKnowledgeId' in repository
