@@ -1666,7 +1666,8 @@ namespace Bot.Knowledge
                 if (query.Length == 0) return true;
                 var haystack = string.Join(" ", new[]
                 {
-                    item.Buyer, item.OrderId, item.AdviceKey, item.SourceLabel, item.UpdatedAt
+                    item.Buyer, item.OrderId, item.AdviceKey, item.SourceLabel,
+                    item.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss")
                 });
                 return haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
             };
