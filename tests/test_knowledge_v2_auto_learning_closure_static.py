@@ -182,3 +182,11 @@ def test_learning_timeline_clone_preserves_image_attachment_flag():
     bridge = read("src/Bot/ChromeNs/ConversationSessionLearningRuntimeBridge.cs")
     clone = bridge[bridge.index("private static ConversationContextTurn CloneTurn("):bridge.index("private static string ExtractMessageText(")]
     assert "HasImage = source.HasImage" in clone
+
+
+def test_buyer_direct_rollback_uses_full_record_fingerprint_not_timestamp_only():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    rollback = repository[repository.index("public static bool TryRollbackBuyerDirect("):repository.index("public static bool TryCorrectBotAnswer(")]
+    assert "EditorRecordFingerprint(current) != EditorRecordFingerprint(applied)" in rollback
+    assert "current.UpdatedAt.Ticks != applied.UpdatedAt.Ticks" not in rollback
+    assert "current.Answer != applied.Answer" not in rollback
