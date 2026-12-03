@@ -34,7 +34,11 @@ def test_candidate_approval_changes_authority_and_rejects_stale_or_deleted_recor
 def test_v2_records_show_native_reliability_statistics():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     for name in ("UseCount", "AcceptedCount", "CorrectionCount", "WithdrawCount"):
-        assert '"' + name + '"' in page
+        assert "item." + name in page
+    assert "历史使用 " in page
+    assert "被采纳 " in page
+    assert "被纠正 " in page
+    assert "被撤回 " in page
 
 
 

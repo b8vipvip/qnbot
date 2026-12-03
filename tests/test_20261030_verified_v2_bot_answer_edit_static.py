@@ -83,7 +83,8 @@ def test_same_shop_rollback_rejects_stale_revision_and_refreshes_snapshot():
     assert "writes.Add(receipt)" in rollback
     assert "SaveRecordsInTransaction(writes);" in rollback
     assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, restored)" in rollback
-    assert 'Btn("回滚Bot人工纠错", 138)' in page
+    assert 'Header = "回滚最近一次 Bot 人工纠错…"' in page
+    assert "rollback.Click += delegate { RollbackLastBotCorrection(); };" in page
     assert "TryRollbackLastBotCorrection(_seller, id, out reason)" in page
 
 def test_manual_reviewed_answer_supports_safe_semantic_paraphrases():

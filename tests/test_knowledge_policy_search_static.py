@@ -15,9 +15,10 @@ def source_text() -> str:
 
 def test_v2_records_page_has_search_and_count():
     text = source_text()
-    assert "_search.TextChanged += delegate { ApplyFilter(); }" in text
+    assert "var query = (_globalSearch ?? string.Empty).Trim();" in text
     assert "当前显示 " in text
     assert "ApplyGlobalSearch(string text)" in text
+    assert "_search.TextChanged" not in text
 
 
 def test_v2_search_covers_knowledge_and_policy_fields():
@@ -44,7 +45,8 @@ def test_v2_exact_record_navigation_does_not_guess_from_similar_answers():
     assert "_grid.ScrollIntoView(exact);" in text
     assert "不会自动选择相似条目" in text
     assert 'Col("状态", "Status", 80)' in text
-    assert 'Col("更新", "UpdatedAtText", 126)' in text
+    assert 'Col("适用商品", "ProductIds", 132)' in text
+    assert 'Col("更新", "UpdatedAtText", 126)' not in text
 
 
 def test_v2_editor_rejects_stale_writes_and_does_not_mutate_selected_record():

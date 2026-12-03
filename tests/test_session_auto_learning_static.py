@@ -1069,7 +1069,8 @@ def test_long_lived_runtime_bridges_use_weak_qn_subscription_keys_and_sweep_reti
 
 def test_knowledge_v2_search_is_owned_by_records_page_not_reflected_legacy_manager():
     source = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
-    assert "_search.TextChanged += delegate { ApplyFilter(); }" in source
+    assert "var query = (_globalSearch ?? string.Empty).Trim();" in source
+    assert "ApplyGlobalSearch(string text)" in source
     assert ".Where(x => MatchesQuery(x, query))" in source
     assert "KnowledgeEngineV2Semantics.Compact(term)" in source
     assert "KnowledgeManagerControl" not in source
