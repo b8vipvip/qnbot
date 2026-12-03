@@ -601,3 +601,16 @@ def test_saving_an_already_managed_image_rechecks_and_locks_source_hash_through_
     assert save.index("ComputeSha256(samePathGuard)") < save.index("DbHelper.Db.RunInTransaction")
     assert "samePathGuard.Dispose();" in save
     assert "private static string ComputeSha256(Stream stream)" in service
+
+
+def test_deleting_image_knowledge_disables_dependent_knowledge_and_is_retryable():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    delete = service.split("public static bool Delete(string shopKey, string seller, string id)", 1)[1].split("/// <summary>", 1)[0]
+    revoke = repository.split("internal static int DisableKnowledgeByDeletedImageKnowledge(", 1)[1].split("internal static int DisableKnowledgeByWithdrawnImageEvidence(", 1)[0]
+    assert "SelectTombstones(\"where EntityId = ? and ShopKey = ? and Seller = ? limit 1\"" in delete
+    assert "DisableKnowledgeByDeletedImageKnowledge" in delete
+    assert "TryDeleteManagedImagesForEntity" in delete
+    assert 'Action = "image_knowledge_deleted"' in revoke
+    assert 'MessageRecordId = "image-knowledge-deleted:" + imageKnowledgeId' in revoke
+    assert 'Contains(imageKnowledgeId, StringComparer.Ordinal)' in revoke
