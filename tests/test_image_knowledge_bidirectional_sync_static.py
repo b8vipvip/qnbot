@@ -671,6 +671,7 @@ def test_disabled_image_knowledge_is_preserved_and_revokes_dependent_facts():
     assert "old != null && old.EvidenceRevocationPending" in save
     assert "|| oldTombstone != null || !entry.Enabled" in save
     assert "EvidenceRevocationPending integer not null default 0" in service
+    assert "set EvidenceRevocationPending=1 where Enabled=0 and EvidenceRevocationPending=0" in service
     assert "ReconcilePendingDisabledImageKnowledge(shop);" in service
     request = service.split("public static JObject BuildCloudSyncRequest", 1)[1].split("public static void ApplyCloudSyncResponse", 1)[0]
     apply = service.split("public static void ApplyCloudSyncResponse", 1)[1].split("private static bool ReconcileDeletedImageByHash", 1)[0]
