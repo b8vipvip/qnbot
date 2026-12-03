@@ -51,6 +51,8 @@ namespace Bot.Knowledge
         private JObject _currentFlow;
         private JObject _currentStep;
         private bool _loading;
+        private bool _dirty;
+        private int _loadGeneration;
 
         public KnowledgeV2WorkflowDraftPage(string seller, string shopKey)
         {
@@ -85,6 +87,9 @@ namespace Bot.Knowledge
             var publish = new Button { Content = "发布人工覆盖", Width = 104, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
             publish.Click += (s, e) => Publish();
             actions.Children.Add(publish);
+            var discard = ActionButton("放弃修改", 88);
+            discard.Click += (s, e) => DiscardChanges();
+            actions.Children.Add(discard);
             var rollback = new Button { Content = "回滚上一发布版本", Width = 124, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
             rollback.Click += (s, e) => Rollback();
             actions.Children.Add(rollback);
@@ -287,31 +292,76 @@ namespace Bot.Knowledge
             main.Children.Add(detailBorder);
             root.Children.Add(main);
             Content = root;
+            AttachDirtyTracking();
             KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
         }
 
         public void RefreshView()
         {
+            if (_dirty && MessageBox.Show(Window.GetWindow(this),
+                "当前有尚未发布的人工修改。刷新将放弃这些修改，是否继续？",
+                "放弃未发布修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            _dirty = false;
+            var generation = ++_loadGeneration;
             _status.Text = "正在读取当前店铺已发布流程...";
             Task.Run(() => ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey))
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
                 {
+                    if (generation != _loadGeneration) return;
                     if (t.IsFaulted)
                     {
+                        _loading = false;
                         _status.Text = "读取失败：" + t.Exception.GetBaseException().Message;
                         return;
                     }
                     try
                     {
+                        _loading = true;
                         _editor.Text = t.Result ?? string.Empty;
                         LoadCatalog(_editor.Text);
+                        _dirty = false;
                         _status.Text = "已读取当前发布版本。目录修订号会在发布时自动递增；其他设备已发布新版本时，本次发布会被拒绝并要求刷新。";
                     }
                     catch (Exception ex)
                     {
+                        _loading = false;
                         _status.Text = "流程目录解析失败，原始 JSON 保留在高级模式中：" + ex.Message;
                     }
                 })));
+        }
+
+        private void AttachDirtyTracking()
+        {
+            var fields = new[]
+            {
+                _editor, _flowName, _flowProducts, _flowSkus, _flowKeywords,
+                _initialState, _confidence, _stepState, _stepKeywords,
+                _requiredEvidence, _replyTemplate, _nextState, _timeout
+            };
+            foreach (var field in fields)
+                if (field != null) field.TextChanged += delegate { if (!_loading) _dirty = true; };
+            if (_action != null) _action.SelectionChanged += delegate { if (!_loading) _dirty = true; };
+            if (_terminal != null)
+            {
+                _terminal.Checked += delegate { if (!_loading) _dirty = true; };
+                _terminal.Unchecked += delegate { if (!_loading) _dirty = true; };
+            }
+        }
+
+        private void DiscardChanges()
+        {
+            if (!_dirty)
+            {
+                _status.Text = "当前没有未发布的人工修改。";
+                return;
+            }
+            if (MessageBox.Show(Window.GetWindow(this),
+                "放弃当前所有未发布修改，并重新读取 Agent 当前生效的流程目录？",
+                "放弃修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            _dirty = false;
+            RefreshView();
         }
 
         private void LoadCatalog(string json)
@@ -320,6 +370,7 @@ namespace Bot.Knowledge
             if (!(catalog["flows"] is JArray))
                 throw new InvalidOperationException("流程目录缺少 flows 列表。");
             _catalog = catalog;
+            _dirty = false;
             LoadFlowSelector(null);
         }
 
@@ -520,7 +571,8 @@ namespace Bot.Knowledge
                 flows.Add(flow);
                 _editor.Text = _catalog.ToString(Formatting.Indented);
                 LoadFlowSelector(flow);
-                _status.Text = "已新增流程草稿。填写商品范围、触发条件和步骤后，点击“校验并立即发布”。";
+                _dirty = true;
+                _status.Text = "已新增人工流程草稿。填写商品范围、触发条件和步骤后，确认保留其他 Agent 流程再发布。";
             }
             catch (Exception ex) { _status.Text = "新增流程失败：" + ex.Message; }
         }
@@ -541,7 +593,8 @@ namespace Bot.Knowledge
                 _currentStep = null;
                 _editor.Text = _catalog.ToString(Formatting.Indented);
                 LoadFlowSelector(null);
-                _status.Text = "当前流程已从编辑目录移除；尚未发布，线上版本未改变。";
+                _dirty = true;
+                _status.Text = "当前流程已从本地编辑目录移除；尚未发布，线上版本未改变。";
             }
             catch (Exception ex) { _status.Text = "删除失败，当前流程未移除：" + ex.Message; }
         }
@@ -576,6 +629,7 @@ namespace Bot.Knowledge
                 steps.Add(step);
                 _editor.Text = _catalog.ToString(Formatting.Indented);
                 RefreshStepList(step);
+                _dirty = true;
                 _status.Text = "已新增步骤。请配置证据要求、动作和下一状态。";
             }
             catch (Exception ex) { _status.Text = "新增步骤失败：" + ex.Message; }
@@ -607,6 +661,7 @@ namespace Bot.Knowledge
                     _currentFlow["initial_state"] = firstState;
                 _editor.Text = _catalog.ToString(Formatting.Indented);
                 RefreshStepList(null);
+                _dirty = true;
                 _status.Text = "步骤已移除；请检查剩余步骤的跳转关系后再发布。";
             }
             catch (Exception ex) { _status.Text = "删除步骤失败，当前步骤未移除：" + ex.Message; }
@@ -640,6 +695,7 @@ namespace Bot.Knowledge
                     throw new InvalidOperationException("JSON 中必须包含 flows 数组。");
                 _catalog = catalog;
                 LoadFlowSelector(null);
+                _dirty = true;
                 _status.Text = "已从高级 JSON 同步表单。请检查流程和步骤后再发布。";
             }
             catch (Exception ex) { _status.Text = "JSON 无法解析，表单未更新：" + ex.Message; }
@@ -658,6 +714,7 @@ namespace Bot.Knowledge
                     "确认发布人工覆盖", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                     return;
                 _status.Text = ReceptionWorkflowCatalogService.Publish(_seller, _editor.Text, _shopKey);
+                _dirty = false;
                 RefreshView();
             }
             catch (Exception ex)
@@ -669,12 +726,17 @@ namespace Bot.Knowledge
 
         private void Rollback()
         {
+            if (_dirty && MessageBox.Show(Window.GetWindow(this),
+                "回滚会放弃当前未发布的人工修改，是否继续？",
+                "放弃未发布修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
             if (MessageBox.Show("立即回滚到上一有效发布版本？回滚会生成新的修订版本。",
                 "回滚接待流程", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
             try
             {
                 _status.Text = ReceptionWorkflowCatalogService.RollbackToPreviousPublished(_seller, _shopKey);
+                _dirty = false;
                 RefreshView();
             }
             catch (Exception ex)

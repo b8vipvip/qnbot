@@ -368,8 +368,8 @@ namespace Bot.Knowledge
                             ?? catalog.Value<long?>("catalog_revision") ?? 0;
                         _agentSummary.Text = flows.Count == 0
                             ? "Agent 自动接待已内置启用。当前尚无满足证据门槛的已学习流程；Agent 会从真实买家问题、人工纠正和订单/图片证据中持续学习，无需手动创建。"
-                            : "Agent 自动接待已内置启用。当前店铺已学习并发布 " + flows.Count
-                                + " 条证据化流程；目录修订号 " + revision
+                            : "Agent 自动接待已内置启用。当前店铺已有 " + flows.Count
+                                + " 条已生效接待流程；目录修订号 " + revision
                                 + "。每次执行仍会重新核对当前订单、商品范围、证据有效性和发送安全门禁。";
                     }
                     else
@@ -483,6 +483,7 @@ namespace Bot.Knowledge
                 ["stage"] = string.Empty
             };
             _visualRuleCatalog.Add(rule);
+            _dirty = true;
             RefreshVisualRuleList(rule);
             _status.Text = "已新增图片规则。请至少填写一项正向线索，并补充回复、用途和适用阶段后再保存。";
         }
@@ -495,6 +496,7 @@ namespace Bot.Knowledge
                 return;
             CommitVisualRuleEditor();
             _visualRuleCatalog.Remove(_selectedVisualRule);
+            _dirty = true;
             RefreshVisualRuleList(null);
             _status.Text = "图片规则已从编辑列表移除；点击“校验并保存”后才会生效。";
         }
@@ -592,6 +594,7 @@ namespace Bot.Knowledge
             }
             catch (Exception ex)
             {
+                _loading = false;
                 _status.Text = "JSON 无法解析，表单未更新：" + ex.Message;
             }
         }

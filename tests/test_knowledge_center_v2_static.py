@@ -593,6 +593,9 @@ def test_agent_reception_is_default_and_legacy_manual_overrides_are_collapsed():
     assert '_policyPrompt = Field(form,' in rules
     assert 'private void OpenWorkflowEditor()' in rules
     assert 'new KnowledgeV2WorkflowDraftPage(_seller, _shopKey)' in rules
+    assert "private void DiscardEdits()" in rules
+    assert "当前有尚未保存的高级覆盖修改" in rules
+    assert "AttachDirtyTracking()" in rules
     assert '_quarantineKnowledgeIds = Field(advancedPanel,' in rules
     assert '_visualUncertainPatterns = Field(advancedPanel,' in rules
     assert '_phoneWaitReason = Field(advancedPanel,' in rules
