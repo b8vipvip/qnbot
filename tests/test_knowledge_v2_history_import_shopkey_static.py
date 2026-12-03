@@ -303,4 +303,5 @@ def test_deleted_image_knowledge_revocation_suppresses_history_recreation():
     assert '"image_knowledge_deleted"' in indexed
     assert '"image_knowledge_disabled"' in explicit
     assert '"image_knowledge_disabled"' in indexed
-    assert 'MessageRecordId = "image-knowledge-deleted:" + imageKnowledgeId' in repository
+    assert '"image-knowledge-deleted:"' in repository
+    assert "MessageRecordId = messagePrefix + imageKnowledgeId" in repository
