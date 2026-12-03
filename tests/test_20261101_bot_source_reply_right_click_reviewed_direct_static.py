@@ -27,7 +27,7 @@ def test_editor_requires_full_question_and_reviewed_confirmation():
     assert "KnowledgeEngineV2Semantics.IsContextDependent(question)" in ui
     assert "question == \"[图片]\"" in ui
     assert "question == \"[链接]\"" in ui
-    assert 'Content = "确认并立即设为直答"' in ui
+    assert 'KnowledgeV2ControlStyle.Button("确认并立即设为直答", 165)' in ui
     assert "MessageBoxButton.YesNo, MessageBoxImage.Warning" in ui
     assert "if (confirmed)" in ui
     assert "question = approvedQuestion;" in ui
