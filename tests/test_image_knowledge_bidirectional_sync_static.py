@@ -623,7 +623,10 @@ def test_image_delete_revocation_has_a_durable_retry_outbox():
     reconcile = service.split("private static void ReconcilePendingDeletedImageKnowledge(", 1)[1].split("private static List<VisualImageKnowledgeSyncTombstone> SelectTombstones", 1)[0]
     schema = service.split("private static void EnsureSchema()", 1)[1]
     assert "DependentKnowledgeRevoked integer not null default 0" in schema
+    assert "public bool DependentKnowledgeRevoked { get; set; }" in service
     assert "DependentKnowledgeRevoked = 0" in reconcile
     assert "ReconcilePendingDeletedImageKnowledge(shop);" in service
     assert "ReconcileDeletedImageKnowledge(shop, id);" in delete
     assert "DependentKnowledgeRevoked=1" in reconcile
+    apply = service.split("public static void ApplyCloudSyncResponse", 1)[1].split("private static bool ReconcileDeletedImageByHash", 1)[0]
+    assert "ReconcilePendingDeletedImageKnowledge(shop);" in apply
