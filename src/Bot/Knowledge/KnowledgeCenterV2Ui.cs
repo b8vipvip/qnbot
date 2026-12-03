@@ -1262,7 +1262,7 @@ namespace Bot.Knowledge
             _procedures.Text = snapshot.Procedures.ToString();
             _engineState.Text = (snapshot.EngineEnabled ? "已启用" : "未启用")
                 + (string.IsNullOrWhiteSpace(snapshot.EngineMode) ? string.Empty : " · " + snapshot.EngineMode);
-            _agentState.Text = "内置运行 · 由机器人自动回复管线驱动";
+            _agentState.Text = "内置能力 · 由机器人自动回复管线驱动";
             _rulesState.Text = snapshot.ManualOverridesEnabled ? "已启用" : "未启用（默认无需配置）";
             _workflowState.Text = snapshot.WorkflowCount + " 条流程 · 目录修订 " + snapshot.WorkflowRevision;
             _indexState.Text = snapshot.IndexBuiltAt == DateTime.MinValue

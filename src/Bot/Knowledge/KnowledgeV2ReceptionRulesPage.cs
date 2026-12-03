@@ -368,8 +368,8 @@ namespace Bot.Knowledge
                         var revision = catalog.Value<long?>("published_revision")
                             ?? catalog.Value<long?>("catalog_revision") ?? 0;
                         _agentSummary.Text = flows.Count == 0
-                            ? "Agent 自动接待已内置启用。当前尚无满足证据门槛的已学习流程；Agent 会从真实买家问题、人工纠正和订单/图片证据中持续学习，无需手动创建。"
-                            : "Agent 自动接待已内置启用。当前店铺已有 " + flows.Count
+                            ? "Agent 自动接待是 Knowledge V2 内置能力，由机器人自动回复管线驱动。当前尚无满足证据门槛的已学习流程；Agent 会从真实买家问题、人工纠正和订单/图片证据中持续学习，无需手动创建。"
+                            : "Agent 自动接待是 Knowledge V2 内置能力，由机器人自动回复管线驱动。当前店铺已有 " + flows.Count
                                 + " 条已生效接待流程；目录修订号 " + revision
                                 + "。每次执行仍会重新核对当前订单、商品范围、证据有效性和发送安全门禁。";
                     }
