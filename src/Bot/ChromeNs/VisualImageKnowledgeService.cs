@@ -688,6 +688,13 @@ namespace Bot.ChromeNs
                     conn.Execute(
                         "delete from VisualImageKnowledgeSyncTombstone where EntityId=? and ShopKey=? and Seller=?",
                         cloudId, shop.ShopKey, seller);
+                    // The local identity is retired, not a cloud delete. Keep a
+                    // local-only revocation outbox so any V2 facts still pointing at
+                    // the old ID are disabled even if this process restarts mid-sync.
+                    conn.Execute(
+                        "insert or replace into VisualImageKnowledgeSyncTombstone(EntityId,ShopKey,Seller,ImageSha256,DeletedAtTicks,SyncDirty,CloudRevision,DependentKnowledgeRevoked) values(?,?,?,?,?,0,?,0)",
+                        localId, shop.ShopKey, seller, imageSha256, DateTime.Now.Ticks,
+                        MaxCloudImageRevision(local.CloudRevision, revision));
                 });
             }
         }
