@@ -363,7 +363,7 @@ namespace Bot.ChromeNs
                     shop.ShopKey, seller);
                 // Scan all dirty tombstones so one malformed oldest timestamp cannot
                 // starve valid deletes behind it. The outgoing batch remains capped at 50.
-                var tombstones = SelectTombstones("where ShopKey = ? and Seller = ? and SyncDirty = 1 order by DeletedAtTicks asc, EntityId asc",
+                var tombstones = SelectTombstones("where ShopKey = ? and Seller = ? and SyncDirty = 1 and IdentityRetiredOnly = 0 order by DeletedAtTicks asc, EntityId asc",
                     shop.ShopKey, seller);
                 var upserts = new JArray();
                 long pendingImageBytes = 0;
@@ -472,7 +472,7 @@ namespace Bot.ChromeNs
                         "update VisualImageKnowledgeEntry set SyncDirty=1,CloudRevision=0 where ShopKey=? and Seller=?",
                         shop.ShopKey, seller);
                     DbHelper.Db.Execute(
-                        "update VisualImageKnowledgeSyncTombstone set SyncDirty=1,CloudRevision=0 where ShopKey=? and Seller=?",
+                        "update VisualImageKnowledgeSyncTombstone set SyncDirty=1,CloudRevision=0 where ShopKey=? and Seller=? and IdentityRetiredOnly=0",
                         shop.ShopKey, seller);
                     DbHelper.Db.Execute(
                         "insert or replace into VisualImageKnowledgeSyncState(ShopKey,Seller,LastCloudRevision,UpdatedAtTicks) values(?,?,0,?)",
