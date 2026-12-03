@@ -2257,8 +2257,8 @@ namespace Bot.Knowledge
             // whether an old suppression is still in force. A later explicit
             // re-enable/editor restore supersedes an earlier disable.
             var suppressionRevisions = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
-                "where Action in (?,?,?,?,?,?) or (Action = ? and MessageRecordId in (?,?)) or (Action = ? and MessageRecordId like ?) order by CreatedAtTicks desc, Id desc",
-                "delete", "disable", "enable", "rollback", "buyer_direct_rollback", "image_knowledge_deleted",
+                "where Action in (?,?,?,?,?,?,?) or (Action = ? and MessageRecordId in (?,?)) or (Action = ? and MessageRecordId like ?) order by CreatedAtTicks desc, Id desc",
+                "delete", "disable", "enable", "rollback", "buyer_direct_rollback", "image_knowledge_deleted", "image_knowledge_disabled",
                 "apply", "governance-disable", "knowledge-center-editor", "apply", "candidate-promotion:%")
                 .OfType<KnowledgeV2ManualEditRevisionRow>();
             var seenKnowledgeIds = new HashSet<string>(StringComparer.Ordinal);
@@ -2312,8 +2312,8 @@ namespace Bot.Knowledge
         {
             if (state == null) throw new ArgumentNullException("state");
             var rows = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
-                "where Action in (?,?,?,?,?,?) or (Action = ? and MessageRecordId in (?,?)) or (Action = ? and MessageRecordId like ?) order by CreatedAtTicks desc, Id desc",
-                "delete", "disable", "enable", "rollback", "buyer_direct_rollback", "image_knowledge_deleted",
+                "where Action in (?,?,?,?,?,?,?) or (Action = ? and MessageRecordId in (?,?)) or (Action = ? and MessageRecordId like ?) order by CreatedAtTicks desc, Id desc",
+                "delete", "disable", "enable", "rollback", "buyer_direct_rollback", "image_knowledge_deleted", "image_knowledge_disabled",
                 "apply", "governance-disable", "knowledge-center-editor", "apply", "candidate-promotion:%")
                 .OfType<KnowledgeV2ManualEditRevisionRow>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -3586,8 +3586,23 @@ namespace Bot.Knowledge
             }
         }
 
-                internal static int DisableKnowledgeByDeletedImageKnowledge(
+                        internal static int DisableKnowledgeByDeletedImageKnowledge(
             string seller, string expectedShopKey, string imageKnowledgeId)
+        {
+            return DisableKnowledgeByImageEvidenceRevocation(seller, expectedShopKey,
+                imageKnowledgeId, "image_knowledge_deleted", "image-knowledge-deleted:");
+        }
+
+        internal static int DisableKnowledgeByDisabledImageKnowledge(
+            string seller, string expectedShopKey, string imageKnowledgeId)
+        {
+            return DisableKnowledgeByImageEvidenceRevocation(seller, expectedShopKey,
+                imageKnowledgeId, "image_knowledge_disabled", "image-knowledge-disabled:");
+        }
+
+        private static int DisableKnowledgeByImageEvidenceRevocation(
+            string seller, string expectedShopKey, string imageKnowledgeId,
+            string action, string messagePrefix)
         {
             imageKnowledgeId = (imageKnowledgeId ?? string.Empty).Trim();
             if (imageKnowledgeId.Length == 0) return 0;
@@ -3617,11 +3632,10 @@ namespace Bot.Knowledge
                     {
                         Id = Guid.NewGuid().ToString("N"),
                         KnowledgeId = record.Id,
-                        MessageRecordId = "image-knowledge-deleted:" + imageKnowledgeId,
-                        // Deleting the curated image knowledge explicitly revokes every
-                        // production fact that depended on it. Unlike a withdrawn buyer
-                        // message, this is an operator deletion and suppresses auto-recreation.
-                        Action = "image_knowledge_deleted",
+                        MessageRecordId = messagePrefix + imageKnowledgeId,
+                        // Deleting, disabling or retiring an image identity explicitly
+                        // revokes production facts that depended on that evidence.
+                        Action = action,
                         PreviousJson = previous,
                         CurrentJson = JsonConvert.SerializeObject(record),
                         CreatedAtTicks = DateTime.Now.Ticks
