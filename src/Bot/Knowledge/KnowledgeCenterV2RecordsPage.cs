@@ -364,6 +364,32 @@ namespace Bot.Knowledge
             var statusColumn = Col("状态", "Status", 80);
             statusColumn.Binding = new Binding("Status") { Converter = new KnowledgeV2StatusLabelConverter() };
             _grid.Columns.Add(statusColumn);
+            var rowMenu = new ContextMenu();
+            var factsMenuItem = new MenuItem { Header = "查看事实与修订历史" };
+            factsMenuItem.Click += delegate { OpenAtomicFacts(); };
+            var rollbackMenuItem = new MenuItem { Header = "回滚最近一次 Bot 人工纠错…" };
+            rollbackMenuItem.Click += delegate { RollbackLastBotCorrection(); };
+            var reconcileMenuItem = new MenuItem { Header = "核对条件性建议发送状态…" };
+            reconcileMenuItem.Click += delegate { OpenConditionalAdviceReconciliation(); };
+            rowMenu.Items.Add(factsMenuItem);
+            rowMenu.Items.Add(rollbackMenuItem);
+            if (_mode == KnowledgeV2RecordsPageMode.All)
+                rowMenu.Items.Add(reconcileMenuItem);
+            rowMenu.Opened += delegate
+            {
+                var single = _grid != null && _grid.SelectedItems.Count == 1 && !_recordSaving;
+                factsMenuItem.IsEnabled = single;
+                rollbackMenuItem.IsEnabled = single;
+                reconcileMenuItem.IsEnabled = !_recordSaving;
+            };
+            _grid.ContextMenu = rowMenu;
+            _grid.PreviewMouseRightButtonDown += delegate(object sender, System.Windows.Input.MouseButtonEventArgs e)
+            {
+                var source = e.OriginalSource as DependencyObject;
+                var row = ItemsControl.ContainerFromElement(_grid, source) as DataGridRow;
+                if (row != null) _grid.SelectedItem = row.Item;
+            };
+
             _grid.SelectionChanged += delegate
             {
                 if (_suppressSelectionChanged) return;
@@ -1365,6 +1391,7 @@ namespace Bot.Knowledge
             panel.Children.Add(new TextBlock { Text = "风险等级", FontWeight = FontWeights.SemiBold });
             var risk = new ComboBox { Height = 32, Margin = new Thickness(0, 4, 0, 14) };
             AddBulkOption(risk, "保持不变", "");
+            AddBulkOption(risk, "普通", "normal");
             AddBulkOption(risk, "低", "low");
             AddBulkOption(risk, "中", "medium");
             AddBulkOption(risk, "高", "high");
