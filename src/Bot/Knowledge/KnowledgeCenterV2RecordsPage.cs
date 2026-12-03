@@ -1400,7 +1400,7 @@ namespace Bot.Knowledge
 
             var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
             var cancel = Btn("取消", 76);
-            cancel.Click += delegate { dialog.DialogResult = false; dialog.Close(); };
+            cancel.Click += delegate { dialog.DialogResult = false; };
             var apply = Btn("应用修改", 96);
             apply.Click += async delegate
             {
@@ -1429,7 +1429,6 @@ namespace Bot.Knowledge
                         return;
                     }
                     dialog.DialogResult = true;
-                    dialog.Close();
                     RefreshView();
                 }
                 catch (Exception ex)
