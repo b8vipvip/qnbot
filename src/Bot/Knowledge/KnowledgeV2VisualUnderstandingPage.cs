@@ -285,6 +285,7 @@ namespace Bot.Knowledge
                 Filter = "图片文件 (*.jpg;*.jpeg;*.png;*.webp;*.gif)|*.jpg;*.jpeg;*.png;*.webp;*.gif"
             };
             if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+            if (!ConfirmDiscardChanges("上传另一张图片")) return;
 
             try
             {
@@ -301,6 +302,7 @@ namespace Bot.Knowledge
                 _grid.SelectedItem = null;
                 _suppressSelection = false;
                 _selected = null;
+                _loading = true;
                 _currentImagePath = dialog.FileName;
                 _imageName.Text = Path.GetFileName(dialog.FileName);
                 _currentImageSha256 = string.Empty;
@@ -308,6 +310,9 @@ namespace Bot.Knowledge
                 _ocrText.Clear();
                 _hitInfo.Clear();
                 _description.Clear();
+                _loading = false;
+                _dirty = true;
+                UpdateEditorActions();
                 LoadPreview(_currentImagePath);
                 _status.Text = "图片已上传，正在自动调用服务端 OCR…";
                 await RecognizeImageAsync();
@@ -397,6 +402,7 @@ namespace Bot.Knowledge
                 _currentImagePath = saved.ImagePath;
                 _currentImageSha256 = saved.ImageSha256;
                 _ocrRecognized = true;
+                _dirty = false;
                 RefreshView();
                 _status.Text = "图片知识已保存，后续买家图片会先按命中信息匹配，再结合当前对话和知识库判断。";
             }
@@ -419,6 +425,7 @@ namespace Bot.Knowledge
                 "删除图片知识",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (!ConfirmDiscardChanges("删除图片知识")) return;
 
             var id = _selected.EntityId;
             _deleteButton.IsEnabled = false;
@@ -426,6 +433,7 @@ namespace Bot.Knowledge
             {
                 var deleted = await Task.Run(() =>
                     VisualImageKnowledgeService.Delete(_shopKey, _seller, id));
+                _dirty = false;
                 _status.Text = deleted ? "图片知识已删除。" : "图片知识不存在或已被删除。";
                 Select(null);
                 _grid.SelectedItem = null;
@@ -453,6 +461,8 @@ namespace Bot.Knowledge
                 if (extension != ".jpg" && extension != ".jpeg" && extension != ".png"
                     && extension != ".webp" && extension != ".gif")
                     throw new InvalidOperationException("仅支持 JPG、PNG、WEBP、GIF 图片。");
+                if (!ConfirmDiscardChanges("导入买家图片")) return;
+                _loading = true;
                 _suppressSelection = true;
                 _grid.SelectedItem = null;
                 _suppressSelection = false;
@@ -464,6 +474,9 @@ namespace Bot.Knowledge
                 _ocrText.Clear();
                 _hitInfo.Clear();
                 _description.Clear();
+                _loading = false;
+                _dirty = true;
+                UpdateEditorActions();
                 LoadPreview(path);
                 _status.Text = "已从买家消息导入图片，正在自动执行服务端 OCR…";
                 _ = RecognizeImageAsync();
@@ -476,6 +489,7 @@ namespace Bot.Knowledge
 
         private void Select(VisualImageKnowledgeEntry item)
         {
+            _loading = true;
             _selected = item;
             _currentImagePath = item == null ? string.Empty : item.ImagePath ?? string.Empty;
             _currentImageSha256 = item == null ? string.Empty : item.ImageSha256 ?? string.Empty;
@@ -492,6 +506,9 @@ namespace Bot.Knowledge
             _status.Text = item == null
                 ? "上传图片后自动执行服务端 OCR，编辑识别结果、配置命中信息并填写图片说明。"
                 : "已载入图片知识。可修改 OCR 文字、命中信息或图片说明后保存。";
+            _loading = false;
+            _dirty = false;
+            UpdateEditorActions();
         }
 
         private void LoadPreview(string path)
