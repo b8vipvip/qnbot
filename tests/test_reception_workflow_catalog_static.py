@@ -160,3 +160,20 @@ def test_status_document_distinguishes_autonomous_publication_from_business_auth
     assert "atomic rollback" in status
     assert "high-risk business actions" in status
     assert "runtime state recovery" in status
+
+def test_workflow_editor_keeps_publish_actions_visible_and_moves_crud_to_context_menus():
+    page = source("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
+    toolbar = page[page.index("var actions = new WrapPanel();"):
+                   page.index("header.Children.Add(actions);")]
+    assert 'Content = "校验并立即发布"' in toolbar
+    assert 'Content = "回滚上一发布版本"' in toolbar
+    for label in ['ActionButton("新增流程"', 'ActionButton("删除流程"',
+                  'ActionButton("新增步骤"', 'ActionButton("删除步骤"']:
+        assert label not in toolbar
+    assert 'Header = "新增流程"' in page
+    assert 'Header = "删除当前流程…"' in page
+    assert 'Header = "新增步骤"' in page
+    assert 'Header = "删除当前步骤…"' in page
+    assert 'ItemsControl.ContainerFromElement(_steps, source)' in page
+    assert 'deleteStep.IsEnabled = _currentStep != null && steps != null && steps.Count > 1;' in page
+

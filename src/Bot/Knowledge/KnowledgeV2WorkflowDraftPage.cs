@@ -82,18 +82,6 @@ namespace Bot.Knowledge
             });
 
             var actions = new WrapPanel();
-            var addFlow = ActionButton("新增流程", 86);
-            addFlow.Click += (s, e) => AddFlow();
-            actions.Children.Add(addFlow);
-            var deleteFlow = ActionButton("删除流程", 86);
-            deleteFlow.Click += (s, e) => DeleteFlow();
-            actions.Children.Add(deleteFlow);
-            var addStep = ActionButton("新增步骤", 86);
-            addStep.Click += (s, e) => AddStep();
-            actions.Children.Add(addStep);
-            var deleteStep = ActionButton("删除步骤", 86);
-            deleteStep.Click += (s, e) => DeleteStep();
-            actions.Children.Add(deleteStep);
             var publish = new Button { Content = "校验并立即发布", Width = 124, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
             publish.Click += (s, e) => Publish();
             actions.Children.Add(publish);
@@ -126,9 +114,19 @@ namespace Bot.Knowledge
             {
                 Height = 34,
                 MinWidth = 280,
-                VerticalContentAlignment = VerticalAlignment.Center
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "选择当前接待流程；右键可新增或删除流程"
             };
             _flowSelector.SelectionChanged += (s, e) => OnFlowSelectionChanged();
+            var flowMenu = new ContextMenu();
+            var addFlow = new MenuItem { Header = "新增流程" };
+            addFlow.Click += delegate { AddFlow(); };
+            var deleteFlow = new MenuItem { Header = "删除当前流程…" };
+            deleteFlow.Click += delegate { DeleteFlow(); };
+            flowMenu.Items.Add(addFlow);
+            flowMenu.Items.Add(deleteFlow);
+            flowMenu.Opened += delegate { deleteFlow.IsEnabled = _currentFlow != null; };
+            _flowSelector.ContextMenu = flowMenu;
             flowBar.Children.Add(_flowSelector);
             DockPanel.SetDock(flowBar, Dock.Top);
             root.Children.Add(flowBar);
@@ -151,7 +149,7 @@ namespace Bot.Knowledge
             });
             stepHeading.Children.Add(new TextBlock
             {
-                Text = "选择步骤后，在右侧编辑动作和证据要求。",
+                Text = "选择步骤后，在右侧编辑动作和证据要求；右键列表可新增或删除步骤。",
                 FontSize = 10,
                 Foreground = new SolidColorBrush(Color.FromRgb(122, 134, 151)),
                 Margin = new Thickness(0, 3, 0, 0)
@@ -162,9 +160,30 @@ namespace Bot.Knowledge
             {
                 Margin = new Thickness(4),
                 BorderThickness = new Thickness(0),
-                Background = Brushes.Transparent
+                Background = Brushes.Transparent,
+                ToolTip = "右键步骤列表可新增或删除步骤"
             };
             _steps.SelectionChanged += (s, e) => OnStepSelectionChanged();
+            var stepMenu = new ContextMenu();
+            var addStep = new MenuItem { Header = "新增步骤" };
+            addStep.Click += delegate { AddStep(); };
+            var deleteStep = new MenuItem { Header = "删除当前步骤…" };
+            deleteStep.Click += delegate { DeleteStep(); };
+            stepMenu.Items.Add(addStep);
+            stepMenu.Items.Add(deleteStep);
+            stepMenu.Opened += delegate
+            {
+                addStep.IsEnabled = _currentFlow != null;
+                var steps = _currentFlow == null ? null : _currentFlow["steps"] as JArray;
+                deleteStep.IsEnabled = _currentStep != null && steps != null && steps.Count > 1;
+            };
+            _steps.ContextMenu = stepMenu;
+            _steps.PreviewMouseRightButtonDown += (s, e) =>
+            {
+                var source = e.OriginalSource as DependencyObject;
+                var container = ItemsControl.ContainerFromElement(_steps, source) as ListBoxItem;
+                _steps.SelectedItem = container == null ? null : container.Content;
+            };
             stepPanel.Children.Add(_steps);
             Grid.SetColumn(stepPanel, 0);
             main.Children.Add(stepPanel);
