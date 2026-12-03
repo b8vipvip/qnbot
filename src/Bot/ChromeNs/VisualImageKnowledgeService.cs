@@ -892,6 +892,13 @@ namespace Bot.ChromeNs
             if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
                 || string.IsNullOrWhiteSpace(entityId)) return;
             var seller = (shop.SellerNick ?? string.Empty).Trim();
+            lock (Sync)
+            {
+                // A same-ID image restore may have removed the tombstone after a
+                // pending ID was queued. Do not revoke facts for a restored image.
+                if (!SelectTombstones("where EntityId=? and ShopKey=? and Seller=? limit 1",
+                    entityId, shop.ShopKey, seller).Any()) return;
+            }
             using (ShopSettingsScope.Enter(shop))
             {
                 KnowledgeEngineV2Repository.DisableKnowledgeByDeletedImageKnowledge(
