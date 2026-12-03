@@ -129,8 +129,9 @@ def test_one_line_and_batch_ai_import_are_add_only_and_share_semantic_dedup():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
 
-    assert "page.TryAddAiCreatedRecord(record)" in operator
-    assert "ConfirmDiscardBeforeAction" in operator
+    assert "InjectAiCreate" not in operator
+    assert "AI一句话新增" not in operator
+    assert "KnowledgeV2SettingsOperationAudit.Initialize();" in operator
     assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(" in smart
     assert "HistoryImportIdentityHash(record)" in repository
     assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(record)" in smart
@@ -138,6 +139,8 @@ def test_one_line_and_batch_ai_import_are_add_only_and_share_semantic_dedup():
     assert "TryAddHistoryImportRecord(_seller, record)" in records
     assert "existingHashes.Contains(hash)" in repository
     assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in repository
-    assert "批量智能导入…" in records
+    assert 'Btn("批量智能导入"' in records
+    assert "OpenSmartImport()" in records
+    assert 'Btn("更多操作"' not in records
     assert "TrySaveEditorRecord" not in operator
     assert "TrySaveEditorRecord" not in smart
