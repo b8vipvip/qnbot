@@ -308,14 +308,12 @@ namespace Bot.Knowledge
             var items = new[]
             {
                 Section("工作台"),
-                Nav("总览", () => new KnowledgeV2OverviewPage(_owner, _seller, _shopKey, name => SelectNav(name))),
+                Nav("总览", () => new KnowledgeV2OverviewPage(_seller, _shopKey)),
                 Section("日常运营"),
                 Nav("知识库", () => new KnowledgeV2SectionHubPage(new[]
                 {
-                    new KnowledgeV2HubTab("知识", "全部知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySourceSearch)),
-                    new KnowledgeV2HubTab("商品知识", "商品知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Product, OpenBotReplySourceSearch)),
-                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences)),
-                    new KnowledgeV2HubTab("流程", "业务流程知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Process, OpenBotReplySourceSearch))
+                    new KnowledgeV2HubTab("知识", "知识记录", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySourceSearch)),
+                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences))
                 })),
                 Nav("接待中心", () => new KnowledgeV2SectionHubPage(new[]
                 {
@@ -326,16 +324,7 @@ namespace Bot.Knowledge
                 Nav("学习与质量", () => new KnowledgeV2SectionHubPage(new[]
                 {
                     new KnowledgeV2HubTab("学习", "AI 学习候选", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Learning, OpenBotReplySourceSearch)),
-                    new KnowledgeV2HubTab("冲突", "知识冲突检查", () => new KnowledgeV2ConflictPage(_owner, _seller)),
-                    new KnowledgeV2HubTab("知识质量", "知识质量反馈", () => new KnowledgeV2ModalLauncherPage("知识质量与真实反馈",
-                        "查看知识被使用、采纳、纠正和撤回的真实情况。该页面只读，不会自动修改知识。",
-                        "打开知识质量", () => new KnowledgeV2QualityWindow(_owner, _seller).ShowDialog())),
-                    new KnowledgeV2HubTab("修订候选", "AI 修订候选", () => new KnowledgeV2ModalLauncherPage("AI 知识修订候选",
-                        "根据真实人工纠正记录生成修订建议。只有人工明确应用后才会修改知识，过期候选会被拒绝。",
-                        "打开修订候选", () => new KnowledgeV2RevisionWindow(_owner, _seller).ShowDialog())),
-                    new KnowledgeV2HubTab("知识治理", "知识治理中心", () => new KnowledgeV2ModalLauncherPage("知识治理中心",
-                        "统一检查低质量知识、冲突、待复核和过期记录，并查看修订前后的真实效果。",
-                        "打开知识治理", () => new KnowledgeV2GovernanceWindow(_owner, _seller).ShowDialog())),
+                    new KnowledgeV2HubTab("质量与治理", "质量与治理", () => new KnowledgeV2QualityGovernancePage(_owner, _seller)),
                     new KnowledgeV2HubTab("优化记录", "AI 优化记录", () => new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey))
                 })),
                 Nav("回复与来源", () => new KnowledgeV2SectionHubPage(new[]
@@ -422,7 +411,7 @@ namespace Bot.Knowledge
                 BorderThickness = new Thickness(0),
                 FontSize = 14,
                 VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "搜索知识名称、客户问题、标准答案或商品信息"
+                ToolTip = "搜索当前工作区的知识名称、客户问题、标准答案或商品信息"
             };
             _globalSearch.TextChanged += delegate
             {
@@ -442,15 +431,9 @@ namespace Bot.Knowledge
                 if (page != null) page.RefreshView();
                 UpdateStatus();
             };
-            var debug = Button("模拟接待", 92);
-            debug.Click += delegate { SelectNav("测试台"); };
-            var transfer = Button("导入知识", 92);
-            transfer.Click += delegate { SelectNav("智能导入"); };
             var help = Button("使用帮助", 92);
             help.Click += delegate { KnowledgeCenterHelpWindow.MyShow(_owner, _seller); };
             buttonPanel.Children.Add(refresh);
-            buttonPanel.Children.Add(debug);
-            buttonPanel.Children.Add(transfer);
             buttonPanel.Children.Add(help);
             Grid.SetColumn(buttonPanel, 2);
             grid.Children.Add(buttonPanel);
@@ -500,6 +483,7 @@ namespace Bot.Knowledge
 
         internal void OpenKnowledgeRecordById(string recordId)
         {
+            if (_globalSearch != null) _globalSearch.Text = string.Empty;
             SelectNav("知识");
             var page = GetHubPage<KnowledgeV2RecordsPage>("知识");
             if (page != null) page.OpenRecordById(recordId);
@@ -539,7 +523,7 @@ namespace Bot.Knowledge
                 case "学习与质量": return "学习与质量";
                 case "回复与来源": return "回复与来源";
                 case "更多工具": return "更多工具";
-                case "知识": return "全部知识";
+                case "知识": return "知识记录";
                 case "图片知识": return "图片知识";
                 case "商品知识": return "商品知识";
                 case "流程": return "业务流程知识";
@@ -551,6 +535,7 @@ namespace Bot.Knowledge
                 case "知识质量": return "知识质量反馈";
                 case "修订候选": return "AI 修订候选";
                 case "知识治理": return "知识治理中心";
+                case "质量与治理": return "质量与治理";
                 case "测试台": return "模拟接待测试";
                 case "导入导出": return "备份与迁移";
                 case "智能导入": return "AI 智能导入";
@@ -604,7 +589,7 @@ namespace Bot.Knowledge
             {
                 case "知识": case "商品知识": case "图片知识": case "流程": return "知识库";
                 case "接待规则": case "Reception Agent 接待流程": case "接待决策": return "接待中心";
-                case "学习": case "冲突": case "知识质量": case "修订候选": case "知识治理": case "优化记录": return "学习与质量";
+                case "学习": case "冲突": case "知识质量": case "修订候选": case "知识治理": case "质量与治理": case "优化记录": return "学习与质量";
                 case "Bot回复管理": case "历史聊天整理": case "买家消息管理": case "短消息回复": return "回复与来源";
                 case "测试台": case "智能导入": case "导入导出": case "设置": return "更多工具";
                 default: return name;
@@ -733,17 +718,53 @@ namespace Bot.Knowledge
 
         public void SelectPage(string key)
         {
+            var tabKey = ResolveTabKey(key);
             TabItem item;
-            if (string.IsNullOrWhiteSpace(key) || !_tabItems.TryGetValue(key, out item)) return;
+            if (string.IsNullOrWhiteSpace(tabKey) || !_tabItems.TryGetValue(tabKey, out item)) return;
             _tabs.SelectedItem = item;
-            EnsurePage(item);
+            var page = EnsurePage(item);
+            ApplyAlias(page, key, true);
         }
 
         public UIElement GetPage(string key)
         {
+            var tabKey = ResolveTabKey(key);
             TabItem item;
-            if (string.IsNullOrWhiteSpace(key) || !_tabItems.TryGetValue(key, out item)) return null;
-            return EnsurePage(item);
+            if (string.IsNullOrWhiteSpace(tabKey) || !_tabItems.TryGetValue(tabKey, out item)) return null;
+            var page = EnsurePage(item);
+            ApplyAlias(page, key, false);
+            return page;
+        }
+
+        private static string ResolveTabKey(string key)
+        {
+            switch ((key ?? string.Empty).Trim())
+            {
+                case "商品知识":
+                case "流程":
+                    return "知识";
+                case "冲突":
+                case "知识质量":
+                case "修订候选":
+                case "知识治理":
+                    return "质量与治理";
+                default:
+                    return (key ?? string.Empty).Trim();
+            }
+        }
+
+        private static void ApplyAlias(UIElement page, string requestedKey, bool openTool)
+        {
+            var records = page as KnowledgeV2RecordsPage;
+            if (records != null)
+            {
+                if (requestedKey == "商品知识") records.ApplyCategoryShortcut("product_scope");
+                else if (requestedKey == "流程") records.ApplyCategoryShortcut("process_scope");
+                else if (requestedKey == "知识") records.ApplyCategoryShortcut("all");
+            }
+
+            var quality = page as KnowledgeV2QualityGovernancePage;
+            if (openTool && quality != null) quality.OpenTool(requestedKey);
         }
 
         public void ApplyGlobalSearch(string text)
@@ -793,56 +814,163 @@ namespace Bot.Knowledge
         }
     }
 
-    /// <summary>Places advanced governance tools inside the main navigation while
-    /// preserving their existing audited modal workflows.</summary>
-    internal sealed class KnowledgeV2ModalLauncherPage : UserControl
+    /// <summary>
+    /// A single entry point for four related review tools. Their audited workflows
+    /// remain intact; this removes four empty intermediate tabs, not capabilities.
+    /// </summary>
+    internal sealed class KnowledgeV2QualityGovernancePage : UserControl
     {
-        public KnowledgeV2ModalLauncherPage(string title, string description, string actionLabel, Action open)
+        private readonly Window _owner;
+        private readonly string _seller;
+
+        public KnowledgeV2QualityGovernancePage(Window owner, string seller)
+        {
+            _owner = owner;
+            _seller = seller ?? string.Empty;
+            Build();
+        }
+
+        private void Build()
         {
             var root = new StackPanel { Margin = new Thickness(8, 4, 12, 12) };
             root.Children.Add(new TextBlock
             {
-                Text = title ?? string.Empty,
+                Text = "质量与治理",
                 FontSize = 22,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(Color.FromRgb(34, 47, 66))
             });
             root.Children.Add(new TextBlock
             {
-                Text = description ?? string.Empty,
+                Text = "把冲突核对、真实使用质量、AI 修订和知识治理集中在一个入口。这里只整理入口，不会自动修改、停用或回滚生产知识。",
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = new SolidColorBrush(Color.FromRgb(112, 124, 141)),
                 Margin = new Thickness(0, 6, 0, 14),
-                MaxWidth = 820
+                MaxWidth = 900
+            });
+
+            var grid = new Grid();
+            for (var i = 0; i < 2; i++)
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+            AddToolCard(grid, 0, 0, "知识冲突检查",
+                "比较同一业务对象和属性下的不同答案；先核对商品范围、适用条件和排除条件，再决定如何处理。",
+                "检查冲突", OpenConflict);
+            AddToolCard(grid, 0, 1, "知识质量反馈",
+                "查看真实发送、买家认可、人工纠正和撤回记录。质量统计只读，不会自动停用知识。",
+                "查看质量", OpenQuality);
+            AddToolCard(grid, 1, 0, "AI 修订候选",
+                "根据真实人工纠正证据生成修订建议；只有人工明确应用后才会修改知识，过期候选不会覆盖新版本。",
+                "审核修订", OpenRevisions);
+            AddToolCard(grid, 1, 1, "知识治理中心",
+                "集中查看低质量、冲突、待复核、过期和长期未使用知识，并检查修订效果、审计历史与治理设置。",
+                "打开治理", OpenGovernance);
+            root.Children.Add(grid);
+            Content = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = root
+            };
+        }
+
+        private void AddToolCard(Grid grid, int row, int column, string title,
+            string description, string actionLabel, Action action)
+        {
+            var panel = new StackPanel { Margin = new Thickness(0, 0, 10, 10) };
+            panel.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 15,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(45, 59, 78))
+            });
+            panel.Children.Add(new TextBlock
+            {
+                Text = description,
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(Color.FromRgb(112, 124, 141)),
+                Margin = new Thickness(0, 6, 0, 10),
+                MinHeight = 42
             });
             var button = new Button
             {
-                Content = actionLabel ?? "打开",
-                Width = 142,
-                Height = 36,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 0, 0, 10)
+                Content = actionLabel,
+                Width = 108,
+                Height = 32,
+                HorizontalAlignment = HorizontalAlignment.Left
             };
-            button.Click += delegate
+            button.Click += delegate { Run(action); };
+            panel.Children.Add(button);
+            var card = new Border
             {
-                try { if (open != null) open(); }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(Window.GetWindow(this), "打开功能失败：" + ex.Message,
-                        title ?? "知识中心", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
+                Background = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(226, 231, 238)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(14),
+                Margin = new Thickness(0, 0, 8, 8),
+                Child = panel
             };
-            root.Children.Add(button);
-            root.Children.Add(new TextBlock
+            Grid.SetRow(card, row);
+            Grid.SetColumn(card, column);
+            grid.Children.Add(card);
+        }
+
+        public void OpenTool(string key)
+        {
+            switch ((key ?? string.Empty).Trim())
             {
-                Text = "该工具仍使用 Knowledge V2 的原有数据、店铺隔离和版本校验；关闭窗口不会清除或回退数据。",
-                FontSize = 11,
-                TextWrapping = TextWrapping.Wrap,
-                Foreground = new SolidColorBrush(Color.FromRgb(132, 143, 158)),
-                Margin = new Thickness(0, 4, 0, 0)
-            });
-            Content = root;
+                case "冲突": OpenConflict(); break;
+                case "知识质量": OpenQuality(); break;
+                case "修订候选": OpenRevisions(); break;
+                case "知识治理": OpenGovernance(); break;
+            }
+        }
+
+        private void Run(Action action)
+        {
+            try { if (action != null) action(); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(Window.GetWindow(this), "打开功能失败：" + ex.Message,
+                    "质量与治理", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void OpenConflict()
+        {
+            var window = new Window
+            {
+                Owner = _owner,
+                Title = "知识冲突检查",
+                Width = 1180,
+                Height = 760,
+                MinWidth = 920,
+                MinHeight = 600,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = new KnowledgeV2ConflictPage(_owner, _seller)
+            };
+            window.ShowDialog();
+        }
+
+        private void OpenQuality()
+        {
+            new KnowledgeV2QualityWindow(_owner, _seller).ShowDialog();
+        }
+
+        private void OpenRevisions()
+        {
+            new KnowledgeV2RevisionWindow(_owner, _seller).ShowDialog();
+        }
+
+        private void OpenGovernance()
+        {
+            new KnowledgeV2GovernanceWindow(_owner, _seller).ShowDialog();
         }
     }
 
@@ -872,7 +1000,6 @@ namespace Bot.Knowledge
 
         private readonly string _seller;
         private readonly string _shopKey;
-        private readonly Action<string> _navigate;
         private bool _loading;
         private readonly TextBlock _total = new TextBlock();
         private readonly TextBlock _candidates = new TextBlock();
@@ -886,11 +1013,10 @@ namespace Bot.Knowledge
         private readonly TextBlock _indexState = new TextBlock();
         private TextBlock _status = new TextBlock();
 
-        public KnowledgeV2OverviewPage(Window owner, string seller, string shopKey, Action<string> navigate)
+        public KnowledgeV2OverviewPage(string seller, string shopKey)
         {
             _seller = (seller ?? string.Empty).Trim();
             _shopKey = (shopKey ?? string.Empty).Trim();
-            _navigate = navigate;
             Build();
             Loaded += delegate { RefreshView(); };
         }
@@ -945,32 +1071,23 @@ namespace Bot.Knowledge
             statusCard.Child = statusPanel;
             body.Children.Add(statusCard);
 
-            AddSection(body, "日常操作", "按日常运营顺序进入对应功能，不必在多个技术页面之间来回寻找。");
-            AddQuickGroup(body, "整理知识", new[]
+            AddSection(body, "工作区", "日常功能已按知识维护、接待配置、学习质量、回复溯源和高级工具分组。请从左侧导航进入对应工作区；这里仅展示当前店铺状态，不再重复列出整套功能按钮。");
+            var navigationNote = new Border
             {
-                new KeyValuePair<string, string>("查看全部知识", "知识"),
-                new KeyValuePair<string, string>("管理商品知识", "商品知识"),
-                new KeyValuePair<string, string>("管理图片知识", "图片知识"),
-                new KeyValuePair<string, string>("整理业务流程知识", "流程")
-            });
-            AddQuickGroup(body, "改善 AI 接待", new[]
-            {
-                new KeyValuePair<string, string>("审核 AI 学习候选", "学习"),
-                new KeyValuePair<string, string>("检查知识冲突", "冲突"),
-                new KeyValuePair<string, string>("配置店铺接待规则", "接待规则"),
-                new KeyValuePair<string, string>("配置自动接待流程", "Reception Agent 接待流程"),
-                new KeyValuePair<string, string>("查看接待决策记录", "接待决策")
-            });
-            AddQuickGroup(body, "检查回复与维护", new[]
-            {
-                new KeyValuePair<string, string>("查看 Bot 回复来源", "Bot回复管理"),
-                new KeyValuePair<string, string>("查看知识质量", "知识质量"),
-                new KeyValuePair<string, string>("审核 AI 修订候选", "修订候选"),
-                new KeyValuePair<string, string>("打开知识治理", "知识治理"),
-                new KeyValuePair<string, string>("模拟买家提问", "测试台"),
-                new KeyValuePair<string, string>("AI 智能导入", "智能导入"),
-                new KeyValuePair<string, string>("备份与数据迁移", "导入导出")
-            });
+                Background = new SolidColorBrush(Color.FromRgb(248, 250, 253)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(226, 231, 238)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12),
+                Child = new TextBlock
+                {
+                    Text = "常用操作：知识维护进入“知识库”；处理学习候选和质量问题进入“学习与质量”；模拟接待、智能导入和备份进入“更多工具”。",
+                    TextWrapping = TextWrapping.Wrap,
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Color.FromRgb(91, 103, 122))
+                }
+            };
+            body.Children.Add(navigationNote);
 
             _status = new TextBlock
             {
@@ -1164,30 +1281,6 @@ namespace Bot.Knowledge
             return row;
         }
 
-        private void AddQuickGroup(Panel panel, string title, IEnumerable<KeyValuePair<string, string>> actions)
-        {
-            AddSection(panel, title, string.Empty);
-            var buttons = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            foreach (var action in actions)
-            {
-                var button = new Button
-                {
-                    Content = action.Key,
-                    Height = 34,
-                    MinWidth = 118,
-                    Padding = new Thickness(10, 0, 10, 0),
-                    Margin = new Thickness(0, 0, 8, 8),
-                    ToolTip = "打开：" + action.Key
-                };
-                var target = action.Value;
-                button.Click += delegate
-                {
-                    if (_navigate != null) _navigate(target);
-                };
-                buttons.Children.Add(button);
-            }
-            panel.Children.Add(buttons);
-        }
     }
 
     /// <summary>Display-only source route from immutable generation evidence.

@@ -30,14 +30,11 @@ namespace Bot.Knowledge
         private readonly ObservableCollection<KnowledgeV2Record> _view = new ObservableCollection<KnowledgeV2Record>();
         private List<KnowledgeV2Record> _all = new List<KnowledgeV2Record>();
         private DataGrid _grid;
-        private TextBox _search;
         private ComboBox _statusFilter;
         private ComboBox _typeFilter;
         private TextBlock _count;
-        private TextBlock _summaryTotal;
-        private TextBlock _summaryEnabled;
-        private TextBlock _summaryCandidates;
-        private TextBlock _summaryProducts;
+        private TextBlock _editorHint;
+        private Button _editorSaveButton;
         private TextBlock _sourceInfo;
         private TextBlock _evidenceInfo;
         private TextBlock _usageSummary;
@@ -107,7 +104,6 @@ namespace Bot.Knowledge
             // knowledge item to edit. Do not select a similar knowledge candidate.
             _pendingRecordId = (recordId ?? string.Empty).Trim();
             _globalSearch = string.Empty;
-            if (_search != null) _search.Text = string.Empty;
             if (_recordsLoaded) ApplyFilter();
             else RefreshView();
         }
@@ -123,7 +119,6 @@ namespace Bot.Knowledge
             _selected = null;
             _selectedFingerprint = string.Empty;
             LoadEditor(null);
-            if (_search != null) _search.Text = string.Empty;
         }
 
         public void RefreshView()
@@ -161,7 +156,6 @@ namespace Bot.Knowledge
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
@@ -183,74 +177,81 @@ namespace Bot.Knowledge
             Grid.SetRow(intro, 0);
             root.Children.Add(intro);
 
-            var metrics = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-            for (var i = 0; i < 4; i++)
-                metrics.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            _summaryTotal = new TextBlock();
-            _summaryEnabled = new TextBlock();
-            _summaryCandidates = new TextBlock();
-            _summaryProducts = new TextBlock();
-            metrics.Children.Add(MetricCard("知识总数", _summaryTotal, "当前店铺的有效知识"));
-            var enabled = MetricCard("正常使用", _summaryEnabled, "可参与后续知识检索");
-            Grid.SetColumn(enabled, 1); metrics.Children.Add(enabled);
-            var candidates = MetricCard("待确认", _summaryCandidates, "需要进一步核实的候选");
-            Grid.SetColumn(candidates, 2); metrics.Children.Add(candidates);
-            var products = MetricCard("关联商品", _summaryProducts, "已绑定商品范围的知识");
-            Grid.SetColumn(products, 3); metrics.Children.Add(products);
-            Grid.SetRow(metrics, 1);
-            root.Children.Add(metrics);
-
-            // Keep this WrapPanel and the "新增知识" anchor: the operator bridge
-            // replaces the old manual-add button with the AI one-sentence creation entry.
+            // Keep the hidden-compatible "新增知识" anchor for the AI one-sentence entry.
             var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            var add = Btn("新增知识", 86); add.Click += delegate { NewRecord(); };
-            var save = Btn("保存修改", 90); save.Click += delegate { SaveCurrent(); };
-            var delete = Btn("删除所选", 88); delete.Click += delegate { DeleteCurrent(); };
-            var enableSelected = Btn("启用所选", 88); enableSelected.Click += delegate { SetSelectedEnabled(true); };
-            var disableSelected = Btn("停用所选", 88); disableSelected.Click += delegate { SetSelectedEnabled(false); };
-            var selectAll = Btn("全选当前", 88); selectAll.Click += delegate { _grid.SelectAll(); };
-            var deselect = Btn("取消全选", 88); deselect.Click += delegate { _grid.UnselectAll(); };
-            var refresh = Btn("刷新", 68); refresh.Click += delegate { RefreshView(); };
-            var atoms = Btn("事实与修订", 96); atoms.Click += delegate { OpenAtomicFacts(); };
-            toolbar.Children.Add(add);
-            toolbar.Children.Add(save);
-            toolbar.Children.Add(delete);
-            toolbar.Children.Add(enableSelected);
-            toolbar.Children.Add(disableSelected);
-            toolbar.Children.Add(selectAll);
-            toolbar.Children.Add(deselect);
-            toolbar.Children.Add(atoms);
-            toolbar.Children.Add(refresh);
+            var add = Btn("新增知识", 86);
+            add.Click += delegate { NewRecord(); };
+
+            var menu = new ContextMenu();
+            var selectAll = new MenuItem { Header = "全选当前结果" };
+            selectAll.Click += delegate { _grid.SelectAll(); };
+            var clearSelection = new MenuItem { Header = "取消选择" };
+            clearSelection.Click += delegate { _grid.UnselectAll(); };
+            var enableSelected = new MenuItem { Header = "启用所选知识" };
+            enableSelected.Click += delegate { SetSelectedEnabled(true); };
+            var disableSelected = new MenuItem { Header = "停用所选知识" };
+            disableSelected.Click += delegate { SetSelectedEnabled(false); };
+            var deleteSelected = new MenuItem { Header = "删除所选知识…" };
+            deleteSelected.Click += delegate { DeleteCurrent(); };
+            var facts = new MenuItem { Header = "查看事实与修订历史" };
+            facts.Click += delegate { OpenAtomicFacts(); };
+            menu.Items.Add(selectAll);
+            menu.Items.Add(clearSelection);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(enableSelected);
+            menu.Items.Add(disableSelected);
+            menu.Items.Add(deleteSelected);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(facts);
+
+            MenuItem rollback = null;
+            MenuItem reconcile = null;
+            MenuItem approve = null;
             if (_mode == KnowledgeV2RecordsPageMode.All)
             {
-                var undo = Btn("回滚Bot人工纠错", 138);
-                undo.Click += delegate { RollbackLastBotCorrection(); };
-                toolbar.Children.Add(undo);
-                var reconcile = Btn("发送状态核对", 112);
+                menu.Items.Add(new Separator());
+                rollback = new MenuItem { Header = "回滚最近一次 Bot 人工纠错…" };
+                rollback.Click += delegate { RollbackLastBotCorrection(); };
+                reconcile = new MenuItem { Header = "核对条件性建议发送状态…" };
                 reconcile.Click += delegate { OpenConditionalAdviceReconciliation(); };
-                toolbar.Children.Add(reconcile);
+                menu.Items.Add(rollback);
+                menu.Items.Add(reconcile);
             }
             if (_mode == KnowledgeV2RecordsPageMode.Learning)
             {
-                var approve = Btn("确认并入库", 96); approve.Click += delegate { ApproveCurrent(); };
-                toolbar.Children.Add(approve);
+                menu.Items.Add(new Separator());
+                approve = new MenuItem { Header = "确认所选候选并入库…" };
+                approve.Click += delegate { ApproveCurrent(); };
+                menu.Items.Add(approve);
             }
-            Grid.SetRow(toolbar, 2);
+            menu.Opened += delegate
+            {
+                var selectedCount = _grid == null ? 0 : _grid.SelectedItems.Count;
+                var hasSelection = selectedCount > 0 && !_recordSaving;
+                selectAll.IsEnabled = _view.Count > 0 && !_recordSaving;
+                clearSelection.IsEnabled = selectedCount > 0 && !_recordSaving;
+                enableSelected.IsEnabled = hasSelection;
+                disableSelected.IsEnabled = hasSelection;
+                deleteSelected.IsEnabled = hasSelection;
+                facts.IsEnabled = selectedCount == 1 && !_recordSaving;
+                if (rollback != null) rollback.IsEnabled = selectedCount == 1 && !_recordSaving;
+                if (reconcile != null) reconcile.IsEnabled = !_recordSaving;
+                if (approve != null) approve.IsEnabled = selectedCount == 1 && !_recordSaving;
+            };
+
+            var more = Btn("更多操作", 92);
+            more.ToolTip = "批量启用、停用、删除，以及查看事实修订和高级核对工具";
+            more.Click += delegate
+            {
+                menu.PlacementTarget = more;
+                menu.IsOpen = true;
+            };
+            toolbar.Children.Add(add);
+            toolbar.Children.Add(more);
+            Grid.SetRow(toolbar, 1);
             root.Children.Add(toolbar);
 
             var filters = new DockPanel { Margin = new Thickness(0, 0, 0, 10), LastChildFill = false };
-            _search = new TextBox
-            {
-                Width = 340,
-                Height = 34,
-                Padding = new Thickness(9, 4, 9, 4),
-                FontSize = 13,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "输入客户问题、知识名称或答案中的关键词"
-            };
-            _search.TextChanged += delegate { ApplyFilter(); };
-            DockPanel.SetDock(_search, Dock.Left);
-            filters.Children.Add(_search);
             _statusFilter = new ComboBox
             {
                 Width = 138,
@@ -275,8 +276,9 @@ namespace Bot.Knowledge
                 ToolTip = "按知识用途筛选，例如商品说明、售后政策或操作流程"
             };
             _typeFilter.Items.Add(new ComboBoxItem { Content = "全部分类", Tag = "all" });
+            _typeFilter.Items.Add(new ComboBoxItem { Content = "商品知识", Tag = "product_scope" });
+            _typeFilter.Items.Add(new ComboBoxItem { Content = "业务流程知识", Tag = "process_scope" });
             _typeFilter.Items.Add(new ComboBoxItem { Content = "普通业务知识", Tag = "business_fact" });
-            _typeFilter.Items.Add(new ComboBoxItem { Content = "商品知识", Tag = "product_knowledge" });
             _typeFilter.Items.Add(new ComboBoxItem { Content = "使用教程 / 操作流程", Tag = "procedure" });
             _typeFilter.Items.Add(new ComboBoxItem { Content = "订单规则", Tag = "order_rule" });
             _typeFilter.Items.Add(new ComboBoxItem { Content = "售前说明", Tag = "presale" });
@@ -288,13 +290,13 @@ namespace Bot.Knowledge
             _typeFilter.SelectionChanged += delegate { ApplyFilter(); };
             DockPanel.SetDock(_typeFilter, Dock.Left);
             filters.Children.Add(_typeFilter);
-            Grid.SetRow(filters, 3);
+            Grid.SetRow(filters, 2);
             root.Children.Add(filters);
 
             var main = new Grid();
             main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46, GridUnitType.Star) });
             main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(54, GridUnitType.Star) });
-            Grid.SetRow(main, 4);
+            Grid.SetRow(main, 3);
             root.Children.Add(main);
 
             _grid = new DataGrid
@@ -332,10 +334,18 @@ namespace Bot.Knowledge
             var statusColumn = Col("状态", "Status", 80);
             statusColumn.Binding = new Binding("Status") { Converter = new KnowledgeV2StatusLabelConverter() };
             _grid.Columns.Add(statusColumn);
-            _grid.Columns.Add(Col("更新", "UpdatedAtText", 126));
             _grid.SelectionChanged += delegate
             {
                 if (_suppressSelectionChanged) return;
+                if (_grid.SelectedItems.Count > 1)
+                {
+                    _selected = null;
+                    LoadEditor(null);
+                    if (_editorHint != null)
+                        _editorHint.Text = "已选择 " + _grid.SelectedItems.Count
+                            + " 条知识。请在“更多操作”中执行批量操作；取消多选后可编辑单条知识。";
+                    return;
+                }
                 _selected = _grid.SelectedItem as KnowledgeV2Record;
                 LoadEditor(_selected);
             };
@@ -360,7 +370,7 @@ namespace Bot.Knowledge
                 Foreground = new SolidColorBrush(Color.FromRgb(111, 123, 140)),
                 FontSize = 12
             };
-            Grid.SetRow(_count, 5);
+            Grid.SetRow(_count, 4);
             root.Children.Add(_count);
             Content = root;
         }
@@ -385,38 +395,6 @@ namespace Bot.Knowledge
                 case KnowledgeV2RecordsPageMode.Learning: return "查看 AI 从真实客服对话中提取、仍需核实的知识候选。";
                 default: return "把店铺业务整理成 AI 能理解、能正确回答的知识。选中一条即可查看和修改。";
             }
-        }
-
-        private static Border MetricCard(string title, TextBlock value, string hint)
-        {
-            var panel = new StackPanel();
-            panel.Children.Add(new TextBlock
-            {
-                Text = title,
-                FontSize = 11,
-                Foreground = new SolidColorBrush(Color.FromRgb(113, 125, 142))
-            });
-            value.FontSize = 23;
-            value.FontWeight = FontWeights.SemiBold;
-            value.Foreground = new SolidColorBrush(Color.FromRgb(36, 49, 68));
-            value.Margin = new Thickness(0, 4, 0, 2);
-            panel.Children.Add(value);
-            panel.Children.Add(new TextBlock
-            {
-                Text = hint,
-                FontSize = 10,
-                Foreground = new SolidColorBrush(Color.FromRgb(145, 155, 168))
-            });
-            return new Border
-            {
-                Background = Brushes.White,
-                BorderBrush = new SolidColorBrush(Color.FromRgb(230, 234, 240)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(12, 9, 12, 9),
-                Margin = new Thickness(0, 0, 8, 0),
-                Child = panel
-            };
         }
 
         private async void OpenAtomicFacts()
@@ -568,6 +546,15 @@ namespace Bot.Knowledge
                 Foreground = new SolidColorBrush(Color.FromRgb(125, 136, 151)),
                 Margin = new Thickness(0, 4, 0, 0)
             });
+            _editorHint = new TextBlock
+            {
+                Text = "请先从左侧选择一条知识；新增知识请使用上方 AI 一句话新增。",
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(Color.FromRgb(91, 103, 122)),
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            heading.Children.Add(_editorHint);
             Grid.SetRow(heading, 0);
             root.Children.Add(heading);
 
@@ -645,7 +632,14 @@ namespace Bot.Knowledge
             advanced.Content = advancedPanel;
             panel.Children.Add(advanced);
 
-            AddSectionHeading(panel, "来源与使用情况");
+            var sourceExpander = new Expander
+            {
+                Header = "来源与使用情况（高级）",
+                IsExpanded = false,
+                Margin = new Thickness(0, 10, 0, 8),
+                Foreground = new SolidColorBrush(Color.FromRgb(76, 91, 111))
+            };
+            var sourcePanel = new StackPanel { Margin = new Thickness(8, 8, 8, 4) };
             _sourceInfo = new TextBlock
             {
                 Text = "来源：选中知识后显示",
@@ -654,7 +648,7 @@ namespace Bot.Knowledge
                 Foreground = new SolidColorBrush(Color.FromRgb(106, 119, 137)),
                 Margin = new Thickness(0, 2, 0, 6)
             };
-            panel.Children.Add(_sourceInfo);
+            sourcePanel.Children.Add(_sourceInfo);
             _evidenceInfo = new TextBlock
             {
                 Text = "证据关联：选中知识后显示",
@@ -663,7 +657,7 @@ namespace Bot.Knowledge
                 Foreground = new SolidColorBrush(Color.FromRgb(106, 119, 137)),
                 Margin = new Thickness(0, 0, 0, 6)
             };
-            panel.Children.Add(_evidenceInfo);
+            sourcePanel.Children.Add(_evidenceInfo);
             var sourceActions = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
             _copySourceButton = Btn("复制来源编号", 104);
             _copySourceButton.IsEnabled = false;
@@ -673,7 +667,7 @@ namespace Bot.Knowledge
             _sourceUsageButton.Click += delegate { OpenSourceUsage(); };
             sourceActions.Children.Add(_copySourceButton);
             sourceActions.Children.Add(_sourceUsageButton);
-            panel.Children.Add(sourceActions);
+            sourcePanel.Children.Add(sourceActions);
             _usageSummary = new TextBlock
             {
                 Text = "使用情况：选中知识后显示",
@@ -682,16 +676,19 @@ namespace Bot.Knowledge
                 Foreground = new SolidColorBrush(Color.FromRgb(106, 119, 137)),
                 Margin = new Thickness(0, 0, 0, 8)
             };
-            panel.Children.Add(_usageSummary);
+            sourcePanel.Children.Add(_usageSummary);
+            sourceExpander.Content = sourcePanel;
+            panel.Children.Add(sourceExpander);
 
             Grid.SetRow(scroll, 1);
             root.Children.Add(scroll);
 
             var footer = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
-            var save = Btn("保存修改", 104);
-            save.Click += delegate { SaveCurrent(); };
-            DockPanel.SetDock(save, Dock.Right);
-            footer.Children.Add(save);
+            _editorSaveButton = Btn("保存修改", 104);
+            _editorSaveButton.IsEnabled = false;
+            _editorSaveButton.Click += delegate { SaveCurrent(); };
+            DockPanel.SetDock(_editorSaveButton, Dock.Right);
+            footer.Children.Add(_editorSaveButton);
             var note = new TextBlock
             {
                 Text = "修改会保留版本记录，并进行并发版本校验。",
@@ -807,7 +804,7 @@ namespace Bot.Knowledge
         private void ApplyFilter()
         {
             if (_view == null) return;
-            var query = string.Join(" ", new[] { _globalSearch, _search == null ? string.Empty : _search.Text }).Trim();
+            var query = (_globalSearch ?? string.Empty).Trim();
             var statusFilter = GetComboRawValue(_statusFilter);
             var typeFilter = GetComboRawValue(_typeFilter);
             var filtered = (_all ?? new List<KnowledgeV2Record>())
@@ -832,7 +829,6 @@ namespace Bot.Knowledge
                 _grid.SelectedItem = visibleSelection;
             }
             finally { _suppressSelectionChanged = false; }
-            UpdateSummary();
             if (!string.IsNullOrWhiteSpace(_pendingRecordId) && _recordsLoaded)
             {
                 var targetId = _pendingRecordId;
@@ -879,26 +875,30 @@ namespace Bot.Knowledge
         private static bool MatchesTypeFilter(KnowledgeV2Record item, string filter)
         {
             if (item == null || string.IsNullOrWhiteSpace(filter) || filter == "all") return true;
+            if (filter == "product_scope")
+                return string.Equals(item.Type, "product_knowledge", StringComparison.OrdinalIgnoreCase)
+                    || (item.ProductIds != null && item.ProductIds.Count > 0);
+            if (filter == "process_scope")
+                return string.Equals(item.Type, "procedure", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(item.Type, "order_rule", StringComparison.OrdinalIgnoreCase);
             return string.Equals(item.Type, filter, StringComparison.OrdinalIgnoreCase);
         }
 
-        private void UpdateSummary()
+        public void ApplyCategoryShortcut(string filter)
         {
-            // Human-readable reliability counters are rendered below from "UseCount", "AcceptedCount", "CorrectionCount" and "WithdrawCount".
-            var rows = (_all ?? new List<KnowledgeV2Record>())
-                .Where(x => x != null && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase))
-                .Where(MatchesMode)
-                .ToList();
-            if (_summaryTotal != null) _summaryTotal.Text = rows.Count.ToString();
-            if (_summaryEnabled != null)
-                _summaryEnabled.Text = rows.Count(x => x.Enabled
-                    && !string.Equals(x.Status, "candidate", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(x.Status, "disabled", StringComparison.OrdinalIgnoreCase)).ToString();
-            if (_summaryCandidates != null)
-                _summaryCandidates.Text = rows.Count(x => string.Equals(x.Status, "candidate", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(x.Type, "learning_candidate", StringComparison.OrdinalIgnoreCase)).ToString();
-            if (_summaryProducts != null)
-                _summaryProducts.Text = rows.Count(x => x.ProductIds != null && x.ProductIds.Count > 0).ToString();
+            if (_typeFilter == null) return;
+            var target = _typeFilter.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(x => string.Equals(Convert.ToString(x.Tag), filter ?? "all", StringComparison.Ordinal));
+            if (target != null) _typeFilter.SelectedItem = target;
+        }
+
+        internal KnowledgeV2RecordsPageMode GetCreationMode()
+        {
+            if (_mode != KnowledgeV2RecordsPageMode.All) return _mode;
+            var filter = GetComboRawValue(_typeFilter);
+            if (filter == "product_scope") return KnowledgeV2RecordsPageMode.Product;
+            if (filter == "process_scope") return KnowledgeV2RecordsPageMode.Process;
+            return KnowledgeV2RecordsPageMode.All;
         }
 
         private bool MatchesMode(KnowledgeV2Record item)
@@ -1023,11 +1023,16 @@ namespace Bot.Knowledge
                 if (_usageSummary != null) _usageSummary.Text = "使用情况：尚未选择知识";
                 if (_copySourceButton != null) _copySourceButton.IsEnabled = false;
                 if (_sourceUsageButton != null) _sourceUsageButton.IsEnabled = false;
+                if (_editorHint != null)
+                    _editorHint.Text = "未选择知识。请从左侧列表选择一条记录，或使用上方 AI 一句话新增。";
+                if (_editorSaveButton != null) _editorSaveButton.IsEnabled = false;
                 return;
             }
             // Capture the version being edited, not whichever version happens to
             // be present in a later refresh of the list.
             _selected = item;
+            if (_editorHint != null) _editorHint.Text = "正在编辑：" + (item.Title ?? "未命名知识");
+            if (_editorSaveButton != null) _editorSaveButton.IsEnabled = true;
             _selectedFingerprint = _all.Any(x => x != null && string.Equals(x.Id, item.Id, StringComparison.Ordinal))
                 ? KnowledgeEngineV2Repository.EditorRecordFingerprint(item)
                 : string.Empty;
@@ -1093,6 +1098,11 @@ namespace Bot.Knowledge
         private void SaveCurrent()
         {
             if (string.IsNullOrWhiteSpace(_seller) || _recordSaving) return;
+            if (_selected == null)
+            {
+                _count.Text = "请先选择一条知识，或使用上方 AI 一句话新增。";
+                return;
+            }
             if (_grid.SelectedItems.Count > 1) { _count.Text = "编辑时请只选择一条知识。"; return; }
             var selected = _selected;
             // Do not mutate the grid's selected object before validation or a successful commit.
@@ -1139,7 +1149,7 @@ namespace Bot.Knowledge
                     _count.Text = "知识已被其他设备或自动学习更新，请刷新后重新编辑。未覆盖新版本。";
                     MessageBox.Show(_owner, _count.Text, "知识冲突", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
-                else { _selected = null; RefreshView(); }
+                else { LoadEditor(null); RefreshView(); }
             })));
         }
 
@@ -1162,7 +1172,7 @@ namespace Bot.Knowledge
                     _recordSaving = false;
                     if (t.IsFaulted) MessageBox.Show(_owner, "删除失败：" + t.Exception.GetBaseException().Message);
                     else if (!t.Result) MessageBox.Show(_owner, "知识已发生变化，整批未删除，请刷新后重试。");
-                    else { _selected = null; RefreshView(); }
+                    else { LoadEditor(null); RefreshView(); }
                 })));
         }
 

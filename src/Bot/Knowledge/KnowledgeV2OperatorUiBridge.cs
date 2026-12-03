@@ -115,8 +115,7 @@ namespace Bot.Knowledge
 
         private static KnowledgeV2RecordsPageMode ResolveMode(KnowledgeV2RecordsPage page)
         {
-            var field = typeof(KnowledgeV2RecordsPage).GetField("_mode", BindingFlags.Instance | BindingFlags.NonPublic);
-            return field == null ? KnowledgeV2RecordsPageMode.All : (KnowledgeV2RecordsPageMode)field.GetValue(page);
+            return page == null ? KnowledgeV2RecordsPageMode.All : page.GetCreationMode();
         }
 
         private static WrapPanel FindToolbar(DependencyObject root)

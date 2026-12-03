@@ -192,8 +192,10 @@ def test_new_knowledge_center_has_required_navigation_and_debugger():
     ops = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     for label in ["知识库", "接待中心", "学习与质量", "回复与来源", "更多工具"]:
         assert f'Nav("{label}"' in ui
-    for key in ["知识", "商品知识", "流程", "学习", "冲突", "测试台", "导入导出", "设置"]:
+    for key in ["知识", "图片知识", "学习", "质量与治理", "优化记录", "测试台", "导入导出", "设置"]:
         assert f'new KnowledgeV2HubTab("{key}"' in ui
+    assert 'case "商品知识":' in ui and 'case "流程":' in ui
+    assert "ApplyCategoryShortcut" in ui
     assert "KnowledgeV2SectionHubPage" in ui
     assert '30次性能测试' in ops
     assert 'P95 ≤ 50ms' in ops
@@ -273,28 +275,29 @@ def test_ocr_cold_snapshot_resolves_instead_of_skipping_the_only_knowledge_engin
 
 def test_knowledge_center_has_a_shop_scoped_operator_overview_and_clear_navigation():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert 'Nav("总览", () => new KnowledgeV2OverviewPage(_owner, _seller, _shopKey' in ui
+    assert 'Nav("总览", () => new KnowledgeV2OverviewPage(_seller, _shopKey)' in ui
     assert 'FirstOrDefault(x => x.Name == "总览")' in ui
     assert "KnowledgeEngineV2Service.GetStats(_seller)" in ui
     assert "VisualImageKnowledgeService.Load(_shopKey, _seller)" in ui
     assert "ShopReceptionConfigService.GetJson(_seller)" in ui
     assert "ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey)" in ui
     assert "当前 ShopKey" in ui
-    assert "模拟买家提问" in ui
-    assert "知识冲突检查" in ui
+    assert "new KnowledgeV2DebuggerPage(_owner, _seller)" in ui
+    assert "new KnowledgeV2QualityGovernancePage(_owner, _seller)" in ui
+    assert "AddQuickGroup(body" not in ui
 
 
 
 def test_advanced_knowledge_quality_revision_and_governance_are_reachable_from_main_navigation():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert 'new KnowledgeV2HubTab("知识质量"' in ui
-    assert 'new KnowledgeV2HubTab("修订候选"' in ui
-    assert 'new KnowledgeV2HubTab("知识治理"' in ui
+    assert 'new KnowledgeV2HubTab("质量与治理"' in ui
+    assert "new KnowledgeV2QualityGovernancePage(_owner, _seller)" in ui
+    assert "new KnowledgeV2ConflictPage(_owner, _seller)" in ui
     assert "new KnowledgeV2QualityWindow(_owner, _seller).ShowDialog()" in ui
     assert "new KnowledgeV2RevisionWindow(_owner, _seller).ShowDialog()" in ui
     assert "new KnowledgeV2GovernanceWindow(_owner, _seller).ShowDialog()" in ui
-    assert "KnowledgeV2ModalLauncherPage" in ui
-    assert "审核 AI 修订候选" in ui
+    assert "KnowledgeV2ModalLauncherPage" not in ui
+    assert "public void OpenTool(string key)" in ui
 
 
 def test_knowledge_list_shows_human_category_and_product_scope():
@@ -392,7 +395,8 @@ def test_knowledge_center_new_ui_compile_regressions_are_guarded():
     audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
     assert "using System.Threading.Tasks;" in ui
     assert "private TextBlock _status = new TextBlock();" in ui
-    assert 'ToolTip = "打开：" + action.Key' in ui
+    assert "从左侧导航进入对应工作区" in ui
+    assert 'ToolTip = "搜索当前工作区的知识名称' in ui
     assert "System.Convert.ToString(value)" in records
     assert "DateTimeStyles.AdjustToUniversal" in audit
     assert ".ToLocalTime().ToString(\"yyyy-MM-dd HH:mm:ss\")" in audit
@@ -448,4 +452,46 @@ def test_hub_global_search_is_applied_only_when_query_changes_not_on_every_tab_r
     assert "_appliedSearchByKey[spec.Key] = _globalSearch;" in ui
     assert "!_appliedSearchByKey.TryGetValue(spec.Key, out appliedSearch)" in ui
     assert "string.Equals(appliedSearch, _globalSearch, StringComparison.Ordinal)" in ui
+
+
+def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk_actions():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    operator = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
+    assert 'new KnowledgeV2HubTab("商品知识"' not in ui
+    assert 'new KnowledgeV2HubTab("流程"' not in ui
+    assert 'case "商品知识":' in ui and 'case "流程":' in ui
+    assert "ResolveTabKey(string key)" in ui
+    assert 'ApplyCategoryShortcut("product_scope")' in ui
+    assert 'ApplyCategoryShortcut("process_scope")' in ui
+    assert "private TextBox _search;" not in records
+    assert 'ToolTip = "搜索当前工作区的知识名称' in ui
+    assert "ContextMenu" in records and 'Btn("更多操作", 92)' in records
+    assert 'Btn("保存修改", 104)' in records
+    assert 'Btn("保存修改", 90)' not in records
+    assert 'Btn("刷新", 68)' not in records
+    assert "来源与使用情况（高级）" in records
+    assert "未选择知识。请从左侧列表选择一条记录" in records
+    assert "page.GetCreationMode()" in operator
+
+
+def test_knowledge_quality_and_governance_tools_are_grouped_without_placeholder_tabs():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    assert 'new KnowledgeV2HubTab("质量与治理"' in ui
+    assert "internal sealed class KnowledgeV2QualityGovernancePage" in ui
+    assert "检查冲突" in ui and "查看质量" in ui and "审核修订" in ui and "打开治理" in ui
+    assert "KnowledgeV2ModalLauncherPage" not in ui
+    assert 'case "冲突":' in ui and 'case "知识质量":' in ui
+    assert "quality.OpenTool(requestedKey)" in ui
+
+
+def test_knowledge_center_removes_duplicate_header_and_overview_shortcuts():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    assert 'Button("模拟接待"' not in ui
+    assert 'Button("导入知识"' not in ui
+    assert "AddQuickGroup(body" not in ui
+    assert "private void AddQuickGroup(" not in ui
+    assert 'Nav("更多工具"' in ui
+    assert 'new KnowledgeV2HubTab("测试台"' in ui
+    assert 'new KnowledgeV2HubTab("智能导入"' in ui
 
