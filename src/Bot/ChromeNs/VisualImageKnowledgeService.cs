@@ -189,7 +189,8 @@ namespace Bot.ChromeNs
                 oldTombstone == null ? 0 : oldTombstone.CloudRevision));
             // Preserve an unprocessed disable even if a later upsert re-enables the
             // image before reconciliation; dependent facts still need explicit review.
-            entry.EvidenceRevocationPending = (old != null && old.EvidenceRevocationPending) || !entry.Enabled;
+            entry.EvidenceRevocationPending = (old != null && old.EvidenceRevocationPending)
+                || oldTombstone != null || !entry.Enabled;
             entry.SyncDirty = true;
             try
             {
@@ -1374,7 +1375,8 @@ namespace Bot.ChromeNs
                 && expected.CreatedAtTicks == current.CreatedAtTicks
                 && expected.UpdatedAtTicks == current.UpdatedAtTicks
                 && expected.SyncDirty == current.SyncDirty
-                && expected.CloudRevision == current.CloudRevision;
+                && expected.CloudRevision == current.CloudRevision
+                && expected.EvidenceRevocationPending == current.EvidenceRevocationPending;
         }
 
         private static bool SameImageTombstoneState(
@@ -1387,7 +1389,9 @@ namespace Bot.ChromeNs
                 && string.Equals(expected.ImageSha256, current.ImageSha256, StringComparison.OrdinalIgnoreCase)
                 && expected.DeletedAtTicks == current.DeletedAtTicks
                 && expected.SyncDirty == current.SyncDirty
-                && expected.CloudRevision == current.CloudRevision;
+                && expected.CloudRevision == current.CloudRevision
+                && expected.DependentKnowledgeRevoked == current.DependentKnowledgeRevoked
+                && expected.IdentityRetiredOnly == current.IdentityRetiredOnly;
         }
 
         private static void TryDeleteManagedImagesForEntity(string entityId, string root, string shopKey)
