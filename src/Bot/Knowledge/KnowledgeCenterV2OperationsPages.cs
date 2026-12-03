@@ -808,7 +808,7 @@ namespace Bot.Knowledge
             _seller = seller ?? string.Empty;
             _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
             Build();
-            Loaded += delegate { RefreshView(); };
+            KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
         }
 
         private T InShop<T>(Func<T> action)

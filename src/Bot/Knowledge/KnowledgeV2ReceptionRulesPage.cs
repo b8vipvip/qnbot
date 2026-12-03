@@ -298,7 +298,7 @@ namespace Bot.Knowledge
             DockPanel.SetDock(scroll, Dock.Bottom);
             root.Children.Add(scroll);
             Content = root;
-            Loaded += (s, e) => RefreshView();
+            KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
         }
 
         public void RefreshView()

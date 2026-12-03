@@ -44,7 +44,7 @@ namespace Bot.Knowledge
             _seller = (seller ?? string.Empty).Trim();
             _shopKey = (shopKey ?? string.Empty).Trim();
             Build();
-            Loaded += delegate { RefreshView(); };
+            KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
         }
 
         public void RefreshView()

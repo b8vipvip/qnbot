@@ -271,7 +271,7 @@ namespace Bot.Knowledge
             main.Children.Add(detailBorder);
             root.Children.Add(main);
             Content = root;
-            Loaded += (s, e) => RefreshView();
+            KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
         }
 
         public void RefreshView()

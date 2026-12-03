@@ -410,7 +410,7 @@ namespace Bot.Knowledge
             _grid.Columns.Add(new DataGridTextColumn { Header = "记录", Width = new DataGridLength(1, DataGridLengthUnitType.Star), Binding = new Binding("Summary") });
             root.Children.Add(_grid);
 
-            Loaded += delegate { RefreshView(); };
+            KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
         }
 
         public void RefreshView()
