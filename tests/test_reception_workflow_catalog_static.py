@@ -192,3 +192,11 @@ def test_workflow_editor_does_not_offer_the_reserved_read_only_tool_placeholder(
     assert '旧配置动作（不可发布）' in page
     assert 'if (action == "READ_ONLY_TOOL"' in page
 
+
+
+def test_workflow_editor_requires_explicit_discard_for_unpublished_changes():
+    page = source("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
+    assert 'Content = "放弃修改"' in page
+    assert "private void DiscardChanges()" in page
+    assert "当前有尚未发布的人工修改" in page
+    assert "generation != _loadGeneration" in page

@@ -121,3 +121,20 @@ def test_smart_import_pins_exact_shop_for_all_async_batches_and_add_only_writes(
     assert "existingByVariant" in add
     assert "AppendAtomicProjectionWrites(writes, record, revision)" in add
     assert "KnowledgeEngineV2Service.ReplaceSnapshot(seller, null)" in add
+
+
+def test_one_line_and_batch_ai_import_are_add_only_and_share_semantic_dedup():
+    operator = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
+    smart = read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+
+    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" in operator
+    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(" in smart
+    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(record)" in operator
+    assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(record)" in smart
+    assert "existingHashes.Contains(hash)" in repository
+    assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in repository
+    assert "批量智能导入…" in records
+    assert "TrySaveEditorRecord" not in operator
+    assert "TrySaveEditorRecord" not in smart

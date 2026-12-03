@@ -632,3 +632,45 @@ def test_reception_audit_ignores_stale_async_results_after_record_type_switch():
     audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
     assert "Interlocked.Increment(ref _loadGeneration)" in audit
     assert "if (generation != _loadGeneration || viewMode != _viewMode) return;" in audit
+
+
+def test_primary_knowledge_editors_share_common_control_style():
+    style = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    rules = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
+    workflow = read("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
+    image = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
+    ai_tools = read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
+    operator = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
+
+    assert "internal static class KnowledgeV2ControlStyle" in style
+    assert "Height = 32" in style
+    assert "Microsoft YaHei UI" in style
+    for page in (records, rules, workflow, image, audit, ai_tools, operator):
+        assert "KnowledgeV2ControlStyle.Button" in page
+    for page in (records, rules, workflow, image, ai_tools):
+        assert "KnowledgeV2ControlStyle.ApplyTextBox" in page
+
+
+def test_knowledge_detail_and_image_editors_have_explicit_discard_paths():
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    image = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    assert '_editorCancelButton = Btn("放弃修改", 88)' in records
+    assert "private void CancelCurrentEdit()" in records
+    assert "ConfirmDiscardEditorChanges" in records
+    assert "private void AttachEditorDirtyTracking()" in records
+    assert '_cancelButton = Button("放弃修改")' in image
+    assert "private void CancelEdit()" in image
+    assert "ConfirmDiscardChanges" in image
+    assert "private void AttachDirtyTracking()" in image
+
+
+def test_reception_rule_and_workflow_editors_protect_unsaved_changes():
+    rules = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
+    workflow = read("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
+    assert "private void DiscardEdits()" in rules
+    assert "当前有尚未保存的高级覆盖修改" in rules
+    assert "private void DiscardChanges()" in workflow
+    assert "当前有尚未发布的人工修改" in workflow
+    assert "发布人工覆盖" in workflow
