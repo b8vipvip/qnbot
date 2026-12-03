@@ -125,9 +125,11 @@ namespace Bot.Knowledge
             };
             _verify = Btn("确认仍有效", 94);
             _verify.IsEnabled = false;
+            _verify.Visibility = Visibility.Collapsed;
             _verify.Click += delegate { MarkSelectedVerified(); };
             _disable = Btn("停用所选", 86);
             _disable.IsEnabled = false;
+            _disable.Visibility = Visibility.Collapsed;
             _disable.Click += delegate { DisableSelected(); };
             _filter = new ComboBox { Width = 128, Height = 32, Margin = new Thickness(0, 0, 8, 0), FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 12 };
             foreach (var value in new[] { "全部", "紧急/高", "修订效果退化", "知识冲突", "低质量", "待复核修订", "验证已过期", "长期未使用" })
@@ -184,7 +186,7 @@ namespace Bot.Knowledge
                 Binding = new Binding("Recommendation"),
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star)
             });
-            _issueGrid.SelectionChanged += delegate { LoadIssueDetails(_issueGrid.SelectedItem as KnowledgeV2GovernanceIssue); };
+            _issueGrid.SelectionChanged += delegate { LoadIssueDetails(_issueGrid.SelectedItem as KnowledgeV2GovernanceIssue); UpdateSelectedActions(); };
             Grid.SetRow(_issueGrid, 1);
             root.Children.Add(_issueGrid);
 
@@ -204,6 +206,7 @@ namespace Bot.Knowledge
             var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
             _rollback = Btn("回滚所选修订", 112);
             _rollback.IsEnabled = false;
+            _rollback.Visibility = Visibility.Collapsed;
             _rollback.Click += delegate { RollbackSelected(); };
             _impactSearch = new TextBox
             {
@@ -246,7 +249,7 @@ namespace Bot.Knowledge
                 Binding = new Binding("Recommendation"),
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star)
             });
-            _impactGrid.SelectionChanged += delegate { LoadImpactDetails(_impactGrid.SelectedItem as KnowledgeV2RevisionImpactItem); };
+            _impactGrid.SelectionChanged += delegate { LoadImpactDetails(_impactGrid.SelectedItem as KnowledgeV2RevisionImpactItem); UpdateSelectedActions(); };
             Grid.SetRow(_impactGrid, 1);
             root.Children.Add(_impactGrid);
 
@@ -454,6 +457,7 @@ namespace Bot.Knowledge
             _issueView.Clear();
             foreach (var item in list) _issueView.Add(item);
             UpdateIssueSummary();
+            UpdateSelectedActions();
         }
 
         private void UpdateIssueSummary()
@@ -485,6 +489,7 @@ namespace Bot.Knowledge
             _impactView.Clear();
             foreach (var item in filtered) _impactView.Add(item);
             UpdateImpactSummary();
+            UpdateSelectedActions();
         }
 
         private void UpdateImpactSummary()
@@ -633,6 +638,15 @@ namespace Bot.Knowledge
             if (_normalVerificationDays != null) _normalVerificationDays.Text = settings.NormalVerificationDays.ToString();
             if (_highRiskVerificationDays != null) _highRiskVerificationDays.Text = settings.HighRiskVerificationDays.ToString();
             if (_unusedStaleDays != null) _unusedStaleDays.Text = settings.UnusedStaleDays.ToString();
+        }
+
+        private void UpdateSelectedActions()
+        {
+            var hasIssue = _issueGrid != null && _issueGrid.SelectedItem != null;
+            var hasImpact = _impactGrid != null && _impactGrid.SelectedItem != null;
+            if (_verify != null) _verify.Visibility = hasIssue ? Visibility.Visible : Visibility.Collapsed;
+            if (_disable != null) _disable.Visibility = hasIssue ? Visibility.Visible : Visibility.Collapsed;
+            if (_rollback != null) _rollback.Visibility = hasImpact ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void LoadIssueDetails(KnowledgeV2GovernanceIssue item)
