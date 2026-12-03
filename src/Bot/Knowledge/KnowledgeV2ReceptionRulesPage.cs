@@ -339,7 +339,7 @@ namespace Bot.Knowledge
                 string rulesError = string.Empty;
                 string catalogJson = string.Empty;
                 string catalogError = string.Empty;
-                try { rulesJson = ShopReceptionConfigService.GetJson(_seller); }
+                try { rulesJson = InShop(() => ShopReceptionConfigService.GetJson(_seller)); }
                 catch (Exception ex) { rulesError = ex.Message; }
                 try
                 {
@@ -433,6 +433,24 @@ namespace Bot.Knowledge
                 return;
             _dirty = false;
             RefreshView();
+        }
+
+        private ShopContext RequireShop()
+        {
+            if (string.IsNullOrWhiteSpace(_shopKey))
+                throw new InvalidOperationException("接待规则操作缺少精确 ShopKey。");
+            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+            if (shop == null || !shop.HasStableSellerId
+                || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+                || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
+                    && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
+                throw new InvalidOperationException("接待规则操作的 Seller/ShopKey 不匹配。");
+            return shop;
+        }
+
+        private T InShop<T>(Func<T> action)
+        {
+            using (ShopSettingsScope.Enter(RequireShop())) return action();
         }
 
         private void OpenWorkflowEditor()
@@ -670,7 +688,7 @@ namespace Bot.Knowledge
                 if (string.IsNullOrWhiteSpace(_expectedFingerprint))
                     throw new InvalidOperationException("规则版本尚未加载，请先刷新后再保存。");
                 _editor.Text = document.ToString(Formatting.Indented);
-                _status.Text = ShopReceptionConfigService.SaveJson(_seller, _editor.Text, _expectedFingerprint);
+                _status.Text = InShop(() => ShopReceptionConfigService.SaveJson(_seller, _editor.Text, _expectedFingerprint));
                 _document = document;
                 _expectedFingerprint = ShopReceptionConfigService.ComputeFingerprint(_editor.Text);
                 _dirty = false;
@@ -696,7 +714,7 @@ namespace Bot.Knowledge
             {
                 if (string.IsNullOrWhiteSpace(_expectedFingerprint))
                     throw new InvalidOperationException("规则版本尚未加载，请先刷新后再恢复。");
-                _status.Text = ShopReceptionConfigService.RestoreLatestBackup(_seller, _expectedFingerprint);
+                _status.Text = InShop(() => ShopReceptionConfigService.RestoreLatestBackup(_seller, _expectedFingerprint));
                 RefreshView();
             }
             catch (Exception ex)
