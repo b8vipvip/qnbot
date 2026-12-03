@@ -1,10 +1,7 @@
 using BotLib;
 using System;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -14,124 +11,15 @@ using System.Windows.Threading;
 namespace Bot.Knowledge
 {
     /// <summary>
-    /// Operator-facing Knowledge V2 additions for one-sentence AI entry creation.
-    /// History-chat organization is now a first-class page in the V2 left navigation rather than
-    /// a dynamically injected header button. Manual structured editing remains available for
-    /// existing rows, while new rows can be generated through AI.
+    /// Installs the privacy-safe audit hooks for the Knowledge V2 settings page.
+    /// Knowledge creation remains available through the structured record editor;
+    /// no AI one-sentence input or dynamically injected toolbar is added.
     /// </summary>
     internal static class KnowledgeV2OperatorUiBridge
     {
-        private static readonly ConditionalWeakTable<KnowledgeV2RecordsPage, object> Pages = new ConditionalWeakTable<KnowledgeV2RecordsPage, object>();
-        private static int _initialized;
-
         public static void Initialize()
         {
-            if (Interlocked.Exchange(ref _initialized, 1) != 0) return;
-            EventManager.RegisterClassHandler(typeof(KnowledgeV2RecordsPage), FrameworkElement.LoadedEvent, new RoutedEventHandler(OnRecordsPageLoaded), true);
             KnowledgeV2SettingsOperationAudit.Initialize();
-        }
-
-        private static void OnRecordsPageLoaded(object sender, RoutedEventArgs e)
-        {
-            var page = sender as KnowledgeV2RecordsPage; if (page == null) return;
-            object marker; if (Pages.TryGetValue(page, out marker)) return;
-            try { Pages.Add(page, new object()); } catch { return; }
-            page.Dispatcher.BeginInvoke(new Action(() => InjectAiCreate(page)));
-        }
-
-        private static void InjectAiCreate(KnowledgeV2RecordsPage page)
-        {
-            var toolbar = FindToolbar(page);
-            if (toolbar == null) return;
-            var legacyAdd = toolbar.Children.OfType<Button>().FirstOrDefault(x => string.Equals(Convert.ToString(x.Content), "新增知识", StringComparison.Ordinal));
-            if (legacyAdd == null) return;
-            legacyAdd.Visibility = Visibility.Collapsed;
-
-            var input = new TextBox
-            {
-                Width = 330, Height = 32, Margin = new Thickness(0, 0, 8, 0),
-                VerticalContentAlignment = VerticalAlignment.Center,
-                FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI"),
-                FontSize = 12,
-                Padding = new Thickness(7, 5, 7, 5),
-                ToolTip = "只需输入一句业务知识，例如：电视端会员支持某应用登录，购买后在电视端使用手机号登录即可。AI会自动生成标题、类型、Intent、Subject、Predicate、实体、同义问法、标准答案、条件、风险和可信度等字段。"
-            };
-            var create = KnowledgeV2ControlStyle.Button("AI一句话新增", 112);
-            var index = toolbar.Children.IndexOf(legacyAdd);
-            toolbar.Children.Insert(index, input);
-            toolbar.Children.Insert(index + 1, create);
-
-            create.Click += async delegate
-            {
-                var sentence = (input.Text ?? string.Empty).Trim();
-                Log.Info("KnowledgeV2 AI一句话新增按钮点击: inputChars=" + sentence.Length);
-                if (sentence.Length == 0)
-                {
-                    Log.Info("KnowledgeV2 AI一句话新增已阻止: reason=empty_input");
-                    MessageBox.Show(Window.GetWindow(page), "请输入一句要新增的知识。", "AI一句话新增", MessageBoxButton.OK, MessageBoxImage.Information);
-                    input.Focus(); return;
-                }
-                var seller = page.Seller;
-                if (string.IsNullOrWhiteSpace(seller))
-                {
-                    Log.Info("KnowledgeV2 AI一句话新增已阻止: reason=seller_unresolved");
-                    MessageBox.Show(Window.GetWindow(page), "未识别当前店铺，无法新增知识。", "AI一句话新增", MessageBoxButton.OK, MessageBoxImage.Warning); return;
-                }
-                if (!page.ConfirmDiscardBeforeAction("AI 一句话新增")) return;
-                create.IsEnabled = false; input.IsEnabled = false; create.Content = "AI生成中...";
-                try
-                {
-                    var mode = ResolveMode(page);
-                    Log.Info("KnowledgeV2 AI一句话新增开始生成: seller=" + Safe(seller, 80) + ", mode=" + mode + ", inputChars=" + sentence.Length);
-                    var record = await KnowledgeV2NaturalLanguageService.GenerateAsync(sentence, mode, CancellationToken.None);
-                    Log.Info("KnowledgeV2 AI一句话新增生成成功，准备写库: seller=" + Safe(seller, 80)
-                        + ", type=" + Safe(record == null ? string.Empty : record.Type, 80)
-                        + ", status=" + Safe(record == null ? string.Empty : record.Status, 40)
-                        + ", answerChars=" + (record == null || record.Answer == null ? 0 : record.Answer.Length));
-                    await Task.Run(() =>
-                    {
-                        // The page binds the write to its exact ShopKey and uses the
-                        // same add-only deletion ledger and semantic duplicate guard as
-                        // batch import; no seller-name fallback can select another shop.
-                        if (!page.TryAddAiCreatedRecord(record))
-                            throw new InvalidOperationException(
-                                "该知识与现有记录重复，或此前已被人工删除；本次未重新创建。");
-                    });
-                    Log.Info("KnowledgeV2 AI一句话新增写库成功: seller=" + Safe(seller, 80)
-                        + ", recordId=" + Safe(record == null ? string.Empty : record.Id, 64));
-                    input.Clear(); page.RefreshView();
-                    MessageBox.Show(Window.GetWindow(page), "已由 AI 生成结构化知识并加入 Knowledge V2 候选区。人工确认提升后才会进入正式召回。\n\n标题：" + record.Title + "\n类型：" + record.Type + "\n标准答案：" + record.Answer, "候选已新增", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-                catch (Exception ex)
-                {
-                    Log.Info("KnowledgeV2 AI一句话新增失败且未写库: seller=" + Safe(seller, 80)
-                        + ", error=" + Safe(ex.Message, 300));
-                    MessageBox.Show(Window.GetWindow(page), "AI 新增失败：" + ex.Message + "\n\n本次没有写入知识库。", "AI一句话新增", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-                finally
-                {
-                    create.Content = "AI一句话新增"; create.IsEnabled = true; input.IsEnabled = true;
-                    Log.Info("KnowledgeV2 AI一句话新增操作结束: seller=" + Safe(seller, 80));
-                }
-            };
-        }
-
-        private static KnowledgeV2RecordsPageMode ResolveMode(KnowledgeV2RecordsPage page)
-        {
-            return page == null ? KnowledgeV2RecordsPageMode.All : page.GetCreationMode();
-        }
-
-        private static WrapPanel FindToolbar(DependencyObject root)
-        {
-            if (root == null) return null;
-            var wrap = root as WrapPanel;
-            if (wrap != null && wrap.Children.OfType<Button>().Any(x => string.Equals(Convert.ToString(x.Content), "新增知识", StringComparison.Ordinal))) return wrap;
-            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-            {
-                var found = FindToolbar(VisualTreeHelper.GetChild(root, i));
-                if (found != null) return found;
-            }
-            return null;
         }
 
         internal static string Safe(string value, int max)
