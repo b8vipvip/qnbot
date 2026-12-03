@@ -317,7 +317,7 @@ namespace Bot.Knowledge
                 {
                     new KnowledgeV2HubTab("Agent 自动接待", "Agent 自动接待", () => new KnowledgeV2ReceptionRulesPage(_seller, _shopKey)),
                     new KnowledgeV2HubTab("接待决策", "接待决策记录", () => new KnowledgeV2ReceptionAuditPage(_seller, _shopKey)),
-                    new KnowledgeV2HubTab("测试台", "模拟接待测试", () => new KnowledgeV2DebuggerPage(_owner, _seller))
+                    new KnowledgeV2HubTab("测试台", "模拟接待测试", () => new KnowledgeV2DebuggerPage(_owner, _seller, _shopKey))
                 })),
                 Nav("学习与质量", () => new KnowledgeV2SectionHubPage(new[]
                 {

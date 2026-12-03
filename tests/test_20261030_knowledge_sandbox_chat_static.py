@@ -10,7 +10,7 @@ def source(path):
 def test_existing_test_bench_has_separate_conversation_sandbox_and_search_tab():
     page = source("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     assert 'Header = "模拟对话"' in page
-    assert "new KnowledgeV2SandboxConversation(_seller)" in page
+    assert "new KnowledgeV2SandboxConversation(_seller, _shopKey)" in page
     assert 'Header = "知识检索与性能"' in page
     assert "30次性能测试" in page
     assert 'new KnowledgeV2HubTab("测试台", "模拟接待测试", () => new KnowledgeV2DebuggerPage' in source(
@@ -118,7 +118,7 @@ def test_ai_fallback_uses_sandbox_history_and_never_calls_real_getanswer():
 
 def test_conversation_is_a_star_sized_primary_area_not_a_dockpanel_remainder():
     ui = source("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")
-    constructor = ui.split("internal KnowledgeV2SandboxConversation(string seller)", 1)[1].split(
+    constructor = ui.split("internal KnowledgeV2SandboxConversation(string seller, string shopKey)", 1)[1].split(
         "private bool Enabled(string scene)", 1
     )[0]
     assert "var root = new Grid" in constructor
@@ -133,7 +133,7 @@ def test_conversation_is_a_star_sized_primary_area_not_a_dockpanel_remainder():
 
 def test_optional_settings_teaching_and_evidence_are_folded_by_default():
     ui = source("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")
-    constructor = ui.split("internal KnowledgeV2SandboxConversation(string seller)", 1)[1].split(
+    constructor = ui.split("internal KnowledgeV2SandboxConversation(string seller, string shopKey)", 1)[1].split(
         "private bool Enabled(string scene)", 1
     )[0]
     assert 'Header = "场景与订单/商品素材设置' in constructor
@@ -152,7 +152,7 @@ def test_optional_settings_teaching_and_evidence_are_folded_by_default():
 
 def test_existing_sandbox_actions_retain_original_event_bindings():
     ui = source("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")
-    constructor = ui.split("internal KnowledgeV2SandboxConversation(string seller)", 1)[1].split(
+    constructor = ui.split("internal KnowledgeV2SandboxConversation(string seller, string shopKey)", 1)[1].split(
         "private bool Enabled(string scene)", 1
     )[0]
     for event in (
@@ -205,3 +205,14 @@ def test_optimization_history_has_manual_and_ai_filters():
     assert 'action == "manual_bot_answer_correction"' in ui
     assert "ApplyGlobalSearch(string text)" in ui
     assert "NormalizeResult(x.Result)" in ui
+
+
+def test_knowledge_debugger_and_sandbox_are_shopkey_isolated():
+    debugger = source("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
+    sandbox = source("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")
+    assert "KnowledgeV2DebuggerPage(Window owner, string seller, string shopKey)" in debugger
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in debugger
+    assert "KnowledgeV2SandboxConversation(string seller, string shopKey)" in sandbox
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in sandbox
+    assert "ResolveRuntimeBySellerNick(_seller)" not in sandbox
+    assert "InShop(() => KnowledgeEngineV2Repository.TrySaveReviewedDirectAnswer" in sandbox

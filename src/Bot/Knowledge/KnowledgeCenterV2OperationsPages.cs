@@ -292,21 +292,41 @@ namespace Bot.Knowledge
     {
         private readonly Window _owner;
         private readonly string _seller;
+        private readonly string _shopKey;
         private TextBox _question;
         private TextBox _result;
         private TextBlock _status;
 
-        public KnowledgeV2DebuggerPage(Window owner, string seller)
+        public KnowledgeV2DebuggerPage(Window owner, string seller, string shopKey)
         {
             _owner = owner;
-            _seller = seller ?? string.Empty;
+            _seller = (seller ?? string.Empty).Trim();
+            _shopKey = (shopKey ?? string.Empty).Trim();
             Build();
+        }
+
+        private ShopContext RequireShop()
+        {
+            if (string.IsNullOrWhiteSpace(_shopKey))
+                throw new InvalidOperationException("模拟接待测试缺少精确 ShopKey。");
+            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+            if (shop == null || !shop.HasStableSellerId
+                || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+                || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
+                    && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
+                throw new InvalidOperationException("模拟接待测试的 Seller/ShopKey 不匹配。");
+            return shop;
+        }
+
+        private T InShop<T>(Func<T> action)
+        {
+            using (ShopSettingsScope.Enter(RequireShop())) return action();
         }
 
         public void RefreshView()
         {
             if (string.IsNullOrWhiteSpace(_seller)) return;
-            Task.Run(() => KnowledgeEngineV2Service.Warm(_seller));
+            Task.Run(() => InShop(() => KnowledgeEngineV2Service.Warm(_seller)));
             _status.Text = "索引预热已提交。测试检索不会触发定时全量重建。";
         }
 
@@ -357,7 +377,7 @@ namespace Bot.Knowledge
             Grid.SetRow(_result, 2);
             root.Children.Add(_result);
             var tabs = new TabControl();
-            tabs.Items.Add(new TabItem { Header = "模拟对话", Content = new KnowledgeV2SandboxConversation(_seller) });
+            tabs.Items.Add(new TabItem { Header = "模拟对话", Content = new KnowledgeV2SandboxConversation(_seller, _shopKey) });
             tabs.Items.Add(new TabItem { Header = "知识检索与性能", Content = root });
             Content = tabs;
         }
@@ -370,7 +390,7 @@ namespace Bot.Knowledge
             {
                 var message = _question.Text ?? string.Empty;
                 var buyer = "__knowledge_v2_debug__" + Guid.NewGuid().ToString("N");
-                var decision = await Task.Run(() => KnowledgeEngineV2Service.Resolve(_seller, buyer, message));
+                var decision = await Task.Run(() => InShop(() => KnowledgeEngineV2Service.Resolve(_seller, buyer, message)));
                 _result.Text = Format(decision);
             }
             catch (Exception ex) { _result.Text = "测试失败：" + ex.Message; }
@@ -383,7 +403,7 @@ namespace Bot.Knowledge
             try
             {
                 var message = _question.Text ?? string.Empty;
-                var samples = await Task.Run(() =>
+                var samples = await Task.Run(() => InShop(() =>
                 {
                     KnowledgeEngineV2Service.Warm(_seller);
                     var list = new List<long>();
@@ -394,7 +414,7 @@ namespace Bot.Knowledge
                         list.Add(decision.TotalMs);
                     }
                     return list;
-                });
+                }));
                 samples.Sort();
                 var p50 = Percentile(samples, 0.50);
                 var p95 = Percentile(samples, 0.95);

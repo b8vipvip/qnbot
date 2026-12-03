@@ -25,6 +25,7 @@ namespace Bot.Knowledge
     internal sealed class KnowledgeV2SandboxConversation : UserControl
     {
         private readonly string _seller;
+        private readonly string _shopKey;
         private readonly StackPanel _transcript;
         private readonly ScrollViewer _scroll;
         private readonly TextBox _input;
@@ -50,9 +51,10 @@ namespace Bot.Knowledge
         private readonly HashSet<string> _orderPreviewed = new HashSet<string>(StringComparer.Ordinal);
         private int _turns;
 
-        internal KnowledgeV2SandboxConversation(string seller)
+        internal KnowledgeV2SandboxConversation(string seller, string shopKey)
         {
             _seller = (seller ?? string.Empty).Trim();
+            _shopKey = (shopKey ?? string.Empty).Trim();
             _syntheticBuyer = NewBuyerIdentity();
             // The conversation is the primary viewport. Optional settings,
             // knowledge teaching and diagnostics are folded away by default,
@@ -577,6 +579,24 @@ namespace Bot.Knowledge
             };
         }
 
+        private ShopContext RequireShop()
+        {
+            if (string.IsNullOrWhiteSpace(_shopKey))
+                throw new InvalidOperationException("模拟对话缺少精确 ShopKey。");
+            var shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey);
+            if (shop == null || !shop.HasStableSellerId
+                || !string.Equals(shop.ShopKey, _shopKey, StringComparison.Ordinal)
+                || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, _seller)
+                    && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, _seller)))
+                throw new InvalidOperationException("模拟对话的 Seller/ShopKey 不匹配。");
+            return shop;
+        }
+
+        private T InShop<T>(Func<T> action)
+        {
+            using (ShopSettingsScope.Enter(RequireShop())) return action();
+        }
+
         private static bool IsOnlyProductLink(HashSet<string> scenes, string message)
         {
             return scenes.Contains("商品链接") && (message.IndexOf("taobao.com", StringComparison.OrdinalIgnoreCase) >= 0
@@ -586,9 +606,7 @@ namespace Bot.Knowledge
         private PreviewResult Preview(string eventScene, HashSet<string> scenes, string message,
             string orderId, string amount, string product, bool isFirst)
         {
-            var shop = ShopContextLocator.ResolveRuntimeBySellerNick(_seller);
-            if (shop == null)
-                return Reply("当前店铺身份无法确认，已阻止沙盒。", "安全拒绝", "shop_not_found", "未执行");
+            var shop = RequireShop();
             using (ShopSettingsScope.Enter(shop))
             {
                 var cfg = BotFeatureStore.GetAutoReplyRules();
@@ -696,8 +714,7 @@ namespace Bot.Knowledge
         private SandboxAiResult GenerateAiPreview(string question,
             List<KeyValuePair<string, string>> history, string routeDetail, string candidates)
         {
-            var shop = ShopContextLocator.ResolveRuntimeBySellerNick(_seller);
-            if (shop == null) return new SandboxAiResult { Detail = "店铺身份不明确，已阻止AI调用。" };
+            var shop = RequireShop();
             using (ShopSettingsScope.Enter(shop))
             {
                 var messages = new JArray
@@ -962,8 +979,8 @@ namespace Bot.Knowledge
             try
             {
                 string status;
-                var saved = KnowledgeEngineV2Repository.TrySaveReviewedDirectAnswer(
-                    _seller, question, answer, _sandboxSessionId, out status);
+                var saved = InShop(() => KnowledgeEngineV2Repository.TrySaveReviewedDirectAnswer(
+                    _seller, question, answer, _sandboxSessionId, out status));
                 _status.Text = status;
                 if (!saved)
                 {
@@ -972,8 +989,8 @@ namespace Bot.Knowledge
                     MessageBox.Show(status, "即时直答", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return false;
                 }
-                var decision = KnowledgeEngineV2Service.Resolve(
-                    _seller, NewBuyerIdentity(), question);
+                var decision = InShop(() => KnowledgeEngineV2Service.Resolve(
+                    _seller, NewBuyerIdentity(), question));
                 _diagnostics.Text += "\n人工确认直答已即时写库；同问法可直答="
                     + decision.CanDirectReply + "；原因：" + decision.Reason;
                 TraceSandbox("direct_save_success", "success", question, null,
@@ -1052,7 +1069,7 @@ namespace Bot.Knowledge
 
         private KnowledgePreview ResolveKnowledge(string message)
         {
-            var decision = KnowledgeEngineV2Service.Resolve(_seller, _syntheticBuyer, message);
+            var decision = InShop(() => KnowledgeEngineV2Service.Resolve(_seller, _syntheticBuyer, message));
             return new KnowledgePreview
             {
                 CanDirect = decision.CanDirectReply,
