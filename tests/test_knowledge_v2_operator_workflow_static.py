@@ -8,23 +8,22 @@ def read(rel):
 
 
 
-def test_manual_new_knowledge_is_one_sentence_ai_generated():
-    svc = read("src/Bot/Knowledge/KnowledgeV2NaturalLanguageService.cs")
+def test_knowledge_center_removes_ai_one_sentence_toolbar_and_exposes_structured_record_actions():
     ui = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
-    assert "AI一句话新增" in ui
-    assert "legacyAdd.Visibility = Visibility.Collapsed" in ui
-    assert "MyOpenAI.CallStructuredChat" in svc
-    for field in ["title", "type", "intent", "subject", "predicate", "entities", "aliases", "answer", "conditions", "exclusions", "required_context", "product_ids", "risk_level", "confidence"]:
-        assert '"' + field + '"' in svc
-    assert '"authority"' not in svc
-    assert "Authority = 0" in svc
-    assert 'SourceType = "manual_ai_generated"' in svc
-    assert "page.TryAddAiCreatedRecord(record)" in ui
-    assert "ConfirmDiscardBeforeAction" in ui
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
-    assert "TryAddHistoryImportRecord(_seller, record)" in records
-    assert "KnowledgeEngineV2Repository.Save(seller, record)" not in ui
-    assert "此前已被人工删除" in ui
+    shell = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+
+    assert "InjectAiCreate" not in ui
+    assert "AI一句话新增" not in ui
+    assert "KnowledgeV2SettingsOperationAudit.Initialize();" in ui
+    assert 'Btn("新增知识"' in records
+    assert 'Btn("更多操作"' not in records
+    for label in ("检索结果全选", "批量修改", "批量启用", "批量停用", "批量删除"):
+        assert label in records
+    assert 'Nav("质量与治理"' in shell
+    assert 'Nav("学习与质量"' not in shell
+    assert 'KnowledgeV2RecordsPageMode.Learning' not in shell
+
 
 def test_history_chat_organizer_is_native_v2_and_uses_evidence_gated_promotion():
     shell = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
