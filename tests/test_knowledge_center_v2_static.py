@@ -320,8 +320,11 @@ def test_bot_reply_source_page_exposes_direct_answer_editing_and_knowledge_reloc
     page = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
     assert 'Button("修改回复并设为直答", 154)' in page
     assert "_correctSourceButton.IsEnabled = false" in page
+    assert "_saveSourceButton.Visibility = Visibility.Collapsed" in page
+    assert "_findSourceButton.Visibility = Visibility.Collapsed" in page
+    assert "private void UpdateSourceActions()" in page
     assert "CorrectSelectedReplyAsDirect()" in page
-    assert "IsSentBotReply(row.Entity)" in page
+    assert "IsSentBotReply(_selectedSource)" in page
     assert "用该回复检索知识" in page
     assert "定位原知识" in page
 
