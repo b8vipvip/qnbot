@@ -190,10 +190,12 @@ def test_disabled_records_remain_visible_to_knowledge_center_management():
 def test_new_knowledge_center_has_required_navigation_and_debugger():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     ops = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
-    for label in ["知识库", "接待中心", "学习与质量", "回复与来源", "更多工具"]:
+    for label in ["知识库", "接待中心", "质量与治理", "回复与来源", "更多工具"]:
         assert f'Nav("{label}"' in ui
-    for key in ["知识", "图片知识", "测试台", "学习", "质量与治理", "导入导出", "设置"]:
+    for key in ["知识", "图片知识", "测试台", "导入导出", "设置"]:
         assert f'new KnowledgeV2HubTab("{key}"' in ui
+    assert 'Nav("学习与质量"' not in ui
+    assert 'AI 学习候选' not in ui
     assert 'case "商品知识":' in ui and 'case "流程":' in ui
     assert "ApplyCategoryShortcut" in ui
     assert "KnowledgeV2SectionHubPage" in ui
@@ -294,7 +296,7 @@ def test_knowledge_center_has_a_shop_scoped_operator_overview_and_clear_navigati
 
 def test_advanced_knowledge_quality_revision_and_governance_are_reachable_from_main_navigation():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert 'new KnowledgeV2HubTab("质量与治理"' in ui
+    assert 'Nav("质量与治理"' in ui
     assert "new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopKey)" in ui
     assert "new KnowledgeV2ConflictPage(_owner, _seller)" in ui
     assert "new KnowledgeV2QualityWindow(_owner, _seller).ShowDialog()" in ui
@@ -324,7 +326,7 @@ def test_bot_reply_source_page_exposes_direct_answer_editing_and_knowledge_reloc
     assert "定位原知识" in page
 
 
-def test_knowledge_center_navigation_uses_five_lazy_loaded_work_hubs():
+def test_knowledge_center_navigation_uses_four_lazy_loaded_work_hubs():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     assert "internal sealed class KnowledgeV2SectionHubPage" in ui
     assert "Dictionary<string, UIElement> _pages" in ui
@@ -333,8 +335,10 @@ def test_knowledge_center_navigation_uses_five_lazy_loaded_work_hubs():
     assert 'GetHubPage<KnowledgeV2RecordsPage>("知识")' in ui
     assert 'GetHubPage<KnowledgeV2BotReplyManagementPage>("Bot回复管理")' in ui
     assert "hub.SelectPage(name)" in ui
-    for hub in ["知识库", "接待中心", "学习与质量", "回复与来源", "更多工具"]:
+    for hub in ["知识库", "接待中心", "回复与来源", "更多工具"]:
         assert f'Nav("{hub}"' in ui
+    assert 'Nav("质量与治理"' in ui
+    assert 'Nav("学习与质量"' not in ui
 
 
 def test_knowledge_editor_exposes_provenance_evidence_and_bot_reply_usage_route():
@@ -466,9 +470,18 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     assert "ResolveTabKey(string key)" in ui
     assert 'ApplyCategoryShortcut("product_scope")' in ui
     assert 'ApplyCategoryShortcut("process_scope")' in ui
-    assert "private TextBox _search;" not in records
-    assert 'ToolTip = "搜索当前工作区的知识名称' in ui
-    assert "ContextMenu" in records and 'Btn("更多操作", 92)' in records
+    assert "private TextBox _search;" in records
+    assert 'ToolTip = "搜索知识标题、问题、标准答案、商品、条件、来源或证据"' in records
+    assert 'Btn("更多操作", 92)' not in records
+    assert 'Btn("AI一句话新增"' not in records
+    assert "InjectAiCreate" not in operator
+    assert 'Btn("检索结果全选"' in records
+    assert 'Btn("批量修改"' in records
+    assert 'Btn("批量启用"' in records
+    assert 'Btn("批量停用"' in records
+    assert 'Btn("批量删除"' in records
+    assert "TryUpdateEditorRecords" in records
+    assert "TryUpdateEditorRecords" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     assert 'Btn("保存修改", 104)' in records
     assert 'Btn("保存修改", 90)' not in records
     assert 'Btn("刷新", 68)' not in records
@@ -479,7 +492,7 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
 
 def test_knowledge_quality_and_governance_tools_are_grouped_without_placeholder_tabs():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert 'new KnowledgeV2HubTab("质量与治理"' in ui
+    assert 'Nav("质量与治理", () => new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopKey))' in ui
     assert "internal sealed class KnowledgeV2QualityGovernancePage" in ui
     governance = read("src/Bot/Knowledge/KnowledgeCenterV2GovernanceUi.cs")
     assert "检查冲突" in ui and "查看质量" in ui and "打开治理" in ui
@@ -726,3 +739,34 @@ def test_knowledge_center_sandbox_and_image_editor_factories_compile_cleanly():
     assert "var box = new TextBox" in multi
     assert "KnowledgeV2ControlStyle.ApplyTextBox(box);" in multi
     assert "return box;" in multi
+
+
+
+def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filtered_results():
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    image = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
+    rules = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
+    conflicts = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
+    governance = read("src/Bot/Knowledge/KnowledgeCenterV2GovernanceUi.cs")
+    workflow = read("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
+    replies = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
+
+    for source, marker in (
+        (records, "检索结果全选"),
+        (image, "ApplySearch"),
+        (audit, "ApplySearch"),
+        (rules, "ApplyVisualRuleSearch"),
+        (conflicts, "ApplyConflictSearch"),
+        (conflicts, "ApplyRecordSearch"),
+        (governance, "ApplyImpactFilter"),
+        (workflow, "ApplyFlowSearch"),
+        (workflow, "ApplyStepSearch"),
+        (replies, "ApplyKnowledgeResultFilter"),
+    ):
+        assert marker in source
+
+    assert "_grid.SelectAll()" in records
+    assert "ItemsSource = _view" in records
+    assert "TryUpdateEditorRecords" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert "SaveRecordsInTransaction(writes)" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
