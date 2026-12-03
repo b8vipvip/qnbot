@@ -49,7 +49,11 @@ def test_one_line_knowledge_ai_logs_transport_parse_and_write_boundaries_without
     assert "KnowledgeV2 AI一句话新增生成成功，准备写库" in ui
     assert "KnowledgeV2 AI一句话新增写库成功" in ui
     assert "KnowledgeV2 AI一句话新增失败且未写库" in ui
-    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" in ui
+    assert "page.TryAddAiCreatedRecord(record)" in ui
+    assert "ConfirmDiscardBeforeAction" in ui
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert "TryAddHistoryImportRecord(_seller, record)" in records
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in records
     assert "KnowledgeEngineV2Repository.Save(seller, record);" not in ui
     assert "Log.Info(raw.Answer" not in service
     assert "Log.Info(repaired.Answer" not in service

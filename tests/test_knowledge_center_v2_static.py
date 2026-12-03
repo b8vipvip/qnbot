@@ -708,7 +708,7 @@ def test_knowledge_center_back_navigation_preserves_page_instances_and_isolates_
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     window = read("src/Bot/Knowledge/KnowledgeCenterWindow.cs")
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
-    assert "private readonly Dictionary<string, UserControl> _pages" in ui
+    assert "private readonly Dictionary<string, UIElement> _pages" in ui
     assert "_pages.TryGetValue(item.Name, out page)" in ui
     assert "page = spec.Factory();" in ui
     assert "ResolveRuntimeByShopKey(shopKey)" in window

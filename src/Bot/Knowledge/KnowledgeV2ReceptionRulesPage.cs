@@ -133,7 +133,7 @@ namespace Bot.Knowledge
             form.Children.Add(actions);
             form.Children.Add(new TextBlock
             {
-                Text = "以下是可选的旧版店铺专项覆盖，不是 Agent 正常运行的前置条件。Agent 自动学习和接待不依赖这里的商品白名单或手工流程配置。",
+                Text = "以下是可选的旧版店铺专项覆盖，不是 Agent 正常运行的前置条件；旧版专属接待保持关闭，除非你在这里显式启用。Agent 自动学习和接待不依赖这里的商品白名单或手工流程配置。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = new SolidColorBrush(Color.FromRgb(116, 128, 145)),
                 FontSize = 11,

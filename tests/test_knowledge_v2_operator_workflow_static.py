@@ -19,7 +19,10 @@ def test_manual_new_knowledge_is_one_sentence_ai_generated():
     assert '"authority"' not in svc
     assert "Authority = 0" in svc
     assert 'SourceType = "manual_ai_generated"' in svc
-    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" in ui
+    assert "page.TryAddAiCreatedRecord(record)" in ui
+    assert "ConfirmDiscardBeforeAction" in ui
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert "TryAddHistoryImportRecord(_seller, record)" in records
     assert "KnowledgeEngineV2Repository.Save(seller, record)" not in ui
     assert "此前已被人工删除" in ui
 
@@ -67,8 +70,11 @@ def test_ai_one_sentence_add_uses_add_only_repository_and_respects_deletion_ledg
         repository.index("internal static int TryAddHistoryImportRecords"):
         repository.index("internal static bool TrySaveEditorRecord")
     ]
-    assert "TryAddHistoryImportRecord(seller, record)" in write
+    recordsPage = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert "page.TryAddAiCreatedRecord(record)" in write
     assert "KnowledgeEngineV2Repository.Save(seller, record)" not in write
+    assert "TryAddHistoryImportRecord(_seller, record)" in recordsPage
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in recordsPage
     assert "TryAddHistoryImportRecords(seller" in wrapper
     assert "LoadSuppressedKnowledgeRecords(state)" in batch
     assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in batch

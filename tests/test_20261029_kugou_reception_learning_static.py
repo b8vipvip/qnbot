@@ -139,6 +139,7 @@ def test_private_profile_migration_is_explicit_and_never_auto_enables_old_store_
     assert 'migrated["notes"]' in rules
     assert '["enabled"] = false' in rules
     assert "专属接待保持关闭" in ui
+    assert "Agent 自动学习和接待不依赖这里的商品白名单" in ui
     assert "私有商品ID" in ui
     assert "ShopKey" in ui
 
