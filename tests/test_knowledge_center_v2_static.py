@@ -604,3 +604,12 @@ def test_record_editor_surfaces_operational_state_and_risk_without_expanding_ai_
     assert '_risk = FriendlyCombo(advancedPanel' not in advanced
     assert "参与接待检索" in page
     assert "生命周期状态与启用开关分别保存" in page
+
+
+def test_reception_audit_uses_explicit_record_type_selector_instead_of_hidden_cycle_button():
+    audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
+    assert 'Content = "切换记录类型"' not in audit
+    assert 'Content = "接待决策", Tag = 0' in audit
+    assert 'Content = "图片证据链", Tag = 1' in audit
+    assert 'Content = "条件性建议证据", Tag = 2' in audit
+    assert "viewModeSelector.SelectionChanged" in audit

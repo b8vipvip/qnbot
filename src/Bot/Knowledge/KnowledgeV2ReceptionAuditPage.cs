@@ -62,18 +62,25 @@ namespace Bot.Knowledge
                 TextWrapping = TextWrapping.Wrap
             });
             var bar = new WrapPanel();
-            var evidence = new Button
+            var viewModeSelector = new ComboBox
             {
-                Content = "切换记录类型", Width = 118, Height = 30,
+                Width = 218,
+                Height = 30,
                 Margin = new Thickness(0, 0, 8, 0),
-                ToolTip = "依次查看：接待决策、图片证据链、条件性建议证据"
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "选择要查看的接待记录类型"
             };
-            evidence.Click += (s, e) =>
+            viewModeSelector.Items.Add(new ComboBoxItem { Content = "接待决策", Tag = 0 });
+            viewModeSelector.Items.Add(new ComboBoxItem { Content = "图片证据链", Tag = 1 });
+            viewModeSelector.Items.Add(new ComboBoxItem { Content = "条件性建议证据", Tag = 2 });
+            viewModeSelector.SelectedIndex = _viewMode;
+            viewModeSelector.SelectionChanged += (s, e) =>
             {
-                _viewMode = (_viewMode + 1) % 3;
+                if (viewModeSelector.SelectedIndex < 0 || viewModeSelector.SelectedIndex == _viewMode) return;
+                _viewMode = viewModeSelector.SelectedIndex;
                 RefreshView();
             };
-            bar.Children.Add(evidence);
+            bar.Children.Add(viewModeSelector);
             var export = new Button
             {
                 Content = "导出脱敏JSON", Width = 130, Height = 30,

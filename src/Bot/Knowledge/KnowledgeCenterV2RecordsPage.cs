@@ -621,7 +621,7 @@ namespace Bot.Knowledge
             };
             advancedPanel.Children.Add(new TextBlock
             {
-                Text = "这些字段用于知识引擎识别业务对象、匹配问题和控制风险。普通知识维护通常不需要调整。",
+                Text = "这些字段用于知识引擎识别业务对象和匹配问题。普通知识维护通常不需要调整。",
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 11,
                 Foreground = new SolidColorBrush(Color.FromRgb(125, 136, 151)),
