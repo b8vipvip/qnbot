@@ -129,7 +129,7 @@ namespace Bot.Knowledge
             _disable = Btn("停用所选", 86);
             _disable.IsEnabled = false;
             _disable.Click += delegate { DisableSelected(); };
-            _filter = new ComboBox { Width = 128, Height = 30, Margin = new Thickness(0, 0, 8, 0) };
+            _filter = new ComboBox { Width = 128, Height = 32, Margin = new Thickness(0, 0, 8, 0), FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 12 };
             foreach (var value in new[] { "全部", "紧急/高", "修订效果退化", "知识冲突", "低质量", "待复核修订", "验证已过期", "长期未使用" })
                 _filter.Items.Add(value);
             _filter.SelectedIndex = 0;
@@ -263,7 +263,7 @@ namespace Bot.Knowledge
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(210) });
 
             var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            _auditFilter = new ComboBox { Width = 132, Height = 30, Margin = new Thickness(0, 0, 8, 0) };
+            _auditFilter = new ComboBox { Width = 132, Height = 32, Margin = new Thickness(0, 0, 8, 0), FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 12 };
             foreach (var value in new[] { "全部", "确认仍有效", "停用知识", "应用修订", "驳回修订", "回滚修订", "生成修订候选", "更新治理设置" })
                 _auditFilter.Items.Add(value);
             _auditFilter.SelectedIndex = 0;
@@ -758,7 +758,7 @@ namespace Bot.Knowledge
 
         private static Button Btn(string text, double width)
         {
-            return new Button { Content = text, Width = width, Height = 30, Margin = new Thickness(0, 0, 8, 0) };
+            return KnowledgeV2ControlStyle.Button(text, width);
         }
 
         private static bool Contains(string value, string query)
