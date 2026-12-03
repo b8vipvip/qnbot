@@ -56,7 +56,7 @@ def test_knowledge_v2_settings_audits_every_visible_operator_control_and_result(
 
     assert 'Text = "运行状态：始终启用（不可关闭）"' in page
     assert 'Content = "启用 Knowledge Engine V2"' not in page
-    assert 'Content = "保存设置"' in page
+    assert 'KnowledgeV2ControlStyle.Button("保存设置", 90)' in page
     assert 'Content = "立即预热索引"' not in page
     operations = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     assert 'Header = "高级维护（仅检索异常时使用）"' in operations
