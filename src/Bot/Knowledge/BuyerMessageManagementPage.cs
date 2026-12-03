@@ -61,6 +61,7 @@ namespace Bot.Knowledge
         private readonly Button _groupButton;
         private readonly Button _scanButton;
         private readonly Button _stopScan;
+        private Button _deleteButton;
         private readonly Border _scanCard;
         private readonly TextBlock _scanCardTitle;
         private readonly Button _scanCardClose;
@@ -98,8 +99,9 @@ namespace Bot.Knowledge
                 Margin = new Thickness(5, 0, 8, 0) };
             _endDate.SelectedDateChanged += delegate { RefreshView(); };
             toolbar.Children.Add(_endDate);
-            _search = new TextBox { Width = 225, Height = 28, Margin = new Thickness(0, 0, 8, 0),
+            _search = new TextBox { Width = 225, Height = 32, Margin = new Thickness(0, 0, 8, 0),
                 ToolTip = "搜索买家消息内容" };
+            KnowledgeV2ControlStyle.ApplyTextBox(_search);
             _search.TextChanged += delegate { RefreshView(); };
             toolbar.Children.Add(_search);
             _scanButton = Button("扫描历史消息", 115);
@@ -107,6 +109,7 @@ namespace Bot.Knowledge
             toolbar.Children.Add(_scanButton);
             _stopScan = Button("取消扫描", 90);
             _stopScan.IsEnabled = false;
+            _stopScan.Visibility = Visibility.Collapsed;
             _stopScan.Click += delegate { if (_scanCancellation != null) _scanCancellation.Cancel(); };
             toolbar.Children.Add(_stopScan);
             var records = Button("扫描记录 / 数据包", 145);
@@ -127,9 +130,10 @@ namespace Bot.Knowledge
                 finally { _groupButton.IsEnabled = true; }
             };
             toolbar.Children.Add(_groupButton);
-            var delete = Button("删除选中消息", 110);
-            delete.Click += delegate { DeleteSelected(); };
-            toolbar.Children.Add(delete);
+            _deleteButton = Button("删除选中消息", 110);
+            _deleteButton.Visibility = Visibility.Collapsed;
+            _deleteButton.Click += delegate { DeleteSelected(); };
+            toolbar.Children.Add(_deleteButton);
             DockPanel.SetDock(toolbar, Dock.Top); root.Children.Add(toolbar);
 
             _status = new TextBlock { Text = "尚未读取", Margin = new Thickness(0, 0, 0, 8),
@@ -214,6 +218,7 @@ namespace Bot.Knowledge
                 FontSize = 13
             };
             VirtualizingPanel.SetVirtualizationMode(_list, VirtualizationMode.Recycling);
+            _list.SelectionChanged += delegate { UpdateSelectionActions(); };
             _list.Columns.Add(new DataGridTextColumn
             {
                 Header = "序号", Binding = new Binding("Sequence"),
@@ -416,8 +421,9 @@ namespace Bot.Knowledge
 
         private static Button Button(string label, double width)
         {
-            return new Button { Content = label, Width = width, Height = 29,
-                Margin = new Thickness(0, 0, 7, 3) };
+            var button = KnowledgeV2ControlStyle.Button(label, width);
+            button.Margin = new Thickness(0, 0, 7, 3);
+            return button;
         }
         public void ApplyGlobalSearch(string text) { _search.Text = text ?? ""; }
         public void RefreshView()
@@ -480,6 +486,7 @@ namespace Bot.Knowledge
                 for (var index = 0; index < rows.Count; index++)
                     rows[index].Sequence = index + 1;
                 _list.ItemsSource = rows;
+                UpdateSelectionActions();
                 UpdateFooterStats(rows);
                 _status.Text = "当前筛选结果：" + grouped.Sum(x => x.Count) + "次接收，"
                     + rows.Count + "条去重/语义分组；其中 "
@@ -663,6 +670,7 @@ namespace Bot.Knowledge
             var generation = ++_scanGeneration;
             _scanButton.IsEnabled = false;
             _stopScan.IsEnabled = true;
+            _stopScan.Visibility = Visibility.Visible;
             _scanCardClose.IsEnabled = false;
             _scanCardTitle.Text = resumeId == null
                 ? "历史消息扫描 · 正在进行" : "历史消息扫描 · 断点续扫中";
@@ -734,6 +742,7 @@ namespace Bot.Knowledge
                 _scanCancellation = null;
                 _scanButton.IsEnabled = true;
                 _stopScan.IsEnabled = false;
+                _stopScan.Visibility = Visibility.Collapsed;
                 // Keep the finished card until the user clicks ×.
                 // Closing only removes the visual; persisted logs stay intact.
                 _scanCardClose.IsEnabled = true;
@@ -920,6 +929,13 @@ namespace Bot.Knowledge
             save.Click += delegate { w.DialogResult = true; };
             panel.Children.Add(save); w.Content = panel;
             return w.ShowDialog() == true ? text.Text.Trim() : null;
+        }
+
+        private void UpdateSelectionActions()
+        {
+            if (_deleteButton == null) return;
+            _deleteButton.Visibility = _list != null && _list.SelectedItems.Count > 0
+                ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void DeleteSelected()
