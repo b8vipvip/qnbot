@@ -34,6 +34,10 @@ namespace Bot.Knowledge
         private Button _saveButton;
         private Button _deleteButton;
         private Button _relatedKnowledgeButton;
+        private Button _cancelButton;
+        private bool _dirty;
+        private bool _loading;
+        private int _loadGeneration;
         private readonly Action<string> _openKnowledgeSearch;
         private VisualImageKnowledgeEntry _selected;
         private string _currentImagePath = string.Empty;
@@ -47,6 +51,7 @@ namespace Bot.Knowledge
             _shopKey = (shopKey ?? string.Empty).Trim();
             _openKnowledgeSearch = openKnowledgeSearch;
             Build();
+            AttachDirtyTracking();
             KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
         }
 
@@ -132,7 +137,16 @@ namespace Bot.Knowledge
             });
             _grid.SelectionChanged += delegate
             {
-                if (!_suppressSelection) Select(_grid.SelectedItem as VisualImageKnowledgeEntry);
+                if (_suppressSelection) return;
+                var next = _grid.SelectedItem as VisualImageKnowledgeEntry;
+                if (_dirty && !ConfirmDiscardChanges("切换图片知识"))
+                {
+                    _suppressSelection = true;
+                    _grid.SelectedItem = _selected;
+                    _suppressSelection = false;
+                    return;
+                }
+                Select(next);
             };
             Grid.SetColumn(_grid, 0);
             body.Children.Add(_grid);
@@ -193,7 +207,11 @@ namespace Bot.Knowledge
                 try { _openKnowledgeSearch(_selected.EntityId); }
                 catch (Exception ex) { _status.Text = "打开关联知识失败：" + ex.Message; }
             };
+            _cancelButton = Button("放弃修改");
+            _cancelButton.IsEnabled = false;
+            _cancelButton.Click += delegate { CancelEdit(); };
             saveRow.Children.Add(_saveButton);
+            saveRow.Children.Add(_cancelButton);
             saveRow.Children.Add(_deleteButton);
             saveRow.Children.Add(_relatedKnowledgeButton);
             editor.Children.Add(saveRow);
