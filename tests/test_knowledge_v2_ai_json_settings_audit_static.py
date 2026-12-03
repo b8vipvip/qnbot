@@ -48,6 +48,7 @@ def test_one_line_knowledge_ai_logs_transport_parse_and_write_boundaries_without
     assert "InjectAiCreate" not in ui
     assert "AI一句话新增" not in ui
     assert "KnowledgeV2SettingsOperationAudit.Initialize();" in ui
+    assert "GenerateAsync" in service
     assert "ConfirmDiscardBeforeAction" in ui
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     assert "TryAddHistoryImportRecord(_seller, record)" in records
