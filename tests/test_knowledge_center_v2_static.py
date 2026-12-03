@@ -674,3 +674,13 @@ def test_reception_rule_and_workflow_editors_protect_unsaved_changes():
     assert "private void DiscardChanges()" in workflow
     assert "当前有尚未发布的人工修改" in workflow
     assert "发布人工覆盖" in workflow
+
+
+def test_advanced_reception_override_is_always_scoped_to_exact_shopkey():
+    page = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
+    assert "private ShopContext RequireShop()" in page
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in page
+    assert "ShopSettingsScope.Enter(RequireShop())" in page
+    assert "InShop(() => ShopReceptionConfigService.GetJson(_seller))" in page
+    assert "InShop(() => ShopReceptionConfigService.SaveJson" in page
+    assert "InShop(() => ShopReceptionConfigService.RestoreLatestBackup" in page

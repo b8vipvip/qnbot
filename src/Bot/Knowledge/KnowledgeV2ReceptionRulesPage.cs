@@ -1,4 +1,5 @@
 using Bot.ChromeNs;
+using Bot.ShopScope;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
