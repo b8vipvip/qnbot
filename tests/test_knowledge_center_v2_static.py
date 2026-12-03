@@ -833,6 +833,7 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
     assert "editSelected.Visibility = Visibility.Collapsed" in records
     assert "private void UpdateSelectionToolbar()" in records
     filter_body = records[records.index("private void ApplyFilter()"):records.index("private void UpdateSelectionToolbar()")]
+    assert "if (_view == null || _grid == null) return;" in filter_body
     assert "UpdateSelectionToolbar();" in filter_body
     assert "TryUpdateEditorRecords" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     assert "SaveRecordsInTransaction(writes)" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
