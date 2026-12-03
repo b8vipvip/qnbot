@@ -34,7 +34,7 @@ def test_ai_learning_proposals_are_bound_to_real_shop_scoped_evidence_and_auto_p
     assert '"manual_review"' not in learning[learning.index("private static string SerializeSuggestionsWithWorkflowReview"):learning.index("private static string SerializeSuggestions(")]
 
 
-def test_agent_requires_buyer_human_order_evidence_and_configured_product_scope():
+def test_agent_requires_buyer_human_order_evidence_and_derives_product_scope_from_orders():
     agent = read("src/Bot/ChromeNs/ReceptionWorkflowAgentService.cs")
 
     assert '"buyer_message"' in agent
@@ -42,7 +42,9 @@ def test_agent_requires_buyer_human_order_evidence_and_configured_product_scope(
     assert '"order_snapshot"' in agent
     assert 'confidence < 0.90' in agent
     assert 'refs.Count < 3' in agent
-    assert 'config.ProductIds.Contains(x, StringComparer.Ordinal)' in agent
+    assert 'selected.Where(x => x.Kind == "order_snapshot")' in agent
+    assert 'Distinct(StringComparer.Ordinal).Take(20).ToList()' in agent
+    assert 'config.ProductIds' not in agent
     assert 'replyEvidence.Kind != "manual_correction"' in agent
     assert 'UnsafeReplyText.IsMatch(replyTemplate)' in agent
     assert "人工回复必须与同一证据集中的最近买家原始问题构成唯一、连续且30分钟内的证据对" in agent
@@ -257,28 +259,31 @@ def test_stale_cancel_cannot_release_a_newer_workflow_version_reservation():
     assert "decision.FlowVersion" in cancel
 
 
-def test_workflow_send_is_blocked_if_auto_guidance_is_disabled_after_generation():
+def test_agent_workflow_send_is_not_gated_by_legacy_manual_profile_switches():
     policy = read("src/Bot/ChromeNs/ShopReceptionPolicy.cs")
     guard = policy[
         policy.index("internal static bool BlockOutgoing("):
         policy.index("internal static bool IsScreenshotQuestion")
     ]
 
-    assert "requireEnabled && !config.EnableAutoGuidance" in guard
-    assert "当前店铺已关闭自动接待流程，拒绝发送旧流程回复" in guard
+    assert "requireEnabled && !config.EnableAutoGuidance" not in guard
+    assert "当前店铺已关闭Reception Agent，拒绝发送旧流程回复" not in guard
+    assert "Agent workflow decisions are already gated by exact ShopKey" in guard
+    assert "BlockedOutgoingPatterns.Any" in guard
 
 
-def test_pre_send_validation_rechecks_current_shop_policy_and_product_scope():
+def test_pre_send_validation_rechecks_catalog_order_and_evidence_derived_product_scope():
     runtime = read("src/Bot/ChromeNs/ReceptionWorkflowRuntimeService.cs")
     current = runtime[
         runtime.index("internal static bool IsDecisionCurrent"):
         runtime.index("internal static void CompleteDecision")
     ]
 
-    assert "ShopReceptionConfigService.GetConfig(shop)" in current
-    assert "!config.Enabled || !config.EnableAutoGuidance" in current
-    assert "config.ProductIds == null || config.ProductIds.Count == 0" in current
-    assert "flowProducts.Any(x => !config.ProductIds.Contains(x, StringComparer.Ordinal))" in current
+    assert "ShopReceptionConfigService.GetConfig(shop)" not in current
+    assert "config.Enabled" not in current
+    assert "config.ProductIds" not in current
+    assert "if (flowProducts.Count == 0) return false;" in current
+    assert "flowProducts.Contains(x.ItemId, StringComparer.Ordinal)" in current
     assert "VisualEvidenceMessageKey" in current
     assert "VisionImageCacheService.IsMessageKeyWithdrawn(" in current
     assert "VisualKnowledgeLearningService.IsObservationWithdrawn(" in current

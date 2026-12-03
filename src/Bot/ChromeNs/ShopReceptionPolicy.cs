@@ -285,16 +285,18 @@ namespace Bot.ChromeNs
                 {
                     var config = ShopReceptionConfigService.GetConfig(shop);
                     var output = answer ?? string.Empty;
-                    if (config == null || !config.Enabled)
+                    // Agent workflow decisions are already gated by exact ShopKey,
+                    // evidence-derived product/SKU scope, current catalog revision,
+                    // order fingerprints and the canonical pre-send checks. The legacy
+                    // manual-profile switches must not silently disable that built-in Agent.
+                    if (config == null)
                     {
-                        if (!requireEnabled) return false;
-                        reason = "当前店铺已关闭Reception Agent，拒绝发送旧流程回复";
-                        return true;
-                    }
-                    if (requireEnabled && !config.EnableAutoGuidance)
-                    {
-                        reason = "当前店铺已关闭自动接待流程，拒绝发送旧流程回复";
-                        return true;
+                        if (requireEnabled)
+                        {
+                            reason = "当前店铺策略无法读取，拒绝发送 Agent 流程回复";
+                            return true;
+                        }
+                        return false;
                     }
                     if (!config.EnableAutoGuidance && !string.IsNullOrWhiteSpace(config.GuideUrl)
                         && output.IndexOf(config.GuideUrl, StringComparison.OrdinalIgnoreCase) >= 0)

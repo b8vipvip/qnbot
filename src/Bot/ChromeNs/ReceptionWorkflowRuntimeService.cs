@@ -441,16 +441,11 @@ namespace Bot.ChromeNs
             ShopContext shop = null;
             CatalogIndex catalog;
             List<OrderSnapshot> orders;
-            ShopReceptionConfig config;
             try
             {
                 shop = ResolveShop(seller, shopKey);
                 using (ShopSettingsScope.Enter(shop))
                 {
-                    config = ShopReceptionConfigService.GetConfig(shop);
-                    if (config == null || !config.Enabled || config.ProductIds == null || config.ProductIds.Count == 0)
-                        return null;
-                    if (!config.EnableAutoGuidance) return null;
                     catalog = LoadCatalog(seller, shopKey);
                     orders = LoadRecentNonterminalOrders(seller, buyer, shopKey);
                 }
@@ -472,10 +467,9 @@ namespace Bot.ChromeNs
             {
                 var products = (flow["product_ids"] as JArray ?? new JArray()).Values<string>().ToList();
                 var skus = (flow["sku_ids"] as JArray ?? new JArray()).Values<string>().ToList();
-                return orders.Any(x =>
-                    (products.Count == 0 || products.Contains(x.ItemId, StringComparer.Ordinal))
-                    && (skus.Count == 0 || skus.Contains(x.SkuId, StringComparer.Ordinal))
-                    && config.ProductIds.Contains(x.ItemId, StringComparer.Ordinal));
+                return products.Count > 0 && orders.Any(x =>
+                    products.Contains(x.ItemId, StringComparer.Ordinal)
+                    && (skus.Count == 0 || skus.Contains(x.SkuId, StringComparer.Ordinal)));
             }).ToList();
             if (matchingFlows.Count == 0) return null;
 
@@ -534,9 +528,9 @@ namespace Bot.ChromeNs
                             var candidateProducts = (candidate["product_ids"] as JArray ?? new JArray()).Values<string>().ToList();
                             var candidateSkus = (candidate["sku_ids"] as JArray ?? new JArray()).Values<string>().ToList();
                             var candidateOrders = orders.Where(x =>
-                                (candidateProducts.Count == 0 || candidateProducts.Contains(x.ItemId, StringComparer.Ordinal))
-                                && (candidateSkus.Count == 0 || candidateSkus.Contains(x.SkuId, StringComparer.Ordinal))
-                                && config.ProductIds.Contains(x.ItemId, StringComparer.Ordinal));
+                                candidateProducts.Count > 0
+                                && candidateProducts.Contains(x.ItemId, StringComparer.Ordinal)
+                                && (candidateSkus.Count == 0 || candidateSkus.Contains(x.SkuId, StringComparer.Ordinal)));
                             var currentFingerprint = FingerprintOrders(candidateOrders);
                             var completedAt = candidateRecord == null
                                 ? 0 : candidateRecord.Value<long?>("completed_utc_ticks") ?? 0;
@@ -635,9 +629,9 @@ namespace Bot.ChromeNs
                         var flowProducts = (flow["product_ids"] as JArray ?? new JArray()).Values<string>().ToList();
                         var flowSkus = (flow["sku_ids"] as JArray ?? new JArray()).Values<string>().ToList();
                         var matchingOrders = orders.Where(x =>
-                            (flowProducts.Count == 0 || flowProducts.Contains(x.ItemId, StringComparer.Ordinal))
-                            && (flowSkus.Count == 0 || flowSkus.Contains(x.SkuId, StringComparer.Ordinal))
-                            && config.ProductIds.Contains(x.ItemId, StringComparer.Ordinal))
+                            flowProducts.Count > 0
+                            && flowProducts.Contains(x.ItemId, StringComparer.Ordinal)
+                            && (flowSkus.Count == 0 || flowSkus.Contains(x.SkuId, StringComparer.Ordinal)))
                             .ToList();
                         var orderFingerprint = FingerprintOrders(matchingOrders);
                         var faults = document["faults"] as JArray;
@@ -1068,18 +1062,13 @@ namespace Bot.ChromeNs
             try
             {
                 CatalogIndex catalog;
-                ShopReceptionConfig config;
                 List<OrderSnapshot> currentOrders;
                 using (ShopSettingsScope.Enter(shop))
                 {
-                    config = ShopReceptionConfigService.GetConfig(shop);
                     catalog = LoadCatalog(decision.Seller, decision.ShopKey);
                     currentOrders = LoadRecentNonterminalOrders(
                         decision.Seller, decision.Buyer, decision.ShopKey);
                 }
-                if (config == null || !config.Enabled || !config.EnableAutoGuidance
-                    || config.ProductIds == null || config.ProductIds.Count == 0)
-                    return false;
                 if (catalog == null || catalog.Revision != decision.CatalogRevision)
                     return false;
                 var flow = catalog.Flows.FirstOrDefault(x =>
@@ -1087,9 +1076,7 @@ namespace Bot.ChromeNs
                 if (flow == null || (flow.Value<int?>("flow_version") ?? 0) != decision.FlowVersion)
                     return false;
                 var flowProducts = (flow["product_ids"] as JArray ?? new JArray()).Values<string>().ToList();
-                if (flowProducts.Count == 0
-                    || flowProducts.Any(x => !config.ProductIds.Contains(x, StringComparer.Ordinal)))
-                    return false;
+                if (flowProducts.Count == 0) return false;
                 if (!string.IsNullOrWhiteSpace(decision.VisualEvidenceMessageKey)
                     && (VisionImageCacheService.IsMessageKeyWithdrawn(
                             decision.Seller, decision.Buyer, decision.VisualEvidenceMessageKey, decision.ShopKey)
@@ -1113,9 +1100,8 @@ namespace Bot.ChromeNs
                 }
                 var flowSkus = (flow["sku_ids"] as JArray ?? new JArray()).Values<string>().ToList();
                 var currentMatchingOrders = currentOrders.Where(x =>
-                    (flowProducts.Count == 0 || flowProducts.Contains(x.ItemId, StringComparer.Ordinal))
-                    && (flowSkus.Count == 0 || flowSkus.Contains(x.SkuId, StringComparer.Ordinal))
-                    && config.ProductIds.Contains(x.ItemId, StringComparer.Ordinal)).ToList();
+                    flowProducts.Contains(x.ItemId, StringComparer.Ordinal)
+                    && (flowSkus.Count == 0 || flowSkus.Contains(x.SkuId, StringComparer.Ordinal))).ToList();
                 if (currentMatchingOrders.Count == 0
                     || !string.Equals(FingerprintOrders(currentMatchingOrders), decision.OrderFingerprint,
                         StringComparison.Ordinal))

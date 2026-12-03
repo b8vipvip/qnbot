@@ -363,7 +363,6 @@ namespace Bot.ChromeNs
         private static bool TryBuildFlow(
             JObject proposal,
             ReceptionWorkflowEvidenceContext evidence,
-            ShopReceptionConfig config,
             bool handoffConfigured,
             string buyer,
             string shopKey,
@@ -434,10 +433,12 @@ namespace Bot.ChromeNs
                 return false;
             }
 
+            // Product scope is derived from exact ShopKey-scoped order snapshots
+            // already selected as evidence. A user-maintained product whitelist is
+            // neither required nor authoritative for Knowledge V2 Agent workflows.
             var productIds = selected.Where(x => x.Kind == "order_snapshot")
-                .Select(x => x.ProductId).Where(IsSafeKey).Distinct(StringComparer.Ordinal)
-                .Where(x => config.ProductIds != null && config.ProductIds.Contains(x, StringComparer.Ordinal))
-                .Take(20).ToList();
+                .Select(x => x.ProductId).Where(IsSafeKey)
+                .Distinct(StringComparer.Ordinal).Take(20).ToList();
             if (productIds.Count == 0)
             {
                 reason = "订单商品不属于当前店铺已配置的Reception Agent商品范围";
@@ -693,27 +694,9 @@ namespace Bot.ChromeNs
 
             using (ShopSettingsScope.Enter(shop))
             {
-                ShopReceptionConfig config;
-                try { config = ShopReceptionConfigService.GetConfig(shop); }
-                catch (Exception ex)
-                {
-                    result.SkippedCount = proposals.Count;
-                    result.Items.Add(new ReceptionWorkflowPublishItem
-                    {
-                        Message = "当前店铺Reception Agent配置无法读取，未发布：" + Clean(ex.Message, 180)
-                    });
-                    return result;
-                }
-                if (config == null || !config.Enabled || config.ProductIds == null || config.ProductIds.Count == 0)
-                {
-                    result.SkippedCount = proposals.Count;
-                    result.Items.Add(new ReceptionWorkflowPublishItem
-                    {
-                        Message = "当前ShopKey未启用Reception Agent商品范围，未发布"
-                    });
-                    return result;
-                }
-
+                // Agent workflows are learned from verified same-shop buyer, human
+                // correction and order evidence. Do not require a manually maintained
+                // legacy Reception Rules profile or product whitelist to publish them.
                 var handoffConfigured = false;
                 try { handoffConfigured = HandoffNotificationService.IsWorkflowHandoffConfigured(); }
                 catch (Exception ex)
@@ -742,7 +725,7 @@ namespace Bot.ChromeNs
                     try
                     {
                         validProposal = TryBuildFlow(
-                            proposal, evidence, config, handoffConfigured, buyer, shopKey, out flow, out reason);
+                            proposal, evidence, handoffConfigured, buyer, shopKey, out flow, out reason);
                     }
                     catch (Exception ex)
                     {
