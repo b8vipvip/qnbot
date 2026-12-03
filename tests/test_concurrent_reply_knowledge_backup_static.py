@@ -20,7 +20,9 @@ def test_policy_window_has_explicit_switch_and_full_import_export():
     source = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     assert "运行状态：始终启用（不可关闭）" in source
     assert "导入知识包" in source and "导出完整备份" in source
-    assert "合并V2知识包" in source and "追加V2知识包" in source
+    assert "安全合并（推荐）" in source
+    assert "仅追加新知识" in source
+    assert "完整替换当前知识" in source
     assert "TryReplaceAllIfUnchanged" in source
 
 

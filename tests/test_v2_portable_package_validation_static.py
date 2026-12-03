@@ -18,8 +18,11 @@ def test_v2_package_rejects_invalid_shape_and_duplicate_ids_before_replacement()
     assert "Guid.NewGuid().ToString" in page
     assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in page
     assert "using (ShopSettingsScope.Enter(RequireShop())) action();" in page
-    for operation in ("ExportPackage", "ImportPackage", "ExportRecords", "RebuildIndex"):
+    for operation in ("ExportPackage", "ExportRecords", "RebuildIndex"):
         assert "InShop(" + operation + ")" in page
+    assert 'InShop(() => ImportPackage(string.IsNullOrWhiteSpace(mode) ? "merge" : mode))' in page
+    assert '_importMode.SelectedIndex = 0;' in page
+    assert 'Tag = "merge"' in page and 'Tag = "append"' in page and 'Tag = "replace"' in page
 
 def test_invalid_threshold_is_rejected_before_settings_write():
     source = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
@@ -61,13 +64,16 @@ def test_complete_backup_carries_same_shop_feedback_without_replacing_existing_e
 
 def test_additive_import_and_records_only_export_use_validated_v2_packages():
     source = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
-    assert 'ImportPackage("merge")' in source
-    assert 'ImportPackage("append")' in source
+    assert 'Tag = "merge"' in source
+    assert 'Tag = "append"' in source
+    assert 'Tag = "replace"' in source
+    assert '_importMode.SelectedIndex = 0;' in source
+    assert 'ImportPackage(string.IsNullOrWhiteSpace(mode) ? "merge" : mode)' in source
     assert "KnowledgeV2CloudSyncService.MergeCloudAndLocal(before.Records" in source
     assert "append ? package.Records.Where(x => !before.Records.Any(old => old.Id == x.Id))" in source
     assert "TargetSettings = package.Settings" in source
     assert "var recovery = replace ?" in source
-    export = source.split("private void ExportRecords()", 1)[1].split("private void ImportPackage()", 1)[0]
+    export = source.split("private void ExportRecords()", 1)[1].split("private void ImportPackage(string mode)", 1)[0]
     assert "SchemaVersion = KnowledgeEngineV2Constants.SchemaVersion" in export
     assert "FeedbackEvents = null" in export and "Settings = null" in export
 

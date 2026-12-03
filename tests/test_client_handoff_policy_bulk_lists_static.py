@@ -58,7 +58,10 @@ def test_all_knowledge_rule_lists_have_bulk_management_controls():
     assert "SelectionMode = DataGridSelectionMode.Extended" in records
     assert "TryDeleteEditorRecords" in records
     for mode in ("replace", "merge", "append"):
-        assert f'ImportPackage("{mode}")' in io
+        assert f'Tag = "{mode}"' in io
+    assert '_importMode.SelectedIndex = 0' in io
+    assert 'InShop(() => ImportPackage(string.IsNullOrWhiteSpace(mode) ? "merge" : mode))' in io
+    assert 'private void ImportPackage() { ImportPackage("replace"); }' not in io
     assert "CreateAutomaticBackup(before)" in io
     assert "TryReplaceAllIfUnchanged" in io
     assert "FeedbackEvents" in io

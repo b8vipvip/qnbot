@@ -538,9 +538,9 @@ def test_import_export_actions_are_consolidated_with_safe_merge_as_default():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     block = page[page.index("internal sealed class KnowledgeV2ImportExportPage"):
                  page.index("internal sealed class KnowledgeV2SettingsPage")]
-    assert 'Content = "导出完整备份"' in block
-    assert 'Content = "导出结构化知识"' in block
-    assert 'Content = "导入知识包"' in block
+    assert 'Btn("导出完整备份"' in block
+    assert 'Btn("导出结构化知识"' in block
+    assert 'Btn("导入知识包"' in block
     assert 'Content = "安全合并（推荐）"' in block
     assert 'Tag = "merge"' in block and '_importMode.SelectedIndex = 0;' in block
     assert 'Tag = "append"' in block and 'Tag = "replace"' in block
