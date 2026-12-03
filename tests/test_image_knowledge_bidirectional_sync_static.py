@@ -668,9 +668,11 @@ def test_disabled_image_knowledge_is_preserved_and_revokes_dependent_facts():
     save = service.split("public static VisualImageKnowledgeEntry Save(", 1)[1].split("public static bool Delete(", 1)[0]
     assert "public VisualImageKnowledgeEntry() { Enabled = true; }" in service
     assert "entry.Enabled = true;" not in save
-    assert "entry.EvidenceRevocationPending = (old != null && old.EvidenceRevocationPending) || !entry.Enabled;" in save
+    assert "old != null && old.EvidenceRevocationPending" in save
+    assert "|| oldTombstone != null || !entry.Enabled" in save
     assert "EvidenceRevocationPending integer not null default 0" in service
     assert "ReconcilePendingDisabledImageKnowledge(shop);" in service
+    assert "UpdatedAtTicks=? and EvidenceRevocationPending=1" in service
     assert "DisableKnowledgeByDisabledImageKnowledge" in service
     assert "ReconcilePendingEvidenceRevocations(_shopKey, _seller)" in page
 
