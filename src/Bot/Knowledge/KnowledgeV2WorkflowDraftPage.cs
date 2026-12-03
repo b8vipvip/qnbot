@@ -31,7 +31,9 @@ namespace Bot.Knowledge
         private readonly TextBlock _status;
         private readonly TextBox _editor;
         private readonly ComboBox _flowSelector;
+        private readonly TextBox _flowSearch;
         private readonly ListBox _steps;
+        private readonly TextBox _stepSearch;
         private readonly TextBox _flowName;
         private readonly TextBlock _flowId;
         private readonly TextBox _flowProducts;
@@ -115,6 +117,17 @@ namespace Bot.Knowledge
             };
             DockPanel.SetDock(flowLabel, Dock.Left);
             flowBar.Children.Add(flowLabel);
+            _flowSearch = new TextBox
+            {
+                Width = 190,
+                Height = 32,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "搜索流程名称或流程 ID"
+            };
+            _flowSearch.TextChanged += delegate { ApplyFlowSearch(); };
+            DockPanel.SetDock(_flowSearch, Dock.Left);
+            flowBar.Children.Add(_flowSearch);
             _flowSelector = new ComboBox
             {
                 Height = 34,
@@ -161,6 +174,16 @@ namespace Bot.Knowledge
             });
             DockPanel.SetDock(stepHeading, Dock.Top);
             stepPanel.Children.Add(stepHeading);
+            _stepSearch = new TextBox
+            {
+                Height = 30,
+                Margin = new Thickness(4, 0, 4, 6),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "搜索步骤名称、状态 ID、触发关键词或动作"
+            };
+            _stepSearch.TextChanged += delegate { ApplyStepSearch(); };
+            DockPanel.SetDock(_stepSearch, Dock.Top);
+            stepPanel.Children.Add(_stepSearch);
             _steps = new ListBox
             {
                 Margin = new Thickness(4),
@@ -385,6 +408,9 @@ namespace Bot.Knowledge
                 {
                     var name = Convert.ToString(flow["flow_name"]);
                     var id = Convert.ToString(flow["flow_id"]);
+                    var query = (_flowSearch == null ? string.Empty : _flowSearch.Text ?? string.Empty).Trim();
+                    if (query.Length > 0 && ((name ?? string.Empty) + " " + (id ?? string.Empty))
+                        .IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
                     _flowSelector.Items.Add(new ComboBoxItem
                     {
                         Content = (string.IsNullOrWhiteSpace(name) ? "未命名流程" : name) + "  ·  " + id,
@@ -399,6 +425,22 @@ namespace Bot.Knowledge
             _flowSelector.SelectedItem = selected;
             _loading = false;
             LoadFlow(selected == null ? null : selected.Tag as JObject);
+        }
+
+        private void ApplyFlowSearch()
+        {
+            if (_loading || _flowSelector == null || _catalog == null) return;
+            try
+            {
+                CommitStepEditor();
+                CommitFlowEditor();
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "当前流程有未完成或无效的编辑，无法切换搜索结果：" + ex.Message;
+                return;
+            }
+            LoadFlowSelector(_currentFlow);
         }
 
         private void OnFlowSelectionChanged()
@@ -441,15 +483,56 @@ namespace Bot.Knowledge
 
             _steps.Items.Clear();
             var steps = flow == null ? null : flow["steps"] as JArray;
+            var query = (_stepSearch == null ? string.Empty : _stepSearch.Text ?? string.Empty).Trim();
             if (steps != null)
             {
                 foreach (var step in steps.OfType<JObject>())
-                    _steps.Items.Add(new StepOption { Step = step, Label = StepLabel(step) });
+                {
+                    var label = StepLabel(step);
+                    var haystack = label + " " + Convert.ToString(step["state"]) + " "
+                        + ArrayText(step["trigger_keywords"]) + " " + Convert.ToString(step["action"]);
+                    if (query.Length > 0 && haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    _steps.Items.Add(new StepOption { Step = step, Label = label });
+                }
             }
             if (_steps.Items.Count > 0) _steps.SelectedIndex = 0;
             _loading = false;
             var option = _steps.SelectedItem as StepOption;
             LoadStep(option == null ? null : option.Step);
+        }
+
+        private void ApplyStepSearch()
+        {
+            if (_loading || _steps == null || _currentFlow == null) return;
+            try { CommitStepEditor(); }
+            catch (Exception ex)
+            {
+                _status.Text = "当前步骤有未完成或无效的编辑，无法筛选步骤：" + ex.Message;
+                return;
+            }
+            var current = _currentStep;
+            var query = (_stepSearch == null ? string.Empty : _stepSearch.Text ?? string.Empty).Trim();
+            _loading = true;
+            _steps.Items.Clear();
+            var steps = _currentFlow["steps"] as JArray;
+            if (steps != null)
+            {
+                foreach (var step in steps.OfType<JObject>())
+                {
+                    var label = StepLabel(step);
+                    var haystack = label + " " + Convert.ToString(step["state"]) + " "
+                        + ArrayText(step["trigger_keywords"]) + " " + Convert.ToString(step["action"]);
+                    if (query.Length > 0 && haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
+                        continue;
+                    _steps.Items.Add(new StepOption { Step = step, Label = label });
+                }
+            }
+            var selected = _steps.Items.OfType<StepOption>()
+                .FirstOrDefault(x => ReferenceEquals(x.Step, current))
+                ?? _steps.Items.OfType<StepOption>().FirstOrDefault();
+            _steps.SelectedItem = selected;
+            _loading = false;
+            LoadStep(selected == null ? null : selected.Step);
         }
 
         private void OnStepSelectionChanged()
