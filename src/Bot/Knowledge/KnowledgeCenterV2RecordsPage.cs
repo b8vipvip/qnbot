@@ -688,7 +688,7 @@ namespace Bot.Knowledge
                 new[] { "售后政策", "after_sale" },
                 new[] { "安全规则", "safety_rule" },
                 new[] { "固定回复", "fixed_reply" },
-                new[] { "待确认候选", "learning_candidate" },
+                new[] { "AI 候选（系统标记）", "learning_candidate" },
                 new[] { "临时知识", "temporary" });
             _aliases = Field(panel, "客户还可能怎样提问（每行一条）", true, 68);
             _aliases.ToolTip = "写入买家可能使用的不同说法，帮助 AI 找到同一条知识。";
@@ -1183,6 +1183,8 @@ namespace Bot.Knowledge
                     _selectedFingerprint = string.Empty;
                     _title.Text = string.Empty;
                     SetComboRawValue(_type, "business_fact");
+                    _type.IsEnabled = true;
+                    _type.ToolTip = "选择知识的业务用途；待确认状态由“知识状态”单独管理。";
                     _intent.Text = string.Empty;
                     _subject.Text = string.Empty;
                     _predicate.Text = string.Empty;
@@ -1218,6 +1220,11 @@ namespace Bot.Knowledge
                     : string.Empty;
                 _title.Text = item.Title ?? string.Empty;
                 SetComboRawValue(_type, item.Type);
+                var systemCandidateType = string.Equals(item.Type, "learning_candidate", StringComparison.OrdinalIgnoreCase);
+                _type.IsEnabled = !systemCandidateType;
+                _type.ToolTip = systemCandidateType
+                    ? "AI 候选类型由系统管理；是否可用于生产由“知识状态”和审核流程决定，确认入库后会自动转换为普通业务知识。"
+                    : "选择知识的业务用途；待确认状态由“知识状态”单独管理。";
                 _intent.Text = item.Intent ?? string.Empty;
                 _subject.Text = item.Subject ?? string.Empty;
                 _predicate.Text = item.Predicate ?? string.Empty;
