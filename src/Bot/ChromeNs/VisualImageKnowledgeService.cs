@@ -172,6 +172,7 @@ namespace Bot.ChromeNs
 
             var createdImage = false;
             var replacedImage = false;
+            FileStream samePathGuard = null;
             var now = DateTime.Now.Ticks;
             entry.ImagePath = targetPath;
             entry.CreatedAtTicks = old == null ? now : old.CreatedAtTicks;
@@ -246,9 +247,16 @@ namespace Bot.ChromeNs
                             }
                         }
                     }
-                    else if (!File.Exists(targetPath))
+                    else
                     {
-                        throw new IOException("图片文件无法保存到当前店铺的知识目录。");
+                        if (!File.Exists(targetPath))
+                            throw new IOException("图片文件无法保存到当前店铺的知识目录。");
+                        // Keep a read-only handle open through the SQLite commit. This
+                        // prevents an external writer from changing the already-managed
+                        // source file after its SHA-256 was checked but before the row commits.
+                        samePathGuard = new FileStream(targetPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        if (!string.Equals(ComputeSha256(samePathGuard), sha256, StringComparison.OrdinalIgnoreCase))
+                            throw new IOException("图片在保存期间发生变化，已拒绝提交与OCR来源不一致的图片知识。");
                     }
 
                     DbHelper.Db.RunInTransaction(conn =>
@@ -261,12 +269,21 @@ namespace Bot.ChromeNs
             }
             catch
             {
+                if (samePathGuard != null)
+                {
+                    samePathGuard.Dispose();
+                    samePathGuard = null;
+                }
                 // Never delete a path still owned by the previous committed row. If that
                 // row referenced this same digest, replacement only repaired its bytes.
                 if ((createdImage || replacedImage)
                     && (old == null || !SamePath(old.ImagePath, targetPath)))
                     TryDeleteManagedImageIfUnreferenced(targetPath, imageRoot, shop.ShopKey);
                 throw;
+            }
+            finally
+            {
+                if (samePathGuard != null) samePathGuard.Dispose();
             }
 
             if (old != null && !SamePath(old.ImagePath, targetPath))
@@ -1304,6 +1321,12 @@ namespace Bot.ChromeNs
         private static string ComputeSha256(string path)
         {
             using (var stream = File.OpenRead(path))
+                return ComputeSha256(stream);
+        }
+
+        private static string ComputeSha256(Stream stream)
+        {
+            if (stream == null) throw new ArgumentNullException("stream");
             using (var sha = SHA256.Create())
             {
                 var bytes = sha.ComputeHash(stream);
