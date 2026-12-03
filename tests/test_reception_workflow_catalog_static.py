@@ -141,9 +141,9 @@ def test_reception_agent_manual_workflow_editor_is_advanced_and_explicitly_warns
     assert "KnowledgeV2WorkflowDraftPage(string seller, string shopKey)" in page
     assert "private readonly string _shopKey;" in page
     assert 'Text = "高级流程覆盖"' in page
-    assert 'Content = "发布人工覆盖"' in page
+    assert 'ActionButton("发布人工覆盖", 104)' in page
     assert "覆盖 Agent 已学习的同店铺流程版本" in page
-    assert 'Content = "回滚上一发布版本"' in page
+    assert 'ActionButton("回滚上一发布版本", 124)' in page
     assert "ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey)" in page
     assert "ReceptionWorkflowCatalogService.Publish(_seller, _editor.Text, _shopKey)" in page
     assert "ReceptionWorkflowCatalogService.RollbackToPreviousPublished(_seller, _shopKey)" in page
@@ -167,9 +167,9 @@ def test_workflow_editor_keeps_publish_actions_visible_and_moves_crud_to_context
     page = source("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
     toolbar = page[page.index("var actions = new WrapPanel();"):
                    page.index("header.Children.Add(actions);")]
-    assert 'Content = "发布人工覆盖"' in toolbar
+    assert 'ActionButton("发布人工覆盖", 104)' in toolbar
     assert 'Content = "放弃修改"' in toolbar
-    assert 'Content = "回滚上一发布版本"' in toolbar
+    assert 'ActionButton("回滚上一发布版本", 124)' in toolbar
     assert "private void DiscardChanges()" in page
     assert "当前有尚未发布的人工修改" in page
     for label in ['ActionButton("新增流程"', 'ActionButton("删除流程"',
