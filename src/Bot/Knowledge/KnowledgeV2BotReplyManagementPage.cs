@@ -1001,9 +1001,10 @@ namespace Bot.Knowledge
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 10, 0, 0)
             };
-            var save = new Button { Content = "确认并立即设为直答", Width = 165,
-                Height = 32, Margin = new Thickness(0, 0, 9, 0) };
-            var cancel = new Button { Content = "取消", Width = 85, Height = 32 };
+            var save = KnowledgeV2ControlStyle.Button("确认并立即设为直答", 165);
+            save.Margin = new Thickness(0, 0, 9, 0);
+            var cancel = KnowledgeV2ControlStyle.Button("取消", 85);
+            cancel.Margin = new Thickness(0);
             footer.Children.Add(save); footer.Children.Add(cancel);
             DockPanel.SetDock(footer, Dock.Bottom); content.Children.Add(footer);
 
@@ -1134,10 +1135,12 @@ namespace Bot.Knowledge
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Margin = new Thickness(0, 0, 0, 10)
             };
+            KnowledgeV2ControlStyle.ApplyTextBox(editor);
             Grid.SetRow(editor, 1); root.Children.Add(editor);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            var save = new Button { Content = "保存来源", Width = 90, Height = 30, Margin = new Thickness(0, 0, 8, 0) };
-            var cancel = new Button { Content = "取消", Width = 80, Height = 30 };
+            var save = KnowledgeV2ControlStyle.Button("保存来源", 90);
+            var cancel = KnowledgeV2ControlStyle.Button("取消", 80);
+            cancel.Margin = new Thickness(0);
             save.Click += delegate
             {
                 if (string.IsNullOrWhiteSpace(editor.Text))
