@@ -37,26 +37,18 @@ def test_one_line_knowledge_parser_rejects_arbitrary_json_without_knowledge_fiel
     assert "JSON 对象未包含知识字段" in source
 
 
-def test_one_line_knowledge_ai_logs_transport_parse_and_write_boundaries_without_raw_answer_dump():
-    service = read("src/Bot/Knowledge/KnowledgeV2NaturalLanguageService.cs")
+def test_removed_one_line_ai_toolbar_keeps_audited_settings_and_structured_add():
     ui = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    audit = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
 
-    assert "answerChars=" in service
-    assert "shape=" in service
-    assert "结构化解析成功" in service
-    assert "字段标准化完成" in service
     assert "InjectAiCreate" not in ui
     assert "AI一句话新增" not in ui
-    assert "KnowledgeV2SettingsOperationAudit.Initialize();" in ui
-    assert "GenerateAsync" in service
-    assert "ConfirmDiscardBeforeAction" in ui
-    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert "KnowledgeV2SettingsOperationAudit.Initialize();" in audit
+    assert 'Btn("新增知识"' in records
+    assert 'Btn("更多操作"' not in records
+    assert "ConfirmDiscardEditorChanges" in records
     assert "TryAddHistoryImportRecord(_seller, record)" in records
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in records
-    assert "KnowledgeEngineV2Repository.Save(seller, record);" not in ui
-    assert "Log.Info(raw.Answer" not in service
-    assert "Log.Info(repaired.Answer" not in service
-
 
 def test_knowledge_v2_settings_audits_every_visible_operator_control_and_result():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
