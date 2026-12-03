@@ -80,7 +80,7 @@ namespace Bot.Knowledge
             _apply.Click += delegate { ApplySelected(); };
             _reject = Btn("驳回所选", 90);
             _reject.Click += delegate { RejectSelected(); };
-            _filter = new ComboBox { Width = 110, Height = 30, Margin = new Thickness(0, 0, 8, 0) };
+            _filter = new ComboBox { Width = 110, Height = 32, Margin = new Thickness(0, 0, 8, 0), FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 12 };
             _filter.Items.Add("待复核");
             _filter.Items.Add("全部");
             _filter.Items.Add("已应用");
@@ -88,7 +88,8 @@ namespace Bot.Knowledge
             _filter.Items.Add("已过期");
             _filter.SelectedIndex = 0;
             _filter.SelectionChanged += delegate { ApplyFilter(); };
-            _search = new TextBox { Width = 220, Height = 30, Margin = new Thickness(0, 0, 8, 0), ToolTip = "搜索知识标题或候选答案" };
+            _search = new TextBox { Width = 220, Height = 32, Margin = new Thickness(0, 0, 8, 0), ToolTip = "搜索知识标题或候选答案" };
+            KnowledgeV2ControlStyle.ApplyTextBox(_search);
             _search.TextChanged += delegate { ApplyFilter(); };
             _summary = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.DimGray, Margin = new Thickness(8, 6, 0, 0) };
             toolbar.Children.Add(_generate);
@@ -298,7 +299,7 @@ namespace Bot.Knowledge
 
         private static Button Btn(string text, double width)
         {
-            return new Button { Content = text, Width = width, Height = 30, Margin = new Thickness(0, 0, 8, 0) };
+            return KnowledgeV2ControlStyle.Button(text, width);
         }
 
         private static DataGridTextColumn Col(string header, string path, double width)
