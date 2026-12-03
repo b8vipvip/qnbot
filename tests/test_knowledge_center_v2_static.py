@@ -613,3 +613,9 @@ def test_reception_audit_uses_explicit_record_type_selector_instead_of_hidden_cy
     assert 'Content = "图片证据链", Tag = 1' in audit
     assert 'Content = "条件性建议证据", Tag = 2' in audit
     assert "viewModeSelector.SelectionChanged" in audit
+
+
+def test_reception_audit_ignores_stale_async_results_after_record_type_switch():
+    audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
+    assert "Interlocked.Increment(ref _loadGeneration)" in audit
+    assert "if (generation != _loadGeneration || viewMode != _viewMode) return;" in audit

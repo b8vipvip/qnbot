@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -31,6 +32,7 @@ namespace Bot.Knowledge
         private readonly string _seller;
         private readonly string _shopKey;
         private int _viewMode;
+        private int _loadGeneration;
         private readonly ObservableCollection<ReceptionAuditViewRow> _items =
             new ObservableCollection<ReceptionAuditViewRow>();
         private readonly DataGrid _grid;
@@ -143,6 +145,7 @@ namespace Bot.Knowledge
 
         public void RefreshView()
         {
+            var generation = Interlocked.Increment(ref _loadGeneration);
             var viewMode = _viewMode;
             _status.Text = viewMode == 0 ? "正在读取接待决策记录..."
                 : viewMode == 1 ? "正在读取图片证据链..."
@@ -154,6 +157,7 @@ namespace Bot.Knowledge
                         : ConditionalBusinessAdviceService.GetDiagnosticEventsJson(_shopKey))
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
                 {
+                    if (generation != _loadGeneration || viewMode != _viewMode) return;
                     if (t.IsFaulted)
                     {
                         _status.Text = "读取失败：" + t.Exception.GetBaseException().Message;
