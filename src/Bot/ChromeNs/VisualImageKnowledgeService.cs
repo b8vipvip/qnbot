@@ -958,12 +958,14 @@ namespace Bot.ChromeNs
             if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
                 || string.IsNullOrWhiteSpace(entityId)) return;
             var seller = (shop.SellerNick ?? string.Empty).Trim();
+            VisualImageKnowledgeSyncTombstone pending;
             lock (Sync)
             {
                 // A same-ID image restore may have removed the tombstone after a
                 // pending ID was queued. Do not revoke facts for a restored image.
-                if (!SelectTombstones("where EntityId=? and ShopKey=? and Seller=? limit 1",
-                    entityId, shop.ShopKey, seller).Any()) return;
+                pending = SelectTombstones("where EntityId=? and ShopKey=? and Seller=? limit 1",
+                    entityId, shop.ShopKey, seller).FirstOrDefault();
+                if (pending == null || pending.DependentKnowledgeRevoked) return;
             }
             using (ShopSettingsScope.Enter(shop))
             {
@@ -972,9 +974,12 @@ namespace Bot.ChromeNs
             }
             lock (Sync)
             {
+                // Mark only the exact tombstone we processed. A restore followed by a
+                // second delete/rekey must leave its newer revocation request pending.
                 DbHelper.Db.Execute(
-                    "update VisualImageKnowledgeSyncTombstone set DependentKnowledgeRevoked=1 where EntityId=? and ShopKey=? and Seller=?",
-                    entityId, shop.ShopKey, seller);
+                    "update VisualImageKnowledgeSyncTombstone set DependentKnowledgeRevoked=1 where EntityId=? and ShopKey=? and Seller=? and DeletedAtTicks=? and ImageSha256=? and CloudRevision=? and SyncDirty=? and IdentityRetiredOnly=? and DependentKnowledgeRevoked=0",
+                    entityId, shop.ShopKey, seller, pending.DeletedAtTicks, pending.ImageSha256,
+                    pending.CloudRevision, pending.SyncDirty, pending.IdentityRetiredOnly);
             }
         }
 
