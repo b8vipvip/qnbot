@@ -425,3 +425,9 @@ def test_cached_knowledge_editors_load_once_and_keep_selection_through_search_fi
     assert "当前编辑记录被筛选隐藏，编辑内容仍保留。" in records
     assert "可能覆盖未保存编辑" in ui
 
+
+def test_manual_refresh_drops_an_editor_selection_deleted_by_another_device():
+    page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert '!string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase)' in page
+    assert "LoadEditor(refreshed);" in page
+

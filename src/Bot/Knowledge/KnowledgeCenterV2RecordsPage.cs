@@ -138,7 +138,9 @@ namespace Bot.Knowledge
                     if (!string.IsNullOrWhiteSpace(selectedId))
                     {
                         var refreshed = _all.FirstOrDefault(x =>
-                            x != null && string.Equals(x.Id, selectedId, StringComparison.Ordinal));
+                            x != null
+                            && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(x.Id, selectedId, StringComparison.Ordinal));
                         LoadEditor(refreshed);
                     }
                     ApplyFilter();
