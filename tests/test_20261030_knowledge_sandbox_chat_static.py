@@ -29,7 +29,8 @@ def test_sandbox_is_read_only_without_outbound_order_or_ai_learning():
     ]
     for token in forbidden:
         assert token not in simulator, token
-    assert "ShopContextLocator.ResolveRuntimeBySellerNick(_seller)" in simulator
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in simulator
+    assert "ShopContextLocator.ResolveRuntimeBySellerNick(_seller)" not in simulator
     assert "using (ShopSettingsScope.Enter(shop))" in simulator
     assert '"__knowledge_v2_sandbox__"' in simulator
     assert "KnowledgeEngineV2Service.ResolveSandbox(_seller, _syntheticBuyer, message)" in simulator
