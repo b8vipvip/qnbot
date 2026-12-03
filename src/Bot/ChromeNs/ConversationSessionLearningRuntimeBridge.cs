@@ -320,7 +320,8 @@ namespace Bot.ChromeNs
                     : source.NativeAliases.ToArray(),
                 PreciseTimeTicks = source.PreciseTimeTicks,
                 SeenLive = source.SeenLive,
-                SeenHistory = source.SeenHistory
+                SeenHistory = source.SeenHistory,
+                HasImage = source.HasImage
             };
         }
 
