@@ -955,6 +955,12 @@ namespace Bot.Knowledge
                     if (record.Enabled && !HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
                         record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
                         return false;
+                    if (string.Equals(type, "product_knowledge", StringComparison.Ordinal)
+                        && (record.ProductIds == null || record.ProductIds.Count == 0))
+                        return false;
+                    if (string.Equals(type, "learning_candidate", StringComparison.Ordinal)
+                        && !string.Equals(record.Status, "candidate", StringComparison.OrdinalIgnoreCase))
+                        return false;
 
                     var before = JsonConvert.SerializeObject(record);
                     if (type.Length > 0) record.Type = type;
