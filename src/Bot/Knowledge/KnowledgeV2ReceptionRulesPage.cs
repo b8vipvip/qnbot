@@ -325,7 +325,7 @@ namespace Bot.Knowledge
             form.Children.Add(advanced);
             var manualOverride = new Expander
             {
-                Header = "高级人工覆盖（一般无需修改）",
+                Header = "店铺专项覆盖（可选，默认由 Agent 自动管理）",
                 IsExpanded = false,
                 Margin = new Thickness(0, 4, 0, 8),
                 Foreground = new SolidColorBrush(Color.FromRgb(76, 91, 111))
