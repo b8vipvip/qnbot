@@ -978,7 +978,7 @@ namespace Bot.Knowledge
             _send.IsEnabled = false;
             try
             {
-                string status;
+                string status = string.Empty;
                 var saved = InShop(() => KnowledgeEngineV2Repository.TrySaveReviewedDirectAnswer(
                     _seller, question, answer, _sandboxSessionId, out status));
                 _status.Text = status;
