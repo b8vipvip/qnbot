@@ -431,14 +431,12 @@ namespace Bot.Knowledge
             var page = GetHubPage<KnowledgeV2RecordsPage>("知识");
             if (page == null) return;
             page.PrepareForEvidenceSearch();
-            if (_globalSearch != null) _globalSearch.Text = imageKnowledgeId;
             var hub = _content.Content as KnowledgeV2SectionHubPage;
             if (hub != null) hub.ApplyGlobalSearch(imageKnowledgeId);
         }
 
         internal void OpenKnowledgeRecordById(string recordId)
         {
-            if (_globalSearch != null) _globalSearch.Text = string.Empty;
             SelectNav("知识");
             var page = GetHubPage<KnowledgeV2RecordsPage>("知识");
             if (page != null) page.OpenRecordById(recordId);
@@ -470,7 +468,7 @@ namespace Bot.Knowledge
                 case "总览": return "知识总览";
                 case "知识库": return "知识库";
                 case "接待中心": return "接待中心";
-                case "学习与质量": return "学习与质量";
+                case "质量与治理": return "质量与治理";
                 case "回复与来源": return "回复与来源";
                 case "更多工具": return "更多工具";
                 case "知识": case "全部知识": return "知识记录";
