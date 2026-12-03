@@ -618,8 +618,8 @@ def test_deleting_image_knowledge_disables_dependent_knowledge_and_is_retryable(
     assert '"image_knowledge_deleted"' in revoke
     assert '"image-knowledge-deleted:"' in revoke
     assert 'Action = action' in shared
-    assert "MessageRecordId = messagePrefix + imageKnowledgeId" in shared
-    assert 'Contains(imageKnowledgeId, StringComparer.Ordinal)' in revoke
+    assert "MessageRecordId = messagePrefix + string.Join(\",\", revokedImageIds)" in shared
+    assert "imageKnowledgeIdSet.Contains" in shared
 
 
 def test_image_delete_revocation_has_a_durable_retry_outbox():
