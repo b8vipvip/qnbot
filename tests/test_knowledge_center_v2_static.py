@@ -413,3 +413,15 @@ def test_bot_reply_trace_uses_human_friendly_sent_reply_tab_label():
     assert 'Header = "已发送回复来源"' in page
     assert "查看已发送 Bot 回复来自哪条知识或固定话术" in page
 
+
+def test_cached_knowledge_editors_load_once_and_keep_selection_through_search_filtering():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert "internal static class KnowledgeV2PageLifecycle" in ui
+    assert "ConditionalWeakTable<FrameworkElement, LoadMarker>" in ui
+    assert "Interlocked.Exchange(ref marker.Started, 1)" in ui
+    assert "KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView)" in records
+    assert "if (_suppressSelectionChanged) return;" in records
+    assert "当前编辑记录被筛选隐藏，编辑内容仍保留。" in records
+    assert "可能覆盖未保存编辑" in ui
+

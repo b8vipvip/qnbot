@@ -69,6 +69,7 @@ namespace Bot.Knowledge
         private bool _recordsLoaded;
         private bool _recordsLoading;
         private bool _recordSaving;
+        private bool _suppressSelectionChanged;
 
         public KnowledgeV2RecordsPage(Window owner, string seller, KnowledgeV2RecordsPageMode mode,
             Action<string> openReplySearch = null)
@@ -79,7 +80,7 @@ namespace Bot.Knowledge
             _openReplySearch = openReplySearch;
             _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
             Build();
-            Loaded += delegate { RefreshView(); };
+            KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
         }
 
         private ShopContext RequireShop()
@@ -131,8 +132,15 @@ namespace Bot.Knowledge
                         _count.Text = "读取失败：" + (t.Exception == null ? "未知错误" : t.Exception.GetBaseException().Message);
                         return;
                     }
+                    var selectedId = _selected == null ? string.Empty : _selected.Id;
                     _all = t.Result ?? new List<KnowledgeV2Record>();
                     _recordsLoaded = true;
+                    if (!string.IsNullOrWhiteSpace(selectedId))
+                    {
+                        var refreshed = _all.FirstOrDefault(x =>
+                            x != null && string.Equals(x.Id, selectedId, StringComparison.Ordinal));
+                        LoadEditor(refreshed);
+                    }
                     ApplyFilter();
                 })));
         }
@@ -317,6 +325,7 @@ namespace Bot.Knowledge
             _grid.Columns.Add(Col("更新", "UpdatedAtText", 126));
             _grid.SelectionChanged += delegate
             {
+                if (_suppressSelectionChanged) return;
                 _selected = _grid.SelectedItem as KnowledgeV2Record;
                 LoadEditor(_selected);
             };
@@ -800,8 +809,19 @@ namespace Bot.Knowledge
                 .OrderByDescending(x => x.UpdatedAt)
                 .ThenBy(x => x.Title)
                 .ToList();
-            _view.Clear();
-            foreach (var item in filtered) _view.Add(item);
+            var selectedId = _selected == null ? string.Empty : _selected.Id;
+            _suppressSelectionChanged = true;
+            KnowledgeV2Record visibleSelection = null;
+            try
+            {
+                _view.Clear();
+                foreach (var item in filtered) _view.Add(item);
+                visibleSelection = _view.FirstOrDefault(x =>
+                    !string.IsNullOrWhiteSpace(selectedId)
+                    && string.Equals(x.Id, selectedId, StringComparison.Ordinal));
+                _grid.SelectedItem = visibleSelection;
+            }
+            finally { _suppressSelectionChanged = false; }
             UpdateSummary();
             if (!string.IsNullOrWhiteSpace(_pendingRecordId) && _recordsLoaded)
             {
@@ -823,7 +843,11 @@ namespace Bot.Knowledge
             }
             var visibleCount = (_all ?? new List<KnowledgeV2Record>())
                 .Count(x => x != null && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase));
-            if (_count != null) _count.Text = "共 " + visibleCount + " 条知识，当前显示 " + _view.Count + " 条";
+            if (_count != null)
+                _count.Text = !string.IsNullOrWhiteSpace(selectedId) && visibleSelection == null
+                    ? "共 " + visibleCount + " 条知识，当前显示 " + _view.Count
+                        + " 条；当前编辑记录被筛选隐藏，编辑内容仍保留。"
+                    : "共 " + visibleCount + " 条知识，当前显示 " + _view.Count + " 条";
         }
 
         private static bool MatchesStatusFilter(KnowledgeV2Record item, string filter)

@@ -435,6 +435,7 @@ namespace Bot.Knowledge
 
             var buttonPanel = new WrapPanel { Margin = new Thickness(10, 10, 10, 8), VerticalAlignment = VerticalAlignment.Center };
             var refresh = Button("刷新", 74);
+            refresh.ToolTip = "刷新当前工作区和当前标签页；可能覆盖未保存编辑，请先保存或复制内容。";
             refresh.Click += delegate
             {
                 var page = _content.Content as IKnowledgeV2Refreshable;
@@ -644,6 +645,26 @@ namespace Bot.Knowledge
 
 
 
+
+
+    internal static class KnowledgeV2PageLifecycle
+    {
+        private sealed class LoadMarker { public int Started; }
+        private static readonly ConditionalWeakTable<FrameworkElement, LoadMarker> Markers =
+            new ConditionalWeakTable<FrameworkElement, LoadMarker>();
+
+        // Cached WPF tab content can be unloaded and loaded again when users switch
+        // work areas. Load remote data once; explicit Refresh remains the safe reload path.
+        public static void LoadOnce(FrameworkElement page, Action load)
+        {
+            if (page == null || load == null) return;
+            var marker = Markers.GetValue(page, _ => new LoadMarker());
+            page.Loaded += delegate
+            {
+                if (Interlocked.Exchange(ref marker.Started, 1) == 0) load();
+            };
+        }
+    }
 
     internal sealed class KnowledgeV2HubTab
     {
