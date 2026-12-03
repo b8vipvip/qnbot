@@ -695,7 +695,7 @@ namespace Bot.Knowledge
                 case "HANDOFF": return "转人工";
                 case "REPLY": return "有证据后回复";
                 case "REPLY_REVIEWED": return "人工回复证据确认";
-                case "READ_ONLY_TOOL": return "只读工具（暂不可用）";
+                case "READ_ONLY_TOOL": return "预留动作（当前不支持）";
                 default: return string.IsNullOrWhiteSpace(action) ? "未设置动作" : action;
             }
         }
