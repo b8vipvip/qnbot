@@ -37,6 +37,7 @@ namespace Bot.Knowledge
             new ObservableCollection<ReceptionAuditViewRow>();
         private readonly DataGrid _grid;
         private readonly TextBox _details;
+        private readonly TextBox _search;
         private readonly TextBlock _status;
 
         public KnowledgeV2ReceptionAuditPage(string seller, string shopKey)
@@ -85,6 +86,16 @@ namespace Bot.Knowledge
                 RefreshView();
             };
             bar.Children.Add(viewModeSelector);
+            _search = new TextBox
+            {
+                Width = 240,
+                Height = 32,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "搜索时间、决策、阶段、证据、规则编号或匿名引用"
+            };
+            _search.TextChanged += (s, e) => ApplySearch();
+            bar.Children.Add(_search);
             var export = KnowledgeV2ControlStyle.Button("导出脱敏JSON", 130);
             export.Click += (s, e) => ExportAudit();
             bar.Children.Add(export);
@@ -204,8 +215,33 @@ namespace Bot.Knowledge
                 : viewMode == 1
                     ? "图片证据链 · " + _items.Count + " 条观察记录。哈希引用只用于关联，不构成付款、履约或账号授权证明。"
                     : "条件性建议证据 · " + _items.Count + " 条事件。知识、商品、SKU、订单、图片消息和图片知识引用均为匿名哈希。";
-            if (_items.Count > 0) _grid.SelectedIndex = 0;
+            ApplySearch();
+            if (_grid.Items.Count > 0) _grid.SelectedIndex = 0;
             else _details.Text = "当前店铺还没有这类记录。";
+        }
+
+        private void ApplySearch()
+        {
+            if (_grid == null) return;
+            var query = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
+            var view = CollectionViewSource.GetDefaultView(_items);
+            if (view == null) return;
+            view.Filter = value =>
+            {
+                var row = value as ReceptionAuditViewRow;
+                if (row == null) return false;
+                if (query.Length == 0) return true;
+                var haystack = string.Join(" ", new[]
+                {
+                    row.Time, row.Event, row.Stage, row.Evidence, row.Rule,
+                    row.BuyerReference, row.Details
+                });
+                return haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+            };
+            view.Refresh();
+            if (_status != null)
+                _status.Text = (_status.Text ?? string.Empty).Split('｜')[0]
+                    + "｜当前显示 " + view.Cast<object>().Count();
         }
 
         private static ReceptionAuditViewRow ParseDecisionRow(JObject row)
