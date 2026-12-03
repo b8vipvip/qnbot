@@ -60,7 +60,8 @@ def test_quality_dashboard_exposes_required_operational_metrics():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2QualityUi.cs")
     for label in ["知识质量与真实使用反馈", "命中次数", "人工纠正", "撤回", "纠错率", "发送失败", "最近使用", "低质量"]:
         assert label in ui
-    assert 'Content = "质量"' in ui
+    assert 'Content = "质量"' not in ui
+    assert 'Title = "Knowledge Center V2 - 知识质量"' in ui
     assert "GetQualityItems" in ui
     assert "GetRecentEvents" in ui
 
@@ -75,10 +76,12 @@ def test_feedback_components_are_compiled_for_wpf_and_normal_bot_projects():
         assert name in props
 
 
-def test_runtime_bootstraps_feedback_observer_and_quality_ui():
+def test_runtime_bootstraps_feedback_observer_without_legacy_quality_toolbar_injection():
     runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
-    assert "KnowledgeV2QualityUiBridge.Initialize()" in runtime
+    shell = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    assert "KnowledgeV2QualityUiBridge.Initialize()" not in runtime
     assert "KnowledgeEngineV2FeedbackBridge.Initialize()" in runtime
+    assert "new KnowledgeV2QualityWindow(_owner, _seller).ShowDialog()" in shell
 
 
 def test_feedback_ingress_deduplicates_by_shopkey_and_uses_canonical_message_roles():

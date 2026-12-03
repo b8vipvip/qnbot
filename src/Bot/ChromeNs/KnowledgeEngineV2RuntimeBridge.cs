@@ -55,7 +55,6 @@ namespace Bot.ChromeNs
             if (Interlocked.Exchange(ref _initialized, 1) == 0)
             {
                 try { KnowledgeCenterV2UiBridge.Initialize(); } catch { }
-                try { KnowledgeV2QualityUiBridge.Initialize(); } catch { }
                 try { KnowledgeEngineV2FeedbackBridge.Initialize(); } catch { }
                 Log.Info("Knowledge Engine V2已启动：回复主流程显式调用V2决策，不再与Smart Reply争抢反射包装顺序；SQLite知识库、结构化索引、Working Memory和反馈质量闭环已启用。");
             }

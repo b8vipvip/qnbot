@@ -183,7 +183,7 @@ def test_workflow_editor_does_not_offer_the_reserved_read_only_tool_placeholder(
     action_choices = page[page.index("private static ComboBox ActionCombo"):
                           page.index("private static void SetAction")]
     assert '"READ_ONLY_TOOL"' not in action_choices
-    assert 'case "READ_ONLY_TOOL": return "预留动作（当前不支持）";' in page
+    assert 'case "READ_ONLY_TOOL": return "旧配置动作（不可发布）";' in page
     assert '旧配置动作（不可发布）' in page
     assert 'if (action == "READ_ONLY_TOOL"' in page
 

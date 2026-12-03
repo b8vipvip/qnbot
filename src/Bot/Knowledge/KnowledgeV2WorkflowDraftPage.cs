@@ -459,7 +459,7 @@ namespace Bot.Knowledge
             if (action == "READ_ONLY_TOOL"
                 || (action != "WAIT" && action != "ASK_EVIDENCE" && action != "HANDOFF"
                     && action != "REPLY" && action != "REPLY_REVIEWED"))
-                throw new InvalidOperationException("当前步骤包含暂不可发布的动作，请改为等待、补充证据、转人工或安全回复。");
+                throw new InvalidOperationException("当前步骤包含旧版不支持的动作，无法发布；请改为等待、补充证据、转人工或安全回复。");
             var evidence = ToArray(_requiredEvidence.Text).Select(EvidenceValue).ToList();
             if (evidence.Count == 0) evidence.Add("buyer_message");
             if ((action == "REPLY" || action == "REPLY_REVIEWED")
@@ -695,7 +695,7 @@ namespace Bot.Knowledge
                 case "HANDOFF": return "转人工";
                 case "REPLY": return "有证据后回复";
                 case "REPLY_REVIEWED": return "人工回复证据确认";
-                case "READ_ONLY_TOOL": return "预留动作（当前不支持）";
+                case "READ_ONLY_TOOL": return "旧配置动作（不可发布）";
                 default: return string.IsNullOrWhiteSpace(action) ? "未设置动作" : action;
             }
         }

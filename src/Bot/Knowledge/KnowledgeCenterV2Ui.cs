@@ -255,7 +255,6 @@ namespace Bot.Knowledge
         {
             public string Name { get; set; }
             public string DisplayName { get; set; }
-            public bool IsSection { get; set; }
             public Func<UIElement> Factory { get; set; }
             public override string ToString() { return DisplayName ?? Name; }
         }
@@ -507,11 +506,6 @@ namespace Bot.Knowledge
             return new NavItem { Name = name, DisplayName = FriendlyNavigationName(name), Factory = factory };
         }
 
-        private static NavItem Section(string title)
-        {
-            return new NavItem { Name = "__section__" + title, DisplayName = title, IsSection = true };
-        }
-
         private static string FriendlyNavigationName(string name)
         {
             switch (name)
@@ -570,7 +564,7 @@ namespace Bot.Knowledge
         private void Navigate()
         {
             var item = _nav.SelectedItem as NavItem;
-            if (item == null || item.IsSection || item.Factory == null) return;
+            if (item == null || item.Factory == null) return;
             UIElement page;
             if (!_pages.TryGetValue(item.Name, out page))
             {

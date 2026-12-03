@@ -558,6 +558,8 @@ def test_second_round_workspaces_place_tools_with_their_business_context():
     reception = ui.split('Nav("接待中心"', 1)[1].split('Nav("学习与质量"', 1)[0]
     more = ui.split('Nav("更多工具"', 1)[1].split('};', 1)[0]
     assert 'new KnowledgeV2HubTab("智能导入"' in knowledge
+    assert "private static NavItem Section(" not in ui
+    assert "IsSection" not in ui
     assert 'new KnowledgeV2HubTab("测试台"' in reception
     assert 'new KnowledgeV2HubTab("优化记录"' not in ui
     assert 'new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)' in ui
