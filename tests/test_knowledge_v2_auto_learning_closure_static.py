@@ -149,3 +149,18 @@ def test_governance_mark_disable_and_rollback_use_revisioned_compare_and_swap():
     assert "record.ShortAnswer = record.Answer" in rollback
     assert "NormalizeComparable(record.ShortAnswer)" in rollback
     assert '"governance-rollback:" + candidate.Id' in rollback
+
+
+def test_session_correction_requires_exact_native_human_reply_bundle_and_never_truncates_evidence():
+    learning = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    validator = learning[learning.index("private static bool HasVerifiedCorrectionTranscript("):learning.index("private static bool CanAutoApplyVerifiedCorpusCorrection(")]
+    assert "candidate.EvidenceMessageIds.Count > 12" in validator
+    assert "var nativeEvidenceIds = new HashSet<string>(evidence" in validator
+    assert "nativeEvidenceIds.Contains(id.Trim())" in validator
+    assert "var evidenceTurns = evidence.Distinct().ToList();" in validator
+    assert "evidenceTurns.Count != bundle.Count" in validator
+    method = repository[repository.index("public static bool TryApplyVerifiedSessionCorrection("):repository.index("public static bool TryRollbackLastBotCorrection(")]
+    assert ".Distinct(StringComparer.Ordinal)\n                .ToList();" in method
+    assert "evidenceIds.Count == 0 || evidenceIds.Count > 12" in method
+    assert ".Distinct(StringComparer.Ordinal)\n                .Take(12)" not in method
