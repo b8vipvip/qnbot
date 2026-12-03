@@ -264,8 +264,6 @@ namespace Bot.Knowledge
         private readonly string _shopKey;
         private readonly ListBox _nav;
         private readonly ContentControl _content;
-        private TextBox _globalSearch;
-        private Button _refreshButton;
         private TextBlock _status;
         private readonly Dictionary<string, UIElement> _pages = new Dictionary<string, UIElement>(StringComparer.Ordinal);
 
@@ -319,11 +317,7 @@ namespace Bot.Knowledge
                     new KnowledgeV2HubTab("接待决策", "接待决策记录", () => new KnowledgeV2ReceptionAuditPage(_seller, _shopKey)),
                     new KnowledgeV2HubTab("测试台", "模拟接待测试", () => new KnowledgeV2DebuggerPage(_owner, _seller, _shopKey))
                 })),
-                Nav("学习与质量", () => new KnowledgeV2SectionHubPage(new[]
-                {
-                    new KnowledgeV2HubTab("学习", "AI 学习候选", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Learning, OpenBotReplySourceSearch)),
-                    new KnowledgeV2HubTab("质量与治理", "质量与治理", () => new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopKey))
-                })),
+                Nav("质量与治理", () => new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopKey)),
                 Nav("回复与来源", () => new KnowledgeV2SectionHubPage(new[]
                 {
                     new KnowledgeV2HubTab("Bot回复管理", "Bot 回复溯源", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey)),
@@ -367,15 +361,20 @@ namespace Bot.Knowledge
                 Margin = new Thickness(14, 12, 14, 4),
                 Background = new SolidColorBrush(Color.FromRgb(248, 250, 253))
             };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var titlePanel = new StackPanel { Margin = new Thickness(12, 8, 20, 8) };
-            titlePanel.Children.Add(new TextBlock { Text = "智能知识中心 2.0", FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(28, 39, 56)) });
+            titlePanel.Children.Add(new TextBlock
+            {
+                Text = "智能知识中心 2.0",
+                FontSize = 22,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(28, 39, 56))
+            });
             _status = new TextBlock
             {
-                Text = "统一管理当前店铺的知识、接待规则、自动流程、AI 学习与回复来源。",
+                Text = "统一管理当前店铺的知识、图片知识、接待规则、质量治理与回复来源。",
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(0, 4, 0, 0)
             };
@@ -383,46 +382,15 @@ namespace Bot.Knowledge
             Grid.SetColumn(titlePanel, 0);
             grid.Children.Add(titlePanel);
 
-            var searchBorder = new Border
+            var buttonPanel = new WrapPanel
             {
-                Margin = new Thickness(10, 12, 10, 12),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(210, 217, 226)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(8, 4, 8, 4),
-                Background = Brushes.White
-            };
-            _globalSearch = new TextBox
-            {
-                BorderThickness = new Thickness(0),
-                FontSize = 14,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "搜索当前工作区的知识名称、客户问题、标准答案或商品信息"
-            };
-            _globalSearch.TextChanged += delegate
-            {
-                var searchable = _content == null ? null : _content.Content as IKnowledgeV2Searchable;
-                if (searchable != null) searchable.ApplyGlobalSearch(_globalSearch.Text);
-            };
-            searchBorder.Child = _globalSearch;
-            Grid.SetColumn(searchBorder, 1);
-            grid.Children.Add(searchBorder);
-
-            var buttonPanel = new WrapPanel { Margin = new Thickness(10, 10, 10, 8), VerticalAlignment = VerticalAlignment.Center };
-            var refresh = Button("刷新", 74);
-            _refreshButton = refresh;
-            refresh.ToolTip = "刷新当前工作区和当前标签页；可能覆盖未保存编辑，请先保存或复制内容。";
-            refresh.Click += delegate
-            {
-                var page = _content.Content as IKnowledgeV2Refreshable;
-                if (page != null) page.RefreshView();
-                UpdateStatus();
+                Margin = new Thickness(10, 10, 10, 8),
+                VerticalAlignment = VerticalAlignment.Center
             };
             var help = Button("使用帮助", 92);
             help.Click += delegate { KnowledgeCenterHelpWindow.MyShow(_owner, _seller); };
-            buttonPanel.Children.Add(refresh);
             buttonPanel.Children.Add(help);
-            Grid.SetColumn(buttonPanel, 2);
+            Grid.SetColumn(buttonPanel, 1);
             grid.Children.Add(buttonPanel);
             return grid;
         }
@@ -553,47 +521,6 @@ namespace Bot.Knowledge
                 _pages[item.Name] = page;
             }
             _content.Content = page;
-            var hub = page as KnowledgeV2SectionHubPage;
-            if (hub != null)
-            {
-                hub.ActivePageChanged -= OnHubActivePageChanged;
-                hub.ActivePageChanged += OnHubActivePageChanged;
-            }
-            var searchable = page as IKnowledgeV2Searchable;
-            if (searchable != null) searchable.ApplyGlobalSearch(_globalSearch.Text);
-            UpdateHeaderActionAvailability();
-        }
-
-        private void OnHubActivePageChanged()
-        {
-            UpdateHeaderActionAvailability();
-        }
-
-        private void UpdateHeaderActionAvailability()
-        {
-            var page = _content == null ? null : _content.Content;
-            var hub = page as KnowledgeV2SectionHubPage;
-            var canSearch = hub != null
-                ? hub.SupportsCurrentPageSearch
-                : page is IKnowledgeV2Searchable;
-            var canRefresh = hub != null
-                ? hub.SupportsCurrentPageRefresh
-                : page is IKnowledgeV2Refreshable;
-
-            if (_globalSearch != null)
-            {
-                _globalSearch.IsEnabled = canSearch;
-                _globalSearch.ToolTip = canSearch
-                    ? "搜索当前工作区的知识名称、客户问题、标准答案或商品信息"
-                    : "当前页面不支持搜索";
-            }
-            if (_refreshButton != null)
-            {
-                _refreshButton.IsEnabled = canRefresh;
-                _refreshButton.ToolTip = canRefresh
-                    ? "刷新当前工作区和当前标签页；可能覆盖未保存编辑，请先保存或复制内容。"
-                    : "当前页面没有需要手动刷新的数据";
-            }
         }
 
         private static string ResolveHubName(string name)
@@ -602,7 +529,7 @@ namespace Bot.Knowledge
             {
                 case "知识": case "全部知识": case "商品知识": case "图片知识": case "流程": case "业务流程知识": case "智能导入": return "知识库";
                 case "接待规则": case "Reception Agent 接待流程": case "接待决策": case "测试台": return "接待中心";
-                case "学习": case "冲突": case "知识冲突检查": case "知识质量": case "知识质量反馈": case "修订候选": case "AI 修订候选": case "知识治理": case "知识治理中心": case "质量与治理": case "优化记录": case "AI 优化记录": return "学习与质量";
+                case "学习": case "冲突": case "知识冲突检查": case "知识质量": case "知识质量反馈": case "修订候选": case "AI 修订候选": case "知识治理": case "知识治理中心": case "质量与治理": case "优化记录": case "AI 优化记录": return "质量与治理";
                 case "Bot回复管理": case "历史聊天整理": case "买家消息管理": case "短消息回复": return "回复与来源";
                 case "导入导出": case "设置": return "更多工具";
                 default: return name;
@@ -621,7 +548,6 @@ namespace Bot.Knowledge
             var hub = _content.Content as KnowledgeV2SectionHubPage;
             if (hub != null && !string.Equals(hubName, name, StringComparison.Ordinal))
                 hub.SelectPage(name);
-            UpdateHeaderActionAvailability();
         }
 
         private T GetHubPage<T>(string key) where T : class
