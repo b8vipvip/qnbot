@@ -765,6 +765,8 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
         (workflow, "ApplyFlowSearch"),
         (workflow, "ApplyStepSearch"),
         (replies, "ApplyKnowledgeResultFilter"),
+        (read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs"), "ApplyMediaSearch"),
+        (records, "ConditionalBusinessAdviceReconciliationWindow"),
     ):
         assert marker in source
 
