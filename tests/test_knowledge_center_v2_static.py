@@ -480,9 +480,11 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     assert "InjectAiCreate" not in operator
     assert 'Btn("检索结果全选"' in records
     assert 'Btn("批量修改"' in records
-    assert 'Btn("批量启用"' in records
-    assert 'Btn("批量停用"' in records
-    assert 'Btn("批量删除"' in records
+    assert 'Btn("批量启用"' not in records
+    assert 'Btn("批量停用"' not in records
+    assert 'Btn("批量删除"' not in records
+    for action in ("启用所选知识", "停用所选知识", "删除所选知识"):
+        assert action in records
     assert "TryUpdateEditorRecords" in records
     assert "TryUpdateEditorRecords" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     assert 'Btn("保存修改", 104)' in records
@@ -763,6 +765,7 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
 
     for source, marker in (
         (records, "检索结果全选"),
+        (records, "批量修改"),
         (image, "ApplySearch"),
         (audit, "ApplySearch"),
         (rules, "ApplyVisualRuleSearch"),
