@@ -418,7 +418,11 @@ namespace Bot.Knowledge
             try
             {
                 var saved = await Task.Run(() =>
-                    VisualImageKnowledgeService.Save(_shopKey, _seller, item, _currentImagePath));
+                {
+                    var result = VisualImageKnowledgeService.Save(_shopKey, _seller, item, _currentImagePath);
+                    VisualImageKnowledgeService.ReconcilePendingEvidenceRevocations(_shopKey, _seller);
+                    return result;
+                });
                 _selected = saved;
                 _currentImagePath = saved.ImagePath;
                 _currentImageSha256 = saved.ImageSha256;
