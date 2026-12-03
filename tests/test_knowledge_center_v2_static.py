@@ -439,3 +439,11 @@ def test_image_evidence_ids_are_searchable_from_the_knowledge_work_area():
     assert "item.EvidenceImageMessageRefs" in records
     assert "item.EvidenceOrderRefs" in records
 
+
+def test_hub_global_search_is_applied_only_when_query_changes_not_on_every_tab_return():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    assert "Dictionary<string, string> _appliedSearchByKey" in ui
+    assert "_appliedSearchByKey[spec.Key] = _globalSearch;" in ui
+    assert "!_appliedSearchByKey.TryGetValue(spec.Key, out appliedSearch)" in ui
+    assert "string.Equals(appliedSearch, _globalSearch, StringComparison.Ordinal)" in ui
+

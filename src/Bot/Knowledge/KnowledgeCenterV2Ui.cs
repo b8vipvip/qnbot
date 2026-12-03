@@ -706,6 +706,8 @@ namespace Bot.Knowledge
             new Dictionary<string, TabItem>(StringComparer.Ordinal);
         private readonly Dictionary<string, UIElement> _pages =
             new Dictionary<string, UIElement>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _appliedSearchByKey =
+            new Dictionary<string, string>(StringComparer.Ordinal);
         private string _globalSearch = string.Empty;
 
         public KnowledgeV2SectionHubPage(IEnumerable<KnowledgeV2HubTab> tabs)
@@ -747,6 +749,9 @@ namespace Bot.Knowledge
         public void ApplyGlobalSearch(string text)
         {
             _globalSearch = text ?? string.Empty;
+            var selected = _tabs.SelectedItem as TabItem;
+            var spec = selected == null ? null : selected.Tag as KnowledgeV2HubTab;
+            if (spec != null) _appliedSearchByKey[spec.Key] = _globalSearch;
             var searchable = CurrentPage() as IKnowledgeV2Searchable;
             if (searchable != null) searchable.ApplyGlobalSearch(_globalSearch);
         }
@@ -776,7 +781,14 @@ namespace Bot.Knowledge
                 item.Content = page;
             }
             var searchable = page as IKnowledgeV2Searchable;
-            if (searchable != null) searchable.ApplyGlobalSearch(_globalSearch);
+            string appliedSearch;
+            if (searchable != null
+                && (!_appliedSearchByKey.TryGetValue(spec.Key, out appliedSearch)
+                    || !string.Equals(appliedSearch, _globalSearch, StringComparison.Ordinal)))
+            {
+                searchable.ApplyGlobalSearch(_globalSearch);
+                _appliedSearchByKey[spec.Key] = _globalSearch;
+            }
             return page;
         }
     }
