@@ -131,6 +131,7 @@ namespace Bot.Knowledge
             };
             toolbar.Children.Add(_groupButton);
             _deleteButton = Button("删除选中消息", 110);
+            _deleteButton.ToolTip = "只删除当前选中的本地归档消息，不会删除千牛原始聊天记录。";
             _deleteButton.Visibility = Visibility.Collapsed;
             _deleteButton.Click += delegate { DeleteSelected(); };
             toolbar.Children.Add(_deleteButton);
