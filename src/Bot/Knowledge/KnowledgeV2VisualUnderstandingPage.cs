@@ -66,10 +66,12 @@ namespace Bot.Knowledge
             var generation = ++_loadGeneration;
             _status.Text = "正在读取当前店铺的图片知识…";
             var selectedId = _selected == null ? string.Empty : _selected.EntityId;
+            SetEditorEnabled(false);
             Task.Run(() => VisualImageKnowledgeService.Load(_shopKey, _seller))
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (generation != _loadGeneration) return;
+                    SetEditorEnabled(true);
                     if (t.IsFaulted)
                     {
                         _status.Text = "读取图片知识失败：" + t.Exception.GetBaseException().Message;
@@ -88,6 +90,25 @@ namespace Bot.Knowledge
                     Select(selected);
                     _status.Text = "共 " + _items.Count + " 条图片知识；仅当前店铺可用。";
                 })));
+        }
+
+        private void SetEditorEnabled(bool enabled)
+        {
+            if (_grid != null) _grid.IsEnabled = enabled;
+            if (_uploadButton != null) _uploadButton.IsEnabled = enabled;
+            if (_imageName != null) _imageName.IsEnabled = enabled;
+            if (_ocrText != null) _ocrText.IsEnabled = enabled;
+            if (_hitInfo != null) _hitInfo.IsEnabled = enabled;
+            if (_description != null) _description.IsEnabled = enabled;
+            if (_deleteButton != null) _deleteButton.IsEnabled = enabled && _selected != null;
+            if (_relatedKnowledgeButton != null)
+                _relatedKnowledgeButton.IsEnabled = enabled && _selected != null && _openKnowledgeSearch != null;
+            if (enabled) UpdateEditorActions();
+            else
+            {
+                if (_saveButton != null) _saveButton.IsEnabled = false;
+                if (_cancelButton != null) _cancelButton.IsEnabled = false;
+            }
         }
 
         private void AttachDirtyTracking()

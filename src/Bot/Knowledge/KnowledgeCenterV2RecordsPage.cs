@@ -107,7 +107,7 @@ namespace Bot.Knowledge
             var window = new Window
             {
                 Owner = _owner,
-                Title = "AI 智能导入",
+                Title = "批量智能导入",
                 Width = 1180,
                 Height = 760,
                 MinWidth = 920,
@@ -210,7 +210,11 @@ namespace Bot.Knowledge
             MenuItem smartImport = null;
             if (_mode == KnowledgeV2RecordsPageMode.All)
             {
-                smartImport = new MenuItem { Header = "AI 智能导入…" };
+                smartImport = new MenuItem
+                {
+                    Header = "批量智能导入…",
+                    ToolTip = "整理剪贴板中的多段文字和图片，批量生成候选知识；只新增，不覆盖已有知识"
+                };
                 smartImport.Click += delegate { OpenSmartImport(); };
                 menu.Items.Add(smartImport);
                 menu.Items.Add(new Separator());
@@ -274,7 +278,7 @@ namespace Bot.Knowledge
 
             var more = Btn("更多操作", 92);
             more.ToolTip = _mode == KnowledgeV2RecordsPageMode.All
-                ? "AI 智能导入、批量启用、停用、删除，以及查看事实修订和高级核对工具"
+                ? "批量智能导入、批量启用、停用、删除，以及查看事实修订和高级核对工具"
                 : "批量选择、启用、停用、删除或确认学习候选";
             more.Click += delegate
             {

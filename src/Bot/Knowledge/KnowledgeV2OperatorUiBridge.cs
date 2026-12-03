@@ -49,11 +49,14 @@ namespace Bot.Knowledge
 
             var input = new TextBox
             {
-                Width = 330, Height = 30, Margin = new Thickness(0, 0, 8, 0),
+                Width = 330, Height = 32, Margin = new Thickness(0, 0, 8, 0),
                 VerticalContentAlignment = VerticalAlignment.Center,
+                FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI"),
+                FontSize = 12,
+                Padding = new Thickness(7, 5, 7, 5),
                 ToolTip = "只需输入一句业务知识，例如：电视端会员支持某应用登录，购买后在电视端使用手机号登录即可。AI会自动生成标题、类型、Intent、Subject、Predicate、实体、同义问法、标准答案、条件、风险和可信度等字段。"
             };
-            var create = new Button { Content = "AI一句话新增", Width = 112, Height = 30, Margin = new Thickness(0, 0, 8, 0) };
+            var create = KnowledgeV2ControlStyle.Button("AI一句话新增", 112);
             var index = toolbar.Children.IndexOf(legacyAdd);
             toolbar.Children.Insert(index, input);
             toolbar.Children.Insert(index + 1, create);

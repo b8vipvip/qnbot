@@ -590,6 +590,7 @@ namespace Bot.Knowledge
             try
             {
                 ApplyJsonToForm(_editor.Text);
+                _dirty = true;
                 _status.Text = "已从高级 JSON 同步表单。请检查字段后再保存。";
             }
             catch (Exception ex)
