@@ -100,7 +100,7 @@ namespace Bot.ChromeNs
         public const int SellerQuietSeconds = 30;
         public const int MaxSuggestionsPerSession = 8;
         private const int KnowledgeCorpusBatchSize = 18;
-        private const int KnowledgeCorpusPromptVersion = 3;
+        private const int KnowledgeCorpusPromptVersion = 4;
         private const int KnowledgeCorpusNewCandidatePromptVersion = 2;
         private const int MaxKnowledgeCorpusCandidates = 24;
         private const int MaxVerifiedNewKnowledgeCandidates = 8;
@@ -2356,6 +2356,7 @@ namespace Bot.ChromeNs
                         : (HasBotEchoMarker(turn.Text) ? "Bot"
                             : (cards == null ? "客服来源未确认" : (IsBotTurn(turn, cards) ? "Bot" : "人工客服"))));
                 var ids = new List<string>();
+                var nativeIds = new List<string>();
                 if (!string.IsNullOrWhiteSpace(turn.MessageKey))
                 {
                     var promptId = GetOrCreatePromptIdentifier(promptIdentifiers, "msg", turn.MessageKey);
@@ -2365,10 +2366,14 @@ namespace Bot.ChromeNs
                 {
                     if (string.IsNullOrWhiteSpace(alias)) continue;
                     var promptId = GetOrCreatePromptIdentifier(promptIdentifiers, "msg", alias);
-                    if (promptId.Length > 0 && !ids.Contains(promptId, StringComparer.Ordinal))
-                        ids.Add(promptId);
+                    if (promptId.Length > 0)
+                    {
+                        if (!ids.Contains(promptId, StringComparer.Ordinal)) ids.Add(promptId);
+                        if (!nativeIds.Contains(promptId, StringComparer.Ordinal)) nativeIds.Add(promptId);
+                    }
                 }
                 sb.Append("[message_ids=").Append(string.Join(",", ids))
+                    .Append("] [native_message_ids=").Append(string.Join(",", nativeIds))
                     .Append("] [").Append(turn.Timestamp == DateTime.MinValue ? "时间未知" : turn.Timestamp.ToString("yyyy-MM-dd HH:mm:ss"))
                     .Append(" ").Append(role).Append("] ").AppendLine(Redact(turn.Text));
             }
@@ -3601,7 +3606,9 @@ namespace Bot.ChromeNs
                 + "只有当前聊天提供了明确、可核验的真人客服有效回复时才可建议 update；被撤回消息不能作为证据，Bot自己的回复不能单独作为事实证据。"
                 + "本地优先模式允许conversation_synthesis，但置信度必须>=0.92且不能引入对话无法证明的新事实；AI优先模式不允许conversation_synthesis更新。"
                 + "高风险、支付、退款、账号、隐私、订单一次性事实一律keep或skip，不能建议update。"
-                + "证据ID必须从时间线的message_ids中原样复制；这些是随机匿名token，禁止尝试还原。真人证据必须指向人工客服消息。缺乏证据时action=keep或skip。"
+                + "证据ID必须从时间线的匿名token中原样复制；message_ids包含镜像键和原始消息ID，native_message_ids只包含可追溯的原始千牛消息ID。"
+                + "manual_reply、manual_correction、withdrawn_bot_then_manual只能引用人工客服消息的native_message_ids，禁止引用仅出现在message_ids中的镜像键；不得混入同一买家回合中不属于最终连续真人回复段的其他消息。"
+                + "conversation_synthesis候选可以使用message_ids，但不得据此自动发布或自动修订。缺乏证据时action=keep或skip。"
                 + "输出必须包含本批所有输入id且每个仅一次。不要输出Markdown、注释或额外字段。";
             var user = "批次：" + batchIndex
                 + "\n语料快照指纹：" + sourceFingerprint
