@@ -670,3 +670,13 @@ def test_disabled_image_knowledge_is_preserved_and_revokes_dependent_facts():
     assert "ReconcilePendingDisabledImageKnowledge(shop);" in service
     assert "DisableKnowledgeByDisabledImageKnowledge" in service
     assert "ReconcilePendingEvidenceRevocations(_shopKey, _seller)" in page
+
+
+def test_disabling_image_knowledge_records_a_suppressed_evidence_revocation():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    image = repository.split("internal static int DisableKnowledgeByDisabledImageKnowledge(", 1)[1].split("private static int DisableKnowledgeByImageEvidenceRevocation(", 1)[0]
+    shared = repository.split("private static int DisableKnowledgeByImageEvidenceRevocation(", 1)[1].split("internal static int DisableKnowledgeByWithdrawnImageEvidence(", 1)[0]
+    assert '"image_knowledge_disabled"' in image
+    assert '"image-knowledge-disabled:"' in image
+    assert 'Action = action' in shared
+    assert "Contains(imageKnowledgeId, StringComparer.Ordinal)" in shared
