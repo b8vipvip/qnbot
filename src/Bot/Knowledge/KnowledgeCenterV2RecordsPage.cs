@@ -118,6 +118,11 @@ namespace Bot.Knowledge
             ApplyFilter();
         }
 
+        public void ClearLocalSearch()
+        {
+            if (_search != null) _search.Text = string.Empty;
+        }
+
         public void RefreshView()
         {
             if (string.IsNullOrWhiteSpace(_seller) || _recordsLoading) return;
@@ -921,7 +926,10 @@ namespace Bot.Knowledge
                 string.Join(" ", item.ProductIds ?? new List<string>()),
                 string.Join(" ", item.Conditions ?? new List<string>()),
                 string.Join(" ", item.Exclusions ?? new List<string>()),
-                string.Join(" ", item.RequiredContext ?? new List<string>())
+                string.Join(" ", item.RequiredContext ?? new List<string>()),
+                string.Join(" ", item.EvidenceImageKnowledgeIds ?? new List<string>()),
+                string.Join(" ", item.EvidenceImageMessageRefs ?? new List<string>()),
+                string.Join(" ", item.EvidenceOrderRefs ?? new List<string>())
             });
             var compactHaystack = KnowledgeEngineV2Semantics.Compact(haystack);
             foreach (var term in query.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))

@@ -314,7 +314,7 @@ namespace Bot.Knowledge
                 {
                     new KnowledgeV2HubTab("知识", "全部知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySourceSearch)),
                     new KnowledgeV2HubTab("商品知识", "商品知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Product, OpenBotReplySourceSearch)),
-                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey)),
+                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences)),
                     new KnowledgeV2HubTab("流程", "业务流程知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Process, OpenBotReplySourceSearch))
                 })),
                 Nav("接待中心", () => new KnowledgeV2SectionHubPage(new[]
@@ -482,6 +482,20 @@ namespace Bot.Knowledge
             SelectNav("Bot回复管理");
             var page = GetHubPage<KnowledgeV2BotReplyManagementPage>("Bot回复管理");
             return page != null && page.OpenPresetById(presetId);
+        }
+
+
+        public void OpenImageKnowledgeReferences(string imageKnowledgeId)
+        {
+            imageKnowledgeId = (imageKnowledgeId ?? string.Empty).Trim();
+            if (imageKnowledgeId.Length == 0) return;
+            SelectNav("知识");
+            var page = GetHubPage<KnowledgeV2RecordsPage>("知识");
+            if (page == null) return;
+            page.ClearLocalSearch();
+            if (_globalSearch != null) _globalSearch.Text = imageKnowledgeId;
+            var hub = _content.Content as KnowledgeV2SectionHubPage;
+            if (hub != null) hub.ApplyGlobalSearch(imageKnowledgeId);
         }
 
         internal void OpenKnowledgeRecordById(string recordId)

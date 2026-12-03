@@ -225,3 +225,13 @@ def test_image_save_delete_and_cloud_cleanup_are_fenced_against_concurrent_resto
     assert "shopKey ?? string.Empty, path" in helper
     assert "if (!referenced) TryDeleteManagedImage(path, root)" in helper
     assert "TryDeleteManagedImageIfUnreferenced(old.ImagePath, GetImageDirectory(shop), shop.ShopKey)" in source
+
+def test_image_knowledge_can_open_knowledge_v2_records_that_reference_it():
+    page = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    shell = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    assert 'Button("查看关联知识")' in page
+    assert "_openKnowledgeSearch(_selected.EntityId)" in page
+    assert "OpenImageKnowledgeReferences)" in shell
+    assert 'SelectNav("知识")' in shell
+    assert "hub.ApplyGlobalSearch(imageKnowledgeId)" in shell
+

@@ -33,16 +33,19 @@ namespace Bot.Knowledge
         private Button _uploadButton;
         private Button _saveButton;
         private Button _deleteButton;
+        private Button _relatedKnowledgeButton;
+        private readonly Action<string> _openKnowledgeSearch;
         private VisualImageKnowledgeEntry _selected;
         private string _currentImagePath = string.Empty;
         private string _currentImageSha256 = string.Empty;
         private bool _ocrRecognized;
         private bool _suppressSelection;
 
-        public KnowledgeV2VisualUnderstandingPage(string seller, string shopKey)
+        public KnowledgeV2VisualUnderstandingPage(string seller, string shopKey, Action<string> openKnowledgeSearch = null)
         {
             _seller = (seller ?? string.Empty).Trim();
             _shopKey = (shopKey ?? string.Empty).Trim();
+            _openKnowledgeSearch = openKnowledgeSearch;
             Build();
             KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
         }
@@ -181,8 +184,18 @@ namespace Bot.Knowledge
             _deleteButton = Button("删除图片知识");
             _deleteButton.Click += async delegate { await DeleteAsync(); };
             _deleteButton.IsEnabled = false;
+            _relatedKnowledgeButton = Button("查看关联知识");
+            _relatedKnowledgeButton.IsEnabled = false;
+            _relatedKnowledgeButton.ToolTip = "按当前图片知识 ID 查找引用它的 Knowledge V2 记录";
+            _relatedKnowledgeButton.Click += delegate
+            {
+                if (_selected == null || _openKnowledgeSearch == null) return;
+                try { _openKnowledgeSearch(_selected.EntityId); }
+                catch (Exception ex) { _status.Text = "打开关联知识失败：" + ex.Message; }
+            };
             saveRow.Children.Add(_saveButton);
             saveRow.Children.Add(_deleteButton);
+            saveRow.Children.Add(_relatedKnowledgeButton);
             editor.Children.Add(saveRow);
 
             var editorScroll = new ScrollViewer
@@ -415,6 +428,8 @@ namespace Bot.Knowledge
                 : (!string.IsNullOrWhiteSpace(item.ImageName) ? item.ImageName : Path.GetFileName(item.ImagePath ?? string.Empty));
             LoadPreview(_currentImagePath);
             _deleteButton.IsEnabled = item != null;
+            if (_relatedKnowledgeButton != null)
+                _relatedKnowledgeButton.IsEnabled = item != null && _openKnowledgeSearch != null;
             _status.Text = item == null
                 ? "上传图片后自动执行服务端 OCR，编辑识别结果、配置命中信息并填写图片说明。"
                 : "已载入图片知识。可修改 OCR 文字、命中信息或图片说明后保存。";

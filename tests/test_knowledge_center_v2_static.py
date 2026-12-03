@@ -431,3 +431,11 @@ def test_manual_refresh_drops_an_editor_selection_deleted_by_another_device():
     assert '!string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase)' in page
     assert "LoadEditor(refreshed);" in page
 
+
+def test_image_evidence_ids_are_searchable_from_the_knowledge_work_area():
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert "public void ClearLocalSearch()" in records
+    assert "item.EvidenceImageKnowledgeIds" in records
+    assert "item.EvidenceImageMessageRefs" in records
+    assert "item.EvidenceOrderRefs" in records
+
