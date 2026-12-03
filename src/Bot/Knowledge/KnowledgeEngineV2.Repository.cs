@@ -2603,6 +2603,11 @@ namespace Bot.Knowledge
                 {
                     restore = JsonConvert.DeserializeObject<KnowledgeV2Record>(latest.PreviousJson);
                     if (restore == null) { result = "原版本快照无效。"; return false; }
+                    if (restore.Enabled && !HasCurrentImageEvidence(state, shop.ShopKey, seller, restore.Id,
+                        restore.EvidenceImageKnowledgeIds, restore.EvidenceImageMessageRefs))
+                    {
+                        result = "原知识引用的图片证据已撤回或失效，拒绝通过回滚重新激活。"; return false;
+                    }
                     NormalizeForSave(restore);
                 }
                 var rollback = new KnowledgeV2ManualEditRevisionRow
