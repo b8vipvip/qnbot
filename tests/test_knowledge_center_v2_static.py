@@ -497,7 +497,7 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     assert "HasCurrentImageEvidence" in bulk_repository
     assert "BuildAtomicFactRows" in bulk_repository
     assert "SaveRecordsInTransaction(writes)" in bulk_repository
-    assert "KnowledgeV2EngineService.ReplaceSnapshot" not in bulk_repository
+    assert "KnowledgeEngineV2Service.ReplaceSnapshot(seller, null)" in bulk_repository
     assert "TryUpdateEditorRecords" in repository
     assert 'Btn("保存修改", 104)' in records
     assert 'Btn("保存修改", 90)' not in records
