@@ -523,18 +523,18 @@ namespace Bot.Knowledge
                 case "学习与质量": return "学习与质量";
                 case "回复与来源": return "回复与来源";
                 case "更多工具": return "更多工具";
-                case "知识": return "知识记录";
+                case "知识": case "全部知识": return "知识记录";
                 case "图片知识": return "图片知识";
                 case "商品知识": return "商品知识";
-                case "流程": return "业务流程知识";
+                case "流程": case "业务流程知识": return "业务流程知识";
                 case "接待决策": return "接待决策记录";
                 case "接待规则": return "接待规则";
                 case "Reception Agent 接待流程": return "自动接待流程";
                 case "学习": return "AI 学习候选";
-                case "冲突": return "知识冲突检查";
-                case "知识质量": return "知识质量反馈";
-                case "修订候选": return "AI 修订候选";
-                case "知识治理": return "知识治理中心";
+                case "冲突": case "知识冲突检查": return "知识冲突检查";
+                case "知识质量": case "知识质量反馈": return "知识质量反馈";
+                case "修订候选": case "AI 修订候选": return "AI 修订候选";
+                case "知识治理": case "知识治理中心": return "知识治理中心";
                 case "质量与治理": return "质量与治理";
                 case "测试台": return "模拟接待测试";
                 case "导入导出": return "备份与迁移";
@@ -587,9 +587,9 @@ namespace Bot.Knowledge
         {
             switch (name)
             {
-                case "知识": case "商品知识": case "图片知识": case "流程": return "知识库";
+                case "知识": case "全部知识": case "商品知识": case "图片知识": case "流程": case "业务流程知识": return "知识库";
                 case "接待规则": case "Reception Agent 接待流程": case "接待决策": return "接待中心";
-                case "学习": case "冲突": case "知识质量": case "修订候选": case "知识治理": case "质量与治理": case "优化记录": return "学习与质量";
+                case "学习": case "冲突": case "知识冲突检查": case "知识质量": case "知识质量反馈": case "修订候选": case "AI 修订候选": case "知识治理": case "知识治理中心": case "质量与治理": case "优化记录": return "学习与质量";
                 case "Bot回复管理": case "历史聊天整理": case "买家消息管理": case "短消息回复": return "回复与来源";
                 case "测试台": case "智能导入": case "导入导出": case "设置": return "更多工具";
                 default: return name;
@@ -740,13 +740,20 @@ namespace Bot.Knowledge
         {
             switch ((key ?? string.Empty).Trim())
             {
+                case "全部知识":
+                    return "知识";
                 case "商品知识":
                 case "流程":
+                case "业务流程知识":
                     return "知识";
                 case "冲突":
+                case "知识冲突检查":
                 case "知识质量":
+                case "知识质量反馈":
                 case "修订候选":
+                case "AI 修订候选":
                 case "知识治理":
+                case "知识治理中心":
                     return "质量与治理";
                 default:
                     return (key ?? string.Empty).Trim();
@@ -759,8 +766,8 @@ namespace Bot.Knowledge
             if (records != null)
             {
                 if (requestedKey == "商品知识") records.ApplyCategoryShortcut("product_scope");
-                else if (requestedKey == "流程") records.ApplyCategoryShortcut("process_scope");
-                else if (requestedKey == "知识") records.ApplyCategoryShortcut("all");
+                else if (requestedKey == "流程" || requestedKey == "业务流程知识") records.ApplyCategoryShortcut("process_scope");
+                else if (requestedKey == "知识" || requestedKey == "全部知识") records.ApplyCategoryShortcut("all");
             }
 
             var quality = page as KnowledgeV2QualityGovernancePage;
@@ -925,10 +932,14 @@ namespace Bot.Knowledge
         {
             switch ((key ?? string.Empty).Trim())
             {
-                case "冲突": OpenConflict(); break;
-                case "知识质量": OpenQuality(); break;
-                case "修订候选": OpenRevisions(); break;
-                case "知识治理": OpenGovernance(); break;
+                case "冲突":
+                case "知识冲突检查": OpenConflict(); break;
+                case "知识质量":
+                case "知识质量反馈": OpenQuality(); break;
+                case "修订候选":
+                case "AI 修订候选": OpenRevisions(); break;
+                case "知识治理":
+                case "知识治理中心": OpenGovernance(); break;
             }
         }
 

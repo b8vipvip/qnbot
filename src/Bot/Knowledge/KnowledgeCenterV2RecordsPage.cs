@@ -382,7 +382,7 @@ namespace Bot.Knowledge
                 case KnowledgeV2RecordsPageMode.Product: return "商品知识";
                 case KnowledgeV2RecordsPageMode.Process: return "业务流程";
                 case KnowledgeV2RecordsPageMode.Learning: return "AI 学习候选";
-                default: return "我的知识";
+                default: return "知识记录";
             }
         }
 

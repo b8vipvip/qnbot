@@ -495,3 +495,15 @@ def test_knowledge_center_removes_duplicate_header_and_overview_shortcuts():
     assert 'new KnowledgeV2HubTab("测试台"' in ui
     assert 'new KnowledgeV2HubTab("智能导入"' in ui
 
+
+
+def test_legacy_knowledge_navigation_names_remain_supported_after_tab_consolidation():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert 'case "全部知识":' in ui
+    assert 'case "业务流程知识":' in ui
+    assert 'case "知识冲突检查":' in ui
+    assert 'case "知识质量反馈":' in ui
+    assert 'case "AI 修订候选":' in ui
+    assert 'case "知识治理中心":' in ui
+    assert 'default: return "知识记录";' in records
