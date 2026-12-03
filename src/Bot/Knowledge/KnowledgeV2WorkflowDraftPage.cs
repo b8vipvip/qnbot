@@ -406,7 +406,7 @@ namespace Bot.Knowledge
                 "放弃当前所有未发布修改，并重新读取 Agent 当前生效的流程目录？",
                 "放弃修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
-            _dirty = false;
+            SetClean();
             RefreshView();
         }
 
@@ -416,7 +416,7 @@ namespace Bot.Knowledge
             if (!(catalog["flows"] is JArray))
                 throw new InvalidOperationException("流程目录缺少 flows 列表。");
             _catalog = catalog;
-            _dirty = false;
+            SetClean();
             LoadFlowSelector(null);
         }
 
@@ -699,7 +699,7 @@ namespace Bot.Knowledge
                 _currentStep = null;
                 _editor.Text = _catalog.ToString(Formatting.Indented);
                 LoadFlowSelector(null);
-                _dirty = true;
+                MarkDirty();
                 _status.Text = "当前流程已从本地编辑目录移除；尚未发布，线上版本未改变。";
             }
             catch (Exception ex) { _status.Text = "删除失败，当前流程未移除：" + ex.Message; }
@@ -735,7 +735,7 @@ namespace Bot.Knowledge
                 steps.Add(step);
                 _editor.Text = _catalog.ToString(Formatting.Indented);
                 RefreshStepList(step);
-                _dirty = true;
+                MarkDirty();
                 _status.Text = "已新增步骤。请配置证据要求、动作和下一状态。";
             }
             catch (Exception ex) { _status.Text = "新增步骤失败：" + ex.Message; }
@@ -767,7 +767,7 @@ namespace Bot.Knowledge
                     _currentFlow["initial_state"] = firstState;
                 _editor.Text = _catalog.ToString(Formatting.Indented);
                 RefreshStepList(null);
-                _dirty = true;
+                MarkDirty();
                 _status.Text = "步骤已移除；请检查剩余步骤的跳转关系后再发布。";
             }
             catch (Exception ex) { _status.Text = "删除步骤失败，当前步骤未移除：" + ex.Message; }
@@ -801,7 +801,7 @@ namespace Bot.Knowledge
                     throw new InvalidOperationException("JSON 中必须包含 flows 数组。");
                 _catalog = catalog;
                 LoadFlowSelector(null);
-                _dirty = true;
+                MarkDirty();
                 _status.Text = "已从高级 JSON 同步表单。请检查流程和步骤后再发布。";
             }
             catch (Exception ex) { _status.Text = "JSON 无法解析，表单未更新：" + ex.Message; }
@@ -820,7 +820,7 @@ namespace Bot.Knowledge
                     "确认发布人工覆盖", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                     return;
                 _status.Text = ReceptionWorkflowCatalogService.Publish(_seller, _editor.Text, _shopKey);
-                _dirty = false;
+                SetClean();
                 RefreshView();
             }
             catch (Exception ex)
@@ -842,7 +842,7 @@ namespace Bot.Knowledge
             try
             {
                 _status.Text = ReceptionWorkflowCatalogService.RollbackToPreviousPublished(_seller, _shopKey);
-                _dirty = false;
+                SetClean();
                 RefreshView();
             }
             catch (Exception ex)
