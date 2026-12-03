@@ -683,3 +683,14 @@ def test_disabling_image_knowledge_records_a_suppressed_evidence_revocation():
     assert '"image-knowledge-disabled:"' in image
     assert 'Action = action' in shared
     assert "Contains(imageKnowledgeId, StringComparer.Ordinal)" in shared
+
+
+def test_image_restore_and_save_compare_and_swap_preserve_evidence_revocation_state():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    save = service.split("public static VisualImageKnowledgeEntry Save(", 1)[1].split("public static bool Delete(", 1)[0]
+    entry_state = service.split("private static bool SameImageEntryState(", 1)[1].split("private static bool SameImageTombstoneState(", 1)[0]
+    tomb_state = service.split("private static bool SameImageTombstoneState(", 1)[1].split("private static void TryDeleteManagedImagesForEntity(", 1)[0]
+    assert "|| oldTombstone != null || !entry.Enabled" in save
+    assert "expected.EvidenceRevocationPending == current.EvidenceRevocationPending" in entry_state
+    assert "expected.DependentKnowledgeRevoked == current.DependentKnowledgeRevoked" in tomb_state
+    assert "expected.IdentityRetiredOnly == current.IdentityRetiredOnly" in tomb_state
