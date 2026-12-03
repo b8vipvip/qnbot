@@ -35,6 +35,9 @@ namespace Bot.Knowledge
         private TextBlock _count;
         private TextBlock _editorHint;
         private Button _editorSaveButton;
+        private Button _editorCancelButton;
+        private bool _editorDirty;
+        private bool _loadingEditor;
         private TextBlock _sourceInfo;
         private TextBlock _evidenceInfo;
         private TextBlock _usageSummary;
@@ -100,6 +103,7 @@ namespace Bot.Knowledge
 
         public void OpenSmartImport()
         {
+            if (!ConfirmDiscardEditorChanges("打开批量智能导入")) return;
             var window = new Window
             {
                 Owner = _owner,
@@ -117,6 +121,7 @@ namespace Bot.Knowledge
 
         public void OpenRecordById(string recordId)
         {
+            if (!ConfirmDiscardEditorChanges("定位其他知识")) return;
             // A producer record ID, not an answer substring, identifies the exact
             // knowledge item to edit. Do not select a similar knowledge candidate.
             _pendingRecordId = (recordId ?? string.Empty).Trim();
@@ -133,6 +138,7 @@ namespace Bot.Knowledge
 
         public void PrepareForEvidenceSearch()
         {
+            if (!ConfirmDiscardEditorChanges("打开证据搜索")) return;
             _selected = null;
             _selectedFingerprint = string.Empty;
             LoadEditor(null);
@@ -141,6 +147,7 @@ namespace Bot.Knowledge
         public void RefreshView()
         {
             if (string.IsNullOrWhiteSpace(_seller) || _recordsLoading) return;
+            if (!ConfirmDiscardEditorChanges("刷新知识列表")) return;
             _recordsLoading = true;
             _count.Text = "正在读取店铺知识...";
             Task.Run(() => InShop(() => KnowledgeEngineV2Repository.LoadAll(_seller)))
@@ -365,6 +372,16 @@ namespace Bot.Knowledge
             _grid.SelectionChanged += delegate
             {
                 if (_suppressSelectionChanged) return;
+                if (_editorDirty && !ConfirmDiscardEditorChanges("切换知识"))
+                {
+                    _suppressSelectionChanged = true;
+                    if (_selected != null && _view.Contains(_selected))
+                        _grid.SelectedItem = _selected;
+                    else
+                        _grid.UnselectAll();
+                    _suppressSelectionChanged = false;
+                    return;
+                }
                 if (_grid.SelectedItems.Count > 1)
                 {
                     _selected = null;
@@ -716,6 +733,11 @@ namespace Bot.Knowledge
             root.Children.Add(scroll);
 
             var footer = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+            _editorCancelButton = Btn("放弃修改", 88);
+            _editorCancelButton.IsEnabled = false;
+            _editorCancelButton.Click += delegate { CancelCurrentEdit(); };
+            DockPanel.SetDock(_editorCancelButton, Dock.Right);
+            footer.Children.Add(_editorCancelButton);
             _editorSaveButton = Btn("保存修改", 104);
             _editorSaveButton.IsEnabled = false;
             _editorSaveButton.Click += delegate { SaveCurrent(); };
@@ -731,6 +753,7 @@ namespace Bot.Knowledge
             footer.Children.Add(note);
             Grid.SetRow(footer, 2);
             root.Children.Add(footer);
+            AttachEditorDirtyTracking();
             return root;
         }
 
@@ -1028,78 +1051,142 @@ namespace Bot.Knowledge
 
         private void LoadEditor(KnowledgeV2Record item)
         {
-            if (item == null)
+            _loadingEditor = true;
+            try
             {
-                _selected = null;
-                _selectedFingerprint = string.Empty;
-                _title.Text = string.Empty;
-                SetComboRawValue(_type, "business_fact");
-                _intent.Text = string.Empty;
-                _subject.Text = string.Empty;
-                _predicate.Text = string.Empty;
-                _entities.Text = string.Empty;
-                _aliases.Text = string.Empty;
-                _answer.Text = string.Empty;
-                _shortAnswer.Text = string.Empty;
-                _conditions.Text = string.Empty;
-                _exclusions.Text = string.Empty;
-                _required.Text = string.Empty;
-                _products.Text = string.Empty;
-                SetComboRawValue(_risk, "normal");
-                _confidence.Text = "0.80";
-                _authority.Text = "0.90";
-                _enabled.IsChecked = false;
-                SetComboRawValue(_status, "active");
-                if (_sourceInfo != null) _sourceInfo.Text = "来源：尚未选择知识";
-                if (_evidenceInfo != null) _evidenceInfo.Text = "证据关联：尚未选择知识";
-                if (_usageSummary != null) _usageSummary.Text = "使用情况：尚未选择知识";
-                if (_copySourceButton != null) _copySourceButton.IsEnabled = false;
-                if (_sourceUsageButton != null) _sourceUsageButton.IsEnabled = false;
-                if (_editorHint != null)
-                    _editorHint.Text = "未选择知识。请从左侧列表选择一条记录，或使用上方 AI 一句话新增。";
-                if (_editorSaveButton != null) _editorSaveButton.IsEnabled = false;
-                return;
+                if (item == null)
+                {
+                    _selected = null;
+                    _selectedFingerprint = string.Empty;
+                    _title.Text = string.Empty;
+                    SetComboRawValue(_type, "business_fact");
+                    _intent.Text = string.Empty;
+                    _subject.Text = string.Empty;
+                    _predicate.Text = string.Empty;
+                    _entities.Text = string.Empty;
+                    _aliases.Text = string.Empty;
+                    _answer.Text = string.Empty;
+                    _shortAnswer.Text = string.Empty;
+                    _conditions.Text = string.Empty;
+                    _exclusions.Text = string.Empty;
+                    _required.Text = string.Empty;
+                    _products.Text = string.Empty;
+                    SetComboRawValue(_risk, "normal");
+                    _confidence.Text = "0.80";
+                    _authority.Text = "0.90";
+                    _enabled.IsChecked = false;
+                    SetComboRawValue(_status, "active");
+                    if (_sourceInfo != null) _sourceInfo.Text = "来源：尚未选择知识";
+                    if (_evidenceInfo != null) _evidenceInfo.Text = "证据关联：尚未选择知识";
+                    if (_usageSummary != null) _usageSummary.Text = "使用情况：尚未选择知识";
+                    if (_copySourceButton != null) _copySourceButton.IsEnabled = false;
+                    if (_sourceUsageButton != null) _sourceUsageButton.IsEnabled = false;
+                    if (_editorHint != null)
+                        _editorHint.Text = "未选择知识。请从左侧列表选择一条记录，或使用上方 AI 一句话新增。";
+                    return;
+                }
+
+                // Capture the version being edited, not whichever version happens to
+                // be present in a later refresh of the list.
+                _selected = item;
+                if (_editorHint != null) _editorHint.Text = "正在编辑：" + (item.Title ?? "未命名知识");
+                _selectedFingerprint = _all.Any(x => x != null && string.Equals(x.Id, item.Id, StringComparison.Ordinal))
+                    ? KnowledgeEngineV2Repository.EditorRecordFingerprint(item)
+                    : string.Empty;
+                _title.Text = item.Title ?? string.Empty;
+                SetComboRawValue(_type, item.Type);
+                _intent.Text = item.Intent ?? string.Empty;
+                _subject.Text = item.Subject ?? string.Empty;
+                _predicate.Text = item.Predicate ?? string.Empty;
+                _entities.Text = Join(item.Entities);
+                _aliases.Text = Join(item.Aliases);
+                _answer.Text = item.Answer ?? string.Empty;
+                _shortAnswer.Text = item.ShortAnswer ?? string.Empty;
+                _conditions.Text = Join(item.Conditions);
+                _exclusions.Text = Join(item.Exclusions);
+                _required.Text = Join(item.RequiredContext);
+                _products.Text = Join(item.ProductIds);
+                SetComboRawValue(_risk, string.IsNullOrWhiteSpace(item.RiskLevel) ? "normal" : item.RiskLevel);
+                _confidence.Text = item.Confidence.ToString("0.00");
+                _authority.Text = item.Authority.ToString("0.00");
+                _enabled.IsChecked = item.Enabled;
+                SetComboRawValue(_status, string.IsNullOrWhiteSpace(item.Status) ? "active" : item.Status);
+                if (_sourceInfo != null)
+                    _sourceInfo.Text = "来源：" + FriendlySourceLabel(item.SourceType)
+                        + (string.IsNullOrWhiteSpace(item.SourceId) ? string.Empty : " · 来源编号 " + item.SourceId);
+                if (_evidenceInfo != null)
+                    _evidenceInfo.Text = "证据关联：图片知识 " + Count(item.EvidenceImageKnowledgeIds)
+                        + " 条 · 图片消息 " + Count(item.EvidenceImageMessageRefs)
+                        + " 条 · 订单引用 " + Count(item.EvidenceOrderRefs) + " 条";
+                if (_copySourceButton != null)
+                    _copySourceButton.IsEnabled = !string.IsNullOrWhiteSpace(item.SourceId);
+                if (_sourceUsageButton != null)
+                    _sourceUsageButton.IsEnabled = item.UseCount > 0 && _openReplySearch != null;
+                if (_usageSummary != null)
+                    _usageSummary.Text = "历史使用 " + item.UseCount + " 次 · 被采纳 " + item.AcceptedCount
+                        + " 次 · 被纠正 " + item.CorrectionCount + " 次 · 被撤回 " + item.WithdrawCount + " 次";
             }
-            // Capture the version being edited, not whichever version happens to
-            // be present in a later refresh of the list.
-            _selected = item;
-            if (_editorHint != null) _editorHint.Text = "正在编辑：" + (item.Title ?? "未命名知识");
-            if (_editorSaveButton != null) _editorSaveButton.IsEnabled = true;
-            _selectedFingerprint = _all.Any(x => x != null && string.Equals(x.Id, item.Id, StringComparison.Ordinal))
-                ? KnowledgeEngineV2Repository.EditorRecordFingerprint(item)
-                : string.Empty;
-            _title.Text = item.Title ?? string.Empty;
-            SetComboRawValue(_type, item.Type);
-            _intent.Text = item.Intent ?? string.Empty;
-            _subject.Text = item.Subject ?? string.Empty;
-            _predicate.Text = item.Predicate ?? string.Empty;
-            _entities.Text = Join(item.Entities);
-            _aliases.Text = Join(item.Aliases);
-            _answer.Text = item.Answer ?? string.Empty;
-            _shortAnswer.Text = item.ShortAnswer ?? string.Empty;
-            _conditions.Text = Join(item.Conditions);
-            _exclusions.Text = Join(item.Exclusions);
-            _required.Text = Join(item.RequiredContext);
-            _products.Text = Join(item.ProductIds);
-            SetComboRawValue(_risk, string.IsNullOrWhiteSpace(item.RiskLevel) ? "normal" : item.RiskLevel);
-            _confidence.Text = item.Confidence.ToString("0.00");
-            _authority.Text = item.Authority.ToString("0.00");
-            _enabled.IsChecked = item.Enabled;
-            SetComboRawValue(_status, string.IsNullOrWhiteSpace(item.Status) ? "active" : item.Status);
-            if (_sourceInfo != null)
-                _sourceInfo.Text = "来源：" + FriendlySourceLabel(item.SourceType)
-                    + (string.IsNullOrWhiteSpace(item.SourceId) ? string.Empty : " · 来源编号 " + item.SourceId);
-            if (_evidenceInfo != null)
-                _evidenceInfo.Text = "证据关联：图片知识 " + Count(item.EvidenceImageKnowledgeIds)
-                    + " 条 · 图片消息 " + Count(item.EvidenceImageMessageRefs)
-                    + " 条 · 订单引用 " + Count(item.EvidenceOrderRefs) + " 条";
-            if (_copySourceButton != null)
-                _copySourceButton.IsEnabled = !string.IsNullOrWhiteSpace(item.SourceId);
-            if (_sourceUsageButton != null)
-                _sourceUsageButton.IsEnabled = item.UseCount > 0 && _openReplySearch != null;
-            if (_usageSummary != null)
-                _usageSummary.Text = "历史使用 " + item.UseCount + " 次 · 被采纳 " + item.AcceptedCount
-                    + " 次 · 被纠正 " + item.CorrectionCount + " 次 · 被撤回 " + item.WithdrawCount + " 次";
+            finally
+            {
+                _loadingEditor = false;
+                _editorDirty = false;
+                UpdateEditorActionState();
+            }
+        }
+
+        private void AttachEditorDirtyTracking()
+        {
+            var fields = new[]
+            {
+                _title, _intent, _subject, _predicate, _entities, _aliases,
+                _answer, _shortAnswer, _conditions, _exclusions, _required,
+                _products, _confidence, _authority
+            };
+            foreach (var field in fields)
+                if (field != null) field.TextChanged += delegate
+                {
+                    if (!_loadingEditor) { _editorDirty = true; UpdateEditorActionState(); }
+                };
+            foreach (var combo in new[] { _type, _risk, _status })
+                if (combo != null) combo.SelectionChanged += delegate
+                {
+                    if (!_loadingEditor) { _editorDirty = true; UpdateEditorActionState(); }
+                };
+            if (_enabled != null)
+            {
+                _enabled.Checked += delegate { if (!_loadingEditor) { _editorDirty = true; UpdateEditorActionState(); } };
+                _enabled.Unchecked += delegate { if (!_loadingEditor) { _editorDirty = true; UpdateEditorActionState(); } };
+            }
+        }
+
+        private void UpdateEditorActionState()
+        {
+            if (_editorSaveButton != null)
+                _editorSaveButton.IsEnabled = _selected != null && _editorDirty && !_recordSaving;
+            if (_editorCancelButton != null)
+                _editorCancelButton.IsEnabled = _editorDirty && !_recordSaving;
+        }
+
+        private bool ConfirmDiscardEditorChanges(string action)
+        {
+            if (!_editorDirty) return true;
+            if (MessageBox.Show(_owner,
+                "当前知识详情有未保存修改。继续" + action + "将放弃这些修改，是否继续？",
+                "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return false;
+            _editorDirty = false;
+            UpdateEditorActionState();
+            return true;
+        }
+
+        private void CancelCurrentEdit()
+        {
+            if (!_editorDirty) return;
+            if (MessageBox.Show(_owner, "放弃当前知识详情的所有未保存修改？",
+                "放弃修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            LoadEditor(_selected);
+            if (_count != null) _count.Text = "已放弃未保存修改，恢复到当前已保存版本。";
         }
 
         private static int Count(IEnumerable<string> values)
@@ -1168,6 +1255,7 @@ namespace Bot.Knowledge
                 return;
             }
             _recordSaving = true;
+            UpdateEditorActionState();
             _count.Text = "正在保存修改...";
             Task.Run(() =>
             {
@@ -1175,6 +1263,7 @@ namespace Bot.Knowledge
             }).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
             {
                 _recordSaving = false;
+                UpdateEditorActionState();
                 if (t.IsFaulted) MessageBox.Show(_owner, "保存失败：" + t.Exception.GetBaseException().Message);
                 else if (!t.Result)
                 {
@@ -1187,7 +1276,7 @@ namespace Bot.Knowledge
 
         private void DeleteCurrent()
         {
-            if (_recordSaving) return;
+            if (_recordSaving || !ConfirmDiscardEditorChanges("删除知识")) return;
             var selected = _grid.SelectedItems.Cast<KnowledgeV2Record>()
                 .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Id))
                 .GroupBy(x => x.Id, StringComparer.Ordinal).Select(g => g.First()).ToList();
