@@ -590,3 +590,14 @@ def test_web_image_recognize_uses_the_same_bounded_stream_reader():
     )[0]
     assert "_read_bounded_body(request, 8 * 1024 * 1024)" in recognize
     assert "await request.body()" not in recognize
+
+
+def test_saving_an_already_managed_image_rechecks_and_locks_source_hash_through_commit():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    save = service.split("public static VisualImageKnowledgeEntry Save", 1)[1].split("public static bool Delete", 1)[0]
+    assert "FileStream samePathGuard = null;" in save
+    assert "new FileStream(targetPath, FileMode.Open, FileAccess.Read, FileShare.Read)" in save
+    assert "ComputeSha256(samePathGuard)" in save
+    assert save.index("ComputeSha256(samePathGuard)") < save.index("DbHelper.Db.RunInTransaction")
+    assert "samePathGuard.Dispose();" in save
+    assert "private static string ComputeSha256(Stream stream)" in service
