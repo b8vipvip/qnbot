@@ -14,7 +14,9 @@ def test_v2_optimization_replaces_legacy_v1_optimizer_and_preserves_revision_wor
 
     assert not (ROOT / "src/Bot/Knowledge/KnowledgeOptimizationService.cs").exists()
     assert not (ROOT / "src/Bot/Knowledge/KnowledgeOptimizationUi.cs").exists()
-    assert 'new KnowledgeV2HubTab("智能导入", "AI 智能导入", () => new KnowledgeV2SmartImportPage' in shell
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert "OpenSmartImport" in records
+    assert "new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey)" in records
     assert "OpenOptimizationHistory" in shell
     assert "new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)" in shell
     assert 'new KnowledgeV2HubTab("优化记录"' not in shell

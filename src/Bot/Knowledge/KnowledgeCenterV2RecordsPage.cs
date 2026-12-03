@@ -98,6 +98,23 @@ namespace Bot.Knowledge
             using (ShopSettingsScope.Enter(RequireShop())) return action();
         }
 
+        public void OpenSmartImport()
+        {
+            var window = new Window
+            {
+                Owner = _owner,
+                Title = "AI 智能导入",
+                Width = 1180,
+                Height = 760,
+                MinWidth = 920,
+                MinHeight = 600,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey)
+            };
+            window.ShowDialog();
+            RefreshView();
+        }
+
         public void OpenRecordById(string recordId)
         {
             // A producer record ID, not an answer substring, identifies the exact
@@ -183,6 +200,14 @@ namespace Bot.Knowledge
             add.Click += delegate { NewRecord(); };
 
             var menu = new ContextMenu();
+            MenuItem smartImport = null;
+            if (_mode == KnowledgeV2RecordsPageMode.All)
+            {
+                smartImport = new MenuItem { Header = "AI 智能导入…" };
+                smartImport.Click += delegate { OpenSmartImport(); };
+                menu.Items.Add(smartImport);
+                menu.Items.Add(new Separator());
+            }
             var selectAll = new MenuItem { Header = "全选当前结果" };
             selectAll.Click += delegate { _grid.SelectAll(); };
             var clearSelection = new MenuItem { Header = "取消选择" };
@@ -228,6 +253,7 @@ namespace Bot.Knowledge
             {
                 var selectedCount = _grid == null ? 0 : _grid.SelectedItems.Count;
                 var hasSelection = selectedCount > 0 && !_recordSaving;
+                if (smartImport != null) smartImport.IsEnabled = !_recordSaving;
                 selectAll.IsEnabled = _view.Count > 0 && !_recordSaving;
                 clearSelection.IsEnabled = selectedCount > 0 && !_recordSaving;
                 enableSelected.IsEnabled = hasSelection;
@@ -240,7 +266,7 @@ namespace Bot.Knowledge
             };
 
             var more = Btn("更多操作", 92);
-            more.ToolTip = "批量启用、停用、删除，以及查看事实修订和高级核对工具";
+            more.ToolTip = "AI 智能导入、批量启用、停用、删除，以及查看事实修订和高级核对工具";
             more.Click += delegate
             {
                 menu.PlacementTarget = more;

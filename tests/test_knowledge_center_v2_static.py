@@ -192,7 +192,7 @@ def test_new_knowledge_center_has_required_navigation_and_debugger():
     ops = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     for label in ["知识库", "接待中心", "学习与质量", "回复与来源", "更多工具"]:
         assert f'Nav("{label}"' in ui
-    for key in ["知识", "图片知识", "智能导入", "测试台", "学习", "质量与治理", "导入导出", "设置"]:
+    for key in ["知识", "图片知识", "测试台", "学习", "质量与治理", "导入导出", "设置"]:
         assert f'new KnowledgeV2HubTab("{key}"' in ui
     assert 'case "商品知识":' in ui and 'case "流程":' in ui
     assert "ApplyCategoryShortcut" in ui
@@ -494,13 +494,15 @@ def test_knowledge_quality_and_governance_tools_are_grouped_without_placeholder_
 
 def test_knowledge_center_removes_duplicate_header_and_overview_shortcuts():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     assert 'Button("模拟接待"' not in ui
     assert 'Button("导入知识"' not in ui
     assert "AddQuickGroup(body" not in ui
     assert "private void AddQuickGroup(" not in ui
     assert 'Nav("更多工具"' in ui
     assert 'new KnowledgeV2HubTab("测试台"' in ui
-    assert 'new KnowledgeV2HubTab("智能导入"' in ui
+    assert 'new KnowledgeV2HubTab("智能导入"' not in ui
+    assert "OpenSmartImport" in records
 
 
 
@@ -554,10 +556,12 @@ def test_import_export_actions_are_consolidated_with_safe_merge_as_default():
 
 def test_second_round_workspaces_place_tools_with_their_business_context():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     knowledge = ui.split('Nav("知识库"', 1)[1].split('Nav("接待中心"', 1)[0]
     reception = ui.split('Nav("接待中心"', 1)[1].split('Nav("学习与质量"', 1)[0]
     more = ui.split('Nav("更多工具"', 1)[1].split('};', 1)[0]
-    assert 'new KnowledgeV2HubTab("智能导入"' in knowledge
+    assert 'new KnowledgeV2HubTab("智能导入"' not in knowledge
+    assert "OpenSmartImport" in records
     assert "private static NavItem Section(" not in ui
     assert "IsSection" not in ui
     assert 'new KnowledgeV2HubTab("测试台"' in reception

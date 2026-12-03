@@ -311,8 +311,7 @@ namespace Bot.Knowledge
                 Nav("知识库", () => new KnowledgeV2SectionHubPage(new[]
                 {
                     new KnowledgeV2HubTab("知识", "知识记录", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySourceSearch)),
-                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences)),
-                    new KnowledgeV2HubTab("智能导入", "AI 智能导入", () => new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey))
+                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences))
                 })),
                 Nav("接待中心", () => new KnowledgeV2SectionHubPage(new[]
                 {
@@ -771,6 +770,7 @@ namespace Bot.Knowledge
             switch ((key ?? string.Empty).Trim())
             {
                 case "全部知识":
+                case "智能导入":
                     return "知识";
                 case "商品知识":
                 case "流程":
@@ -806,6 +806,7 @@ namespace Bot.Knowledge
                 if (requestedKey == "商品知识") records.ApplyCategoryShortcut("product_scope");
                 else if (requestedKey == "流程" || requestedKey == "业务流程知识") records.ApplyCategoryShortcut("process_scope");
                 else if (requestedKey == "知识" || requestedKey == "全部知识") records.ApplyCategoryShortcut("all");
+                else if (openTool && requestedKey == "智能导入") records.OpenSmartImport();
             }
 
             var quality = page as KnowledgeV2QualityGovernancePage;
