@@ -24,6 +24,7 @@ namespace Bot.Knowledge
         private TextBlock _summary;
         private TextBlock _status;
         private ListBox _media;
+        private TextBox _mediaSearch;
         private Button _start;
         private Button _cancel;
         private ClipboardKnowledgeData _data;
@@ -167,6 +168,15 @@ namespace Bot.Knowledge
             del.Click += delegate { DeleteSelected(); };
             DockPanel.SetDock(del, Dock.Bottom);
             side.Children.Add(del);
+            _mediaSearch = new TextBox
+            {
+                Height = 30,
+                Margin = new Thickness(0, 6, 0, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "搜索待导入图片或视频文件名"
+            };
+            _mediaSearch.TextChanged += delegate { ApplyMediaSearch(); };
+            side.Children.Add(_mediaSearch);
             _media = new ListBox { Margin = new Thickness(0, 6, 0, 8) };
             side.Children.Add(_media);
         }
@@ -226,7 +236,25 @@ namespace Bot.Knowledge
                 if (_data.Images != null) foreach (var item in _data.Images) list.Add(item);
                 if (_data.Videos != null) foreach (var item in _data.Videos) list.Add(item);
                 _media.ItemsSource = list;
+                ApplyMediaSearch();
             }
+        }
+
+        private void ApplyMediaSearch()
+        {
+            if (_media == null) return;
+            var query = (_mediaSearch == null ? string.Empty : _mediaSearch.Text ?? string.Empty).Trim();
+            var view = System.Windows.Data.CollectionViewSource.GetDefaultView(_media.ItemsSource);
+            if (view == null) return;
+            view.Filter = value =>
+            {
+                var item = value as KnowledgeMediaItem;
+                if (item == null) return false;
+                if (query.Length == 0) return true;
+                return ((item.Name ?? string.Empty) + " " + (item.Source ?? string.Empty))
+                    .IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+            };
+            view.Refresh();
         }
 
         private void DeleteSelected()
