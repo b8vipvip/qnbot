@@ -480,6 +480,14 @@ namespace Bot.Knowledge
             var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,8,0,0),
                 Text = "只允许修订明确独立的事实；输入新值后确认。历史事实可独立恢复，其他事实保留当前值。" };
             DockPanel.SetDock(status, Dock.Bottom); root.Children.Add(status);
+            var search = new TextBox
+            {
+                Height = 30,
+                Margin = new Thickness(0, 0, 0, 8),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "搜索事实值、原始证据分句、证据引用、修订 ID 或父版本"
+            };
+            DockPanel.SetDock(search, Dock.Top); root.Children.Add(search);
             var grid = new DataGrid { AutoGenerateColumns = false, IsReadOnly = true, CanUserAddRows = false,
                 SelectionMode = DataGridSelectionMode.Single };
             grid.Columns.Add(Col("事实值", "FactValue", 90));
@@ -491,6 +499,30 @@ namespace Bot.Knowledge
             var busy = false;
             var viewingHistory = false;
             var historyParentVersion = "";
+            var loadedRowCount = 0;
+            Action applySearch = () =>
+            {
+                if (grid.ItemsSource == null) return;
+                var query = (search.Text ?? string.Empty).Trim();
+                var view = CollectionViewSource.GetDefaultView(grid.ItemsSource);
+                if (view == null) return;
+                view.Filter = item =>
+                {
+                    var row = item as KnowledgeV2AtomicFactRow;
+                    if (row == null) return false;
+                    if (query.Length == 0) return true;
+                    var haystack = string.Join(" ", new[]
+                    {
+                        row.FactValue, row.EvidenceClause, row.EvidenceReference,
+                        row.RevisionId, row.ParentVersion, row.Id
+                    });
+                    return haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                };
+                view.Refresh();
+                status.Text = (viewingHistory ? "历史事实" : "当前有效原子事实")
+                    + "：当前显示 " + view.Cast<object>().Count() + " / " + loadedRowCount;
+            };
+            search.TextChanged += delegate { applySearch(); };
             Func<bool, Task> load = async showHistory =>
             {
                 if (busy) return;
@@ -509,7 +541,9 @@ namespace Bot.Knowledge
                     historyParentVersion = loaded.Item1;
                     grid.ItemsSource = rows;
                     viewingHistory = showHistory;
+                    loadedRowCount = rows.Count;
                     status.Text = (showHistory ? "历史事实（最多最近100个父修订）：" : "当前有效原子事实：") + rows.Count;
+                    applySearch();
                 }
                 catch (Exception ex) { status.Text = "读取失败：" + ex.Message; grid.ItemsSource = null; }
                 finally { busy = false; edit.IsEnabled = !viewingHistory; rollback.IsEnabled = true;
