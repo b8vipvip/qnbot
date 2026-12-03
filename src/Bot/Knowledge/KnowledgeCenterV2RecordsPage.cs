@@ -1383,7 +1383,6 @@ namespace Bot.Knowledge
             AddBulkOption(type, "售后政策", "after_sale");
             AddBulkOption(type, "安全规则", "safety_rule");
             AddBulkOption(type, "固定回复", "fixed_reply");
-            AddBulkOption(type, "学习候选", "learning_candidate");
             AddBulkOption(type, "临时知识", "temporary");
             type.SelectedIndex = 0;
             panel.Children.Add(type);
@@ -1415,6 +1414,7 @@ namespace Bot.Knowledge
                 if (MessageBox.Show(dialog, "确认修改选中的 " + expected.Count + " 条知识？系统会逐条校验版本；任意一条发生并发变化时整批拒绝。", "批量修改确认",
                     MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
                 apply.IsEnabled = false;
+                dialog.IsEnabled = false;
                 _recordSaving = true;
                 try
                 {
@@ -1424,6 +1424,7 @@ namespace Bot.Knowledge
                     if (!saved)
                     {
                         MessageBox.Show(dialog, "知识记录已变化或批量修改校验失败；整批未修改，请刷新后重试。", "批量修改未完成", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        dialog.IsEnabled = true;
                         apply.IsEnabled = true;
                         return;
                     }
@@ -1434,6 +1435,7 @@ namespace Bot.Knowledge
                 catch (Exception ex)
                 {
                     _recordSaving = false;
+                    dialog.IsEnabled = true;
                     apply.IsEnabled = true;
                     MessageBox.Show(dialog, "批量修改失败：" + ex.Message, "批量修改", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
