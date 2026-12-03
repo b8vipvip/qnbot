@@ -787,7 +787,6 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
     audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
     rules = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
     conflicts = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
-    governance = read("src/Bot/Knowledge/KnowledgeCenterV2GovernanceUi.cs")
     workflow = read("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
     replies = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
     smart_import = read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
@@ -812,6 +811,7 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
         (workflow, "ApplyStepSearch"),
         (replies, "ApplyKnowledgeResultFilter"),
         (smart_import, "ApplyMediaSearch"),
+        (smart_import, "_search.TextChanged"),
         (quality, "_search.TextChanged"),
         (revisions, "_search.TextChanged"),
         (governance, "ApplyIssueFilter"),
