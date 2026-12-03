@@ -492,7 +492,7 @@ namespace Bot.Knowledge
             SelectNav("知识");
             var page = GetHubPage<KnowledgeV2RecordsPage>("知识");
             if (page == null) return;
-            page.ClearLocalSearch();
+            page.PrepareForEvidenceSearch();
             if (_globalSearch != null) _globalSearch.Text = imageKnowledgeId;
             var hub = _content.Content as KnowledgeV2SectionHubPage;
             if (hub != null) hub.ApplyGlobalSearch(imageKnowledgeId);

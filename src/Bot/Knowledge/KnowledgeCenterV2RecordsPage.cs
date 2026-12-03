@@ -118,8 +118,11 @@ namespace Bot.Knowledge
             ApplyFilter();
         }
 
-        public void ClearLocalSearch()
+        public void PrepareForEvidenceSearch()
         {
+            _selected = null;
+            _selectedFingerprint = string.Empty;
+            LoadEditor(null);
             if (_search != null) _search.Text = string.Empty;
         }
 
