@@ -486,6 +486,8 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     for action in ("启用所选知识", "停用所选知识", "删除所选知识"):
         assert action in records
     assert "TryUpdateEditorRecords" in records
+    assert 'Header = "确认候选并入库…"' in records
+    assert "PromoteSelectedCandidate" in records
     bulk = records.split("private void BulkEditSelected()", 1)[1].split("private static void AddBulkOption", 1)[0]
     for method in ("TryUpdateEditorRecords", "TrySetEditorRecordsEnabled", "TryDeleteEditorRecords"):
         assert method in bulk
