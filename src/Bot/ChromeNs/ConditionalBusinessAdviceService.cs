@@ -369,6 +369,7 @@ namespace Bot.ChromeNs
                 return false;
             }
 
+            var consideredKnowledgeId = string.Empty;
             foreach (var match in decision.Matches
                 .Where(x => x != null && x.Record != null)
                 .OrderByDescending(x => x.Score))
@@ -376,6 +377,7 @@ namespace Bot.ChromeNs
                 var record = match.Record;
                 if (!KnowledgeV2AuthorityPolicy.IsProductionApproved(record)
                     || !KnowledgeEngineV2Service.IsEligibleProductionMatch(match, decision.Query)) continue;
+                if (consideredKnowledgeId.Length == 0) consideredKnowledgeId = record.Id;
                 var afterSaleQuestion = string.Equals(record.Intent, "after_sale", StringComparison.OrdinalIgnoreCase)
                     && (string.Equals(record.Predicate, "refund_policy", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(record.Predicate, "refund_advice", StringComparison.OrdinalIgnoreCase));
@@ -435,7 +437,7 @@ namespace Bot.ChromeNs
             RecordDiagnosticEvent("advice_rejected", "knowledge_record_or_image_order_match_failed",
                 evidence.ShopKey, evidence.Seller, evidence.Buyer, evidence.OrderId,
                 evidence.ImageMessageKey, evidence.ImageKnowledgeId, string.Empty,
-                string.Empty, evidence.ItemId, evidence.SkuText, evidence.ImageOcrText);
+                consideredKnowledgeId, evidence.ItemId, evidence.SkuText, evidence.ImageOcrText);
             return false;
         }
 

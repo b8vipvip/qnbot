@@ -530,3 +530,14 @@ def test_conditional_business_advice_diagnostics_hash_ocr_and_preserve_domain_li
     assert 'string ocrText = ""' in append
     assert "evidence.ImageOcrText" in service
 
+
+def test_rejected_conditional_advice_audit_keeps_the_first_eligible_knowledge_candidate():
+    service = read("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
+    method = service[
+        service.index("public static bool TryAuthorizeRefundSuggestion"):
+        service.index("public static bool IsEvidenceStillValid")
+    ]
+    assert "var consideredKnowledgeId = string.Empty;" in method
+    assert "if (consideredKnowledgeId.Length == 0) consideredKnowledgeId = record.Id;" in method
+    assert "consideredKnowledgeId, evidence.ItemId, evidence.SkuText, evidence.ImageOcrText" in method
+
