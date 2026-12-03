@@ -196,7 +196,9 @@ def test_new_direct_answer_menu_and_runtimelog_trace_require_explicit_confirm():
 def test_optimization_history_has_manual_and_ai_filters():
     ui = source("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
     shell = source("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert 'new KnowledgeV2HubTab("优化记录", "AI 优化记录", () => new KnowledgeV2AiOptimizationHistoryPage' in shell
+    assert "OpenOptimizationHistory" in shell
+    assert "new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)" in shell
+    assert 'new KnowledgeV2HubTab("优化记录"' not in shell
     for item in ('"人工优化"', '"AI优化"', '"全部结果"', '"成功"', '"失败"', '"跳过"'):
         assert item in ui
     assert 'action == "manual_direct_answer_add"' in ui

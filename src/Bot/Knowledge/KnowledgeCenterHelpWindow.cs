@@ -181,7 +181,7 @@ namespace Bot.Knowledge
                 "选择回复模式：在“设置 → 回复与通知 → 自动回复规则 → 回复模式”选择 AI优先 或 本地优先。AI优先把本地知识作为上下文交给 AI 生成最终答案；本地优先才允许高置信知识零 AI 直答，未达到条件仍回退兼容 AI 链路。",
                 "录入结构化知识：进入“知识库 → 知识记录”，点击“AI 一句话新增”或选择新增入口。商品和流程知识通过分类筛选；至少认真填写标题、Intent、Subject、Predicate、Aliases、标准答案、风险等级、可信度、权威度，并保持 Enabled=true、Status=active。",
                 "先以 Shadow 验证：进入“设置”，启用 Knowledge Engine V2，运行模式先选 shadow；建议先保留默认本地直答匹配阈值 0.82、最低知识可信度 0.68，保存后索引会按需刷新；只有检索异常时，才到“更多工具 → 备份与迁移 → 高级维护”执行“重建检索索引”。",
-                "在“更多工具 → 模拟接待测试”验证：用真实但脱敏的典型问法、同义问法、上下文短句和容易混淆的问题逐条测试，查看 Intent / Subject / Predicate / Top Matches / 拒绝原因；再到“学习与质量”处理学习候选和知识冲突。",
+                "在“接待中心 → 模拟接待测试”验证：用真实但脱敏的典型问法、同义问法、上下文短句和容易混淆的问题逐条测试，查看 Intent / Subject / Predicate / Top Matches / 拒绝原因；再到“学习与质量”处理学习候选和知识冲突。",
                 "确认后再切 Production：只有“本地优先 + V2已启用 + production + active知识 + 无冲突 + 非高风险 + 分数达标”时才可能本地直答。切换后到“学习与质量”查看知识质量与治理；AI 修订候选统一从知识治理中心进入。"));
 
             document.Blocks.Add(HeadingBlock("最小可用知识示例"));
@@ -200,7 +200,7 @@ namespace Bot.Knowledge
                 "同一 Subject + Predicate 下没有相互矛盾的 active 答案。",
                 "只有完整历史、稳定语料指纹和真人消息证据均通过门禁的新增/纠正才会自动发布；无来源ID、Bot-only、高风险或不完整语料不会进入生产。",
                 "退款、赔偿、密码、验证码、银行卡、法律等内容标为 high；高风险知识不会本地直答。",
-                "“更多工具 → 模拟接待测试”中的常见问法能命中预期知识，近似问题不会误命中。",
+                "“接待中心 → 模拟接待测试”中的常见问法能命中预期知识，近似问题不会误命中。",
                 "已导出当前店铺 V2 完整包；生产切换只针对当前店铺。"));
             return document;
         }
@@ -216,12 +216,14 @@ namespace Bot.Knowledge
             document.Blocks.Add(HeadingBlock("知识库：维护可被检索的业务事实"));
             document.Blocks.Add(Bullets(
                 "知识记录：统一查看和编辑普通、商品、流程、订单、售前、售后等知识；通过分类筛选切换商品知识和业务流程知识，不再拆成重复页面。",
-                "图片知识：独立维护原始图片、OCR 结果、命中信息和图片说明；图片识别规则另在接待规则中配置。"));
+                "图片知识：独立维护原始图片、OCR 结果、命中信息和图片说明；图片识别规则另在接待规则中配置。",
+                "AI 智能导入：整理剪贴板中的文字和图片，生成 Knowledge V2 结构化记录；导入前可检查内容，不会读取旧版知识库。"));
 
             document.Blocks.Add(HeadingBlock("接待中心：决定机器人如何安全接待"));
             document.Blocks.Add(LabelBlock("接待规则", "当前店铺的接待边界与策略：适用商品、排除知识、视觉证据条件、禁止外发内容和需要补充的信息。默认关闭，保存时校验并自动备份。"));
             document.Blocks.Add(LabelBlock("自动接待流程", "Reception Agent 的状态机：定义什么消息触发流程、每一步需要什么证据、下一步等待/询证/转人工/安全回复，以及超时和版本回滚。"));
             document.Blocks.Add(LabelBlock("接待决策记录", "提供规则决策、图片证据链和条件性建议证据三种只读视图；可通过匿名引用关联 Knowledge V2 知识、商品、SKU、订单、图片消息、图片知识和 OCR 摘要。它记录已经发生的事情，不负责编辑规则。"));
+            document.Blocks.Add(LabelBlock("模拟接待测试", "在不向买家发送消息的情况下，验证知识召回、匹配分、拒绝原因和安全回退；用于上线前测试接待效果。"));
             document.Blocks.Add(Callout(
                 "三个概念不要混淆",
                 "业务流程知识 = 可检索的操作说明；接待规则 = 当前店铺的约束与边界；自动接待流程 = 运行中的多步骤状态机；接待决策记录 = 运行结果与证据审计。"));
@@ -229,8 +231,7 @@ namespace Bot.Knowledge
             document.Blocks.Add(HeadingBlock("学习与质量：检查 AI 学习是否可信"));
             document.Blocks.Add(Bullets(
                 "AI 学习候选：查看尚未达到自动发布证据门槛的候选；候选不参与本地直答。",
-                "质量与治理：统一进入冲突检查、真实使用质量、AI 修订候选和知识治理；各工具仍保留独立审核与审计流程。",
-                "AI 优化记录：查看历史学习、修订与优化动作。"));
+                "质量与治理：统一进入冲突检查、真实使用质量、AI 修订候选、知识治理和 AI 优化记录；各工具仍保留独立审核与审计流程。"));
 
             document.Blocks.Add(HeadingBlock("回复与来源：找到实际发送内容及其来源"));
             document.Blocks.Add(LabelBlock("Bot 回复溯源", "查看已经发送的 Bot 回复及其知识/固定话术来源。选中已发送回复后，点击“修改回复并设为直答”会影响后续回复，不会改写历史消息。"));
@@ -238,12 +239,10 @@ namespace Bot.Knowledge
             document.Blocks.Add(LabelBlock("从知识反查已发送回复", "在知识详情中点击“按答案查找已发送回复”，会到 Bot 回复溯源页按答案内容检索历史发送记录。"));
             document.Blocks.Add(LabelBlock("短消息固定回复", "维护短消息自动回复使用的固定话术；它与 Knowledge V2 标准答案是不同的数据入口。"));
 
-            document.Blocks.Add(HeadingBlock("更多工具：验证和维护"));
+            document.Blocks.Add(HeadingBlock("更多工具：备份与高级维护"));
             document.Blocks.Add(Bullets(
-                "模拟接待测试：用脱敏问题检查匹配、拒绝原因和安全回退，不会真的发送给买家。",
-                "AI 智能导入：导入并整理历史资料；导入结果仍受 V2 校验和店铺隔离约束。",
                 "备份与迁移：导出/恢复当前店铺的 V2 完整包，操作前自动备份。",
-                "高级设置：配置 V2 引擎、运行模式、阈值和索引预热。"));
+                "高级设置：配置 V2 引擎、运行模式和匹配阈值；检索索引会按需刷新。"));
             return document;
         }
 
@@ -314,7 +313,7 @@ namespace Bot.Knowledge
                 "Predicate 足够明确或 Alias 高度匹配，并且第一、第二候选分差足够。"));
             document.Blocks.Add(Callout(
                 "阈值不是唯一条件",
-                "把阈值调低并不能绕过冲突、高风险、候选状态、Alias/Predicate 明确度或候选分差检查。遇到未直答请先看“更多工具 → 模拟接待测试”的拒绝原因。"));
+                "把阈值调低并不能绕过冲突、高风险、候选状态、Alias/Predicate 明确度或候选分差检查。遇到未直答请先看“接待中心 → 模拟接待测试”的拒绝原因。"));
 
             document.Blocks.Add(HeadingBlock("5. 失败时安全回退"));
             document.Blocks.Add(BodyBlock(
@@ -394,7 +393,7 @@ namespace Bot.Knowledge
                 "确认 V2 已启用且运行模式是 production；Shadow 只计算、不发送。",
                 "确认知识 Enabled=true、Status=active，不是 learning_candidate，也不是 high 风险。",
                 "打开“学习与质量 → 质量与治理 → 知识冲突检查”，检查同一 Subject + Predicate 是否存在不同答案。",
-                "在“更多工具 → 模拟接待测试”输入同一问法，查看 Top Matches、匹配分、综合可信度和具体拒绝原因。",
+                "在“接待中心 → 模拟接待测试”输入同一问法，查看 Top Matches、匹配分、综合可信度和具体拒绝原因。",
                 "补充准确 Alias、Entities、Intent、Subject 和 Predicate；不要第一步就降低全店阈值。"));
 
             document.Blocks.Add(HeadingBlock("编辑或导入后没有更新"));
@@ -406,7 +405,7 @@ namespace Bot.Knowledge
 
             document.Blocks.Add(HeadingBlock("阈值怎么调"));
             document.Blocks.Add(BodyBlock(
-                "默认值是直答匹配 0.82、最低可信度 0.68。误答时优先补结构化字段、拆分混合事实、解决冲突或提高阈值；漏答时先补 Alias / Entities 并查看“更多工具 → 模拟接待测试”原因。每次只改一个变量，用相同测试问题复测，稳定后再进入 production。"));
+                "默认值是直答匹配 0.82、最低可信度 0.68。误答时优先补结构化字段、拆分混合事实、解决冲突或提高阈值；漏答时先补 Alias / Entities 并查看“接待中心 → 模拟接待测试”原因。每次只改一个变量，用相同测试问题复测，稳定后再进入 production。"));
             return document;
         }
 

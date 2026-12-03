@@ -192,7 +192,7 @@ def test_new_knowledge_center_has_required_navigation_and_debugger():
     ops = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     for label in ["知识库", "接待中心", "学习与质量", "回复与来源", "更多工具"]:
         assert f'Nav("{label}"' in ui
-    for key in ["知识", "图片知识", "学习", "质量与治理", "优化记录", "测试台", "导入导出", "设置"]:
+    for key in ["知识", "图片知识", "智能导入", "测试台", "学习", "质量与治理", "导入导出", "设置"]:
         assert f'new KnowledgeV2HubTab("{key}"' in ui
     assert 'case "商品知识":' in ui and 'case "流程":' in ui
     assert "ApplyCategoryShortcut" in ui
@@ -287,7 +287,7 @@ def test_knowledge_center_has_a_shop_scoped_operator_overview_and_clear_navigati
     assert "ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey)" in ui
     assert "当前 ShopKey" in ui
     assert "new KnowledgeV2DebuggerPage(_owner, _seller)" in ui
-    assert "new KnowledgeV2QualityGovernancePage(_owner, _seller)" in ui
+    assert "new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopKey)" in ui
     assert "AddQuickGroup(body" not in ui
 
 
@@ -295,7 +295,7 @@ def test_knowledge_center_has_a_shop_scoped_operator_overview_and_clear_navigati
 def test_advanced_knowledge_quality_revision_and_governance_are_reachable_from_main_navigation():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     assert 'new KnowledgeV2HubTab("质量与治理"' in ui
-    assert "new KnowledgeV2QualityGovernancePage(_owner, _seller)" in ui
+    assert "new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopKey)" in ui
     assert "new KnowledgeV2ConflictPage(_owner, _seller)" in ui
     assert "new KnowledgeV2QualityWindow(_owner, _seller).ShowDialog()" in ui
     assert "new KnowledgeV2RevisionWindow(_owner, _seller).ShowDialog()" in ui
@@ -410,10 +410,10 @@ def test_help_and_user_doc_do_not_point_to_removed_flat_navigation_paths():
     help = read("src/Bot/Knowledge/KnowledgeCenterHelpWindow.cs")
     doc = read("docs/KNOWLEDGE_CENTER_V2_USER_HELP.md")
     assert "更多工具 → 备份与迁移" in help
-    assert "更多工具 → 模拟接待测试" in help
+    assert "接待中心 → 模拟接待测试" in help
     assert "知识中心“导入导出”" not in help
     assert "查看测试台原因" not in doc
-    assert "更多工具 → 模拟接待测试" in doc
+    assert "接待中心 → 模拟接待测试" in doc
 
 
 def test_bot_reply_trace_uses_human_friendly_sent_reply_tab_label():
@@ -550,3 +550,41 @@ def test_import_export_actions_are_consolidated_with_safe_merge_as_default():
     assert 'Header = "高级维护（仅检索异常时使用）"' in block
     assert 'private void ImportPackage() { ImportPackage("replace"); }' not in block
 
+
+
+def test_second_round_workspaces_place_tools_with_their_business_context():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    knowledge = ui.split('Nav("知识库"', 1)[1].split('Nav("接待中心"', 1)[0]
+    reception = ui.split('Nav("接待中心"', 1)[1].split('Nav("学习与质量"', 1)[0]
+    more = ui.split('Nav("更多工具"', 1)[1].split('};', 1)[0]
+    assert 'new KnowledgeV2HubTab("智能导入"' in knowledge
+    assert 'new KnowledgeV2HubTab("测试台"' in reception
+    assert 'new KnowledgeV2HubTab("优化记录"' not in ui
+    assert 'new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)' in ui
+    assert 'OpenOptimizationHistory' in ui
+    assert 'new KnowledgeV2HubTab("智能导入"' not in more
+    assert 'new KnowledgeV2HubTab("测试台"' not in more
+
+
+def test_global_search_and_refresh_are_disabled_when_the_active_page_does_not_support_them():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    assert "SupportsCurrentPageSearch" in ui
+    assert "SupportsCurrentPageRefresh" in ui
+    assert "_globalSearch.IsEnabled = canSearch;" in ui
+    assert "_refreshButton.IsEnabled = canRefresh;" in ui
+    assert "ActivePageChanged" in ui
+
+
+def test_reception_rules_keep_everyday_fields_visible_and_collapse_advanced_controls():
+    rules = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
+    main = rules.split('var advanced = new Expander', 1)[0]
+    assert 'Header = "高级规则（消息过滤、视觉证据与原始 JSON）"' in rules
+    assert 'IsExpanded = false' in rules
+    assert '_productIds = Field(form,' in main
+    assert '_policyPrompt = Field(form,' in main
+    assert '_quarantineKnowledgeIds = Field(advancedPanel,' in rules
+    assert '_visualUncertainPatterns = Field(advancedPanel,' in rules
+    assert '_phoneWaitReason = Field(advancedPanel,' in rules
+    assert '_visualRules' not in rules
+    assert 'Field(advancedPanel, "复杂视觉规则（JSON 数组）"' not in rules
+    assert '自动充值授权（始终关闭）' in rules

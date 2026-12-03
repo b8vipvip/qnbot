@@ -7,11 +7,13 @@ def read(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8-sig")
 
 
-def test_v2_navigation_exposes_smart_import_history_and_ai_history():
+def test_v2_navigation_exposes_smart_import_and_consolidates_ai_history_under_quality():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     assert 'new KnowledgeV2HubTab("智能导入", "AI 智能导入", () => new KnowledgeV2SmartImportPage' in ui
     assert 'new KnowledgeV2HubTab("历史聊天整理", "历史聊天学习", () => new KnowledgeV2ChatHistoryPage' in ui
-    assert 'new KnowledgeV2HubTab("优化记录", "AI 优化记录", () => new KnowledgeV2AiOptimizationHistoryPage' in ui
+    assert 'new KnowledgeV2HubTab("优化记录"' not in ui
+    assert 'new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)' in ui
+    assert "OpenOptimizationHistory" in ui
 
 
 def test_v2_smart_import_writes_native_v2_repository_not_legacy_faq_conversion():

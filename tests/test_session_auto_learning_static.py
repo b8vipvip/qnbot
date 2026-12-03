@@ -106,6 +106,8 @@ def test_ai_history_exposes_existing_session_learning_reports():
     assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in ui
     assert "using (ShopSettingsScope.Enter(shop))" in ui
     assert "new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)" in shell
+    assert "OpenOptimizationHistory" in shell
+    assert 'new KnowledgeV2HubTab("优化记录"' not in shell
     service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
     assert '"where ShopKey = ? and Seller = ? order by UpdatedAtTicks desc limit "' in service
     assert '"会话自动学习"' in ui

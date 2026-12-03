@@ -29,7 +29,6 @@ namespace Bot.Knowledge
         private string _expectedFingerprint = string.Empty;
         // Retained as the canonical validated document buffer and for the advanced editor.
         private readonly TextBox _editor;
-        private readonly TextBox _visualRules;
         private readonly ListBox _visualRuleList;
         private readonly TextBox _visualRuleId;
         private readonly TextBox _visualRuleAllGroups;
@@ -128,8 +127,57 @@ namespace Bot.Knowledge
                 Content = "启用当前店铺的专属接待规则",
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 2, 0, 8)
+                Margin = new Thickness(0, 2, 0, 2)
             };
+            switchPanel.Children.Add(_enabled);
+            switchCard.Child = switchPanel;
+            form.Children.Add(switchCard);
+
+            AddSection(form, "适用范围", "指定哪些商品使用本店规则；每行填写一个商品 ID。");
+            _productIds = Field(form, "适用商品 ID", true, 62,
+                "只有这里列出的商品才会使用本店专属接待策略。启用规则前至少需要一个商品 ID。");
+
+            AddSection(form, "业务说明", "写清楚本店真实业务要求；不要填写未经核实的商品事实。");
+            _guideUrl = Field(form, "经核验的教程链接（必须 HTTPS）", false, 34,
+                "只能填写有效 HTTPS 地址，不要包含用户名或密码。");
+            _policyPrompt = Field(form, "店铺业务说明与接待要求", true, 112,
+                "描述当前店铺的业务范围、客服应遵循的事实和接待边界。启用专属规则前必须填写并人工核验。");
+
+            var safetyNote = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(247, 249, 252)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(226, 231, 238)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12),
+                Margin = new Thickness(0, 4, 0, 10),
+                Child = new TextBlock
+                {
+                    Text = "系统安全边界：业务知识必须经过人工审核；自动充值授权（始终关闭）。付款、退款、账号修改和实际履约不会由此页面授权。",
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = new SolidColorBrush(Color.FromRgb(91, 103, 122)),
+                    FontSize = 12
+                }
+            };
+            form.Children.Add(safetyNote);
+
+            var advanced = new Expander
+            {
+                Header = "高级规则（消息过滤、视觉证据与原始 JSON）",
+                IsExpanded = false,
+                Margin = new Thickness(0, 6, 0, 10)
+            };
+            var advancedPanel = new StackPanel { Margin = new Thickness(8, 8, 8, 4) };
+            advancedPanel.Children.Add(new TextBlock
+            {
+                Text = "普通运营通常只需配置接待开关、适用商品和业务说明。只有确实需要复杂图片识别、消息过滤或等待流程时，才展开修改以下设置。",
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(Color.FromRgb(116, 128, 145)),
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 0, 8)
+            });
+
+            AddSection(advancedPanel, "高级开关", "仅在业务需要时启用；启用视觉指导或等待机制仍受证据和发送安全门禁约束。");
             _enableAutoGuidance = new CheckBox
             {
                 Content = "允许按已审核规则自动提供视觉指导",
@@ -138,42 +186,31 @@ namespace Bot.Knowledge
             _enablePhoneWait = new CheckBox
             {
                 Content = "启用需要证据支持的手机号等待流程",
-                Margin = new Thickness(0, 3, 0, 2)
+                Margin = new Thickness(0, 3, 0, 6)
             };
-            switchPanel.Children.Add(_enabled);
-            switchPanel.Children.Add(_enableAutoGuidance);
-            switchPanel.Children.Add(_enablePhoneWait);
-            switchCard.Child = switchPanel;
-            form.Children.Add(switchCard);
+            advancedPanel.Children.Add(_enableAutoGuidance);
+            advancedPanel.Children.Add(_enablePhoneWait);
 
-            AddSection(form, "适用范围", "限定哪些商品使用本店规则，以及哪些知识不应参与回答。每行填写一项。");
-            _productIds = Field(form, "适用商品 ID", true, 62,
-                "只有这里列出的商品才会使用本店专属接待策略。启用规则前至少需要一个商品 ID。");
-            _quarantineKnowledgeIds = Field(form, "隔离知识 ID", true, 62,
+            AddSection(advancedPanel, "知识与消息过滤", "以下设置用于特殊隔离或精确拦截；不确定正则含义时请保持为空。");
+            _quarantineKnowledgeIds = Field(advancedPanel, "隔离知识 ID", true, 62,
                 "填写需要从本店接待检索中隔离的知识记录 ID，不会删除知识本身。");
-
-            AddSection(form, "业务说明与回复边界", "写清楚本店真实业务要求；不要填写未经核实的商品事实。");
-            _guideUrl = Field(form, "经核验的教程链接（必须 HTTPS）", false, 34,
-                "只能填写有效 HTTPS 地址，不要包含用户名或密码。");
-            _policyPrompt = Field(form, "店铺业务说明与接待要求", true, 112,
-                "描述当前店铺的业务范围、客服应遵循的事实和接待边界。启用专属规则前必须填写并人工核验。");
-            _quarantineTextPatterns = Field(form, "需要隔离的买家消息关键词 / 正则（每行一条）", true, 64,
+            _quarantineTextPatterns = Field(advancedPanel, "需要隔离的买家消息关键词 / 正则（每行一条）", true, 64,
                 "匹配后用于隔离或限制对应文本，不会自动修改知识。每条正则最多1000字符。");
-            _blockedOutgoingPatterns = Field(form, "禁止发送的内容模式（每行一条）", true, 64,
+            _blockedOutgoingPatterns = Field(advancedPanel, "禁止发送的内容模式（每行一条）", true, 64,
                 "命中这些模式的外发内容会被拦截。请使用明确、可验证的规则。");
 
-            AddSection(form, "图片与证据处理", "这些设置适用于任意行业的图片和截图，不限定设备、充值或会员业务。");
-            _visualUncertainPatterns = Field(form, "视觉识别不确定时的匹配模式（每行一条）", true, 58,
+            AddSection(advancedPanel, "图片与证据处理", "这些设置适用于任意行业的图片和截图，不限定设备、充值或会员业务。");
+            _visualUncertainPatterns = Field(advancedPanel, "视觉识别不确定时的匹配模式（每行一条）", true, 58,
                 "当图片识别结果命中这些模式时，使用下面的人工核实提示。");
-            _visualUncertainReply = Field(form, "视觉信息不确定时给买家的提示", true, 70,
+            _visualUncertainReply = Field(advancedPanel, "视觉信息不确定时给买家的提示", true, 70,
                 "例如请买家补充清晰截图或文字说明。不要在证据不足时猜测图片内容。");
-            _photoInstructionAllCues = Field(form, "图片指导：必须同时出现的线索（每行一条）", true, 58, null);
-            _photoInstructionAnyCues = Field(form, "图片指导：至少出现一个的线索（每行一条）", true, 58, null);
-            _photoInstructionExcludedCues = Field(form, "图片指导：排除线索（每行一条）", true, 58, null);
-            _screenshotQuestionCues = Field(form, "截图问题识别线索（每行一条）", true, 58, null);
-            _screenshotReplyPattern = Field(form, "截图问题回复模板 / 模式", true, 58, null);
+            _photoInstructionAllCues = Field(advancedPanel, "图片指导：必须同时出现的线索（每行一条）", true, 58, null);
+            _photoInstructionAnyCues = Field(advancedPanel, "图片指导：至少出现一个的线索（每行一条）", true, 58, null);
+            _photoInstructionExcludedCues = Field(advancedPanel, "图片指导：排除线索（每行一条）", true, 58, null);
+            _screenshotQuestionCues = Field(advancedPanel, "截图问题识别线索（每行一条）", true, 58, null);
+            _screenshotReplyPattern = Field(advancedPanel, "截图问题回复模板 / 模式", true, 58, null);
 
-            AddSection(form, "图片识别规则", "每条规则说明什么图片证据可以触发哪种回复。每行填写一组线索，同一行用 | 分隔同义词；先配置正向线索，再填写排除线索。");
+            AddSection(advancedPanel, "图片识别规则", "每条规则说明什么图片证据可以触发哪种回复。每行填写一组线索，同一行用 | 分隔同义词；先配置正向线索，再填写排除线索。");
             var visualRulePanel = new Border
             {
                 Background = new SolidColorBrush(Color.FromRgb(248, 250, 253)),
@@ -214,56 +251,14 @@ namespace Bot.Knowledge
                 "只能描述已核验的下一步或请求补充资料，不要将图片描述当作付款、履约或授权证明。");
             _visualRuleReason = Field(visualRuleBody, "规则用途说明", false, 32, null);
             visualRulePanel.Child = visualRuleBody;
-            form.Children.Add(visualRulePanel);
+            advancedPanel.Children.Add(visualRulePanel);
 
-            AddSection(form, "等待与补充信息", "只有真实业务需要时才启用等待机制，并明确告诉买家为什么需要补充信息。");
-            _phoneWaitReason = Field(form, "等待原因说明", true, 58,
+            AddSection(advancedPanel, "等待与补充信息", "只有真实业务需要时才启用等待机制，并明确告诉买家为什么需要补充信息。");
+            _phoneWaitReason = Field(advancedPanel, "等待原因说明", true, 58,
                 "启用手机号等待前必须填写，并配置相应的图片指令证据条件。");
+            _notes = Field(advancedPanel, "备注（可选）", true, 54, null);
 
-            AddSection(form, "安全保护", "以下两项由系统强制锁定，不能通过界面或 JSON 关闭。");
-            var safety = new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(247, 249, 252)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(226, 231, 238)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(12),
-                Margin = new Thickness(0, 2, 0, 10)
-            };
-            var safetyPanel = new StackPanel();
-            safetyPanel.Children.Add(new CheckBox
-            {
-                Content = "业务知识必须经过人工审核",
-                IsChecked = true,
-                IsEnabled = false,
-                Margin = new Thickness(0, 2, 0, 7)
-            });
-            safetyPanel.Children.Add(new CheckBox
-            {
-                Content = "自动充值授权（始终关闭）",
-                IsChecked = false,
-                IsEnabled = false
-            });
-            safety.Child = safetyPanel;
-            form.Children.Add(safety);
-
-            var advanced = new Expander
-            {
-                Header = "高级设置（复杂视觉规则 / 原始 JSON）",
-                IsExpanded = false,
-                Margin = new Thickness(0, 6, 0, 10)
-            };
-            var advancedPanel = new StackPanel { Margin = new Thickness(8, 8, 8, 4) };
-            advancedPanel.Children.Add(new TextBlock
-            {
-                Text = "普通店铺运营通常不需要修改这里。visual_rules 用于复杂视觉规则；原始 JSON 仅作为高级维护入口。保存时仍会执行完整 schema 和安全校验。",
-                TextWrapping = TextWrapping.Wrap,
-                Foreground = new SolidColorBrush(Color.FromRgb(116, 128, 145)),
-                FontSize = 11,
-                Margin = new Thickness(0, 0, 0, 7)
-            });
-            _visualRules = Field(advancedPanel, "复杂视觉规则（JSON 数组）", true, 130,
-                "必须是符合 V3 schema 的 JSON 数组。");
+            AddSection(advancedPanel, "原始配置", "仅供高级维护使用。直接修改 JSON 后，点击同步表单，再检查字段并保存。");
             var applyJson = ActionButton("从原始 JSON 同步表单", 150);
             applyJson.Click += (s, e) => ApplyAdvancedJson();
             advancedPanel.Children.Add(applyJson);
@@ -280,17 +275,9 @@ namespace Bot.Knowledge
                 Background = new SolidColorBrush(Color.FromRgb(248, 249, 252)),
                 Margin = new Thickness(0, 8, 0, 0)
             };
-            advancedPanel.Children.Add(new TextBlock
-            {
-                Text = "完整配置 JSON（高级入口）",
-                FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 8, 0, 4)
-            });
             advancedPanel.Children.Add(_editor);
             advanced.Content = advancedPanel;
             form.Children.Add(advanced);
-
-            _notes = Field(form, "备注（可选）", true, 54, null);
             Grid.SetRow(scroll, 0);
             DockPanel.SetDock(scroll, Dock.Bottom);
             root.Children.Add(scroll);
@@ -420,8 +407,6 @@ namespace Bot.Knowledge
             _selectedVisualRule["none_positive_cues"] = ToArray(_visualRuleNonePositive.Text);
             _selectedVisualRule["reply"] = _visualRuleReply.Text;
             _selectedVisualRule["reason"] = _visualRuleReason.Text.Trim();
-            if (_visualRules != null)
-                _visualRules.Text = (_visualRuleCatalog ?? new JArray()).ToString(Formatting.Indented);
         }
 
         private static string CueGroupsText(JToken token)
@@ -488,7 +473,6 @@ namespace Bot.Knowledge
             _visualRuleCatalog = document["visual_rules"] as JArray == null
                 ? new JArray()
                 : (JArray)((JArray)document["visual_rules"]).DeepClone();
-            _visualRules.Text = _visualRuleCatalog.ToString(Formatting.Indented);
             RefreshVisualRuleList(null);
             _notes.Text = Convert.ToString(document["notes"]) ?? string.Empty;
         }
@@ -525,7 +509,6 @@ namespace Bot.Knowledge
                 document["visual_rules"] = _visualRuleCatalog == null
                     ? new JArray()
                     : (JArray)_visualRuleCatalog.DeepClone();
-                _visualRules.Text = document["visual_rules"].ToString(Formatting.Indented);
                 document["manual_review_required"] = true;
                 document["automatic_recharge_enabled"] = false;
                 document["notes"] = _notes.Text;

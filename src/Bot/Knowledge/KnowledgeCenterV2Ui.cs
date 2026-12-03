@@ -266,6 +266,7 @@ namespace Bot.Knowledge
         private readonly ListBox _nav;
         private readonly ContentControl _content;
         private TextBox _globalSearch;
+        private Button _refreshButton;
         private TextBlock _status;
         private readonly Dictionary<string, UIElement> _pages = new Dictionary<string, UIElement>(StringComparer.Ordinal);
 
@@ -307,25 +308,24 @@ namespace Bot.Knowledge
 
             var items = new[]
             {
-                Section("工作台"),
                 Nav("总览", () => new KnowledgeV2OverviewPage(_seller, _shopKey)),
-                Section("日常运营"),
                 Nav("知识库", () => new KnowledgeV2SectionHubPage(new[]
                 {
                     new KnowledgeV2HubTab("知识", "知识记录", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySourceSearch)),
-                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences))
+                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences)),
+                    new KnowledgeV2HubTab("智能导入", "AI 智能导入", () => new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey))
                 })),
                 Nav("接待中心", () => new KnowledgeV2SectionHubPage(new[]
                 {
                     new KnowledgeV2HubTab("接待规则", "接待规则", () => new KnowledgeV2ReceptionRulesPage(_seller)),
                     new KnowledgeV2HubTab("Reception Agent 接待流程", "自动接待流程", () => new KnowledgeV2WorkflowDraftPage(_seller, _shopKey)),
-                    new KnowledgeV2HubTab("接待决策", "接待决策记录", () => new KnowledgeV2ReceptionAuditPage(_seller, _shopKey))
+                    new KnowledgeV2HubTab("接待决策", "接待决策记录", () => new KnowledgeV2ReceptionAuditPage(_seller, _shopKey)),
+                    new KnowledgeV2HubTab("测试台", "模拟接待测试", () => new KnowledgeV2DebuggerPage(_owner, _seller))
                 })),
                 Nav("学习与质量", () => new KnowledgeV2SectionHubPage(new[]
                 {
                     new KnowledgeV2HubTab("学习", "AI 学习候选", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.Learning, OpenBotReplySourceSearch)),
-                    new KnowledgeV2HubTab("质量与治理", "质量与治理", () => new KnowledgeV2QualityGovernancePage(_owner, _seller)),
-                    new KnowledgeV2HubTab("优化记录", "AI 优化记录", () => new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey))
+                    new KnowledgeV2HubTab("质量与治理", "质量与治理", () => new KnowledgeV2QualityGovernancePage(_owner, _seller, _shopKey))
                 })),
                 Nav("回复与来源", () => new KnowledgeV2SectionHubPage(new[]
                 {
@@ -336,8 +336,6 @@ namespace Bot.Knowledge
                 })),
                 Nav("更多工具", () => new KnowledgeV2SectionHubPage(new[]
                 {
-                    new KnowledgeV2HubTab("测试台", "模拟接待测试", () => new KnowledgeV2DebuggerPage(_owner, _seller)),
-                    new KnowledgeV2HubTab("智能导入", "AI 智能导入", () => new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey)),
                     new KnowledgeV2HubTab("导入导出", "备份与迁移", () => new KnowledgeV2ImportExportPage(_owner, _seller, _shopKey)),
                     new KnowledgeV2HubTab("设置", "高级设置", () => new KnowledgeV2SettingsPage(_owner, _seller))
                 }))
@@ -424,6 +422,7 @@ namespace Bot.Knowledge
 
             var buttonPanel = new WrapPanel { Margin = new Thickness(10, 10, 10, 8), VerticalAlignment = VerticalAlignment.Center };
             var refresh = Button("刷新", 74);
+            _refreshButton = refresh;
             refresh.ToolTip = "刷新当前工作区和当前标签页；可能覆盖未保存编辑，请先保存或复制内容。";
             refresh.Click += delegate
             {
@@ -579,19 +578,58 @@ namespace Bot.Knowledge
                 _pages[item.Name] = page;
             }
             _content.Content = page;
+            var hub = page as KnowledgeV2SectionHubPage;
+            if (hub != null)
+            {
+                hub.ActivePageChanged -= OnHubActivePageChanged;
+                hub.ActivePageChanged += OnHubActivePageChanged;
+            }
             var searchable = page as IKnowledgeV2Searchable;
             if (searchable != null) searchable.ApplyGlobalSearch(_globalSearch.Text);
+            UpdateHeaderActionAvailability();
+        }
+
+        private void OnHubActivePageChanged()
+        {
+            UpdateHeaderActionAvailability();
+        }
+
+        private void UpdateHeaderActionAvailability()
+        {
+            var page = _content == null ? null : _content.Content;
+            var hub = page as KnowledgeV2SectionHubPage;
+            var canSearch = hub != null
+                ? hub.SupportsCurrentPageSearch
+                : page is IKnowledgeV2Searchable;
+            var canRefresh = hub != null
+                ? hub.SupportsCurrentPageRefresh
+                : page is IKnowledgeV2Refreshable;
+
+            if (_globalSearch != null)
+            {
+                _globalSearch.IsEnabled = canSearch;
+                _globalSearch.ToolTip = canSearch
+                    ? "搜索当前工作区的知识名称、客户问题、标准答案或商品信息"
+                    : "当前页面不支持搜索";
+            }
+            if (_refreshButton != null)
+            {
+                _refreshButton.IsEnabled = canRefresh;
+                _refreshButton.ToolTip = canRefresh
+                    ? "刷新当前工作区和当前标签页；可能覆盖未保存编辑，请先保存或复制内容。"
+                    : "当前页面没有需要手动刷新的数据";
+            }
         }
 
         private static string ResolveHubName(string name)
         {
             switch (name)
             {
-                case "知识": case "全部知识": case "商品知识": case "图片知识": case "流程": case "业务流程知识": return "知识库";
-                case "接待规则": case "Reception Agent 接待流程": case "接待决策": return "接待中心";
-                case "学习": case "冲突": case "知识冲突检查": case "知识质量": case "知识质量反馈": case "修订候选": case "AI 修订候选": case "知识治理": case "知识治理中心": case "质量与治理": case "优化记录": return "学习与质量";
+                case "知识": case "全部知识": case "商品知识": case "图片知识": case "流程": case "业务流程知识": case "智能导入": return "知识库";
+                case "接待规则": case "Reception Agent 接待流程": case "接待决策": case "测试台": return "接待中心";
+                case "学习": case "冲突": case "知识冲突检查": case "知识质量": case "知识质量反馈": case "修订候选": case "AI 修订候选": case "知识治理": case "知识治理中心": case "质量与治理": case "优化记录": case "AI 优化记录": return "学习与质量";
                 case "Bot回复管理": case "历史聊天整理": case "买家消息管理": case "短消息回复": return "回复与来源";
-                case "测试台": case "智能导入": case "导入导出": case "设置": return "更多工具";
+                case "导入导出": case "设置": return "更多工具";
                 default: return name;
             }
         }
@@ -608,6 +646,7 @@ namespace Bot.Knowledge
             var hub = _content.Content as KnowledgeV2SectionHubPage;
             if (hub != null && !string.Equals(hubName, name, StringComparison.Ordinal))
                 hub.SelectPage(name);
+            UpdateHeaderActionAvailability();
         }
 
         private T GetHubPage<T>(string key) where T : class
@@ -695,6 +734,18 @@ namespace Bot.Knowledge
             new Dictionary<string, string>(StringComparer.Ordinal);
         private string _globalSearch = string.Empty;
 
+        public event Action ActivePageChanged;
+
+        public bool SupportsCurrentPageSearch
+        {
+            get { return CurrentPage() is IKnowledgeV2Searchable; }
+        }
+
+        public bool SupportsCurrentPageRefresh
+        {
+            get { return CurrentPage() is IKnowledgeV2Refreshable; }
+        }
+
         public KnowledgeV2SectionHubPage(IEnumerable<KnowledgeV2HubTab> tabs)
         {
             _tabs = new TabControl { Margin = new Thickness(2, 0, 2, 2) };
@@ -711,6 +762,7 @@ namespace Bot.Knowledge
                 if (!ReferenceEquals(e.Source, _tabs)) return;
                 var selected = _tabs.SelectedItem as TabItem;
                 if (selected != null) EnsurePage(selected);
+                NotifyActivePageChanged();
             };
             Content = _tabs;
             if (_tabs.Items.Count > 0) _tabs.SelectedIndex = 0;
@@ -724,6 +776,7 @@ namespace Bot.Knowledge
             _tabs.SelectedItem = item;
             var page = EnsurePage(item);
             ApplyAlias(page, key, true);
+            NotifyActivePageChanged();
         }
 
         public UIElement GetPage(string key)
@@ -754,10 +807,18 @@ namespace Bot.Knowledge
                 case "AI 修订候选":
                 case "知识治理":
                 case "知识治理中心":
+                case "优化记录":
+                case "AI 优化记录":
                     return "质量与治理";
                 default:
                     return (key ?? string.Empty).Trim();
             }
+        }
+
+        private void NotifyActivePageChanged()
+        {
+            var handler = ActivePageChanged;
+            if (handler != null) handler();
         }
 
         private static void ApplyAlias(UIElement page, string requestedKey, bool openTool)
@@ -829,11 +890,13 @@ namespace Bot.Knowledge
     {
         private readonly Window _owner;
         private readonly string _seller;
+        private readonly string _shopKey;
 
-        public KnowledgeV2QualityGovernancePage(Window owner, string seller)
+        public KnowledgeV2QualityGovernancePage(Window owner, string seller, string shopKey)
         {
             _owner = owner;
             _seller = seller ?? string.Empty;
+            _shopKey = (shopKey ?? string.Empty).Trim();
             Build();
         }
 
@@ -861,6 +924,7 @@ namespace Bot.Knowledge
             for (var i = 0; i < 3; i++)
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             AddToolCard(grid, 0, 0, "知识冲突检查",
                 "核对同一业务对象下的不同答案、商品范围和适用条件，避免把不同规格误判为冲突。",
                 "检查冲突", OpenConflict);
@@ -870,6 +934,9 @@ namespace Bot.Knowledge
             AddToolCard(grid, 0, 2, "知识治理中心",
                 "集中处理低质量、待复核、过期和长期未使用知识；修订候选也在这里统一管理。",
                 "打开治理", OpenGovernance);
+            AddToolCard(grid, 1, 0, "AI 优化记录",
+                "查看历史学习、人工纠正、智能导入和修订动作；这里只读追溯，不直接修改生产知识。",
+                "查看记录", OpenOptimizationHistory);
             root.Children.Add(grid);
             Content = new ScrollViewer
             {
@@ -935,6 +1002,8 @@ namespace Bot.Knowledge
                 case "AI 修订候选": OpenRevisions(); break;
                 case "知识治理":
                 case "知识治理中心": OpenGovernance(); break;
+                case "优化记录":
+                case "AI 优化记录": OpenOptimizationHistory(); break;
             }
         }
 
@@ -977,6 +1046,22 @@ namespace Bot.Knowledge
         private void OpenGovernance()
         {
             new KnowledgeV2GovernanceWindow(_owner, _seller).ShowDialog();
+        }
+
+        private void OpenOptimizationHistory()
+        {
+            var window = new Window
+            {
+                Owner = _owner,
+                Title = "AI 优化记录",
+                Width = 1180,
+                Height = 760,
+                MinWidth = 920,
+                MinHeight = 600,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = new KnowledgeV2AiOptimizationHistoryPage(_owner, _seller, _shopKey)
+            };
+            window.ShowDialog();
         }
     }
 
