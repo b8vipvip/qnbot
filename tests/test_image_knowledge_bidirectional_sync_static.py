@@ -639,7 +639,7 @@ def test_cloud_image_rekey_retires_old_local_identity_through_revoke_outbox():
     rekey = service.split("private static void RekeyLocalDuplicateForCloudUpsert", 1)[1].split("private static void ReconcilePendingDeletedImageKnowledge", 1)[0]
     assert "insert or replace into VisualImageKnowledgeSyncTombstone" in rekey
     assert "localId, shop.ShopKey, seller, imageSha256" in rekey
-    assert "SyncDirty,CloudRevision,DependentKnowledgeRevoked) values(?,?,?,?,?,0,?,0)" in rekey
+    assert "SyncDirty,CloudRevision,DependentKnowledgeRevoked,IdentityRetiredOnly) values(?,?,?,?,?,0,?,0,1)" in rekey
     assert "ReconcilePendingDeletedImageKnowledge(shop);" in service
 
 
