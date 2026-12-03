@@ -652,6 +652,9 @@ def test_record_editor_surfaces_operational_state_and_risk_without_expanding_ai_
     assert '_enabled = new CheckBox { Content = "启用"' in main
     assert '_status = FriendlyCombo(panel, "知识状态"' in main
     assert '_risk = FriendlyCombo(panel, "风险等级"' in main
+    assert 'new[] { "AI 候选（系统标记）", "learning_candidate" }' in main
+    assert "_type.IsEnabled = !systemCandidateType" in page
+    assert "确认入库后会自动转换为普通业务知识" in page
     assert '_status = FriendlyCombo(advancedPanel' not in advanced
     assert '_risk = FriendlyCombo(advancedPanel' not in advanced
     assert "参与接待检索" in page
