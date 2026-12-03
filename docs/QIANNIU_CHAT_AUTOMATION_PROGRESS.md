@@ -1,17 +1,31 @@
 # Qianniu Chat Automation Progress / 千牛聊天自动化进度
 
-Last updated / 最后更新：2026-11-23
+Last updated / 最后更新：2026-12-03
 
 本文件记录当前生产基线、源码已完成项、尚需真实 Windows/千牛验收的项目，以及本轮新增的只读诊断工具。所有状态区分“源码实现”“CI/构建通过”“正式发布”“真实客户端验收”，不能互相替代。
+
+## 0. 2026-12-03 Knowledge Center 2.0 checkpoint / 当前知识中心整改状态
+
+- **工作区与操作收敛**：主导航收敛为知识库、接待中心、学习与质量、回复与来源、更多工具；日常操作放入上下文菜单，批量导入放入知识列表更多操作，删除重复入口和重复刷新按钮。
+- **Agent-first 接待**：Knowledge V2 Agent 内置问题理解、知识检索、图片/OCR/订单证据核验、人工纠正学习和流程生成。普通使用不要求用户添加接待规则、维护商品白名单或绘制流程；特殊店铺覆盖默认折叠，只有确有特殊约束时才打开。
+- **学习发布边界**：有完整原始买家问题与后续人工回复证据的低风险 FAQ 可走证据门禁自动发布；通用 AI 建议仍 dry-run；付款、退款、账号和履约动作保持独立安全门禁。
+- **编辑一致性**：知识详情、图片知识和高级接待覆盖均提供明确的保存/放弃行为；取消、刷新、远端删除和店铺切换不会静默覆盖尚未保存的编辑。AI 一句话新增与批量智能导入走 add-only 写入和身份去重，不覆盖已有记录。
+- **店铺隔离**：导航、调试器、模拟器、AI 新增、接待覆盖及知识写入均绑定精确 ShopKey；Seller 与 ShopKey 不匹配或身份不稳定时拒绝读写。
+- **数据完整性与规模**：原子事实投影绑定不可变修订和来源凭证；多设备独立原子编辑支持受限三方/修订链合并；删除墓碑参与导入和云同步抑制；Windows 工作流已配置 50,001 条 SQLite 语料及 180 秒持续检索/内存压力测试。
+- **构建状态**：API CI 在 `16b3a6488bd6112cb437203384501e33a77583e5` 通过。该 SHA 的 Windows 构建发现 `KnowledgeV2SandboxConversation.cs` 未初始化 `status`、`KnowledgeV2VisualUnderstandingPage.cs` 引用未声明 `box` 两个编译错误；两处修复及回归测试已提交到上述知识中心代码检查点，精确 SHA 的 API/Windows 工作流仍需完成验证。50,001 条压力步骤只有在编译通过后才会运行。
+- **真实验收边界**：CI 通过不等于真实千牛客户端验收。仍需在 Windows/千牛验证 150+ 条消息完整学习与重启恢复、双设备并发编辑收敛、A→B→A 多店切换、图片原始附件/OCR 端到端关联及人工接管/撤回/重试。
+- **追踪规则**：历史统一追踪 Issue #366 于 2026-11-30 关闭；本轮没有新建分支或 Issue。后续继续在 master 推进，运行中的 CI 不作为阻塞其他代码工作的理由。
 
 ## 1. Current production baseline / 当前生产基线
 
 - Repository：`b8vipvip/qnbot`
 - Default branch：`master`
 - Current source baseline：以 GitHub `master` 当前 HEAD 为准；不要使用早期交接文档中的 2026-09 SHA。
-- Latest stable client：bot-v1.1.3117
-- Release target：ac17e76dae53d3318c208139efd46f8e7249b987
-- x64 package SHA-256：3c82b949a0d6896ad0b4445a0a36d7f2aab9f3c209f4269c4285327967855cf7
+- Latest stable client：bot-v1.1.5165
+- Release target：9e8241ecc92e5945eca75eef7585f17902f19465
+- x64 package SHA-256：469cd5ec65f5da9e9afcfb4fc0243a775754f9c14699236d8143aabf0c3c7277
+- Knowledge Center 2.0 code checkpoint before this documentation update：7e41df2673afa6d8819f65e2f3deb58c3b0cf51d
+- Release bot-v1.1.5165 已发布；后续 2026-12-03 知识中心界面和编译修复提交尚未进入该稳定包。
 - master 后续源码修复不会自动等同于已发布客户端；以 Release target SHA 为准判断客户端包含哪些代码。
 
 ## 2. Completed source capabilities / 已实现的源码能力
@@ -262,7 +276,7 @@ Historical pre-merge implementation snapshot. Its former branch status is supers
 4. 诊断报告先由用户检查，脱敏后再提供；不要求上传原始日志或客户数据。
 5. Knowledge V2 真人证据 FAQ 自动新增已在 master/稳定版启用：满足原生消息证据、完整覆盖、版本、内容安全、去重、原子写入和审计门禁后直接发布，不需要人工确认或灰度。通用 AI 建议和风格学习仍 dry-run；高风险接待流程动作继续 fail-closed。
 6. 发布与生产安装是不同动作；GitHub Release 不能替代用户确认安装或部署。
-7. #366 是唯一统一追踪 Issue；不新增普通 Issue/分支，持续在 master 与 #366 更新。
+7. 历史统一追踪 Issue #366 已于 2026-11-30 关闭；继续直接在 master 推进，不新建普通 Issue 或分支。
 
 ## 6. Next execution / 下一步
 
