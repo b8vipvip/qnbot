@@ -18,7 +18,7 @@ def test_knowledge_center_removes_ai_one_sentence_toolbar_and_exposes_structured
     assert "KnowledgeV2SettingsOperationAudit.Initialize();" in ui
     assert 'Btn("新增知识"' in records
     assert 'Btn("更多操作"' not in records
-    for label in ("检索结果全选", "批量修改", "批量启用", "批量停用", "批量删除"):
+    for label in ("检索结果全选", "批量修改", "启用所选知识", "停用所选知识", "删除所选知识"):
         assert label in records
     assert 'Nav("质量与治理"' in shell
     assert 'Nav("学习与质量"' not in shell
