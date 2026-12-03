@@ -3606,7 +3606,7 @@ namespace Bot.ChromeNs
                 + "只有当前聊天提供了明确、可核验的真人客服有效回复时才可建议 update；被撤回消息不能作为证据，Bot自己的回复不能单独作为事实证据。"
                 + "本地优先模式允许conversation_synthesis，但置信度必须>=0.92且不能引入对话无法证明的新事实；AI优先模式不允许conversation_synthesis更新。"
                 + "高风险、支付、退款、账号、隐私、订单一次性事实一律keep或skip，不能建议update。"
-                + "证据ID必须从时间线的匿名token中原样复制；message_ids包含镜像键和原始消息ID，native_message_ids只包含可追溯的原始千牛消息ID。"
+                + "证据ID必须从时间线的随机匿名token中原样复制；message_ids包含镜像键和原始消息ID，native_message_ids只包含可追溯的原始千牛消息ID。"
                 + "manual_reply、manual_correction、withdrawn_bot_then_manual只能引用人工客服消息的native_message_ids，禁止引用仅出现在message_ids中的镜像键；不得混入同一买家回合中不属于最终连续真人回复段的其他消息。"
                 + "conversation_synthesis候选可以使用message_ids，但不得据此自动发布或自动修订。缺乏证据时action=keep或skip。"
                 + "输出必须包含本批所有输入id且每个仅一次。不要输出Markdown、注释或额外字段。";
