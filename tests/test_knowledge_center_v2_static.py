@@ -829,8 +829,8 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
     assert "_grid.SelectAll()" in records
     assert "ItemsSource = _view" in records
     assert 'Content = "学习候选", Tag = "learning_candidate"' not in records
-    assert "selectAll.Visibility = Visibility.Collapsed" in records
-    assert "editSelected.Visibility = Visibility.Collapsed" in records
+    assert "_selectAllButton.Visibility = Visibility.Collapsed" in records
+    assert "_editSelectedButton.Visibility = Visibility.Collapsed" in records
     assert "private void UpdateSelectionToolbar()" in records
     filter_body = records[records.index("private void ApplyFilter()"):records.index("private void UpdateSelectionToolbar()")]
     assert "if (_view == null || _grid == null) return;" in filter_body
