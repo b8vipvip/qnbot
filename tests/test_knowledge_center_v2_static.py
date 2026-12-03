@@ -623,7 +623,7 @@ def test_knowledge_center_header_removes_global_search_and_refresh_in_favor_of_l
 
 def test_agent_reception_is_default_and_legacy_manual_overrides_are_collapsed():
     rules = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
-    assert 'Header = "高级人工覆盖（一般无需修改）"' in rules
+    assert 'Header = "店铺专项覆盖（可选，默认由 Agent 自动管理）"' in rules
     assert 'Header = "高级规则（消息过滤、视觉证据与原始 JSON）"' in rules
     assert 'IsExpanded = false' in rules
     assert 'Text = "Agent 自动接待"' in rules
