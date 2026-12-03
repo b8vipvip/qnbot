@@ -882,27 +882,44 @@ namespace Bot.ChromeNs
                 .OfType<VisualImageKnowledgeSyncState>().FirstOrDefault();
         }
 
-        private static void ReconcilePendingDeletedImageKnowledge(ShopContext shop)
+                private static void ReconcilePendingDeletedImageKnowledge(ShopContext shop)
         {
             if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
-            List<string> pendingIds;
+            var seller = (shop.SellerNick ?? string.Empty).Trim();
+            List<VisualImageKnowledgeSyncTombstone> pending;
             lock (Sync)
             {
-                pendingIds = SelectTombstones(
+                pending = SelectTombstones(
                     "where ShopKey = ? and Seller = ? and DependentKnowledgeRevoked = 0 order by DeletedAtTicks asc, EntityId asc",
-                    shop.ShopKey, shop.SellerNick ?? string.Empty)
-                    .Select(x => x.EntityId).Where(x => !string.IsNullOrWhiteSpace(x))
-                    .Distinct(StringComparer.Ordinal).ToList();
+                    shop.ShopKey, seller)
+                    .Where(x => x != null && !string.IsNullOrWhiteSpace(x.EntityId))
+                    .ToList();
             }
-            foreach (var id in pendingIds)
+            if (pending.Count == 0) return;
+            try
             {
-                try { ReconcileDeletedImageKnowledge(shop, id); }
-                catch (Exception ex)
+                using (ShopSettingsScope.Enter(shop))
                 {
-                    // Keep the durable outbox flag unset. The next image sync cycle
-                    // retries this dependent-knowledge revocation.
-                    Log.ErrorWithMaxCount("图片删除后的知识证据撤销待重试: " + ex.GetType().Name, 10);
+                    KnowledgeEngineV2Repository.DisableKnowledgeByDeletedImageKnowledge(
+                        seller, shop.ShopKey, pending.Select(x => x.EntityId));
                 }
+                lock (Sync)
+                {
+                    foreach (var item in pending)
+                    {
+                        // Mark only the exact tombstone we processed. A restore followed
+                        // by a second delete/rekey must leave its newer request pending.
+                        DbHelper.Db.Execute(
+                            "update VisualImageKnowledgeSyncTombstone set DependentKnowledgeRevoked=1 where EntityId=? and ShopKey=? and Seller=? and DeletedAtTicks=? and ImageSha256=? and CloudRevision=? and SyncDirty=? and IdentityRetiredOnly=? and DependentKnowledgeRevoked=0",
+                            item.EntityId, shop.ShopKey, seller, item.DeletedAtTicks, item.ImageSha256,
+                            item.CloudRevision, item.SyncDirty, item.IdentityRetiredOnly);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // Keep the durable outbox flags unset; the next image sync cycle retries.
+                Log.ErrorWithMaxCount("图片删除后的知识证据撤销待重试: " + ex.GetType().Name, 10);
             }
         }
 
@@ -910,42 +927,41 @@ namespace Bot.ChromeNs
         {
             if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
             var seller = (shop.SellerNick ?? string.Empty).Trim();
-            List<Tuple<string, long>> pending;
+            List<VisualImageKnowledgeEntry> pending;
             lock (Sync)
             {
                 pending = Select("where ShopKey=? and Seller=? and EvidenceRevocationPending=1 order by UpdatedAtTicks asc, EntityId asc",
                     shop.ShopKey, seller)
-                    .Where(x => x != null && !string.IsNullOrWhiteSpace(x.EntityId))
-                    .Select(x => Tuple.Create(x.EntityId, x.UpdatedAtTicks)).ToList();
+                    .Where(x => x != null && !string.IsNullOrWhiteSpace(x.EntityId)).ToList();
             }
-            foreach (var pendingItem in pending)
+            if (pending.Count == 0) return;
+            try
             {
-                var id = pendingItem.Item1;
-                try
+                using (ShopSettingsScope.Enter(shop))
                 {
-                    using (ShopSettingsScope.Enter(shop))
-                    {
-                        KnowledgeEngineV2Repository.DisableKnowledgeByDisabledImageKnowledge(
-                            seller, shop.ShopKey, id);
-                    }
-                    lock (Sync)
+                    KnowledgeEngineV2Repository.DisableKnowledgeByDisabledImageKnowledge(
+                        seller, shop.ShopKey, pending.Select(x => x.EntityId));
+                }
+                lock (Sync)
+                {
+                    foreach (var item in pending)
                     {
                         // Do not clear a newer disable/edit request that arrived while
                         // the dependent Knowledge V2 rows were being revoked.
                         DbHelper.Db.Execute(
                             "update VisualImageKnowledgeEntry set EvidenceRevocationPending=0 where EntityId=? and ShopKey=? and Seller=? and UpdatedAtTicks=? and EvidenceRevocationPending=1",
-                            id, shop.ShopKey, seller, pendingItem.Item2);
+                            item.EntityId, shop.ShopKey, seller, item.UpdatedAtTicks);
                     }
                 }
-                catch (Exception ex)
-                {
-                    // Keep the durable flag set; the next image save/sync cycle retries.
-                    Log.ErrorWithMaxCount("停用图片知识后的关联知识撤销待重试: " + ex.GetType().Name, 10);
-                }
+            }
+            catch (Exception ex)
+            {
+                // Keep the durable flag set; the next image save/sync cycle retries.
+                Log.ErrorWithMaxCount("停用图片知识后的关联知识撤销待重试: " + ex.GetType().Name, 10);
             }
         }
 
-        public static void ReconcilePendingEvidenceRevocations(string shopKey, string seller)
+public static void ReconcilePendingEvidenceRevocations(string shopKey, string seller)
         {
             var shop = ResolveScope(shopKey, seller);
             EnsureSchema();
