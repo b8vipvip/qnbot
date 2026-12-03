@@ -164,3 +164,15 @@ def test_session_correction_requires_exact_native_human_reply_bundle_and_never_t
     assert ".Distinct(StringComparer.Ordinal)\n                .ToList();" in method
     assert "evidenceIds.Count == 0 || evidenceIds.Count > 12" in method
     assert ".Distinct(StringComparer.Ordinal)\n                .Take(12)" not in method
+
+
+def test_corpus_transcript_distinguishes_native_message_ids_for_verified_corrections():
+    learning = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    transcript = learning[learning.index("private static string BuildCorpusTranscript("):learning.index("private static void CollectEvidenceMessageIds(")]
+    assert "[native_message_ids=" in transcript
+    assert "var nativeIds = new List<string>();" in transcript
+    assert "if (!nativeIds.Contains(promptId, StringComparer.Ordinal)) nativeIds.Add(promptId);" in transcript
+    assert "KnowledgeCorpusPromptVersion = 4" in learning
+    prompt = learning[learning.index('var system = "你是 Knowledge Center V2 的全量语料对照审计器'):learning.index('var user = "批次："', learning.index('var system = "你是 Knowledge Center V2 的全量语料对照审计器'))]
+    assert "native_message_ids只包含可追溯的原始千牛消息ID" in prompt
+    assert "禁止引用仅出现在message_ids中的镜像键" in prompt
