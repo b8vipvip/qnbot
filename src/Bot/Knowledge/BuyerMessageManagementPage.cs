@@ -102,8 +102,6 @@ namespace Bot.Knowledge
                 ToolTip = "搜索买家消息内容" };
             _search.TextChanged += delegate { RefreshView(); };
             toolbar.Children.Add(_search);
-            var refresh = Button("刷新", 70);
-            refresh.Click += delegate { RefreshView(); }; toolbar.Children.Add(refresh);
             _scanButton = Button("扫描历史消息", 115);
             _scanButton.Click += async delegate { await ScanHistoryAsync(); };
             toolbar.Children.Add(_scanButton);

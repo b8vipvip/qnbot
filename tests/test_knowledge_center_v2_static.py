@@ -522,6 +522,7 @@ def test_cached_workspaces_use_one_global_refresh_instead_of_repeated_local_butt
     workflow = read("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
     audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
     replies = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
+    buyer_messages = read("src/Bot/Knowledge/BuyerMessageManagementPage.cs")
     history = read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
     assert 'var refresh = Button("刷新", 74);' in shell
     assert 'ActionButton("刷新规则"' not in rules
@@ -529,6 +530,8 @@ def test_cached_workspaces_use_one_global_refresh_instead_of_repeated_local_butt
     assert 'Content = "刷新记录"' not in audit
     assert 'Button("刷新来源"' not in replies
     assert 'Button("刷新", 64)' not in replies
+    assert 'Button("刷新", 70)' not in buyer_messages
+    assert "public void RefreshView()" in buyer_messages
     assert 'Content = "刷新"' not in history
     assert "public void RefreshView()" in replies
     assert "RefreshSources();" in replies and "RefreshPresets();" in replies
