@@ -3586,26 +3586,42 @@ namespace Bot.Knowledge
             }
         }
 
-                        internal static int DisableKnowledgeByDeletedImageKnowledge(
+                                internal static int DisableKnowledgeByDeletedImageKnowledge(
             string seller, string expectedShopKey, string imageKnowledgeId)
         {
+            return DisableKnowledgeByDeletedImageKnowledge(seller, expectedShopKey,
+                new[] { imageKnowledgeId });
+        }
+
+        internal static int DisableKnowledgeByDeletedImageKnowledge(
+            string seller, string expectedShopKey, IEnumerable<string> imageKnowledgeIds)
+        {
             return DisableKnowledgeByImageEvidenceRevocation(seller, expectedShopKey,
-                imageKnowledgeId, "image_knowledge_deleted", "image-knowledge-deleted:");
+                imageKnowledgeIds, "image_knowledge_deleted", "image-knowledge-deleted:");
         }
 
         internal static int DisableKnowledgeByDisabledImageKnowledge(
             string seller, string expectedShopKey, string imageKnowledgeId)
         {
+            return DisableKnowledgeByDisabledImageKnowledge(seller, expectedShopKey,
+                new[] { imageKnowledgeId });
+        }
+
+        internal static int DisableKnowledgeByDisabledImageKnowledge(
+            string seller, string expectedShopKey, IEnumerable<string> imageKnowledgeIds)
+        {
             return DisableKnowledgeByImageEvidenceRevocation(seller, expectedShopKey,
-                imageKnowledgeId, "image_knowledge_disabled", "image-knowledge-disabled:");
+                imageKnowledgeIds, "image_knowledge_disabled", "image-knowledge-disabled:");
         }
 
         private static int DisableKnowledgeByImageEvidenceRevocation(
-            string seller, string expectedShopKey, string imageKnowledgeId,
+            string seller, string expectedShopKey, IEnumerable<string> imageKnowledgeIds,
             string action, string messagePrefix)
         {
-            imageKnowledgeId = (imageKnowledgeId ?? string.Empty).Trim();
-            if (imageKnowledgeId.Length == 0) return 0;
+            var imageKnowledgeIdSet = new HashSet<string>((imageKnowledgeIds ?? Enumerable.Empty<string>())
+                .Select(x => (x ?? string.Empty).Trim())
+                .Where(x => x.Length > 0), StringComparer.Ordinal);
+            if (imageKnowledgeIdSet.Count == 0) return 0;
             var shop = ResolveShopRequired(seller);
             if (!string.Equals(shop.ShopKey, (expectedShopKey ?? string.Empty).Trim(), StringComparison.Ordinal))
                 return 0;
@@ -3619,9 +3635,13 @@ namespace Bot.Knowledge
                 foreach (var row in rows)
                 {
                     var record = row == null ? null : FromRow(row);
-                    if (record == null || !record.Enabled
-                        || !(record.EvidenceImageKnowledgeIds ?? new List<string>())
-                            .Contains(imageKnowledgeId, StringComparer.Ordinal))
+                    var revokedImageIds = record == null
+                        ? new List<string>()
+                        : (record.EvidenceImageKnowledgeIds ?? new List<string>())
+                            .Where(imageKnowledgeIdSet.Contains)
+                            .Distinct(StringComparer.Ordinal)
+                            .OrderBy(x => x, StringComparer.Ordinal).ToList();
+                    if (record == null || !record.Enabled || revokedImageIds.Count == 0)
                         continue;
                     var previous = JsonConvert.SerializeObject(record);
                     record.Enabled = false;
@@ -3632,7 +3652,7 @@ namespace Bot.Knowledge
                     {
                         Id = Guid.NewGuid().ToString("N"),
                         KnowledgeId = record.Id,
-                        MessageRecordId = messagePrefix + imageKnowledgeId,
+                        MessageRecordId = messagePrefix + string.Join(",", revokedImageIds),
                         // Deleting, disabling or retiring an image identity explicitly
                         // revokes production facts that depended on that evidence.
                         Action = action,
