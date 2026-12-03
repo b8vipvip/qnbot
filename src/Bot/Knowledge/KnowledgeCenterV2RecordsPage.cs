@@ -612,7 +612,7 @@ namespace Bot.Knowledge
             });
             _editorHint = new TextBlock
             {
-                Text = "请先从左侧选择一条知识；新增知识请使用上方 AI 一句话新增。",
+                Text = "请先从左侧选择一条知识；新增知识请使用上方“新增知识”按钮。",
                 FontSize = 11,
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = new SolidColorBrush(Color.FromRgb(91, 103, 122)),
@@ -1122,7 +1122,7 @@ namespace Bot.Knowledge
                     if (_copySourceButton != null) _copySourceButton.IsEnabled = false;
                     if (_sourceUsageButton != null) _sourceUsageButton.IsEnabled = false;
                     if (_editorHint != null)
-                        _editorHint.Text = "未选择知识。请从左侧列表选择一条记录，或使用上方 AI 一句话新增。";
+                        _editorHint.Text = "未选择知识。请从左侧列表选择一条记录，或使用上方“新增知识”按钮。";
                     return;
                 }
 
@@ -1259,7 +1259,7 @@ namespace Bot.Knowledge
             if (string.IsNullOrWhiteSpace(_seller) || _recordSaving) return;
             if (_selected == null)
             {
-                _count.Text = "请先选择一条知识，或使用上方 AI 一句话新增。";
+                _count.Text = "请先选择一条知识，或使用上方“新增知识”按钮。";
                 return;
             }
             if (_grid.SelectedItems.Count > 1) { _count.Text = "编辑时请只选择一条知识。"; return; }
