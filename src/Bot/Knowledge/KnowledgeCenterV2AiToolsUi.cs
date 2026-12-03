@@ -243,7 +243,7 @@ namespace Bot.Knowledge
 
         private void ApplyMediaSearch()
         {
-            if (_media == null) return;
+            if (_media == null || _media.ItemsSource == null) return;
             var query = (_mediaSearch == null ? string.Empty : _mediaSearch.Text ?? string.Empty).Trim();
             var view = System.Windows.Data.CollectionViewSource.GetDefaultView(_media.ItemsSource);
             if (view == null) return;
