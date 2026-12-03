@@ -331,8 +331,11 @@ namespace Bot.ChromeNs
             }
             // Idempotent retry: if the image row was tombstoned but dependent V2
             // records could not be disabled on the first attempt, repeat the revoke.
-            KnowledgeEngineV2Repository.DisableKnowledgeByDeletedImageKnowledge(
-                seller, shop.ShopKey, id);
+            using (ShopSettingsScope.Enter(shop))
+            {
+                KnowledgeEngineV2Repository.DisableKnowledgeByDeletedImageKnowledge(
+                    seller, shop.ShopKey, id);
+            }
             if (item != null)
                 TryDeleteManagedImageIfUnreferenced(item.ImagePath, imageRoot, shop.ShopKey);
             else
