@@ -39,7 +39,7 @@ namespace Bot.Knowledge
         private TextBlock _presetStatus;
         private DataGrid _presetGrid;
         private BotReplyPreset _selectedPreset;
-        private TextBox _kbQuestion, _kbReply, _kbDetail;
+        private TextBox _kbQuestion, _kbReply, _kbDetail, _kbSearch;
         private DataGrid _kbGrid;
         private TextBlock _kbStatus;
 
@@ -334,6 +334,16 @@ namespace Bot.Knowledge
             arow.Children.Add(_kbReply);
             var search = Button("检索对应问题", 110); search.Click += delegate { SearchKnowledge(); };
             arow.Children.Add(search);
+            _kbSearch = new TextBox
+            {
+                Width = 210,
+                Height = 30,
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "在当前检索结果中搜索标题、答案、来源或匹配依据"
+            };
+            _kbSearch.TextChanged += delegate { ApplyKnowledgeResultFilter(); };
+            arow.Children.Add(_kbSearch);
             toolbar.Children.Add(arow);
             Grid.SetRow(toolbar, 0); root.Children.Add(toolbar);
 
@@ -739,10 +749,33 @@ namespace Bot.Knowledge
                     }
                     _knowledgeView.Clear();
                     foreach (var item in t.Result) _knowledgeView.Add(item);
+                    ApplyKnowledgeResultFilter();
                     _kbStatus.Text = "检索完成，共 " + _knowledgeView.Count
                         + " 个候选。优先查看匹配度高、问题标题与买家问题相符的记录；本操作不会自动修改知识。";
-                    if (_knowledgeView.Count > 0) _kbGrid.SelectedIndex = 0;
+                    if (_kbGrid.Items.Count > 0) _kbGrid.SelectedIndex = 0;
                 })));
+        }
+
+        private void ApplyKnowledgeResultFilter()
+        {
+            if (_kbGrid == null) return;
+            var query = (_kbSearch == null ? string.Empty : _kbSearch.Text ?? string.Empty).Trim();
+            var view = System.Windows.Data.CollectionViewSource.GetDefaultView(_knowledgeView);
+            if (view == null) return;
+            view.Filter = value =>
+            {
+                var item = value as BotReplyKnowledgeResult;
+                if (item == null || item.Record == null) return false;
+                if (query.Length == 0) return true;
+                var record = item.Record;
+                var haystack = string.Join(" ", new[]
+                {
+                    record.Title, record.Subject, record.Predicate, record.Answer,
+                    record.ShortAnswer, record.SourceType, item.Reason, item.Score.ToString("0.000")
+                });
+                return haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+            };
+            view.Refresh();
         }
 
         private static List<BotReplyKnowledgeResult> RankKnowledge(string seller, string question, string answer)
