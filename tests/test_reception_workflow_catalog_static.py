@@ -163,13 +163,18 @@ def test_status_document_distinguishes_autonomous_publication_from_business_auth
     assert "high-risk business actions" in status
     assert "runtime state recovery" in status
 
-def test_workflow_editor_keeps_publish_actions_visible_and_moves_crud_to_context_menus():
+def test_workflow_editor_shows_publish_actions_only_when_edited_and_moves_rollback_to_advanced_mode():
     page = source("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
-    toolbar = page[page.index("var actions = new WrapPanel();"):
-                   page.index("header.Children.Add(actions);")]
+    toolbar = page[page.index("_editActions = new WrapPanel"):
+                   page.index("header.Children.Add(_editActions);")]
+    advanced = page[page.index("var advancedPanel = new StackPanel"):
+                    page.index("advanced.Content = advancedPanel;")]
+    assert 'Visibility = Visibility.Collapsed' in toolbar
     assert 'ActionButton("发布人工覆盖", 104)' in toolbar
     assert 'ActionButton("放弃修改", 88)' in toolbar
-    assert 'ActionButton("回滚上一发布版本", 124)' in toolbar
+    assert 'ActionButton("回滚上一发布版本", 124)' in advanced
+    assert "private void MarkDirty()" in page
+    assert "private void SetClean()" in page
     assert "private void DiscardChanges()" in page
     assert "当前有尚未发布的人工修改" in page
     for label in ['ActionButton("新增流程"', 'ActionButton("删除流程"',
