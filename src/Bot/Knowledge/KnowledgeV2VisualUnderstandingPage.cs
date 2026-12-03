@@ -58,11 +58,18 @@ namespace Bot.Knowledge
         public void RefreshView()
         {
             if (_status == null) return;
+            if (_dirty && MessageBox.Show(Window.GetWindow(this),
+                "当前图片知识有未保存修改。刷新将放弃这些修改，是否继续？",
+                "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            _dirty = false;
+            var generation = ++_loadGeneration;
             _status.Text = "正在读取当前店铺的图片知识…";
             var selectedId = _selected == null ? string.Empty : _selected.EntityId;
             Task.Run(() => VisualImageKnowledgeService.Load(_shopKey, _seller))
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
                 {
+                    if (generation != _loadGeneration) return;
                     if (t.IsFaulted)
                     {
                         _status.Text = "读取图片知识失败：" + t.Exception.GetBaseException().Message;
@@ -81,6 +88,40 @@ namespace Bot.Knowledge
                     Select(selected);
                     _status.Text = "共 " + _items.Count + " 条图片知识；仅当前店铺可用。";
                 })));
+        }
+
+        private void AttachDirtyTracking()
+        {
+            foreach (var field in new[] { _imageName, _ocrText, _hitInfo, _description })
+                if (field != null) field.TextChanged += delegate
+                {
+                    if (!_loading) { _dirty = true; UpdateEditorActions(); }
+                };
+        }
+
+        private void UpdateEditorActions()
+        {
+            if (_cancelButton != null) _cancelButton.IsEnabled = _dirty;
+            if (_saveButton != null)
+                _saveButton.IsEnabled = !string.IsNullOrWhiteSpace(_currentImagePath) && _ocrRecognized;
+        }
+
+        private bool ConfirmDiscardChanges(string action)
+        {
+            if (!_dirty) return true;
+            if (MessageBox.Show(Window.GetWindow(this),
+                "当前图片知识有未保存修改。继续" + action + "将放弃这些修改，是否继续？",
+                "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return false;
+            _dirty = false;
+            return true;
+        }
+
+        private void CancelEdit()
+        {
+            if (!ConfirmDiscardChanges("放弃修改")) return;
+            Select(_selected);
+            _status.Text = "已放弃未保存修改，恢复到当前已保存图片知识。";
         }
 
         private void Build()
