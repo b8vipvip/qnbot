@@ -684,3 +684,14 @@ def test_advanced_reception_override_is_always_scoped_to_exact_shopkey():
     assert "InShop(() => ShopReceptionConfigService.GetJson(_seller))" in page
     assert "InShop(() => ShopReceptionConfigService.SaveJson" in page
     assert "InShop(() => ShopReceptionConfigService.RestoreLatestBackup" in page
+
+
+def test_ai_one_sentence_add_uses_the_exact_shop_bound_to_the_knowledge_window():
+    page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    operator = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
+    assert "private ShopContext RequireShop()" in page
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in page
+    assert "TryAddAiCreatedRecord(KnowledgeV2Record record)" in page
+    assert "return InShop(() =>" in page
+    assert "var seller = page.Seller;" in operator
+    assert "page.TryAddAiCreatedRecord(record)" in operator

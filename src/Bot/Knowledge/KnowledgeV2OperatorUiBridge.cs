@@ -71,12 +71,13 @@ namespace Bot.Knowledge
                     MessageBox.Show(Window.GetWindow(page), "请输入一句要新增的知识。", "AI一句话新增", MessageBoxButton.OK, MessageBoxImage.Information);
                     input.Focus(); return;
                 }
-                var seller = KnowledgeCenterV2Context.ResolveSeller(Window.GetWindow(page));
+                var seller = page.Seller;
                 if (string.IsNullOrWhiteSpace(seller))
                 {
                     Log.Info("KnowledgeV2 AI一句话新增已阻止: reason=seller_unresolved");
                     MessageBox.Show(Window.GetWindow(page), "未识别当前店铺，无法新增知识。", "AI一句话新增", MessageBoxButton.OK, MessageBoxImage.Warning); return;
                 }
+                if (!page.ConfirmDiscardBeforeAction("AI 一句话新增")) return;
                 create.IsEnabled = false; input.IsEnabled = false; create.Content = "AI生成中...";
                 try
                 {
@@ -89,13 +90,12 @@ namespace Bot.Knowledge
                         + ", answerChars=" + (record == null || record.Answer == null ? 0 : record.Answer.Length));
                     await Task.Run(() =>
                     {
-                        // AI-generated additions are add-only. Reuse the repository's
-                        // deletion ledger and semantic-scope duplicate guard so this
-                        // convenience UI cannot recreate an operator-deleted fact.
-                        if (!KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record))
+                        // The page binds the write to its exact ShopKey and uses the
+                        // same add-only deletion ledger and semantic duplicate guard as
+                        // batch import; no seller-name fallback can select another shop.
+                        if (!page.TryAddAiCreatedRecord(record))
                             throw new InvalidOperationException(
                                 "该知识与现有记录重复，或此前已被人工删除；本次未重新创建。");
-                        KnowledgeEngineV2Service.Warm(seller);
                     });
                     Log.Info("KnowledgeV2 AI一句话新增写库成功: seller=" + Safe(seller, 80)
                         + ", recordId=" + Safe(record == null ? string.Empty : record.Id, 64));

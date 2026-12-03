@@ -101,6 +101,24 @@ namespace Bot.Knowledge
             using (ShopSettingsScope.Enter(RequireShop())) return action();
         }
 
+        internal string Seller { get { return _seller; } }
+
+        internal bool ConfirmDiscardBeforeAction(string action)
+        {
+            return ConfirmDiscardEditorChanges(action);
+        }
+
+        internal bool TryAddAiCreatedRecord(KnowledgeV2Record record)
+        {
+            if (record == null) return false;
+            return InShop(() =>
+            {
+                var added = KnowledgeEngineV2Repository.TryAddHistoryImportRecord(_seller, record);
+                if (added) KnowledgeEngineV2Service.Warm(_seller);
+                return added;
+            });
+        }
+
         public void OpenSmartImport()
         {
             if (!ConfirmDiscardEditorChanges("打开批量智能导入")) return;

@@ -129,10 +129,13 @@ def test_one_line_and_batch_ai_import_are_add_only_and_share_semantic_dedup():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
 
-    assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecord(seller, record)" in operator
+    assert "page.TryAddAiCreatedRecord(record)" in operator
+    assert "ConfirmDiscardBeforeAction" in operator
     assert "KnowledgeEngineV2Repository.TryAddHistoryImportRecords(" in smart
     assert "HistoryImportIdentityHash(record)" in repository
     assert "KnowledgeEngineV2Repository.HistoryImportIdentityHash(record)" in smart
+    assert "InShop(() =>" in records
+    assert "TryAddHistoryImportRecord(_seller, record)" in records
     assert "existingHashes.Contains(hash)" in repository
     assert "HasOverlappingSuppressedKnowledge(suppressedRecords, record)" in repository
     assert "批量智能导入…" in records
