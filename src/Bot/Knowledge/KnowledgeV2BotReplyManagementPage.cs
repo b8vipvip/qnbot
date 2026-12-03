@@ -154,7 +154,8 @@ namespace Bot.Knowledge
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star) });
 
             var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            _sourceSearch = new TextBox { Width = 230, Height = 30, Margin = new Thickness(0, 0, 8, 0), ToolTip = "搜索买家、问题、回复内容或来源" };
+            _sourceSearch = new TextBox { Width = 230, Height = 32, Margin = new Thickness(0, 0, 8, 0), ToolTip = "搜索买家、问题、回复内容或来源" };
+            KnowledgeV2ControlStyle.ApplyTextBox(_sourceSearch);
             _sourceSearch.TextChanged += delegate { FilterSources(); };
             toolbar.Children.Add(_sourceSearch);
             _saveSourceButton = Button("保存来源", 84);
@@ -233,15 +234,18 @@ namespace Bot.Knowledge
             var left = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
             left.Children.Add(Label("对应买家问题"));
             _sourceQuestion = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 66 };
+            KnowledgeV2ControlStyle.ApplyTextBox(_sourceQuestion);
             left.Children.Add(_sourceQuestion);
             left.Children.Add(Label("Bot实际回复"));
             _sourceAnswer = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 66 };
+            KnowledgeV2ControlStyle.ApplyTextBox(_sourceAnswer);
             left.Children.Add(_sourceAnswer);
             Grid.SetColumn(left, 0); Grid.SetRow(left, 1); editor.Children.Add(left);
 
             var right = new StackPanel();
             right.Children.Add(Label("来源标签（可修改并持久保存）"));
             _sourceEditor = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 66 };
+            KnowledgeV2ControlStyle.ApplyTextBox(_sourceEditor);
             right.Children.Add(_sourceEditor);
             _sourceStatus = new TextBlock { Text = "选择一条已发送的 Bot 回复后可查看或修改来源。", Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
             right.Children.Add(_sourceStatus);
@@ -257,7 +261,8 @@ namespace Bot.Knowledge
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            _presetSearch = new TextBox { Width = 230, Height = 30, Margin = new Thickness(0, 0, 8, 0), ToolTip = "筛选话术" };
+            _presetSearch = new TextBox { Width = 230, Height = 32, Margin = new Thickness(0, 0, 8, 0), ToolTip = "筛选话术" };
+            KnowledgeV2ControlStyle.ApplyTextBox(_presetSearch);
             _presetSearch.TextChanged += delegate { FilterPresets(); };
             toolbar.Children.Add(_presetSearch);
             var add = Button("新增话术", 84); add.Click += delegate { NewPreset(); };
@@ -287,18 +292,21 @@ namespace Bot.Knowledge
 
             var editor = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
             editor.Children.Add(Label("话术名称"));
-            _presetName = new TextBox { Height = 30 };
+            _presetName = new TextBox { Height = 32 };
+            KnowledgeV2ControlStyle.ApplyTextBox(_presetName);
             editor.Children.Add(_presetName);
             editor.Children.Add(Label("触发条件"));
-            _presetTrigger = new TextBox { Height = 30,
+            _presetTrigger = new TextBox { Height = 32,
                 ToolTip = "通用：买家消息包含商品链接；指定商品：商品ID:1234567890123，"
                     + "或直接粘贴含id参数的淘宝/天猫完整商品链接。专属规则优先于通用话术。" };
             editor.Children.Add(_presetTrigger);
             editor.Children.Add(Label("话术内容"));
             _presetText = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 120 };
+            KnowledgeV2ControlStyle.ApplyTextBox(_presetText);
             editor.Children.Add(_presetText);
             editor.Children.Add(Label("备注"));
             _presetDescription = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 55 };
+            KnowledgeV2ControlStyle.ApplyTextBox(_presetDescription);
             editor.Children.Add(_presetDescription);
             _presetEnabled = new CheckBox { Content = "启用此话术", Margin = new Thickness(0, 8, 0, 5) };
             editor.Children.Add(_presetEnabled);
@@ -332,12 +340,14 @@ namespace Bot.Knowledge
             var toolbar = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
             var qrow = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
             qrow.Children.Add(Label("买家问题"));
-            _kbQuestion = new TextBox { Width = 380, Height = 30, Margin = new Thickness(8, 0, 10, 0), ToolTip = "原始买家问题，可选" };
+            _kbQuestion = new TextBox { Width = 380, Height = 32, Margin = new Thickness(8, 0, 10, 0), ToolTip = "原始买家问题，可选" };
+            KnowledgeV2ControlStyle.ApplyTextBox(_kbQuestion);
             qrow.Children.Add(_kbQuestion);
             toolbar.Children.Add(qrow);
             var arow = new WrapPanel();
             arow.Children.Add(Label("Bot回复"));
-            _kbReply = new TextBox { Width = 520, Height = 30, Margin = new Thickness(8, 0, 10, 0), ToolTip = "粘贴完整 Bot 回复，反查可能对应的知识问题" };
+            _kbReply = new TextBox { Width = 520, Height = 32, Margin = new Thickness(8, 0, 10, 0), ToolTip = "粘贴完整 Bot 回复，反查可能对应的知识问题" };
+            KnowledgeV2ControlStyle.ApplyTextBox(_kbReply);
             arow.Children.Add(_kbReply);
             var search = Button("检索对应问题", 110); search.Click += delegate { SearchKnowledge(); };
             arow.Children.Add(search);
@@ -381,6 +391,7 @@ namespace Bot.Knowledge
             _kbStatus = new TextBlock { Text = "输入 Bot 回复后检索标准答案相似度，并结合买家问题为候选知识排序。只检索，不会自动修改知识或自动入库。", Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
             detailPanel.Children.Add(_kbStatus);
             _kbDetail = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 90 };
+            KnowledgeV2ControlStyle.ApplyTextBox(_kbDetail);
             detailPanel.Children.Add(_kbDetail);
             Grid.SetRow(detailPanel, 2); root.Children.Add(detailPanel);
             return root;
