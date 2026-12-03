@@ -791,6 +791,11 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
     workflow = read("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
     replies = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
     smart_import = read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
+    quality = read("src/Bot/Knowledge/KnowledgeCenterV2QualityUi.cs")
+    revisions = read("src/Bot/Knowledge/KnowledgeCenterV2RevisionUi.cs")
+    governance = read("src/Bot/Knowledge/KnowledgeCenterV2GovernanceUi.cs")
+    buyer_messages = read("src/Bot/Knowledge/BuyerMessageManagementPage.cs")
+    short_replies = read("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
     reconciliation = records.split("internal sealed class ConditionalBusinessAdviceReconciliationWindow", 1)[1]
     atomic_facts = records.split("private async void OpenAtomicFacts()", 1)[1]
 
@@ -807,6 +812,15 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
         (workflow, "ApplyStepSearch"),
         (replies, "ApplyKnowledgeResultFilter"),
         (smart_import, "ApplyMediaSearch"),
+        (quality, "_search.TextChanged"),
+        (revisions, "_search.TextChanged"),
+        (governance, "ApplyIssueFilter"),
+        (governance, "ApplyAuditFilter"),
+        (governance, "ApplyImpactFilter"),
+        (replies, "FilterSources"),
+        (replies, "FilterPresets"),
+        (buyer_messages, "TextChanged"),
+        (short_replies, "TextChanged"),
         (reconciliation, "private void ApplySearch()"),
         (atomic_facts, "搜索事实值、原始证据分句"),
     ):
