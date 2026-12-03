@@ -519,3 +519,14 @@ def test_authorized_conditional_advice_audit_links_the_selected_knowledge_and_pr
     assert "SkuRef" in service
     assert "GetDiagnosticEventsJson(string shopKey)" in service
 
+
+def test_conditional_business_advice_diagnostics_hash_ocr_and_preserve_domain_links():
+    service = read("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
+    append = service[
+        service.index("private static void AppendDiagnosticEvent"):
+        service.index("private static void RecordDiagnosticEvent")
+    ]
+    assert 'OcrRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("image-ocr", ocrText)' in append
+    assert 'string ocrText = ""' in append
+    assert "evidence.ImageOcrText" in service
+

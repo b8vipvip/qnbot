@@ -279,6 +279,7 @@ namespace Bot.Knowledge
             var order = ShortHash(Convert.ToString(row["OrderRef"]));
             var image = ShortHash(Convert.ToString(row["ImageRef"]));
             var imageKnowledge = ShortHash(Convert.ToString(row["ImageKnowledgeRef"]));
+            var ocr = ShortHash(Convert.ToString(row["OcrRef"]));
             var knowledge = ShortHash(Convert.ToString(row["KnowledgeRef"]));
             var product = ShortHash(Convert.ToString(row["ProductRef"]));
             var sku = ShortHash(Convert.ToString(row["SkuRef"]));
@@ -289,7 +290,7 @@ namespace Bot.Knowledge
                 Time = time,
                 Event = FriendlyConditionalOutcome(outcome),
                 Stage = reason,
-                Evidence = "知识 " + knowledge + " · 商品 " + product + " · 图片知识 " + imageKnowledge,
+                Evidence = "知识 " + knowledge + " · 商品 " + product + " · 图片知识 " + imageKnowledge + " · OCR " + ocr,
                 Rule = outcome,
                 BuyerReference = buyer,
                 Details = "发生时间：" + time + Environment.NewLine
@@ -303,6 +304,7 @@ namespace Bot.Knowledge
                     + "订单引用：" + order + Environment.NewLine
                     + "图片消息引用：" + image + Environment.NewLine
                     + "图片知识引用：" + imageKnowledge + Environment.NewLine
+                    + "OCR 匿名摘要引用：" + ocr + Environment.NewLine
                     + "条件性建议引用：" + advice
             };
         }

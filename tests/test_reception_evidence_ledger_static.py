@@ -149,3 +149,12 @@ def test_reception_audit_exposes_shop_scoped_conditional_advice_evidence_view():
     assert "图片知识引用：" in page
     assert "条件性建议证据 · " in page
 
+
+def test_conditional_advice_audit_links_the_ocr_digest_without_persisting_raw_ocr():
+    service = source("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
+    page = source("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
+    assert 'RuntimeAcceptanceDiagnosticRef("image-ocr", ocrText)' in service
+    assert "evidence.ImageOcrText" in service
+    assert 'row["OcrRef"]' in page
+    assert "OCR 匿名摘要引用：" in page
+

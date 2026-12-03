@@ -71,6 +71,7 @@ namespace Bot.ChromeNs
         public string OrderRef { get; set; }
         public string ImageRef { get; set; }
         public string ImageKnowledgeRef { get; set; }
+        public string OcrRef { get; set; }
         public string KnowledgeRef { get; set; }
         public string ProductRef { get; set; }
         public string SkuRef { get; set; }
@@ -302,7 +303,7 @@ namespace Bot.ChromeNs
             };
             RecordDiagnosticEvent("evidence_ready", "same_shop_buyer_paid_order_and_current_image_verified",
                 shopKey, seller, buyer, commerce.OrderId, image.MessageKey, image.MatchedImageKnowledgeId, string.Empty,
-                string.Empty, commerce.ItemId, commerce.SkuText);
+                string.Empty, commerce.ItemId, commerce.SkuText, image.OcrText);
             return true;
         }
 
@@ -364,7 +365,7 @@ namespace Bot.ChromeNs
                     RecordDiagnosticEvent("advice_rejected", "knowledge_candidate_missing_or_conflict",
                         evidence.ShopKey, evidence.Seller, evidence.Buyer, evidence.OrderId,
                         evidence.ImageMessageKey, evidence.ImageKnowledgeId, string.Empty,
-                        string.Empty, evidence.ItemId, evidence.SkuText);
+                        string.Empty, evidence.ItemId, evidence.SkuText, evidence.ImageOcrText);
                 return false;
             }
 
@@ -426,7 +427,7 @@ namespace Bot.ChromeNs
                 RecordDiagnosticEvent("advice_authorized", "production_approved_safe_refund_recommendation",
                     evidence.ShopKey, evidence.Seller, evidence.Buyer, evidence.OrderId,
                     evidence.ImageMessageKey, evidence.ImageKnowledgeId, decision.ConditionalAdviceKey,
-                    record.Id, evidence.ItemId, evidence.SkuText);
+                    record.Id, evidence.ItemId, evidence.SkuText, evidence.ImageOcrText);
                 return true;
             }
 
@@ -434,7 +435,7 @@ namespace Bot.ChromeNs
             RecordDiagnosticEvent("advice_rejected", "knowledge_record_or_image_order_match_failed",
                 evidence.ShopKey, evidence.Seller, evidence.Buyer, evidence.OrderId,
                 evidence.ImageMessageKey, evidence.ImageKnowledgeId, string.Empty,
-                string.Empty, evidence.ItemId, evidence.SkuText);
+                string.Empty, evidence.ItemId, evidence.SkuText, evidence.ImageOcrText);
             return false;
         }
 
@@ -1460,7 +1461,8 @@ namespace Bot.ChromeNs
             string adviceKey,
             string knowledgeId = "",
             string productId = "",
-            string skuText = "")
+            string skuText = "",
+            string ocrText = "")
         {
             if (state == null) return;
             if (state.Events == null) state.Events = new List<ConditionalBusinessAdviceDiagnosticEvent>();
@@ -1474,6 +1476,7 @@ namespace Bot.ChromeNs
                 OrderRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("order", orderId),
                 ImageRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("image", imageMessageKey),
                 ImageKnowledgeRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("image-knowledge", imageKnowledgeId),
+                OcrRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("image-ocr", ocrText),
                 KnowledgeRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("knowledge", knowledgeId),
                 ProductRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("product", productId),
                 SkuRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("sku", skuText),
@@ -1495,7 +1498,8 @@ namespace Bot.ChromeNs
             string adviceKey,
             string knowledgeId = "",
             string productId = "",
-            string skuText = "")
+            string skuText = "",
+            string ocrText = "")
         {
             try
             {
@@ -1510,7 +1514,7 @@ namespace Bot.ChromeNs
                     CleanupLedger(state);
                     AppendDiagnosticEvent(state, outcome, reason, shopKey, seller, buyer,
                         orderId, imageMessageKey, imageKnowledgeId, adviceKey,
-                        knowledgeId, productId, skuText);
+                        knowledgeId, productId, skuText, ocrText);
                     SaveLedger(path, state, out error);
                 }
             }

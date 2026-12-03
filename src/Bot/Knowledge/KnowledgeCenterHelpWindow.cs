@@ -223,7 +223,7 @@ namespace Bot.Knowledge
             document.Blocks.Add(HeadingBlock("接待中心：决定机器人如何安全接待"));
             document.Blocks.Add(LabelBlock("接待规则", "当前店铺的接待边界与策略：适用商品、排除知识、视觉证据条件、禁止外发内容和需要补充的信息。默认关闭，保存时校验并自动备份。"));
             document.Blocks.Add(LabelBlock("自动接待流程", "Reception Agent 的状态机：定义什么消息触发流程、每一步需要什么证据、下一步等待/询证/转人工/安全回复，以及超时和版本回滚。"));
-            document.Blocks.Add(LabelBlock("接待决策记录", "只读时间线，查看系统为什么等待、请求证据、回复或拦截，以及图片证据的状态变化。它记录已经发生的事情，不负责编辑规则。"));
+            document.Blocks.Add(LabelBlock("接待决策记录", "提供规则决策、图片证据链和条件性建议证据三种只读视图；可通过匿名引用关联 Knowledge V2 知识、商品、SKU、订单、图片消息、图片知识和 OCR 摘要。它记录已经发生的事情，不负责编辑规则。"));
             document.Blocks.Add(Callout(
                 "三个概念不要混淆",
                 "业务流程知识 = 可检索的操作说明；接待规则 = 当前店铺的约束与边界；自动接待流程 = 运行中的多步骤状态机；接待决策记录 = 运行结果与证据审计。"));
