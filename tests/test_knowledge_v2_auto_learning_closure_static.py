@@ -176,3 +176,9 @@ def test_corpus_transcript_distinguishes_native_message_ids_for_verified_correct
     prompt = learning[learning.index('var system = "你是 Knowledge Center V2 的全量语料对照审计器'):learning.index('var user = "批次："', learning.index('var system = "你是 Knowledge Center V2 的全量语料对照审计器'))]
     assert "native_message_ids只包含可追溯的原始千牛消息ID" in prompt
     assert "禁止引用仅出现在message_ids中的镜像键" in prompt
+
+
+def test_learning_timeline_clone_preserves_image_attachment_flag():
+    bridge = read("src/Bot/ChromeNs/ConversationSessionLearningRuntimeBridge.cs")
+    clone = bridge[bridge.index("private static ConversationContextTurn CloneTurn("):bridge.index("private static string ExtractMessageText(")]
+    assert "HasImage = source.HasImage" in clone
