@@ -40,6 +40,7 @@ namespace Bot.ChromeNs
         public long DeletedAtTicks { get; set; }
         public bool SyncDirty { get; set; }
         public long CloudRevision { get; set; }
+        public bool DependentKnowledgeRevoked { get; set; }
     }
 
     internal sealed class VisualImageKnowledgeSyncState
@@ -331,11 +332,7 @@ namespace Bot.ChromeNs
             }
             // Idempotent retry: if the image row was tombstoned but dependent V2
             // records could not be disabled on the first attempt, repeat the revoke.
-            using (ShopSettingsScope.Enter(shop))
-            {
-                KnowledgeEngineV2Repository.DisableKnowledgeByDeletedImageKnowledge(
-                    seller, shop.ShopKey, id);
-            }
+            ReconcileDeletedImageKnowledge(shop, id);
             if (item != null)
                 TryDeleteManagedImageIfUnreferenced(item.ImagePath, imageRoot, shop.ShopKey);
             else
@@ -354,6 +351,7 @@ namespace Bot.ChromeNs
             var shop = ResolveScope(shopKey, seller);
             seller = (shop.SellerNick ?? string.Empty).Trim();
             EnsureSchema();
+            ReconcilePendingDeletedImageKnowledge(shop);
             lock (Sync)
             {
                 var state = SelectSyncState(shop.ShopKey, seller);
@@ -863,6 +861,48 @@ namespace Bot.ChromeNs
             return (DbHelper.Db.Select(typeof(VisualImageKnowledgeSyncState),
                 "where ShopKey = ? and Seller = ? limit 1", shopKey, seller) ?? new List<object>())
                 .OfType<VisualImageKnowledgeSyncState>().FirstOrDefault();
+        }
+
+        private static void ReconcilePendingDeletedImageKnowledge(ShopContext shop)
+        {
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
+            List<string> pendingIds;
+            lock (Sync)
+            {
+                pendingIds = SelectTombstones(
+                    "where ShopKey = ? and Seller = ? and DependentKnowledgeRevoked = 0 order by DeletedAtTicks asc, EntityId asc",
+                    shop.ShopKey, shop.SellerNick ?? string.Empty)
+                    .Select(x => x.EntityId).Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.Ordinal).ToList();
+            }
+            foreach (var id in pendingIds)
+            {
+                try { ReconcileDeletedImageKnowledge(shop, id); }
+                catch (Exception ex)
+                {
+                    // Keep the durable outbox flag unset. The next image sync cycle
+                    // retries this dependent-knowledge revocation.
+                    Log.ErrorWithMaxCount("图片删除后的知识证据撤销待重试: " + ex.GetType().Name, 10);
+                }
+            }
+        }
+
+        private static void ReconcileDeletedImageKnowledge(ShopContext shop, string entityId)
+        {
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                || string.IsNullOrWhiteSpace(entityId)) return;
+            var seller = (shop.SellerNick ?? string.Empty).Trim();
+            using (ShopSettingsScope.Enter(shop))
+            {
+                KnowledgeEngineV2Repository.DisableKnowledgeByDeletedImageKnowledge(
+                    seller, shop.ShopKey, entityId);
+            }
+            lock (Sync)
+            {
+                DbHelper.Db.Execute(
+                    "update VisualImageKnowledgeSyncTombstone set DependentKnowledgeRevoked=1 where EntityId=? and ShopKey=? and Seller=?",
+                    entityId, shop.ShopKey, seller);
+            }
         }
 
         private static List<VisualImageKnowledgeSyncTombstone> SelectTombstones(string clause, params object[] args)
@@ -1387,6 +1427,12 @@ namespace Bot.ChromeNs
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeEntry add column CloudRevision integer not null default 0"); } catch { }
                 DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeSyncTombstone (EntityId text primary key not null,ShopKey text not null,Seller text not null,ImageSha256 text not null default '',DeletedAtTicks integer not null default 0,SyncDirty integer not null default 1,CloudRevision integer not null default 0)");
                 try { DbHelper.Db.Execute("alter table VisualImageKnowledgeSyncTombstone add column ImageSha256 text not null default ''"); } catch { }
+                try { DbHelper.Db.Execute("alter table VisualImageKnowledgeSyncTombstone add column DependentKnowledgeRevoked integer not null default 0"); }
+                catch (Exception ex)
+                {
+                    if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                        throw;
+                }
                 DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeSyncState (ShopKey text primary key not null,Seller text not null,LastCloudRevision integer not null default 0,UpdatedAtTicks integer not null default 0)");
                 DbHelper.Db.Execute("create index if not exists IX_VisualImageKnowledge_ShopSeller on VisualImageKnowledgeEntry(ShopKey,Seller,Enabled,UpdatedAtTicks)");
                 DbHelper.Db.Execute("create unique index if not exists UX_VisualImageKnowledge_ShopSellerImage on VisualImageKnowledgeEntry(ShopKey,Seller,ImageSha256)");
