@@ -340,16 +340,7 @@ namespace Bot.Knowledge
                 }))
             };
             foreach (var item in items) _nav.Items.Add(item);
-            _nav.SelectionChanged += delegate
-            {
-                var selected = _nav.SelectedItem as NavItem;
-                if (selected != null && selected.IsSection)
-                {
-                    _nav.SelectedItem = null;
-                    return;
-                }
-                Navigate();
-            };
+            _nav.SelectionChanged += delegate { Navigate(); };
             _nav.SelectedItem = _nav.Items.OfType<NavItem>().FirstOrDefault(x => x.Name == "总览");
             Content = root;
 
@@ -550,14 +541,6 @@ namespace Bot.Knowledge
             style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
             style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
             style.Setters.Add(new Setter(Control.FontSizeProperty, 13.0));
-            var section = new DataTrigger { Binding = new Binding("IsSection"), Value = true };
-            section.Setters.Add(new Setter(UIElement.IsHitTestVisibleProperty, false));
-            section.Setters.Add(new Setter(Control.ForegroundProperty, new SolidColorBrush(Color.FromRgb(125, 136, 151))));
-            section.Setters.Add(new Setter(Control.FontSizeProperty, 11.0));
-            section.Setters.Add(new Setter(Control.FontWeightProperty, FontWeights.Bold));
-            section.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12, 15, 8, 5)));
-            section.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
-            style.Triggers.Add(section);
             return style;
         }
 
