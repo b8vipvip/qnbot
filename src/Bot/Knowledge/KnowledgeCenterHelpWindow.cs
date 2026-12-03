@@ -221,7 +221,7 @@ namespace Bot.Knowledge
 
             document.Blocks.Add(HeadingBlock("接待中心：决定机器人如何安全接待"));
             document.Blocks.Add(LabelBlock("接待规则", "当前店铺的接待边界与策略：适用商品、排除知识、视觉证据条件、禁止外发内容和需要补充的信息。默认关闭，保存时校验并自动备份。"));
-            document.Blocks.Add(LabelBlock("自动接待流程", "Reception Agent 的状态机：定义什么消息触发流程、每一步需要什么证据、下一步等待/询证/转人工/安全回复，以及超时和版本回滚。"));
+            document.Blocks.Add(LabelBlock("自动接待流程", "Reception Agent 的多步骤状态机。AI 可从真实买家问题、人工纠正、图片/OCR观察和订单快照提炼流程；只有精确 ShopKey、商品范围、真人问答证据和订单证据齐全且置信度不低于 0.90 时才自动发布，无需管理员审批。运行时按买家和流程持久化状态，执行等待、索取证据、转人工或引用已核验人工回复；它不直接发送消息，也不授权付款、充值、退款、账号修改或实际履约。回复仍走现有发送管线和安全门禁，流程支持版本校验与回滚。"));
             document.Blocks.Add(LabelBlock("接待决策记录", "提供规则决策、图片证据链和条件性建议证据三种只读视图；可通过匿名引用关联 Knowledge V2 知识、商品、SKU、订单、图片消息、图片知识和 OCR 摘要。它记录已经发生的事情，不负责编辑规则。"));
             document.Blocks.Add(LabelBlock("模拟接待测试", "在不向买家发送消息的情况下，验证知识召回、匹配分、拒绝原因和安全回退；用于上线前测试接待效果。"));
             document.Blocks.Add(Callout(
