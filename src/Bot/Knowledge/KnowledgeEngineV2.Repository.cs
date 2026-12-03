@@ -2578,7 +2578,8 @@ namespace Bot.Knowledge
             {
                 var revisions = state.Db.ReadRecords<KnowledgeV2ManualEditRevisionRow>(null)
                     .Where(x => x.KnowledgeId == knowledgeId)
-                    .OrderByDescending(x => x.CreatedAtTicks).ToList();
+                    .OrderByDescending(x => x.CreatedAtTicks)
+                    .ThenByDescending(x => x.Id, StringComparer.Ordinal).ToList();
                 var latest = revisions.FirstOrDefault();
                 if (latest == null || latest.Action != "buyer_direct_apply"
                     || latest.MessageRecordId != actionId)
@@ -3315,8 +3316,10 @@ namespace Bot.Knowledge
                 var result = new List<object>();
                 foreach (var latest in state.Db.ReadRecords<KnowledgeV2ManualEditRevisionRow>(null)
                     .Where(x => x != null).GroupBy(x => x.KnowledgeId)
-                    .Select(g => g.OrderByDescending(x => x.CreatedAtTicks).First())
-                    .OrderByDescending(x => x.CreatedAtTicks).Take(200))
+                    .Select(g => g.OrderByDescending(x => x.CreatedAtTicks)
+                        .ThenByDescending(x => x.Id, StringComparer.Ordinal).First())
+                    .OrderByDescending(x => x.CreatedAtTicks)
+                    .ThenByDescending(x => x.Id, StringComparer.Ordinal).Take(200))
                 {
                     KnowledgeV2Record current;
                     if (latest.Action != "apply" || !records.TryGetValue(latest.KnowledgeId, out current)
@@ -3401,7 +3404,8 @@ namespace Bot.Knowledge
                 var id = knowledgeId;
                 var revisions = state.Db.ReadRecords<KnowledgeV2ManualEditRevisionRow>(null)
                     .Where(x => x != null && x.KnowledgeId == id)
-                    .OrderByDescending(x => x.CreatedAtTicks).ToList();
+                    .OrderByDescending(x => x.CreatedAtTicks)
+                    .ThenByDescending(x => x.Id, StringComparer.Ordinal).ToList();
                 var latest = revisions.FirstOrDefault();
                 if (latest == null || latest.Action != "apply"
                     || (!string.IsNullOrEmpty(expectedRevisionId) && latest.Id != expectedRevisionId))
