@@ -374,12 +374,11 @@ def test_knowledge_center_help_explains_the_new_work_hubs_and_answer_source_path
     assert "修改回复并设为直答" in help
     assert "按答案查找已发送回复" in help
 
-
 def test_user_help_doc_matches_knowledge_center_v2_workspaces_and_source_paths():
     doc = read("docs/KNOWLEDGE_CENTER_V2_USER_HELP.md")
     for label in ["知识库", "接待中心", "学习与质量", "回复与来源", "更多工具"]:
         assert label in doc
-    assert "业务流程知识" in doc and "接待规则" in doc and "自动接待流程" in doc
+    assert "业务流程知识" in doc and "Agent 自动接待" in doc and "高级人工覆盖" in doc
     assert "接待决策记录" in doc
     assert "修改回复并设为直答" in doc
     assert "按答案查找已发送回复" in doc
