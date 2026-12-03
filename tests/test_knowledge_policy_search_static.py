@@ -18,7 +18,7 @@ def test_v2_records_page_has_search_and_count():
     assert "var query = (_globalSearch ?? string.Empty).Trim();" in text
     assert "当前显示 " in text
     assert "ApplyGlobalSearch(string text)" in text
-    assert "_search.TextChanged" not in text
+    assert "_search.TextChanged" in text
 
 
 def test_v2_search_covers_knowledge_and_policy_fields():
@@ -52,7 +52,7 @@ def test_v2_exact_record_navigation_does_not_guess_from_similar_answers():
 def test_v2_editor_rejects_stale_writes_and_does_not_mutate_selected_record():
     text = source_text()
     repository = (ROOT / "src" / "Bot" / "Knowledge" / "KnowledgeEngineV2.Repository.cs").read_text(encoding="utf-8-sig")
-    editor = text[text.index("private void LoadEditor"):text.index("private void DeleteCurrent")]
+    editor = text[text.index("private void LoadEditor"):text.index("private void BulkEditSelected")]
     assert "_selectedFingerprint =" in editor
     assert "KnowledgeEngineV2Repository.EditorRecordFingerprint(item)" in editor
     assert "selected == null ? string.Empty : _selectedFingerprint" in editor
@@ -72,7 +72,7 @@ def test_v2_editor_rejects_stale_writes_and_does_not_mutate_selected_record():
 
 def test_manual_editor_and_candidate_promotion_create_immutable_revisions_and_atoms():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
-    save = page[page.index("private void SaveCurrent()"):page.index("private void DeleteCurrent()")]
+    save = page[page.index("private void SaveCurrent()"):page.index("private void BulkEditSelected")]
     assert 'TrySaveEditorRecord(_seller, record, expectedFingerprint, "knowledge-center-editor")' in save
 
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
