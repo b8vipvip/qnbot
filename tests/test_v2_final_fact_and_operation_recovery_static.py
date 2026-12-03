@@ -805,3 +805,14 @@ def test_cloud_sync_state_baselines_are_evicted_for_disabled_and_removed_shops()
     assert "Disabled shop cloud merge baseline is evicted immediately when idle" in script
     assert "Busy cloud sync state defers eviction" in script
     assert "Busy cloud sync state is evicted after sync completion" in script
+
+
+def test_revision_latest_selection_has_deterministic_tiebreak_for_rollback_and_restore():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    buyer = repository[repository.index("public static bool TryRollbackBuyerDirect("):repository.index("public static bool TryCorrectBotAnswer(")]
+    bot = repository[repository.index("public static bool TryRollbackLastBotCorrection("):repository.index("internal static bool TryDeleteEditorRecords(")]
+    options = repository[repository.index("internal static List<object> GetRollbackOptions("):repository.index("private static KnowledgeV2MetaRow RemoteMutationReceipt(")]
+    assert ".OrderByDescending(x => x.CreatedAtTicks)\\n                    .ThenByDescending(x => x.Id, StringComparer.Ordinal)" in buyer
+    assert ".OrderByDescending(x => x.CreatedAtTicks)\\n                    .ThenByDescending(x => x.Id, StringComparer.Ordinal)" in bot
+    assert ".ThenByDescending(x => x.Id, StringComparer.Ordinal).First()" in options
+    assert ".ThenByDescending(x => x.Id, StringComparer.Ordinal).Take(200)" in options
