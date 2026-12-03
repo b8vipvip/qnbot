@@ -32,6 +32,9 @@ namespace Bot.Knowledge
         private bool _loading;
         private bool _dirty;
         private int _loadGeneration;
+        private WrapPanel _editActions;
+        private Button _saveButton;
+        private Button _discardButton;
         // Retained as the canonical validated document buffer and for the advanced editor.
         private readonly TextBox _editor;
         private readonly ListBox _visualRuleList;
@@ -118,20 +121,14 @@ namespace Bot.Knowledge
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
             };
             var form = new StackPanel { Margin = new Thickness(2, 2, 8, 12) };
-            var actions = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
-            var save = ActionButton("校验并保存", 104);
-            save.Click += (s, e) => Save();
-            actions.Children.Add(save);
-            var discard = ActionButton("放弃修改", 88);
-            discard.Click += (s, e) => DiscardEdits();
-            actions.Children.Add(discard);
-            var restore = ActionButton("恢复上个备份", 118);
-            restore.Click += (s, e) => Restore();
-            actions.Children.Add(restore);
-            var workflowEditor = ActionButton("高级流程覆盖", 112);
-            workflowEditor.Click += (s, e) => OpenWorkflowEditor();
-            actions.Children.Add(workflowEditor);
-            form.Children.Add(actions);
+            _editActions = new WrapPanel { Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
+            _saveButton = ActionButton("校验并保存", 104);
+            _saveButton.Click += (s, e) => Save();
+            _editActions.Children.Add(_saveButton);
+            _discardButton = ActionButton("放弃修改", 88);
+            _discardButton.Click += (s, e) => DiscardEdits();
+            _editActions.Children.Add(_discardButton);
+            form.Children.Add(_editActions);
             form.Children.Add(new TextBlock
             {
                 Text = "以下是可选的旧版店铺专项覆盖，不是 Agent 正常运行的前置条件；旧版专属接待保持关闭，除非你在这里显式启用。Agent 自动学习和接待不依赖这里的商品白名单或手工流程配置。",
@@ -206,6 +203,15 @@ namespace Bot.Knowledge
                 FontSize = 11,
                 Margin = new Thickness(0, 0, 0, 8)
             });
+            AddSection(advancedPanel, "高级维护", "版本恢复和人工流程覆盖属于少数场景的维护工具。");
+            var maintenanceActions = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var restore = ActionButton("恢复上个备份", 118);
+            restore.Click += (s, e) => Restore();
+            maintenanceActions.Children.Add(restore);
+            var workflowEditor = ActionButton("高级流程覆盖", 112);
+            workflowEditor.Click += (s, e) => OpenWorkflowEditor();
+            maintenanceActions.Children.Add(workflowEditor);
+            advancedPanel.Children.Add(maintenanceActions);
 
             AddSection(advancedPanel, "高级开关", "仅在业务需要时启用；启用视觉指导或等待机制仍受证据和发送安全门禁约束。");
             _enableAutoGuidance = new CheckBox
@@ -341,7 +347,7 @@ namespace Bot.Knowledge
                 "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
 
-            _dirty = false;
+            SetClean();
             var generation = ++_loadGeneration;
             _status.Text = "正在读取 Agent 状态与可选店铺覆盖…";
             Task.Run(() =>
@@ -422,13 +428,33 @@ namespace Bot.Knowledge
                 _visualRuleNonePositive, _visualRuleReply, _visualRuleReason, _visualRuleStage
             };
             foreach (var box in textBoxes)
-                if (box != null) box.TextChanged += delegate { if (!_loading) _dirty = true; };
+                if (box != null) box.TextChanged += delegate { if (!_loading) MarkDirty(); };
             foreach (var check in new[] { _enabled, _enableAutoGuidance, _enablePhoneWait })
             {
                 if (check == null) continue;
-                check.Checked += delegate { if (!_loading) _dirty = true; };
-                check.Unchecked += delegate { if (!_loading) _dirty = true; };
+                check.Checked += delegate { if (!_loading) MarkDirty(); };
+                check.Unchecked += delegate { if (!_loading) MarkDirty(); };
             }
+        }
+
+        private void MarkDirty()
+        {
+            _dirty = true;
+            UpdateEditActions();
+        }
+
+        private void SetClean()
+        {
+            _dirty = false;
+            UpdateEditActions();
+        }
+
+        private void UpdateEditActions()
+        {
+            var visible = _dirty ? Visibility.Visible : Visibility.Collapsed;
+            if (_editActions != null) _editActions.Visibility = visible;
+            if (_saveButton != null) _saveButton.IsEnabled = _dirty;
+            if (_discardButton != null) _discardButton.IsEnabled = _dirty;
         }
 
         private void DiscardEdits()
@@ -512,7 +538,7 @@ namespace Bot.Knowledge
                 ["stage"] = string.Empty
             };
             _visualRuleCatalog.Add(rule);
-            _dirty = true;
+            MarkDirty();
             RefreshVisualRuleList(rule);
             _status.Text = "已新增图片规则。请至少填写一项正向线索，并补充回复、用途和适用阶段后再保存。";
         }
