@@ -246,21 +246,9 @@ namespace Bot.Knowledge
             clearSelection.Click += delegate { if (_grid != null) _grid.UnselectAll(); };
             toolbar.Children.Add(clearSelection);
 
-            var enableSelected = Btn("批量启用", 88);
-            enableSelected.Click += delegate { SetSelectedEnabled(true); };
-            toolbar.Children.Add(enableSelected);
-
-            var disableSelected = Btn("批量停用", 88);
-            disableSelected.Click += delegate { SetSelectedEnabled(false); };
-            toolbar.Children.Add(disableSelected);
-
             var editSelected = Btn("批量修改", 88);
             editSelected.Click += delegate { BulkEditSelected(); };
             toolbar.Children.Add(editSelected);
-
-            var deleteSelected = Btn("批量删除", 88);
-            deleteSelected.Click += delegate { DeleteCurrent(); };
-            toolbar.Children.Add(deleteSelected);
 
             Grid.SetRow(toolbar, 1);
             root.Children.Add(toolbar);
@@ -1350,6 +1338,7 @@ namespace Bot.Knowledge
                 MessageBox.Show(_owner, "请先选择要批量修改的知识记录。", "批量修改", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
+            if (!ConfirmDiscardEditorChanges("批量修改知识")) return;
 
             var expected = selected.ToDictionary(x => x.Id,
                 KnowledgeEngineV2Repository.EditorRecordFingerprint, StringComparer.Ordinal);
@@ -1357,22 +1346,31 @@ namespace Bot.Knowledge
             {
                 Owner = _owner,
                 Title = "批量修改知识",
-                Width = 460,
-                Height = 300,
-                MinWidth = 420,
-                MinHeight = 260,
+                Width = 480,
+                Height = 360,
+                MinWidth = 440,
+                MinHeight = 320,
                 ResizeMode = ResizeMode.NoResize,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
             var panel = new StackPanel { Margin = new Thickness(18) };
             panel.Children.Add(new TextBlock
             {
-                Text = "将对选中的 " + selected.Count + " 条记录应用相同修改。留空或选择“保持不变”的字段不会被修改。",
+                Text = "已选择 " + selected.Count + " 条记录。所有操作均先校验记录版本；任意一条发生并发变化时整批拒绝，不会部分写入。",
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 14)
             });
 
-            panel.Children.Add(new TextBlock { Text = "知识分类", FontWeight = FontWeights.SemiBold });
+            panel.Children.Add(new TextBlock { Text = "批量操作", FontWeight = FontWeights.SemiBold });
+            var operation = new ComboBox { Height = 32, Margin = new Thickness(0, 4, 0, 12) };
+            AddBulkOption(operation, "修改分类和风险等级", "edit");
+            AddBulkOption(operation, "启用所选知识", "enable");
+            AddBulkOption(operation, "停用所选知识", "disable");
+            AddBulkOption(operation, "删除所选知识", "delete");
+            operation.SelectedIndex = 0;
+            panel.Children.Add(operation);
+
+            panel.Children.Add(new TextBlock { Text = "知识分类（仅修改分类时生效）", FontWeight = FontWeights.SemiBold });
             var type = new ComboBox { Height = 32, Margin = new Thickness(0, 4, 0, 12) };
             AddBulkOption(type, "保持不变", "");
             AddBulkOption(type, "普通业务知识", "business_fact");
@@ -1387,7 +1385,7 @@ namespace Bot.Knowledge
             type.SelectedIndex = 0;
             panel.Children.Add(type);
 
-            panel.Children.Add(new TextBlock { Text = "风险等级", FontWeight = FontWeights.SemiBold });
+            panel.Children.Add(new TextBlock { Text = "风险等级（仅修改分类时生效）", FontWeight = FontWeights.SemiBold });
             var risk = new ComboBox { Height = 32, Margin = new Thickness(0, 4, 0, 14) };
             AddBulkOption(risk, "保持不变", "");
             AddBulkOption(risk, "普通", "normal");
@@ -1398,36 +1396,57 @@ namespace Bot.Knowledge
             risk.SelectedIndex = 0;
             panel.Children.Add(risk);
 
+            operation.SelectionChanged += delegate
+            {
+                var editing = string.Equals(GetBulkOptionValue(operation), "edit", StringComparison.Ordinal);
+                type.IsEnabled = editing;
+                risk.IsEnabled = editing;
+            };
+
             var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
             var cancel = Btn("取消", 76);
             cancel.Click += delegate { dialog.DialogResult = false; };
-            var apply = Btn("应用修改", 96);
+            var apply = Btn("确认执行", 96);
             apply.Click += async delegate
             {
+                var action = GetBulkOptionValue(operation);
                 var nextType = GetBulkOptionValue(type);
                 var nextRisk = GetBulkOptionValue(risk);
-                if (string.IsNullOrWhiteSpace(nextType) && string.IsNullOrWhiteSpace(nextRisk))
+                if (action == "edit" && string.IsNullOrWhiteSpace(nextType) && string.IsNullOrWhiteSpace(nextRisk))
                 {
                     MessageBox.Show(dialog, "至少选择一个需要修改的字段。", "批量修改", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
-                if (MessageBox.Show(dialog, "确认修改选中的 " + expected.Count + " 条知识？系统会逐条校验版本；任意一条发生并发变化时整批拒绝。", "批量修改确认",
-                    MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                var actionLabel = action == "enable" ? "启用" : action == "disable" ? "停用"
+                    : action == "delete" ? "删除" : "修改";
+                if (MessageBox.Show(dialog, "确认对选中的 " + expected.Count + " 条知识执行“" + actionLabel + "”？",
+                    "批量操作确认", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
                 apply.IsEnabled = false;
                 dialog.IsEnabled = false;
                 _recordSaving = true;
                 try
                 {
-                    var saved = await Task.Run(() => InShop(() =>
-                        KnowledgeEngineV2Repository.TryUpdateEditorRecords(_seller, expected, nextType, nextRisk)));
-                    _recordSaving = false;
-                    if (!saved)
+                    var changed = await Task.Run(() => InShop(() =>
                     {
-                        MessageBox.Show(dialog, "知识记录已变化或批量修改校验失败；整批未修改，请刷新后重试。", "批量修改未完成", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        if (action == "enable")
+                            return KnowledgeEngineV2Repository.TrySetEditorRecordsEnabled(_seller, expected, true);
+                        if (action == "disable")
+                            return KnowledgeEngineV2Repository.TrySetEditorRecordsEnabled(_seller, expected, false);
+                        if (action == "delete")
+                            return KnowledgeEngineV2Repository.TryDeleteEditorRecords(_seller, expected);
+                        return KnowledgeEngineV2Repository.TryUpdateEditorRecords(_seller, expected, nextType, nextRisk);
+                    }));
+                    _recordSaving = false;
+                    if (!changed)
+                    {
+                        MessageBox.Show(dialog, "记录已变化、存在未满足的安全条件或批量操作校验失败；整批未修改，请刷新后重试。",
+                            "批量操作未完成", MessageBoxButton.OK, MessageBoxImage.Warning);
                         dialog.IsEnabled = true;
                         apply.IsEnabled = true;
                         return;
                     }
+                    if (action == "delete") LoadEditor(null);
                     dialog.DialogResult = true;
                     RefreshView();
                 }
@@ -1436,7 +1455,7 @@ namespace Bot.Knowledge
                     _recordSaving = false;
                     dialog.IsEnabled = true;
                     apply.IsEnabled = true;
-                    MessageBox.Show(dialog, "批量修改失败：" + ex.Message, "批量修改", MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show(dialog, "批量操作失败：" + ex.Message, "批量修改", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             };
             buttons.Children.Add(cancel);
