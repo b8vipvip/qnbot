@@ -688,15 +688,19 @@ def test_primary_knowledge_editors_share_common_control_style():
     image = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
     audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
     ai_tools = read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
+    quality = read("src/Bot/Knowledge/KnowledgeCenterV2QualityUi.cs")
+    revisions = read("src/Bot/Knowledge/KnowledgeCenterV2RevisionUi.cs")
+    governance = read("src/Bot/Knowledge/KnowledgeCenterV2GovernanceUi.cs")
+    operations = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     operator = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
 
     assert "internal static class KnowledgeV2ControlStyle" in style
     assert "Height = 32" in style
     assert "Microsoft YaHei UI" in style
-    for page in (records, rules, workflow, image, audit, ai_tools):
+    for page in (records, rules, workflow, image, audit, ai_tools, quality, revisions, governance, operations):
         assert "KnowledgeV2ControlStyle.Button" in page
     assert "KnowledgeV2ControlStyle.Button" not in operator
-    for page in (records, rules, workflow, image, ai_tools):
+    for page in (records, rules, workflow, image, ai_tools, quality, revisions, governance, operations):
         assert "KnowledgeV2ControlStyle.ApplyTextBox" in page
 
 
