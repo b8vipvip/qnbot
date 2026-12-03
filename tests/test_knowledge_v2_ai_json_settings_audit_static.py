@@ -45,11 +45,9 @@ def test_one_line_knowledge_ai_logs_transport_parse_and_write_boundaries_without
     assert "shape=" in service
     assert "结构化解析成功" in service
     assert "字段标准化完成" in service
-    assert "KnowledgeV2 AI一句话新增开始生成" in ui
-    assert "KnowledgeV2 AI一句话新增生成成功，准备写库" in ui
-    assert "KnowledgeV2 AI一句话新增写库成功" in ui
-    assert "KnowledgeV2 AI一句话新增失败且未写库" in ui
-    assert "page.TryAddAiCreatedRecord(record)" in ui
+    assert "InjectAiCreate" not in ui
+    assert "AI一句话新增" not in ui
+    assert "KnowledgeV2SettingsOperationAudit.Initialize();" in ui
     assert "ConfirmDiscardBeforeAction" in ui
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     assert "TryAddHistoryImportRecord(_seller, record)" in records
