@@ -1283,7 +1283,7 @@ namespace Bot.Knowledge
 
         private void DeleteCurrent()
         {
-            if (_recordSaving || !ConfirmDiscardEditorChanges("删除知识")) return;
+            if (_recordSaving) return;
             var selected = _grid.SelectedItems.Cast<KnowledgeV2Record>()
                 .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Id))
                 .GroupBy(x => x.Id, StringComparer.Ordinal).Select(g => g.First()).ToList();
@@ -1293,6 +1293,7 @@ namespace Bot.Knowledge
             if (MessageBox.Show(_owner, "确定删除所选 " + expected.Count
                 + " 条知识吗？删除会通过 V2 云同步传播，且并发修改时整批拒绝。",
                 "删除知识", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (!ConfirmDiscardEditorChanges("删除知识")) return;
             _recordSaving = true;
             Task.Run(() => InShop(() => KnowledgeEngineV2Repository.TryDeleteEditorRecords(_seller, expected)))
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>

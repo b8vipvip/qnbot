@@ -285,7 +285,6 @@ namespace Bot.Knowledge
                 Filter = "图片文件 (*.jpg;*.jpeg;*.png;*.webp;*.gif)|*.jpg;*.jpeg;*.png;*.webp;*.gif"
             };
             if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-            if (!ConfirmDiscardChanges("上传另一张图片")) return;
 
             try
             {
@@ -297,6 +296,7 @@ namespace Bot.Knowledge
                 if (extension != ".jpg" && extension != ".jpeg" && extension != ".png"
                     && extension != ".webp" && extension != ".gif")
                     throw new InvalidOperationException("仅支持 JPG、PNG、WEBP、GIF 图片。");
+                if (!ConfirmDiscardChanges("上传另一张图片")) return;
 
                 _suppressSelection = true;
                 _grid.SelectedItem = null;
