@@ -699,12 +699,13 @@ def test_primary_knowledge_editors_share_common_control_style():
     governance = read("src/Bot/Knowledge/KnowledgeCenterV2GovernanceUi.cs")
     operations = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     replies = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
+    buyer_page = read("src/Bot/Knowledge/BuyerMessageManagementPage.cs")
     operator = read("src/Bot/Knowledge/KnowledgeV2OperatorUiBridge.cs")
 
     assert "internal static class KnowledgeV2ControlStyle" in style
     assert "Height = 32" in style
     assert "Microsoft YaHei UI" in style
-    for page in (records, rules, workflow, image, audit, ai_tools, quality, revisions, governance, operations, replies):
+    for page in (records, rules, workflow, image, audit, ai_tools, quality, revisions, governance, operations, replies, buyer_page):
         assert "KnowledgeV2ControlStyle.Button" in page
     assert "KnowledgeV2ControlStyle.Button" not in operator
     for page in (records, rules, workflow, image, ai_tools, quality, revisions, governance, operations):
@@ -790,6 +791,15 @@ def test_knowledge_center_sandbox_and_image_editor_factories_compile_cleanly():
     assert "KnowledgeV2ControlStyle.ApplyTextBox(box);" in multi
     assert "return box;" in multi
 
+
+
+def test_buyer_message_scan_and_delete_actions_are_contextual():
+    page = read("src/Bot/Knowledge/BuyerMessageManagementPage.cs")
+    assert "_stopScan.Visibility = Visibility.Collapsed" in page
+    assert "_stopScan.Visibility = Visibility.Visible" in page
+    assert "_deleteButton.Visibility = Visibility.Collapsed" in page
+    assert "private void UpdateSelectionActions()" in page
+    assert "_list.SelectedItems.Count > 0" in page
 
 
 def test_governance_mutation_actions_are_hidden_until_a_row_is_selected():
