@@ -143,7 +143,9 @@ def test_reception_audit_exposes_shop_scoped_conditional_advice_evidence_view():
     assert 'RuntimeAcceptanceDiagnosticRef("knowledge", knowledgeId)' in service
     assert 'RuntimeAcceptanceDiagnosticRef("product", productId)' in service
     assert 'RuntimeAcceptanceDiagnosticRef("sku", skuText)' in service
-    assert "_viewMode = (_viewMode + 1) % 3;" in page
+    assert 'Content = "条件性建议证据", Tag = 2' in page
+    assert "viewModeSelector.SelectionChanged" in page
+    assert "Interlocked.Increment(ref _loadGeneration)" in page
     assert "ParseConditionalAdviceRow(token)" in page
     assert "Knowledge V2 知识引用：" in page
     assert "图片知识引用：" in page
