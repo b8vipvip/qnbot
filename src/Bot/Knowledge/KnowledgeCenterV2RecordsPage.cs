@@ -237,18 +237,41 @@ namespace Bot.Knowledge
                 toolbar.Children.Add(smartImport);
             }
 
+            var selectionCount = new TextBlock
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 4, 0),
+                Foreground = new SolidColorBrush(Color.FromRgb(92, 104, 122)),
+                FontSize = 12,
+                Visibility = Visibility.Collapsed
+            };
             var selectAll = Btn("检索结果全选", 112);
             selectAll.ToolTip = "只选择当前搜索和筛选后显示的记录。";
+            selectAll.Visibility = Visibility.Collapsed;
             selectAll.Click += delegate { if (_grid != null) _grid.SelectAll(); };
             toolbar.Children.Add(selectAll);
 
             var clearSelection = Btn("取消选择", 82);
+            clearSelection.Visibility = Visibility.Collapsed;
             clearSelection.Click += delegate { if (_grid != null) _grid.UnselectAll(); };
             toolbar.Children.Add(clearSelection);
 
             var editSelected = Btn("批量修改", 88);
+            editSelected.Visibility = Visibility.Collapsed;
             editSelected.Click += delegate { BulkEditSelected(); };
             toolbar.Children.Add(editSelected);
+
+            Action updateSelectionActions = () =>
+            {
+                var selectedCount = _grid == null ? 0 : _grid.SelectedItems.Count;
+                var visible = selectedCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+                selectionCount.Text = selectedCount > 0 ? "已选 " + selectedCount + " 条" : string.Empty;
+                selectionCount.Visibility = visible;
+                selectAll.Visibility = visible;
+                clearSelection.Visibility = visible;
+                editSelected.Visibility = visible;
+            };
+            toolbar.Children.Add(selectionCount);
 
             Grid.SetRow(toolbar, 1);
             root.Children.Add(toolbar);
@@ -303,7 +326,6 @@ namespace Bot.Knowledge
             _typeFilter.Items.Add(new ComboBoxItem { Content = "售后政策", Tag = "after_sale" });
             _typeFilter.Items.Add(new ComboBoxItem { Content = "安全规则", Tag = "safety_rule" });
             _typeFilter.Items.Add(new ComboBoxItem { Content = "固定回复", Tag = "fixed_reply" });
-            _typeFilter.Items.Add(new ComboBoxItem { Content = "学习候选", Tag = "learning_candidate" });
             _typeFilter.SelectedIndex = 0;
             _typeFilter.SelectionChanged += delegate { ApplyFilter(); };
             DockPanel.SetDock(_typeFilter, Dock.Left);
@@ -396,8 +418,10 @@ namespace Bot.Knowledge
                     else
                         _grid.UnselectAll();
                     _suppressSelectionChanged = false;
+                    updateSelectionActions();
                     return;
                 }
+                updateSelectionActions();
                 if (_grid.SelectedItems.Count > 1)
                 {
                     _selected = null;
