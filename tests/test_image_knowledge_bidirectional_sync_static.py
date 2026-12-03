@@ -615,3 +615,15 @@ def test_deleting_image_knowledge_disables_dependent_knowledge_and_is_retryable(
     assert 'Action = "image_knowledge_deleted"' in revoke
     assert 'MessageRecordId = "image-knowledge-deleted:" + imageKnowledgeId' in revoke
     assert 'Contains(imageKnowledgeId, StringComparer.Ordinal)' in revoke
+
+
+def test_image_delete_revocation_has_a_durable_retry_outbox():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    delete = service.split("public static bool Delete(string shopKey, string seller, string id)", 1)[1].split("/// <summary>", 1)[0]
+    reconcile = service.split("private static void ReconcilePendingDeletedImageKnowledge(", 1)[1].split("private static List<VisualImageKnowledgeSyncTombstone> SelectTombstones", 1)[0]
+    schema = service.split("private static void EnsureSchema()", 1)[1]
+    assert "DependentKnowledgeRevoked integer not null default 0" in schema
+    assert "DependentKnowledgeRevoked = 0" in reconcile
+    assert "ReconcilePendingDeletedImageKnowledge(shop);" in service
+    assert "ReconcileDeletedImageKnowledge(shop, id);" in delete
+    assert "DependentKnowledgeRevoked=1" in reconcile
