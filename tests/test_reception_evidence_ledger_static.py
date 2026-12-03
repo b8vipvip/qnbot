@@ -133,3 +133,18 @@ def test_reception_audit_is_rendered_as_human_readable_rows_not_raw_json():
 def test_reception_audit_switches_rule_column_label_for_evidence_confidence():
     page = source("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
     assert '_grid.Columns[4].Header = evidenceMode ? "识别可信度" : "规则编号";' in page
+
+def test_reception_audit_exposes_shop_scoped_conditional_advice_evidence_view():
+    service = source("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
+    page = source("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
+    assert "GetDiagnosticEventsJson(string shopKey)" in service
+    assert 'RuntimeAcceptanceDiagnosticRef("shop", shopKey)' in service
+    assert 'RuntimeAcceptanceDiagnosticRef("knowledge", knowledgeId)' in service
+    assert 'RuntimeAcceptanceDiagnosticRef("product", productId)' in service
+    assert 'RuntimeAcceptanceDiagnosticRef("sku", skuText)' in service
+    assert "_viewMode = (_viewMode + 1) % 3;" in page
+    assert "ParseConditionalAdviceRow(token)" in page
+    assert "Knowledge V2 知识引用：" in page
+    assert "图片知识引用：" in page
+    assert "条件性建议证据 · " in page
+

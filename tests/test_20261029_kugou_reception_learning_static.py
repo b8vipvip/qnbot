@@ -81,7 +81,7 @@ def test_knowledge_center_exposes_scoped_read_only_audit():
     ui = text("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     audit = text("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
     build = text("src/Directory.Build.targets")
-    assert 'new KnowledgeV2HubTab("接待决策", "接待决策记录", () => new KnowledgeV2ReceptionAuditPage(_seller))' in ui
+    assert 'new KnowledgeV2HubTab("接待决策", "接待决策记录", () => new KnowledgeV2ReceptionAuditPage(_seller, _shopKey))' in ui
     assert "ShopReceptionPolicy.GetAuditJson(_seller)" in audit
     assert "IsReadOnly = true" in audit
     assert "导出脱敏JSON" in audit

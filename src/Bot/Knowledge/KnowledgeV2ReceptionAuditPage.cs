@@ -29,16 +29,18 @@ namespace Bot.Knowledge
         }
 
         private readonly string _seller;
-        private bool _showEvidence;
+        private readonly string _shopKey;
+        private int _viewMode;
         private readonly ObservableCollection<ReceptionAuditViewRow> _items =
             new ObservableCollection<ReceptionAuditViewRow>();
         private readonly DataGrid _grid;
         private readonly TextBox _details;
         private readonly TextBlock _status;
 
-        public KnowledgeV2ReceptionAuditPage(string seller)
+        public KnowledgeV2ReceptionAuditPage(string seller, string shopKey)
         {
             _seller = (seller ?? string.Empty).Trim();
+            _shopKey = (shopKey ?? string.Empty).Trim();
             var root = new Grid { Margin = new Thickness(12) };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -54,7 +56,7 @@ namespace Bot.Knowledge
             });
             header.Children.Add(new TextBlock
             {
-                Text = "查看规则为什么等待、答复或拦截，以及图片证据经历了什么状态。记录仅保留匿名引用和摘要，不包含原始买家聊天、OCR、图片或订单号。",
+                Text = "查看规则决策、图片证据链，以及条件性建议如何关联 Knowledge V2 知识、商品、订单和图片。引用均已匿名化，不包含原始买家聊天、OCR、图片或订单号。",
                 Foreground = new SolidColorBrush(Color.FromRgb(112, 124, 141)),
                 Margin = new Thickness(0, 5, 0, 8),
                 TextWrapping = TextWrapping.Wrap
@@ -69,12 +71,13 @@ namespace Bot.Knowledge
             bar.Children.Add(refresh);
             var evidence = new Button
             {
-                Content = "切换证据链", Width = 118, Height = 30,
-                Margin = new Thickness(0, 0, 8, 0)
+                Content = "切换记录类型", Width = 118, Height = 30,
+                Margin = new Thickness(0, 0, 8, 0),
+                ToolTip = "依次查看：接待决策、图片证据链、条件性建议证据"
             };
             evidence.Click += (s, e) =>
             {
-                _showEvidence = !_showEvidence;
+                _viewMode = (_viewMode + 1) % 3;
                 RefreshView();
             };
             bar.Children.Add(evidence);
@@ -140,30 +143,35 @@ namespace Bot.Knowledge
 
         public void RefreshView()
         {
-            _status.Text = "正在读取当前店铺的脱敏接待记录...";
-            var evidenceMode = _showEvidence;
-            Task.Run(() => evidenceMode
-                    ? ReceptionEvidenceLedger.GetAuditJson(_seller)
-                    : ShopReceptionPolicy.GetAuditJson(_seller))
+            var viewMode = _viewMode;
+            _status.Text = viewMode == 0 ? "正在读取接待决策记录..."
+                : viewMode == 1 ? "正在读取图片证据链..."
+                : "正在读取条件性建议的知识/商品/订单/图片关联...";
+            Task.Run(() => viewMode == 0
+                    ? ShopReceptionPolicy.GetAuditJson(_seller)
+                    : viewMode == 1
+                        ? ReceptionEvidenceLedger.GetAuditJson(_seller)
+                        : ConditionalBusinessAdviceService.GetDiagnosticEventsJson(_shopKey))
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (t.IsFaulted)
                     {
-                        _status.Text = "读取失败";
+                        _status.Text = "读取失败：" + t.Exception.GetBaseException().Message;
                         _items.Clear();
                         _details.Text = t.Exception.GetBaseException().Message;
                         return;
                     }
-                    LoadRows(t.Result ?? string.Empty, evidenceMode);
+                    LoadRows(t.Result ?? string.Empty, viewMode);
                 })));
         }
 
-        private void LoadRows(string raw, bool evidenceMode)
+        private void LoadRows(string raw, int viewMode)
         {
             _items.Clear();
             _details.Text = "选择一条记录查看详情。";
             if (_grid.Columns.Count > 4)
-                _grid.Columns[4].Header = evidenceMode ? "识别可信度" : "规则编号";
+                _grid.Columns[4].Header = viewMode == 0 ? "规则编号"
+                    : viewMode == 1 ? "识别可信度" : "处理结果";
             if (string.IsNullOrWhiteSpace(raw))
             {
                 _status.Text = "当前没有可显示的记录。";
@@ -186,11 +194,14 @@ namespace Bot.Knowledge
             }
 
             foreach (var token in rows.OfType<JObject>())
-                _items.Add(evidenceMode ? ParseEvidenceRow(token) : ParseDecisionRow(token));
+                _items.Add(viewMode == 0 ? ParseDecisionRow(token)
+                    : viewMode == 1 ? ParseEvidenceRow(token) : ParseConditionalAdviceRow(token));
 
-            _status.Text = evidenceMode
-                ? "图片证据链 · " + _items.Count + " 条观察记录。哈希引用只用于关联，不构成付款、履约或账号授权证明。"
-                : "接待决策 · " + _items.Count + " 条记录。WAIT=等待；REPLY=规则答复；SUPPRESS=拦截不安全回复。";
+            _status.Text = viewMode == 0
+                ? "接待决策 · " + _items.Count + " 条记录。WAIT=等待；REPLY=规则答复；SUPPRESS=拦截不安全回复。"
+                : viewMode == 1
+                    ? "图片证据链 · " + _items.Count + " 条观察记录。哈希引用只用于关联，不构成付款、履约或账号授权证明。"
+                    : "条件性建议证据 · " + _items.Count + " 条事件。知识、商品、SKU、订单、图片消息和图片知识引用均为匿名哈希。";
             if (_items.Count > 0) _grid.SelectedIndex = 0;
             else _details.Text = "当前店铺还没有这类记录。";
         }
@@ -256,6 +267,64 @@ namespace Bot.Knowledge
                     + "证据摘要哈希：" + digest + Environment.NewLine
                     + "记录版本：" + Convert.ToString(row["SchemaVersion"])
             };
+        }
+
+
+        private static ReceptionAuditViewRow ParseConditionalAdviceRow(JObject row)
+        {
+            var outcome = Convert.ToString(row["Outcome"]) ?? string.Empty;
+            var reason = Convert.ToString(row["Reason"]) ?? string.Empty;
+            var shop = ShortHash(Convert.ToString(row["ShopRef"]));
+            var buyer = ShortHash(Convert.ToString(row["BuyerRef"]));
+            var order = ShortHash(Convert.ToString(row["OrderRef"]));
+            var image = ShortHash(Convert.ToString(row["ImageRef"]));
+            var imageKnowledge = ShortHash(Convert.ToString(row["ImageKnowledgeRef"]));
+            var knowledge = ShortHash(Convert.ToString(row["KnowledgeRef"]));
+            var product = ShortHash(Convert.ToString(row["ProductRef"]));
+            var sku = ShortHash(Convert.ToString(row["SkuRef"]));
+            var advice = ShortHash(Convert.ToString(row["AdviceRef"]));
+            var time = ParseDate(row["AtUtc"]);
+            return new ReceptionAuditViewRow
+            {
+                Time = time,
+                Event = FriendlyConditionalOutcome(outcome),
+                Stage = reason,
+                Evidence = "知识 " + knowledge + " · 商品 " + product + " · 图片知识 " + imageKnowledge,
+                Rule = outcome,
+                BuyerReference = buyer,
+                Details = "发生时间：" + time + Environment.NewLine
+                    + "处理结果：" + FriendlyConditionalOutcome(outcome) + "（" + outcome + "）" + Environment.NewLine
+                    + "原因：" + reason + Environment.NewLine
+                    + "匿名店铺引用：" + shop + Environment.NewLine
+                    + "匿名买家引用：" + buyer + Environment.NewLine
+                    + "Knowledge V2 知识引用：" + knowledge + Environment.NewLine
+                    + "商品引用：" + product + Environment.NewLine
+                    + "SKU 引用：" + sku + Environment.NewLine
+                    + "订单引用：" + order + Environment.NewLine
+                    + "图片消息引用：" + image + Environment.NewLine
+                    + "图片知识引用：" + imageKnowledge + Environment.NewLine
+                    + "条件性建议引用：" + advice
+            };
+        }
+
+        private static string FriendlyConditionalOutcome(string value)
+        {
+            switch ((value ?? string.Empty).Trim())
+            {
+                case "evidence_ready": return "图片与订单证据已核验";
+                case "advice_authorized": return "知识答案通过证据门禁";
+                case "advice_rejected": return "知识答案未通过证据门禁";
+                case "delivery_reserved": return "已预留发送幂等锁";
+                case "delivery_sent": return "发送已确认";
+                case "delivery_uncertain": return "发送结果不确定";
+                case "delivery_cancelled": return "发送已取消";
+                case "delivery_blocked_duplicate": return "已拦截重复建议";
+                case "delivery_blocked_uncertain": return "发送状态待人工核对";
+                case "delivery_blocked_reserved": return "已有发送任务，拦截并发";
+                case "delivery_reconciled_delivered": return "人工确认已发送";
+                case "delivery_reconciled_not_delivered": return "人工确认未发送";
+                default: return value;
+            }
         }
 
         private static string ParseDate(JToken token)
@@ -354,15 +423,18 @@ namespace Bot.Knowledge
             var dialog = new SaveFileDialog
             {
                 Filter = "JSON文件|*.json|所有文件|*.*",
-                FileName = (_showEvidence ? "reception-evidence-" : "reception-decisions-")
+                FileName = (_viewMode == 0 ? "reception-decisions-"
+                    : _viewMode == 1 ? "reception-evidence-" : "conditional-advice-evidence-")
                     + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json"
             };
             if (dialog.ShowDialog() != true) return;
             try
             {
-                var json = _showEvidence
-                    ? ReceptionEvidenceLedger.GetAuditJson(_seller)
-                    : ShopReceptionPolicy.GetAuditJson(_seller);
+                var json = _viewMode == 0
+                    ? ShopReceptionPolicy.GetAuditJson(_seller)
+                    : _viewMode == 1
+                        ? ReceptionEvidenceLedger.GetAuditJson(_seller)
+                        : ConditionalBusinessAdviceService.GetDiagnosticEventsJson(_shopKey);
                 if (!json.TrimStart().StartsWith("[", StringComparison.Ordinal))
                 {
                     MessageBox.Show("当前没有可导出的有效审计JSON。", "接待审计");

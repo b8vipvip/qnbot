@@ -506,3 +506,16 @@ def test_image_bound_knowledge_requires_the_exact_curated_image_knowledge_id():
     assert "linkedImageIds.Contains" in match
     assert "expectedIds.Count > 1" in match
     assert "expectedIds[0]" in match
+
+def test_authorized_conditional_advice_audit_links_the_selected_knowledge_and_product_scope():
+    service = read("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
+    method = service[
+        service.index('RecordDiagnosticEvent("advice_authorized"'):
+        service.index("return true;", service.index('RecordDiagnosticEvent("advice_authorized"'))
+    ]
+    assert "record.Id, evidence.ItemId, evidence.SkuText" in method
+    assert "KnowledgeRef" in service
+    assert "ProductRef" in service
+    assert "SkuRef" in service
+    assert "GetDiagnosticEventsJson(string shopKey)" in service
+

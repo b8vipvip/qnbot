@@ -71,6 +71,9 @@ namespace Bot.ChromeNs
         public string OrderRef { get; set; }
         public string ImageRef { get; set; }
         public string ImageKnowledgeRef { get; set; }
+        public string KnowledgeRef { get; set; }
+        public string ProductRef { get; set; }
+        public string SkuRef { get; set; }
         public string AdviceRef { get; set; }
     }
 
@@ -298,7 +301,8 @@ namespace Bot.ChromeNs
                 ImageObservedAt = imageObservedAt
             };
             RecordDiagnosticEvent("evidence_ready", "same_shop_buyer_paid_order_and_current_image_verified",
-                shopKey, seller, buyer, commerce.OrderId, image.MessageKey, image.MatchedImageKnowledgeId, string.Empty);
+                shopKey, seller, buyer, commerce.OrderId, image.MessageKey, image.MatchedImageKnowledgeId, string.Empty,
+                string.Empty, commerce.ItemId, commerce.SkuText);
             return true;
         }
 
@@ -359,7 +363,8 @@ namespace Bot.ChromeNs
                 if (evidence != null)
                     RecordDiagnosticEvent("advice_rejected", "knowledge_candidate_missing_or_conflict",
                         evidence.ShopKey, evidence.Seller, evidence.Buyer, evidence.OrderId,
-                        evidence.ImageMessageKey, evidence.ImageKnowledgeId, string.Empty);
+                        evidence.ImageMessageKey, evidence.ImageKnowledgeId, string.Empty,
+                        string.Empty, evidence.ItemId, evidence.SkuText);
                 return false;
             }
 
@@ -420,14 +425,16 @@ namespace Bot.ChromeNs
                 reason = decision.Reason;
                 RecordDiagnosticEvent("advice_authorized", "production_approved_safe_refund_recommendation",
                     evidence.ShopKey, evidence.Seller, evidence.Buyer, evidence.OrderId,
-                    evidence.ImageMessageKey, evidence.ImageKnowledgeId, decision.ConditionalAdviceKey);
+                    evidence.ImageMessageKey, evidence.ImageKnowledgeId, decision.ConditionalAdviceKey,
+                    record.Id, evidence.ItemId, evidence.SkuText);
                 return true;
             }
 
             reason = "没有知识记录同时满足售后类型、显式证据要求、商品关联和安全建议话术";
             RecordDiagnosticEvent("advice_rejected", "knowledge_record_or_image_order_match_failed",
                 evidence.ShopKey, evidence.Seller, evidence.Buyer, evidence.OrderId,
-                evidence.ImageMessageKey, evidence.ImageKnowledgeId, string.Empty);
+                evidence.ImageMessageKey, evidence.ImageKnowledgeId, string.Empty,
+                string.Empty, evidence.ItemId, evidence.SkuText);
             return false;
         }
 
@@ -1368,6 +1375,24 @@ namespace Bot.ChromeNs
             });
         }
 
+
+        public static string GetDiagnosticEventsJson(string shopKey)
+        {
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0) throw new InvalidOperationException("缺少ShopKey，无法读取条件性建议审计。");
+            var path = GetLedgerPath();
+            string error;
+            var state = LoadLedger(path, out error);
+            if (state == null) throw new IOException("读取条件性建议审计失败：" + error);
+            var expectedShopRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop", shopKey);
+            var events = (state.Events ?? new List<ConditionalBusinessAdviceDiagnosticEvent>())
+                .Where(x => x != null && string.Equals(x.ShopRef, expectedShopRef, StringComparison.Ordinal))
+                .OrderByDescending(x => x.AtUtc)
+                .Take(500)
+                .ToList();
+            return JsonConvert.SerializeObject(events, Formatting.Indented);
+        }
+
         private static string GetLedgerPath()
         {
             return Path.Combine(
@@ -1432,7 +1457,10 @@ namespace Bot.ChromeNs
             string orderId,
             string imageMessageKey,
             string imageKnowledgeId,
-            string adviceKey)
+            string adviceKey,
+            string knowledgeId = "",
+            string productId = "",
+            string skuText = "")
         {
             if (state == null) return;
             if (state.Events == null) state.Events = new List<ConditionalBusinessAdviceDiagnosticEvent>();
@@ -1446,6 +1474,9 @@ namespace Bot.ChromeNs
                 OrderRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("order", orderId),
                 ImageRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("image", imageMessageKey),
                 ImageKnowledgeRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("image-knowledge", imageKnowledgeId),
+                KnowledgeRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("knowledge", knowledgeId),
+                ProductRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("product", productId),
+                SkuRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("sku", skuText),
                 AdviceRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("advice", adviceKey)
             });
             if (state.Events.Count > 500)
@@ -1461,7 +1492,10 @@ namespace Bot.ChromeNs
             string orderId,
             string imageMessageKey,
             string imageKnowledgeId,
-            string adviceKey)
+            string adviceKey,
+            string knowledgeId = "",
+            string productId = "",
+            string skuText = "")
         {
             try
             {
@@ -1475,7 +1509,8 @@ namespace Bot.ChromeNs
                     if (state == null) return;
                     CleanupLedger(state);
                     AppendDiagnosticEvent(state, outcome, reason, shopKey, seller, buyer,
-                        orderId, imageMessageKey, imageKnowledgeId, adviceKey);
+                        orderId, imageMessageKey, imageKnowledgeId, adviceKey,
+                        knowledgeId, productId, skuText);
                     SaveLedger(path, state, out error);
                 }
             }
