@@ -778,6 +778,7 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
     replies = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
     smart_import = read("src/Bot/Knowledge/KnowledgeCenterV2AiToolsUi.cs")
     reconciliation = records.split("internal sealed class ConditionalBusinessAdviceReconciliationWindow", 1)[1]
+    atomic_facts = records.split("private async void OpenAtomicFacts()", 1)[1]
 
     for source, marker in (
         (records, "检索结果全选"),
@@ -793,6 +794,7 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
         (replies, "ApplyKnowledgeResultFilter"),
         (smart_import, "ApplyMediaSearch"),
         (reconciliation, "private void ApplySearch()"),
+        (atomic_facts, "搜索事实值、原始证据分句"),
     ):
         assert marker in source
 
