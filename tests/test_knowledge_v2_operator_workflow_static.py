@@ -85,7 +85,7 @@ def test_removed_ai_one_sentence_toolbar_keeps_parser_and_add_only_repository_sa
     assert "HasOverlappingKnowledgeScope(existing, record)" in batch
 
 
-def test_ai_one_sentence_draft_has_no_fabricated_confidence_or_verification():
+def test_ai_one_sentence_knowledge_is_saved_active_without_claiming_verification():
     service = read("src/Bot/Knowledge/KnowledgeV2NaturalLanguageService.cs")
     construction = service[
         service.index("var record = new KnowledgeV2Record"):
@@ -95,22 +95,17 @@ def test_ai_one_sentence_draft_has_no_fabricated_confidence_or_verification():
         service.index("private static void ApplySafeDefaults"):
         service.index("private static bool TryParseObject")
     ]
-    assert 'Number(obj, "confidence", 0)' in construction
-    assert "Authority = 0" in construction
-    assert 'Number(obj, "authority"' not in construction
-    assert "Enabled = false" in construction
-    assert 'Status = "candidate"' in construction
+    assert 'Number(obj, "confidence", 0.70)' in construction
+    assert "Authority = 0.70" in construction
+    assert "Enabled = true" in construction
+    assert 'Status = "active"' in construction
     assert "LastVerifiedAt = DateTime.MinValue" in construction
     assert "record.Confidence = Clamp(record.Confidence)" in defaults
     assert "record.Authority = Clamp(record.Authority)" in defaults
     assert "record.Confidence <= 0 ? 0.86" not in defaults
     assert "record.Authority <= 0 ? 0.90" not in defaults
-    number = service[
-        service.index("private static double Number("):
-        service.index("private static double Clamp(")
-    ]
-    assert "value >= 0 && value <= 1" in number
-    assert "authority,status" not in service
+    assert "record.Status = \"active\";" in defaults
+
 
 def test_candidate_activation_changes_lifecycle_without_inflating_authority():
     bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2LearningBridge.cs")
