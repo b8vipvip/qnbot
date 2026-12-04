@@ -20,6 +20,7 @@ def test_v2_local_direct_requires_current_message_grounding():
     for token in ["人工", "客服", "投诉", "不满意", "充没", "到账没"]:
         assert token in src
     assert "&& standaloneSafe" in src
+    assert src.index("Regex.IsMatch(compact,") < src.index("return IsSafeGenericPriceNavigationAnswer(query, message, record)")
 
 
 def test_service_attitude_warning_is_fail_closed_not_auto_confirmed():
