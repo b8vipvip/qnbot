@@ -581,10 +581,17 @@ namespace Bot.ChromeNs
             if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
                 return string.Empty;
 
-            var record = Records.Values.FirstOrDefault(x => x != null
-                && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
-                && string.Equals(x.MessageKey, messageKey, StringComparison.Ordinal)
-                && SameConversation(seller, buyer, x.SellerNick, x.BuyerNick));
+            // ConversationContextStore scopes turn identities as
+            // "<ShopKey>|<native-message-key>", while the image cache stores the
+            // native key itself. Accept that exact scoped suffix, but keep the
+            // ShopKey and seller/buyer checks below to prevent cross-shop imports.
+            var record = Records.Values
+                .Where(x => x != null
+                    && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                    && MessageKeyMatches(messageKey, x.MessageKey)
+                    && SameConversation(seller, buyer, x.SellerNick, x.BuyerNick))
+                .OrderByDescending(x => x.ObservedAt)
+                .FirstOrDefault();
             if (record == null || record.Withdrawn || record.DownloadTask == null)
                 return string.Empty;
 
@@ -622,8 +629,7 @@ namespace Bot.ChromeNs
 
             var record = Records.Values.FirstOrDefault(x => x != null
                 && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
-                && (string.Equals(x.MessageKey, messageKey, StringComparison.Ordinal)
-                    || messageKey.EndsWith("|" + (x.MessageKey ?? string.Empty), StringComparison.Ordinal))
+                && MessageKeyMatches(messageKey, x.MessageKey)
                 && SameConversation(seller, buyer, x.SellerNick, x.BuyerNick));
             if (record == null || record.Withdrawn || record.DownloadTask == null
                 || !record.DownloadTask.IsCompleted || !IsTaskSuccessful(record.DownloadTask))
@@ -678,6 +684,15 @@ namespace Bot.ChromeNs
                 CacheComplete = IsTaskSuccessful(record.DownloadTask)
             };
             return true;
+        }
+
+        private static bool MessageKeyMatches(string requestedMessageKey, string cachedMessageKey)
+        {
+            requestedMessageKey = (requestedMessageKey ?? string.Empty).Trim();
+            cachedMessageKey = (cachedMessageKey ?? string.Empty).Trim();
+            if (requestedMessageKey.Length == 0 || cachedMessageKey.Length == 0) return false;
+            return string.Equals(requestedMessageKey, cachedMessageKey, StringComparison.Ordinal)
+                || requestedMessageKey.EndsWith("|" + cachedMessageKey, StringComparison.Ordinal);
         }
 
         private static CacheRecord FindRecord(
