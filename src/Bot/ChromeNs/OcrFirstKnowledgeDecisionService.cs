@@ -264,6 +264,8 @@ namespace Bot.ChromeNs
                             {
                                 decision.CanDirectReply = false;
                                 decision.Answer = string.Empty;
+                                decision.DirectReplyDecision = "blocked";
+                                decision.SafetyGateReason = conditionalReason;
                             }
                             Log.Info("OCR图片命中后仍需Commerce上下文处理；条件性售后证据未通过，禁止V2提前直答: buyer="
                                 + task.BuyerNick + ", reason="
