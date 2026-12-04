@@ -605,3 +605,19 @@ def test_persisted_reception_rollbacks_resume_after_restart_without_waiting_for_
     assert "Where(IsPendingRollback)" in recovery
     assert "EnsureRollbackRetryScheduled(shop.SellerNick, shop.ShopKey, item.Item1, item.Item2)" in recovery
     assert "buyer message" in bootstrap
+
+
+def test_reception_catalog_cache_is_bounded_and_reclaims_idle_shop_indexes():
+    runtime = read("src/Bot/ChromeNs/ReceptionWorkflowRuntimeService.cs")
+    assert "MaxCatalogCacheShops = 24" in runtime
+    assert "CatalogCacheIdleTicks = 30L * TimeSpan.TicksPerMinute" in runtime
+    assert "public long LastAccessUtcTicks;" in runtime
+    assert "return TouchCatalog(cached);" in runtime
+    assert "TrimCatalogCache(shopKey);" in runtime
+    assert "finally { TrimCatalogCache(null); }" in runtime
+    trim = runtime.split("private static void TrimCatalogCache", 1)[1].split(
+        "internal static void InvalidateShop", 1
+    )[0]
+    assert "OrderBy(x => Interlocked.Read(ref x.Value.LastAccessUtcTicks))" in trim
+    assert "now - lastAccess < CatalogCacheIdleTicks" in trim
+    assert "ICollection<KeyValuePair<string, CatalogIndex>>" in trim
