@@ -123,7 +123,7 @@ namespace Bot.ChromeNs
             var cached = TryReadCache(sha256);
             if (cached != null)
             {
-                return new LocalOcrResult
+                var cachedResult = new LocalOcrResult
                 {
                     Success = true,
                     Text = Limit(cached.Text),
@@ -134,6 +134,11 @@ namespace Bot.ChromeNs
                     Error = string.Empty,
                     ImageSha256 = sha256
                 };
+                // A cache hit is still a completed server-OCR result for this exact
+                // buyer message. Re-enqueueing is safe because the durable job key is
+                // ShopKey + native message identity.
+                VisionImageCacheService.OnOcrCompleted(imagePath, sellerNick, shopKey, cachedResult);
+                return cachedResult;
             }
 
             // The cache is content-addressed, but the in-flight key also includes the authoritative
@@ -284,6 +289,7 @@ namespace Bot.ChromeNs
                                 + ", confidence=" + result.Confidence.ToString("0.000", CultureInfo.InvariantCulture)
                                 + ", elapsedMs=" + result.ElapsedMs
                                 + ", cacheHit=false, endpointSource=" + endpoint.Source);
+                            VisionImageCacheService.OnOcrCompleted(imagePath, sellerNick, shopKey, result);
                             return result;
                         }
                     }
