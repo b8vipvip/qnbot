@@ -254,14 +254,16 @@ def test_withdrawal_deletes_raw_attachment_but_keeps_durable_tombstone_and_share
     withdrawal = cache.split("public static void MarkLatestBuyerImageWithdrawn(", 1)[1].split(
         "public static async Task<VisionImageResult> ResolveAsync", 1
     )[0]
-    mark = learning.split("internal static void MarkObservationWithdrawn(", 1)[1].split(
+    mark = learning.split("internal static bool MarkObservationWithdrawn(", 1)[1].split(
         "internal static bool TrySaveManualVisualKnowledge(", 1
     )[0]
     delete = cache.split("internal static bool DeleteSourceAttachment(", 1)[1].split(
         "internal static bool IsSourceAttachmentCurrent", 1
     )[0]
-    assert "using (ShopSettingsScope.Enter(shop))" in withdrawal
-    assert "DeleteSourceAttachment(shop.ShopKey, seller, messageKey);" in withdrawal
+    assert "using (ShopSettingsScope.Enter(shop, false))" in withdrawal
+    assert "var tombstonePersisted = false;" in withdrawal
+    assert "VisualKnowledgeLearningService.MarkObservationWithdrawn(" in withdrawal
+    assert "DeleteSourceAttachment(shop.ShopKey, seller, messageKey);" not in withdrawal
     assert "VisionImageCacheService.DeleteSourceAttachment(shopKey, seller, messageKey)" in mark
     assert "VisionImageCacheService.IsMessageKeyWithdrawn(" in mark
     assert "Status = \"图片已撤回\"" in mark
@@ -294,21 +296,21 @@ def test_withdrawn_attachment_cleanup_is_retryable_and_cannot_rearchive_on_messa
 
 def test_withdrawal_and_idle_cleanup_use_exact_persisted_shop_scope():
     learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
-    withdraw = learning.split("internal static void MarkObservationWithdrawn(", 1)[1].split(
-        "private static void MarkObservationWithdrawnInScope", 1
+    withdraw = learning.split("internal static bool MarkObservationWithdrawn(", 1)[1].split(
+        "private static bool MarkObservationWithdrawnInScope", 1
     )[0]
     cleanup = learning.split("internal static void CleanupWithdrawnSourceAttachments(", 1)[1].split(
         "internal static void RecordSourceAttachmentUnavailable", 1
     )[0]
     for method, operation in (
-        (withdraw, "MarkObservationWithdrawnInScope(shopKey, seller, buyer, messageKey)"),
+        (withdraw, "return MarkObservationWithdrawnInScope(shopKey, seller, buyer, messageKey)"),
         (cleanup, "MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey)"),
     ):
         resolve = method.index("ShopContextLocator.ResolveRuntimeByShopKey(shopKey)")
         mismatch = method.index("if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))")
         scope = method.index("using (ShopSettingsScope.Enter(shop, false))")
         assert resolve < mismatch < scope < method.index(operation)
-        assert "return;" in method[mismatch:scope]
+        assert "return false;" in method[mismatch:scope]
     assert "where ShopKey=? and Status=?" in cleanup
     assert cleanup.index("DeleteSourceAttachment(shopKey, row.Seller, row.MessageKey)") < cleanup.index(
         "MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey)"
@@ -334,3 +336,36 @@ def test_retention_and_global_caps_never_delete_active_image_evidence():
     assert 'Status, "已学习"' in expire
     assert 'Status, "已通过人工即时回复学习"' in expire
     assert 'globalCount++' in cache.split("foreach (var item in allFiles.OrderByDescending", 1)[1]
+
+
+def test_withdrawal_tombstone_is_committed_before_raw_attachment_delete():
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    mark = learning.split("private static bool MarkObservationWithdrawnInScope(", 1)[1].split(
+        "internal static bool TrySaveManualVisualKnowledge(", 1
+    )[0]
+    withdrawal = cache.split("public static void MarkLatestBuyerImageWithdrawn(", 1)[1].split(
+        "public static async Task<VisionImageResult> ResolveAsync", 1
+    )[0]
+    assert mark.index("DbHelper.Db.SaveRecordsInTransaction(updates)") < mark.index(
+        "VisionImageCacheService.DeleteSourceAttachment(shopKey, seller, messageKey)"
+    )
+    assert "return MarkObservationWithdrawnInScope(shopKey, seller, buyer, messageKey);" in learning
+    assert "tombstonePersisted = VisualKnowledgeLearningService.MarkObservationWithdrawn(" in withdrawal
+    assert "if (!tombstonePersisted)" in withdrawal
+
+
+def test_source_attachment_reference_commit_is_serialized_with_withdrawal():
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    record = cache.split("private static void RecordSourceAttachmentObservation(", 1)[1].split(
+        "private static void TrimSourceAttachments", 1
+    )[0]
+    reference = learning.split("private static void RecordSourceAttachmentReferenceInScope(", 1)[1].split(
+        "internal static void MarkSourceAttachmentDeleted", 1
+    )[0]
+    assert "CrossProcessAtomicStateFile.Acquire(path, \"VisionSourceAttachment\", 5000)" in record
+    assert "IsMessageKeyWithdrawn(record.SellerNick, record.BuyerNick" in record
+    assert "RecordSourceAttachmentReference(" in record
+    assert reference.index("lock (DbSync)") < reference.index("var withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(")
+    assert reference.index("if (withdrawn) return;") < reference.index("DbHelper.Db.SaveRecordsInTransaction")
