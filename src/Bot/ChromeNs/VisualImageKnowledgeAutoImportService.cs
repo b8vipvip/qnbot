@@ -59,7 +59,6 @@ namespace Bot.ChromeNs
         private static Timer _timer;
 
         private const int MaxJobsPerPass = 12;
-        private const int MaxAttempts = 20;
         private const int MaxHitInfoChars = VisualImageKnowledgeService.MaxHitInfoChars;
         private const int MaxDescriptionChars = 1200;
 
@@ -602,7 +601,11 @@ namespace Bot.ChromeNs
                 var job = SelectJobs("where JobId = ? limit 1", jobId).FirstOrDefault();
                 if (job == null || IsTerminal(job.Status)) return;
                 var delaySeconds = Math.Min(3600, 30 * Math.Pow(2, Math.Max(0, job.Attempts - 1)));
-                job.Status = job.Attempts >= MaxAttempts ? "failed" : "retry";
+                // OCR evidence is durable; transient cache, disk, database or shop
+                // availability failures must not permanently abandon an image job.
+                // Retry indefinitely with a one-hour ceiling; AI failures themselves
+                // are handled by the OCR fallback and do not enter this retry path.
+                job.Status = "retry";
                 job.NextAttemptAtTicks = DateTime.Now.AddSeconds(delaySeconds).Ticks;
                 job.UpdatedAtTicks = DateTime.Now.Ticks;
                 job.LastError = Limit(error, 300);
