@@ -92,6 +92,37 @@ $follow = $parse.Invoke($null, [object[]]@('这款支持手机吗', $memory))
 Assert-Equal ($follow.Entities.Count) 10 'followup preserves every explicit product'
 Assert-Equal ($follow.Entities.Contains('product:10000010')) $true 'tenth product not dropped'
 Assert-Equal (($follow.Entities | Where-Object { $_ -like 'product:*' }).Count) 10 'all ten inherited IDs retain typed product keys'
+
+# Runtime semantic matrix: one shared frame and context classifier must handle
+# every intent family, while a capability target cannot masquerade as the product.
+$intentMethod = $semantics.GetMethod('DetectIntent', $flags)
+$predicateMethod = $semantics.GetMethod('DetectPredicate', $flags)
+$frameMethod = $semantics.GetMethod('HasExplicitSemanticFrame', $flags)
+$contextMethod = $semantics.GetMethods($flags) |
+    Where-Object { $_.Name -eq 'IsContextDependent' -and $_.GetParameters().Count -eq 2 } |
+    Select-Object -First 1
+$semanticCases = @(
+    @{ Question = '多少钱'; Intent = 'price'; Predicate = 'price' },
+    @{ Question = '微信能用吗'; Intent = 'payment_method'; Predicate = 'payment_method' },
+    @{ Question = '发货多久'; Intent = 'time'; Predicate = 'time' },
+    @{ Question = '会员怎么开通'; Intent = 'how_to'; Predicate = 'activation_method' },
+    @{ Question = '为什么不能用'; Intent = 'troubleshoot'; Predicate = 'troubleshooting' },
+    @{ Question = '需要什么型号'; Intent = 'requirements'; Predicate = 'requirements' },
+    @{ Question = '在哪里购买'; Intent = 'purchase'; Predicate = 'purchase_channel' },
+    @{ Question = '会员有什么权益'; Intent = 'capability'; Predicate = 'feature_support' },
+    @{ Question = '电视支持吗'; Intent = 'capability'; Predicate = 'device_support' },
+    @{ Question = '能退款吗'; Intent = 'after_sale'; Predicate = 'refund_policy' }
+)
+foreach ($case in $semanticCases) {
+    Assert-Equal ($intentMethod.Invoke($null, @($case.Question))) $case.Intent ($case.Question + ' intent')
+    Assert-Equal ($predicateMethod.Invoke($null, @($case.Question))) $case.Predicate ($case.Question + ' predicate')
+    Assert-Equal ($frameMethod.Invoke($null, @($case.Question))) $true ($case.Question + ' has explicit semantic frame')
+    Assert-Equal ($contextMethod.Invoke($null, [object[]]@($case.Question, $true))) $false ($case.Question + ' standalone context')
+}
+Assert-Equal ($contextMethod.Invoke($null, [object[]]@('那价格呢', $true))) $true 'discourse-leading price followup needs context'
+Assert-Equal ($contextMethod.Invoke($null, [object[]]@('这个会员多少钱', $true))) $true 'generic member noun does not resolve demonstrative subject'
+Assert-Equal ($contextMethod.Invoke($null, [object[]]@('这款支持手机吗', $true))) $true 'capability target is not the discussed product'
+Assert-Equal ($contextMethod.Invoke($null, [object[]]@('这个TCL电视支持手机吗', $true))) $false 'explicit concrete product subject is standalone'
 $switchedMemory = [Activator]::CreateInstance($memoryType)
 $switchedMemory.UpdatedAt = [DateTime]::Now
 $switchedMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','型号:a')
