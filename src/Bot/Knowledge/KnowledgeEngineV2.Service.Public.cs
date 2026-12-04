@@ -1038,7 +1038,7 @@ namespace Bot.Knowledge
                 ? message : query.UserOriginal;
             if (query.ContextDependent)
                 return "检索问题仍包含未解析的上下文指代，不能直接发送固定答案";
-            if (KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage, true))
+            if (KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage))
             {
                 if (!KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerMessage))
                     return "当前追问缺少明确的业务意图和谓词，不能仅凭上一轮内容自动直答";
