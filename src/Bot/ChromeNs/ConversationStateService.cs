@@ -356,6 +356,22 @@ namespace Bot.ChromeNs
                 return result;
 
             var compact = Compact(original);
+            var hasStoredContext = state != null
+                && (!string.IsNullOrWhiteSpace(state.CurrentEntity)
+                    || !string.IsNullOrWhiteSpace(state.CurrentTopic)
+                    || !string.IsNullOrWhiteSpace(state.PendingQuestion)
+                    || !string.IsNullOrWhiteSpace(state.BuyerGoal)
+                    || (state.Entities ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                    || (state.ConfirmedFacts ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                    || state.CommerceContext != null);
+            var hasTurnContext = (turns ?? new List<ConversationContextTurn>())
+                .Any(x => x != null && !string.IsNullOrWhiteSpace(x.Text));
+            if (!hasStoredContext && !hasTurnContext)
+            {
+                result.Reason = "当前消息依赖上下文，但没有可用的历史消息或会话主题；保留原始问题，不伪造上下文";
+                return result;
+            }
+
             var pieces = new List<string>();
             if (state != null && !string.IsNullOrWhiteSpace(state.CurrentEntity)) pieces.Add(state.CurrentEntity);
 
