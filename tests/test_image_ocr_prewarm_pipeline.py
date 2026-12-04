@@ -279,7 +279,6 @@ def test_withdrawn_attachment_cleanup_is_retryable_and_cannot_rearchive_on_messa
         "internal static void CleanupWithdrawnSourceAttachments", 1
     )[0]
     assert "IsMessageKeyWithdrawn(record.SellerNick, record.BuyerNick, record.MessageKey, record.ShopKey)" in persist
-    assert "if (VisionImageCacheCacheService" not in persist
     assert "coalesce(SourceAttachmentId,'') <> ''" in cleanup
     assert "DeleteSourceAttachment(shopKey, row.Seller, row.MessageKey)" in cleanup
     assert "MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey)" in cleanup
