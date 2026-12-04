@@ -369,6 +369,9 @@ def test_withdrawal_reports_failure_when_knowledge_v2_revoke_cannot_complete():
     assert "return knowledgeV2Revoked;" in withdraw
     assert "保留重试" in withdraw
     assert "throw new InvalidOperationException(\"图片撤回的Knowledge V2店铺作用域不匹配。\");" in revoke
+    assert "KnowledgeEngineV2Service.ReplaceSnapshot(seller, null);" in revoke
+    assert "if (disabled > 0) KnowledgeEngineV2Service.ReplaceSnapshot" not in revoke
+    assert "idempotent retry must repair that stale cache" in revoke
 
 
 def test_auto_import_requires_ocr_hash_to_match_exact_shop_scoped_message_image():
