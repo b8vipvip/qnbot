@@ -612,14 +612,28 @@ namespace Bot.ChromeNs
                         StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                // The same content-addressed OCR result can serve several buyer messages.
-                // Persist one exact message observation/job per native message identity;
-                // SaveAutomatic later deduplicates the shared image by ShopKey + SHA-256.
+                // Persist the auto-import job before returning from OCR completion. This
+                // closes the tiny crash window between a successful OCR response and a
+                // detached worker starting; the durable source attachment was archived
+                // before this OCR request began.
+                if (record.Withdrawn || IsMessageKeyWithdrawn(
+                    record.SellerNick, record.BuyerNick, record.MessageKey, record.ShopKey))
+                    continue;
+                try
+                {
+                    VisualImageKnowledgeAutoImportService.Enqueue(
+                        record.ShopKey, record.SellerNick, record.BuyerNick,
+                        record.MessageKey, ocr);
+                }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("持久化买家图片自动知识入库任务失败: "
+                        + ex.GetType().Name, 10);
+                }
+
+                // Keep the richer conversation/OCR learning update off the reply path.
                 Task.Run(() =>
                 {
-                    if (record.Withdrawn || IsMessageKeyWithdrawn(
-                        record.SellerNick, record.BuyerNick, record.MessageKey, record.ShopKey))
-                        return;
                     try
                     {
                         VisualImageKnowledgeMatch match = null;
@@ -635,28 +649,16 @@ namespace Bot.ChromeNs
                                 + ex.GetType().Name, 10);
                         }
 
-                        try
-                        {
-                            VisualKnowledgeLearningService.RecordOcrEvidence(
-                                record.ShopKey, record.SellerNick, record.BuyerNick,
-                                record.Message, record.MessageKey, ocr,
-                                match == null ? string.Empty : match.KnowledgeId,
-                                match == null ? 0d : match.Score,
-                                match == null ? string.Empty : match.Description);
-                        }
-                        catch (Exception ex)
-                        {
-                            Log.ErrorWithMaxCount("自动图片知识入库前持久化OCR消息证据失败: "
-                                + ex.GetType().Name, 10);
-                        }
-
-                        VisualImageKnowledgeAutoImportService.Enqueue(
+                        VisualKnowledgeLearningService.RecordOcrEvidence(
                             record.ShopKey, record.SellerNick, record.BuyerNick,
-                            record.MessageKey, ocr);
+                            record.Message, record.MessageKey, ocr,
+                            match == null ? string.Empty : match.KnowledgeId,
+                            match == null ? 0d : match.Score,
+                            match == null ? string.Empty : match.Description);
                     }
                     catch (Exception ex)
                     {
-                        Log.ErrorWithMaxCount("提交买家图片自动知识入库任务失败: "
+                        Log.ErrorWithMaxCount("自动图片知识入库前持久化OCR消息证据失败: "
                             + ex.GetType().Name, 10);
                     }
                 });
