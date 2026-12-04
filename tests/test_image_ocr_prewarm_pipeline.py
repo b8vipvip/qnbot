@@ -227,3 +227,16 @@ def test_original_attachment_retention_is_enforced_even_when_no_new_images_arriv
     assert "SourceAttachmentRetentionDays" in trim
     assert "MaxSourceAttachmentFiles" in trim
     assert "MaxSourceAttachmentBytes" in trim
+
+
+def test_original_attachment_archive_has_global_multi_shop_disk_cap():
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    assert "MaxGlobalSourceAttachmentFiles = 5000" in cache
+    assert "MaxGlobalSourceAttachmentBytes = 2L * 1024L * 1024L * 1024L" in cache
+    cleanup = cache.split("private static void CleanupAllSourceAttachments()", 1)[1].split(
+        "internal static bool IsSourceAttachmentCurrent", 1
+    )[0]
+    assert "allFiles.AddRange(new DirectoryInfo(directory).GetFiles(\"*.source\"))" in cleanup
+    assert "OrderByDescending(x => x.LastWriteTimeUtc)" in cleanup
+    assert "MaxGlobalSourceAttachmentFiles" in cleanup
+    assert "MaxGlobalSourceAttachmentBytes" in cleanup
