@@ -767,6 +767,35 @@ def test_knowledge_detail_and_image_editors_have_explicit_discard_paths():
     assert "_dirty = false;" in select
 
 
+def test_image_ocr_save_and_delete_operations_are_serialized_and_use_path_snapshots():
+    image = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    refresh = image.split("public void RefreshView()", 1)[1].split("private void ApplySearch()", 1)[0]
+    assert "if (_operationInProgress)" in refresh
+    assert "++_ocrGeneration;" in refresh
+
+    recognize = image.split("private async Task RecognizeImageAsync()", 1)[1].split(
+        "private async Task SaveAsync()", 1
+    )[0]
+    assert "var imagePath = _currentImagePath;" in recognize
+    assert "var generation = ++_ocrGeneration;" in recognize
+    assert "SetEditorEnabled(false);" in recognize
+    assert "TryRecognizeAsync(\n                    imagePath" in recognize
+    assert "generation != _ocrGeneration" in recognize
+    assert "string.Equals(_currentImagePath, imagePath" in recognize
+    assert "if (generation == _ocrGeneration)" in recognize
+
+    save = image.split("private async Task SaveAsync()", 1)[1].split("private async Task DeleteAsync()", 1)[0]
+    assert "var imagePath = _currentImagePath;" in save
+    assert "var imageSha256 = _currentImageSha256;" in save
+    assert "VisualImageKnowledgeService.Save(_shopKey, _seller, item, imagePath)" in save
+    assert "_operationInProgress = true;" in save
+
+    delete = image.split("private async Task DeleteAsync()", 1)[1].split("internal void ImportImageFile", 1)[0]
+    assert "if (_operationInProgress || _selected == null) return;" in delete
+    assert "SetEditorEnabled(false);" in delete
+    assert "SetEditorEnabled(true);" in delete
+
+
 def test_reception_rule_and_workflow_editors_protect_unsaved_changes():
     rules = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
     workflow = read("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
