@@ -65,9 +65,10 @@ def test_history_import_uses_exact_buyer_and_human_message_ids_and_excludes_bot_
     assert "[JsonIgnore]" in model and "ImportEvidenceTokens" in model
     assert "allTokensKnown" in importer
     assert "evidenceValid" in importer
-    assert "record.SourceType = autoPublish" in importer
+    assert 'record.SourceType = "ai_auto_learned_human_evidence"' in importer
     assert "ai_auto_learned_human_evidence" in importer
-    assert "chat_history_unverified_candidate" in importer
+    assert "chat_history_unverified_candidate" not in importer
+    assert "result.Rejected++" in importer
     assert "question_message_ids" in importer and "answer_message_ids" in importer
 
 
@@ -81,17 +82,19 @@ def test_history_promotion_checks_actual_question_and_answer_not_just_valid_toke
     assert "MatchesSourceText(answer, x.AnswerText)" in importer
     assert "var autoPublish = evidenceValid && !risk && !modelCandidate" in importer
     assert "&& !parsed.ContextDependent" in importer
-    assert "record.ShortAnswer = autoPublish ? answer" in importer
-    assert "record.Aliases = autoPublish ? new List<string> { title }" in importer
-    assert "record.Enabled = autoPublish" in importer
-    assert 'record.Status = autoPublish ? "active" : "candidate"' in importer
+    assert "record.ShortAnswer = answer" in importer
+    assert "record.Aliases = new List<string> { title }" in importer
+    assert "record.Enabled = true" in importer
+    assert 'record.Status = "active"' in importer
+    assert "if (!autoPublish)" in importer
+    assert "result.Rejected++" in importer
     assert "StringComparison.Ordinal" in importer.split("private static bool MatchesSourceText(", 1)[1].split("private static List<string> Clean(", 1)[0]
 
 
 def test_verified_history_source_identity_is_stable_across_device_scans():
     importer = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
     cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
-    assert "? BuildVerifiedHistorySourceId(questionIds, answerIds, contextIds)" in importer
+    assert "record.SourceId = BuildVerifiedHistorySourceId(questionIds, answerIds, contextIds);" in importer
     helper = importer.split("private static string BuildVerifiedHistorySourceId(", 1)[1].split("// Deliberately ignore whitespace only;", 1)[0]
     for name in ("question", "answer", "context"):
         assert name + "_message_ids = " + name + "Ids.OrderBy(x => x, StringComparer.Ordinal).ToArray()" in helper
