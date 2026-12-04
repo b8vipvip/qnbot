@@ -112,12 +112,14 @@ def test_ai_one_sentence_draft_has_no_fabricated_confidence_or_verification():
     assert "value >= 0 && value <= 1" in number
     assert "authority,status" not in service
 
-def test_only_explicit_candidate_promotion_assigns_production_authority():
+def test_candidate_activation_changes_lifecycle_without_inflating_authority():
     bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2LearningBridge.cs")
     promote = bridge[
         bridge.index("public static void Promote("):
         bridge.index("private static void ApplyAutoPublished")
     ]
-    assert "record.Confidence = Math.Max(record.Confidence, 0.82)" in promote
-    assert "record.Authority = Math.Max(record.Authority, 0.90)" in promote
+    assert "record.Enabled = true" in promote
     assert "record.Status = \"active\"" in promote
+    assert 'record.Type = "business_fact"' in promote
+    assert "record.Confidence = Math.Max" not in promote
+    assert "record.Authority = Math.Max" not in promote
