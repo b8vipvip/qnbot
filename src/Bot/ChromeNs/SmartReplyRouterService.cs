@@ -55,13 +55,6 @@ namespace Bot.ChromeNs
 
     internal static class SmartReplyRouterService
     {
-        private static readonly string[] ContextCues =
-        {
-            "这个", "那个", "这款", "那款", "它", "这样", "那样", "刚才", "上面", "前面",
-            "还是", "然后呢", "那呢", "这个呢", "那个呢", "为什么不", "怎么不", "我发了",
-            "收到了吗", "可以吗", "行吗", "对吗", "是不是"
-        };
-
         public static SmartReplyPlan BuildPlan(string seller, string buyer, string question)
         {
             return BuildPlanAsync(seller, buyer, question, CancellationToken.None)
@@ -136,14 +129,14 @@ namespace Bot.ChromeNs
         {
             var compact = Compact(question);
             if (compact.Length == 0) return 0.5;
-            if (ContextCues.Any(cue => compact.Contains(Compact(cue)))) return 0.62;
-            if (compact.Length <= 8 && !compact.Contains("?") && !compact.Contains("？")) return 0.58;
-            if (turns != null && turns.Count > 0
-                && (compact.StartsWith("那", StringComparison.Ordinal)
-                    || compact.StartsWith("然后", StringComparison.Ordinal)
-                    || compact.StartsWith("还", StringComparison.Ordinal)))
-                return 0.48;
-            return 0.12;
+
+            // Use the same semantic classifier as Knowledge V2 parsing and query
+            // rewriting. Do not infer dependency from message length or maintain
+            // a second, drifting list of intent-specific/context cue exceptions.
+            var dependsOnConversation = KnowledgeV2Semantics.IsContextDependent(
+                question, turns != null && turns.Count > 0);
+            if (!dependsOnConversation) return 0.12;
+            return compact.Length <= 8 ? 0.58 : 0.62;
         }
 
         private static string BuildContextDigest(IList<ConversationContextTurn> turns)
