@@ -144,6 +144,10 @@ namespace Bot.ChromeNs
                     SetSendIndeterminate("CDP页面发送按钮后确认", "发送动作后草稿已不存在，但提交证据尚不完整；禁止重试，等待卖家回显核验");
                     return false;
                 }
+                bool lateEchoAccepted;
+                if (TryStopForLateSellerEchoBeforeFallback(
+                    buyer, text, sendStart, shopKey, "CDP页面发送回退前", out lateEchoAccepted))
+                    return lateEchoAccepted;
                 if (!SendDeliveryWatchdog.MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey))
                 {
                     SetSendIndeterminate("CDP页面未提交检查点撤销失败",
@@ -187,6 +191,10 @@ namespace Bot.ChromeNs
                     SetSendIndeterminate("HWND安全消息后确认", "HWND发送动作后草稿已不存在，但提交证据尚不完整；禁止重试，等待卖家回显核验");
                     return false;
                 }
+                bool lateEchoAccepted;
+                if (TryStopForLateSellerEchoBeforeFallback(
+                    buyer, text, sendStart, shopKey, "HWND发送回退前", out lateEchoAccepted))
+                    return lateEchoAccepted;
                 if (!SendDeliveryWatchdog.MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey))
                 {
                     SetSendIndeterminate("HWND未提交检查点撤销失败",
@@ -230,6 +238,10 @@ namespace Bot.ChromeNs
                     SetSendIndeterminate("安全UIA调用后确认", "UIA发送动作后草稿已不存在，但提交证据尚不完整；禁止重试，等待卖家回显核验");
                     return false;
                 }
+                bool lateEchoAccepted;
+                if (TryStopForLateSellerEchoBeforeFallback(
+                    buyer, text, sendStart, shopKey, "原生UIA发送回退前", out lateEchoAccepted))
+                    return lateEchoAccepted;
                 if (!SendDeliveryWatchdog.MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey))
                 {
                     SetSendIndeterminate("UIA未提交检查点撤销失败",
@@ -273,6 +285,32 @@ namespace Bot.ChromeNs
                 LogInputIntegrityDiagnostic("物理坐标发送被系统拒绝");
             }
             return false;
+        }
+
+        private bool TryStopForLateSellerEchoBeforeFallback(
+            string buyer, string text, DateTime sendStart, string shopKey,
+            string stage, out bool accepted)
+        {
+            accepted = false;
+            try
+            {
+                if (_qn == null || !_qn.HasRecentSellerEcho(buyer, text, sendStart))
+                    return false;
+                var evidence = (stage ?? "发送") + "检测到本次精确卖家回显";
+                SendDeliveryWatchdog.MarkSubmissionAccepted(
+                    SellerNick, buyer, text, evidence, shopKey);
+                BotConnectionDiagnostics.RecordSendAttempt(true, evidence);
+                Log.Info(evidence + "，已停止后续物理回退以避免重复发送: seller="
+                    + SellerNick + ", buyer=" + buyer);
+                accepted = true;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                SetSendIndeterminate(stage ?? "发送回退前复核",
+                    "无法完成迟到卖家回显复核，禁止继续物理回退: " + ex.GetType().Name);
+                return true;
+            }
         }
 
         private bool IsExpectedShopSessionCurrent(CDPClient sourceClient, string expectedShopKey)
