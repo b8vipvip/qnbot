@@ -277,10 +277,10 @@ namespace Bot.Knowledge
             document.Blocks.Add(LabelBlock("order_rule / after_sale", "订单规则或售后规则。"));
             document.Blocks.Add(LabelBlock("safety_rule", "退款、账号、安全、法律等边界事实。"));
             document.Blocks.Add(LabelBlock("fixed_reply / temporary", "固定话术或临时知识；临时内容应定期复核。"));
-            document.Blocks.Add(LabelBlock("learning_candidate", "未达到自动发布证据门槛的候选；不参与本地直答。完整真人证据通过门禁的知识由 V2 自动发布，无需人工批准或灰度。"));
+            document.Blocks.Add(LabelBlock("历史候选", "旧版本遗留的候选记录按停用知识显示。新建和 AI 整理知识直接保存为正常使用；将状态改为正常使用即可启用，不需要单独确认入库。"));
             document.Blocks.Add(LabelBlock("风险等级", "normal 或 high。high 以及命中高风险语义的内容不会走本地直答。"));
             document.Blocks.Add(LabelBlock("可信度 / 权威度", "均为 0~1。综合可信度由知识可信度、权威度和真实反馈小幅修正；不要为追求直答率随意全部填 1。"));
-            document.Blocks.Add(LabelBlock("Enabled / Status", "生产知识通常为 Enabled=true、Status=active；candidate 不直答，disabled 不进入运行时索引。"));
+            document.Blocks.Add(LabelBlock("Enabled / Status", "正常使用对应 Enabled=true、Status=active；已停用对应 Enabled=false、Status=disabled。历史 candidate 仅作为停用记录兼容，不再要求单独确认。"));
 
             document.Blocks.Add(HeadingBlock("为什么 Subject 与 Predicate 必须拆开"));
             document.Blocks.Add(BodyBlock(
