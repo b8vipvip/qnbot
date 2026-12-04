@@ -95,12 +95,43 @@ def test_image_hit_info_rules_are_persisted_synced_and_authoritative():
     assert 'HitInfo = _hitInfo.Text' in page
     assert "_hitInfo.Text = item == null ? string.Empty : item.HitInfo ?? string.Empty" in page
     assert 'hit_info TEXT NOT NULL DEFAULT' in api
-    assert 'hit_info: str = Field(default="", max_length=2400)' in api
+    assert 'hit_info: str = Field(default="", max_length=12000)' in api
+    assert 'description: str = Field(default="", max_length=1200)' in api
+    assert 'description = _safe_text(data.description, 1200)' in api
+    assert 'if not description:' not in api.split('def web_image_knowledge_save(', 1)[1].split('@router.post("/api/bot-web/image-knowledge")', 1)[0]
+    assert "public const int MaxHitInfoChars = MaxOcrChars;" in service
     assert '"hit_info": row["hit_info"] or ""' in api
     assert 'id="imageKnowledgeHitInfo"' in web_html
     assert 'hit_info:$("imageKnowledgeHitInfo").value' in web_js
     assert '$("imageKnowledgeHitInfo").value=item.hit_info||""' in web_js
 
+
+
+def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_with_ai_or_ocr_fallback():
+    ocr = read("src/Bot/ChromeNs/LocalOcrService.cs")
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
+    image = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    app = read("src/Bot/App.xaml.cs")
+
+    assert ocr.count("VisionImageCacheService.OnOcrCompleted(imagePath, sellerNick, shopKey") == 2
+    assert "downloaded.NormalizedImageSha256, ocr.ImageSha256" in cache
+    assert "VisualKnowledgeLearningService.RecordOcrEvidence(" in cache
+    assert "VisualImageKnowledgeAutoImportService.Enqueue(" in cache
+    assert "create table if not exists VisualImageKnowledgeAutoImportJob" in auto
+    assert "RecoverStaleProcessing();" in auto
+    assert "AiEndpointStore.GetVisionEnabledEndpoints()" in auto
+    assert "BuildOcrFallbackHitInfo(job.OcrText)" in auto
+    assert "Description = Limit(description, VisualImageKnowledgeService.MaxDescriptionChars)" in auto
+    assert "Enabled = true" in auto
+    assert "VisualImageKnowledgeService.SaveAutomatic(" in auto
+    assert "TryGetCachedImagePathAsync(" in auto
+    assert "IsMessageKeyWithdrawn(" in auto
+    assert "VisualImageKnowledgeAutoImportService.InitializeForApp()" in app
+    assert "internal static VisualImageKnowledgeEntry SaveAutomatic(" in image
+    assert "if (existing != null)" in image
+    assert "return null;" in image
+    assert "Description.Length == 0" not in image
 
 
 def test_buyer_image_message_menu_imports_exact_shop_scoped_cached_original():
