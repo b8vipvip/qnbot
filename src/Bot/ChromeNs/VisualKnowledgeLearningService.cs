@@ -825,7 +825,7 @@ namespace Bot.ChromeNs
             }
 
             var afterSource = turns.Skip(sourceIndex + 1).ToList();
-            var lastBuyer = afterSource.Where(x => x.Role == "user" && !x.Withdrawn)
+            var lastBuyer = afterSource.Where(x => x.Role == "user")
                 .OrderByDescending(x => x.PreciseTimeTicks > 0 ? x.PreciseTimeTicks : x.Timestamp.Ticks)
                 .FirstOrDefault();
             if (lastBuyer != null)
@@ -845,7 +845,7 @@ namespace Bot.ChromeNs
 
             // The first later buyer message closes this image's evidence window.
             // Only a contiguous human seller reply sequence inside that window can teach it.
-            var replyWindow = afterSource.TakeWhile(x => x.Role != "user" || x.Withdrawn).ToList();
+            var replyWindow = afterSource.TakeWhile(x => x.Role != "user").ToList();
             Func<ConversationContextTurn, bool> isHumanReply = x =>
                 x != null && x.Role == "assistant" && !x.Withdrawn
                 && !IsBotReply(x.Text)
