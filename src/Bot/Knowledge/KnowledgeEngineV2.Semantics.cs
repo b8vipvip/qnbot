@@ -517,9 +517,25 @@ namespace Bot.Knowledge
             return sampled;
         }
 
+        // A bare price-only question is a complete FAQ intent, not a pronoun or a
+        // request to inherit the previous product. The direct-answer gate still
+        // restricts it to an approved, non-numeric price-navigation record.
+        internal static bool IsStandaloneGenericPriceQuestion(string message)
+        {
+            var compact = Compact(message);
+            if (compact.Length == 0 || compact.Length > 16) return false;
+            if (!Regex.IsMatch(compact,
+                @"^(?:(?:请问|想问下|想问|麻烦问下)?)(?:(?:一个月|三个月|半年|一年|每月|每年))?(?:多少钱|价格(?:多少|是多少)?|费用(?:多少|是多少)?|收费(?:多少|是多少)?)(?:(?:一个月|三个月|半年|一年|每月|每年))?(?:呢|啊|呀|吗)?$",
+                RegexOptions.IgnoreCase))
+                return false;
+            return string.Equals(DetectIntent(message), "price", StringComparison.Ordinal)
+                && string.Equals(DetectPredicate(message), "price", StringComparison.Ordinal);
+        }
+
         public static bool IsContextDependent(string message)
         {
             var compact = Compact(message);
+            if (IsStandaloneGenericPriceQuestion(message)) return false;
             if (ContextCue.IsMatch(compact)) return !IsSelfContainedDemonstrativeQuestion(message);
             if (compact.Length <= 8)
             {
