@@ -121,7 +121,7 @@ namespace Bot.ChromeNs
             }
 
             var domTriggered = await TryTriggerSendViaCdpDomAsync(
-                buyer, shopKey, sourceClient, preSendGuard).ConfigureAwait(false);
+                buyer, text, shopKey, sourceClient, preSendGuard).ConfigureAwait(false);
             if (!domTriggered && (LastSendWasCancelled || LastSendWasIndeterminate)) return false;
             if (domTriggered)
             {
@@ -164,7 +164,7 @@ namespace Bot.ChromeNs
                 return false;
             }
             var hwndPosted = await RunUiActionAsync(
-                () => TryPostSafeMainSendMouseMessage(preSendGuard),
+                () => TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text),
                 "发送按钮HWND安全消息",
                 UiActionTimeoutMs).ConfigureAwait(false);
             if (!hwndPosted && (LastSendWasIndeterminate || LastSendWasCancelled)) return false;
@@ -201,7 +201,7 @@ namespace Bot.ChromeNs
                 return false;
             }
             var safeUiaInvoked = await RunUiActionAsync(
-                () => TryInvokeCachedSendButtonNow(preSendGuard),
+                () => TryInvokeCachedSendButtonNow(preSendGuard, buyer, text),
                 "发送按钮左侧UIA安全调用（原生前置）",
                 UiActionTimeoutMs).ConfigureAwait(false);
             if (!safeUiaInvoked && (LastSendWasIndeterminate || LastSendWasCancelled)) return false;
@@ -273,10 +273,10 @@ namespace Bot.ChromeNs
         }
 
         private async Task<bool> TryTriggerSendViaCdpDomAsync(
-            string buyer, string shopKey, CDPClient sourceClient, Func<bool> preSendGuard)
+            string buyer, string answer, string shopKey, CDPClient sourceClient, Func<bool> preSendGuard)
         {
             if (!IsExpectedShopSessionCurrent(sourceClient, shopKey)) return false;
-            var fence = CreatePhysicalSendFence(preSendGuard, "CDP页面发送");
+            var fence = CreatePhysicalSendFence(preSendGuard, "CDP页面发送", buyer, answer);
             if (fence == null) return false;
             const string expression = @"(function(){
   try {
@@ -329,7 +329,9 @@ namespace Bot.ChromeNs
                     SetSendIndeterminate("CDP页面发送结果不确定", "未取得明确未点击证据，禁止回退或重复发送");
                     return false;
                 }
-                Log.Info("CDP页面未发现可验证的独立发送按钮，继续HWND/UIA安全链路: seller="
+                SendDeliveryWatchdog.MarkPhysicalSendRejected(
+                    SellerNick, buyer, answer, shopKey);
+                Log.Info("CDP页面未发现可验证的独立发送按钮，已撤销未发生的物理尝试标记并继续HWND/UIA安全链路: seller="
                     + SellerNick + ", buyer=" + buyer + ", response=" + ShortNative(response, 180));
             }
             catch (Exception ex)
@@ -339,7 +341,8 @@ namespace Bot.ChromeNs
             return false;
         }
 
-        private bool TryPostSafeMainSendMouseMessage(Func<bool> preSendGuard = null)
+        private bool TryPostSafeMainSendMouseMessage(
+            Func<bool> preSendGuard = null, string buyer = null, string answer = null)
         {
             if (_sendMessageButton == null && _sendMessageButtonRect.IsEmpty) return false;
             var desk = ResolveSellerDesk();
@@ -445,11 +448,14 @@ namespace Bot.ChromeNs
                 down = PostMessage(target, WmLButtonDown, new IntPtr(MkLButton), lParam);
                 up = PostMessage(target, WmLButtonUp, IntPtr.Zero, lParam);
                 error = Marshal.GetLastWin32Error();
-            })) return false;
+            }, buyer, answer)) return false;
             if (!down || !up)
             {
                 if (down || up)
                     SetSendIndeterminate("HWND部分投递", "发送鼠标动作部分已投递，禁止回退重复发送");
+                else if (!string.IsNullOrWhiteSpace(buyer) && !string.IsNullOrWhiteSpace(answer))
+                    SendDeliveryWatchdog.MarkPhysicalSendRejected(
+                        SellerNick, buyer, answer, ResolveShopKeyForDeliveryWatchdog());
                 Log.Info("HWND安全发送被Windows拒绝/失败: seller=" + SellerNick
                     + ", target=" + target + ", moved=" + moved + ", down=" + down + ", up=" + up
                     + ", win32=" + error + ", integrity=" + DescribeInputIntegrity(desk.ProcessId));
