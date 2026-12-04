@@ -263,6 +263,9 @@ def test_short_standalone_faqs_use_one_semantic_frame_for_all_intents():
     assert "HasExplicitConcreteSubject(subjectText)" in contextual
     assert "ExtractProductIds(message).Count > 0" in contextual
     assert "boundary = Regex.Match(compact" in contextual
+    assert "public static bool IsContextDependent(string message, bool" not in semantics
+    assert 'Regex.IsMatch(compact, @"^(?:那|然后|还)"' in contextual
+    assert "hasConversationContext" not in semantics
     concrete = semantics[
         semantics.index("internal static bool HasExplicitConcreteSubject"):
         semantics.index("public static bool IsContextDependent")
