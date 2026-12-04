@@ -41,6 +41,7 @@ namespace Bot.ChromeNs
         private static readonly ConcurrentDictionary<string, DateTime> KnownBotAnswers =
             new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
         private static readonly object StoreSync = new object();
+        private static readonly object PendingIdentitySync = new object();
         private static int _storeReady;
         private static int _recoveryLoaded;
         private static long _lastRecoveryAttemptUtcTicks;
@@ -380,54 +381,56 @@ namespace Bot.ChromeNs
             }
             if (!botEnabledForShop || (!force && !autoReplyEnabledForShop)) return false;
 
-            var existing = FindPending(shop, seller, buyer, answer);
-            if (existing != null)
+            lock (PendingIdentitySync)
             {
-                lock (existing.Sync)
+                var existing = FindPending(shop, seller, buyer, answer);
+                if (existing != null)
                 {
-                    PendingDelivery current;
-                    if (existing.Terminal == 0
-                        && Pending.TryGetValue(existing.Id, out current)
-                        && ReferenceEquals(current, existing))
+                    lock (existing.Sync)
                     {
-                        if (Interlocked.CompareExchange(ref existing.Started, 0, 0) != 0)
+                        PendingDelivery current;
+                        if (existing.Terminal != 0
+                            || !Pending.TryGetValue(existing.Id, out current)
+                            || !ReferenceEquals(current, existing)
+                            || Interlocked.CompareExchange(ref existing.Started, 0, 0) != 0)
                             return false;
                         existing.Question = question ?? existing.Question;
                         existing.Source = source ?? existing.Source;
                         return PersistPending(existing);
                     }
                 }
-            }
 
-            var readyAt = answerReadyAt == DateTime.MinValue ? DateTime.Now : answerReadyAt;
-            var pending = new PendingDelivery
-            {
-                Id = shop.ShopKey + "-" + Guid.NewGuid().ToString("N"),
-                ShopKey = shop.ShopKey,
-                Shop = shop,
-                Seller = seller,
-                Buyer = buyer,
-                Question = question ?? string.Empty,
-                Answer = answer,
-                Source = source ?? string.Empty,
-                DetectedAt = detectedAt == DateTime.MinValue ? readyAt : detectedAt,
-                AnswerReadyAt = readyAt,
-                WatchStartedAt = DateTime.MinValue,
-                Started = 0,
-                SubmissionAcceptedTicks = 0,
-                SubmissionEvidence = string.Empty
-            };
-            if (!Pending.TryAdd(pending.Id, pending)) return false;
-            if (!PersistPending(pending))
-            {
-                PendingDelivery ignored;
-                Pending.TryRemove(pending.Id, out ignored);
-                return false;
+                var readyAt = answerReadyAt == DateTime.MinValue ? DateTime.Now : answerReadyAt;
+                var pending = new PendingDelivery
+                {
+                    Id = shop.ShopKey + "-" + Guid.NewGuid().ToString("N"),
+                    ShopKey = shop.ShopKey,
+                    Shop = shop,
+                    Seller = seller,
+                    Buyer = buyer,
+                    Question = question ?? string.Empty,
+                    Answer = answer,
+                    Source = source ?? string.Empty,
+                    DetectedAt = detectedAt == DateTime.MinValue ? readyAt : detectedAt,
+                    AnswerReadyAt = readyAt,
+                    WatchStartedAt = DateTime.MinValue,
+                    Started = 0,
+                    PhysicalAttemptStarted = 0,
+                    SubmissionAcceptedTicks = 0,
+                    SubmissionEvidence = string.Empty
+                };
+                if (!Pending.TryAdd(pending.Id, pending)) return false;
+                if (!PersistPending(pending))
+                {
+                    PendingDelivery ignored;
+                    Pending.TryRemove(pending.Id, out ignored);
+                    return false;
+                }
+                Log.Info("已准备本店真实发送回显监控（等待物理发送标记）: shop=" + shop.ShopKey
+                    + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
+                    + ", watchdogId=" + pending.Id + ", force=" + force);
+                return true;
             }
-            Log.Info("已准备本店真实发送回显监控（等待物理发送标记）: shop=" + shop.ShopKey
-                + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
-                + ", watchdogId=" + pending.Id + ", force=" + force);
-            return true;
         }
 
         public static string EnsurePending(string seller, string buyer, string answer, string shopKey = null)
@@ -440,49 +443,65 @@ namespace Bot.ChromeNs
             var shop = ResolveShop(seller, shopKey);
             if (shop == null) return string.Empty;
 
-            var pending = FindPending(shop, seller, buyer, answer);
-            // An unresolved physical attempt for the same exact buyer-visible text is
-            // already protected by its watchdog. Do not let a second caller reuse the
-            // checkpoint and dispatch the same answer again.
-            if (pending != null && Interlocked.CompareExchange(ref pending.Started, 0, 0) != 0)
-                return string.Empty;
-            if (pending == null)
+            PendingDelivery pending;
+            lock (PendingIdentitySync)
             {
-                var now = DateTime.Now;
-                pending = new PendingDelivery
+                pending = FindPending(shop, seller, buyer, answer);
+                // Claim the exact pending answer before another sender can reuse it.
+                // The durable Started bit prevents a second concurrent dispatch.
+                if (pending != null)
                 {
-                    Id = shop.ShopKey + "-" + Guid.NewGuid().ToString("N"),
-                    ShopKey = shop.ShopKey,
-                    Shop = shop,
-                    Seller = seller,
-                    Buyer = buyer,
-                    Question = string.Empty,
-                    Answer = answer,
-                    Source = "自动发送",
-                    DetectedAt = now,
-                    AnswerReadyAt = now,
-                    WatchStartedAt = DateTime.MinValue,
-                    Started = 0,
-                    SubmissionAcceptedTicks = 0,
-                    SubmissionEvidence = string.Empty
-                };
-                if (!Pending.TryAdd(pending.Id, pending)) return string.Empty;
-                if (!PersistPending(pending))
+                    lock (pending.Sync)
+                    {
+                        PendingDelivery current;
+                        if (pending.Terminal != 0
+                            || !Pending.TryGetValue(pending.Id, out current)
+                            || !ReferenceEquals(current, pending)
+                            || pending.Started != 0)
+                            return string.Empty;
+                        pending.WatchStartedAt = DateTime.Now;
+                        Interlocked.Exchange(ref pending.Started, 1);
+                        if (!PersistPending(pending))
+                        {
+                            Interlocked.Exchange(ref pending.Started, 0);
+                            pending.WatchStartedAt = DateTime.MinValue;
+                            return string.Empty;
+                        }
+                    }
+                }
+                else
                 {
-                    PendingDelivery ignored;
-                    Pending.TryRemove(pending.Id, out ignored);
-                    return string.Empty;
+                    var now = DateTime.Now;
+                    pending = new PendingDelivery
+                    {
+                        Id = shop.ShopKey + "-" + Guid.NewGuid().ToString("N"),
+                        ShopKey = shop.ShopKey,
+                        Shop = shop,
+                        Seller = seller,
+                        Buyer = buyer,
+                        Question = string.Empty,
+                        Answer = answer,
+                        Source = "自动发送",
+                        DetectedAt = now,
+                        AnswerReadyAt = now,
+                        WatchStartedAt = now,
+                        Started = 1,
+                        PhysicalAttemptStarted = 0,
+                        SubmissionAcceptedTicks = 0,
+                        SubmissionEvidence = string.Empty
+                    };
+                    if (!Pending.TryAdd(pending.Id, pending)) return string.Empty;
+                    if (!PersistPending(pending))
+                    {
+                        PendingDelivery ignored;
+                        Pending.TryRemove(pending.Id, out ignored);
+                        return string.Empty;
+                    }
                 }
             }
             return Activate(pending) ? pending.Id : string.Empty;
         }
 
-        /// <summary>
-        /// Record a strong local submission proof without pretending that a seller echo was seen.
-        /// Production logs show Qianniu can consume the exact Bot draft and clear the composer while
-        /// the real-time seller echo is delayed/missed. That state must suppress retry/anomaly paths,
-        /// but the pending watchdog remains alive so a later real echo can still upgrade the proof.
-        /// </summary>
         public static bool MarkPhysicalSendStarted(
             string seller, string buyer, string answer, string shopKey = null)
         {
