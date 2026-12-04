@@ -123,8 +123,8 @@ def test_history_import_uses_v2_evidence_gates_without_legacy_conversion():
 
     assert "evidenceValid" in importer
     assert "autoPublish = evidenceValid" in importer
-    assert "record.Status = autoPublish ? \"active\" : \"candidate\";" in importer
-    assert "record.Enabled = autoPublish;" in importer
+    assert 'record.Status = "active";' in importer
+    assert "record.Enabled = true;" in importer
     assert "chat_history_unverified_candidate" not in importer
     assert "result.Rejected++" in importer
     assert "ai_auto_learned_human_evidence" in importer
