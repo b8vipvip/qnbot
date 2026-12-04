@@ -671,7 +671,7 @@ namespace Bot.ChromeNs
                             current.Seller, current.Buyer, observation.Buyer)
                         || !string.Equals(knowledge.ShopKey, current.ShopKey, StringComparison.Ordinal)
                         || !string.Equals(knowledge.Seller, current.Seller, StringComparison.OrdinalIgnoreCase)
-                         || !HasCurrentSourceAttachment(current)
+                        || !HasCurrentSourceAttachment(current)
                         || VisionImageCacheService.IsMessageKeyWithdrawn(
                             current.Seller, current.Buyer, current.MessageKey, current.ShopKey))
                         return false;
