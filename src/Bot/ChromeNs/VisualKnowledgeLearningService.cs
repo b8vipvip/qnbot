@@ -580,12 +580,28 @@ namespace Bot.ChromeNs
 
                     var knowledgeId = (observation.LearnedKnowledgeId ?? string.Empty).Trim();
                     if (knowledgeId.Length == 0 || !disabledKnowledgeIds.Add(knowledgeId)) continue;
+
+                    // One visual FAQ may be supported by several independent buyer images.
+                    // Withdrawing one source must not disable the shared entry while another
+                    // non-withdrawn learned observation still supports the same knowledge ID.
+                    var hasOtherLiveEvidence = SelectObservations(
+                            "where ShopKey = ? and Seller = ? and LearnedKnowledgeId = ?",
+                            shopKey, seller, knowledgeId)
+                        .Any(other => other != null
+                            && !string.Equals(other.EntityId, observation.EntityId, StringComparison.Ordinal)
+                            && !string.Equals(other.MessageKey, messageKey, StringComparison.Ordinal)
+                            && !string.Equals(other.Status, "图片已撤回", StringComparison.Ordinal)
+                            && (string.Equals(other.Status, "已学习", StringComparison.Ordinal)
+                                || string.Equals(other.Status, "已通过人工即时回复学习", StringComparison.Ordinal))
+                            && !VisionImageCacheService.IsMessageKeyWithdrawn(
+                                seller, other.Buyer, other.MessageKey, shopKey));
+                    if (hasOtherLiveEvidence) continue;
+
                     var learned = SelectKnowledge("where EntityId = ? limit 1", knowledgeId).FirstOrDefault();
                     if (learned != null && learned.Enabled)
                     {
-                        // A withdrawn image must not leave a visual FAQ active after it was
-                        // learned from that exact message. Re-learning from later valid evidence
-                        // can safely re-enable the entry.
+                        // The last live source was withdrawn. Preserve the disabled entry
+                        // and its history; a later independent observation may re-learn it.
                         learned.Enabled = false;
                         learned.UpdatedAtTicks = now;
                         updates.Add(learned);
