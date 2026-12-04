@@ -104,17 +104,18 @@ namespace Bot.ChromeNs
             var observedAt = GetMessageTime(message);
             if (observedAt == DateTime.MinValue || observedAt > DateTime.Now.AddMinutes(2))
                 observedAt = DateTime.Now;
-            var withdrawn = false;
+            // Fast check captures an in-memory withdrawal signal. The row status is
+            // checked again under DbSync below so a concurrently committed tombstone wins.
+            var withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(
+                seller, buyer, messageKey, shopKey);
             lock (DbSync)
             {
-                // Recheck the durable withdrawal tombstone under the same lock as the
-                // observation write. An OCR callback that started before withdrawal must
-                // never overwrite the tombstone after it acquires DbSync.
-                withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(
-                    seller, buyer, messageKey, shopKey);
                 var entity = SelectObservations(
                     "where ShopKey=? and Seller=? and Buyer=? and MessageKey=? order by UpdatedAtTicks desc limit 1",
                     shopKey, seller, buyer, messageKey).FirstOrDefault();
+                if (entity != null
+                    && string.Equals(entity.Status, "图片已撤回", StringComparison.Ordinal))
+                    withdrawn = true;
                 if (entity == null)
                 {
                     entity = new VisualKnowledgeObservationEntity
