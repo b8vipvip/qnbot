@@ -311,7 +311,7 @@ def test_auto_import_does_not_complete_a_withdrawn_image_until_revocation_is_dur
     )[0]
     assert "catch (Exception ex)" in drain
     assert "MarkRetry(job.JobId" in drain
-    assert "if (!VisualKnowledgeLearningService.MarkObservationWithdrawn(" in link
+    assert "if (withdrawn && !VisualKnowledgeLearningService.MarkObservationWithdrawn(" in link
     assert "throw new IOException(\"图片消息已撤回" in link
     assert link.index("MarkObservationWithdrawn") < link.index("throw new IOException")
 
