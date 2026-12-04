@@ -65,7 +65,8 @@ def test_history_result_is_written_directly_to_v2_with_evidence_gated_publicatio
         "ImportEvidenceTokens",
         "evidenceValid",
         "ai_auto_learned_human_evidence",
-        "chat_history_unverified_candidate",
+        "result.Rejected++",
+        'record.Status = "active";',
     ]:
         assert marker in promotion
     assert "KnowledgeEngineV2Repository.LoadAll(seller)" not in promotion
