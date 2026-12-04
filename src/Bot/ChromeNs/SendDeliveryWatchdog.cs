@@ -149,9 +149,15 @@ namespace Bot.ChromeNs
                 {
                     EnsureStoreInitialized();
                     lock (StoreSync)
+                    {
                         DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set Terminal=1,Delivered=?,UpdatedAtTicks=? where Id=?",
                             delivered ? 1 : 0, DateTime.Now.Ticks, pending.Id);
-                    return true;
+                        var persisted = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
+                            "where Id = ? limit 1", pending.Id) ?? new List<object>())
+                            .OfType<SendDeliveryWatchdogPendingRow>().FirstOrDefault();
+                        return persisted != null && persisted.Terminal != 0
+                            && persisted.Delivered == (delivered ? 1 : 0);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -658,20 +664,43 @@ namespace Bot.ChromeNs
                         Log.Info("本店发送回显监控检查异常: " + ex.Message);
                     }
 
-                    PendingDelivery removed;
                     long submissionTicks;
                     bool supersededByManual;
+                    var terminalPersistFailed = false;
                     lock (pending.Sync)
                     {
                         PendingDelivery currentPending;
                         if (pending.Terminal != 0
                             || !Pending.TryGetValue(pending.Id, out currentPending)
                             || !ReferenceEquals(currentPending, pending)) return;
-                        if (!Pending.TryRemove(pending.Id, out removed) || !ReferenceEquals(removed, pending)) return;
                         submissionTicks = Interlocked.Read(ref pending.SubmissionAcceptedTicks);
                         supersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0) != 0;
                         pending.Terminal = 1;
-                        PersistTerminal(pending, delivered || submissionTicks > 0);
+                        // Do not remove the in-memory checkpoint or publish a terminal
+                        // result until SQLite confirms the terminal row is durable.
+                        if (!PersistTerminal(pending, delivered || submissionTicks > 0))
+                        {
+                            pending.Terminal = 0;
+                            Interlocked.Exchange(ref pending.VerificationScheduled, 0);
+                            terminalPersistFailed = true;
+                        }
+                        else
+                        {
+                            PendingDelivery removed;
+                            if (!Pending.TryRemove(pending.Id, out removed) || !ReferenceEquals(removed, pending))
+                            {
+                                pending.Terminal = 0;
+                                Interlocked.Exchange(ref pending.VerificationScheduled, 0);
+                                terminalPersistFailed = true;
+                            }
+                        }
+                    }
+                    if (terminalPersistFailed)
+                    {
+                        Log.ErrorWithMaxCount("发送回显监控终态尚未持久化，保留原检查点并只读重试，不发布成功/失败结果: shop="
+                            + pending.ShopKey + ", watchdogId=" + pending.Id, 10);
+                        Activate(pending, 5000);
+                        return;
                     }
                     if (!delivered && submissionTicks > 0)
                     {
