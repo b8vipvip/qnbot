@@ -533,7 +533,7 @@ namespace Bot.ChromeNs
             return false;
         }
 
-        private bool TryClickCachedSendButtonNow(Func<bool> preSendGuard = null)
+        private bool TryClickCachedSendButtonNow(Func<bool> preSendGuard = null, string buyer = null, string answer = null)
         {
             _lastSendButtonCoordinateClickRejected = false;
             if (_sendMessageButton == null && _sendMessageButtonRect.IsEmpty) return false;
@@ -570,7 +570,7 @@ namespace Bot.ChromeNs
                     + ", rect=" + rect.Left + "," + rect.Top + "," + rect.Width + "x" + rect.Height
                     + ", click=" + x + "," + y + ", arrowGuard=" + arrowGuard);
                 return DispatchPhysicalSend(preSendGuard, "UIA坐标发送",
-                    () => FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point { X = x, Y = y }));
+                    () => FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point { X = x, Y = y }), buyer, answer);
             }
             catch (Exception ex)
             {
@@ -582,7 +582,7 @@ namespace Bot.ChromeNs
             }
         }
 
-        private bool TryInvokeCachedSendButtonNow(Func<bool> preSendGuard = null)
+        private bool TryInvokeCachedSendButtonNow(Func<bool> preSendGuard = null, string buyer = null, string answer = null)
         {
             if (_sendMessageButton == null || uia3Automation == null) return false;
             try
@@ -612,7 +612,7 @@ namespace Bot.ChromeNs
 
                 for (var depth = 0; candidate != null && depth < 7; depth++)
                 {
-                    if (TryInvokeSafeMainSendCandidate(candidate, splitRect, x, y, arrowGuard, preSendGuard))
+                    if (TryInvokeSafeMainSendCandidate(candidate, splitRect, x, y, arrowGuard, preSendGuard, buyer, answer))
                     {
                         return true;
                     }
@@ -625,7 +625,7 @@ namespace Bot.ChromeNs
                 {
                     foreach (var child in _sendMessageButton.FindAllDescendants())
                     {
-                        if (TryInvokeSafeMainSendCandidate(child, splitRect, x, y, arrowGuard, preSendGuard))
+                        if (TryInvokeSafeMainSendCandidate(child, splitRect, x, y, arrowGuard, preSendGuard, buyer, answer))
                         {
                             return true;
                         }
@@ -656,7 +656,7 @@ namespace Bot.ChromeNs
             System.Drawing.Rectangle splitRect,
             int safeX,
             int safeY,
-            int arrowGuard, Func<bool> preSendGuard)
+            int arrowGuard, Func<bool> preSendGuard, string buyer = null, string answer = null)
         {
             if (!IsSafeMainSendInvokeCandidate(candidate, splitRect, safeX, safeY, arrowGuard))
             {
@@ -668,7 +668,7 @@ namespace Bot.ChromeNs
                 var rect = candidate.BoundingRectangle;
                 var name = candidate.Name ?? string.Empty;
                 var automationId = candidate.AutomationId ?? string.Empty;
-                if (!DispatchPhysicalSend(preSendGuard, "UIA主按钮回退", () => candidate.AsButton().Invoke()))
+                if (!DispatchPhysicalSend(preSendGuard, "UIA主按钮回退", () => candidate.AsButton().Invoke(), buyer, answer))
                     return false;
                 Log.Info("已通过左侧主发送UIA子控件执行发送: seller=" + SellerNick
                     + ", name=" + name + ", automationId=" + automationId
@@ -758,7 +758,7 @@ namespace Bot.ChromeNs
                     return false;
                 }
                 var clicked = await RunUiActionAsync(
-                    () => TryClickCachedSendButtonNow(preSendGuard),
+                    () => TryClickCachedSendButtonNow(preSendGuard, buyer, text),
                     "发送主按钮坐标点击",
                     UiActionTimeoutMs).ConfigureAwait(false);
                 if (!clicked && (LastSendWasIndeterminate || LastSendWasCancelled)) return false;
@@ -794,7 +794,7 @@ namespace Bot.ChromeNs
                     return false;
                 }
                 var invoked = await RunUiActionAsync(
-                    () => TryInvokeCachedSendButtonNow(preSendGuard),
+                    () => TryInvokeCachedSendButtonNow(preSendGuard, buyer, text),
                     "发送按钮左侧UIA安全调用",
                     UiActionTimeoutMs).ConfigureAwait(false);
                 if (!invoked)
@@ -963,14 +963,25 @@ namespace Bot.ChromeNs
             return isok;
         }
 
-        private Func<Action, bool> CreatePhysicalSendFence(Func<bool> preSendGuard, string stage)
+        private Func<Action, bool> CreatePhysicalSendFence(
+            Func<bool> preSendGuard, string stage, string buyer = null, string answer = null)
         {
             try
             {
+                var shopKey = ResolveShopKeyForDeliveryWatchdog();
                 var fence = KnowledgeEngineV2Repository.CreateSendDispatchFence(
-                    ResolveShopKeyForDeliveryWatchdog(),
+                    shopKey,
                     preSendGuard == null ? (Func<bool>)null : () => IsPreSendGuardSatisfied(preSendGuard, stage));
-                if (fence != null) return fence;
+                if (fence != null)
+                {
+                    return dispatch => fence(() =>
+                    {
+                        if (!string.IsNullOrWhiteSpace(buyer) && !string.IsNullOrWhiteSpace(answer)
+                            && !SendDeliveryWatchdog.MarkPhysicalSendStarted(SellerNick, buyer, answer, shopKey))
+                            throw new InvalidOperationException("发送物理动作前无法持久化本次提交检查点，已阻止点击。");
+                        dispatch();
+                    });
+                }
             }
             catch (Exception ex)
             {
@@ -980,9 +991,10 @@ namespace Bot.ChromeNs
             return null;
         }
 
-        private bool DispatchPhysicalSend(Func<bool> preSendGuard, string stage, Action dispatch)
+        private bool DispatchPhysicalSend(
+            Func<bool> preSendGuard, string stage, Action dispatch, string buyer = null, string answer = null)
         {
-            var fence = CreatePhysicalSendFence(preSendGuard, stage);
+            var fence = CreatePhysicalSendFence(preSendGuard, stage, buyer, answer);
             if (fence == null) return false;
             try
             {
