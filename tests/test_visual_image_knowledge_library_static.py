@@ -123,8 +123,10 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
 
     assert ocr.count("VisionImageCacheService.OnOcrCompleted(imagePath, sellerNick, shopKey") == 2
     assert "downloaded.NormalizedImageSha256, ocr.ImageSha256" in cache
+    callback = cache.split("internal static void OnOcrCompleted", 1)[1].split("public static async Task<string> TryGetCachedImagePathAsync", 1)[0]
     assert "VisualKnowledgeLearningService.RecordOcrEvidence(" in cache
-    assert "VisualImageKnowledgeAutoImportService.Enqueue(" in cache
+    assert "VisualImageKnowledgeAutoImportService.Enqueue(" in callback
+    assert callback.index("VisualImageKnowledgeAutoImportService.Enqueue(") < callback.index("Task.Run(() =>")
     assert "create table if not exists VisualImageKnowledgeAutoImportJob" in auto
     assert "RecoverStaleProcessing();" in auto
     assert "AiEndpointStore.GetVisionEnabledEndpoints()" in auto
