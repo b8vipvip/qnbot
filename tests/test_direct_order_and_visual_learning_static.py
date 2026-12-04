@@ -62,7 +62,7 @@ def test_visual_learning_stores_semantics_not_raw_image_payloads():
 def test_visual_learning_links_source_atomically_and_revokes_entry_when_source_image_is_withdrawn():
     service = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
     mark = service[
-        service.index("internal static void MarkObservationWithdrawn"):
+        service.index("internal static bool MarkObservationWithdrawn"):
         service.index("public static bool TryFindMatch")
     ]
     upsert = service[
@@ -93,7 +93,7 @@ def test_withdrawal_lookup_does_not_let_newer_alias_row_hide_an_older_tombstone(
     service = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
     method = service[
         service.index("internal static bool IsObservationWithdrawn"):
-        service.index("internal static void MarkObservationWithdrawn")
+        service.index("internal static bool MarkObservationWithdrawn")
     ]
 
     assert "order by UpdatedAtTicks desc\"" in method
