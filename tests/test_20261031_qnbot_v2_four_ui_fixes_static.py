@@ -40,7 +40,7 @@ def test_preset_delete_action_is_disabled_until_a_saved_preset_is_selected():
     selection = construction.split("_presetGrid.SelectionChanged += delegate", 1)[1].split("};", 1)[0]
     assert '_deletePresetButton = Button("删除话术", 84);' in construction
     assert "_deletePresetButton.IsEnabled = false;" in construction
-    assert "_deletePresetButton.IsEnabled = _selectedPreset != null;" in selection
+    assert "_deletePresetButton.IsEnabled = selected != null;" in selection
     delete = ui.split("private void DeletePreset()", 1)[1].split("private void SearchKnowledge()", 1)[0]
     assert "if (_selectedPreset == null)" in delete
 
