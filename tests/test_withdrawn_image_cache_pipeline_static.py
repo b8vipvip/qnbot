@@ -42,6 +42,10 @@ def test_manual_image_knowledge_import_matches_shop_scoped_timeline_key_to_raw_c
         cache.index("private static bool MessageKeyMatches"):
         cache.index("private static CacheRecord FindRecord")
     ]
+    persisted = cache[
+        cache.index("private static string TryGetPersistedSourceAttachmentPath"):
+        cache.index("public static string TryGetCompletedCachedImagePath")
+    ]
     completed_lookup = cache[
         cache.index("public static string TryGetCompletedCachedImagePath"):
         cache.index("public static bool HasCompleteCache")
@@ -52,6 +56,12 @@ def test_manual_image_knowledge_import_matches_shop_scoped_timeline_key_to_raw_c
     assert "SameConversation(seller, buyer, x.SellerNick, x.BuyerNick)" in lookup
     assert "OrderByDescending(x => x.ObservedAt)" in lookup
     assert 'requestedMessageKey.EndsWith("|" + cachedMessageKey, StringComparison.Ordinal)' in matcher
+    assert "TryGetPersistedSourceAttachmentPath(shopKey, seller, buyer, messageKey)" in lookup
+    assert "GetObservationForMessageKeys(" in persisted
+    assert "IsSourceAttachmentCurrent(" in persisted
+    assert "IsMessageKeyWithdrawn(" in persisted
+    assert "VisionImageResolver.DetectMime(bytes)" in persisted
+    assert "GetKnowledgeRoot(shop)" in persisted
     assert "MessageKeyMatches(messageKey, x.MessageKey)" in completed_lookup
     assert "TryGetCachedImagePathAsync(" in mirror
     assert "未找到与这条消息匹配的本地原图缓存" in mirror
