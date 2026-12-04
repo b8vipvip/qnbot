@@ -42,6 +42,8 @@ namespace Bot.Knowledge
         private DataGrid _presetGrid;
         private Button _deletePresetButton;
         private BotReplyPreset _selectedPreset;
+        private bool _suppressPresetSelectionChanged;
+        private bool _isPresetDraft;
         private TextBox _kbQuestion, _kbReply, _kbDetail, _kbSearch;
         private DataGrid _kbGrid;
         private TextBlock _kbStatus;
@@ -289,7 +291,9 @@ namespace Bot.Knowledge
             _presetGrid.Columns.Add(Col("话术内容", "Text", 250));
             _presetGrid.SelectionChanged += delegate
             {
+                if (_suppressPresetSelectionChanged) return;
                 _selectedPreset = _presetGrid.SelectedItem as BotReplyPreset;
+                _isPresetDraft = false;
                 LoadPresetEditor(_selectedPreset);
                 if (_deletePresetButton != null)
                     _deletePresetButton.IsEnabled = _selectedPreset != null;
@@ -650,12 +654,44 @@ namespace Bot.Knowledge
         private void FilterPresets()
         {
             if (_presetView == null) return;
+            var keep = _selectedPreset;
+            var keepId = keep == null ? string.Empty : (keep.Id ?? string.Empty);
+            if (!_isPresetDraft && keepId.Length > 0)
+            {
+                keep = (_presets ?? new List<BotReplyPreset>())
+                    .FirstOrDefault(x => x != null && string.Equals(x.Id, keepId, StringComparison.Ordinal));
+                if (keep == null)
+                {
+                    // A refresh proved that another operation removed this preset.
+                    // Do not let a stale editor silently recreate it on the next save.
+                    _selectedPreset = null;
+                    _isPresetDraft = false;
+                    keepId = string.Empty;
+                    _presetName.Text = _presetText.Text = _presetTrigger.Text = _presetDescription.Text = string.Empty;
+                    _presetEnabled.IsChecked = false;
+                }
+            }
+
             var query = ((_presetSearch == null ? string.Empty : _presetSearch.Text) + " " + _globalSearch).Trim();
-            _presetView.Clear();
-            foreach (var item in (_presets ?? new List<BotReplyPreset>())
+            var filtered = (_presets ?? new List<BotReplyPreset>())
                 .Where(x => string.IsNullOrWhiteSpace(query)
-                    || (x.Name + " " + x.Text + " " + x.Trigger + " " + x.Description).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0))
-                _presetView.Add(item);
+                    || (x.Name + " " + x.Text + " " + x.Trigger + " " + x.Description).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                .ToList();
+            _suppressPresetSelectionChanged = true;
+            try
+            {
+                _presetView.Clear();
+                foreach (var item in filtered) _presetView.Add(item);
+                var visible = keepId.Length == 0 ? null : _presetView.FirstOrDefault(x =>
+                    string.Equals(x.Id, keepId, StringComparison.Ordinal));
+                _presetGrid.SelectedItem = visible;
+                // Filtering must not clear the editor's identity or turn an edit into
+                // an accidental new preset when the selected row is temporarily hidden.
+                _selectedPreset = keep;
+                if (_deletePresetButton != null)
+                    _deletePresetButton.IsEnabled = visible != null && keep != null && !_isPresetDraft;
+            }
+            finally { _suppressPresetSelectionChanged = false; }
         }
 
         private void NewPreset()
@@ -670,7 +706,11 @@ namespace Bot.Knowledge
                 Enabled = true,
                 UpdatedAt = DateTime.Now
             };
-            _presetGrid.SelectedItem = null;
+            _isPresetDraft = true;
+            _suppressPresetSelectionChanged = true;
+            try { _presetGrid.SelectedItem = null; }
+            finally { _suppressPresetSelectionChanged = false; }
+            if (_deletePresetButton != null) _deletePresetButton.IsEnabled = false;
             LoadPresetEditor(_selectedPreset);
             _presetName.Focus();
             _presetStatus.Text = "正在新增话术；填写名称和内容后点击“保存话术”。";
@@ -702,6 +742,12 @@ namespace Bot.Knowledge
             // Capture the ID before refreshing, never dereference the mutable selected
             // field after DataGrid.ItemsSource or SelectionChanged changes it.
             var editing = _selectedPreset;
+            if (editing == null && !_isPresetDraft)
+            {
+                MessageBox.Show(_owner, "请先选择一条现有话术，或点击“新增话术”后再保存。", "Bot回复管理",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
             var id = editing == null || string.IsNullOrWhiteSpace(editing.Id)
                 ? Guid.NewGuid().ToString("N") : editing.Id;
             var updated = new BotReplyPreset
@@ -724,6 +770,8 @@ namespace Bot.Knowledge
                 // Keep the committed catalog as the recovery baseline even if the
                 // immediate readback refresh is temporarily unavailable.
                 _presets = candidate;
+                _selectedPreset = updated;
+                _isPresetDraft = false;
                 _pinnedPresetId = id;
                 RefreshPresets();
                 var restored = _presetView.FirstOrDefault(x => x.Id == id);
@@ -744,9 +792,10 @@ namespace Bot.Knowledge
 
         private void DeletePreset()
         {
-            if (_selectedPreset == null)
+            if (_selectedPreset == null || _presetGrid.SelectedItem == null
+                || !string.Equals((_presetGrid.SelectedItem as BotReplyPreset)?.Id, _selectedPreset.Id, StringComparison.Ordinal))
             {
-                MessageBox.Show(_owner, "请先选择一条话术。", "Bot回复管理", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(_owner, "请先在当前列表中选择一条话术。", "Bot回复管理", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             if (MessageBox.Show(_owner, "确定删除话术“" + _selectedPreset.Name + "”？已发送消息不会受影响。",
@@ -763,6 +812,7 @@ namespace Bot.Knowledge
                 BotReplyPresetService.SavePresets(_seller, candidate);
                 _presets = candidate;
                 _selectedPreset = null;
+                _isPresetDraft = false;
                 if (string.Equals(_pinnedPresetId, deletingId, StringComparison.Ordinal))
                     _pinnedPresetId = string.Empty;
                 RefreshPresets();
