@@ -162,12 +162,14 @@ def test_visual_learning_uses_exact_native_image_turn_and_only_its_adjacent_huma
         learning.index("private static ConversationContextTurn FindUniqueImageSourceTurn("):
         learning.index("private static VisualKnowledgeEntryEntity UpsertKnowledge(")
     ]
-    assert "FindUniqueImageSourceTurn(turns, observation.MessageKey)" in finalize
+    assert "FindUniqueImageSourceTurn(" in finalize
+    assert "turns, observation.MessageKey, observation.ShopKey" in finalize
     assert "sourceTurn.Role != \"user\" || sourceTurn.Withdrawn" in finalize
     assert "var replyWindow = afterSource.TakeWhile(x => x.Role != \"user\" || x.Withdrawn)" in finalize
     assert "var firstHumanIndex = replyWindow.FindIndex(isHumanReply);" in finalize
     assert "SendDeliveryWatchdog.IsKnownBotAnswer(" in resolver
     assert "Take(2)" in resolver
+    assert "shopKey + \"|\" + messageKey" in resolver
     assert "matches.Count == 1 ? matches[0] : null" in resolver
     assert "原始图片消息无法唯一匹配" in finalize
     assert "未发现与原图消息相邻的人工确认回复" in finalize
