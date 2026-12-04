@@ -260,7 +260,13 @@ def test_short_standalone_faqs_use_one_semantic_frame_for_all_intents():
     assert "HasExplicitSemanticFrame(message)" in contextual
     assert "return !HasExplicitSemanticFrame(message);" in contextual
     assert "IsStandaloneGenericPriceQuestion" not in semantics
-    assert "HasExplicitSubject(message)" in contextual
+    assert "HasExplicitConcreteSubject(message)" in contextual
+    concrete = semantics[
+        semantics.index("internal static bool HasExplicitConcreteSubject"):
+        semantics.index("public static bool IsContextDependent")
+    ]
+    for generic_subject in ["会员", "账号", "订单", "商品", "套餐"]:
+        assert generic_subject in concrete
 
     # The shared frame covers every currently recognized intent family, not just
     # the price intent that exposed the original Working Memory regression.
@@ -308,7 +314,8 @@ def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_i
     ]
     for token in [
         "HasExplicitSemanticFrame", "HasExplicitSubject", "HasResolvedContextScope",
-        "IsSafeUnscopedSemanticAnswer", "query.WorkingMemoryReason", "query.ProductEvidenceConflict",
+        "IsSafeUnscopedSemanticAnswer", "query.WorkingMemoryReason", "originalEntities",
+        "originalObjects", "query.ProductEvidenceConflict",
         "query.ObjectEvidenceConflict", "query.RecallBudgetAmbiguous",
         "record.ProductIds", "record.Conditions", "record.Exclusions",
         "record.RequiredContext", "record.EvidenceOrderRefs",
