@@ -87,10 +87,9 @@ namespace Bot.ChromeNs
                 }
                 try
                 {
-                    DbHelper.Db.Execute("alter table SendDeliveryWatchdogPendingRow add column PhysicalAttemptStarted integer not null default 0");
-                    // Old Started rows already represented an in-flight physical send in the
-                    // previous schema. Preserve them as uncertain attempts during migration.
-                    DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set PhysicalAttemptStarted=1 where Started<>0 and Terminal=0");
+                    // Existing rows with Started=1 predate the physical-attempt field and
+                    // must be treated as uncertain in-flight sends. New rows explicitly persist 0.
+                    DbHelper.Db.Execute("alter table SendDeliveryWatchdogPendingRow add column PhysicalAttemptStarted integer not null default 1");
                 }
                 catch (Exception ex)
                 {
