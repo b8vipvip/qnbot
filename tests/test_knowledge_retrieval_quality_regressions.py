@@ -275,6 +275,8 @@ def test_short_standalone_faqs_use_one_semantic_frame_for_all_intents():
         '"membership_type"', '"feature_support"', '"device_support"', '"requirements"'
     ]:
         assert predicate in semantics
+    for phrase in ["金额", "有效期", "期限", "会员类型", "会员权益", "怎么买", "怎么购买", "售后", "什么型号"]:
+        assert phrase in semantics
 
 
 def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_intents():
