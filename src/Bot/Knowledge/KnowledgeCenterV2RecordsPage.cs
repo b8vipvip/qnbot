@@ -178,7 +178,6 @@ namespace Bot.Knowledge
             if (string.IsNullOrWhiteSpace(_seller) || _recordsLoading || _recordSaving) return;
             if (!ConfirmDiscardEditorChanges("刷新知识列表")) return;
             _recordsLoading = true;
-            UpdateBulkPromoteButtonState();
             if (_grid != null) _grid.IsEnabled = false;
             if (_search != null) _search.IsEnabled = false;
             if (_searchButton != null) _searchButton.IsEnabled = false;
@@ -201,8 +200,7 @@ namespace Bot.Knowledge
                         // all bulk mutations disabled until a successful reload rebuilds
                         // the filtered result set and its version fingerprints.
                         _recordsRefreshFailed = true;
-                        if (_bulkPromoteButton != null) _bulkPromoteButton.IsEnabled = false;
-                        if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;
+                                    if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;
                         _count.Text = "读取失败：" + (t.Exception == null ? "未知错误" : t.Exception.GetBaseException().Message);
                         return;
                     }
@@ -688,7 +686,6 @@ namespace Bot.Knowledge
                 new[] { "售后政策", "after_sale" },
                 new[] { "安全规则", "safety_rule" },
                 new[] { "固定回复", "fixed_reply" },
-                new[] { "AI 候选（系统标记）", "learning_candidate" },
                 new[] { "临时知识", "temporary" });
             _aliases = Field(panel, "客户还可能怎样提问（每行一条）", true, 68);
             _aliases.ToolTip = "写入买家可能使用的不同说法，帮助 AI 找到同一条知识。";
@@ -712,9 +709,8 @@ namespace Bot.Knowledge
             panel.Children.Add(_enabled);
             _status = FriendlyCombo(panel, "知识状态",
                 new[] { "正常使用", "active" },
-                new[] { "待确认", "candidate" },
                 new[] { "已停用", "disabled" });
-            _status.ToolTip = "生命周期状态与启用开关分别保存：待确认知识不会作为正式答案参与直答。";
+            _status.ToolTip = "正常使用即启用并参与生产检索；已停用不参与检索。";
             _risk = FriendlyCombo(panel, "风险等级",
                 new[] { "普通风险", "normal" }, new[] { "高风险", "high" });
             _risk.ToolTip = "高风险知识不会本地直答；涉及付款、退款、账号和凭据时应谨慎标记。";
@@ -982,7 +978,6 @@ namespace Bot.Knowledge
                 _grid.SelectedItem = visibleSelection;
             }
             finally { _suppressSelectionChanged = false; }
-            UpdateBulkPromoteButtonState();
             if (!string.IsNullOrWhiteSpace(_pendingRecordId) && _recordsLoaded)
             {
                 var targetId = _pendingRecordId;
@@ -1014,9 +1009,6 @@ namespace Bot.Knowledge
         {
             if (item == null || string.IsNullOrWhiteSpace(filter) || filter == "all") return true;
             var status = (item.Status ?? string.Empty).Trim();
-            if (filter == "candidate")
-                return string.Equals(status, "candidate", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(item.Type, "learning_candidate", StringComparison.OrdinalIgnoreCase);
             if (filter == "disabled")
                 return !item.Enabled || string.Equals(status, "disabled", StringComparison.OrdinalIgnoreCase);
             if (filter == "active")
@@ -1104,41 +1096,20 @@ namespace Bot.Knowledge
             _selected = new KnowledgeV2Record
             {
                 Id = Guid.NewGuid().ToString("N"),
-                Type = _mode == KnowledgeV2RecordsPageMode.Process ? "procedure"
-                    : (_mode == KnowledgeV2RecordsPageMode.Learning ? "learning_candidate" : "business_fact"),
+                Type = _mode == KnowledgeV2RecordsPageMode.Process ? "procedure" : "business_fact",
                 Intent = "general",
                 Predicate = "general",
                 RiskLevel = "normal",
                 Confidence = 0.80,
                 Authority = 0.90,
                 Enabled = true,
-                Status = _mode == KnowledgeV2RecordsPageMode.Learning ? "candidate" : "active",
+                Status = "active",
                 CreatedAt = DateTime.Now,
                 UpdatedAt = DateTime.Now,
                 LastVerifiedAt = DateTime.Now
             };
             LoadEditor(_selected);
             _title.Focus();
-        }
-
-        private void PromoteSelectedCandidate()
-        {
-            if (_selected == null || _grid.SelectedItems.Count != 1 || _recordSaving
-                || !string.Equals(_selected.Status, "candidate", StringComparison.OrdinalIgnoreCase)) return;
-            var id = _selected.Id;
-            var expected = _selectedFingerprint;
-            if (MessageBox.Show(_owner,
-                "确认将所选待确认知识发布为可用于生产检索的知识？系统会再次校验证据、风险和当前版本。",
-                "确认候选并入库", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            _recordSaving = true;
-            Task.Run(() => InShop(() => KnowledgeEngineV2Service.TryPromoteCandidate(_seller, id, expected)))
-                .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    _recordSaving = false;
-                    if (t.IsFaulted) MessageBox.Show(_owner, "候选确认失败：" + t.Exception.GetBaseException().Message);
-                    else if (!t.Result) MessageBox.Show(_owner, "候选证据或版本校验未通过，未发布；请刷新后重新核实。");
-                    else RefreshView();
-                })));
         }
 
         private void RollbackLastBotCorrection()
@@ -1180,7 +1151,7 @@ namespace Bot.Knowledge
                     _title.Text = string.Empty;
                     SetComboRawValue(_type, "business_fact");
                     _type.IsEnabled = true;
-                    _type.ToolTip = "选择知识的业务用途；待确认状态由“知识状态”单独管理。";
+                    _type.ToolTip = "选择知识的业务用途；保存后直接按当前状态启用或停用。";
                     _intent.Text = string.Empty;
                     _subject.Text = string.Empty;
                     _predicate.Text = string.Empty;
@@ -1215,12 +1186,11 @@ namespace Bot.Knowledge
                     ? KnowledgeEngineV2Repository.EditorRecordFingerprint(item)
                     : string.Empty;
                 _title.Text = item.Title ?? string.Empty;
-                SetComboRawValue(_type, item.Type);
-                var systemCandidateType = string.Equals(item.Type, "learning_candidate", StringComparison.OrdinalIgnoreCase);
-                _type.IsEnabled = !systemCandidateType;
-                _type.ToolTip = systemCandidateType
-                    ? "AI 候选类型由系统管理；是否可用于生产由“知识状态”和审核流程决定，确认入库后会自动转换为普通业务知识。"
-                    : "选择知识的业务用途；待确认状态由“知识状态”单独管理。";
+                var legacyCandidate = string.Equals(item.Status, "candidate", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(item.Type, "learning_candidate", StringComparison.OrdinalIgnoreCase);
+                SetComboRawValue(_type, legacyCandidate ? "business_fact" : item.Type);
+                _type.IsEnabled = true;
+                _type.ToolTip = "选择知识的业务用途；历史候选按停用知识处理，可直接改为正常使用。";
                 _intent.Text = item.Intent ?? string.Empty;
                 _subject.Text = item.Subject ?? string.Empty;
                 _predicate.Text = item.Predicate ?? string.Empty;
@@ -1236,7 +1206,8 @@ namespace Bot.Knowledge
                 _confidence.Text = item.Confidence.ToString("0.00");
                 _authority.Text = item.Authority.ToString("0.00");
                 _enabled.IsChecked = item.Enabled;
-                SetComboRawValue(_status, string.IsNullOrWhiteSpace(item.Status) ? "active" : item.Status);
+                SetComboRawValue(_status, legacyCandidate ? "disabled"
+                    : (string.IsNullOrWhiteSpace(item.Status) ? (item.Enabled ? "active" : "disabled") : item.Status));
                 if (_sourceInfo != null)
                     _sourceInfo.Text = "来源：" + FriendlySourceLabel(item.SourceType)
                         + (string.IsNullOrWhiteSpace(item.SourceId) ? string.Empty : " · 来源编号 " + item.SourceId);
@@ -1381,8 +1352,9 @@ namespace Bot.Knowledge
             double authority;
             record.Confidence = double.TryParse(_confidence.Text, out confidence) ? confidence : 0.80;
             record.Authority = double.TryParse(_authority.Text, out authority) ? authority : 0.90;
-            record.Enabled = _enabled.IsChecked == true;
             record.Status = GetComboRawValue(_status);
+            record.Enabled = string.Equals(record.Status, "active", StringComparison.OrdinalIgnoreCase)
+                || (string.IsNullOrWhiteSpace(record.Status) && _enabled.IsChecked == true);
             if (string.IsNullOrWhiteSpace(record.Title) || string.IsNullOrWhiteSpace(record.Answer))
             {
                 MessageBox.Show(_owner, "标题和标准答案不能为空。", "知识中心 V2", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -1408,155 +1380,6 @@ namespace Bot.Knowledge
             })));
         }
 
-        private static bool IsPendingCandidateForPromotion(KnowledgeV2Record record)
-        {
-            return record != null
-                && string.Equals(record.Status, "candidate", StringComparison.OrdinalIgnoreCase)
-                && KnowledgeV2AuthorityPolicy.IsCandidate(record);
-        }
-
-        private void UpdateBulkPromoteButtonState()
-        {
-            if (_bulkPromoteButton == null) return;
-            var count = _view == null ? 0 : _view.Count(IsPendingCandidateForPromotion);
-            _bulkPromoteButton.IsEnabled = !_recordSaving && !_recordsLoading && !_recordsRefreshFailed && count > 0;
-            _bulkPromoteButton.Content = count > 0
-                ? "批量确认并入库 (" + count + ")"
-                : "批量确认并入库";
-            _bulkPromoteButton.ToolTip = count > 0
-                ? "按当前搜索、状态和分类筛选结果，逐条审核 " + count
-                    + " 条待确认知识；符合校验的记录将正式启用。"
-                : "当前列表筛选结果没有待确认知识。";
-        }
-
-        private async void BulkPromoteCandidates()
-        {
-            if (_recordSaving || _recordsRefreshFailed || _grid == null || _view == null) return;
-            var enteredQuery = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
-            if (!string.Equals(enteredQuery, _globalSearch, StringComparison.Ordinal))
-            {
-                MessageBox.Show(_owner, "搜索内容已修改但尚未执行搜索，请先点击“搜索”后再批量确认。", "批量确认并入库",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            // Approval always follows the visible filtered result set. This makes the
-            // status/category filters an explicit scope selector and avoids publishing
-            // candidates hidden from the operator's current view.
-            var candidates = _view
-                .Where(IsPendingCandidateForPromotion)
-                .Where(x => !string.IsNullOrWhiteSpace(x.Id))
-                .GroupBy(x => x.Id, StringComparer.Ordinal)
-                .Select(g => g.First())
-                .ToList();
-            if (candidates.Count == 0)
-            {
-                MessageBox.Show(_owner, "当前列表筛选结果没有待确认知识。请将状态筛选切换为“待确认”或调整搜索条件。",
-                    "批量确认并入库", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-            if (!ConfirmDiscardEditorChanges("批量确认并入库")) return;
-
-            var expected = candidates.ToDictionary(x => x.Id,
-                KnowledgeEngineV2Repository.EditorRecordFingerprint, StringComparer.Ordinal);
-            var scopeLabel = "当前列表筛选结果";
-            if (MessageBox.Show(_owner,
-                "即将对" + scopeLabel + "中的 " + candidates.Count + " 条待确认知识逐条执行正式审核。"
-                + "\n每条记录都会独立校验当前版本和图片证据；符合条件的记录将转为普通业务知识并启用生产检索。"
-                + "\n单条失败不会阻止其他记录继续处理，失败记录会保留原状态并列出原因。"
-                + "\n\n确认继续？",
-                "批量确认并入库", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-
-            // The operator confirmed both discarding the editor and starting the
-            // batch. Reset only now, so cancelling the second dialog preserves edits.
-            DiscardEditorChanges();
-            _recordSaving = true;
-            UpdateBulkPromoteButtonState();
-            if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;
-            if (_searchButton != null) _searchButton.IsEnabled = false;
-            if (_statusFilter != null) _statusFilter.IsEnabled = false;
-            if (_typeFilter != null) _typeFilter.IsEnabled = false;
-            if (_count != null) _count.Text = "正在逐条审核候选知识：0 / " + candidates.Count;
-
-            try
-            {
-                var results = await Task.Run(() => InShop(() =>
-                {
-                    var output = new List<Tuple<string, bool, string>>();
-                    for (var index = 0; index < candidates.Count; index++)
-                    {
-                        var candidate = candidates[index];
-                        string failureReason;
-                        try
-                        {
-                            var promoted = KnowledgeEngineV2Service.TryPromoteCandidate(
-                                _seller, candidate.Id, expected[candidate.Id], out failureReason);
-                            output.Add(Tuple.Create(candidate.Title ?? candidate.Id, promoted,
-                                promoted ? string.Empty : (failureReason ?? "审核未通过，原因未返回")));
-                        }
-                        catch (Exception ex)
-                        {
-                            // A failed candidate must not abort the rest of the batch.
-                            // Refresh after the loop to reconcile any commit whose
-                            // post-commit snapshot refresh reported an exception.
-                            output.Add(Tuple.Create(candidate.Title ?? candidate.Id, false,
-                                "处理异常，请刷新核对当前状态：" + ex.GetBaseException().Message));
-                        }
-
-                        var completed = index + 1;
-                        if (completed % 10 == 0 || completed == candidates.Count)
-                        {
-                            Dispatcher.BeginInvoke(new Action(() =>
-                            {
-                                if (_count != null && _recordSaving)
-                                    _count.Text = "正在逐条审核候选知识：" + completed + " / " + candidates.Count;
-                            }));
-                        }
-                    }
-                    return output;
-                }));
-
-                _recordSaving = false;
-                if (_bulkEditButton != null) _bulkEditButton.IsEnabled = true;
-                if (_searchButton != null) _searchButton.IsEnabled = true;
-                if (_statusFilter != null) _statusFilter.IsEnabled = true;
-                if (_typeFilter != null) _typeFilter.IsEnabled = true;
-                UpdateBulkPromoteButtonState();
-                RefreshView();
-
-                var succeeded = results.Count(x => x.Item2);
-                var failed = results.Count - succeeded;
-                var summary = "批量审核完成。\n成功入库并启用：" + succeeded + " 条\n未通过或需要核实：" + failed + " 条";
-                if (failed > 0)
-                {
-                    var reasons = results.Where(x => !x.Item2)
-                        .GroupBy(x => x.Item3)
-                        .OrderByDescending(g => g.Count())
-                        .Take(8)
-                        .Select(g => g.Key + "（" + g.Count() + " 条）");
-                    summary += "\n\n未通过原因：\n" + string.Join("\n", reasons);
-                    var examples = results.Where(x => !x.Item2).Take(8)
-                        .Select(x => "· " + x.Item1 + "：" + x.Item3);
-                    summary += "\n\n记录示例：\n" + string.Join("\n", examples);
-                    if (failed > 8) summary += "\n其余 " + (failed - 8) + " 条请刷新后在“待确认”列表中查看。";
-                }
-                MessageBox.Show(_owner, summary, "批量确认结果", MessageBoxButton.OK,
-                    failed == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
-            }
-            catch (Exception ex)
-            {
-                _recordSaving = false;
-                if (_bulkEditButton != null) _bulkEditButton.IsEnabled = true;
-                if (_searchButton != null) _searchButton.IsEnabled = true;
-                if (_statusFilter != null) _statusFilter.IsEnabled = true;
-                if (_typeFilter != null) _typeFilter.IsEnabled = true;
-                UpdateBulkPromoteButtonState();
-                RefreshView();
-                MessageBox.Show(_owner, "批量确认过程中发生错误，已完成的单条提交不会回滚；请刷新后核对结果。\n" + ex.GetBaseException().Message,
-                    "批量确认异常", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        }
-
         private void BulkEditCurrentResults()
         {
             if (_recordSaving || _recordsRefreshFailed || _grid == null) return;
@@ -1567,13 +1390,9 @@ namespace Bot.Knowledge
                 return;
             }
 
-            var hasSearch = !string.IsNullOrWhiteSpace(_globalSearch);
-            IEnumerable<KnowledgeV2Record> scope = hasSearch
-                ? _view.AsEnumerable()
-                : (_all ?? new List<KnowledgeV2Record>())
-                    .Where(x => x != null
-                        && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase)
-                        && MatchesMode(x));
+            // _view is the exact visible result set after keyword, status and
+            // category filters. Never widen a condition-only search to all _all rows.
+            IEnumerable<KnowledgeV2Record> scope = _view.AsEnumerable();
             var targetRecords = scope
                 .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Id)
                     && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase))
@@ -1586,9 +1405,9 @@ namespace Bot.Knowledge
             }
             if (!ConfirmDiscardEditorChanges("批量修改知识")) return;
 
-            var scopeLabel = hasSearch
-                ? "当前搜索结果（同时遵循状态和分类筛选）"
-                : "当前页面全部未删除知识（不受状态和分类筛选影响）";
+            var scopeLabel = string.IsNullOrWhiteSpace(_globalSearch)
+                ? "当前状态与分类筛选结果（关键词为空）"
+                : "当前关键词、状态与分类组合筛选结果";
             var expected = targetRecords.ToDictionary(x => x.Id,
                 KnowledgeEngineV2Repository.EditorRecordFingerprint, StringComparer.Ordinal);
             var dialog = new Window
@@ -1650,13 +1469,12 @@ namespace Bot.Knowledge
             var recordStatus = new ComboBox { Height = 32, Margin = new Thickness(0, 4, 0, 8) };
             AddBulkOption(recordStatus, "保持不变", "");
             AddBulkOption(recordStatus, "正常使用", "active");
-            AddBulkOption(recordStatus, "待确认", "candidate");
             AddBulkOption(recordStatus, "已停用", "disabled");
             recordStatus.SelectedIndex = 0;
             panel.Children.Add(recordStatus);
             panel.Children.Add(new TextBlock
             {
-                Text = "安全限制：待确认知识不能通过批量修改直接发布为正常使用，必须使用单条“确认候选并入库”完成证据校验。",
+                Text = "将状态改为“正常使用”即直接启用并参与检索；系统仍会校验记录版本和图片证据。已删除知识不能恢复。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = new SolidColorBrush(Color.FromRgb(111, 123, 140)),
                 FontSize = 11,
@@ -2001,7 +1819,7 @@ namespace Bot.Knowledge
         {
             var status = (value ?? string.Empty).ToString().Trim();
             if (string.Equals(status, "active", StringComparison.OrdinalIgnoreCase)) return "正常使用";
-            if (string.Equals(status, "candidate", StringComparison.OrdinalIgnoreCase)) return "待确认";
+            if (string.Equals(status, "candidate", StringComparison.OrdinalIgnoreCase)) return "已停用";
             if (string.Equals(status, "disabled", StringComparison.OrdinalIgnoreCase)) return "已停用";
             return status.Length == 0 ? "未设置" : status;
         }
