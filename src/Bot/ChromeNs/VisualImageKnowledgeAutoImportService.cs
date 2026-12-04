@@ -250,6 +250,8 @@ namespace Bot.ChromeNs
             var hitInfo = usedFallback
                 ? BuildOcrFallbackHitInfo(job.OcrText)
                 : metadata.HitInfo;
+            if (!VisualImageKnowledgeService.IsValidHitInfoRules(hitInfo))
+                hitInfo = string.Empty;
             var description = usedFallback ? string.Empty : metadata.Description;
 
             if (VisionImageCacheService.IsMessageKeyWithdrawn(
@@ -472,7 +474,9 @@ namespace Bot.ChromeNs
             value = Regex.Replace(value,
                 @"(?i)(验证码|短信验证码|动态码|校验码|otp)\s*[:：=]?\s*[a-z0-9]{4,10}",
                 "$1：[已脱敏]");
-            value = Regex.Replace(value, @"(?<!\d)(?:\d[ -]?){13,19}(?!\d)", "[银行卡号已脱敏]");
+            value = Regex.Replace(value,
+                @"(?i)(银行卡号|信用卡号|储蓄卡号|card\s*number)\s*[:：=]?\s*(?:\d[ -]?){13,19}",
+                "$1：[已脱敏]");
             return value.Trim();
         }
 
