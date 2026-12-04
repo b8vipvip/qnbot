@@ -641,7 +641,9 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
         $record.Title = '商品ID:12345678 价格和有效期'
         $record.Answer = $answer
         $record.ShortAnswer = $answer
-        $record.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+        $productIds = [System.Collections.Generic.List[string]]::new()
+        $productIds.Add('12345678')
+        $record.ProductIds = $productIds
         $record.SourceType = 'manual_reviewed_direct'
         $record.Enabled = $true
         $record.Status = 'active'
