@@ -1043,6 +1043,11 @@ namespace Bot.ChromeNs
             {
                 var provider = new ShopScopedPathProvider();
                 if (!Directory.Exists(provider.ShopsRoot)) return;
+                var globalCleanupPath = Path.Combine(provider.ShopsRoot, ".vision-evidence-global-cleanup");
+                using (var globalLease = CrossProcessAtomicStateFile.Acquire(
+                    globalCleanupPath, "VisionSourceAttachmentGlobalCleanup", 5000))
+                {
+                    if (globalLease == null || !globalLease.Acquired) return;
                 var allFiles = new List<FileInfo>();
                 foreach (var shopRoot in Directory.GetDirectories(provider.ShopsRoot))
                 {
@@ -1072,6 +1077,7 @@ namespace Bot.ChromeNs
                     {
                         Log.ErrorWithMaxCount("全局原始图片附件容量回收失败: " + ex.GetType().Name, 5);
                     }
+                }
                 }
             }
             catch (Exception ex)
