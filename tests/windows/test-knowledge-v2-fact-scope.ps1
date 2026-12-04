@@ -99,7 +99,7 @@ $intentMethod = $semantics.GetMethod('DetectIntent', $flags)
 $predicateMethod = $semantics.GetMethod('DetectPredicate', $flags)
 $frameMethod = $semantics.GetMethod('HasExplicitSemanticFrame', $flags)
 $contextMethod = $semantics.GetMethods($flags) |
-    Where-Object { $_.Name -eq 'IsContextDependent' -and $_.GetParameters().Count -eq 2 } |
+    Where-Object { $_.Name -eq 'IsContextDependent' -and $_.GetParameters().Count -eq 1 } |
     Select-Object -First 1
 $semanticCases = @(
     @{ Question = '多少钱'; Intent = 'price'; Predicate = 'price' },
@@ -117,12 +117,13 @@ foreach ($case in $semanticCases) {
     Assert-Equal ($intentMethod.Invoke($null, @($case.Question))) $case.Intent ($case.Question + ' intent')
     Assert-Equal ($predicateMethod.Invoke($null, @($case.Question))) $case.Predicate ($case.Question + ' predicate')
     Assert-Equal ($frameMethod.Invoke($null, @($case.Question))) $true ($case.Question + ' has explicit semantic frame')
-    Assert-Equal ($contextMethod.Invoke($null, [object[]]@($case.Question, $true))) $false ($case.Question + ' standalone context')
+    Assert-Equal ($contextMethod.Invoke($null, @($case.Question))) $false ($case.Question + ' standalone context')
 }
-Assert-Equal ($contextMethod.Invoke($null, [object[]]@('那价格呢', $true))) $true 'discourse-leading price followup needs context'
-Assert-Equal ($contextMethod.Invoke($null, [object[]]@('这个会员多少钱', $true))) $true 'generic member noun does not resolve demonstrative subject'
-Assert-Equal ($contextMethod.Invoke($null, [object[]]@('这款支持手机吗', $true))) $true 'capability target is not the discussed product'
-Assert-Equal ($contextMethod.Invoke($null, [object[]]@('这个TCL电视支持手机吗', $true))) $false 'explicit concrete product subject is standalone'
+Assert-Equal ($contextMethod.Invoke($null, @('那价格呢'))) $true 'discourse-leading price followup is contextual without history'
+Assert-Equal ($contextMethod.Invoke($null, @('然后微信能用吗'))) $true 'discourse-leading payment followup is contextual without history'
+Assert-Equal ($contextMethod.Invoke($null, @('这个会员多少钱'))) $true 'generic member noun does not resolve demonstrative subject'
+Assert-Equal ($contextMethod.Invoke($null, @('这款支持手机吗'))) $true 'capability target is not the discussed product'
+Assert-Equal ($contextMethod.Invoke($null, @('这个TCL电视支持手机吗'))) $false 'explicit concrete product subject is standalone'
 $switchedMemory = [Activator]::CreateInstance($memoryType)
 $switchedMemory.UpdatedAt = [DateTime]::Now
 $switchedMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678','型号:a')
