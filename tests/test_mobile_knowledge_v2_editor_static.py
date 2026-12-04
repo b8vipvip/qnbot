@@ -39,3 +39,13 @@ def test_mobile_v2_save_preserves_governance_counters_and_structured_policy_fiel
         assert field+":" in s
     assert "state.knowledgeV2.map(x=>x.Id===id?{...x,Enabled:false,Status:\"deleted\"" in s
     assert "等待 Windows 同步" in s
+
+
+def test_mobile_bulk_status_uses_direct_lifecycle_without_candidate_approval_gate():
+    operations=read(ROOT/"services/api-control-plane/static/bot-web-v2-operations.js")
+    assert "选择中包含候选或其他非生产知识，不能批量启用" not in operations
+    assert "Status is the lifecycle switch" in operations
+    assert 'const type=x.Type==="learning_candidate"?"business_fact":x.Type;' in operations
+    assert 'Status:"disabled"' in operations
+    assert 'Status:"active"' in operations
+    assert "candidate provenance" in operations
