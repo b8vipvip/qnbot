@@ -531,6 +531,69 @@ def test_web_image_save_cannot_resurrect_a_tombstone_with_an_old_base_revision(t
         assert saved_image["description"] == ""
 
 
+def test_runtime_image_sync_accepts_full_ocr_hit_info_and_empty_ai_description(tmp_path, monkeypatch):
+    binding = types.ModuleType("bot_client_shop_binding")
+    binding._seller_identity_matches = lambda left, right: left == right
+    monkeypatch.setitem(sys.modules, "bot_client_shop_binding", binding)
+
+    with loaded_modules() as (core, conversations):
+        cp = FakeControlPlane(tmp_path / "image-auto-ocr-sync.db")
+        core._cp = cp
+        with cp.db() as conn:
+            conn.execute("CREATE TABLE client_tokens(id INTEGER PRIMARY KEY)")
+            conn.execute("INSERT INTO client_tokens(id) VALUES(1)")
+            conn.execute(
+                "CREATE TABLE bot_client_shop_binding(client_id INTEGER PRIMARY KEY,shop_key TEXT,seller TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO bot_client_shop_binding(client_id,shop_key,seller) VALUES(1,'shop-a','seller-a')"
+            )
+            conn.execute(
+                "CREATE TABLE bot_client_state(client_id INTEGER PRIMARY KEY,seller_nicks_json TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO bot_client_state(client_id,seller_nicks_json) VALUES(1,'[\\"seller-a\\"]')"
+            )
+        conversations.init_db()
+        raw = b"automatic-image"
+        digest = hashlib.sha256(raw).hexdigest()
+        monkeypatch.setattr(
+            conversations, "_decode_image_payload",
+            lambda *_: (raw, digest, "image/png"),
+        )
+        long_hit_info = "任一命中：" + "|".join(["OCR识别字段"] * 900)
+        data = types.SimpleNamespace(
+            shop_key="shop-a",
+            seller="seller-a",
+            since_revision=0,
+            upserts=[{
+                "id": "image-auto-ocr",
+                "base_revision": 0,
+                "image_base64": "ignored",
+                "mime_type": "image/png",
+                "image_sha256": digest,
+                "image_name": "buyer-image.png",
+                "ocr_text": "完整服务端OCR识别结果",
+                "hit_info": long_hit_info,
+                "description": "",
+                "enabled": True,
+            }],
+            deletes=[],
+        )
+        request = types.SimpleNamespace(headers={"x-shop-key": "shop-a"})
+        result = conversations.runtime_image_knowledge_sync(
+            data, request, client={"id": 1}
+        )
+        assert result["revision"] == 1
+        with cp.db() as conn:
+            saved = conn.execute(
+                "SELECT hit_info,description,enabled FROM bot_web_image_knowledge WHERE id='image-auto-ocr'"
+            ).fetchone()
+        assert len(saved["hit_info"]) > 2400
+        assert saved["description"] == ""
+        assert saved["enabled"] == 1
+
+
 def test_runtime_image_sync_uses_newer_tombstone_when_stale_active_row_coexists(tmp_path, monkeypatch):
     binding = types.ModuleType("bot_client_shop_binding")
     binding._seller_identity_matches = lambda left, right: left == right
