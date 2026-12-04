@@ -45,7 +45,7 @@ def test_preset_delete_action_is_disabled_until_a_saved_preset_is_selected():
     assert "_deletePresetButton.IsEnabled = false;" in construction
     assert "_deletePresetButton.IsEnabled = selected != null;" in selection
     delete = ui.split("private void DeletePreset()", 1)[1].split("private void SearchKnowledge()", 1)[0]
-    assert "if (_selectedPreset == null)" in delete
+    assert "if (_selectedPreset == null || _presetGrid.SelectedItem == null" in delete
 
 
 def test_preset_search_keeps_editor_identity_and_never_turns_edit_into_add():
