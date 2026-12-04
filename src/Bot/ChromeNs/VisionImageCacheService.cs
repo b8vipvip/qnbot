@@ -980,8 +980,11 @@ namespace Bot.ChromeNs
                 }
 
                 File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
-                TrimSourceAttachments(directory, path, shop.ShopKey);
             }
+
+            // Never acquire the directory cleanup lease while holding a per-file lease:
+            // another uploader may own a different file lease while waiting for cleanup.
+            TrimSourceAttachments(directory, path, shop.ShopKey);
 
             return new VisionSourceAttachmentReference
             {
