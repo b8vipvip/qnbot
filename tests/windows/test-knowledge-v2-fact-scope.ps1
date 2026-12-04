@@ -104,14 +104,24 @@ $contextMethod = $semantics.GetMethods($flags) |
 $semanticCases = @(
     @{ Question = '多少钱'; Intent = 'price'; Predicate = 'price' },
     @{ Question = '微信能用吗'; Intent = 'payment_method'; Predicate = 'payment_method' },
+    @{ Question = '怎么付款'; Intent = 'payment_method'; Predicate = 'payment_method' },
+    @{ Question = '如何使用微信'; Intent = 'payment_method'; Predicate = 'payment_method' },
     @{ Question = '发货多久'; Intent = 'time'; Predicate = 'time' },
+    @{ Question = '退款多久'; Intent = 'time'; Predicate = 'time' },
     @{ Question = '会员怎么开通'; Intent = 'how_to'; Predicate = 'activation_method' },
+    @{ Question = '怎么充值'; Intent = 'how_to'; Predicate = 'activation_method' },
+    @{ Question = '如何绑定账号'; Intent = 'how_to'; Predicate = 'account_binding' },
     @{ Question = '为什么不能用'; Intent = 'troubleshoot'; Predicate = 'troubleshooting' },
+    @{ Question = '充值失败'; Intent = 'troubleshoot'; Predicate = 'troubleshooting' },
+    @{ Question = '账号绑定失败'; Intent = 'troubleshoot'; Predicate = 'troubleshooting' },
     @{ Question = '需要什么型号'; Intent = 'requirements'; Predicate = 'requirements' },
     @{ Question = '在哪里购买'; Intent = 'purchase'; Predicate = 'purchase_channel' },
+    @{ Question = '怎么购买'; Intent = 'purchase'; Predicate = 'purchase_channel' },
+    @{ Question = '如何下单'; Intent = 'purchase'; Predicate = 'purchase_channel' },
     @{ Question = '会员有什么权益'; Intent = 'capability'; Predicate = 'feature_support' },
     @{ Question = '电视支持吗'; Intent = 'capability'; Predicate = 'device_support' },
-    @{ Question = '能退款吗'; Intent = 'after_sale'; Predicate = 'refund_policy' }
+    @{ Question = '能退款吗'; Intent = 'after_sale'; Predicate = 'refund_policy' },
+    @{ Question = '退货流程'; Intent = 'after_sale'; Predicate = 'refund_policy' }
 )
 foreach ($case in $semanticCases) {
     Assert-Equal ($intentMethod.Invoke($null, @($case.Question))) $case.Intent ($case.Question + ' intent')
