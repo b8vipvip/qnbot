@@ -292,11 +292,17 @@ namespace Bot.Knowledge
             _presetGrid.SelectionChanged += delegate
             {
                 if (_suppressPresetSelectionChanged) return;
-                _selectedPreset = _presetGrid.SelectedItem as BotReplyPreset;
-                _isPresetDraft = false;
-                LoadPresetEditor(_selectedPreset);
+                var selected = _presetGrid.SelectedItem as BotReplyPreset;
+                if (selected != null)
+                {
+                    _selectedPreset = selected;
+                    _isPresetDraft = false;
+                    LoadPresetEditor(_selectedPreset);
+                }
+                // Clicking empty grid space hides the destructive action but does
+                // not discard the current editor identity or turn Save into Add.
                 if (_deletePresetButton != null)
-                    _deletePresetButton.IsEnabled = _selectedPreset != null;
+                    _deletePresetButton.IsEnabled = selected != null;
             };
             Grid.SetColumn(_presetGrid, 0); body.Children.Add(_presetGrid);
 
