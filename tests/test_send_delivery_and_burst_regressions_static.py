@@ -725,3 +725,22 @@ def test_rejected_dom_or_hwnd_attempt_must_persist_marker_reset_before_safe_fall
     assert "禁止继续HWND/UIA回退" in dom
     assert "SetSendIndeterminate(\"HWND未投递检查点撤销失败\"" in hwnd
     assert "禁止UIA回退" in hwnd
+
+
+def test_each_native_send_fallback_requires_durable_no_submission_proof():
+    native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
+    assert native.count("MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey)") >= 3
+    dom = native.split('SetSendIndeterminate("CDP页面发送按钮后确认"', 1)[1].split(
+        "var hwndPosted", 1
+    )[0]
+    hwnd = native.split('SetSendIndeterminate("HWND安全消息后确认"', 1)[1].split(
+        "var safeUiaInvoked", 1
+    )[0]
+    uia = native.split('SetSendIndeterminate("安全UIA调用后确认"', 1)[1].split(
+        "var uiResult", 1
+    )[0]
+    for branch in (dom, hwnd, uia):
+        assert "MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey)" in branch
+        assert "SetSendIndeterminate(" in branch
+        assert "ResetSendFailure();" in branch
+        assert branch.index("MarkPhysicalSendRejected") < branch.index("ResetSendFailure")
