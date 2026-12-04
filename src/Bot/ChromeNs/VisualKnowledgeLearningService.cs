@@ -264,28 +264,46 @@ namespace Bot.ChromeNs
         {
             shopKey = Clean(shopKey, 200);
             if (shopKey.Length == 0) return;
-            List<VisualKnowledgeObservationEntity> pending;
+            ShopContext shop;
             try
             {
-                EnsureSchema();
-                lock (DbSync)
-                {
-                    pending = SelectObservations(
-                        "where ShopKey=? and Status=? and coalesce(SourceAttachmentId,'') <> ''",
-                        shopKey, "图片已撤回");
-                }
+                // Resolve the persisted profile by its exact ShopKey. This also works
+                // after restart while the corresponding Qianniu window is offline.
+                shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+                    return;
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("读取待清理的已撤回原图附件失败: " + ex.GetType().Name, 10);
+                Log.ErrorWithMaxCount("无法按精确ShopKey恢复图片附件清理作用域: " + ex.GetType().Name, 10);
                 return;
             }
-            foreach (var row in pending)
+
+            using (ShopSettingsScope.Enter(shop))
             {
-                if (row == null || string.IsNullOrWhiteSpace(row.Seller) || string.IsNullOrWhiteSpace(row.MessageKey))
-                    continue;
-                if (VisionImageCacheService.DeleteSourceAttachment(shopKey, row.Seller, row.MessageKey))
-                    MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey);
+                List<VisualKnowledgeObservationEntity> pending;
+                try
+                {
+                    EnsureSchema();
+                    lock (DbSync)
+                    {
+                        pending = SelectObservations(
+                            "where ShopKey=? and Status=? and coalesce(SourceAttachmentId,'') <> ''",
+                            shopKey, "图片已撤回");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("读取待清理的已撤回原图附件失败: " + ex.GetType().Name, 10);
+                    return;
+                }
+                foreach (var row in pending)
+                {
+                    if (row == null || string.IsNullOrWhiteSpace(row.Seller) || string.IsNullOrWhiteSpace(row.MessageKey))
+                        continue;
+                    if (VisionImageCacheService.DeleteSourceAttachment(shopKey, row.Seller, row.MessageKey))
+                        MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey);
+                }
             }
         }
 
