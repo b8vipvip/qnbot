@@ -245,8 +245,11 @@ namespace Bot.ChromeNs
                 {
                     if (_qn != null && _qn.HasRecentSellerEcho(buyer, text, sendStart))
                     {
+                        var echoEvidence = method + "卖家消息已回显";
+                        SendDeliveryWatchdog.MarkSubmissionAccepted(
+                            SellerNick, buyer, text, echoEvidence, shopKey);
                         BotConnectionDiagnostics.RecordSendAttempt(true, method + "，卖家消息已回显");
-                        Log.Info(method + "发送确认成功：已收到卖家消息回显。buyer=" + buyer);
+                        Log.Info(method + "发送确认成功：已收到卖家消息回显，已持久化提交证据。buyer=" + buyer);
                         return true;
                     }
                 }
