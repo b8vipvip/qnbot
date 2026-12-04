@@ -182,6 +182,26 @@ def test_release_waits_for_exact_sha_api_control_plane_ci_before_publishing():
 
 
 
+def test_release_waits_for_newer_master_gates_when_an_older_api_run_is_cancelled():
+    release = read(".github/workflows/publish-bot-auto-update-release.yml")
+    gate = release[
+        release.index("- name: Require exact-SHA API control plane CI"):
+        release.index("- name: Download complete x64 artifact")
+    ]
+
+    assert "check_newer_master_gates()" in gate
+    assert 'if [[ "$latest_master_sha" == "$SOURCE_SHA" ]]; then' in gate
+    assert 'latest_api_status="$(jq -r' in gate
+    assert 'latest_windows_status="$(jq -r' in gate
+    assert 'latest_api_status" == "completed" && "$latest_api_conclusion" != "success"' in gate
+    assert 'latest_windows_status" == "completed" && "$latest_windows_conclusion" != "success"' in gate
+    assert 'echo "superseded=true" >> "$GITHUB_OUTPUT"' in gate
+    assert 'if [[ "$newer_gate_result" -eq 1 ]]' in gate
+    assert "waiting rather than failing this superseded candidate" in gate
+    assert "and no newer master SHA can supersede it" in gate
+    assert gate.count("check_newer_master_gates;") >= 2
+
+
 def test_merged_tasks_cannot_become_terminal_without_reconcile_provenance():
     observer = read(".github/gptauto/observer.py")
     orchestrator = read(".github/gptauto/orchestrator.py")
