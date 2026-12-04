@@ -323,7 +323,8 @@ namespace Bot.ChromeNs
         private static void RecordKnowledgeLink(
             VisualImageKnowledgeAutoImportJob job, VisualImageKnowledgeEntry entry)
         {
-            if (job == null || entry == null || string.IsNullOrWhiteSpace(entry.EntityId)) return;
+            if (job == null || entry == null || string.IsNullOrWhiteSpace(entry.EntityId))
+                throw new InvalidOperationException("图片知识与原始消息关联参数不完整。");
             var ocr = new LocalOcrResult
             {
                 Success = true,
@@ -338,8 +339,9 @@ namespace Bot.ChromeNs
             if (VisionImageCacheService.IsMessageKeyWithdrawn(
                 job.Seller, job.Buyer, job.MessageKey, job.ShopKey))
             {
-                VisualKnowledgeLearningService.MarkObservationWithdrawn(
-                    job.ShopKey, job.Seller, job.Buyer, job.MessageKey);
+                if (!VisualKnowledgeLearningService.MarkObservationWithdrawn(
+                    job.ShopKey, job.Seller, job.Buyer, job.MessageKey))
+                    throw new IOException("图片消息已撤回，但撤回墓碑/知识失效尚未完成持久化；保留自动入库任务等待重试。");
             }
         }
 
