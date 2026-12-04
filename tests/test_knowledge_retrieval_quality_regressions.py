@@ -265,8 +265,9 @@ def test_short_standalone_faqs_use_one_semantic_frame_for_all_intents():
         semantics.index("internal static bool HasExplicitConcreteSubject"):
         semantics.index("public static bool IsContextDependent")
     ]
+    assert "GenericReferenceSubject.IsMatch(x)" in concrete
     for generic_subject in ["会员", "账号", "订单", "商品", "套餐"]:
-        assert generic_subject in concrete
+        assert generic_subject in semantics
 
     # The shared frame covers every currently recognized intent family, not just
     # the price intent that exposed the original Working Memory regression.
