@@ -150,3 +150,38 @@ def test_source_attachment_failure_or_digest_mismatch_fails_closed_for_verified_
     assert "VisionImageSha256" in current
     assert "VisionImageCacheService.IsSourceAttachmentCurrent(" in current
     assert "RecordSourceAttachmentUnavailable(" in cache
+
+
+def test_visual_learning_uses_exact_native_image_turn_and_only_its_adjacent_human_reply_bundle():
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    finalize = learning[
+        learning.index("private static void FinalizeObservation("):
+        learning.index("private static ConversationContextTurn FindUniqueImageSourceTurn(")
+    ]
+    resolver = learning[
+        learning.index("private static ConversationContextTurn FindUniqueImageSourceTurn("):
+        learning.index("private static VisualKnowledgeEntryEntity UpsertKnowledge(")
+    ]
+    assert "FindUniqueImageSourceTurn(turns, observation.MessageKey)" in finalize
+    assert "sourceTurn.Role != \"user\" || sourceTurn.Withdrawn" in finalize
+    assert "var replyWindow = afterSource.TakeWhile(x => x.Role != \"user\" || x.Withdrawn)" in finalize
+    assert "var firstHumanIndex = replyWindow.FindIndex(isHumanReply);" in finalize
+    assert "SendDeliveryWatchdog.IsKnownBotAnswer(" in resolver
+    assert "Take(2)" in resolver
+    assert "matches.Count == 1 ? matches[0] : null" in resolver
+    assert "原始图片消息无法唯一匹配" in finalize
+    assert "未发现与原图消息相邻的人工确认回复" in finalize
+
+
+def test_withdrawing_one_image_does_not_disable_visual_knowledge_supported_by_another_live_observation():
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    withdraw = learning[
+        learning.index("internal static void MarkObservationWithdrawn("):
+        learning.index("internal static bool TrySaveManualVisualKnowledge(")
+    ]
+    assert "hasOtherLiveEvidence" in withdraw
+    assert "LearnedKnowledgeId = ?" in withdraw
+    assert "other.Status, \"已学习\"" in withdraw
+    assert "other.Status, \"已通过人工即时回复学习\"" in withdraw
+    assert "VisionImageCacheService.IsMessageKeyWithdrawn(" in withdraw
+    assert "if (hasOtherLiveEvidence) continue;" in withdraw
