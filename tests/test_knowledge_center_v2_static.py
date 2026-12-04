@@ -676,11 +676,16 @@ def test_record_editor_surfaces_operational_state_and_risk_without_expanding_ai_
     assert 'AddBulkOption(recordStatus, "待确认", "candidate");' in bulk
     assert 'AddBulkOption(recordStatus, "已停用", "disabled");' in bulk
     assert "TryUpdateEditorRecords(_seller, expected, nextType, nextRisk, nextStatus)" in bulk
-    assert "待确认知识不能通过批量修改直接发布为正常使用" in bulk
     assert "启用所选知识" in page
     assert "停用所选知识" in page
     assert "删除所选知识" in page
     assert "确认候选并入库" in page
+    assert 'Btn("批量确认并入库", 144)' in page
+    assert "private async void BulkPromoteCandidates()" in page
+    assert "TryPromoteCandidate(" in page
+    assert "当前列表筛选结果" in page
+    assert "单条失败不会阻止其他记录继续处理" in page
+    assert "逐条审核候选知识" in page
     assert 'Btn("更多操作"' not in page
 
 
