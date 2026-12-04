@@ -166,6 +166,9 @@ namespace Bot.ChromeNs
                 : burst.ModelQuestion;
             var originalBuyerMessage = burst.CombinedQuestion ?? string.Empty;
             var sourceObservedAt = ResolveBurstObservedAt(burst);
+            var handoffRuleEvaluated = false;
+            var handoffRuleHit = false;
+            var handoffRuleReason = string.Empty;
             try
             {
                 string silentReason;
@@ -178,10 +181,14 @@ namespace Bot.ChromeNs
                 }
 
                 var manualDecision = BotFeatureStore.EvaluateAutoReplyRule(currentQuestion);
-                if (manualDecision != null && manualDecision.Matched)
+                handoffRuleEvaluated = true;
+                handoffRuleHit = manualDecision != null && manualDecision.Matched;
+                handoffRuleReason = manualDecision == null ? string.Empty : (manualDecision.Reason ?? string.Empty);
+                if (handoffRuleHit)
                 {
-                    Log.Info("Knowledge V2让出当前消息：命中显式人工/自动回复规则，交由统一规则链路处理: buyer="
-                        + burst.BuyerNick);
+                    Log.Info("Knowledge V2让出当前消息：handoffRuleHit=true，交由独立转人工策略处理: buyer="
+                        + burst.BuyerNick + ", keyword=" + (manualDecision.HitKeyword ?? string.Empty)
+                        + ", reason=" + handoffRuleReason);
                     return KnowledgeV2RuntimeResult.Continue();
                 }
             }
@@ -267,8 +274,12 @@ namespace Bot.ChromeNs
                         sourceObservedAt, originalBuyerMessage);
                     if (contextualDecision != null)
                     {
+                        contextualDecision.HandoffRuleHit = handoffRuleEvaluated ? (bool?)handoffRuleHit : null;
+                        contextualDecision.HandoffRuleReason = handoffRuleReason;
                         contextualDecision.CanDirectReply = false;
                         contextualDecision.Answer = string.Empty;
+                        contextualDecision.DirectReplyDecision = "blocked";
+                        contextualDecision.SafetyGateReason = "当前订单上下文已接管普通固定知识直答";
                         if (contextualDecision.Query != null)
                             contextualDecision.Query.UserOriginal = originalBuyerMessage;
                     }
@@ -326,8 +337,13 @@ namespace Bot.ChromeNs
                 return KnowledgeV2RuntimeResult.Continue();
             }
 
-            if (decision != null && decision.Query != null)
-                decision.Query.UserOriginal = originalBuyerMessage;
+            if (decision != null)
+            {
+                decision.HandoffRuleHit = handoffRuleEvaluated ? (bool?)handoffRuleHit : null;
+                decision.HandoffRuleReason = handoffRuleReason;
+                if (decision.Query != null)
+                    decision.Query.UserOriginal = originalBuyerMessage;
+            }
 
             if (!conditionalOnly && ConditionalBusinessAdviceService.RequiresEvidenceGate(decision))
             {
@@ -358,6 +374,8 @@ namespace Bot.ChromeNs
                     {
                         decision.CanDirectReply = false;
                         decision.Answer = string.Empty;
+                        decision.DirectReplyDecision = "blocked";
+                        decision.SafetyGateReason = typedReason;
                         Log.Info("Knowledge Engine V2命中类型化证据知识但未通过同店图片/订单门禁，禁止本地直答: buyer="
                             + burst.BuyerNick + ", reason=" + typedReason);
                     }
@@ -366,6 +384,8 @@ namespace Bot.ChromeNs
                 {
                     decision.CanDirectReply = false;
                     decision.Answer = string.Empty;
+                    decision.DirectReplyDecision = "blocked";
+                    decision.SafetyGateReason = "类型化证据加载失败：" + ex.GetType().Name;
                     Log.ErrorWithMaxCount("Knowledge Engine V2类型化证据按需加载失败，已拒绝本地直答: " + ex.Message, 10);
                 }
             }
@@ -378,8 +398,19 @@ namespace Bot.ChromeNs
             {
                 decision.CanDirectReply = false;
                 decision.Answer = string.Empty;
+                decision.DirectReplyDecision = "blocked";
+                decision.SafetyGateReason = "当前会话正在进行接待流程，固定知识直答必须让出给上下文处理";
                 Log.Info("Knowledge V2 当前会话需要上下文处理，禁止固定知识直答。");
             }
+
+            Log.Info("Knowledge V2直答诊断: buyer=" + burst.BuyerNick
+                + ", contextDependent=" + (decision == null ? "unknown" : decision.ContextDependent.ToString().ToLowerInvariant())
+                + ", workingMemoryReason=" + (decision == null ? string.Empty : decision.WorkingMemoryReason ?? string.Empty)
+                + ", handoffRuleHit=" + (decision == null || !decision.HandoffRuleHit.HasValue
+                    ? "not_evaluated" : decision.HandoffRuleHit.Value.ToString().ToLowerInvariant())
+                + ", handoffRuleReason=" + (decision == null ? string.Empty : decision.HandoffRuleReason ?? string.Empty)
+                + ", safetyGateReason=" + (decision == null ? string.Empty : decision.SafetyGateReason ?? string.Empty)
+                + ", directReplyDecision=" + (decision == null ? "not_evaluated" : decision.DirectReplyDecision ?? "not_evaluated"));
 
             if (decision == null || !decision.CanDirectReply || string.IsNullOrWhiteSpace(decision.Answer))
             {
