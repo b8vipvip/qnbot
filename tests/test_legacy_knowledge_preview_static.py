@@ -48,9 +48,10 @@ def test_history_import_writes_only_to_v2_and_auto_publishes_only_with_human_evi
     assert "SourceEvidenceByToken" in ai and "sourceEvidenceByToken" in history
     assert "ImportEvidenceTokens" in ai
     assert "evidenceValid" in importer and "autoPublish = evidenceValid" in importer
-    assert 'record.SourceType = autoPublish' in importer
+    assert 'record.SourceType = "ai_auto_learned_human_evidence";' in importer
     assert 'ai_auto_learned_human_evidence' in importer
-    assert 'chat_history_unverified_candidate' in importer
+    assert 'chat_history_unverified_candidate' not in importer
+    assert "result.Rejected++" in importer
     assert "BotFeatureStore.SaveKnowledgeBase" not in importer
     assert "KnowledgeV2HistoryImportService.cs" in props
     assert "KnowledgeV2LegacyDeltaImportService.cs" not in props
