@@ -330,7 +330,7 @@ namespace Bot.Knowledge
 
             _searchButton = Btn("搜索", 64);
             _searchButton.Margin = new Thickness(0, 0, 8, 0);
-            _searchButton.ToolTip = "关键词可留空，直接执行状态与分类组合筛选";
+            _searchButton.ToolTip = "点击“搜索”或按 Enter 搜索；关键词可留空，直接执行状态与分类组合筛选";
             _searchButton.Click += delegate { SearchRecords(); };
             DockPanel.SetDock(_searchButton, Dock.Left);
             filters.Children.Add(_searchButton);
@@ -713,6 +713,19 @@ namespace Bot.Knowledge
                 new[] { "正常使用", "active" },
                 new[] { "已停用", "disabled" });
             _status.ToolTip = "正常使用即启用并参与生产检索；已停用不参与检索。";
+            _enabled.Checked += delegate
+            {
+                if (!_suppressSelectionChanged) SetComboRawValue(_status, "active");
+            };
+            _enabled.Unchecked += delegate
+            {
+                if (!_suppressSelectionChanged) SetComboRawValue(_status, "disabled");
+            };
+            _status.SelectionChanged += delegate
+            {
+                if (_suppressSelectionChanged) return;
+                _enabled.IsChecked = string.Equals(GetComboRawValue(_status), "active", StringComparison.OrdinalIgnoreCase);
+            };
             _risk = FriendlyCombo(panel, "风险等级",
                 new[] { "普通风险", "normal" }, new[] { "高风险", "high" });
             _risk.ToolTip = "高风险知识不会本地直答；涉及付款、退款、账号和凭据时应谨慎标记。";
@@ -1356,9 +1369,8 @@ namespace Bot.Knowledge
             double authority;
             record.Confidence = double.TryParse(_confidence.Text, out confidence) ? confidence : 0.80;
             record.Authority = double.TryParse(_authority.Text, out authority) ? authority : 0.90;
+            record.Enabled = _enabled.IsChecked == true;
             record.Status = GetComboRawValue(_status);
-            record.Enabled = string.Equals(record.Status, "active", StringComparison.OrdinalIgnoreCase)
-                || (string.IsNullOrWhiteSpace(record.Status) && _enabled.IsChecked == true);
             if (string.IsNullOrWhiteSpace(record.Title) || string.IsNullOrWhiteSpace(record.Answer))
             {
                 MessageBox.Show(_owner, "标题和标准答案不能为空。", "知识中心 V2", MessageBoxButton.OK, MessageBoxImage.Warning);
