@@ -673,3 +673,20 @@ def test_atomic_merge_history_reconstruction_is_exercised_from_two_real_sqlite_d
     assert "Second-generation SQLite merge uses the persisted composite baseline" in harness
     assert "Same-fact conflicting SQLite edits remain unresolved" in harness
     assert "Committed SQLite delete revision blocks stale active snapshot resurrection" in harness
+
+
+def test_delete_wins_merge_only_keeps_changed_remote_answer_as_candidate():
+    source = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    merge = source.split("private static List<KnowledgeV2Record> MergeCloudAndLocalWithProof(", 1)[1].split(
+        "private static HashSet<string> DeletedEvidenceKeys", 1
+    )[0]
+    helper = source.split("private static bool SameRecordContentIgnoringLifecycle(", 1)[1].split(
+        "private static bool SameRecordContent(", 1
+    )[0]
+    assert "if (!SameRecordContentIgnoringLifecycle(cloud, local))" in merge
+    assert "normalizedLeft.Enabled = right.Enabled;" in helper
+    assert "normalizedLeft.Status = right.Status;" in helper
+    assert "return SameRecordContent(normalizedLeft, right);" in helper
+    harness = read("tests/windows/test-knowledge-v2-sqlite-recovery.ps1")
+    assert "unchanged stale cloud snapshot must not create a duplicate candidate" in harness
+    assert "Concurrent cloud answer is preserved only as a disabled review candidate" in harness
