@@ -369,14 +369,27 @@ namespace Bot.ChromeNs
                             if (row == null) return false;
                             if (string.Equals(row.Status, "图片已撤回", StringComparison.Ordinal))
                                 continue;
-                            if (row.SourceAttachmentStoredAtTicks <= 0
-                                || row.SourceAttachmentStoredAtTicks > cutoffTicks
-                                || (!string.Equals(row.Status, "已学习", StringComparison.Ordinal)
-                                    && !string.Equals(row.Status, "已通过人工即时回复学习", StringComparison.Ordinal)))
+                            // A still-running manual-learning timer owns its source evidence.
+                            // Once the 30-day retention window expires, stale observations
+                            // without an active learner can release the bytes regardless of
+                            // whether they were eventually learned or remained OCR-only.
+                            if (string.Equals(row.Status, "等待人工接待结束", StringComparison.Ordinal)
+                                && Timers.ContainsKey(row.EntityId))
+                                return false;
+                            var knownStatus = string.Equals(row.Status, "仅OCR证据", StringComparison.Ordinal)
+                                || string.Equals(row.Status, "仅原图附件证据", StringComparison.Ordinal)
+                                || string.Equals(row.Status, "原始附件不可验证", StringComparison.Ordinal)
+                                || string.Equals(row.Status, "原始附件与OCR图像不一致", StringComparison.Ordinal)
+                                || string.Equals(row.Status, "等待人工接待结束", StringComparison.Ordinal)
+                                || string.Equals(row.Status, "已学习", StringComparison.Ordinal)
+                                || string.Equals(row.Status, "已通过人工即时回复学习", StringComparison.Ordinal);
+                            var storedAtTicks = row.SourceAttachmentStoredAtTicks > 0
+                                ? row.SourceAttachmentStoredAtTicks
+                                : attachmentLastWriteUtc.ToUniversalTime().Ticks;
+                            if (!knownStatus || storedAtTicks <= 0 || storedAtTicks > cutoffTicks)
                                 return false;
                         }
 
-                        // Only completed observations can release the original bytes.
                         // Keep SHA/MIME/size/timestamp as immutable audit metadata, but clear
                         // the file pointer before deletion so a failed delete is safely retried
                         // later as an unreferenced file rather than a broken active evidence link.
