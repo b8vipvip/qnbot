@@ -225,6 +225,9 @@ namespace Bot.ChromeNs
             if (TryFinalizeWithdrawnJob(job, "图片处理期间收到撤回状态")) return;
 
             var imageSha = ComputeSha256(imagePath);
+            if (!Regex.IsMatch((job.OcrImageSha256 ?? string.Empty).Trim(), "^[a-fA-F0-9]{64}$")
+                || !string.Equals(imageSha, job.OcrImageSha256.Trim(), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("当前消息原图SHA-256与OCR任务记录不一致，禁止把OCR结果关联到其他图片；保留任务等待原图恢复。");
             var existing = VisualImageKnowledgeService.FindByImageSha256(
                 job.ShopKey, job.Seller, imageSha);
             if (existing != null)
