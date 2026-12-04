@@ -634,12 +634,12 @@ namespace Bot.Knowledge
                 double confidence;
                 if (!double.TryParse(ReadText(item, "confidence"), out confidence)
                     || double.IsNaN(confidence) || double.IsInfinity(confidence))
-                    confidence = 0.70;
+                    confidence = 0;
                 confidence = Math.Max(0, Math.Min(1, confidence));
                 double authority;
                 if (!double.TryParse(ReadText(item, "authority"), out authority)
                     || double.IsNaN(authority) || double.IsInfinity(authority))
-                    authority = 0.70;
+                    authority = 0;
                 authority = Math.Max(0, Math.Min(1, authority));
 
                 var now = DateTime.Now;
