@@ -764,8 +764,9 @@ namespace Bot.ChromeNs
                 if (!clicked && (LastSendWasIndeterminate || LastSendWasCancelled)) return false;
                 if (clicked)
                 {
-                    var confirmed = await WaitForTextSendConfirmedAsync(
-                        buyer, text, sendStart, "发送主按钮坐标", 3600).ConfigureAwait(false);
+                    var confirmed = await WaitForTextSubmissionAcceptedAsync(
+                        buyer, text, sendStart, "发送主按钮坐标", 3600,
+                        ResolveShopKeyForDeliveryWatchdog()).ConfigureAwait(false);
                     if (!confirmed && !LastSendWasCancelled)
                         SetSendIndeterminate("发送主按钮坐标点击后确认",
                             "发送按钮已点击但未取得可靠提交/回显证据，禁止再次点击或自动重试");
@@ -804,8 +805,9 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
-                var invokedConfirmed = await WaitForTextSendConfirmedAsync(
-                    buyer, text, sendStart, "发送按钮左侧UIA安全调用", 3600).ConfigureAwait(false);
+                var invokedConfirmed = await WaitForTextSubmissionAcceptedAsync(
+                    buyer, text, sendStart, "发送按钮左侧UIA安全调用", 3600,
+                    ResolveShopKeyForDeliveryWatchdog()).ConfigureAwait(false);
                 if (!invokedConfirmed && !LastSendWasCancelled)
                     SetSendIndeterminate("发送按钮左侧UIA安全调用后确认",
                         "UIA主发送动作已执行但未取得可靠提交/回显证据，禁止再次点击或自动重试");
