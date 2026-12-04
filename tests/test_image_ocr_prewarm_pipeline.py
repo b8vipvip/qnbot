@@ -254,7 +254,7 @@ def test_withdrawal_deletes_raw_attachment_but_keeps_durable_tombstone_and_share
     mark = learning.split("internal static void MarkObservationWithdrawn(", 1)[1].split(
         "internal static bool TrySaveManualVisualKnowledge(", 1
     )[0]
-    delete = cache.split("internal static void DeleteSourceAttachment(", 1)[1].split(
+    delete = cache.split("internal static bool DeleteSourceAttachment(", 1)[1].split(
         "internal static bool IsSourceAttachmentCurrent", 1
     )[0]
     assert "DeleteSourceAttachment(shop.ShopKey, seller, messageKey);" in withdrawal
