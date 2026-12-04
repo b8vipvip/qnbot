@@ -910,6 +910,9 @@ namespace Bot.Knowledge
             var buyerMessage = string.IsNullOrWhiteSpace(query.UserOriginal)
                 ? message : query.UserOriginal;
             if (query.ContextDependent) return false;
+            if (!string.IsNullOrWhiteSpace(query.WorkingMemoryReason)
+                && !HasResolvedContextScope(query))
+                return false;
 
             // A follow-up may use the previous turn only when its own semantic
             // frame is explicit and the resolved product/object scope is unique.
