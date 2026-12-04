@@ -3806,10 +3806,11 @@ namespace Bot.Knowledge
 internal static int DisableKnowledgeByWithdrawnImageEvidence(
             string seller, string expectedShopKey, string imageMessageRef)
         {
-            if (string.IsNullOrWhiteSpace(imageMessageRef)) return 0;
+            if (string.IsNullOrWhiteSpace(imageMessageRef))
+                throw new ArgumentException("图片撤回缺少来源消息证据引用。", nameof(imageMessageRef));
             var shop = ResolveShopRequired(seller);
             if (!string.Equals(shop.ShopKey, (expectedShopKey ?? string.Empty).Trim(), StringComparison.Ordinal))
-                return 0;
+                throw new InvalidOperationException("图片撤回的Knowledge V2店铺作用域不匹配。");
             var state = GetState(shop);
             EnsureSchemaInitialized(state);
             var disabled = 0;
