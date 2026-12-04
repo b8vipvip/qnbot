@@ -30,7 +30,7 @@ def test_candidate_approval_changes_authority_and_rejects_stale_or_deleted_recor
     assert "EditorRecordFingerprint(record), expectedFingerprint" in method
     assert 'record.SourceType = "manual_confirmed"' in method
     assert "record.Enabled = true" in method
-    assert 'TrySaveEditorRecord(seller, record, expectedFingerprint, "candidate-promotion:" + id)' in method
+    assert 'TrySaveEditorRecord(seller, record, expectedFingerprint, "candidate-promotion:" + id, null, out failureReason)' in method
     assert "KnowledgeEngineV2Repository.Save(" not in method
 
 def test_v2_records_show_native_reliability_statistics():
