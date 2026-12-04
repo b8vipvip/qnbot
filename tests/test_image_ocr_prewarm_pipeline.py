@@ -333,7 +333,8 @@ def test_retention_and_global_caps_never_delete_active_image_evidence():
     assert 'if (rows.Count == 0)' in expire
     assert 'attachmentLastWriteUtc.ToUniversalTime() <= cutoffUtc' in expire
     assert 'row.SourceAttachmentId = string.Empty;' in expire
-    assert 'SourceAttachmentStoredAtTicks > cutoffTicks' in expire
+    assert 'storedAtTicks > cutoffTicks' in expire
+    assert 'Timers.ContainsKey(row.EntityId)' in expire
     assert 'Status, "已学习"' in expire
     assert 'Status, "已通过人工即时回复学习"' in expire
     assert 'globalCount++' in cache.split("foreach (var item in allFiles.OrderByDescending", 1)[1]
@@ -370,3 +371,31 @@ def test_source_attachment_reference_commit_is_serialized_with_withdrawal():
     assert "RecordSourceAttachmentReference(" in record
     assert reference.index("lock (DbSync)") < reference.index("var withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(")
     assert reference.index("if (withdrawn) return;") < reference.index("DbHelper.Db.SaveRecordsInTransaction")
+
+
+def test_source_attachment_persistence_releases_file_lock_before_directory_cleanup():
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    persist = cache.split("private static VisionSourceAttachmentReference PersistSourceAttachment(", 1)[1].split(
+        "private static void RecordSourceAttachmentObservation", 1
+    )[0]
+    file_lock = persist.split('using (var lease = CrossProcessAtomicStateFile.Acquire(path, "VisionSourceAttachment", 5000))', 1)[1].split(
+        "TrimSourceAttachments(directory, path, shop.ShopKey)", 1
+    )[0]
+    assert "File.SetLastWriteTimeUtc(path, DateTime.UtcNow);" in file_lock
+    assert "TrimSourceAttachments(directory, path, shop.ShopKey);" in persist
+    assert persist.index("TrimSourceAttachments(directory, path, shop.ShopKey);") > persist.index(
+        "File.SetLastWriteTimeUtc(path, DateTime.UtcNow);"
+    )
+    assert "Never acquire the directory cleanup lease while holding a per-file lease" in persist
+
+
+def test_retention_expires_stale_unlearned_evidence_but_preserves_active_manual_learning():
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    expire = learning.split("internal static bool TryMarkSourceAttachmentExpired(", 1)[1].split(
+        "internal static void RecordSourceAttachmentUnavailable", 1
+    )[0]
+    assert 'Timers.ContainsKey(row.EntityId)' in expire
+    assert 'Status, "等待人工接待结束"' in expire
+    assert 'Status, "仅原图附件证据"' in expire
+    assert 'Status, "仅OCR证据"' in expire
+    assert 'storedAtTicks > cutoffTicks' in expire
