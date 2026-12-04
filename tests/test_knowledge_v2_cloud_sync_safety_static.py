@@ -651,3 +651,25 @@ def test_knowledge_v2_image_evidence_is_bound_to_the_original_ocr_sha_across_rep
         "internal static bool TrySetEditorRecordsEnabled", 1
     )[0]
     assert 'Action = "image_evidence_withdrawn"' in withdrawal
+
+
+def test_atomic_merge_history_reconstruction_is_exercised_from_two_real_sqlite_devices():
+    cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    helper = cloud.split("internal static KnowledgeEngineV2Repository.AtomicMergeProof TryBuildIndependentAtomicMergeFromHistory(", 1)[1].split(
+        "private static KnowledgeEngineV2Repository.AtomicMergeProof PersistAtomicMergeProof", 1
+    )[0]
+    production = cloud.split("private static KnowledgeEngineV2Repository.AtomicMergeProof FindIndependentAtomicMerge(", 1)[1].split(
+        "internal static KnowledgeEngineV2Repository.AtomicMergeProof TryBuildIndependentAtomicMergeFromHistory", 1
+    )[0]
+    harness = read("tests/windows/test-knowledge-v2-sqlite-recovery.ps1")
+    assert "GetAtomicEditRevisions(seller, local.Id)" in production
+    assert "TryBuildIndependentAtomicMergeFromHistory(" in production
+    assert "revisionRows" in helper
+    assert "atomic-fact:" in helper
+    assert "atomic-merge:" in helper
+    assert "TryBuildAtomicChainMerge(l[0].Before, l, r)" in helper
+    assert "atomic-device-a.db" in harness
+    assert "atomic-device-b.db" in harness
+    assert "Second-generation SQLite merge uses the persisted composite baseline" in harness
+    assert "Same-fact conflicting SQLite edits remain unresolved" in harness
+    assert "Committed SQLite delete revision blocks stale active snapshot resurrection" in harness
