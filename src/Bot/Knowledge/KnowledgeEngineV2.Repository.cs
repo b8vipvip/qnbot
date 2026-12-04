@@ -923,20 +923,23 @@ namespace Bot.Knowledge
         // exact fingerprint displayed in the editor; revisions and fact projections share
         // the same transaction so no partially edited selection can become visible.
         internal static bool TryUpdateEditorRecords(string seller, IDictionary<string, string> expected,
-            string type, string riskLevel)
+            string type, string riskLevel, string status = null)
         {
             if (expected == null || expected.Count == 0) return false;
             type = (type ?? string.Empty).Trim();
             riskLevel = (riskLevel ?? string.Empty).Trim().ToLowerInvariant();
+            status = (status ?? string.Empty).Trim().ToLowerInvariant();
             var allowedTypes = new HashSet<string>(new[]
             {
                 "business_fact", "product_knowledge", "procedure", "order_rule", "presale",
                 "after_sale", "safety_rule", "fixed_reply", "learning_candidate", "temporary"
             }, StringComparer.Ordinal);
             var allowedRisks = new HashSet<string>(new[] { "normal", "low", "medium", "high", "critical" }, StringComparer.Ordinal);
-            if (type.Length == 0 && riskLevel.Length == 0) return false;
+            var allowedStatuses = new HashSet<string>(new[] { "active", "candidate", "disabled" }, StringComparer.Ordinal);
+            if (type.Length == 0 && riskLevel.Length == 0 && status.Length == 0) return false;
             if (type.Length > 0 && !allowedTypes.Contains(type)) return false;
             if (riskLevel.Length > 0 && !allowedRisks.Contains(riskLevel)) return false;
+            if (status.Length > 0 && !allowedStatuses.Contains(status)) return false;
 
             var shop = ResolveShopRequired(seller);
             var state = GetState(shop);
@@ -952,19 +955,52 @@ namespace Bot.Knowledge
                     if (record == null || string.Equals(record.Status, "deleted", StringComparison.OrdinalIgnoreCase)
                         || !string.Equals(EditorRecordFingerprint(record), pair.Value, StringComparison.Ordinal))
                         return false;
-                    if (record.Enabled && !HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
-                        record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
+
+                    var targetType = type.Length > 0 ? type : record.Type;
+                    if (status == "active")
+                    {
+                        // Bulk status editing must never bypass the explicit candidate
+                        // evidence/approval path. Candidate promotion remains single-row.
+                        if (KnowledgeV2AuthorityPolicy.IsCandidate(record)
+                            || string.Equals(targetType, "learning_candidate", StringComparison.Ordinal)
+                            || (!string.Equals(record.Status, "active", StringComparison.OrdinalIgnoreCase)
+                                && !string.Equals(record.Status, "disabled", StringComparison.OrdinalIgnoreCase)))
+                            return false;
+                        if (!HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
+                            record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
+                            return false;
+                    }
+                    else if (status.Length == 0 && record.Enabled
+                        && !HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
+                            record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
                         return false;
+
                     if (string.Equals(type, "product_knowledge", StringComparison.Ordinal)
                         && (record.ProductIds == null || record.ProductIds.Count == 0))
                         return false;
+                    var targetStatus = status.Length > 0 ? status : record.Status;
                     if (string.Equals(type, "learning_candidate", StringComparison.Ordinal)
-                        && !string.Equals(record.Status, "candidate", StringComparison.OrdinalIgnoreCase))
+                        && !string.Equals(targetStatus, "candidate", StringComparison.OrdinalIgnoreCase))
                         return false;
 
                     var before = JsonConvert.SerializeObject(record);
                     if (type.Length > 0) record.Type = type;
                     if (riskLevel.Length > 0) record.RiskLevel = riskLevel;
+                    if (status == "active")
+                    {
+                        record.Enabled = true;
+                        record.Status = "active";
+                    }
+                    else if (status == "candidate")
+                    {
+                        record.Enabled = false;
+                        record.Status = "candidate";
+                    }
+                    else if (status == "disabled")
+                    {
+                        record.Enabled = false;
+                        record.Status = "disabled";
+                    }
                     record.UpdatedAt = DateTime.Now;
                     NormalizeForSave(record);
 
