@@ -342,12 +342,13 @@ def test_ocr_observation_write_rechecks_withdrawal_under_db_lock_and_tombstone_w
     record = learning.split("internal static void RecordOcrEvidence(", 1)[1].split(
         "internal static void RecordSourceAttachmentReference(", 1
     )[0]
-    assert record.index("lock (DbSync)") < record.index(
-        "withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn("
-    )
     assert record.index("withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(") < record.index(
-        "DbHelper.Db.SaveRecordsInTransaction"
+        "lock (DbSync)"
     )
+    assert record.index('string.Equals(entity.Status, "图片已撤回", StringComparison.Ordinal)') > record.index(
+        "lock (DbSync)"
+    )
+    assert record.index("withdrawn = true;") < record.index("DbHelper.Db.SaveRecordsInTransaction")
     assert record.index("if (!withdrawn && !string.IsNullOrWhiteSpace(entity.VisionImageSha256)") < record.index(
         'if (withdrawn) entity.Status = "图片已撤回";'
     )
