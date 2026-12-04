@@ -119,6 +119,7 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
     cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
     auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
     image = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
     app = read("src/Bot/App.xaml.cs")
     targets = read("src/Directory.Build.targets")
 
