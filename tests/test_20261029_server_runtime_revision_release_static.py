@@ -28,4 +28,4 @@ def test_runtime_revision_is_preferred_to_mutable_updater_file():
     assert 'os.getenv("CONTROL_PLANE_BUILD_COMMIT", "unknown")' in app
     assert "当前运行容器提交" in js
     assert "旧镜像未嵌入构建提交" in js
-    assert '/static/version-update.js?v=4' in index
+    assert '/static/version-update.js?v=5-direct-start' in index
