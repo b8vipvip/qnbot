@@ -29,8 +29,16 @@ namespace Bot.ShopScope
         public string GetShopRoot(ShopContext shop)
         {
             RequireShop(shop);
-            ValidateShopKey(shop.ShopKey);
-            return EnsureDirectory(Path.Combine(ShopsRoot, shop.ShopKey));
+            return GetShopRoot(shop.ShopKey);
+        }
+
+        // Resolve the durable ShopKey directory even when the shop is offline and
+        // no live ShopContext can be reconstructed (for withdrawal cleanup).
+        public string GetShopRoot(string shopKey)
+        {
+            shopKey = (shopKey ?? string.Empty).Trim();
+            ValidateShopKey(shopKey);
+            return EnsureDirectory(Path.Combine(ShopsRoot, shopKey));
         }
 
         public string GetProfilePath(ShopContext shop)
