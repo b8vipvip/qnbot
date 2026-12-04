@@ -172,6 +172,9 @@
   <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)\ChromeNs\VisualImageKnowledgeService.cs')">
     <Compile Include="$(MSBuildProjectDirectory)\ChromeNs\VisualImageKnowledgeService.cs" />
   </ItemGroup>
+  <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)\ChromeNs\VisualImageKnowledgeAutoImportService.cs')">
+    <Compile Include="$(MSBuildProjectDirectory)\ChromeNs\VisualImageKnowledgeAutoImportService.cs" />
+  </ItemGroup>
   <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)\ChromeNs\VisualKnowledgeLearningService.cs')">
     <Compile Include="$(MSBuildProjectDirectory)\ChromeNs\VisualKnowledgeLearningService.cs" />
   </ItemGroup>
