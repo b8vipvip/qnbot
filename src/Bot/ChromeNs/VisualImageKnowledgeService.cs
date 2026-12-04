@@ -79,7 +79,7 @@ namespace Bot.ChromeNs
         public const int MaxImageBytes = 8 * 1024 * 1024;
         public const int MaxOcrChars = 12000;
         public const int MaxDescriptionChars = 1200;
-        public const int MaxHitInfoChars = 2400;
+        public const int MaxHitInfoChars = MaxOcrChars;
         public const double MatchThreshold = 0.78d;
 
         private static readonly object Sync = new object();
@@ -143,9 +143,10 @@ namespace Bot.ChromeNs
             HitInfoRuleSet configuredHitInfo;
             if (entry.HitInfo.Length > 0 && !TryParseHitInfoRules(entry.HitInfo, out configuredHitInfo))
                 throw new InvalidOperationException("命中信息规则无效：请至少配置一条必须包含或任一命中规则。");
+            // Description is optional for automatic OCR fallback imports. When the
+            // upstream vision provider is unavailable, the OCR hit information remains
+            // useful and the image must still be saved/enabled with an empty description.
             entry.Description = Clean(entry.Description, MaxDescriptionChars);
-            if (entry.Description.Length == 0)
-                throw new InvalidOperationException("请填写图片说明后再保存。");
 
             EnsureSchema();
             var imageRoot = GetImageDirectory(shop);
@@ -303,6 +304,69 @@ namespace Bot.ChromeNs
                 + ", knowledgeId=" + entry.EntityId
                 + ", ocrChars=" + entry.OcrText.Length);
             return entry;
+        }
+
+        internal static VisualImageKnowledgeEntry FindByImageSha256(
+            string shopKey, string seller, string imageSha256)
+        {
+            var shop = ResolveScope(shopKey, seller);
+            seller = (shop.SellerNick ?? string.Empty).Trim();
+            imageSha256 = Clean(imageSha256, 64).ToLowerInvariant();
+            if (imageSha256.Length != 64) return null;
+            EnsureSchema();
+            lock (Sync)
+            {
+                return Select("where ShopKey = ? and Seller = ? and ImageSha256 = ? limit 1",
+                    shop.ShopKey, seller, imageSha256).FirstOrDefault();
+            }
+        }
+
+        internal static VisualImageKnowledgeEntry SaveAutomatic(
+            string shopKey, string seller, VisualImageKnowledgeEntry entry, string sourceImagePath)
+        {
+            var shop = ResolveScope(shopKey, seller);
+            seller = (shop.SellerNick ?? string.Empty).Trim();
+            if (entry == null) throw new ArgumentNullException("entry");
+            sourceImagePath = (sourceImagePath ?? string.Empty).Trim();
+            if (sourceImagePath.Length == 0 || !File.Exists(sourceImagePath))
+                throw new InvalidOperationException("自动导入图片文件不存在。");
+            var imageSha256 = ComputeSha256(sourceImagePath);
+            EnsureSchema();
+            lock (Sync)
+            {
+                var existing = Select(
+                    "where ShopKey = ? and Seller = ? and ImageSha256 = ? limit 1",
+                    shop.ShopKey, seller, imageSha256).FirstOrDefault();
+                if (existing != null)
+                {
+                    // Existing records may have been manually edited or disabled. An
+                    // automatic replay is idempotent and must never overwrite that choice.
+                    return existing;
+                }
+
+                var deleted = SelectTombstones(
+                    "where ShopKey = ? and Seller = ? and ImageSha256 = ? and IdentityRetiredOnly = 0 limit 1",
+                    shop.ShopKey, seller, imageSha256).FirstOrDefault();
+                if (deleted != null)
+                {
+                    // Respect an explicit operator deletion. Repeated buyer messages
+                    // must not silently resurrect the same image knowledge.
+                    return null;
+                }
+
+                entry.Enabled = true;
+                entry.ShopKey = shop.ShopKey;
+                entry.Seller = seller;
+                entry.ImageSha256 = imageSha256;
+                return Save(shop.ShopKey, seller, entry, sourceImagePath);
+            }
+        }
+
+        internal static bool IsValidHitInfoRules(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return true;
+            HitInfoRuleSet rules;
+            return TryParseHitInfoRules(value, out rules);
         }
 
         public static bool Delete(string shopKey, string seller, string id)
