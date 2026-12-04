@@ -28,7 +28,8 @@ def test_candidate_approval_changes_authority_and_rejects_stale_or_deleted_recor
     assert "LoadCommittedRecord(seller, id)" in method
     assert 'string.Equals(record.Status, "candidate", StringComparison.OrdinalIgnoreCase)' in method
     assert "EditorRecordFingerprint(record), expectedFingerprint" in method
-    assert 'record.SourceType = "manual_confirmed"' in method
+    assert 'record.SourceType = "manual_confirmed"' not in method
+    assert "KnowledgeV2AuthorityPolicy.Promote(record)" in method
     assert "record.Enabled = true" in method
     assert 'TrySaveEditorRecord(seller, record, expectedFingerprint, "candidate-promotion:" + id, null, out failureReason)' in method
     assert "KnowledgeEngineV2Repository.Save(" not in method
@@ -44,51 +45,57 @@ def test_v2_records_show_native_reliability_statistics():
 
 
 
-def test_explicit_operator_promotion_supplies_missing_ai_draft_authority():
+def test_activation_changes_lifecycle_without_fabricating_confidence_or_human_provenance():
     bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2LearningBridge.cs")
     promote = bridge[
         bridge.index("public static void Promote("):
         bridge.index("private static void ApplyAutoPublished")
     ]
-    assert "record.Authority = Math.Max(record.Authority, 0.90)" in promote
+    assert "record.Enabled = true" in promote
+    assert 'record.Status = "active"' in promote
+    assert 'record.Type = "business_fact"' in promote
+    assert "record.Authority = Math.Max" not in promote
+    assert "record.Confidence = Math.Max" not in promote
+
     service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     promote_candidate = service[
         service.index("internal static bool TryPromoteCandidate"):
         service.index("\n    }\n}")
     ]
-    assert 'record.SourceType = "manual_confirmed"' in promote_candidate
+    assert 'record.SourceType = "manual_confirmed"' not in promote_candidate
     assert "record.Enabled = true" in promote_candidate
     assert "KnowledgeV2AuthorityPolicy.Promote(record)" in promote_candidate
     assert 'TrySaveEditorRecord(seller, record, expectedFingerprint, "candidate-promotion:" + id, null, out failureReason)' in promote_candidate
 
 
-def test_bulk_candidate_approval_reuses_single_record_promotion_with_independent_results():
+def test_bulk_status_activation_uses_visible_results_and_accepts_legacy_candidates():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
-    bulk = page.split("private async void BulkPromoteCandidates()", 1)[1].split(
-        "private void BulkEditCurrentResults()", 1
+    assert "批量确认并入库" not in page
+    assert "BulkPromoteCandidates" not in page
+    bulk = page.split("private void BulkEditCurrentResults()", 1)[1].split(
+        "private static void AddBulkOption", 1
     )[0]
-    assert 'Btn("批量确认并入库", 144)' in page
-    assert "_view" in bulk
-    assert "IsPendingCandidateForPromotion" in bulk
-    assert "KnowledgeEngineV2Service.TryPromoteCandidate(" in bulk
-    assert "out failureReason" in bulk
-    assert "catch (Exception ex)" in bulk
-    assert "output.Add(Tuple.Create" in bulk
-    assert "单条失败不会阻止其他记录继续处理" in bulk
-    assert "expected[candidate.Id]" in bulk
+    assert "IEnumerable<KnowledgeV2Record> scope = _view.AsEnumerable();" in bulk
+    assert "hasSearch" not in bulk
+    assert 'AddBulkOption(recordStatus, "正常使用", "active");' in bulk
+    assert 'AddBulkOption(recordStatus, "待确认", "candidate");' not in bulk
 
-    service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
-    promote = service.split(
-        "internal static bool TryPromoteCandidate(string seller, string id, string expectedFingerprint,",
-        1
-    )[1].split("internal static bool TryPromoteCandidate(string seller, string id, string expectedFingerprint)", 1)[0]
-    assert "LoadCommittedRecord(seller, id)" in promote
-    assert "KnowledgeV2AuthorityPolicy.IsCandidate(record)" in promote
-    assert "EditorRecordFingerprint(record)" in promote
-    assert 'record.SourceType = "manual_confirmed"' in promote
-    assert "KnowledgeV2AuthorityPolicy.Promote(record)" in promote
-    assert '"candidate-promotion:" + id' in promote
-    assert "out failureReason" in promote
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    update = repository.split("internal static bool TryUpdateEditorRecords(", 1)[1].split(
+        "internal static string EditorRecordFingerprint(", 1
+    )[0]
+    assert 'var allowedStatuses = new HashSet<string>(new[] { "active", "disabled" }' in update
+    assert "KnowledgeV2AuthorityPolicy.Promote(record)" in update
+    assert "HasCurrentImageEvidence" in update
+    assert "EditorRecordFingerprint(record)" in update
+    assert "SaveRecordsInTransaction(writes)" in update
+
+    enabled = repository.split("internal static bool TrySetEditorRecordsEnabled(", 1)[1].split(
+        "public static bool Delete(", 1
+    )[0]
+    assert "KnowledgeV2AuthorityPolicy.IsCandidate(record)" in enabled
+    assert 'record.Status = enabled ? "active" : "disabled";' in enabled
+
 
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     detailed_save = repository.split(
