@@ -275,7 +275,7 @@ def test_vision_withdrawal_checks_durable_observation_tombstone_after_cache_rest
 def test_duplicate_withdrawal_notice_reuses_latest_existing_tombstone_instead_of_marking_older_image():
     learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
     lookup = learning.split("internal static string FindLatestObservationMessageKey", 1)[1].split(
-        "internal static void MarkObservationWithdrawn", 1
+        "internal static bool MarkObservationWithdrawn", 1
     )[0]
     assert "Duplicate/replayed" in lookup
     assert 'x.Status, "图片已撤回"' not in lookup
