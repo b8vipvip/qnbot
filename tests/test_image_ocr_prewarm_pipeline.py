@@ -258,7 +258,7 @@ def test_withdrawal_deletes_raw_attachment_but_keeps_durable_tombstone_and_share
         "internal static bool IsSourceAttachmentCurrent", 1
     )[0]
     assert "DeleteSourceAttachment(shop.ShopKey, seller, messageKey);" in withdrawal
-    assert "VisionImageCacheService.DeleteSourceAttachment(shopKey, seller, messageKey);" in mark
+    assert "VisionImageCacheService.DeleteSourceAttachment(shopKey, seller, messageKey);" in learning
     assert "Status = \"图片已撤回\"" in mark
     assert "SourceAttachmentSha256" not in mark or "SourceAttachmentSha256 = string.Empty" not in mark
     assert "vision-source-attachment|" in delete
