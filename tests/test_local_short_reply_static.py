@@ -60,11 +60,12 @@ def test_knowledge_center_gets_editable_short_message_management_page():
     assert "LocalShortReplyManagerControl" in service
     assert '"新增"' in service
     assert '"编辑所选"' in service
-    assert '"启用/停用"' in service
+    assert '"启用/停用所选"' in service
     assert '"删除所选"' in service
     assert '"恢复默认模板"' in service
-    assert '"导入JSON"' in service
-    assert '"导出JSON"' in service
+    assert '"导入 JSON…"' in service
+    assert '"导出 JSON…"' in service
+    assert 'ConfigureOperationMenu(_operationButton)' in service
     assert "LocalShortReplyEditWindow" in service
     assert "SaveForCurrentUi" in service
 
