@@ -885,6 +885,18 @@ namespace Bot.Knowledge
             var state = GetState(shop);
             EnsureSchemaInitialized(state);
             NormalizeForSave(record);
+            if (string.Equals(record.Status, "active", StringComparison.OrdinalIgnoreCase))
+            {
+                if (KnowledgeV2AuthorityPolicy.IsCandidate(record))
+                    KnowledgeV2AuthorityPolicy.Promote(record);
+                record.Enabled = true;
+            }
+            else if (string.Equals(record.Status, "disabled", StringComparison.OrdinalIgnoreCase))
+            {
+                record.Enabled = false;
+                if (KnowledgeV2AuthorityPolicy.IsCandidate(record))
+                    record.Type = "business_fact";
+            }
             lock (state.Sync)
             {
                 var row = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == record.Id);
@@ -954,10 +966,10 @@ namespace Bot.Knowledge
             var allowedTypes = new HashSet<string>(new[]
             {
                 "business_fact", "product_knowledge", "procedure", "order_rule", "presale",
-                "after_sale", "safety_rule", "fixed_reply", "learning_candidate", "temporary"
+                "after_sale", "safety_rule", "fixed_reply", "temporary"
             }, StringComparer.Ordinal);
             var allowedRisks = new HashSet<string>(new[] { "normal", "low", "medium", "high", "critical" }, StringComparer.Ordinal);
-            var allowedStatuses = new HashSet<string>(new[] { "active", "candidate", "disabled" }, StringComparer.Ordinal);
+            var allowedStatuses = new HashSet<string>(new[] { "active", "disabled" }, StringComparer.Ordinal);
             if (type.Length == 0 && riskLevel.Length == 0 && status.Length == 0) return false;
             if (type.Length > 0 && !allowedTypes.Contains(type)) return false;
             if (riskLevel.Length > 0 && !allowedRisks.Contains(riskLevel)) return false;
@@ -978,45 +990,34 @@ namespace Bot.Knowledge
                         || !string.Equals(EditorRecordFingerprint(record), pair.Value, StringComparison.Ordinal))
                         return false;
 
-                    var targetType = type.Length > 0 ? type : record.Type;
                     if (status == "active")
                     {
-                        // Bulk status editing must never bypass the explicit candidate
-                        // evidence/approval path. Candidate promotion remains single-row.
-                        if (KnowledgeV2AuthorityPolicy.IsCandidate(record)
-                            || string.Equals(targetType, "learning_candidate", StringComparison.Ordinal)
-                            || (!string.Equals(record.Status, "active", StringComparison.OrdinalIgnoreCase)
-                                && !string.Equals(record.Status, "disabled", StringComparison.OrdinalIgnoreCase)))
+                        // A direct status change is the activation operation. It is
+                        // valid for legacy candidates as well as disabled/active rows.
+                        if (!string.Equals(record.Status, "active", StringComparison.OrdinalIgnoreCase)
+                            && !string.Equals(record.Status, "disabled", StringComparison.OrdinalIgnoreCase)
+                            && !string.Equals(record.Status, "candidate", StringComparison.OrdinalIgnoreCase))
                             return false;
                         if (!HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
                             record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
                             return false;
                     }
-                    else if (status.Length == 0 && record.Enabled
-                        && !HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
-                            record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
-                        return false;
 
                     if (string.Equals(type, "product_knowledge", StringComparison.Ordinal)
                         && (record.ProductIds == null || record.ProductIds.Count == 0))
                         return false;
-                    var targetStatus = status.Length > 0 ? status : record.Status;
-                    if (string.Equals(type, "learning_candidate", StringComparison.Ordinal)
-                        && !string.Equals(targetStatus, "candidate", StringComparison.OrdinalIgnoreCase))
-                        return false;
 
                     var before = JsonConvert.SerializeObject(record);
+                    if (status == "active" && KnowledgeV2AuthorityPolicy.IsCandidate(record))
+                        KnowledgeV2AuthorityPolicy.Promote(record);
+                    else if (KnowledgeV2AuthorityPolicy.IsCandidate(record))
+                        record.Type = "business_fact";
                     if (type.Length > 0) record.Type = type;
                     if (riskLevel.Length > 0) record.RiskLevel = riskLevel;
                     if (status == "active")
                     {
                         record.Enabled = true;
                         record.Status = "active";
-                    }
-                    else if (status == "candidate")
-                    {
-                        record.Enabled = false;
-                        record.Status = "candidate";
                     }
                     else if (status == "disabled")
                     {
@@ -3869,15 +3870,14 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     var record = row == null ? null : FromRow(row);
                     if (record == null || string.Equals(record.Status, "deleted", StringComparison.OrdinalIgnoreCase)
                         || string.IsNullOrEmpty(pair.Value) || EditorRecordFingerprint(record) != pair.Value) return false;
-                    if (enabled && (record.Type == "learning_candidate"
-                        || (record.SourceType ?? string.Empty).IndexOf("candidate", StringComparison.OrdinalIgnoreCase) >= 0
-                        || (record.Status != "active" && record.Status != "disabled"))) return false;
                     if (enabled && !HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
                         record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs)) return false;
+
                     var before = JsonConvert.SerializeObject(record);
+                    if (KnowledgeV2AuthorityPolicy.IsCandidate(record))
+                        record.Type = "business_fact";
                     record.Enabled = enabled;
-                    if (enabled) record.Status = "active";
-                    else if (record.Status == "active") record.Status = "disabled";
+                    record.Status = enabled ? "active" : "disabled";
                     record.UpdatedAt = DateTime.Now;
                     writes.Add(ToRow(record));
                     var revision = new KnowledgeV2ManualEditRevisionRow
