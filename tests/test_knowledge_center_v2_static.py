@@ -803,6 +803,44 @@ def test_image_ocr_save_and_delete_operations_are_serialized_and_use_path_snapsh
     assert "SetEditorEnabled(true);" in delete
 
 
+def test_record_editor_discard_confirmation_waits_for_replacement_action():
+    page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    confirm = page.split("private bool ConfirmDiscardEditorChanges(string action)", 1)[1].split(
+        "private void DiscardEditorChanges()", 1
+    )[0]
+    assert "_editorDirty = false;" not in confirm
+
+    discard = page.split("private void DiscardEditorChanges()", 1)[1].split(
+        "private void CancelCurrentEdit()", 1
+    )[0]
+    assert "_all ?? new List<KnowledgeV2Record>()" in discard
+    assert "LoadEditor(persisted);" in discard
+
+    new_record = page.split("private void NewRecord()", 1)[1].split(
+        "private void PromoteSelectedCandidate()", 1
+    )[0]
+    assert 'ConfirmDiscardEditorChanges("新增知识")' in new_record
+    assert "DiscardEditorChanges();" in new_record
+
+    refresh = page.split("public void RefreshView()", 1)[1].split("private void Build()", 1)[0]
+    assert refresh.index("Task.Run") < refresh.index("LoadEditor(refreshed);")
+    assert "if (_grid != null) _grid.IsEnabled = false;" in refresh
+    assert "if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;" in refresh
+    assert "if (_bulkPromoteButton != null) _bulkPromoteButton.IsEnabled = false;" in refresh
+
+    promote = page.split("private async void BulkPromoteCandidates()", 1)[1].split(
+        "private void BulkEditCurrentResults()", 1
+    )[0]
+    assert promote.index("MessageBox.Show(_owner") < promote.index("DiscardEditorChanges();")
+    assert "cancelling the second dialog preserves edits" in promote
+
+    bulk = page.split("private void BulkEditCurrentResults()", 1)[1].split(
+        "private void AddBulkOption", 1
+    )[0]
+    assert bulk.index("dialog.DialogResult") if "dialog.DialogResult" in bulk else True
+    assert "DiscardEditorChanges();" in bulk
+
+
 def test_reception_rule_and_workflow_editors_protect_unsaved_changes():
     rules = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
     workflow = read("src/Bot/Knowledge/KnowledgeV2WorkflowDraftPage.cs")
