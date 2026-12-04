@@ -694,8 +694,10 @@ def test_bulk_candidate_approval_tracks_refresh_loading_and_recovers_after_refre
     refresh = page[page.index("public void RefreshView()"):page.index("private void Build()")]
     assert refresh.index("_recordsLoading = true") < refresh.index("UpdateBulkPromoteButtonState();")
     loading_done = refresh.index("_recordsLoading = false")
-    state_refresh = refresh.index("UpdateBulkPromoteButtonState();", loading_done)
-    assert state_refresh < refresh.index("if (t.IsFaulted)")
+    failure = refresh.index("if (t.IsFaulted)")
+    assert loading_done < failure
+    failure_branch = refresh[failure:refresh.index("var selectedId", failure)]
+    assert "_bulkPromoteButton.IsEnabled = false" in failure_branch
     button_state = page[
         page.index("private void UpdateBulkPromoteButtonState()"):
         page.index("private async void BulkPromoteCandidates()")
