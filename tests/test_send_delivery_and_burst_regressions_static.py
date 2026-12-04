@@ -711,3 +711,17 @@ def test_corpus_fence_rechecks_at_physical_dispatch_after_cdp_queue():
     native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
     assert "if (!domTriggered && (LastSendWasCancelled || LastSendWasIndeterminate)) return false;" in native
     assert 'response.IndexOf("__QNBOT_DOM_SEND__:not_found"' in native
+
+
+def test_rejected_dom_or_hwnd_attempt_must_persist_marker_reset_before_safe_fallback():
+    native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
+    dom = native.split("if (!SendDeliveryWatchdog.MarkPhysicalSendRejected(", 1)[1].split(
+        "Log.Info(\"CDP页面未发现可验证的独立发送按钮", 1
+    )[0]
+    hwnd = native.split("else if (!string.IsNullOrWhiteSpace(buyer) && !string.IsNullOrWhiteSpace(answer)", 1)[1].split(
+        "Log.Info(\"HWND安全发送被Windows拒绝/失败", 1
+    )[0]
+    assert "SetSendIndeterminate(\"CDP页面未点击检查点撤销失败\"" in dom
+    assert "禁止继续HWND/UIA回退" in dom
+    assert "SetSendIndeterminate(\"HWND未投递检查点撤销失败\"" in hwnd
+    assert "禁止UIA回退" in hwnd
