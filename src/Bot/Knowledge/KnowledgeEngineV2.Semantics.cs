@@ -15,6 +15,9 @@ namespace Bot.Knowledge
         private static readonly Regex ContextCue = new Regex(
             @"^(?:这个|那个|这款|那款|这种|那种|它|这样|那样|上面|前面|刚才|然后呢|那呢|这个呢|那个呢|前一个|后一个|前面那个|后面那个|第(?:一|二|三|四|五|1|2|3|4|5)(?:个|款|件)|前者|后者|最后一个|另一个|其中一个)|^(?:可以吗|行吗|对吗|是不是|怎么弄|怎么办)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex GenericReferenceSubject = new Regex(
+            @"^(?:会员|账号|账户|订单|商品|产品|宝贝|设备|服务|套餐|权益|退款|充值|支付|付款)$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ConversationFactSubject = new Regex(
             @"会员账号|支付方式|付款方式|会员卡|优惠券|订单金额|购买数量|购买次数|会员等级|订单|会员|账号|账户|设备|商品|电视机?|手机|电脑|平板|应用|软件|套餐|库存|物流|网络|权益|资格|余额|积分|年龄|数量|件数|等级|系统|版本|地区|国家|平台|微信|支付宝|抖音|快手|酷狗|QQ|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|Mac|苹果|iPhone|发货|付款|支付|退款|登录|绑定|激活",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -533,10 +536,7 @@ namespace Bot.Knowledge
 
         internal static bool HasExplicitConcreteSubject(string message)
         {
-            var genericSubjects = new Regex(
-                @"^(?:会员|账号|账户|订单|商品|产品|宝贝|设备|服务|套餐|权益|退款|充值|支付|付款)$",
-                RegexOptions.IgnoreCase);
-            return ExtractEntities(message).Any(x => IsProductEntity(x) || !genericSubjects.IsMatch(x))
+            return ExtractEntities(message).Any(x => IsProductEntity(x) || !GenericReferenceSubject.IsMatch(x))
                 || ExtractNamedObjectReferences(message).Count > 0;
         }
 
