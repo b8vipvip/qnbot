@@ -924,8 +924,11 @@ namespace Bot.Knowledge
                     || !HasResolvedContextScope(query))
                     return false;
             }
-            else if (!KnowledgeEngineV2Semantics.HasExplicitSubject(buyerMessage))
+            else if (!KnowledgeEngineV2Semantics.HasExplicitConcreteSubject(buyerMessage))
             {
+                // Generic nouns such as "会员/账号/商品" do not uniquely scope a
+                // product fact. They may use only a verified, unscoped semantic FAQ
+                // that passes the same intent/predicate and evidence checks.
                 // Subject-free questions are allowed across all semantic categories,
                 // but only against an active, normal-risk, genuinely unscoped fact
                 // whose intent and predicate match the current buyer question.
@@ -1044,7 +1047,7 @@ namespace Bot.Knowledge
                 if (!HasResolvedContextScope(query))
                     return "当前追问的商品或业务对象未能唯一解析，不能继承上一轮知识";
             }
-            else if (!KnowledgeEngineV2Semantics.HasExplicitSubject(buyerMessage)
+            else if (!KnowledgeEngineV2Semantics.HasExplicitConcreteSubject(buyerMessage)
                 && !IsSafeUnscopedSemanticAnswer(query, buyerMessage, record))
             {
                 return "当前问题没有明确主体，候选知识必须是语义匹配且无商品、订单、条件或图片证据依赖的通用知识";
