@@ -306,7 +306,7 @@ def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_i
     ]
     for token in [
         "HasExplicitSemanticFrame", "HasExplicitSubject", "HasResolvedContextScope",
-        "IsSafeUnscopedSemanticAnswer", "query.ProductEvidenceConflict",
+        "IsSafeUnscopedSemanticAnswer", "query.WorkingMemoryReason", "query.ProductEvidenceConflict",
         "query.ObjectEvidenceConflict", "query.RecallBudgetAmbiguous",
         "record.ProductIds", "record.Conditions", "record.Exclusions",
         "record.RequiredContext", "record.EvidenceOrderRefs",
