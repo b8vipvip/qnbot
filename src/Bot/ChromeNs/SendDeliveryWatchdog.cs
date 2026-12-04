@@ -540,9 +540,10 @@ namespace Bot.ChromeNs
             return true;
         }
 
-        // A platform API can conclusively reject a dispatch before any mouse-down/click
-        // reaches the client. Reset only that proof so a safe fallback can be attempted.
-        // Partial or ambiguous dispatches must never call this method.
+        // The caller may reset an attempt only after it has conclusive no-submission
+        // evidence (platform rejection before dispatch, or the exact Bot-owned draft still
+        // present after post-action verification). Partial/ambiguous dispatches must never
+        // call this method; a failed durable reset must stop every fallback path.
         public static bool MarkPhysicalSendRejected(
             string seller, string buyer, string answer, string shopKey = null)
         {
