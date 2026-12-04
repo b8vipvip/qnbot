@@ -63,6 +63,7 @@ namespace Bot.ChromeNs
             public DateTime AnswerReadyAt;
             public DateTime WatchStartedAt;
             public int Started;
+            public int PhysicalAttemptStarted;
             public long SubmissionAcceptedTicks;
             public string SubmissionEvidence;
             public int SupersededByManual;
