@@ -45,6 +45,8 @@ namespace Bot.Knowledge
         private string _currentImageSha256 = string.Empty;
         private bool _ocrRecognized;
         private bool _suppressSelection;
+        private bool _operationInProgress;
+        private int _ocrGeneration;
 
         public KnowledgeV2VisualUnderstandingPage(string seller, string shopKey, Action<string> openKnowledgeSearch = null)
         {
@@ -59,10 +61,16 @@ namespace Bot.Knowledge
         public void RefreshView()
         {
             if (_status == null) return;
+            if (_operationInProgress)
+            {
+                _status.Text = "图片识别、保存或删除正在进行，完成后再刷新。";
+                return;
+            }
             if (_dirty && MessageBox.Show(Window.GetWindow(this),
                 "当前图片知识有未保存修改。刷新将放弃这些修改，是否继续？",
                 "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
+            ++_ocrGeneration;
             // Keep pending edits marked dirty until the replacement list is loaded.
             // A failed refresh must not leave stale editor contents looking saved.
             var generation = ++_loadGeneration;
@@ -337,6 +345,7 @@ namespace Bot.Knowledge
 
         private async void UploadImage()
         {
+            if (_operationInProgress) return;
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Title = "选择要建立图片知识的图片",
@@ -383,18 +392,25 @@ namespace Bot.Knowledge
 
         private async Task RecognizeImageAsync()
         {
-            if (string.IsNullOrWhiteSpace(_currentImagePath) || !File.Exists(_currentImagePath))
+            if (_operationInProgress) return;
+            var imagePath = _currentImagePath;
+            if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
             {
                 _status.Text = "请先上传或选择一张图片。";
                 return;
             }
 
-            if (_uploadButton != null) _uploadButton.IsEnabled = false;
+            var generation = ++_ocrGeneration;
+            _operationInProgress = true;
+            SetEditorEnabled(false);
             _status.Text = "正在上传图片并调用服务端 OCR，请稍候…";
             try
             {
                 var result = await LocalOcrService.TryRecognizeAsync(
-                    _currentImagePath, _seller, _shopKey, CancellationToken.None);
+                    imagePath, _seller, _shopKey, CancellationToken.None);
+                if (generation != _ocrGeneration
+                    || !string.Equals(_currentImagePath, imagePath, StringComparison.Ordinal))
+                    return;
                 if (result == null || !result.Success)
                 {
                     _ocrRecognized = false;
@@ -418,13 +434,20 @@ namespace Bot.Knowledge
             }
             finally
             {
-                if (_uploadButton != null) _uploadButton.IsEnabled = true;
+                if (generation == _ocrGeneration)
+                {
+                    _operationInProgress = false;
+                    SetEditorEnabled(true);
+                }
             }
         }
 
         private async Task SaveAsync()
         {
-            if (string.IsNullOrWhiteSpace(_currentImagePath) || !File.Exists(_currentImagePath))
+            if (_operationInProgress) return;
+            var imagePath = _currentImagePath;
+            var imageSha256 = _currentImageSha256;
+            if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
             {
                 _status.Text = "请先上传一张有效图片。";
                 return;
@@ -444,19 +467,21 @@ namespace Bot.Knowledge
             var item = new VisualImageKnowledgeEntry
             {
                 EntityId = _selected == null ? string.Empty : _selected.EntityId,
-                ImageSha256 = _currentImageSha256,
+                ImageSha256 = imageSha256,
                 ImageName = _imageName == null ? string.Empty : _imageName.Text,
                 OcrText = _ocrText.Text,
                 HitInfo = _hitInfo.Text,
                 Description = _description.Text
             };
-            _saveButton.IsEnabled = false;
+            _operationInProgress = true;
+            SetEditorEnabled(false);
             _status.Text = "正在保存图片、OCR 结果和图片说明…";
+            var refreshStarted = false;
             try
             {
                 var saved = await Task.Run(() =>
                 {
-                    var result = VisualImageKnowledgeService.Save(_shopKey, _seller, item, _currentImagePath);
+                    var result = VisualImageKnowledgeService.Save(_shopKey, _seller, item, imagePath);
                     VisualImageKnowledgeService.ReconcilePendingEvidenceRevocations(_shopKey, _seller);
                     return result;
                 });
@@ -465,7 +490,9 @@ namespace Bot.Knowledge
                 _currentImageSha256 = saved.ImageSha256;
                 _ocrRecognized = true;
                 _dirty = false;
+                _operationInProgress = false;
                 RefreshView();
+                refreshStarted = true;
                 _status.Text = "图片知识已保存，后续买家图片会先按命中信息匹配，再结合当前对话和知识库判断。";
             }
             catch (Exception ex)
@@ -474,13 +501,17 @@ namespace Bot.Knowledge
             }
             finally
             {
-                _saveButton.IsEnabled = true;
+                if (!refreshStarted)
+                {
+                    _operationInProgress = false;
+                    SetEditorEnabled(true);
+                }
             }
         }
 
         private async Task DeleteAsync()
         {
-            if (_selected == null) return;
+            if (_operationInProgress || _selected == null) return;
             if (MessageBox.Show(
                 Window.GetWindow(this),
                 "确定删除选中的图片知识及其本地图片文件吗？",
@@ -490,7 +521,9 @@ namespace Bot.Knowledge
             if (!ConfirmDiscardChanges("删除图片知识")) return;
 
             var id = _selected.EntityId;
-            _deleteButton.IsEnabled = false;
+            _operationInProgress = true;
+            SetEditorEnabled(false);
+            var refreshStarted = false;
             try
             {
                 var deleted = await Task.Run(() =>
@@ -499,7 +532,9 @@ namespace Bot.Knowledge
                 _status.Text = deleted ? "图片知识已删除。" : "图片知识不存在或已被删除。";
                 Select(null);
                 _grid.SelectedItem = null;
+                _operationInProgress = false;
                 RefreshView();
+                refreshStarted = true;
             }
             catch (Exception ex)
             {
@@ -507,13 +542,17 @@ namespace Bot.Knowledge
             }
             finally
             {
-                _deleteButton.IsEnabled = true;
+                if (!refreshStarted)
+                {
+                    _operationInProgress = false;
+                    SetEditorEnabled(true);
+                }
             }
         }
 
         internal void ImportImageFile(string path)
         {
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+            if (_operationInProgress || string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
             try
             {
                 var info = new FileInfo(path);
