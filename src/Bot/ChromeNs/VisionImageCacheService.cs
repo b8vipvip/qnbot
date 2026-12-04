@@ -27,6 +27,15 @@ namespace Bot.ChromeNs
         public bool CacheComplete { get; set; }
     }
 
+    internal sealed class VisionSourceAttachmentReference
+    {
+        public string AttachmentId { get; set; }
+        public string Sha256 { get; set; }
+        public string MimeType { get; set; }
+        public long Bytes { get; set; }
+        public long StoredAtTicks { get; set; }
+    }
+
     internal static class VisionImageCacheService
     {
         private sealed class CacheDownloadResult
@@ -35,6 +44,11 @@ namespace Bot.ChromeNs
             public string FilePath;
             public string MimeType;
             public long Bytes;
+            public string SourceAttachmentId;
+            public string SourceAttachmentSha256;
+            public string SourceAttachmentMime;
+            public long SourceAttachmentBytes;
+            public long SourceAttachmentStoredAtTicks;
             public string Error;
         }
 
@@ -70,6 +84,11 @@ namespace Bot.ChromeNs
         private const int MaxCacheFiles = 300;
         private const long MaxCacheBytes = 512L * 1024L * 1024L;
         private const int MaxCacheRecords = 512;
+        // Preserve the original buyer attachment separately from the normalized
+        // vision copy. Retention matches the durable visual-observation window.
+        private const int SourceAttachmentRetentionDays = 30;
+        private const int MaxSourceAttachmentFiles = 300;
+        private const long MaxSourceAttachmentBytes = 512L * 1024L * 1024L;
         private const int MaxConcurrentDownloads = 2;
         // Background prewarm is intentionally lower priority than foreground vision/OCR.
         // Keep at most one prewarm request active and eight total (including queued downloads).
@@ -674,7 +693,11 @@ namespace Bot.ChromeNs
             AiEndpointConfig endpoint)
         {
             var direct = await DownloadAndPersistDirectAsync(record, endpoint).ConfigureAwait(false);
-            if (direct != null && direct.Success) return direct;
+            if (direct != null && direct.Success)
+            {
+                RecordSourceAttachmentObservation(record, direct);
+                return direct;
+            }
 
             var configuredMb = endpoint == null ? DefaultMaxImageSizeMb : endpoint.MaxImageSizeMb;
             var maxBytes = Math.Max(1, Math.Min(20, configuredMb)) * 1024L * 1024L;
@@ -682,6 +705,7 @@ namespace Bot.ChromeNs
                 record, Math.Min(maxBytes, 8L * 1024L * 1024L), endpoint).ConfigureAwait(false);
             if (browser != null && browser.Success)
             {
+                RecordSourceAttachmentObservation(record, browser);
                 Log.Info("买家图片已通过千牛登录态补全下载并缓存: seller=" + record.SellerNick
                     + ", buyer=" + record.BuyerNick + ", bytes=" + browser.Bytes
                     + ", directFailure=" + Short(direct == null ? string.Empty : direct.Error, 120));
@@ -803,6 +827,11 @@ namespace Bot.ChromeNs
                     return result;
                 }
 
+                // Archive the exact bytes received from the original message before
+                // any HEIC/BMP-to-PNG normalization. Failure to archive is recorded
+                // as missing provenance but does not block the live OCR/reply path.
+                TryPersistSourceAttachment(record, bytes, sourceMime, result);
+
                 byte[] normalizedBytes;
                 string detectedMime;
                 string normalizeError;
@@ -843,6 +872,201 @@ namespace Bot.ChromeNs
                 result.Error = "千牛登录态图片读取异常：" + ex.GetType().Name + " " + Short(ex.Message, 160);
                 return result;
             }
+        }
+
+        private static void TryPersistSourceAttachment(
+            CacheRecord record, byte[] sourceBytes, string sourceMime, CacheDownloadResult result)
+        {
+            if (record == null || result == null || string.IsNullOrWhiteSpace(record.MessageKey)
+                || sourceBytes == null || sourceBytes.Length == 0)
+                return;
+            try
+            {
+                var reference = PersistSourceAttachment(record, sourceBytes, sourceMime);
+                if (reference == null) return;
+                result.SourceAttachmentId = reference.AttachmentId;
+                result.SourceAttachmentSha256 = reference.Sha256;
+                result.SourceAttachmentMime = reference.MimeType;
+                result.SourceAttachmentBytes = reference.Bytes;
+                result.SourceAttachmentStoredAtTicks = reference.StoredAtTicks;
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("买家原始图片附件归档失败，实时OCR继续但不会作为可验证学习证据: "
+                    + ex.GetType().Name + " " + Short(ex.Message, 160), 10);
+            }
+        }
+
+        private static VisionSourceAttachmentReference PersistSourceAttachment(
+            CacheRecord record, byte[] sourceBytes, string sourceMime)
+        {
+            if (record == null || sourceBytes == null || sourceBytes.Length == 0
+                || sourceBytes.LongLength > 20L * 1024L * 1024L
+                || string.IsNullOrWhiteSpace(record.ShopKey)
+                || string.IsNullOrWhiteSpace(record.SellerNick)
+                || string.IsNullOrWhiteSpace(record.MessageKey))
+                throw new InvalidOperationException("原始图片附件缺少有效店铺、消息身份或大小超限。");
+
+            var shop = ShopContextLocator.ResolveRuntimeByShopKey(record.ShopKey);
+            if (shop == null
+                || !string.Equals((shop.SellerNick ?? string.Empty).Trim(),
+                    (record.SellerNick ?? string.Empty).Trim(), StringComparison.Ordinal))
+                throw new InvalidOperationException("原始图片附件归档的ShopKey/Seller身份不匹配。");
+
+            var sourceSha = Sha256Bytes(sourceBytes);
+            var attachmentId = Sha256("vision-source-attachment|" + shop.ShopKey + "|" + record.MessageKey);
+            var provider = new ShopScopedPathProvider();
+            var directory = Path.Combine(provider.GetKnowledgeRoot(shop), "vision-evidence");
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, attachmentId + ".source");
+
+            using (var lease = CrossProcessAtomicStateFile.Acquire(path, "VisionSourceAttachment", 5000))
+            {
+                if (lease == null || !lease.Acquired)
+                    throw new IOException("原始图片附件跨进程锁未取得。");
+
+                if (File.Exists(path))
+                {
+                    var existingSha = ComputeFileSha256(path);
+                    if (!string.Equals(existingSha, sourceSha, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("同一原生消息身份对应的原始图片内容发生变化，拒绝覆盖既有附件。");
+                }
+                else
+                {
+                    var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    try
+                    {
+                        using (var stream = new FileStream(
+                            temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                            81920, FileOptions.WriteThrough))
+                        {
+                            stream.Write(sourceBytes, 0, sourceBytes.Length);
+                            stream.Flush(true);
+                        }
+                        if (!string.Equals(ComputeFileSha256(temp), sourceSha, StringComparison.OrdinalIgnoreCase))
+                            throw new IOException("原始图片附件写入后SHA-256校验失败。");
+                        File.Move(temp, path);
+                    }
+                    finally
+                    {
+                        try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+                    }
+                }
+
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+                TrimSourceAttachments(directory, path);
+            }
+
+            return new VisionSourceAttachmentReference
+            {
+                AttachmentId = attachmentId,
+                Sha256 = sourceSha,
+                MimeType = sourceMime ?? string.Empty,
+                Bytes = sourceBytes.LongLength,
+                StoredAtTicks = File.GetLastWriteTimeUtc(path).Ticks
+            };
+        }
+
+        private static void RecordSourceAttachmentObservation(CacheRecord record, CacheDownloadResult result)
+        {
+            if (record == null || result == null
+                || string.IsNullOrWhiteSpace(result.SourceAttachmentId)
+                || string.IsNullOrWhiteSpace(result.SourceAttachmentSha256))
+                return;
+            try
+            {
+                VisualKnowledgeLearningService.RecordSourceAttachmentReference(
+                    record.ShopKey, record.SellerNick, record.BuyerNick, record.MessageKey,
+                    result.SourceAttachmentId, result.SourceAttachmentSha256,
+                    result.SourceAttachmentMime, result.SourceAttachmentBytes,
+                    result.SourceAttachmentStoredAtTicks);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("保存原始图片附件与视觉观察的关联失败: " + ex.GetType().Name, 10);
+            }
+        }
+
+        private static void TrimSourceAttachments(string directory, string protectedPath)
+        {
+            var cleanupPath = Path.Combine(directory, ".vision-evidence-cleanup");
+            using (var lease = CrossProcessAtomicStateFile.Acquire(cleanupPath, "VisionSourceAttachmentCleanup", 5000))
+            {
+                if (lease == null || !lease.Acquired) return;
+                var files = new DirectoryInfo(directory).GetFiles("*.source")
+                    .OrderByDescending(x => x.LastWriteTimeUtc).ToList();
+                var cutoff = DateTime.UtcNow.AddDays(-SourceAttachmentRetentionDays);
+                long keptBytes = 0;
+                var keptCount = 0;
+                var protectedFullPath = Path.GetFullPath(protectedPath);
+                foreach (var file in files)
+                {
+                    var fullPath = Path.GetFullPath(file.FullName);
+                    var isProtected = string.Equals(fullPath, protectedFullPath, StringComparison.OrdinalIgnoreCase);
+                    var keep = isProtected || (file.LastWriteTimeUtc >= cutoff
+                        && keptCount < MaxSourceAttachmentFiles
+                        && keptBytes + file.Length <= MaxSourceAttachmentBytes);
+                    if (keep)
+                    {
+                        keptCount++;
+                        keptBytes += file.Length;
+                    }
+                    else
+                    {
+                        try { file.Delete(); }
+                        catch (Exception ex)
+                        {
+                            Log.ErrorWithMaxCount("清理过期原始图片附件失败: " + ex.GetType().Name, 5);
+                        }
+                    }
+                }
+            }
+        }
+
+        internal static bool IsSourceAttachmentCurrent(
+            string shopKey, string seller, string messageKey, string attachmentId, string expectedSha256)
+        {
+            shopKey = (shopKey ?? string.Empty).Trim();
+            seller = (seller ?? string.Empty).Trim();
+            messageKey = (messageKey ?? string.Empty).Trim();
+            attachmentId = (attachmentId ?? string.Empty).Trim();
+            expectedSha256 = (expectedSha256 ?? string.Empty).Trim();
+            if (shopKey.Length == 0 || seller.Length == 0 || messageKey.Length == 0
+                || !System.Text.RegularExpressions.Regex.IsMatch(attachmentId, "^[a-f0-9]{64}$")
+                || !System.Text.RegularExpressions.Regex.IsMatch(expectedSha256, "^[a-f0-9]{64}$"))
+                return false;
+            var shop = ResolveShop(seller, shopKey);
+            if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)) return false;
+            var expectedId = Sha256("vision-source-attachment|" + shopKey + "|" + messageKey);
+            if (!string.Equals(expectedId, attachmentId, StringComparison.Ordinal)) return false;
+            try
+            {
+                var provider = new ShopScopedPathProvider();
+                var directory = Path.Combine(provider.GetKnowledgeRoot(shop), "vision-evidence");
+                var path = Path.Combine(directory, attachmentId + ".source");
+                return File.Exists(path)
+                    && string.Equals(ComputeFileSha256(path), expectedSha256, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("复核原始图片附件失败，按缺少证据处理: " + ex.GetType().Name, 10);
+                return false;
+            }
+        }
+
+        private static string Sha256Bytes(byte[] value)
+        {
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(value ?? new byte[0]))
+                    .Replace("-", string.Empty).ToLowerInvariant();
+        }
+
+        private static string ComputeFileSha256(string path)
+        {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(stream))
+                    .Replace("-", string.Empty).ToLowerInvariant();
         }
 
         private static bool IsHttpImageUrl(string value)
@@ -975,6 +1199,10 @@ namespace Bot.ChromeNs
                                 result.Error = "图片 MIME 与实际内容不一致";
                                 return result;
                             }
+
+                            // Preserve the original downloaded attachment and its digest
+                            // before the vision pipeline replaces BMP/HEIC bytes with PNG.
+                            TryPersistSourceAttachment(record, bytes, sourceMime, result);
 
                             byte[] normalizedBytes;
                             string mime;
