@@ -940,6 +940,10 @@ namespace Bot.ChromeNs
             {
                 if (lease == null || !lease.Acquired)
                     throw new IOException("原始图片附件跨进程锁未取得。");
+                // Recheck after acquiring the same file lock used by withdrawal. If a
+                // replay raced the withdrawal event, it must not recreate the raw file.
+                if (IsMessageKeyWithdrawn(record.SellerNick, record.BuyerNick, record.MessageKey, record.ShopKey))
+                    return null;
 
                 if (File.Exists(path))
                 {
@@ -1056,6 +1060,12 @@ namespace Bot.ChromeNs
                 foreach (var shopRoot in Directory.GetDirectories(provider.ShopsRoot))
                 {
                     var directory = Path.Combine(shopRoot, "knowledge", "vision-evidence");
+                    var shopKey = Path.GetFileName(shopRoot);
+                    try { VisualKnowledgeLearningService.CleanupWithdrawnSourceAttachments(shopKey); }
+                    catch (Exception ex)
+                    {
+                        Log.ErrorWithMaxCount("重试清理已撤回原始图片附件失败: " + ex.GetType().Name, 5);
+                    }
                     if (!Directory.Exists(directory)) continue;
                     TrimSourceAttachments(directory, null);
                     try { allFiles.AddRange(new DirectoryInfo(directory).GetFiles("*.source")); }
@@ -1090,33 +1100,33 @@ namespace Bot.ChromeNs
             }
         }
 
-        internal static void DeleteSourceAttachment(string shopKey, string seller, string messageKey)
+        internal static bool DeleteSourceAttachment(string shopKey, string seller, string messageKey)
         {
             shopKey = (shopKey ?? string.Empty).Trim();
             seller = (seller ?? string.Empty).Trim();
             messageKey = (messageKey ?? string.Empty).Trim();
-            if (shopKey.Length == 0 || seller.Length == 0 || messageKey.Length == 0) return;
+            if (shopKey.Length == 0 || seller.Length == 0 || messageKey.Length == 0) return false;
             try
             {
-                var shop = ResolveShop(seller, shopKey);
-                if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
-                    return;
                 var attachmentId = Sha256("vision-source-attachment|" + shopKey + "|" + messageKey);
                 var provider = new ShopScopedPathProvider();
-                var path = Path.Combine(provider.GetKnowledgeRoot(shop), "vision-evidence", attachmentId + ".source");
+                // Use the exact ShopKey directory so cleanup still works while a shop is offline.
+                var path = Path.Combine(provider.GetShopRoot(shopKey), "knowledge", "vision-evidence", attachmentId + ".source");
                 using (var lease = CrossProcessAtomicStateFile.Acquire(path, "VisionSourceAttachment", 5000))
                 {
                     if (lease == null || !lease.Acquired)
                     {
                         Log.ErrorWithMaxCount("买家撤回原图附件时未取得跨进程锁，等待重试。", 10);
-                        return;
+                        return false;
                     }
                     if (File.Exists(path)) File.Delete(path);
+                    return !File.Exists(path);
                 }
             }
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("买家撤回原始图片附件删除失败: " + ex.GetType().Name, 10);
+                return false;
             }
         }
 
