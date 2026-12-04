@@ -875,7 +875,7 @@ namespace Bot.AssistWindow.Widget.Robot
                     if (string.IsNullOrWhiteSpace(imagePath))
                     {
                         MessageBox.Show(Window.GetWindow(this),
-                            "这条消息的原始图片仍在缓存或下载中，请稍后重试。",
+                            "未找到与这条消息匹配的本地原图缓存，或原图下载失败。请先在千牛中打开原图后再重试。",
                             "图片暂不可用", MessageBoxButton.OK, MessageBoxImage.Information);
                         return;
                     }
