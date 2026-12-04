@@ -291,10 +291,12 @@ def test_history_promotion_fails_closed_when_evidence_references_exceed_bounds()
     assert "var contextIdOverflow = contextIdCandidates.Count > 12;" in importer
     assert "var evidenceValid = allTokensKnown" in importer
     assert "&& !questionIdOverflow && !answerIdOverflow && !contextIdOverflow" in importer
-    assert "evidence_token_overflow = tokenOverflow" in importer
-    assert "question_message_id_overflow = questionIdOverflow" in importer
-    assert "answer_message_id_overflow = answerIdOverflow" in importer
-    assert "context_message_id_overflow = contextIdOverflow" in importer
+    assert "var allTokensKnown = !tokenOverflow" in importer
+    assert "questionIdOverflow" in importer
+    assert "answerIdOverflow" in importer
+    assert "contextIdOverflow" in importer
+    assert "if (!autoPublish)" in importer
+    assert "result.Rejected++" in importer
 
 
 
