@@ -159,6 +159,24 @@ namespace Bot.ChromeNs
             string attachmentId, string sourceSha256, string sourceMime, long sourceBytes,
             string normalizedImageSha256, long storedAtTicks)
         {
+            var exactShopKey = Clean(shopKey, 200);
+            var exactSeller = Clean(seller, 160);
+            var shop = ShopContextLocator.ResolveRuntimeByShopKey(exactShopKey);
+            if (shop == null
+                || !string.Equals(shop.ShopKey, exactShopKey, StringComparison.Ordinal)
+                || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), exactSeller, StringComparison.Ordinal))
+                throw new InvalidOperationException("原始图片附件引用无法绑定唯一店铺作用域。");
+            using (ShopSettingsScope.Enter(shop, false))
+                RecordSourceAttachmentReferenceInScope(
+                    exactShopKey, exactSeller, buyer, messageKey, attachmentId,
+                    sourceSha256, sourceMime, sourceBytes, normalizedImageSha256, storedAtTicks);
+        }
+
+        private static void RecordSourceAttachmentReferenceInScope(
+            string shopKey, string seller, string buyer, string messageKey,
+            string attachmentId, string sourceSha256, string sourceMime, long sourceBytes,
+            string normalizedImageSha256, long storedAtTicks)
+        {
             shopKey = Clean(shopKey, 200);
             seller = Clean(seller, 160);
             buyer = Clean(buyer, 160);
@@ -375,6 +393,20 @@ namespace Bot.ChromeNs
         }
 
         internal static void RecordSourceAttachmentUnavailable(
+            string shopKey, string seller, string buyer, string messageKey)
+        {
+            var exactShopKey = Clean(shopKey, 200);
+            var exactSeller = Clean(seller, 160);
+            var shop = ShopContextLocator.ResolveRuntimeByShopKey(exactShopKey);
+            if (shop == null
+                || !string.Equals(shop.ShopKey, exactShopKey, StringComparison.Ordinal)
+                || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), exactSeller, StringComparison.Ordinal))
+                return;
+            using (ShopSettingsScope.Enter(shop, false))
+                RecordSourceAttachmentUnavailableInScope(exactShopKey, exactSeller, buyer, messageKey);
+        }
+
+        private static void RecordSourceAttachmentUnavailableInScope(
             string shopKey, string seller, string buyer, string messageKey)
         {
             shopKey = Clean(shopKey, 200);
