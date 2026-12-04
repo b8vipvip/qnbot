@@ -178,7 +178,8 @@ def test_verified_human_evidence_auto_publishes_but_unverified_suggestions_remai
     assert "ai_auto_learned_human_evidence" in bridge
     assert "if (record != null && IsAutoPublishedHumanEvidenceSource(record.SourceType))" in bridge
     assert "evidenceValid" in history
-    assert "chat_history_unverified_candidate" in history
+    assert "chat_history_unverified_candidate" not in history
+    assert "result.Rejected++" in history
     assert "BotFeatureStore.SaveKnowledgeBase" not in repo
 
 def test_disabled_records_remain_visible_to_knowledge_center_management():
