@@ -415,10 +415,13 @@ def test_final_guard_is_carried_to_the_last_moment_of_each_qianniu_physical_send
     assert 'DispatchPhysicalSend(preSendGuard, "UIA主按钮回退"' in qnrpa
 
     assert "Func<bool> manualTakeoverCheck, Func<bool> preSendGuard)" in native
-    assert 'CreatePhysicalSendFence(preSendGuard, "CDP页面发送")' in native
+    assert 'CreatePhysicalSendFence(preSendGuard, "CDP页面发送", buyer, answer)' in native
     assert 'DispatchPhysicalSend(preSendGuard, "HWND安全发送"' in native
     assert native.index('DispatchPhysicalSend(preSendGuard, "HWND安全发送"') < native.index("moved = PostMessage(target, WmMouseMove")
-    assert "TryInvokeCachedSendButtonNow(preSendGuard)" in native
+    assert "TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text)" in native
+    assert "TryInvokeCachedSendButtonNow(preSendGuard, buyer, text)" in native
+    assert "MarkPhysicalSendStarted(SellerNick, buyer, answer, shopKey)" in qnrpa
+    assert "MarkPhysicalSendRejected(" in native
     assert "manualTakeoverCheck, preSendGuard).ConfigureAwait(false)" in native
 
 def test_premerge_fixed_replies_recheck_manual_takeover_and_turn_relevance_on_every_send_attempt():
