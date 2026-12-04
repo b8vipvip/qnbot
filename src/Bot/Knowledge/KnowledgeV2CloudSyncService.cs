@@ -1320,10 +1320,34 @@ namespace Bot.Knowledge
         private static KnowledgeEngineV2Repository.AtomicMergeProof FindIndependentAtomicMerge(
             string seller, KnowledgeV2Record cloud, KnowledgeV2Record local, string baselineFingerprint)
         {
-            if (!cloud.Enabled || !local.Enabled) return null;
+            if (cloud == null || local == null || !cloud.Enabled || !local.Enabled) return null;
             try
             {
                 var revisions = KnowledgeEngineV2Repository.GetAtomicEditRevisions(seller, local.Id);
+                return TryBuildIndependentAtomicMergeFromHistory(
+                    cloud, local, baselineFingerprint, revisions);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("Knowledge V2独立事实合并证据不可用：" + ex.GetType().Name, 10);
+                return null;
+            }
+        }
+
+        // The production merge and the Windows SQLite recovery test share this exact
+        // history reconstruction path. Callers supply committed immutable revision rows;
+        // no synthetic in-memory edit chain can bypass the persisted-history parser.
+        internal static KnowledgeEngineV2Repository.AtomicMergeProof TryBuildIndependentAtomicMergeFromHistory(
+            KnowledgeV2Record cloud, KnowledgeV2Record local, string baselineFingerprint,
+            IEnumerable<KnowledgeV2ManualEditRevisionRow> revisionRows)
+        {
+            if (cloud == null || local == null || !cloud.Enabled || !local.Enabled
+                || string.IsNullOrWhiteSpace(baselineFingerprint)) return null;
+            try
+            {
+                var revisions = (revisionRows ?? Enumerable.Empty<KnowledgeV2ManualEditRevisionRow>())
+                    .Where(x => x != null && x.KnowledgeId == local.Id && x.Action == "apply")
+                    .ToList();
                 var proofs = revisions.Select(x =>
                 {
                     try
@@ -1389,7 +1413,6 @@ namespace Bot.Knowledge
                     .Where(x => Regex.IsMatch(x ?? "", @"^[0-9a-f]{32}$"))
                     .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
                 if (sourceIds.Count < 2 || sourceIds.Count > 64) return null;
-                // The last step may itself be a merge whose source set overlaps both sides.
                 var witnesses = ChooseDistinctMergeWitnesses(leftBranchSources, rightBranchSources);
                 if (witnesses == null) return null;
                 return new KnowledgeEngineV2Repository.AtomicMergeProof
