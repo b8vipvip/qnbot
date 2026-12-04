@@ -48,4 +48,5 @@ def test_mobile_bulk_status_uses_direct_lifecycle_without_candidate_approval_gat
     assert 'const type=x.Type==="learning_candidate"?"business_fact":x.Type;' in operations
     assert 'Status:"disabled"' in operations
     assert 'Status:"active"' in operations
-    assert "candidate provenance" in operations
+    assert "source provenance is retained" in operations
+    assert "no human-approval flag is forged" in operations
