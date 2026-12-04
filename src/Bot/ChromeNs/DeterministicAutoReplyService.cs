@@ -1508,7 +1508,23 @@ namespace Bot.Knowledge
         private readonly TextBox _search = new TextBox();
         private readonly DataGrid _grid = new DataGrid();
         private readonly TextBlock _status = new TextBlock();
+        private readonly WrapPanel _selectionActions = new WrapPanel
+        {
+            Margin = new Thickness(0, 0, 0, 8),
+            Visibility = Visibility.Collapsed
+        };
+        private readonly TextBlock _selectionHint = new TextBlock
+        {
+            Text = "已选择一组规则",
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = new SolidColorBrush(Color.FromRgb(91, 102, 121)),
+            Margin = new Thickness(0, 0, 10, 0)
+        };
         private readonly string _seller;
+        private Button _editButton;
+        private Button _toggleButton;
+        private Button _deleteButton;
+        private string _selectedId = string.Empty;
 
         public LocalShortReplyManagerControl(string seller = null)
         {
@@ -1519,12 +1535,13 @@ namespace Bot.Knowledge
 
         private void Build()
         {
-            var root = new DockPanel { Margin = new Thickness(12) };
+            var root = new DockPanel { Margin = new Thickness(12), LastChildFill = true };
+            KnowledgeV2ControlStyle.ApplyWorkspaceResources(root.Resources);
             Content = root;
 
             var intro = new TextBlock
             {
-                Text = "管理无需调用 AI 的简短确认/感谢/收尾回复。仅做完整短语精确匹配；例如“好的”会命中，“好的怎么充值”不会命中。规则按当前 ShopKey 独立保存。",
+                Text = "管理无需调用 AI 的简短确认、感谢和收尾回复。仅做完整短语精确匹配；例如“好的”会命中，“好的怎么充值”不会命中。规则按当前店铺独立保存，与商品链接固定话术及知识库答案分开。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = new SolidColorBrush(Color.FromRgb(91, 102, 121)),
                 Margin = new Thickness(0, 0, 0, 10)
@@ -1532,25 +1549,33 @@ namespace Bot.Knowledge
             DockPanel.SetDock(intro, Dock.Top);
             root.Children.Add(intro);
 
-            var tools = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var tools = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
             DockPanel.SetDock(tools, Dock.Top);
             root.Children.Add(tools);
 
-            _search.Width = 210;
-            _search.Height = 28;
+            _search.Width = 250;
+            _search.Height = 32;
             _search.ToolTip = "搜索分类、触发短语或回复内容";
+            KnowledgeV2ControlStyle.ApplyTextBox(_search);
             _search.TextChanged += delegate { ApplyFilter(); };
             tools.Children.Add(_search);
-            AddButton(tools, "新增", 70, delegate { AddNew(); });
-            AddButton(tools, "编辑所选", 82, delegate { EditSelected(); });
-            AddButton(tools, "启用/停用", 82, delegate { ToggleSelected(); });
-            AddButton(tools, "删除所选", 82, delegate { DeleteSelected(); });
-            AddButton(tools, "恢复默认模板", 100, delegate { RestoreDefaults(); });
-            AddButton(tools, "导入JSON", 82, delegate { ImportJson(); });
-            AddButton(tools, "导出JSON", 82, delegate { ExportJson(); });
 
-            _status.Margin = new Thickness(0, 4, 0, 0);
+            AddButton(tools, "新增", 76, delegate { AddNew(); });
+            var advanced = KnowledgeV2ControlStyle.Button("高级操作", 96);
+            advanced.ToolTip = "导入、导出或恢复默认模板等低频维护操作";
+            ConfigureAdvancedMenu(advanced);
+            tools.Children.Add(advanced);
+
+            _selectionActions.Children.Add(_selectionHint);
+            _editButton = AddButton(_selectionActions, "编辑所选", 82, delegate { EditSelected(); });
+            _toggleButton = AddButton(_selectionActions, "启用/停用", 88, delegate { ToggleSelected(); });
+            _deleteButton = AddButton(_selectionActions, "删除所选", 82, delegate { DeleteSelected(); });
+            DockPanel.SetDock(_selectionActions, Dock.Top);
+            root.Children.Add(_selectionActions);
+
+            _status.Margin = new Thickness(0, 8, 0, 0);
             _status.Foreground = new SolidColorBrush(Color.FromRgb(91, 102, 121));
+            _status.FontSize = 11;
             DockPanel.SetDock(_status, Dock.Bottom);
             root.Children.Add(_status);
 
@@ -1559,7 +1584,14 @@ namespace Bot.Knowledge
             _grid.IsReadOnly = true;
             _grid.SelectionMode = DataGridSelectionMode.Single;
             _grid.ItemsSource = _view;
+            _grid.HeadersVisibility = DataGridHeadersVisibility.Column;
             _grid.MouseDoubleClick += delegate { EditSelected(); };
+            _grid.SelectionChanged += delegate
+            {
+                var selected = _grid.SelectedItem as Bot.ChromeNs.LocalShortReplyEntry;
+                _selectedId = selected == null ? string.Empty : selected.Id ?? string.Empty;
+                UpdateSelectionActions();
+            };
             _grid.Columns.Add(new DataGridCheckBoxColumn
             {
                 Header = "启用",
@@ -1589,45 +1621,85 @@ namespace Bot.Knowledge
                 IsReadOnly = true
             });
             root.Children.Add(_grid);
+            UpdateSelectionActions();
         }
 
-        private static void AddButton(Panel panel, string text, double width, Action handler)
+        private static Button AddButton(Panel panel, string text, double width, Action handler)
         {
-            var button = new Button
-            {
-                Content = text,
-                Width = width,
-                Height = 28,
-                Margin = new Thickness(8, 0, 0, 5)
-            };
-            button.Click += delegate { handler(); };
+            var button = KnowledgeV2ControlStyle.Button(text, width);
+            button.Click += delegate { if (handler != null) handler(); };
             panel.Children.Add(button);
+            return button;
         }
 
-        private void RefreshData()
+        private void ConfigureAdvancedMenu(Button advanced)
         {
+            var menu = new ContextMenu();
+            var restore = new MenuItem { Header = "恢复默认模板" };
+            restore.Click += delegate { RestoreDefaults(); };
+            var import = new MenuItem { Header = "导入JSON" };
+            import.Click += delegate { ImportJson(); };
+            var export = new MenuItem { Header = "导出JSON" };
+            export.Click += delegate { ExportJson(); };
+            menu.Items.Add(restore);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(import);
+            menu.Items.Add(export);
+            advanced.ContextMenu = menu;
+            advanced.Click += delegate
+            {
+                menu.PlacementTarget = advanced;
+                menu.IsOpen = true;
+            };
+        }
+
+        private void UpdateSelectionActions()
+        {
+            var selected = _grid == null ? null : _grid.SelectedItem as Bot.ChromeNs.LocalShortReplyEntry;
+            var hasSelection = selected != null;
+            _selectionActions.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
+            if (_editButton != null) _editButton.IsEnabled = hasSelection;
+            if (_toggleButton != null) _toggleButton.IsEnabled = hasSelection;
+            if (_deleteButton != null) _deleteButton.IsEnabled = hasSelection;
+            if (hasSelection)
+                _selectionHint.Text = "已选择：" + (string.IsNullOrWhiteSpace(selected.Category) ? "未分类规则" : selected.Category);
+        }
+
+        private void RefreshData(string preferredId = null)
+        {
+            var keepId = preferredId ?? _selectedId;
             try
             {
                 _all = _seller.Length == 0
                     ? Bot.ChromeNs.LocalShortReplyService.LoadForCurrentUi()
                     : Bot.ChromeNs.LocalShortReplyService.LoadForSellerUi(_seller);
-                ApplyFilter();
+                ApplyFilter(keepId);
             }
             catch (Exception ex)
             {
                 _status.Text = "读取短消息回复失败：" + ex.Message;
                 _all = new List<Bot.ChromeNs.LocalShortReplyEntry>();
-                ApplyFilter();
+                ApplyFilter(string.Empty);
             }
         }
 
-        private void ApplyFilter()
+        private void ApplyFilter(string preferredId = null)
         {
+            var keepId = preferredId ?? (_grid.SelectedItem as Bot.ChromeNs.LocalShortReplyEntry)?.Id ?? _selectedId;
             var query = (_search.Text ?? string.Empty).Trim();
             _view.Clear();
             foreach (var entry in _all.Where(x => Match(x, query))) _view.Add(entry);
+
+            var selected = string.IsNullOrWhiteSpace(keepId)
+                ? null : _view.FirstOrDefault(x => string.Equals(x.Id, keepId, StringComparison.Ordinal));
+            _grid.SelectedItem = selected;
+            _selectedId = selected == null ? string.Empty : selected.Id ?? string.Empty;
+            UpdateSelectionActions();
+
             var phraseCount = _all.Sum(x => Bot.ChromeNs.LocalShortReplyService.SplitPhrases(x.Phrases).Count);
-            _status.Text = "共 " + _all.Count + " 组、" + phraseCount + " 个精确触发短语；当前显示 " + _view.Count
+            var enabledCount = _all.Count(x => x != null && x.Enabled);
+            _status.Text = "共 " + _all.Count + " 组（启用 " + enabledCount + " 组）、"
+                + phraseCount + " 个精确触发短语；当前显示 " + _view.Count
                 + " 组。命中后直接走现有可靠发送链，不调用 AI，也不会进入知识学习。";
         }
 
@@ -1652,7 +1724,7 @@ namespace Bot.Knowledge
             };
             if (!OpenEditor(item)) return;
             _all.Add(item);
-            SaveAndRefresh();
+            SaveAndRefresh(item.Id);
         }
 
         private void EditSelected()
@@ -1661,10 +1733,10 @@ namespace Bot.Knowledge
             if (selected == null) return;
             var edited = Bot.ChromeNs.LocalShortReplyService.Clone(selected);
             if (!OpenEditor(edited)) return;
-            var index = _all.IndexOf(selected);
+            var index = _all.FindIndex(x => x != null && string.Equals(x.Id, selected.Id, StringComparison.Ordinal));
             if (index < 0) return;
             _all[index] = edited;
-            SaveAndRefresh();
+            SaveAndRefresh(edited.Id);
         }
 
         private bool OpenEditor(Bot.ChromeNs.LocalShortReplyEntry item)
@@ -1677,9 +1749,10 @@ namespace Bot.Knowledge
         {
             var selected = _grid.SelectedItem as Bot.ChromeNs.LocalShortReplyEntry;
             if (selected == null) return;
+            var selectedId = selected.Id;
             selected.Enabled = !selected.Enabled;
             selected.UpdatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-            SaveAndRefresh();
+            SaveAndRefresh(selectedId);
         }
 
         private void DeleteSelected()
@@ -1692,8 +1765,8 @@ namespace Bot.Knowledge
                 "短消息回复",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-            _all.Remove(selected);
-            SaveAndRefresh();
+            _all.RemoveAll(x => x != null && string.Equals(x.Id, selected.Id, StringComparison.Ordinal));
+            SaveAndRefresh(string.Empty);
         }
 
         private void RestoreDefaults()
@@ -1710,7 +1783,7 @@ namespace Bot.Knowledge
                     Bot.ChromeNs.LocalShortReplyService.RestoreDefaultsForCurrentUi();
                 else
                     Bot.ChromeNs.LocalShortReplyService.RestoreDefaultsForSellerUi(_seller);
-                RefreshData();
+                RefreshData(string.Empty);
             }
             catch (Exception ex)
             {
@@ -1730,7 +1803,7 @@ namespace Bot.Knowledge
             {
                 var list = JsonConvert.DeserializeObject<List<Bot.ChromeNs.LocalShortReplyEntry>>(
                     File.ReadAllText(dialog.FileName, Encoding.UTF8));
-                if (list == null) throw new InvalidOperationException("JSON中没有短消息回复数据。 ");
+                if (list == null) throw new InvalidOperationException("JSON中没有短消息回复数据。");
                 if (MessageBox.Show(
                     Window.GetWindow(this),
                     "导入将覆盖当前店铺的短消息回复规则。是否继续？",
@@ -1741,7 +1814,7 @@ namespace Bot.Knowledge
                     Bot.ChromeNs.LocalShortReplyService.SaveForCurrentUi(list);
                 else
                     Bot.ChromeNs.LocalShortReplyService.SaveForSellerUi(_seller, list);
-                RefreshData();
+                RefreshData(string.Empty);
             }
             catch (Exception ex)
             {
@@ -1772,20 +1845,21 @@ namespace Bot.Knowledge
             }
         }
 
-        private void SaveAndRefresh()
+        private void SaveAndRefresh(string preferredId = null)
         {
+            var keepId = preferredId ?? _selectedId;
             try
             {
                 if (_seller.Length == 0)
                     Bot.ChromeNs.LocalShortReplyService.SaveForCurrentUi(_all);
                 else
                     Bot.ChromeNs.LocalShortReplyService.SaveForSellerUi(_seller, _all);
-                RefreshData();
+                RefreshData(keepId);
             }
             catch (Exception ex)
             {
                 MessageBox.Show("保存短消息回复失败：" + ex.Message, "短消息回复", MessageBoxButton.OK, MessageBoxImage.Error);
-                RefreshData();
+                RefreshData(keepId);
             }
         }
     }
@@ -1803,35 +1877,46 @@ namespace Bot.Knowledge
             if (entry == null) throw new ArgumentNullException("entry");
             _entry = entry;
             Title = "编辑短消息回复";
-            Width = 650;
-            Height = 430;
+            Width = 620;
+            Height = 500;
+            MinWidth = 560;
+            MinHeight = 420;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ResizeMode = ResizeMode.CanResize;
+            Background = new SolidColorBrush(Color.FromRgb(248, 250, 253));
             Build();
         }
 
         private void Build()
         {
-            var root = new DockPanel { Margin = new Thickness(16) };
+            var root = new DockPanel { Margin = new Thickness(16), LastChildFill = true };
+            KnowledgeV2ControlStyle.ApplyWorkspaceResources(root.Resources);
             Content = root;
 
-            var buttons = new StackPanel
+            var buttons = new WrapPanel
             {
-                Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 12, 0, 0)
             };
             DockPanel.SetDock(buttons, Dock.Bottom);
             root.Children.Add(buttons);
-            var cancel = new Button { Content = "取消", Width = 80, Height = 30, Margin = new Thickness(8, 0, 0, 0) };
+            var cancel = KnowledgeV2ControlStyle.Button("取消", 80);
+            cancel.Margin = new Thickness(8, 0, 0, 0);
             cancel.Click += delegate { DialogResult = false; };
-            var save = new Button { Content = "保存", Width = 80, Height = 30, Margin = new Thickness(8, 0, 0, 0) };
+            var save = KnowledgeV2ControlStyle.Button("保存", 80);
+            save.Margin = new Thickness(8, 0, 0, 0);
             save.Click += delegate { Save(); };
             buttons.Children.Add(cancel);
             buttons.Children.Add(save);
 
+            var scroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            };
             var body = new StackPanel();
-            root.Children.Add(body);
+            scroll.Content = body;
+            root.Children.Add(scroll);
 
             _enabled.Content = "启用这组短消息回复";
             _enabled.IsChecked = _entry.Enabled;
@@ -1840,30 +1925,34 @@ namespace Bot.Knowledge
 
             body.Children.Add(Label("分类"));
             _category.Text = _entry.Category ?? string.Empty;
-            _category.Height = 28;
+            _category.Height = 32;
+            KnowledgeV2ControlStyle.ApplyTextBox(_category);
             body.Children.Add(_category);
 
             body.Children.Add(Label("精确触发短语（使用 | 分隔多个说法）"));
             _phrases.Text = _entry.Phrases ?? string.Empty;
             _phrases.AcceptsReturn = true;
             _phrases.TextWrapping = TextWrapping.Wrap;
-            _phrases.MinHeight = 90;
+            _phrases.MinHeight = 110;
             _phrases.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            KnowledgeV2ControlStyle.ApplyTextBox(_phrases);
             body.Children.Add(_phrases);
             body.Children.Add(new TextBlock
             {
                 Text = "仅完整短语匹配；会忽略大小写、空格以及末尾的句号/感叹号等安全标点，但不会去掉问号，也不会做包含或模糊匹配。",
                 TextWrapping = TextWrapping.Wrap,
-                Foreground = Brushes.Gray,
-                Margin = new Thickness(0, 4, 0, 10)
+                Foreground = new SolidColorBrush(Color.FromRgb(112, 124, 141)),
+                FontSize = 11,
+                Margin = new Thickness(0, 5, 0, 10)
             });
 
             body.Children.Add(Label("直接回复内容"));
             _reply.Text = _entry.Reply ?? string.Empty;
             _reply.AcceptsReturn = true;
             _reply.TextWrapping = TextWrapping.Wrap;
-            _reply.MinHeight = 70;
+            _reply.MinHeight = 90;
             _reply.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            KnowledgeV2ControlStyle.ApplyTextBox(_reply);
             body.Children.Add(_reply);
         }
 
@@ -1872,8 +1961,11 @@ namespace Bot.Knowledge
             return new TextBlock
             {
                 Text = text,
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 8, 0, 5)
+                Foreground = new SolidColorBrush(Color.FromRgb(45, 59, 78)),
+                Margin = new Thickness(0, 10, 0, 5)
             };
         }
 
@@ -1898,4 +1990,5 @@ namespace Bot.Knowledge
             DialogResult = true;
         }
     }
+
 }
