@@ -18,6 +18,18 @@ namespace Bot.Knowledge
         private static readonly Regex GenericReferenceSubject = new Regex(
             @"^(?:会员|账号|账户|订单|商品|产品|宝贝|设备|服务|套餐|权益|退款|充值|支付|付款)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex PaymentMethodQuestion = new Regex(
+            @"支付方式|付款方式|支付渠道|付款渠道|(?:怎么|如何)(?:使用|用)?(?:微信|支付宝|支付|付款)|用什么(?:支付|付款)|支持.*(?:支付|付款|微信|支付宝)|能用.*(?:微信|支付宝)|(?:微信|支付宝).{0,4}(?:支持|可以|能用|能否|吗|怎么|如何)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex PurchaseQuestion = new Regex(
+            @"哪里买|在哪买|怎么买|怎么购买|如何购买|怎么下单|如何下单|购买|下单|链接",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex TimeQuestion = new Regex(
+            @"多久|什么时候|几天|时效|到账|有效期|期限",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex TroubleshootingQuestion = new Regex(
+            @"为什么|失败|不行|报错|异常|不能用|没反应|没到账|故障|绑定失败|充值失败|支付失败|无法登录|无法使用",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ConversationFactSubject = new Regex(
             @"会员账号|支付方式|付款方式|会员卡|优惠券|订单金额|购买数量|购买次数|会员等级|订单|会员|账号|账户|设备|商品|电视机?|手机|电脑|平板|应用|软件|套餐|库存|物流|网络|权益|资格|余额|积分|年龄|数量|件数|等级|系统|版本|地区|国家|平台|微信|支付宝|抖音|快手|酷狗|QQ|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|Mac|苹果|iPhone|发货|付款|支付|退款|登录|绑定|激活",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -357,14 +369,17 @@ namespace Bot.Knowledge
         {
             var value = Compact(text);
             if (value.Length == 0) return "general";
+
+            // Resolve time-qualified commerce questions before the underlying
+            // business domain: "退款多久" is a time question, not a refund policy.
+            if (TimeQuestion.IsMatch(value)) return "time";
             if (Regex.IsMatch(value, @"退款|退货|售后|赔偿|投诉")) return "after_sale";
-            if (Regex.IsMatch(value, @"支付方式|付款方式|支持.*(支付|付款|微信|支付宝)|能用.*(微信|支付宝)|(?:微信|支付宝).{0,4}(支持|可以|能用|能否|吗)")) return "payment_method";
+            if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";
+            if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
             if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额")) return "price";
-            if (Regex.IsMatch(value, @"多久|什么时候|几天|时效|到账|有效期|期限")) return "time";
-            if (Regex.IsMatch(value, @"怎么|如何|步骤|操作|登录|绑定|充值方法|怎么充|激活|开通")) return "how_to";
-            if (Regex.IsMatch(value, @"为什么|失败|不行|报错|异常|不能用|没反应|没到账")) return "troubleshoot";
+            if (PurchaseQuestion.IsMatch(value)) return "purchase";
             if (Regex.IsMatch(value, @"需要什么|提供什么|要什么|什么型号|型号要求|资料|条件|截图")) return "requirements";
-            if (Regex.IsMatch(value, @"哪里买|在哪买|怎么买|怎么购买|购买|下单|链接")) return "purchase";
+            if (Regex.IsMatch(value, @"怎么|如何|步骤|操作|登录|绑定|充值方法|怎么充|激活|开通")) return "how_to";
             if (Regex.IsMatch(value, @"会员类型|是什么会员|什么会员|会员权益|权益|功能|k歌|听歌")) return "capability";
             if (Regex.IsMatch(value, @"是不是|是否|能不能|能否|可以|支持|可不可以|会员吗|能用吗|可以用吗")) return "capability";
             return "general";
@@ -373,14 +388,19 @@ namespace Bot.Knowledge
         public static string DetectPredicate(string text)
         {
             var value = Compact(text);
-            if (Regex.IsMatch(value, @"哪里买|在哪买|怎么买|怎么购买|购买|下单|链接")) return "purchase_channel";
-            if (Regex.IsMatch(value, @"支付方式|付款方式|支持.*(支付|付款|微信|支付宝)|能用.*(微信|支付宝)|(?:微信|支付宝).{0,4}(支持|可以|能用|能否|吗)")) return "payment_method";
+            if (value.Length == 0) return "general";
+
+            // Keep predicate priority aligned with intent classification so
+            // "充值失败" cannot become an activation instruction and "退款多久"
+            // cannot become a refund-policy lookup.
+            if (TimeQuestion.IsMatch(value)) return "time";
+            if (Regex.IsMatch(value, @"退款|退货|赔偿|售后")) return "refund_policy";
+            if (TroubleshootingQuestion.IsMatch(value)) return "troubleshooting";
+            if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
+            if (PurchaseQuestion.IsMatch(value)) return "purchase_channel";
             if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额")) return "price";
             if (Regex.IsMatch(value, @"登录|绑定|账号")) return "account_binding";
             if (Regex.IsMatch(value, @"充值|怎么充|如何充|激活|开通")) return "activation_method";
-            if (Regex.IsMatch(value, @"退款|退货|赔偿|售后")) return "refund_policy";
-            if (Regex.IsMatch(value, @"多久|什么时候|几天|时效|到账|有效期|期限")) return "time";
-            if (Regex.IsMatch(value, @"失败|不行|报错|异常|不能用|没反应|没到账")) return "troubleshooting";
             if (Regex.IsMatch(value, @"是什么会员|什么会员|是不是.*会员|会员吗|电视会员|tv会员")) return "membership_type";
             if (Regex.IsMatch(value, @"k歌|听歌|功能|权益")) return "feature_support";
             if (Regex.IsMatch(value, @"电视|tv|大屏|车机|手机|电脑|平板|设备")
