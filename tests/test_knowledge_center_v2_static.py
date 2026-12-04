@@ -480,7 +480,7 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     assert 'ApplyCategoryShortcut("product_scope")' in ui
     assert 'ApplyCategoryShortcut("process_scope")' in ui
     assert "private TextBox _search;" in records
-    assert 'ToolTip = "搜索知识标题、问题、标准答案、商品、条件、来源或证据"' in records
+    assert "点击“搜索”" in records and "按 Enter 搜索" in records
     assert 'Btn("更多操作", 92)' not in records
     assert 'Btn("AI一句话新增"' not in records
     assert "InjectAiCreate" not in operator
@@ -573,7 +573,7 @@ def test_each_list_owns_search_without_a_global_header_refresh():
     assert "刷新" not in header
     assert "_refreshButton = Button" not in shell
     for source, marker in (
-        (records, "_search.TextChanged"),
+        (records, "SearchRecords"),
         (images, "ApplySearch"),
         (audit, "ApplySearch"),
         (rules, "ApplyVisualRuleSearch"),
