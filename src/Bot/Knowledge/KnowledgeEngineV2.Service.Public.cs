@@ -519,7 +519,11 @@ namespace Bot.Knowledge
             // query scope before retrieval so the old product cannot leak into evidence.
             RestrictQueryContextFactsToCurrentScope(query);
             decision.Query = query;
-            decision.ContextDependent = query.ContextDependent;
+            // Report dependency of the buyer's original turn, not merely the
+            // already-expanded retrieval text. Query.ContextDependent remains the
+            // unresolved-state guard used by the direct-answer policy.
+            decision.ContextDependent = KnowledgeV2Semantics.IsContextDependent(
+                buyerAuthoredMessage, true);
             decision.WorkingMemoryReason = query.WorkingMemoryReason ?? string.Empty;
             decision.ParseMs = parseSw.ElapsedMilliseconds;
             if (query.ProductEvidenceConflict || query.ObjectEvidenceConflict)
