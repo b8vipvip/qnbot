@@ -793,7 +793,8 @@ namespace Bot.ChromeNs
             // Bind the learning candidate to the exact native buyer image message.
             // A nearby timestamp alone is not sufficient: otherwise two images or a
             // later buyer turn can cause one human answer to be learned against the wrong image.
-            var sourceTurn = FindUniqueImageSourceTurn(turns, observation.MessageKey);
+            var sourceTurn = FindUniqueImageSourceTurn(
+                turns, observation.MessageKey, observation.ShopKey);
             if (sourceTurn == null || sourceTurn.Role != "user" || sourceTurn.Withdrawn)
             {
                 UpdateObservationStatus(observation, "原始图片消息无法唯一匹配，需人工复核", string.Empty);
@@ -878,13 +879,19 @@ namespace Bot.ChromeNs
         }
 
         private static ConversationContextTurn FindUniqueImageSourceTurn(
-            IEnumerable<ConversationContextTurn> turns, string messageKey)
+            IEnumerable<ConversationContextTurn> turns, string messageKey, string shopKey)
         {
             messageKey = (messageKey ?? string.Empty).Trim();
-            if (messageKey.Length == 0) return null;
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (messageKey.Length == 0 || shopKey.Length == 0) return null;
+            // ConversationContextStore prefixes its canonical MessageKey with the
+            // resolved ShopKey. The cache observation stores the raw native key.
+            var scopedMessageKey = shopKey + "|" + messageKey;
             var matches = (turns ?? Enumerable.Empty<ConversationContextTurn>())
                 .Where(x => x != null && x.Role == "user" && !x.Withdrawn)
                 .Where(x => string.Equals((x.MessageKey ?? string.Empty).Trim(),
+                        scopedMessageKey, StringComparison.Ordinal)
+                    || string.Equals((x.MessageKey ?? string.Empty).Trim(),
                         messageKey, StringComparison.Ordinal)
                     || (x.NativeAliases ?? new string[0]).Any(alias =>
                         string.Equals((alias ?? string.Empty).Trim(), messageKey, StringComparison.Ordinal)))
