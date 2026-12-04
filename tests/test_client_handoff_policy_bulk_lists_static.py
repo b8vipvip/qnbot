@@ -54,8 +54,9 @@ def test_all_knowledge_rule_lists_have_bulk_management_controls():
     io = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
     handoff = read("src/Bot/Options/HandoffPolicyUi.cs")
     assert not (ROOT / "src/Bot/Knowledge/BulkListManagementUi.cs").exists()
-    assert "检索结果全选" in records and "删除所选知识" in records
-    assert "SelectionMode = DataGridSelectionMode.Extended" in records
+    assert 'Btn("搜索"' in records and 'Btn("批量修改"' in records and "删除所选知识" in records
+    assert "SelectionMode = DataGridSelectionMode.Single" in records
+    assert "BulkEditCurrentResults" in records
     assert "TryDeleteEditorRecords" in records
     for mode in ("replace", "merge", "append"):
         assert f'Tag = "{mode}"' in io
