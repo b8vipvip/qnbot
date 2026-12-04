@@ -515,6 +515,7 @@ namespace Bot.Knowledge
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Content = new KnowledgeV2WorkflowDraftPage(_seller, _shopKey)
             };
+            KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);
             window.ShowDialog();
             RefreshView();
         }
