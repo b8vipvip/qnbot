@@ -643,15 +643,14 @@ namespace Bot.Knowledge
                 authority = Math.Max(0, Math.Min(1, authority));
 
                 var now = DateTime.Now;
-                var candidate = string.Equals(ReadText(item, "status"), "candidate", StringComparison.OrdinalIgnoreCase)
-                    || risk == "high"
-                    || confidence < 0.72
-                    || authority < 0.70;
+                var type = KnowledgeEngineV2Semantics.NormalizeType(ReadText(item, "type"));
+                if (string.Equals(type, "learning_candidate", StringComparison.OrdinalIgnoreCase))
+                    type = "business_fact";
                 result.Add(new KnowledgeV2Record
                 {
                     Id = Guid.NewGuid().ToString("N"),
                     Title = NormalizeDisplay(title),
-                    Type = candidate ? "learning_candidate" : KnowledgeEngineV2Semantics.NormalizeType(ReadText(item, "type")),
+                    Type = type,
                     Intent = KnowledgeEngineV2Semantics.NormalizeIntent(intent),
                     Subject = subject,
                     Predicate = KnowledgeEngineV2Semantics.NormalizePredicate(predicate),
@@ -666,8 +665,8 @@ namespace Bot.Knowledge
                     RiskLevel = risk,
                     Confidence = confidence,
                     Authority = authority,
-                    Enabled = !candidate,
-                    Status = candidate ? "candidate" : "active",
+                    Enabled = true,
+                    Status = "active",
                     SourceType = "chat_history_analysis",
                     ImportEvidenceTokens = ReadStrings(item, "source_evidence_ids"),
                     CreatedAt = now,
