@@ -109,7 +109,9 @@ namespace Bot.Knowledge
 
         internal bool ConfirmDiscardBeforeAction(string action)
         {
-            return ConfirmDiscardEditorChanges(action);
+            if (!ConfirmDiscardEditorChanges(action)) return false;
+            DiscardEditorChanges();
+            return true;
         }
 
         internal bool TryAddAiCreatedRecord(KnowledgeV2Record record)
@@ -126,6 +128,7 @@ namespace Bot.Knowledge
         public void OpenSmartImport()
         {
             if (!ConfirmDiscardEditorChanges("打开批量智能导入")) return;
+            DiscardEditorChanges();
             var window = new Window
             {
                 Owner = _owner,
@@ -144,6 +147,7 @@ namespace Bot.Knowledge
         public void OpenRecordById(string recordId)
         {
             if (!ConfirmDiscardEditorChanges("定位其他知识")) return;
+            DiscardEditorChanges();
             // A producer record ID, not an answer substring, identifies the exact
             // knowledge item to edit. Do not select a similar knowledge candidate.
             _pendingRecordId = (recordId ?? string.Empty).Trim();
@@ -199,6 +203,11 @@ namespace Bot.Knowledge
                             && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase)
                             && string.Equals(x.Id, selectedId, StringComparison.Ordinal));
                         LoadEditor(refreshed);
+                    }
+                    else if (_editorDirty)
+                    {
+                        // A new unsaved record has no persisted ID to restore.
+                        LoadEditor(null);
                     }
                     ApplyFilter();
                 })));
@@ -1087,6 +1096,8 @@ namespace Bot.Knowledge
 
         private void NewRecord()
         {
+            if (!ConfirmDiscardEditorChanges("新增知识")) return;
+            DiscardEditorChanges();
             _selected = new KnowledgeV2Record
             {
                 Id = Guid.NewGuid().ToString("N"),
@@ -1282,13 +1293,21 @@ namespace Bot.Knowledge
         private bool ConfirmDiscardEditorChanges(string action)
         {
             if (!_editorDirty) return true;
-            if (MessageBox.Show(_owner,
+            return MessageBox.Show(_owner,
                 "当前知识详情有未保存修改。继续" + action + "将放弃这些修改，是否继续？",
-                "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                return false;
-            _editorDirty = false;
-            UpdateEditorActionState();
-            return true;
+                "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+        }
+
+        private void DiscardEditorChanges()
+        {
+            var selectedId = _selected == null ? string.Empty : (_selected.Id ?? string.Empty);
+            var persisted = string.IsNullOrWhiteSpace(selectedId)
+                ? null
+                : (_all ?? new List<KnowledgeV2Record>()).FirstOrDefault(x =>
+                    x != null
+                    && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(x.Id, selectedId, StringComparison.Ordinal));
+            LoadEditor(persisted);
         }
 
         private void CancelCurrentEdit()
@@ -1445,6 +1464,9 @@ namespace Bot.Knowledge
                 + "\n\n确认继续？",
                 "批量确认并入库", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
 
+            // The operator confirmed both discarding the editor and starting the
+            // batch. Reset only now, so cancelling the second dialog preserves edits.
+            DiscardEditorChanges();
             _recordSaving = true;
             UpdateBulkPromoteButtonState();
             if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;
@@ -1667,6 +1689,8 @@ namespace Bot.Knowledge
                 if (MessageBox.Show(dialog, "确认对" + scopeLabel + "中的 " + expected.Count + " 条知识执行“" + actionLabel + "”？",
                     "批量操作确认", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
 
+                // Do not discard the editor until the final batch confirmation.
+                DiscardEditorChanges();
                 apply.IsEnabled = false;
                 dialog.IsEnabled = false;
                 _recordSaving = true;
