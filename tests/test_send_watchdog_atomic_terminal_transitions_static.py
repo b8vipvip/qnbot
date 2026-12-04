@@ -30,7 +30,13 @@ def test_send_watchdog_persists_pending_checks_and_recovers_without_replaying_se
         "public static void OnBuyerMessageObserved", 1
     )[0]
     assert "where Terminal=0 order by UpdatedAtTicks desc" in recovery
-    assert "if (pending.Started == 0)" in recovery
+    assert "if (pending.Started == 0 || pending.PhysicalAttemptStarted == 0)" in recovery
+    assert "PhysicalAttemptStarted integer not null default 0" in source
+    assert "alter table SendDeliveryWatchdogPendingRow add column PhysicalAttemptStarted integer not null default 1" in source
+    assert "PhysicalAttemptStarted = Interlocked.CompareExchange(ref pending.PhysicalAttemptStarted, 0, 0)" in source
+    assert "MarkPhysicalSendStarted(" in source
+    assert "MarkPhysicalSendRejected(" in source
+    assert "pair.Value.PhysicalAttemptStarted == 0" in source
     assert "Activate(pending, remaining)" in recovery
     assert "never replays a send" in source
     assert "SendText" not in recovery
