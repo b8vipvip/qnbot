@@ -542,21 +542,15 @@ namespace Bot.Knowledge
 
         public static bool IsContextDependent(string message)
         {
-            return IsContextDependent(message, false);
-        }
-
-        public static bool IsContextDependent(string message, bool hasConversationContext)
-        {
             var compact = Compact(message);
             if (compact.Length == 0) return true;
             if (ContextCue.IsMatch(compact))
                 return !IsSelfContainedDemonstrativeQuestion(message);
 
-            // Discourse-leading follow-ups depend on prior turns only when a
-            // conversation actually exists; the same semantic question in a new
-            // conversation remains independently classifiable.
-            if (hasConversationContext
-                && Regex.IsMatch(compact, @"^(?:那|然后|还)", RegexOptions.IgnoreCase))
+            // Discourse-leading follow-ups are inherently contextual even when
+            // history is unavailable. "Then, how much?" must not be learned or
+            // answered as a standalone FAQ simply because no prior turn was loaded.
+            if (Regex.IsMatch(compact, @"^(?:那|然后|还)", RegexOptions.IgnoreCase))
                 return true;
 
             if (compact.Length <= 8)
