@@ -1037,3 +1037,20 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
     assert "if (_view == null || _grid == null) return;" in filter_body
     assert "TryUpdateEditorRecords" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     assert "SaveRecordsInTransaction(writes)" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+
+
+def test_knowledge_center_modal_windows_inherit_the_same_workspace_control_resources():
+    style = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    quality = read("src/Bot/Knowledge/KnowledgeCenterV2QualityUi.cs")
+    revisions = read("src/Bot/Knowledge/KnowledgeCenterV2RevisionUi.cs")
+    governance = read("src/Bot/Knowledge/KnowledgeCenterV2GovernanceUi.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    reception = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
+    assert "ApplyWorkspaceWindow(Window window)" in style
+    assert "ApplyWorkspaceResources(window.Resources)" in style
+    assert "ApplyWorkspaceWindow(this);" in quality
+    assert "ApplyWorkspaceWindow(this);" in revisions
+    assert "ApplyWorkspaceWindow(this);" in governance
+    assert records.count("KnowledgeV2ControlStyle.ApplyWorkspaceWindow(") >= 4
+    assert "KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);" in reception
+    assert style.count("KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);") >= 2
