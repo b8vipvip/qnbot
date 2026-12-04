@@ -171,11 +171,6 @@ async function syncVersionUpdate(){
   catch(err){toast(err.message)}finally{$("syncVersionBtn").disabled=false}
 }
 async function startServerVersionUpdate(){
-  const needsReverify=!!(versionUpdateState.last&&versionUpdateState.last.server&&versionUpdateState.last.server.needs_runtime_verification);
-  const text=needsReverify
-    ?"确认重新构建并核验实际运行的服务端镜像？该镜像缺少构建提交标记，当前后台的『已更新』仅来自更新状态。操作会先构建，再备份并切换容器，期间可能短暂出现 502；失败将按现有流程回滚。"
-    :"确认将 API 控制面自动更新到 GitHub master 最新版本？源码将优先复用已启用的 VLESS HTTPS 代理，失败时使用 Git SSH 443 自动重试，然后自动判断是否适合免构建热修复，必要时仍执行正式镜像构建；失败保留回滚证据。";
-  if(!confirm(text))return;
   try{const r=await api("/api/admin/version-update/server/start",{method:"POST"});toast(r.already_latest?"服务端已经是 GitHub 最新版":"服务端更新任务已启动");await loadVersionUpdate()}catch(err){toast(err.message)}
 }
 async function startClientReleaseUpdate(){
