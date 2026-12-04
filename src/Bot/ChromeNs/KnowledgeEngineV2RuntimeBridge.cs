@@ -223,13 +223,18 @@ namespace Bot.ChromeNs
             ContextualQueryResolution contextualResolution = null;
             try
             {
-                var contextualPlan = await SmartReplyRouterService.BuildPlanAsync(
-                    burst.SellerNick, burst.BuyerNick, currentQuestion, lease.CancellationToken)
-                    .ConfigureAwait(false);
-                contextualResolution = contextualPlan == null ? null : contextualPlan.QueryResolution;
-                if (contextualResolution != null && contextualResolution.Rewritten
-                    && !string.IsNullOrWhiteSpace(contextualResolution.ResolvedQuery))
-                    retrievalQuestion = contextualResolution.ResolvedQuery;
+                // A bare price question asks for generic price guidance. Do not let
+                // the previous product rewrite it into a product-specific price query.
+                if (!KnowledgeEngineV2Semantics.IsStandaloneGenericPriceQuestion(currentQuestion))
+                {
+                    var contextualPlan = await SmartReplyRouterService.BuildPlanAsync(
+                        burst.SellerNick, burst.BuyerNick, currentQuestion, lease.CancellationToken)
+                        .ConfigureAwait(false);
+                    contextualResolution = contextualPlan == null ? null : contextualPlan.QueryResolution;
+                    if (contextualResolution != null && contextualResolution.Rewritten
+                        && !string.IsNullOrWhiteSpace(contextualResolution.ResolvedQuery))
+                        retrievalQuestion = contextualResolution.ResolvedQuery;
+                }
             }
             catch (OperationCanceledException)
             {
