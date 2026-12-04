@@ -288,12 +288,12 @@ def test_short_standalone_faqs_use_one_semantic_frame_for_all_intents():
 
 def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_intents():
     router = read("src/Bot/ChromeNs/SmartReplyRouterService.cs")
-    assert "KnowledgeV2Semantics.IsContextDependent(" in router
+    assert "KnowledgeEngineV2Semantics.IsContextDependent(" in router
     assert "turns != null && turns.Count > 0" in router
     assert "ContextCues.Any" not in router
 
     state = read("src/Bot/ChromeNs/ConversationStateService.cs")
-    assert "KnowledgeV2Semantics.IsContextDependent(" in state
+    assert "KnowledgeEngineV2Semantics.IsContextDependent(" in state
     assert "contextDependencyScore < 0.30" in state
 
     runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
@@ -306,9 +306,9 @@ def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_i
 
     service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     assert "HasExplicitSemanticFrame(buyerAuthoredMessage)" in service
-    assert "query.Intent = KnowledgeV2Semantics.DetectIntent(buyerAuthoredMessage)" in service
-    assert "query.Predicate = KnowledgeV2Semantics.DetectPredicate(buyerAuthoredMessage)" in service
-    assert "decision.ContextDependent = KnowledgeV2Semantics.IsContextDependent(" in service
+    assert "query.Intent = KnowledgeEngineV2Semantics.DetectIntent(buyerAuthoredMessage)" in service
+    assert "query.Predicate = KnowledgeEngineV2Semantics.DetectPredicate(buyerAuthoredMessage)" in service
+    assert "decision.ContextDependent = KnowledgeEngineV2Semantics.IsContextDependent(" in service
     gate = service[
         service.index("private static bool IsSafeStandaloneLocalDirect"):
         service.index("private static bool IsSafeCuratedImageFollowUp")
