@@ -243,64 +243,76 @@ def test_v2_ngram_recall_uses_deterministic_even_sampling_not_hashset_order():
 
 
 
-def test_short_standalone_faqs_are_not_misclassified_as_context_fragments():
+def test_short_standalone_faqs_use_one_semantic_frame_for_all_intents():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
-    method = semantics[
+    frame = semantics[
+        semantics.index("public static bool HasExplicitSemanticFrame"):
+        semantics.index("public static bool HasExplicitSubject")
+    ]
+    assert "DetectIntent(message)" in frame
+    assert "DetectPredicate(message)" in frame
+    assert '!= "general"' in frame
+
+    contextual = semantics[
         semantics.index("public static bool IsContextDependent"):
         semantics.index("public static bool IsHighRisk")
     ]
-    assert "if (compact.Length <= 8)" in method
-    assert "ExtractEntities(compact)" in method
-    assert "hasExplicitIntent" in method
-    assert "return entities.Count == 0 || !hasExplicitIntent;" in method
+    assert "HasExplicitSemanticFrame(message)" in contextual
+    assert "return !HasExplicitSemanticFrame(message);" in contextual
+    assert "IsStandaloneGenericPriceQuestion" not in semantics
+    assert "HasExplicitSubject(message)" in contextual
+
+    # The shared frame covers every currently recognized intent family, not just
+    # the price intent that exposed the original Working Memory regression.
+    for intent in [
+        '"after_sale"', '"payment_method"', '"price"', '"time"', '"how_to"',
+        '"troubleshoot"', '"requirements"', '"purchase"', '"capability"'
+    ]:
+        assert intent in semantics
+    for predicate in [
+        '"purchase_channel"', '"payment_method"', '"price"', '"account_binding"',
+        '"activation_method"', '"refund_policy"', '"time"', '"troubleshooting"',
+        '"membership_type"', '"feature_support"', '"device_support"', '"requirements"'
+    ]:
+        assert predicate in semantics
 
 
-def test_unqualified_price_question_is_standalone_but_only_allows_generic_non_numeric_guidance():
-    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
-    contextual = semantics[
-        semantics.index("public static bool IsContextDependent"):
-        semantics.index("internal static bool IsSelfContainedDemonstrativeQuestion")
-    ]
-    assert "IsStandaloneGenericPriceQuestion(message)" in contextual
-    assert contextual.index("IsStandaloneGenericPriceQuestion(message)") < contextual.index("ContextCue.IsMatch(compact)")
-    standalone = semantics[
-        semantics.index("internal static bool IsStandaloneGenericPriceQuestion"):
-        semantics.index("public static bool IsContextDependent")
-    ]
-    assert "DetectIntent(message)" in standalone and "DetectPredicate(message)" in standalone
+def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_intents():
+    router = read("src/Bot/ChromeNs/SmartReplyRouterService.cs")
+    assert "KnowledgeV2Semantics.IsContextDependent(" in router
+    assert "turns != null && turns.Count > 0" in router
+    assert "ContextCues.Any" not in router
+
+    state = read("src/Bot/ChromeNs/ConversationStateService.cs")
+    assert "KnowledgeV2Semantics.IsContextDependent(" in state
+    assert "contextDependencyScore < 0.30" in state
 
     runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
     contextual_route = runtime[
         runtime.index("var retrievalQuestion = currentQuestion"):
         runtime.index("var commerceAuthority = CommerceReplyAuthorityService.Evaluate")
     ]
-    assert "if (!KnowledgeEngineV2Semantics.IsStandaloneGenericPriceQuestion(currentQuestion))" in contextual_route
-    assert contextual_route.index("IsStandaloneGenericPriceQuestion(currentQuestion)") < contextual_route.index("SmartReplyRouterService.BuildPlanAsync")
+    assert "SmartReplyRouterService.BuildPlanAsync(" in contextual_route
+    assert "IsStandaloneGenericPriceQuestion" not in contextual_route
 
     service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
-    assert "IsSafeStandaloneLocalDirect(query, message, best.Record)" in service
     gate = service[
         service.index("private static bool IsSafeStandaloneLocalDirect"):
-        service.index("private static string GetDirectReplySafetyGateReason")
-    ]
-    assert "IsStandaloneGenericPriceQuestion(message)" in gate
-    assert "query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason)" in gate
-    assert "return IsSafeGenericPriceNavigationAnswer(query, message, record)" in gate
-
-    helper = service[
-        service.index("private static bool IsSafeGenericPriceNavigationAnswer"):
         service.index("private static bool IsSafeCuratedImageFollowUp")
     ]
     for token in [
-        "DetectIntent(message)", "DetectPredicate(message)", '"presale"', '"business_fact"', '"price"',
-        "query.ProductEvidenceConflict", "query.ObjectEvidenceConflict",
-        "query.RecallBudgetAmbiguous", "record.ProductIds", "record.Conditions",
-        "record.Exclusions", "record.RequiredContext", "record.EvidenceOrderRefs",
+        "HasExplicitSemanticFrame", "HasExplicitSubject", "HasResolvedContextScope",
+        "IsSafeUnscopedSemanticAnswer", "query.ProductEvidenceConflict",
+        "query.ObjectEvidenceConflict", "query.RecallBudgetAmbiguous",
+        "record.ProductIds", "record.Conditions", "record.Exclusions",
+        "record.RequiredContext", "record.EvidenceOrderRefs",
         "record.EvidenceImageKnowledgeIds", "record.EvidenceImageMessageRefs",
-        "record.Status", "record.RiskLevel", "下单", "价格", "查看", "有效期", "规格"
+        "record.Status", "record.RiskLevel"
     ]:
-        assert token in helper
-    assert r'@"\d|[¥￥$]' in helper
+        assert token in gate
+    assert "IsSafeGenericPriceNavigationAnswer" not in service
+    assert "IsStandaloneGenericPriceQuestion" not in service
+    assert "queryPredicate == \"price\"" in gate
 
 
 def test_verified_learning_accepts_short_standalone_procedures_but_blocks_volatile_facts():
