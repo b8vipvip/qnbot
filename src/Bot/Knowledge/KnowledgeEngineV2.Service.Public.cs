@@ -1600,9 +1600,7 @@ namespace Bot.Knowledge
             // An explicit operator approval is new provenance. Retain the source ID,
             // scope, conditions and risk rather than treating the candidate as an
             // unrestricted FAQ or reviving a disabled/deleted row.
-            record.SourceType = "manual_confirmed";
             record.Enabled = true;
-            record.LastVerifiedAt = DateTime.Now;
             KnowledgeV2AuthorityPolicy.Promote(record);
             return KnowledgeEngineV2Repository.TrySaveEditorRecord(seller, record, expectedFingerprint, "candidate-promotion:" + id, null, out failureReason);
         }
