@@ -294,8 +294,8 @@ class ImageKnowledgeSaveInput(BaseModel):
     image_sha256: str = Field(min_length=64, max_length=64)
     image_base64: str = Field(min_length=16, max_length=12 * 1024 * 1024)
     ocr_text: str = Field(default="", max_length=12000)
-    hit_info: str = Field(default="", max_length=2400)
-    description: str = Field(min_length=1, max_length=1200)
+    hit_info: str = Field(default="", max_length=12000)
+    description: str = Field(default="", max_length=1200)
     enabled: bool = True
 
 
@@ -580,11 +580,11 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
     image_id = _safe_image_id(data.id, allow_empty=True) or uuid.uuid4().hex
     raw, digest, mime = _decode_image_payload(data.image_base64, data.mime_type, data.image_sha256)
     name = _safe_text(data.image_name, 180) or "图片-" + digest[:12] + (mimetypes.guess_extension(mime) or ".img")
-    hit_info = _safe_text(data.hit_info, 2400)
+    hit_info = _safe_text(data.hit_info, 12000)
     _validate_image_hit_info(hit_info)
+    # Description is intentionally optional: OCR-only automatic imports remain
+    # valid when every configured upstream vision endpoint is unavailable.
     description = _safe_text(data.description, 1200)
-    if not description:
-        raise HTTPException(status_code=400, detail="图片说明不能为空")
     now = _now()
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
