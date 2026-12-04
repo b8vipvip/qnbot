@@ -264,6 +264,10 @@ namespace Bot.ChromeNs
             new ConcurrentDictionary<string, KnowledgeCorpusCircuitState>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, StoreReplyStyleProfileEntity> StyleCache =
             new ConcurrentDictionary<string, StoreReplyStyleProfileEntity>(StringComparer.Ordinal);
+        private const int MaxStyleCacheEntries = 256;
+        private static readonly ConcurrentDictionary<string, long> StyleCacheLastAccessUtcTicks =
+            new ConcurrentDictionary<string, long>(StringComparer.Ordinal);
+        private static readonly object StyleCacheGate = new object();
         private static readonly object DbSync = new object();
         private static readonly object LearningDiagnosticsSync = new object();
         private static DateTime _lastLearningDiagnosticsWriteUtc = DateTime.MinValue;
@@ -4572,7 +4576,11 @@ namespace Bot.ChromeNs
             var key = ProfileKey(seller);
             if (key.Length == 0) return string.Empty;
             StoreReplyStyleProfileEntity cached;
-            if (StyleCache.TryGetValue(key, out cached) && cached != null) return cached.Profile ?? string.Empty;
+            if (StyleCache.TryGetValue(key, out cached) && cached != null)
+            {
+                TouchStyleCache(key);
+                return cached.Profile ?? string.Empty;
+            }
             EnsureSchema();
             lock (DbSync)
             {
@@ -4615,7 +4623,9 @@ namespace Bot.ChromeNs
                 }
 
                 if (entity == null) return string.Empty;
+                TouchStyleCache(key);
                 StyleCache[key] = entity;
+                TrimStyleCache(key);
                 return entity.Profile ?? string.Empty;
             }
         }
@@ -4636,7 +4646,52 @@ namespace Bot.ChromeNs
                 entity.LearnedSessions = Math.Max(0, entity.LearnedSessions) + 1;
                 entity.UpdatedAtTicks = DateTime.Now.Ticks;
                 DbHelper.Db.SaveRecordsInTransaction(new List<object> { entity });
+                TouchStyleCache(key);
                 StyleCache[key] = entity;
+                TrimStyleCache(key);
+            }
+        }
+
+        private static void TouchStyleCache(string key)
+        {
+            if (string.IsNullOrWhiteSpace(key)) return;
+            StyleCacheLastAccessUtcTicks[key] = DateTime.UtcNow.Ticks;
+        }
+
+        // Style profiles are durable in SQLite. The process cache is only an
+        // acceleration layer, so evicting an old entry never loses learned data.
+        private static void TrimStyleCache(string protectedKey)
+        {
+            try
+            {
+                lock (StyleCacheGate)
+                {
+                    var entries = StyleCache.ToArray();
+                    var count = entries.Length;
+                    foreach (var pair in entries
+                        .OrderBy(x =>
+                        {
+                            long last;
+                            return StyleCacheLastAccessUtcTicks.TryGetValue(x.Key, out last) ? last : 0L;
+                        })
+                        .ThenBy(x => x.Key, StringComparer.Ordinal))
+                    {
+                        if (count <= MaxStyleCacheEntries) break;
+                        if (string.Equals(pair.Key, protectedKey, StringComparison.Ordinal)) continue;
+                        if (((ICollection<KeyValuePair<string, StoreReplyStyleProfileEntity>>)StyleCache).Remove(pair))
+                        {
+                            count--;
+                            long access;
+                            if (StyleCacheLastAccessUtcTicks.TryGetValue(pair.Key, out access))
+                                ((ICollection<KeyValuePair<string, long>>)StyleCacheLastAccessUtcTicks)
+                                    .Remove(new KeyValuePair<string, long>(pair.Key, access));
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("接待学习风格缓存回收失败：" + ex.GetType().Name, 10);
             }
         }
 
