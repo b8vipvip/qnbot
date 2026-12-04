@@ -597,6 +597,7 @@ namespace Bot.ChromeNs
                 .Where(pair => pair.Value != null
                     && string.Equals(pair.Value.ShopKey, shopKey, StringComparison.Ordinal)
                     && pair.Value.Started != 0
+                    && pair.Value.PhysicalAttemptStarted != 0
                     && string.Equals(pair.Value.Seller, seller, StringComparison.Ordinal)
                     && string.Equals(pair.Value.Buyer, buyer, StringComparison.Ordinal)
                     && Normalize(pair.Value.Answer) == normalized)
@@ -613,6 +614,7 @@ namespace Bot.ChromeNs
                 {
                     PendingDelivery current;
                     if (pending.Terminal != 0
+                        || pending.PhysicalAttemptStarted == 0
                         || !Pending.TryGetValue(pending.Id, out current)
                         || !ReferenceEquals(current, pending)) continue;
                     pending.SubmissionEvidence = evidence;
