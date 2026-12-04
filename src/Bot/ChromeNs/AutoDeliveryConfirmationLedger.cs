@@ -65,17 +65,41 @@ namespace Bot.ChromeNs
                     }
                     else
                     {
-                        _state = LoadState();
-                        if (!_failClosed)
+                        bool ledgerExists;
+                        bool markerExists;
+                        if (!TryGetFilePresence(path, out ledgerExists)
+                            || !TryGetFilePresence(StateMarkerPath(), out markerExists))
                         {
-                            CleanupLocked(DateTime.Now);
-                            var migrated = MigratePendingConfirmationIntentsLocked();
-                            // Never replace an unreadable/invalid ledger, even if legacy queue
-                            // migration found records. A partial replacement could erase old barriers.
-                            if (!_failClosed && (migrated || _migrationRequired || !File.Exists(StatePath())))
+                            _state = new LedgerState();
+                            _failClosed = true;
+                        }
+                        else if (!ledgerExists && markerExists)
+                        {
+                            // The marker survives independently of the ledger file. If a
+                            // previously initialized at-most-once ledger disappears while
+                            // the Bot is stopped, never reinterpret that shop as first-run.
+                            _state = new LedgerState();
+                            _failClosed = true;
+                            Log.ErrorWithMaxCount("自动发货长期确认账本文件丢失但初始化标记仍存在；禁止自动确认并保留人工对账入口。", 10);
+                        }
+                        else
+                        {
+                            _state = LoadState();
+                            if (!_failClosed)
                             {
-                                if (!SaveLocked()) _failClosed = true;
-                                else _migrationRequired = false;
+                                CleanupLocked(DateTime.Now);
+                                var migrated = MigratePendingConfirmationIntentsLocked();
+                                // Never replace an unreadable/invalid ledger, even if legacy queue
+                                // migration found records. A partial replacement could erase old barriers.
+                                if (!_failClosed && (migrated || _migrationRequired || !ledgerExists))
+                                {
+                                    if (!SaveLocked()) _failClosed = true;
+                                    else _migrationRequired = false;
+                                }
+                                else if (!_failClosed && !EnsureStateMarkerLocked())
+                                {
+                                    _failClosed = true;
+                                }
                             }
                         }
                     }
@@ -262,7 +286,24 @@ namespace Bot.ChromeNs
         private static bool MigratePendingConfirmationIntentsLocked()
         {
             var path = QueuePath();
-            if (!File.Exists(path)) return false;
+            bool queueExists;
+            bool queueMarkerExists;
+            if (!TryGetFilePresence(path, out queueExists)
+                || !TryGetFilePresence(QueueMarkerPath(), out queueMarkerExists))
+            {
+                _failClosed = true;
+                Log.ErrorWithMaxCount("检查自动发货旧队列迁移来源失败；禁止重建确认账本。", 10);
+                return false;
+            }
+            if (!queueExists)
+            {
+                if (queueMarkerExists)
+                {
+                    _failClosed = true;
+                    Log.ErrorWithMaxCount("自动发货旧队列缺失但初始化标记仍存在；无法证明历史确认屏障完整，禁止自动确认。", 10);
+                }
+                return false;
+            }
             var changed = false;
             try
             {
@@ -432,6 +473,8 @@ namespace Bot.ChromeNs
                 if (!CrossProcessAtomicStateFile.WriteAllTextAtomic(
                     path, JsonConvert.SerializeObject(_state, Formatting.Indented), 3, 50, out error))
                     throw new IOException("原子保存失败：" + error);
+                if (!EnsureStateMarkerLocked())
+                    throw new IOException("确认账本初始化标记无法持久化。");
                 return true;
             }
             catch (Exception ex)
@@ -467,6 +510,44 @@ namespace Bot.ChromeNs
         private static string StatePath()
         {
             return Path.Combine(DataRoot(), "virtual-goods-auto-delivery-confirmation-ledger.json");
+        }
+
+        private static string StateMarkerPath()
+        {
+            return StatePath() + ".initialized";
+        }
+
+        private static string QueueMarkerPath()
+        {
+            return QueuePath() + ".initialized";
+        }
+
+        private static bool EnsureStateMarkerLocked()
+        {
+            bool exists;
+            if (!TryGetFilePresence(StateMarkerPath(), out exists)) return false;
+            if (exists) return true;
+            string error;
+            return CrossProcessAtomicStateFile.WriteAllTextAtomic(
+                StateMarkerPath(), "schema=1", 3, 50, out error);
+        }
+
+        private static bool TryGetFilePresence(string path, out bool exists)
+        {
+            exists = false;
+            try
+            {
+                File.GetAttributes(path);
+                exists = true;
+                return true;
+            }
+            catch (FileNotFoundException) { return true; }
+            catch (DirectoryNotFoundException) { return true; }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("检查自动发货持久化文件状态失败: " + ex.GetType().Name, 10);
+                return false;
+            }
         }
 
         private static string QueuePath()
