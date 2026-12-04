@@ -442,6 +442,10 @@ namespace Bot.ChromeNs
                 }
 
                 if (candidate != null) candidate.Withdrawn = true;
+                // Remove the durable raw buyer attachment immediately. The normalized
+                // short-lived cache may finish an in-flight vision response, but it can
+                // no longer be used as a future learning or restoration source.
+                DeleteSourceAttachment(shop.ShopKey, seller, messageKey);
                 try
                 {
                     VisualKnowledgeLearningService.MarkObservationWithdrawn(
@@ -1083,6 +1087,36 @@ namespace Bot.ChromeNs
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("定期回收店铺原始图片附件失败: " + ex.GetType().Name, 10);
+            }
+        }
+
+        internal static void DeleteSourceAttachment(string shopKey, string seller, string messageKey)
+        {
+            shopKey = (shopKey ?? string.Empty).Trim();
+            seller = (seller ?? string.Empty).Trim();
+            messageKey = (messageKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0 || seller.Length == 0 || messageKey.Length == 0) return;
+            try
+            {
+                var shop = ResolveShop(seller, shopKey);
+                if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+                    return;
+                var attachmentId = Sha256("vision-source-attachment|" + shopKey + "|" + messageKey);
+                var provider = new ShopScopedPathProvider();
+                var path = Path.Combine(provider.GetKnowledgeRoot(shop), "vision-evidence", attachmentId + ".source");
+                using (var lease = CrossProcessAtomicStateFile.Acquire(path, "VisionSourceAttachment", 5000))
+                {
+                    if (lease == null || !lease.Acquired)
+                    {
+                        Log.ErrorWithMaxCount("买家撤回原图附件时未取得跨进程锁，等待重试。", 10);
+                        return;
+                    }
+                    if (File.Exists(path)) File.Delete(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("买家撤回原始图片附件删除失败: " + ex.GetType().Name, 10);
             }
         }
 
