@@ -813,7 +813,7 @@ namespace Bot.Knowledge
             });
             root.Children.Add(new TextBlock
             {
-                Text = "把冲突核对、真实使用质量和知识治理集中在一个入口。AI 修订候选统一从知识治理中心管理，避免重复入口；所有生产变更仍须人工确认。",
+                Text = "把冲突核对、真实使用质量和知识治理集中在一个入口。低风险 FAQ 仅在完整真人问答证据通过自动门禁后发布；人工治理操作保留权限校验与可回滚记录，高风险业务继续执行独立安全门禁。",
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = new SolidColorBrush(Color.FromRgb(112, 124, 141)),
