@@ -240,6 +240,7 @@ namespace Bot.ChromeNs
                 job.ShopKey, job.Seller, imageSha);
             if (existing != null)
             {
+                RecordKnowledgeLink(job, existing);
                 MarkTerminal(job.JobId, "completed", "相同ShopKey下已存在相同图片，保留现有人工配置");
                 Log.Info("图片知识自动导入去重完成：shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", job.ShopKey)
@@ -283,6 +284,10 @@ namespace Bot.ChromeNs
                 return;
             }
 
+            // Link the new image knowledge to the exact buyer message after Save. This
+            // lets a later withdrawal revoke dependent evidence, including the race where
+            // the buyer retracts the image while upstream AI analysis is still running.
+            RecordKnowledgeLink(job, saved);
             MarkTerminal(job.JobId, "completed", usedFallback
                 ? "上游视觉AI不可用，已使用OCR完整识别结果入库"
                 : "上游视觉AI已生成命中信息和图片说明");
@@ -294,6 +299,29 @@ namespace Bot.ChromeNs
                 + ", ocrChars=" + (job.OcrText == null ? 0 : job.OcrText.Length)
                 + ", hitInfoChars=" + (saved.HitInfo == null ? 0 : saved.HitInfo.Length)
                 + ", descriptionChars=" + (saved.Description == null ? 0 : saved.Description.Length));
+        }
+
+        private static void RecordKnowledgeLink(
+            VisualImageKnowledgeAutoImportJob job, VisualImageKnowledgeEntry entry)
+        {
+            if (job == null || entry == null || string.IsNullOrWhiteSpace(entry.EntityId)) return;
+            var ocr = new LocalOcrResult
+            {
+                Success = true,
+                Text = job.OcrText ?? string.Empty,
+                Confidence = job.OcrConfidence,
+                Engine = job.OcrEngine ?? string.Empty,
+                ImageSha256 = job.OcrImageSha256 ?? string.Empty
+            };
+            VisualKnowledgeLearningService.RecordOcrEvidence(
+                job.ShopKey, job.Seller, job.Buyer, null, job.MessageKey, ocr,
+                entry.EntityId, 1d, entry.Description ?? string.Empty);
+            if (VisionImageCacheService.IsMessageKeyWithdrawn(
+                job.Seller, job.Buyer, job.MessageKey, job.ShopKey))
+            {
+                VisualKnowledgeLearningService.MarkObservationWithdrawn(
+                    job.ShopKey, job.Seller, job.Buyer, job.MessageKey);
+            }
         }
 
         private static async Task<AiMetadata> AnalyzeWithConfiguredVisionAiAsync(
