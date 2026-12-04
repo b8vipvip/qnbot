@@ -156,26 +156,54 @@ jobs:
           set -Eeuo pipefail
           [[ -n "$SOURCE_SHA" ]] || { echo "::error::Verified Windows build did not expose a source SHA"; exit 1; }
 
+          check_newer_master_gates() {
+            local latest_master_sha latest_runs latest_api latest_windows
+            local latest_api_status latest_api_conclusion latest_windows_status latest_windows_conclusion
+            latest_master_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq '.sha')"
+            if [[ "$latest_master_sha" == "$SOURCE_SHA" ]]; then
+              return 3
+            fi
+
+            latest_runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$latest_master_sha&per_page=100")"
+            latest_api="$(jq -c --arg sha "$latest_master_sha" '[.workflow_runs[] | select(.name == "API control plane CI" and .head_branch == "master" and .head_sha == $sha)] | sort_by(.created_at, .id) | reverse | .[0] // {}' <<<"$latest_runs")"
+            latest_windows="$(jq -c --arg sha "$latest_master_sha" '[.workflow_runs[] | select(.name == "Windows x64 release build" and .head_branch == "master" and .head_sha == $sha)] | sort_by(.created_at, .id) | reverse | .[0] // {}' <<<"$latest_runs")"
+            latest_api_status="$(jq -r '.status // "missing"' <<<"$latest_api")"
+            latest_api_conclusion="$(jq -r '.conclusion // ""' <<<"$latest_api")"
+            latest_windows_status="$(jq -r '.status // "missing"' <<<"$latest_windows")"
+            latest_windows_conclusion="$(jq -r '.conclusion // ""' <<<"$latest_windows")"
+
+            if [[ "$latest_api_status" == "completed" && "$latest_api_conclusion" != "success" ]]; then
+              echo "::error::Newer master API CI for exact SHA $latest_master_sha finished with $latest_api_conclusion."
+              return 2
+            fi
+            if [[ "$latest_windows_status" == "completed" && "$latest_windows_conclusion" != "success" ]]; then
+              echo "::error::Newer master Windows build for exact SHA $latest_master_sha finished with $latest_windows_conclusion."
+              return 2
+            fi
+            if [[ "$latest_api_status" == "completed" && "$latest_api_conclusion" == "success" \
+              && "$latest_windows_status" == "completed" && "$latest_windows_conclusion" == "success" ]]; then
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+              echo "Skipping stale release source $SOURCE_SHA; newer master $latest_master_sha has successful exact-SHA API and Windows gates."
+              echo "A newer master SHA ($latest_master_sha) has passed exact-SHA API and Windows release gates; this older release candidate was skipped." >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+
+            echo "Newer master SHA $latest_master_sha has not completed both exact-SHA gates yet (API=$latest_api_status/$latest_api_conclusion, Windows=$latest_windows_status/$latest_windows_conclusion)."
+            return 1
+          }
+
           deadline=$((SECONDS + 600))
           attempt=0
           while (( SECONDS < deadline )); do
             attempt=$((attempt + 1))
-            # If a newer master SHA has already passed both exact release gates,
-            # do not let this older workflow-run event hold the global publish lock.
+            # A newer master commit may cancel the older SHA's API run. Keep waiting
+            # for the newer exact-SHA gates instead of failing the stale release event.
             if (( attempt % 6 == 1 )); then
-              latest_master_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq '.sha')"
-              if [[ "$latest_master_sha" != "$SOURCE_SHA" ]]; then
-                latest_runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$latest_master_sha&per_page=100")"
-                latest_api="$(jq -c --arg sha "$latest_master_sha" '[.workflow_runs[] | select(.name == "API control plane CI" and .head_branch == "master" and .head_sha == $sha)] | sort_by(.created_at, .id) | reverse | .[0] // {}' <<<"$latest_runs")"
-                latest_windows="$(jq -c --arg sha "$latest_master_sha" '[.workflow_runs[] | select(.name == "Windows x64 release build" and .head_branch == "master" and .head_sha == $sha)] | sort_by(.created_at, .id) | reverse | .[0] // {}' <<<"$latest_runs")"
-                latest_api_ok="$(jq -r '.status == "completed" and .conclusion == "success"' <<<"$latest_api")"
-                latest_windows_ok="$(jq -r '.status == "completed" and .conclusion == "success"' <<<"$latest_windows")"
-                if [[ "$latest_api_ok" == "true" && "$latest_windows_ok" == "true" ]]; then
-                  echo "superseded=true" >> "$GITHUB_OUTPUT"
-                  echo "Skipping stale release source $SOURCE_SHA; newer master $latest_master_sha has successful exact-SHA API and Windows gates."
-                  echo "A newer master SHA ($latest_master_sha) has passed exact-SHA API and Windows release gates; this older release candidate was skipped." >> "$GITHUB_STEP_SUMMARY"
-                  exit 0
-                fi
+              if check_newer_master_gates; then
+                exit 0
+              else
+                newer_gate_result=$?
+                if [[ "$newer_gate_result" -eq 2 ]]; then exit 1; fi
               fi
             fi
 
@@ -187,19 +215,32 @@ jobs:
             echo "Exact-SHA API control plane CI: run=$run_id sha=$SOURCE_SHA status=$status conclusion=$conclusion"
 
             if [[ "$status" == "completed" ]]; then
-              [[ "$conclusion" == "success" ]] || {
-                echo "::error::API control plane CI for exact release SHA $SOURCE_SHA finished with $conclusion (run $run_id)"
-                exit 1
-              }
-              echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
-              echo "superseded=false" >> "$GITHUB_OUTPUT"
-              echo "API control plane CI passed for exact source SHA $SOURCE_SHA (run $run_id)." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
+              if [[ "$conclusion" == "success" ]]; then
+                echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+                echo "superseded=false" >> "$GITHUB_OUTPUT"
+                echo "API control plane CI passed for exact source SHA $SOURCE_SHA (run $run_id)." >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+
+              if check_newer_master_gates; then
+                exit 0
+              else
+                newer_gate_result=$?
+                if [[ "$newer_gate_result" -eq 2 ]]; then exit 1; fi
+                if [[ "$newer_gate_result" -eq 1 ]]; then
+                  echo "Older release SHA $SOURCE_SHA API CI finished with $conclusion, but newer master gates are still pending; waiting rather than failing this superseded candidate."
+                  sleep 10
+                  continue
+                fi
+              fi
+
+              echo "::error::API control plane CI for exact release SHA $SOURCE_SHA finished with $conclusion (run $run_id), and no newer master SHA can supersede it."
+              exit 1
             fi
             sleep 10
           done
 
-          echo "::error::Timed out waiting for API control plane CI on exact release SHA $SOURCE_SHA"
+          echo "::error::Timed out waiting for API control plane CI on exact release SHA $SOURCE_SHA or its newer master replacement"
           exit 1
 
       - name: Download complete x64 artifact
