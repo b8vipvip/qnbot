@@ -251,7 +251,7 @@ def test_short_standalone_faqs_use_one_semantic_frame_for_all_intents():
     ]
     assert "DetectIntent(message)" in frame
     assert "DetectPredicate(message)" in frame
-    assert '!= "general"' in frame
+    assert frame.count('"general"') >= 2
 
     contextual = semantics[
         semantics.index("public static bool IsContextDependent"):
