@@ -60,7 +60,7 @@ namespace Bot.ChromeNs
 
         private const int MaxJobsPerPass = 12;
         private const int MaxAttempts = 20;
-        private const int MaxHitInfoChars = 12000;
+        private const int MaxHitInfoChars = VisualImageKnowledgeService.MaxHitInfoChars;
         private const int MaxDescriptionChars = 1200;
 
         public static void InitializeForApp()
@@ -461,8 +461,7 @@ namespace Bot.ChromeNs
             if (string.IsNullOrWhiteSpace(safeText)) return string.Empty;
             var terms = Regex.Split(safeText, @"[\r\n。！？；;，,、|｜]+")
                 .Select(x => (x ?? string.Empty).Trim())
-                .Where(x => x.Length >= 2)
-                .Distinct(StringComparer.Ordinal)
+                .Where(x => x.Length > 0)
                 .ToList();
             if (terms.Count == 0) return Limit(safeText, MaxHitInfoChars);
             return Limit("任一命中：" + string.Join("|", terms), MaxHitInfoChars);
