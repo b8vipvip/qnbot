@@ -879,3 +879,35 @@ def test_manual_review_required_confirmation_barriers_do_not_expire():
     assert 'TryResolveConfirmationIntent(record, "manual_review_required")' in text(
         "src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs"
     )
+
+
+def test_confirmation_ledger_has_independent_loss_marker_and_never_reinitializes_empty_after_restart():
+    ledger = text("src/Bot/ChromeNs/AutoDeliveryConfirmationLedger.cs")
+    initialize = ledger[
+        ledger.index("public static void Initialize()"):
+        ledger.index("public static bool IsOperational()")
+    ]
+    migrate = ledger[
+        ledger.index("private static bool MigratePendingConfirmationIntentsLocked()"):
+        ledger.index("private static LedgerState LoadState()")
+    ]
+    reload = ledger[
+        ledger.index("private static bool ReloadStateForMutationLocked()"):
+        ledger.index("private static void CleanupLocked")
+    ]
+    save = ledger[
+        ledger.index("private static bool SaveLocked()"):
+        ledger.index("private static string BuildKey")
+    ]
+    assert "StateMarkerPath()" in initialize
+    assert "!ledgerExists && markerExists" in initialize
+    assert "禁止自动确认" in initialize
+    assert "QueueMarkerPath()" in migrate
+    assert "if (queueMarkerExists)" in migrate
+    assert "EnsureStateMarkerLocked()" in reload
+    assert "EnsureStateMarkerLocked()" in save
+    assert 'return StatePath() + ".initialized";' in ledger
+    assert 'return QueuePath() + ".initialized";' in ledger
+    assert "File.GetAttributes(path);" in ledger
+    assert "catch (FileNotFoundException)" in ledger
+    assert "catch (DirectoryNotFoundException)" in ledger
