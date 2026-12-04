@@ -120,7 +120,7 @@ namespace Bot.ChromeNs
                 }
                 entity.OcrImageSha256 = Clean(ocr.ImageSha256, 64);
                 entity.OcrText = Clean(ocr.Text, 12000);
-                entity.OcrConfidence = Math.Max(0d, Math.Min(1d, ocr.Confidence));
+                entity.OcrConfidence = NormalizeConfidence(ocr.Confidence);
                 entity.OcrEngine = Clean(ocr.Engine, 80);
                 // A later multimodal OCR pass may not carry the earlier OCR-first match
                 // object. Empty input must not erase the already persisted message-to-image
@@ -959,6 +959,12 @@ namespace Bot.ChromeNs
             return new HashSet<string>((value ?? string.Empty)
                 .Split(new[] { ',', '，', ';', '；', '|', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(Normalize).Where(x => x.Length >= 2), StringComparer.Ordinal);
+        }
+
+        private static double NormalizeConfidence(double value)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value)) return 0d;
+            return Math.Max(0d, Math.Min(1d, value));
         }
 
         private static string NormalizeTags(string value) { return string.Join(",", SplitTags(value).Take(20)); }
