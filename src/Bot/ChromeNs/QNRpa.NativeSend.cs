@@ -329,9 +329,14 @@ namespace Bot.ChromeNs
                     SetSendIndeterminate("CDP页面发送结果不确定", "未取得明确未点击证据，禁止回退或重复发送");
                     return false;
                 }
-                SendDeliveryWatchdog.MarkPhysicalSendRejected(
-                    SellerNick, buyer, answer, shopKey);
-                Log.Info("CDP页面未发现可验证的独立发送按钮，已撤销未发生的物理尝试标记并继续HWND/UIA安全链路: seller="
+                if (!SendDeliveryWatchdog.MarkPhysicalSendRejected(
+                    SellerNick, buyer, answer, shopKey))
+                {
+                    SetSendIndeterminate("CDP页面未点击检查点撤销失败",
+                        "页面明确未发现发送按钮，但无法持久化撤销物理尝试标记；禁止继续HWND/UIA回退");
+                    return false;
+                }
+                Log.Info("CDP页面未发现可验证的独立发送按钮，已持久化撤销未发生的物理尝试标记并继续HWND/UIA安全链路: seller="
                     + SellerNick + ", buyer=" + buyer + ", response=" + ShortNative(response, 180));
             }
             catch (Exception ex)
@@ -453,9 +458,11 @@ namespace Bot.ChromeNs
             {
                 if (down || up)
                     SetSendIndeterminate("HWND部分投递", "发送鼠标动作部分已投递，禁止回退重复发送");
-                else if (!string.IsNullOrWhiteSpace(buyer) && !string.IsNullOrWhiteSpace(answer))
-                    SendDeliveryWatchdog.MarkPhysicalSendRejected(
-                        SellerNick, buyer, answer, ResolveShopKeyForDeliveryWatchdog());
+                else if (!string.IsNullOrWhiteSpace(buyer) && !string.IsNullOrWhiteSpace(answer)
+                    && !SendDeliveryWatchdog.MarkPhysicalSendRejected(
+                        SellerNick, buyer, answer, ResolveShopKeyForDeliveryWatchdog()))
+                    SetSendIndeterminate("HWND未投递检查点撤销失败",
+                        "Windows明确拒绝鼠标投递，但无法持久化撤销物理尝试标记；禁止UIA回退");
                 Log.Info("HWND安全发送被Windows拒绝/失败: seller=" + SellerNick
                     + ", target=" + target + ", moved=" + moved + ", down=" + down + ", up=" + up
                     + ", win32=" + error + ", integrity=" + DescribeInputIntegrity(desk.ProcessId));
