@@ -11,6 +11,8 @@ def test_preset_save_keeps_id_before_grid_rebinding_and_button_is_under_enabled(
     assert "BotReplyPresetService.SavePresets(_seller, candidate);" in block
     assert "RefreshPresets();" in block
     assert "_selectedPreset.Id" not in block
+    assert block.index("SavePresets(_seller, candidate);") < block.index("_presets = candidate;")
+    assert block.index("_presets = candidate;") < block.index("RefreshPresets();")
     assert "var restored = _presetView.FirstOrDefault(x => x.Id == id);" in block
     assert block.index("SavePresets(_seller, candidate);") < block.index("RefreshPresets();")
     construction = ui.split("private UIElement BuildPresetTab()",1)[1].split("private UIElement BuildKnowledgeSearchTab()",1)[0]
