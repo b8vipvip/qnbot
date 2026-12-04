@@ -1590,8 +1590,8 @@ namespace Bot.Knowledge
                 failureReason = "记录已不再处于待确认状态，可能已被其他操作处理";
                 return false;
             }
-            if (!string.Equals(KnowledgeEngineV2Repository.EditorRecordFingerprint(record),
-                expectedFingerprint, StringComparison.Ordinal))
+            if (!string.Equals(KnowledgeEngineV2Repository.EditorRecordFingerprint(record), expectedFingerprint,
+                StringComparison.Ordinal))
             {
                 failureReason = "记录版本已变化，可能被其他设备修改；请刷新后重新审核";
                 return false;
@@ -1604,8 +1604,7 @@ namespace Bot.Knowledge
             record.Enabled = true;
             record.LastVerifiedAt = DateTime.Now;
             KnowledgeV2AuthorityPolicy.Promote(record);
-            return KnowledgeEngineV2Repository.TrySaveEditorRecord(seller, record, expectedFingerprint,
-                "candidate-promotion:" + id, null, out failureReason);
+            return KnowledgeEngineV2Repository.TrySaveEditorRecord(seller, record, expectedFingerprint, "candidate-promotion:" + id, null, out failureReason);
         }
 
         internal static bool TryPromoteCandidate(string seller, string id, string expectedFingerprint)
