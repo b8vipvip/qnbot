@@ -79,7 +79,7 @@ namespace Bot.ChromeNs
         public const int MaxImageBytes = 8 * 1024 * 1024;
         public const int MaxOcrChars = 12000;
         public const int MaxDescriptionChars = 1200;
-        public const int MaxHitInfoChars = MaxOcrChars;
+        public const int MaxHitInfoChars = MaxOcrChars + 16;
         public const double MatchThreshold = 0.78d;
 
         private static readonly object Sync = new object();
