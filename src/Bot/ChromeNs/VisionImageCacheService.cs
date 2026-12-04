@@ -977,7 +977,7 @@ namespace Bot.ChromeNs
                 }
 
                 File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
-                TrimSourceAttachments(directory, path);
+                TrimSourceAttachments(directory, path, shop.ShopKey);
             }
 
             return new VisionSourceAttachmentReference
@@ -1010,7 +1010,7 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static void TrimSourceAttachments(string directory, string protectedPath)
+        private static void TrimSourceAttachments(string directory, string protectedPath, string shopKey)
         {
             var cleanupPath = Path.Combine(directory, ".vision-evidence-cleanup");
             using (var lease = CrossProcessAtomicStateFile.Acquire(cleanupPath, "VisionSourceAttachmentCleanup", 5000))
@@ -1038,13 +1038,45 @@ namespace Bot.ChromeNs
                     }
                     else
                     {
-                        try { file.Delete(); }
+                        try
+                        {
+                            if (!TryDeleteExpiredSourceAttachment(file, shopKey, cutoff))
+                            {
+                                // An attachment still referenced by an active observation is
+                                // evidence, not disposable cache. Keep it even when a soft cap
+                                // is exceeded; correctness wins over the storage target.
+                                keptCount++;
+                                keptBytes += file.Length;
+                            }
+                        }
                         catch (Exception ex)
                         {
                             Log.ErrorWithMaxCount("清理过期原始图片附件失败: " + ex.GetType().Name, 5);
+                            keptCount++;
+                            keptBytes += file.Length;
                         }
                     }
                 }
+            }
+        }
+
+        private static bool TryDeleteExpiredSourceAttachment(
+            FileInfo file, string shopKey, DateTime retentionCutoffUtc)
+        {
+            if (file == null || string.IsNullOrWhiteSpace(shopKey)) return false;
+            var path = file.FullName;
+            using (var lease = CrossProcessAtomicStateFile.Acquire(
+                path, "VisionSourceAttachment", 5000))
+            {
+                if (lease == null || !lease.Acquired) return false;
+                var current = new FileInfo(path);
+                if (!current.Exists) return true;
+                var attachmentId = Path.GetFileNameWithoutExtension(current.Name);
+                if (!VisualKnowledgeLearningService.TryMarkSourceAttachmentExpired(
+                    shopKey, attachmentId, retentionCutoffUtc, current.LastWriteTimeUtc))
+                    return false;
+                current.Delete();
+                return !File.Exists(path);
             }
         }
 
@@ -1059,7 +1091,7 @@ namespace Bot.ChromeNs
                     globalCleanupPath, "VisionSourceAttachmentGlobalCleanup", 5000))
                 {
                     if (globalLease == null || !globalLease.Acquired) return;
-                var allFiles = new List<FileInfo>();
+                var allFiles = new List<Tuple<FileInfo, string>>();
                 foreach (var shopRoot in Directory.GetDirectories(provider.ShopsRoot))
                 {
                     var directory = Path.Combine(shopRoot, "knowledge", "vision-evidence");
@@ -1070,8 +1102,12 @@ namespace Bot.ChromeNs
                         Log.ErrorWithMaxCount("重试清理已撤回原始图片附件失败: " + ex.GetType().Name, 5);
                     }
                     if (!Directory.Exists(directory)) continue;
-                    TrimSourceAttachments(directory, null);
-                    try { allFiles.AddRange(new DirectoryInfo(directory).GetFiles("*.source")); }
+                    TrimSourceAttachments(directory, null, shopKey);
+                    try
+                    {
+                        allFiles.AddRange(new DirectoryInfo(directory).GetFiles("*.source")
+                            .Select(file => Tuple.Create(file, shopKey)));
+                    }
                     catch (Exception ex)
                     {
                         Log.ErrorWithMaxCount("枚举店铺原始图片附件失败: " + ex.GetType().Name, 5);
@@ -1080,8 +1116,10 @@ namespace Bot.ChromeNs
 
                 long globalBytes = 0;
                 var globalCount = 0;
-                foreach (var file in allFiles.OrderByDescending(x => x.LastWriteTimeUtc))
+                var globalCutoff = DateTime.UtcNow.AddDays(-SourceAttachmentRetentionDays);
+                foreach (var item in allFiles.OrderByDescending(x => x.Item1.LastWriteTimeUtc))
                 {
+                    var file = item.Item1;
                     if (globalCount < MaxGlobalSourceAttachmentFiles
                         && globalBytes + file.Length <= MaxGlobalSourceAttachmentBytes)
                     {
@@ -1089,10 +1127,21 @@ namespace Bot.ChromeNs
                         globalBytes += file.Length;
                         continue;
                     }
-                    try { file.Delete(); }
+                    try
+                    {
+                        if (!TryDeleteExpiredSourceAttachment(file, item.Item2, globalCutoff))
+                        {
+                            // Global caps are best-effort when all remaining bytes are
+                            // still referenced by active learning/evidence records.
+                            globalCount++;
+                            globalBytes += file.Length;
+                        }
+                    }
                     catch (Exception ex)
                     {
                         Log.ErrorWithMaxCount("全局原始图片附件容量回收失败: " + ex.GetType().Name, 5);
+                        globalCount++;
+                        globalBytes += file.Length;
                     }
                 }
                 }
