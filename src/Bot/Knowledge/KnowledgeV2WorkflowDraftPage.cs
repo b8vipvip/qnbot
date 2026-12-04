@@ -324,11 +324,16 @@ namespace Bot.Knowledge
 
         public void RefreshView()
         {
-            if (_dirty && MessageBox.Show(Window.GetWindow(this),
+            RefreshView(false);
+        }
+
+        private void RefreshView(bool discardConfirmed)
+        {
+            if (_dirty && !discardConfirmed && MessageBox.Show(Window.GetWindow(this),
                 "当前有尚未发布的人工修改。刷新将放弃这些修改，是否继续？",
                 "放弃未发布修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
-            SetClean();
+            // Keep dirty state until the authoritative published catalog is read and parsed.
             var generation = ++_loadGeneration;
             _status.Text = "正在读取当前店铺已发布流程...";
             Task.Run(() => ReceptionWorkflowCatalogService.GetActiveJson(_seller, _shopKey))
@@ -406,8 +411,7 @@ namespace Bot.Knowledge
                 "放弃当前所有未发布修改，并重新读取 Agent 当前生效的流程目录？",
                 "放弃修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
-            SetClean();
-            RefreshView();
+            RefreshView(true);
         }
 
         private void LoadCatalog(string json)
@@ -416,8 +420,8 @@ namespace Bot.Knowledge
             if (!(catalog["flows"] is JArray))
                 throw new InvalidOperationException("流程目录缺少 flows 列表。");
             _catalog = catalog;
-            SetClean();
             LoadFlowSelector(null);
+            SetClean();
         }
 
         private void LoadFlowSelector(JObject selectFlow)
