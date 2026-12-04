@@ -156,6 +156,9 @@ namespace Bot.ChromeNs
                 if (_schemaReady != 0) return;
                 DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeAutoImportJob (JobId text primary key not null,ShopKey text not null,Seller text not null,Buyer text not null,MessageKey text not null,OcrText text not null default '',OcrImageSha256 text not null default '',OcrConfidence real not null default 0,OcrEngine text not null default '',Status text not null default 'pending',Attempts integer not null default 0,NextAttemptAtTicks integer not null default 0,CreatedAtTicks integer not null default 0,UpdatedAtTicks integer not null default 0,LastError text not null default '')");
                 DbHelper.Db.Execute("create index if not exists IX_VisualImageKnowledgeAutoImport_Status on VisualImageKnowledgeAutoImportJob(Status,NextAttemptAtTicks,CreatedAtTicks)");
+                DbHelper.Db.Execute(
+                    "delete from VisualImageKnowledgeAutoImportJob where Status in ('completed','cancelled','suppressed','failed') and UpdatedAtTicks < ?",
+                    DateTime.Now.AddDays(-30).Ticks);
                 Volatile.Write(ref _schemaReady, 1);
             }
         }
