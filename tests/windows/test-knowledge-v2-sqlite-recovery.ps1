@@ -624,6 +624,161 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     Assert-True ((Read-Row $deviceB $rowType 'Id' 'r-atom').Answer -eq '价格10元') 'History reset does not overwrite current parent'
     Write-Host 'Independent SQLite revision sync and persisted acknowledgement regression passed.'
 
+    # Exercise the exact production atomic-history reconstruction using revisions
+    # read back from two independent SQLite files, including a second merge generation.
+    $atomicRowBuilder = $repo.GetMethod('BuildAtomicFactRows', $flags)
+    $mergeHistory = $cloudSyncType.GetMethod('TryBuildIndependentAtomicMergeFromHistory', $flags)
+    $recordFingerprint = $cloudSyncType.GetMethod('RecordContentFingerprint', $flags)
+    $deserialize = $jsonAssembly.GetType('Newtonsoft.Json.JsonConvert', $true).GetMethod(
+        'DeserializeObject', [type[]]@([string],[type]))
+    function Clone-AtomicRecord($source) {
+        $json = $serialize.Invoke($null, [object[]]@($source))
+        return $deserialize.Invoke($null, [object[]]@($json,$recordType))
+    }
+    function New-AtomicRecord([string]$id, [string]$answer) {
+        $row = New-TestRow $id $answer '12345678'
+        $record = $fromRow.Invoke($null, [object[]]@($row))
+        $record.Title = '商品ID:12345678 价格和有效期'
+        $record.Answer = $answer
+        $record.ShortAnswer = $answer
+        $record.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+        $record.SourceType = 'manual_reviewed_direct'
+        $record.Enabled = $true
+        $record.Status = 'active'
+        $record.Type = 'business_fact'
+        $record.Authority = 1
+        $record.Confidence = 1
+        return $record
+    }
+    function New-AtomicRevision($before, $after, [string]$atomId, [string]$operator) {
+        $revisionRow = [Activator]::CreateInstance($revType)
+        $revisionRow.Id = [Guid]::NewGuid().ToString('N').ToLowerInvariant()
+        $revisionRow.KnowledgeId = $before.Id
+        $revisionRow.Action = 'apply'
+        $revisionRow.MessageRecordId = 'atomic-fact:' + $atomId + ';operator:' + $operator
+        $revisionRow.PreviousJson = $serialize.Invoke($null, [object[]]@($before))
+        $revisionRow.CurrentJson = $serialize.Invoke($null, [object[]]@($after))
+        $revisionRow.CreatedAtTicks = [DateTime]::Now.Ticks
+        return $revisionRow
+    }
+    function Read-MergedRevisionRows($leftDb, $rightDb) {
+        $result = [System.Collections.Generic.List[object]]::new()
+        foreach ($row in $leftDb.ReadTable($revType)) { $result.Add($row) }
+        foreach ($row in $rightDb.ReadTable($revType)) { $result.Add($row) }
+        return ,$result
+    }
+    $mergeDbA = Open-Db (Join-Path $root 'atomic-device-a.db')
+    $mergeDbB = Open-Db (Join-Path $root 'atomic-device-b.db')
+    $atomicBase = New-AtomicRecord 'atomic-sqlite' '价格10元，有效期30天'
+    $mergeDbA.SaveOneRecord($toRow.Invoke($null, [object[]]@($atomicBase)))
+    $mergeDbB.SaveOneRecord($toRow.Invoke($null, [object[]]@($atomicBase)))
+    $baseAtoms = $atomicRowBuilder.Invoke($null, [object[]]@($atomicBase,'',''))
+    $priceAtom = @($baseAtoms | Where-Object { $_.FactKey -like '*price*' })[0]
+    $validityAtom = @($baseAtoms | Where-Object { $_.FactKey -ne $priceAtom.FactKey })[0]
+    Assert-True ($null -ne $priceAtom -and $null -ne $validityAtom) 'Persisted merge fixture has two independent atomic facts'
+    $branchA = Clone-AtomicRecord $atomicBase
+    $branchA.Answer = '价格20元，有效期30天'
+    $branchA.ShortAnswer = $branchA.Answer
+    $branchB = Clone-AtomicRecord $atomicBase
+    $branchB.Answer = '价格10元，有效期60天'
+    $branchB.ShortAnswer = $branchB.Answer
+    $revisionA = New-AtomicRevision $atomicBase $branchA $priceAtom.Id 'device-a'
+    $revisionB = New-AtomicRevision $atomicBase $branchB $validityAtom.Id 'device-b'
+    $mergeDbA.SaveOneRecord($revisionA)
+    $mergeDbB.SaveOneRecord($revisionB)
+    $persistedRevisions = Read-MergedRevisionRows $mergeDbA $mergeDbB
+    $baseFingerprint = $recordFingerprint.Invoke($null, [object[]]@($atomicBase))
+    $firstProof = $mergeHistory.Invoke($null, [object[]]@($branchA,$branchB,$baseFingerprint,$persistedRevisions))
+    Assert-True ($null -ne $firstProof -and $firstProof.Merged.Answer -eq '价格20元，有效期60天') 'Two committed SQLite branches merge independent facts'
+    Assert-True ($firstProof.SourceRevisionIds.Count -eq 2) 'First merge proof retains both persisted source revisions'
+
+    # Persist the composite merge transition exactly as production does, then make
+    # two new independent edits from that merged baseline on separate devices.
+    $firstMergeRevision = [Activator]::CreateInstance($revType)
+    $firstMergeRevision.Id = [Guid]::NewGuid().ToString('N').ToLowerInvariant()
+    $firstMergeRevision.KnowledgeId = $atomicBase.Id
+    $firstMergeRevision.Action = 'apply'
+    $firstMergeRevision.MessageRecordId = 'atomic-merge:' + $revisionA.Id + '+' + $revisionB.Id
+    $firstMergeRevision.PreviousJson = $serialize.Invoke($null, [object[]]@($atomicBase))
+    $firstMergeRevision.CurrentJson = $serialize.Invoke($null, [object[]]@($firstProof.Merged))
+    $firstMergeRevision.CreatedAtTicks = [DateTime]::Now.Ticks
+    $mergeDbA.SaveOneRecord($firstMergeRevision)
+    $mergeDbB.SaveOneRecord($firstMergeRevision)
+    $mergeDbA.SaveOneRecord($toRow.Invoke($null, [object[]]@($firstProof.Merged)))
+    $mergeDbB.SaveOneRecord($toRow.Invoke($null, [object[]]@($firstProof.Merged)))
+    $secondAtoms = $atomicRowBuilder.Invoke($null, [object[]]@($firstProof.Merged,'',''))
+    $secondPriceAtom = @($secondAtoms | Where-Object { $_.FactKey -like '*price*' })[0]
+    $secondValidityAtom = @($secondAtoms | Where-Object { $_.FactKey -ne $secondPriceAtom.FactKey })[0]
+    $branchA2 = Clone-AtomicRecord $firstProof.Merged
+    $branchA2.Answer = '价格25元，有效期60天'
+    $branchA2.ShortAnswer = $branchA2.Answer
+    $branchB2 = Clone-AtomicRecord $firstProof.Merged
+    $branchB2.Answer = '价格20元，有效期90天'
+    $branchB2.ShortAnswer = $branchB2.Answer
+    $revisionA2 = New-AtomicRevision $firstProof.Merged $branchA2 $secondPriceAtom.Id 'device-a-second'
+    $revisionB2 = New-AtomicRevision $firstProof.Merged $branchB2 $secondValidityAtom.Id 'device-b-second'
+    $mergeDbA.SaveOneRecord($revisionA2)
+    $mergeDbB.SaveOneRecord($revisionB2)
+    $persistedRevisions = Read-MergedRevisionRows $mergeDbA $mergeDbB
+    $secondFingerprint = $recordFingerprint.Invoke($null, [object[]]@($firstProof.Merged))
+    $secondProof = $mergeHistory.Invoke($null, [object[]]@($branchA2,$branchB2,$secondFingerprint,$persistedRevisions))
+    Assert-True ($null -ne $secondProof -and $secondProof.Merged.Answer -eq '价格25元，有效期90天') 'Second-generation SQLite merge uses the persisted composite baseline'
+    Assert-True ($secondProof.SourceRevisionIds.Count -eq 2) 'Second-generation merge keeps only its two independent branch witnesses'
+
+    $conflictA = Clone-AtomicRecord $firstProof.Merged
+    $conflictA.Answer = '价格25元，有效期60天'
+    $conflictA.ShortAnswer = $conflictA.Answer
+    $conflictB = Clone-AtomicRecord $firstProof.Merged
+    $conflictB.Answer = '价格30元，有效期60天'
+    $conflictB.ShortAnswer = $conflictB.Answer
+    $conflictRevisionA = New-AtomicRevision $firstProof.Merged $conflictA $secondPriceAtom.Id 'device-a-conflict'
+    $conflictRevisionB = New-AtomicRevision $firstProof.Merged $conflictB $secondPriceAtom.Id 'device-b-conflict'
+    $mergeDbA.SaveOneRecord($conflictRevisionA)
+    $mergeDbB.SaveOneRecord($conflictRevisionB)
+    $persistedRevisions = Read-MergedRevisionRows $mergeDbA $mergeDbB
+    $conflictProof = $mergeHistory.Invoke($null, [object[]]@($conflictA,$conflictB,$secondFingerprint,$persistedRevisions))
+    Assert-True ($null -eq $conflictProof) 'Same-fact conflicting SQLite edits remain unresolved'
+
+    # A real persisted delete revision must block restoring an older active snapshot
+    # through full-corpus import, and the tombstone must win a two-device merge.
+    $deleteDbA = Open-Db (Join-Path $root 'delete-device-a.db')
+    $deleteDbB = Open-Db (Join-Path $root 'delete-device-b.db')
+    $deleteActive = New-AtomicRecord 'delete-sqlite' '价格10元，有效期30天'
+    $deleteTombstone = Clone-AtomicRecord $deleteActive
+    $deleteTombstone.Enabled = $false
+    $deleteTombstone.Status = 'deleted'
+    $deleteTombstone.UpdatedAt = [DateTime]::Now
+    $deleteRevision = [Activator]::CreateInstance($revType)
+    $deleteRevision.Id = [Guid]::NewGuid().ToString('N').ToLowerInvariant()
+    $deleteRevision.KnowledgeId = $deleteActive.Id
+    $deleteRevision.Action = 'delete'
+    $deleteRevision.MessageRecordId = 'knowledge-center-delete'
+    $deleteRevision.PreviousJson = $serialize.Invoke($null, [object[]]@($deleteActive))
+    $deleteRevision.CurrentJson = $serialize.Invoke($null, [object[]]@($deleteTombstone))
+    $deleteRevision.CreatedAtTicks = [DateTime]::Now.Ticks
+    $deleteDbA.SaveOneRecord($toRow.Invoke($null, [object[]]@($deleteActive)))
+    $deleteDbB.SaveRecordsInTransaction([System.Collections.Generic.List[object]]@(
+        $toRow.Invoke($null, [object[]]@($deleteTombstone)), $deleteRevision))
+    $cloudDeleteRecords = [Activator]::CreateInstance($recordListType)
+    $localDeleteRecords = [Activator]::CreateInstance($recordListType)
+    $cloudDeleteRecords.Add($fromRow.Invoke($null, [object[]]@((Read-Row $deleteDbA $rowType 'Id' 'delete-sqlite'))))
+    $localDeleteRecords.Add($fromRow.Invoke($null, [object[]]@((Read-Row $deleteDbB $rowType 'Id' 'delete-sqlite'))))
+    $mergedDelete = $mergeMethod.Invoke($null, [object[]]@($cloudDeleteRecords,$localDeleteRecords,$true,$null))
+    Assert-True ($mergedDelete.Count -eq 1 -and !$mergedDelete[0].Enabled -and $mergedDelete[0].Status -eq 'deleted') 'Persisted delete tombstone wins cloud/local SQLite merge'
+    $repositoryState = [Activator]::CreateInstance($repo.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic'), $true)
+    $repo.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic').GetField(
+        'Db', [Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($repositoryState, $deleteDbB)
+    $appendAtomic = $repo.GetMethod('AppendMissingAtomicProjections', $flags)
+    $resurrectionRecords = [Activator]::CreateInstance($listType)
+    $resurrectionRecords.Add($deleteActive)
+    $resurrectionWrites = [System.Collections.Generic.List[object]]::new()
+    $resurrectionWrites.Add($toRow.Invoke($null, [object[]]@($deleteActive)))
+    $resurrectionRejected = $false
+    try { $null = $appendAtomic.Invoke($null, [object[]]@($repositoryState,$resurrectionRecords,$resurrectionWrites)) }
+    catch { $resurrectionRejected = $true }
+    Assert-True $resurrectionRejected 'Committed SQLite delete revision blocks stale active snapshot resurrection'
+    Write-Host 'SQLite recursive atomic merge, conflict, delete tombstone and resurrection guards passed.'
+
     # Continuous bounded recall with periodic persisted updates and index rebuilds.
     # Report per-window latency and post-GC retained heap; keep only a bounded window
     # of measurements so the test harness cannot itself cause unbounded growth.
