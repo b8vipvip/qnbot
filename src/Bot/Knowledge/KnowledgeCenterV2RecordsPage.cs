@@ -32,7 +32,6 @@ namespace Bot.Knowledge
         private DataGrid _grid;
         private Button _searchButton;
         private Button _bulkEditButton;
-        private Button _bulkPromoteButton;
         private ComboBox _statusFilter;
         private ComboBox _typeFilter;
         private TextBox _search;
@@ -273,66 +272,30 @@ namespace Bot.Knowledge
             root.Children.Add(toolbar);
 
             var filters = new DockPanel { Margin = new Thickness(0, 0, 0, 10), LastChildFill = false };
-            _search = new TextBox
-            {
-                Width = 176,
-                Height = 34,
-                Margin = new Thickness(0, 0, 8, 0),
-                VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "输入关键词后点击“搜索”，或按 Enter 搜索知识标题、问题、答案、商品、条件和来源"
-            };
-            _search.KeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
-            {
-                if (e.Key != System.Windows.Input.Key.Enter) return;
-                SearchRecords();
-                e.Handled = true;
-            };
-            DockPanel.SetDock(_search, Dock.Left);
-            filters.Children.Add(_search);
 
-            _searchButton = Btn("搜索", 64);
-            _searchButton.Margin = new Thickness(0, 0, 8, 0);
-            _searchButton.Click += delegate { SearchRecords(); };
-            DockPanel.SetDock(_searchButton, Dock.Left);
-            filters.Children.Add(_searchButton);
-
-            _bulkEditButton = Btn("批量修改", 88);
-            _bulkEditButton.Margin = new Thickness(0, 0, 8, 0);
-            _bulkEditButton.ToolTip = "有搜索关键词时修改当前搜索结果；无关键词时修改当前页面全部未删除知识。";
-            _bulkEditButton.Click += delegate { BulkEditCurrentResults(); };
-            DockPanel.SetDock(_bulkEditButton, Dock.Left);
-            filters.Children.Add(_bulkEditButton);
-
-            _bulkPromoteButton = Btn("批量确认并入库", 144);
-            _bulkPromoteButton.Margin = new Thickness(0, 0, 8, 0);
-            _bulkPromoteButton.ToolTip = "逐条审核当前列表筛选结果中的待确认知识；通过证据和版本校验后正式启用。";
-            _bulkPromoteButton.IsEnabled = false;
-            _bulkPromoteButton.Click += delegate { BulkPromoteCandidates(); };
-            DockPanel.SetDock(_bulkPromoteButton, Dock.Left);
-            filters.Children.Add(_bulkPromoteButton);
-
+            // Keyword, status and category are combined with AND. Keyword is optional.
             _statusFilter = new ComboBox
             {
-                Width = 138,
+                Width = 126,
                 Height = 34,
-                Margin = new Thickness(8, 0, 0, 0),
+                Margin = new Thickness(0, 0, 8, 0),
                 VerticalContentAlignment = VerticalAlignment.Center
             };
             _statusFilter.Items.Add(new ComboBoxItem { Content = "全部状态", Tag = "all" });
             _statusFilter.Items.Add(new ComboBoxItem { Content = "正常使用", Tag = "active" });
-            _statusFilter.Items.Add(new ComboBoxItem { Content = "待确认", Tag = "candidate" });
             _statusFilter.Items.Add(new ComboBoxItem { Content = "已停用", Tag = "disabled" });
             _statusFilter.SelectedIndex = 0;
             _statusFilter.SelectionChanged += delegate { ApplyFilter(); };
             DockPanel.SetDock(_statusFilter, Dock.Left);
             filters.Children.Add(_statusFilter);
+
             _typeFilter = new ComboBox
             {
-                Width = 160,
+                Width = 154,
                 Height = 34,
-                Margin = new Thickness(10, 0, 0, 0),
+                Margin = new Thickness(0, 0, 8, 0),
                 VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "按知识用途筛选，例如商品说明、售后政策或操作流程"
+                ToolTip = "与状态和关键词组合筛选，多个条件同时满足才显示"
             };
             _typeFilter.Items.Add(new ComboBoxItem { Content = "全部分类", Tag = "all" });
             _typeFilter.Items.Add(new ComboBoxItem { Content = "商品知识", Tag = "product_scope" });
@@ -348,6 +311,37 @@ namespace Bot.Knowledge
             _typeFilter.SelectionChanged += delegate { ApplyFilter(); };
             DockPanel.SetDock(_typeFilter, Dock.Left);
             filters.Children.Add(_typeFilter);
+
+            _search = new TextBox
+            {
+                Width = 176,
+                Height = 34,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "关键词可留空；留空时仅按前面的状态和分类条件筛选"
+            };
+            _search.KeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
+            {
+                if (e.Key != System.Windows.Input.Key.Enter) return;
+                SearchRecords();
+                e.Handled = true;
+            };
+            DockPanel.SetDock(_search, Dock.Left);
+            filters.Children.Add(_search);
+
+            _searchButton = Btn("搜索", 64);
+            _searchButton.Margin = new Thickness(0, 0, 8, 0);
+            _searchButton.ToolTip = "关键词可留空，直接执行状态与分类组合筛选";
+            _searchButton.Click += delegate { SearchRecords(); };
+            DockPanel.SetDock(_searchButton, Dock.Left);
+            filters.Children.Add(_searchButton);
+
+            _bulkEditButton = Btn("批量修改", 88);
+            _bulkEditButton.Margin = new Thickness(0, 0, 8, 0);
+            _bulkEditButton.ToolTip = "只操作当前列表显示的筛选结果；关键词可留空，状态和分类条件仍然生效。";
+            _bulkEditButton.Click += delegate { BulkEditCurrentResults(); };
+            DockPanel.SetDock(_bulkEditButton, Dock.Left);
+            filters.Children.Add(_bulkEditButton);
             Grid.SetRow(filters, 2);
             root.Children.Add(filters);
 
@@ -395,25 +389,18 @@ namespace Bot.Knowledge
             var rowMenu = new ContextMenu();
             var factsMenuItem = new MenuItem { Header = "查看事实与修订历史" };
             factsMenuItem.Click += delegate { OpenAtomicFacts(); };
-            var approveCandidateMenuItem = new MenuItem { Header = "确认候选并入库…" };
-            approveCandidateMenuItem.Click += delegate { PromoteSelectedCandidate(); };
             var rollbackMenuItem = new MenuItem { Header = "回滚最近一次 Bot 人工纠错…" };
             rollbackMenuItem.Click += delegate { RollbackLastBotCorrection(); };
             var reconcileMenuItem = new MenuItem { Header = "核对条件性建议发送状态…" };
             reconcileMenuItem.Click += delegate { OpenConditionalAdviceReconciliation(); };
             rowMenu.Items.Add(factsMenuItem);
-            if (_mode == KnowledgeV2RecordsPageMode.All)
-                rowMenu.Items.Add(approveCandidateMenuItem);
             rowMenu.Items.Add(rollbackMenuItem);
             if (_mode == KnowledgeV2RecordsPageMode.All)
                 rowMenu.Items.Add(reconcileMenuItem);
             rowMenu.Opened += delegate
             {
                 var single = _grid != null && _grid.SelectedItems.Count == 1 && !_recordSaving;
-                var candidate = _selected != null
-                    && string.Equals(_selected.Status, "candidate", StringComparison.OrdinalIgnoreCase);
                 factsMenuItem.IsEnabled = single;
-                approveCandidateMenuItem.IsEnabled = single && candidate;
                 rollbackMenuItem.IsEnabled = single;
                 reconcileMenuItem.IsEnabled = !_recordSaving;
             };
