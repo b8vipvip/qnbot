@@ -552,7 +552,7 @@ def test_runtime_image_sync_accepts_full_ocr_hit_info_and_empty_ai_description(t
                 "CREATE TABLE bot_client_state(client_id INTEGER PRIMARY KEY,seller_nicks_json TEXT)"
             )
             conn.execute(
-                "INSERT INTO bot_client_state(client_id,seller_nicks_json) VALUES(1,'[\\"seller-a\\"]')"
+                """INSERT INTO bot_client_state(client_id,seller_nicks_json) VALUES(1,'["seller-a"]')"""
             )
         conversations.init_db()
         raw = b"automatic-image"
