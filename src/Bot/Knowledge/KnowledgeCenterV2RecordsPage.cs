@@ -180,6 +180,7 @@ namespace Bot.Knowledge
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
                 {
                     _recordsLoading = false;
+                    UpdateBulkPromoteButtonState();
                     if (t.IsFaulted)
                     {
                         _count.Text = "读取失败：" + (t.Exception == null ? "未知错误" : t.Exception.GetBaseException().Message);
