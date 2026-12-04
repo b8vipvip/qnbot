@@ -533,6 +533,7 @@ namespace Bot.Knowledge
             if (!hasEvidence && (commerce == null || !commerce.HasStructuredOrder)
                 && TryResolveIndependentProductContext(seller, snapshot, query, decision))
             {
+                decision.DirectReplyDecision = decision.CanDirectReply ? "allowed" : "blocked";
                 decision.TotalMs = total.ElapsedMilliseconds;
                 return decision;
             }
@@ -915,6 +916,7 @@ namespace Bot.Knowledge
             if (query.ProductEvidenceConflict) return "商品范围证据冲突，不能确定当前问题对应的商品";
             if (query.ObjectEvidenceConflict) return "型号/规格对象指代不唯一，不能跨对象直答";
             if (query.RecallBudgetAmbiguous) return "检索候选预算不完整，无法证明当前知识是唯一可靠答案";
+            if (highRisk) return "问题或候选知识属于高风险内容";
             if (KnowledgeEngineV2Semantics.IsStandaloneGenericPriceQuestion(message)
                 || query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason))
             {
@@ -923,7 +925,6 @@ namespace Bot.Knowledge
                     return "当前短消息依赖会话主体，不属于可独立回答的价格问法";
                 return "未命中符合条件的无金额通用价格指引：需要已批准、无商品/订单/条件绑定的价格说明";
             }
-            if (highRisk) return "问题或候选知识属于高风险内容";
             return "当前消息未通过 Knowledge V2 本地直答安全门";
         }
 
