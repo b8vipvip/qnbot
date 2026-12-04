@@ -273,6 +273,23 @@ namespace Bot.Knowledge
             var filters = new DockPanel { Margin = new Thickness(0, 0, 0, 10), LastChildFill = false };
 
             // Keyword, status and category are combined with AND. Keyword is optional.
+            _search = new TextBox
+            {
+                Width = 176,
+                Height = 34,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "关键词可留空；留空时仅按状态和分类条件筛选"
+            };
+            _search.KeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
+            {
+                if (e.Key != System.Windows.Input.Key.Enter) return;
+                SearchRecords();
+                e.Handled = true;
+            };
+            DockPanel.SetDock(_search, Dock.Left);
+            filters.Children.Add(_search);
+
             _statusFilter = new ComboBox
             {
                 Width = 126,
@@ -310,23 +327,6 @@ namespace Bot.Knowledge
             _typeFilter.SelectionChanged += delegate { ApplyFilter(); };
             DockPanel.SetDock(_typeFilter, Dock.Left);
             filters.Children.Add(_typeFilter);
-
-            _search = new TextBox
-            {
-                Width = 176,
-                Height = 34,
-                Margin = new Thickness(0, 0, 8, 0),
-                VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "关键词可留空；留空时仅按前面的状态和分类条件筛选"
-            };
-            _search.KeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
-            {
-                if (e.Key != System.Windows.Input.Key.Enter) return;
-                SearchRecords();
-                e.Handled = true;
-            };
-            DockPanel.SetDock(_search, Dock.Left);
-            filters.Children.Add(_search);
 
             _searchButton = Btn("搜索", 64);
             _searchButton.Margin = new Thickness(0, 0, 8, 0);
