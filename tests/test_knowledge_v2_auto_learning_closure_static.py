@@ -42,19 +42,18 @@ def test_session_corpus_correction_is_exact_id_revision_guarded_and_rollbackable
     assert "KnowledgeEngineV2Service.ApplyRecordUpdate(seller, corrected)" in method
 
 
-def test_smart_import_does_not_default_missing_scores_or_forge_verification():
+def test_smart_import_defaults_valid_ai_records_to_active_without_forging_verification():
     importer = read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
     parse = importer[
         importer.index("private static KnowledgeV2Record ParseRecord("):
         importer.index("private static string Text(")
     ]
-    assert 'Number(obj, "confidence", 0)' in parse
-    assert 'Number(obj, "authority", 0)' in parse
-    assert 'string.Equals(Text(obj, "status"), "active"' in parse
-    assert "var candidate = !requestedActive" in parse
-    assert "confidence <= 0 || authority <= 0" in parse
-    assert "Enabled = !candidate" in parse
-    assert 'Status = candidate ? "candidate" : "active"' in parse
+    assert 'Number(obj, "confidence", 0.70)' in parse
+    assert 'Number(obj, "authority", 0.70)' in parse
+    assert 'type = "business_fact";' in parse
+    assert "var candidate = !requestedActive" not in parse
+    assert "Enabled = true" in parse
+    assert 'Status = "active"' in parse
     assert "LastVerifiedAt = DateTime.MinValue" in parse
     assert "LastVerifiedAt = now" not in parse
     assert 'string.Equals(requestedRisk, "normal"' in parse
@@ -74,7 +73,13 @@ def test_ai_auto_learned_source_is_production_approved_without_claiming_human_co
     assert "human_evidence_auto_learned" not in explicit
     assert "public static bool IsAutoPublishedHumanEvidenceSource" in bridge
     assert "ai_auto_learned_human_evidence" in bridge
-    assert "if (IsTrustedProductionSource(record.SourceType)) return false;" in bridge
+    candidate = bridge[
+        bridge.index("public static bool IsCandidate(KnowledgeV2Record record)"):
+        bridge.index("public static bool IsProductionApproved")
+    ]
+    assert "string.Equals(record.Status, \"candidate\"" in candidate
+    assert "string.Equals(record.Type, \"learning_candidate\"" in candidate
+    assert "SourceType" not in candidate
     assert "ApplyAutoPublished(record);" in bridge
 
 
