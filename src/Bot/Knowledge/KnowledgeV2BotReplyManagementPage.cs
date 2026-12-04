@@ -715,6 +715,9 @@ namespace Bot.Knowledge
             {
                 // Validate/persist first; do not mutate the visible catalog on failure.
                 BotReplyPresetService.SavePresets(_seller, candidate);
+                // Keep the committed catalog as the recovery baseline even if the
+                // immediate readback refresh is temporarily unavailable.
+                _presets = candidate;
                 _pinnedPresetId = id;
                 RefreshPresets();
                 var restored = _presetView.FirstOrDefault(x => x.Id == id);
