@@ -144,6 +144,12 @@ namespace Bot.ChromeNs
                     SetSendIndeterminate("CDP页面发送按钮后确认", "发送动作后草稿已不存在，但提交证据尚不完整；禁止重试，等待卖家回显核验");
                     return false;
                 }
+                if (!SendDeliveryWatchdog.MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey))
+                {
+                    SetSendIndeterminate("CDP页面未提交检查点撤销失败",
+                        "发送动作后虽仍检测到原始草稿，但无法持久化本次未提交证明；禁止HWND/UIA回退");
+                    return false;
+                }
                 ResetSendFailure();
             }
 
@@ -181,6 +187,12 @@ namespace Bot.ChromeNs
                     SetSendIndeterminate("HWND安全消息后确认", "HWND发送动作后草稿已不存在，但提交证据尚不完整；禁止重试，等待卖家回显核验");
                     return false;
                 }
+                if (!SendDeliveryWatchdog.MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey))
+                {
+                    SetSendIndeterminate("HWND未提交检查点撤销失败",
+                        "HWND动作后虽仍检测到原始草稿，但无法持久化本次未提交证明；禁止UIA回退");
+                    return false;
+                }
                 ResetSendFailure();
             }
 
@@ -216,6 +228,12 @@ namespace Bot.ChromeNs
                 if (!await HasExpectedDraftFastAsync(text, 800).ConfigureAwait(false))
                 {
                     SetSendIndeterminate("安全UIA调用后确认", "UIA发送动作后草稿已不存在，但提交证据尚不完整；禁止重试，等待卖家回显核验");
+                    return false;
+                }
+                if (!SendDeliveryWatchdog.MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey))
+                {
+                    SetSendIndeterminate("UIA未提交检查点撤销失败",
+                        "UIA动作后虽仍检测到原始草稿，但无法持久化本次未提交证明；禁止兼容UIA回退");
                     return false;
                 }
                 ResetSendFailure();
