@@ -846,7 +846,7 @@ namespace Bot.ChromeNs
             // The first later buyer message closes this image's evidence window.
             // Only a contiguous human seller reply sequence inside that window can teach it.
             var replyWindow = afterSource.TakeWhile(x => x.Role != "user").ToList();
-            Func<ConversationContextTurn, bool> isHumanReply = x =>
+            Predicate<ConversationContextTurn> isHumanReply = x =>
                 x != null && x.Role == "assistant" && !x.Withdrawn
                 && !IsBotReply(x.Text)
                 && !IsKnownBotReply(observation, x.Text)
