@@ -1419,6 +1419,12 @@ namespace Bot.Knowledge
             var headerBackground = new SolidColorBrush(Color.FromRgb(246, 248, 251));
             var alternateRow = new SolidColorBrush(Color.FromRgb(249, 251, 253));
 
+            var textBlock = new Style(typeof(TextBlock));
+            textBlock.Setters.Add(new Setter(TextBlock.FontFamilyProperty, font));
+            textBlock.Setters.Add(new Setter(TextBlock.FontSizeProperty, 12.0));
+            textBlock.Setters.Add(new Setter(TextBlock.ForegroundProperty, foreground));
+            resources[typeof(TextBlock)] = textBlock;
+
             var button = new Style(typeof(Button));
             button.Setters.Add(new Setter(Control.FontFamilyProperty, font));
             button.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
@@ -1490,7 +1496,8 @@ namespace Bot.Knowledge
             var dataGridCell = new Style(typeof(DataGridCell));
             dataGridCell.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(8, 5, 8, 5)));
             dataGridCell.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
-            dataGridCell.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+            dataGridCell.Setters.Add(new Setter(Control.BorderBrushProperty, border));
+            dataGridCell.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0, 0, 0, 1)));
             resources[typeof(DataGridCell)] = dataGridCell;
 
             var tabItem = new Style(typeof(TabItem));
