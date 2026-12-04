@@ -66,6 +66,8 @@ def test_submission_evidence_and_timeout_share_the_same_terminal_lock():
     )[0]
     assert "lock (pending.Sync)" in submission
     assert "pending.Terminal != 0" in submission
+    assert "pair.Value.PhysicalAttemptStarted != 0" in submission
+    assert "pending.PhysicalAttemptStarted == 0" in submission
     assert "Pending.TryGetValue(pending.Id, out current)" in submission
     assert "acceptedCount == 0" in submission
     assert "lock (pending.Sync)" in timeout
