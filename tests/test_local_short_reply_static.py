@@ -135,28 +135,47 @@ def test_legacy_deterministic_fallback_uses_same_manual_short_first_inquiry_prio
     assert "return false;" in method[local:first]
 
 
-def test_short_reply_management_hides_selection_actions_and_groups_advanced_tools():
+def test_short_reply_management_consolidates_operations_and_guards_stale_search():
     service = read("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
     manager = service.split("internal sealed class LocalShortReplyManagerControl", 1)[1].split(
         "internal sealed class LocalShortReplyEditWindow", 1
     )[0]
 
-    assert 'KnowledgeV2ControlStyle.Button("高级操作"' in manager
+    assert 'AddButton(tools, "搜索"' in manager
     assert 'AddButton(tools, "新增"' in manager
-    selection_panel = manager.split("WrapPanel _selectionActions = new WrapPanel", 1)[1].split("};", 1)[0]
-    assert "Visibility = Visibility.Collapsed" in selection_panel
-    update = manager.split("private void UpdateSelectionActions()", 1)[1].split("private void RefreshData(", 1)[0]
-    assert "var hasSelection = selected != null;" in update
-    assert "_selectionActions.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;" in update
-    for button in ("_editButton", "_toggleButton", "_deleteButton"):
-        assert f"{button}.IsEnabled = hasSelection;" in update
-    selection_event = manager.split("_grid.SelectionChanged += delegate", 1)[1].split("};", 1)[0]
-    assert "UpdateSelectionActions();" in selection_event
-    assert 'AddButton(_selectionActions, "编辑所选"' in manager
-    assert 'AddButton(_selectionActions, "启用/停用"' in manager
-    assert 'AddButton(_selectionActions, "删除所选"' in manager
-    assert "advanced.ContextMenu = menu;" in manager
-    assert "menu.IsOpen = true;" in manager
+    assert 'KnowledgeV2ControlStyle.Button("操作"' in manager
+    assert "ConfigureOperationMenu(_operationButton);" in manager
+    assert "_search.KeyDown" in manager
+    assert "System.Windows.Input.Key.Enter" in manager
+    assert "private string _appliedQuery = string.Empty;" in service
+    assert "var query = _appliedQuery;" in manager
+    assert 'new MenuItem { Header = "编辑所选" }' in manager
+    assert 'new MenuItem { Header = "启用/停用所选" }' in manager
+    assert 'new MenuItem { Header = "删除所选" }' in manager
+    assert 'new MenuItem { Header = "恢复默认模板" }' in manager
+    assert 'new MenuItem { Header = "导入 JSON…"' in manager
+    assert 'new MenuItem { Header = "导出 JSON…"' in manager
+
+    update = manager.split("private void UpdateSelectionActions()", 1)[1].split(
+        "private void Search()", 1
+    )[0]
+    assert "var canMutate = selected != null && !IsSearchPending();" in update
+    assert "_editItem.IsEnabled = canMutate;" in update
+    assert "_toggleItem.IsEnabled = canMutate;" in update
+    assert "_deleteItem.IsEnabled = canMutate;" in update
+    assert "private bool IsSearchPending()" in manager
+    assert "private void Search()" in manager
+    assert '_appliedQuery = (_search.Text ?? string.Empty).Trim();' in manager
+
+    for method in ("EditSelected", "ToggleSelected", "DeleteSelected"):
+        body = manager.split(f"private void {method}()", 1)[1].split("\n        private ", 1)[0]
+        assert "if (IsSearchPending())" in body
+        assert '点击“搜索”或按 Enter' in body
+
+    assert "_selectionActions" not in manager
+    assert "_editButton" not in manager
+    assert "_toggleButton" not in manager
+    assert "_deleteButton" not in manager
     assert "_grid.SelectionChanged" in manager
     assert "KnowledgeV2ControlStyle.ApplyTextBox(_search)" in manager
     assert "KnowledgeV2ControlStyle.ApplyWorkspaceResources(root.Resources)" in manager
