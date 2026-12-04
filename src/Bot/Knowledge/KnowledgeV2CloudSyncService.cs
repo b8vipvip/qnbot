@@ -1506,7 +1506,11 @@ namespace Bot.Knowledge
                         // Explicit user deletion is a delete-wins tombstone. Preserve a
                         // concurrent remote edit as a disabled review candidate, but never
                         // leave it active or resurrect it on the deleting device.
-                        AddCandidate(merged, mergedIds, cloud, id);
+                        // An unchanged remote snapshot is not a competing answer.
+                        // Keep a disabled review candidate only when the remote branch
+                        // actually changed business/source content after the deletion baseline.
+                        if (!SameRecordContentIgnoringLifecycle(cloud, local))
+                            AddCandidate(merged, mergedIds, cloud, id);
                         var tombstone = CloneRecord(local);
                         var index = merged.IndexOf(cloud);
                         if (index >= 0) merged[index] = tombstone;
@@ -1520,7 +1524,8 @@ namespace Bot.Knowledge
                     {
                         // A cloud delete is also authoritative. Keep the stale local
                         // version only as a disabled candidate, never as a live answer.
-                        AddCandidate(merged, mergedIds, local, id);
+                        if (!SameRecordContentIgnoringLifecycle(cloud, local))
+                            AddCandidate(merged, mergedIds, local, id);
                         continue;
                     }
                     if (SameRecordContent(cloud, local))
@@ -1770,6 +1775,16 @@ namespace Bot.Knowledge
                 && SameList(left.Conditions, right.Conditions)
                 && SameList(left.RequiredContext, right.RequiredContext)
                 && SameList(left.Exclusions, right.Exclusions);
+        }
+
+        private static bool SameRecordContentIgnoringLifecycle(
+            KnowledgeV2Record left, KnowledgeV2Record right)
+        {
+            if (left == null || right == null) return false;
+            var normalizedLeft = CloneRecord(left);
+            normalizedLeft.Enabled = right.Enabled;
+            normalizedLeft.Status = right.Status;
+            return SameRecordContent(normalizedLeft, right);
         }
 
         private static bool SameRecordContent(KnowledgeV2Record left,KnowledgeV2Record right)
