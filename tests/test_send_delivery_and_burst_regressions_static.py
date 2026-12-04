@@ -744,3 +744,17 @@ def test_each_native_send_fallback_requires_durable_no_submission_proof():
         assert "SetSendIndeterminate(" in branch
         assert "ResetSendFailure();" in branch
         assert branch.index("MarkPhysicalSendRejected") < branch.index("ResetSendFailure")
+
+
+def test_late_seller_echo_is_rechecked_before_every_native_fallback():
+    native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
+    helper = native.split("private bool TryStopForLateSellerEchoBeforeFallback(", 1)[1].split(
+        "private bool IsExpectedShopSessionCurrent", 1
+    )[0]
+    assert "_qn.HasRecentSellerEcho(buyer, text, sendStart)" in helper
+    assert "SendDeliveryWatchdog.MarkSubmissionAccepted(" in helper
+    assert "SetSendIndeterminate(" in helper
+    assert "禁止继续物理回退" in helper
+    for stage in ("CDP页面发送回退前", "HWND发送回退前", "原生UIA发送回退前"):
+        assert stage in native
+        assert native.index(stage) < native.index("MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey)", native.index(stage))
