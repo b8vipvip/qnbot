@@ -583,8 +583,8 @@ namespace Bot.ChromeNs
 
             // ConversationContextStore scopes turn identities as
             // "<ShopKey>|<native-message-key>", while the image cache stores the
-            // native key itself. Accept that exact scoped suffix, but keep the
-            // ShopKey and seller/buyer checks below to prevent cross-shop imports.
+            // native key itself. Keep ShopKey and conversation checks to prevent
+            // cross-shop imports.
             var record = Records.Values
                 .Where(x => x != null
                     && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
@@ -592,19 +592,108 @@ namespace Bot.ChromeNs
                     && SameConversation(seller, buyer, x.SellerNick, x.BuyerNick))
                 .OrderByDescending(x => x.ObservedAt)
                 .FirstOrDefault();
-            if (record == null || record.Withdrawn || record.DownloadTask == null)
-                return string.Empty;
+            if (record != null && record.Withdrawn) return string.Empty;
 
+            if (record != null && record.DownloadTask != null)
+            {
+                try
+                {
+                    var cached = await AwaitWithoutCancellingSharedTask(
+                        record.DownloadTask, CancellationToken.None).ConfigureAwait(false);
+                    if (cached != null && cached.Success && !string.IsNullOrWhiteSpace(cached.FilePath)
+                        && File.Exists(cached.FilePath))
+                        return cached.FilePath;
+                }
+                catch (Exception ex)
+                {
+                    Log.Info("从买家消息缓存导入图片知识失败，尝试恢复持久化原图: " + Short(ex.Message, 160));
+                }
+            }
+
+            // The in-memory cache index is intentionally short-lived and is lost
+            // after a Bot restart. The original attachment + its hash/reference are
+            // durable for 30 days; use them to restore the import file when possible.
+            return TryGetPersistedSourceAttachmentPath(shopKey, seller, buyer, messageKey);
+        }
+
+        private static string TryGetPersistedSourceAttachmentPath(
+            string shopKey, string seller, string buyer, string scopedOrNativeMessageKey)
+        {
             try
             {
-                var cached = await AwaitWithoutCancellingSharedTask(record.DownloadTask, CancellationToken.None)
-                    .ConfigureAwait(false);
-                return cached != null && cached.Success && !string.IsNullOrWhiteSpace(cached.FilePath)
-                    && File.Exists(cached.FilePath) ? cached.FilePath : string.Empty;
+                var prefix = shopKey + "|";
+                var messageKey = scopedOrNativeMessageKey.StartsWith(prefix, StringComparison.Ordinal)
+                    ? scopedOrNativeMessageKey.Substring(prefix.Length)
+                    : scopedOrNativeMessageKey;
+                if (messageKey.Length == 0
+                    || IsMessageKeyWithdrawn(seller, buyer, messageKey, shopKey))
+                    return string.Empty;
+
+                var observation = VisualKnowledgeLearningService.GetObservationForMessageKeys(
+                    shopKey, seller, buyer, new[] { messageKey });
+                if (observation == null
+                    || string.IsNullOrWhiteSpace(observation.SourceAttachmentId)
+                    || string.IsNullOrWhiteSpace(observation.SourceAttachmentSha256)
+                    || observation.SourceAttachmentBytes <= 0
+                    || observation.SourceAttachmentBytes > 8L * 1024L * 1024L
+                    || !IsSourceAttachmentCurrent(shopKey, seller, messageKey,
+                        observation.SourceAttachmentId, observation.SourceAttachmentSha256))
+                    return string.Empty;
+
+                var shop = ResolveShop(seller, shopKey);
+                if (shop == null) return string.Empty;
+                var provider = new ShopScopedPathProvider();
+                var sourcePath = Path.Combine(provider.GetKnowledgeRoot(shop),
+                    "vision-evidence", observation.SourceAttachmentId + ".source");
+                if (!File.Exists(sourcePath)) return string.Empty;
+
+                var bytes = File.ReadAllBytes(sourcePath);
+                if (bytes == null || bytes.Length == 0
+                    || bytes.LongLength != observation.SourceAttachmentBytes
+                    || !string.Equals(Sha256Bytes(bytes), observation.SourceAttachmentSha256,
+                        StringComparison.OrdinalIgnoreCase))
+                    return string.Empty;
+
+                var mime = VisionImageResolver.DetectMime(bytes);
+                if (string.IsNullOrWhiteSpace(mime)
+                    || !AllowedMimeTypes.Contains(mime, StringComparer.OrdinalIgnoreCase)
+                    || !string.Equals(mime, observation.SourceAttachmentMime,
+                        StringComparison.OrdinalIgnoreCase))
+                    return string.Empty;
+
+                Directory.CreateDirectory(CacheDirectory);
+                var importPath = Path.Combine(CacheDirectory,
+                    "source-" + observation.SourceAttachmentId + ExtensionForMime(mime));
+                using (var lease = CrossProcessAtomicStateFile.Acquire(
+                    importPath, "VisionImageImportCache", 5000))
+                {
+                    if (lease == null || !lease.Acquired) return string.Empty;
+                    if (!File.Exists(importPath)
+                        || !string.Equals(ComputeFileSha256(importPath),
+                            observation.SourceAttachmentSha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var temp = importPath + ".tmp-" + Guid.NewGuid().ToString("N");
+                        try
+                        {
+                            File.WriteAllBytes(temp, bytes);
+                            if (File.Exists(importPath)) File.Delete(importPath);
+                            File.Move(temp, importPath);
+                        }
+                        finally
+                        {
+                            try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+                        }
+                    }
+                }
+
+                Log.Info("已从持久化原始图片附件恢复图片知识导入缓存: shopRef="
+                    + MyWebSocketServer.DiagnosticRef("shop", shopKey)
+                    + ", messageKeyHash=" + Short(Sha256(messageKey), 12));
+                return File.Exists(importPath) ? importPath : string.Empty;
             }
             catch (Exception ex)
             {
-                Log.Info("从买家消息缓存导入图片知识失败: " + ex.Message);
+                Log.Info("从持久化原始图片附件恢复图片知识导入失败: " + Short(ex.Message, 180));
                 return string.Empty;
             }
         }
