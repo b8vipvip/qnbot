@@ -40,6 +40,7 @@ namespace Bot.Knowledge
         private CheckBox _presetEnabled;
         private TextBlock _presetStatus;
         private DataGrid _presetGrid;
+        private Button _deletePresetButton;
         private BotReplyPreset _selectedPreset;
         private TextBox _kbQuestion, _kbReply, _kbDetail, _kbSearch;
         private DataGrid _kbGrid;
@@ -266,8 +267,11 @@ namespace Bot.Knowledge
             _presetSearch.TextChanged += delegate { FilterPresets(); };
             toolbar.Children.Add(_presetSearch);
             var add = Button("新增话术", 84); add.Click += delegate { NewPreset(); };
-            var delete = Button("删除话术", 84); delete.Click += delegate { DeletePreset(); };
-            toolbar.Children.Add(add); toolbar.Children.Add(delete);
+            _deletePresetButton = Button("删除话术", 84);
+            _deletePresetButton.IsEnabled = false;
+            _deletePresetButton.ToolTip = "选择一条已保存的话术后才能删除";
+            _deletePresetButton.Click += delegate { DeletePreset(); };
+            toolbar.Children.Add(add); toolbar.Children.Add(_deletePresetButton);
             Grid.SetRow(toolbar, 0); root.Children.Add(toolbar);
 
             var body = new Grid();
@@ -287,6 +291,8 @@ namespace Bot.Knowledge
             {
                 _selectedPreset = _presetGrid.SelectedItem as BotReplyPreset;
                 LoadPresetEditor(_selectedPreset);
+                if (_deletePresetButton != null)
+                    _deletePresetButton.IsEnabled = _selectedPreset != null;
             };
             Grid.SetColumn(_presetGrid, 0); body.Children.Add(_presetGrid);
 
