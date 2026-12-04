@@ -767,6 +767,10 @@ def test_reception_rule_and_workflow_editors_protect_unsaved_changes():
     assert "当前有尚未保存的高级覆盖修改" in rules
     assert "private void DiscardChanges()" in workflow
     assert "当前有尚未发布的人工修改" in workflow
+    assert "RefreshView(true);" in rules
+    assert "RefreshView(true);" in workflow
+    assert "private void RefreshView(bool discardConfirmed)" in rules
+    assert "private void RefreshView(bool discardConfirmed)" in workflow
     assert "发布人工覆盖" in workflow
 
 
