@@ -911,3 +911,19 @@ def test_confirmation_ledger_has_independent_loss_marker_and_never_reinitializes
     assert "File.GetAttributes(path);" in ledger
     assert "catch (FileNotFoundException)" in ledger
     assert "catch (DirectoryNotFoundException)" in ledger
+
+
+def test_confirmation_ledger_fails_closed_on_null_duplicate_or_mismatched_order_barriers():
+    ledger = text("src/Bot/ChromeNs/AutoDeliveryConfirmationLedger.cs")
+    load = ledger.split("private static LedgerState LoadState()", 1)[1].split(
+        "private static bool ReloadStateForMutationLocked()", 1
+    )[0]
+    assert "loaded.Records.Any(x => x == null)" in load
+    assert "var seenKeys = new HashSet<string>(StringComparer.Ordinal);" in load
+    assert "var expectedKey = record.ShopKey.Length == 0" in load
+    assert "BuildLegacyKey(record.Seller, record.OrderId)" in load
+    assert "BuildKey(record.ShopKey, record.Seller, record.OrderId)" in load
+    assert "!string.Equals(record.Key, expectedKey, StringComparison.Ordinal)" in load
+    assert "!seenKeys.Add(record.Key)" in load
+    assert "_failClosed = true;" in load
+    assert "保留原文件并禁止新的自动确认" in load
