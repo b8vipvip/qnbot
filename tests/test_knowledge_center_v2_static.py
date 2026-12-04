@@ -778,6 +778,14 @@ def test_reception_rule_and_workflow_editors_protect_unsaved_changes():
     assert "RefreshView(true);" in workflow
     assert "private void RefreshView(bool discardConfirmed)" in rules
     assert "private void RefreshView(bool discardConfirmed)" in workflow
+    workflow_refresh = workflow.split("private void RefreshView(bool discardConfirmed)", 1)[1].split(
+        "private void AttachDirtyTracking()", 1
+    )[0]
+    assert workflow_refresh.index("Task.Run") < workflow_refresh.index("SetClean();")
+    load_catalog = workflow.split("private void LoadCatalog(string json)", 1)[1].split(
+        "private void LoadFlowSelector", 1
+    )[0]
+    assert load_catalog.index("LoadFlowSelector(null);") < load_catalog.index("SetClean();")
     assert "发布人工覆盖" in workflow
 
 
