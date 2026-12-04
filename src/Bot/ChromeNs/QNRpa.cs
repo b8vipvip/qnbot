@@ -1714,6 +1714,10 @@ namespace Bot.ChromeNs
                 else
                 {
                     await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason()).ConfigureAwait(false);
+                    // If every path stopped before a durable physical-dispatch marker,
+                    // close the pre-send checkpoint instead of generating a false timeout.
+                    SendDeliveryWatchdog.CancelPending(
+                        SellerNick, buyer, text, GetSendFailureReason(), shopKey);
                 }
                 Log.Info("自动发送完成: result=" + sendResult + ", buyer=" + buyer
                     + ", method=CDP页面按钮+HWND安全消息+UIA安全回退, failure="
