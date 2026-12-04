@@ -32,6 +32,7 @@ namespace Bot.Knowledge
         private DataGrid _grid;
         private Button _searchButton;
         private Button _bulkEditButton;
+        private Button _bulkPromoteButton;
         private ComboBox _statusFilter;
         private ComboBox _typeFilter;
         private TextBox _search;
@@ -271,6 +272,14 @@ namespace Bot.Knowledge
             _bulkEditButton.Click += delegate { BulkEditCurrentResults(); };
             DockPanel.SetDock(_bulkEditButton, Dock.Left);
             filters.Children.Add(_bulkEditButton);
+
+            _bulkPromoteButton = Btn("批量确认并入库", 144);
+            _bulkPromoteButton.Margin = new Thickness(0, 0, 8, 0);
+            _bulkPromoteButton.ToolTip = "逐条审核当前列表筛选结果中的待确认知识；通过证据和版本校验后正式启用。";
+            _bulkPromoteButton.IsEnabled = false;
+            _bulkPromoteButton.Click += delegate { BulkPromoteCandidates(); };
+            DockPanel.SetDock(_bulkPromoteButton, Dock.Left);
+            filters.Children.Add(_bulkPromoteButton);
 
             _statusFilter = new ComboBox
             {
@@ -956,6 +965,7 @@ namespace Bot.Knowledge
                 _grid.SelectedItem = visibleSelection;
             }
             finally { _suppressSelectionChanged = false; }
+            UpdateBulkPromoteButtonState();
             if (!string.IsNullOrWhiteSpace(_pendingRecordId) && _recordsLoaded)
             {
                 var targetId = _pendingRecordId;
@@ -1369,6 +1379,146 @@ namespace Bot.Knowledge
                 }
                 else { LoadEditor(null); RefreshView(); }
             })));
+        }
+
+        private static bool IsPendingCandidateForPromotion(KnowledgeV2Record record)
+        {
+            return record != null
+                && string.Equals(record.Status, "candidate", StringComparison.OrdinalIgnoreCase)
+                && KnowledgeV2AuthorityPolicy.IsCandidate(record);
+        }
+
+        private void UpdateBulkPromoteButtonState()
+        {
+            if (_bulkPromoteButton == null) return;
+            var count = _view == null ? 0 : _view.Count(IsPendingCandidateForPromotion);
+            _bulkPromoteButton.IsEnabled = !_recordSaving && count > 0;
+            _bulkPromoteButton.Content = count > 0
+                ? "批量确认并入库 (" + count + ")"
+                : "批量确认并入库";
+            _bulkPromoteButton.ToolTip = count > 0
+                ? "按当前搜索、状态和分类筛选结果，逐条审核 " + count
+                    + " 条待确认知识；符合校验的记录将正式启用。"
+                : "当前列表筛选结果没有待确认知识。";
+        }
+
+        private async void BulkPromoteCandidates()
+        {
+            if (_recordSaving || _grid == null || _view == null) return;
+            var enteredQuery = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
+            if (!string.Equals(enteredQuery, _globalSearch, StringComparison.Ordinal))
+            {
+                MessageBox.Show(_owner, "搜索内容已修改但尚未执行搜索，请先点击“搜索”后再批量确认。", "批量确认并入库",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            // Approval always follows the visible filtered result set. This makes the
+            // status/category filters an explicit scope selector and avoids publishing
+            // candidates hidden from the operator's current view.
+            var candidates = _view
+                .Where(IsPendingCandidateForPromotion)
+                .Where(x => !string.IsNullOrWhiteSpace(x.Id))
+                .GroupBy(x => x.Id, StringComparer.Ordinal)
+                .Select(g => g.First())
+                .ToList();
+            if (candidates.Count == 0)
+            {
+                MessageBox.Show(_owner, "当前列表筛选结果没有待确认知识。请将状态筛选切换为“待确认”或调整搜索条件。",
+                    "批量确认并入库", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            if (!ConfirmDiscardEditorChanges("批量确认并入库")) return;
+
+            var expected = candidates.ToDictionary(x => x.Id,
+                KnowledgeEngineV2Repository.EditorRecordFingerprint, StringComparer.Ordinal);
+            var scopeLabel = "当前列表筛选结果";
+            if (MessageBox.Show(_owner,
+                "即将对" + scopeLabel + "中的 " + candidates.Count + " 条待确认知识逐条执行正式审核。"
+                + "\n每条记录都会独立校验当前版本和图片证据；符合条件的记录将转为普通业务知识并启用生产检索。"
+                + "\n单条失败不会阻止其他记录继续处理，失败记录会保留原状态并列出原因。"
+                + "\n\n确认继续？",
+                "批量确认并入库", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
+            _recordSaving = true;
+            UpdateBulkPromoteButtonState();
+            if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;
+            if (_searchButton != null) _searchButton.IsEnabled = false;
+            if (_count != null) _count.Text = "正在逐条审核候选知识：0 / " + candidates.Count;
+
+            try
+            {
+                var results = await Task.Run(() => InShop(() =>
+                {
+                    var output = new List<Tuple<string, bool, string>>();
+                    for (var index = 0; index < candidates.Count; index++)
+                    {
+                        var candidate = candidates[index];
+                        string failureReason;
+                        try
+                        {
+                            var promoted = KnowledgeEngineV2Service.TryPromoteCandidate(
+                                _seller, candidate.Id, expected[candidate.Id], out failureReason);
+                            output.Add(Tuple.Create(candidate.Title ?? candidate.Id, promoted,
+                                promoted ? string.Empty : (failureReason ?? "审核未通过，原因未返回")));
+                        }
+                        catch (Exception ex)
+                        {
+                            // A failed candidate must not abort the rest of the batch.
+                            // Refresh after the loop to reconcile any commit whose
+                            // post-commit snapshot refresh reported an exception.
+                            output.Add(Tuple.Create(candidate.Title ?? candidate.Id, false,
+                                "处理异常，请刷新核对当前状态：" + ex.GetBaseException().Message));
+                        }
+
+                        var completed = index + 1;
+                        if (completed % 10 == 0 || completed == candidates.Count)
+                        {
+                            Dispatcher.BeginInvoke(new Action(() =>
+                            {
+                                if (_count != null && _recordSaving)
+                                    _count.Text = "正在逐条审核候选知识：" + completed + " / " + candidates.Count;
+                            }));
+                        }
+                    }
+                    return output;
+                }));
+
+                _recordSaving = false;
+                if (_bulkEditButton != null) _bulkEditButton.IsEnabled = true;
+                if (_searchButton != null) _searchButton.IsEnabled = true;
+                UpdateBulkPromoteButtonState();
+                RefreshView();
+
+                var succeeded = results.Count(x => x.Item2);
+                var failed = results.Count - succeeded;
+                var summary = "批量审核完成。\n成功入库并启用：" + succeeded + " 条\n未通过或需要核实：" + failed + " 条";
+                if (failed > 0)
+                {
+                    var reasons = results.Where(x => !x.Item2)
+                        .GroupBy(x => x.Item3)
+                        .OrderByDescending(g => g.Count())
+                        .Take(8)
+                        .Select(g => g.Key + "（" + g.Count() + " 条）");
+                    summary += "\n\n未通过原因：\n" + string.Join("\n", reasons);
+                    var examples = results.Where(x => !x.Item2).Take(8)
+                        .Select(x => "· " + x.Item1 + "：" + x.Item3);
+                    summary += "\n\n记录示例：\n" + string.Join("\n", examples);
+                    if (failed > 8) summary += "\n其余 " + (failed - 8) + " 条请刷新后在“待确认”列表中查看。";
+                }
+                MessageBox.Show(_owner, summary, "批量确认结果", MessageBoxButton.OK,
+                    failed == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+            catch (Exception ex)
+            {
+                _recordSaving = false;
+                if (_bulkEditButton != null) _bulkEditButton.IsEnabled = true;
+                if (_searchButton != null) _searchButton.IsEnabled = true;
+                UpdateBulkPromoteButtonState();
+                RefreshView();
+                MessageBox.Show(_owner, "批量确认过程中发生错误，已完成的单条提交不会回滚；请刷新后核对结果。\n" + ex.GetBaseException().Message,
+                    "批量确认异常", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         private void BulkEditCurrentResults()
