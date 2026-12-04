@@ -72,12 +72,9 @@ namespace Bot.Knowledge
                 && !HasCollectiveConversationFactScope(message)
                 && !HasIndependentObjectAssertions(message, query.ObjectReferences))
                 query.ObjectEvidenceConflict = true;
-            // A generic device/feature mentioned in a demonstrative follow-up
-            // does not independently identify the product being discussed.
-            if (memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45)
-                && ContextCue.IsMatch(query.Normalized) && !query.Entities.Any(IsProductEntity)
-                && (memory.ProductEvidenceConflict || (memory.Entities ?? new List<string>()).Any(IsProductEntity)))
-                query.ContextDependent = true;
+            // Context dependency has already been classified from the buyer's
+            // complete semantic frame above. Working Memory may resolve that
+            // dependency, but must never reclassify a self-contained question.
 
             if (query.ContextDependent && memory != null && memory.UpdatedAt >= DateTime.Now.AddMinutes(-45))
             {
