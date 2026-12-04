@@ -275,6 +275,7 @@ namespace Bot.Knowledge
             _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
 
             var root = new Grid { Background = Brushes.White };
+            KnowledgeV2ControlStyle.ApplyWorkspaceResources(root.Resources);
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             var header = BuildHeader();
@@ -1407,6 +1408,105 @@ namespace Bot.Knowledge
 
     internal static class KnowledgeV2ControlStyle
     {
+        internal static void ApplyWorkspaceResources(ResourceDictionary resources)
+        {
+            if (resources == null) return;
+            var font = new FontFamily("Microsoft YaHei UI");
+            var foreground = new SolidColorBrush(Color.FromRgb(45, 59, 78));
+            var border = new SolidColorBrush(Color.FromRgb(220, 226, 235));
+            var controlBackground = new SolidColorBrush(Color.FromRgb(255, 255, 255));
+            var buttonBackground = new SolidColorBrush(Color.FromRgb(247, 249, 252));
+            var headerBackground = new SolidColorBrush(Color.FromRgb(246, 248, 251));
+            var alternateRow = new SolidColorBrush(Color.FromRgb(249, 251, 253));
+
+            var button = new Style(typeof(Button));
+            button.Setters.Add(new Setter(Control.FontFamilyProperty, font));
+            button.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
+            button.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 32.0));
+            button.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(10, 4, 10, 4)));
+            button.Setters.Add(new Setter(Control.ForegroundProperty, foreground));
+            button.Setters.Add(new Setter(Control.BackgroundProperty, buttonBackground));
+            button.Setters.Add(new Setter(Control.BorderBrushProperty, border));
+            button.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+            button.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
+            resources[typeof(Button)] = button;
+
+            var textBox = new Style(typeof(TextBox));
+            textBox.Setters.Add(new Setter(Control.FontFamilyProperty, font));
+            textBox.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
+            textBox.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(7, 5, 7, 5)));
+            textBox.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 30.0));
+            textBox.Setters.Add(new Setter(Control.ForegroundProperty, foreground));
+            textBox.Setters.Add(new Setter(Control.BackgroundProperty, controlBackground));
+            textBox.Setters.Add(new Setter(Control.BorderBrushProperty, border));
+            textBox.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+            resources[typeof(TextBox)] = textBox;
+
+            var comboBox = new Style(typeof(ComboBox));
+            comboBox.Setters.Add(new Setter(Control.FontFamilyProperty, font));
+            comboBox.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
+            comboBox.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 30.0));
+            comboBox.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(7, 4, 7, 4)));
+            comboBox.Setters.Add(new Setter(Control.ForegroundProperty, foreground));
+            comboBox.Setters.Add(new Setter(Control.BackgroundProperty, controlBackground));
+            comboBox.Setters.Add(new Setter(Control.BorderBrushProperty, border));
+            comboBox.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+            resources[typeof(ComboBox)] = comboBox;
+
+            var checkBox = new Style(typeof(CheckBox));
+            checkBox.Setters.Add(new Setter(Control.FontFamilyProperty, font));
+            checkBox.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
+            checkBox.Setters.Add(new Setter(Control.ForegroundProperty, foreground));
+            resources[typeof(CheckBox)] = checkBox;
+
+            var dataGrid = new Style(typeof(DataGrid));
+            dataGrid.Setters.Add(new Setter(Control.FontFamilyProperty, font));
+            dataGrid.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
+            dataGrid.Setters.Add(new Setter(Control.ForegroundProperty, foreground));
+            dataGrid.Setters.Add(new Setter(Control.BackgroundProperty, controlBackground));
+            dataGrid.Setters.Add(new Setter(Control.BorderBrushProperty, border));
+            dataGrid.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+            dataGrid.Setters.Add(new Setter(DataGrid.RowHeightProperty, 34.0));
+            dataGrid.Setters.Add(new Setter(DataGrid.ColumnHeaderHeightProperty, 36.0));
+            dataGrid.Setters.Add(new Setter(DataGrid.GridLinesVisibilityProperty, DataGridGridLinesVisibility.Horizontal));
+            dataGrid.Setters.Add(new Setter(DataGrid.HorizontalGridLinesBrushProperty, border));
+            dataGrid.Setters.Add(new Setter(DataGrid.VerticalGridLinesBrushProperty, Brushes.Transparent));
+            dataGrid.Setters.Add(new Setter(DataGrid.RowBackgroundProperty, controlBackground));
+            dataGrid.Setters.Add(new Setter(DataGrid.AlternatingRowBackgroundProperty, alternateRow));
+            dataGrid.Setters.Add(new Setter(DataGrid.CanUserResizeRowsProperty, false));
+            resources[typeof(DataGrid)] = dataGrid;
+
+            var columnHeader = new Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader));
+            columnHeader.Setters.Add(new Setter(Control.FontFamilyProperty, font));
+            columnHeader.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
+            columnHeader.Setters.Add(new Setter(Control.FontWeightProperty, FontWeights.SemiBold));
+            columnHeader.Setters.Add(new Setter(Control.ForegroundProperty, foreground));
+            columnHeader.Setters.Add(new Setter(Control.BackgroundProperty, headerBackground));
+            columnHeader.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(10, 6, 10, 6)));
+            columnHeader.Setters.Add(new Setter(Control.BorderBrushProperty, border));
+            columnHeader.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0, 0, 0, 1)));
+            resources[typeof(System.Windows.Controls.Primitives.DataGridColumnHeader)] = columnHeader;
+
+            var dataGridCell = new Style(typeof(DataGridCell));
+            dataGridCell.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(8, 5, 8, 5)));
+            dataGridCell.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
+            dataGridCell.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+            resources[typeof(DataGridCell)] = dataGridCell;
+
+            var tabItem = new Style(typeof(TabItem));
+            tabItem.Setters.Add(new Setter(Control.FontFamilyProperty, font));
+            tabItem.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
+            tabItem.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12, 7, 12, 7)));
+            tabItem.Setters.Add(new Setter(Control.ForegroundProperty, foreground));
+            resources[typeof(TabItem)] = tabItem;
+
+            var listBox = new Style(typeof(ListBox));
+            listBox.Setters.Add(new Setter(Control.FontFamilyProperty, font));
+            listBox.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
+            listBox.Setters.Add(new Setter(Control.ForegroundProperty, foreground));
+            resources[typeof(ListBox)] = listBox;
+        }
+
         internal static Button Button(string text, double width, bool leftMargin = false)
         {
             return new Button
@@ -1431,4 +1531,5 @@ namespace Bot.Knowledge
             if (box.MinHeight < 30) box.MinHeight = 30;
         }
     }
+
 }
