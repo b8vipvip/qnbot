@@ -208,3 +208,21 @@ def test_visual_learning_and_manual_save_fail_closed_when_raw_source_attachment_
     assert "VisionImageSha256" in helper
     assert "OcrImageSha256, observation.VisionImageSha256" in helper
     assert "VisionImageCacheService.IsSourceAttachmentCurrent(" in helper
+
+
+def test_original_attachment_retention_is_enforced_even_when_no_new_images_arrive():
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    assert "SourceAttachmentCleanupTimer = new Timer(" in cache
+    assert "TimeSpan.FromMinutes(10), TimeSpan.FromHours(1)" in cache
+    cleanup = cache.split("private static void CleanupAllSourceAttachments()", 1)[1].split(
+        "internal static bool IsSourceAttachmentCurrent", 1
+    )[0]
+    assert "provider.ShopsRoot" in cleanup
+    assert 'Path.Combine(shopRoot, "knowledge", "vision-evidence")' in cleanup
+    assert "TrimSourceAttachments(directory, null);" in cleanup
+    trim = cache.split("private static void TrimSourceAttachments", 1)[1].split(
+        "private static void CleanupAllSourceAttachments", 1
+    )[0]
+    assert "SourceAttachmentRetentionDays" in trim
+    assert "MaxSourceAttachmentFiles" in trim
+    assert "MaxSourceAttachmentBytes" in trim
