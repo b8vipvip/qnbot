@@ -772,6 +772,10 @@ def test_image_ocr_save_and_delete_operations_are_serialized_and_use_path_snapsh
     refresh = image.split("public void RefreshView()", 1)[1].split("private void ApplySearch()", 1)[0]
     assert "if (_operationInProgress)" in refresh
     assert "++_ocrGeneration;" in refresh
+    editor_enabled = image.split("private void SetEditorEnabled(bool enabled)", 1)[1].split(
+        "private void AttachDirtyTracking()", 1
+    )[0]
+    assert "if (_search != null) _search.IsEnabled = enabled;" in editor_enabled
 
     recognize = image.split("private async Task RecognizeImageAsync()", 1)[1].split(
         "private async Task SaveAsync()", 1
