@@ -120,7 +120,9 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
     auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
     image = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
     app = read("src/Bot/App.xaml.cs")
+    targets = read("src/Directory.Build.targets")
 
+    assert "ChromeNs\\VisualImageKnowledgeAutoImportService.cs" in targets
     assert ocr.count("VisionImageCacheService.OnOcrCompleted(imagePath, sellerNick, shopKey") == 2
     assert "downloaded.NormalizedImageSha256, ocr.ImageSha256" in cache
     callback = cache.split("internal static void OnOcrCompleted", 1)[1].split("public static async Task<string> TryGetCachedImagePathAsync", 1)[0]
