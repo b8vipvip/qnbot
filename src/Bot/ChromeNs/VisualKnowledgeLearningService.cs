@@ -622,6 +622,10 @@ namespace Bot.ChromeNs
                 DbHelper.Db.SaveRecordsInTransaction(updates);
             }
 
+            // Retry deletion here as well as at the message ingress boundary. The
+            // durable tombstone remains authoritative even if file deletion is transient.
+            VisionImageCacheService.DeleteSourceAttachment(shopKey, seller, messageKey);
+
             foreach (var observationId in observationIds)
             {
                 Timer timer;
