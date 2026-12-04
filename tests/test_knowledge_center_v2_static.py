@@ -494,8 +494,10 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     for action in ("启用所选知识", "停用所选知识", "删除所选知识"):
         assert action in records
     assert "TryUpdateEditorRecords" in records
-    assert 'Header = "确认候选并入库…"' in records
-    assert "PromoteSelectedCandidate" in records
+    assert 'Header = "确认候选并入库…"' not in records
+    assert "PromoteSelectedCandidate" not in records
+    assert "BulkPromoteCandidates" not in records
+    assert "批量确认并入库" not in records
     bulk = records.split("private void BulkEditCurrentResults()", 1)[1].split("private static void AddBulkOption", 1)[0]
     for method in ("TryUpdateEditorRecords", "TrySetEditorRecordsEnabled", "TryDeleteEditorRecords"):
         assert method in bulk
@@ -506,9 +508,11 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     assert "EditorRecordFingerprint(record)" in bulk_repository
     assert "HasCurrentImageEvidence" in bulk_repository
     assert "allowedStatuses" in bulk_repository
-    assert "KnowledgeV2AuthorityPolicy.IsCandidate(record)" in bulk_repository
-    assert 'record.Status = "candidate"' in bulk_repository
+    assert "KnowledgeV2AuthorityPolicy.Promote(record)" in bulk_repository
+    assert 'record.Status = "candidate"' not in bulk_repository
     assert 'record.Status = "disabled"' in bulk_repository
+    assert 'record.Status = "active"' in bulk_repository
+    assert 'var allowedStatuses = new HashSet<string>(new[] { "active", "disabled" }' in bulk_repository
     assert "BuildAtomicFactRows" in bulk_repository
     assert "SaveRecordsInTransaction(writes)" in bulk_repository
     assert "KnowledgeEngineV2Service.ReplaceSnapshot(seller, null)" in bulk_repository
@@ -661,49 +665,66 @@ def test_record_editor_surfaces_operational_state_and_risk_without_expanding_ai_
     assert '_enabled = new CheckBox { Content = "启用"' in main
     assert '_status = FriendlyCombo(panel, "知识状态"' in main
     assert '_risk = FriendlyCombo(panel, "风险等级"' in main
-    assert 'new[] { "AI 候选（系统标记）", "learning_candidate" }' in main
-    assert "_type.IsEnabled = !systemCandidateType" in page
-    assert "确认入库后会自动转换为普通业务知识" in page
+    assert 'new[] { "AI 候选（系统标记）", "learning_candidate" }' not in main
+    assert "_type.IsEnabled = !systemCandidateType" not in page
+    assert "确认入库后会自动转换为普通业务知识" not in page
     assert '_status = FriendlyCombo(advancedPanel' not in advanced
     assert '_risk = FriendlyCombo(advancedPanel' not in advanced
     assert "参与接待检索" in page
-    assert "生命周期状态与启用开关分别保存" in page
+    assert "正常使用即启用并参与生产检索" in page
     assert 'Btn("批量修改"' in page
     bulk = page.split("private void BulkEditCurrentResults()", 1)[1].split("dialog.Content = panel;", 1)[0]
     assert 'AddBulkOption(operation, "修改分类、风险和状态", "edit");' in bulk
     assert 'AddBulkOption(recordStatus, "保持不变", "");' in bulk
     assert 'AddBulkOption(recordStatus, "正常使用", "active");' in bulk
-    assert 'AddBulkOption(recordStatus, "待确认", "candidate");' in bulk
+    assert 'AddBulkOption(recordStatus, "待确认", "candidate");' not in bulk
     assert 'AddBulkOption(recordStatus, "已停用", "disabled");' in bulk
     assert "TryUpdateEditorRecords(_seller, expected, nextType, nextRisk, nextStatus)" in bulk
     assert "启用所选知识" in page
     assert "停用所选知识" in page
     assert "删除所选知识" in page
-    assert "确认候选并入库" in page
-    assert 'Btn("批量确认并入库", 144)' in page
-    assert "private async void BulkPromoteCandidates()" in page
-    assert "TryPromoteCandidate(" in page
-    assert "当前列表筛选结果" in page
-    assert "单条失败不会阻止其他记录继续处理" in page
-    assert "逐条审核候选知识" in page
+    assert "批量确认并入库" not in page
+    assert "确认候选并入库" not in page
+    assert "private async void BulkPromoteCandidates()" not in page
+    assert "TryPromoteCandidate(" not in page
+    assert "当前状态与分类筛选结果（关键词为空）" in bulk
+    assert "IEnumerable<KnowledgeV2Record> scope = _view.AsEnumerable();" in bulk
+    assert "hasSearch" not in bulk
     assert 'Btn("更多操作"' not in page
 
 
-def test_bulk_candidate_approval_tracks_refresh_loading_and_recovers_after_refresh_failure():
+def test_condition_only_search_and_bulk_actions_share_the_visible_and_scoped_result_set():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
-    refresh = page[page.index("public void RefreshView()"):page.index("private void Build()")]
-    assert refresh.index("_recordsLoading = true") < refresh.index("UpdateBulkPromoteButtonState();")
-    loading_done = refresh.index("_recordsLoading = false")
-    failure = refresh.index("if (t.IsFaulted)")
-    assert loading_done < failure
-    failure_branch = refresh[failure:refresh.index("var selectedId", failure)]
-    assert "_bulkPromoteButton.IsEnabled = false" in failure_branch
-    button_state = page[
-        page.index("private void UpdateBulkPromoteButtonState()"):
-        page.index("private async void BulkPromoteCandidates()")
-    ]
-    assert "!_recordsLoading" in button_state
-    assert "!_recordSaving" in button_state
+    toolbar = page[page.index("var filters = new DockPanel"):page.index("var main = new Grid();")]
+    assert toolbar.index("_statusFilter = new ComboBox") < toolbar.index("_typeFilter = new ComboBox")
+    assert toolbar.index("_typeFilter = new ComboBox") < toolbar.index("_search = new TextBox")
+    assert toolbar.index("_search = new TextBox") < toolbar.index("_searchButton = Btn")
+    assert toolbar.index("_searchButton = Btn") < toolbar.index("_bulkEditButton = Btn")
+    assert "关键词可留空" in toolbar
+
+    filters = page[page.index("private void ApplyFilter()"):page.index("private static bool MatchesStatusFilter")]
+    assert filters.index(".Where(x => MatchesStatusFilter(x, statusFilter))") < filters.index(".Where(x => MatchesTypeFilter(x, typeFilter))")
+    assert filters.index(".Where(x => MatchesTypeFilter(x, typeFilter))") < filters.index(".Where(x => MatchesQuery(x, query))")
+    assert "private void SearchRecords()" in page
+
+    bulk = page.split("private void BulkEditCurrentResults()", 1)[1].split("private static void AddBulkOption", 1)[0]
+    assert "IEnumerable<KnowledgeV2Record> scope = _view.AsEnumerable();" in bulk
+    assert "var targetRecords = scope" in bulk
+    assert "hasSearch" not in bulk
+    assert "当前状态与分类筛选结果（关键词为空）" in bulk
+    assert "当前关键词、状态与分类组合筛选结果" in bulk
+    assert "当前页面全部未删除知识（不受状态和分类筛选影响）" not in bulk
+    assert "当前搜索结果（同时遵循状态和分类筛选）" not in bulk
+
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    update = repository.split("internal static bool TryUpdateEditorRecords(", 1)[1].split(
+        "internal static string EditorRecordFingerprint(", 1
+    )[0]
+    assert 'var allowedStatuses = new HashSet<string>(new[] { "active", "disabled" }' in update
+    assert "KnowledgeV2AuthorityPolicy.Promote(record)" in update
+    assert "HasCurrentImageEvidence" in update
+    assert "EditorRecordFingerprint(record)" in update
+    assert "SaveRecordsInTransaction(writes)" in update
 
 
 def test_reception_audit_uses_explicit_record_type_selector_instead_of_hidden_cycle_button():
@@ -818,7 +839,7 @@ def test_record_editor_discard_confirmation_waits_for_replacement_action():
     assert "LoadEditor(persisted);" in discard
 
     new_record = page.split("private void NewRecord()", 1)[1].split(
-        "private void PromoteSelectedCandidate()", 1
+        "private void RollbackLastBotCorrection()", 1
     )[0]
     assert 'ConfirmDiscardEditorChanges("新增知识")' in new_record
     assert "DiscardEditorChanges();" in new_record
@@ -827,7 +848,6 @@ def test_record_editor_discard_confirmation_waits_for_replacement_action():
     assert refresh.index("Task.Run") < refresh.index("LoadEditor(refreshed);")
     assert "if (_grid != null) _grid.IsEnabled = false;" in refresh
     assert "if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;" in refresh
-    assert "if (_bulkPromoteButton != null) _bulkPromoteButton.IsEnabled = false;" in refresh
     assert "_recordsRefreshFailed = true;" in refresh
     assert "_recordsRefreshFailed = false;" in refresh
 
