@@ -412,6 +412,8 @@ namespace Bot.ChromeNs
                     return;
                 }
 
+                using (ShopSettingsScope.Enter(shop))
+                {
                 // Use the withdrawal event's own timestamp, not processing time: delayed or
                 // replayed notices must never mark an image that arrived after the notice.
                 var noticeAt = GetObservedAt(notice);
@@ -459,6 +461,7 @@ namespace Bot.ChromeNs
                     + ", buyer=" + buyer
                     + ", messageKey=" + Short(messageKey, 100)
                     + ", cacheComplete=" + (candidate != null && IsTaskSuccessful(candidate.DownloadTask)));
+                }
             }
             catch (Exception ex)
             {
