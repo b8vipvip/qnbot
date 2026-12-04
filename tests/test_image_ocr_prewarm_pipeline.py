@@ -286,3 +286,19 @@ def test_withdrawn_attachment_cleanup_is_retryable_and_cannot_rearchive_on_messa
     assert "row.SourceAttachmentId = string.Empty;" in receipt
     assert "SourceAttachmentSha256 = string.Empty" not in receipt
     assert "CleanupWithdrawnSourceAttachments(shopKey);" in cache
+
+
+def test_withdrawal_and_idle_cleanup_use_exact_persisted_shop_scope():
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    withdraw = learning.split("internal static void MarkObservationWithdrawn(", 1)[1].split(
+        "private static void MarkObservationWithdrawnInScope", 1
+    )[0]
+    cleanup = learning.split("internal static void CleanupWithdrawnSourceAttachments(", 1)[1].split(
+        "internal static void RecordSourceAttachmentUnavailable", 1
+    )[0]
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in withdraw
+    assert "ShopSettingsScope.Enter(shop)" in withdraw
+    assert "MarkObservationWithdrawnInScope(shopKey, seller, buyer, messageKey)" in withdraw
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in cleanup
+    assert "ShopSettingsScope.Enter(shop)" in cleanup
+    assert "MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey)" in cleanup
