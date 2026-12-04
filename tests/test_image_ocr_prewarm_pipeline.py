@@ -71,3 +71,15 @@ def test_cache_cleanup_never_evicts_files_waiting_for_background_ocr():
     assert "protectedPaths.Contains(Path.GetFullPath(file.FullName))" in cleanup
     assert "Volatile.Read(ref pair.Value.OcrPrewarmPending) == 0" in cleanup
     assert "Volatile.Read(ref x.Value.OcrPrewarmPending) == 0" in admission
+
+
+def test_ocr_observation_persists_only_finite_normalized_confidence():
+    service = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    assert "entity.OcrConfidence = NormalizeConfidence(ocr.Confidence);" in service
+    helper = service.split("private static double NormalizeConfidence", 1)[1].split(
+        "private static string NormalizeTags", 1
+    )[0]
+    assert "double.IsNaN(value)" in helper
+    assert "double.IsInfinity(value)" in helper
+    assert "return 0d;" in helper
+    assert "Math.Max(0d, Math.Min(1d, value))" in helper
