@@ -186,3 +186,25 @@ def test_withdrawing_one_image_does_not_disable_visual_knowledge_supported_by_an
     assert "other.Status, \"已通过人工即时回复学习\"" in withdraw
     assert "VisionImageCacheService.IsMessageKeyWithdrawn(" in withdraw
     assert "if (hasOtherLiveEvidence) continue;" in withdraw
+
+
+def test_visual_learning_and_manual_save_fail_closed_when_raw_source_attachment_is_missing():
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    finalize = learning[
+        learning.index("private static void FinalizeObservation("):
+        learning.index("private static ConversationContextTurn FindUniqueImageSourceTurn(")
+    ]
+    manual = learning[
+        learning.index("internal static bool TrySaveManualVisualKnowledge("):
+        learning.index("private static bool IsObservationWithdrawn", learning.index("internal static bool TrySaveManualVisualKnowledge("))
+    ]
+    assert "HasCurrentSourceAttachment(observation)" in finalize
+    assert "原始附件缺失或与OCR来源不一致" in finalize
+    assert "HasCurrentSourceAttachment(current)" in manual
+    helper = learning.split("private static bool HasCurrentSourceAttachment(", 1)[1].split(
+        "internal static bool IsObservationWithdrawn", 1
+    )[0]
+    assert "SourceAttachmentSha256" in helper
+    assert "VisionImageSha256" in helper
+    assert "OcrImageSha256, observation.VisionImageSha256" in helper
+    assert "VisionImageCacheService.IsSourceAttachmentCurrent(" in helper
