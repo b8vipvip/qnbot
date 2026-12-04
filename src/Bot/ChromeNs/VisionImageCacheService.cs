@@ -571,8 +571,16 @@ namespace Bot.ChromeNs
             string imagePath, string seller, string shopKey, LocalOcrResult ocr)
         {
             if (ocr == null || !ocr.Success || string.IsNullOrWhiteSpace(ocr.ImageSha256)
-                || string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(seller))
+                || string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(seller)
+                || string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
                 return;
+            try
+            {
+                if (!string.Equals(ComputeFileSha256(imagePath), ocr.ImageSha256,
+                    StringComparison.OrdinalIgnoreCase))
+                    return;
+            }
+            catch { return; }
 
             ShopContext canonicalShop;
             try { canonicalShop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
