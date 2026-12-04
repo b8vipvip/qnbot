@@ -667,7 +667,7 @@ def test_local_image_identity_retirement_does_not_block_canonical_image_by_hash(
 def test_disabled_image_knowledge_is_preserved_and_revokes_dependent_facts():
     service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
     page = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
-    save = service.split("public static VisualImageKnowledgeEntry Save(", 1)[1].split("public static bool Delete(", 1)[0]
+    save = service.split("public static VisualImageKnowledgeEntry Save(", 1)[1].split("internal static VisualImageKnowledgeEntry SaveAutomatic(", 1)[0]
     assert "public VisualImageKnowledgeEntry() { Enabled = true; }" in service
     assert "entry.Enabled = true;" not in save
     assert "old != null && old.EvidenceRevocationPending" in save
