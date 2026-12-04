@@ -1023,13 +1023,15 @@ namespace Bot.Knowledge
         private static bool MatchesTypeFilter(KnowledgeV2Record item, string filter)
         {
             if (item == null || string.IsNullOrWhiteSpace(filter) || filter == "all") return true;
+            var type = string.Equals(item.Type, "learning_candidate", StringComparison.OrdinalIgnoreCase)
+                ? "business_fact" : item.Type;
             if (filter == "product_scope")
-                return string.Equals(item.Type, "product_knowledge", StringComparison.OrdinalIgnoreCase)
+                return string.Equals(type, "product_knowledge", StringComparison.OrdinalIgnoreCase)
                     || (item.ProductIds != null && item.ProductIds.Count > 0);
             if (filter == "process_scope")
-                return string.Equals(item.Type, "procedure", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(item.Type, "order_rule", StringComparison.OrdinalIgnoreCase);
-            return string.Equals(item.Type, filter, StringComparison.OrdinalIgnoreCase);
+                return string.Equals(type, "procedure", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(type, "order_rule", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(type, filter, StringComparison.OrdinalIgnoreCase);
         }
 
         public void ApplyCategoryShortcut(string filter)
@@ -1784,7 +1786,7 @@ namespace Bot.Knowledge
                 case "after_sale": return "售后政策";
                 case "safety_rule": return "安全规则";
                 case "fixed_reply": return "固定回复";
-                case "learning_candidate": return "学习候选";
+                case "learning_candidate": return "普通业务";
                 case "temporary": return "临时知识";
                 default: return string.IsNullOrWhiteSpace(System.Convert.ToString(value)) ? "未分类" : value.ToString();
             }
