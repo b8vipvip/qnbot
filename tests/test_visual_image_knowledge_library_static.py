@@ -364,3 +364,17 @@ def test_withdrawal_reports_failure_when_knowledge_v2_revoke_cannot_complete():
     assert "knowledgeV2Revoked = false;" in withdraw
     assert "return knowledgeV2Revoked;" in withdraw
     assert "保留重试" in withdraw
+
+
+def test_auto_import_requires_ocr_hash_to_match_exact_shop_scoped_message_image():
+    auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
+    process = auto.split("private static async Task ProcessJobAsync", 1)[1].split(
+        "private static bool RecordKnowledgeLink", 1
+    )[0]
+    assert 'Regex.IsMatch((job.OcrImageSha256 ?? string.Empty).Trim(), "^[a-fA-F0-9]{64}$")' in process
+    assert "string.Equals(imageSha, job.OcrImageSha256.Trim(), StringComparison.OrdinalIgnoreCase)" in process
+    assert process.index("ComputeSha256(imagePath)") < process.index("string.Equals(imageSha, job.OcrImageSha256.Trim()")
+    assert process.index("string.Equals(imageSha, job.OcrImageSha256.Trim()") < process.index(
+        "VisualImageKnowledgeService.FindByImageSha256("
+    )
+    assert "禁止把OCR结果关联到其他图片" in process
