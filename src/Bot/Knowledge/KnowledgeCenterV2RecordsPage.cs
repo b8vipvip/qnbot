@@ -1602,6 +1602,7 @@ namespace Bot.Knowledge
         {
             _shopKey = (shopKey ?? string.Empty).Trim();
             _seller = (seller ?? string.Empty).Trim();
+            KnowledgeV2ControlStyle.ApplyWorkspaceWindow(this);
             Title = "条件性建议发送状态核对";
             Width = 860;
             Height = 520;
