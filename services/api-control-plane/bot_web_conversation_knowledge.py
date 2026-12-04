@@ -294,7 +294,7 @@ class ImageKnowledgeSaveInput(BaseModel):
     image_sha256: str = Field(min_length=64, max_length=64)
     image_base64: str = Field(min_length=16, max_length=12 * 1024 * 1024)
     ocr_text: str = Field(default="", max_length=12000)
-    hit_info: str = Field(default="", max_length=12000)
+    hit_info: str = Field(default="", max_length=12016)
     description: str = Field(default="", max_length=1200)
     enabled: bool = True
 
@@ -580,7 +580,7 @@ def web_image_knowledge_save(data: ImageKnowledgeSaveInput, client: Dict[str, An
     image_id = _safe_image_id(data.id, allow_empty=True) or uuid.uuid4().hex
     raw, digest, mime = _decode_image_payload(data.image_base64, data.mime_type, data.image_sha256)
     name = _safe_text(data.image_name, 180) or "图片-" + digest[:12] + (mimetypes.guess_extension(mime) or ".img")
-    hit_info = _safe_text(data.hit_info, 12000)
+    hit_info = _safe_text(data.hit_info, 12016)
     _validate_image_hit_info(hit_info)
     # Description is intentionally optional: OCR-only automatic imports remain
     # valid when every configured upstream vision endpoint is unavailable.
@@ -822,7 +822,7 @@ def runtime_image_knowledge_sync(
             if not isinstance(enabled_value, bool):
                 raise HTTPException(status_code=400, detail="图片知识enabled必须是布尔值")
             image_name = _safe_text(item.get("image_name"), 180) or "图片-" + digest[:12]
-            hit_info = _safe_text(item.get("hit_info"), 12000)
+            hit_info = _safe_text(item.get("hit_info"), 12016)
             _validate_image_hit_info(hit_info)
             # OCR-only automatic imports are valid even when upstream vision AI
             # fails; the client has already persisted the complete OCR fallback.
