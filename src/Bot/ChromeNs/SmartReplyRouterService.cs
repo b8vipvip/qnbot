@@ -133,7 +133,7 @@ namespace Bot.ChromeNs
             // Use the same semantic classifier as Knowledge V2 parsing and query
             // rewriting. Do not infer dependency from message length or maintain
             // a second, drifting list of intent-specific/context cue exceptions.
-            var dependsOnConversation = KnowledgeV2Semantics.IsContextDependent(
+            var dependsOnConversation = KnowledgeEngineV2Semantics.IsContextDependent(
                 question, turns != null && turns.Count > 0);
             if (!dependsOnConversation) return 0.12;
             return compact.Length <= 8 ? 0.58 : 0.62;
