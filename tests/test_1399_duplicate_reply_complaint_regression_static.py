@@ -21,6 +21,23 @@ def test_v2_local_direct_requires_current_message_grounding():
         assert token in src
     assert "&& standaloneSafe" in src
     assert src.index("Regex.IsMatch(compact,") < src.index("return IsSafeGenericPriceNavigationAnswer(query, message, record)")
+    semantics = (ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs").read_text(encoding="utf-8")
+    context_gate = semantics[
+        semantics.index("public static bool IsContextDependent"):
+        semantics.index("internal static bool IsSelfContainedDemonstrativeQuestion")
+    ]
+    assert context_gate.index("IsStandaloneGenericPriceQuestion(message)") < context_gate.index("ContextCue.IsMatch(compact)")
+
+
+def test_v2_direct_reply_diagnostics_keep_handoff_and_safety_layers_separate():
+    model = (ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Models.cs").read_text(encoding="utf-8")
+    runtime = (ROOT / "src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs").read_text(encoding="utf-8")
+    for field in ["HandoffRuleHit", "HandoffRuleReason", "ContextDependent", "WorkingMemoryReason",
+                  "SafetyGateReason", "DirectReplyDecision"]:
+        assert field in model
+    assert "handoffRuleHit=true" in runtime
+    assert "contextDependent=" in runtime and "workingMemoryReason=" in runtime
+    assert "safetyGateReason=" in runtime and "directReplyDecision=" in runtime
 
 
 def test_service_attitude_warning_is_fail_closed_not_auto_confirmed():
