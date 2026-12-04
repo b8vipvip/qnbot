@@ -35,6 +35,7 @@ namespace Bot.Knowledge
             Owner = owner;
             _seller = seller ?? string.Empty;
             _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
+            KnowledgeV2ControlStyle.ApplyWorkspaceWindow(this);
             Closed += delegate { _generationCancellation.Cancel(); };
             Title = "Knowledge Center V2 - 修订候选复核";
             Width = 1240;
