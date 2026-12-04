@@ -136,6 +136,8 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
     assert "Description = Limit(description, VisualImageKnowledgeService.MaxDescriptionChars)" in auto
     assert "Enabled = true" in auto
     assert "VisualImageKnowledgeService.SaveAutomatic(" in auto
+    assert "RecordKnowledgeLink(job, saved)" in auto
+    assert "VisualKnowledgeLearningService.MarkObservationWithdrawn(" in auto
     assert "TryGetCachedImagePathAsync(" in auto
     assert "IsMessageKeyWithdrawn(" in auto
     assert "VisualImageKnowledgeAutoImportService.InitializeForApp()" in app
