@@ -412,7 +412,7 @@ namespace Bot.ChromeNs
                     return;
                 }
 
-                using (ShopSettingsScope.Enter(shop))
+                using (ShopSettingsScope.Enter(shop, false))
                 {
                 // Use the withdrawal event's own timestamp, not processing time: delayed or
                 // replayed notices must never mark an image that arrived after the notice.
@@ -444,19 +444,22 @@ namespace Bot.ChromeNs
                 }
 
                 if (candidate != null) candidate.Withdrawn = true;
-                // Remove the durable raw buyer attachment immediately. The normalized
-                // short-lived cache may finish an in-flight vision response, but it can
-                // no longer be used as a future learning or restoration source.
-                DeleteSourceAttachment(shop.ShopKey, seller, messageKey);
+                // Persist the withdrawal tombstone first. The learning service deletes
+                // the raw file only after SQLite confirms the tombstone, and leaves a
+                // retryable tombstone if file deletion is temporarily unavailable.
+                var tombstonePersisted = false;
                 try
                 {
-                    VisualKnowledgeLearningService.MarkObservationWithdrawn(
+                    tombstonePersisted = VisualKnowledgeLearningService.MarkObservationWithdrawn(
                         shop.ShopKey, seller, buyer, messageKey);
                 }
                 catch (Exception ex)
                 {
                     Log.ErrorWithMaxCount("同步图片撤回状态到视觉学习候选失败：" + ex.Message, 10);
                 }
+                if (!tombstonePersisted)
+                    Log.ErrorWithMaxCount("图片撤回墓碑未能持久化，保留原始附件等待安全重试: shop="
+                        + shop.ShopKey + ", messageKey=" + Short(messageKey, 100), 10);
                 Log.Info("已标记买家图片撤回，视觉分析仍将继续: seller=" + seller
                     + ", buyer=" + buyer
                     + ", messageKey=" + Short(messageKey, 100)
