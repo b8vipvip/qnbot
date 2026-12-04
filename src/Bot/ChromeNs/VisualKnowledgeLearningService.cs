@@ -326,7 +326,7 @@ namespace Bot.ChromeNs
         }
 
         internal static bool TryMarkSourceAttachmentExpired(
-            string shopKey, string attachmentId, DateTime retentionCutoffUtc)
+            string shopKey, string attachmentId, DateTime retentionCutoffUtc, DateTime attachmentLastWriteUtc)
         {
             shopKey = Clean(shopKey, 200);
             attachmentId = Clean(attachmentId, 64).ToLowerInvariant();
@@ -355,8 +355,10 @@ namespace Bot.ChromeNs
                         var rows = SelectObservations(
                             "where ShopKey=? and SourceAttachmentId=?",
                             shopKey, attachmentId);
-                        if (rows.Count == 0) return true;
-                        var cutoffTicks = retentionCutoffUtc.ToUniversalTime().Ticks;
+                        var cutoffUtc = retentionCutoffUtc.ToUniversalTime();
+                        if (rows.Count == 0)
+                            return attachmentLastWriteUtc.ToUniversalTime() <= cutoffUtc;
+                        var cutoffTicks = cutoffUtc.Ticks;
                         foreach (var row in rows)
                         {
                             if (row == null) return false;
