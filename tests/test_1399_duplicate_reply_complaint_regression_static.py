@@ -15,7 +15,7 @@ def test_recent_image_caption_is_opt_in_and_rejects_incident_messages():
 
 def test_v2_local_direct_requires_current_message_grounding():
     src = (ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs").read_text(encoding="utf-8")
-    assert "IsSafeStandaloneLocalDirect(query, message)" in src
+    assert "IsSafeStandaloneLocalDirect(query, message, best.Record)" in src
     assert "query.WorkingMemoryReason" in src
     for token in ["人工", "客服", "投诉", "不满意", "充没", "到账没"]:
         assert token in src

@@ -255,6 +255,30 @@ def test_short_standalone_faqs_are_not_misclassified_as_context_fragments():
     assert "return entities.Count == 0 || !hasExplicitIntent;" in method
 
 
+def test_contextual_short_price_question_allows_only_generic_non_numeric_presale_guidance():
+    service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "IsSafeStandaloneLocalDirect(query, message, best.Record)" in service
+    gate = service[
+        service.index("private static bool IsSafeStandaloneLocalDirect"):
+        service.index("private static bool IsSafeCuratedImageFollowUp")
+    ]
+    assert "IsSafeGenericPriceNavigationAnswer(query, message, record)" in gate
+    helper = service[
+        service.index("private static bool IsSafeGenericPriceNavigationAnswer"):
+        service.index("private static bool IsSafeCuratedImageFollowUp")
+    ]
+    for token in [
+        "DetectIntent(message)", "DetectPredicate(message)", '"presale"', '"price"',
+        "query.ProductEvidenceConflict", "query.ObjectEvidenceConflict",
+        "query.RecallBudgetAmbiguous", "record.ProductIds", "record.Conditions",
+        "record.Exclusions", "record.RequiredContext", "record.Status", "record.RiskLevel",
+        "下单", "价格", "查看", "有效期", "规格"
+    ]:
+        assert token in helper
+    assert r'@"\d|[¥￥$]' in helper
+    assert "query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason)" in gate
+
+
 def test_verified_learning_accepts_short_standalone_procedures_but_blocks_volatile_facts():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")

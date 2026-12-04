@@ -590,7 +590,7 @@ namespace Bot.Knowledge
             var sameFactSecond = second != null && string.Equals(KnowledgeEngineV2Semantics.FactKey(best.Record), KnowledgeEngineV2Semantics.FactKey(second.Record), StringComparison.Ordinal);
             var safeConsensus = HasSafeDirectConsensus(best, productionMatches, query, threshold, minConfidence, highRisk);
             var effectiveMargin = (sameFactSecond && AnswersEquivalent(best.Record.Answer, second.Record.Answer)) || safeConsensus ? Math.Max(margin, 0.12) : margin;
-            var standaloneSafe = IsSafeStandaloneLocalDirect(query, message)
+            var standaloneSafe = IsSafeStandaloneLocalDirect(query, message, best.Record)
                 || (curatedImageEvidence && IsSafeCuratedImageFollowUp(query, message));
 
             var approvedExact = manualExact != null && object.ReferenceEquals(best, manualExact);
@@ -861,7 +861,8 @@ namespace Bot.Knowledge
             return match.EntityScore >= 0.66 || subjectSimilarity >= 0.82;
         }
 
-        private static bool IsSafeStandaloneLocalDirect(KnowledgeV2Query query, string message)
+        private static bool IsSafeStandaloneLocalDirect(
+            KnowledgeV2Query query, string message, KnowledgeV2Record record)
         {
             if (query == null) return false;
             var compact = KnowledgeEngineV2Semantics.Compact(message);
@@ -870,11 +871,56 @@ namespace Bot.Knowledge
             // A local direct answer must be grounded by the current buyer message itself. Working
             // Memory may help AI/contextual reasoning, but it must never turn “充没/1?/不满意/人工”
             // into the previous account_binding fact and auto-send it as a fresh answer.
-            if (query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason)) return false;
             if (Regex.IsMatch(compact, @"^\d{5,20}$")) return false;
             if (Regex.IsMatch(compact, @"^[?？!！.。]+$")) return false;
             if (Regex.IsMatch(compact, @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|付款没|发货没)")) return false;
+            if (query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason))
+                return IsSafeGenericPriceNavigationAnswer(query, message, record);
             return true;
+        }
+
+        // A short price question can be answered without inheriting a prior fact when the
+        // selected knowledge is only a generic "open the order page to view the price" instruction.
+        // This exception never publishes a numeric price and does not bypass product/object conflicts,
+        // typed conditions, high-risk checks, or the live conversation-progress guard.
+        private static bool IsSafeGenericPriceNavigationAnswer(
+            KnowledgeV2Query query, string message, KnowledgeV2Record record)
+        {
+            if (query == null || record == null
+                || query.ProductEvidenceConflict || query.ObjectEvidenceConflict || query.RecallBudgetAmbiguous)
+                return false;
+
+            var compact = KnowledgeEngineV2Semantics.Compact(message);
+            if (!Regex.IsMatch(compact,
+                @"^(?:(?:请问|想问下|想问|麻烦问下)?(?:这个|那个|这款|那款|商品|产品|会员|月卡|年卡|一个月|三个月|半年|一年)*的?)?(?:多少钱|价格(?:多少|是多少)?|价钱|售价|费用|收费)(?:(?:一个月|三个月|半年|一年|每月|每年))?(?:呢|啊|呀|吗)?$",
+                RegexOptions.IgnoreCase))
+                return false;
+            if (!string.Equals(KnowledgeEngineV2Semantics.DetectIntent(message), "price", StringComparison.Ordinal)
+                || !string.Equals(KnowledgeEngineV2Semantics.DetectPredicate(message), "price", StringComparison.Ordinal))
+                return false;
+
+            if (!record.Enabled
+                || !string.Equals((record.Status ?? string.Empty).Trim(), "active", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals((record.Type ?? string.Empty).Trim(), "presale", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals((record.Intent ?? string.Empty).Trim(), "price", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals((record.Predicate ?? string.Empty).Trim(), "price", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals((record.RiskLevel ?? string.Empty).Trim(), "normal", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if ((record.ProductIds ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (record.Conditions ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (record.Exclusions ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (record.RequiredContext ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x)))
+                return false;
+
+            var answer = (record.Answer ?? string.Empty).Trim();
+            if (answer.Length == 0 || answer.Length > 180
+                || Regex.IsMatch(answer, @"\d|[¥￥$]|人民币|美元|RMB|USD|元|块钱", RegexOptions.IgnoreCase))
+                return false;
+            return answer.IndexOf("下单", StringComparison.Ordinal) >= 0
+                && answer.IndexOf("价格", StringComparison.Ordinal) >= 0
+                && answer.IndexOf("查看", StringComparison.Ordinal) >= 0
+                && (answer.IndexOf("有效期", StringComparison.Ordinal) >= 0
+                    || answer.IndexOf("规格", StringComparison.Ordinal) >= 0);
         }
 
         private static bool IsSafeCuratedImageFollowUp(KnowledgeV2Query query, string message)
