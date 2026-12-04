@@ -784,7 +784,6 @@ namespace Bot.ChromeNs
             }
             using (ShopSettingsScope.Enter(shop))
             {
-            var observedAt = FromTicks(observation.ObservedAtTicks);
             var turns = ConversationContextStore.GetRecentTurns(observation.Seller, observation.Buyer, string.Empty, 24)
                 .Where(x => x != null && x.Timestamp != DateTime.MinValue)
                 .OrderBy(x => x.PreciseTimeTicks > 0 ? x.PreciseTimeTicks : x.Timestamp.Ticks)
