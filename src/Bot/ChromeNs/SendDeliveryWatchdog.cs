@@ -782,6 +782,15 @@ namespace Bot.ChromeNs
                     Activate(pending, 1500);
                     return;
                 }
+                var physicalStartedAt = pending.WatchStartedAt;
+                var physicalElapsed = physicalStartedAt == DateTime.MinValue
+                    ? 0 : Math.Max(0d, (DateTime.Now - physicalStartedAt).TotalMilliseconds);
+                if (physicalElapsed < VerifyDelayMilliseconds)
+                {
+                    Interlocked.Exchange(ref pending.VerificationScheduled, 0);
+                    Activate(pending, Math.Max(250, VerifyDelayMilliseconds - (int)physicalElapsed));
+                    return;
+                }
 
                 var delivered = false;
                 using (ShopSettingsScope.Enter(pending.Shop))
