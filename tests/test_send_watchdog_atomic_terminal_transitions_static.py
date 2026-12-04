@@ -84,3 +84,24 @@ def test_echo_manual_takeover_and_cancel_cannot_mutate_a_terminal_delivery():
             assert "Interlocked.CompareExchange(ref pending.Started, 0, 0) != 0" in method
         assert "Pending.TryGetValue(" in method
         assert "pending.Terminal = 1;" in method or "SupersededByManual" in method
+
+
+def test_watchdog_keeps_checkpoint_until_sqlite_terminal_transition_is_verified():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    persist = source.split("private static bool PersistTerminal(", 1)[1].split(
+        "private static void RememberKnownBotAnswer", 1
+    )[0]
+    timeout = source.split("await Task.Delay(Math.Max(0, delayMilliseconds));", 1)[1].split(
+        "public static bool ConfirmDelivery", 1
+    )[0]
+    assert "where Id = ? limit 1" in persist
+    assert "persisted.Terminal != 0" in persist
+    assert "persisted.Delivered == (delivered ? 1 : 0)" in persist
+    assert timeout.index("PersistTerminal(pending, delivered || submissionTicks > 0)") < timeout.index(
+        "Pending.TryRemove(pending.Id, out removed)"
+    )
+    assert "if (!PersistTerminal(pending, delivered || submissionTicks > 0))" in timeout
+    assert "pending.Terminal = 0;" in timeout
+    assert "Interlocked.Exchange(ref pending.VerificationScheduled, 0);" in timeout
+    assert "Activate(pending, 5000);" in timeout
+    assert "不发布成功/失败结果" in timeout
