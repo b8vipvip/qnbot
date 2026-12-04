@@ -160,7 +160,7 @@ def test_v2_is_called_explicitly_by_the_canonical_streaming_handler_not_a_racing
     assert "knowledgeV2Result.ContextPromptAddon" in streaming
 
 
-def test_verified_human_evidence_auto_publishes_but_unverified_suggestions_remain_candidates():
+def test_verified_human_evidence_auto_publishes_and_unverified_history_is_skipped():
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2LearningBridge.cs")
     session = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
