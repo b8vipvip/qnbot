@@ -31,6 +31,29 @@ def test_raw_images_are_persisted_under_permanent_user_data_with_atomic_write_an
     assert "图片已完整缓存到本地" in source
 
 
+def test_manual_image_knowledge_import_matches_shop_scoped_timeline_key_to_raw_cache_key():
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    lookup = cache[
+        cache.index("public static async Task<string> TryGetCachedImagePathAsync"):
+        cache.index("public static string TryGetCompletedCachedImagePath")
+    ]
+    matcher = cache[
+        cache.index("private static bool MessageKeyMatches"):
+        cache.index("private static CacheRecord FindRecord")
+    ]
+    completed_lookup = cache[
+        cache.index("public static string TryGetCompletedCachedImagePath"):
+        cache.index("public static bool HasCompleteCache")
+    ]
+
+    assert "MessageKeyMatches(messageKey, x.MessageKey)" in lookup
+    assert "string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)" in lookup
+    assert "SameConversation(seller, buyer, x.SellerNick, x.BuyerNick)" in lookup
+    assert "OrderByDescending(x => x.ObservedAt)" in lookup
+    assert 'requestedMessageKey.EndsWith("|" + cachedMessageKey, StringComparison.Ordinal)' in matcher
+    assert "MessageKeyMatches(messageKey, x.MessageKey)" in completed_lookup
+
+
 def test_vision_resolver_uses_local_complete_copy_instead_of_remote_url():
     source = read("src/Bot/ChromeNs/VisionImageResolver.cs")
 
