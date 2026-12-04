@@ -72,6 +72,7 @@ namespace Bot.Knowledge
         private string _pendingRecordId = string.Empty;
         private bool _recordsLoaded;
         private bool _recordsLoading;
+        private bool _recordsRefreshFailed;
         private bool _recordSaving;
         private bool _suppressSelectionChanged;
 
@@ -200,11 +201,13 @@ namespace Bot.Knowledge
                         // A failed refresh leaves the visible candidates stale. Keep
                         // all bulk mutations disabled until a successful reload rebuilds
                         // the filtered result set and its version fingerprints.
+                        _recordsRefreshFailed = true;
                         if (_bulkPromoteButton != null) _bulkPromoteButton.IsEnabled = false;
                         if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;
                         _count.Text = "读取失败：" + (t.Exception == null ? "未知错误" : t.Exception.GetBaseException().Message);
                         return;
                     }
+                    _recordsRefreshFailed = false;
                     if (_bulkEditButton != null) _bulkEditButton.IsEnabled = true;
                     var selectedId = _selected == null ? string.Empty : _selected.Id;
                     _all = t.Result ?? new List<KnowledgeV2Record>();
@@ -1429,7 +1432,7 @@ namespace Bot.Knowledge
         {
             if (_bulkPromoteButton == null) return;
             var count = _view == null ? 0 : _view.Count(IsPendingCandidateForPromotion);
-            _bulkPromoteButton.IsEnabled = !_recordSaving && !_recordsLoading && count > 0;
+            _bulkPromoteButton.IsEnabled = !_recordSaving && !_recordsLoading && !_recordsRefreshFailed && count > 0;
             _bulkPromoteButton.Content = count > 0
                 ? "批量确认并入库 (" + count + ")"
                 : "批量确认并入库";
@@ -1441,7 +1444,7 @@ namespace Bot.Knowledge
 
         private async void BulkPromoteCandidates()
         {
-            if (_recordSaving || _grid == null || _view == null) return;
+            if (_recordSaving || _recordsRefreshFailed || _grid == null || _view == null) return;
             var enteredQuery = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
             if (!string.Equals(enteredQuery, _globalSearch, StringComparison.Ordinal))
             {
@@ -1569,7 +1572,7 @@ namespace Bot.Knowledge
 
         private void BulkEditCurrentResults()
         {
-            if (_recordSaving || _grid == null) return;
+            if (_recordSaving || _recordsRefreshFailed || _grid == null) return;
             var enteredQuery = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
             if (!string.Equals(enteredQuery, _globalSearch, StringComparison.Ordinal))
             {
