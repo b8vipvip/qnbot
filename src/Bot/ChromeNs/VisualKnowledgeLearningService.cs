@@ -279,7 +279,7 @@ namespace Bot.ChromeNs
                 return;
             }
 
-            using (ShopSettingsScope.Enter(shop))
+            using (ShopSettingsScope.Enter(shop, false))
             {
                 List<VisualKnowledgeObservationEntity> pending;
                 try
@@ -303,6 +303,72 @@ namespace Bot.ChromeNs
                         continue;
                     if (VisionImageCacheService.DeleteSourceAttachment(shopKey, row.Seller, row.MessageKey))
                         MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey);
+                }
+            }
+        }
+
+        internal static bool TryMarkSourceAttachmentExpired(
+            string shopKey, string attachmentId, DateTime retentionCutoffUtc)
+        {
+            shopKey = Clean(shopKey, 200);
+            attachmentId = Clean(attachmentId, 64).ToLowerInvariant();
+            if (shopKey.Length == 0 || !Regex.IsMatch(attachmentId, "^[a-f0-9]{64}$"))
+                return false;
+            ShopContext shop;
+            try
+            {
+                shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+                    return false;
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("无法按精确ShopKey检查原图附件过期条件: " + ex.GetType().Name, 10);
+                return false;
+            }
+
+            using (ShopSettingsScope.Enter(shop, false))
+            {
+                try
+                {
+                    EnsureSchema();
+                    lock (DbSync)
+                    {
+                        var rows = SelectObservations(
+                            "where ShopKey=? and SourceAttachmentId=?",
+                            shopKey, attachmentId);
+                        if (rows.Count == 0) return true;
+                        var cutoffTicks = retentionCutoffUtc.ToUniversalTime().Ticks;
+                        foreach (var row in rows)
+                        {
+                            if (row == null
+                                || string.Equals(row.Status, "图片已撤回", StringComparison.Ordinal)
+                                || row.SourceAttachmentStoredAtTicks <= 0
+                                || row.SourceAttachmentStoredAtTicks > cutoffTicks
+                                || (!string.Equals(row.Status, "已学习", StringComparison.Ordinal)
+                                    && !string.Equals(row.Status, "已通过人工即时回复学习", StringComparison.Ordinal)))
+                                return false;
+                        }
+
+                        // Only completed observations can release the original bytes.
+                        // Keep SHA/MIME/size/timestamp as immutable audit metadata, but clear
+                        // the file pointer before deletion so a failed delete is safely retried
+                        // later as an unreferenced file rather than a broken active evidence link.
+                        var updates = new List<object>();
+                        foreach (var row in rows)
+                        {
+                            row.SourceAttachmentId = string.Empty;
+                            row.UpdatedAtTicks = DateTime.Now.Ticks;
+                            updates.Add(row);
+                        }
+                        DbHelper.Db.SaveRecordsInTransaction(updates);
+                        return true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("释放已完成视觉学习的过期原图附件引用失败: " + ex.GetType().Name, 10);
+                    return false;
                 }
             }
         }
