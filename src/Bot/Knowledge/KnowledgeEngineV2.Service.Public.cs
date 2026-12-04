@@ -915,8 +915,7 @@ namespace Bot.Knowledge
 
             // A follow-up may use the previous turn only when its own semantic
             // frame is explicit and the resolved product/object scope is unique.
-            var dependsOnConversation = KnowledgeEngineV2Semantics.IsContextDependent(
-                buyerMessage, true);
+            var dependsOnConversation = KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage);
             if (dependsOnConversation)
             {
                 if (!KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerMessage)
