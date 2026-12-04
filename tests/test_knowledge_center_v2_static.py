@@ -1031,7 +1031,8 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
     assert "private void SearchRecords()" in records
     assert "private void BulkEditCurrentResults()" in records
     assert "_view.AsEnumerable()" in records
-    assert "当前页面全部未删除知识" in records
+    assert "当前状态与分类筛选结果（关键词为空）" in records
+    assert "当前关键词、状态与分类组合筛选结果" in records
     assert "nextStatus" in records
     filter_body = records[records.index("private void ApplyFilter()"):records.index("private static bool MatchesStatusFilter")]
     assert "if (_view == null || _grid == null) return;" in filter_body
