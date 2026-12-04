@@ -430,6 +430,12 @@ namespace Bot.ChromeNs
                 Log.ErrorWithMaxCount("自动发货长期确认账本在运行期间丢失；禁止新的自动确认。", 10);
                 return false;
             }
+            if (!EnsureStateMarkerLocked())
+            {
+                _failClosed = true;
+                Log.ErrorWithMaxCount("自动发货长期确认账本初始化标记无法恢复；禁止新的自动确认。", 10);
+                return false;
+            }
 
             _migrationRequired = false;
             _state = LoadState();
