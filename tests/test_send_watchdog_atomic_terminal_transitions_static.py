@@ -105,3 +105,22 @@ def test_watchdog_keeps_checkpoint_until_sqlite_terminal_transition_is_verified(
     assert "Interlocked.Exchange(ref pending.VerificationScheduled, 0);" in timeout
     assert "Activate(pending, 5000);" in timeout
     assert "不发布成功/失败结果" in timeout
+
+
+def test_accepted_send_proof_retries_durable_checkpoint_without_becoming_a_send_retry():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    retry = source.split("private static void SchedulePendingPersistenceRetry(", 1)[1].split(
+        "private static bool PersistTerminal(", 1
+    )[0]
+    accepted = source.split("public static bool MarkSubmissionAccepted(", 1)[1].split(
+        "public static int CancelPending(", 1
+    )[0]
+    assert "for (var attempt = 0; attempt < 6; attempt++)" in retry
+    assert "Task.Delay(500 * (attempt + 1))" in retry
+    assert "PersistPending(pending)" in retry
+    assert "pending.Terminal != 0" in retry
+    assert "ReferenceEquals(current, pending)" in retry
+    assert "SchedulePendingPersistenceRetry(pending);" in accepted
+    assert "acceptedCount++;" in accepted
+    assert "Keep the in-memory accepted proof" in accepted
+    assert "false send failure" in accepted
