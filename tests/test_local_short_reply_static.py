@@ -133,3 +133,46 @@ def test_legacy_deterministic_fallback_uses_same_manual_short_first_inquiry_prio
     assert manual < local < first
     assert "FirstInquiryFixedReplyService.ReleaseReservation(" in method[manual:local]
     assert "return false;" in method[local:first]
+
+
+def test_short_reply_management_hides_selection_actions_and_groups_advanced_tools():
+    service = read("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
+    manager = service.split("internal sealed class LocalShortReplyManagerControl", 1)[1].split(
+        "internal sealed class LocalShortReplyEditWindow", 1
+    )[0]
+
+    assert 'KnowledgeV2ControlStyle.Button("高级操作"' in manager
+    assert 'AddButton(tools, "新增"' in manager
+    assert "_selectionActions.Visibility = Visibility.Collapsed" in manager
+    assert "private void UpdateSelectionActions()" in manager
+    assert 'AddButton(_selectionActions, "编辑所选"' in manager
+    assert 'AddButton(_selectionActions, "启用/停用"' in manager
+    assert 'AddButton(_selectionActions, "删除所选"' in manager
+    assert "advanced.ContextMenu = menu;" in manager
+    assert "menu.IsOpen = true;" in manager
+    assert "_grid.SelectionChanged" in manager
+    assert "KnowledgeV2ControlStyle.ApplyTextBox(_search)" in manager
+    assert "KnowledgeV2ControlStyle.ApplyWorkspaceResources(root.Resources)" in manager
+
+
+def test_knowledge_center_workspaces_share_common_control_and_list_styles():
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    shell = ui.split("internal sealed class KnowledgeCenterV2Shell", 1)[1].split(
+        "private UIElement BuildHeader()", 1
+    )[0]
+    styles = ui.split("internal static class KnowledgeV2ControlStyle", 1)[1]
+
+    assert "KnowledgeV2ControlStyle.ApplyWorkspaceResources(root.Resources);" in shell
+    for marker in (
+        "resources[typeof(Button)]",
+        "resources[typeof(TextBox)]",
+        "resources[typeof(ComboBox)]",
+        "resources[typeof(CheckBox)]",
+        "resources[typeof(DataGrid)]",
+        "resources[typeof(System.Windows.Controls.Primitives.DataGridColumnHeader)]",
+        "resources[typeof(DataGridCell)]",
+        "DataGridGridLinesVisibility.Horizontal",
+        "DataGrid.RowHeightProperty",
+        "DataGrid.ColumnHeaderHeightProperty",
+    ):
+        assert marker in styles
