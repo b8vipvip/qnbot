@@ -178,7 +178,7 @@ def test_visual_learning_uses_exact_native_image_turn_and_only_its_adjacent_huma
 def test_withdrawing_one_image_does_not_disable_visual_knowledge_supported_by_another_live_observation():
     learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
     withdraw = learning[
-        learning.index("internal static void MarkObservationWithdrawn("):
+        learning.index("internal static bool MarkObservationWithdrawn("):
         learning.index("internal static bool TrySaveManualVisualKnowledge(")
     ]
     assert "hasOtherLiveEvidence" in withdraw
