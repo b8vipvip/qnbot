@@ -164,8 +164,9 @@ def test_visual_learning_uses_exact_native_image_turn_and_only_its_adjacent_huma
     assert "FindUniqueImageSourceTurn(" in finalize
     assert "turns, observation.MessageKey, observation.ShopKey" in finalize
     assert "sourceTurn.Role != \"user\" || sourceTurn.Withdrawn" in finalize
-    assert "var replyWindow = afterSource.TakeWhile(x => x.Role != \"user\" || x.Withdrawn)" in finalize
+    assert "var replyWindow = afterSource.TakeWhile(x => x.Role != \"user\")" in finalize
     assert "var firstHumanIndex = replyWindow.FindIndex(isHumanReply);" in finalize
+    assert 'afterSource.Where(x => x.Role == "user")' in finalize
     assert "SendDeliveryWatchdog.IsKnownBotAnswer(" in resolver
     assert "Take(2)" in resolver
     assert "shopKey + \"|\" + messageKey" in resolver
