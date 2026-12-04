@@ -667,6 +667,14 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
         foreach ($row in $rightDb.ReadTable($revType)) { $result.Add($row) }
         return ,$result
     }
+    function Invoke-AtomicHistoryMerge($cloudRecord, $localRecord, [string]$fingerprint, $rows) {
+        $arguments = [object[]]::new(4)
+        $arguments[0] = $cloudRecord
+        $arguments[1] = $localRecord
+        $arguments[2] = $fingerprint
+        $arguments[3] = $rows
+        return $mergeHistory.Invoke($null, $arguments)
+    }
     $mergeDbA = Open-Db (Join-Path $root 'atomic-device-a.db')
     $mergeDbB = Open-Db (Join-Path $root 'atomic-device-b.db')
     $atomicBase = New-AtomicRecord 'atomic-sqlite' '价格10元，有效期30天'
@@ -688,7 +696,7 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     $mergeDbB.SaveOneRecord($revisionB)
     $persistedRevisions = Read-MergedRevisionRows $mergeDbA $mergeDbB
     $baseFingerprint = $recordFingerprint.Invoke($null, [object[]]@($atomicBase))
-    $firstProof = $mergeHistory.Invoke($null, [object[]]@($branchA,$branchB,$baseFingerprint,$persistedRevisions))
+    $firstProof = Invoke-AtomicHistoryMerge $branchA $branchB $baseFingerprint $persistedRevisions
     Assert-True ($null -ne $firstProof -and $firstProof.Merged.Answer -eq '价格20元，有效期60天') 'Two committed SQLite branches merge independent facts'
     Assert-True ($firstProof.SourceRevisionIds.Count -eq 2) 'First merge proof retains both persisted source revisions'
 
@@ -721,7 +729,7 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     $mergeDbB.SaveOneRecord($revisionB2)
     $persistedRevisions = Read-MergedRevisionRows $mergeDbA $mergeDbB
     $secondFingerprint = $recordFingerprint.Invoke($null, [object[]]@($firstProof.Merged))
-    $secondProof = $mergeHistory.Invoke($null, [object[]]@($branchA2,$branchB2,$secondFingerprint,$persistedRevisions))
+    $secondProof = Invoke-AtomicHistoryMerge $branchA2 $branchB2 $secondFingerprint $persistedRevisions
     Assert-True ($null -ne $secondProof -and $secondProof.Merged.Answer -eq '价格25元，有效期90天') 'Second-generation SQLite merge uses the persisted composite baseline'
     Assert-True ($secondProof.SourceRevisionIds.Count -eq 2) 'Second-generation merge keeps only its two independent branch witnesses'
 
@@ -736,7 +744,7 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     $mergeDbA.SaveOneRecord($conflictRevisionA)
     $mergeDbB.SaveOneRecord($conflictRevisionB)
     $persistedRevisions = Read-MergedRevisionRows $mergeDbA $mergeDbB
-    $conflictProof = $mergeHistory.Invoke($null, [object[]]@($conflictA,$conflictB,$secondFingerprint,$persistedRevisions))
+    $conflictProof = Invoke-AtomicHistoryMerge $conflictA $conflictB $secondFingerprint $persistedRevisions
     Assert-True ($null -eq $conflictProof) 'Same-fact conflicting SQLite edits remain unresolved'
 
     # A real persisted delete revision must block restoring an older active snapshot
@@ -757,13 +765,20 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     $deleteRevision.CurrentJson = $serialize.Invoke($null, [object[]]@($deleteTombstone))
     $deleteRevision.CreatedAtTicks = [DateTime]::Now.Ticks
     $deleteDbA.SaveOneRecord($toRow.Invoke($null, [object[]]@($deleteActive)))
-    $deleteDbB.SaveRecordsInTransaction([System.Collections.Generic.List[object]]@(
-        $toRow.Invoke($null, [object[]]@($deleteTombstone)), $deleteRevision))
+    $deleteWrites = [System.Collections.Generic.List[object]]::new()
+    $deleteWrites.Add($toRow.Invoke($null, [object[]]@($deleteTombstone)))
+    $deleteWrites.Add($deleteRevision)
+    $deleteDbB.SaveRecordsInTransaction($deleteWrites)
     $cloudDeleteRecords = [Activator]::CreateInstance($recordListType)
     $localDeleteRecords = [Activator]::CreateInstance($recordListType)
     $cloudDeleteRecords.Add($fromRow.Invoke($null, [object[]]@((Read-Row $deleteDbA $rowType 'Id' 'delete-sqlite'))))
     $localDeleteRecords.Add($fromRow.Invoke($null, [object[]]@((Read-Row $deleteDbB $rowType 'Id' 'delete-sqlite'))))
-    $mergedDelete = $mergeMethod.Invoke($null, [object[]]@($cloudDeleteRecords,$localDeleteRecords,$true,$null))
+    $deleteMergeArgs = [object[]]::new(4)
+    $deleteMergeArgs[0] = $cloudDeleteRecords
+    $deleteMergeArgs[1] = $localDeleteRecords
+    $deleteMergeArgs[2] = $true
+    $deleteMergeArgs[3] = $null
+    $mergedDelete = $mergeMethod.Invoke($null, $deleteMergeArgs)
     Assert-True ($mergedDelete.Count -eq 1 -and !$mergedDelete[0].Enabled -and $mergedDelete[0].Status -eq 'deleted') 'Persisted delete tombstone wins cloud/local SQLite merge'
     $repositoryState = [Activator]::CreateInstance($repo.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic'), $true)
     $repo.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic').GetField(
@@ -774,7 +789,11 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     $resurrectionWrites = [System.Collections.Generic.List[object]]::new()
     $resurrectionWrites.Add($toRow.Invoke($null, [object[]]@($deleteActive)))
     $resurrectionRejected = $false
-    try { $null = $appendAtomic.Invoke($null, [object[]]@($repositoryState,$resurrectionRecords,$resurrectionWrites)) }
+    $resurrectionArgs = [object[]]::new(3)
+    $resurrectionArgs[0] = $repositoryState
+    $resurrectionArgs[1] = $resurrectionRecords
+    $resurrectionArgs[2] = $resurrectionWrites
+    try { $null = $appendAtomic.Invoke($null, $resurrectionArgs) }
     catch { $resurrectionRejected = $true }
     Assert-True $resurrectionRejected 'Committed SQLite delete revision blocks stale active snapshot resurrection'
     Write-Host 'SQLite recursive atomic merge, conflict, delete tombstone and resurrection guards passed.'
