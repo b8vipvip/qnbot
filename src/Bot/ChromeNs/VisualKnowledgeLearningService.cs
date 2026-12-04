@@ -634,6 +634,23 @@ namespace Bot.ChromeNs
             if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0 || messageKey.Length == 0)
                 return;
 
+            try
+            {
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
+                    return;
+                using (ShopSettingsScope.Enter(shop))
+                    MarkObservationWithdrawnInScope(shopKey, seller, buyer, messageKey);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("按精确店铺作用域记录图片撤回失败: " + ex.GetType().Name, 10);
+            }
+        }
+
+        private static void MarkObservationWithdrawnInScope(
+            string shopKey, string seller, string buyer, string messageKey)
+        {
             EnsureInitialized();
             var observationIds = new List<string>();
             lock (DbSync)
