@@ -770,6 +770,19 @@ def test_reception_rule_and_workflow_editors_protect_unsaved_changes():
     assert "发布人工覆盖" in workflow
 
 
+def test_reception_rule_refresh_and_restore_keep_dirty_state_until_verified_readback():
+    rules = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
+    refresh = rules.split("public void RefreshView()", 1)[1].split("private void AttachDirtyTracking()", 1)[0]
+    assert refresh.index("Task.Run") < refresh.index("SetClean();")
+    assert 'if (string.IsNullOrWhiteSpace(result.RulesJson) && _dirty)' in refresh
+    assert "原有未保存修改仍保留" in refresh
+
+    restore = rules.split("private void Restore()", 1)[1].split("private static void AddSection", 1)[0]
+    assert restore.index("RestoreLatestBackup") < restore.index("SetClean();")
+    assert restore.index("SetClean();") < restore.index("_expectedFingerprint = string.Empty;")
+    assert restore.index("_expectedFingerprint = string.Empty;") < restore.index("RefreshView();")
+
+
 def test_advanced_reception_override_is_always_scoped_to_exact_shopkey():
     page = read("src/Bot/Knowledge/KnowledgeV2ReceptionRulesPage.cs")
     assert "private ShopContext RequireShop()" in page
