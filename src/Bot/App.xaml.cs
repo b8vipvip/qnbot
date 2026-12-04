@@ -84,6 +84,11 @@ namespace Bot
             try { SendDeliveryWatchdog.InitializeForApp(); }
             catch (Exception ex) { Log.ErrorWithMaxCount("启动时恢复发送回显监控失败: " + ex.GetType().Name, 10); }
 
+            // Resume durable post-OCR image-knowledge imports after every Bot restart.
+            try { Bot.ChromeNs.VisualImageKnowledgeAutoImportService.InitializeForApp(); }
+            catch (Exception ex) { Log.ErrorWithMaxCount("启动时恢复图片知识自动入库任务失败: " + ex.GetType().Name, 10); }
+
+
             // The Qianniu runtime has several legacy synchronous UIA/CDP compatibility paths. Under
             // burst traffic they can temporarily occupy the CLR's very small default worker pool,
             // which in turn delays Task.Delay/CancelAfter continuations. A production log from
