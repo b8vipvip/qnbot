@@ -216,25 +216,20 @@ namespace Bot.ChromeNs
             // the same seller nickname into one warm/initialization state.
             PrepareSeller(burst.ShopKey, burst.SellerNick);
 
-            // Resolve short follow-ups against the same ShopKey-scoped conversation
-            // state before V2 retrieval. Otherwise "这个呢/那价格呢" reaches V2 as
-            // an isolated fragment and only the downstream AI prompt knows the topic.
+            // Resolve only semantically dependent follow-ups against the same
+            // ShopKey-scoped conversation state. Standalone questions of every
+            // recognized intent remain untouched; no individual intent is exempted.
             var retrievalQuestion = currentQuestion;
             ContextualQueryResolution contextualResolution = null;
             try
             {
-                // A bare price question asks for generic price guidance. Do not let
-                // the previous product rewrite it into a product-specific price query.
-                if (!KnowledgeEngineV2Semantics.IsStandaloneGenericPriceQuestion(currentQuestion))
-                {
-                    var contextualPlan = await SmartReplyRouterService.BuildPlanAsync(
-                        burst.SellerNick, burst.BuyerNick, currentQuestion, lease.CancellationToken)
-                        .ConfigureAwait(false);
-                    contextualResolution = contextualPlan == null ? null : contextualPlan.QueryResolution;
-                    if (contextualResolution != null && contextualResolution.Rewritten
-                        && !string.IsNullOrWhiteSpace(contextualResolution.ResolvedQuery))
-                        retrievalQuestion = contextualResolution.ResolvedQuery;
-                }
+                var contextualPlan = await SmartReplyRouterService.BuildPlanAsync(
+                    burst.SellerNick, burst.BuyerNick, currentQuestion, lease.CancellationToken)
+                    .ConfigureAwait(false);
+                contextualResolution = contextualPlan == null ? null : contextualPlan.QueryResolution;
+                if (contextualResolution != null && contextualResolution.Rewritten
+                    && !string.IsNullOrWhiteSpace(contextualResolution.ResolvedQuery))
+                    retrievalQuestion = contextualResolution.ResolvedQuery;
             }
             catch (OperationCanceledException)
             {
