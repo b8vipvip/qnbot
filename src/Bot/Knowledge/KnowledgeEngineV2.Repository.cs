@@ -864,8 +864,23 @@ namespace Bot.Knowledge
         internal static bool TrySaveEditorRecord(string seller, KnowledgeV2Record record, string expectedFingerprint,
             string revisionSource, string operationReceipt = null)
         {
+            string ignoredFailureReason;
+            return TrySaveEditorRecord(seller, record, expectedFingerprint, revisionSource,
+                operationReceipt, out ignoredFailureReason);
+        }
+
+        // Detailed compare-and-save result for approval workflows. Keep the legacy
+        // bool overload so existing editor and import callers retain their contract.
+        internal static bool TrySaveEditorRecord(string seller, KnowledgeV2Record record, string expectedFingerprint,
+            string revisionSource, string operationReceipt, out string failureReason)
+        {
+            failureReason = string.Empty;
             if (record == null || string.IsNullOrWhiteSpace(record.Id)
-                || string.IsNullOrWhiteSpace(revisionSource)) return false;
+                || string.IsNullOrWhiteSpace(revisionSource))
+            {
+                failureReason = "保存参数无效";
+                return false;
+            }
             var shop = ResolveShopRequired(seller);
             var state = GetState(shop);
             EnsureSchemaInitialized(state);
@@ -879,17 +894,24 @@ namespace Bot.Knowledge
                     // An empty expected fingerprint is a create-only CAS. It must
                     // never overwrite a row that appeared after the editor opened.
                     if (!string.IsNullOrEmpty(expectedFingerprint) || !string.IsNullOrEmpty(operationReceipt))
+                    {
+                        failureReason = "记录不存在或已在其他操作中发生变化";
                         return false;
+                    }
                 }
                 else if (string.IsNullOrEmpty(expectedFingerprint)
                     || string.Equals(previous.Status, "deleted", StringComparison.OrdinalIgnoreCase)
                     || !string.Equals(EditorRecordFingerprint(previous), expectedFingerprint, StringComparison.Ordinal))
                 {
+                    failureReason = "记录版本已变化或记录已删除，请刷新后重试";
                     return false;
                 }
                 if (record.Enabled && !HasCurrentImageEvidence(state, shop.ShopKey, seller, record.Id,
                     record.EvidenceImageKnowledgeIds, record.EvidenceImageMessageRefs))
+                {
+                    failureReason = "图片证据已失效或无法验证，未发布该知识";
                     return false;
+                }
 
                 // Creates and edits share the same durable transaction: parent,
                 // immutable revision, remote receipt (when applicable), and the
