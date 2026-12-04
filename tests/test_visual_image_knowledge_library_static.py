@@ -132,6 +132,7 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
     assert "create table if not exists VisualImageKnowledgeAutoImportJob" in auto
     assert "RecoverStaleProcessing();" in auto
     assert "AiEndpointStore.GetVisionEnabledEndpoints()" in auto
+    assert "改用完整OCR结果入库" in auto
     assert "BuildOcrFallbackHitInfo(job.OcrText)" in auto
     assert "Description = Limit(description, VisualImageKnowledgeService.MaxDescriptionChars)" in auto
     assert "Enabled = true" in auto
