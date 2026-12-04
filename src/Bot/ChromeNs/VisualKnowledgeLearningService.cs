@@ -341,9 +341,10 @@ namespace Bot.ChromeNs
                         var cutoffTicks = retentionCutoffUtc.ToUniversalTime().Ticks;
                         foreach (var row in rows)
                         {
-                            if (row == null
-                                || string.Equals(row.Status, "图片已撤回", StringComparison.Ordinal)
-                                || row.SourceAttachmentStoredAtTicks <= 0
+                            if (row == null) return false;
+                            if (string.Equals(row.Status, "图片已撤回", StringComparison.Ordinal))
+                                continue;
+                            if (row.SourceAttachmentStoredAtTicks <= 0
                                 || row.SourceAttachmentStoredAtTicks > cutoffTicks
                                 || (!string.Equals(row.Status, "已学习", StringComparison.Ordinal)
                                     && !string.Equals(row.Status, "已通过人工即时回复学习", StringComparison.Ordinal)))
@@ -705,7 +706,7 @@ namespace Bot.ChromeNs
                 var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
                 if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
                     return;
-                using (ShopSettingsScope.Enter(shop))
+                using (ShopSettingsScope.Enter(shop, false))
                     MarkObservationWithdrawnInScope(shopKey, seller, buyer, messageKey);
             }
             catch (Exception ex)
