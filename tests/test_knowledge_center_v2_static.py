@@ -689,6 +689,21 @@ def test_record_editor_surfaces_operational_state_and_risk_without_expanding_ai_
     assert 'Btn("更多操作"' not in page
 
 
+def test_bulk_candidate_approval_tracks_refresh_loading_and_recovers_after_refresh_failure():
+    page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    refresh = page[page.index("public void RefreshView()"):page.index("private void Build()")]
+    assert refresh.index("_recordsLoading = true") < refresh.index("UpdateBulkPromoteButtonState();")
+    loading_done = refresh.index("_recordsLoading = false")
+    state_refresh = refresh.index("UpdateBulkPromoteButtonState();", loading_done)
+    assert state_refresh < refresh.index("if (t.IsFaulted)")
+    button_state = page[
+        page.index("private void UpdateBulkPromoteButtonState()"):
+        page.index("private async void BulkPromoteCandidates()")
+    ]
+    assert "!_recordsLoading" in button_state
+    assert "!_recordSaving" in button_state
+
+
 def test_reception_audit_uses_explicit_record_type_selector_instead_of_hidden_cycle_button():
     audit = read("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
     assert 'Content = "切换记录类型"' not in audit
