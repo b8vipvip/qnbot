@@ -758,6 +758,13 @@ def test_knowledge_detail_and_image_editors_have_explicit_discard_paths():
     assert "private void CancelEdit()" in image
     assert "ConfirmDiscardChanges" in image
     assert "private void AttachDirtyTracking()" in image
+    refresh = image.split("public void RefreshView()", 1)[1].split("private void ApplySearch()", 1)[0]
+    assert "_dirty = false;" not in refresh
+    assert "Select(selected);" in refresh
+    confirm = image.split("private bool ConfirmDiscardChanges(string action)", 1)[1].split("private void CancelEdit()", 1)[0]
+    assert "_dirty = false;" not in confirm
+    select = image.split("private void Select(VisualImageKnowledgeEntry item)", 1)[1].split("private void LoadPreview", 1)[0]
+    assert "_dirty = false;" in select
 
 
 def test_reception_rule_and_workflow_editors_protect_unsaved_changes():
