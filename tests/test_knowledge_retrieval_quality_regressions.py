@@ -287,7 +287,11 @@ def test_short_standalone_faqs_use_one_semantic_frame_for_all_intents():
         '"membership_type"', '"feature_support"', '"device_support"', '"requirements"'
     ]:
         assert predicate in semantics
-    for phrase in ["金额", "有效期", "期限", "会员类型", "会员权益", "怎么买", "怎么购买", "售后", "什么型号"]:
+    for phrase in [
+        "金额", "有效期", "期限", "会员类型", "会员权益", "怎么买", "怎么购买",
+        "如何购买", "怎么下单", "如何下单", "怎么付款", "如何使用微信",
+        "售后", "什么型号", "绑定失败", "充值失败"
+    ]:
         assert phrase in semantics
 
 
