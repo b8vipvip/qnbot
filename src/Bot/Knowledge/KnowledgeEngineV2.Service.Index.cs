@@ -805,6 +805,8 @@ namespace Bot.Knowledge
         {
             decision.DecisionMs = decisionSw.ElapsedMilliseconds;
             decision.TotalMs = total.ElapsedMilliseconds;
+            if (string.IsNullOrWhiteSpace(decision.DirectReplyDecision))
+                decision.DirectReplyDecision = decision.CanDirectReply ? "allowed" : "blocked";
         }
 
         private const int SoftWorkingMemoryLimit = 256;
