@@ -50,18 +50,10 @@ namespace Bot.Knowledge
         public static bool IsCandidate(KnowledgeV2Record record)
         {
             if (record == null) return false;
-            // An explicit lifecycle state outranks historical provenance. A conflict
-            // or operator demotion must never be undone by reading the old source.
-            if (string.Equals(record.Status, "candidate", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(record.Type, "learning_candidate", StringComparison.OrdinalIgnoreCase)) return true;
-            if (IsTrustedProductionSource(record.SourceType)) return false;
-            var source = record.SourceType ?? string.Empty;
-            return source.IndexOf("candidate", StringComparison.OrdinalIgnoreCase) >= 0
-                || source.IndexOf("学习", StringComparison.OrdinalIgnoreCase) >= 0
-                || source.IndexOf("人工回复", StringComparison.OrdinalIgnoreCase) >= 0
-                || source.IndexOf("AI生成", StringComparison.OrdinalIgnoreCase) >= 0
-                || source.IndexOf("manual_ai_generated", StringComparison.OrdinalIgnoreCase) >= 0
-                || source.IndexOf("session", StringComparison.OrdinalIgnoreCase) >= 0;
+            // Lifecycle is authoritative. Provenance describes where knowledge came
+            // from; it must never silently override an explicit active/disabled state.
+            return string.Equals(record.Status, "candidate", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(record.Type, "learning_candidate", StringComparison.OrdinalIgnoreCase);
         }
 
         public static bool IsProductionApproved(KnowledgeV2Record record)
@@ -77,13 +69,12 @@ namespace Bot.Knowledge
         public static void Promote(KnowledgeV2Record record)
         {
             if (record == null) return;
+            record.Enabled = true;
             record.Status = "active";
             if (string.Equals(record.Type, "learning_candidate", StringComparison.OrdinalIgnoreCase))
                 record.Type = "business_fact";
-            // Explicit operator promotion is the trust boundary for AI-only drafts.
-            // It is the first point at which these scores may become production-grade.
-            record.Confidence = Math.Max(record.Confidence, 0.82);
-            record.Authority = Math.Max(record.Authority, 0.90);
+            // Activation changes lifecycle only. Preserve the measured confidence and
+            // authority; retrieval thresholds and risk gates remain responsible for safety.
         }
 
         private static void ApplyAutoPublished(KnowledgeV2Record record)
