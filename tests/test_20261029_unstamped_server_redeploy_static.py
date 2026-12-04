@@ -23,14 +23,16 @@ def test_same_commit_rebuild_is_allowed_only_for_unverified_image():
     assert 'Depends(_admin)' in api
     assert "SERVER_UPDATE_REQUEST, payload" in api
 
-def test_browser_labels_unverifiable_image_and_requires_confirmation():
+def test_browser_labels_unverifiable_image_and_starts_reverify_without_confirmation():
     js=read(SERVICE / "static" / "version-update.js")
     assert "server.needs_runtime_verification" in js
     assert 'badge("运行镜像版本未验证","warn")' in js
     assert "重新构建并验证当前服务端版本" in js
     assert "上方 100% 仅表示上一次更新任务完成" in js
-    assert "versionUpdateState.last&&versionUpdateState.last.server" in js
-    assert "if(!confirm(text))return;" in js
+    assert "async function startServerVersionUpdate()" in js
+    assert 'api("/api/admin/version-update/server/start",{method:"POST"})' in js
+    assert "if(!confirm(text))return;" not in js
+    assert "window.confirm(" not in js
 
 def test_gateway_html_is_not_dumped_into_console_error_area():
     js=read(SERVICE / "static" / "version-update.js")
