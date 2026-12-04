@@ -219,7 +219,8 @@ namespace Bot.ChromeNs
                     entity.SourceAttachmentStoredAtTicks = storedAtTicks > 0 ? storedAtTicks : DateTime.UtcNow.Ticks;
                     entity.VisionImageSha256 = normalizedImageSha256;
                     if (withdrawn) entity.Status = "图片已撤回";
-                    else if (string.IsNullOrWhiteSpace(entity.Status))
+                    else if (string.IsNullOrWhiteSpace(entity.Status)
+                        || string.Equals(entity.Status, "原始附件不可验证", StringComparison.Ordinal))
                         entity.Status = "仅原图附件证据";
                 }
                 entity.UpdatedAtTicks = DateTime.Now.Ticks;
@@ -393,9 +394,18 @@ namespace Bot.ChromeNs
             }
 
             if (observation == null || string.IsNullOrWhiteSpace(observation.OcrImageSha256)
+                || string.IsNullOrWhiteSpace(observation.SourceAttachmentId)
+                || string.IsNullOrWhiteSpace(observation.SourceAttachmentSha256)
+                || observation.SourceAttachmentBytes <= 0
+                || string.IsNullOrWhiteSpace(observation.VisionImageSha256)
+                || !string.Equals(observation.OcrImageSha256, observation.VisionImageSha256,
+                    StringComparison.OrdinalIgnoreCase)
                 || (!string.IsNullOrWhiteSpace(expectedImageSha256)
                     && !string.Equals(observation.OcrImageSha256, expectedImageSha256,
                         StringComparison.OrdinalIgnoreCase))
+                || !VisionImageCacheService.IsSourceAttachmentCurrent(
+                    shopKey, seller, observation.MessageKey,
+                    observation.SourceAttachmentId, observation.SourceAttachmentSha256)
                 || IsObservationWithdrawn(shopKey, seller, observation.Buyer, observation.MessageKey)
                 || VisionImageCacheService.IsMessageKeyWithdrawn(
                     seller, observation.Buyer, observation.MessageKey, shopKey))
