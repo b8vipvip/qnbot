@@ -1597,9 +1597,9 @@ namespace Bot.Knowledge
                 return false;
             }
 
-            // An explicit operator approval is new provenance. Retain the source ID,
-            // scope, conditions and risk rather than treating the candidate as an
-            // unrestricted FAQ or reviving a disabled/deleted row.
+            // Legacy compatibility entry point for clients that still submit a
+            // single-record activation. Preserve original provenance, scope, conditions
+            // and risk; lifecycle activation does not claim human verification.
             record.Enabled = true;
             KnowledgeV2AuthorityPolicy.Promote(record);
             return KnowledgeEngineV2Repository.TrySaveEditorRecord(seller, record, expectedFingerprint, "candidate-promotion:" + id, null, out failureReason);
