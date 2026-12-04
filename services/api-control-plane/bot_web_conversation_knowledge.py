@@ -822,11 +822,11 @@ def runtime_image_knowledge_sync(
             if not isinstance(enabled_value, bool):
                 raise HTTPException(status_code=400, detail="图片知识enabled必须是布尔值")
             image_name = _safe_text(item.get("image_name"), 180) or "图片-" + digest[:12]
-            hit_info = _safe_text(item.get("hit_info"), 2400)
+            hit_info = _safe_text(item.get("hit_info"), 12000)
             _validate_image_hit_info(hit_info)
+            # OCR-only automatic imports are valid even when upstream vision AI
+            # fails; the client has already persisted the complete OCR fallback.
             description = _safe_text(item.get("description"), 1200)
-            if not description:
-                raise HTTPException(status_code=400, detail="图片说明不能为空")
             conn.execute(
                 """INSERT INTO bot_web_image_knowledge
                    (id,client_id,shop_key,seller,image_name,mime_type,image_sha256,image_bytes,ocr_text,hit_info,description,
