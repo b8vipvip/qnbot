@@ -347,7 +347,8 @@ namespace Bot.Knowledge
                 "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
 
-            SetClean();
+            // Keep the dirty marker until the persisted rules are actually read.
+            // A failed refresh must not leave stale editor contents looking saved.
             var generation = ++_loadGeneration;
             _status.Text = "正在读取 Agent 状态与可选店铺覆盖…";
             Task.Run(() =>
@@ -406,6 +407,8 @@ namespace Bot.Knowledge
                     _status.Text = !string.IsNullOrWhiteSpace(result.RulesError)
                         ? "Agent 状态已读取；可选店铺覆盖配置暂不可用：" + result.RulesError
                         : "已刷新 Agent 状态。高级人工覆盖不是自动接待的启用前置条件。";
+                    if (string.IsNullOrWhiteSpace(result.RulesJson) && _dirty)
+                        _status.Text += "；原有未保存修改仍保留，刷新成功前不会误标为已保存。";
                 }
                 catch (Exception ex)
                 {
@@ -781,12 +784,15 @@ namespace Bot.Knowledge
                 "确定恢复上一份规则备份？当前版本也会被单独备份。",
                 "恢复历史版本", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
-            SetClean();
             try
             {
                 if (string.IsNullOrWhiteSpace(_expectedFingerprint))
                     throw new InvalidOperationException("规则版本尚未加载，请先刷新后再恢复。");
                 _status.Text = InShop(() => ShopReceptionConfigService.RestoreLatestBackup(_seller, _expectedFingerprint));
+                // The restore is committed. Invalidate the old editor fingerprint so
+                // a failed readback cannot save stale pre-restore contents over it.
+                SetClean();
+                _expectedFingerprint = string.Empty;
                 RefreshView();
             }
             catch (Exception ex)
