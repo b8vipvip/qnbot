@@ -484,8 +484,10 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     assert 'Btn("更多操作", 92)' not in records
     assert 'Btn("AI一句话新增"' not in records
     assert "InjectAiCreate" not in operator
-    assert 'Btn("检索结果全选"' in records
+    assert 'Btn("搜索"' in records
     assert 'Btn("批量修改"' in records
+    assert "private void SearchRecords()" in records
+    assert "private void BulkEditCurrentResults()" in records
     assert 'Btn("批量启用"' not in records
     assert 'Btn("批量停用"' not in records
     assert 'Btn("批量删除"' not in records
@@ -494,7 +496,7 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     assert "TryUpdateEditorRecords" in records
     assert 'Header = "确认候选并入库…"' in records
     assert "PromoteSelectedCandidate" in records
-    bulk = records.split("private void BulkEditSelected()", 1)[1].split("private static void AddBulkOption", 1)[0]
+    bulk = records.split("private void BulkEditCurrentResults()", 1)[1].split("private static void AddBulkOption", 1)[0]
     for method in ("TryUpdateEditorRecords", "TrySetEditorRecordsEnabled", "TryDeleteEditorRecords"):
         assert method in bulk
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
@@ -503,6 +505,10 @@ def test_knowledge_records_workspace_has_one_search_one_save_and_contextual_bulk
     )[0]
     assert "EditorRecordFingerprint(record)" in bulk_repository
     assert "HasCurrentImageEvidence" in bulk_repository
+    assert "allowedStatuses" in bulk_repository
+    assert "KnowledgeV2AuthorityPolicy.IsCandidate(record)" in bulk_repository
+    assert 'record.Status = "candidate"' in bulk_repository
+    assert 'record.Status = "disabled"' in bulk_repository
     assert "BuildAtomicFactRows" in bulk_repository
     assert "SaveRecordsInTransaction(writes)" in bulk_repository
     assert "KnowledgeEngineV2Service.ReplaceSnapshot(seller, null)" in bulk_repository
@@ -830,7 +836,7 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
     atomic_facts = records.split("private async void OpenAtomicFacts()", 1)[1]
 
     for source, marker in (
-        (records, "检索结果全选"),
+        (records, "SearchRecords"),
         (records, "批量修改"),
         (image, "ApplySearch"),
         (audit, "ApplySearch"),
@@ -857,14 +863,18 @@ def test_knowledge_center_lists_have_local_search_and_bulk_selection_uses_filter
     ):
         assert marker in source
 
-    assert "_grid.SelectAll()" in records
+    assert 'Btn("搜索", 64)' in records
+    assert 'Btn("批量修改", 88)' in records
+    assert "Width = 176" in records
+    assert "SelectionMode = DataGridSelectionMode.Single" in records
     assert "ItemsSource = _view" in records
     assert 'Content = "学习候选", Tag = "learning_candidate"' not in records
-    assert "_selectAllButton.Visibility = Visibility.Collapsed" in records
-    assert "_editSelectedButton.Visibility = Visibility.Collapsed" in records
-    assert "private void UpdateSelectionToolbar()" in records
-    filter_body = records[records.index("private void ApplyFilter()"):records.index("private void UpdateSelectionToolbar()")]
+    assert "private void SearchRecords()" in records
+    assert "private void BulkEditCurrentResults()" in records
+    assert "_view.AsEnumerable()" in records
+    assert "当前页面全部未删除知识" in records
+    assert "nextStatus" in records
+    filter_body = records[records.index("private void ApplyFilter()"):records.index("private static bool MatchesStatusFilter")]
     assert "if (_view == null || _grid == null) return;" in filter_body
-    assert "UpdateSelectionToolbar();" in filter_body
     assert "TryUpdateEditorRecords" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     assert "SaveRecordsInTransaction(writes)" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
