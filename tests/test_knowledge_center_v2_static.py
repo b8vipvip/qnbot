@@ -697,9 +697,9 @@ def test_record_editor_surfaces_operational_state_and_risk_without_expanding_ai_
 def test_condition_only_search_and_bulk_actions_share_the_visible_and_scoped_result_set():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     toolbar = page[page.index("var filters = new DockPanel"):page.index("var main = new Grid();")]
+    assert toolbar.index("_search = new TextBox") < toolbar.index("_statusFilter = new ComboBox")
     assert toolbar.index("_statusFilter = new ComboBox") < toolbar.index("_typeFilter = new ComboBox")
-    assert toolbar.index("_typeFilter = new ComboBox") < toolbar.index("_search = new TextBox")
-    assert toolbar.index("_search = new TextBox") < toolbar.index("_searchButton = Btn")
+    assert toolbar.index("_typeFilter = new ComboBox") < toolbar.index("_searchButton = Btn")
     assert toolbar.index("_searchButton = Btn") < toolbar.index("_bulkEditButton = Btn")
     assert "关键词可留空" in toolbar
 
