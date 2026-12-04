@@ -260,7 +260,9 @@ def test_short_standalone_faqs_use_one_semantic_frame_for_all_intents():
     assert "HasExplicitSemanticFrame(message)" in contextual
     assert "return !HasExplicitSemanticFrame(message);" in contextual
     assert "IsStandaloneGenericPriceQuestion" not in semantics
-    assert "HasExplicitConcreteSubject(message)" in contextual
+    assert "HasExplicitConcreteSubject(subjectText)" in contextual
+    assert "ExtractProductIds(message).Count > 0" in contextual
+    assert "boundary = Regex.Match(compact" in contextual
     concrete = semantics[
         semantics.index("internal static bool HasExplicitConcreteSubject"):
         semantics.index("public static bool IsContextDependent")
