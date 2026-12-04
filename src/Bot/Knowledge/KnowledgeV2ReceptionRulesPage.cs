@@ -342,7 +342,12 @@ namespace Bot.Knowledge
 
         public void RefreshView()
         {
-            if (_dirty && MessageBox.Show(Window.GetWindow(this),
+            RefreshView(false);
+        }
+
+        private void RefreshView(bool discardConfirmed)
+        {
+            if (_dirty && !discardConfirmed && MessageBox.Show(Window.GetWindow(this),
                 "当前有尚未保存的高级覆盖修改。刷新将放弃这些修改，是否继续？",
                 "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
@@ -471,8 +476,7 @@ namespace Bot.Knowledge
                 "放弃当前所有未保存的高级覆盖修改，并重新读取已保存版本？",
                 "放弃修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
-            SetClean();
-            RefreshView();
+            RefreshView(true);
         }
 
         private ShopContext RequireShop()
