@@ -154,6 +154,12 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
     assert "VisualKnowledgeLearningService.MarkObservationWithdrawn(" in auto
     assert "TryGetCachedImagePathAsync(" in auto
     assert "IsMessageKeyWithdrawn(" in auto
+    retry = auto.split("private static void MarkRetry(", 1)[1].split(
+        "private static void MarkTerminal(", 1
+    )[0]
+    assert 'job.Status = "retry";' in retry
+    assert "job.Attempts >= MaxAttempts" not in retry
+    assert "one-hour ceiling" in retry
     assert "VisualImageKnowledgeAutoImportService.InitializeForApp()" in app
     assert "internal static VisualImageKnowledgeEntry SaveAutomatic(" in image
     assert "if (existing != null)" in image
