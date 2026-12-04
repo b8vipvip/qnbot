@@ -314,7 +314,7 @@ def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_i
         service.index("private static bool IsSafeCuratedImageFollowUp")
     ]
     for token in [
-        "HasExplicitSemanticFrame", "HasExplicitSubject", "HasResolvedContextScope",
+        "HasExplicitSemanticFrame", "HasExplicitConcreteSubject", "HasResolvedContextScope",
         "IsSafeUnscopedSemanticAnswer", "query.WorkingMemoryReason", "originalEntities",
         "originalObjects", "query.ProductEvidenceConflict",
         "query.ObjectEvidenceConflict", "query.RecallBudgetAmbiguous",
