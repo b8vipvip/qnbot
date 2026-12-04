@@ -237,6 +237,8 @@ def test_original_attachment_archive_has_global_multi_shop_disk_cap():
         "internal static bool IsSourceAttachmentCurrent", 1
     )[0]
     assert "allFiles.AddRange(new DirectoryInfo(directory).GetFiles(\"*.source\"))" in cleanup
+    assert "CrossProcessAtomicStateFile.Acquire(" in cleanup
+    assert "VisionSourceAttachmentGlobalCleanup" in cleanup
     assert "OrderByDescending(x => x.LastWriteTimeUtc)" in cleanup
     assert "MaxGlobalSourceAttachmentFiles" in cleanup
     assert "MaxGlobalSourceAttachmentBytes" in cleanup
