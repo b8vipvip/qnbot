@@ -827,6 +827,8 @@ def test_record_editor_discard_confirmation_waits_for_replacement_action():
     assert "if (_grid != null) _grid.IsEnabled = false;" in refresh
     assert "if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;" in refresh
     assert "if (_bulkPromoteButton != null) _bulkPromoteButton.IsEnabled = false;" in refresh
+    assert "_recordsRefreshFailed = true;" in refresh
+    assert "_recordsRefreshFailed = false;" in refresh
 
     promote = page.split("private async void BulkPromoteCandidates()", 1)[1].split(
         "private void BulkEditCurrentResults()", 1
@@ -839,6 +841,11 @@ def test_record_editor_discard_confirmation_waits_for_replacement_action():
     )[0]
     assert bulk.index('MessageBox.Show(dialog, "确认对"') < bulk.index("DiscardEditorChanges();")
     assert "DiscardEditorChanges();" in bulk
+    assert "if (_recordSaving || _recordsRefreshFailed || _grid == null) return;" in bulk
+    button_state = page.split("private void UpdateBulkPromoteButtonState()", 1)[1].split(
+        "private async void BulkPromoteCandidates()", 1
+    )[0]
+    assert "!_recordsRefreshFailed" in button_state
 
 
 def test_reception_rule_and_workflow_editors_protect_unsaved_changes():
