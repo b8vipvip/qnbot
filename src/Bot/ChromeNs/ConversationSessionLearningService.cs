@@ -265,6 +265,8 @@ namespace Bot.ChromeNs
         private static readonly ConcurrentDictionary<string, StoreReplyStyleProfileEntity> StyleCache =
             new ConcurrentDictionary<string, StoreReplyStyleProfileEntity>(StringComparer.Ordinal);
         private const int MaxStyleCacheEntries = 256;
+        private const int MaxKnowledgeCorpusCircuitBreakers = 128;
+        private static readonly TimeSpan KnowledgeCorpusCircuitIdle = TimeSpan.FromHours(6);
         private static readonly ConcurrentDictionary<string, long> StyleCacheLastAccessUtcTicks =
             new ConcurrentDictionary<string, long>(StringComparer.Ordinal);
         private static readonly object StyleCacheGate = new object();
@@ -3792,6 +3794,7 @@ namespace Bot.ChromeNs
 
             KnowledgeCorpusCircuitState state;
             if (!KnowledgeCorpusCircuitBreakers.TryGetValue(shopKey, out state)) return false;
+            var isOpen = false;
             lock (state.Sync)
             {
                 var now = DateTime.UtcNow;
@@ -3799,15 +3802,16 @@ namespace Bot.ChromeNs
                 if (state.OpenUntilUtc > now)
                 {
                     openUntilUtc = state.OpenUntilUtc;
-                    return true;
+                    isOpen = true;
                 }
-                if (state.OpenUntilUtc != DateTime.MinValue)
+                else if (state.OpenUntilUtc != DateTime.MinValue)
                 {
                     state.OpenUntilUtc = DateTime.MinValue;
                     state.ConsecutiveFailures = 0;
                 }
             }
-            return false;
+            if (!isOpen) TrimKnowledgeCorpusCircuitBreakers();
+            return isOpen;
         }
 
         private static bool RegisterKnowledgeCorpusAiFailure(
@@ -3819,6 +3823,7 @@ namespace Bot.ChromeNs
 
             var state = KnowledgeCorpusCircuitBreakers.GetOrAdd(
                 shopKey, _ => new KnowledgeCorpusCircuitState());
+            var opened = false;
             lock (state.Sync)
             {
                 var now = DateTime.UtcNow;
@@ -3830,10 +3835,11 @@ namespace Bot.ChromeNs
                     state.OpenUntilUtc = now.Add(KnowledgeCorpusCircuitCooldown);
                     state.ConsecutiveFailures = 0;
                     openUntilUtc = state.OpenUntilUtc;
-                    return true;
+                    opened = true;
                 }
             }
-            return false;
+            TrimKnowledgeCorpusCircuitBreakers();
+            return opened;
         }
 
         private static void RecordKnowledgeCorpusAiSuccess(string shopKey)
@@ -3849,6 +3855,40 @@ namespace Bot.ChromeNs
                     state.OpenUntilUtc = DateTime.MinValue;
                     state.ConsecutiveFailures = 0;
                 }
+            }
+            TrimKnowledgeCorpusCircuitBreakers();
+        }
+
+        // Closed, idle shop breakers are an acceleration/safety cache, not durable
+        // state. Never evict an open breaker; its cooldown must survive memory pressure.
+        private static void TrimKnowledgeCorpusCircuitBreakers()
+        {
+            try
+            {
+                var entries = KnowledgeCorpusCircuitBreakers.ToArray();
+                var count = entries.Length;
+                var now = DateTime.UtcNow;
+                foreach (var pair in entries.OrderBy(x =>
+                    {
+                        lock (x.Value.Sync) return x.Value.LastTouchedUtc;
+                    }).ThenBy(x => x.Key, StringComparer.Ordinal))
+                {
+                    lock (pair.Value.Sync)
+                    {
+                        if (pair.Value.OpenUntilUtc > now) continue;
+                        if (count <= MaxKnowledgeCorpusCircuitBreakers
+                            && pair.Value.LastTouchedUtc != DateTime.MinValue
+                            && now - pair.Value.LastTouchedUtc < KnowledgeCorpusCircuitIdle)
+                            continue;
+                        if (((ICollection<KeyValuePair<string, KnowledgeCorpusCircuitState>>)KnowledgeCorpusCircuitBreakers)
+                            .Remove(pair))
+                            count--;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("知识语料熔断器缓存回收失败：" + ex.GetType().Name, 10);
             }
         }
 
@@ -4703,6 +4743,7 @@ namespace Bot.ChromeNs
                 if (Volatile.Read(ref _initialized) == 0) return;
                 ResumePending();
                 CleanupReports();
+                TrimKnowledgeCorpusCircuitBreakers();
             }, null, PendingRecoveryInterval, PendingRecoveryInterval);
             var existing = Interlocked.CompareExchange(ref _pendingRecoveryTimer, timer, null);
             if (existing != null) timer.Dispose();
@@ -4726,6 +4767,7 @@ namespace Bot.ChromeNs
                 // superseded/completed report whose pending retry was replaced by
                 // a newer buyer turn. Only unfinished reports are rescheduled.
                 RestoreKnowledgeCorpusCircuitBreakers(allReports);
+                TrimKnowledgeCorpusCircuitBreakers();
                 var reports = allReports.Where(x => x.CompletedAtTicks == 0).ToList();
                 var resumedKeys = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var report in reports)
