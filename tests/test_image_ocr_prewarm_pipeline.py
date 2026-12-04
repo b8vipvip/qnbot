@@ -264,3 +264,25 @@ def test_withdrawal_deletes_raw_attachment_but_keeps_durable_tombstone_and_share
     assert "vision-source-attachment|" in delete
     assert "File.Delete(path)" in delete
     assert "CrossProcessAtomicStateFile.Acquire(" in delete
+
+
+def test_withdrawn_attachment_cleanup_is_retryable_and_cannot_rearchive_on_message_replay():
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    persist = cache.split("private static VisionSourceAttachmentReference PersistSourceAttachment(", 1)[1].split(
+        "private static void RecordSourceAttachmentObservation", 1
+    )[0]
+    cleanup = learning.split("internal static void CleanupWithdrawnSourceAttachments(", 1)[1].split(
+        "internal static void RecordSourceAttachmentUnavailable", 1
+    )[0]
+    receipt = learning.split("internal static void MarkSourceAttachmentDeleted(", 1)[1].split(
+        "internal static void CleanupWithdrawnSourceAttachments", 1
+    )[0]
+    assert "IsMessageKeyWithdrawn(record.SellerNick, record.BuyerNick, record.MessageKey, record.ShopKey)" in persist
+    assert "if (VisionImageCacheCacheService" not in persist
+    assert "coalesce(SourceAttachmentId,'') <> ''" in cleanup
+    assert "DeleteSourceAttachment(shopKey, row.Seller, row.MessageKey)" in cleanup
+    assert "MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey)" in cleanup
+    assert "row.SourceAttachmentId = string.Empty;" in receipt
+    assert "SourceAttachmentSha256 = string.Empty" not in receipt
+    assert "CleanupWithdrawnSourceAttachments(shopKey);" in cache
