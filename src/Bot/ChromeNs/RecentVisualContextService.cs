@@ -181,6 +181,13 @@ namespace Bot.ChromeNs
                 || IsWithdrawnObservation(shop.ShopKey, seller, buyer, observation))
                 return null;
 
+            var imageMessageRef = VisualKnowledgeLearningService.BuildImageMessageEvidenceReference(
+                shop.ShopKey, observation.MessageKey);
+            if (!VisualKnowledgeLearningService.IsCurrentMatchedImageEvidence(
+                shop.ShopKey, seller, observation.MatchedImageKnowledgeId,
+                imageMessageRef, observation.OcrImageSha256))
+                return null;
+
             VisualImageKnowledgeMatch currentMatch;
             if (!VisualImageKnowledgeService.TryMatch(
                     shop.ShopKey, seller, observation.OcrText, observation.OcrImageSha256,
