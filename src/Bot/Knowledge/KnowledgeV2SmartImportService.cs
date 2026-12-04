@@ -39,8 +39,9 @@ namespace Bot.Knowledge
             "你是电商客服 Knowledge Center V2 的结构化知识整理助手。只能依据输入资料生成知识，禁止编造价格、库存、发货时间、物流时效、售后承诺、账号、密码或商品属性。" +
             "只输出严格 JSON，不要解释、Markdown代码围栏或额外说明。根对象固定为 records 数组。" +
             "每条记录字段固定为：title,type,intent,subject,predicate,entities,aliases,answer,short_answer,conditions,exclusions,required_context,product_ids,risk_level,confidence,authority,status。" +
-            "type 只能是 business_fact/procedure/presale/order_rule/after_sale/safety_rule/fixed_reply/product_knowledge/learning_candidate/temporary；" +
-            "risk_level 只能 normal/high；status 只能 active/candidate；confidence/authority 范围0到1。" +
+            "type 只能是 business_fact/procedure/presale/order_rule/after_sale/safety_rule/fixed_reply/product_knowledge/temporary；" +
+            "所有能够从资料整理出的知识均使用 status=active，不输出 candidate 或 learning_candidate；风险和置信度仍按事实依据如实标注。" +
+            "risk_level 只能 normal/high；status 固定 active；confidence/authority 范围0到1。" +
             "entities/aliases/conditions/exclusions/required_context/product_ids 必须是 JSON 字符串数组。" +
             "title 是便于管理的短标题，answer 是可直接给买家的标准答案，short_answer 是简短直答，aliases 是买家可能使用的同义问法。" +
             "无法从资料确定的事实不得猜测，可选字段用空字符串或空数组。禁止输出旧版 faqs/category/question/keywords 结构。";
@@ -458,17 +459,12 @@ namespace Bot.Knowledge
                 && !KnowledgeEngineV2Semantics.IsHighRisk(title + " " + answer)
                 ? "normal" : "high";
             var type = KnowledgeEngineV2Semantics.NormalizeType(Text(obj, "type"));
-            // Scores and lifecycle are untrusted AI output. Missing scores must
-            // stay zero, and an omitted/unknown status must not silently become
-            // production knowledge. Explicitly requested active records are still
-            // added directly when both scores are present and the content is low-risk.
-            var confidence = Clamp(Number(obj, "confidence", 0));
-            var authority = Clamp(Number(obj, "authority", 0));
-            var requestedActive = string.Equals(Text(obj, "status"), "active", StringComparison.OrdinalIgnoreCase);
-            var candidate = !requestedActive
-                || string.Equals(type, "learning_candidate", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(risk, "high", StringComparison.OrdinalIgnoreCase)
-                || confidence <= 0 || authority <= 0;
+            if (string.Equals(type, "learning_candidate", StringComparison.OrdinalIgnoreCase))
+                type = "business_fact";
+            // The AI does not control lifecycle. Valid extracted records are saved
+            // active; risk/confidence remain independent runtime safety signals.
+            var confidence = Clamp(Number(obj, "confidence", 0.70));
+            var authority = Clamp(Number(obj, "authority", 0.70));
             var now = DateTime.Now;
             return new KnowledgeV2Record
             {
@@ -489,8 +485,8 @@ namespace Bot.Knowledge
                 RiskLevel = risk,
                 Confidence = confidence,
                 Authority = authority,
-                Enabled = !candidate,
-                Status = candidate ? "candidate" : "active",
+                Enabled = true,
+                Status = "active",
                 CreatedAt = now,
                 UpdatedAt = now,
                 // AI extraction is not a verification event. Only the explicit
