@@ -742,11 +742,20 @@ namespace Bot.Knowledge
             }
             if (MessageBox.Show(_owner, "确定删除话术“" + _selectedPreset.Name + "”？已发送消息不会受影响。",
                 "删除内置话术", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-            _presets.RemoveAll(x => string.Equals(x.Id, _selectedPreset.Id, StringComparison.Ordinal));
+            var deletingId = _selectedPreset.Id;
+            var candidate = _presets
+                .Where(x => x != null && !string.Equals(x.Id, deletingId, StringComparison.Ordinal))
+                .ToList();
             try
             {
-                BotReplyPresetService.SavePresets(_seller, _presets);
+                // Persist the candidate catalog before changing the in-memory list.
+                // If storage fails, the selected preset and visible editor must remain
+                // intact so a later save cannot accidentally commit a failed deletion.
+                BotReplyPresetService.SavePresets(_seller, candidate);
+                _presets = candidate;
                 _selectedPreset = null;
+                if (string.Equals(_pinnedPresetId, deletingId, StringComparison.Ordinal))
+                    _pinnedPresetId = string.Empty;
                 RefreshPresets();
                 _presetName.Text = _presetText.Text = _presetTrigger.Text = _presetDescription.Text = string.Empty;
                 _presetEnabled.IsChecked = false;
