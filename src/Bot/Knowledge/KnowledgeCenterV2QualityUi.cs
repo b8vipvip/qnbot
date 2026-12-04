@@ -29,6 +29,7 @@ namespace Bot.Knowledge
             Owner = owner;
             _seller = seller ?? string.Empty;
             _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
+            KnowledgeV2ControlStyle.ApplyWorkspaceWindow(this);
             Title = "Knowledge Center V2 - 知识质量";
             Width = 1180;
             Height = 760;
