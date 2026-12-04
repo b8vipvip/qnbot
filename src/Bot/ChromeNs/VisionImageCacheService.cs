@@ -96,6 +96,8 @@ namespace Bot.ChromeNs
         private const int MaxConcurrentOcrPrewarms = 1;
         private const int MaxPendingOcrPrewarms = 8;
         private const int RecentMessageReferenceRetentionMinutes = 6;
+        private static readonly Timer SourceAttachmentCleanupTimer = new Timer(
+            _ => CleanupAllSourceAttachments(), null, TimeSpan.FromMinutes(10), TimeSpan.FromHours(1));
         private const int DefaultMaxImageSizeMb = 5;
         private const int DefaultTimeoutSeconds = 45;
 
@@ -1006,11 +1008,13 @@ namespace Bot.ChromeNs
                 var cutoff = DateTime.UtcNow.AddDays(-SourceAttachmentRetentionDays);
                 long keptBytes = 0;
                 var keptCount = 0;
-                var protectedFullPath = Path.GetFullPath(protectedPath);
+                var protectedFullPath = string.IsNullOrWhiteSpace(protectedPath)
+                    ? string.Empty : Path.GetFullPath(protectedPath);
                 foreach (var file in files)
                 {
                     var fullPath = Path.GetFullPath(file.FullName);
-                    var isProtected = string.Equals(fullPath, protectedFullPath, StringComparison.OrdinalIgnoreCase);
+                    var isProtected = protectedFullPath.Length > 0
+                        && string.Equals(fullPath, protectedFullPath, StringComparison.OrdinalIgnoreCase);
                     var keep = isProtected || (file.LastWriteTimeUtc >= cutoff
                         && keptCount < MaxSourceAttachmentFiles
                         && keptBytes + file.Length <= MaxSourceAttachmentBytes);
@@ -1028,6 +1032,24 @@ namespace Bot.ChromeNs
                         }
                     }
                 }
+            }
+        }
+
+        private static void CleanupAllSourceAttachments()
+        {
+            try
+            {
+                var provider = new ShopScopedPathProvider();
+                if (!Directory.Exists(provider.ShopsRoot)) return;
+                foreach (var shopRoot in Directory.GetDirectories(provider.ShopsRoot))
+                {
+                    var directory = Path.Combine(shopRoot, "knowledge", "vision-evidence");
+                    if (Directory.Exists(directory)) TrimSourceAttachments(directory, null);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("定期回收店铺原始图片附件失败: " + ex.GetType().Name, 10);
             }
         }
 
