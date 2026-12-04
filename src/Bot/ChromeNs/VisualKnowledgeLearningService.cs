@@ -104,9 +104,14 @@ namespace Bot.ChromeNs
             var observedAt = GetMessageTime(message);
             if (observedAt == DateTime.MinValue || observedAt > DateTime.Now.AddMinutes(2))
                 observedAt = DateTime.Now;
-            var withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(seller, buyer, messageKey, shopKey);
+            var withdrawn = false;
             lock (DbSync)
             {
+                // Recheck the durable withdrawal tombstone under the same lock as the
+                // observation write. An OCR callback that started before withdrawal must
+                // never overwrite the tombstone after it acquires DbSync.
+                withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(
+                    seller, buyer, messageKey, shopKey);
                 var entity = SelectObservations(
                     "where ShopKey=? and Seller=? and Buyer=? and MessageKey=? order by UpdatedAtTicks desc limit 1",
                     shopKey, seller, buyer, messageKey).FirstOrDefault();
@@ -143,12 +148,13 @@ namespace Bot.ChromeNs
                 if (!string.IsNullOrWhiteSpace(matchedImageKnowledgeId)
                     && (entity.VisualTags ?? string.Empty).IndexOf("image-knowledge", StringComparison.OrdinalIgnoreCase) < 0)
                     entity.VisualTags = NormalizeTags((entity.VisualTags ?? string.Empty) + ",image-knowledge");
-                if (withdrawn) entity.Status = "图片已撤回";
-                else if (string.Equals(entity.Status, "仅原图附件证据", StringComparison.Ordinal))
+                if (!withdrawn && string.Equals(entity.Status, "仅原图附件证据", StringComparison.Ordinal))
                     entity.Status = "仅OCR证据";
-                if (!string.IsNullOrWhiteSpace(entity.VisionImageSha256)
+                if (!withdrawn && !string.IsNullOrWhiteSpace(entity.VisionImageSha256)
                     && !string.Equals(entity.VisionImageSha256, entity.OcrImageSha256, StringComparison.OrdinalIgnoreCase))
                     entity.Status = "原始附件与OCR图像不一致";
+                // Withdrawal is terminal and outranks every OCR/attachment diagnostic.
+                if (withdrawn) entity.Status = "图片已撤回";
                 entity.UpdatedAtTicks = DateTime.Now.Ticks;
                 DbHelper.Db.SaveRecordsInTransaction(new List<object> { entity });
             }
@@ -877,18 +883,22 @@ namespace Bot.ChromeNs
             // A Knowledge V2 fact may have been published while the withdrawal was
             // racing an asynchronous learning pass. Revoke every fact tied to this
             // exact image-message reference; the immutable revision retains provenance.
+            // The caller keeps its durable import job retryable until this step succeeds.
+            var knowledgeV2Revoked = true;
             try
             {
                 var imageMessageRef = BuildImageMessageEvidenceReference(shopKey, messageKey);
-                if (!string.IsNullOrWhiteSpace(imageMessageRef))
-                    KnowledgeEngineV2Repository.DisableKnowledgeByWithdrawnImageEvidence(
-                        seller, shopKey, imageMessageRef);
+                if (string.IsNullOrWhiteSpace(imageMessageRef))
+                    throw new InvalidOperationException("图片撤回缺少可用于撤销Knowledge V2的消息证据引用。");
+                KnowledgeEngineV2Repository.DisableKnowledgeByWithdrawnImageEvidence(
+                    seller, shopKey, imageMessageRef);
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("撤回图片对应的Knowledge V2知识失效处理失败：" + ex.GetType().Name, 10);
+                knowledgeV2Revoked = false;
+                Log.ErrorWithMaxCount("撤回图片对应的Knowledge V2知识失效处理失败，保留重试: " + ex.GetType().Name, 10);
             }
-            return true;
+            return knowledgeV2Revoked;
         }
 
         internal static bool TrySaveManualVisualKnowledge(
