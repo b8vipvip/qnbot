@@ -477,6 +477,7 @@ namespace Bot.Knowledge
             _operationInProgress = true;
             SetEditorEnabled(false);
             _status.Text = "正在保存图片、OCR 结果和图片说明…";
+            var saveCommitted = false;
             try
             {
                 // The image row and managed file commit atomically. Evidence revocation
@@ -484,6 +485,7 @@ namespace Bot.Knowledge
                 // committed save as failed (which could make a new image unretryable).
                 var saved = await Task.Run(() =>
                     VisualImageKnowledgeService.Save(_shopKey, _seller, item, imagePath));
+                saveCommitted = true;
                 _selected = saved;
                 _currentImagePath = saved.ImagePath;
                 _currentImageSha256 = saved.ImageSha256;
@@ -525,7 +527,9 @@ namespace Bot.Knowledge
             }
             catch (Exception ex)
             {
-                _status.Text = "保存图片知识失败：" + ex.Message;
+                _status.Text = saveCommitted
+                    ? "图片知识已保存，但界面或后续处理未完成；请刷新核对记录：" + ex.Message
+                    : "保存图片知识失败：" + ex.Message;
             }
             finally
             {
