@@ -314,3 +314,52 @@ def test_auto_import_does_not_complete_a_withdrawn_image_until_revocation_is_dur
     assert "if (!VisualKnowledgeLearningService.MarkObservationWithdrawn(" in link
     assert "throw new IOException(\"图片消息已撤回" in link
     assert link.index("MarkObservationWithdrawn") < link.index("throw new IOException")
+
+
+def test_auto_import_withdrawal_exits_retry_until_observation_and_knowledge_v2_revocation_are_durable():
+    auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
+    process = auto.split("private static async Task ProcessJobAsync", 1)[1].split(
+        "private static bool RecordKnowledgeLink", 1
+    )[0]
+    finalize = auto.split("private static bool TryFinalizeWithdrawnJob", 1)[1].split(
+        "private static async Task<AiMetadata>", 1
+    )[0]
+    link = auto.split("private static bool RecordKnowledgeLink", 1)[1].split(
+        "private static bool TryFinalizeWithdrawnJob", 1
+    )[0]
+    assert process.count("TryFinalizeWithdrawnJob(job,") == 3
+    assert "MarkTerminal(job.JobId, \"cancelled\"" in finalize
+    assert finalize.index("MarkObservationWithdrawn") < finalize.index("MarkTerminal")
+    assert "throw new IOException" in finalize
+    assert "return withdrawn;" in link
+    assert "MarkObservationWithdrawn" in link
+    assert "existingWasWithdrawn ? \"cancelled\" : \"completed\"" in process
+    assert "savedWasWithdrawn ? \"cancelled\" : \"completed\"" in process
+
+
+def test_ocr_observation_write_rechecks_withdrawal_under_db_lock_and_tombstone_wins():
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    record = learning.split("internal static void RecordOcrEvidence(", 1)[1].split(
+        "internal static void RecordSourceAttachmentReference(", 1
+    )[0]
+    assert record.index("lock (DbSync)") < record.index(
+        "withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn("
+    )
+    assert record.index("withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(") < record.index(
+        "DbHelper.Db.SaveRecordsInTransaction"
+    )
+    assert record.index("if (!withdrawn && !string.IsNullOrWhiteSpace(entity.VisionImageSha256)") < record.index(
+        'if (withdrawn) entity.Status = "图片已撤回";'
+    )
+    assert 'if (withdrawn) entity.Status = "图片已撤回";' in record
+
+
+def test_withdrawal_reports_failure_when_knowledge_v2_revoke_cannot_complete():
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    withdraw = learning.split("private static bool MarkObservationWithdrawnInScope(", 1)[1].split(
+        "internal static bool TrySaveManualVisualKnowledge(", 1
+    )[0]
+    assert "var knowledgeV2Revoked = true;" in withdraw
+    assert "knowledgeV2Revoked = false;" in withdraw
+    assert "return knowledgeV2Revoked;" in withdraw
+    assert "保留重试" in withdraw
