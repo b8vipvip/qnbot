@@ -174,6 +174,7 @@ namespace Bot.Knowledge
             if (string.IsNullOrWhiteSpace(_seller) || _recordsLoading) return;
             if (!ConfirmDiscardEditorChanges("刷新知识列表")) return;
             _recordsLoading = true;
+            UpdateBulkPromoteButtonState();
             _count.Text = "正在读取店铺知识...";
             Task.Run(() => InShop(() => KnowledgeEngineV2Repository.LoadAll(_seller)))
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
@@ -1392,7 +1393,7 @@ namespace Bot.Knowledge
         {
             if (_bulkPromoteButton == null) return;
             var count = _view == null ? 0 : _view.Count(IsPendingCandidateForPromotion);
-            _bulkPromoteButton.IsEnabled = !_recordSaving && count > 0;
+            _bulkPromoteButton.IsEnabled = !_recordSaving && !_recordsLoading && count > 0;
             _bulkPromoteButton.Content = count > 0
                 ? "批量确认并入库 (" + count + ")"
                 : "批量确认并入库";
