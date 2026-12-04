@@ -517,35 +517,48 @@ namespace Bot.Knowledge
             return sampled;
         }
 
-        // A bare price-only question is a complete FAQ intent, not a pronoun or a
-        // request to inherit the previous product. The direct-answer gate still
-        // restricts it to an approved, non-numeric price-navigation record.
-        internal static bool IsStandaloneGenericPriceQuestion(string message)
+        // One semantic-completeness contract is shared by context classification,
+        // contextual rewriting and the final direct-answer gate. It deliberately
+        // covers every recognized intent/predicate pair instead of special-casing
+        // individual phrases such as price questions.
+        public static bool HasExplicitSemanticFrame(string message)
         {
-            var compact = Compact(message);
-            if (compact.Length == 0 || compact.Length > 16) return false;
-            if (!Regex.IsMatch(compact,
-                @"^(?:(?:请问|想问下|想问|麻烦问下)?)(?:(?:一个月|三个月|半年|一年|每月|每年))?(?:多少钱|价格(?:多少|是多少)?|费用(?:多少|是多少)?|收费(?:多少|是多少)?)(?:(?:一个月|三个月|半年|一年|每月|每年))?(?:呢|啊|呀|吗)?$",
-                RegexOptions.IgnoreCase))
-                return false;
-            return string.Equals(DetectIntent(message), "price", StringComparison.Ordinal)
-                && string.Equals(DetectPredicate(message), "price", StringComparison.Ordinal);
+            return !string.Equals(DetectIntent(message), "general", StringComparison.Ordinal)
+                && !string.Equals(DetectPredicate(message), "general", StringComparison.Ordinal);
+        }
+
+        public static bool HasExplicitSubject(string message)
+        {
+            return ExtractEntities(message).Count > 0
+                || ExtractNamedObjectReferences(message).Count > 0;
         }
 
         public static bool IsContextDependent(string message)
         {
+            return IsContextDependent(message, false);
+        }
+
+        public static bool IsContextDependent(string message, bool hasConversationContext)
+        {
             var compact = Compact(message);
-            if (IsStandaloneGenericPriceQuestion(message)) return false;
-            if (ContextCue.IsMatch(compact)) return !IsSelfContainedDemonstrativeQuestion(message);
+            if (compact.Length == 0) return true;
+            if (ContextCue.IsMatch(compact))
+                return !IsSelfContainedDemonstrativeQuestion(message);
+
+            // Discourse-leading follow-ups depend on prior turns only when a
+            // conversation actually exists; the same semantic question in a new
+            // conversation remains independently classifiable.
+            if (hasConversationContext
+                && Regex.IsMatch(compact, @"^(?:那|然后|还)", RegexOptions.IgnoreCase))
+                return true;
+
             if (compact.Length <= 8)
             {
-                // Short does not mean contextual by itself. A concise question with
-                // an explicit business entity and a recognized predicate/intent is
-                // still a standalone FAQ (e.g. "电视支持吗", "会员价格", "如何绑定账号").
-                var entities = ExtractEntities(compact);
-                var hasExplicitIntent = !string.Equals(DetectIntent(compact), "general", StringComparison.Ordinal)
-                    || !string.Equals(DetectPredicate(compact), "general", StringComparison.Ordinal);
-                return entities.Count == 0 || !hasExplicitIntent;
+                // Shortness alone is not evidence of context dependence. Every
+                // intent/predicate pair recognized by the semantic parser receives
+                // the same treatment, regardless of whether it is price, payment,
+                // time, purchase, requirements, procedure, capability or support.
+                return !HasExplicitSemanticFrame(message);
             }
             return false;
         }
@@ -553,12 +566,11 @@ namespace Bot.Knowledge
         internal static bool IsSelfContainedDemonstrativeQuestion(string message)
         {
             var compact = Compact(message);
-            if (!ContextCue.IsMatch(compact) || DetectPredicate(message) == "general") return false;
-            // A demonstrative alone cannot identify a product. Permit a current,
-            // independently stated business object or exact product ID, not a
-            // subject inherited from the previous conversation.
-            return ExtractEntities(message).Any(x => x.StartsWith("product:", StringComparison.OrdinalIgnoreCase))
-                || Regex.IsMatch(compact, @"(?:电视机?|tv|大屏|车机|手机|电脑|平板|支付宝|微信)", RegexOptions.IgnoreCase);
+            if (!ContextCue.IsMatch(compact) || !HasExplicitSemanticFrame(message)) return false;
+            // A demonstrative may stand alone only when the current message also
+            // names a business subject/object. A pronoun plus a predicate is not
+            // enough to inherit an arbitrary previous product.
+            return HasExplicitSubject(message);
         }
 
         public static bool IsHighRisk(string text)
