@@ -255,28 +255,44 @@ def test_short_standalone_faqs_are_not_misclassified_as_context_fragments():
     assert "return entities.Count == 0 || !hasExplicitIntent;" in method
 
 
-def test_contextual_short_price_question_allows_only_generic_non_numeric_presale_guidance():
+def test_unqualified_price_question_is_standalone_but_only_allows_generic_non_numeric_guidance():
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    contextual = semantics[
+        semantics.index("public static bool IsContextDependent"):
+        semantics.index("internal static bool IsSelfContainedDemonstrativeQuestion")
+    ]
+    assert "IsStandaloneGenericPriceQuestion(message)" in contextual
+    assert contextual.index("IsStandaloneGenericPriceQuestion(message)") < contextual.index("ContextCue.IsMatch(compact)")
+    standalone = semantics[
+        semantics.index("internal static bool IsStandaloneGenericPriceQuestion"):
+        semantics.index("public static bool IsContextDependent")
+    ]
+    assert "DetectIntent(message)" in standalone and "DetectPredicate(message)" in standalone
+
     service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     assert "IsSafeStandaloneLocalDirect(query, message, best.Record)" in service
     gate = service[
         service.index("private static bool IsSafeStandaloneLocalDirect"):
-        service.index("private static bool IsSafeCuratedImageFollowUp")
+        service.index("private static string GetDirectReplySafetyGateReason")
     ]
-    assert "IsSafeGenericPriceNavigationAnswer(query, message, record)" in gate
+    assert "IsStandaloneGenericPriceQuestion(message)" in gate
+    assert "query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason)" in gate
+    assert "return IsSafeGenericPriceNavigationAnswer(query, message, record)" in gate
+
     helper = service[
         service.index("private static bool IsSafeGenericPriceNavigationAnswer"):
         service.index("private static bool IsSafeCuratedImageFollowUp")
     ]
     for token in [
-        "DetectIntent(message)", "DetectPredicate(message)", '"presale"', '"price"',
+        "DetectIntent(message)", "DetectPredicate(message)", '"presale"', '"business_fact"', '"price"',
         "query.ProductEvidenceConflict", "query.ObjectEvidenceConflict",
         "query.RecallBudgetAmbiguous", "record.ProductIds", "record.Conditions",
-        "record.Exclusions", "record.RequiredContext", "record.Status", "record.RiskLevel",
-        "下单", "价格", "查看", "有效期", "规格"
+        "record.Exclusions", "record.RequiredContext", "record.EvidenceOrderRefs",
+        "record.EvidenceImageKnowledgeIds", "record.EvidenceImageMessageRefs",
+        "record.Status", "record.RiskLevel", "下单", "价格", "查看", "有效期", "规格"
     ]:
         assert token in helper
     assert r'@"\d|[¥￥$]' in helper
-    assert "query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason)" in gate
 
 
 def test_verified_learning_accepts_short_standalone_procedures_but_blocks_volatile_facts():
