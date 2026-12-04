@@ -95,17 +95,17 @@ def test_image_hit_info_rules_are_persisted_synced_and_authoritative():
     assert 'HitInfo = _hitInfo.Text' in page
     assert "_hitInfo.Text = item == null ? string.Empty : item.HitInfo ?? string.Empty" in page
     assert 'hit_info TEXT NOT NULL DEFAULT' in api
-    assert 'hit_info: str = Field(default="", max_length=12000)' in api
+    assert 'hit_info: str = Field(default="", max_length=12016)' in api
     assert 'description: str = Field(default="", max_length=1200)' in api
     assert 'description = _safe_text(data.description, 1200)' in api
     assert 'if not description:' not in api.split('def web_image_knowledge_save(', 1)[1].split('@router.post("/api/bot-web/image-knowledge")', 1)[0]
     sync = api.split("def runtime_image_knowledge_sync(", 1)[1]
-    assert '_safe_text(item.get("hit_info"), 12000)' in sync
+    assert '_safe_text(item.get("hit_info"), 12016)' in sync
     assert 'if not description:' not in sync
-    assert "public const int MaxHitInfoChars = MaxOcrChars;" in service
+    assert "public const int MaxHitInfoChars = MaxOcrChars + 16;" in service
     assert '"hit_info": row["hit_info"] or ""' in api
     assert 'id="imageKnowledgeHitInfo"' in web_html
-    assert 'maxlength="12000"' in web_html.split('id="imageKnowledgeHitInfo"', 1)[1].split("</textarea>", 1)[0]
+    assert 'maxlength="12016"' in web_html.split('id="imageKnowledgeHitInfo"', 1)[1].split("</textarea>", 1)[0]
     assert 'id="imageKnowledgeDescription"' in web_html
     assert 'required' not in web_html.split('id="imageKnowledgeDescription"', 1)[1].split("</textarea>", 1)[0]
     assert '请填写图片说明' not in web_js
