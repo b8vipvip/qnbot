@@ -1569,14 +1569,34 @@ namespace Bot.Knowledge
                 TryPromoteCandidate(seller, id, KnowledgeEngineV2Repository.EditorRecordFingerprint(record));
         }
 
-        internal static bool TryPromoteCandidate(string seller, string id, string expectedFingerprint)
+        internal static bool TryPromoteCandidate(string seller, string id, string expectedFingerprint,
+            out string failureReason)
         {
-            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(expectedFingerprint)) return false;
-            var record = KnowledgeEngineV2Repository.LoadCommittedRecord(seller, id);
-            if (record == null || !string.Equals(record.Status, "candidate", StringComparison.OrdinalIgnoreCase)
-                || !KnowledgeV2AuthorityPolicy.IsCandidate(record)
-                || !string.Equals(KnowledgeEngineV2Repository.EditorRecordFingerprint(record), expectedFingerprint, StringComparison.Ordinal))
+            failureReason = string.Empty;
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(expectedFingerprint))
+            {
+                failureReason = "缺少知识编号或记录版本";
                 return false;
+            }
+            var record = KnowledgeEngineV2Repository.LoadCommittedRecord(seller, id);
+            if (record == null || string.Equals(record.Status, "deleted", StringComparison.OrdinalIgnoreCase))
+            {
+                failureReason = "知识记录不存在或已删除";
+                return false;
+            }
+            if (!string.Equals(record.Status, "candidate", StringComparison.OrdinalIgnoreCase)
+                || !KnowledgeV2AuthorityPolicy.IsCandidate(record))
+            {
+                failureReason = "记录已不再处于待确认状态，可能已被其他操作处理";
+                return false;
+            }
+            if (!string.Equals(KnowledgeEngineV2Repository.EditorRecordFingerprint(record),
+                expectedFingerprint, StringComparison.Ordinal))
+            {
+                failureReason = "记录版本已变化，可能被其他设备修改；请刷新后重新审核";
+                return false;
+            }
+
             // An explicit operator approval is new provenance. Retain the source ID,
             // scope, conditions and risk rather than treating the candidate as an
             // unrestricted FAQ or reviving a disabled/deleted row.
@@ -1584,7 +1604,14 @@ namespace Bot.Knowledge
             record.Enabled = true;
             record.LastVerifiedAt = DateTime.Now;
             KnowledgeV2AuthorityPolicy.Promote(record);
-            return KnowledgeEngineV2Repository.TrySaveEditorRecord(seller, record, expectedFingerprint, "candidate-promotion:" + id);
+            return KnowledgeEngineV2Repository.TrySaveEditorRecord(seller, record, expectedFingerprint,
+                "candidate-promotion:" + id, null, out failureReason);
+        }
+
+        internal static bool TryPromoteCandidate(string seller, string id, string expectedFingerprint)
+        {
+            string ignoredFailureReason;
+            return TryPromoteCandidate(seller, id, expectedFingerprint, out ignoredFailureReason);
         }
     }
 }
