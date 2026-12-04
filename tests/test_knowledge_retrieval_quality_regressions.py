@@ -269,6 +269,14 @@ def test_unqualified_price_question_is_standalone_but_only_allows_generic_non_nu
     ]
     assert "DetectIntent(message)" in standalone and "DetectPredicate(message)" in standalone
 
+    runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+    contextual_route = runtime[
+        runtime.index("var retrievalQuestion = currentQuestion"):
+        runtime.index("var commerceAuthority = CommerceReplyAuthorityService.Evaluate")
+    ]
+    assert "if (!KnowledgeEngineV2Semantics.IsStandaloneGenericPriceQuestion(currentQuestion))" in contextual_route
+    assert contextual_route.index("IsStandaloneGenericPriceQuestion(currentQuestion)") < contextual_route.index("SmartReplyRouterService.BuildPlanAsync")
+
     service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     assert "IsSafeStandaloneLocalDirect(query, message, best.Record)" in service
     gate = service[
