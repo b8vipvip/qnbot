@@ -180,9 +180,12 @@ namespace Bot.Knowledge
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
                 {
                     _recordsLoading = false;
-                    UpdateBulkPromoteButtonState();
                     if (t.IsFaulted)
                     {
+                        // A failed refresh leaves the visible candidates stale. Keep
+                        // bulk publication disabled until a successful reload rebuilds
+                        // the filtered result set and its version fingerprints.
+                        if (_bulkPromoteButton != null) _bulkPromoteButton.IsEnabled = false;
                         _count.Text = "读取失败：" + (t.Exception == null ? "未知错误" : t.Exception.GetBaseException().Message);
                         return;
                     }
