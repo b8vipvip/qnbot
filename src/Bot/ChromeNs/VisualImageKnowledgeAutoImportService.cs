@@ -212,12 +212,7 @@ namespace Bot.ChromeNs
                     (job.Seller ?? string.Empty).Trim(), StringComparison.Ordinal))
                 throw new InvalidOperationException("无法确认任务所属ShopKey及卖家身份，稍后重试。");
 
-            if (VisionImageCacheService.IsMessageKeyWithdrawn(
-                job.Seller, job.Buyer, job.MessageKey, job.ShopKey))
-            {
-                MarkTerminal(job.JobId, "cancelled", "原始图片消息已撤回");
-                return;
-            }
+            if (TryFinalizeWithdrawnJob(job, "原始图片消息已撤回")) return;
 
             var imagePath = await VisionImageCacheService.TryGetCachedImagePathAsync(
                 job.ShopKey, job.Seller, job.Buyer, job.MessageKey).ConfigureAwait(false);
@@ -227,20 +222,18 @@ namespace Bot.ChromeNs
             var imageInfo = new FileInfo(imagePath);
             if (imageInfo.Length <= 0 || imageInfo.Length > VisualImageKnowledgeService.MaxImageBytes)
                 throw new InvalidDataException("原图大小超出图片知识入库限制。");
-            if (VisionImageCacheService.IsMessageKeyWithdrawn(
-                job.Seller, job.Buyer, job.MessageKey, job.ShopKey))
-            {
-                MarkTerminal(job.JobId, "cancelled", "图片处理期间收到撤回状态");
-                return;
-            }
+            if (TryFinalizeWithdrawnJob(job, "图片处理期间收到撤回状态")) return;
 
             var imageSha = ComputeSha256(imagePath);
             var existing = VisualImageKnowledgeService.FindByImageSha256(
                 job.ShopKey, job.Seller, imageSha);
             if (existing != null)
             {
-                RecordKnowledgeLink(job, existing);
-                MarkTerminal(job.JobId, "completed", "相同ShopKey下已存在相同图片，保留现有人工配置");
+                var existingWasWithdrawn = RecordKnowledgeLink(job, existing);
+                MarkTerminal(job.JobId, existingWasWithdrawn ? "cancelled" : "completed",
+                    existingWasWithdrawn
+                        ? "原始图片消息已撤回，已完成关联知识失效"
+                        : "相同ShopKey下已存在相同图片，保留现有人工配置");
                 Log.Info("图片知识自动导入去重完成：shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", job.ShopKey)
                     + ", knowledgeId=" + existing.EntityId);
@@ -277,12 +270,7 @@ namespace Bot.ChromeNs
             }
             var description = usedFallback ? string.Empty : metadata.Description;
 
-            if (VisionImageCacheService.IsMessageKeyWithdrawn(
-                job.Seller, job.Buyer, job.MessageKey, job.ShopKey))
-            {
-                MarkTerminal(job.JobId, "cancelled", "AI分析期间图片消息已撤回");
-                return;
-            }
+            if (TryFinalizeWithdrawnJob(job, "AI分析期间图片消息已撤回")) return;
 
             var createdAt = job.CreatedAtTicks > 0
                 ? new DateTime(job.CreatedAtTicks)
@@ -306,10 +294,14 @@ namespace Bot.ChromeNs
             // Link the new image knowledge to the exact buyer message after Save. This
             // lets a later withdrawal revoke dependent evidence, including the race where
             // the buyer retracts the image while upstream AI analysis is still running.
-            RecordKnowledgeLink(job, saved);
-            MarkTerminal(job.JobId, "completed", usedFallback
-                ? "上游视觉AI不可用，已使用OCR完整识别结果入库"
-                : "上游视觉AI已生成命中信息和图片说明");
+            var savedWasWithdrawn = RecordKnowledgeLink(job, saved);
+            MarkTerminal(job.JobId, savedWasWithdrawn ? "cancelled" : "completed",
+                savedWasWithdrawn
+                    ? "原始图片消息已撤回，已完成关联知识失效"
+                    : (usedFallback
+                        ? "上游视觉AI不可用，已使用OCR完整识别结果入库"
+                        : "上游视觉AI已生成命中信息和图片说明"));
+            if (savedWasWithdrawn) return;
             Log.Info("买家图片已自动整理并启用图片知识：shopRef="
                 + MyWebSocketServer.DiagnosticRef("shop", job.ShopKey)
                 + ", knowledgeId=" + saved.EntityId
@@ -320,7 +312,7 @@ namespace Bot.ChromeNs
                 + ", descriptionChars=" + (saved.Description == null ? 0 : saved.Description.Length));
         }
 
-        private static void RecordKnowledgeLink(
+        private static bool RecordKnowledgeLink(
             VisualImageKnowledgeAutoImportJob job, VisualImageKnowledgeEntry entry)
         {
             if (job == null || entry == null || string.IsNullOrWhiteSpace(entry.EntityId))
@@ -336,13 +328,25 @@ namespace Bot.ChromeNs
             VisualKnowledgeLearningService.RecordOcrEvidence(
                 job.ShopKey, job.Seller, job.Buyer, null, job.MessageKey, ocr,
                 entry.EntityId, 1d, entry.Description ?? string.Empty);
-            if (VisionImageCacheService.IsMessageKeyWithdrawn(
+            var withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(
+                job.Seller, job.Buyer, job.MessageKey, job.ShopKey);
+            if (withdrawn && !VisualKnowledgeLearningService.MarkObservationWithdrawn(
+                job.ShopKey, job.Seller, job.Buyer, job.MessageKey))
+                throw new IOException("图片消息已撤回，但撤回墓碑/知识失效尚未完成持久化；保留自动入库任务等待重试。");
+            return withdrawn;
+        }
+
+        private static bool TryFinalizeWithdrawnJob(
+            VisualImageKnowledgeAutoImportJob job, string reason)
+        {
+            if (job == null || !VisionImageCacheService.IsMessageKeyWithdrawn(
                 job.Seller, job.Buyer, job.MessageKey, job.ShopKey))
-            {
-                if (!VisualKnowledgeLearningService.MarkObservationWithdrawn(
-                    job.ShopKey, job.Seller, job.Buyer, job.MessageKey))
-                    throw new IOException("图片消息已撤回，但撤回墓碑/知识失效尚未完成持久化；保留自动入库任务等待重试。");
-            }
+                return false;
+            if (!VisualKnowledgeLearningService.MarkObservationWithdrawn(
+                job.ShopKey, job.Seller, job.Buyer, job.MessageKey))
+                throw new IOException("图片撤回状态已检测到，但观察墓碑、图片知识或Knowledge V2失效尚未全部持久化；保留任务重试。");
+            MarkTerminal(job.JobId, "cancelled", reason);
+            return true;
         }
 
         private static async Task<AiMetadata> AnalyzeWithConfiguredVisionAiAsync(
