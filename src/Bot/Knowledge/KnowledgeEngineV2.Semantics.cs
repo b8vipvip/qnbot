@@ -531,6 +531,15 @@ namespace Bot.Knowledge
                 || ExtractNamedObjectReferences(message).Count > 0;
         }
 
+        internal static bool HasExplicitConcreteSubject(string message)
+        {
+            var genericSubjects = new Regex(
+                @"^(?:会员|账号|账户|订单|商品|产品|宝贝|设备|服务|套餐|权益|退款|充值|支付|付款)$",
+                RegexOptions.IgnoreCase);
+            return ExtractEntities(message).Any(x => IsProductEntity(x) || !genericSubjects.IsMatch(x))
+                || ExtractNamedObjectReferences(message).Count > 0;
+        }
+
         public static bool IsContextDependent(string message)
         {
             return IsContextDependent(message, false);
@@ -568,7 +577,7 @@ namespace Bot.Knowledge
             // A demonstrative may stand alone only when the current message also
             // names a business subject/object. A pronoun plus a predicate is not
             // enough to inherit an arbitrary previous product.
-            return HasExplicitSubject(message);
+            return HasExplicitConcreteSubject(message);
         }
 
         public static bool IsHighRisk(string text)
