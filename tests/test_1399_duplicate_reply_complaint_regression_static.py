@@ -20,7 +20,9 @@ def test_v2_local_direct_requires_current_message_grounding():
     for token in ["人工", "客服", "投诉", "不满意", "充没", "到账没"]:
         assert token in src
     assert "&& standaloneSafe" in src
-    assert src.index("Regex.IsMatch(compact,") < src.index("return IsSafeGenericPriceNavigationAnswer(query, message, record)")
+    assert "IsSafeUnscopedSemanticAnswer" in src
+    assert "HasResolvedContextScope" in src
+    assert "IsSafeGenericPriceNavigationAnswer" not in src
     semantics = (ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs").read_text(encoding="utf-8")
     context_gate = semantics[
         semantics.index("public static bool IsContextDependent"):
