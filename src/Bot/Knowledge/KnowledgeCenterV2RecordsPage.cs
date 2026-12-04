@@ -140,6 +140,7 @@ namespace Bot.Knowledge
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Content = new KnowledgeV2SmartImportPage(_owner, _seller, _shopKey)
             };
+            KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);
             window.ShowDialog();
             RefreshView();
         }
