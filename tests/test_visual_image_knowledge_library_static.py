@@ -357,13 +357,18 @@ def test_ocr_observation_write_rechecks_withdrawal_under_db_lock_and_tombstone_w
 
 def test_withdrawal_reports_failure_when_knowledge_v2_revoke_cannot_complete():
     learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     withdraw = learning.split("private static bool MarkObservationWithdrawnInScope(", 1)[1].split(
         "internal static bool TrySaveManualVisualKnowledge(", 1
+    )[0]
+    revoke = repository.split("internal static int DisableKnowledgeByWithdrawnImageEvidence(", 1)[1].split(
+        "internal static bool TrySetEditorRecordsEnabled(", 1
     )[0]
     assert "var knowledgeV2Revoked = true;" in withdraw
     assert "knowledgeV2Revoked = false;" in withdraw
     assert "return knowledgeV2Revoked;" in withdraw
     assert "保留重试" in withdraw
+    assert "throw new InvalidOperationException(\"图片撤回的Knowledge V2店铺作用域不匹配。\");" in revoke
 
 
 def test_auto_import_requires_ocr_hash_to_match_exact_shop_scoped_message_image():
