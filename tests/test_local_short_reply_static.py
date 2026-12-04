@@ -165,6 +165,7 @@ def test_knowledge_center_workspaces_share_common_control_and_list_styles():
     assert "KnowledgeV2ControlStyle.ApplyWorkspaceResources(root.Resources);" in shell
     for marker in (
         "resources[typeof(Button)]",
+        "resources[typeof(TextBlock)]",
         "resources[typeof(TextBox)]",
         "resources[typeof(ComboBox)]",
         "resources[typeof(CheckBox)]",
@@ -174,5 +175,6 @@ def test_knowledge_center_workspaces_share_common_control_and_list_styles():
         "DataGridGridLinesVisibility.Horizontal",
         "DataGrid.RowHeightProperty",
         "DataGrid.ColumnHeaderHeightProperty",
+        "new Thickness(0, 0, 0, 1)",
     ):
         assert marker in styles
