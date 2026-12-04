@@ -83,3 +83,70 @@ def test_ocr_observation_persists_only_finite_normalized_confidence():
     assert "double.IsInfinity(value)" in helper
     assert "return 0d;" in helper
     assert "Math.Max(0d, Math.Min(1d, value))" in helper
+
+
+def test_original_buyer_attachment_is_archived_before_vision_normalization_with_shop_scoped_bounds():
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    direct = cache[
+        cache.index("private static async Task<CacheDownloadResult> DownloadAndPersistDirectAsync"):
+        cache.index("private static async Task<byte[]> ReadWithLimitAsync")
+    ]
+    browser = cache[
+        cache.index("private static async Task<CacheDownloadResult> DownloadAndPersistFromBrowserAsync"):
+        cache.index("private static bool IsHttpImageUrl")
+    ]
+    archive = cache[
+        cache.index("private static VisionSourceAttachmentReference PersistSourceAttachment"):
+        cache.index("private static void RecordSourceAttachmentObservation")
+    ]
+    assert direct.index("TryPersistSourceAttachment(record, bytes, sourceMime, result)") < direct.index(
+        "TryNormalizeForVision("
+    )
+    assert browser.index("TryPersistSourceAttachment(record, bytes, sourceMime, result)") < browser.index(
+        "TryNormalizeForVision("
+    )
+    assert "GetKnowledgeRoot(shop)" in archive
+    assert '"vision-evidence"' in archive
+    assert "vision-source-attachment|" in archive
+    assert "ComputeFileSha256(temp)" in archive
+    assert "FileOptions.WriteThrough" in archive
+    assert "same原生消息身份" not in archive
+    assert "MaxSourceAttachmentFiles = 300" in cache
+    assert "MaxSourceAttachmentBytes = 512L * 1024L * 1024L" in cache
+    assert "SourceAttachmentRetentionDays = 30" in cache
+    assert "RecordSourceAttachmentObservation(record, direct);" in cache
+    assert "RecordSourceAttachmentObservation(record, browser);" in cache
+
+
+def test_original_attachment_and_normalized_ocr_digest_are_persisted_and_verified_together():
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    recent = read("src/Bot/ChromeNs/RecentVisualContextService.cs")
+    assert "SourceAttachmentId" in learning
+    assert "SourceAttachmentSha256" in learning
+    assert "SourceAttachmentMime" in learning
+    assert "SourceAttachmentBytes" in learning
+    assert "VisionImageSha256" in learning
+    assert "RecordSourceAttachmentReference(" in learning
+    assert "RecordSourceAttachmentUnavailable(" in learning
+    assert "entity.OcrImageSha256, entity.VisionImageSha256" not in learning
+    assert "VisionImageCacheService.IsSourceAttachmentCurrent(" in learning
+    assert "File.Exists(path)" in cache
+    assert "ComputeFileSha256(path)" in cache
+    assert "IsCurrentMatchedImageEvidence(" in recent
+    assert "imageMessageRef" in recent
+
+
+def test_source_attachment_failure_or_digest_mismatch_fails_closed_for_verified_image_learning():
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    current = learning.split("internal static bool IsCurrentMatchedImageEvidence(", 1)[1].split(
+        "internal static bool IsObservationWithdrawn", 1
+    )[0]
+    assert "原始附件身份冲突" in learning
+    assert "原始附件不可验证" in learning
+    assert "SourceAttachmentId" in current
+    assert "SourceAttachmentSha256" in current
+    assert "VisionImageSha256" in current
+    assert "VisionImageCacheService.IsSourceAttachmentCurrent(" in current
+    assert "RecordSourceAttachmentUnavailable(" in cache
