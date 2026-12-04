@@ -742,13 +742,27 @@ namespace Bot.ChromeNs
                         StringComparison.OrdinalIgnoreCase))
                     return string.Empty;
 
-                var mime = VisionImageResolver.DetectMime(bytes);
-                if (string.IsNullOrWhiteSpace(mime)
-                    || !AllowedMimeTypes.Contains(mime, StringComparer.OrdinalIgnoreCase)
-                    || !string.Equals(mime, observation.SourceAttachmentMime,
+                var sourceMime = VisionImageResolver.DetectMime(bytes);
+                if (string.IsNullOrWhiteSpace(sourceMime)
+                    || !string.Equals(sourceMime, observation.SourceAttachmentMime,
                         StringComparison.OrdinalIgnoreCase))
                     return string.Empty;
 
+                // The durable attachment keeps the buyer's original bytes. Restore a
+                // normalized vision-compatible copy for BMP/HEIC as well as native
+                // JPEG/PNG/WEBP/GIF so automatic image knowledge works after restart.
+                var importBytes = bytes;
+                var mime = sourceMime;
+                if (!AllowedMimeTypes.Contains(mime, StringComparer.OrdinalIgnoreCase))
+                {
+                    string normalizeError;
+                    if (!VisionImageResolver.TryNormalizeForVision(
+                        bytes, out importBytes, out mime, out normalizeError)
+                        || importBytes == null
+                        || !AllowedMimeTypes.Contains(mime, StringComparer.OrdinalIgnoreCase))
+                        return string.Empty;
+                }
+                var importSha256 = Sha256Bytes(importBytes);
                 Directory.CreateDirectory(CacheDirectory);
                 var importPath = Path.Combine(CacheDirectory,
                     "source-" + observation.SourceAttachmentId + ExtensionForMime(mime));
@@ -758,12 +772,15 @@ namespace Bot.ChromeNs
                     if (lease == null || !lease.Acquired) return string.Empty;
                     if (!File.Exists(importPath)
                         || !string.Equals(ComputeFileSha256(importPath),
-                            observation.SourceAttachmentSha256, StringComparison.OrdinalIgnoreCase))
+                            importSha256, StringComparison.OrdinalIgnoreCase))
                     {
                         var temp = importPath + ".tmp-" + Guid.NewGuid().ToString("N");
                         try
                         {
-                            File.WriteAllBytes(temp, bytes);
+                            File.WriteAllBytes(temp, importBytes);
+                            if (!string.Equals(ComputeFileSha256(temp), importSha256,
+                                StringComparison.OrdinalIgnoreCase))
+                                throw new IOException("恢复图片知识导入缓存时SHA-256校验失败。");
                             if (File.Exists(importPath)) File.Delete(importPath);
                             File.Move(temp, importPath);
                         }
