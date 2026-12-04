@@ -18,8 +18,9 @@ namespace Bot.Knowledge
             "用户会用一句自然语言描述一条要新增的客服知识。你必须只依据这句话整理，不得补造价格、库存、时效、售后承诺、账号、密码或商品属性。" +
             "只输出一个严格 JSON 对象，不要 Markdown，不要解释。" +
             "字段固定为：title,type,intent,subject,predicate,entities,aliases,answer,short_answer,conditions,exclusions,required_context,product_ids,risk_level,confidence。" +
-            "type 只能是 business_fact/procedure/presale/order_rule/after_sale/safety_rule/fixed_reply/product_knowledge/learning_candidate/temporary；" +
-            "risk_level 只能 normal/high。记录状态由系统统一设为待审核候选，不接受模型决定生命周期。" +
+            "type 只能是 business_fact/procedure/presale/order_rule/after_sale/safety_rule/fixed_reply/product_knowledge/temporary；" +
+            "AI整理结果默认直接保存为正常使用，不生成待确认候选；无法从原句确定的事实不要补造。" +
+            "risk_level 只能 normal/high。记录状态由系统统一设为 active，不接受模型决定生命周期。" +
             "entities/aliases/conditions/exclusions/required_context/product_ids 必须是 JSON 字符串数组。" +
             "title 是便于管理的短标题；answer 是可直接给买家的标准答案；aliases 生成常见同义问法；" +
             "无法从用户原句确定的事实不要猜测，对可选字段使用空字符串或空数组。confidence 仅是模型自评线索，不授予知识权威；权威等级由服务端证据治理规则决定。";
@@ -84,9 +85,9 @@ namespace Bot.Knowledge
                 Subject = Text(obj, "subject"), Predicate = Text(obj, "predicate"), Entities = List(obj, "entities"), Aliases = List(obj, "aliases"),
                 Answer = Text(obj, "answer"), ShortAnswer = Text(obj, "short_answer"), Conditions = List(obj, "conditions"), Exclusions = List(obj, "exclusions"),
                 RequiredContext = List(obj, "required_context"), ProductIds = List(obj, "product_ids"), RiskLevel = Text(obj, "risk_level"),
-                // AI-generated metadata is not operator verification. Missing scores
-                // remain zero, and the record stays an explicit candidate until promoted.
-                Confidence = Number(obj, "confidence", 0), Authority = 0, Enabled = false, Status = "candidate",
+                // This is an explicit operator-requested knowledge creation. The AI
+                // supplies a confidence estimate; the record is active immediately.
+                Confidence = Number(obj, "confidence", 0.70), Authority = 0.70, Enabled = true, Status = "active",
                 SourceType = "manual_ai_generated", SourceId = "manual:" + now.ToString("yyyyMMddHHmmssfff"), CreatedAt = now, UpdatedAt = now, LastVerifiedAt = DateTime.MinValue
             };
             ApplySafeDefaults(record, mode, naturalLanguage);
@@ -134,25 +135,24 @@ namespace Bot.Knowledge
         {
             return mode == KnowledgeV2RecordsPageMode.Product ? "当前页面=商品知识，优先使用 product_knowledge。"
                 : mode == KnowledgeV2RecordsPageMode.Process ? "当前页面=流程，优先使用 procedure/order_rule。"
-                : mode == KnowledgeV2RecordsPageMode.Learning ? "当前页面=学习候选，type 使用 learning_candidate，status 使用 candidate。"
-                : "当前页面=全部知识，请按语义选择最合适的 type。";
+                : "当前页面=全部知识，请按语义选择最合适的 type，生成后直接正常启用。";
         }
 
         private static void ApplySafeDefaults(KnowledgeV2Record record, KnowledgeV2RecordsPageMode mode, string original)
         {
             if (string.IsNullOrWhiteSpace(record.Title)) record.Title = original.Length <= 60 ? original : original.Substring(0, 60);
             if (string.IsNullOrWhiteSpace(record.Answer)) record.Answer = original;
-            if (string.IsNullOrWhiteSpace(record.Type)) record.Type = mode == KnowledgeV2RecordsPageMode.Product ? "product_knowledge" : mode == KnowledgeV2RecordsPageMode.Process ? "procedure" : mode == KnowledgeV2RecordsPageMode.Learning ? "learning_candidate" : "business_fact";
+            if (string.IsNullOrWhiteSpace(record.Type)) record.Type = mode == KnowledgeV2RecordsPageMode.Product ? "product_knowledge" : mode == KnowledgeV2RecordsPageMode.Process ? "procedure" : "business_fact";
             if (mode == KnowledgeV2RecordsPageMode.Product && record.Type == "business_fact") record.Type = "product_knowledge";
-            if (mode == KnowledgeV2RecordsPageMode.Learning) record.Type = "learning_candidate";
+            if (string.Equals(record.Type, "learning_candidate", StringComparison.OrdinalIgnoreCase))
+                record.Type = "business_fact";
             if (string.IsNullOrWhiteSpace(record.Intent)) record.Intent = "general";
             if (string.IsNullOrWhiteSpace(record.Predicate)) record.Predicate = "general";
             record.RiskLevel = string.Equals(record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase) ? "high" : "normal";
-            // This workflow creates AI-assisted drafts, not verified production facts.
-            // Preserve zero scores and the candidate lifecycle; explicit promotion
-            // supplies human-confirmed authority later.
-            record.Enabled = false;
-            record.Status = "candidate";
+            // AI-assisted knowledge is persisted immediately. Risk and confidence
+            // remain visible to runtime safety gates; no separate approval state exists.
+            record.Enabled = true;
+            record.Status = "active";
             record.Confidence = Clamp(record.Confidence);
             record.Authority = Clamp(record.Authority);
             record.LastVerifiedAt = DateTime.MinValue;
