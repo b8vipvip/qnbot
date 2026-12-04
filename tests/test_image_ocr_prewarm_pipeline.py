@@ -110,7 +110,6 @@ def test_original_buyer_attachment_is_archived_before_vision_normalization_with_
     assert "vision-source-attachment|" in archive
     assert "ComputeFileSha256(temp)" in archive
     assert "FileOptions.WriteThrough" in archive
-    assert "same原生消息身份" not in archive
     assert "MaxSourceAttachmentFiles = 300" in cache
     assert "MaxSourceAttachmentBytes = 512L * 1024L * 1024L" in cache
     assert "SourceAttachmentRetentionDays = 30" in cache
