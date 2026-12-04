@@ -15,6 +15,7 @@ namespace Bot.Knowledge
         public int Added { get; set; }
         public int Published { get; set; }
         public int Candidates { get; set; }
+        public int Rejected { get; set; }
         public int DuplicateSkipped { get; set; }
         public List<KnowledgeV2Record> AddedItems { get; private set; }
 
@@ -137,15 +138,22 @@ namespace Bot.Knowledge
                         && !double.IsNaN(confidence) && !double.IsInfinity(confidence)
                         && confidence >= 0.90 && !double.IsNaN(authority) && !double.IsInfinity(authority)
                         && authority >= 0.90;
+                    if (!autoPublish)
+                    {
+                        // There is no manual approval queue. Incomplete provenance,
+                        // unverified scope, risk or insufficient confidence is skipped
+                        // rather than persisted as a candidate awaiting human promotion.
+                        result.Rejected++;
+                        continue;
+                    }
 
                     // Import is an add-only operation. The model's ID must never overwrite
                     // an existing knowledge row or resurrect a deleted record.
                     record.Id = Guid.NewGuid().ToString("N");
                     record.Title = title;
                     record.Answer = answer;
-                    record.Type = autoPublish
-                        ? "business_fact"
-                        : "learning_candidate";
+                    record.Type = string.Equals(record.Type, "learning_candidate", StringComparison.OrdinalIgnoreCase)
+                        ? "business_fact" : KnowledgeEngineV2Semantics.NormalizeType(record.Type);
                     record.Intent = KnowledgeEngineV2Semantics.NormalizeIntent(
                         autoPublish || string.IsNullOrWhiteSpace(record.Intent) ? parsed.Intent : record.Intent);
                     record.Subject = autoPublish || string.IsNullOrWhiteSpace(record.Subject)
@@ -156,46 +164,27 @@ namespace Bot.Knowledge
                     record.Entities = autoPublish || record.Entities == null || record.Entities.Count == 0
                         ? (parsed.Entities == null ? new List<string>() : parsed.Entities.ToList())
                         : record.Entities;
-                    record.Aliases = autoPublish ? new List<string> { title }
-                        : Clean((record.Aliases ?? new List<string>()).Concat(new[] { title }));
+                    record.Aliases = new List<string> { title };
                     // A model-generated short answer is also answer content; do not
                     // allow it to bypass the source-text check for published records.
-                    record.ShortAnswer = autoPublish ? answer : string.IsNullOrWhiteSpace(record.ShortAnswer)
-                        ? (answer.Length > 160 ? answer.Substring(0, 160) : answer)
-                        : record.ShortAnswer;
+                    record.ShortAnswer = answer;
                     record.Conditions = Clean(record.Conditions);
                     record.Exclusions = Clean(record.Exclusions);
                     record.RequiredContext = Clean(record.RequiredContext);
                     record.ProductIds = Clean(record.ProductIds);
                     record.RiskLevel = risk ? "high" : "normal";
-                    record.SourceType = autoPublish
-                        ? "ai_auto_learned_human_evidence"
-                        : "chat_history_unverified_candidate";
+                    record.SourceType = "ai_auto_learned_human_evidence";
                     // Active historical facts use stable original message IDs, not the
                     // random scan tokens/import ID. Cloud sync compares SourceId when
                     // reconciling independently learned facts across devices.
-                    record.SourceId = autoPublish
-                        ? BuildVerifiedHistorySourceId(questionIds, answerIds, contextIds)
-                        : JsonConvert.SerializeObject(new
-                        {
-                            import_id = importId,
-                            evidence_type = "unverified_history_import",
-                            source_evidence_ids = tokens,
-                            evidence_token_overflow = tokenOverflow,
-                            question_message_ids = questionIds,
-                            question_message_id_overflow = questionIdOverflow,
-                            answer_message_ids = answerIds,
-                            answer_message_id_overflow = answerIdOverflow,
-                            context_message_ids = contextIds,
-                            context_message_id_overflow = contextIdOverflow
-                        });
-                    record.Authority = autoPublish ? Math.Max(record.Authority, 0.90) : Math.Min(record.Authority, 0.69);
-                    record.Confidence = autoPublish ? Math.Max(record.Confidence, 0.90) : Math.Min(record.Confidence, 0.69);
-                    record.Enabled = autoPublish;
-                    record.Status = autoPublish ? "active" : "candidate";
+                    record.SourceId = BuildVerifiedHistorySourceId(questionIds, answerIds, contextIds);
+                    record.Authority = authority;
+                    record.Confidence = confidence;
+                    record.Enabled = true;
+                    record.Status = "active";
                     record.CreatedAt = record.CreatedAt == DateTime.MinValue ? DateTime.Now : record.CreatedAt;
                     record.UpdatedAt = DateTime.Now;
-                    record.LastVerifiedAt = autoPublish ? DateTime.Now : DateTime.MinValue;
+                    record.LastVerifiedAt = DateTime.Now;
                     record.ImportEvidenceTokens = new List<string>();
 
                     pendingRecords.Add(record);
@@ -288,9 +277,9 @@ namespace Bot.Knowledge
                 KnowledgeEngineV2GovernanceAuditService.TryAppendAction(
                     seller, "chat_history_import", "knowledge_import", importId, string.Empty,
                     "历史聊天整理", string.Empty,
-                    string.Format("schema=knowledge_v2;source={0};added={1};published={2};candidates={3};duplicate_skipped={4}",
-                        result.SourceItems, result.Added, result.Published, result.Candidates, result.DuplicateSkipped),
-                    "历史聊天导入仅将原始真人问答文本匹配且带完整消息ID、通过置信度/风险门禁的知识自动发布；其余保留为V2候选。", "success", out ignored);
+                    string.Format("schema=knowledge_v2;source={0};added={1};published={2};rejected={3};duplicate_skipped={4}",
+                        result.SourceItems, result.Added, result.Published, result.Rejected, result.DuplicateSkipped),
+                    "历史聊天导入仅自动保存具备完整真人消息证据、明确范围且通过置信度/风险门禁的知识；未达门槛的内容直接跳过，不进入人工确认队列。", "success", out ignored);
             }
             catch { }
         }
