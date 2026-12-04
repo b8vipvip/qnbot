@@ -300,3 +300,17 @@ def test_image_knowledge_can_open_knowledge_v2_records_that_reference_it():
     assert 'SelectNav("知识")' in shell
     assert "hub.ApplyGlobalSearch(imageKnowledgeId)" in shell
 
+
+def test_auto_import_does_not_complete_a_withdrawn_image_until_revocation_is_durable():
+    auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
+    drain = auto.split("private static async Task DrainAsync()", 1)[1].split(
+        "private static async Task ProcessJobAsync", 1
+    )[0]
+    link = auto.split("private static void RecordKnowledgeLink(", 1)[1].split(
+        "private static async Task<AiMetadata> AnalyzeWithConfiguredVisionAiAsync", 1
+    )[0]
+    assert "catch (Exception ex)" in drain
+    assert "MarkRetry(job.JobId" in drain
+    assert "if (!VisualKnowledgeLearningService.MarkObservationWithdrawn(" in link
+    assert "throw new IOException(\"图片消息已撤回" in link
+    assert link.index("MarkObservationWithdrawn") < link.index("throw new IOException")
