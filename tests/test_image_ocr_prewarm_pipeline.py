@@ -243,3 +243,24 @@ def test_original_attachment_archive_has_global_multi_shop_disk_cap():
     assert "OrderByDescending(x => x.LastWriteTimeUtc)" in cleanup
     assert "MaxGlobalSourceAttachmentFiles" in cleanup
     assert "MaxGlobalSourceAttachmentBytes" in cleanup
+
+
+def test_withdrawal_deletes_raw_attachment_but_keeps_durable_tombstone_and_shared_evidence_checks():
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    withdrawal = cache.split("public static void MarkMessageWithdrawn(", 1)[1].split(
+        "public static async Task<VisionImageResult> ResolveAsync", 1
+    )[0]
+    mark = learning.split("internal static void MarkObservationWithdrawn(", 1)[1].split(
+        "internal static bool TrySaveManualVisualKnowledge(", 1
+    )[0]
+    delete = cache.split("internal static void DeleteSourceAttachment(", 1)[1].split(
+        "internal static bool IsSourceAttachmentCurrent", 1
+    )[0]
+    assert "DeleteSourceAttachment(shop.ShopKey, seller, messageKey);" in withdrawal
+    assert "VisionImageCacheService.DeleteSourceAttachment(shopKey, seller, messageKey);" in mark
+    assert "Status = \"图片已撤回\"" in mark
+    assert "SourceAttachmentSha256" not in mark or "SourceAttachmentSha256 = string.Empty" not in mark
+    assert "vision-source-attachment|" in delete
+    assert "File.Delete(path)" in delete
+    assert "CrossProcessAtomicStateFile.Acquire(" in delete
