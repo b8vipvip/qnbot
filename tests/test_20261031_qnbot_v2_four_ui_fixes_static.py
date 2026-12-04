@@ -18,6 +18,18 @@ def test_preset_save_keeps_id_before_grid_rebinding_and_button_is_under_enabled(
     assert construction.index('var save = Button("保存话术", 115);') < construction.index("editor.Children.Add(_presetStatus);")
     assert "toolbar.Children.Add(save)" not in construction
 
+def test_preset_delete_persists_candidate_before_mutating_visible_catalog():
+    ui = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
+    block = ui.split("private void DeletePreset()", 1)[1].split("private void SearchKnowledge()", 1)[0]
+    assert "var deletingId = _selectedPreset.Id;" in block
+    assert "var candidate = _presets" in block
+    assert "BotReplyPresetService.SavePresets(_seller, candidate);" in block
+    assert block.index("SavePresets(_seller, candidate);") < block.index("_presets = candidate;")
+    assert "_presets.RemoveAll(" not in block
+    assert 'string.Equals(_pinnedPresetId, deletingId, StringComparison.Ordinal)' in block
+    assert "If storage fails" in block
+
+
 def test_settings_navigation_no_longer_aliases_distinct_policy_tab():
     ui = read("src/Bot/Options/FeatureSettingsOptionsControl.cs")
     segment = ui.split("public void NavigateTo(string pageTitle)",1)[1].split("public void Save(string seller)",1)[0]
