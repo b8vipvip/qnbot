@@ -45,6 +45,25 @@ def test_preset_delete_action_is_disabled_until_a_saved_preset_is_selected():
     assert "if (_selectedPreset == null)" in delete
 
 
+def test_preset_search_keeps_editor_identity_and_never_turns_edit_into_add():
+    ui = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
+    filtering = ui.split("private void FilterPresets()", 1)[1].split("private void NewPreset()", 1)[0]
+    assert "var keep = _selectedPreset;" in filtering
+    assert "_suppressPresetSelectionChanged = true;" in filtering
+    assert "_selectedPreset = keep;" in filtering
+    assert "visible != null && keep != null && !_isPresetDraft" in filtering
+    assert "Do not let a stale editor silently recreate it" in filtering
+
+    selection = ui.split("_presetGrid.SelectionChanged += delegate", 1)[1].split("};", 1)[0]
+    assert "if (selected != null)" in selection
+    assert "_selectedPreset = selected;" in selection
+    assert "_selectedPreset = null;" not in selection
+
+    save = ui.split("private void SavePreset()", 1)[1].split("private void DeletePreset()", 1)[0]
+    assert "if (editing == null && !_isPresetDraft)" in save
+    assert "请先选择一条现有话术，或点击“新增话术”" in save
+
+
 def test_settings_navigation_no_longer_aliases_distinct_policy_tab():
     ui = read("src/Bot/Options/FeatureSettingsOptionsControl.cs")
     segment = ui.split("public void NavigateTo(string pageTitle)",1)[1].split("public void Save(string seller)",1)[0]
