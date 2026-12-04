@@ -90,6 +90,8 @@ namespace Bot.ChromeNs
         private const int SourceAttachmentRetentionDays = 30;
         private const int MaxSourceAttachmentFiles = 300;
         private const long MaxSourceAttachmentBytes = 512L * 1024L * 1024L;
+        private const int MaxGlobalSourceAttachmentFiles = 5000;
+        private const long MaxGlobalSourceAttachmentBytes = 2L * 1024L * 1024L * 1024L;
         private const int MaxConcurrentDownloads = 2;
         // Background prewarm is intentionally lower priority than foreground vision/OCR.
         // Keep at most one prewarm request active and eight total (including queued downloads).
@@ -1041,10 +1043,35 @@ namespace Bot.ChromeNs
             {
                 var provider = new ShopScopedPathProvider();
                 if (!Directory.Exists(provider.ShopsRoot)) return;
+                var allFiles = new List<FileInfo>();
                 foreach (var shopRoot in Directory.GetDirectories(provider.ShopsRoot))
                 {
                     var directory = Path.Combine(shopRoot, "knowledge", "vision-evidence");
-                    if (Directory.Exists(directory)) TrimSourceAttachments(directory, null);
+                    if (!Directory.Exists(directory)) continue;
+                    TrimSourceAttachments(directory, null);
+                    try { allFiles.AddRange(new DirectoryInfo(directory).GetFiles("*.source")); }
+                    catch (Exception ex)
+                    {
+                        Log.ErrorWithMaxCount("枚举店铺原始图片附件失败: " + ex.GetType().Name, 5);
+                    }
+                }
+
+                long globalBytes = 0;
+                var globalCount = 0;
+                foreach (var file in allFiles.OrderByDescending(x => x.LastWriteTimeUtc))
+                {
+                    if (globalCount < MaxGlobalSourceAttachmentFiles
+                        && globalBytes + file.Length <= MaxGlobalSourceAttachmentBytes)
+                    {
+                        globalCount++;
+                        globalBytes += file.Length;
+                        continue;
+                    }
+                    try { file.Delete(); }
+                    catch (Exception ex)
+                    {
+                        Log.ErrorWithMaxCount("全局原始图片附件容量回收失败: " + ex.GetType().Name, 5);
+                    }
                 }
             }
             catch (Exception ex)
