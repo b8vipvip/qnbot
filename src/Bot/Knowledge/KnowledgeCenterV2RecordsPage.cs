@@ -483,6 +483,7 @@ namespace Bot.Knowledge
                 Width = 1020, Height = 640, MinWidth = 760, MinHeight = 480,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
+            KnowledgeV2ControlStyle.ApplyWorkspaceWindow(dialog);
             var root = new DockPanel { Margin = new Thickness(14) };
             var actions = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
             DockPanel.SetDock(actions, Dock.Top); root.Children.Add(actions);
