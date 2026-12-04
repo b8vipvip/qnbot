@@ -139,6 +139,29 @@ namespace Bot.ChromeNs
             return false;
         }
 
+        private static void SchedulePendingPersistenceRetry(PendingDelivery pending)
+        {
+            if (pending == null) return;
+            Task.Run(async () =>
+            {
+                for (var attempt = 0; attempt < 6; attempt++)
+                {
+                    await Task.Delay(500 * (attempt + 1)).ConfigureAwait(false);
+                    lock (pending.Sync)
+                    {
+                        PendingDelivery current;
+                        if (pending.Terminal != 0
+                            || !Pending.TryGetValue(pending.Id, out current)
+                            || !ReferenceEquals(current, pending))
+                            return;
+                        if (PersistPending(pending)) return;
+                    }
+                }
+                Log.ErrorWithMaxCount("发送已被千牛接受，但提交证据检查点多次持久化失败；保留回显监控并等待真实卖家回显: "
+                    + pending.Id, 10);
+            });
+        }
+
         private static bool PersistTerminal(PendingDelivery pending, bool delivered = false)
         {
             if (pending == null || string.IsNullOrWhiteSpace(pending.Id)) return false;
@@ -480,7 +503,14 @@ namespace Bot.ChromeNs
                         || !ReferenceEquals(current, pending)) continue;
                     pending.SubmissionEvidence = evidence;
                     Interlocked.Exchange(ref pending.SubmissionAcceptedTicks, now.Ticks);
-                    PersistPending(pending);
+                    if (!PersistPending(pending))
+                    {
+                        // Keep the in-memory accepted proof so this process never reports
+                        // a false send failure; retry the durable checkpoint before timeout.
+                        SchedulePendingPersistenceRetry(pending);
+                        Log.ErrorWithMaxCount("千牛已接受发送动作，但提交证据暂未落盘；已安排只读持久化重试: "
+                            + pending.Id, 10);
+                    }
                     acceptedCount++;
                 }
             }
