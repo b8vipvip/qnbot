@@ -851,11 +851,9 @@ def test_record_editor_discard_confirmation_waits_for_replacement_action():
     assert "_recordsRefreshFailed = true;" in refresh
     assert "_recordsRefreshFailed = false;" in refresh
 
-    promote = page.split("private async void BulkPromoteCandidates()", 1)[1].split(
-        "private void BulkEditCurrentResults()", 1
-    )[0]
-    assert promote.index("MessageBox.Show(_owner") < promote.index("DiscardEditorChanges();")
-    assert "cancelling the second dialog preserves edits" in promote
+    assert "BulkPromoteCandidates" not in page
+    assert "UpdateBulkPromoteButtonState" not in page
+    assert "_bulkPromoteButton" not in page
 
     bulk = page.split("private void BulkEditCurrentResults()", 1)[1].split(
         "private static void AddBulkOption", 1
@@ -863,10 +861,7 @@ def test_record_editor_discard_confirmation_waits_for_replacement_action():
     assert bulk.index('MessageBox.Show(dialog, "确认对"') < bulk.index("DiscardEditorChanges();")
     assert "DiscardEditorChanges();" in bulk
     assert "if (_recordSaving || _recordsRefreshFailed || _grid == null) return;" in bulk
-    button_state = page.split("private void UpdateBulkPromoteButtonState()", 1)[1].split(
-        "private async void BulkPromoteCandidates()", 1
-    )[0]
-    assert "!_recordsRefreshFailed" in button_state
+    assert "IEnumerable<KnowledgeV2Record> scope = _view.AsEnumerable();" in bulk
 
 
 def test_reception_rule_and_workflow_editors_protect_unsaved_changes():
