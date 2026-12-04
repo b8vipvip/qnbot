@@ -725,7 +725,7 @@ namespace Bot.ChromeNs
             }
         }
 
-        internal static void MarkObservationWithdrawn(
+        internal static bool MarkObservationWithdrawn(
             string shopKey, string seller, string buyer, string messageKey)
         {
             shopKey = Clean(shopKey, 200);
@@ -733,23 +733,24 @@ namespace Bot.ChromeNs
             buyer = Clean(buyer, 160);
             messageKey = Clean(messageKey, 500);
             if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0 || messageKey.Length == 0)
-                return;
+                return false;
 
             try
             {
                 var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
                 if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
-                    return;
+                    return false;
                 using (ShopSettingsScope.Enter(shop, false))
-                    MarkObservationWithdrawnInScope(shopKey, seller, buyer, messageKey);
+                    return MarkObservationWithdrawnInScope(shopKey, seller, buyer, messageKey);
             }
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("按精确店铺作用域记录图片撤回失败: " + ex.GetType().Name, 10);
+                return false;
             }
         }
 
-        private static void MarkObservationWithdrawnInScope(
+        private static bool MarkObservationWithdrawnInScope(
             string shopKey, string seller, string buyer, string messageKey)
         {
             EnsureInitialized();
@@ -823,6 +824,9 @@ namespace Bot.ChromeNs
             // durable tombstone remains authoritative even if file deletion is transient.
             if (VisionImageCacheService.DeleteSourceAttachment(shopKey, seller, messageKey))
                 MarkSourceAttachmentDeleted(shopKey, seller, messageKey);
+            else
+                Log.ErrorWithMaxCount("图片撤回墓碑已持久化，原始附件删除待后台重试: shop=" + shopKey
+                    + ", messageKey=" + Clean(messageKey, 100), 10);
 
             foreach (var observationId in observationIds)
             {
@@ -847,6 +851,7 @@ namespace Bot.ChromeNs
             {
                 Log.ErrorWithMaxCount("撤回图片对应的Knowledge V2知识失效处理失败：" + ex.GetType().Name, 10);
             }
+            return true;
         }
 
         internal static bool TrySaveManualVisualKnowledge(
