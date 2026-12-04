@@ -352,8 +352,7 @@ namespace Bot.ChromeNs
                 Reason = "当前问题可独立用于知识检索"
             };
             if (string.IsNullOrWhiteSpace(original) || contextDependencyScore < 0.30
-                || !KnowledgeEngineV2Semantics.IsContextDependent(
-                    original, turns != null && turns.Count > 0))
+                || !KnowledgeEngineV2Semantics.IsContextDependent(original))
                 return result;
 
             var compact = Compact(original);
