@@ -221,13 +221,14 @@ def test_original_attachment_retention_is_enforced_even_when_no_new_images_arriv
     )[0]
     assert "provider.ShopsRoot" in cleanup
     assert 'Path.Combine(shopRoot, "knowledge", "vision-evidence")' in cleanup
-    assert "TrimSourceAttachments(directory, null);" in cleanup
+    assert "TrimSourceAttachments(directory, null, shopKey);" in cleanup
     trim = cache.split("private static void TrimSourceAttachments", 1)[1].split(
         "private static void CleanupAllSourceAttachments", 1
     )[0]
     assert "SourceAttachmentRetentionDays" in trim
     assert "MaxSourceAttachmentFiles" in trim
     assert "MaxSourceAttachmentBytes" in trim
+    assert "TryDeleteExpiredSourceAttachment(file, shopKey, cutoff)" in trim
 
 
 def test_original_attachment_archive_has_global_multi_shop_disk_cap():
@@ -237,10 +238,12 @@ def test_original_attachment_archive_has_global_multi_shop_disk_cap():
     cleanup = cache.split("private static void CleanupAllSourceAttachments()", 1)[1].split(
         "internal static bool IsSourceAttachmentCurrent", 1
     )[0]
-    assert "allFiles.AddRange(new DirectoryInfo(directory).GetFiles(\"*.source\"))" in cleanup
+    assert 'allFiles.AddRange(new DirectoryInfo(directory).GetFiles("*.source")' in cleanup
+    assert "Select(file => Tuple.Create(file, shopKey))" in cleanup
     assert "CrossProcessAtomicStateFile.Acquire(" in cleanup
     assert "VisionSourceAttachmentGlobalCleanup" in cleanup
-    assert "OrderByDescending(x => x.LastWriteTimeUtc)" in cleanup
+    assert "OrderByDescending(x => x.Item1.LastWriteTimeUtc)" in cleanup
+    assert "TryDeleteExpiredSourceAttachment(file, item.Item2, globalCutoff)" in cleanup
     assert "MaxGlobalSourceAttachmentFiles" in cleanup
     assert "MaxGlobalSourceAttachmentBytes" in cleanup
 
@@ -310,3 +313,24 @@ def test_withdrawal_and_idle_cleanup_use_exact_persisted_shop_scope():
     assert cleanup.index("DeleteSourceAttachment(shopKey, row.Seller, row.MessageKey)") < cleanup.index(
         "MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey)"
     )
+
+
+def test_retention_and_global_caps_never_delete_active_image_evidence():
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    helper = cache.split("private static bool TryDeleteExpiredSourceAttachment(", 1)[1].split(
+        "private static void CleanupAllSourceAttachments", 1
+    )[0]
+    expire = learning.split("internal static bool TryMarkSourceAttachmentExpired(", 1)[1].split(
+        "internal static void RecordSourceAttachmentUnavailable", 1
+    )[0]
+    assert 'CrossProcessAtomicStateFile.Acquire(' in helper
+    assert 'VisualKnowledgeLearningService.TryMarkSourceAttachmentExpired(' in helper
+    assert 'current.Delete();' in helper
+    assert 'if (rows.Count == 0)' in expire
+    assert 'attachmentLastWriteUtc.ToUniversalTime() <= cutoffUtc' in expire
+    assert 'row.SourceAttachmentId = string.Empty;' in expire
+    assert 'SourceAttachmentStoredAtTicks > cutoffTicks' in expire
+    assert 'Status, "已学习"' in expire
+    assert 'Status, "已通过人工即时回复学习"' in expire
+    assert 'globalCount++' in cache.split("foreach (var item in allFiles.OrderByDescending", 1)[1]
