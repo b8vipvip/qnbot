@@ -306,8 +306,8 @@ def test_auto_import_does_not_complete_a_withdrawn_image_until_revocation_is_dur
     drain = auto.split("private static async Task DrainAsync()", 1)[1].split(
         "private static async Task ProcessJobAsync", 1
     )[0]
-    link = auto.split("private static void RecordKnowledgeLink(", 1)[1].split(
-        "private static async Task<AiMetadata> AnalyzeWithConfiguredVisionAiAsync", 1
+    link = auto.split("private static bool RecordKnowledgeLink(", 1)[1].split(
+        "private static bool TryFinalizeWithdrawnJob", 1
     )[0]
     assert "catch (Exception ex)" in drain
     assert "MarkRetry(job.JobId" in drain
