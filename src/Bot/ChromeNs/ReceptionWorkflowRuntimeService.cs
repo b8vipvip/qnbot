@@ -62,6 +62,9 @@ namespace Bot.ChromeNs
         private static readonly TimeSpan PendingDeliveryUncertainAfter = TimeSpan.FromMinutes(2);
         private static readonly ConcurrentDictionary<string, CatalogIndex> CatalogCache =
             new ConcurrentDictionary<string, CatalogIndex>(StringComparer.Ordinal);
+        private const int MaxCatalogCacheShops = 24;
+        private const long CatalogCacheIdleTicks = 30L * TimeSpan.TicksPerMinute;
+        private static readonly object CatalogCacheGate = new object();
         private static readonly ConcurrentDictionary<string, byte> RollbackRetryWorkers =
             new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
         private static readonly ShopScopedPathProvider Paths = new ShopScopedPathProvider();
@@ -72,6 +75,7 @@ namespace Bot.ChromeNs
         private sealed class CatalogIndex
         {
             public long Revision;
+            public long LastAccessUtcTicks;
             public List<JObject> Flows;
         }
 
@@ -82,7 +86,11 @@ namespace Bot.ChromeNs
                 // Rollback retries are persisted, so recovery must not depend on a new
                 // buyer message arriving after a process restart.
                 _rollbackRecoveryTimer = new Timer(
-                    _ => QueuePendingRollbackRecovery(),
+                    _ =>
+                    {
+                        try { QueuePendingRollbackRecovery(); }
+                        finally { TrimCatalogCache(null); }
+                    },
                     null,
                     TimeSpan.FromSeconds(15),
                     TimeSpan.FromMinutes(1));
@@ -298,13 +306,61 @@ namespace Bot.ChromeNs
             var revision = document.Value<long>("catalog_revision");
             CatalogIndex cached;
             if (CatalogCache.TryGetValue(shopKey, out cached) && cached != null && cached.Revision == revision)
-                return cached;
+                return TouchCatalog(cached);
 
             var flows = (document["flows"] as JArray ?? new JArray())
                 .OfType<JObject>().Select(x => (JObject)x.DeepClone()).ToList();
-            var updated = new CatalogIndex { Revision = revision, Flows = flows };
+            var updated = new CatalogIndex
+            {
+                Revision = revision,
+                LastAccessUtcTicks = DateTime.UtcNow.Ticks,
+                Flows = flows
+            };
             CatalogCache.AddOrUpdate(shopKey, updated, (_, __) => updated);
+            TrimCatalogCache(shopKey);
             return updated;
+        }
+
+        private static CatalogIndex TouchCatalog(CatalogIndex catalog)
+        {
+            if (catalog != null)
+                Interlocked.Exchange(ref catalog.LastAccessUtcTicks, DateTime.UtcNow.Ticks);
+            return catalog;
+        }
+
+        // Catalog entries are immutable after publication. Removing an entry only
+        // drops the cache's reference; an in-flight decision can safely finish with
+        // the snapshot it already holds. Exact key/value removal protects a newer
+        // revision from a concurrent idle-cache sweep.
+        private static void TrimCatalogCache(string protectedShopKey)
+        {
+            try
+            {
+                lock (CatalogCacheGate)
+                {
+                    var now = DateTime.UtcNow.Ticks;
+                    var entries = CatalogCache.ToArray();
+                    var count = entries.Length;
+                    foreach (var pair in entries
+                        .OrderBy(x => Interlocked.Read(ref x.Value.LastAccessUtcTicks))
+                        .ThenBy(x => x.Key, StringComparer.Ordinal))
+                    {
+                        if (string.Equals(pair.Key, protectedShopKey, StringComparison.Ordinal))
+                            continue;
+                        var lastAccess = Interlocked.Read(ref pair.Value.LastAccessUtcTicks);
+                        if (count <= MaxCatalogCacheShops
+                            && lastAccess > 0
+                            && now - lastAccess < CatalogCacheIdleTicks)
+                            continue;
+                        if (((ICollection<KeyValuePair<string, CatalogIndex>>)CatalogCache).Remove(pair))
+                            count--;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("Reception Agent目录索引缓存回收失败：" + ex.GetType().Name, 10);
+            }
         }
 
         internal static void InvalidateShop(string shopKey)
