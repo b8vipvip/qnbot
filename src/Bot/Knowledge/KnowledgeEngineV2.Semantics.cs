@@ -360,7 +360,7 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(value, @"多久|什么时候|几天|时效|到账|有效期|期限")) return "time";
             if (Regex.IsMatch(value, @"怎么|如何|步骤|操作|登录|绑定|充值方法|怎么充|激活|开通")) return "how_to";
             if (Regex.IsMatch(value, @"为什么|失败|不行|报错|异常|不能用|没反应|没到账")) return "troubleshoot";
-            if (Regex.IsMatch(value, @"需要什么|提供什么|要什么|资料|条件|截图")) return "requirements";
+            if (Regex.IsMatch(value, @"需要什么|提供什么|要什么|什么型号|型号要求|资料|条件|截图")) return "requirements";
             if (Regex.IsMatch(value, @"哪里买|在哪买|怎么买|怎么购买|购买|下单|链接")) return "purchase";
             if (Regex.IsMatch(value, @"会员类型|是什么会员|什么会员|会员权益|权益|功能|k歌|听歌")) return "capability";
             if (Regex.IsMatch(value, @"是不是|是否|能不能|能否|可以|支持|可不可以|会员吗|能用吗|可以用吗")) return "capability";
