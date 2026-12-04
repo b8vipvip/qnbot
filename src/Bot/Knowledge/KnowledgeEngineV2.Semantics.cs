@@ -356,12 +356,13 @@ namespace Bot.Knowledge
             if (value.Length == 0) return "general";
             if (Regex.IsMatch(value, @"退款|退货|售后|赔偿|投诉")) return "after_sale";
             if (Regex.IsMatch(value, @"支付方式|付款方式|支持.*(支付|付款|微信|支付宝)|能用.*(微信|支付宝)|(?:微信|支付宝).{0,4}(支持|可以|能用|能否|吗)")) return "payment_method";
-            if (Regex.IsMatch(value, @"多少钱|价格|费用|收费")) return "price";
-            if (Regex.IsMatch(value, @"多久|什么时候|几天|时效|到账")) return "time";
-            if (Regex.IsMatch(value, @"怎么|如何|步骤|操作|登录|绑定|充值方法|怎么充|激活")) return "how_to";
+            if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额")) return "price";
+            if (Regex.IsMatch(value, @"多久|什么时候|几天|时效|到账|有效期|期限")) return "time";
+            if (Regex.IsMatch(value, @"怎么|如何|步骤|操作|登录|绑定|充值方法|怎么充|激活|开通")) return "how_to";
             if (Regex.IsMatch(value, @"为什么|失败|不行|报错|异常|不能用|没反应|没到账")) return "troubleshoot";
             if (Regex.IsMatch(value, @"需要什么|提供什么|要什么|资料|条件|截图")) return "requirements";
-            if (Regex.IsMatch(value, @"哪里买|在哪买|购买|下单|链接")) return "purchase";
+            if (Regex.IsMatch(value, @"哪里买|在哪买|怎么买|怎么购买|购买|下单|链接")) return "purchase";
+            if (Regex.IsMatch(value, @"会员类型|是什么会员|什么会员|会员权益|权益|功能|k歌|听歌")) return "capability";
             if (Regex.IsMatch(value, @"是不是|是否|能不能|能否|可以|支持|可不可以|会员吗|能用吗|可以用吗")) return "capability";
             return "general";
         }
@@ -369,19 +370,19 @@ namespace Bot.Knowledge
         public static string DetectPredicate(string text)
         {
             var value = Compact(text);
-            if (Regex.IsMatch(value, @"哪里买|在哪买|购买|下单|链接")) return "purchase_channel";
+            if (Regex.IsMatch(value, @"哪里买|在哪买|怎么买|怎么购买|购买|下单|链接")) return "purchase_channel";
             if (Regex.IsMatch(value, @"支付方式|付款方式|支持.*(支付|付款|微信|支付宝)|能用.*(微信|支付宝)|(?:微信|支付宝).{0,4}(支持|可以|能用|能否|吗)")) return "payment_method";
-            if (Regex.IsMatch(value, @"多少钱|价格|费用|收费")) return "price";
+            if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额")) return "price";
             if (Regex.IsMatch(value, @"登录|绑定|账号")) return "account_binding";
             if (Regex.IsMatch(value, @"充值|怎么充|如何充|激活|开通")) return "activation_method";
-            if (Regex.IsMatch(value, @"退款|退货|赔偿")) return "refund_policy";
-            if (Regex.IsMatch(value, @"多久|什么时候|几天|时效|到账")) return "time";
+            if (Regex.IsMatch(value, @"退款|退货|赔偿|售后")) return "refund_policy";
+            if (Regex.IsMatch(value, @"多久|什么时候|几天|时效|到账|有效期|期限")) return "time";
             if (Regex.IsMatch(value, @"失败|不行|报错|异常|不能用|没反应|没到账")) return "troubleshooting";
             if (Regex.IsMatch(value, @"是什么会员|什么会员|是不是.*会员|会员吗|电视会员|tv会员")) return "membership_type";
             if (Regex.IsMatch(value, @"k歌|听歌|功能|权益")) return "feature_support";
             if (Regex.IsMatch(value, @"电视|tv|大屏|车机|手机|电脑|平板|设备")
                 && Regex.IsMatch(value, @"支持|可以|能用|能不能|能否|可不可以")) return "device_support";
-            if (Regex.IsMatch(value, @"需要什么|提供什么|资料|条件|截图")) return "requirements";
+            if (Regex.IsMatch(value, @"需要什么|提供什么|资料|条件|截图|需要什么型号|什么型号|型号要求")) return "requirements";
             return "general";
         }
 
