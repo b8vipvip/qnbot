@@ -91,7 +91,8 @@ def test_original_buyer_images_are_captured_from_shop_cache_sent_and_rendered_in
     script = read("services/api-control-plane/static/bot-web-v2.js")
     assert "public bool HasImage" in turns
     assert "TryGetCompletedCachedImagePath" in cache
-    assert "messageKey.EndsWith" in cache
+    assert "MessageKeyMatches(messageKey, x.MessageKey)" in cache
+    assert 'requestedMessageKey.EndsWith("|" + cachedMessageKey' in cache
     assert "AttachmentBytes" in sync
     assert '["data_base64"]' in sync
     assert '["attachment"]' in sync
