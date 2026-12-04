@@ -197,7 +197,7 @@ def test_visual_learning_and_manual_save_fail_closed_when_raw_source_attachment_
     ]
     manual = learning[
         learning.index("internal static bool TrySaveManualVisualKnowledge("):
-        learning.index("private static bool IsObservationWithdrawn", learning.index("internal static bool TrySaveManualVisualKnowledge("))
+        learning.index("internal static bool IsObservationWithdrawn", learning.index("internal static bool TrySaveManualVisualKnowledge("))
     ]
     assert "HasCurrentSourceAttachment(observation)" in finalize
     assert "原始附件缺失或与OCR来源不一致" in finalize
