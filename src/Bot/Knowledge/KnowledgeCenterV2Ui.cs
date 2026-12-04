@@ -931,6 +931,7 @@ namespace Bot.Knowledge
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Content = new KnowledgeV2ConflictPage(_owner, _seller)
             };
+            KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);
             window.ShowDialog();
         }
 
