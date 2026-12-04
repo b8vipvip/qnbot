@@ -152,6 +152,25 @@ namespace Bot.ChromeNs
                 entity.UpdatedAtTicks = DateTime.Now.Ticks;
                 DbHelper.Db.SaveRecordsInTransaction(new List<object> { entity });
             }
+
+            // One authoritative post-OCR enqueue point covers every server OCR path
+            // (OCR-first decisions, multimodal vision requests and cache prewarm).
+            // The durable queue is keyed by ShopKey + native message key, so callers
+            // that also enqueue from the cache callback remain idempotent.
+            if (!withdrawn && !string.IsNullOrWhiteSpace(ocr.ImageSha256)
+                && Regex.IsMatch(ocr.ImageSha256.Trim(), "^[a-fA-F0-9]{64}$"))
+            {
+                try
+                {
+                    VisualImageKnowledgeAutoImportService.Enqueue(
+                        shopKey, seller, buyer, messageKey, ocr);
+                }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("服务端OCR完成后创建图片知识自动入库任务失败: "
+                        + ex.GetType().Name + " " + Clean(ex.Message, 160), 10);
+                }
+            }
         }
 
         internal static void RecordSourceAttachmentReference(
