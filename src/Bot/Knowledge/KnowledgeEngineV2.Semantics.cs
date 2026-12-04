@@ -574,10 +574,21 @@ namespace Bot.Knowledge
         {
             var compact = Compact(message);
             if (!ContextCue.IsMatch(compact) || !HasExplicitSemanticFrame(message)) return false;
-            // A demonstrative may stand alone only when the current message also
-            // names a business subject/object. A pronoun plus a predicate is not
-            // enough to inherit an arbitrary previous product.
-            return HasExplicitConcreteSubject(message);
+
+            // A product ID or a named model/specification is an explicit scope.
+            if (ExtractProductIds(message).Count > 0
+                || ExtractNamedObjectReferences(message).Count > 0)
+                return true;
+
+            // In capability questions, the object after "supports/compatible with"
+            // is the requested target (e.g. "this one supports mobile?"), not the
+            // product being discussed. Only a concrete subject before that predicate
+            // can make a demonstrative self-contained.
+            var boundary = Regex.Match(compact,
+                @"支持|兼容|适配|能用|能不能|能否|可不可以|可以",
+                RegexOptions.IgnoreCase);
+            var subjectText = boundary.Success ? compact.Substring(0, boundary.Index) : compact;
+            return HasExplicitConcreteSubject(subjectText);
         }
 
         public static bool IsHighRisk(string text)
