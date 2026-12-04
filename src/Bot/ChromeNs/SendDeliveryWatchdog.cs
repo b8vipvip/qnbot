@@ -424,7 +424,7 @@ namespace Bot.ChromeNs
                 Pending.TryRemove(pending.Id, out ignored);
                 return false;
             }
-            Log.Info("已准备本店真实发送回显监控（尚未开始计时）: shop=" + shop.ShopKey
+            Log.Info("已准备本店真实发送回显监控（等待物理发送标记）: shop=" + shop.ShopKey
                 + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                 + ", watchdogId=" + pending.Id + ", force=" + force);
             return true;
