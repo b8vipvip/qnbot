@@ -18,7 +18,8 @@ def test_v2_records_page_has_search_and_count():
     assert "var query = (_globalSearch ?? string.Empty).Trim();" in text
     assert "当前显示 " in text
     assert "ApplyGlobalSearch(string text)" in text
-    assert "_search.TextChanged" in text
+    assert "private void SearchRecords()" in text
+    assert "System.Windows.Input.Key.Enter" in text
 
 
 def test_v2_search_covers_knowledge_and_policy_fields():
