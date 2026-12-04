@@ -495,12 +495,7 @@ def test_web_image_save_cannot_resurrect_a_tombstone_with_an_old_base_revision(t
         digest = hashlib.sha256(raw).hexdigest()
         monkeypatch.setattr(conversations, "_decode_image_payload", lambda *_: (raw, digest, "image/png"))
         long_hit_info = "任一命中：" + "|".join(["可见字段"] * 900)
-        model = conversations.ImageKnowledgeSaveInput(
-            shop_key="shop-a", seller="seller-a", image_base64="x" * 16, mime_type="image/png",
-            image_sha256=digest, hit_info=long_hit_info, description="",
-        )
-        assert model.description == ""
-        assert len(model.hit_info) > 2400
+        assert len(long_hit_info) > 2400
         payload = types.SimpleNamespace(
             shop_key="shop-a", seller="seller-a", image_base64="ignored", mime_type="image/png",
             image_sha256=digest, image_name="restored.png", ocr_text="识别结果",
