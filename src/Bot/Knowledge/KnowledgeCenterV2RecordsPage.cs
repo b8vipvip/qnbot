@@ -1444,6 +1444,8 @@ namespace Bot.Knowledge
             UpdateBulkPromoteButtonState();
             if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;
             if (_searchButton != null) _searchButton.IsEnabled = false;
+            if (_statusFilter != null) _statusFilter.IsEnabled = false;
+            if (_typeFilter != null) _typeFilter.IsEnabled = false;
             if (_count != null) _count.Text = "正在逐条审核候选知识：0 / " + candidates.Count;
 
             try
@@ -1487,6 +1489,8 @@ namespace Bot.Knowledge
                 _recordSaving = false;
                 if (_bulkEditButton != null) _bulkEditButton.IsEnabled = true;
                 if (_searchButton != null) _searchButton.IsEnabled = true;
+                if (_statusFilter != null) _statusFilter.IsEnabled = true;
+                if (_typeFilter != null) _typeFilter.IsEnabled = true;
                 UpdateBulkPromoteButtonState();
                 RefreshView();
 
@@ -1514,6 +1518,8 @@ namespace Bot.Knowledge
                 _recordSaving = false;
                 if (_bulkEditButton != null) _bulkEditButton.IsEnabled = true;
                 if (_searchButton != null) _searchButton.IsEnabled = true;
+                if (_statusFilter != null) _statusFilter.IsEnabled = true;
+                if (_typeFilter != null) _typeFilter.IsEnabled = true;
                 UpdateBulkPromoteButtonState();
                 RefreshView();
                 MessageBox.Show(_owner, "批量确认过程中发生错误，已完成的单条提交不会回滚；请刷新后核对结果。\n" + ex.GetBaseException().Message,
