@@ -32,6 +32,19 @@ def test_preset_delete_persists_candidate_before_mutating_visible_catalog():
     assert "If storage fails" in block
 
 
+def test_preset_delete_action_is_disabled_until_a_saved_preset_is_selected():
+    ui = read("src/Bot/Knowledge/KnowledgeV2BotReplyManagementPage.cs")
+    construction = ui.split("private UIElement BuildPresetTab()", 1)[1].split(
+        "private UIElement BuildKnowledgeSearchTab()", 1
+    )[0]
+    selection = construction.split("_presetGrid.SelectionChanged += delegate", 1)[1].split("};", 1)[0]
+    assert '_deletePresetButton = Button("删除话术", 84);' in construction
+    assert "_deletePresetButton.IsEnabled = false;" in construction
+    assert "_deletePresetButton.IsEnabled = _selectedPreset != null;" in selection
+    delete = ui.split("private void DeletePreset()", 1)[1].split("private void SearchKnowledge()", 1)[0]
+    assert "if (_selectedPreset == null)" in delete
+
+
 def test_settings_navigation_no_longer_aliases_distinct_policy_tab():
     ui = read("src/Bot/Options/FeatureSettingsOptionsControl.cs")
     segment = ui.split("public void NavigateTo(string pageTitle)",1)[1].split("public void Save(string seller)",1)[0]
