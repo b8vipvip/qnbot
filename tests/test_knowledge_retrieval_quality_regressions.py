@@ -333,7 +333,7 @@ def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_i
         "record.ProductIds", "record.Conditions", "record.Exclusions",
         "record.RequiredContext", "record.EvidenceOrderRefs",
         "record.EvidenceImageKnowledgeIds", "record.EvidenceImageMessageRefs",
-        "record.Status", "record.RiskLevel"
+        "record.Status", "record.RiskLevel", "KnowledgeV2AuthorityPolicy.IsProductionApproved(record)"
     ]:
         assert token in gate
     assert "IsSafeGenericPriceNavigationAnswer" not in service
