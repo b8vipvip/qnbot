@@ -175,24 +175,37 @@ namespace Bot.Knowledge
 
         public void RefreshView()
         {
-            if (string.IsNullOrWhiteSpace(_seller) || _recordsLoading) return;
+            if (string.IsNullOrWhiteSpace(_seller) || _recordsLoading || _recordSaving) return;
             if (!ConfirmDiscardEditorChanges("刷新知识列表")) return;
             _recordsLoading = true;
             UpdateBulkPromoteButtonState();
+            if (_grid != null) _grid.IsEnabled = false;
+            if (_search != null) _search.IsEnabled = false;
+            if (_searchButton != null) _searchButton.IsEnabled = false;
+            if (_statusFilter != null) _statusFilter.IsEnabled = false;
+            if (_typeFilter != null) _typeFilter.IsEnabled = false;
+            if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;
             _count.Text = "正在读取店铺知识...";
             Task.Run(() => InShop(() => KnowledgeEngineV2Repository.LoadAll(_seller)))
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
                 {
                     _recordsLoading = false;
+                    if (_grid != null) _grid.IsEnabled = true;
+                    if (_search != null) _search.IsEnabled = true;
+                    if (_searchButton != null) _searchButton.IsEnabled = true;
+                    if (_statusFilter != null) _statusFilter.IsEnabled = true;
+                    if (_typeFilter != null) _typeFilter.IsEnabled = true;
                     if (t.IsFaulted)
                     {
                         // A failed refresh leaves the visible candidates stale. Keep
-                        // bulk publication disabled until a successful reload rebuilds
+                        // all bulk mutations disabled until a successful reload rebuilds
                         // the filtered result set and its version fingerprints.
                         if (_bulkPromoteButton != null) _bulkPromoteButton.IsEnabled = false;
+                        if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;
                         _count.Text = "读取失败：" + (t.Exception == null ? "未知错误" : t.Exception.GetBaseException().Message);
                         return;
                     }
+                    if (_bulkEditButton != null) _bulkEditButton.IsEnabled = true;
                     var selectedId = _selected == null ? string.Empty : _selected.Id;
                     _all = t.Result ?? new List<KnowledgeV2Record>();
                     _recordsLoaded = true;
@@ -1316,7 +1329,7 @@ namespace Bot.Knowledge
             if (MessageBox.Show(_owner, "放弃当前知识详情的所有未保存修改？",
                 "放弃修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
-            LoadEditor(_selected);
+            DiscardEditorChanges();
             if (_count != null) _count.Text = "已放弃未保存修改，恢复到当前已保存版本。";
         }
 
