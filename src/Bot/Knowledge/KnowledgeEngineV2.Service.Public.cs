@@ -522,8 +522,7 @@ namespace Bot.Knowledge
             // Report dependency of the buyer's original turn, not merely the
             // already-expanded retrieval text. Query.ContextDependent remains the
             // unresolved-state guard used by the direct-answer policy.
-            decision.ContextDependent = KnowledgeEngineV2Semantics.IsContextDependent(
-                buyerAuthoredMessage, true);
+            decision.ContextDependent = KnowledgeEngineV2Semantics.IsContextDependent(buyerAuthoredMessage);
             decision.WorkingMemoryReason = query.WorkingMemoryReason ?? string.Empty;
             decision.ParseMs = parseSw.ElapsedMilliseconds;
             if (query.ProductEvidenceConflict || query.ObjectEvidenceConflict)
