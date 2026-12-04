@@ -1665,9 +1665,15 @@ namespace Bot.Knowledge
 
         private void UpdateSearchState()
         {
-            UpdateSelectionActions();
             if (IsSearchPending())
+            {
                 _status.Text = "搜索条件已修改，点击“搜索”或按 Enter 应用；应用前暂停对当前列表记录的修改。";
+                UpdateSelectionActions();
+                return;
+            }
+
+            // Restoring the applied query also restores the current count/status summary.
+            ApplyFilter();
         }
 
         private void UpdateSelectionActions()
