@@ -3852,7 +3852,10 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     state.Db.SaveRecordsInTransaction(writes);
                 }
             }
-            if (disabled > 0) KnowledgeEngineV2Service.ReplaceSnapshot(seller, null);
+            // Refresh even when no enabled rows matched. A previous attempt may
+            // have committed the disable transaction and then failed while refreshing
+            // the in-memory snapshot; an idempotent retry must repair that stale cache.
+            KnowledgeEngineV2Service.ReplaceSnapshot(seller, null);
             return disabled;
         }
 
