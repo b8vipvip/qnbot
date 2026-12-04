@@ -127,6 +127,7 @@ namespace Bot.Knowledge
         private void SetEditorEnabled(bool enabled)
         {
             if (_grid != null) _grid.IsEnabled = enabled;
+            if (_search != null) _search.IsEnabled = enabled;
             if (_uploadButton != null) _uploadButton.IsEnabled = enabled;
             if (_imageName != null) _imageName.IsEnabled = enabled;
             if (_ocrText != null) _ocrText.IsEnabled = enabled;
