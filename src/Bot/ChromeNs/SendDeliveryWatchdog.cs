@@ -24,6 +24,7 @@ namespace Bot.ChromeNs
         public long AnswerReadyAtTicks { get; set; }
         public long WatchStartedAtTicks { get; set; }
         public int Started { get; set; }
+        public int PhysicalAttemptStarted { get; set; }
         public long SubmissionAcceptedTicks { get; set; }
         public string SubmissionEvidence { get; set; }
         public int SupersededByManual { get; set; }
@@ -73,10 +74,22 @@ namespace Bot.ChromeNs
             lock (StoreSync)
             {
                 if (_storeReady != 0) return;
-                DbHelper.Db.Execute("create table if not exists SendDeliveryWatchdogPendingRow (Id text primary key not null,ShopKey text,Seller text,Buyer text,Question text,Answer text,Source text,DetectedAtTicks integer not null default 0,AnswerReadyAtTicks integer not null default 0,WatchStartedAtTicks integer not null default 0,Started integer not null default 0,SubmissionAcceptedTicks integer not null default 0,SubmissionEvidence text,SupersededByManual integer not null default 0,Terminal integer not null default 0,Delivered integer not null default 0,UpdatedAtTicks integer not null default 0)");
+                DbHelper.Db.Execute("create table if not exists SendDeliveryWatchdogPendingRow (Id text primary key not null,ShopKey text,Seller text,Buyer text,Question text,Answer text,Source text,DetectedAtTicks integer not null default 0,AnswerReadyAtTicks integer not null default 0,WatchStartedAtTicks integer not null default 0,Started integer not null default 0,PhysicalAttemptStarted integer not null default 0,SubmissionAcceptedTicks integer not null default 0,SubmissionEvidence text,SupersededByManual integer not null default 0,Terminal integer not null default 0,Delivered integer not null default 0,UpdatedAtTicks integer not null default 0)");
                 try
                 {
                     DbHelper.Db.Execute("alter table SendDeliveryWatchdogPendingRow add column Delivered integer not null default 0");
+                }
+                catch (Exception ex)
+                {
+                    if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                        throw;
+                }
+                try
+                {
+                    DbHelper.Db.Execute("alter table SendDeliveryWatchdogPendingRow add column PhysicalAttemptStarted integer not null default 0");
+                    // Old Started rows already represented an in-flight physical send in the
+                    // previous schema. Preserve them as uncertain attempts during migration.
+                    DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set PhysicalAttemptStarted=1 where Started<>0 and Terminal=0");
                 }
                 catch (Exception ex)
                 {
@@ -119,6 +132,7 @@ namespace Bot.ChromeNs
                         AnswerReadyAtTicks = pending.AnswerReadyAt == DateTime.MinValue ? 0 : pending.AnswerReadyAt.Ticks,
                         WatchStartedAtTicks = pending.WatchStartedAt == DateTime.MinValue ? 0 : pending.WatchStartedAt.Ticks,
                         Started = Interlocked.CompareExchange(ref pending.Started, 0, 0),
+                        PhysicalAttemptStarted = Interlocked.CompareExchange(ref pending.PhysicalAttemptStarted, 0, 0),
                         SubmissionAcceptedTicks = Interlocked.Read(ref pending.SubmissionAcceptedTicks),
                         SubmissionEvidence = pending.SubmissionEvidence ?? string.Empty,
                         SupersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0),
@@ -263,15 +277,17 @@ namespace Bot.ChromeNs
                             AnswerReadyAt = SafeTicks(row.AnswerReadyAtTicks),
                             WatchStartedAt = SafeTicks(row.WatchStartedAtTicks),
                             Started = row.Started,
+                            PhysicalAttemptStarted = row.PhysicalAttemptStarted,
                             SubmissionAcceptedTicks = row.SubmissionAcceptedTicks,
                             SubmissionEvidence = row.SubmissionEvidence ?? string.Empty,
                             SupersededByManual = row.SupersededByManual
                         };
                         if (!Pending.TryAdd(pending.Id, pending)) continue;
-                        if (pending.Started == 0)
+                        if (pending.Started == 0 || pending.PhysicalAttemptStarted == 0)
                         {
-                            // A pre-send expectation is not proof a physical click happened.
-                            // Expire it instead of restarting or duplicating a reply.
+                            // A pre-send expectation without a durable physical-dispatch marker
+                            // is not proof a click happened. Expire it instead of restarting or
+                            // duplicating a reply. Old rows are migrated conservatively above.
                             pending.Terminal = 1;
                             if (!PersistTerminal(pending))
                             {
@@ -467,6 +483,84 @@ namespace Bot.ChromeNs
         /// the real-time seller echo is delayed/missed. That state must suppress retry/anomaly paths,
         /// but the pending watchdog remains alive so a later real echo can still upgrade the proof.
         /// </summary>
+        public static bool MarkPhysicalSendStarted(
+            string seller, string buyer, string answer, string shopKey = null)
+        {
+            EnsureRecovered();
+            seller = (seller ?? string.Empty).Trim();
+            buyer = (buyer ?? string.Empty).Trim();
+            var normalized = Normalize(answer);
+            shopKey = ScopeKey(seller, shopKey);
+            if (seller.Length == 0 || buyer.Length == 0 || normalized.Length == 0 || shopKey.Length == 0)
+                return false;
+
+            var matches = Pending.Values.Where(x => x != null
+                && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                && string.Equals(x.Seller, seller, StringComparison.Ordinal)
+                && string.Equals(x.Buyer, buyer, StringComparison.Ordinal)
+                && Normalize(x.Answer) == normalized
+                && x.Terminal == 0).ToList();
+            if (matches.Count != 1) return false;
+            var pending = matches[0];
+            lock (pending.Sync)
+            {
+                PendingDelivery current;
+                if (pending.Terminal != 0
+                    || !Pending.TryGetValue(pending.Id, out current)
+                    || !ReferenceEquals(current, pending)) return false;
+                if (pending.PhysicalAttemptStarted != 0) return true;
+                pending.WatchStartedAt = DateTime.Now;
+                Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 1);
+                if (!PersistPending(pending))
+                {
+                    Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 0);
+                    pending.WatchStartedAt = DateTime.MinValue;
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // A platform API can conclusively reject a dispatch before any mouse-down/click
+        // reaches the client. Reset only that proof so a safe fallback can be attempted.
+        // Partial or ambiguous dispatches must never call this method.
+        public static bool MarkPhysicalSendRejected(
+            string seller, string buyer, string answer, string shopKey = null)
+        {
+            EnsureRecovered();
+            seller = (seller ?? string.Empty).Trim();
+            buyer = (buyer ?? string.Empty).Trim();
+            var normalized = Normalize(answer);
+            shopKey = ScopeKey(seller, shopKey);
+            if (seller.Length == 0 || buyer.Length == 0 || normalized.Length == 0 || shopKey.Length == 0)
+                return false;
+            var matches = Pending.Values.Where(x => x != null
+                && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                && string.Equals(x.Seller, seller, StringComparison.Ordinal)
+                && string.Equals(x.Buyer, buyer, StringComparison.Ordinal)
+                && Normalize(x.Answer) == normalized
+                && x.Terminal == 0).ToList();
+            if (matches.Count != 1) return false;
+            var pending = matches[0];
+            lock (pending.Sync)
+            {
+                PendingDelivery current;
+                if (pending.Terminal != 0 || pending.SubmissionAcceptedTicks > 0
+                    || !Pending.TryGetValue(pending.Id, out current)
+                    || !ReferenceEquals(current, pending)) return false;
+                if (pending.PhysicalAttemptStarted == 0) return true;
+                Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 0);
+                pending.WatchStartedAt = DateTime.MinValue;
+                if (!PersistPending(pending))
+                {
+                    Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 1);
+                    pending.WatchStartedAt = DateTime.Now;
+                    return false;
+                }
+                return true;
+            }
+        }
+
         public static bool MarkSubmissionAccepted(
             string seller, string buyer, string answer, string evidence, string shopKey = null)
         {
@@ -537,7 +631,7 @@ namespace Bot.ChromeNs
                     && string.Equals(pair.Value.ShopKey, shopKey, StringComparison.Ordinal)
                     && string.Equals(pair.Value.Seller, (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && string.Equals(pair.Value.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal)
-                    && pair.Value.Started == 0
+                    && pair.Value.PhysicalAttemptStarted == 0
                     && Normalize(pair.Value.Answer) == normalized)
                 .ToList();
             var removedCount = 0;
@@ -679,6 +773,15 @@ namespace Bot.ChromeNs
                 PendingDelivery current;
                 if (!Pending.TryGetValue(pending.Id, out current)
                     || current == null || !ReferenceEquals(current, pending)) return;
+
+                if (Interlocked.CompareExchange(ref pending.PhysicalAttemptStarted, 0, 0) == 0)
+                {
+                    Interlocked.Exchange(ref pending.VerificationScheduled, 0);
+                    // The pre-send checkpoint is durable, but no physical click has yet
+                    // been committed. Keep waiting for the actual dispatch marker.
+                    Activate(pending, 1500);
+                    return;
+                }
 
                 var delivered = false;
                 using (ShopSettingsScope.Enter(pending.Shop))
