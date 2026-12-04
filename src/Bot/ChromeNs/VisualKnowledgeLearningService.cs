@@ -771,37 +771,72 @@ namespace Bot.ChromeNs
             var observedAt = FromTicks(observation.ObservedAtTicks);
             var turns = ConversationContextStore.GetRecentTurns(observation.Seller, observation.Buyer, string.Empty, 24)
                 .Where(x => x != null && x.Timestamp != DateTime.MinValue)
-                .OrderBy(x => x.Timestamp)
+                .OrderBy(x => x.PreciseTimeTicks > 0 ? x.PreciseTimeTicks : x.Timestamp.Ticks)
                 .ToList();
 
-            var lastBuyer = turns.Where(x => x.Role == "user" && x.Timestamp >= observedAt.AddSeconds(-3))
-                .OrderByDescending(x => x.Timestamp).FirstOrDefault();
+            // Bind the learning candidate to the exact native buyer image message.
+            // A nearby timestamp alone is not sufficient: otherwise two images or a
+            // later buyer turn can cause one human answer to be learned against the wrong image.
+            var sourceTurn = FindUniqueImageSourceTurn(turns, observation.MessageKey);
+            if (sourceTurn == null || sourceTurn.Role != "user" || sourceTurn.Withdrawn)
+            {
+                UpdateObservationStatus(observation, "原始图片消息无法唯一匹配，需人工复核", string.Empty);
+                return;
+            }
+            var sourceIndex = turns.IndexOf(sourceTurn);
+            if (sourceIndex < 0)
+            {
+                UpdateObservationStatus(observation, "原始图片消息不在当前会话证据窗口，需人工复核", string.Empty);
+                return;
+            }
+
+            var afterSource = turns.Skip(sourceIndex + 1).ToList();
+            var lastBuyer = afterSource.Where(x => x.Role == "user" && !x.Withdrawn)
+                .OrderByDescending(x => x.PreciseTimeTicks > 0 ? x.PreciseTimeTicks : x.Timestamp.Ticks)
+                .FirstOrDefault();
             if (lastBuyer != null)
             {
                 var remaining = TimeSpan.FromMinutes(BuyerQuietMinutes) - (DateTime.Now - lastBuyer.Timestamp);
                 if (remaining > TimeSpan.Zero) { Schedule(id, remaining); return; }
             }
 
-            var lastSeller = turns.Where(x => x.Role == "assistant" && x.Timestamp >= observedAt.AddSeconds(-3))
-                .OrderByDescending(x => x.Timestamp).FirstOrDefault();
+            var lastSeller = afterSource.Where(x => x.Role == "assistant")
+                .OrderByDescending(x => x.PreciseTimeTicks > 0 ? x.PreciseTimeTicks : x.Timestamp.Ticks)
+                .FirstOrDefault();
             if (lastSeller != null)
             {
                 var remaining = TimeSpan.FromSeconds(SellerQuietSeconds) - (DateTime.Now - lastSeller.Timestamp);
                 if (remaining > TimeSpan.Zero) { Schedule(id, remaining); return; }
             }
 
-            var humanReply = turns.Where(x => x.Role == "assistant" && !x.Withdrawn)
-                .Where(x => x.Timestamp >= observedAt.AddSeconds(-5))
-                .Where(x => !IsBotReply(x.Text) && !string.IsNullOrWhiteSpace(x.Text))
-                .OrderByDescending(x => x.Timestamp)
-                .FirstOrDefault();
-            if (humanReply == null)
+            // The first later buyer message closes this image's evidence window.
+            // Only a contiguous human seller reply sequence inside that window can teach it.
+            var replyWindow = afterSource.TakeWhile(x => x.Role != "user" || x.Withdrawn).ToList();
+            Func<ConversationContextTurn, bool> isHumanReply = x =>
+                x != null && x.Role == "assistant" && !x.Withdrawn
+                && !IsBotReply(x.Text)
+                && !IsKnownBotReply(observation, x.Text)
+                && !string.IsNullOrWhiteSpace(x.Text);
+            var firstHumanIndex = replyWindow.FindIndex(isHumanReply);
+            if (firstHumanIndex < 0)
             {
-                UpdateObservationStatus(observation, "未发现人工确认回复", string.Empty);
+                UpdateObservationStatus(observation, "未发现与原图消息相邻的人工确认回复", string.Empty);
+                return;
+            }
+            var bundleEnd = firstHumanIndex;
+            while (bundleEnd + 1 < replyWindow.Count && isHumanReply(replyWindow[bundleEnd + 1]))
+                bundleEnd++;
+            var humanReplyTurns = replyWindow.Skip(firstHumanIndex)
+                .Take(bundleEnd - firstHumanIndex + 1).ToList();
+            if (humanReplyTurns.Count == 0 || humanReplyTurns.Count > 4)
+            {
+                UpdateObservationStatus(observation, "人工回复序列不连续或超出证据上限，需人工复核", string.Empty);
                 return;
             }
 
-            var answer = StripAi(Clean(humanReply.Text, 1200));
+            var answer = StripAi(Clean(string.Join("\n", humanReplyTurns
+                .Select(x => Clean(x.Text, 1200))
+                .Where(x => !string.IsNullOrWhiteSpace(x))), 1200));
             if (answer.Length == 0 || ContainsHighRisk(answer))
             {
                 UpdateObservationStatus(observation, "人工回复不适合自动学习", string.Empty);
@@ -823,6 +858,37 @@ namespace Bot.ChromeNs
                 Log.Info("视觉人工知识学习完成: shopKey=" + observation.ShopKey + ", seller=" + observation.Seller + ", buyer=" + observation.Buyer
                     + ", knowledgeId=" + knowledge.EntityId + ", answer=" + Short(answer, 120));
             }
+            }
+        }
+
+        private static ConversationContextTurn FindUniqueImageSourceTurn(
+            IEnumerable<ConversationContextTurn> turns, string messageKey)
+        {
+            messageKey = (messageKey ?? string.Empty).Trim();
+            if (messageKey.Length == 0) return null;
+            var matches = (turns ?? Enumerable.Empty<ConversationContextTurn>())
+                .Where(x => x != null && x.Role == "user" && !x.Withdrawn)
+                .Where(x => string.Equals((x.MessageKey ?? string.Empty).Trim(),
+                        messageKey, StringComparison.Ordinal)
+                    || (x.NativeAliases ?? new string[0]).Any(alias =>
+                        string.Equals((alias ?? string.Empty).Trim(), messageKey, StringComparison.Ordinal)))
+                .Distinct()
+                .Take(2)
+                .ToList();
+            return matches.Count == 1 ? matches[0] : null;
+        }
+
+        private static bool IsKnownBotReply(VisualKnowledgeObservationEntity observation, string text)
+        {
+            try
+            {
+                return SendDeliveryWatchdog.IsKnownBotAnswer(
+                    observation.Seller, observation.Buyer, text, observation.ShopKey);
+            }
+            catch
+            {
+                // If authorship cannot be verified, do not treat the message as human evidence.
+                return true;
             }
         }
 
