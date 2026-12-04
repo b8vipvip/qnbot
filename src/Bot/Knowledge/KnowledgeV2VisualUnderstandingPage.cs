@@ -477,24 +477,51 @@ namespace Bot.Knowledge
             _operationInProgress = true;
             SetEditorEnabled(false);
             _status.Text = "正在保存图片、OCR 结果和图片说明…";
-            var refreshStarted = false;
             try
             {
+                // The image row and managed file commit atomically. Evidence revocation
+                // is a separate idempotent step; its failure must not misreport a
+                // committed save as failed (which could make a new image unretryable).
                 var saved = await Task.Run(() =>
-                {
-                    var result = VisualImageKnowledgeService.Save(_shopKey, _seller, item, imagePath);
-                    VisualImageKnowledgeService.ReconcilePendingEvidenceRevocations(_shopKey, _seller);
-                    return result;
-                });
+                    VisualImageKnowledgeService.Save(_shopKey, _seller, item, imagePath));
                 _selected = saved;
                 _currentImagePath = saved.ImagePath;
                 _currentImageSha256 = saved.ImageSha256;
                 _ocrRecognized = true;
                 _dirty = false;
-                _operationInProgress = false;
-                RefreshView();
-                refreshStarted = true;
-                _status.Text = "图片知识已保存，后续买家图片会先按命中信息匹配，再结合当前对话和知识库判断。";
+
+                var existing = _items.FirstOrDefault(x =>
+                    x != null && string.Equals(x.EntityId, saved.EntityId, StringComparison.Ordinal));
+                if (existing == null) _items.Insert(0, saved);
+                else _items[_items.IndexOf(existing)] = saved;
+
+                var query = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
+                var haystack = string.Join(" ", new[]
+                {
+                    saved.EntityId, saved.ImageName, saved.Description, saved.HitInfo, saved.OcrText
+                });
+                if (query.Length > 0 && haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
+                    _search.Text = string.Empty;
+                ApplySearch();
+                var visible = _grid.Items.OfType<VisualImageKnowledgeEntry>().FirstOrDefault(x =>
+                    string.Equals(x.EntityId, saved.EntityId, StringComparison.Ordinal));
+                _grid.SelectedItem = visible;
+                Select(visible ?? saved);
+
+                string revocationError = string.Empty;
+                try
+                {
+                    await Task.Run(() =>
+                        VisualImageKnowledgeService.ReconcilePendingEvidenceRevocations(_shopKey, _seller));
+                }
+                catch (Exception ex)
+                {
+                    revocationError = ex.Message;
+                }
+
+                _status.Text = string.IsNullOrWhiteSpace(revocationError)
+                    ? "图片知识已保存，后续买家图片会先按命中信息匹配，再结合当前对话和知识库判断。"
+                    : "图片知识已保存；关联知识证据撤销尚未完成，系统会在后续同步中重试：" + revocationError;
             }
             catch (Exception ex)
             {
@@ -502,11 +529,8 @@ namespace Bot.Knowledge
             }
             finally
             {
-                if (!refreshStarted)
-                {
-                    _operationInProgress = false;
-                    SetEditorEnabled(true);
-                }
+                _operationInProgress = false;
+                SetEditorEnabled(true);
             }
         }
 
