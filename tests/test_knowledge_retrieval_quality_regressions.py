@@ -296,6 +296,9 @@ def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_i
     assert "IsStandaloneGenericPriceQuestion" not in contextual_route
 
     service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "HasExplicitSemanticFrame(buyerAuthoredMessage)" in service
+    assert "query.Intent = KnowledgeV2Semantics.DetectIntent(buyerAuthoredMessage)" in service
+    assert "query.Predicate = KnowledgeV2Semantics.DetectPredicate(buyerAuthoredMessage)" in service
     gate = service[
         service.index("private static bool IsSafeStandaloneLocalDirect"):
         service.index("private static bool IsSafeCuratedImageFollowUp")
