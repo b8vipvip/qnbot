@@ -384,10 +384,11 @@ namespace Bot.ChromeNs
                 var path = StatePath();
                 if (!File.Exists(path)) return new LedgerState();
                 var loaded = JsonConvert.DeserializeObject<LedgerState>(File.ReadAllText(path, Encoding.UTF8));
-                if (loaded == null || (loaded.Schema != 1 && loaded.Schema != 2) || loaded.Records == null)
+                if (loaded == null || (loaded.Schema != 1 && loaded.Schema != 2) || loaded.Records == null
+                    || loaded.Records.Any(x => x == null))
                 {
                     _failClosed = true;
-                    Log.ErrorWithMaxCount("自动发货长期确认防重账本结构无效（包括 Records 缺失或为 null）；本次运行禁止新的自动确认且保留原文件。", 10);
+                    Log.ErrorWithMaxCount("自动发货长期确认防重账本结构无效（包括 Records 缺失、为 null 或包含空记录）；本次运行禁止新的自动确认且保留原文件。", 10);
                     return new LedgerState();
                 }
                 if (loaded.Schema == 1)
@@ -407,6 +408,25 @@ namespace Bot.ChromeNs
                 {
                     foreach (var record in loaded.Records.Where(x => x != null && string.IsNullOrWhiteSpace(x.ShopKey)))
                         record.Key = BuildLegacyKey(record.Seller, record.OrderId);
+                }
+                var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var record in loaded.Records)
+                {
+                    record.Seller = (record.Seller ?? string.Empty).Trim();
+                    record.OrderId = (record.OrderId ?? string.Empty).Trim();
+                    record.ShopKey = (record.ShopKey ?? string.Empty).Trim();
+                    var expectedKey = record.ShopKey.Length == 0
+                        ? BuildLegacyKey(record.Seller, record.OrderId)
+                        : BuildKey(record.ShopKey, record.Seller, record.OrderId);
+                    if (record.Seller.Length == 0 || !IsSafeOrderId(record.OrderId)
+                        || string.IsNullOrWhiteSpace(record.Key)
+                        || !string.Equals(record.Key, expectedKey, StringComparison.Ordinal)
+                        || !seenKeys.Add(record.Key))
+                    {
+                        _failClosed = true;
+                        Log.ErrorWithMaxCount("自动发货长期确认账本包含身份不一致或重复的订单屏障；保留原文件并禁止新的自动确认。", 10);
+                        return new LedgerState();
+                    }
                 }
                 return loaded;
             }
