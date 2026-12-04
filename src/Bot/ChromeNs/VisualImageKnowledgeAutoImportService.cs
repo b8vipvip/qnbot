@@ -263,11 +263,19 @@ namespace Bot.ChromeNs
                 metadata = new AiMetadata { Success = false, Error = ex.GetType().Name };
             }
             var usedFallback = metadata == null || !metadata.Success;
+            // The OCR fallback is the complete OCR payload (as one OR-rule), not
+            // a keyword sample. Do not run it through AI-rule validation and erase it:
+            // even very short OCR output must remain visible in HitInfo for review.
             var hitInfo = usedFallback
                 ? BuildOcrFallbackHitInfo(job.OcrText)
                 : metadata.HitInfo;
-            if (!VisualImageKnowledgeService.IsValidHitInfoRules(hitInfo))
-                hitInfo = string.Empty;
+            if (!usedFallback && !VisualImageKnowledgeService.IsValidHitInfoRules(hitInfo))
+            {
+                // Defensive guard for malformed metadata that slipped past ParseMetadata.
+                // Treat it as an upstream analysis failure and preserve all OCR evidence.
+                usedFallback = true;
+                hitInfo = BuildOcrFallbackHitInfo(job.OcrText);
+            }
             var description = usedFallback ? string.Empty : metadata.Description;
 
             if (VisionImageCacheService.IsMessageKeyWithdrawn(
@@ -497,14 +505,13 @@ namespace Bot.ChromeNs
 
         private static string BuildOcrFallbackHitInfo(string ocrText)
         {
+            // Keep the complete OCR text rather than sampling/splitting keywords. Newlines
+            // are flattened so OCR content cannot inject a separate 必须包含/排除 rule.
+            // Credential-like secrets remain redacted by the existing privacy guard.
             var safeText = RedactSensitiveText(ocrText);
             if (string.IsNullOrWhiteSpace(safeText)) return string.Empty;
-            var terms = Regex.Split(safeText, @"[\r\n。！？；;，,、|｜]+")
-                .Select(x => (x ?? string.Empty).Trim())
-                .Where(x => x.Length > 0)
-                .ToList();
-            if (terms.Count == 0) return Limit(safeText, MaxHitInfoChars);
-            return Limit("任一命中：" + string.Join("|", terms), MaxHitInfoChars);
+            safeText = Regex.Replace(safeText, @"[\r\n]+", " ").Trim();
+            return Limit("任一命中：" + safeText, MaxHitInfoChars);
         }
 
         private static string RedactSensitiveText(string value)
