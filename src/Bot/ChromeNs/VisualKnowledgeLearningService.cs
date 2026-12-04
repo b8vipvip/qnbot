@@ -29,6 +29,12 @@ namespace Bot.ChromeNs
         public string VisualTags { get; set; }
         public string GeneratedAnswer { get; set; }
         public string OcrImageSha256 { get; set; }
+        public string SourceAttachmentId { get; set; }
+        public string SourceAttachmentSha256 { get; set; }
+        public string SourceAttachmentMime { get; set; }
+        public long SourceAttachmentBytes { get; set; }
+        public long SourceAttachmentStoredAtTicks { get; set; }
+        public string VisionImageSha256 { get; set; }
         public string OcrText { get; set; }
         public double OcrConfidence { get; set; }
         public string OcrEngine { get; set; }
@@ -138,8 +144,122 @@ namespace Bot.ChromeNs
                     && (entity.VisualTags ?? string.Empty).IndexOf("image-knowledge", StringComparison.OrdinalIgnoreCase) < 0)
                     entity.VisualTags = NormalizeTags((entity.VisualTags ?? string.Empty) + ",image-knowledge");
                 if (withdrawn) entity.Status = "图片已撤回";
+                else if (string.Equals(entity.Status, "仅原图附件证据", StringComparison.Ordinal))
+                    entity.Status = "仅OCR证据";
+                if (!string.IsNullOrWhiteSpace(entity.VisionImageSha256)
+                    && !string.Equals(entity.VisionImageSha256, entity.OcrImageSha256, StringComparison.OrdinalIgnoreCase))
+                    entity.Status = "原始附件与OCR图像不一致";
                 entity.UpdatedAtTicks = DateTime.Now.Ticks;
                 DbHelper.Db.SaveRecordsInTransaction(new List<object> { entity });
+            }
+        }
+
+        internal static void RecordSourceAttachmentReference(
+            string shopKey, string seller, string buyer, string messageKey,
+            string attachmentId, string sourceSha256, string sourceMime, long sourceBytes,
+            string normalizedImageSha256, long storedAtTicks)
+        {
+            shopKey = Clean(shopKey, 200);
+            seller = Clean(seller, 160);
+            buyer = Clean(buyer, 160);
+            messageKey = Clean(messageKey, 500);
+            attachmentId = Clean(attachmentId, 64).ToLowerInvariant();
+            sourceSha256 = Clean(sourceSha256, 64).ToLowerInvariant();
+            sourceMime = Clean(sourceMime, 40).ToLowerInvariant();
+            normalizedImageSha256 = Clean(normalizedImageSha256, 64).ToLowerInvariant();
+            if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0 || messageKey.Length == 0
+                || !Regex.IsMatch(attachmentId, "^[a-f0-9]{64}$")
+                || !Regex.IsMatch(sourceSha256, "^[a-f0-9]{64}$")
+                || !Regex.IsMatch(normalizedImageSha256, "^[a-f0-9]{64}$")
+                || !sourceMime.StartsWith("image/", StringComparison.Ordinal)
+                || sourceBytes <= 0 || sourceBytes > 20L * 1024L * 1024L
+                || !VisionImageCacheService.IsSourceAttachmentCurrent(
+                    shopKey, seller, messageKey, attachmentId, sourceSha256))
+                throw new InvalidOperationException("原始图片附件引用未通过店铺、消息、哈希或文件存在性校验。");
+
+            EnsureInitialized();
+            BackfillLegacyShopRows(shopKey, seller);
+            var withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(seller, buyer, messageKey, shopKey);
+            lock (DbSync)
+            {
+                var entity = SelectObservations(
+                    "where ShopKey=? and Seller=? and Buyer=? and MessageKey=? order by UpdatedAtTicks desc limit 1",
+                    shopKey, seller, buyer, messageKey).FirstOrDefault();
+                if (entity == null)
+                {
+                    entity = new VisualKnowledgeObservationEntity
+                    {
+                        EntityId = Guid.NewGuid().ToString("N"),
+                        ShopKey = shopKey,
+                        Seller = seller,
+                        Buyer = buyer,
+                        MessageKey = messageKey,
+                        ObservedAtTicks = DateTime.Now.Ticks,
+                        Status = withdrawn ? "图片已撤回" : "仅原图附件证据",
+                        LearnedKnowledgeId = string.Empty
+                    };
+                }
+                if (!string.IsNullOrWhiteSpace(entity.SourceAttachmentSha256)
+                    && !string.Equals(entity.SourceAttachmentSha256, sourceSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    entity.SourceAttachmentId = string.Empty;
+                    entity.SourceAttachmentSha256 = string.Empty;
+                    entity.SourceAttachmentMime = string.Empty;
+                    entity.SourceAttachmentBytes = 0;
+                    entity.SourceAttachmentStoredAtTicks = 0;
+                    entity.VisionImageSha256 = string.Empty;
+                    entity.Status = withdrawn ? "图片已撤回" : "原始附件身份冲突";
+                }
+                else
+                {
+                    entity.SourceAttachmentId = attachmentId;
+                    entity.SourceAttachmentSha256 = sourceSha256;
+                    entity.SourceAttachmentMime = sourceMime;
+                    entity.SourceAttachmentBytes = sourceBytes;
+                    entity.SourceAttachmentStoredAtTicks = storedAtTicks > 0 ? storedAtTicks : DateTime.UtcNow.Ticks;
+                    entity.VisionImageSha256 = normalizedImageSha256;
+                    if (withdrawn) entity.Status = "图片已撤回";
+                    else if (string.IsNullOrWhiteSpace(entity.Status))
+                        entity.Status = "仅原图附件证据";
+                }
+                entity.UpdatedAtTicks = DateTime.Now.Ticks;
+                DbHelper.Db.SaveRecordsInTransaction(new List<object> { entity });
+            }
+        }
+
+        internal static void RecordSourceAttachmentUnavailable(
+            string shopKey, string seller, string buyer, string messageKey)
+        {
+            shopKey = Clean(shopKey, 200);
+            seller = Clean(seller, 160);
+            buyer = Clean(buyer, 160);
+            messageKey = Clean(messageKey, 500);
+            if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0 || messageKey.Length == 0)
+                return;
+            try
+            {
+                EnsureInitialized();
+                lock (DbSync)
+                {
+                    var entity = SelectObservations(
+                        "where ShopKey=? and Seller=? and Buyer=? and MessageKey=? order by UpdatedAtTicks desc limit 1",
+                        shopKey, seller, buyer, messageKey).FirstOrDefault();
+                    if (entity == null) return;
+                    entity.SourceAttachmentId = string.Empty;
+                    entity.SourceAttachmentSha256 = string.Empty;
+                    entity.SourceAttachmentMime = string.Empty;
+                    entity.SourceAttachmentBytes = 0;
+                    entity.SourceAttachmentStoredAtTicks = 0;
+                    entity.VisionImageSha256 = string.Empty;
+                    if (!string.Equals(entity.Status, "图片已撤回", StringComparison.Ordinal))
+                        entity.Status = "原始附件不可验证";
+                    entity.UpdatedAtTicks = DateTime.Now.Ticks;
+                    DbHelper.Db.SaveRecordsInTransaction(new List<object> { entity });
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("原始图片附件失效状态写入失败: " + ex.GetType().Name, 10);
             }
         }
 
@@ -199,8 +319,12 @@ namespace Bot.ChromeNs
                         old.VisualTags = entity.VisualTags;
                         old.GeneratedAnswer = entity.GeneratedAnswer;
                         if (withdrawn) old.Status = "图片已撤回";
-                        else if (string.Equals(old.Status, "仅OCR证据", StringComparison.Ordinal))
+                        else if (string.Equals(old.Status, "仅OCR证据", StringComparison.Ordinal)
+                            || string.Equals(old.Status, "仅原图附件证据", StringComparison.Ordinal))
                             old.Status = "等待人工接待结束";
+                        if (!string.IsNullOrWhiteSpace(old.VisionImageSha256)
+                            && !string.Equals(old.VisionImageSha256, old.OcrImageSha256, StringComparison.OrdinalIgnoreCase))
+                            old.Status = "原始附件与OCR图像不一致";
                         old.UpdatedAtTicks = DateTime.Now.Ticks;
                         entity = old;
                     }
@@ -856,9 +980,15 @@ namespace Bot.ChromeNs
             lock (DbSync)
             {
                 if (_schemaReady != 0) return;
-                DbHelper.Db.Execute("create table if not exists VisualKnowledgeObservationEntity (EntityId text primary key not null,ShopKey text,Seller text,Buyer text,MessageKey text,VisualQuestion text,VisualSummary text,VisualTags text,GeneratedAnswer text,OcrImageSha256 text,OcrText text,OcrConfidence real not null default 0,OcrEngine text,MatchedImageKnowledgeId text,ImageKnowledgeScore real not null default 0,Status text,LearnedKnowledgeId text,ObservedAtTicks integer not null default 0,UpdatedAtTicks integer not null default 0)");
+                DbHelper.Db.Execute("create table if not exists VisualKnowledgeObservationEntity (EntityId text primary key not null,ShopKey text,Seller text,Buyer text,MessageKey text,VisualQuestion text,VisualSummary text,VisualTags text,GeneratedAnswer text,OcrImageSha256 text,SourceAttachmentId text,SourceAttachmentSha256 text,SourceAttachmentMime text,SourceAttachmentBytes integer not null default 0,SourceAttachmentStoredAtTicks integer not null default 0,VisionImageSha256 text,OcrText text,OcrConfidence real not null default 0,OcrEngine text,MatchedImageKnowledgeId text,ImageKnowledgeScore real not null default 0,Status text,LearnedKnowledgeId text,ObservedAtTicks integer not null default 0,UpdatedAtTicks integer not null default 0)");
                 try { DbHelper.Db.Execute("alter table VisualKnowledgeObservationEntity add column ShopKey text"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualKnowledgeObservationEntity add column OcrImageSha256 text"); } catch { }
+                try { DbHelper.Db.Execute("alter table VisualKnowledgeObservationEntity add column SourceAttachmentId text"); } catch { }
+                try { DbHelper.Db.Execute("alter table VisualKnowledgeObservationEntity add column SourceAttachmentSha256 text"); } catch { }
+                try { DbHelper.Db.Execute("alter table VisualKnowledgeObservationEntity add column SourceAttachmentMime text"); } catch { }
+                try { DbHelper.Db.Execute("alter table VisualKnowledgeObservationEntity add column SourceAttachmentBytes integer not null default 0"); } catch { }
+                try { DbHelper.Db.Execute("alter table VisualKnowledgeObservationEntity add column SourceAttachmentStoredAtTicks integer not null default 0"); } catch { }
+                try { DbHelper.Db.Execute("alter table VisualKnowledgeObservationEntity add column VisionImageSha256 text"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualKnowledgeObservationEntity add column OcrText text"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualKnowledgeObservationEntity add column OcrConfidence real not null default 0"); } catch { }
                 try { DbHelper.Db.Execute("alter table VisualKnowledgeObservationEntity add column OcrEngine text"); } catch { }
