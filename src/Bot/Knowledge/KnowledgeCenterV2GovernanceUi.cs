@@ -57,6 +57,7 @@ namespace Bot.Knowledge
         {
             Owner = owner;
             _seller = seller ?? string.Empty;
+            KnowledgeV2ControlStyle.ApplyWorkspaceWindow(this);
             Title = "Knowledge Center V2 - 自适应知识治理";
             Width = 1320;
             Height = 840;
