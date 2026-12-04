@@ -143,8 +143,15 @@ def test_short_reply_management_hides_selection_actions_and_groups_advanced_tool
 
     assert 'KnowledgeV2ControlStyle.Button("高级操作"' in manager
     assert 'AddButton(tools, "新增"' in manager
-    assert "_selectionActions.Visibility = Visibility.Collapsed" in manager
-    assert "private void UpdateSelectionActions()" in manager
+    selection_panel = manager.split("WrapPanel _selectionActions = new WrapPanel", 1)[1].split("};", 1)[0]
+    assert "Visibility = Visibility.Collapsed" in selection_panel
+    update = manager.split("private void UpdateSelectionActions()", 1)[1].split("private void RefreshData(", 1)[0]
+    assert "var hasSelection = selected != null;" in update
+    assert "_selectionActions.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;" in update
+    for button in ("_editButton", "_toggleButton", "_deleteButton"):
+        assert f"{button}.IsEnabled = hasSelection;" in update
+    selection_event = manager.split("_grid.SelectionChanged += delegate", 1)[1].split("};", 1)[0]
+    assert "UpdateSelectionActions();" in selection_event
     assert 'AddButton(_selectionActions, "编辑所选"' in manager
     assert 'AddButton(_selectionActions, "启用/停用"' in manager
     assert 'AddButton(_selectionActions, "删除所选"' in manager

@@ -57,4 +57,4 @@ def test_short_reply_management_is_visible_in_v2_and_uses_explicit_shop():
     assert 'LocalShortReplyService.RestoreDefaultsForSellerUi(_seller)' in service
     assert 'ShopContextLocator.ResolveRuntimeBySellerNick(seller)' in service
     assert 'Header = "短消息回复"' in service
-    assert 'AddButton(tools, "编辑所选"' in service
+    assert 'AddButton(_selectionActions, "编辑所选", 82, delegate { EditSelected(); })' in service

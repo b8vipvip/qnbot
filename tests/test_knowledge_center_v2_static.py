@@ -669,7 +669,14 @@ def test_record_editor_surfaces_operational_state_and_risk_without_expanding_ai_
     assert "参与接待检索" in page
     assert "生命周期状态与启用开关分别保存" in page
     assert 'Btn("批量修改"' in page
-    assert "修改分类和风险等级" in page
+    bulk = page.split("private void BulkEditCurrentResults()", 1)[1].split("dialog.Content = panel;", 1)[0]
+    assert 'AddBulkOption(operation, "修改分类、风险和状态", "edit");' in bulk
+    assert 'AddBulkOption(recordStatus, "保持不变", "");' in bulk
+    assert 'AddBulkOption(recordStatus, "正常使用", "active");' in bulk
+    assert 'AddBulkOption(recordStatus, "待确认", "candidate");' in bulk
+    assert 'AddBulkOption(recordStatus, "已停用", "disabled");' in bulk
+    assert "TryUpdateEditorRecords(_seller, expected, nextType, nextRisk, nextStatus)" in bulk
+    assert "待确认知识不能通过批量修改直接发布为正常使用" in bulk
     assert "启用所选知识" in page
     assert "停用所选知识" in page
     assert "删除所选知识" in page
