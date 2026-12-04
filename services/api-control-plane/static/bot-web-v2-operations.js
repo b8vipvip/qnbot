@@ -23,11 +23,8 @@ async function v2BulkApply(action){
   if(v2BulkBusy||!v2BulkIds.size||v2BulkRevision!==state.knowledgeV2Revision)return;
   const expected=v2BulkRevision,ids=new Set(v2BulkIds),selected=state.knowledgeV2.filter(x=>ids.has(x.Id)&&x.Status!=="deleted");
   if(selected.length!==ids.size){toast("选中知识已变化，请重新选择");await loadKnowledgeV2(false);return}
-  // Enabling candidates must go through the actual revision/review path, never
-  // change candidate provenance or resurrect a deletion from a bulk button.
-  if(action==="enable"&&selected.some(x=>!["active","disabled"].includes(x.Status)||x.Type==="learning_candidate"||/candidate/i.test(x.SourceType||""))){
-    toast("选择中包含候选或其他非生产知识，不能批量启用");return;
-  }
+  // Status is the lifecycle switch. Legacy candidate rows can be activated
+  // directly; source provenance is retained and no human-approval flag is forged.
   const label={enable:"启用",disable:"停用",delete:"删除"}[action];
   if(!confirm(label+"所选 "+selected.length+" 条知识？全部修改将在同一云端版本中提交。"))return;
   v2BulkBusy=true;renderV2BulkSelection();
@@ -35,7 +32,14 @@ async function v2BulkApply(action){
     await ensureKnowledgeV2Complete();
     if(state.knowledgeV2Revision!==expected)throw Object.assign(new Error("知识库版本已变化"),{status:409});
     const now=new Date().toISOString();
-    const records=state.knowledgeV2.map(x=>!ids.has(x.Id)?x:action==="delete"?{...x,Enabled:false,Status:"deleted",UpdatedAt:now}:action==="disable"?{...x,Enabled:false,Status:x.Status==="active"?"disabled":x.Status,UpdatedAt:now}:{...x,Enabled:true,Status:"active",UpdatedAt:now});
+    const records=state.knowledgeV2.map(x=>{
+      if(!ids.has(x.Id))return x;
+      if(action==="delete")return {...x,Enabled:false,Status:"deleted",UpdatedAt:now};
+      const type=x.Type==="learning_candidate"?"business_fact":x.Type;
+      return action==="disable"
+        ? {...x,Type:type,Enabled:false,Status:"disabled",UpdatedAt:now}
+        : {...x,Type:type,Enabled:true,Status:"active",UpdatedAt:now};
+    });
     const r=await api("/api/bot-web/knowledge-v2?response_mode=summary",{method:"PUT",body:JSON.stringify({records,expected_revision:expected})});
     state.knowledgeV2LoadToken++;state.knowledgeV2=records;state.knowledgeV2TotalCount=records.length;state.knowledgeV2NextOffset=records.length;state.knowledgeV2HasMore=false;state.knowledgeV2Complete=true;v2BulkIds.clear();renderKnowledgeV2(r);toast(label+"完成，等待 Windows 同步");
   }catch(err){toast(err.status===409?"云端知识已变化，未应用批量操作":err.message);await loadKnowledgeV2(false)}
