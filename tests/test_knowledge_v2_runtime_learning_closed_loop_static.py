@@ -221,3 +221,17 @@ def test_shop_scoped_reply_style_cache_is_bounded_and_reloads_from_durable_stora
     assert "ICollection<KeyValuePair<string, StoreReplyStyleProfileEntity>>" in trim
     assert "StyleCacheLastAccessUtcTicks" in trim
     assert "DbHelper.Db.SaveRecordsInTransaction" in service
+
+
+def test_shop_scoped_knowledge_circuit_breakers_are_bounded_without_evicting_open_cooldowns():
+    service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    assert "MaxKnowledgeCorpusCircuitBreakers = 128" in service
+    assert "KnowledgeCorpusCircuitIdle = TimeSpan.FromHours(6)" in service
+    trim = service.split("private static void TrimKnowledgeCorpusCircuitBreakers()", 1)[1].split(
+        "private static TimeSpan GetKnowledgeCorpusCircuitRetryDelay", 1
+    )[0]
+    assert "KnowledgeCorpusCircuitBreakers.ToArray()" in trim
+    assert "pair.Value.OpenUntilUtc > now" in trim
+    assert "pair.Value.LastTouchedUtc" in trim
+    assert "ICollection<KeyValuePair<string, KnowledgeCorpusCircuitState>>" in trim
+    assert "TrimKnowledgeCorpusCircuitBreakers();" in service
