@@ -1408,6 +1408,11 @@ namespace Bot.Knowledge
 
     internal static class KnowledgeV2ControlStyle
     {
+        internal static void ApplyWorkspaceWindow(Window window)
+        {
+            if (window != null) ApplyWorkspaceResources(window.Resources);
+        }
+
         internal static void ApplyWorkspaceResources(ResourceDictionary resources)
         {
             if (resources == null) return;
