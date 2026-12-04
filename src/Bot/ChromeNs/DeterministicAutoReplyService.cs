@@ -1508,23 +1508,13 @@ namespace Bot.Knowledge
         private readonly TextBox _search = new TextBox();
         private readonly DataGrid _grid = new DataGrid();
         private readonly TextBlock _status = new TextBlock();
-        private readonly WrapPanel _selectionActions = new WrapPanel
-        {
-            Margin = new Thickness(0, 0, 0, 8),
-            Visibility = Visibility.Collapsed
-        };
-        private readonly TextBlock _selectionHint = new TextBlock
-        {
-            Text = "已选择一组规则",
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = new SolidColorBrush(Color.FromRgb(91, 102, 121)),
-            Margin = new Thickness(0, 0, 10, 0)
-        };
         private readonly string _seller;
-        private Button _editButton;
-        private Button _toggleButton;
-        private Button _deleteButton;
+        private Button _operationButton;
+        private MenuItem _editItem;
+        private MenuItem _toggleItem;
+        private MenuItem _deleteItem;
         private string _selectedId = string.Empty;
+        private string _appliedQuery = string.Empty;
 
         public LocalShortReplyManagerControl(string seller = null)
         {
@@ -1553,25 +1543,25 @@ namespace Bot.Knowledge
             DockPanel.SetDock(tools, Dock.Top);
             root.Children.Add(tools);
 
-            _search.Width = 250;
+            _search.Width = 210;
             _search.Height = 32;
-            _search.ToolTip = "搜索分类、触发短语或回复内容";
+            _search.ToolTip = "输入分类、触发短语或回复内容，点击搜索或按 Enter 应用";
             KnowledgeV2ControlStyle.ApplyTextBox(_search);
-            _search.TextChanged += delegate { ApplyFilter(); };
+            _search.TextChanged += delegate { UpdateSearchState(); };
+            _search.KeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs args)
+            {
+                if (args.Key != System.Windows.Input.Key.Enter) return;
+                args.Handled = true;
+                Search();
+            };
             tools.Children.Add(_search);
-
+            AddButton(tools, "搜索", 68, delegate { Search(); });
             AddButton(tools, "新增", 76, delegate { AddNew(); });
-            var advanced = KnowledgeV2ControlStyle.Button("高级操作", 96);
-            advanced.ToolTip = "导入、导出或恢复默认模板等低频维护操作";
-            ConfigureAdvancedMenu(advanced);
-            tools.Children.Add(advanced);
 
-            _selectionActions.Children.Add(_selectionHint);
-            _editButton = AddButton(_selectionActions, "编辑所选", 82, delegate { EditSelected(); });
-            _toggleButton = AddButton(_selectionActions, "启用/停用", 88, delegate { ToggleSelected(); });
-            _deleteButton = AddButton(_selectionActions, "删除所选", 82, delegate { DeleteSelected(); });
-            DockPanel.SetDock(_selectionActions, Dock.Top);
-            root.Children.Add(_selectionActions);
+            _operationButton = KnowledgeV2ControlStyle.Button("操作", 76);
+            _operationButton.ToolTip = "编辑、启用/停用、删除及导入导出等维护操作";
+            ConfigureOperationMenu(_operationButton);
+            tools.Children.Add(_operationButton);
 
             _status.Margin = new Thickness(0, 8, 0, 0);
             _status.Foreground = new SolidColorBrush(Color.FromRgb(91, 102, 121));
@@ -1632,37 +1622,78 @@ namespace Bot.Knowledge
             return button;
         }
 
-        private void ConfigureAdvancedMenu(Button advanced)
+        private void ConfigureOperationMenu(Button operation)
         {
             var menu = new ContextMenu();
+            _editItem = new MenuItem { Header = "编辑所选" };
+            _editItem.Click += delegate { EditSelected(); };
+            _toggleItem = new MenuItem { Header = "启用/停用所选" };
+            _toggleItem.Click += delegate { ToggleSelected(); };
+            _deleteItem = new MenuItem { Header = "删除所选" };
+            _deleteItem.Click += delegate { DeleteSelected(); };
+            menu.Items.Add(_editItem);
+            menu.Items.Add(_toggleItem);
+            menu.Items.Add(_deleteItem);
+            menu.Items.Add(new Separator());
+
             var restore = new MenuItem { Header = "恢复默认模板" };
             restore.Click += delegate { RestoreDefaults(); };
-            var import = new MenuItem { Header = "导入JSON" };
+            var import = new MenuItem { Header = "导入 JSON…" };
             import.Click += delegate { ImportJson(); };
-            var export = new MenuItem { Header = "导出JSON" };
+            var export = new MenuItem { Header = "导出 JSON…" };
             export.Click += delegate { ExportJson(); };
             menu.Items.Add(restore);
-            menu.Items.Add(new Separator());
             menu.Items.Add(import);
             menu.Items.Add(export);
-            advanced.ContextMenu = menu;
-            advanced.Click += delegate
+
+            operation.ContextMenu = menu;
+            operation.Click += delegate
             {
-                menu.PlacementTarget = advanced;
+                UpdateSelectionActions();
+                menu.PlacementTarget = operation;
                 menu.IsOpen = true;
             };
+        }
+
+        private bool IsSearchPending()
+        {
+            return !string.Equals(
+                (_search.Text ?? string.Empty).Trim(),
+                _appliedQuery,
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void UpdateSearchState()
+        {
+            UpdateSelectionActions();
+            if (IsSearchPending())
+                _status.Text = "搜索条件已修改，点击“搜索”或按 Enter 应用；应用前暂停对当前列表记录的修改。";
         }
 
         private void UpdateSelectionActions()
         {
             var selected = _grid == null ? null : _grid.SelectedItem as Bot.ChromeNs.LocalShortReplyEntry;
-            var hasSelection = selected != null;
-            _selectionActions.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
-            if (_editButton != null) _editButton.IsEnabled = hasSelection;
-            if (_toggleButton != null) _toggleButton.IsEnabled = hasSelection;
-            if (_deleteButton != null) _deleteButton.IsEnabled = hasSelection;
-            if (hasSelection)
-                _selectionHint.Text = "已选择：" + (string.IsNullOrWhiteSpace(selected.Category) ? "未分类规则" : selected.Category);
+            var canMutate = selected != null && !IsSearchPending();
+            if (_editItem != null) _editItem.IsEnabled = canMutate;
+            if (_toggleItem != null)
+            {
+                _toggleItem.IsEnabled = canMutate;
+                _toggleItem.Header = selected == null
+                    ? "启用/停用所选"
+                    : selected.Enabled ? "停用所选" : "启用所选";
+            }
+            if (_deleteItem != null) _deleteItem.IsEnabled = canMutate;
+            if (_operationButton != null)
+                _operationButton.ToolTip = selected == null
+                    ? "可导入、导出或恢复默认模板；选择一条记录后可编辑、启停或删除"
+                    : "当前选择：" + (string.IsNullOrWhiteSpace(selected.Category) ? "未分类规则" : selected.Category)
+                        + (IsSearchPending() ? "；请先应用新的搜索条件" : "；可编辑、启停或删除");
+        }
+
+        private void Search()
+        {
+            _appliedQuery = (_search.Text ?? string.Empty).Trim();
+            ApplyFilter(string.Empty);
         }
 
         private void RefreshData(string preferredId = null)
@@ -1686,7 +1717,7 @@ namespace Bot.Knowledge
         private void ApplyFilter(string preferredId = null)
         {
             var keepId = preferredId ?? (_grid.SelectedItem as Bot.ChromeNs.LocalShortReplyEntry)?.Id ?? _selectedId;
-            var query = (_search.Text ?? string.Empty).Trim();
+            var query = _appliedQuery;
             _view.Clear();
             foreach (var entry in _all.Where(x => Match(x, query))) _view.Add(entry);
 
@@ -1701,6 +1732,7 @@ namespace Bot.Knowledge
             _status.Text = "共 " + _all.Count + " 组（启用 " + enabledCount + " 组）、"
                 + phraseCount + " 个精确触发短语；当前显示 " + _view.Count
                 + " 组。命中后直接走现有可靠发送链，不调用 AI，也不会进入知识学习。";
+            UpdateSelectionActions();
         }
 
         private static bool Match(Bot.ChromeNs.LocalShortReplyEntry entry, string query)
@@ -1729,6 +1761,11 @@ namespace Bot.Knowledge
 
         private void EditSelected()
         {
+            if (IsSearchPending())
+            {
+                _status.Text = "搜索条件尚未应用，请先点击“搜索”或按 Enter，再执行当前记录操作。";
+                return;
+            }
             var selected = _grid.SelectedItem as Bot.ChromeNs.LocalShortReplyEntry;
             if (selected == null) return;
             var edited = Bot.ChromeNs.LocalShortReplyService.Clone(selected);
@@ -1747,6 +1784,11 @@ namespace Bot.Knowledge
 
         private void ToggleSelected()
         {
+            if (IsSearchPending())
+            {
+                _status.Text = "搜索条件尚未应用，请先点击“搜索”或按 Enter，再执行当前记录操作。";
+                return;
+            }
             var selected = _grid.SelectedItem as Bot.ChromeNs.LocalShortReplyEntry;
             if (selected == null) return;
             var selectedId = selected.Id;
@@ -1757,6 +1799,11 @@ namespace Bot.Knowledge
 
         private void DeleteSelected()
         {
+            if (IsSearchPending())
+            {
+                _status.Text = "搜索条件尚未应用，请先点击“搜索”或按 Enter，再执行当前记录操作。";
+                return;
+            }
             var selected = _grid.SelectedItem as Bot.ChromeNs.LocalShortReplyEntry;
             if (selected == null) return;
             if (MessageBox.Show(
