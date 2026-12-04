@@ -387,10 +387,10 @@ namespace Bot.Knowledge
             // Context supplies the missing subject/scope, but an explicit semantic
             // frame in the buyer's current turn always wins over the previous topic.
             // This keeps "then, price?" from inheriting a prior payment predicate.
-            if (KnowledgeV2Semantics.HasExplicitSemanticFrame(buyerAuthoredMessage))
+            if (KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerAuthoredMessage))
             {
-                query.Intent = KnowledgeV2Semantics.DetectIntent(buyerAuthoredMessage);
-                query.Predicate = KnowledgeV2Semantics.DetectPredicate(buyerAuthoredMessage);
+                query.Intent = KnowledgeEngineV2Semantics.DetectIntent(buyerAuthoredMessage);
+                query.Predicate = KnowledgeEngineV2Semantics.DetectPredicate(buyerAuthoredMessage);
             }
             if (commerce != null && commerce.HasStructuredOrder)
                 query.VerifiedCommerceScope = CommerceContextService.BuildPolicyScopeToken(commerce);
@@ -522,7 +522,7 @@ namespace Bot.Knowledge
             // Report dependency of the buyer's original turn, not merely the
             // already-expanded retrieval text. Query.ContextDependent remains the
             // unresolved-state guard used by the direct-answer policy.
-            decision.ContextDependent = KnowledgeV2Semantics.IsContextDependent(
+            decision.ContextDependent = KnowledgeEngineV2Semantics.IsContextDependent(
                 buyerAuthoredMessage, true);
             decision.WorkingMemoryReason = query.WorkingMemoryReason ?? string.Empty;
             decision.ParseMs = parseSw.ElapsedMilliseconds;
@@ -916,15 +916,15 @@ namespace Bot.Knowledge
 
             // A follow-up may use the previous turn only when its own semantic
             // frame is explicit and the resolved product/object scope is unique.
-            var dependsOnConversation = KnowledgeV2Semantics.IsContextDependent(
+            var dependsOnConversation = KnowledgeEngineV2Semantics.IsContextDependent(
                 buyerMessage, true);
             if (dependsOnConversation)
             {
-                if (!KnowledgeV2Semantics.HasExplicitSemanticFrame(buyerMessage)
+                if (!KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerMessage)
                     || !HasResolvedContextScope(query))
                     return false;
             }
-            else if (!KnowledgeV2Semantics.HasExplicitSubject(buyerMessage))
+            else if (!KnowledgeEngineV2Semantics.HasExplicitSubject(buyerMessage))
             {
                 // Subject-free questions are allowed across all semantic categories,
                 // but only against an active, normal-risk, genuinely unscoped fact
@@ -934,12 +934,12 @@ namespace Bot.Knowledge
 
             // Product-bound records require an explicit or uniquely inherited
             // product ID. A generic entity such as "会员" is not a product ID.
-            var recordProductIds = KnowledgeV2Semantics.NormalizeProductIds(record.ProductIds);
+            var recordProductIds = KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds);
             if (recordProductIds.Count > 0)
             {
-                var queryProductIds = KnowledgeV2Semantics.NormalizeProductIds(
+                var queryProductIds = KnowledgeEngineV2Semantics.NormalizeProductIds(
                     (query.Entities ?? new List<string>())
-                        .Where(KnowledgeV2Semantics.IsProductEntity)
+                        .Where(KnowledgeEngineV2Semantics.IsProductEntity)
                         .Select(x => x.Substring("product:".Length)));
                 if (queryProductIds.Count == 0
                     || !queryProductIds.All(id => recordProductIds.Contains(id, StringComparer.OrdinalIgnoreCase)))
@@ -963,13 +963,13 @@ namespace Bot.Knowledge
             // concrete entity or named model/specification.
             var original = query.UserOriginal ?? string.Empty;
             var originalEntities = new HashSet<string>(
-                KnowledgeV2Semantics.ExtractEntities(original), StringComparer.OrdinalIgnoreCase);
+                KnowledgeEngineV2Semantics.ExtractEntities(original), StringComparer.OrdinalIgnoreCase);
             var inheritedEntity = (query.Entities ?? new List<string>())
                 .Any(x => !string.IsNullOrWhiteSpace(x) && !originalEntities.Contains(x));
             if (inheritedEntity) return true;
 
             var originalObjects = new HashSet<string>(
-                KnowledgeV2Semantics.ExtractNamedObjectReferences(original), StringComparer.OrdinalIgnoreCase);
+                KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(original), StringComparer.OrdinalIgnoreCase);
             return (query.ObjectReferences ?? new List<string>())
                 .Any(x => !string.IsNullOrWhiteSpace(x) && !originalObjects.Contains(x));
         }
@@ -979,7 +979,7 @@ namespace Bot.Knowledge
         {
             if (query == null || record == null
                 || query.ProductEvidenceConflict || query.ObjectEvidenceConflict || query.RecallBudgetAmbiguous
-                || !KnowledgeV2Semantics.HasExplicitSemanticFrame(buyerMessage))
+                || !KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerMessage))
                 return false;
 
             if (!record.Enabled
@@ -987,10 +987,10 @@ namespace Bot.Knowledge
                 || !string.Equals((record.RiskLevel ?? string.Empty).Trim(), "normal", StringComparison.OrdinalIgnoreCase))
                 return false;
 
-            var queryIntent = KnowledgeV2Semantics.NormalizeIntent(query.Intent);
-            var queryPredicate = KnowledgeV2Semantics.NormalizePredicate(query.Predicate);
-            var recordIntent = KnowledgeV2Semantics.NormalizeIntent(record.Intent);
-            var recordPredicate = KnowledgeV2Semantics.NormalizePredicate(record.Predicate);
+            var queryIntent = KnowledgeEngineV2Semantics.NormalizeIntent(query.Intent);
+            var queryPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(query.Predicate);
+            var recordIntent = KnowledgeEngineV2Semantics.NormalizeIntent(record.Intent);
+            var recordPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(record.Predicate);
             if (queryIntent == "general" || queryPredicate == "general"
                 || !string.Equals(queryIntent, recordIntent, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(queryPredicate, recordPredicate, StringComparison.OrdinalIgnoreCase))
@@ -1037,14 +1037,14 @@ namespace Bot.Knowledge
                 ? message : query.UserOriginal;
             if (query.ContextDependent)
                 return "检索问题仍包含未解析的上下文指代，不能直接发送固定答案";
-            if (KnowledgeV2Semantics.IsContextDependent(buyerMessage, true))
+            if (KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage, true))
             {
-                if (!KnowledgeV2Semantics.HasExplicitSemanticFrame(buyerMessage))
+                if (!KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerMessage))
                     return "当前追问缺少明确的业务意图和谓词，不能仅凭上一轮内容自动直答";
                 if (!HasResolvedContextScope(query))
                     return "当前追问的商品或业务对象未能唯一解析，不能继承上一轮知识";
             }
-            else if (!KnowledgeV2Semantics.HasExplicitSubject(buyerMessage)
+            else if (!KnowledgeEngineV2Semantics.HasExplicitSubject(buyerMessage)
                 && !IsSafeUnscopedSemanticAnswer(query, buyerMessage, record))
             {
                 return "当前问题没有明确主体，候选知识必须是语义匹配且无商品、订单、条件或图片证据依赖的通用知识";
