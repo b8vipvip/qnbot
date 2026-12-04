@@ -835,9 +835,9 @@ def test_record_editor_discard_confirmation_waits_for_replacement_action():
     assert "cancelling the second dialog preserves edits" in promote
 
     bulk = page.split("private void BulkEditCurrentResults()", 1)[1].split(
-        "private void AddBulkOption", 1
+        "private static void AddBulkOption", 1
     )[0]
-    assert bulk.index("dialog.DialogResult") if "dialog.DialogResult" in bulk else True
+    assert bulk.index('MessageBox.Show(dialog, "确认对"') < bulk.index("DiscardEditorChanges();")
     assert "DiscardEditorChanges();" in bulk
 
 
