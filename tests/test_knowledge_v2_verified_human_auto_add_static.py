@@ -773,7 +773,7 @@ def test_withdrawn_image_evidence_cannot_publish_or_reactivate_knowledge_v2():
     current = visual.split("internal static bool IsCurrentMatchedImageEvidence", 1)[1].split(
         "internal static bool IsObservationWithdrawn", 1
     )[0]
-    withdrawal = visual.split("internal static void MarkObservationWithdrawn", 1)[1].split(
+    withdrawal = visual.split("internal static bool MarkObservationWithdrawn", 1)[1].split(
         "internal static bool TrySaveManualVisualKnowledge", 1
     )[0]
     guard = repository.split("private static bool HasCurrentImageEvidence", 1)[1].split(
