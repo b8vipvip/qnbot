@@ -125,7 +125,8 @@ def test_history_import_uses_v2_evidence_gates_without_legacy_conversion():
     assert "autoPublish = evidenceValid" in importer
     assert "record.Status = autoPublish ? \"active\" : \"candidate\";" in importer
     assert "record.Enabled = autoPublish;" in importer
-    assert "chat_history_unverified_candidate" in importer
+    assert "chat_history_unverified_candidate" not in importer
+    assert "result.Rejected++" in importer
     assert "ai_auto_learned_human_evidence" in importer
     assert "FromLegacy" not in semantics
     assert "IsUnapprovedLegacyLearningEntry" not in bridge
@@ -404,7 +405,8 @@ def test_v2_authority_uses_v2_source_types_not_legacy_ai_flags():
     assert "IsUnapprovedLegacyLearningEntry" not in bridge
     assert "FromLegacy" not in semantics
     assert "KnowledgeBaseEntry" not in importer
-    assert "chat_history_unverified_candidate" in importer
+    assert "chat_history_unverified_candidate" not in importer
+    assert "result.Rejected++" in importer
     assert "ai_auto_learned_human_evidence" in importer
 
 def test_manual_and_ai_auto_published_v2_provenance_are_distinct():
@@ -424,7 +426,7 @@ def test_manual_and_ai_auto_published_v2_provenance_are_distinct():
     assert "ai_auto_learned_human_evidence" in automatic
     assert "human_evidence_auto_learned" in automatic
 
-def test_existing_v2_ai_evidence_source_is_trusted_but_unverified_history_stays_candidate():
+def test_unverified_history_is_skipped_and_verified_history_is_published_without_approval():
     bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2LearningBridge.cs")
     importer = read("src/Bot/Knowledge/KnowledgeV2HistoryImportService.cs")
     candidate = bridge[
@@ -432,16 +434,19 @@ def test_existing_v2_ai_evidence_source_is_trusted_but_unverified_history_stays_
         bridge.index("public static bool IsProductionApproved")
     ]
 
-    assert "IsTrustedProductionSource(record.SourceType)" in candidate
+    assert "IsTrustedProductionSource(record.SourceType)" not in candidate
+    assert 'string.Equals(record.Status, "candidate"' in candidate
+    assert 'string.Equals(record.Type, "learning_candidate"' in candidate
     assert "ai_auto_learned_human_evidence" in bridge
-    assert "chat_history_unverified_candidate" in importer
+    assert "chat_history_unverified_candidate" not in importer
     assert "var autoPublish = evidenceValid && !risk && !modelCandidate" in importer
     assert "confidence >= 0.90" in importer
     assert "authority >= 0.90" in importer
-    assert "record.Type = autoPublish" in importer
-    assert ': "learning_candidate";' in importer
-    assert "record.Enabled = autoPublish;" in importer
-    assert 'record.Status = autoPublish ? "active" : "candidate";' in importer
+    assert "if (!autoPublish)" in importer
+    assert "result.Rejected++" in importer
+    assert 'record.SourceType = "ai_auto_learned_human_evidence";' in importer
+    assert "record.Enabled = true;" in importer
+    assert 'record.Status = "active";' in importer
 
 def test_old_ai_source_records_are_normalized_to_candidate_status_without_disabling_them():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
