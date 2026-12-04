@@ -248,7 +248,7 @@ def test_original_attachment_archive_has_global_multi_shop_disk_cap():
 def test_withdrawal_deletes_raw_attachment_but_keeps_durable_tombstone_and_shared_evidence_checks():
     cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
     learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
-    withdrawal = cache.split("public static void MarkMessageWithdrawn(", 1)[1].split(
+    withdrawal = cache.split("public static void MarkLatestBuyerImageWithdrawn(", 1)[1].split(
         "public static async Task<VisionImageResult> ResolveAsync", 1
     )[0]
     mark = learning.split("internal static void MarkObservationWithdrawn(", 1)[1].split(
