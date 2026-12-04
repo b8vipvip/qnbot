@@ -357,6 +357,7 @@ namespace Bot.Knowledge
             if (!decision.Enabled)
             {
                 decision.Reason = "Knowledge Engine V2已关闭";
+                decision.DirectReplyDecision = "not_evaluated";
                 decision.TotalMs = total.ElapsedMilliseconds;
                 return decision;
             }
@@ -368,6 +369,7 @@ namespace Bot.Knowledge
             if (message.Length == 0 && !hasEvidence)
             {
                 decision.Reason = "空消息或媒体消息不走文本知识引擎";
+                decision.DirectReplyDecision = "not_evaluated";
                 decision.TotalMs = total.ElapsedMilliseconds;
                 return decision;
             }
@@ -509,6 +511,8 @@ namespace Bot.Knowledge
             // query scope before retrieval so the old product cannot leak into evidence.
             RestrictQueryContextFactsToCurrentScope(query);
             decision.Query = query;
+            decision.ContextDependent = query.ContextDependent;
+            decision.WorkingMemoryReason = query.WorkingMemoryReason ?? string.Empty;
             decision.ParseMs = parseSw.ElapsedMilliseconds;
             if (query.ProductEvidenceConflict || query.ObjectEvidenceConflict)
             {
@@ -518,6 +522,8 @@ namespace Bot.Knowledge
                         ? "当前会话中的型号/规格对象超过安全解析上限，禁止截断后猜测指代"
                         : "买家使用了多个型号/规格对象的代词，但当前指代无法唯一确定，禁止跨对象采用知识答案")
                     : "买家问题、当前图片或已核验订单商品不一致，禁止自动采用知识答案";
+                decision.SafetyGateReason = decision.Reason;
+                decision.DirectReplyDecision = "blocked";
                 decision.TotalMs = total.ElapsedMilliseconds;
                 return decision;
             }
@@ -592,6 +598,9 @@ namespace Bot.Knowledge
             var effectiveMargin = (sameFactSecond && AnswersEquivalent(best.Record.Answer, second.Record.Answer)) || safeConsensus ? Math.Max(margin, 0.12) : margin;
             var standaloneSafe = IsSafeStandaloneLocalDirect(query, message, best.Record)
                 || (curatedImageEvidence && IsSafeCuratedImageFollowUp(query, message));
+            var safetyGateReason = standaloneSafe
+                ? string.Empty
+                : GetDirectReplySafetyGateReason(query, message, best.Record, highRisk);
 
             var approvedExact = manualExact != null && object.ReferenceEquals(best, manualExact);
             var approvedSimilar = manualSimilar != null && object.ReferenceEquals(best, manualSimilar);
@@ -605,12 +614,21 @@ namespace Bot.Knowledge
                     && (effectiveMargin >= 0.08 || best.AliasScore >= 0.98)));
             decision.SelectedMatch = decision.CanDirectReply ? best : null;
             decision.Answer = decision.CanDirectReply ? (best.Record.Answer ?? string.Empty).Trim() : string.Empty;
+            decision.SafetyGateReason = safetyGateReason;
+            if (!decision.CanDirectReply && string.IsNullOrWhiteSpace(decision.SafetyGateReason))
+            {
+                if (decision.HasConflict) decision.SafetyGateReason = "知识证据存在冲突或召回范围不完整";
+                else if (highRisk) decision.SafetyGateReason = "问题或候选知识属于高风险内容";
+                else if (best.ConfidenceScore < minConfidence) decision.SafetyGateReason = "候选知识置信度低于本地直答阈值";
+                else decision.SafetyGateReason = BuildRejectReason(best, decision, threshold, minConfidence, effectiveMargin, highRisk);
+            }
+            decision.DirectReplyDecision = decision.CanDirectReply ? "allowed" : "blocked";
             decision.Reason = decision.CanDirectReply
                 ? (approvedExact ? "人工审核精确问法直答即时生效：score="
                     : (approvedSimilar ? "人工审核相似问法通过同意图/同谓词/主体校验直答：score="
                     : "V2结构化知识已通过直答安全检查：score="))
                     + best.Score.ToString("0.00") + ", predicate=" + query.Predicate + ", candidates=" + candidates.Count + (safeConsensus ? ", consensus=safe" : string.Empty)
-                : (!standaloneSafe ? "当前消息依赖Working Memory或属于状态/投诉/人工等控制语义，禁止V2本地直答，继续完整上下文/AI/人工链路" : BuildRejectReason(best, decision, threshold, minConfidence, effectiveMargin, highRisk));
+                : (!string.IsNullOrWhiteSpace(decision.SafetyGateReason) ? decision.SafetyGateReason : BuildRejectReason(best, decision, threshold, minConfidence, effectiveMargin, highRisk));
             Finish(decision, total, decideSw);
             return decision;
         }
@@ -874,9 +892,39 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(compact, @"^\d{5,20}$")) return false;
             if (Regex.IsMatch(compact, @"^[?？!！.。]+$")) return false;
             if (Regex.IsMatch(compact, @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|付款没|发货没)")) return false;
+
+            // Unqualified price-only questions do not inherit Working Memory. They may
+            // terminate locally only with a non-numeric, generic order-page guidance record.
+            if (KnowledgeEngineV2Semantics.IsStandaloneGenericPriceQuestion(message))
+                return IsSafeGenericPriceNavigationAnswer(query, message, record);
             if (query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason))
                 return IsSafeGenericPriceNavigationAnswer(query, message, record);
             return true;
+        }
+
+        private static string GetDirectReplySafetyGateReason(
+            KnowledgeV2Query query, string message, KnowledgeV2Record record, bool highRisk)
+        {
+            if (query == null) return "缺少有效的 Knowledge V2 查询";
+            var compact = KnowledgeEngineV2Semantics.Compact(message);
+            if (string.IsNullOrWhiteSpace(compact)) return "消息为空，不能进行本地直答";
+            if (Regex.IsMatch(compact, @"^\d{5,20}$")) return "消息仅包含数字标识，不能继承会话事实";
+            if (Regex.IsMatch(compact, @"^[?？!！.。]+$")) return "消息仅包含标点，缺少可独立验证的业务意图";
+            if (Regex.IsMatch(compact, @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|付款没|发货没)"))
+                return "命中人工、投诉、售后或订单状态控制语义，交由完整上下文/人工链路";
+            if (query.ProductEvidenceConflict) return "商品范围证据冲突，不能确定当前问题对应的商品";
+            if (query.ObjectEvidenceConflict) return "型号/规格对象指代不唯一，不能跨对象直答";
+            if (query.RecallBudgetAmbiguous) return "检索候选预算不完整，无法证明当前知识是唯一可靠答案";
+            if (KnowledgeEngineV2Semantics.IsStandaloneGenericPriceQuestion(message)
+                || query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason))
+            {
+                if (!string.Equals(KnowledgeEngineV2Semantics.DetectIntent(message), "price", StringComparison.Ordinal)
+                    || !string.Equals(KnowledgeEngineV2Semantics.DetectPredicate(message), "price", StringComparison.Ordinal))
+                    return "当前短消息依赖会话主体，不属于可独立回答的价格问法";
+                return "未命中符合条件的无金额通用价格指引：需要已批准、无商品/订单/条件绑定的价格说明";
+            }
+            if (highRisk) return "问题或候选知识属于高风险内容";
+            return "当前消息未通过 Knowledge V2 本地直答安全门";
         }
 
         // A short price question can be answered without inheriting a prior fact when the
@@ -899,9 +947,12 @@ namespace Bot.Knowledge
                 || !string.Equals(KnowledgeEngineV2Semantics.DetectPredicate(message), "price", StringComparison.Ordinal))
                 return false;
 
+            var recordType = (record.Type ?? string.Empty).Trim();
+            if (!string.Equals(recordType, "presale", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(recordType, "business_fact", StringComparison.OrdinalIgnoreCase))
+                return false;
             if (!record.Enabled
                 || !string.Equals((record.Status ?? string.Empty).Trim(), "active", StringComparison.OrdinalIgnoreCase)
-                || !string.Equals((record.Type ?? string.Empty).Trim(), "presale", StringComparison.OrdinalIgnoreCase)
                 || !string.Equals((record.Intent ?? string.Empty).Trim(), "price", StringComparison.OrdinalIgnoreCase)
                 || !string.Equals((record.Predicate ?? string.Empty).Trim(), "price", StringComparison.OrdinalIgnoreCase)
                 || !string.Equals((record.RiskLevel ?? string.Empty).Trim(), "normal", StringComparison.OrdinalIgnoreCase))
@@ -909,7 +960,10 @@ namespace Bot.Knowledge
             if ((record.ProductIds ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
                 || (record.Conditions ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
                 || (record.Exclusions ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
-                || (record.RequiredContext ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x)))
+                || (record.RequiredContext ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (record.EvidenceOrderRefs ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (record.EvidenceImageKnowledgeIds ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (record.EvidenceImageMessageRefs ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x)))
                 return false;
 
             var answer = (record.Answer ?? string.Empty).Trim();
