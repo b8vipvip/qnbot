@@ -956,8 +956,22 @@ namespace Bot.Knowledge
             if (query == null || query.ProductEvidenceConflict
                 || query.ObjectEvidenceConflict || query.RecallBudgetAmbiguous)
                 return false;
-            return (query.Entities ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
-                || (query.ObjectReferences ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x));
+
+            // Do not mistake an entity repeated in the buyer's own pronoun phrase
+            // ("这个会员") for a resolved previous-turn subject. The usable scope
+            // must have been supplied by prior context, such as a product ID,
+            // concrete entity or named model/specification.
+            var original = query.UserOriginal ?? string.Empty;
+            var originalEntities = new HashSet<string>(
+                KnowledgeV2Semantics.ExtractEntities(original), StringComparer.OrdinalIgnoreCase);
+            var inheritedEntity = (query.Entities ?? new List<string>())
+                .Any(x => !string.IsNullOrWhiteSpace(x) && !originalEntities.Contains(x));
+            if (inheritedEntity) return true;
+
+            var originalObjects = new HashSet<string>(
+                KnowledgeV2Semantics.ExtractNamedObjectReferences(original), StringComparer.OrdinalIgnoreCase);
+            return (query.ObjectReferences ?? new List<string>())
+                .Any(x => !string.IsNullOrWhiteSpace(x) && !originalObjects.Contains(x));
         }
 
         private static bool IsSafeUnscopedSemanticAnswer(
