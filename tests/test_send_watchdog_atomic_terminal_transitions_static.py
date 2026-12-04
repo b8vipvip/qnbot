@@ -87,7 +87,13 @@ def test_echo_manual_takeover_and_cancel_cannot_mutate_a_terminal_delivery():
         assert "lock (pending.Sync)" in method
         assert "pending.Terminal != 0" in method
         if start == "public static int CancelPending":
-            assert "Interlocked.CompareExchange(ref pending.Started, 0, 0) != 0" in method
+            # A durable claim is distinct from physical dispatch. Cancellation can
+            # clear an undispatched claim, but must retain any possible real send.
+            assert "pair.Value.PhysicalAttemptStarted == 0" in method
+            assert method.index("lock (pending.Sync)") < method.index(
+                "Interlocked.CompareExchange(ref pending.PhysicalAttemptStarted, 0, 0) != 0"
+            ) < method.index("Pending.TryRemove(")
+            assert "|| !ReferenceEquals(current, pending)) continue;" in method
         assert "Pending.TryGetValue(" in method
         assert "pending.Terminal = 1;" in method or "SupersededByManual" in method
 

@@ -297,9 +297,16 @@ def test_withdrawal_and_idle_cleanup_use_exact_persisted_shop_scope():
     cleanup = learning.split("internal static void CleanupWithdrawnSourceAttachments(", 1)[1].split(
         "internal static void RecordSourceAttachmentUnavailable", 1
     )[0]
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in withdraw
-    assert "ShopSettingsScope.Enter(shop)" in withdraw
-    assert "MarkObservationWithdrawnInScope(shopKey, seller, buyer, messageKey)" in withdraw
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in cleanup
-    assert "ShopSettingsScope.Enter(shop)" in cleanup
-    assert "MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey)" in cleanup
+    for method, operation in (
+        (withdraw, "MarkObservationWithdrawnInScope(shopKey, seller, buyer, messageKey)"),
+        (cleanup, "MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey)"),
+    ):
+        resolve = method.index("ShopContextLocator.ResolveRuntimeByShopKey(shopKey)")
+        mismatch = method.index("if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))")
+        scope = method.index("using (ShopSettingsScope.Enter(shop, false))")
+        assert resolve < mismatch < scope < method.index(operation)
+        assert "return;" in method[mismatch:scope]
+    assert "where ShopKey=? and Status=?" in cleanup
+    assert cleanup.index("DeleteSourceAttachment(shopKey, row.Seller, row.MessageKey)") < cleanup.index(
+        "MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey)"
+    )

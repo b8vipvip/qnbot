@@ -96,7 +96,17 @@ def test_send_watchdog_checkpoint_must_be_durable_before_any_physical_dispatch()
     assert "if (!PersistPending(pending))" in activate
     assert "Interlocked.Exchange(ref pending.Started, 0)" in activate
     assert "return Activate(pending) ? pending.Id : string.Empty;" in ensure
-    assert "pending != null && Interlocked.CompareExchange(ref pending.Started, 0, 0) != 0" in ensure
+    # An existing checkpoint must be claimed under its lock and persisted before
+    # the caller can obtain a watchdog ID. A duplicate claim stays fail-closed.
+    existing = ensure.split("if (pending != null)", 1)[1].split("else", 1)[0]
+    assert existing.index("lock (pending.Sync)") < existing.index("|| pending.Started != 0")
+    assert existing.index("|| pending.Started != 0") < existing.index("return string.Empty;")
+    assert existing.index("return string.Empty;") < existing.index("Interlocked.Exchange(ref pending.Started, 1)")
+    assert existing.index("Interlocked.Exchange(ref pending.Started, 1)") < existing.index("if (!PersistPending(pending))")
+    failed_persist = existing.split("if (!PersistPending(pending))", 1)[1]
+    assert failed_persist.index("Interlocked.Exchange(ref pending.Started, 0)") < failed_persist.index("return string.Empty;")
+    fresh = ensure.split("Started = 1,", 1)[1]
+    assert fresh.index("if (!PersistPending(pending))") < fresh.index("Pending.TryRemove(pending.Id, out ignored)") < fresh.index("return Activate(pending)")
     assert "Interlocked.CompareExchange(ref existing.Started, 0, 0) != 0" in expectation
     assert "var watchdogId = SendDeliveryWatchdog.EnsurePending(" in rpa
     assert "if (string.IsNullOrWhiteSpace(watchdogId))" in rpa
