@@ -1549,7 +1549,9 @@ namespace Bot.Knowledge
                     {
                         dialog.IsEnabled = true;
                         apply.IsEnabled = true;
-                        MessageBox.Show(dialog, "记录已变化、存在未满足的安全条件或批量操作校验失败；整批未修改，请刷新后重试。",
+                        MessageBox.Show(dialog,
+                            "整批未修改。请刷新后重试；如果仍失败，通常是记录版本发生并发变化、知识已删除，或启用记录的图片证据已失效。"
+                            + "\n历史候选现在可直接通过“状态 → 正常使用”启用，不再需要单独确认入库。",
                             "批量操作未完成", MessageBoxButton.OK, MessageBoxImage.Warning);
                         return;
                     }
