@@ -415,6 +415,8 @@ namespace Bot.ChromeNs
                     continue;
 
                 decision.CanDirectReply = true;
+                decision.DirectReplyDecision = "allowed";
+                decision.SafetyGateReason = string.Empty;
                 decision.SelectedMatch = match;
                 decision.Answer = (record.Answer ?? string.Empty).Trim();
                 decision.ConditionalAdviceKey = "refund-advice:" + record.Id;
