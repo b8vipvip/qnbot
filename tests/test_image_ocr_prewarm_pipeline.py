@@ -195,9 +195,10 @@ def test_visual_learning_and_manual_save_fail_closed_when_raw_source_attachment_
         learning.index("private static void FinalizeObservation("):
         learning.index("private static ConversationContextTurn FindUniqueImageSourceTurn(")
     ]
+    manual_start = learning.index("internal static bool TrySaveManualVisualKnowledge(")
     manual = learning[
-        learning.index("internal static bool TrySaveManualVisualKnowledge("):
-        learning.index("internal static bool IsObservationWithdrawn", learning.index("internal static bool TrySaveManualVisualKnowledge("))
+        manual_start:
+        learning.index("public static bool TryFindMatch(", manual_start)
     ]
     assert "HasCurrentSourceAttachment(observation)" in finalize
     assert "原始附件缺失或与OCR来源不一致" in finalize
