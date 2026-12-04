@@ -779,6 +779,7 @@ namespace Bot.Knowledge
                 _selectedPreset = updated;
                 _isPresetDraft = false;
                 _pinnedPresetId = id;
+                FilterPresets();
                 RefreshPresets();
                 var restored = _presetView.FirstOrDefault(x => x.Id == id);
                 if (restored != null)
@@ -821,6 +822,7 @@ namespace Bot.Knowledge
                 _isPresetDraft = false;
                 if (string.Equals(_pinnedPresetId, deletingId, StringComparison.Ordinal))
                     _pinnedPresetId = string.Empty;
+                FilterPresets();
                 RefreshPresets();
                 _presetName.Text = _presetText.Text = _presetTrigger.Text = _presetDescription.Text = string.Empty;
                 _presetEnabled.IsChecked = false;
