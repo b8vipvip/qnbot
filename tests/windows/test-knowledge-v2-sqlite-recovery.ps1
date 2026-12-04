@@ -664,7 +664,9 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
         return $revisionRow
     }
     function Read-MergedRevisionRows($leftDb, $rightDb) {
-        $result = [System.Collections.Generic.List[object]]::new()
+        # Reflection cannot convert List[object] to IEnumerable[KnowledgeV2ManualEditRevisionRow].
+        $revisionListType = [System.Collections.Generic.List[object]].GetGenericTypeDefinition().MakeGenericType([type[]]@($revType))
+        $result = [Activator]::CreateInstance($revisionListType)
         foreach ($row in $leftDb.ReadTable($revType)) { $result.Add($row) }
         foreach ($row in $rightDb.ReadTable($revType)) { $result.Add($row) }
         return ,$result
