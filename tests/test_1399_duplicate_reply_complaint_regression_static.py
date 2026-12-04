@@ -24,9 +24,10 @@ def test_v2_local_direct_requires_current_message_grounding():
     semantics = (ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs").read_text(encoding="utf-8")
     context_gate = semantics[
         semantics.index("public static bool IsContextDependent"):
-        semantics.index("internal static bool IsSelfContainedDemonstrativeQuestion")
+        semantics.index("public static bool IsHighRisk")
     ]
-    assert context_gate.index("IsStandaloneGenericPriceQuestion(message)") < context_gate.index("ContextCue.IsMatch(compact)")
+    assert "HasExplicitSemanticFrame(message)" in context_gate
+    assert "IsStandaloneGenericPriceQuestion" not in semantics
 
 
 def test_v2_direct_reply_diagnostics_keep_handoff_and_safety_layers_separate():
