@@ -298,6 +298,11 @@ def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_i
     assert "KnowledgeEngineV2Semantics.IsContextDependent(original)" in state
     assert "turns != null && turns.Count > 0" not in state
     assert "contextDependencyScore < 0.30" in state
+    rewrite = state[state.index("public static ContextualQueryResolution Resolve"):
+                    state.index("private static bool SameMeaning")]
+    assert "hasStoredContext" in rewrite and "hasTurnContext" in rewrite
+    assert rewrite.index("if (!hasStoredContext && !hasTurnContext)") < rewrite.index("var pieces = new List<string>()")
+    assert "不伪造上下文" in rewrite
 
     runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
     contextual_route = runtime[
