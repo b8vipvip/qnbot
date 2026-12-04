@@ -60,3 +60,41 @@ def test_explicit_operator_promotion_supplies_missing_ai_draft_authority():
     assert "record.Enabled = true" in promote_candidate
     assert "KnowledgeV2AuthorityPolicy.Promote(record)" in promote_candidate
     assert 'TrySaveEditorRecord(seller, record, expectedFingerprint, "candidate-promotion:" + id)' in promote_candidate
+
+
+def test_bulk_candidate_approval_reuses_single_record_promotion_with_independent_results():
+    page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    bulk = page.split("private async void BulkPromoteCandidates()", 1)[1].split(
+        "private void BulkEditCurrentResults()", 1
+    )[0]
+    assert 'Btn("批量确认并入库", 144)' in page
+    assert "_view" in bulk
+    assert "IsPendingCandidateForPromotion" in bulk
+    assert "KnowledgeEngineV2Service.TryPromoteCandidate(" in bulk
+    assert "out failureReason" in bulk
+    assert "catch (Exception ex)" in bulk
+    assert "output.Add(Tuple.Create" in bulk
+    assert "单条失败不会阻止其他记录继续处理" in bulk
+    assert "expected[candidate.Id]" in bulk
+
+    service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    promote = service.split(
+        "internal static bool TryPromoteCandidate(string seller, string id, string expectedFingerprint,",
+        1
+    )[1].split("internal static bool TryPromoteCandidate(string seller, string id, string expectedFingerprint)", 1)[0]
+    assert "LoadCommittedRecord(seller, id)" in promote
+    assert "KnowledgeV2AuthorityPolicy.IsCandidate(record)" in promote
+    assert "EditorRecordFingerprint(record)" in promote
+    assert 'record.SourceType = "manual_confirmed"' in promote
+    assert "KnowledgeV2AuthorityPolicy.Promote(record)" in promote
+    assert '"candidate-promotion:" + id' in promote
+    assert "out failureReason" in promote
+
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    detailed_save = repository.split(
+        "internal static bool TrySaveEditorRecord(string seller, KnowledgeV2Record record, string expectedFingerprint,",
+        2
+    )[2].split("// Atomic all-or-nothing bulk metadata edits", 1)[0]
+    assert "记录版本已变化或记录已删除" in detailed_save
+    assert "图片证据已失效或无法验证" in detailed_save
+    assert "SaveRecordsInTransaction(writes)" in detailed_save
