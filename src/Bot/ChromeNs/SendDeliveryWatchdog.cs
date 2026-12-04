@@ -825,36 +825,67 @@ namespace Bot.ChromeNs
                         Log.Info("本店发送回显监控检查异常: " + ex.Message);
                     }
 
-                    long submissionTicks;
-                    bool supersededByManual;
+                    long submissionTicks = 0;
+                    bool supersededByManual = false;
                     var terminalPersistFailed = false;
+                    var deferVerification = false;
+                    var deferDelay = 1500;
                     lock (pending.Sync)
                     {
                         PendingDelivery currentPending;
                         if (pending.Terminal != 0
                             || !Pending.TryGetValue(pending.Id, out currentPending)
                             || !ReferenceEquals(currentPending, pending)) return;
-                        submissionTicks = Interlocked.Read(ref pending.SubmissionAcceptedTicks);
-                        supersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0) != 0;
-                        pending.Terminal = 1;
-                        // Do not remove the in-memory checkpoint or publish a terminal
-                        // result until SQLite confirms the terminal row is durable.
-                        if (!PersistTerminal(pending, delivered || submissionTicks > 0))
+
+                        // Recheck under the same lock as physical-dispatch and cancellation.
+                        // A rejected DOM/HWND attempt may have reset the marker while the
+                        // read-only seller-echo probe was running.
+                        if (pending.PhysicalAttemptStarted == 0)
                         {
-                            pending.Terminal = 0;
                             Interlocked.Exchange(ref pending.VerificationScheduled, 0);
-                            terminalPersistFailed = true;
+                            deferVerification = true;
                         }
                         else
                         {
-                            PendingDelivery removed;
-                            if (!Pending.TryRemove(pending.Id, out removed) || !ReferenceEquals(removed, pending))
+                            var latestPhysicalStart = pending.WatchStartedAt;
+                            var latestElapsed = latestPhysicalStart == DateTime.MinValue
+                                ? 0 : Math.Max(0d, (DateTime.Now - latestPhysicalStart).TotalMilliseconds);
+                            if (latestElapsed < VerifyDelayMilliseconds)
                             {
-                                pending.Terminal = 0;
                                 Interlocked.Exchange(ref pending.VerificationScheduled, 0);
-                                terminalPersistFailed = true;
+                                deferVerification = true;
+                                deferDelay = Math.Max(250, VerifyDelayMilliseconds - (int)latestElapsed);
+                            }
+                            else
+                            {
+                                submissionTicks = Interlocked.Read(ref pending.SubmissionAcceptedTicks);
+                                supersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0) != 0;
+                                pending.Terminal = 1;
+                                // Do not remove the in-memory checkpoint or publish a terminal
+                                // result until SQLite confirms the terminal row is durable.
+                                if (!PersistTerminal(pending, delivered || submissionTicks > 0))
+                                {
+                                    pending.Terminal = 0;
+                                    Interlocked.Exchange(ref pending.VerificationScheduled, 0);
+                                    terminalPersistFailed = true;
+                                }
+                                else
+                                {
+                                    PendingDelivery removed;
+                                    if (!Pending.TryRemove(pending.Id, out removed) || !ReferenceEquals(removed, pending))
+                                    {
+                                        pending.Terminal = 0;
+                                        Interlocked.Exchange(ref pending.VerificationScheduled, 0);
+                                        terminalPersistFailed = true;
+                                    }
+                                }
                             }
                         }
+                    }
+                    if (deferVerification)
+                    {
+                        Activate(pending, deferDelay);
+                        return;
                     }
                     if (terminalPersistFailed)
                     {
