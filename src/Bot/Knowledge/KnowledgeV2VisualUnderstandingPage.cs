@@ -63,7 +63,8 @@ namespace Bot.Knowledge
                 "当前图片知识有未保存修改。刷新将放弃这些修改，是否继续？",
                 "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
-            _dirty = false;
+            // Keep pending edits marked dirty until the replacement list is loaded.
+            // A failed refresh must not leave stale editor contents looking saved.
             var generation = ++_loadGeneration;
             _status.Text = "正在读取当前店铺的图片知识…";
             var selectedId = _selected == null ? string.Empty : _selected.EntityId;
@@ -157,7 +158,8 @@ namespace Bot.Knowledge
                 "当前图片知识有未保存修改。继续" + action + "将放弃这些修改，是否继续？",
                 "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return false;
-            _dirty = false;
+            // The caller clears dirty state only after it has actually discarded,
+            // replaced or deleted the edited image.
             return true;
         }
 
