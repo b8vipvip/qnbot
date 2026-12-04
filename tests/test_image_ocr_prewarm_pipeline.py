@@ -310,7 +310,8 @@ def test_withdrawal_and_idle_cleanup_use_exact_persisted_shop_scope():
         mismatch = method.index("if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))")
         scope = method.index("using (ShopSettingsScope.Enter(shop, false))")
         assert resolve < mismatch < scope < method.index(operation)
-        assert "return false;" in method[mismatch:scope]
+        expected_return = "return false;" if operation.startswith("return MarkObservationWithdrawnInScope") else "return;"
+        assert expected_return in method[mismatch:scope]
     assert "where ShopKey=? and Status=?" in cleanup
     assert cleanup.index("DeleteSourceAttachment(shopKey, row.Seller, row.MessageKey)") < cleanup.index(
         "MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey)"
