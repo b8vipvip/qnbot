@@ -894,7 +894,9 @@ namespace Bot.Knowledge
         private static bool IsSafeStandaloneLocalDirect(
             KnowledgeV2Query query, string message, KnowledgeV2Record record)
         {
-            if (query == null || record == null) return false;
+            if (query == null || record == null
+                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
+                return false;
             var compact = KnowledgeEngineV2Semantics.Compact(message);
             if (string.IsNullOrWhiteSpace(compact)) return false;
 
@@ -1021,6 +1023,8 @@ namespace Bot.Knowledge
             KnowledgeV2Query query, string message, KnowledgeV2Record record, bool highRisk)
         {
             if (query == null) return "缺少有效的 Knowledge V2 查询";
+            if (record == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
+                return "候选或未达到生产授权门槛的知识不能本地直答";
             var compact = KnowledgeEngineV2Semantics.Compact(message);
             if (string.IsNullOrWhiteSpace(compact)) return "消息为空，不能进行本地直答";
             if (Regex.IsMatch(compact, @"^\d{5,20}$")) return "消息仅包含数字标识，不能继承会话事实";
