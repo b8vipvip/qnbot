@@ -126,7 +126,7 @@ namespace Bot.Knowledge
                     var authority = record.Authority;
                     // Source evidence verifies the original question and answer only.
                     // AI-inferred product scopes and guards are not proven by those
-                    // message IDs; retain such proposals as candidates instead.
+                    // message IDs; reject such proposals instead of queuing candidates.
                     var hasUnverifiedScope = Clean(record.Conditions).Count > 0
                         || Clean(record.Exclusions).Count > 0
                         || Clean(record.RequiredContext).Count > 0
