@@ -19,7 +19,7 @@ namespace Bot.Knowledge
             @"^(?:会员|账号|账户|订单|商品|产品|宝贝|设备|服务|套餐|权益|退款|充值|支付|付款)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex PaymentMethodQuestion = new Regex(
-            @"支付方式|付款方式|支付渠道|付款渠道|(?:怎么|如何)(?:使用|用)?(?:微信|支付宝|支付|付款)|用什么(?:支付|付款)|支持.*(?:支付|付款|微信|支付宝)|能用.*(?:微信|支付宝)|(?:微信|支付宝).{0,4}(?:支持|可以|能用|能否|吗|怎么|如何)",
+            @"支付方式|付款方式|支付渠道|付款渠道|怎么付款|如何付款|如何使用微信|怎么使用微信|(?:怎么|如何)(?:使用|用)?(?:微信|支付宝|支付|付款)|用什么(?:支付|付款)|支持.*(?:支付|付款|微信|支付宝)|能用.*(?:微信|支付宝)|(?:微信|支付宝).{0,4}(?:支持|可以|能用|能否|吗|怎么|如何)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex PurchaseQuestion = new Regex(
             @"哪里买|在哪买|怎么买|怎么购买|如何购买|怎么下单|如何下单|购买|下单|链接",
