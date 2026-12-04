@@ -1001,11 +1001,31 @@ namespace Bot.ChromeNs
                 return;
             try
             {
-                VisualKnowledgeLearningService.RecordSourceAttachmentReference(
-                    record.ShopKey, record.SellerNick, record.BuyerNick, record.MessageKey,
-                    result.SourceAttachmentId, result.SourceAttachmentSha256,
-                    result.SourceAttachmentMime, result.SourceAttachmentBytes,
-                    result.NormalizedImageSha256, result.SourceAttachmentStoredAtTicks);
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(record.ShopKey);
+                if (shop == null
+                    || !string.Equals(shop.ShopKey, record.ShopKey, StringComparison.Ordinal)
+                    || !string.Equals((shop.SellerNick ?? string.Empty).Trim(),
+                        (record.SellerNick ?? string.Empty).Trim(), StringComparison.Ordinal))
+                    return;
+                var provider = new ShopScopedPathProvider();
+                var path = Path.Combine(provider.GetShopRoot(shop.ShopKey), "knowledge",
+                    "vision-evidence", result.SourceAttachmentId + ".source");
+                using (var lease = CrossProcessAtomicStateFile.Acquire(path, "VisionSourceAttachment", 5000))
+                {
+                    if (lease == null || !lease.Acquired)
+                        throw new IOException("原始图片附件关联写入未取得跨进程锁。");
+                    if (!File.Exists(path)
+                        || !IsSourceAttachmentCurrent(record.ShopKey, record.SellerNick, record.MessageKey,
+                            result.SourceAttachmentId, result.SourceAttachmentSha256)
+                        || IsMessageKeyWithdrawn(record.SellerNick, record.BuyerNick,
+                            record.MessageKey, record.ShopKey))
+                        return;
+                    VisualKnowledgeLearningService.RecordSourceAttachmentReference(
+                        record.ShopKey, record.SellerNick, record.BuyerNick, record.MessageKey,
+                        result.SourceAttachmentId, result.SourceAttachmentSha256,
+                        result.SourceAttachmentMime, result.SourceAttachmentBytes,
+                        result.NormalizedImageSha256, result.SourceAttachmentStoredAtTicks);
+                }
             }
             catch (Exception ex)
             {
