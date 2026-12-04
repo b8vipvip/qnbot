@@ -567,6 +567,84 @@ namespace Bot.ChromeNs
                     shop.ShopKey, seller, buyer, messageKey);
         }
 
+        internal static void OnOcrCompleted(
+            string imagePath, string seller, string shopKey, LocalOcrResult ocr)
+        {
+            if (ocr == null || !ocr.Success || string.IsNullOrWhiteSpace(ocr.ImageSha256)
+                || string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(seller))
+                return;
+
+            var candidates = Records.Values
+                .Where(x => x != null
+                    && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals((x.SellerNick ?? string.Empty).Trim(),
+                        (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
+                    && x.DownloadTask != null
+                    && x.DownloadTask.Status == TaskStatus.RanToCompletion)
+                .ToList();
+
+            foreach (var record in candidates)
+            {
+                CacheDownloadResult downloaded;
+                try { downloaded = record.DownloadTask.GetAwaiter().GetResult(); }
+                catch { continue; }
+                if (downloaded == null || !downloaded.Success
+                    || string.IsNullOrWhiteSpace(downloaded.FilePath)
+                    || !string.Equals(downloaded.NormalizedImageSha256, ocr.ImageSha256,
+                        StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                // The same content-addressed OCR result can serve several buyer messages.
+                // Persist one exact message observation/job per native message identity;
+                // SaveAutomatic later deduplicates the shared image by ShopKey + SHA-256.
+                Task.Run(() =>
+                {
+                    if (record.Withdrawn || IsMessageKeyWithdrawn(
+                        record.SellerNick, record.BuyerNick, record.MessageKey, record.ShopKey))
+                        return;
+                    try
+                    {
+                        VisualImageKnowledgeMatch match = null;
+                        try
+                        {
+                            VisualImageKnowledgeService.TryMatch(
+                                record.ShopKey, record.SellerNick, ocr.Text,
+                                downloaded.NormalizedImageSha256, ocr.Confidence, out match);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.ErrorWithMaxCount("自动图片知识入库前匹配现有图片知识失败，继续保存OCR证据: "
+                                + ex.GetType().Name, 10);
+                        }
+
+                        try
+                        {
+                            VisualKnowledgeLearningService.RecordOcrEvidence(
+                                record.ShopKey, record.SellerNick, record.BuyerNick,
+                                record.Message, record.MessageKey, ocr,
+                                match == null ? string.Empty : match.KnowledgeId,
+                                match == null ? 0d : match.Score,
+                                match == null ? string.Empty : match.Description);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.ErrorWithMaxCount("自动图片知识入库前持久化OCR消息证据失败: "
+                                + ex.GetType().Name, 10);
+                        }
+
+                        VisualImageKnowledgeAutoImportService.Enqueue(
+                            record.ShopKey, record.SellerNick, record.BuyerNick,
+                            record.MessageKey, ocr);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.ErrorWithMaxCount("提交买家图片自动知识入库任务失败: "
+                            + ex.GetType().Name, 10);
+                    }
+                });
+            }
+        }
+
         public static async Task<string> TryGetCachedImagePathAsync(
             string shopKey, string seller, string buyer, string messageKey)
         {
