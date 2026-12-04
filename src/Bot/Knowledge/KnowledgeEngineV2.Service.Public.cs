@@ -384,6 +384,14 @@ namespace Bot.Knowledge
             if (observedAt > DateTime.Now.AddMinutes(2)) observedAt = DateTime.Now;
             var query = KnowledgeEngineV2Semantics.ParseWithObservationTime(message, memory, observedAt);
             query.UserOriginal = buyerAuthoredMessage;
+            // Context supplies the missing subject/scope, but an explicit semantic
+            // frame in the buyer's current turn always wins over the previous topic.
+            // This keeps "then, price?" from inheriting a prior payment predicate.
+            if (KnowledgeV2Semantics.HasExplicitSemanticFrame(buyerAuthoredMessage))
+            {
+                query.Intent = KnowledgeV2Semantics.DetectIntent(buyerAuthoredMessage);
+                query.Predicate = KnowledgeV2Semantics.DetectPredicate(buyerAuthoredMessage);
+            }
             if (commerce != null && commerce.HasStructuredOrder)
                 query.VerifiedCommerceScope = CommerceContextService.BuildPolicyScopeToken(commerce);
             // Persist only buyer-authored query semantics. OCR/menu labels must never
