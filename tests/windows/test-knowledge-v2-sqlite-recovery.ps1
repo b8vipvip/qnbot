@@ -784,6 +784,23 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     $deleteMergeArgs[3] = $null
     $mergedDelete = $mergeMethod.Invoke($null, $deleteMergeArgs)
     Assert-True ($mergedDelete.Count -eq 1 -and !$mergedDelete[0].Enabled -and $mergedDelete[0].Status -eq 'deleted') 'Persisted delete tombstone wins cloud/local SQLite merge'
+
+    # A concurrent cloud edit must remain available as a disabled review candidate,
+    # but an unchanged stale cloud snapshot must not create a duplicate candidate.
+    $editedCloudDelete = Clone-AtomicRecord $deleteActive
+    $editedCloudDelete.Answer = '价格15元，有效期30天'
+    $editedCloudDelete.ShortAnswer = $editedCloudDelete.Answer
+    $deleteDbA.SaveOneRecord($toRow.Invoke($null, [object[]]@($editedCloudDelete)))
+    $cloudDeleteRecords.Clear()
+    $cloudDeleteRecords.Add($fromRow.Invoke($null, [object[]]@((Read-Row $deleteDbA $rowType 'Id' 'delete-sqlite'))))
+    $editedDeleteMerge = $mergeMethod.Invoke($null, $deleteMergeArgs)
+    $editedDeleteTombstone = @($editedDeleteMerge | Where-Object { $_.Id -eq 'delete-sqlite' })
+    $editedDeleteCandidate = @($editedDeleteMerge | Where-Object {
+        $_.SourceType -eq 'cloud_sync_conflict_candidate' -and $_.SourceId -eq 'delete-sqlite'
+    })
+    Assert-True ($editedDeleteTombstone.Count -eq 1 -and !$editedDeleteTombstone[0].Enabled -and $editedDeleteTombstone[0].Status -eq 'deleted') 'Local delete remains authoritative against a concurrent cloud edit'
+    Assert-True ($editedDeleteCandidate.Count -eq 1 -and !$editedDeleteCandidate[0].Enabled -and $editedDeleteCandidate[0].Status -eq 'candidate') 'Concurrent cloud answer is preserved only as a disabled review candidate'
+
     $repositoryState = [Activator]::CreateInstance($repo.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic'), $true)
     $repo.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic').GetField(
         'Db', [Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($repositoryState, $deleteDbB)
