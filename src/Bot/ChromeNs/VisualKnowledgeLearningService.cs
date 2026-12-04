@@ -228,6 +228,67 @@ namespace Bot.ChromeNs
             }
         }
 
+        internal static void MarkSourceAttachmentDeleted(string shopKey, string seller, string messageKey)
+        {
+            shopKey = Clean(shopKey, 200);
+            seller = Clean(seller, 160);
+            messageKey = Clean(messageKey, 500);
+            if (shopKey.Length == 0 || seller.Length == 0 || messageKey.Length == 0) return;
+            try
+            {
+                EnsureSchema();
+                lock (DbSync)
+                {
+                    var rows = SelectObservations(
+                        "where ShopKey=? and Seller=? and MessageKey=? and Status=?",
+                        shopKey, seller, messageKey, "图片已撤回");
+                    var updates = new List<object>();
+                    foreach (var row in rows)
+                    {
+                        // Keep the digest/MIME/size as an audit tombstone, but remove the
+                        // local file pointer so future cleanup does not revisit it forever.
+                        row.SourceAttachmentId = string.Empty;
+                        row.UpdatedAtTicks = DateTime.Now.Ticks;
+                        updates.Add(row);
+                    }
+                    if (updates.Count > 0) DbHelper.Db.SaveRecordsInTransaction(updates);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("写入已撤回原始附件清理回执失败: " + ex.GetType().Name, 10);
+            }
+        }
+
+        internal static void CleanupWithdrawnSourceAttachments(string shopKey)
+        {
+            shopKey = Clean(shopKey, 200);
+            if (shopKey.Length == 0) return;
+            List<VisualKnowledgeObservationEntity> pending;
+            try
+            {
+                EnsureSchema();
+                lock (DbSync)
+                {
+                    pending = SelectObservations(
+                        "where ShopKey=? and Status=? and coalesce(SourceAttachmentId,'') <> ''",
+                        shopKey, "图片已撤回");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("读取待清理的已撤回原图附件失败: " + ex.GetType().Name, 10);
+                return;
+            }
+            foreach (var row in pending)
+            {
+                if (row == null || string.IsNullOrWhiteSpace(row.Seller) || string.IsNullOrWhiteSpace(row.MessageKey))
+                    continue;
+                if (VisionImageCacheService.DeleteSourceAttachment(shopKey, row.Seller, row.MessageKey))
+                    MarkSourceAttachmentDeleted(shopKey, row.Seller, row.MessageKey);
+            }
+        }
+
         internal static void RecordSourceAttachmentUnavailable(
             string shopKey, string seller, string buyer, string messageKey)
         {
@@ -624,7 +685,8 @@ namespace Bot.ChromeNs
 
             // Retry deletion here as well as at the message ingress boundary. The
             // durable tombstone remains authoritative even if file deletion is transient.
-            VisionImageCacheService.DeleteSourceAttachment(shopKey, seller, messageKey);
+            if (VisionImageCacheService.DeleteSourceAttachment(shopKey, seller, messageKey))
+                MarkSourceAttachmentDeleted(shopKey, seller, messageKey);
 
             foreach (var observationId in observationIds)
             {
