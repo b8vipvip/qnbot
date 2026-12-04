@@ -302,3 +302,23 @@ Historical pre-merge implementation snapshot. Its former branch status is supers
 - Matching fingerprints are evidence of convergence for the operator-selected shops, not independent proof that the two files originate from different physical devices or that the shops are the same. Use independent captures from the intended shops.
 
 - Auto-delivery diagnostics now require a durable `ResolvedAt` timestamp: `intent_persisted` and `migrated_pending_intent` are unresolved even if the task is absent from the queue. Regression covers this ledger-only recovery state.
+## 7. 2026-12-04 continued Knowledge V2 correctness and editor recovery
+
+### Code fixes committed directly to master
+- **Semantic direct-answer gate**: intent and predicate precedence now resolve overlapping phrases consistently (time-qualified refund questions, payment-method questions, purchase flow and troubleshooting). Product-bound direct answers require production-approved Knowledge V2 records; generic reference nouns do not count as concrete product identity, and a capability target such as a phone does not become the product subject.
+- **Context fallback**: discourse-leading questions such as “那价格呢” remain contextual even if history loading fails. Contextual rewrites now require actual stored or turn context; absent history is not fabricated.
+- **Fixed reply preset persistence**: save/delete operations persist a candidate catalog before replacing the in-memory catalog. The visible list is updated before readback so a transient read failure cannot leave a stale deleted row. Delete is disabled without a selected saved preset. Search filtering preserves the editor identity; it no longer turns an edit into a duplicate new preset.
+- **Knowledge detail editor**: discard confirmation no longer clears the dirty marker by itself. The editor is reset only after the replacing action is confirmed; refresh failure keeps unsaved state visible. New-record, batch-promotion and batch-edit flows preserve edits if the operator cancels the final confirmation. A failed list refresh disables bulk mutations until a successful reload rebuilds the current list and fingerprints.
+- **Image knowledge editor**: OCR, save and delete are serialized. OCR uses a captured image path and generation guard; editing, filtering and selection are disabled while OCR/persistence is active. Image save success is distinguished from the later evidence-revocation reconciliation step, so a committed image is not incorrectly reported as unsaved when the idempotent revocation retry fails.
+- **Reception rules/workflow editors**: refresh/discard/restore keep dirty state until authoritative data has been read and parsed. A failed refresh no longer leaves stale form contents marked clean; successful restore invalidates the old fingerprint until readback succeeds.
+- **Release pipeline**: when an older release candidate's exact-SHA API run is cancelled by a newer master commit, the workflow waits for the newer master's exact-SHA API and Windows gates. It skips the stale release only after both newer gates succeed; a failed newer gate remains a hard failure.
+- Regression coverage was added for the above state transitions, operation races and release-gate behavior.
+
+### Build and deployment boundary
+- The last stable release before these changes was **bot-v1.1.5466**, targeting source 280fc4a4cca184ecec80e24a8f0dd76696cc0d36. It does **not** contain the later 2026-12-04 commits in this section.
+- The newest master changes must pass exact-SHA API CI and Windows x64 build before a new release is published. Do not use an older successful SHA as evidence for the newest source.
+- No new branch or Issue was created. The historical tracking Issue #366 remains closed; no open PRs or Issues were found at the latest repository audit.
+
+### Remaining acceptance
+- Real Windows/千牛 validation is still required for 150+ message full-corpus learning and restart recovery, two-device concurrent edits/convergence, multi-shop A→B→A, image/OCR/order evidence linkage, human takeover/auto-reply retry races, real test-order delivery recovery, and Reception Agent image/order/handoff/rollback flows.
+- CI and package success prove source/build/test gates only; they do not replace real client acceptance.
