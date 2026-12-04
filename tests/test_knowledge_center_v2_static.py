@@ -793,6 +793,9 @@ def test_image_ocr_save_and_delete_operations_are_serialized_and_use_path_snapsh
     assert "var imageSha256 = _currentImageSha256;" in save
     assert "VisualImageKnowledgeService.Save(_shopKey, _seller, item, imagePath)" in save
     assert "_operationInProgress = true;" in save
+    assert save.index("saveCommitted = true;") < save.index("ReconcilePendingEvidenceRevocations")
+    assert "图片知识已保存；关联知识证据撤销尚未完成" in save
+    assert "saveCommitted ?" in save
 
     delete = image.split("private async Task DeleteAsync()", 1)[1].split("internal void ImportImageFile", 1)[0]
     assert "if (_operationInProgress || _selected == null) return;" in delete
