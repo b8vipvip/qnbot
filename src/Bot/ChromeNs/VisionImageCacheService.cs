@@ -47,6 +47,7 @@ namespace Bot.ChromeNs
             public string SourceAttachmentId;
             public string SourceAttachmentSha256;
             public string SourceAttachmentMime;
+            public string NormalizedImageSha256;
             public long SourceAttachmentBytes;
             public long SourceAttachmentStoredAtTicks;
             public string Error;
@@ -847,6 +848,7 @@ namespace Bot.ChromeNs
                     return result;
                 }
                 bytes = normalizedBytes;
+                result.NormalizedImageSha256 = Sha256Bytes(bytes);
 
                 Directory.CreateDirectory(CacheDirectory);
                 var path = Path.Combine(
@@ -892,6 +894,12 @@ namespace Bot.ChromeNs
             }
             catch (Exception ex)
             {
+                try
+                {
+                    VisualKnowledgeLearningService.RecordSourceAttachmentUnavailable(
+                        record.ShopKey, record.SellerNick, record.BuyerNick, record.MessageKey);
+                }
+                catch { }
                 Log.ErrorWithMaxCount("买家原始图片附件归档失败，实时OCR继续但不会作为可验证学习证据: "
                     + ex.GetType().Name + " " + Short(ex.Message, 160), 10);
             }
@@ -979,7 +987,7 @@ namespace Bot.ChromeNs
                     record.ShopKey, record.SellerNick, record.BuyerNick, record.MessageKey,
                     result.SourceAttachmentId, result.SourceAttachmentSha256,
                     result.SourceAttachmentMime, result.SourceAttachmentBytes,
-                    result.SourceAttachmentStoredAtTicks);
+                    result.NormalizedImageSha256, result.SourceAttachmentStoredAtTicks);
             }
             catch (Exception ex)
             {
@@ -1219,6 +1227,7 @@ namespace Bot.ChromeNs
                                 return result;
                             }
                             bytes = normalizedBytes;
+                            result.NormalizedImageSha256 = Sha256Bytes(bytes);
 
                             Directory.CreateDirectory(CacheDirectory);
                             var path = Path.Combine(
