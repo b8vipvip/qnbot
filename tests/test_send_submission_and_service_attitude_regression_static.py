@@ -31,6 +31,11 @@ def test_native_send_accepts_verified_submission_instead_of_echo_only_retry():
     success = platform.index("发送提交确认成功", watchdog_mark)
     assert first_empty < stable_empty < buyer_check < watchdog_mark < success
     assert "VerifyCurrentBuyerWithoutNavigationAsync" in platform
+    echo = platform.split("if (_qn != null && _qn.HasRecentSellerEcho", 1)[1].split(
+        "var remaining =", 1
+    )[0]
+    assert "SendDeliveryWatchdog.MarkSubmissionAccepted(" in echo
+    assert "卖家消息已回显" in echo
 
 
 def test_service_attitude_reminder_returns_to_edit_clears_owned_draft_and_never_continues():
