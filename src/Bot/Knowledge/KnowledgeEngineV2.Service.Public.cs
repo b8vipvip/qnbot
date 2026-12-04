@@ -883,23 +883,107 @@ namespace Bot.Knowledge
         private static bool IsSafeStandaloneLocalDirect(
             KnowledgeV2Query query, string message, KnowledgeV2Record record)
         {
-            if (query == null) return false;
+            if (query == null || record == null) return false;
             var compact = KnowledgeEngineV2Semantics.Compact(message);
             if (string.IsNullOrWhiteSpace(compact)) return false;
 
-            // A local direct answer must be grounded by the current buyer message itself. Working
-            // Memory may help AI/contextual reasoning, but it must never turn “充没/1?/不满意/人工”
-            // into the previous account_binding fact and auto-send it as a fresh answer.
+            // Control messages, identifiers and volatile order-state updates must
+            // never inherit a previous FAQ and become an automatic fixed reply.
             if (Regex.IsMatch(compact, @"^\d{5,20}$")) return false;
             if (Regex.IsMatch(compact, @"^[?？!！.。]+$")) return false;
-            if (Regex.IsMatch(compact, @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|付款没|发货没)")) return false;
+            if (Regex.IsMatch(compact,
+                @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|没到账|未到账|付款没|发货没|没发货|未发货|订单状态)",
+                RegexOptions.IgnoreCase)) return false;
 
-            // Unqualified price-only questions do not inherit Working Memory. They may
-            // terminate locally only with a non-numeric, generic order-page guidance record.
-            if (KnowledgeEngineV2Semantics.IsStandaloneGenericPriceQuestion(message))
-                return IsSafeGenericPriceNavigationAnswer(query, message, record);
-            if (query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason))
-                return IsSafeGenericPriceNavigationAnswer(query, message, record);
+            var buyerMessage = string.IsNullOrWhiteSpace(query.UserOriginal)
+                ? message : query.UserOriginal;
+            if (query.ContextDependent) return false;
+
+            // A follow-up may use the previous turn only when its own semantic
+            // frame is explicit and the resolved product/object scope is unique.
+            var dependsOnConversation = KnowledgeV2Semantics.IsContextDependent(
+                buyerMessage, true);
+            if (dependsOnConversation)
+            {
+                if (!KnowledgeV2Semantics.HasExplicitSemanticFrame(buyerMessage)
+                    || !HasResolvedContextScope(query))
+                    return false;
+            }
+            else if (!KnowledgeV2Semantics.HasExplicitSubject(buyerMessage))
+            {
+                // Subject-free questions are allowed across all semantic categories,
+                // but only against an active, normal-risk, genuinely unscoped fact
+                // whose intent and predicate match the current buyer question.
+                return IsSafeUnscopedSemanticAnswer(query, buyerMessage, record);
+            }
+
+            // Product-bound records require an explicit or uniquely inherited
+            // product ID. A generic entity such as "会员" is not a product ID.
+            var recordProductIds = KnowledgeV2Semantics.NormalizeProductIds(record.ProductIds);
+            if (recordProductIds.Count > 0)
+            {
+                var queryProductIds = KnowledgeV2Semantics.NormalizeProductIds(
+                    (query.Entities ?? new List<string>())
+                        .Where(KnowledgeV2Semantics.IsProductEntity)
+                        .Select(x => x.Substring("product:".Length)));
+                if (queryProductIds.Count == 0
+                    || !queryProductIds.All(id => recordProductIds.Contains(id, StringComparer.OrdinalIgnoreCase)))
+                    return false;
+            }
+
+            return !query.ProductEvidenceConflict
+                && !query.ObjectEvidenceConflict
+                && !query.RecallBudgetAmbiguous;
+        }
+
+        private static bool HasResolvedContextScope(KnowledgeV2Query query)
+        {
+            if (query == null || query.ProductEvidenceConflict
+                || query.ObjectEvidenceConflict || query.RecallBudgetAmbiguous)
+                return false;
+            return (query.Entities ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (query.ObjectReferences ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x));
+        }
+
+        private static bool IsSafeUnscopedSemanticAnswer(
+            KnowledgeV2Query query, string buyerMessage, KnowledgeV2Record record)
+        {
+            if (query == null || record == null
+                || query.ProductEvidenceConflict || query.ObjectEvidenceConflict || query.RecallBudgetAmbiguous
+                || !KnowledgeV2Semantics.HasExplicitSemanticFrame(buyerMessage))
+                return false;
+
+            if (!record.Enabled
+                || !string.Equals((record.Status ?? string.Empty).Trim(), "active", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals((record.RiskLevel ?? string.Empty).Trim(), "normal", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var queryIntent = KnowledgeV2Semantics.NormalizeIntent(query.Intent);
+            var queryPredicate = KnowledgeV2Semantics.NormalizePredicate(query.Predicate);
+            var recordIntent = KnowledgeV2Semantics.NormalizeIntent(record.Intent);
+            var recordPredicate = KnowledgeV2Semantics.NormalizePredicate(record.Predicate);
+            if (queryIntent == "general" || queryPredicate == "general"
+                || !string.Equals(queryIntent, recordIntent, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(queryPredicate, recordPredicate, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if ((record.ProductIds ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (record.Conditions ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (record.Exclusions ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (record.RequiredContext ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (record.EvidenceOrderRefs ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (record.EvidenceImageKnowledgeIds ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
+                || (record.EvidenceImageMessageRefs ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x)))
+                return false;
+
+            var answer = (record.Answer ?? string.Empty).Trim();
+            if (answer.Length == 0) return false;
+            // A numeric price without an identified product/plan is not a safe
+            // store-wide answer. Other semantic categories use the same generic
+            // scope checks above, without inheriting this price-only restriction.
+            if (queryPredicate == "price"
+                && Regex.IsMatch(answer, @"\d|[¥￥$]|人民币|美元|RMB|USD|元|块钱", RegexOptions.IgnoreCase))
+                return false;
             return true;
         }
 
@@ -911,71 +995,33 @@ namespace Bot.Knowledge
             if (string.IsNullOrWhiteSpace(compact)) return "消息为空，不能进行本地直答";
             if (Regex.IsMatch(compact, @"^\d{5,20}$")) return "消息仅包含数字标识，不能继承会话事实";
             if (Regex.IsMatch(compact, @"^[?？!！.。]+$")) return "消息仅包含标点，缺少可独立验证的业务意图";
-            if (Regex.IsMatch(compact, @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|付款没|发货没)"))
+            if (Regex.IsMatch(compact,
+                @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|没到账|未到账|付款没|发货没|没发货|未发货|订单状态)",
+                RegexOptions.IgnoreCase))
                 return "命中人工、投诉、售后或订单状态控制语义，交由完整上下文/人工链路";
             if (query.ProductEvidenceConflict) return "商品范围证据冲突，不能确定当前问题对应的商品";
             if (query.ObjectEvidenceConflict) return "型号/规格对象指代不唯一，不能跨对象直答";
             if (query.RecallBudgetAmbiguous) return "检索候选预算不完整，无法证明当前知识是唯一可靠答案";
             if (highRisk) return "问题或候选知识属于高风险内容";
-            if (KnowledgeEngineV2Semantics.IsStandaloneGenericPriceQuestion(message)
-                || query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason))
+
+            var buyerMessage = string.IsNullOrWhiteSpace(query.UserOriginal)
+                ? message : query.UserOriginal;
+            if (query.ContextDependent)
+                return "检索问题仍包含未解析的上下文指代，不能直接发送固定答案";
+            if (KnowledgeV2Semantics.IsContextDependent(buyerMessage, true))
             {
-                if (!string.Equals(KnowledgeEngineV2Semantics.DetectIntent(message), "price", StringComparison.Ordinal)
-                    || !string.Equals(KnowledgeEngineV2Semantics.DetectPredicate(message), "price", StringComparison.Ordinal))
-                    return "当前短消息依赖会话主体，不属于可独立回答的价格问法";
-                return "未命中符合条件的无金额通用价格指引：需要已批准、无商品/订单/条件绑定的价格说明";
+                if (!KnowledgeV2Semantics.HasExplicitSemanticFrame(buyerMessage))
+                    return "当前追问缺少明确的业务意图和谓词，不能仅凭上一轮内容自动直答";
+                if (!HasResolvedContextScope(query))
+                    return "当前追问的商品或业务对象未能唯一解析，不能继承上一轮知识";
             }
+            else if (!KnowledgeV2Semantics.HasExplicitSubject(buyerMessage)
+                && !IsSafeUnscopedSemanticAnswer(query, buyerMessage, record))
+            {
+                return "当前问题没有明确主体，候选知识必须是语义匹配且无商品、订单、条件或图片证据依赖的通用知识";
+            }
+
             return "当前消息未通过 Knowledge V2 本地直答安全门";
-        }
-
-        // A short price question can be answered without inheriting a prior fact when the
-        // selected knowledge is only a generic "open the order page to view the price" instruction.
-        // This exception never publishes a numeric price and does not bypass product/object conflicts,
-        // typed conditions, high-risk checks, or the live conversation-progress guard.
-        private static bool IsSafeGenericPriceNavigationAnswer(
-            KnowledgeV2Query query, string message, KnowledgeV2Record record)
-        {
-            if (query == null || record == null
-                || query.ProductEvidenceConflict || query.ObjectEvidenceConflict || query.RecallBudgetAmbiguous)
-                return false;
-
-            var compact = KnowledgeEngineV2Semantics.Compact(message);
-            if (!Regex.IsMatch(compact,
-                @"^(?:(?:请问|想问下|想问|麻烦问下)?(?:这个|那个|这款|那款|商品|产品|会员|月卡|年卡|一个月|三个月|半年|一年)*的?)?(?:多少钱|价格(?:多少|是多少)?|价钱|售价|费用|收费)(?:(?:一个月|三个月|半年|一年|每月|每年))?(?:呢|啊|呀|吗)?$",
-                RegexOptions.IgnoreCase))
-                return false;
-            if (!string.Equals(KnowledgeEngineV2Semantics.DetectIntent(message), "price", StringComparison.Ordinal)
-                || !string.Equals(KnowledgeEngineV2Semantics.DetectPredicate(message), "price", StringComparison.Ordinal))
-                return false;
-
-            var recordType = (record.Type ?? string.Empty).Trim();
-            if (!string.Equals(recordType, "presale", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(recordType, "business_fact", StringComparison.OrdinalIgnoreCase))
-                return false;
-            if (!record.Enabled
-                || !string.Equals((record.Status ?? string.Empty).Trim(), "active", StringComparison.OrdinalIgnoreCase)
-                || !string.Equals((record.Intent ?? string.Empty).Trim(), "price", StringComparison.OrdinalIgnoreCase)
-                || !string.Equals((record.Predicate ?? string.Empty).Trim(), "price", StringComparison.OrdinalIgnoreCase)
-                || !string.Equals((record.RiskLevel ?? string.Empty).Trim(), "normal", StringComparison.OrdinalIgnoreCase))
-                return false;
-            if ((record.ProductIds ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
-                || (record.Conditions ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
-                || (record.Exclusions ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
-                || (record.RequiredContext ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
-                || (record.EvidenceOrderRefs ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
-                || (record.EvidenceImageKnowledgeIds ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x))
-                || (record.EvidenceImageMessageRefs ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x)))
-                return false;
-
-            var answer = (record.Answer ?? string.Empty).Trim();
-            if (answer.Length == 0 || answer.Length > 180
-                || Regex.IsMatch(answer, @"\d|[¥￥$]|人民币|美元|RMB|USD|元|块钱", RegexOptions.IgnoreCase))
-                return false;
-            return answer.IndexOf("下单", StringComparison.Ordinal) >= 0
-                && answer.IndexOf("价格", StringComparison.Ordinal) >= 0
-                && answer.IndexOf("查看", StringComparison.Ordinal) >= 0
-                && (answer.IndexOf("有效期", StringComparison.Ordinal) >= 0
-                    || answer.IndexOf("规格", StringComparison.Ordinal) >= 0);
         }
 
         private static bool IsSafeCuratedImageFollowUp(KnowledgeV2Query query, string message)
