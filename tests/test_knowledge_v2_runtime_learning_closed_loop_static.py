@@ -206,3 +206,18 @@ def test_manual_takeover_learning_retries_transient_ai_and_repository_failures()
     assert "AI对比上游未返回可靠结构化结果，等待自动重试。" in compare
     assert "AI对比结果不是可恢复的结构化JSON，等待自动重试。" in compare
     assert "saveMessage ?? string.Empty).StartsWith(\"人工直答保存失败：\"" in compare
+
+
+def test_shop_scoped_reply_style_cache_is_bounded_and_reloads_from_durable_storage():
+    service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    assert "MaxStyleCacheEntries = 256" in service
+    assert "StyleCacheLastAccessUtcTicks" in service
+    assert "TouchStyleCache(key);" in service
+    assert "TrimStyleCache(key);" in service
+    trim = service.split("private static void TrimStyleCache", 1)[1].split(
+        "private static void StartPendingRecoveryTimer", 1
+    )[0]
+    assert "OrderBy(x =>" in trim
+    assert "ICollection<KeyValuePair<string, StoreReplyStyleProfileEntity>>" in trim
+    assert "StyleCacheLastAccessUtcTicks" in trim
+    assert "DbHelper.Db.SaveRecordsInTransaction" in service
