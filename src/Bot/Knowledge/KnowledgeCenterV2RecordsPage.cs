@@ -1423,6 +1423,7 @@ namespace Bot.Knowledge
                 ResizeMode = ResizeMode.NoResize,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
+            KnowledgeV2ControlStyle.ApplyWorkspaceWindow(dialog);
             var panel = new StackPanel { Margin = new Thickness(18) };
             panel.Children.Add(new TextBlock
             {
