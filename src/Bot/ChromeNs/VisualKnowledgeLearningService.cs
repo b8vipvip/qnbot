@@ -393,19 +393,12 @@ namespace Bot.ChromeNs
                 return false;
             }
 
-            if (observation == null || string.IsNullOrWhiteSpace(observation.OcrImageSha256)
-                || string.IsNullOrWhiteSpace(observation.SourceAttachmentId)
-                || string.IsNullOrWhiteSpace(observation.SourceAttachmentSha256)
-                || observation.SourceAttachmentBytes <= 0
-                || string.IsNullOrWhiteSpace(observation.VisionImageSha256)
-                || !string.Equals(observation.OcrImageSha256, observation.VisionImageSha256,
-                    StringComparison.OrdinalIgnoreCase)
+            if (!HasCurrentSourceAttachment(observation)
+                || !string.Equals(observation.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(observation.Seller, seller, StringComparison.Ordinal)
                 || (!string.IsNullOrWhiteSpace(expectedImageSha256)
                     && !string.Equals(observation.OcrImageSha256, expectedImageSha256,
                         StringComparison.OrdinalIgnoreCase))
-                || !VisionImageCacheService.IsSourceAttachmentCurrent(
-                    shopKey, seller, observation.MessageKey,
-                    observation.SourceAttachmentId, observation.SourceAttachmentSha256)
                 || IsObservationWithdrawn(shopKey, seller, observation.Buyer, observation.MessageKey)
                 || VisionImageCacheService.IsMessageKeyWithdrawn(
                     seller, observation.Buyer, observation.MessageKey, shopKey))
@@ -417,6 +410,25 @@ namespace Bot.ChromeNs
                     observation.OcrConfidence, out currentMatch)
                 && currentMatch != null
                 && string.Equals(currentMatch.KnowledgeId, imageKnowledgeId, StringComparison.Ordinal);
+        }
+
+        private static bool HasCurrentSourceAttachment(VisualKnowledgeObservationEntity observation)
+        {
+            if (observation == null
+                || string.IsNullOrWhiteSpace(observation.ShopKey)
+                || string.IsNullOrWhiteSpace(observation.Seller)
+                || string.IsNullOrWhiteSpace(observation.MessageKey)
+                || string.IsNullOrWhiteSpace(observation.OcrImageSha256)
+                || string.IsNullOrWhiteSpace(observation.SourceAttachmentId)
+                || string.IsNullOrWhiteSpace(observation.SourceAttachmentSha256)
+                || observation.SourceAttachmentBytes <= 0
+                || string.IsNullOrWhiteSpace(observation.VisionImageSha256)
+                || !string.Equals(observation.OcrImageSha256, observation.VisionImageSha256,
+                    StringComparison.OrdinalIgnoreCase))
+                return false;
+            return VisionImageCacheService.IsSourceAttachmentCurrent(
+                observation.ShopKey, observation.Seller, observation.MessageKey,
+                observation.SourceAttachmentId, observation.SourceAttachmentSha256);
         }
 
         internal static bool IsObservationWithdrawn(
@@ -659,6 +671,7 @@ namespace Bot.ChromeNs
                             current.Seller, current.Buyer, observation.Buyer)
                         || !string.Equals(knowledge.ShopKey, current.ShopKey, StringComparison.Ordinal)
                         || !string.Equals(knowledge.Seller, current.Seller, StringComparison.OrdinalIgnoreCase)
+                         || !HasCurrentSourceAttachment(current)
                         || VisionImageCacheService.IsMessageKeyWithdrawn(
                             current.Seller, current.Buyer, current.MessageKey, current.ShopKey))
                         return false;
@@ -784,6 +797,11 @@ namespace Bot.ChromeNs
             }
             using (ShopSettingsScope.Enter(shop))
             {
+            if (!HasCurrentSourceAttachment(observation))
+            {
+                UpdateObservationStatus(observation, "原始附件缺失或与OCR来源不一致，需人工复核", string.Empty);
+                return;
+            }
             var turns = ConversationContextStore.GetRecentTurns(observation.Seller, observation.Buyer, string.Empty, 24)
                 .Where(x => x != null && x.Timestamp != DateTime.MinValue)
                 .OrderBy(x => x.PreciseTimeTicks > 0 ? x.PreciseTimeTicks : x.Timestamp.Ticks)
