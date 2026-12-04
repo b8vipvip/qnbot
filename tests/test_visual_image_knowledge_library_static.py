@@ -129,11 +129,24 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
     assert "VisualKnowledgeLearningService.RecordOcrEvidence(" in cache
     assert "VisualImageKnowledgeAutoImportService.Enqueue(" in callback
     assert callback.index("VisualImageKnowledgeAutoImportService.Enqueue(") < callback.index("Task.Run(() =>")
+    record_ocr = learning.split("internal static void RecordOcrEvidence(", 1)[1].split(
+        "internal static void RecordSourceAttachmentReference(", 1
+    )[0]
+    assert "VisualImageKnowledgeAutoImportService.Enqueue(" in record_ocr
+    assert 'Regex.IsMatch(ocr.ImageSha256.Trim(), "^[a-fA-F0-9]{64}$")' in record_ocr
+    assert "服务端OCR完成后创建图片知识自动入库任务失败" in record_ocr
     assert "create table if not exists VisualImageKnowledgeAutoImportJob" in auto
     assert "RecoverStaleProcessing();" in auto
     assert "AiEndpointStore.GetVisionEnabledEndpoints()" in auto
     assert "改用完整OCR结果入库" in auto
     assert "BuildOcrFallbackHitInfo(job.OcrText)" in auto
+    assert "if (!usedFallback && !VisualImageKnowledgeService.IsValidHitInfoRules(hitInfo))" in auto
+    fallback = auto.split("private static string BuildOcrFallbackHitInfo(", 1)[1].split(
+        "private static string RedactSensitiveText(", 1
+    )[0]
+    assert 'Regex.Replace(safeText, @"[\\r\\n]+", " ")' in fallback
+    assert '"任一命中：" + safeText' in fallback
+    assert 'string.Join("|", terms)' not in fallback
     assert "Description = Limit(description, VisualImageKnowledgeService.MaxDescriptionChars)" in auto
     assert "Enabled = true" in auto
     assert "VisualImageKnowledgeService.SaveAutomatic(" in auto
