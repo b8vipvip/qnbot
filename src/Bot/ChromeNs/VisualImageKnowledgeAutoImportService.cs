@@ -248,8 +248,20 @@ namespace Bot.ChromeNs
                 return;
             }
 
-            var metadata = await AnalyzeWithConfiguredVisionAiAsync(shop, imagePath, job.OcrText)
-                .ConfigureAwait(false);
+            AiMetadata metadata;
+            try
+            {
+                metadata = await AnalyzeWithConfiguredVisionAiAsync(shop, imagePath, job.OcrText)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // Any failure in the optional upstream analysis stage must not block
+                // OCR-backed image knowledge creation.
+                Log.Info("图片知识上游AI整理发生异常，改用完整OCR结果入库："
+                    + Limit(ex.GetType().Name, 100));
+                metadata = new AiMetadata { Success = false, Error = ex.GetType().Name };
+            }
             var usedFallback = metadata == null || !metadata.Success;
             var hitInfo = usedFallback
                 ? BuildOcrFallbackHitInfo(job.OcrText)
