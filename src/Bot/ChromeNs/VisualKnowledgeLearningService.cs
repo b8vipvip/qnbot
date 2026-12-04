@@ -197,9 +197,14 @@ namespace Bot.ChromeNs
 
             EnsureInitialized();
             BackfillLegacyShopRows(shopKey, seller);
-            var withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(seller, buyer, messageKey, shopKey);
             lock (DbSync)
             {
+                // Recheck under the same database lock as the withdrawal tombstone write.
+                // The caller also holds the attachment file lease, so a concurrent delete
+                // cannot race this reference commit or resurrect a withdrawn source.
+                var withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(
+                    seller, buyer, messageKey, shopKey);
+                if (withdrawn) return;
                 var entity = SelectObservations(
                     "where ShopKey=? and Seller=? and Buyer=? and MessageKey=? order by UpdatedAtTicks desc limit 1",
                     shopKey, seller, buyer, messageKey).FirstOrDefault();
