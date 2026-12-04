@@ -574,11 +574,21 @@ namespace Bot.ChromeNs
                 || string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(seller))
                 return;
 
+            ShopContext canonicalShop;
+            try { canonicalShop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            catch { return; }
+            var canonicalSeller = canonicalShop == null
+                ? string.Empty : (canonicalShop.SellerNick ?? string.Empty).Trim();
+            if (canonicalShop == null
+                || !string.Equals(canonicalShop.ShopKey, shopKey, StringComparison.Ordinal)
+                || canonicalSeller.Length == 0)
+                return;
+
             var candidates = Records.Values
                 .Where(x => x != null
                     && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
                     && string.Equals((x.SellerNick ?? string.Empty).Trim(),
-                        (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
+                        canonicalSeller, StringComparison.Ordinal)
                     && x.DownloadTask != null
                     && x.DownloadTask.Status == TaskStatus.RanToCompletion)
                 .ToList();
