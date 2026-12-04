@@ -23,6 +23,21 @@ def test_server_ocr_starts_after_image_cache_without_waiting_for_reply_generatio
     assert "VisionImageCacheService.Prime(message, messageText, shopKey, browserClient);" in safety
 
 
+def test_successful_server_ocr_completion_enqueues_image_knowledge_for_all_buyer_messages():
+    ocr = read("src/Bot/ChromeNs/LocalOcrService.cs")
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
+
+    assert "VisionImageCacheService.OnOcrCompleted(imagePath, sellerNick, shopKey, cachedResult)" in ocr
+    assert "VisionImageCacheService.OnOcrCompleted(imagePath, sellerNick, shopKey, result)" in ocr
+    assert "NormalizedImageSha256, ocr.ImageSha256" in cache
+    assert "VisualKnowledgeLearningService.RecordOcrEvidence(" in cache
+    assert "VisualImageKnowledgeAutoImportService.Enqueue(" in cache
+    assert "Status = \"pending\"" in auto
+    assert "SaveAutomatic(" in auto
+    assert "BuildOcrFallbackHitInfo(job.OcrText)" in auto
+
+
 def test_same_shop_same_image_ocr_upload_is_shared_and_cancellation_only_stops_waiting():
     service = read("src/Bot/ChromeNs/LocalOcrService.cs")
     assert "ConcurrentDictionary<string, Lazy<Task<LocalOcrResult>>>" in service
