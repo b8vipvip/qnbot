@@ -33,7 +33,7 @@ def test_successful_server_ocr_completion_enqueues_image_knowledge_for_all_buyer
     assert "NormalizedImageSha256, ocr.ImageSha256" in cache
     assert "VisualKnowledgeLearningService.RecordOcrEvidence(" in cache
     assert "VisualImageKnowledgeAutoImportService.Enqueue(" in cache
-    assert "Status = \"pending\"" in auto
+    assert "Status = 'pending'" in auto
     assert "SaveAutomatic(" in auto
     assert "BuildOcrFallbackHitInfo(job.OcrText)" in auto
 
