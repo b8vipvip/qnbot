@@ -145,3 +145,20 @@ def test_order_event_hub_merges_newer_status_and_never_regresses_terminal_order(
     assert "target.IsPaid = incoming.IsPaid" in merge
     assert "OrderEventType.Closed" in merge
     assert "OrderEventType.RefundRequested" in merge
+
+
+
+def test_transient_seller_shop_identity_mismatch_keeps_durable_workflow_event_retryable():
+    code = read("src/Bot/ChromeNs/BotActivityCoordinator.cs")
+    handler = code[
+        code.index("private static async Task HandleWorkflowEventAsync"):
+        code.index("private static async Task HandleAsync")
+    ]
+    mismatch = handler.split("if (!shop.HasStableSellerId", 1)[1].split(
+        "using (ShopSettingsScope.Enter(shop, false))", 1
+    )[0]
+
+    assert "_lastFileStamp = string.Empty;" in mismatch
+    assert "保留事件等待身份恢复后重试" in mismatch
+    assert "WorkflowScheduled.TryRemove(key, out ignored)" not in mismatch
+    assert "private static void CleanupScheduled" in code
