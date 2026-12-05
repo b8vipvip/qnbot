@@ -864,6 +864,359 @@ def _merge_web_package(current, incoming, mode):
             result.setdefault(cid,dict(r,Id=cid,SourceType="cloud_sync_conflict_candidate",SourceId=rid,Enabled=False,Status="candidate"))
     return list(result.values())
 
+
+def _tenant_id_for_shop(conn, shop_key):
+    shop_key = str(shop_key or "").strip()
+    if not shop_key:
+        raise HTTPException(status_code=409, detail="客户端尚未绑定有效 ShopKey")
+    row = conn.execute(
+        "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?", (shop_key,)
+    ).fetchone()
+    if row:
+        return int(row["tenant_id"])
+    now = _cp.iso_now()
+    conn.execute(
+        "INSERT INTO bot_knowledge_v2_tenants(shop_key,created_at,updated_at) VALUES(?,?,?)",
+        (shop_key, now, now),
+    )
+    tenant_id = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+    _migrate_legacy_shop_data(conn, tenant_id, shop_key)
+    return tenant_id
+
+
+def _knowledge_tenant(conn, client_id, requested_shop_key=None):
+    shop_key = _feedback_binding(conn, client_id, requested_shop_key)
+    tenant_id = _tenant_id_for_shop(conn, shop_key)
+    conn.execute(
+        """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients(tenant_id,client_id,bound_at)
+           VALUES(?,?,?)""",
+        (tenant_id, int(client_id), _cp.iso_now()),
+    )
+    return tenant_id, shop_key
+
+
+def _merge_legacy_knowledge_records(state_rows):
+    merged = []
+    versions = {}
+    for state in state_rows:
+        try:
+            rows = _validate_records(json.loads(state["records_json"] or "[]"))
+        except Exception as exc:
+            raise RuntimeError(
+                "Knowledge V2 ShopKey migration found an invalid legacy snapshot for client "
+                + str(state["client_id"])
+            ) from exc
+        for row in rows:
+            versions.setdefault(row["Id"], []).append(row)
+        merged = rows if not merged else _merge_web_package(merged, rows, "merge")
+
+    # Merge monotonic counters and timestamps when the semantic content is identical.
+    by_id = {row["Id"]: row for row in merged}
+    metadata = {"CreatedAt", "UpdatedAt", "LastVerifiedAt", "UseCount",
+                "AcceptedCount", "CorrectionCount", "WithdrawCount"}
+    for record_id, rows in versions.items():
+        if record_id not in by_id:
+            continue
+        signatures = [
+            json.dumps({k: v for k, v in row.items() if k not in metadata},
+                       ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            for row in rows
+        ]
+        if len(set(signatures)) != 1:
+            continue
+        target = dict(by_id[record_id])
+        for field in ("UseCount", "AcceptedCount", "CorrectionCount", "WithdrawCount"):
+            values = [row.get(field, 0) or 0 for row in rows]
+            target[field] = max(values)
+        for field in ("CreatedAt", "UpdatedAt", "LastVerifiedAt"):
+            values = [row.get(field) for row in rows if row.get(field)]
+            if values:
+                target[field] = max(values)
+        by_id[record_id] = target
+    return _validate_records(list(by_id.values()))
+
+
+def _migrate_legacy_shop_data(conn, tenant_id, shop_key):
+    bindings = conn.execute(
+        "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=? ORDER BY client_id",
+        (shop_key,),
+    ).fetchall()
+    client_ids = sorted({int(row["client_id"]) for row in bindings})
+    if not client_ids:
+        return
+    placeholders = ",".join("?" for _ in client_ids)
+    now = _cp.iso_now()
+
+    # Preserve each source snapshot before merging. The archive is intentionally
+    # keyed by ShopKey and survives token rebinds/deletions.
+    state_rows = conn.execute(
+        f"""SELECT client_id,revision,records_json,updated_at,updated_by,digest
+            FROM bot_knowledge_v2_state WHERE client_id IN ({placeholders})
+            ORDER BY client_id""",
+        tuple(client_ids),
+    ).fetchall()
+    merged_records = []
+    if state_rows:
+        for row in state_rows:
+            raw = row["records_json"] or "[]"
+            digest = row["digest"] or hashlib.sha256(raw.encode("utf-8")).hexdigest()
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_migration_archive
+                   (shop_key,client_id,revision,records_json,digest,archived_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (shop_key, int(row["client_id"]), int(row["revision"] or 0), raw, digest, now),
+            )
+        merged_records = _merge_legacy_knowledge_records(state_rows)
+        encoded = json.dumps(
+            merged_records, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+        )
+        max_revision = max(int(row["revision"] or 0) for row in state_rows)
+        source_digests = {
+            hashlib.sha256((row["records_json"] or "[]").encode("utf-8")).hexdigest()
+            for row in state_rows
+        }
+        revision = max_revision + (1 if len(state_rows) > 1 and len(source_digests) > 1 else 0)
+        updated_at = max([row["updated_at"] or "" for row in state_rows] + [now])
+        updated_by = "shopkey-migration" if len(state_rows) > 1 else (state_rows[0]["updated_by"] or "migration")
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        conn.execute(
+            """INSERT OR REPLACE INTO bot_knowledge_v2_tenant_state
+               (tenant_id,revision,records_json,updated_at,updated_by,digest)
+               VALUES(?,?,?,?,?,?)""",
+            (tenant_id, revision, encoded, updated_at, updated_by, digest),
+        )
+
+    # Backups are retained under the tenant, with collision-free revisions.
+    backup_rows = conn.execute(
+        f"""SELECT client_id,revision,records_json,created_at,reason
+            FROM bot_knowledge_v2_backups WHERE client_id IN ({placeholders})
+            ORDER BY created_at,id""",
+        tuple(client_ids),
+    ).fetchall()
+    for row in backup_rows:
+        source_revision = int(row["revision"] or 0)
+        revision = source_revision
+        existing = conn.execute(
+            "SELECT records_json FROM bot_knowledge_v2_tenant_backups WHERE tenant_id=? AND revision=?",
+            (tenant_id, revision),
+        ).fetchone()
+        if existing and (existing["records_json"] or "") != (row["records_json"] or ""):
+            revision = int(conn.execute(
+                "SELECT COALESCE(MAX(revision),0)+1 FROM bot_knowledge_v2_tenant_backups WHERE tenant_id=?",
+                (tenant_id,),
+            ).fetchone()[0])
+        conn.execute(
+            """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_backups
+               (tenant_id,revision,records_json,created_at,reason) VALUES(?,?,?,?,?)""",
+            (tenant_id, revision, row["records_json"], row["created_at"] or now,
+             "tenant migration from client " + str(row["client_id"])
+             + " revision " + str(source_revision) + ": " + str(row["reason"] or "")),
+        )
+
+    # Device identity is shared at tenant scope, while command delivery remains
+    # tied to the token that registered the physical device.
+    if _table_exists(conn, "bot_knowledge_v2_devices"):
+        for row in conn.execute(
+            f"""SELECT client_id,device_id,last_seen_at FROM bot_knowledge_v2_devices
+                WHERE shop_key=? AND client_id IN ({placeholders})""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            conn.execute(
+                """INSERT INTO bot_knowledge_v2_tenant_devices
+                   (tenant_id,device_id,registered_client_id,last_seen_at) VALUES(?,?,?,?)
+                   ON CONFLICT(tenant_id,device_id) DO UPDATE SET
+                     registered_client_id=CASE
+                       WHEN excluded.last_seen_at >= bot_knowledge_v2_tenant_devices.last_seen_at
+                       THEN excluded.registered_client_id
+                       ELSE bot_knowledge_v2_tenant_devices.registered_client_id END,
+                     last_seen_at=MAX(bot_knowledge_v2_tenant_devices.last_seen_at,excluded.last_seen_at)""",
+                (tenant_id, row["device_id"], int(row["client_id"]), row["last_seen_at"] or now),
+            )
+
+    if _table_exists(conn, "bot_knowledge_v2_feedback_receipts"):
+        for row in conn.execute(
+            f"""SELECT device_id,event_count,event_digest,cursor,verified,received_at
+                FROM bot_knowledge_v2_feedback_receipts
+                WHERE shop_key=? AND client_id IN ({placeholders})""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            conn.execute(
+                """INSERT INTO bot_knowledge_v2_tenant_feedback_receipts
+                   (tenant_id,device_id,event_count,event_digest,cursor,verified,received_at)
+                   VALUES(?,?,?,?,?,?,?)
+                   ON CONFLICT(tenant_id,device_id) DO UPDATE SET
+                     event_count=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_feedback_receipts.received_at THEN excluded.event_count ELSE bot_knowledge_v2_tenant_feedback_receipts.event_count END,
+                     event_digest=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_feedback_receipts.received_at THEN excluded.event_digest ELSE bot_knowledge_v2_tenant_feedback_receipts.event_digest END,
+                     cursor=MAX(bot_knowledge_v2_tenant_feedback_receipts.cursor,excluded.cursor),
+                     verified=MAX(bot_knowledge_v2_tenant_feedback_receipts.verified,excluded.verified),
+                     received_at=MAX(bot_knowledge_v2_tenant_feedback_receipts.received_at,excluded.received_at)""",
+                (tenant_id, row["device_id"], row["event_count"], row["event_digest"],
+                 row["cursor"], row["verified"], row["received_at"] or now),
+            )
+
+    if _table_exists(conn, "bot_knowledge_v2_feedback"):
+        for row in conn.execute(
+            f"""SELECT event_id,knowledge_id,event_type,utc_ticks FROM bot_knowledge_v2_feedback
+                WHERE shop_key=? AND client_id IN ({placeholders}) ORDER BY seq""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            existing = conn.execute(
+                """SELECT knowledge_id,event_type,utc_ticks FROM bot_knowledge_v2_tenant_feedback
+                   WHERE tenant_id=? AND event_id=?""",
+                (tenant_id, row["event_id"]),
+            ).fetchone()
+            value = (row["knowledge_id"], row["event_type"], int(row["utc_ticks"] or 0))
+            if existing and (existing["knowledge_id"], existing["event_type"], int(existing["utc_ticks"] or 0)) != value:
+                raise RuntimeError("conflicting Knowledge V2 feedback event during ShopKey migration")
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_feedback
+                   (tenant_id,event_id,knowledge_id,event_type,utc_ticks) VALUES(?,?,?,?,?)""",
+                (tenant_id, row["event_id"], *value),
+            )
+
+    if _table_exists(conn, "bot_knowledge_v2_revision_history"):
+        for row in conn.execute(
+            f"""SELECT revision_id,row_json FROM bot_knowledge_v2_revision_history
+                WHERE shop_key=? AND client_id IN ({placeholders}) ORDER BY seq""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            existing = conn.execute(
+                """SELECT row_json FROM bot_knowledge_v2_tenant_revision_history
+                   WHERE tenant_id=? AND revision_id=?""",
+                (tenant_id, row["revision_id"]),
+            ).fetchone()
+            if existing and (existing["row_json"] or "") != (row["row_json"] or ""):
+                raise RuntimeError("conflicting Knowledge V2 revision ID during ShopKey migration")
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_history
+                   (tenant_id,revision_id,row_json) VALUES(?,?,?)""",
+                (tenant_id, row["revision_id"], row["row_json"]),
+            )
+
+    if _table_exists(conn, "bot_knowledge_v2_revision_receipts"):
+        for row in conn.execute(
+            f"""SELECT device_id,row_count,digest,verified,received_at
+                FROM bot_knowledge_v2_revision_receipts
+                WHERE shop_key=? AND client_id IN ({placeholders})""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            conn.execute(
+                """INSERT INTO bot_knowledge_v2_tenant_revision_receipts
+                   (tenant_id,device_id,row_count,digest,verified,received_at) VALUES(?,?,?,?,?,?)
+                   ON CONFLICT(tenant_id,device_id) DO UPDATE SET
+                     row_count=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_revision_receipts.received_at THEN excluded.row_count ELSE bot_knowledge_v2_tenant_revision_receipts.row_count END,
+                     digest=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_revision_receipts.received_at THEN excluded.digest ELSE bot_knowledge_v2_tenant_revision_receipts.digest END,
+                     verified=MAX(bot_knowledge_v2_tenant_revision_receipts.verified,excluded.verified),
+                     received_at=MAX(bot_knowledge_v2_tenant_revision_receipts.received_at,excluded.received_at)""",
+                (tenant_id, row["device_id"], row["row_count"], row["digest"],
+                 row["verified"], row["received_at"] or now),
+            )
+
+    if _table_exists(conn, "bot_knowledge_v2_revision_sources"):
+        for row in conn.execute(
+            f"""SELECT revision_id,device_id,seen_at FROM bot_knowledge_v2_revision_sources
+                WHERE shop_key=? AND client_id IN ({placeholders})""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_sources
+                   (tenant_id,revision_id,device_id,seen_at) VALUES(?,?,?,?)""",
+                (tenant_id, row["revision_id"], row["device_id"], row["seen_at"] or now),
+            )
+
+    if _table_exists(conn, "bot_knowledge_v2_revision_origins"):
+        for row in conn.execute(
+            f"""SELECT revision_id,first_reported_by_device_id,first_reported_at,row_digest
+                FROM bot_knowledge_v2_revision_origins
+                WHERE shop_key=? AND client_id IN ({placeholders})""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            existing = conn.execute(
+                """SELECT row_digest FROM bot_knowledge_v2_tenant_revision_origins
+                   WHERE tenant_id=? AND revision_id=?""",
+                (tenant_id, row["revision_id"]),
+            ).fetchone()
+            if existing and existing["row_digest"] and row["row_digest"] and existing["row_digest"] != row["row_digest"]:
+                raise RuntimeError("conflicting Knowledge V2 revision origin during ShopKey migration")
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_origins
+                   (tenant_id,revision_id,first_reported_by_device_id,first_reported_at,row_digest)
+                   VALUES(?,?,?,?,?)""",
+                (tenant_id, row["revision_id"], row["first_reported_by_device_id"],
+                 row["first_reported_at"] or now, row["row_digest"] or ""),
+            )
+
+    # A tenant migration invalidates client-specific deltas. Every device will
+    # negotiate the single authoritative tenant revision and fetch a full page
+    # snapshot when its prior token-local baseline cannot be proven.
+    conn.execute(
+        f"DELETE FROM bot_knowledge_v2_delta WHERE client_id IN ({placeholders})",
+        tuple(client_ids),
+    )
+    conn.execute(
+        f"DELETE FROM bot_knowledge_v2_state WHERE client_id IN ({placeholders})",
+        tuple(client_ids),
+    )
+    conn.execute(
+        f"DELETE FROM bot_knowledge_v2_backups WHERE client_id IN ({placeholders})",
+        tuple(client_ids),
+    )
+    for table in (
+        "bot_knowledge_v2_devices", "bot_knowledge_v2_feedback_receipts",
+        "bot_knowledge_v2_feedback", "bot_knowledge_v2_revision_history",
+        "bot_knowledge_v2_revision_receipts", "bot_knowledge_v2_revision_sources",
+        "bot_knowledge_v2_revision_origins",
+    ):
+        if _table_exists(conn, table):
+            conn.execute(
+                f"DELETE FROM {table} WHERE shop_key=? AND client_id IN ({placeholders})",
+                (shop_key, *client_ids),
+            )
+
+
+def _migrate_legacy_shop_tenants(conn):
+    if not _table_exists(conn, "bot_client_shop_binding"):
+        return
+    rows = conn.execute(
+        "SELECT DISTINCT shop_key FROM bot_client_shop_binding WHERE shop_key IS NOT NULL AND shop_key<>''"
+    ).fetchall()
+    for row in rows:
+        shop_key = str(row["shop_key"] or "").strip()
+        if not shop_key:
+            continue
+        tenant = conn.execute(
+            "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?", (shop_key,)
+        ).fetchone()
+        if tenant:
+            tenant_id = int(tenant["tenant_id"])
+            bindings = conn.execute(
+                "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_key,)
+            ).fetchall()
+            for binding in bindings:
+                conn.execute(
+                    """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients
+                       (tenant_id,client_id,bound_at) VALUES(?,?,?)""",
+                    (tenant_id, int(binding["client_id"]), _cp.iso_now()),
+                )
+            continue
+        now = _cp.iso_now()
+        conn.execute(
+            "INSERT INTO bot_knowledge_v2_tenants(shop_key,created_at,updated_at) VALUES(?,?,?)",
+            (shop_key, now, now),
+        )
+        tenant_id = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+        _migrate_legacy_shop_data(conn, tenant_id, shop_key)
+        bindings = conn.execute(
+            "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_key,)
+        ).fetchall()
+        for binding in bindings:
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients
+                   (tenant_id,client_id,bound_at) VALUES(?,?,?)""",
+                (tenant_id, int(binding["client_id"]), now),
+            )
+
+
 @router.get("/api/bot-web/knowledge-v2/export")
 def web_v2_export(client=Depends(bot_web_console._web_client)):
     state=_state(int(client["id"]))
