@@ -271,6 +271,44 @@ def _delete_old_shop_wecom_handoffs(conn, client_id: int) -> None:
     conn.execute("DELETE FROM wecom_handoff_tickets WHERE client_id=?", (client_id,))
 
 
+def _revoke_knowledge_v2_tenant_access(conn, client_id: int, shop_key: str) -> None:
+    tenant = conn.execute(
+        "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?",
+        (str(shop_key or "").strip(),),
+    ).fetchone()
+    if tenant is None:
+        return
+    tenant_id = int(tenant["tenant_id"])
+    if conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_knowledge_v2_tenant_clients'"
+    ).fetchone():
+        conn.execute(
+            "DELETE FROM bot_knowledge_v2_tenant_clients WHERE tenant_id=? AND client_id=?",
+            (tenant_id, client_id),
+        )
+    if conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_knowledge_v2_tenant_devices'"
+    ).fetchone():
+        conn.execute(
+            "DELETE FROM bot_knowledge_v2_tenant_devices WHERE tenant_id=? AND registered_client_id=?",
+            (tenant_id, client_id),
+        )
+
+
+def _grant_knowledge_v2_tenant_access(conn, client_id: int, shop_key: str) -> None:
+    tenant = conn.execute(
+        "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?",
+        (str(shop_key or "").strip(),),
+    ).fetchone()
+    if tenant is None:
+        return
+    conn.execute(
+        """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients(tenant_id,client_id,bound_at)
+           VALUES(?,?,?)""",
+        (int(tenant["tenant_id"]), client_id, core._now()),
+    )
+
+
 def _reset_old_shop_server_state(conn, client_id: int) -> None:
     # A force rebind/correction must never expose the old shop's cloud/runtime state to the
     # corrected shop. Missing legacy tables are tolerated, but every existing table must
@@ -314,6 +352,10 @@ def ensure_binding(
             raise HTTPException(status_code=409, detail=_conflict_detail(bound))
 
         rebound = bool(bound and bound != shop_key)
+        if rebound:
+            # Revoke only this token's membership/device registration. The ShopKey
+            # tenant snapshot and shared history remain available to other authorized tokens.
+            _revoke_knowledge_v2_tenant_access(conn, client_id, bound)
         if rebound or seller_identity_corrected:
             _reset_old_shop_server_state(conn, client_id)
 
@@ -344,6 +386,8 @@ def ensure_binding(
                     """,
                     (shop_key, seller, now, client_id),
                 )
+
+        _grant_knowledge_v2_tenant_access(conn, client_id, shop_key)
 
     return {
         "ok": True,
