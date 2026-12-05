@@ -39,8 +39,8 @@ namespace Bot.ChromeNs
     /// <summary>
     /// Durable, shop-scoped post-OCR image knowledge import. AI metadata generation is
     /// deliberately detached from buyer reply generation. A failed upstream vision call
-    /// falls back to the complete OCR text and an empty description, then still publishes
-    /// an enabled image knowledge entry.
+    /// falls back to the complete OCR text for both hit information and description,
+    /// then still publishes an enabled image knowledge entry.
     /// </summary>
     internal static class VisualImageKnowledgeAutoImportService
     {
@@ -311,7 +311,9 @@ namespace Bot.ChromeNs
                 usedFallback = true;
                 hitInfo = BuildOcrFallbackHitInfo(job.OcrText);
             }
-            var description = usedFallback ? string.Empty : metadata.Description;
+            var description = usedFallback
+                ? Limit(RedactSensitiveText(job.OcrText), MaxDescriptionChars)
+                : metadata.Description;
 
             if (TryFinalizeWithdrawnJob(job, "AI分析期间图片消息已撤回")) return;
 
@@ -396,6 +398,37 @@ namespace Bot.ChromeNs
                 throw new IOException("图片撤回状态已检测到，但观察墓碑、图片知识或Knowledge V2失效尚未全部持久化；保留任务重试。");
             MarkTerminal(job, "cancelled", reason);
             return true;
+        }
+
+        internal static async Task<Tuple<bool, string, string>> AnalyzeForManualAsync(
+            string shopKey, string seller, string imagePath, string ocrText)
+        {
+            var fallbackHitInfo = BuildOcrFallbackHitInfo(ocrText);
+            var fallbackDescription = Limit(RedactSensitiveText(ocrText), MaxDescriptionChars);
+            try
+            {
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                if (shop == null
+                    || !string.Equals(shop.ShopKey, shopKey ?? string.Empty, StringComparison.Ordinal)
+                    || !string.Equals((shop.SellerNick ?? string.Empty).Trim(),
+                        (seller ?? string.Empty).Trim(), StringComparison.Ordinal))
+                    throw new InvalidOperationException("无法确认手动图片知识所属店铺身份。");
+
+                var metadata = await AnalyzeWithConfiguredVisionAiAsync(shop, imagePath, ocrText)
+                    .ConfigureAwait(false);
+                if (metadata != null && metadata.Success)
+                    return Tuple.Create(true, metadata.HitInfo ?? string.Empty, metadata.Description ?? string.Empty);
+
+                Log.Info("手动图片知识上游AI分析不可用，改用OCR结果填充命中信息和图片说明："
+                    + Limit(metadata == null ? "empty" : metadata.Error, 100));
+            }
+            catch (Exception ex)
+            {
+                Log.Info("手动图片知识上游AI分析异常，改用OCR结果填充命中信息和图片说明："
+                    + Limit(ex.GetType().Name, 100));
+            }
+
+            return Tuple.Create(false, fallbackHitInfo, fallbackDescription);
         }
 
         private static async Task<AiMetadata> AnalyzeWithConfiguredVisionAiAsync(

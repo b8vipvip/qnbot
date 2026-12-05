@@ -1,21 +1,22 @@
 using Bot.ChromeNs;
 using System;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace Bot.Knowledge
 {
     /// <summary>
-    /// Operator-managed image knowledge. A reference image is uploaded, server OCR is
-    /// editable, and the operator supplies a concise semantic description for later
-    /// OCR-similarity matching and conversation-aware answer generation.
+    /// Operator-managed image knowledge. The page is list-first; adding or editing
+    /// opens a focused dialog. Original images are loaded only after an explicit view action.
     /// </summary>
     internal sealed class KnowledgeV2VisualUnderstandingPage : UserControl, IKnowledgeV2Refreshable
     {
@@ -25,13 +26,17 @@ namespace Bot.Knowledge
             new ObservableCollection<VisualImageKnowledgeEntry>();
         private DataGrid _grid;
         private TextBox _search;
-        private Image _preview;
+        private Button _searchButton;
+        private Button _newButton;
+        private TextBlock _listStatus;
+        private Window _editorWindow;
         private TextBox _ocrText;
         private TextBox _hitInfo;
         private TextBox _description;
         private TextBox _imageName;
         private TextBlock _status;
         private Button _uploadButton;
+        private Button _viewImageButton;
         private Button _saveButton;
         private Button _deleteButton;
         private Button _relatedKnowledgeButton;
@@ -43,8 +48,8 @@ namespace Bot.Knowledge
         private VisualImageKnowledgeEntry _selected;
         private string _currentImagePath = string.Empty;
         private string _currentImageSha256 = string.Empty;
+        private string _appliedSearch = string.Empty;
         private bool _ocrRecognized;
-        private bool _suppressSelection;
         private bool _operationInProgress;
         private int _ocrGeneration;
 
@@ -54,61 +59,197 @@ namespace Bot.Knowledge
             _shopKey = (shopKey ?? string.Empty).Trim();
             _openKnowledgeSearch = openKnowledgeSearch;
             Build();
-            AttachDirtyTracking();
             KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
         }
 
         public void RefreshView()
         {
-            if (_status == null) return;
+            if (_listStatus == null) return;
             if (_operationInProgress)
             {
-                _status.Text = "图片识别、保存或删除正在进行，完成后再刷新。";
+                _listStatus.Text = "图片识别、保存或删除正在进行，完成后再刷新。";
                 return;
             }
-            if (_dirty && MessageBox.Show(Window.GetWindow(this),
-                "当前图片知识有未保存修改。刷新将放弃这些修改，是否继续？",
-                "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                return;
+            if (_editorWindow != null && _editorWindow.IsVisible)
+            {
+                if (_dirty && !ConfirmDiscardChanges("刷新图片知识列表")) return;
+                _dirty = false;
+                _editorWindow.Close();
+            }
+
             ++_ocrGeneration;
-            // Keep pending edits marked dirty until the replacement list is loaded.
-            // A failed refresh must not leave stale editor contents looking saved.
             var generation = ++_loadGeneration;
-            _status.Text = "正在读取当前店铺的图片知识…";
-            var selectedId = _selected == null ? string.Empty : _selected.EntityId;
-            SetEditorEnabled(false);
+            _listStatus.Text = "正在读取当前店铺的图片知识…";
+            SetListEnabled(false);
             Task.Run(() => VisualImageKnowledgeService.Load(_shopKey, _seller))
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (generation != _loadGeneration) return;
-                    SetEditorEnabled(true);
+                    SetListEnabled(true);
                     if (t.IsFaulted)
                     {
-                        _status.Text = "读取图片知识失败：" + t.Exception.GetBaseException().Message;
+                        _listStatus.Text = "读取图片知识失败：" + t.Exception.GetBaseException().Message;
                         return;
                     }
 
-                    _suppressSelection = true;
+                    var selectedId = _selected == null ? string.Empty : _selected.EntityId;
                     _items.Clear();
                     foreach (var item in t.Result ?? new System.Collections.Generic.List<VisualImageKnowledgeEntry>())
                         _items.Add(item);
-                    _suppressSelection = false;
+                    _selected = _items.FirstOrDefault(x =>
+                        !string.IsNullOrWhiteSpace(selectedId)
+                        && string.Equals(x.EntityId, selectedId, StringComparison.Ordinal));
                     ApplySearch();
-
-                    var selected = _grid.Items.OfType<VisualImageKnowledgeEntry>().FirstOrDefault(x =>
-                        string.Equals(x.EntityId, selectedId, StringComparison.Ordinal));
-                    if (selected == null) selected = _grid.Items.OfType<VisualImageKnowledgeEntry>().FirstOrDefault();
-                    _grid.SelectedItem = selected;
-                    Select(selected);
-                    _status.Text = "共 " + _items.Count + " 条图片知识；仅当前店铺可用。";
+                    UpdateListStatus();
                 })));
+        }
+
+        private void Build()
+        {
+            var root = new Grid { Margin = new Thickness(4), Background = Brushes.White };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var heading = new StackPanel { Margin = new Thickness(2, 0, 2, 10) };
+            heading.Children.Add(new TextBlock
+            {
+                Text = "图片知识",
+                FontSize = 22,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(31, 42, 58))
+            });
+            heading.Children.Add(new TextBlock
+            {
+                Text = "统一查看图片、OCR 识别结果和 AI 整理信息；新增或编辑时再打开详情窗口。",
+                FontSize = 12,
+                Foreground = new SolidColorBrush(Color.FromRgb(111, 123, 140)),
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+            Grid.SetRow(heading, 0);
+            root.Children.Add(heading);
+
+            var toolbar = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 8) };
+            _search = new TextBox
+            {
+                Width = 280,
+                Height = 34,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "搜索图片名称、图片说明、命中信息、OCR 内容或图片 ID；按 Enter 或点击搜索"
+            };
+            _search.KeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
+            {
+                if (e.Key != System.Windows.Input.Key.Enter) return;
+                SearchImages();
+                e.Handled = true;
+            };
+            DockPanel.SetDock(_search, Dock.Left);
+            toolbar.Children.Add(_search);
+
+            _searchButton = Button("搜索");
+            _searchButton.Width = 72;
+            _searchButton.Margin = new Thickness(0, 0, 8, 0);
+            _searchButton.Click += delegate { SearchImages(); };
+            DockPanel.SetDock(_searchButton, Dock.Left);
+            toolbar.Children.Add(_searchButton);
+
+            _newButton = Button("新增图片知识");
+            _newButton.Width = 112;
+            _newButton.Click += delegate { OpenEditorWindow(null); };
+            DockPanel.SetDock(_newButton, Dock.Left);
+            toolbar.Children.Add(_newButton);
+            Grid.SetRow(toolbar, 1);
+            root.Children.Add(toolbar);
+
+            _grid = new DataGrid
+            {
+                AutoGenerateColumns = false,
+                IsReadOnly = true,
+                CanUserAddRows = false,
+                ItemsSource = _items,
+                SelectionMode = DataGridSelectionMode.Single,
+                SelectionUnit = DataGridSelectionUnit.FullRow,
+                RowHeight = 48,
+                HeadersVisibility = DataGridHeadersVisibility.Column,
+                GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
+                AlternationCount = 2
+            };
+            _grid.Columns.Add(TextColumn("图片名称", "ImageName", 1.1));
+            _grid.Columns.Add(TextColumn("图片说明", "Description", 1.35));
+            _grid.Columns.Add(TextColumn("命中信息", "HitInfo", 1.45));
+            _grid.Columns.Add(TextColumn("OCR 内容预览", "OcrText", 1.65));
+            _grid.Columns.Add(ButtonColumn("原图", "查看", 76, ViewOriginalClicked));
+            _grid.Columns.Add(ButtonColumn("操作", "编辑", 76, EditClicked));
+            Grid.SetRow(_grid, 2);
+            root.Children.Add(_grid);
+
+            _listStatus = new TextBlock
+            {
+                Margin = new Thickness(2, 8, 0, 0),
+                Foreground = new SolidColorBrush(Color.FromRgb(111, 123, 140)),
+                FontSize = 12,
+                Text = "正在读取图片知识…"
+            };
+            Grid.SetRow(_listStatus, 3);
+            root.Children.Add(_listStatus);
+            Content = root;
+        }
+
+        private static DataGridTextColumn TextColumn(string header, string binding, double starWeight)
+        {
+            var style = new Style(typeof(TextBlock));
+            style.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+            style.Setters.Add(new Setter(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center));
+            style.Setters.Add(new Setter(TextBlock.MarginProperty, new Thickness(5, 0, 5, 0)));
+            return new DataGridTextColumn
+            {
+                Header = header,
+                Binding = new System.Windows.Data.Binding(binding),
+                Width = new DataGridLength(starWeight, DataGridLengthUnitType.Star),
+                ElementStyle = style
+            };
+        }
+
+        private static DataGridTemplateColumn ButtonColumn(
+            string header, string caption, double width, RoutedEventHandler click)
+        {
+            var factory = new FrameworkElementFactory(typeof(Button));
+            factory.SetValue(Button.ContentProperty, caption);
+            factory.SetValue(Button.WidthProperty, 56d);
+            factory.SetValue(Button.HeightProperty, 28d);
+            factory.SetValue(Button.MarginProperty, new Thickness(3, 2, 3, 2));
+            factory.SetValue(Button.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            factory.AddHandler(Button.ClickEvent, click);
+            return new DataGridTemplateColumn
+            {
+                Header = header,
+                Width = new DataGridLength(width),
+                CellTemplate = new DataTemplate { VisualTree = factory }
+            };
+        }
+
+        private void SetListEnabled(bool enabled)
+        {
+            if (_grid != null) _grid.IsEnabled = enabled;
+            if (_search != null) _search.IsEnabled = enabled;
+            if (_searchButton != null) _searchButton.IsEnabled = enabled;
+            if (_newButton != null) _newButton.IsEnabled = enabled;
+        }
+
+        private void SearchImages()
+        {
+            _appliedSearch = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
+            ApplySearch();
+            UpdateListStatus();
         }
 
         private void ApplySearch()
         {
             if (_grid == null) return;
-            var query = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
-            var view = System.Windows.Data.CollectionViewSource.GetDefaultView(_items);
+            var query = _appliedSearch ?? string.Empty;
+            var view = CollectionViewSource.GetDefaultView(_items);
             if (view == null) return;
             view.Filter = value =>
             {
@@ -124,227 +265,242 @@ namespace Bot.Knowledge
             view.Refresh();
         }
 
-        private void SetEditorEnabled(bool enabled)
+        private void UpdateListStatus()
         {
-            if (_grid != null) _grid.IsEnabled = enabled;
-            if (_search != null) _search.IsEnabled = enabled;
-            if (_uploadButton != null) _uploadButton.IsEnabled = enabled;
-            if (_imageName != null) _imageName.IsEnabled = enabled;
-            if (_ocrText != null) _ocrText.IsEnabled = enabled;
-            if (_hitInfo != null) _hitInfo.IsEnabled = enabled;
-            if (_description != null) _description.IsEnabled = enabled;
-            if (_deleteButton != null) _deleteButton.IsEnabled = enabled && _selected != null;
-            if (_relatedKnowledgeButton != null)
-                _relatedKnowledgeButton.IsEnabled = enabled && _selected != null && _openKnowledgeSearch != null;
-            if (enabled) UpdateEditorActions();
-            else
+            if (_listStatus == null) return;
+            var visible = _grid == null ? _items.Count : _grid.Items.Count;
+            _listStatus.Text = "共 " + _items.Count + " 条图片知识，当前显示 " + visible + " 条；仅当前店铺可用。";
+        }
+
+        private void EditClicked(object sender, RoutedEventArgs e)
+        {
+            var button = sender as Button;
+            var item = button == null ? null : button.DataContext as VisualImageKnowledgeEntry;
+            if (item == null) return;
+            OpenEditorWindow(item);
+            e.Handled = true;
+        }
+
+        private void ViewOriginalClicked(object sender, RoutedEventArgs e)
+        {
+            var button = sender as Button;
+            var item = button == null ? null : button.DataContext as VisualImageKnowledgeEntry;
+            if (item == null) return;
+            ShowImagePreview(item.ImagePath, item.ImageName);
+            e.Handled = true;
+        }
+
+        private void OpenEditorWindow(VisualImageKnowledgeEntry item, string initialImagePath = null)
+        {
+            if (_operationInProgress) return;
+            if (_editorWindow != null && _editorWindow.IsVisible)
             {
-                if (_saveButton != null) _saveButton.IsEnabled = false;
-                if (_cancelButton != null) _cancelButton.IsEnabled = false;
+                if (_dirty && !ConfirmDiscardChanges("切换图片知识")) return;
+                _dirty = false;
+                _editorWindow.Close();
             }
+            _selected = item;
+            var owner = Window.GetWindow(this);
+            var window = new Window
+            {
+                Title = item == null ? "新增图片知识" : "编辑图片知识",
+                Width = 860,
+                Height = 760,
+                MinWidth = 720,
+                MinHeight = 620,
+                WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.CanResize
+            };
+            if (owner != null) window.Owner = owner;
+            _editorWindow = window;
+            KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);
+            window.Content = BuildEditorContent();
+            LoadEditor(item);
+            AttachDirtyTracking();
+            window.Closing += delegate(object sender, CancelEventArgs e)
+            {
+                if (_operationInProgress)
+                {
+                    e.Cancel = true;
+                    if (_status != null) _status.Text = "图片正在识别或保存，完成后才能关闭编辑窗口。";
+                    return;
+                }
+                if (!_dirty) return;
+                if (!ConfirmDiscardChanges("关闭编辑窗口"))
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                _dirty = false;
+            };
+            window.Closed += delegate
+            {
+                if (ReferenceEquals(_editorWindow, window)) _editorWindow = null;
+            };
+
+            if (!string.IsNullOrWhiteSpace(initialImagePath))
+            {
+                BeginImage(initialImagePath);
+                _ = RecognizeImageAsync();
+            }
+            window.ShowDialog();
+        }
+
+        private UIElement BuildEditorContent()
+        {
+            var root = new Grid { Margin = new Thickness(16), Background = Brushes.White };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var imageRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 10) };
+            _uploadButton = Button("上传图片");
+            _uploadButton.Width = 92;
+            _uploadButton.Click += async delegate { await UploadImageAsync(); };
+            DockPanel.SetDock(_uploadButton, Dock.Left);
+            imageRow.Children.Add(_uploadButton);
+
+            _viewImageButton = Button("查看图片");
+            _viewImageButton.Width = 92;
+            _viewImageButton.Margin = new Thickness(8, 0, 0, 0);
+            _viewImageButton.Click += delegate { ShowCurrentImagePreview(); };
+            DockPanel.SetDock(_viewImageButton, Dock.Right);
+            imageRow.Children.Add(_viewImageButton);
+
+            _imageName = new TextBox
+            {
+                Height = 34,
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "图片名称；留空时自动使用上传文件名"
+            };
+            KnowledgeV2ControlStyle.ApplyTextBox(_imageName);
+            imageRow.Children.Add(_imageName);
+            Grid.SetRow(imageRow, 0);
+            root.Children.Add(imageRow);
+
+            var fields = new StackPanel();
+            fields.Children.Add(Label("OCR 识别结果（可编辑、可删除文字）"));
+            _ocrText = Multi(190);
+            fields.Children.Add(_ocrText);
+            fields.Children.Add(Label("命中信息（每行一条规则；必须包含 / 任一 / 排除）"));
+            _hitInfo = Multi(112);
+            _hitInfo.ToolTip = "必须包含：每一组都要命中；任一：至少命中一组；排除：命中任一组即拒绝。可用 | 分隔同义词。";
+            fields.Children.Add(_hitInfo);
+            fields.Children.Add(Label("图片说明（用于后续图片匹配和上下文理解）"));
+            _description = Multi(100);
+            fields.Children.Add(_description);
+            fields.Children.Add(new TextBlock
+            {
+                Text = "图片说明允许留空；上游 AI 不可用时会自动使用 OCR 结果填充。",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(125, 136, 151)),
+                Margin = new Thickness(0, 0, 0, 8)
+            });
+
+            var scroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = fields
+            };
+            Grid.SetRow(scroll, 1);
+            root.Children.Add(scroll);
+
+            var footer = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = true };
+            var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+            _saveButton = Button("保存");
+            _saveButton.Click += async delegate { await SaveAsync(); };
+            _cancelButton = Button("放弃修改");
+            _cancelButton.Click += delegate { CancelEdit(); };
+            _deleteButton = Button("删除");
+            _deleteButton.Click += async delegate { await DeleteAsync(); };
+            _relatedKnowledgeButton = Button("查看关联知识");
+            _relatedKnowledgeButton.ToolTip = "按当前图片知识 ID 查找引用它的 Knowledge V2 记录";
+            _relatedKnowledgeButton.Click += delegate
+            {
+                if (_selected == null || _openKnowledgeSearch == null) return;
+                if (!ConfirmDiscardChanges("查看关联知识")) return;
+                _dirty = false;
+                try
+                {
+                    _openKnowledgeSearch(_selected.EntityId);
+                    if (_editorWindow != null) _editorWindow.Close();
+                }
+                catch (Exception ex) { _status.Text = "打开关联知识失败：" + ex.Message; }
+            };
+            actions.Children.Add(_saveButton);
+            actions.Children.Add(_cancelButton);
+            actions.Children.Add(_deleteButton);
+            actions.Children.Add(_relatedKnowledgeButton);
+            DockPanel.SetDock(actions, Dock.Right);
+            footer.Children.Add(actions);
+
+            _status = new TextBlock
+            {
+                Text = "上传图片后自动执行服务端 OCR 和视觉 AI 分析；AI 不可用时自动使用 OCR 结果填充。",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(111, 123, 140)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 12, 0)
+            };
+            footer.Children.Add(_status);
+            Grid.SetRow(footer, 2);
+            root.Children.Add(footer);
+            return root;
+        }
+
+        private void LoadEditor(VisualImageKnowledgeEntry item)
+        {
+            _loading = true;
+            _selected = item;
+            _currentImagePath = item == null ? string.Empty : item.ImagePath ?? string.Empty;
+            _currentImageSha256 = item == null ? string.Empty : item.ImageSha256 ?? string.Empty;
+            _ocrRecognized = item != null;
+            _imageName.Text = item == null ? string.Empty
+                : (!string.IsNullOrWhiteSpace(item.ImageName) ? item.ImageName : Path.GetFileName(item.ImagePath ?? string.Empty));
+            _ocrText.Text = item == null ? string.Empty : item.OcrText ?? string.Empty;
+            _hitInfo.Text = item == null ? string.Empty : item.HitInfo ?? string.Empty;
+            _description.Text = item == null ? string.Empty : item.Description ?? string.Empty;
+            _status.Text = item == null
+                ? "选择图片后自动执行服务端 OCR 和视觉 AI 分析。"
+                : "已载入图片知识；可修改 OCR、命中信息或图片说明后保存。";
+            _loading = false;
+            _dirty = false;
+            UpdateEditorActions();
         }
 
         private void AttachDirtyTracking()
         {
             foreach (var field in new[] { _imageName, _ocrText, _hitInfo, _description })
-                if (field != null) field.TextChanged += delegate
+                field.TextChanged += delegate
                 {
-                    if (!_loading) { _dirty = true; UpdateEditorActions(); }
+                    if (!_loading)
+                    {
+                        _dirty = true;
+                        UpdateEditorActions();
+                    }
                 };
         }
 
-        private void UpdateEditorActions()
+        private void BeginImage(string path)
         {
-            if (_cancelButton != null) _cancelButton.IsEnabled = _dirty;
-            if (_saveButton != null)
-                _saveButton.IsEnabled = !string.IsNullOrWhiteSpace(_currentImagePath) && _ocrRecognized;
+            _loading = true;
+            _currentImagePath = path;
+            _currentImageSha256 = string.Empty;
+            _ocrRecognized = false;
+            _imageName.Text = Path.GetFileName(path);
+            _ocrText.Clear();
+            _hitInfo.Clear();
+            _description.Clear();
+            _loading = false;
+            _dirty = true;
+            _status.Text = "图片已选择，正在自动执行服务端 OCR…";
+            UpdateEditorActions();
         }
 
-        private bool ConfirmDiscardChanges(string action)
-        {
-            if (!_dirty) return true;
-            if (MessageBox.Show(Window.GetWindow(this),
-                "当前图片知识有未保存修改。继续" + action + "将放弃这些修改，是否继续？",
-                "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                return false;
-            // The caller clears dirty state only after it has actually discarded,
-            // replaced or deleted the edited image.
-            return true;
-        }
-
-        private void CancelEdit()
-        {
-            if (!ConfirmDiscardChanges("放弃修改")) return;
-            Select(_selected);
-            _status.Text = "已放弃未保存修改，恢复到当前已保存图片知识。";
-        }
-
-        private void Build()
-        {
-            var root = new Grid { Background = Brushes.White };
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            // Image knowledge uses one focused editor: upload above the preview,
-            // automatic OCR after upload, and save directly below the description.
-            // No separate recognize toolbar or five-button command strip is shown.
-
-            var body = new Grid();
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40, GridUnitType.Star) });
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60, GridUnitType.Star) });
-            Grid.SetRow(body, 1);
-            root.Children.Add(body);
-
-            var listPanel = new DockPanel { Margin = new Thickness(0, 0, 8, 0) };
-            _search = new TextBox
-            {
-                Height = 32,
-                Margin = new Thickness(0, 0, 0, 8),
-                VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "搜索图片名称、说明、命中信息、OCR 内容或图片 ID"
-            };
-            _search.TextChanged += delegate { ApplySearch(); };
-            DockPanel.SetDock(_search, Dock.Top);
-            listPanel.Children.Add(_search);
-
-            _grid = new DataGrid
-            {
-                AutoGenerateColumns = false,
-                IsReadOnly = true,
-                CanUserAddRows = false,
-                ItemsSource = _items,
-                SelectionMode = DataGridSelectionMode.Single,
-                HeadersVisibility = DataGridHeadersVisibility.Column,
-                GridLinesVisibility = DataGridGridLinesVisibility.Horizontal
-            };
-            _grid.Columns.Add(new DataGridTextColumn
-            {
-                Header = "图片名称 / 说明",
-                Binding = new System.Windows.Data.Binding("ImageName"),
-                Width = new DataGridLength(1, DataGridLengthUnitType.Star)
-            });
-            _grid.Columns.Add(new DataGridTextColumn
-            {
-                Header = "图片说明",
-                Binding = new System.Windows.Data.Binding("Description"),
-                Width = new DataGridLength(1, DataGridLengthUnitType.Star)
-            });
-            _grid.Columns.Add(new DataGridTextColumn
-            {
-                Header = "命中信息",
-                Binding = new System.Windows.Data.Binding("HitInfo"),
-                Width = new DataGridLength(1, DataGridLengthUnitType.Star)
-            });
-            _grid.Columns.Add(new DataGridTextColumn
-            {
-                Header = "OCR 内容预览",
-                Binding = new System.Windows.Data.Binding("OcrText"),
-                Width = new DataGridLength(1, DataGridLengthUnitType.Star)
-            });
-            _grid.SelectionChanged += delegate
-            {
-                if (_suppressSelection) return;
-                var next = _grid.SelectedItem as VisualImageKnowledgeEntry;
-                if (_dirty && !ConfirmDiscardChanges("切换图片知识"))
-                {
-                    _suppressSelection = true;
-                    _grid.SelectedItem = _selected;
-                    _suppressSelection = false;
-                    return;
-                }
-                Select(next);
-            };
-            listPanel.Children.Add(_grid);
-            Grid.SetColumn(listPanel, 0);
-            body.Children.Add(listPanel);
-
-            var editor = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
-            var uploadRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 6) };
-            _uploadButton = Button("上传图片");
-            _uploadButton.Click += delegate { UploadImage(); };
-            DockPanel.SetDock(_uploadButton, Dock.Left);
-            uploadRow.Children.Add(_uploadButton);
-            _imageName = new TextBox
-            {
-                Height = 28,
-                Margin = new Thickness(8, 0, 0, 0),
-                VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "图片名称；留空时自动使用上传文件名"
-            };
-            uploadRow.Children.Add(_imageName);
-            editor.Children.Add(uploadRow);
-            editor.Children.Add(Label("图片预览"));
-            var previewBorder = new Border
-            {
-                Height = 190,
-                BorderBrush = new SolidColorBrush(Color.FromRgb(220, 226, 232)),
-                BorderThickness = new Thickness(1),
-                Background = new SolidColorBrush(Color.FromRgb(248, 250, 252)),
-                Padding = new Thickness(6)
-            };
-            _preview = new Image { Stretch = Stretch.Uniform, MaxHeight = 176, MaxWidth = 720 };
-            previewBorder.Child = _preview;
-            editor.Children.Add(previewBorder);
-
-            editor.Children.Add(Label("OCR 识别结果（可编辑、可删除文字）"));
-            _ocrText = Multi(220);
-            editor.Children.Add(_ocrText);
-
-            editor.Children.Add(Label("命中信息（每行一条规则；必须包含 / 任一 / 排除）"));
-            _hitInfo = Multi(112);
-            _hitInfo.ToolTip = "必须包含：每一组都要命中；任一：至少命中一组；排除：命中任一组即拒绝。可用 | 分隔同义词。";
-            editor.Children.Add(_hitInfo);
-
-            editor.Children.Add(Label("图片说明（用于后续图片匹配和上下文理解）"));
-            _description = Multi(88);
-            editor.Children.Add(_description);
-
-            var saveRow = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-            _saveButton = Button("保存");
-            _saveButton.Click += async delegate { await SaveAsync(); };
-            _deleteButton = Button("删除图片知识");
-            _deleteButton.Click += async delegate { await DeleteAsync(); };
-            _deleteButton.IsEnabled = false;
-            _relatedKnowledgeButton = Button("查看关联知识");
-            _relatedKnowledgeButton.IsEnabled = false;
-            _relatedKnowledgeButton.ToolTip = "按当前图片知识 ID 查找引用它的 Knowledge V2 记录";
-            _relatedKnowledgeButton.Click += delegate
-            {
-                if (_selected == null || _openKnowledgeSearch == null) return;
-                try { _openKnowledgeSearch(_selected.EntityId); }
-                catch (Exception ex) { _status.Text = "打开关联知识失败：" + ex.Message; }
-            };
-            _cancelButton = Button("放弃修改");
-            _cancelButton.IsEnabled = false;
-            _cancelButton.Click += delegate { CancelEdit(); };
-            saveRow.Children.Add(_saveButton);
-            saveRow.Children.Add(_cancelButton);
-            saveRow.Children.Add(_deleteButton);
-            saveRow.Children.Add(_relatedKnowledgeButton);
-            editor.Children.Add(saveRow);
-
-            var editorScroll = new ScrollViewer
-            {
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Content = editor
-            };
-            Grid.SetColumn(editorScroll, 1);
-            body.Children.Add(editorScroll);
-
-            _status = new TextBlock
-            {
-                Margin = new Thickness(0, 8, 0, 0),
-                Foreground = Brushes.DimGray,
-                Text = "上传图片后自动调用服务端 OCR；核对识别结果、填写图片说明，然后保存。"
-            };
-            Grid.SetRow(_status, 2);
-            root.Children.Add(_status);
-            Content = root;
-        }
-
-        private async void UploadImage()
+        private async Task UploadImageAsync()
         {
             if (_operationInProgress) return;
             var dialog = new Microsoft.Win32.OpenFileDialog
@@ -352,43 +508,29 @@ namespace Bot.Knowledge
                 Title = "选择要建立图片知识的图片",
                 Filter = "图片文件 (*.jpg;*.jpeg;*.png;*.webp;*.gif)|*.jpg;*.jpeg;*.png;*.webp;*.gif"
             };
-            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-
+            if (dialog.ShowDialog(_editorWindow) != true) return;
             try
             {
-                var info = new FileInfo(dialog.FileName);
-                if (info.Length <= 0 || info.Length > VisualImageKnowledgeService.MaxImageBytes)
-                    throw new InvalidOperationException("图片大小必须在 1 字节至 8 MB 之间。");
-
-                var extension = (Path.GetExtension(dialog.FileName) ?? string.Empty).ToLowerInvariant();
-                if (extension != ".jpg" && extension != ".jpeg" && extension != ".png"
-                    && extension != ".webp" && extension != ".gif")
-                    throw new InvalidOperationException("仅支持 JPG、PNG、WEBP、GIF 图片。");
-                if (!ConfirmDiscardChanges("上传另一张图片")) return;
-
-                _suppressSelection = true;
-                _grid.SelectedItem = null;
-                _suppressSelection = false;
-                _selected = null;
-                _loading = true;
-                _currentImagePath = dialog.FileName;
-                _imageName.Text = Path.GetFileName(dialog.FileName);
-                _currentImageSha256 = string.Empty;
-                _ocrRecognized = false;
-                _ocrText.Clear();
-                _hitInfo.Clear();
-                _description.Clear();
-                _loading = false;
-                _dirty = true;
-                UpdateEditorActions();
-                LoadPreview(_currentImagePath);
-                _status.Text = "图片已上传，正在自动调用服务端 OCR…";
+                ValidateImageFile(dialog.FileName);
+                if (!ConfirmDiscardChanges("替换图片")) return;
+                BeginImage(dialog.FileName);
                 await RecognizeImageAsync();
             }
             catch (Exception ex)
             {
                 _status.Text = "选择图片失败：" + ex.Message;
             }
+        }
+
+        private static void ValidateImageFile(string path)
+        {
+            var info = new FileInfo(path);
+            if (info.Length <= 0 || info.Length > VisualImageKnowledgeService.MaxImageBytes)
+                throw new InvalidOperationException("图片大小必须在 1 字节至 8 MB 之间。");
+            var extension = (Path.GetExtension(path) ?? string.Empty).ToLowerInvariant();
+            if (extension != ".jpg" && extension != ".jpeg" && extension != ".png"
+                && extension != ".webp" && extension != ".gif")
+                throw new InvalidOperationException("仅支持 JPG、PNG、WEBP、GIF 图片。");
         }
 
         private async Task RecognizeImageAsync()
@@ -422,16 +564,24 @@ namespace Bot.Knowledge
                 _ocrText.Text = result.Text ?? string.Empty;
                 _currentImageSha256 = result.ImageSha256 ?? string.Empty;
                 _ocrRecognized = true;
-                _status.Text = "OCR 识别成功：共 " + _ocrText.Text.Length + " 个字符，置信度 "
-                    + result.Confidence.ToString("0.000")
-                    + "，引擎 " + (result.Engine ?? "服务端 OCR")
-                    + (result.CacheHit ? "（缓存命中）" : string.Empty)
-                    + "。可修改识别文字后填写图片说明并保存。";
+                _status.Text = "OCR 识别成功，正在调用视觉 AI 自动生成命中信息和图片说明…";
+
+                var metadata = await VisualImageKnowledgeAutoImportService.AnalyzeForManualAsync(
+                    _shopKey, _seller, imagePath, _ocrText.Text);
+                if (generation != _ocrGeneration
+                    || !string.Equals(_currentImagePath, imagePath, StringComparison.Ordinal))
+                    return;
+                _hitInfo.Text = metadata == null ? string.Empty : metadata.Item2 ?? string.Empty;
+                _description.Text = metadata == null ? string.Empty : metadata.Item3 ?? string.Empty;
+                _dirty = true;
+                _status.Text = metadata != null && metadata.Item1
+                    ? "OCR 与视觉 AI 分析完成，已自动填充命中信息和图片说明；核对后保存即可。"
+                    : "上游视觉 AI 不可用，已按完整 OCR 结果自动填充命中信息和图片说明；核对后保存即可。";
             }
             catch (Exception ex)
             {
                 _ocrRecognized = false;
-                _status.Text = "服务端 OCR 调用异常：" + ex.Message;
+                _status.Text = "服务端 OCR 或视觉 AI 处理异常：" + ex.Message;
             }
             finally
             {
@@ -441,6 +591,50 @@ namespace Bot.Knowledge
                     SetEditorEnabled(true);
                 }
             }
+        }
+
+        private void SetEditorEnabled(bool enabled)
+        {
+            if (_uploadButton != null) _uploadButton.IsEnabled = enabled;
+            if (_viewImageButton != null)
+                _viewImageButton.IsEnabled = enabled && !string.IsNullOrWhiteSpace(_currentImagePath)
+                    && File.Exists(_currentImagePath);
+            if (_imageName != null) _imageName.IsEnabled = enabled;
+            if (_ocrText != null) _ocrText.IsEnabled = enabled;
+            if (_hitInfo != null) _hitInfo.IsEnabled = enabled;
+            if (_description != null) _description.IsEnabled = enabled;
+            UpdateEditorActions();
+        }
+
+        private void UpdateEditorActions()
+        {
+            if (_saveButton != null)
+                _saveButton.IsEnabled = !_operationInProgress && _ocrRecognized
+                    && !string.IsNullOrWhiteSpace(_currentImagePath) && File.Exists(_currentImagePath);
+            if (_cancelButton != null) _cancelButton.IsEnabled = !_operationInProgress;
+            if (_deleteButton != null) _deleteButton.IsEnabled = !_operationInProgress && _selected != null;
+            if (_relatedKnowledgeButton != null)
+                _relatedKnowledgeButton.IsEnabled = !_operationInProgress
+                    && _selected != null && _openKnowledgeSearch != null;
+            if (_viewImageButton != null)
+                _viewImageButton.IsEnabled = !_operationInProgress
+                    && !string.IsNullOrWhiteSpace(_currentImagePath) && File.Exists(_currentImagePath);
+        }
+
+        private bool ConfirmDiscardChanges(string action)
+        {
+            if (!_dirty) return true;
+            var owner = _editorWindow ?? Window.GetWindow(this);
+            return MessageBox.Show(owner,
+                "当前图片知识有未保存修改。继续" + action + "将放弃这些修改，是否继续？",
+                "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+        }
+
+        private void CancelEdit()
+        {
+            if (_dirty && !ConfirmDiscardChanges("放弃修改")) return;
+            _dirty = false;
+            if (_editorWindow != null) _editorWindow.Close();
         }
 
         private async Task SaveAsync()
@@ -458,12 +652,6 @@ namespace Bot.Knowledge
                 _status.Text = "图片尚未完成服务端 OCR，识别成功后才能保存。";
                 return;
             }
-            if (string.IsNullOrWhiteSpace(_description.Text))
-            {
-                _status.Text = "请填写图片说明，例如：这是手机端的账户界面截图。";
-                _description.Focus();
-                return;
-            }
 
             var item = new VisualImageKnowledgeEntry
             {
@@ -476,39 +664,17 @@ namespace Bot.Knowledge
             };
             _operationInProgress = true;
             SetEditorEnabled(false);
-            _status.Text = "正在保存图片、OCR 结果和图片说明…";
-            var saveCommitted = false;
+            _status.Text = "正在保存图片、OCR 结果、命中信息和图片说明…";
+            var closeEditor = false;
             try
             {
-                // The image row and managed file commit atomically. Evidence revocation
-                // is a separate idempotent step; its failure must not misreport a
-                // committed save as failed (which could make a new image unretryable).
                 var saved = await Task.Run(() =>
                     VisualImageKnowledgeService.Save(_shopKey, _seller, item, imagePath));
-                saveCommitted = true;
                 _selected = saved;
                 _currentImagePath = saved.ImagePath;
                 _currentImageSha256 = saved.ImageSha256;
                 _ocrRecognized = true;
                 _dirty = false;
-
-                var existing = _items.FirstOrDefault(x =>
-                    x != null && string.Equals(x.EntityId, saved.EntityId, StringComparison.Ordinal));
-                if (existing == null) _items.Insert(0, saved);
-                else _items[_items.IndexOf(existing)] = saved;
-
-                var query = (_search == null ? string.Empty : _search.Text ?? string.Empty).Trim();
-                var haystack = string.Join(" ", new[]
-                {
-                    saved.EntityId, saved.ImageName, saved.Description, saved.HitInfo, saved.OcrText
-                });
-                if (query.Length > 0 && haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
-                    _search.Text = string.Empty;
-                ApplySearch();
-                var visible = _grid.Items.OfType<VisualImageKnowledgeEntry>().FirstOrDefault(x =>
-                    string.Equals(x.EntityId, saved.EntityId, StringComparison.Ordinal));
-                _grid.SelectedItem = visible;
-                Select(visible ?? saved);
 
                 string revocationError = string.Empty;
                 try
@@ -522,19 +688,25 @@ namespace Bot.Knowledge
                 }
 
                 _status.Text = string.IsNullOrWhiteSpace(revocationError)
-                    ? "图片知识已保存，后续买家图片会先按命中信息匹配，再结合当前对话和知识库判断。"
+                    ? "图片知识已保存并启用，后续买家图片会先按命中信息匹配，再结合当前对话和知识库判断。"
                     : "图片知识已保存；关联知识证据撤销尚未完成，系统会在后续同步中重试：" + revocationError;
+                _listStatus.Text = "图片知识已保存。";
+                closeEditor = true;
             }
             catch (Exception ex)
             {
-                _status.Text = saveCommitted
-                    ? "图片知识已保存，但界面或后续处理未完成；请刷新核对记录：" + ex.Message
-                    : "保存图片知识失败：" + ex.Message;
+                _status.Text = "保存图片知识失败：" + ex.Message;
             }
             finally
             {
                 _operationInProgress = false;
                 SetEditorEnabled(true);
+                if (closeEditor)
+                {
+                    _dirty = false;
+                    if (_editorWindow != null) _editorWindow.Close();
+                    RefreshView();
+                }
             }
         }
 
@@ -542,7 +714,7 @@ namespace Bot.Knowledge
         {
             if (_operationInProgress || _selected == null) return;
             if (MessageBox.Show(
-                Window.GetWindow(this),
+                _editorWindow,
                 "确定删除选中的图片知识及其本地图片文件吗？",
                 "删除图片知识",
                 MessageBoxButton.YesNo,
@@ -552,18 +724,15 @@ namespace Bot.Knowledge
             var id = _selected.EntityId;
             _operationInProgress = true;
             SetEditorEnabled(false);
-            var refreshStarted = false;
+            var closeEditor = false;
             try
             {
                 var deleted = await Task.Run(() =>
                     VisualImageKnowledgeService.Delete(_shopKey, _seller, id));
                 _dirty = false;
-                _status.Text = deleted ? "图片知识已删除。" : "图片知识不存在或已被删除。";
-                Select(null);
-                _grid.SelectedItem = null;
-                _operationInProgress = false;
-                RefreshView();
-                refreshStarted = true;
+                _selected = null;
+                _listStatus.Text = deleted ? "图片知识已删除。" : "图片知识不存在或已被删除。";
+                closeEditor = true;
             }
             catch (Exception ex)
             {
@@ -571,10 +740,12 @@ namespace Bot.Knowledge
             }
             finally
             {
-                if (!refreshStarted)
+                _operationInProgress = false;
+                SetEditorEnabled(true);
+                if (closeEditor)
                 {
-                    _operationInProgress = false;
-                    SetEditorEnabled(true);
+                    if (_editorWindow != null) _editorWindow.Close();
+                    RefreshView();
                 }
             }
         }
@@ -584,84 +755,81 @@ namespace Bot.Knowledge
             if (_operationInProgress || string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
             try
             {
-                var info = new FileInfo(path);
-                if (info.Length <= 0 || info.Length > VisualImageKnowledgeService.MaxImageBytes)
-                    throw new InvalidOperationException("图片大小必须在 1 字节至 8 MB 之间。");
-                var extension = (Path.GetExtension(path) ?? string.Empty).ToLowerInvariant();
-                if (extension != ".jpg" && extension != ".jpeg" && extension != ".png"
-                    && extension != ".webp" && extension != ".gif")
-                    throw new InvalidOperationException("仅支持 JPG、PNG、WEBP、GIF 图片。");
-                if (!ConfirmDiscardChanges("导入买家图片")) return;
-                _loading = true;
-                _suppressSelection = true;
-                _grid.SelectedItem = null;
-                _suppressSelection = false;
-                _selected = null;
-                _currentImagePath = path;
-                _currentImageSha256 = string.Empty;
-                _ocrRecognized = false;
-                _imageName.Text = Path.GetFileName(path);
-                _ocrText.Clear();
-                _hitInfo.Clear();
-                _description.Clear();
-                _loading = false;
-                _dirty = true;
-                UpdateEditorActions();
-                LoadPreview(path);
-                _status.Text = "已从买家消息导入图片，正在自动执行服务端 OCR…";
-                _ = RecognizeImageAsync();
+                ValidateImageFile(path);
+                OpenEditorWindow(null, path);
             }
             catch (Exception ex)
             {
-                _status.Text = "导入买家图片失败：" + ex.Message;
+                if (_listStatus != null) _listStatus.Text = "导入买家图片失败：" + ex.Message;
             }
         }
 
-        private void Select(VisualImageKnowledgeEntry item)
+        private void ShowCurrentImagePreview()
         {
-            _loading = true;
-            _selected = item;
-            _currentImagePath = item == null ? string.Empty : item.ImagePath ?? string.Empty;
-            _currentImageSha256 = item == null ? string.Empty : item.ImageSha256 ?? string.Empty;
-            _ocrRecognized = item != null;
-            _ocrText.Text = item == null ? string.Empty : item.OcrText ?? string.Empty;
-            _hitInfo.Text = item == null ? string.Empty : item.HitInfo ?? string.Empty;
-            _description.Text = item == null ? string.Empty : item.Description ?? string.Empty;
-            _imageName.Text = item == null ? string.Empty
-                : (!string.IsNullOrWhiteSpace(item.ImageName) ? item.ImageName : Path.GetFileName(item.ImagePath ?? string.Empty));
-            LoadPreview(_currentImagePath);
-            _deleteButton.IsEnabled = item != null;
-            if (_relatedKnowledgeButton != null)
-                _relatedKnowledgeButton.IsEnabled = item != null && _openKnowledgeSearch != null;
-            _status.Text = item == null
-                ? "上传图片后自动执行服务端 OCR，编辑识别结果、配置命中信息并填写图片说明。"
-                : "已载入图片知识。可修改 OCR 文字、命中信息或图片说明后保存。";
-            _loading = false;
-            _dirty = false;
-            UpdateEditorActions();
+            ShowImagePreview(_currentImagePath, _imageName == null ? "图片预览" : _imageName.Text);
         }
 
-        private void LoadPreview(string path)
+        private void ShowImagePreview(string path, string name)
         {
-            _preview.Source = null;
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                if (_status != null) _status.Text = "原图文件不存在，可能已被清理或尚未同步。";
+                else if (_listStatus != null) _listStatus.Text = "原图文件不存在，可能已被清理或尚未同步。";
+                return;
+            }
             try
             {
-                using (var stream = File.OpenRead(path))
+                var image = new Image
                 {
-                    var bitmap = new BitmapImage();
-                    bitmap.BeginInit();
-                    bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                    bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-                    bitmap.StreamSource = stream;
-                    bitmap.EndInit();
-                    bitmap.Freeze();
-                    _preview.Source = bitmap;
-                }
+                    Source = LoadBitmap(path),
+                    Stretch = Stretch.Uniform,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var preview = new Window
+                {
+                    Title = "图片预览 · " + (string.IsNullOrWhiteSpace(name) ? Path.GetFileName(path) : name),
+                    Width = 900,
+                    Height = 720,
+                    MinWidth = 480,
+                    MinHeight = 360,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    Content = new Border
+                    {
+                        Padding = new Thickness(12),
+                        Background = Brushes.White,
+                        Child = new ScrollViewer
+                        {
+                            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                            Content = image
+                        }
+                    }
+                };
+                var owner = _editorWindow ?? Window.GetWindow(this);
+                if (owner != null) preview.Owner = owner;
+                KnowledgeV2ControlStyle.ApplyWorkspaceWindow(preview);
+                preview.ShowDialog();
             }
             catch (Exception ex)
             {
-                _status.Text = "图片预览加载失败：" + ex.Message;
+                if (_status != null) _status.Text = "图片预览加载失败：" + ex.Message;
+                else if (_listStatus != null) _listStatus.Text = "图片预览加载失败：" + ex.Message;
+            }
+        }
+
+        private static BitmapImage LoadBitmap(string path)
+        {
+            using (var stream = File.OpenRead(path))
+            {
+                var bitmap = new BitmapImage();
+                bitmap.BeginInit();
+                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+                bitmap.StreamSource = stream;
+                bitmap.EndInit();
+                bitmap.Freeze();
+                return bitmap;
             }
         }
 
@@ -676,7 +844,9 @@ namespace Bot.Knowledge
             {
                 Text = text,
                 Margin = new Thickness(0, 8, 0, 4),
-                Foreground = Brushes.DimGray
+                Foreground = new SolidColorBrush(Color.FromRgb(76, 91, 111)),
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold
             };
         }
 

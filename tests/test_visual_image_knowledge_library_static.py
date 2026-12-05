@@ -92,7 +92,7 @@ def test_image_hit_info_rules_are_persisted_synced_and_authoritative():
     assert 'data["hit_info"]' in service
     assert "HitInfo = cloudHitInfo" in service
     assert "add column HitInfo text not null default ''" in service
-    assert 'Header = "命中信息"' in page
+    assert 'TextColumn("命中信息", "HitInfo"' in page
     assert 'HitInfo = _hitInfo.Text' in page
     assert "_hitInfo.Text = item == null ? string.Empty : item.HitInfo ?? string.Empty" in page
     assert 'hit_info TEXT NOT NULL DEFAULT' in api
@@ -535,3 +535,40 @@ def test_auto_import_requires_ocr_hash_to_match_exact_shop_scoped_message_image(
         "VisualImageKnowledgeService.FindByImageSha256("
     )
     assert "禁止把OCR结果关联到其他图片" in process
+
+
+
+def test_manual_image_knowledge_runs_vision_ai_after_ocr_and_uses_ocr_for_both_fallback_fields():
+    page = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
+    recognize = page.split("private async Task RecognizeImageAsync()", 1)[1].split(
+        "private void SetEditorEnabled(bool enabled)", 1
+    )[0]
+    manual = auto.split("internal static async Task<Tuple<bool, string, string>> AnalyzeForManualAsync(", 1)[1].split(
+        "private static async Task<AiMetadata> AnalyzeWithConfiguredVisionAiAsync(", 1
+    )[0]
+    assert "AnalyzeForManualAsync" in page
+    assert recognize.index("LocalOcrService.TryRecognizeAsync") < recognize.index("AnalyzeForManualAsync")
+    assert "_hitInfo.Text = metadata == null ? string.Empty : metadata.Item2 ?? string.Empty;" in recognize
+    assert "_description.Text = metadata == null ? string.Empty : metadata.Item3 ?? string.Empty;" in recognize
+    assert "BuildOcrFallbackHitInfo(ocrText)" in manual
+    assert "Limit(RedactSensitiveText(ocrText), MaxDescriptionChars)" in manual
+    assert "return Tuple.Create(false, fallbackHitInfo, fallbackDescription)" in manual
+    process = auto.split("private static async Task ProcessJobAsync(", 1)[1].split(
+        "private static bool RecordKnowledgeLink(", 1
+    )[0]
+    assert "Limit(RedactSensitiveText(job.OcrText), MaxDescriptionChars)" in process
+
+
+def test_image_knowledge_page_is_list_first_with_on_demand_original_preview_and_popup_editor():
+    page = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    build = page.split("private void Build()", 1)[1].split("private static DataGridTextColumn TextColumn", 1)[0]
+    assert 'ButtonColumn("原图", "查看"' in build
+    assert 'ButtonColumn("操作", "编辑"' in build
+    assert "SearchImages();" in build
+    assert "OpenEditorWindow(null);" in build
+    assert "previewBorder" not in page
+    assert "private void ShowImagePreview(" in page
+    assert 'Button("查看图片")' in page
+    assert "private UIElement BuildEditorContent()" in page
+    assert "window.Content = BuildEditorContent();" in page

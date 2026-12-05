@@ -3,6 +3,7 @@ using Newtonsoft.Json;
 using Bot.ChromeNs;
 using Bot.ShopScope;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -30,6 +31,7 @@ namespace Bot.Knowledge
         private readonly ObservableCollection<KnowledgeV2Record> _view = new ObservableCollection<KnowledgeV2Record>();
         private List<KnowledgeV2Record> _all = new List<KnowledgeV2Record>();
         private DataGrid _grid;
+        private Window _editorWindow;
         private Button _searchButton;
         private Button _bulkEditButton;
         private ComboBox _statusFilter;
@@ -171,7 +173,12 @@ namespace Bot.Knowledge
             if (!ConfirmDiscardEditorChanges("打开证据搜索")) return;
             _selected = null;
             _selectedFingerprint = string.Empty;
-            LoadEditor(null);
+            if (_grid != null)
+            {
+                _suppressSelectionChanged = true;
+                _grid.UnselectAll();
+                _suppressSelectionChanged = false;
+            }
         }
 
         public void RefreshView()
@@ -212,16 +219,17 @@ namespace Bot.Knowledge
                     _recordsLoaded = true;
                     if (!string.IsNullOrWhiteSpace(selectedId))
                     {
-                        var refreshed = _all.FirstOrDefault(x =>
+                        _selected = _all.FirstOrDefault(x =>
                             x != null
                             && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase)
                             && string.Equals(x.Id, selectedId, StringComparison.Ordinal));
-                        LoadEditor(refreshed);
+                        _selectedFingerprint = _selected == null ? string.Empty
+                            : KnowledgeEngineV2Repository.EditorRecordFingerprint(_selected);
                     }
-                    else if (_editorDirty)
+                    else
                     {
-                        // A new unsaved record has no persisted ID to restore.
-                        LoadEditor(null);
+                        _selected = null;
+                        _selectedFingerprint = string.Empty;
                     }
                     ApplyFilter();
                 })));
@@ -344,12 +352,6 @@ namespace Bot.Knowledge
             Grid.SetRow(filters, 2);
             root.Children.Add(filters);
 
-            var main = new Grid();
-            main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46, GridUnitType.Star) });
-            main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(54, GridUnitType.Star) });
-            Grid.SetRow(main, 3);
-            root.Children.Add(main);
-
             _grid = new DataGrid
             {
                 AutoGenerateColumns = false,
@@ -385,6 +387,20 @@ namespace Bot.Knowledge
             var statusColumn = Col("状态", "Status", 80);
             statusColumn.Binding = new Binding("Status") { Converter = new KnowledgeV2StatusLabelConverter() };
             _grid.Columns.Add(statusColumn);
+
+            var editFactory = new FrameworkElementFactory(typeof(Button));
+            editFactory.SetValue(Button.ContentProperty, "编辑");
+            editFactory.SetValue(Button.WidthProperty, 58d);
+            editFactory.SetValue(Button.HeightProperty, 28d);
+            editFactory.SetValue(Button.MarginProperty, new Thickness(3, 2, 3, 2));
+            editFactory.SetValue(Button.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            editFactory.AddHandler(Button.ClickEvent, new RoutedEventHandler(EditRowClicked));
+            _grid.Columns.Add(new DataGridTemplateColumn
+            {
+                Header = "操作",
+                Width = new DataGridLength(76),
+                CellTemplate = new DataTemplate { VisualTree = editFactory }
+            });
             var rowMenu = new ContextMenu();
             var factsMenuItem = new MenuItem { Header = "查看事实与修订历史" };
             factsMenuItem.Click += delegate { OpenAtomicFacts(); };
@@ -414,33 +430,11 @@ namespace Bot.Knowledge
             _grid.SelectionChanged += delegate
             {
                 if (_suppressSelectionChanged) return;
-                if (_editorDirty && !ConfirmDiscardEditorChanges("切换知识"))
-                {
-                    _suppressSelectionChanged = true;
-                    if (_selected != null && _view.Contains(_selected))
-                        _grid.SelectedItem = _selected;
-                    else
-                        _grid.UnselectAll();
-                    _suppressSelectionChanged = false;
-                    return;
-                }
                 _selected = _grid.SelectedItem as KnowledgeV2Record;
-                LoadEditor(_selected);
+                _selectedFingerprint = string.Empty;
             };
-            Grid.SetColumn(_grid, 0);
-            main.Children.Add(_grid);
-
-            var editorBorder = new Border
-            {
-                Background = Brushes.White,
-                BorderBrush = new SolidColorBrush(Color.FromRgb(226, 231, 238)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(9),
-                Padding = new Thickness(12)
-            };
-            Grid.SetColumn(editorBorder, 1);
-            main.Children.Add(editorBorder);
-            editorBorder.Child = BuildEditor();
+            Grid.SetRow(_grid, 3);
+            root.Children.Add(_grid);
 
             _count = new TextBlock
             {
@@ -451,6 +445,59 @@ namespace Bot.Knowledge
             Grid.SetRow(_count, 4);
             root.Children.Add(_count);
             Content = root;
+        }
+
+        private void EditRowClicked(object sender, RoutedEventArgs e)
+        {
+            var button = sender as Button;
+            var item = button == null ? null : button.DataContext as KnowledgeV2Record;
+            if (item == null) return;
+            _grid.SelectedItem = item;
+            EditRecord(item);
+            e.Handled = true;
+        }
+
+        private void EditRecord(KnowledgeV2Record item)
+        {
+            if (item == null || !ConfirmDiscardEditorChanges("编辑其他知识")) return;
+            DiscardEditorChanges();
+            _selected = item;
+            ShowEditorWindow(item, "编辑知识");
+        }
+
+        private void ShowEditorWindow(KnowledgeV2Record item, string title)
+        {
+            var window = new Window
+            {
+                Owner = _owner,
+                Title = title,
+                Width = 860,
+                Height = 760,
+                MinWidth = 760,
+                MinHeight = 620,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            };
+            _editorWindow = window;
+            KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);
+            window.Content = BuildEditor();
+            LoadEditor(item);
+            window.Loaded += delegate { if (_title != null) _title.Focus(); };
+            window.Closing += delegate(object sender, CancelEventArgs e)
+            {
+                if (!_editorDirty) return;
+                if (MessageBox.Show(window, "当前知识详情有未保存修改。关闭将放弃这些修改，是否继续？",
+                    "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                _editorDirty = false;
+            };
+            window.Closed += delegate
+            {
+                if (ReferenceEquals(_editorWindow, window)) _editorWindow = null;
+            };
+            window.ShowDialog();
         }
 
         private string PageTitle()
@@ -1003,7 +1050,8 @@ namespace Bot.Knowledge
                 {
                     _grid.SelectedItem = exact;
                     _grid.ScrollIntoView(exact);
-                    LoadEditor(exact);
+                    _selected = exact;
+                    _selectedFingerprint = KnowledgeEngineV2Repository.EditorRecordFingerprint(exact);
                     if (_count != null) _count.Text = "已定位到对应知识；当前显示 " + _view.Count + " 条";
                     return;
                 }
@@ -1125,8 +1173,7 @@ namespace Bot.Knowledge
                 UpdatedAt = DateTime.Now,
                 LastVerifiedAt = DateTime.Now
             };
-            LoadEditor(_selected);
-            _title.Focus();
+            ShowEditorWindow(_selected, "新增知识");
         }
 
         private void RollbackLastBotCorrection()
@@ -1158,6 +1205,15 @@ namespace Bot.Knowledge
 
         private void LoadEditor(KnowledgeV2Record item)
         {
+            if (_title == null)
+            {
+                _selected = item;
+                _selectedFingerprint = item == null ? string.Empty
+                    : (_all.Any(x => x != null && string.Equals(x.Id, item.Id, StringComparison.Ordinal))
+                        ? KnowledgeEngineV2Repository.EditorRecordFingerprint(item) : string.Empty);
+                _editorDirty = false;
+                return;
+            }
             _loadingEditor = true;
             try
             {
@@ -1284,7 +1340,7 @@ namespace Bot.Knowledge
         private bool ConfirmDiscardEditorChanges(string action)
         {
             if (!_editorDirty) return true;
-            return MessageBox.Show(_owner,
+            return MessageBox.Show(_editorWindow ?? _owner,
                 "当前知识详情有未保存修改。继续" + action + "将放弃这些修改，是否继续？",
                 "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
         }
@@ -1304,11 +1360,12 @@ namespace Bot.Knowledge
         private void CancelCurrentEdit()
         {
             if (!_editorDirty) return;
-            if (MessageBox.Show(_owner, "放弃当前知识详情的所有未保存修改？",
+            if (MessageBox.Show(_editorWindow ?? _owner, "放弃当前知识详情的所有未保存修改？",
                 "放弃修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
             DiscardEditorChanges();
             if (_count != null) _count.Text = "已放弃未保存修改，恢复到当前已保存版本。";
+            if (_editorWindow != null) _editorWindow.Close();
         }
 
         private static int Count(IEnumerable<string> values)
@@ -1392,7 +1449,15 @@ namespace Bot.Knowledge
                     _count.Text = "知识已被其他设备或自动学习更新，请刷新后重新编辑。未覆盖新版本。";
                     MessageBox.Show(_owner, _count.Text, "知识冲突", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
-                else { LoadEditor(null); RefreshView(); }
+                else
+                {
+                    _selected = record;
+                    _selectedFingerprint = KnowledgeEngineV2Repository.EditorRecordFingerprint(record);
+                    _editorDirty = false;
+                    if (_editorWindow != null) _editorWindow.Close();
+                    _count.Text = "知识已保存。";
+                    RefreshView();
+                }
             })));
         }
 

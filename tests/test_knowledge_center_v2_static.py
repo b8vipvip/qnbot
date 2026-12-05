@@ -449,7 +449,9 @@ def test_cached_knowledge_editors_load_once_and_keep_selection_through_search_fi
 def test_manual_refresh_drops_an_editor_selection_deleted_by_another_device():
     page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     assert '!string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase)' in page
-    assert "LoadEditor(refreshed);" in page
+    assert "_selected = _all.FirstOrDefault(x =>" in page
+    assert "EditorRecordFingerprint(_selected)" in page
+    assert "LoadEditor(refreshed);" not in page
 
 
 def test_image_evidence_ids_are_searchable_from_the_knowledge_work_area():
@@ -776,31 +778,44 @@ def test_knowledge_detail_and_image_editors_have_explicit_discard_paths():
     assert "private void CancelCurrentEdit()" in records
     assert "ConfirmDiscardEditorChanges" in records
     assert "private void AttachEditorDirtyTracking()" in records
+    assert "window.Content = BuildEditor();" in records
+    assert 'Header = "操作"' in records
     assert '_cancelButton = Button("放弃修改")' in image
     assert "private void CancelEdit()" in image
     assert "ConfirmDiscardChanges" in image
     assert "private void AttachDirtyTracking()" in image
-    refresh = image.split("public void RefreshView()", 1)[1].split("private void ApplySearch()", 1)[0]
-    assert "_dirty = false;" not in refresh
-    assert "Select(selected);" in refresh
+    assert 'ButtonColumn("原图", "查看"' in image
+    assert 'ButtonColumn("操作", "编辑"' in image
+    assert "ShowImagePreview(" in image
+    refresh = image.split("public void RefreshView()", 1)[1].split("private void Build()", 1)[0]
+    assert "if (_operationInProgress)" in refresh
+    assert "if (_dirty && !ConfirmDiscardChanges(" in refresh
+    assert "_dirty = false;" in refresh
+    assert "_selected = _items.FirstOrDefault" in refresh
+    assert "ApplySearch();" in refresh
     confirm = image.split("private bool ConfirmDiscardChanges(string action)", 1)[1].split("private void CancelEdit()", 1)[0]
     assert "_dirty = false;" not in confirm
-    select = image.split("private void Select(VisualImageKnowledgeEntry item)", 1)[1].split("private void LoadPreview", 1)[0]
-    assert "_dirty = false;" in select
+    load = image.split("private void LoadEditor(VisualImageKnowledgeEntry item)", 1)[1].split(
+        "private void AttachDirtyTracking()", 1
+    )[0]
+    assert "_dirty = false;" in load
 
 
 def test_image_ocr_save_and_delete_operations_are_serialized_and_use_path_snapshots():
     image = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
-    refresh = image.split("public void RefreshView()", 1)[1].split("private void ApplySearch()", 1)[0]
+    refresh = image.split("public void RefreshView()", 1)[1].split("private void Build()", 1)[0]
     assert "if (_operationInProgress)" in refresh
     assert "++_ocrGeneration;" in refresh
+    assert "SetListEnabled(false);" in refresh
+
     editor_enabled = image.split("private void SetEditorEnabled(bool enabled)", 1)[1].split(
-        "private void AttachDirtyTracking()", 1
+        "private void UpdateEditorActions()", 1
     )[0]
-    assert "if (_search != null) _search.IsEnabled = enabled;" in editor_enabled
+    assert "if (_ocrText != null) _ocrText.IsEnabled = enabled;" in editor_enabled
+    assert "_viewImageButton" in editor_enabled
 
     recognize = image.split("private async Task RecognizeImageAsync()", 1)[1].split(
-        "private async Task SaveAsync()", 1
+        "private void SetEditorEnabled(bool enabled)", 1
     )[0]
     assert "var imagePath = _currentImagePath;" in recognize
     assert "var generation = ++_ocrGeneration;" in recognize
@@ -808,6 +823,8 @@ def test_image_ocr_save_and_delete_operations_are_serialized_and_use_path_snapsh
     assert "TryRecognizeAsync(\n                    imagePath" in recognize
     assert "generation != _ocrGeneration" in recognize
     assert "string.Equals(_currentImagePath, imagePath" in recognize
+    assert "AnalyzeForManualAsync" in recognize
+    assert recognize.index("LocalOcrService.TryRecognizeAsync") < recognize.index("AnalyzeForManualAsync")
     assert "if (generation == _ocrGeneration)" in recognize
 
     save = image.split("private async Task SaveAsync()", 1)[1].split("private async Task DeleteAsync()", 1)[0]
@@ -815,10 +832,10 @@ def test_image_ocr_save_and_delete_operations_are_serialized_and_use_path_snapsh
     assert "var imageSha256 = _currentImageSha256;" in save
     assert "VisualImageKnowledgeService.Save(_shopKey, _seller, item, imagePath)" in save
     assert "_operationInProgress = true;" in save
-    assert save.index("saveCommitted = true;") < save.index("ReconcilePendingEvidenceRevocations")
+    assert "ReconcilePendingEvidenceRevocations" in save
     assert "图片知识已保存；关联知识证据撤销尚未完成" in save
-    assert "_status.Text = saveCommitted" in save
-    assert '"图片知识已保存，但界面或后续处理未完成；请刷新核对记录："' in save
+    assert "closeEditor = true;" in save
+    assert "_operationInProgress = false;" in save
 
     delete = image.split("private async Task DeleteAsync()", 1)[1].split("internal void ImportImageFile", 1)[0]
     assert "if (_operationInProgress || _selected == null) return;" in delete
@@ -846,7 +863,9 @@ def test_record_editor_discard_confirmation_waits_for_replacement_action():
     assert "DiscardEditorChanges();" in new_record
 
     refresh = page.split("public void RefreshView()", 1)[1].split("private void Build()", 1)[0]
-    assert refresh.index("Task.Run") < refresh.index("LoadEditor(refreshed);")
+    assert refresh.index("Task.Run") < refresh.index("_selected = _all.FirstOrDefault")
+    assert "EditorRecordFingerprint(_selected)" in refresh
+    assert "LoadEditor(refreshed);" not in refresh
     assert "if (_grid != null) _grid.IsEnabled = false;" in refresh
     assert "if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;" in refresh
     assert "_recordsRefreshFailed = true;" in refresh
@@ -1055,3 +1074,15 @@ def test_knowledge_center_modal_windows_inherit_the_same_workspace_control_resou
     assert records.count("KnowledgeV2ControlStyle.ApplyWorkspaceWindow(") >= 4
     assert "KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);" in reception
     assert style.count("KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);") >= 2
+
+
+def test_knowledge_records_use_list_first_and_edit_only_in_a_popup():
+    page = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    build = page.split("private void Build()", 1)[1].split("private void EditRowClicked", 1)[0]
+    assert 'Header = "操作"' in build
+    assert 'Button.ContentProperty, "编辑"' in build
+    assert "Grid.SetRow(_grid, 3);" in build
+    assert "editorBorder" not in build
+    assert "main.Children.Add" not in build
+    assert "window.Content = BuildEditor();" in page
+    assert "window.ShowDialog();" in page
