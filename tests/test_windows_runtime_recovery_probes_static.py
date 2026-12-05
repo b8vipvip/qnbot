@@ -136,6 +136,8 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "KnowledgeCenterV2.Navigation",
         "KnowledgeCenterV2.HubTabs",
         "KnowledgeV2.Records.Add",
+        "$add.Patterns.Invoke",
+        "$invoke.Pattern.Invoke()",
         "KnowledgeV2.Editor.Title",
         "KnowledgeV2.Editor.Answer",
         "KnowledgeV2.Editor.Cancel",
