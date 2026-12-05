@@ -1,4 +1,4 @@
-param(
+﻿param(
     [ValidateSet('parent','child')][string]$Mode = 'parent',
     [int]$TargetPid = 0,
     [string]$ShopKey = '',
