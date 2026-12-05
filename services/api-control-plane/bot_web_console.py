@@ -881,6 +881,12 @@ def runtime_bot_web_sync(
                         WHERE tenant_id=? AND device_id=?""",(tenant_id,device_id)).fetchone()
                     if prior_device and int(prior_device["registered_client_id"] or 0)!=client_id:
                         raise HTTPException(status_code=409,detail="设备ID已绑定本店的其他客户端，拒绝接管设备授权")
+                    if not prior_device:
+                        # A revoked/recreated device identity must re-prove convergence.
+                        conn.execute("""DELETE FROM bot_knowledge_v2_tenant_revision_receipts
+                            WHERE tenant_id=? AND device_id=?""",(tenant_id,device_id))
+                        conn.execute("""DELETE FROM bot_knowledge_v2_tenant_feedback_receipts
+                            WHERE tenant_id=? AND device_id=?""",(tenant_id,device_id))
                     conn.execute("""INSERT INTO bot_knowledge_v2_tenant_devices
                         (tenant_id,device_id,registered_client_id,last_seen_at) VALUES(?,?,?,?)
                         ON CONFLICT(tenant_id,device_id) DO UPDATE SET
