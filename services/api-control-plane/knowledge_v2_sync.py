@@ -569,10 +569,6 @@ def web_revision_sync_status(client=Depends(bot_web_console._web_client)):
         "verified_devices":verified,"collected_at":datetime.now(timezone.utc).isoformat(),
         "devices":items}
 
-_OPERATION_ACTIONS = {"history_status","history_scan","history_resume","revision_generate","revision_list",
-    "revision_apply","revision_reject","conflict_list","conflict_resolve","rollback_list","rollback",
-    "atomic_list","atomic_history","atomic_revise","atomic_rollback","atomic_conflict_preview","atomic_conflict_batch"}
-_OPERATION_MUTATIONS = {"history_scan","history_resume","revision_generate","revision_apply","revision_reject","conflict_resolve","rollback","atomic_revise","atomic_rollback","atomic_conflict_batch"}
 
 @router.get("/api/bot-web/knowledge-v2/devices")
 def web_v2_devices(client=Depends(bot_web_console._web_client)):
