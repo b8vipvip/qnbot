@@ -1149,6 +1149,7 @@ def test_first_reporter_receipt_is_bound_to_exact_immutable_revision_payload():
 def test_long_revision_chain_upload_and_download_resume_across_sync_passes(tmp_path):
     import json
     import hashlib
+    import base64
     module = _load_v2_cas_module(tmp_path)
     devices = ["a" * 32, "b" * 32]
     _register_v2_tenant_devices(module, "shop-a", devices)
@@ -1190,24 +1191,46 @@ def test_long_revision_chain_upload_and_download_resume_across_sync_passes(tmp_p
 
     # A second device resumes download from its durable cursor without replaying
     # the active corpus; every revision is returned once across bounded pages.
+    def history_digest(rows):
+        canonical = []
+        for row in sorted(rows, key=lambda item: item["Id"]):
+            encode = lambda value: base64.b64encode(value.encode("utf-8")).decode("ascii")
+            canonical.append("\\n".join([
+                row["Id"], encode(row["KnowledgeId"]), encode(row["MessageRecordId"]),
+                encode(row["Action"]), encode(row["PreviousJson"]), encode(row["CurrentJson"]),
+                str(row["CreatedAtTicks"]),
+            ]))
+        return hashlib.sha256("\\n".join(canonical).encode("utf-8")).hexdigest()
+
     download_cursor = 0
-    downloaded = []
+    downloaded_rows = []
     while True:
         response = module.runtime_revision_sync(
             model(epoch=epoch, cursor=download_cursor, device_id=devices[1],
-                  local_revision_count=0,
-                  local_revision_digest=hashlib.sha256(b"").hexdigest()),
+                  local_revision_count=len(downloaded_rows),
+                  local_revision_digest=history_digest(downloaded_rows)),
             None, "shop-a",
         )
         assert response["reset_required"] is False
         assert len(response["rows"]) <= 20
-        downloaded.extend(row["Id"] for row in response["rows"])
+        downloaded_rows.extend(response["rows"])
         download_cursor = response["cursor"]
         if not response["has_more"]:
             break
+    downloaded = [row["Id"] for row in downloaded_rows]
     assert len(downloaded) == 105
     assert len(set(downloaded)) == 105
     assert set(downloaded) == {row["Id"] for row in records}
+
+    final_digest = history_digest(records)
+    for device in devices:
+        verified = module.runtime_revision_sync(
+            model(epoch=epoch, cursor=105, device_id=device,
+                  local_revision_count=105, local_revision_digest=final_digest),
+            None, "shop-a",
+        )
+        assert verified["reset_required"] is False
+    assert module.web_revision_sync_status({"id": 1})["two_device_nonempty_convergence"]
 
 
 @pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
