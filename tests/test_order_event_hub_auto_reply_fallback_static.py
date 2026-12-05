@@ -138,7 +138,8 @@ def test_order_event_hub_merges_newer_status_and_never_regresses_terminal_order(
     assert "var targetTime" in merge and "var incomingTime" in merge
     assert "var targetTerminal = IsTerminalOrderEvent(target)" in merge
     assert "var incomingTerminal = IsTerminalOrderEvent(incoming)" in merge
-    assert "incomingTerminal || !targetTerminal" in merge
+    assert "incomingTerminal\n                ? (!targetTerminal || targetTime == DateTime.MinValue || incomingTime >= targetTime)" in merge
+    assert ": (!targetTerminal && (targetTime == DateTime.MinValue || incomingTime >= targetTime))" in merge
     assert "target.TradeStatus = incoming.TradeStatus" in merge
     assert "target.IsPaid = incoming.IsPaid" in merge
     assert "OrderEventType.Closed" in merge
