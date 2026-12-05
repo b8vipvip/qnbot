@@ -893,7 +893,6 @@ def test_revision_convergence_requires_two_registered_persisted_matching_receipt
     from datetime import datetime, timezone
     module = _load_v2_cas_module(tmp_path)
     module._cp.iso_now=lambda: datetime.now(timezone.utc).isoformat()
-    with module._cp.db() as conn:
     _register_v2_tenant_devices(module, "shop-a", ["a" * 32, "b" * 32])
     row={"Id":"c"*32,"KnowledgeId":"a","MessageRecordId":"test","Action":"apply",
         "PreviousJson":json.dumps(_v2_cas_record("before")),"CurrentJson":json.dumps(_v2_cas_record("after")),
@@ -902,7 +901,8 @@ def test_revision_convergence_requires_two_registered_persisted_matching_receipt
     send=module.runtime_revision_sync
     first=send(model(rows=[row]),None,"shop-a")
     with module._cp.db() as conn:
-        count,digest,cursor=module._revision_digest(conn,1,"shop-a")
+        tenant_id=int(conn.execute("SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key='shop-a'").fetchone()["tenant_id"])
+        count,digest,cursor=module._revision_digest(conn,tenant_id,"shop-a")
     def prove(device,proof):
         return send(model(epoch=first["epoch"],cursor=cursor,device_id=device,
             local_revision_count=count,local_revision_digest=proof),None,"shop-a")
