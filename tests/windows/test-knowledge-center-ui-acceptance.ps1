@@ -162,20 +162,33 @@ if ($Mode -eq 'child') {
         $add = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.Add')
         $addInfo = "name=[" + $add.Name + "],id=[" + $add.AutomationId + "],offscreen=[" + $add.IsOffscreen + "],enabled=[" + $add.IsEnabled + "],type=[" + $add.ControlType + "],bounds=[" + $add.BoundingRectangle + "]"
         [IO.File]::AppendAllText($LogPath, ("Before add action: " + $addInfo + [Environment]::NewLine))
-        # Try a real pointer click first. If the hosted desktop drops mouse input,
-        # activate the focused WPF button with Enter, matching normal keyboard use.
-        $add.Click($false)
         $editor = $null
-        $clickDeadline = [DateTime]::UtcNow.AddSeconds(3)
-        do {
-            $editor = Find-EditorWindow $app $automation $window
-            if ($null -ne $editor) { break }
-            Start-Sleep -Milliseconds 200
-        } while ([DateTime]::UtcNow -lt $clickDeadline)
+        $invoke = $add.Patterns.Invoke
+        if ($null -ne $invoke -and $invoke.IsSupported) {
+            $invoke.Pattern.Invoke()
+            [IO.File]::AppendAllText($LogPath, ("Activated add button through UIA InvokePattern." + [Environment]::NewLine))
+            $invokeDeadline = [DateTime]::UtcNow.AddSeconds(2)
+            do {
+                $editor = Find-EditorWindow $app $automation $window
+                if ($null -ne $editor) { break }
+                Start-Sleep -Milliseconds 200
+            } while ([DateTime]::UtcNow -lt $invokeDeadline)
+        }
         if ($null -eq $editor) {
-            $add.Focus()
+            $add.Click($true)
+            [IO.File]::AppendAllText($LogPath, ("UIA InvokePattern did not open editor; performed slow pointer click." + [Environment]::NewLine))
+            $clickDeadline = [DateTime]::UtcNow.AddSeconds(2)
+            do {
+                $editor = Find-EditorWindow $app $automation $window
+                if ($null -ne $editor) { break }
+                Start-Sleep -Milliseconds 200
+            } while ([DateTime]::UtcNow -lt $clickDeadline)
+        }
+        if ($null -eq $editor) {
+            $window.Focus()
+            $add.FocusNative()
             [FlaUI.Core.Input.Keyboard]::Press([FlaUI.Core.WindowsAPI.VirtualKeyShort]::RETURN)
-            [IO.File]::AppendAllText($LogPath, ("Pointer click did not open editor; sent Enter to focused add button." + [Environment]::NewLine))
+            [IO.File]::AppendAllText($LogPath, ("Pointer click did not open editor; sent Enter after native focus." + [Environment]::NewLine))
         }
         if ($null -eq $editor) { $editor = Wait-EditorWindow $app $automation $window }
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Title') $Title
