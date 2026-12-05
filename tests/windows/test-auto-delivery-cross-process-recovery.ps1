@@ -46,11 +46,7 @@ if ($Mode -ne 'parent') {
     }
     if ($Mode -eq 'duplicate') {
         if ($created) { exit 0 }
-        $readArgs = [object[]]::new(4)
-        $readArgs[0] = $ShopKey
-        $readArgs[1] = $Seller
-        $readArgs[2] = $OrderId
-        $readArgs[3] = $false
+        $readArgs = [object[]]@($ShopKey, $Seller, $OrderId, $false)
         $readable = [bool]$tryGet.Invoke($null, $readArgs)
         if ($readable -and [bool]$readArgs[3]) { exit 10 }
         throw 'Duplicate intent was rejected without a readable durable barrier.'
@@ -101,11 +97,7 @@ function Start-LedgerChild {
     return $process
 }
 function Read-LedgerIntent([string]$targetOrderId) {
-    $readArgs = [object[]]::new(4)
-    $readArgs[0] = $shopKey
-    $readArgs[1] = $seller
-    $readArgs[2] = $targetOrderId
-    $readArgs[3] = $false
+    $readArgs = [object[]]@($shopKey, $seller, $targetOrderId, $false)
     $readable = [bool]$tryGet.Invoke($null, $readArgs)
     if (!$readable) { throw ('Unable to read durable confirmation intent: ' + $targetOrderId) }
     return [bool]$readArgs[3]
