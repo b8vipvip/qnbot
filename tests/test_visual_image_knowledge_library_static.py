@@ -102,6 +102,7 @@ def test_image_knowledge_runtime_probe_covers_ocr_lease_attachment_withdrawal_an
     for required in (
         "SQLiteHelper",
         "$jValueType = $jsonAssembly.GetType('Newtonsoft.Json.Linq.JValue', $true)",
+        "return ,$response",
         "[Activator]::CreateInstance($jValueType",
         "$sqliteCtor.GetParameters()[1].ParameterType",
         "$sqliteArgs = [object[]]::new(2)",

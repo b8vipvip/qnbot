@@ -68,7 +68,7 @@ function New-CloudResponse($shopKey, [long]$revision, $upsert, $delete) {
     $response['upserts'] = $upserts
     $response['deletes'] = $deletes
     $response['conflicts'] = [Activator]::CreateInstance($jArrayType)
-    return $response
+    return ,$response
 }
 function Get-ImageEntry([string]$shopKey, [string]$seller, [string]$id) {
     $loadImageMethod = $imageServiceType.GetMethod('Load',$flags)
