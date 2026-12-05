@@ -293,11 +293,19 @@ if ($Mode -eq 'child') {
         $editorWindow.Close()
         Wait-EditorClosed $app $automation $window
 
-        $imageTab = $tabs.FindFirstDescendant($automation.ConditionFactory.ByName('图片知识'))
-        if ($null -eq $imageTab) { throw 'Image knowledge tab was not exposed to UI Automation.' }
-        $imageTab.Click()
-        $imageRoot = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Root'
-        if ($null -eq $imageRoot) { throw 'Image knowledge workspace did not become visible.' }
+        $tabCandidates = @($tabs.FindAllDescendants($automation.ConditionFactory.ByName('图片知识')) | Where-Object {
+            $_.ControlType -eq [FlaUI.Core.Definitions.ControlType]::TabItem
+        })
+        if ($tabCandidates.Count -ne 1) { throw 'Expected one Image Knowledge tab in UI Automation.' }
+        $imageTab = Wait-Enabled $tabCandidates[0]
+        $imageTabSelection = $imageTab.Patterns.SelectionItem
+        if ($null -eq $imageTabSelection -or !$imageTabSelection.IsSupported) {
+            throw 'Image Knowledge tab does not expose the SelectionItem pattern.'
+        }
+        $imageTabSelection.Pattern.Select()
+        $imageGrid = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Grid'
+        $imageSearch = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Search'
+        if ($imageGrid.IsOffscreen -or $imageSearch.IsOffscreen) { throw 'Image Knowledge controls are not visible after selecting the tab.' }
 
         [IO.File]::WriteAllText($LogPath, 'PASS: WPF navigation, create, search, edit cancel, edit save, persisted value and image knowledge navigation.')
         exit 0

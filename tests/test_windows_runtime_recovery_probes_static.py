@@ -153,7 +153,12 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "KnowledgeV2.Editor.Answer",
         "KnowledgeV2.Editor.Cancel",
         "KnowledgeV2.Editor.Save",
-        "KnowledgeV2.ImageKnowledge.Root",
+        "[FlaUI.Core.Definitions.ControlType]::TabItem",
+        "$imageTab.Patterns.SelectionItem",
+        "$imageTabSelection.Pattern.Select()",
+        "KnowledgeV2.ImageKnowledge.Grid",
+        "KnowledgeV2.ImageKnowledge.Search",
+        "$imageGrid.IsOffscreen -or $imageSearch.IsOffscreen",
         "Wait-EditorWindow",
         "Wait-EditorClosed",
         "Find-EditorWindow",
@@ -199,7 +204,10 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     window_wrapper = script.index("[FlaUI.Core.AutomationElements.Window]::new($editor.FrameworkAutomationElement)")
     close_saved_editor = script.index("$editorWindow.Close()", window_wrapper)
     wait_closed = script.index("Wait-EditorClosed $app $automation $window", close_saved_editor)
-    open_image_tab = script.index("$imageTab = ", wait_closed)
+    open_image_tab = script.index("$imageTabSelection.Pattern.Select()", wait_closed)
+    image_grid = script.index("$imageGrid = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Grid'", open_image_tab)
+    image_search = script.index("$imageSearch = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Search'", image_grid)
+    assert open_image_tab < image_grid < image_search
     assert cancel < confirm < discard < close < verify < verify_saved
     assert verify_saved < close_identity < window_wrapper < close_saved_editor < wait_closed < open_image_tab
     assert "$editor.Close()" not in script
@@ -221,7 +229,8 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "KnowledgeV2.Editor.Save",
     ):
         assert automation_id in records
-    assert 'SetAutomationId(root, "KnowledgeV2.ImageKnowledge.Root")' in image
+    assert 'SetAutomationId(_grid, "KnowledgeV2.ImageKnowledge.Grid")' in image
+    assert 'SetAutomationId(_search, "KnowledgeV2.ImageKnowledge.Search")' in image
     assert 'SetAutomationId(this, "KnowledgeCenterV2.Window")' in window
     assert "var workArea = SystemParameters.WorkArea;" in records
     assert "var editorHeight = Math.Max(520, Math.Min(760, workArea.Height - 40));" in records
