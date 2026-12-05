@@ -208,6 +208,9 @@ namespace Bot.ChromeNs
             new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, DateTime> WorkflowScheduled =
             new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<string, DateTime> WorkflowRetryAfter =
+            new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
+        private static readonly TimeSpan WorkflowRetryBackoff = TimeSpan.FromMinutes(1);
         private static Timer _timer;
         private static int _initialized;
         private static int _tickRunning;
@@ -288,7 +291,18 @@ namespace Bot.ChromeNs
                     if (IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt))
                     {
                         var workflowKey = BuildWorkflowKey(snapshot, acceptedAt);
-                        if (WorkflowScheduled.TryAdd(workflowKey, DateTime.Now))
+                        var canScheduleWorkflow = true;
+                        DateTime retryAt;
+                        if (WorkflowRetryAfter.TryGetValue(workflowKey, out retryAt))
+                        {
+                            if (retryAt > DateTime.Now) canScheduleWorkflow = false;
+                            else
+                            {
+                                DateTime ignored;
+                                WorkflowRetryAfter.TryRemove(workflowKey, out ignored);
+                            }
+                        }
+                        if (canScheduleWorkflow && WorkflowScheduled.TryAdd(workflowKey, DateTime.Now))
                             Task.Run(async () => await HandleWorkflowEventAsync(snapshot, acceptedAt, seenAt, workflowKey));
                     }
 
@@ -312,6 +326,14 @@ namespace Bot.ChromeNs
             }
         }
 
+        private static void ScheduleWorkflowRetry(string key)
+        {
+            DateTime ignored;
+            WorkflowScheduled.TryRemove(key, out ignored);
+            WorkflowRetryAfter[key] = DateTime.Now.Add(WorkflowRetryBackoff);
+            _lastFileStamp = string.Empty;
+        }
+
         private static async Task HandleWorkflowEventAsync(
             OrderSnapshot snapshot, DateTime acceptedAt, DateTime seenAt, string key)
         {
@@ -327,10 +349,8 @@ namespace Bot.ChromeNs
                 }
                 if (shop == null)
                 {
-                    DateTime ignored;
-                    WorkflowScheduled.TryRemove(key, out ignored);
-                    _lastFileStamp = string.Empty;
-                    Log.Info("Reception Agent订单事件暂未解析到店铺，等待下一轮持久事件扫描: shopRef="
+                    ScheduleWorkflowRetry(key);
+                    Log.Info("Reception Agent订单事件暂未解析到店铺，等待退避后重试持久事件扫描: shopRef="
                         + MyWebSocketServer.DiagnosticRef("shop", snapshot.ShopKey));
                     return;
                 }
@@ -338,11 +358,11 @@ namespace Bot.ChromeNs
                     || !string.Equals(shop.ShopKey, snapshot.ShopKey, StringComparison.Ordinal)
                     || !DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, snapshot.Seller))
                 {
-                    // Keep the event suppressed for the normal dedupe window, but force
-                    // the durable hub to be rescanned later. A transient reconnect or
-                    // stale runtime profile must not permanently consume this event.
-                    _lastFileStamp = string.Empty;
-                    Log.ErrorWithMaxCount("Reception Agent订单事件Seller/ShopKey不匹配，已拒绝跨店重新评估；保留事件等待身份恢复后重试。", 10);
+                    // Do not let a transient identity mismatch consume the event for the
+                    // full 31-day dedupe window. Keep the ShopKey check fail-closed, release
+                    // the in-flight key, and retry only after a bounded backoff.
+                    ScheduleWorkflowRetry(key);
+                    Log.ErrorWithMaxCount("Reception Agent订单事件Seller/ShopKey不匹配，已拒绝跨店重新评估；退避后等待身份恢复重试。", 10);
                     return;
                 }
 
@@ -355,10 +375,8 @@ namespace Bot.ChromeNs
             }
             catch (Exception ex)
             {
-                DateTime ignored;
-                WorkflowScheduled.TryRemove(key, out ignored);
-                _lastFileStamp = string.Empty;
-                Log.ErrorWithMaxCount("Reception Agent订单状态事件重新评估失败，保留持久事件供后续扫描：" + ex.Message, 10);
+                ScheduleWorkflowRetry(key);
+                Log.ErrorWithMaxCount("Reception Agent订单状态事件重新评估失败，保留持久事件并退避后重试：" + ex.Message, 10);
             }
         }
 
@@ -518,6 +536,12 @@ namespace Bot.ChromeNs
                 if (pair.Value >= cutoff) continue;
                 DateTime ignored;
                 WorkflowScheduled.TryRemove(pair.Key, out ignored);
+            }
+            foreach (var pair in WorkflowRetryAfter)
+            {
+                if (pair.Value >= cutoff) continue;
+                DateTime ignored;
+                WorkflowRetryAfter.TryRemove(pair.Key, out ignored);
             }
         }
     }
