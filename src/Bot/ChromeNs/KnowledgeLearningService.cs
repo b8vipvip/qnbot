@@ -179,6 +179,11 @@ namespace Bot.ChromeNs
                     Normalize(sellerEcho), Normalize(candidateAnswer), StringComparison.Ordinal);
                 if (!ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho))
                 {
+                    // Publish a shop-scoped human-interaction version before best-effort
+                    // learning or delivery-watchdog persistence. Irreversible order actions
+                    // must observe this takeover even if the chat composer is already clear.
+                    BotActivityCoordinator.MarkHumanInteraction(
+                        seller, "检测到客服已发送人工回复", shopKey);
                     // Safety decision must not depend on best-effort learning persistence.
                     // Mark the pending send as superseded before recording any comparison data.
                     SendDeliveryWatchdog.MarkManualTakeover(seller, buyer, candidateAnswer, shopKey);
