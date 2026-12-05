@@ -603,7 +603,8 @@ def web_revision_sync_status(client=Depends(bot_web_console._web_client)):
         "revision_highwater":highwater,"revision_action_counts":action_counts,
         "revision_source_receipts":source_count,"revision_source_devices":source_devices,
         "first_reported_revision_count":first_reported_count,"first_reported_device_count":first_reported_devices,
-        "verified_devices":verified,"collected_at":datetime.now(timezone.utc).isoformat(),
+        "verified_devices":verified,"two_device_nonempty_convergence":count>0 and verified>=2,
+        "collected_at":datetime.now(timezone.utc).isoformat(),
         "devices":items}
 
 
