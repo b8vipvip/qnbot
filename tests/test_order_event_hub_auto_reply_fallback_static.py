@@ -118,12 +118,13 @@ def test_workflow_event_consumer_rechecks_fresh_status_updates_without_rearming_
         code.index("private static void CleanupScheduled")
     ]
 
-    assert "IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt, StartedAt)" in tick
-    assert "IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt, StartedAt)" in code
+    assert "IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt)" in tick
+    assert "IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt)" in code
     assert "BuildWorkflowKey(snapshot, acceptedAt)" in tick
     assert "if (!IsFreshAcceptedAt(acceptedAt, StartedAt)) continue" in tick
-    assert "eventTime < runtimeStartedAt.AddSeconds(-8)" in freshness
-    assert "IsFreshAcceptedAt(seenAt, runtimeStartedAt)" in freshness
+    assert "eventTime < cutoff" in freshness
+    assert "process restart" in freshness
+    assert "recentlyObserved(acceptedAt) || recentlyObserved(seenAt)" in freshness
     assert "snapshot.TradeStatus" in freshness or "snapshot.TradeStatus" in code
     assert "snapshot.IsPaid" in code
 
