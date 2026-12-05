@@ -45,12 +45,13 @@ if ($Mode -ne 'parent') {
         $records += $OrderId
         $payload = [pscustomobject]@{ Schema = 1; Records = @($records | Sort-Object -Unique) } |
             ConvertTo-Json -Depth 5
-        $writeArgs = [object[]]::new(5)
+        $writeArgs = [object[]]::new(6)
         $writeArgs[0] = $StatePath
         $writeArgs[1] = $payload
         $writeArgs[2] = 3
         $writeArgs[3] = 50
         $writeArgs[4] = ''
+        $writeArgs[5] = $null
         $saved = [bool]$write.Invoke($null, $writeArgs)
         if (!$saved -or -not [string]::IsNullOrWhiteSpace([string]$writeArgs[4])) {
             throw 'Atomic confirmation barrier write failed.'
