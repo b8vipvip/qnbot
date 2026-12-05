@@ -1377,6 +1377,11 @@ namespace Bot.ChromeNs
                 _sendGate.Release();
                 return AutoDeliveryAttemptResult.Deferred("取得发送锁后发现消息或后台恢复任务正在处理，取消本次确认");
             }
+            // Capture a monotonic manual-interaction version immediately before entering
+            // the delivery activity. The second safety check closes the gap after the
+            // earlier focus check; later checks fence manual work that begins mid-flight.
+            var humanInteractionVersion = BotActivityCoordinator.GetHumanInteractionVersion(
+                seller, snapshot.ShopKey);
             if (!BotActivityCoordinator.IsSafeToAutoFocus(seller, out activityReason, snapshot.ShopKey))
             {
                 _sendGate.Release();
@@ -1423,10 +1428,16 @@ namespace Bot.ChromeNs
                     if (selected == null || !selected.Found || !selected.NoLogistics || !selected.Confirm || !selected.Selected) return AutoDeliveryAttemptResult.Uncertain("已点击“无需物流”，但未读取到其选中状态；不会点击确认发货");
 
                     if (!sourceSessionCurrent()) return AutoDeliveryAttemptResult.Deferred("持久化确认意图前来源CDP会话已变化");
+                    if (BotActivityCoordinator.GetHumanInteractionVersion(seller, snapshot.ShopKey)
+                        != humanInteractionVersion)
+                        return AutoDeliveryAttemptResult.Deferred("自动发货执行期间检测到人工操作，取消确认发货并保留未消费确认权限");
                     if (!AutoDeliveryCoordinator.TryPersistConfirmationIntent(
                         snapshot.ShopKey, snapshot.Seller, snapshot.OrderId, workerClaimId))
                         return AutoDeliveryAttemptResult.Uncertain("确认发货权限已被长期防重账本消费、工作租约已失效或无法安全持久化；不会点击确认发货");
                     if (!sourceSessionCurrent()) return AutoDeliveryAttemptResult.Uncertain("确认意图已持久化，但来源CDP会话发生变化；保持只读复核且不再次确认");
+                    if (BotActivityCoordinator.GetHumanInteractionVersion(seller, snapshot.ShopKey)
+                        != humanInteractionVersion)
+                        return AutoDeliveryAttemptResult.Uncertain("确认意图已持久化，但检测到人工操作；保持只读复核且绝不再次确认");
                     // The durable claim is renewed after the long preflight and immediately
                     // before the irreversible modal action. If another process reclaimed
                     // the task, this worker must not click even though the ledger intent exists.
