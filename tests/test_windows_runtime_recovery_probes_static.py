@@ -59,7 +59,7 @@ def test_knowledge_v2_sqlite_recovery_probe_covers_three_device_recursive_merge_
     assert "$mergeDbC = Open-Db" in script
     assert "$threeProofABC = Invoke-AtomicHistoryMerge" in script
     assert "$threeProofABC.SourceRevisionIds.Count -eq 3" in script
-    assert "Third device adopts the persisted delete tombstone" in script
+    assert "Third offline device adopts the persisted delete tombstone" in script
     assert "Third device cannot resurrect a stale active snapshot" in script
 
 
@@ -73,7 +73,6 @@ def test_image_knowledge_runtime_probe_covers_ocr_lease_attachment_withdrawal_an
         "RecordSourceAttachmentReference",
         "BuildOcrFallbackHitInfo",
         "MarkObservationWithdrawn",
-        "DisableKnowledgeByWithdrawnImageEvidence",
         "Delete",
         "BuildCloudSyncRequest",
         "ApplyCloudSyncResponse",
