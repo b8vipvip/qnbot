@@ -137,7 +137,7 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "KnowledgeCenterV2.HubTabs",
         "KnowledgeV2.Records.Add",
         "$window.Focus()",
-        "$add.Click()",
+        "$add.Click($false)",
         "Before add action:",
         "[FlaUI.Core.Input.Keyboard]::Press",
         "Pointer click did not open editor",
