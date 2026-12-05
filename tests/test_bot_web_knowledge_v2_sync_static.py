@@ -676,6 +676,7 @@ def test_feedback_server_rollback_resubmits_local_events_with_old_acknowledgemen
 
 
 
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
 def test_web_delete_preserves_tombstone_and_rejects_resurrection(tmp_path):
     from fastapi import HTTPException
     module=_load_v2_cas_module(tmp_path)
