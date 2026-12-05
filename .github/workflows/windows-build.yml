@@ -129,7 +129,7 @@ jobs:
         run: .\tests\windows\test-visual-image-knowledge-lifecycle.ps1
       - name: Run Windows knowledge center WPF UI operation acceptance
         shell: powershell
-        run: .\tests\windows\test-knowledge-center-ui-acceptance.ps1
+        run: powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\windows\test-knowledge-center-ui-acceptance.ps1
       - name: Run compiled Knowledge V2 fact and scope regressions
         shell: powershell
         run: .\tests\windows\test-knowledge-v2-fact-scope.ps1
