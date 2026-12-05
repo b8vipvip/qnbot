@@ -614,6 +614,10 @@ def test_image_knowledge_ai_and_ocr_fallback_redact_unlabelled_personal_identifi
     assert "[手机号已脱敏]" in redact
     assert "[身份证号已脱敏]" in redact
     assert "RedactSensitiveText(ocrText)" in manual
-    assert "RedactSensitiveText(value)" in parse
+    assert "RedactSensitiveText(Convert.ToString(obj[\"description\"]))" in parse
+    normalize = auto.split("private static string NormalizeAiHitInfo(", 1)[1].split(
+        "private static string BuildOcrFallbackHitInfo(", 1
+    )[0]
+    assert "RedactSensitiveText(value)" in normalize
     assert "BuildOcrFallbackHitInfo(job.OcrText)" in auto
 
