@@ -923,11 +923,11 @@ namespace Bot.ChromeNs
                                     // Do not remove the in-memory checkpoint or publish a terminal
                                     // result until SQLite confirms the terminal row is durable.
                                     if (!PersistTerminal(pending, delivered || submissionTicks > 0))
-                                {
-                                    pending.Terminal = 0;
-                                    Interlocked.Exchange(ref pending.VerificationScheduled, 0);
-                                    terminalPersistFailed = true;
-                                }
+                                    {
+                                        pending.Terminal = 0;
+                                        Interlocked.Exchange(ref pending.VerificationScheduled, 0);
+                                        terminalPersistFailed = true;
+                                    }
                                     else
                                     {
                                         PendingDelivery removed;
