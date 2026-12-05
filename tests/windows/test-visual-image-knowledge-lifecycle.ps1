@@ -213,6 +213,10 @@ try {
     $fallbackHitInfo = $buildFallbackMethod.Invoke($null,[object[]]@($ocrText))
     $fallbackHitInfo = [string]$fallbackHitInfo
     Assert-True ( $fallbackHitInfo.Contains($ocrText) ) 'OCR fallback hit info preserves the complete OCR payload'
+    $manualAnalyzeMethod = $autoType.GetMethod('AnalyzeForManualAsync',$flags)
+    $manualFallbackTask = $manualAnalyzeMethod.Invoke($null,[object[]]@('missing-shop','missing-seller',$sourcePath,$ocrText))
+    $manualFallback = $manualFallbackTask.GetAwaiter().GetResult()
+    Assert-True ( !$manualFallback.Item1 -and $manualFallback.Item2.Contains($ocrText) -and [string]::IsNullOrWhiteSpace($manualFallback.Item3) ) 'Manual OCR fallback preserves complete hit info and leaves image description empty'
 
     $jobIdInput = [Text.Encoding]::UTF8.GetBytes($shopKey + '|' + $messageKey)
     $jobId = Get-Sha256 $jobIdInput
