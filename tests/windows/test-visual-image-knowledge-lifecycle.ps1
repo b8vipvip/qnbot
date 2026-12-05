@@ -178,15 +178,18 @@ try {
     $originalDb = $dbField.GetValue($null)
     $sqliteCtor = $helperType.GetConstructors() | Where-Object { $_.GetParameters().Count -eq 2 } | Select-Object -First 1
     if ($null -eq $sqliteCtor) { throw 'SQLiteHelper two-argument constructor was not found.' }
-    $entityTypes = [System.Collections.Generic.List[Type]]::new()
+    $entityTypes = [Activator]::CreateInstance($sqliteCtor.GetParameters()[1].ParameterType)
     foreach ($type in @($imageEntryType,$tombstoneType,
         $bot.GetType('Bot.ChromeNs.VisualImageKnowledgeSyncState',$true),
         $jobType,$observationType,
         $bot.GetType('Bot.ChromeNs.VisualKnowledgeEntryEntity',$true))) {
         $entityTypes.Add($type)
     }
-    $imageDbPath = Join-Path $tempRoot 'image-lifecycle.db'
-    $db = $sqliteCtor.Invoke([object[]]@($imageDbPath,$entityTypes))
+    [string]$imageDbPath = Join-Path $tempRoot 'image-lifecycle.db'
+    $sqliteArgs = [object[]]::new(2)
+    $sqliteArgs[0] = [string]$imageDbPath
+    $sqliteArgs[1] = $entityTypes
+    $db = $sqliteCtor.Invoke($sqliteArgs)
     $dbField.SetValue($null,$db)
 
     foreach ($spec in @(
