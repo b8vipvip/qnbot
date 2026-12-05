@@ -346,8 +346,20 @@ try {
     Assert-True ( $null -eq $deletedEntry ) 'Deleted image knowledge is absent from the active corpus'
     $imageKnowledge = Get-V2Record $seller 'v2-image-knowledge-evidence'
     Assert-True ( $null -ne $imageKnowledge -and !$imageKnowledge.Enabled -and $imageKnowledge.Status -eq 'disabled' ) 'Knowledge V2 fact tied to deleted image knowledge is disabled'
+    $selectTombstonesMethod = $imageServiceType.GetMethod('SelectTombstones',$flags)
+    $tombstoneArgs = [object[]]::new(2)
+    $tombstoneArgs[0] = [string]'where EntityId = ? and ShopKey = ? and Seller = ? limit 1'
+    $tombstoneArgs[1] = [object[]]@([string]$saved.EntityId,[string]$shopKey,[string]$seller)
+    $deletedTombstones = $selectTombstonesMethod.Invoke($null,$tombstoneArgs)
+    $deletedTombstone = $deletedTombstones[0]
+    $tombstoneState = 'missing'
+    if ($null -ne $deletedTombstone) {
+        $tombstoneState = 'dirty=' + $deletedTombstone.SyncDirty + '; identityRetiredOnly=' + $deletedTombstone.IdentityRetiredOnly + '; dependentRevoked=' + $deletedTombstone.DependentKnowledgeRevoked
+    }
+    Assert-True ( $null -ne $deletedTombstone -and $deletedTombstone.SyncDirty -and -not $deletedTombstone.IdentityRetiredOnly ) ('Image deletion persists an outgoing cloud tombstone; ' + $tombstoneState)
     $deleteRequest = $buildCloudSyncMethod.Invoke($null,[object[]]@($shopKey,$seller))
-    Assert-True ( $deleteRequest['deletes'].Count -eq 1 -and $deleteRequest['deletes'][0]['id'] -eq $saved.EntityId ) 'Image deletion is retained as a cloud-sync tombstone'
+    $deleteIds = @($deleteRequest['deletes'] | ForEach-Object { [string]$_.id })
+    Assert-True ( $deleteIds.Count -eq 1 -and $deleteIds[0] -eq $saved.EntityId ) ('Image deletion is retained as a cloud-sync tombstone; deletes=' + $deleteIds.Count + '; tombstone=' + $tombstoneState)
 
     $staleUpsert = $firstUpsert.DeepClone()
     $staleUpsert['revision'] = 5
