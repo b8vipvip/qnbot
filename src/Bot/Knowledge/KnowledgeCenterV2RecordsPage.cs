@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Bot.Knowledge
 {
@@ -76,6 +77,7 @@ namespace Bot.Knowledge
         private bool _recordsRefreshFailed;
         private bool _recordSaving;
         private bool _suppressSelectionChanged;
+        private readonly DispatcherTimer _autoRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
 
         public KnowledgeV2RecordsPage(Window owner, string seller, KnowledgeV2RecordsPageMode mode,
             Action<string> openReplySearch = null)
@@ -86,7 +88,13 @@ namespace Bot.Knowledge
             _openReplySearch = openReplySearch;
             _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
             Build();
-            KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
+            _autoRefreshTimer.Tick += delegate { RefreshAutomatically(); };
+            Loaded += delegate
+            {
+                RefreshAutomatically();
+                _autoRefreshTimer.Start();
+            };
+            Unloaded += delegate { _autoRefreshTimer.Stop(); };
         }
 
         private ShopContext RequireShop()
@@ -187,6 +195,19 @@ namespace Bot.Knowledge
             if (string.IsNullOrWhiteSpace(_seller) || _recordsLoading || _recordSaving) return;
             if (!ConfirmDiscardEditorChanges("刷新知识列表")) return;
             if (_editorDirty) DiscardEditorChanges();
+            RefreshRecordsFromStore();
+        }
+
+        private void RefreshAutomatically()
+        {
+            // Background refresh must never interrupt or discard a user's open editor.
+            if (_editorWindow != null && _editorWindow.IsVisible) return;
+            RefreshRecordsFromStore();
+        }
+
+        private void RefreshRecordsFromStore()
+        {
+            if (string.IsNullOrWhiteSpace(_seller) || _recordsLoading || _recordSaving) return;
             _recordsLoading = true;
             if (_grid != null) _grid.IsEnabled = false;
             if (_search != null) _search.IsEnabled = false;
@@ -235,6 +256,9 @@ namespace Bot.Knowledge
                     }
                     ApplyFilter();
                 })));
+        }
+
+
         }
 
         private void Build()
@@ -519,7 +543,7 @@ namespace Bot.Knowledge
             {
                 case KnowledgeV2RecordsPageMode.Product: return "维护商品功能、规格、适用范围和购买前后常见问题。";
                 case KnowledgeV2RecordsPageMode.Process: return "维护店铺办理步骤、订单规则和业务处理说明。";
-                default: return "把店铺业务整理成 AI 能理解、能正确回答的知识。选中一条即可查看和修改。";
+                default: return "把店铺业务整理成 AI 能理解、能正确回答的知识。列表自动更新，点击操作中的编辑按钮即可在弹窗中修改。";
             }
         }
 

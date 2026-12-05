@@ -621,3 +621,22 @@ def test_image_knowledge_ai_and_ocr_fallback_redact_unlabelled_personal_identifi
     assert "RedactSensitiveText(value)" in normalize
     assert "BuildOcrFallbackHitInfo(job.OcrText)" in auto
 
+
+def test_image_knowledge_list_auto_refreshes_without_interrupting_editor():
+    page = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    assert "private readonly DispatcherTimer _autoRefreshTimer" in page
+    assert "Loaded += delegate" in page and "RefreshAutomatically();" in page
+    assert "_autoRefreshTimer.Start();" in page and "_autoRefreshTimer.Stop();" in page
+    automatic = page.split("private void RefreshAutomatically()", 1)[1].split(
+        "private void RefreshList(bool allowEditorClose)", 1
+    )[0]
+    assert "if (_editorWindow != null && _editorWindow.IsVisible) return;" in automatic
+    assert "RefreshList(false);" in automatic
+    refresh = page.split("private void RefreshList(bool allowEditorClose)", 1)[1].split(
+        "private void Build()", 1
+    )[0]
+    assert "if (_listLoading) return;" in refresh
+    assert "_listLoading = true;" in refresh
+    assert "_listLoading = false;" in refresh
+    assert "if (!allowEditorClose) return;" in refresh
+

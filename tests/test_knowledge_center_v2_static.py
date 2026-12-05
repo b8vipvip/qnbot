@@ -438,7 +438,12 @@ def test_cached_knowledge_editors_load_once_and_keep_selection_through_search_fi
     assert "internal static class KnowledgeV2PageLifecycle" in ui
     assert "ConditionalWeakTable<FrameworkElement, LoadMarker>" in ui
     assert "Interlocked.Exchange(ref marker.Started, 1)" in ui
-    assert "KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView)" in records
+    assert "private readonly DispatcherTimer _autoRefreshTimer" in records
+    assert "Loaded += delegate" in records and "RefreshAutomatically();" in records
+    assert "_autoRefreshTimer.Start();" in records and "_autoRefreshTimer.Stop();" in records
+    assert "private void RefreshAutomatically()" in records
+    assert "if (_editorWindow != null && _editorWindow.IsVisible) return;" in records
+    assert "列表自动更新，点击操作中的编辑按钮" in records
     assert "if (_suppressSelectionChanged) return;" in records
     assert "当前编辑记录被筛选隐藏，编辑内容仍保留。" in records
     assert "ConfirmDiscardEditorChanges" in records

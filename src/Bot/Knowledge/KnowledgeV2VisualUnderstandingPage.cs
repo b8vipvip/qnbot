@@ -11,6 +11,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace Bot.Knowledge
 {
@@ -51,6 +52,8 @@ namespace Bot.Knowledge
         private string _appliedSearch = string.Empty;
         private bool _ocrRecognized;
         private bool _operationInProgress;
+        private bool _listLoading;
+        private readonly DispatcherTimer _autoRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         private int _ocrGeneration;
 
         public KnowledgeV2VisualUnderstandingPage(string seller, string shopKey, Action<string> openKnowledgeSearch = null)
@@ -59,25 +62,46 @@ namespace Bot.Knowledge
             _shopKey = (shopKey ?? string.Empty).Trim();
             _openKnowledgeSearch = openKnowledgeSearch;
             Build();
-            KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
+            _autoRefreshTimer.Tick += delegate { RefreshAutomatically(); };
+            Loaded += delegate
+            {
+                RefreshAutomatically();
+                _autoRefreshTimer.Start();
+            };
+            Unloaded += delegate { _autoRefreshTimer.Stop(); };
         }
 
         public void RefreshView()
         {
+            RefreshList(true);
+        }
+
+        private void RefreshAutomatically()
+        {
+            // Automatic list synchronization is intentionally non-destructive.
+            // Keep the editor open and let the user finish any in-progress changes.
+            if (_editorWindow != null && _editorWindow.IsVisible) return;
+            RefreshList(false);
+        }
+
+        private void RefreshList(bool allowEditorClose)
+        {
             if (_listStatus == null) return;
             if (_operationInProgress)
             {
-                _listStatus.Text = "图片识别、保存或删除正在进行，完成后再刷新。";
+                if (allowEditorClose) _listStatus.Text = "图片识别、保存或删除正在进行，完成后再刷新。";
                 return;
             }
+            if (_listLoading) return;
             if (_editorWindow != null && _editorWindow.IsVisible)
             {
+                if (!allowEditorClose) return;
                 if (_dirty && !ConfirmDiscardChanges("刷新图片知识列表")) return;
                 _dirty = false;
                 _editorWindow.Close();
             }
 
-            ++_ocrGeneration;
+            _listLoading = true;
             var generation = ++_loadGeneration;
             _listStatus.Text = "正在读取当前店铺的图片知识…";
             SetListEnabled(false);
@@ -85,6 +109,7 @@ namespace Bot.Knowledge
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (generation != _loadGeneration) return;
+                    _listLoading = false;
                     SetListEnabled(true);
                     if (t.IsFaulted)
                     {
@@ -102,6 +127,9 @@ namespace Bot.Knowledge
                     ApplySearch();
                     UpdateListStatus();
                 })));
+        }
+
+
         }
 
         private void Build()
