@@ -1316,6 +1316,55 @@ def test_revision_history_partial_server_loss_rewinds_ack_and_recovers_missing_r
     assert module.web_revision_sync_status({"id": 1})["verified_devices"] == 1
 
 
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_revision_history_loss_with_retained_highwater_cursor_forces_full_replay(tmp_path):
+    import hashlib
+
+    module = _load_v2_cas_module(tmp_path)
+    device = "e" * 32
+    _register_v2_tenant_devices(module, "shop-a", [device])
+    records = [{
+        "Id": f"{index + 1:032x}",
+        "KnowledgeId": "a",
+        "MessageRecordId": f"highwater-loss-{index}",
+        "Action": "apply",
+        "PreviousJson": "{}",
+        "CurrentJson": json.dumps(_v2_cas_record(f"answer-{index}"), ensure_ascii=False),
+        "CreatedAtTicks": 638000000000000000 + index,
+    } for index in range(3)]
+    model = module.KnowledgeV2RevisionHistoryInput
+    first = module.runtime_revision_sync(
+        model(rows=records, device_id=device), None, "shop-a"
+    )
+    assert first["cursor"] == 3
+
+    # A normally lagging client with a lower cursor should simply receive the
+    # missing server page; it must not be forced into an unnecessary rewind.
+    local_digest = hashlib.sha256(b"partial-local-history").hexdigest()
+    behind = module.runtime_revision_sync(
+        model(epoch=first["epoch"], cursor=0, device_id=device,
+              local_revision_count=2, local_revision_digest=local_digest),
+        None, "shop-a",
+    )
+    assert behind["reset_required"] is False
+    assert [row["Id"] for row in behind["rows"]] == [row["Id"] for row in records]
+
+    # Simulate local database loss after the device had already persisted the
+    # server high-water cursor. The count proof must override that stale cursor.
+    lost = module.runtime_revision_sync(
+        model(epoch=first["epoch"], cursor=first["cursor"], device_id=device,
+              local_revision_count=2, local_revision_digest=local_digest),
+        None, "shop-a",
+    )
+    assert lost["reset_required"] is True
+    assert lost["reset_reason"] == "local_history_missing_at_highwater"
+    assert [row["Id"] for row in lost["rows"]] == [row["Id"] for row in records]
+    assert lost["cursor"] == first["cursor"]
+
+
+
 def test_revision_history_client_accepts_proof_triggered_rewind_at_zero_cursor():
     source = read(ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     start = source.index("private static bool ApplyRevisionSyncResponseCore")
