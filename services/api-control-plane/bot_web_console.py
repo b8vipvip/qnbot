@@ -857,9 +857,22 @@ def runtime_bot_web_sync(
         with _cp.db() as conn:
             bound=conn.execute("SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",(client_id,)).fetchone()
             if bound and bound["shop_key"]==data.shop_key:
+                # Keep the legacy per-token row for rolling-upgrade compatibility,
+                # but register the physical device in the ShopKey tenant directory.
                 conn.execute("""INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at)
                     VALUES(?,?,?,?) ON CONFLICT(client_id,shop_key,device_id) DO UPDATE SET last_seen_at=excluded.last_seen_at""",
                     (client_id,data.shop_key,device_id,_now()))
+                tenant=conn.execute("SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?",
+                    (data.shop_key,)).fetchone()
+                if tenant:
+                    tenant_id=int(tenant["tenant_id"])
+                    conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients(tenant_id,client_id,bound_at)
+                        VALUES(?,?,?)""",(tenant_id,client_id,_now()))
+                    conn.execute("""INSERT INTO bot_knowledge_v2_tenant_devices
+                        (tenant_id,device_id,registered_client_id,last_seen_at) VALUES(?,?,?,?)
+                        ON CONFLICT(tenant_id,device_id) DO UPDATE SET
+                        registered_client_id=excluded.registered_client_id,last_seen_at=excluded.last_seen_at""",
+                        (tenant_id,device_id,client_id,_now()))
     settings = _settings_for(client_id)["desired"]
     if bool(settings.get("message_sync_enabled", True)):
         for item in data.messages[:500]:
