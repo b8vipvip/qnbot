@@ -582,10 +582,10 @@ def web_feedback(client=Depends(bot_web_console._web_client)):
     client_id = int(client["id"])
     cutoff = _feedback_now_ticks() - 180 * 86400 * _TICKS_PER_SECOND
     with _cp.db() as conn:
-        shop_key = _feedback_binding(conn,client_id)
+        tenant_id,shop_key = _knowledge_tenant(conn,client_id)
         rows = conn.execute("""SELECT knowledge_id,event_type,COUNT(*) AS count,MAX(utc_ticks) AS last_ticks
-            FROM bot_knowledge_v2_feedback WHERE client_id=? AND shop_key=? AND utc_ticks>=?
-            GROUP BY knowledge_id,event_type""",(client_id,shop_key,cutoff)).fetchall()
+            FROM bot_knowledge_v2_tenant_feedback WHERE tenant_id=? AND utc_ticks>=?
+            GROUP BY knowledge_id,event_type""",(tenant_id,cutoff)).fetchall()
     counts = {}
     for row in rows:
         item=counts.setdefault(row["knowledge_id"],{})
