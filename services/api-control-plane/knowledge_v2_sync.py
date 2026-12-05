@@ -355,6 +355,7 @@ def runtime_feedback_sync(payload: KnowledgeV2FeedbackInput, request: Request, x
             (tenant_id,)).fetchone()["highwater"])
         reset_required = False
         reset_reason = ""
+        resubmit_local_events = False
         if payload.epoch == epoch and cursor > server_highwater:
             reset_required = True
             reset_reason = "cursor_ahead_of_server"
@@ -368,14 +369,22 @@ def runtime_feedback_sync(payload: KnowledgeV2FeedbackInput, request: Request, x
         if (registered and payload.local_event_count is not None and payload.local_event_count>=0
             and len(payload.local_event_digest)==64 and all(c in "0123456789abcdef" for c in payload.local_event_digest)):
             count,digest,highwater=_feedback_digest(conn,tenant_id,shop_key,cutoff)
-            if not events and payload.epoch==epoch and not reset_required:
-                if payload.local_event_count<count and payload.cursor>=highwater:
+            if not events and payload.epoch==epoch:
+                if payload.local_event_count>count:
+                    # The server may have rolled back while keeping the same epoch.
+                    # Clear client acknowledgements so locally retained events missing
+                    # from this server can be uploaded again after the replay page.
+                    reset_required = True
+                    reset_reason = "local_history_ahead_of_server"
+                    resubmit_local_events = True
+                    cursor = 0
+                elif not reset_required and payload.local_event_count<count and payload.cursor>=highwater:
                     # The client may have lost local feedback rows but retained its
                     # high-water cursor. Rewind so the server can replay the missing events.
                     reset_required = True
                     reset_reason = "local_history_missing_at_highwater"
                     cursor = 0
-                elif payload.local_event_count==count and payload.local_event_digest!=digest:
+                elif not reset_required and payload.local_event_count==count and payload.local_event_digest!=digest:
                     reset_required = True
                     reset_reason = "history_digest_mismatch"
                     cursor = 0
@@ -396,6 +405,7 @@ def runtime_feedback_sync(payload: KnowledgeV2FeedbackInput, request: Request, x
         return {"epoch":epoch,"cursor":int(page[-1]["seq"]) if page else cursor,
             "has_more":len(rows)>200,"ack_ids":[e[0] for e in events],
             "reset_required":reset_required,"reset_reason":reset_reason,
+            "resubmit_local_events":resubmit_local_events,
             "events":[{"Id":row["event_id"],"KnowledgeId":row["knowledge_id"],"EventType":row["event_type"],
                        "UtcTicks":row["utc_ticks"]} for row in page]}
 
