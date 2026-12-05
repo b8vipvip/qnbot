@@ -160,12 +160,24 @@ if ($Mode -eq 'child') {
 
         $window.Focus()
         $add = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.Add')
-        $addInfo = "name=[" + $add.Name + "],id=[" + $add.AutomationId + "],offscreen=[" + $add.IsOffscreen + "],enabled=[" + $add.IsEnabled + "],type=[" + $add.ControlType + "]"
-        [IO.File]::AppendAllText($LogPath, ("Before add click: " + $addInfo + [Environment]::NewLine))
-        # Use a real pointer click here. InvokePattern can be accepted by WPF UIA
-        # without dispatching the routed Click event on hosted Windows runners.
-        $add.Click()
-        $editor = Wait-EditorWindow $app $automation $window
+        $addInfo = "name=[" + $add.Name + "],id=[" + $add.AutomationId + "],offscreen=[" + $add.IsOffscreen + "],enabled=[" + $add.IsEnabled + "],type=[" + $add.ControlType + "],bounds=[" + $add.BoundingRectangle + "]"
+        [IO.File]::AppendAllText($LogPath, ("Before add action: " + $addInfo + [Environment]::NewLine))
+        # Try a real pointer click first. If the hosted desktop drops mouse input,
+        # activate the focused WPF button with Enter, matching normal keyboard use.
+        $add.Click($false)
+        $editor = $null
+        $clickDeadline = [DateTime]::UtcNow.AddSeconds(3)
+        do {
+            $editor = Find-EditorWindow $app $automation $window
+            if ($null -ne $editor) { break }
+            Start-Sleep -Milliseconds 200
+        } while ([DateTime]::UtcNow -lt $clickDeadline)
+        if ($null -eq $editor) {
+            $add.Focus()
+            [FlaUI.Core.Input.Keyboard]::Press([FlaUI.Core.WindowsAPI.VirtualKeyShort]::RETURN)
+            [IO.File]::AppendAllText($LogPath, ("Pointer click did not open editor; sent Enter to focused add button." + [Environment]::NewLine))
+        }
+        if ($null -eq $editor) { $editor = Wait-EditorWindow $app $automation $window }
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Title') $Title
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer') $OriginalAnswer
         (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Save')).Click()
@@ -221,7 +233,7 @@ if ($Mode -eq 'child') {
     }
     catch {
         if (-not [string]::IsNullOrWhiteSpace($LogPath)) {
-            [IO.File]::WriteAllText($LogPath, ('FAIL: ' + $_.Exception.ToString()))
+            [IO.File]::AppendAllText($LogPath, ('FAIL: ' + $_.Exception.ToString() + [Environment]::NewLine))
         }
         throw
     }
