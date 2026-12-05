@@ -473,7 +473,7 @@ namespace Bot.Knowledge
                 var json = _viewMode == 0
                     ? ShopReceptionPolicy.GetAuditJson(_seller)
                     : _viewMode == 1
-                        ? ReceptionEvidenceLedger.GetAuditJson(_seller)
+                        ? ReceptionEvidenceLedger.GetAuditJson(_seller, _shopKey)
                         : ConditionalBusinessAdviceService.GetDiagnosticEventsJson(_shopKey);
                 if (!json.TrimStart().StartsWith("[", StringComparison.Ordinal))
                 {
