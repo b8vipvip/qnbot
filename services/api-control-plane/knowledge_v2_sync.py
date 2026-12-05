@@ -1270,13 +1270,13 @@ def web_v2_restore(backup_id:int,payload:KnowledgeV2RestoreInput,client=Depends(
 def _store_paged_delta_rows(conn,client_id,base_revision,base_digest,changes,target_digest):
     # The paged commit already owns the authoritative ID map. Persist only the
     # bounded changed-row list; do not clone a second 50k-100k key dictionary.
-    conn.execute("DELETE FROM bot_knowledge_v2_delta WHERE client_id=?",(client_id,))
+    conn.execute("DELETE FROM bot_knowledge_v2_tenant_delta WHERE tenant_id=?",(client_id,))
     if changes is None or len(changes)>4096:
         return
     encoded=json.dumps(changes,ensure_ascii=False,separators=(",",":"),sort_keys=True)
     if len(encoded.encode("utf-8"))>4*1024*1024:
         return
-    conn.execute("INSERT INTO bot_knowledge_v2_delta VALUES(?,?,?,?,?,?)",
+    conn.execute("INSERT INTO bot_knowledge_v2_tenant_delta VALUES(?,?,?,?,?,?)",
                  (client_id,base_revision,base_digest,base_revision+1,target_digest,encoded))
 
 
@@ -1287,7 +1287,7 @@ def _store_paged_delta(conn,client_id,base_revision,base_digest,before,after,tar
     # another pair of full-corpus dictionaries at 50k-100k records.
     old=before if isinstance(before,dict) else {row["Id"]:row for row in before}
     new=after if isinstance(after,dict) else {row["Id"]:row for row in after}
-    conn.execute("DELETE FROM bot_knowledge_v2_delta WHERE client_id=?",(client_id,))
+    conn.execute("DELETE FROM bot_knowledge_v2_tenant_delta WHERE tenant_id=?",(client_id,))
     if not old.keys()<=new.keys():
         return
     changes=[]
@@ -1299,7 +1299,7 @@ def _store_paged_delta(conn,client_id,base_revision,base_digest,before,after,tar
     encoded=json.dumps(changes,ensure_ascii=False,separators=(",",":"),sort_keys=True)
     if len(encoded.encode("utf-8"))>4*1024*1024:
         return
-    conn.execute("INSERT INTO bot_knowledge_v2_delta VALUES(?,?,?,?,?,?)",
+    conn.execute("INSERT INTO bot_knowledge_v2_tenant_delta VALUES(?,?,?,?,?,?)",
                  (client_id,base_revision,base_digest,base_revision+1,target_digest,encoded))
 
 _SNAPSHOT_HASH_CHUNK_CHARS = 262144
@@ -1311,7 +1311,7 @@ def _paged_snapshot(conn, client_id):
     row = conn.execute(
         """SELECT revision,digest,length(records_json) AS char_count,
                   json_type(records_json) AS kind,json_array_length(records_json) AS record_count
-           FROM bot_knowledge_v2_state WHERE client_id=?""",
+           FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?""",
         (client_id,)
     ).fetchone()
     if not row:
@@ -1324,7 +1324,7 @@ def _paged_snapshot(conn, client_id):
         offset = 1
         while offset <= int(row["char_count"] or 0):
             chunk_row = conn.execute(
-                "SELECT substr(records_json,?,?) AS chunk FROM bot_knowledge_v2_state WHERE client_id=?",
+                "SELECT substr(records_json,?,?) AS chunk FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
                 (offset, _SNAPSHOT_HASH_CHUNK_CHARS, client_id)
             ).fetchone()
             chunk = chunk_row["chunk"] if chunk_row else ""
@@ -1335,7 +1335,7 @@ def _paged_snapshot(conn, client_id):
         digest = hasher.hexdigest()
         try:
             conn.execute(
-                "UPDATE bot_knowledge_v2_state SET digest=? WHERE client_id=? AND (digest='' OR digest IS NULL)",
+                "UPDATE bot_knowledge_v2_tenant_state SET digest=? WHERE tenant_id=? AND (digest='' OR digest IS NULL)",
                 (digest, client_id)
             )
         except sqlite3.OperationalError:
@@ -1370,8 +1370,8 @@ def _paged_json_array_query(query, value_expr="value"):
 def _paged_delta_count(conn, client_id, base_revision, base_digest, target_revision, target_digest):
     row = conn.execute(
         """SELECT json_type(records_json) AS kind,json_array_length(records_json) AS count
-           FROM bot_knowledge_v2_delta
-           WHERE client_id=? AND base_revision=? AND base_digest=?
+           FROM bot_knowledge_v2_tenant_delta
+           WHERE tenant_id=? AND base_revision=? AND base_digest=?
              AND target_revision=? AND target_digest=?""",
         (client_id, base_revision, base_digest, target_revision, target_digest)
     ).fetchone()
@@ -1385,8 +1385,8 @@ def _paged_delta_count(conn, client_id, base_revision, base_digest, target_revis
 def _paged_delta_page(conn, client_id, base_revision, base_digest, target_revision, target_digest, offset):
     rows = conn.execute(
         """SELECT item.type AS type,item.value AS value
-           FROM bot_knowledge_v2_delta AS delta, json_each(delta.records_json) AS item
-           WHERE delta.client_id=? AND delta.base_revision=? AND delta.base_digest=?
+           FROM bot_knowledge_v2_tenant_delta AS delta, json_each(delta.records_json) AS item
+           WHERE delta.tenant_id=? AND delta.base_revision=? AND delta.base_digest=?
              AND delta.target_revision=? AND delta.target_digest=?
            ORDER BY CAST(item.key AS INTEGER) LIMIT ? OFFSET ?""",
         (client_id, base_revision, base_digest, target_revision, target_digest, _PAGE_RECORDS, offset)
@@ -1414,13 +1414,13 @@ def _paged_state_count(conn, client_id, query=""):
     clause, params = _paged_json_array_query(query, "item.value")
     if not clause:
         row = conn.execute(
-            "SELECT json_array_length(records_json) AS count FROM bot_knowledge_v2_state WHERE client_id=?",
+            "SELECT json_array_length(records_json) AS count FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
             (client_id,)
         ).fetchone()
     else:
         row = conn.execute(
-            "SELECT COUNT(*) AS count FROM bot_knowledge_v2_state AS state, "
-            "json_each(state.records_json) AS item WHERE state.client_id=? AND " + clause,
+            "SELECT COUNT(*) AS count FROM bot_knowledge_v2_tenant_state AS state, "
+            "json_each(state.records_json) AS item WHERE state.tenant_id=? AND " + clause,
             (client_id, *params)
         ).fetchone()
     return int(row["count"] or 0) if row else 0
@@ -1433,8 +1433,8 @@ def _paged_state_page(conn, client_id, offset, limit=_WEB_PAGE_RECORDS, query=""
     clause, params = _paged_json_array_query(query, "item.value")
     where = (" AND " + clause) if clause else ""
     rows = conn.execute(
-        "SELECT item.type AS type,item.value AS value FROM bot_knowledge_v2_state AS state, "
-        "json_each(state.records_json) AS item WHERE state.client_id=?" + where +
+        "SELECT item.type AS type,item.value AS value FROM bot_knowledge_v2_tenant_state AS state, "
+        "json_each(state.records_json) AS item WHERE state.tenant_id=?" + where +
         " ORDER BY CAST(item.key AS INTEGER) LIMIT ? OFFSET ?",
         (client_id, *params, limit, offset)
     )
@@ -1463,8 +1463,8 @@ def _paged_state_all(conn, client_id, expected_count):
     records = {}
     cursor = conn.execute(
         """SELECT item.type AS type,item.value AS value
-           FROM bot_knowledge_v2_state AS state, json_each(state.records_json) AS item
-           WHERE state.client_id=? ORDER BY CAST(item.key AS INTEGER)""",
+           FROM bot_knowledge_v2_tenant_state AS state, json_each(state.records_json) AS item
+           WHERE state.tenant_id=? ORDER BY CAST(item.key AS INTEGER)""",
         (client_id,)
     )
     for row in cursor:
