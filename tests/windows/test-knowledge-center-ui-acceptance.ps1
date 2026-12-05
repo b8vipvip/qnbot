@@ -60,6 +60,14 @@ if ($Mode -eq 'child') {
             } while ([DateTime]::UtcNow -lt $deadline)
             throw 'Knowledge editor did not close after the requested action.'
         }
+        function Wait-Enabled($element, [int]$seconds = 30) {
+            $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+            do {
+                if ($null -ne $element -and $element.IsEnabled) { return $element }
+                Start-Sleep -Milliseconds 250
+            } while ([DateTime]::UtcNow -lt $deadline)
+            throw 'Timed out waiting for a UI control to become enabled.'
+        }
         function Set-Value($element, [string]$value) {
             $element.Patterns.Value.Pattern.SetValue($value)
         }
@@ -76,23 +84,23 @@ if ($Mode -eq 'child') {
         if ($null -eq $recordsTab) { throw 'Knowledge records tab was not exposed to UI Automation.' }
         $recordsTab.Click()
 
-        $add = Wait-ElementById $window 'KnowledgeV2.Records.Add'
+        $add = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.Add')
         $add.Click()
         $editor = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.Window'
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Title') $Title
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer') $OriginalAnswer
-        (Wait-ElementById $editor 'KnowledgeV2.Editor.Save').Click()
+        (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Save')).Click()
         Wait-EditorClosed $app $automation
 
         $search = Wait-ElementById $window 'KnowledgeV2.Records.Search'
         Set-Value $search $Title
-        (Wait-ElementById $window 'KnowledgeV2.Records.SearchButton').Click()
-        $edit = Wait-ElementById $window 'KnowledgeV2.Records.EditRow'
+        (Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.SearchButton')).Click()
+        $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
         $edit.Click()
         $editor = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.Window'
         $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
         Set-Value $answer '这条修改将被取消，不应写入知识库。'
-        (Wait-ElementById $editor 'KnowledgeV2.Editor.Cancel').Click()
+        (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Cancel')).Click()
 
         $confirm = Wait-TopWindowByName $app $automation '放弃修改'
         $yes = $confirm.FindFirstDescendant($automation.ConditionFactory.ByName('是'))
@@ -101,7 +109,7 @@ if ($Mode -eq 'child') {
         $yes.Click()
         Wait-EditorClosed $app $automation
 
-        $edit = Wait-ElementById $window 'KnowledgeV2.Records.EditRow'
+        $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
         $edit.Click()
         $editor = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.Window'
         $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
@@ -110,10 +118,10 @@ if ($Mode -eq 'child') {
             throw ('Cancel persisted an unintended edit. Expected=' + $OriginalAnswer + '; actual=' + $afterCancel)
         }
         Set-Value $answer $UpdatedAnswer
-        (Wait-ElementById $editor 'KnowledgeV2.Editor.Save').Click()
+        (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Save')).Click()
         Wait-EditorClosed $app $automation
 
-        $edit = Wait-ElementById $window 'KnowledgeV2.Records.EditRow'
+        $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
         $edit.Click()
         $editor = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.Window'
         $persisted = Get-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer')
