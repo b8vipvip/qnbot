@@ -74,7 +74,10 @@ def test_real_human_reply_path_remains_available_after_bot_echo_guard():
     assert "QueueManualAnswerComparison(" in human_tail
     assert "buyerMessageId, humanMessageId" in human_tail
     assert "检测到本店客服人工接管，已阻止当前Bot发送" in human_tail
+    assert "BotActivityCoordinator.MarkHumanInteraction(" in human_tail
     assert "SendDeliveryWatchdog.MarkManualTakeover(seller, buyer, candidateAnswer, shopKey);" in human_tail
+    assert human_tail.index("BotActivityCoordinator.MarkHumanInteraction(") < human_tail.index(
+        "SendDeliveryWatchdog.MarkManualTakeover(")
     assert "out bool bypassed" in method
     assert "bypassed = true;" in method
     assert "return true;" in human_tail
