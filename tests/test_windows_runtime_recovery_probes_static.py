@@ -40,6 +40,7 @@ def test_auto_delivery_runtime_probe_exercises_the_production_ledger_across_cras
     assert "Start-Process" in script
     assert "crash-after-commit" in script
     assert "Stop-Process -Id $PID -Force" in script
+    assert "first process to touch the ledger after the crash is a fresh child" in script
     assert "for ($cycle = 0; $cycle -lt 3; $cycle++)" in script
     assert "intent_persisted" in script
     assert "duplicate.ExitCode -ne 10" in script
