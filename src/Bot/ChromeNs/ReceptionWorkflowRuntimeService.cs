@@ -446,7 +446,7 @@ namespace Bot.ChromeNs
             {
                 if (snapshot.EventTime == DateTime.MinValue)
                     snapshot.EventTime = acceptedAt == DateTime.MinValue ? DateTime.Now : acceptedAt;
-                else if (snapshot.EventTime.Kind == DateTimeKind.Utc)
+                if (snapshot.EventTime.Kind == DateTimeKind.Utc)
                     snapshot.EventTime = snapshot.EventTime.ToLocalTime();
                 var shop = ResolveShop(snapshot.Seller, snapshot.ShopKey);
                 if (shop == null || !string.Equals(shop.ShopKey, snapshot.ShopKey, StringComparison.Ordinal))
