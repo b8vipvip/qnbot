@@ -617,12 +617,16 @@ namespace Bot.ChromeNs
                         .FirstOrDefault();
                     if (replacement == null)
                     {
-                        string ignored;
-                        CurrentTurns.TryRemove(conversationKey, out ignored);
+                        // Remove only if this exact turn still owns the conversation pointer.
+                        // A newer turn may have been promoted after the earlier read.
+                        ((ICollection<KeyValuePair<string, string>>)CurrentTurns).Remove(
+                            new KeyValuePair<string, string>(conversationKey, turnKey));
                     }
                     else
                     {
-                        CurrentTurns[conversationKey] = replacement.TurnKey;
+                        // Compare-and-swap prevents an older terminal callback from
+                        // overwriting a newer turn that won the conversation concurrently.
+                        CurrentTurns.TryUpdate(conversationKey, replacement.TurnKey, turnKey);
                     }
                 }
             }
