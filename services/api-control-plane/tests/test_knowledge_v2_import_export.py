@@ -390,3 +390,75 @@ def test_v2_backup_restore_requires_confirmation_and_is_client_isolated(tmp_path
     backups = module.web_v2_backups(limit=20, client={"id": 1})["backups"]
     assert backups[0]["revision"] == 2
     assert backups[0]["reason"] == "before_web_write"
+
+
+
+@needs_server_deps
+def test_two_client_tokens_on_same_shopkey_share_one_authoritative_revision(tmp_path):
+    from fastapi import HTTPException
+
+    module, _ = load_module(tmp_path)
+    with module._cp.db() as conn:
+        conn.execute("DELETE FROM bot_knowledge_v2_tenant_clients WHERE client_id=2")
+        conn.execute("UPDATE bot_client_shop_binding SET shop_key='shop-a' WHERE client_id=2")
+        tenant_a, _ = module._knowledge_tenant(conn, 1, "shop-a")
+        tenant_b, _ = module._knowledge_tenant(conn, 2, "shop-a")
+        assert tenant_a == tenant_b
+
+    first = module._save(1, [item("shared", "共享知识", "版本A")], "windows",
+                         expected_revision=0, requested_shop_key="shop-a")
+    assert first["revision"] == 1
+    from_second_token = module._state(2, "shop-a")
+    assert from_second_token["revision"] == 1
+    assert from_second_token["records"][0]["Answer"] == "版本A"
+
+    second = module._save(2, [item("shared", "共享知识", "版本B")], "windows",
+                          expected_revision=1, requested_shop_key="shop-a")
+    assert second["revision"] == 2
+    assert module._state(1, "shop-a")["records"][0]["Answer"] == "版本B"
+
+    with pytest.raises(HTTPException) as stale:
+        module._save(1, [item("shared", "共享知识", "陈旧版本")], "web",
+                     expected_revision=1, raise_on_conflict=True, requested_shop_key="shop-a")
+    assert stale.value.status_code == 409
+
+
+@needs_server_deps
+def test_legacy_per_token_snapshots_are_archived_and_merged_into_shop_tenant(tmp_path):
+    module, _ = load_module(tmp_path)
+    with module._cp.db() as conn:
+        conn.execute("DELETE FROM bot_knowledge_v2_tenant_clients WHERE client_id=2")
+        conn.execute("UPDATE bot_client_shop_binding SET shop_key='shop-a' WHERE client_id=2")
+        tenant_id = int(conn.execute(
+            "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key='shop-a'"
+        ).fetchone()["tenant_id"])
+        first = [item("legacy-shared", "同一知识", "设备A版本")]
+        second = [item("legacy-shared", "同一知识", "设备B版本")]
+        conn.execute("""INSERT INTO bot_knowledge_v2_state
+            (client_id,revision,records_json,updated_at,updated_by,digest) VALUES(1,4,?,?,?,?)""",
+            (json.dumps(first, ensure_ascii=False), module._cp.iso_now(), "windows",
+             hashlib.sha256(json.dumps(first, ensure_ascii=False).encode("utf-8")).hexdigest()))
+        conn.execute("""INSERT INTO bot_knowledge_v2_state
+            (client_id,revision,records_json,updated_at,updated_by,digest) VALUES(2,7,?,?,?,?)""",
+            (json.dumps(second, ensure_ascii=False), module._cp.iso_now(), "windows",
+             hashlib.sha256(json.dumps(second, ensure_ascii=False).encode("utf-8")).hexdigest()))
+        module._migrate_legacy_shop_data(conn, tenant_id, "shop-a")
+
+    with module._cp.db() as conn:
+        state = conn.execute(
+            "SELECT revision,records_json FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
+            (tenant_id,),
+        ).fetchone()
+        archived = conn.execute(
+            "SELECT COUNT(*) AS n FROM bot_knowledge_v2_tenant_migration_archive WHERE shop_key='shop-a'"
+        ).fetchone()["n"]
+        legacy_count = conn.execute(
+            "SELECT COUNT(*) AS n FROM bot_knowledge_v2_state WHERE client_id IN (1,2)"
+        ).fetchone()["n"]
+    records = json.loads(state["records_json"])
+    assert state["revision"] == 8
+    assert len(records) == 2
+    assert any(row["Id"] == "legacy-shared" for row in records)
+    assert any(row.get("SourceType") == "cloud_sync_conflict_candidate" for row in records)
+    assert archived == 2
+    assert legacy_count == 0
