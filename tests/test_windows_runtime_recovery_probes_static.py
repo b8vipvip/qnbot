@@ -163,3 +163,13 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         assert automation_id in records
     assert 'SetAutomationId(root, "KnowledgeV2.ImageKnowledge.Root")' in image
     assert 'SetAutomationId(this, "KnowledgeCenterV2.Window")' in window
+
+def test_knowledge_v2_repository_state_initializes_sqlite_once_per_shop_under_contention():
+    source = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert "ConcurrentDictionary<string, Lazy<RepositoryState>> States" in source
+    assert "LazyThreadSafetyMode.ExecutionAndPublication" in source
+    assert ")).Value;" in source
+    assert "ConcurrentDictionary.GetOrAdd may invoke its value factory more than once." in source
+    get_state = source[source.index("private static RepositoryState GetState(ShopContext shop)"): ]
+    assert "new Lazy<RepositoryState>(() =>" in get_state
+    assert "new SQLiteHelper(path" in get_state
