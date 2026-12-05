@@ -1281,7 +1281,7 @@ def test_revision_history_partial_server_loss_rewinds_ack_and_recovers_missing_r
     )
     assert proof["reset_required"] is True
     assert proof["reset_reason"] == "local_history_ahead_of_server"
-    assert proof["cursor"] == 0
+    assert proof["cursor"] == first["cursor"]
 
     # The client clears its acknowledgements and re-uploads the immutable rows.
     restored = module.runtime_revision_sync(
