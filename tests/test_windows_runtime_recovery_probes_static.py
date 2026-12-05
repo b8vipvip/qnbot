@@ -61,14 +61,15 @@ def test_auto_reply_runtime_probe_exercises_parallel_buyers_turns_and_human_take
     script = read("tests/windows/test-auto-reply-concurrency.ps1")
     assert "Parallel.For(0, buyerCount" in script
     assert "buyerCount, int turns" in script
-    assert "BuyerSessionEventKind.SellerHumanReply" in script
+    assert "Enum]::Parse($eventKindType, 'SellerHumanReply')" in script
     assert "runtime-human-reply-" in script
     assert "human seller reply incorrectly cancelled an in-flight buyer generation" in script
-    assert "BuyerSessionEventKind.BuyerWithdrawal" in script
+    assert "Enum]::Parse($eventKindType, 'BuyerWithdrawal')" in script
     assert "independent generation" in script
     assert "Buyer withdrawal cancelled an older independent generation" in script
     assert "Conversation cleanup did not cancel every outstanding generation" in script
-    assert "CancellationToken.IsCancellationRequested" in script
+    assert "TokenProperty(firstObservation).IsCancellationRequested" in script
+    assert "TokenProperty(observation).IsCancellationRequested" in script
     assert "BotActivityCoordinator" in script
     assert "GetHumanInteractionVersion" in script
     assert "IsSafeToAutoFocus" in script
