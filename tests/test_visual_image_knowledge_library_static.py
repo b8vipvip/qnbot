@@ -118,6 +118,8 @@ def test_image_knowledge_runtime_probe_covers_ocr_lease_attachment_withdrawal_an
         "$selectTombstonesMethod = $imageServiceType.GetMethod('SelectTombstones',$flags)",
         "$tombstoneArgs[1] = [object[]]@([string]$saved.EntityId,[string]$shopKey,[string]$seller)",
         "$deleteIds = @($deleteRequest['deletes'] | ForEach-Object { [string]$_.id })",
+        "$toUtcIsoMethod = $imageServiceType.GetMethod('ToUtcIso',$flags)",
+        "$deletedTombstone.DeletedAtTicks",
         "RecoverStaleProcessing",
         "TryMarkProcessing",
         "SaveAutomatic",

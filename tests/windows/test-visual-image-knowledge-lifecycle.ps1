@@ -354,7 +354,12 @@ try {
     $deletedTombstone = $deletedTombstones[0]
     $tombstoneState = 'missing'
     if ($null -ne $deletedTombstone) {
-        $tombstoneState = 'dirty=' + $deletedTombstone.SyncDirty + '; identityRetiredOnly=' + $deletedTombstone.IdentityRetiredOnly + '; dependentRevoked=' + $deletedTombstone.DependentKnowledgeRevoked
+        $tombstoneState = 'id=' + $deletedTombstone.EntityId + '; ticks=' + $deletedTombstone.DeletedAtTicks + '; cloudRevision=' + $deletedTombstone.CloudRevision + '; dirty=' + $deletedTombstone.SyncDirty + '; identityRetiredOnly=' + $deletedTombstone.IdentityRetiredOnly + '; dependentRevoked=' + $deletedTombstone.DependentKnowledgeRevoked
+        $toUtcIsoMethod = $imageServiceType.GetMethod('ToUtcIso',$flags)
+        $timeArgs = [object[]]::new(1)
+        $timeArgs[0] = [long]$deletedTombstone.DeletedAtTicks
+        try { $tombstoneState += '; iso=' + [string]$toUtcIsoMethod.Invoke($null,$timeArgs) }
+        catch { $tombstoneState += '; isoError=' + $_.Exception.ToString() }
     }
     Assert-True ( $null -ne $deletedTombstone -and $deletedTombstone.SyncDirty -and -not $deletedTombstone.IdentityRetiredOnly ) ('Image deletion persists an outgoing cloud tombstone; ' + $tombstoneState)
     $deleteRequest = $buildCloudSyncMethod.Invoke($null,[object[]]@($shopKey,$seller))
