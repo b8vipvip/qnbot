@@ -91,7 +91,7 @@ namespace Bot.ChromeNs
         internal static void RecordOcrEvidence(
             string shopKey, string seller, string buyer, QNChatMessage message, string messageKey,
             LocalOcrResult ocr, string matchedImageKnowledgeId, double imageKnowledgeScore,
-            string matchedImageDescription)
+            string matchedImageDescription, string leaseJobId = null, string leaseToken = null)
         {
             shopKey = Clean(shopKey, 200);
             seller = Clean(seller, 160);
@@ -99,6 +99,11 @@ namespace Bot.ChromeNs
             messageKey = Clean(messageKey, 500);
             if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0
                 || messageKey.Length == 0 || ocr == null || !ocr.Success) return;
+            var leaseFenced = !string.IsNullOrWhiteSpace(leaseJobId)
+                || !string.IsNullOrWhiteSpace(leaseToken);
+            if (leaseFenced && (string.IsNullOrWhiteSpace(leaseJobId)
+                || string.IsNullOrWhiteSpace(leaseToken)))
+                throw new InvalidOperationException("图片OCR证据关联缺少完整任务租约。");
             EnsureInitialized();
             BackfillLegacyShopRows(shopKey, seller);
             var observedAt = GetMessageTime(message);
@@ -157,14 +162,28 @@ namespace Bot.ChromeNs
                 // Withdrawal is terminal and outranks every OCR/attachment diagnostic.
                 if (withdrawn) entity.Status = "图片已撤回";
                 entity.UpdatedAtTicks = DateTime.Now.Ticks;
-                DbHelper.Db.SaveRecordsInTransaction(new List<object> { entity });
+                DbHelper.Db.RunInTransaction(conn =>
+                {
+                    // The OCR-to-message-to-knowledge edge is committed only while the
+                    // exact auto-import worker still owns its durable lease. This closes
+                    // the check-then-write race after image knowledge has been saved.
+                    if (leaseFenced)
+                    {
+                        var activeLease = conn.ExecuteScalar<int>(
+                            "select count(1) from VisualImageKnowledgeAutoImportJob where JobId = ? and Status = ? and LeaseToken = ?",
+                            leaseJobId, "processing", leaseToken);
+                        if (activeLease != 1)
+                            throw new OperationCanceledException("图片OCR证据关联任务租约已失效，拒绝旧执行者写入原始消息关联。");
+                    }
+                    conn.InsertOrReplace(entity);
+                });
             }
 
             // One authoritative post-OCR enqueue point covers every server OCR path
             // (OCR-first decisions, multimodal vision requests and cache prewarm).
             // The durable queue is keyed by ShopKey + native message key, so callers
             // that also enqueue from the cache callback remain idempotent.
-            if (!withdrawn && !string.IsNullOrWhiteSpace(ocr.ImageSha256)
+            if (!leaseFenced && !withdrawn && !string.IsNullOrWhiteSpace(ocr.ImageSha256)
                 && Regex.IsMatch(ocr.ImageSha256.Trim(), "^[a-fA-F0-9]{64}$"))
             {
                 try
