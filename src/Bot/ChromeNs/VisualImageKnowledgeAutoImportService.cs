@@ -28,6 +28,7 @@ namespace Bot.ChromeNs
         public double OcrConfidence { get; set; }
         public string OcrEngine { get; set; }
         public string Status { get; set; }
+        public string LeaseToken { get; set; }
         public int Attempts { get; set; }
         public long NextAttemptAtTicks { get; set; }
         public long CreatedAtTicks { get; set; }
@@ -69,9 +70,9 @@ namespace Bot.ChromeNs
             private readonly Timer _timer;
             private int _disposed;
 
-            public ProcessingHeartbeat(string jobId)
+            public ProcessingHeartbeat(string jobId, string leaseToken)
             {
-                _timer = new Timer(_ => RefreshProcessingLease(jobId),
+                _timer = new Timer(_ => RefreshProcessingLease(jobId, leaseToken),
                     null, TimeSpan.FromSeconds(ProcessingHeartbeatSeconds),
                     TimeSpan.FromSeconds(ProcessingHeartbeatSeconds));
             }
@@ -83,15 +84,16 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static void RefreshProcessingLease(string jobId)
+        private static void RefreshProcessingLease(string jobId, string leaseToken)
         {
+            if (string.IsNullOrWhiteSpace(jobId) || string.IsNullOrWhiteSpace(leaseToken)) return;
             try
             {
-                // A long vision-AI timeout must not let the startup recovery scanner
-                // reclaim a still-live job and run duplicate analysis concurrently.
+                // Heartbeats are fenced by the exact claim token. A delayed timer from
+                // an expired worker must never renew a newer worker's processing lease.
                 DbHelper.Db.Execute(
-                    "update VisualImageKnowledgeAutoImportJob set UpdatedAtTicks = ? where JobId = ? and Status = ?",
-                    DateTime.Now.Ticks, jobId, "processing");
+                    "update VisualImageKnowledgeAutoImportJob set UpdatedAtTicks = ? where JobId = ? and Status = ? and LeaseToken = ?",
+                    DateTime.Now.Ticks, jobId, "processing", leaseToken);
             }
             catch (Exception ex)
             {
@@ -137,48 +139,34 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 var existing = SelectJobs("where JobId = ? limit 1", jobId).FirstOrDefault();
+                var ocrText = Limit(ocr.Text, VisualImageKnowledgeService.MaxOcrChars);
+                var imageSha = (ocr.ImageSha256 ?? string.Empty).Trim();
+                var confidence = NormalizeConfidence(ocr.Confidence);
+                var engine = Limit(ocr.Engine, 80);
                 if (existing != null)
                 {
                     if (IsTerminal(existing.Status)) return;
+                    var staleBefore = DateTime.Now.AddMinutes(-ProcessingLeaseMinutes).Ticks;
                     if (string.Equals(existing.Status, "processing", StringComparison.Ordinal)
-                        && existing.UpdatedAtTicks >= DateTime.Now.AddMinutes(-5).Ticks)
+                        && existing.UpdatedAtTicks >= staleBefore)
                         return;
 
-                    existing.ShopKey = shopKey;
-                    existing.Seller = seller;
-                    existing.Buyer = buyer;
-                    existing.MessageKey = messageKey;
-                    existing.OcrText = Limit(ocr.Text, VisualImageKnowledgeService.MaxOcrChars);
-                    existing.OcrImageSha256 = (ocr.ImageSha256 ?? string.Empty).Trim();
-                    existing.OcrConfidence = NormalizeConfidence(ocr.Confidence);
-                    existing.OcrEngine = Limit(ocr.Engine, 80);
-                    existing.Status = "pending";
-                    existing.NextAttemptAtTicks = now;
-                    existing.UpdatedAtTicks = now;
-                    existing.LastError = string.Empty;
-                    DbHelper.Db.SaveRecordsInTransaction(new List<object> { existing });
+                    // Re-enqueue is also a lease-revoking state transition. Its SQL
+                    // predicate prevents a heartbeat or fresh claim racing the earlier read.
+                    var refreshed = DbHelper.Db.Execute(
+                        "update VisualImageKnowledgeAutoImportJob set ShopKey = ?, Seller = ?, Buyer = ?, MessageKey = ?, OcrText = ?, OcrImageSha256 = ?, OcrConfidence = ?, OcrEngine = ?, Status = 'pending', LeaseToken = '', NextAttemptAtTicks = ?, UpdatedAtTicks = ?, LastError = '' where JobId = ? and Status not in ('completed','cancelled','suppressed') and (Status <> 'processing' or UpdatedAtTicks < ?)",
+                        shopKey, seller, buyer, messageKey, ocrText, imageSha, confidence, engine,
+                        now, now, jobId, staleBefore);
+                    if (refreshed != 1) return;
                 }
                 else
                 {
-                    var job = new VisualImageKnowledgeAutoImportJob
-                    {
-                        JobId = jobId,
-                        ShopKey = shopKey,
-                        Seller = seller,
-                        Buyer = buyer,
-                        MessageKey = messageKey,
-                        OcrText = Limit(ocr.Text, VisualImageKnowledgeService.MaxOcrChars),
-                        OcrImageSha256 = (ocr.ImageSha256 ?? string.Empty).Trim(),
-                        OcrConfidence = NormalizeConfidence(ocr.Confidence),
-                        OcrEngine = Limit(ocr.Engine, 80),
-                        Status = "pending",
-                        Attempts = 0,
-                        NextAttemptAtTicks = now,
-                        CreatedAtTicks = now,
-                        UpdatedAtTicks = now,
-                        LastError = string.Empty
-                    };
-                    DbHelper.Db.SaveRecordsInTransaction(new List<object> { job });
+                    // INSERT OR IGNORE prevents a concurrent enqueue from replacing a
+                    // row another process has already claimed or completed.
+                    DbHelper.Db.Execute(
+                        "insert or ignore into VisualImageKnowledgeAutoImportJob (JobId,ShopKey,Seller,Buyer,MessageKey,OcrText,OcrImageSha256,OcrConfidence,OcrEngine,Status,LeaseToken,Attempts,NextAttemptAtTicks,CreatedAtTicks,UpdatedAtTicks,LastError) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        jobId, shopKey, seller, buyer, messageKey, ocrText, imageSha, confidence, engine,
+                        "pending", string.Empty, 0, now, now, now, string.Empty);
                 }
             }
             ScheduleDrain();
@@ -190,7 +178,16 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 if (_schemaReady != 0) return;
-                DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeAutoImportJob (JobId text primary key not null,ShopKey text not null,Seller text not null,Buyer text not null,MessageKey text not null,OcrText text not null default '',OcrImageSha256 text not null default '',OcrConfidence real not null default 0,OcrEngine text not null default '',Status text not null default 'pending',Attempts integer not null default 0,NextAttemptAtTicks integer not null default 0,CreatedAtTicks integer not null default 0,UpdatedAtTicks integer not null default 0,LastError text not null default '')");
+                DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeAutoImportJob (JobId text primary key not null,ShopKey text not null,Seller text not null,Buyer text not null,MessageKey text not null,OcrText text not null default '',OcrImageSha256 text not null default '',OcrConfidence real not null default 0,OcrEngine text not null default '',Status text not null default 'pending',LeaseToken text not null default '',Attempts integer not null default 0,NextAttemptAtTicks integer not null default 0,CreatedAtTicks integer not null default 0,UpdatedAtTicks integer not null default 0,LastError text not null default '')");
+                try
+                {
+                    DbHelper.Db.Execute("alter table VisualImageKnowledgeAutoImportJob add column LeaseToken text not null default ''");
+                }
+                catch (Exception ex)
+                {
+                    if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                        throw;
+                }
                 DbHelper.Db.Execute("create index if not exists IX_VisualImageKnowledgeAutoImport_Status on VisualImageKnowledgeAutoImportJob(Status,NextAttemptAtTicks,CreatedAtTicks)");
                 DbHelper.Db.Execute(
                     "delete from VisualImageKnowledgeAutoImportJob where Status in ('completed','cancelled','suppressed','failed') and UpdatedAtTicks < ?",
@@ -228,8 +225,8 @@ namespace Bot.ChromeNs
             foreach (var job in jobs)
             {
                 if (job == null || string.IsNullOrWhiteSpace(job.JobId)) continue;
-                if (!TryMarkProcessing(job.JobId)) continue;
-                using (var heartbeat = new ProcessingHeartbeat(job.JobId))
+                if (!TryMarkProcessing(job)) continue;
+                using (var heartbeat = new ProcessingHeartbeat(job.JobId, job.LeaseToken))
                 {
                     try
                     {
@@ -237,7 +234,7 @@ namespace Bot.ChromeNs
                     }
                     catch (Exception ex)
                     {
-                        MarkRetry(job.JobId, ex.GetType().Name + ": " + Limit(ex.Message, 220));
+                        MarkRetry(job, ex.GetType().Name + ": " + Limit(ex.Message, 220));
                     }
                 }
             }
@@ -245,6 +242,7 @@ namespace Bot.ChromeNs
 
         private static async Task ProcessJobAsync(VisualImageKnowledgeAutoImportJob job)
         {
+            if (!IsLeaseCurrent(job)) return;
             var shop = ShopContextLocator.ResolveRuntimeByShopKey(job.ShopKey);
             if (shop == null
                 || !string.Equals(shop.ShopKey, job.ShopKey, StringComparison.Ordinal)
@@ -272,11 +270,13 @@ namespace Bot.ChromeNs
                 job.ShopKey, job.Seller, imageSha);
             if (existing != null)
             {
+                if (!IsLeaseCurrent(job)) return;
                 var existingWasWithdrawn = RecordKnowledgeLink(job, existing);
-                MarkTerminal(job.JobId, existingWasWithdrawn ? "cancelled" : "completed",
+                if (!MarkTerminal(job, existingWasWithdrawn ? "cancelled" : "completed",
                     existingWasWithdrawn
                         ? "原始图片消息已撤回，已完成关联知识失效"
-                        : "相同ShopKey下已存在相同图片，保留现有人工配置");
+                        : "相同ShopKey下已存在相同图片，保留现有人工配置"))
+                    return;
                 Log.Info("图片知识自动导入去重完成：shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", job.ShopKey)
                     + ", knowledgeId=" + existing.EntityId);
@@ -326,24 +326,27 @@ namespace Bot.ChromeNs
                 Description = Limit(description, VisualImageKnowledgeService.MaxDescriptionChars),
                 Enabled = true
             };
+            if (!IsLeaseCurrent(job)) return;
             var saved = VisualImageKnowledgeService.SaveAutomatic(
-                job.ShopKey, job.Seller, entry, imagePath);
+                job.ShopKey, job.Seller, entry, imagePath, job.JobId, job.LeaseToken);
             if (saved == null)
             {
-                MarkTerminal(job.JobId, "suppressed", "该图片哈希存在人工删除记录，未自动恢复");
+                MarkTerminal(job, "suppressed", "该图片哈希存在人工删除记录，未自动恢复");
                 return;
             }
 
             // Link the new image knowledge to the exact buyer message after Save. This
             // lets a later withdrawal revoke dependent evidence, including the race where
             // the buyer retracts the image while upstream AI analysis is still running.
+            if (!IsLeaseCurrent(job)) return;
             var savedWasWithdrawn = RecordKnowledgeLink(job, saved);
-            MarkTerminal(job.JobId, savedWasWithdrawn ? "cancelled" : "completed",
+            if (!MarkTerminal(job, savedWasWithdrawn ? "cancelled" : "completed",
                 savedWasWithdrawn
                     ? "原始图片消息已撤回，已完成关联知识失效"
                     : (usedFallback
                         ? "上游视觉AI不可用，已使用OCR完整识别结果入库"
-                        : "上游视觉AI已生成命中信息和图片说明"));
+                        : "上游视觉AI已生成命中信息和图片说明")))
+                return;
             if (savedWasWithdrawn) return;
             Log.Info("买家图片已自动整理并启用图片知识：shopRef="
                 + MyWebSocketServer.DiagnosticRef("shop", job.ShopKey)
@@ -360,6 +363,8 @@ namespace Bot.ChromeNs
         {
             if (job == null || entry == null || string.IsNullOrWhiteSpace(entry.EntityId))
                 throw new InvalidOperationException("图片知识与原始消息关联参数不完整。");
+            if (!IsLeaseCurrent(job))
+                throw new OperationCanceledException("图片知识自动入库任务租约已被回收，拒绝写入旧任务关联。");
             var ocr = new LocalOcrResult
             {
                 Success = true,
@@ -382,13 +387,14 @@ namespace Bot.ChromeNs
         private static bool TryFinalizeWithdrawnJob(
             VisualImageKnowledgeAutoImportJob job, string reason)
         {
-            if (job == null || !VisionImageCacheService.IsMessageKeyWithdrawn(
+            if (job == null || !IsLeaseCurrent(job)) return true;
+            if (!VisionImageCacheService.IsMessageKeyWithdrawn(
                 job.Seller, job.Buyer, job.MessageKey, job.ShopKey))
                 return false;
             if (!VisualKnowledgeLearningService.MarkObservationWithdrawn(
                 job.ShopKey, job.Seller, job.Buyer, job.MessageKey))
                 throw new IOException("图片撤回状态已检测到，但观察墓碑、图片知识或Knowledge V2失效尚未全部持久化；保留任务重试。");
-            MarkTerminal(job.JobId, "cancelled", reason);
+            MarkTerminal(job, "cancelled", reason);
             return true;
         }
 
@@ -601,22 +607,37 @@ namespace Bot.ChromeNs
                 ? baseUrl : baseUrl + "/chat/completions";
         }
 
-        private static bool TryMarkProcessing(string jobId)
+        private static bool TryMarkProcessing(VisualImageKnowledgeAutoImportJob job)
         {
+            if (job == null || string.IsNullOrWhiteSpace(job.JobId)) return false;
             lock (Sync)
             {
-                var job = SelectJobs("where JobId = ? limit 1", jobId).FirstOrDefault();
-                if (job == null || IsTerminal(job.Status)
-                    || !(string.Equals(job.Status, "pending", StringComparison.Ordinal)
-                        || string.Equals(job.Status, "retry", StringComparison.Ordinal))
-                    || job.NextAttemptAtTicks > DateTime.Now.Ticks)
-                    return false;
+                var now = DateTime.Now.Ticks;
+                var leaseToken = Guid.NewGuid().ToString("N");
+                // Claim with a single compare-and-swap statement. The local lock only
+                // serializes this process; SQLite predicates also protect multiple workers.
+                var claimed = DbHelper.Db.Execute(
+                    "update VisualImageKnowledgeAutoImportJob set Status = ?, Attempts = Attempts + 1, UpdatedAtTicks = ?, LeaseToken = ?, LastError = '' where JobId = ? and (Status = ? or Status = ?) and NextAttemptAtTicks <= ?",
+                    "processing", now, leaseToken, job.JobId, "pending", "retry", now);
+                if (claimed != 1) return false;
+
                 job.Status = "processing";
                 job.Attempts++;
-                job.UpdatedAtTicks = DateTime.Now.Ticks;
-                DbHelper.Db.SaveRecordsInTransaction(new List<object> { job });
+                job.UpdatedAtTicks = now;
+                job.LeaseToken = leaseToken;
+                job.LastError = string.Empty;
                 return true;
             }
+        }
+
+        private static bool IsLeaseCurrent(VisualImageKnowledgeAutoImportJob job)
+        {
+            if (job == null || string.IsNullOrWhiteSpace(job.JobId)
+                || string.IsNullOrWhiteSpace(job.LeaseToken))
+                return false;
+            return DbHelper.Db.ExecuteScalar<int>(
+                "select count(1) from VisualImageKnowledgeAutoImportJob where JobId = ? and Status = ? and LeaseToken = ?",
+                job.JobId, "processing", job.LeaseToken) > 0;
         }
 
         private static void RecoverStaleProcessing()
@@ -625,15 +646,18 @@ namespace Bot.ChromeNs
             {
                 lock (Sync)
                 {
+                    var threshold = DateTime.Now.AddMinutes(-ProcessingLeaseMinutes).Ticks;
+                    var now = DateTime.Now.Ticks;
                     var stale = SelectJobs("where Status = ? and UpdatedAtTicks < ?",
-                        "processing", DateTime.Now.AddMinutes(-ProcessingLeaseMinutes).Ticks);
+                        "processing", threshold);
                     foreach (var job in stale)
                     {
-                        job.Status = "retry";
-                        job.NextAttemptAtTicks = DateTime.Now.Ticks;
-                        job.UpdatedAtTicks = DateTime.Now.Ticks;
-                        job.LastError = "进程重启或任务租约过期，自动恢复重试";
-                        DbHelper.Db.SaveRecordsInTransaction(new List<object> { job });
+                        // Recovery competes atomically with heartbeat renewal. If a live
+                        // worker refreshed first, the stale predicate no longer matches.
+                        DbHelper.Db.Execute(
+                            "update VisualImageKnowledgeAutoImportJob set Status = ?, LeaseToken = '', NextAttemptAtTicks = ?, UpdatedAtTicks = ?, LastError = ? where JobId = ? and Status = ? and UpdatedAtTicks < ? and LeaseToken = ?",
+                            "retry", now, now, "进程重启或任务租约过期，自动恢复重试",
+                            job.JobId, "processing", threshold, job.LeaseToken ?? string.Empty);
                     }
                 }
             }
@@ -643,36 +667,37 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static void MarkRetry(string jobId, string error)
+        private static bool MarkRetry(VisualImageKnowledgeAutoImportJob job, string error)
         {
+            if (job == null || string.IsNullOrWhiteSpace(job.JobId)
+                || string.IsNullOrWhiteSpace(job.LeaseToken))
+                return false;
             lock (Sync)
             {
-                var job = SelectJobs("where JobId = ? limit 1", jobId).FirstOrDefault();
-                if (job == null || IsTerminal(job.Status)) return;
+                var now = DateTime.Now;
                 var delaySeconds = Math.Min(3600, 30 * Math.Pow(2, Math.Max(0, job.Attempts - 1)));
                 // OCR evidence is durable; transient cache, disk, database or shop
                 // availability failures must not permanently abandon an image job.
                 // Retry indefinitely with a one-hour ceiling; AI failures themselves
                 // are handled by the OCR fallback and do not enter this retry path.
-                job.Status = "retry";
-                job.NextAttemptAtTicks = DateTime.Now.AddSeconds(delaySeconds).Ticks;
-                job.UpdatedAtTicks = DateTime.Now.Ticks;
-                job.LastError = Limit(error, 300);
-                DbHelper.Db.SaveRecordsInTransaction(new List<object> { job });
+                return DbHelper.Db.Execute(
+                    "update VisualImageKnowledgeAutoImportJob set Status = ?, LeaseToken = '', NextAttemptAtTicks = ?, UpdatedAtTicks = ?, LastError = ? where JobId = ? and Status = ? and LeaseToken = ?",
+                    "retry", now.AddSeconds(delaySeconds).Ticks, now.Ticks, Limit(error, 300),
+                    job.JobId, "processing", job.LeaseToken) == 1;
             }
         }
 
-        private static void MarkTerminal(string jobId, string status, string message)
+        private static bool MarkTerminal(VisualImageKnowledgeAutoImportJob job, string status, string message)
         {
+            if (job == null || string.IsNullOrWhiteSpace(job.JobId)
+                || string.IsNullOrWhiteSpace(job.LeaseToken))
+                return false;
             lock (Sync)
             {
-                var job = SelectJobs("where JobId = ? limit 1", jobId).FirstOrDefault();
-                if (job == null) return;
-                job.Status = status;
-                job.NextAttemptAtTicks = 0;
-                job.UpdatedAtTicks = DateTime.Now.Ticks;
-                job.LastError = Limit(message, 300);
-                DbHelper.Db.SaveRecordsInTransaction(new List<object> { job });
+                var now = DateTime.Now.Ticks;
+                return DbHelper.Db.Execute(
+                    "update VisualImageKnowledgeAutoImportJob set Status = ?, LeaseToken = '', NextAttemptAtTicks = 0, UpdatedAtTicks = ?, LastError = ? where JobId = ? and Status = ? and LeaseToken = ?",
+                    status, now, Limit(message, 300), job.JobId, "processing", job.LeaseToken) == 1;
             }
         }
 
