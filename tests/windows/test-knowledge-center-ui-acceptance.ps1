@@ -15,7 +15,18 @@ $bin = Split-Path $BotAssembly
 # The test host is powershell.exe, not Bot.exe. Ensure its native DLL search path
 # resolves the same x64 sqlite3.dll shipped beside the application's dependencies.
 $nativeDependencyRoot = Join-Path (Get-Location) 'src\Bin'
+$nativeSqlitePath = Join-Path $nativeDependencyRoot 'sqlite3.dll'
+if (-not (Test-Path -LiteralPath $nativeSqlitePath -PathType Leaf)) {
+    throw ('The bundled native SQLite dependency is missing: ' + $nativeSqlitePath)
+}
 $env:PATH = "$bin;$nativeDependencyRoot;$env:PATH"
+Add-Type -Namespace QnBotNative -Name LibrarySearch -MemberDefinition @'
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    public static extern bool SetDllDirectory(string lpPathName);
+'@
+if (-not [QnBotNative.LibrarySearch]::SetDllDirectory($nativeDependencyRoot)) {
+    throw ('Unable to add the bundled native dependency directory. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
+}
 
 if ($Mode -eq 'child') {
     [Reflection.Assembly]::LoadFrom((Join-Path $bin 'FlaUI.Core.dll')) | Out-Null
