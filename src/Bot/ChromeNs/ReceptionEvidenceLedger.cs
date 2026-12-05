@@ -52,14 +52,18 @@ namespace Bot.ChromeNs
             return Math.Max(0, Math.Min(1, confidence));
         }
 
-        private static string PathForSeller(string seller)
+        private static string PathForShopKey(string seller, string shopKey)
         {
-            var shop = ShopReceptionPolicy.ResolveShopForSeller(seller);
-            if (shop == null
-                || string.IsNullOrWhiteSpace(shop.ShopKey)
-                || !shop.HasStableSellerId)
-                throw new InvalidOperationException("店铺身份不稳定或未绑定唯一ShopKey，拒绝证据写入");
-            using (ShopSettingsScope.Enter(shop))
+            seller = (seller ?? string.Empty).Trim();
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (seller.Length == 0 || shopKey.Length == 0)
+                throw new InvalidOperationException("缺少Seller/ShopKey，拒绝证据写入");
+            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            if (shop == null || !shop.HasStableSellerId
+                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Seller/ShopKey身份不匹配，拒绝证据写入");
+            using (ShopSettingsScope.Enter(shop, false))
             {
                 var parent = Path.GetDirectoryName(BusinessPolicyProfileService.GetUserPath());
                 if (string.IsNullOrWhiteSpace(parent)) throw new InvalidOperationException("无店铺隔离目录");
@@ -72,14 +76,14 @@ namespace Bot.ChromeNs
         /// raw OCR, image URLs, product titles, phone numbers and order IDs never persist.
         /// </summary>
         private static void Append(
-            string seller, string buyer, string productId, string sku, string sessionId,
+            string shopKey, string seller, string buyer, string productId, string sku, string sessionId,
             string messageId, string evidenceText, string kind, string observation,
             string stage, string authority, double confidence)
         {
             if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(buyer)) return;
             try
             {
-                var file = PathForSeller(seller);
+                var file = PathForShopKey(seller, shopKey);
                 using (var lease = CrossProcessAtomicStateFile.Acquire(file, "ReceptionEvidenceLedger", 3000))
                 {
                     if (lease == null || !lease.Acquired) throw new IOException("跨进程证据锁未取得");
@@ -94,8 +98,8 @@ namespace Bot.ChromeNs
                         records = JsonConvert.DeserializeObject<List<EvidenceRow>>(raw);
                         if (records == null) throw new InvalidDataException("证据存储内容结构无效");
                     }
-                    var buyerKey = Digest(seller + "\n" + buyer);
-                    var sourceKey = Digest(seller + "\n" + buyer + "\n" + (messageId ?? ""));
+                    var buyerKey = Digest(shopKey + "\n" + seller + "\n" + buyer);
+                    var sourceKey = Digest(shopKey + "\n" + seller + "\n" + buyer + "\n" + (messageId ?? ""));
                     var sourceHash = Digest(evidenceText ?? "");
                     // A single source message can change state later (for example,
                     // an image is withdrawn after it was first analyzed). Include the
@@ -132,37 +136,37 @@ namespace Bot.ChromeNs
         }
 
         internal static void RecordDeliveredEvidenceRequest(
-            string seller, string buyer, string requestText)
+            string shopKey, string seller, string buyer, string requestText)
         {
             // Called only AFTER authoritative transport confirms delivery.
             // This records an expected image, not payment confirmation.
-            Append(seller, buyer, "", "", "", "", requestText, "outbound_instruction",
+            Append(shopKey, seller, buyer, "", "", "", "", requestText, "outbound_instruction",
                 "awaiting_image", "awaiting_evidence", "delivered_seller_message", 1.0);
         }
 
         internal static void RecordVisionObservation(
-            string seller, string buyer, string messageKey, string visualSummary,
+            string shopKey, string seller, string buyer, string messageKey, string visualSummary,
             double confidence, bool withdrawn)
         {
             if (string.IsNullOrWhiteSpace(messageKey)) return;
-            Append(seller, buyer, "", "", "", messageKey, visualSummary, "image",
+            Append(shopKey, seller, buyer, "", "", "", messageKey, visualSummary, "image",
                 withdrawn ? "withdrawn_image_seen" : "image_analyzed",
                 "pending_evidence_review", "vision_observation_only", confidence);
         }
 
         internal static void RecordImageFollowUp(
-            string seller, string buyer, string imageMessageKey, string followUpText)
+            string shopKey, string seller, string buyer, string imageMessageKey, string followUpText)
         {
             if (string.IsNullOrWhiteSpace(imageMessageKey)) return;
             // Hashes retain the causal image relation without storing the buyer's words.
-            Append(seller, buyer, "", "", "", imageMessageKey, followUpText,
+            Append(shopKey, seller, buyer, "", "", "", imageMessageKey, followUpText,
                 "image_followup", "linked_to_prior_image", "pending_evidence_review",
                 "buyer_referential_text_only", 0);
         }
 
-        internal static string GetAuditJson(string seller)
+        internal static string GetAuditJson(string seller, string shopKey)
         {
-            var file = PathForSeller(seller);
+            var file = PathForShopKey(seller, shopKey);
             string error;
             var raw = CrossProcessAtomicStateFile.ReadAllTextShared(file, 2, 30, out error);
             if (!string.IsNullOrWhiteSpace(error))
