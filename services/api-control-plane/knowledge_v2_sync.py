@@ -570,6 +570,1197 @@ def web_revision_sync_status(client=Depends(bot_web_console._web_client)):
         "devices":items}
 
 
+@router.get("/api/bot-web/knowledge-v2/feedback")
+def web_feedback(client=Depends(bot_web_console._web_client)):
+    client_id = int(client["id"])
+    cutoff = _feedback_now_ticks() - 180 * 86400 * _TICKS_PER_SECOND
+    with _cp.db() as conn:
+        shop_key = _feedback_binding(conn,client_id)
+        rows = conn.execute("""SELECT knowledge_id,event_type,COUNT(*) AS count,MAX(utc_ticks) AS last_ticks
+            FROM bot_knowledge_v2_feedback WHERE client_id=? AND shop_key=? AND utc_ticks>=?
+            GROUP BY knowledge_id,event_type""",(client_id,shop_key,cutoff)).fetchall()
+    counts = {}
+    for row in rows:
+        item=counts.setdefault(row["knowledge_id"],{})
+        item[row["event_type"]]=row["count"]
+        if row["event_type"]=="sent":
+            item["last_used_utc_ticks"]=row["last_ticks"]
+    return {"items":counts,"window_days":180}
+
+def _validate_records(records):
+    if not isinstance(records, list):
+        raise HTTPException(status_code=400, detail="records 必须是数组")
+    if len(records) > _MAX_RECORDS:
+        raise HTTPException(status_code=400, detail="Knowledge V2 记录最多 100000 条")
+    encoded=json.dumps(records,ensure_ascii=False,separators=(",",":"))
+    if len(encoded.encode("utf-8")) > _MAX_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Knowledge V2 数据超过 64MB")
+    allowed={"Id","Type","Title","Intent","Subject","Predicate","Entities","Aliases","Answer","ShortAnswer","Conditions","Exclusions","RequiredContext","ProductIds","EvidenceImageKnowledgeIds","EvidenceImageMessageRefs","EvidenceOrderRefs","RiskLevel","SourceType","SourceId","Authority","Confidence","UseCount","AcceptedCount","CorrectionCount","WithdrawCount","Enabled","Status","CreatedAt","UpdatedAt","LastVerifiedAt"}
+    clean=[]
+    seen_ids=set()
+    for item in records:
+        if not isinstance(item,dict):
+            raise HTTPException(status_code=400,detail="Knowledge V2 记录格式无效")
+        row={k:v for k,v in item.items() if k in allowed}
+        text_fields=("Type","Title","Intent","Subject","Predicate","Answer","ShortAnswer",
+            "RiskLevel","SourceType","SourceId","Status","CreatedAt","UpdatedAt","LastVerifiedAt")
+        for field in text_fields:
+            value=row.get(field)
+            if value is not None and not isinstance(value,str):
+                raise HTTPException(status_code=400,detail=f"Knowledge V2 {field} 必须是文本")
+        list_fields=("Entities","Aliases","Conditions","Exclusions","RequiredContext","ProductIds","EvidenceImageKnowledgeIds","EvidenceImageMessageRefs","EvidenceOrderRefs")
+        for field in list_fields:
+            value=row.get(field)
+            if value is not None and (not isinstance(value,list) or any(not isinstance(x,str) for x in value)):
+                raise HTTPException(status_code=400,detail=f"Knowledge V2 {field} 必须是文本数组")
+        if "Enabled" in row and row["Enabled"] is not None and not isinstance(row["Enabled"],bool):
+            raise HTTPException(status_code=400,detail="Knowledge V2 Enabled 必须是布尔值")
+        title=row.get("Title")
+        answer=row.get("Answer")
+        if not isinstance(title,str) or not title.strip() or not isinstance(answer,str) or not answer.strip():
+            raise HTTPException(status_code=400,detail="Knowledge V2 标题和答案必须是非空文本")
+        if "Id" in row and row["Id"] is not None:
+            record_id=row["Id"]
+            if not isinstance(record_id,str) or not record_id.strip() or len(record_id)>160:
+                raise HTTPException(status_code=400,detail="Knowledge V2 记录 ID 无效")
+            record_id=record_id.strip()
+            if record_id in seen_ids:
+                raise HTTPException(status_code=400,detail="Knowledge V2 记录 ID 不允许重复")
+            seen_ids.add(record_id)
+            row["Id"]=record_id
+        for field in ("Authority","Confidence"):
+            value=row.get(field)
+            if value is None:
+                continue
+            if isinstance(value,bool) or not isinstance(value,(int,float)):
+                raise HTTPException(status_code=400,detail=f"Knowledge V2 {field} 必须是 0 到 1 之间的有限数值")
+            # Range-check integers before float conversion: a legal JSON integer
+            # with hundreds of digits otherwise raises OverflowError (HTTP 500).
+            if value<0 or value>1:
+                raise HTTPException(status_code=400,detail=f"Knowledge V2 {field} 必须是 0 到 1 之间的有限数值")
+            number=float(value)
+            if not math.isfinite(number) or number<0 or number>1:
+                raise HTTPException(status_code=400,detail=f"Knowledge V2 {field} 必须是 0 到 1 之间的有限数值")
+            row[field]=number
+        for field in ("UseCount","AcceptedCount","CorrectionCount","WithdrawCount"):
+            value=row.get(field)
+            if value is None:
+                continue
+            if isinstance(value,bool) or not isinstance(value,int) or value<0 or value>2147483647:
+                raise HTTPException(status_code=400,detail=f"Knowledge V2 {field} 必须是非负整数")
+        clean.append(row)
+    return clean
+
+def _state(client_id, requested_shop_key=None):
+    with _cp.db() as conn:
+        tenant_id, _shop_key = _knowledge_tenant(conn, int(client_id), requested_shop_key)
+        row=conn.execute(
+            "SELECT revision,records_json,updated_at,updated_by FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
+            (tenant_id,),
+        ).fetchone()
+    if not row:
+        return {"revision":0,"records":[],"updated_at":"","updated_by":""}
+    return {"revision":int(row["revision"] or 0),"records":json.loads(row["records_json"] or "[]"),"updated_at":row["updated_at"] or "","updated_by":row["updated_by"] or ""}
+
+
+def _save(client_id, records, updated_by, expected_revision=None, raise_on_conflict=False, requested_shop_key=None):
+    records=_validate_records(records)
+    if any(not row.get("Id") for row in records):
+        raise HTTPException(status_code=400,detail="Knowledge V2 每条记录必须具有稳定ID")
+    encoded=json.dumps(records,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+    now=_cp.iso_now()
+    with _cp.db() as conn:
+        # Serialize tenant-scoped read/compare/write. Different client tokens for
+        # one ShopKey must compete on the same revision CAS.
+        conn.execute("BEGIN IMMEDIATE")
+        tenant_id, _shop_key = _knowledge_tenant(conn, int(client_id), requested_shop_key)
+        row=conn.execute(
+            "SELECT revision,records_json,updated_at,updated_by FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
+            (tenant_id,),
+        ).fetchone()
+        if not row:
+            current={"revision":0,"records":[],"updated_at":"","updated_by":""}
+        else:
+            current={
+                "revision":int(row["revision"] or 0),
+                "records":json.loads(row["records_json"] or "[]"),
+                "updated_at":row["updated_at"] or "",
+                "updated_by":row["updated_by"] or ""
+            }
+        if expected_revision is not None and current["revision"] != expected_revision:
+            if raise_on_conflict:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "revision_conflict",
+                        "message": "Knowledge V2 云端版本已被同店铺另一设备修改，请刷新后重试",
+                        "current_revision": current["revision"],
+                    },
+                )
+            return current
+        if updated_by == "web":
+            # Older Web clients omitted deleted rows. Materialize the same durable
+            # tombstone as Windows instead of permitting physical removal.
+            by_id={x["Id"]:x for x in records}
+            for old in current["records"]:
+                incoming=by_id.get(old["Id"])
+                if _deleted(old):
+                    if incoming is not None and not _deleted(incoming):
+                        raise HTTPException(status_code=409,detail="已删除的知识ID不能复活")
+                    by_id[old["Id"]]=old
+                elif incoming is None:
+                    by_id[old["Id"]]=dict(old,Enabled=False,Status="deleted",UpdatedAt=now)
+            records=_validate_records(list(by_id.values()))
+            encoded=json.dumps(records,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+        current_encoded=json.dumps(current["records"],ensure_ascii=False,separators=(",",":"),sort_keys=True)
+        if encoded==current_encoded:
+            return current
+        revision=current["revision"]+1
+        current_digest = hashlib.sha256(
+            (row["records_json"] if row else "[]").encode("utf-8")
+        ).hexdigest()
+        target_digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        if updated_by=="web":
+            conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_backups(tenant_id,revision,records_json,created_at,reason)
+                VALUES(?,?,?,?,?)""",(tenant_id,current["revision"],current_encoded,now,"before_web_write"))
+            conn.execute("""DELETE FROM bot_knowledge_v2_tenant_backups WHERE tenant_id=? AND id NOT IN
+                (SELECT id FROM bot_knowledge_v2_tenant_backups WHERE tenant_id=? ORDER BY id DESC LIMIT 30)""",(tenant_id,tenant_id))
+        conn.execute("""INSERT INTO bot_knowledge_v2_tenant_state(tenant_id,revision,records_json,updated_at,updated_by,digest)
+          VALUES(?,?,?,?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET revision=excluded.revision,records_json=excluded.records_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by,digest=excluded.digest""",
+          (tenant_id,revision,encoded,now,updated_by,target_digest))
+        _store_paged_delta(conn,tenant_id,current["revision"],current_digest,
+            current["records"],records,target_digest)
+        return {"revision":revision,"records":records,"updated_at":now,"updated_by":updated_by}
+
+@router.get("/api/bot-web/knowledge-v2")
+def web_get(client=Depends(bot_web_console._web_client)):
+    return _state(int(client["id"]))
+
+@router.get("/api/bot-web/knowledge-v2/manifest")
+def web_v2_manifest(client=Depends(bot_web_console._web_client)):
+    with _cp.db() as conn:
+        tenant_id, _shop_key = _knowledge_tenant(conn, int(client["id"]))
+        row = conn.execute(
+            """SELECT revision,json_type(records_json) AS kind,
+                      json_array_length(records_json) AS record_count,updated_at,updated_by
+               FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?""",
+            (tenant_id,)
+        ).fetchone()
+    if not row:
+        return {"revision": 0, "record_count": 0, "updated_at": "", "updated_by": ""}
+    if row["kind"] != "array" or row["record_count"] is None:
+        raise HTTPException(status_code=500, detail="Knowledge V2 云端快照格式无效")
+    return {
+        "revision": int(row["revision"] or 0),
+        "record_count": int(row["record_count"]),
+        "updated_at": row["updated_at"] or "",
+        "updated_by": row["updated_by"] or "",
+    }
+
+
+@router.get("/api/bot-web/knowledge-v2/page")
+def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
+                 expected_revision: int | None = None, q: str = "",
+                 client=Depends(bot_web_console._web_client)):
+    if offset < 0 or limit < 1:
+        raise HTTPException(status_code=400, detail="Knowledge V2 分页参数无效")
+    limit = min(_WEB_PAGE_RECORDS, limit)
+    q = str(q or "").strip()
+    if len(q) > 200:
+        raise HTTPException(status_code=400, detail="Knowledge V2 搜索词最多 200 个字符")
+    client_id = int(client["id"])
+    with _cp.db() as conn:
+        conn.execute("BEGIN")
+        tenant_id, _shop_key = _knowledge_tenant(conn, client_id)
+        row = conn.execute(
+            """SELECT revision,json_type(records_json) AS kind,
+                      json_array_length(records_json) AS record_count,updated_at,updated_by
+               FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?""",
+            (tenant_id,)
+        ).fetchone()
+        if not row:
+            return {"revision": 0, "records": [], "offset": offset, "next_offset": offset,
+                    "total_count": 0, "has_more": False, "query": q, "updated_at": "", "updated_by": ""}
+        revision = int(row["revision"] or 0)
+        if row["kind"] != "array" or row["record_count"] is None:
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端快照格式无效")
+        if expected_revision is not None and revision != expected_revision:
+            raise HTTPException(status_code=409, detail={
+                "code": "revision_conflict",
+                "message": "Knowledge V2 云端版本在分页读取期间发生变化，请重新加载",
+                "current_revision": revision,
+            })
+        total_count = _paged_state_count(conn, tenant_id, q) if q else int(row["record_count"])
+        if offset > total_count:
+            raise HTTPException(status_code=400, detail="Knowledge V2 分页位置超出记录范围")
+        records = _paged_state_page(conn, tenant_id, offset, limit, q)
+        next_offset = offset + len(records)
+        if offset < total_count and next_offset <= offset:
+            raise HTTPException(status_code=500, detail="Knowledge V2 分页快照提前结束")
+        return {
+            "revision": revision,
+            "records": records,
+            "offset": offset,
+            "next_offset": next_offset,
+            "total_count": total_count,
+            "has_more": next_offset < total_count,
+            "query": q,
+            "updated_at": row["updated_at"] or "",
+            "updated_by": row["updated_by"] or "",
+        }
+
+@router.put("/api/bot-web/knowledge-v2")
+def web_put(payload: KnowledgeV2WebInput, client=Depends(bot_web_console._web_client),
+            response_mode: str = "full"):
+    if response_mode not in {"full", "summary"}:
+        raise HTTPException(status_code=400, detail="Knowledge V2 响应模式无效")
+    result = _save(
+        int(client["id"]),
+        payload.records,
+        "web",
+        expected_revision=payload.expected_revision,
+        raise_on_conflict=True,
+    )
+    if response_mode == "summary":
+        return {
+            "revision": result["revision"],
+            "updated_at": result["updated_at"],
+            "updated_by": result["updated_by"],
+            "record_count": len(result["records"]),
+        }
+    return result
+
+def _package_records(package):
+    if type(package.get("SchemaVersion")) is not int or package["SchemaVersion"]!=2 or not isinstance(package.get("Records"),list):
+        raise HTTPException(status_code=400,detail="请选择 SchemaVersion=2 的结构化知识包")
+    if package.get("Settings") is not None or package.get("FeedbackEvents"):
+        raise HTTPException(status_code=400,detail="含检索设置或私人反馈的完整包请在原店铺Windows恢复")
+    rows=_validate_records(package["Records"])
+    if any(not row.get("Id") for row in rows):
+        raise HTTPException(status_code=400,detail="知识包记录缺少稳定ID")
+    return rows
+
+def _deleted(row):
+    return row.get("Enabled") is False and str(row.get("Status") or "").strip().lower()=="deleted"
+
+def _merge_web_package(current, incoming, mode):
+    old={r["Id"]:r for r in current}
+    if mode=="replace":
+        # The ordinary web CAS writer adds missing tombstones; an older backup
+        # cannot resurrect an explicitly deleted ID.
+        return [old[r["Id"]] if r["Id"] in old and _deleted(old[r["Id"]]) else r for r in incoming]
+    result=dict(old)
+    metadata={"CreatedAt","UpdatedAt","LastVerifiedAt","UseCount","AcceptedCount","CorrectionCount","WithdrawCount"}
+    def content(r):
+        return {k:v for k,v in r.items() if k not in metadata}
+    for r in incoming:
+        rid=r["Id"]
+        if rid not in result:
+            result[rid]=r
+        elif mode=="merge" and not _deleted(result[rid]) and content(result[rid])!=content(r):
+            # Preserve an incoming explicit deletion instead of making it an active conflict.
+            if _deleted(r):
+                result[rid]=r
+                continue
+            digest=hashlib.sha256(json.dumps(content(r),sort_keys=True,ensure_ascii=False,separators=(",",":")).encode("utf-8")).hexdigest()[:24]
+            cid="web-conflict-"+digest
+            result.setdefault(cid,dict(r,Id=cid,SourceType="cloud_sync_conflict_candidate",SourceId=rid,Enabled=False,Status="candidate"))
+    return list(result.values())
+
+
+def _table_exists(conn, table_name):
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+        (str(table_name),),
+    ).fetchone() is not None
+
+
+def _tenant_id_for_shop(conn, shop_key):
+    shop_key = str(shop_key or "").strip()
+    if not shop_key:
+        raise HTTPException(status_code=409, detail="客户端尚未绑定有效 ShopKey")
+    row = conn.execute(
+        "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?", (shop_key,)
+    ).fetchone()
+    if row:
+        return int(row["tenant_id"])
+    now = _cp.iso_now()
+    conn.execute(
+        "INSERT INTO bot_knowledge_v2_tenants(shop_key,created_at,updated_at) VALUES(?,?,?)",
+        (shop_key, now, now),
+    )
+    tenant_id = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+    _migrate_legacy_shop_data(conn, tenant_id, shop_key)
+    return tenant_id
+
+
+def _knowledge_tenant(conn, client_id, requested_shop_key=None):
+    shop_key = _feedback_binding(conn, client_id, requested_shop_key)
+    tenant_id = _tenant_id_for_shop(conn, shop_key)
+    conn.execute(
+        """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients(tenant_id,client_id,bound_at)
+           VALUES(?,?,?)""",
+        (tenant_id, int(client_id), _cp.iso_now()),
+    )
+    return tenant_id, shop_key
+
+
+def _merge_legacy_knowledge_records(state_rows):
+    merged = []
+    versions = {}
+    for state in state_rows:
+        try:
+            rows = _validate_records(json.loads(state["records_json"] or "[]"))
+        except Exception as exc:
+            raise RuntimeError(
+                "Knowledge V2 ShopKey migration found an invalid legacy snapshot for client "
+                + str(state["client_id"])
+            ) from exc
+        for row in rows:
+            versions.setdefault(row["Id"], []).append(row)
+        merged = rows if not merged else _merge_web_package(merged, rows, "merge")
+
+    # Merge monotonic counters and timestamps when the semantic content is identical.
+    by_id = {row["Id"]: row for row in merged}
+    metadata = {"CreatedAt", "UpdatedAt", "LastVerifiedAt", "UseCount",
+                "AcceptedCount", "CorrectionCount", "WithdrawCount"}
+    for record_id, rows in versions.items():
+        if record_id not in by_id:
+            continue
+        signatures = [
+            json.dumps({k: v for k, v in row.items() if k not in metadata},
+                       ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            for row in rows
+        ]
+        if len(set(signatures)) != 1:
+            continue
+        target = dict(by_id[record_id])
+        for field in ("UseCount", "AcceptedCount", "CorrectionCount", "WithdrawCount"):
+            values = [row.get(field, 0) or 0 for row in rows]
+            target[field] = max(values)
+        for field in ("CreatedAt", "UpdatedAt", "LastVerifiedAt"):
+            values = [row.get(field) for row in rows if row.get(field)]
+            if values:
+                target[field] = max(values)
+        by_id[record_id] = target
+    return _validate_records(list(by_id.values()))
+
+
+def _migrate_legacy_shop_data(conn, tenant_id, shop_key):
+    bindings = conn.execute(
+        "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=? ORDER BY client_id",
+        (shop_key,),
+    ).fetchall()
+    client_ids = sorted({int(row["client_id"]) for row in bindings})
+    if not client_ids:
+        return
+    placeholders = ",".join("?" for _ in client_ids)
+    now = _cp.iso_now()
+
+    # Preserve each source snapshot before merging. The archive is intentionally
+    # keyed by ShopKey and survives token rebinds/deletions.
+    state_rows = conn.execute(
+        f"""SELECT client_id,revision,records_json,updated_at,updated_by,digest
+            FROM bot_knowledge_v2_state WHERE client_id IN ({placeholders})
+            ORDER BY client_id""",
+        tuple(client_ids),
+    ).fetchall()
+    merged_records = []
+    if state_rows:
+        for row in state_rows:
+            raw = row["records_json"] or "[]"
+            digest = row["digest"] or hashlib.sha256(raw.encode("utf-8")).hexdigest()
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_migration_archive
+                   (shop_key,client_id,revision,records_json,digest,archived_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (shop_key, int(row["client_id"]), int(row["revision"] or 0), raw, digest, now),
+            )
+        merged_records = _merge_legacy_knowledge_records(state_rows)
+        encoded = json.dumps(
+            merged_records, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+        )
+        max_revision = max(int(row["revision"] or 0) for row in state_rows)
+        source_digests = {
+            hashlib.sha256((row["records_json"] or "[]").encode("utf-8")).hexdigest()
+            for row in state_rows
+        }
+        revision = max_revision + (1 if len(state_rows) > 1 and len(source_digests) > 1 else 0)
+        updated_at = max([row["updated_at"] or "" for row in state_rows] + [now])
+        updated_by = "shopkey-migration" if len(state_rows) > 1 else (state_rows[0]["updated_by"] or "migration")
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        conn.execute(
+            """INSERT OR REPLACE INTO bot_knowledge_v2_tenant_state
+               (tenant_id,revision,records_json,updated_at,updated_by,digest)
+               VALUES(?,?,?,?,?,?)""",
+            (tenant_id, revision, encoded, updated_at, updated_by, digest),
+        )
+
+    # Backups are retained under the tenant, with collision-free revisions.
+    backup_rows = conn.execute(
+        f"""SELECT client_id,revision,records_json,created_at,reason
+            FROM bot_knowledge_v2_backups WHERE client_id IN ({placeholders})
+            ORDER BY created_at,id""",
+        tuple(client_ids),
+    ).fetchall()
+    for row in backup_rows:
+        source_revision = int(row["revision"] or 0)
+        revision = source_revision
+        existing = conn.execute(
+            "SELECT records_json FROM bot_knowledge_v2_tenant_backups WHERE tenant_id=? AND revision=?",
+            (tenant_id, revision),
+        ).fetchone()
+        if existing and (existing["records_json"] or "") != (row["records_json"] or ""):
+            revision = int(conn.execute(
+                "SELECT COALESCE(MAX(revision),0)+1 FROM bot_knowledge_v2_tenant_backups WHERE tenant_id=?",
+                (tenant_id,),
+            ).fetchone()[0])
+        conn.execute(
+            """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_backups
+               (tenant_id,revision,records_json,created_at,reason) VALUES(?,?,?,?,?)""",
+            (tenant_id, revision, row["records_json"], row["created_at"] or now,
+             "tenant migration from client " + str(row["client_id"])
+             + " revision " + str(source_revision) + ": " + str(row["reason"] or "")),
+        )
+
+    # Device identity is shared at tenant scope, while command delivery remains
+    # tied to the token that registered the physical device.
+    if _table_exists(conn, "bot_knowledge_v2_devices"):
+        for row in conn.execute(
+            f"""SELECT client_id,device_id,last_seen_at FROM bot_knowledge_v2_devices
+                WHERE shop_key=? AND client_id IN ({placeholders})""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            conn.execute(
+                """INSERT INTO bot_knowledge_v2_tenant_devices
+                   (tenant_id,device_id,registered_client_id,last_seen_at) VALUES(?,?,?,?)
+                   ON CONFLICT(tenant_id,device_id) DO UPDATE SET
+                     registered_client_id=CASE
+                       WHEN excluded.last_seen_at >= bot_knowledge_v2_tenant_devices.last_seen_at
+                       THEN excluded.registered_client_id
+                       ELSE bot_knowledge_v2_tenant_devices.registered_client_id END,
+                     last_seen_at=MAX(bot_knowledge_v2_tenant_devices.last_seen_at,excluded.last_seen_at)""",
+                (tenant_id, row["device_id"], int(row["client_id"]), row["last_seen_at"] or now),
+            )
+
+    if _table_exists(conn, "bot_knowledge_v2_feedback_receipts"):
+        for row in conn.execute(
+            f"""SELECT device_id,event_count,event_digest,cursor,verified,received_at
+                FROM bot_knowledge_v2_feedback_receipts
+                WHERE shop_key=? AND client_id IN ({placeholders})""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            conn.execute(
+                """INSERT INTO bot_knowledge_v2_tenant_feedback_receipts
+                   (tenant_id,device_id,event_count,event_digest,cursor,verified,received_at)
+                   VALUES(?,?,?,?,?,?,?)
+                   ON CONFLICT(tenant_id,device_id) DO UPDATE SET
+                     event_count=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_feedback_receipts.received_at THEN excluded.event_count ELSE bot_knowledge_v2_tenant_feedback_receipts.event_count END,
+                     event_digest=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_feedback_receipts.received_at THEN excluded.event_digest ELSE bot_knowledge_v2_tenant_feedback_receipts.event_digest END,
+                     cursor=MAX(bot_knowledge_v2_tenant_feedback_receipts.cursor,excluded.cursor),
+                     verified=MAX(bot_knowledge_v2_tenant_feedback_receipts.verified,excluded.verified),
+                     received_at=MAX(bot_knowledge_v2_tenant_feedback_receipts.received_at,excluded.received_at)""",
+                (tenant_id, row["device_id"], row["event_count"], row["event_digest"],
+                 row["cursor"], row["verified"], row["received_at"] or now),
+            )
+
+    if _table_exists(conn, "bot_knowledge_v2_feedback"):
+        for row in conn.execute(
+            f"""SELECT event_id,knowledge_id,event_type,utc_ticks FROM bot_knowledge_v2_feedback
+                WHERE shop_key=? AND client_id IN ({placeholders}) ORDER BY seq""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            existing = conn.execute(
+                """SELECT knowledge_id,event_type,utc_ticks FROM bot_knowledge_v2_tenant_feedback
+                   WHERE tenant_id=? AND event_id=?""",
+                (tenant_id, row["event_id"]),
+            ).fetchone()
+            value = (row["knowledge_id"], row["event_type"], int(row["utc_ticks"] or 0))
+            if existing and (existing["knowledge_id"], existing["event_type"], int(existing["utc_ticks"] or 0)) != value:
+                raise RuntimeError("conflicting Knowledge V2 feedback event during ShopKey migration")
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_feedback
+                   (tenant_id,event_id,knowledge_id,event_type,utc_ticks) VALUES(?,?,?,?,?)""",
+                (tenant_id, row["event_id"], *value),
+            )
+
+    if _table_exists(conn, "bot_knowledge_v2_revision_history"):
+        for row in conn.execute(
+            f"""SELECT revision_id,row_json FROM bot_knowledge_v2_revision_history
+                WHERE shop_key=? AND client_id IN ({placeholders}) ORDER BY seq""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            existing = conn.execute(
+                """SELECT row_json FROM bot_knowledge_v2_tenant_revision_history
+                   WHERE tenant_id=? AND revision_id=?""",
+                (tenant_id, row["revision_id"]),
+            ).fetchone()
+            if existing and (existing["row_json"] or "") != (row["row_json"] or ""):
+                raise RuntimeError("conflicting Knowledge V2 revision ID during ShopKey migration")
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_history
+                   (tenant_id,revision_id,row_json) VALUES(?,?,?)""",
+                (tenant_id, row["revision_id"], row["row_json"]),
+            )
+
+    if _table_exists(conn, "bot_knowledge_v2_revision_receipts"):
+        for row in conn.execute(
+            f"""SELECT device_id,row_count,digest,verified,received_at
+                FROM bot_knowledge_v2_revision_receipts
+                WHERE shop_key=? AND client_id IN ({placeholders})""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            conn.execute(
+                """INSERT INTO bot_knowledge_v2_tenant_revision_receipts
+                   (tenant_id,device_id,row_count,digest,verified,received_at) VALUES(?,?,?,?,?,?)
+                   ON CONFLICT(tenant_id,device_id) DO UPDATE SET
+                     row_count=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_revision_receipts.received_at THEN excluded.row_count ELSE bot_knowledge_v2_tenant_revision_receipts.row_count END,
+                     digest=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_revision_receipts.received_at THEN excluded.digest ELSE bot_knowledge_v2_tenant_revision_receipts.digest END,
+                     verified=MAX(bot_knowledge_v2_tenant_revision_receipts.verified,excluded.verified),
+                     received_at=MAX(bot_knowledge_v2_tenant_revision_receipts.received_at,excluded.received_at)""",
+                (tenant_id, row["device_id"], row["row_count"], row["digest"],
+                 row["verified"], row["received_at"] or now),
+            )
+
+    if _table_exists(conn, "bot_knowledge_v2_revision_sources"):
+        for row in conn.execute(
+            f"""SELECT revision_id,device_id,seen_at FROM bot_knowledge_v2_revision_sources
+                WHERE shop_key=? AND client_id IN ({placeholders})""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_sources
+                   (tenant_id,revision_id,device_id,seen_at) VALUES(?,?,?,?)""",
+                (tenant_id, row["revision_id"], row["device_id"], row["seen_at"] or now),
+            )
+
+    if _table_exists(conn, "bot_knowledge_v2_revision_origins"):
+        for row in conn.execute(
+            f"""SELECT revision_id,first_reported_by_device_id,first_reported_at,row_digest
+                FROM bot_knowledge_v2_revision_origins
+                WHERE shop_key=? AND client_id IN ({placeholders})""",
+            (shop_key, *client_ids),
+        ).fetchall():
+            existing = conn.execute(
+                """SELECT row_digest FROM bot_knowledge_v2_tenant_revision_origins
+                   WHERE tenant_id=? AND revision_id=?""",
+                (tenant_id, row["revision_id"]),
+            ).fetchone()
+            if existing and existing["row_digest"] and row["row_digest"] and existing["row_digest"] != row["row_digest"]:
+                raise RuntimeError("conflicting Knowledge V2 revision origin during ShopKey migration")
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_origins
+                   (tenant_id,revision_id,first_reported_by_device_id,first_reported_at,row_digest)
+                   VALUES(?,?,?,?,?)""",
+                (tenant_id, row["revision_id"], row["first_reported_by_device_id"],
+                 row["first_reported_at"] or now, row["row_digest"] or ""),
+            )
+
+    # A tenant migration invalidates client-specific deltas. Every device will
+    # negotiate the single authoritative tenant revision and fetch a full page
+    # snapshot when its prior token-local baseline cannot be proven.
+    conn.execute(
+        f"DELETE FROM bot_knowledge_v2_delta WHERE client_id IN ({placeholders})",
+        tuple(client_ids),
+    )
+    conn.execute(
+        f"DELETE FROM bot_knowledge_v2_state WHERE client_id IN ({placeholders})",
+        tuple(client_ids),
+    )
+    conn.execute(
+        f"DELETE FROM bot_knowledge_v2_backups WHERE client_id IN ({placeholders})",
+        tuple(client_ids),
+    )
+    for table in (
+        "bot_knowledge_v2_devices", "bot_knowledge_v2_feedback_receipts",
+        "bot_knowledge_v2_feedback", "bot_knowledge_v2_revision_history",
+        "bot_knowledge_v2_revision_receipts", "bot_knowledge_v2_revision_sources",
+        "bot_knowledge_v2_revision_origins",
+    ):
+        if _table_exists(conn, table):
+            conn.execute(
+                f"DELETE FROM {table} WHERE shop_key=? AND client_id IN ({placeholders})",
+                (shop_key, *client_ids),
+            )
+
+
+def _migrate_legacy_shop_tenants(conn):
+    if not _table_exists(conn, "bot_client_shop_binding"):
+        return
+    rows = conn.execute(
+        "SELECT DISTINCT shop_key FROM bot_client_shop_binding WHERE shop_key IS NOT NULL AND shop_key<>''"
+    ).fetchall()
+    for row in rows:
+        shop_key = str(row["shop_key"] or "").strip()
+        if not shop_key:
+            continue
+        tenant = conn.execute(
+            "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?", (shop_key,)
+        ).fetchone()
+        if tenant:
+            tenant_id = int(tenant["tenant_id"])
+            bindings = conn.execute(
+                "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_key,)
+            ).fetchall()
+            for binding in bindings:
+                conn.execute(
+                    """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients
+                       (tenant_id,client_id,bound_at) VALUES(?,?,?)""",
+                    (tenant_id, int(binding["client_id"]), _cp.iso_now()),
+                )
+            continue
+        now = _cp.iso_now()
+        conn.execute(
+            "INSERT INTO bot_knowledge_v2_tenants(shop_key,created_at,updated_at) VALUES(?,?,?)",
+            (shop_key, now, now),
+        )
+        tenant_id = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+        _migrate_legacy_shop_data(conn, tenant_id, shop_key)
+        bindings = conn.execute(
+            "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_key,)
+        ).fetchall()
+        for binding in bindings:
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients
+                   (tenant_id,client_id,bound_at) VALUES(?,?,?)""",
+                (tenant_id, int(binding["client_id"]), now),
+            )
+
+
+@router.get("/api/bot-web/knowledge-v2/export")
+def web_v2_export(client=Depends(bot_web_console._web_client)):
+    state=_state(int(client["id"]))
+    return {"SchemaVersion":2,"ExportedAt":_cp.iso_now(),"Records":state["records"],"Settings":None,"FeedbackEvents":None}
+
+@router.post("/api/bot-web/knowledge-v2/import")
+def web_v2_import(payload: KnowledgeV2PackageInput,client=Depends(bot_web_console._web_client)):
+    if payload.mode not in ("replace","merge","append") or (payload.mode=="replace" and not payload.replace_confirmed):
+        raise HTTPException(status_code=400,detail="导入模式无效或未确认替换")
+    rows=_package_records(payload.package)
+    client_id=int(client["id"])
+    current=_state(client_id)
+    merged=_merge_web_package(current["records"],rows,payload.mode)
+    return _save(client_id,merged,"web",expected_revision=payload.expected_revision,raise_on_conflict=True)
+
+@router.get("/api/bot-web/knowledge-v2/backups")
+def web_v2_backups(limit:int=30,client=Depends(bot_web_console._web_client)):
+    with _cp.db() as conn:
+        tenant_id, _shop_key = _knowledge_tenant(conn, int(client["id"]))
+        rows=conn.execute("""SELECT id,revision,created_at,reason,length(CAST(records_json AS BLOB)) AS bytes
+            FROM bot_knowledge_v2_tenant_backups WHERE tenant_id=? ORDER BY id DESC LIMIT ?""",
+            (tenant_id,max(1,min(30,limit)))).fetchall()
+    return {"backups":[dict(row) for row in rows]}
+
+@router.post("/api/bot-web/knowledge-v2/backups/{backup_id}/restore")
+def web_v2_restore(backup_id:int,payload:KnowledgeV2RestoreInput,client=Depends(bot_web_console._web_client)):
+    if not payload.restore_confirmed:
+        raise HTTPException(status_code=400,detail="必须明确确认恢复")
+    client_id=int(client["id"])
+    with _cp.db() as conn:
+        tenant_id, _shop_key = _knowledge_tenant(conn, client_id)
+        row=conn.execute("SELECT revision,records_json FROM bot_knowledge_v2_tenant_backups WHERE id=? AND tenant_id=?",(backup_id,tenant_id)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404,detail="本店知识备份不存在")
+    current=_state(client_id)
+    merged=_merge_web_package(current["records"],json.loads(row["records_json"]),"replace")
+    result=_save(client_id,merged,"web",expected_revision=payload.expected_revision,raise_on_conflict=True)
+    return dict(result,restored_from_revision=row["revision"])
+
+def _store_paged_delta_rows(conn,client_id,base_revision,base_digest,changes,target_digest):
+    # The paged commit already owns the authoritative ID map. Persist only the
+    # bounded changed-row list; do not clone a second 50k-100k key dictionary.
+    conn.execute("DELETE FROM bot_knowledge_v2_tenant_delta WHERE tenant_id=?",(client_id,))
+    if changes is None or len(changes)>4096:
+        return
+    encoded=json.dumps(changes,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+    if len(encoded.encode("utf-8"))>4*1024*1024:
+        return
+    conn.execute("INSERT INTO bot_knowledge_v2_tenant_delta VALUES(?,?,?,?,?,?)",
+                 (client_id,base_revision,base_digest,base_revision+1,target_digest,encoded))
+
+
+def _store_paged_delta(conn,client_id,base_revision,base_digest,before,after,target_digest):
+    # Only the immediately preceding revision is retained. Never expose a
+    # partial or ambiguous delta; older clients fetch pinned snapshot pages.
+    # The paged commit path passes ID maps so this helper does not allocate
+    # another pair of full-corpus dictionaries at 50k-100k records.
+    old=before if isinstance(before,dict) else {row["Id"]:row for row in before}
+    new=after if isinstance(after,dict) else {row["Id"]:row for row in after}
+    conn.execute("DELETE FROM bot_knowledge_v2_tenant_delta WHERE tenant_id=?",(client_id,))
+    if not old.keys()<=new.keys():
+        return
+    changes=[]
+    for rid,row in new.items():
+        if rid not in old or row!=old[rid]:
+            changes.append(row)
+            if len(changes)>4096:
+                return
+    encoded=json.dumps(changes,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+    if len(encoded.encode("utf-8"))>4*1024*1024:
+        return
+    conn.execute("INSERT INTO bot_knowledge_v2_tenant_delta VALUES(?,?,?,?,?,?)",
+                 (client_id,base_revision,base_digest,base_revision+1,target_digest,encoded))
+
+_SNAPSHOT_HASH_CHUNK_CHARS = 262144
+
+
+def _paged_snapshot(conn, client_id):
+    # Read only scalar metadata from SQLite. Existing snapshots without a
+    # persisted digest are hashed in bounded character chunks and backfilled once.
+    row = conn.execute(
+        """SELECT revision,digest,length(records_json) AS char_count,
+                  json_type(records_json) AS kind,json_array_length(records_json) AS record_count
+           FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?""",
+        (client_id,)
+    ).fetchone()
+    if not row:
+        return 0, hashlib.sha256(b"[]").hexdigest(), 0
+    if row["kind"] != "array" or row["record_count"] is None:
+        raise HTTPException(status_code=500, detail="Knowledge V2 云端快照格式无效")
+    digest = row["digest"] or ""
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        hasher = hashlib.sha256()
+        offset = 1
+        while offset <= int(row["char_count"] or 0):
+            chunk_row = conn.execute(
+                "SELECT substr(records_json,?,?) AS chunk FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
+                (offset, _SNAPSHOT_HASH_CHUNK_CHARS, client_id)
+            ).fetchone()
+            chunk = chunk_row["chunk"] if chunk_row else ""
+            if not chunk:
+                raise HTTPException(status_code=500, detail="Knowledge V2 快照摘要读取提前结束")
+            hasher.update(chunk.encode("utf-8"))
+            offset += len(chunk)
+        digest = hasher.hexdigest()
+        try:
+            conn.execute(
+                "UPDATE bot_knowledge_v2_tenant_state SET digest=? WHERE tenant_id=? AND (digest='' OR digest IS NULL)",
+                (digest, client_id)
+            )
+        except sqlite3.OperationalError:
+            # A concurrent writer may have advanced the SQLite snapshot. The
+            # current read remains valid; the next request can backfill safely.
+            pass
+    return int(row["revision"] or 0), digest, int(row["record_count"])
+
+def _paged_json_array_query(query, value_expr="value"):
+    query = str(query or "").strip().lower()
+    if len(query) > 200:
+        raise HTTPException(status_code=400, detail="Knowledge V2 搜索词最多 200 个字符")
+    if not query:
+        return "", ()
+    # Use bound parameters and instr() so %, _ and quotes are literal search
+    # characters. Deleted tombstones are hidden from search results but remain
+    # in unfiltered snapshots and in the write/merge path.
+    if value_expr not in {"value", "item.value"}:
+        raise ValueError("Unsupported Knowledge V2 JSON value expression")
+    clause = f"""COALESCE(json_extract({value_expr},'$.Status'),'') <> 'deleted' AND (
+        instr(lower(COALESCE(json_extract({value_expr},'$.Title'),'')),?) > 0 OR
+        instr(lower(COALESCE(json_extract({value_expr},'$.Answer'),'')),?) > 0 OR
+        instr(lower(COALESCE(json_extract({value_expr},'$.Intent'),'')),?) > 0 OR
+        instr(lower(COALESCE(json_extract({value_expr},'$.Subject'),'')),?) > 0 OR
+        instr(lower(COALESCE(json_extract({value_expr},'$.Predicate'),'')),?) > 0 OR
+        EXISTS (SELECT 1 FROM json_each({value_expr},'$.Entities') AS entity
+                WHERE instr(lower(CAST(entity.value AS TEXT)),?) > 0)
+    )"""
+    return clause, (query, query, query, query, query, query)
+
+
+def _paged_delta_count(conn, client_id, base_revision, base_digest, target_revision, target_digest):
+    row = conn.execute(
+        """SELECT json_type(records_json) AS kind,json_array_length(records_json) AS count
+           FROM bot_knowledge_v2_tenant_delta
+           WHERE tenant_id=? AND base_revision=? AND base_digest=?
+             AND target_revision=? AND target_digest=?""",
+        (client_id, base_revision, base_digest, target_revision, target_digest)
+    ).fetchone()
+    if not row:
+        return None
+    if row["kind"] != "array" or row["count"] is None:
+        raise HTTPException(status_code=500, detail="Knowledge V2 增量数据格式无效")
+    return int(row["count"])
+
+
+def _paged_delta_page(conn, client_id, base_revision, base_digest, target_revision, target_digest, offset):
+    rows = conn.execute(
+        """SELECT item.type AS type,item.value AS value
+           FROM bot_knowledge_v2_tenant_delta AS delta, json_each(delta.records_json) AS item
+           WHERE delta.tenant_id=? AND delta.base_revision=? AND delta.base_digest=?
+             AND delta.target_revision=? AND delta.target_digest=?
+           ORDER BY CAST(item.key AS INTEGER) LIMIT ? OFFSET ?""",
+        (client_id, base_revision, base_digest, target_revision, target_digest, _PAGE_RECORDS, offset)
+    )
+    page = []
+    size = 0
+    for row in rows:
+        if row["type"] != "object":
+            raise HTTPException(status_code=500, detail="Knowledge V2 增量记录格式无效")
+        try:
+            item = json.loads(row["value"])
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=500, detail="Knowledge V2 增量记录JSON无效")
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=500, detail="Knowledge V2 增量记录格式无效")
+        weight = len(row["value"].encode("utf-8"))
+        if page and size + weight > _PAGE_BYTES:
+            break
+        page.append(item)
+        size += weight
+    return page
+
+
+def _paged_state_count(conn, client_id, query=""):
+    clause, params = _paged_json_array_query(query, "item.value")
+    if not clause:
+        row = conn.execute(
+            "SELECT json_array_length(records_json) AS count FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
+            (client_id,)
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT COUNT(*) AS count FROM bot_knowledge_v2_tenant_state AS state, "
+            "json_each(state.records_json) AS item WHERE state.tenant_id=? AND " + clause,
+            (client_id, *params)
+        ).fetchone()
+    return int(row["count"] or 0) if row else 0
+
+
+def _paged_state_page(conn, client_id, offset, limit=_WEB_PAGE_RECORDS, query=""):
+    # Keep the serialized corpus inside SQLite. Only the bounded page crosses
+    # into Python; the complete records_json string is never fetched per request.
+    limit = max(1, min(_WEB_PAGE_RECORDS, int(limit)))
+    clause, params = _paged_json_array_query(query, "item.value")
+    where = (" AND " + clause) if clause else ""
+    rows = conn.execute(
+        "SELECT item.type AS type,item.value AS value FROM bot_knowledge_v2_tenant_state AS state, "
+        "json_each(state.records_json) AS item WHERE state.tenant_id=?" + where +
+        " ORDER BY CAST(item.key AS INTEGER) LIMIT ? OFFSET ?",
+        (client_id, *params, limit, offset)
+    )
+    page = []
+    size = 0
+    for row in rows:
+        if row["type"] != "object":
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录格式无效")
+        try:
+            item = json.loads(row["value"])
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录JSON无效")
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录格式无效")
+        weight = len(row["value"].encode("utf-8"))
+        if page and size + weight > _PAGE_BYTES:
+            break
+        page.append(item)
+        size += weight
+    return page
+
+
+def _paged_state_all(conn, client_id, expected_count):
+    # Full materialization is reserved for the single atomic upload commit.
+    # Keep one ID map instead of a list plus a second full-corpus merge map.
+    records = {}
+    cursor = conn.execute(
+        """SELECT item.type AS type,item.value AS value
+           FROM bot_knowledge_v2_tenant_state AS state, json_each(state.records_json) AS item
+           WHERE state.tenant_id=? ORDER BY CAST(item.key AS INTEGER)""",
+        (client_id,)
+    )
+    for row in cursor:
+        if row["type"] != "object":
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录格式无效")
+        try:
+            item = json.loads(row["value"])
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录JSON无效")
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端记录格式无效")
+        record_id = item.get("Id")
+        if not isinstance(record_id, str) or not record_id or record_id in records:
+            raise HTTPException(status_code=500, detail="Knowledge V2 云端快照包含缺失或重复记录ID")
+        records[record_id] = item
+    if len(records) != expected_count:
+        raise HTTPException(status_code=500, detail="Knowledge V2 云端记录数量与清单不一致")
+    return records
+
+def _paged_manifest(revision,digest,record_count):
+    return {"revision":revision,"digest":digest,"record_count":record_count,"page_size":_PAGE_RECORDS,
+            "delta_download":True}
+
+@router.post("/api/runtime/v1/bot-web/knowledge-v2-paged-sync")
+def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
+                       x_shop_key: str | None = Header(default=None)):
+    client_id=int(bot_web_console._runtime_client(request)["id"])
+    if not x_shop_key or payload.revision<0:
+        raise HTTPException(status_code=400,detail="同步店铺或版本无效")
+    operation=payload.operation
+    if operation not in {"manifest","page","delta_manifest","delta_page","begin","append","commit","abort"}:
+        raise HTTPException(status_code=400,detail="同步操作无效")
+    if operation in {"begin","append","commit","abort"} and not re.fullmatch(r"[0-9a-f]{32}",payload.upload_id):
+        raise HTTPException(status_code=400,detail="上传会话ID无效")
+    with _cp.db() as conn:
+        conn.execute("BEGIN" if operation in {"manifest","page","delta_manifest","delta_page"} else "BEGIN IMMEDIATE")
+        tenant_id, shop = _knowledge_tenant(conn,client_id,x_shop_key.strip())
+        revision,digest,record_count=_paged_snapshot(conn,tenant_id)
+        manifest=_paged_manifest(revision,digest,record_count)
+        if operation=="manifest":
+            return manifest
+        if operation=="abort":
+            key=(client_id,shop,payload.upload_id)
+            conn.execute("DELETE FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id=?",key)
+            conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key)
+            return dict(manifest,aborted=True,upload_id=payload.upload_id)
+        if revision!=payload.revision or digest!=payload.digest:
+            raise HTTPException(status_code=409,detail={"code":"revision_conflict","current_revision":revision})
+        delta_count = None
+        if operation in {"delta_manifest","delta_page"}:
+            delta_count = _paged_delta_count(
+                conn, tenant_id, payload.base_revision, payload.base_digest, revision, digest
+            )
+            if delta_count is None:
+                return dict(manifest,available=False)
+            manifest=dict(manifest,available=True,delta_count=delta_count,
+                          base_revision=payload.base_revision,base_digest=payload.base_digest)
+            if operation=="delta_manifest":
+                return manifest
+        if operation in {"page","delta_page"}:
+            page_count = record_count if operation == "page" else delta_count
+            if not 0<=payload.offset<=page_count:
+                raise HTTPException(status_code=400,detail="分页位置无效")
+            page = (_paged_state_page(conn, tenant_id, payload.offset, _PAGE_RECORDS)
+                    if operation == "page" else
+                    _paged_delta_page(conn, tenant_id, payload.base_revision, payload.base_digest,
+                                      revision, digest, payload.offset))
+            if payload.offset<page_count and not page:
+                raise HTTPException(status_code=500,detail="Knowledge V2 分页快照提前结束")
+            return dict(manifest,offset=payload.offset,next_offset=payload.offset+len(page),records=page)
+        now=time.time()
+        key=(client_id,shop,payload.upload_id)
+        # Explicit child cleanup also works with SQLite foreign_keys disabled.
+        conn.execute("""DELETE FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id IN
+            (SELECT upload_id FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND expires<=?)""",
+            (client_id,shop,client_id,shop,now))
+        conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND expires<=?",
+                     (client_id,shop,now))
+        stage=conn.execute("SELECT * FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key).fetchone()
+        if operation=="begin":
+            if not (1<=payload.batch_count<=_MAX_PAGED_RECORDS and
+                    1<=payload.delta_count<=payload.record_count<=_MAX_PAGED_RECORDS and
+                    payload.batch_count<=payload.delta_count and
+                    payload.delta_count<=payload.batch_count*_PAGE_RECORDS):
+                raise HTTPException(status_code=400,detail="分批上传清单无效")
+            if stage:
+                if any(stage[k]!=getattr(payload,k) for k in ("revision","digest","batch_count","delta_count","record_count")):
+                    raise HTTPException(status_code=409,detail="上传清单冲突")
+                conn.execute("UPDATE bot_knowledge_v2_upload SET expires=? WHERE client_id=? AND shop_key=? AND upload_id=?",
+                             (now+_STAGE_TTL,*key))
+                return dict(manifest,upload_id=payload.upload_id)
+            active=conn.execute("SELECT COUNT(*) AS n FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=?",
+                                (client_id,shop)).fetchone()["n"]
+            if active>=4:
+                raise HTTPException(status_code=429,detail="该店铺上传会话已满")
+            conn.execute("INSERT INTO bot_knowledge_v2_upload VALUES(?,?,?,?,?,?,?,?,?)",
+                         (*key,revision,digest,payload.batch_count,payload.delta_count,payload.record_count,now+_STAGE_TTL))
+            return dict(manifest,upload_id=payload.upload_id)
+        if not stage or stage["revision"]!=revision or stage["digest"]!=digest:
+            raise HTTPException(status_code=409,detail="上传会话不存在或已失效")
+        if operation=="append":
+            if not 0<=payload.batch_index<stage["batch_count"] or not 1<=len(payload.records)<=_PAGE_RECORDS:
+                raise HTTPException(status_code=400,detail="上传分批位置或条数无效")
+            rows=_validate_records(payload.records)
+            if any(not x.get("Id") for x in rows):
+                raise HTTPException(status_code=400,detail="分批记录缺少稳定ID")
+            encoded=json.dumps(rows,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+            size=len(encoded.encode("utf-8"))
+            if size>_PAGE_BYTES and len(rows)>1:
+                raise HTTPException(status_code=413,detail="分批内容过大")
+            prior=conn.execute("""SELECT records_json FROM bot_knowledge_v2_upload_page
+                WHERE client_id=? AND shop_key=? AND upload_id=? AND batch_index=?""",
+                (*key,payload.batch_index)).fetchone()
+            if prior:
+                if prior["records_json"]!=encoded:
+                    raise HTTPException(status_code=409,detail="重复分批内容冲突")
+            else:
+                used=conn.execute("""SELECT COALESCE(SUM(length(CAST(records_json AS BLOB))),0) AS n
+                    FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id=?""",key).fetchone()["n"]
+                if used+size>_MAX_PAGED_BYTES:
+                    raise HTTPException(status_code=413,detail="分批上传总量超过64MB")
+                conn.execute("INSERT INTO bot_knowledge_v2_upload_page VALUES(?,?,?,?,?)",(*key,payload.batch_index,encoded))
+            # Keep an actively progressing large upload alive. A fixed expiry
+            # from begin made 100k-record syncs vulnerable to slow networks.
+            conn.execute("UPDATE bot_knowledge_v2_upload SET expires=? WHERE client_id=? AND shop_key=? AND upload_id=?",
+                         (now+_STAGE_TTL,*key))
+            return dict(manifest,upload_id=payload.upload_id,batch_index=payload.batch_index)
+        # Commit all pages under the same revision/digest CAS. No staged row
+        # becomes visible before the complete manifest and tombstones validate.
+        page_count=conn.execute("""SELECT COUNT(*) AS n FROM bot_knowledge_v2_upload_page
+            WHERE client_id=? AND shop_key=? AND upload_id=?""",key).fetchone()["n"]
+        if page_count!=stage["batch_count"]:
+            raise HTTPException(status_code=409,detail="分批上传尚未完整")
+        current=_paged_state_all(conn,tenant_id,record_count)
+        # Reuse the authoritative ID map in place. Keep only the bounded delta
+        # candidates needed for the previous-revision download endpoint.
+        merged=current
+        changed_rows=[]
+        delta_overflow=False
+        seen=set()
+        pages=conn.execute("""SELECT batch_index,records_json FROM bot_knowledge_v2_upload_page
+            WHERE client_id=? AND shop_key=? AND upload_id=? ORDER BY batch_index""",key)
+        expected_batch=0
+        for page in pages:
+            if page["batch_index"]!=expected_batch:
+                raise HTTPException(status_code=409,detail="分批上传尚未完整")
+            expected_batch+=1
+            for row in json.loads(page["records_json"]):
+                rid=row["Id"]
+                if rid in seen:
+                    raise HTTPException(status_code=400,detail="不同分批包含重复ID")
+                seen.add(rid)
+                if rid in merged and _deleted(merged[rid]) and not _deleted(row):
+                    conn.execute("DELETE FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id=?",key)
+                    conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key)
+                    return dict(manifest,committed=False,upload_id=payload.upload_id,
+                                sync_warning={"code":"cloud_delete_wins","conflict_count":1})
+                prior=merged.get(rid)
+                if prior is None or prior!=row:
+                    if not delta_overflow:
+                        changed_rows.append(row)
+                        if len(changed_rows)>4096:
+                            changed_rows=[]
+                            delta_overflow=True
+                merged[rid]=row
+        if expected_batch!=stage["batch_count"]:
+            raise HTTPException(status_code=409,detail="分批上传尚未完整")
+        if len(seen)!=stage["delta_count"] or len(merged)!=stage["record_count"]:
+            raise HTTPException(status_code=409,detail="上传清单与合并结果不一致")
+        # Stream each record into the one required snapshot string. Avoid a second
+        # 50k-100k element list and hash the UTF-8 bytes as they are emitted.
+        encoder=json.JSONEncoder(ensure_ascii=False,separators=(",",":"),sort_keys=True)
+        stream=io.StringIO()
+        hasher=hashlib.sha256()
+        encoded_bytes=0
+        def write_json_part(part):
+            nonlocal encoded_bytes
+            chunk=part.encode("utf-8")
+            encoded_bytes+=len(chunk)
+            if encoded_bytes>_MAX_PAGED_BYTES:
+                raise HTTPException(status_code=413,detail="知识库总量超过64MB")
+            hasher.update(chunk)
+            stream.write(part)
+        write_json_part("[")
+        for index,row in enumerate(merged.values()):
+            if index:
+                write_json_part(",")
+            for part in encoder.iterencode(row):
+                write_json_part(part)
+        write_json_part("]")
+        target_digest=hasher.hexdigest()
+        encoded=stream.getvalue()
+        stream.close()
+        _store_paged_delta_rows(conn,tenant_id,revision,digest,changed_rows if not delta_overflow else None,target_digest)
+        revision+=1
+        conn.execute("""INSERT INTO bot_knowledge_v2_tenant_state(tenant_id,revision,records_json,updated_at,updated_by,digest)
+            VALUES(?,?,?,?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET revision=excluded.revision,
+            records_json=excluded.records_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by,
+            digest=excluded.digest""",
+            (tenant_id,revision,encoded,_cp.iso_now(),"windows",target_digest))
+        conn.execute("DELETE FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id=?",key)
+        conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key)
+        return dict(_paged_manifest(revision,target_digest,len(merged)),
+                    committed=True,upload_id=payload.upload_id)
+
+@router.post("/api/runtime/v1/bot-web/knowledge-v2-sync")
+def runtime_sync(payload: KnowledgeV2SyncInput, request: Request, x_shop_key: str | None = Header(default=None)):
+    client=bot_web_console._runtime_client(request)
+    client_id=int(client["id"])
+    shop_key=(x_shop_key or "").strip()
+    if not shop_key:
+        raise HTTPException(status_code=400,detail="缺少 X-Shop-Key")
+    if payload.revision < 0:
+        raise HTTPException(status_code=400,detail="revision 无效")
+    with _cp.db() as conn:
+        _knowledge_tenant(conn, client_id, shop_key)
+    current=_state(client_id, shop_key)
+    # First Windows report seeds cloud state. Later, a newer cloud revision wins and is
+    # returned to Windows; an equal revision with changed local data is treated as a
+    # Windows-originated update. This keeps the existing local repository authoritative
+    # during first adoption without allowing stale clients to overwrite Web changes.
+    if current["revision"] == 0 and payload.records is not None:
+        return _save(client_id,payload.records,"windows",expected_revision=0,requested_shop_key=shop_key)
+    if current["revision"] > payload.revision:
+        return current
+    if payload.records is not None:
+        # Runtime snapshots are full-corpus replacements. A physical disappearance
+        # of an existing ID is not a valid delete: Windows deletion writes a tombstone
+        # with the same ID (Enabled=false, Status=deleted). Reject an incomplete local
+        # snapshot rather than letting a damaged/partially restored SQLite file erase
+        # the cloud corpus. New records and explicit tombstones remain valid.
+        if current["revision"] == payload.revision:
+            current_ids = {
+                str(item.get("Id") or "").strip()
+                for item in current["records"]
+                if isinstance(item, dict) and str(item.get("Id") or "").strip()
+            }
+            incoming_ids = {
+                str(item.get("Id") or "").strip()
+                for item in payload.records
+                if isinstance(item, dict) and str(item.get("Id") or "").strip()
+            }
+            missing_ids = current_ids - incoming_ids
+            if missing_ids:
+                return {
+                    **current,
+                    "sync_warning": {
+                        "code": "missing_tombstones",
+                        "missing_count": len(missing_ids),
+                    },
+                }
+
+            # A cloud delete tombstone is monotonic. A restored/older Windows
+            # snapshot may still contain the same ID as an enabled record even
+            # though its revision checkpoint was restored independently. Never
+            # let that stale copy resurrect the deleted answer; the client will
+            # merge the cloud tombstone and preserve the stale copy as a disabled
+            # conflict candidate for operator review.
+            cloud_deleted_ids = {
+                str(item.get("Id") or "").strip()
+                for item in current["records"]
+                if isinstance(item, dict)
+                and str(item.get("Id") or "").strip()
+                and item.get("Enabled") is False
+                and str(item.get("Status") or "").strip().lower() == "deleted"
+            }
+            incoming_by_id = {
+                str(item.get("Id") or "").strip(): item
+                for item in payload.records
+                if isinstance(item, dict) and str(item.get("Id") or "").strip()
+            }
+            resurrected_ids = {
+                record_id
+                for record_id in cloud_deleted_ids
+                if record_id in incoming_by_id
+                and not (
+                    incoming_by_id[record_id].get("Enabled") is False
+                    and str(incoming_by_id[record_id].get("Status") or "").strip().lower() == "deleted"
+                )
+            }
+            if resurrected_ids:
+                return {
+                    **current,
+                    "sync_warning": {
+                        "code": "cloud_delete_wins",
+                        "conflict_count": len(resurrected_ids),
+                    },
+                }
+        return _save(client_id,payload.records,"windows",expected_revision=payload.revision,requested_shop_key=shop_key)
+    return current
+
+
+_OPERATION_ACTIONS = {"history_status","history_scan","history_resume","revision_generate","revision_list",
+    "revision_apply","revision_reject","conflict_list","conflict_resolve","rollback_list","rollback",
+    "atomic_list","atomic_history","atomic_revise","atomic_rollback","atomic_conflict_preview","atomic_conflict_batch"}
+_OPERATION_MUTATIONS = {"history_scan","history_resume","revision_generate","revision_apply","revision_reject","conflict_resolve","rollback","atomic_revise","atomic_rollback","atomic_conflict_batch"}
+
 @router.get("/api/bot-web/knowledge-v2/devices")
 def web_v2_devices(client=Depends(bot_web_console._web_client)):
     from datetime import datetime,timezone,timedelta
