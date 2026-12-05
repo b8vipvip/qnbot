@@ -407,9 +407,9 @@ def _revision_rows(rows):
         result.append((rid,encoded))
     return result
 
-def _revision_digest(conn,client_id,shop_key):
-    rows=conn.execute("""SELECT revision_id,row_json,seq FROM bot_knowledge_v2_revision_history
-        WHERE client_id=? AND shop_key=? ORDER BY revision_id""",(client_id,shop_key))
+def _revision_digest(conn,tenant_id,shop_key):
+    rows=conn.execute("""SELECT revision_id,row_json,seq FROM bot_knowledge_v2_tenant_revision_history
+        WHERE tenant_id=? ORDER BY revision_id""",(tenant_id,))
     digest=hashlib.sha256()
     fields=("KnowledgeId","MessageRecordId","Action","PreviousJson","CurrentJson")
     count=0
@@ -434,91 +434,88 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
     incoming=_revision_rows(payload.rows)
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        shop_key=_feedback_binding(conn,client_id,x_shop_key.strip())
+        tenant_id,shop_key=_knowledge_tenant(conn,client_id,x_shop_key.strip())
         if device_id:
-            conn.execute("""INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at)
-                VALUES(?,?,?,?) ON CONFLICT(client_id,shop_key,device_id)
-                DO UPDATE SET last_seen_at=excluded.last_seen_at""",
-                (client_id,shop_key,device_id,_cp.iso_now()))
+            conn.execute("""INSERT INTO bot_knowledge_v2_tenant_devices(tenant_id,device_id,registered_client_id,last_seen_at)
+                VALUES(?,?,?,?) ON CONFLICT(tenant_id,device_id)
+                DO UPDATE SET registered_client_id=excluded.registered_client_id,last_seen_at=excluded.last_seen_at""",
+                (tenant_id,device_id,client_id,_cp.iso_now()))
         seed=conn.execute("SELECT epoch FROM bot_knowledge_v2_feedback_epoch WHERE id=1").fetchone()["epoch"]
-        epoch=uuid.uuid5(uuid.UUID(hex=seed),f"revision:{client_id}:{shop_key}").hex
+        epoch=uuid.uuid5(uuid.UUID(hex=seed),f"revision:{tenant_id}:{shop_key}").hex
         cursor=payload.cursor if payload.epoch==epoch else 0
         prior_highwater=conn.execute("""SELECT COALESCE(MAX(seq),0) AS highwater
-            FROM bot_knowledge_v2_revision_history WHERE client_id=? AND shop_key=?""",
-            (client_id,shop_key)).fetchone()["highwater"]
+            FROM bot_knowledge_v2_tenant_revision_history WHERE tenant_id=?""",
+            (tenant_id,)).fetchone()["highwater"]
         reset_required=payload.epoch==epoch and cursor>prior_highwater
         if reset_required:
             cursor=0
         for rid,encoded in incoming:
-            # Distinguish a revision first observed by this server from a legacy
-            # history row that predates immutable origin receipts. Never attribute
-            # an old row to whichever device happens to replay it first today.
-            prior_history=conn.execute("""SELECT row_json FROM bot_knowledge_v2_revision_history
-                WHERE client_id=? AND shop_key=? AND revision_id=?""",(client_id,shop_key,rid)).fetchone()
+            prior_history=conn.execute("""SELECT row_json FROM bot_knowledge_v2_tenant_revision_history
+                WHERE tenant_id=? AND revision_id=?""",(tenant_id,rid)).fetchone()
             is_new_revision=prior_history is None
-            conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_revision_history(client_id,shop_key,revision_id,row_json)
-                VALUES(?,?,?,?)""",(client_id,shop_key,rid,encoded))
-            prior=conn.execute("""SELECT row_json FROM bot_knowledge_v2_revision_history
-                WHERE client_id=? AND shop_key=? AND revision_id=?""",(client_id,shop_key,rid)).fetchone()
+            conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_history(tenant_id,revision_id,row_json)
+                VALUES(?,?,?)""",(tenant_id,rid,encoded))
+            prior=conn.execute("""SELECT row_json FROM bot_knowledge_v2_tenant_revision_history
+                WHERE tenant_id=? AND revision_id=?""",(tenant_id,rid)).fetchone()
             if prior["row_json"]!=encoded:
                 raise HTTPException(status_code=409,detail="修订历史ID内容冲突")
             if device_id:
                 reported_at=_cp.iso_now()
-                conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_revision_sources
-                    (client_id,shop_key,revision_id,device_id,seen_at) VALUES(?,?,?,?,?)""",
-                    (client_id,shop_key,rid,device_id,reported_at))
-                # Origin and replica receipts are deliberately separate. An
-                # existing history row without an origin is legacy/unknown;
-                # the current replaying device cannot become its historical author.
+                conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_sources
+                    (tenant_id,revision_id,device_id,seen_at) VALUES(?,?,?,?)""",
+                    (tenant_id,rid,device_id,reported_at))
                 row_digest=hashlib.sha256(encoded.encode("utf-8")).hexdigest()
                 origin_device=device_id if is_new_revision else ""
                 origin_time=reported_at if is_new_revision else ""
-                conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_revision_origins
-                    (client_id,shop_key,revision_id,first_reported_by_device_id,first_reported_at,row_digest)
-                    VALUES(?,?,?,?,?,?)""",(client_id,shop_key,rid,origin_device,origin_time,row_digest))
-                origin=conn.execute("""SELECT first_reported_by_device_id,row_digest FROM bot_knowledge_v2_revision_origins
-                    WHERE client_id=? AND shop_key=? AND revision_id=?""",(client_id,shop_key,rid)).fetchone()
+                conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_origins
+                    (tenant_id,revision_id,first_reported_by_device_id,first_reported_at,row_digest)
+                    VALUES(?,?,?,?,?)""",(tenant_id,rid,origin_device,origin_time,row_digest))
+                origin=conn.execute("""SELECT first_reported_by_device_id,row_digest FROM bot_knowledge_v2_tenant_revision_origins
+                    WHERE tenant_id=? AND revision_id=?""",(tenant_id,rid)).fetchone()
                 if origin is None or (origin["row_digest"] and origin["row_digest"]!=row_digest):
                     raise HTTPException(status_code=409,detail="修订首报凭证与修订内容不一致")
                 if not origin["row_digest"]:
-                    conn.execute("""UPDATE bot_knowledge_v2_revision_origins SET row_digest=?
-                        WHERE client_id=? AND shop_key=? AND revision_id=? AND row_digest=''""",
-                        (row_digest,client_id,shop_key,rid))
-        rows=conn.execute("""SELECT seq,row_json,revision_id FROM bot_knowledge_v2_revision_history
-            WHERE client_id=? AND shop_key=? AND seq>? ORDER BY seq LIMIT 21""",
-            (client_id,shop_key,cursor)).fetchall()
+                    conn.execute("""UPDATE bot_knowledge_v2_tenant_revision_origins SET row_digest=?
+                        WHERE tenant_id=? AND revision_id=? AND row_digest=''""",
+                        (row_digest,tenant_id,rid))
+        rows=conn.execute("""SELECT seq,row_json,revision_id FROM bot_knowledge_v2_tenant_revision_history
+            WHERE tenant_id=? AND seq>? ORDER BY seq LIMIT 21""",
+            (tenant_id,cursor)).fetchall()
         page=rows[:20]
         if device_id:
             for row in page:
-                conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_revision_sources
-                    (client_id,shop_key,revision_id,device_id,seen_at) VALUES(?,?,?,?,?)""",
-                    (client_id,shop_key,row["revision_id"],device_id,_cp.iso_now()))
+                conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_sources
+                    (tenant_id,revision_id,device_id,seen_at) VALUES(?,?,?,?)""",
+                    (tenant_id,row["revision_id"],device_id,_cp.iso_now()))
         source_ids=list(dict.fromkeys([rid for rid,_ in incoming]+[row["revision_id"] for row in page]))
         source_devices={}
         first_reported_by={}
         if source_ids:
             placeholders=",".join("?" for _ in source_ids)
-            query="""SELECT revision_id,device_id FROM bot_knowledge_v2_revision_sources
-                WHERE client_id=? AND shop_key=? AND revision_id IN ("""+placeholders+""")
+            query="""SELECT revision_id,device_id FROM bot_knowledge_v2_tenant_revision_sources
+                WHERE tenant_id=? AND revision_id IN ("""+placeholders+""")
                 ORDER BY revision_id,device_id"""
-            for source in conn.execute(query,(client_id,shop_key,*source_ids)):
+            for source in conn.execute(query,(tenant_id,*source_ids)):
                 source_devices.setdefault(source["revision_id"],[]).append(source["device_id"])
             for origin in conn.execute("""SELECT revision_id,first_reported_by_device_id
-                FROM bot_knowledge_v2_revision_origins WHERE client_id=? AND shop_key=?
+                FROM bot_knowledge_v2_tenant_revision_origins WHERE tenant_id=?
                 AND first_reported_by_device_id<>'' AND revision_id IN ("""+placeholders+""") ORDER BY revision_id""",
-                (client_id,shop_key,*source_ids)):
+                (tenant_id,*source_ids)):
                 first_reported_by[origin["revision_id"]]=origin["first_reported_by_device_id"]
-        if (device_id and payload.local_revision_count is not None
+        registered = (device_id and conn.execute("""SELECT 1 FROM bot_knowledge_v2_tenant_devices
+            WHERE tenant_id=? AND device_id=? AND registered_client_id=?""",
+            (tenant_id,device_id,client_id)).fetchone())
+        if (registered and payload.local_revision_count is not None
             and payload.local_revision_count>=0 and len(payload.local_revision_digest)==64
             and all(c in "0123456789abcdef" for c in payload.local_revision_digest)):
-            count,digest,highwater=_revision_digest(conn,client_id,shop_key)
+            count,digest,highwater=_revision_digest(conn,tenant_id,shop_key)
             verified=int(not reset_required and not incoming and payload.epoch==epoch and payload.cursor==highwater
                          and payload.local_revision_count==count and payload.local_revision_digest==digest)
-            conn.execute("""INSERT INTO bot_knowledge_v2_revision_receipts
-                (client_id,shop_key,device_id,row_count,digest,verified,received_at)
-                VALUES(?,?,?,?,?,?,?) ON CONFLICT(client_id,shop_key,device_id) DO UPDATE SET
+            conn.execute("""INSERT INTO bot_knowledge_v2_tenant_revision_receipts
+                (tenant_id,device_id,row_count,digest,verified,received_at)
+                VALUES(?,?,?,?,?,?) ON CONFLICT(tenant_id,device_id) DO UPDATE SET
                 row_count=excluded.row_count,digest=excluded.digest,verified=excluded.verified,
-                received_at=excluded.received_at""",(client_id,shop_key,device_id,
+                received_at=excluded.received_at""",(tenant_id,device_id,
                 payload.local_revision_count,payload.local_revision_digest,verified,_cp.iso_now()))
         return {"epoch":epoch,"cursor":int(page[-1]["seq"]) if page else cursor,
                 "reset_required":reset_required,"has_more":len(rows)>20,
