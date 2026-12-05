@@ -128,7 +128,12 @@ if ($Mode -eq 'child') {
         $recordsTab.Click()
 
         $add = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.Add')
-        $add.Click()
+        $invoke = $add.Patterns.Invoke
+        if ($null -ne $invoke -and $invoke.IsSupported) {
+            $invoke.Pattern.Invoke()
+        } else {
+            $add.Click()
+        }
         $editor = Wait-TopWindowByName $app $automation '新增知识'
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Title') $Title
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer') $OriginalAnswer
