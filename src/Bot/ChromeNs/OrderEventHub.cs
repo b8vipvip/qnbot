@@ -868,9 +868,10 @@ namespace Bot.ChromeNs
             var incomingTime = incoming.EventTime == DateTime.MinValue ? incoming.DetectedAt : incoming.EventTime;
             var targetTerminal = IsTerminalOrderEvent(target);
             var incomingTerminal = IsTerminalOrderEvent(incoming);
-            var incomingMayAdvance = incomingTerminal || !targetTerminal;
-            if (incomingMayAdvance
-                && (incomingTerminal || targetTime == DateTime.MinValue || incomingTime >= targetTime))
+            var incomingMayAdvance = incomingTerminal
+                ? (!targetTerminal || targetTime == DateTime.MinValue || incomingTime >= targetTime)
+                : (!targetTerminal && (targetTime == DateTime.MinValue || incomingTime >= targetTime));
+            if (incomingMayAdvance)
             {
                 if (!string.IsNullOrWhiteSpace(incoming.TradeStatus)) target.TradeStatus = incoming.TradeStatus;
                 if (incoming.IsPaid.HasValue) target.IsPaid = incoming.IsPaid;
