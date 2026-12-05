@@ -64,6 +64,7 @@ def test_evidence_audit_read_failure_is_not_misreported_as_an_empty_ledger():
     assert "throw new IOException(" in audit
     assert "return string.IsNullOrWhiteSpace(raw) ? \"[]\" : raw;" in audit
     assert "catch (Exception ex)" not in audit
+    assert "GetAuditJson(_seller, _shopKey)" in refresh
     assert "if (t.IsFaulted)" in refresh
     assert '_status.Text = "读取失败：" + t.Exception.GetBaseException().Message;' in refresh
 
@@ -77,7 +78,7 @@ def test_evidence_ledger_requires_stable_seller_identity_and_nonempty_shopkey():
     ]
 
     assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in path
-    assert "string.IsNullOrWhiteSpace(shop.ShopKey)" in path
+    assert "string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)" in path
     assert "!shop.HasStableSellerId" in path
     assert "拒绝证据写入" in path
 
