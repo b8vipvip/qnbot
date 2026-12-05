@@ -493,7 +493,7 @@ def test_runtime_sync_rejects_physical_deletion_and_accepts_same_id_tombstones(t
     rejected = module.runtime_sync(
         module.KnowledgeV2SyncInput(revision=1, records=[first]),
         types.SimpleNamespace(),
-        x_shop_key="qn_0123456789ab",
+        x_shop_key="shop-a",
     )
     assert rejected["revision"] == 1
     assert rejected["records"] == initial
@@ -509,7 +509,7 @@ def test_runtime_sync_rejects_physical_deletion_and_accepts_same_id_tombstones(t
     accepted = module.runtime_sync(
         module.KnowledgeV2SyncInput(revision=1, records=[first, tombstone]),
         types.SimpleNamespace(),
-        x_shop_key="qn_0123456789ab",
+        x_shop_key="shop-a",
     )
     assert accepted["revision"] == 2
     assert accepted["records"][1]["Id"] == "b"
@@ -522,7 +522,7 @@ def test_runtime_sync_rejects_physical_deletion_and_accepts_same_id_tombstones(t
     stale_resurrection = module.runtime_sync(
         module.KnowledgeV2SyncInput(revision=2, records=initial),
         types.SimpleNamespace(),
-        x_shop_key="qn_0123456789ab",
+        x_shop_key="shop-a",
     )
     assert stale_resurrection["revision"] == 2
     assert stale_resurrection["sync_warning"]["code"] == "cloud_delete_wins"
@@ -1150,7 +1150,9 @@ def test_long_revision_chain_upload_and_download_resume_across_sync_passes(tmp_p
     import json
     import hashlib
     import base64
+    from datetime import datetime, timezone
     module = _load_v2_cas_module(tmp_path)
+    module._cp.iso_now = lambda: datetime.now(timezone.utc).isoformat()
     devices = ["a" * 32, "b" * 32]
     _register_v2_tenant_devices(module, "shop-a", devices)
     model = module.KnowledgeV2RevisionHistoryInput
@@ -1238,7 +1240,9 @@ def test_revision_history_partial_server_loss_rewinds_ack_and_recovers_missing_r
     import json
     import base64
     import hashlib
+    from datetime import datetime, timezone
     module = _load_v2_cas_module(tmp_path)
+    module._cp.iso_now = lambda: datetime.now(timezone.utc).isoformat()
     device = "c" * 32
     tenant_id = _register_v2_tenant_devices(module, "shop-a", [device])
     records = [{
