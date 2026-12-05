@@ -22,8 +22,8 @@ if ($null -eq $initialize -or $null -eq $tryRecord -or $null -eq $tryGet -or $nu
 }
 
 if ($Mode -ne 'parent') {
-    if ([string]::IsNullOrWhiteSpace($ShopKey) -or [string]::IsNullOrWhiteSpace($Seller)
-        -or -not [bool]$isSafeOrderId.Invoke($null, [object[]]@($OrderId))) {
+    $safeOrderId = [bool]$isSafeOrderId.Invoke($null, [object[]]@($OrderId))
+    if ([string]::IsNullOrWhiteSpace($ShopKey) -or [string]::IsNullOrWhiteSpace($Seller) -or !$safeOrderId) {
         throw 'Ledger child requires ShopKey, Seller and a safe numeric order ID.'
     }
     $initialize.Invoke($null, [object[]]@()) | Out-Null
