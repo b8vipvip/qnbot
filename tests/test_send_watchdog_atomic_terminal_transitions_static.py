@@ -37,7 +37,10 @@ def test_send_watchdog_persists_pending_checks_and_recovers_without_replaying_se
     assert "MarkPhysicalSendStarted(" in source
     assert "MarkPhysicalSendRejected(" in source
     assert "pair.Value.PhysicalAttemptStarted == 0" in source
-    assert "Activate(pending, remaining)" in recovery
+    assert "recoveries.Add(Tuple.Create(pending, remaining))" in recovery
+    assert "foreach (var recovery in recoveries)" in recovery
+    assert "Activate(recovery.Item1, recovery.Item2)" in recovery
+    assert "// Activate outside StoreSync" in recovery
     assert "never replays a send" in source
     assert "SendText" not in recovery
     assert "Delivered integer not null default 0" in source
