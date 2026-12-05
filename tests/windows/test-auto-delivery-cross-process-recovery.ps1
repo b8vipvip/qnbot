@@ -72,7 +72,7 @@ foreach ($managedPath in $managedPaths) {
 $scriptPath = (Resolve-Path -LiteralPath $MyInvocation.MyCommand.Path).Path
 $shopKey = 'qn_' + [Guid]::NewGuid().ToString('N').Substring(0,12).ToLowerInvariant()
 $seller = 'delivery-recovery-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
-$children = New-Object System.Collections.Generic.List[System.Diagnostics.Process]
+$children = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
 function Quote-ProcessArgument([string]$value) {
     return ([string][char]34 + $value + [string][char]34)
 }
