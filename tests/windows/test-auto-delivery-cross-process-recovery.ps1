@@ -1,142 +1,198 @@
 param(
-    [ValidateSet('parent','child','crash-after-commit')][string]$Mode = 'parent',
-    [string]$StatePath = '',
+    [ValidateSet('parent','child','crash-after-commit','duplicate')][string]$Mode = 'parent',
+    [string]$ShopKey = '',
+    [string]$Seller = '',
     [string]$OrderId = '',
     [string]$BotAssembly = 'src\Bot\bin\x64\Release\Bot.exe'
 )
 $ErrorActionPreference = 'Stop'
 $BotAssembly = (Resolve-Path -LiteralPath $BotAssembly).Path
+$bin = Split-Path $BotAssembly
+$env:PATH = "$bin;$(Join-Path (Get-Location) 'src\Bin');$env:PATH"
 $bot = [Reflection.Assembly]::LoadFrom($BotAssembly)
-$stateType = $bot.GetType('Bot.ChromeNs.CrossProcessAtomicStateFile', $true)
+$ledgerType = $bot.GetType('Bot.ChromeNs.AutoDeliveryConfirmationLedger', $true)
 $flags = [Reflection.BindingFlags]'Public,NonPublic,Static'
-$acquire = $stateType.GetMethod('Acquire', $flags)
-$read = $stateType.GetMethod('ReadAllTextShared', $flags)
-$write = $stateType.GetMethod('WriteAllTextAtomic', $flags)
-if ($null -eq $acquire -or $null -eq $read -or $null -eq $write) {
-    throw 'Cross-process atomic state-file methods are missing from the compiled Bot assembly.'
+$initialize = $ledgerType.GetMethod('Initialize', $flags)
+$tryRecord = $ledgerType.GetMethod('TryRecordIntent', $flags)
+$tryGet = $ledgerType.GetMethod('TryGetIntent', $flags)
+$markResolved = $ledgerType.GetMethod('MarkResolved', $flags)
+if ($null -eq $initialize -or $null -eq $tryRecord -or $null -eq $tryGet -or $null -eq $markResolved) {
+    throw 'AutoDeliveryConfirmationLedger runtime methods are missing from the compiled Bot assembly.'
 }
 
 if ($Mode -ne 'parent') {
-    if ([string]::IsNullOrWhiteSpace($StatePath) -or [string]::IsNullOrWhiteSpace($OrderId)) {
-        throw 'Child process requires StatePath and OrderId.'
+    if ([string]::IsNullOrWhiteSpace($ShopKey) -or [string]::IsNullOrWhiteSpace($Seller)
+        -or -not [Bot.ChromeNs.AutoDeliveryConfirmationLedger]::IsSafeOrderId($OrderId)) {
+        throw 'Ledger child requires ShopKey, Seller and a safe numeric order ID.'
     }
-    $lease = $acquire.Invoke($null, [object[]]@($StatePath, 'AutoDeliveryConfirmationLedger', 10000))
-    if ($null -eq $lease -or !$lease.Acquired) { exit 3 }
-    try {
+    $initialize.Invoke($null, [object[]]@()) | Out-Null
+    $created = [bool]$tryRecord.Invoke($null, [object[]]@($ShopKey, $Seller, $OrderId, [DateTime]::Now))
+    if ($Mode -eq 'crash-after-commit') {
+        if (!$created) { throw 'The first durable confirmation intent was not committed.' }
+        # Terminate the entire process after the ledger commit and before any result
+        # acknowledgement. The named mutex is deliberately abandoned by the OS.
+        Stop-Process -Id $PID -Force
+        exit 97
+    }
+    if ($Mode -eq 'duplicate') {
+        if ($created) { exit 0 }
         $readArgs = [object[]]::new(4)
-        $readArgs[0] = $StatePath
-        $readArgs[1] = 3
-        $readArgs[2] = 30
-        $readArgs[3] = ''
-        $raw = [string]$read.Invoke($null, $readArgs)
-        if (-not [string]::IsNullOrWhiteSpace([string]$readArgs[3])) {
-            throw 'Unable to read durable confirmation barriers.'
-        }
-        if ([string]::IsNullOrWhiteSpace($raw)) {
-            $document = [pscustomobject]@{ Schema = 1; Records = @() }
-        } else {
-            $document = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
-            if ($null -eq $document -or [int]$document.Schema -ne 1 -or $null -eq $document.Records) {
-                throw 'Durable confirmation barrier document is invalid.'
-            }
-        }
-        $records = @($document.Records | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
-        if ($records -contains $OrderId) { exit 10 }
-        $records += $OrderId
-        $payload = [pscustomobject]@{ Schema = 1; Records = @($records | Sort-Object -Unique) } |
-            ConvertTo-Json -Depth 5
-        $writeArgs = [object[]]::new(6)
-        $writeArgs[0] = $StatePath
-        $writeArgs[1] = $payload
-        $writeArgs[2] = 3
-        $writeArgs[3] = 50
-        $writeArgs[4] = ''
-        $writeArgs[5] = $null
-        $saved = [bool]$write.Invoke($null, $writeArgs)
-        if (!$saved -or -not [string]::IsNullOrWhiteSpace([string]$writeArgs[4])) {
-            throw 'Atomic confirmation barrier write failed.'
-        }
-        if ($Mode -eq 'crash-after-commit') {
-            # Simulate a process dying after its durable at-most-once intent is
-            # committed but before it can acknowledge the outcome to its caller.
-            Stop-Process -Id $PID -Force
-            exit 97
-        }
-        exit 0
+        $readArgs[0] = $ShopKey
+        $readArgs[1] = $Seller
+        $readArgs[2] = $OrderId
+        $readArgs[3] = $false
+        $readable = [bool]$tryGet.Invoke($null, $readArgs)
+        if ($readable -and [bool]$readArgs[3]) { exit 10 }
+        throw 'Duplicate intent was rejected without a readable durable barrier.'
     }
-    finally {
-        $lease.Dispose()
+    if (!$created) { throw 'A fresh cross-process confirmation intent was not committed.' }
+    exit 0
+}
+
+# Isolate the actual production ledger under the CI runner's LocalApplicationData.
+# Preserve and restore every file this ledger may migrate or mutate.
+$dataRoot = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'QianniuAiBot\data'
+New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
+$ledgerPath = Join-Path $dataRoot 'virtual-goods-auto-delivery-confirmation-ledger.json'
+$ledgerMarkerPath = $ledgerPath + '.initialized'
+$queuePath = Join-Path $dataRoot 'virtual-goods-auto-delivery-queue.json'
+$queueMarkerPath = $queuePath + '.initialized'
+$managedPaths = @($ledgerPath, $ledgerMarkerPath, $queuePath, $queueMarkerPath)
+$backups = @{}
+foreach ($managedPath in $managedPaths) {
+    if ([IO.File]::Exists($managedPath)) {
+        $backups[$managedPath] = [IO.File]::ReadAllBytes($managedPath)
+    } else {
+        $backups[$managedPath] = $null
     }
+    Remove-Item -LiteralPath $managedPath -Force -ErrorAction SilentlyContinue
 }
 
 $scriptPath = (Resolve-Path -LiteralPath $MyInvocation.MyCommand.Path).Path
-$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('qnbot-delivery-cross-process-' + [Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
-$statePath = Join-Path $tempRoot 'virtual-goods-auto-delivery-confirmation-ledger.json'
-function Start-BarrierChild {
+$shopKey = 'qn_' + [Guid]::NewGuid().ToString('N').Substring(0,12).ToLowerInvariant()
+$seller = 'delivery-recovery-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
+$children = New-Object System.Collections.Generic.List[System.Diagnostics.Process]
+function Quote-ProcessArgument([string]$value) {
+    return ([string][char]34 + $value + [string][char]34)
+}
+function Start-LedgerChild {
     param([string]$ChildMode, [string]$ChildOrderId)
     $arguments = @(
-        '-NoProfile',
-        '-NonInteractive',
-        '-ExecutionPolicy Bypass',
-        ('-File "' + $scriptPath + '"'),
+        '-NoProfile','-NonInteractive','-ExecutionPolicy Bypass',
+        ('-File ' + (Quote-ProcessArgument $scriptPath)),
         ('-Mode ' + $ChildMode),
-        ('-StatePath "' + $statePath + '"'),
-        ('-OrderId "' + $ChildOrderId + '"'),
-        ('-BotAssembly "' + $BotAssembly + '"')
+        ('-ShopKey ' + (Quote-ProcessArgument $shopKey)),
+        ('-Seller ' + (Quote-ProcessArgument $seller)),
+        ('-OrderId ' + (Quote-ProcessArgument $ChildOrderId)),
+        ('-BotAssembly ' + (Quote-ProcessArgument $BotAssembly))
     ) -join ' '
-    return Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -PassThru -NoNewWindow
+    $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -PassThru -NoNewWindow
+    $children.Add($process)
+    return $process
+}
+function Read-LedgerIntent([string]$targetOrderId) {
+    $readArgs = [object[]]::new(4)
+    $readArgs[0] = $shopKey
+    $readArgs[1] = $seller
+    $readArgs[2] = $targetOrderId
+    $readArgs[3] = $false
+    $readable = [bool]$tryGet.Invoke($null, $readArgs)
+    if (!$readable) { throw ('Unable to read durable confirmation intent: ' + $targetOrderId) }
+    return [bool]$readArgs[3]
 }
 try {
-    # Each child is a separate PowerShell/.NET process. Concurrent read/modify/write
-    # must preserve every barrier; a process-local lock would lose updates here.
-    $children = @()
-    for ($i = 0; $i -lt 16; $i++) {
-        $children += Start-BarrierChild -ChildMode 'child' -ChildOrderId ('order-' + $i.ToString('D2'))
+    $initialize.Invoke($null, [object[]]@()) | Out-Null
+
+    # Eight independent PowerShell processes concurrently write through the real
+    # AutoDeliveryConfirmationLedger API. A process-local lock cannot pass this test.
+    $normalOrders = @()
+    $writers = @()
+    for ($i = 0; $i -lt 8; $i++) {
+        $orderId = (1000000000000000L + $i).ToString()
+        $normalOrders += $orderId
+        $writers += Start-LedgerChild -ChildMode 'child' -ChildOrderId $orderId
     }
-    foreach ($child in $children) {
-        $child.WaitForExit()
-        if ($child.ExitCode -ne 0) { throw ('Concurrent barrier writer failed: exitCode=' + $child.ExitCode) }
+    foreach ($writer in $writers) {
+        $writer.WaitForExit()
+        if ($writer.ExitCode -ne 0) {
+            throw ('Concurrent ledger writer failed: exitCode=' + $writer.ExitCode)
+        }
     }
-    $state = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($statePath))
-    $records = @($state.Records)
-    if ($records.Count -ne 16 -or @($records | Select-Object -Unique).Count -ne 16) {
-        throw ('Cross-process updates lost or duplicated barriers: count=' + $records.Count)
+    foreach ($orderId in $normalOrders) {
+        if (-not (Read-LedgerIntent $orderId)) {
+            throw ('Cross-process ledger lost a committed order intent: ' + $orderId)
+        }
     }
 
-    # Commit an uncertain order, terminate the writer before acknowledgement, then
-    # restart. The old barrier must survive and a repeated attempt must be rejected.
-    $crash = Start-BarrierChild -ChildMode 'crash-after-commit' -ChildOrderId 'uncertain-order'
-    $crash.WaitForExit()
-    if ($crash.ExitCode -eq 0) { throw 'Crash injection unexpectedly exited normally.' }
-    $afterCrash = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($statePath))
-    if (@($afterCrash.Records) -notcontains 'uncertain-order') {
-        throw 'Committed uncertain confirmation barrier did not survive process termination.'
+    # Repeat three full process-crash/restart cycles. Each crash happens after the
+    # irreversible intent is committed but before the caller can learn the outcome.
+    $uncertainOrders = @()
+    $restartOrders = @()
+    for ($cycle = 0; $cycle -lt 3; $cycle++) {
+        $uncertainOrder = (2000000000000000L + $cycle).ToString()
+        $uncertainOrders += $uncertainOrder
+        $crash = Start-LedgerChild -ChildMode 'crash-after-commit' -ChildOrderId $uncertainOrder
+        $crash.WaitForExit()
+        if ($crash.ExitCode -eq 0) { throw 'Crash injection unexpectedly exited normally.' }
+        if (-not (Read-LedgerIntent $uncertainOrder)) {
+            throw ('Committed uncertain confirmation intent did not survive process termination: ' + $uncertainOrder)
+        }
+
+        $document = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath))
+        $record = @($document.Records | Where-Object { $_.OrderId -eq $uncertainOrder -and $_.ShopKey -eq $shopKey -and $_.Seller -eq $seller }) | Select-Object -First 1
+        if ($null -eq $record -or $record.Resolution -ne 'intent_persisted' -or $null -ne $record.ResolvedAt) {
+            throw ('Uncertain order must remain unresolved and at-most-once after restart: ' + $uncertainOrder)
+        }
+
+        $duplicate = Start-LedgerChild -ChildMode 'duplicate' -ChildOrderId $uncertainOrder
+        $duplicate.WaitForExit()
+        if ($duplicate.ExitCode -ne 10) {
+            throw ('Restarted process did not reject a duplicate uncertain order intent: exitCode=' + $duplicate.ExitCode)
+        }
+
+        $restartOrder = (3000000000000000L + $cycle).ToString()
+        $restartOrders += $restartOrder
+        $afterRestart = Start-LedgerChild -ChildMode 'child' -ChildOrderId $restartOrder
+        $afterRestart.WaitForExit()
+        if ($afterRestart.ExitCode -ne 0) {
+            throw ('Fresh process could not recover the abandoned mutex and commit a new order: exitCode=' + $afterRestart.ExitCode)
+        }
+        if (-not (Read-LedgerIntent $restartOrder)) {
+            throw ('Post-restart order intent was not readable: ' + $restartOrder)
+        }
     }
 
-    $duplicate = Start-BarrierChild -ChildMode 'child' -ChildOrderId 'uncertain-order'
-    $duplicate.WaitForExit()
-    if ($duplicate.ExitCode -ne 10) {
-        throw ('Restarted process did not reject a duplicate uncertain order barrier: exitCode=' + $duplicate.ExitCode)
+    # A resolved barrier remains a permanent duplicate-confirmation denial until its
+    # retention policy expires; a resolved UI result never authorizes a second click.
+    $resolvedOrder = $normalOrders[0]
+    if (-not [bool]$markResolved.Invoke($null, [object[]]@($shopKey, $seller, $resolvedOrder, 'completed'))) {
+        throw 'Unable to persist the completed confirmation resolution.'
+    }
+    $resolvedDuplicate = Start-LedgerChild -ChildMode 'duplicate' -ChildOrderId $resolvedOrder
+    $resolvedDuplicate.WaitForExit()
+    if ($resolvedDuplicate.ExitCode -ne 10) {
+        throw ('Resolved order was not protected against a duplicate confirmation: exitCode=' + $resolvedDuplicate.ExitCode)
     }
 
-    # The crash abandoned the named mutex. A fresh process must recover it and commit
-    # a different order without truncating any previously persisted barriers.
-    $afterRestart = Start-BarrierChild -ChildMode 'child' -ChildOrderId 'after-restart-order'
-    $afterRestart.WaitForExit()
-    if ($afterRestart.ExitCode -ne 0) {
-        throw ('Restarted process could not recover the abandoned cross-process mutex: exitCode=' + $afterRestart.ExitCode)
+    $finalDocument = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath))
+    $finalRecords = @($finalDocument.Records | Where-Object { $_.ShopKey -eq $shopKey -and $_.Seller -eq $seller })
+    $expectedCount = 8 + 3 + 3
+    if ($finalRecords.Count -ne $expectedCount -or @($finalRecords.Key | Select-Object -Unique).Count -ne $expectedCount) {
+        throw ('Unexpected final ledger record count or duplicate keys: count=' + $finalRecords.Count)
     }
-    $finalState = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($statePath))
-    $finalRecords = @($finalState.Records)
-    foreach ($expected in @('uncertain-order','after-restart-order')) {
-        if ($finalRecords -notcontains $expected) { throw ('Restart recovery lost barrier: ' + $expected) }
-    }
-    if ($finalRecords.Count -ne 18 -or @($finalRecords | Select-Object -Unique).Count -ne 18) {
-        throw ('Unexpected final confirmation barrier count: ' + $finalRecords.Count)
-    }
-    Write-Host 'Auto-delivery cross-process barrier, crash-after-commit, duplicate rejection and restart recovery passed.'
+    Write-Host 'Auto-delivery production ledger passed: concurrent processes=8; uncertain crash/restart cycles=3; duplicate intents denied after restart and resolution.'
 }
 finally {
-    Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($child in $children) {
+        if ($null -ne $child -and -not $child.HasExited) {
+            try { Stop-Process -Id $child.Id -Force } catch { }
+        }
+    }
+    foreach ($managedPath in $managedPaths) {
+        if ($null -ne $backups[$managedPath]) {
+            [IO.File]::WriteAllBytes($managedPath, [byte[]]$backups[$managedPath])
+        } else {
+            Remove-Item -LiteralPath $managedPath -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
