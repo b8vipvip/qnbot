@@ -744,11 +744,12 @@ def web_get(client=Depends(bot_web_console._web_client)):
 @router.get("/api/bot-web/knowledge-v2/manifest")
 def web_v2_manifest(client=Depends(bot_web_console._web_client)):
     with _cp.db() as conn:
+        tenant_id, _shop_key = _knowledge_tenant(conn, int(client["id"]))
         row = conn.execute(
             """SELECT revision,json_type(records_json) AS kind,
                       json_array_length(records_json) AS record_count,updated_at,updated_by
-               FROM bot_knowledge_v2_state WHERE client_id=?""",
-            (int(client["id"]),)
+               FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?""",
+            (tenant_id,)
         ).fetchone()
     if not row:
         return {"revision": 0, "record_count": 0, "updated_at": "", "updated_by": ""}
@@ -775,11 +776,12 @@ def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
     client_id = int(client["id"])
     with _cp.db() as conn:
         conn.execute("BEGIN")
+        tenant_id, _shop_key = _knowledge_tenant(conn, client_id)
         row = conn.execute(
             """SELECT revision,json_type(records_json) AS kind,
                       json_array_length(records_json) AS record_count,updated_at,updated_by
-               FROM bot_knowledge_v2_state WHERE client_id=?""",
-            (client_id,)
+               FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?""",
+            (tenant_id,)
         ).fetchone()
         if not row:
             return {"revision": 0, "records": [], "offset": offset, "next_offset": offset,
@@ -793,10 +795,10 @@ def web_get_page(offset: int = 0, limit: int = _WEB_PAGE_RECORDS,
                 "message": "Knowledge V2 云端版本在分页读取期间发生变化，请重新加载",
                 "current_revision": revision,
             })
-        total_count = _paged_state_count(conn, client_id, q) if q else int(row["record_count"])
+        total_count = _paged_state_count(conn, tenant_id, q) if q else int(row["record_count"])
         if offset > total_count:
             raise HTTPException(status_code=400, detail="Knowledge V2 分页位置超出记录范围")
-        records = _paged_state_page(conn, client_id, offset, limit, q)
+        records = _paged_state_page(conn, tenant_id, offset, limit, q)
         next_offset = offset + len(records)
         if offset < total_count and next_offset <= offset:
             raise HTTPException(status_code=500, detail="Knowledge V2 分页快照提前结束")
@@ -1248,9 +1250,10 @@ def web_v2_import(payload: KnowledgeV2PackageInput,client=Depends(bot_web_consol
 @router.get("/api/bot-web/knowledge-v2/backups")
 def web_v2_backups(limit:int=30,client=Depends(bot_web_console._web_client)):
     with _cp.db() as conn:
+        tenant_id, _shop_key = _knowledge_tenant(conn, int(client["id"]))
         rows=conn.execute("""SELECT id,revision,created_at,reason,length(CAST(records_json AS BLOB)) AS bytes
-            FROM bot_knowledge_v2_backups WHERE client_id=? ORDER BY id DESC LIMIT ?""",
-            (int(client["id"]),max(1,min(30,limit)))).fetchall()
+            FROM bot_knowledge_v2_tenant_backups WHERE tenant_id=? ORDER BY id DESC LIMIT ?""",
+            (tenant_id,max(1,min(30,limit)))).fetchall()
     return {"backups":[dict(row) for row in rows]}
 
 @router.post("/api/bot-web/knowledge-v2/backups/{backup_id}/restore")
@@ -1259,7 +1262,8 @@ def web_v2_restore(backup_id:int,payload:KnowledgeV2RestoreInput,client=Depends(
         raise HTTPException(status_code=400,detail="必须明确确认恢复")
     client_id=int(client["id"])
     with _cp.db() as conn:
-        row=conn.execute("SELECT revision,records_json FROM bot_knowledge_v2_backups WHERE id=? AND client_id=?",(backup_id,client_id)).fetchone()
+        tenant_id, _shop_key = _knowledge_tenant(conn, client_id)
+        row=conn.execute("SELECT revision,records_json FROM bot_knowledge_v2_tenant_backups WHERE id=? AND tenant_id=?",(backup_id,tenant_id)).fetchone()
     if not row:
         raise HTTPException(status_code=404,detail="本店知识备份不存在")
     current=_state(client_id)
