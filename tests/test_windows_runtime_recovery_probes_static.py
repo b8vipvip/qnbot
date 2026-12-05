@@ -28,6 +28,11 @@ def test_windows_workflow_runs_runtime_recovery_probes_after_x64_build():
     assert "test-auto-delivery-cross-process-recovery.ps1" in parser
     assert "test-visual-image-knowledge-lifecycle.ps1" in parser
     assert "test-knowledge-center-ui-acceptance.ps1" in parser
+    assert "test-knowledge-v2-device-comparator.ps1" in parser
+    assert "test-auto-delivery-diagnostics.ps1" in parser
+    assert "test-knowledge-v2-fact-scope.ps1" in parser
+    assert "test-knowledge-v2-sqlite-recovery.ps1" in parser
+    assert "test-updater-handoff-authority.ps1" in parser
     assert "powershell.exe -NoProfile -STA" in workflow
 
 
