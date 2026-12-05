@@ -862,10 +862,19 @@ def runtime_bot_web_sync(
                 conn.execute("""INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at)
                     VALUES(?,?,?,?) ON CONFLICT(client_id,shop_key,device_id) DO UPDATE SET last_seen_at=excluded.last_seen_at""",
                     (client_id,data.shop_key,device_id,_now()))
-                tenant=conn.execute("SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?",
-                    (data.shop_key,)).fetchone()
-                if tenant:
-                    tenant_id=int(tenant["tenant_id"])
+                tenant_tables = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_knowledge_v2_tenants'"
+                ).fetchone()
+                if tenant_tables:
+                    tenant=conn.execute("SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?",
+                        (data.shop_key,)).fetchone()
+                    if not tenant:
+                        now=_now()
+                        conn.execute("INSERT INTO bot_knowledge_v2_tenants(shop_key,created_at,updated_at) VALUES(?,?,?)",
+                            (data.shop_key,now,now))
+                        tenant_id=int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+                    else:
+                        tenant_id=int(tenant["tenant_id"])
                     conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients(tenant_id,client_id,bound_at)
                         VALUES(?,?,?)""",(tenant_id,client_id,_now()))
                     conn.execute("""INSERT INTO bot_knowledge_v2_tenant_devices
