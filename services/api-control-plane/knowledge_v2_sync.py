@@ -290,9 +290,10 @@ def _feedback_binding(conn, client_id, requested=None):
         raise HTTPException(status_code=403, detail="反馈同步令牌未绑定该店铺")
     return bound
 
-def _feedback_digest(conn,client_id,shop_key,cutoff):
-    rows=conn.execute("""SELECT event_id,seq,knowledge_id,event_type,utc_ticks FROM bot_knowledge_v2_feedback
-        WHERE client_id=? AND shop_key=? AND utc_ticks>=? ORDER BY event_id""",(client_id,shop_key,cutoff)).fetchall()
+def _feedback_digest(conn,tenant_id,shop_key,cutoff):
+    rows=conn.execute("""SELECT event_id,seq,knowledge_id,event_type,utc_ticks
+        FROM bot_knowledge_v2_tenant_feedback
+        WHERE tenant_id=? AND utc_ticks>=? ORDER BY event_id""",(tenant_id,cutoff)).fetchall()
     canonical=["\n".join((row["event_id"],base64.b64encode(row["knowledge_id"].encode("utf-8")).decode("ascii"),
         row["event_type"],str(row["utc_ticks"]))) for row in rows]
     digest=hashlib.sha256("\n".join(canonical).encode("utf-8")).hexdigest()
@@ -329,39 +330,39 @@ def runtime_feedback_sync(payload: KnowledgeV2FeedbackInput, request: Request, x
     events = _validate_feedback(payload.events, now)
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        shop_key = _feedback_binding(conn, client_id, x_shop_key.strip())
+        tenant_id, shop_key = _knowledge_tenant(conn, client_id, x_shop_key.strip())
         server_epoch = conn.execute("SELECT epoch FROM bot_knowledge_v2_feedback_epoch WHERE id=1").fetchone()["epoch"]
-        epoch = uuid.uuid5(uuid.UUID(hex=server_epoch), f"{client_id}:{shop_key}").hex
+        epoch = uuid.uuid5(uuid.UUID(hex=server_epoch), f"{tenant_id}:{shop_key}").hex
         cursor = payload.cursor if payload.epoch == epoch else 0
-        conn.execute("DELETE FROM bot_knowledge_v2_feedback WHERE client_id=? AND shop_key=? AND utc_ticks<?", (client_id,shop_key,cutoff))
+        conn.execute("DELETE FROM bot_knowledge_v2_tenant_feedback WHERE tenant_id=? AND utc_ticks<?", (tenant_id,cutoff))
         for eid,kid,typ,ticks in events:
             if ticks < cutoff:
                 continue
-            conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_feedback(client_id,shop_key,event_id,knowledge_id,event_type,utc_ticks)
-                VALUES(?,?,?,?,?,?)""", (client_id,shop_key,eid,kid,typ,ticks))
-            prior = conn.execute("""SELECT knowledge_id,event_type,utc_ticks FROM bot_knowledge_v2_feedback
-                WHERE client_id=? AND shop_key=? AND event_id=?""", (client_id,shop_key,eid)).fetchone()
+            conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_feedback(tenant_id,event_id,knowledge_id,event_type,utc_ticks)
+                VALUES(?,?,?,?,?)""", (tenant_id,eid,kid,typ,ticks))
+            prior = conn.execute("""SELECT knowledge_id,event_type,utc_ticks FROM bot_knowledge_v2_tenant_feedback
+                WHERE tenant_id=? AND event_id=?""", (tenant_id,eid)).fetchone()
             if (prior["knowledge_id"],prior["event_type"],prior["utc_ticks"]) != (kid,typ,ticks):
                 raise HTTPException(status_code=409,detail="反馈事件ID内容冲突")
-        rows = conn.execute("""SELECT seq,event_id,knowledge_id,event_type,utc_ticks FROM bot_knowledge_v2_feedback
-            WHERE client_id=? AND shop_key=? AND seq>? ORDER BY seq LIMIT 201""", (client_id,shop_key,cursor)).fetchall()
+        rows = conn.execute("""SELECT seq,event_id,knowledge_id,event_type,utc_ticks FROM bot_knowledge_v2_tenant_feedback
+            WHERE tenant_id=? AND seq>? ORDER BY seq LIMIT 201""", (tenant_id,cursor)).fetchall()
         page = rows[:200]
-        # A proof is based on the device's already persisted cursor and local ID
-        # digest, not just its HTTP success. Require an empty outgoing batch and
-        # a registered device, so uploading an event cannot itself prove replay.
-        if (payload.device_id and payload.local_event_count is not None and payload.local_event_count>=0
-            and len(payload.local_event_digest)==64 and all(c in "0123456789abcdef" for c in payload.local_event_digest)
-            and conn.execute("""SELECT 1 FROM bot_knowledge_v2_devices WHERE client_id=?
-                AND shop_key=? AND device_id=?""",(client_id,shop_key,payload.device_id)).fetchone()):
-            count,digest,highwater=_feedback_digest(conn,client_id,shop_key,cutoff)
+        # Receipts are tenant-wide, but only the token that registered a device
+        # may submit that device's convergence proof.
+        registered = (payload.device_id and conn.execute("""SELECT 1 FROM bot_knowledge_v2_tenant_devices
+            WHERE tenant_id=? AND device_id=? AND registered_client_id=?""",
+            (tenant_id,payload.device_id,client_id)).fetchone())
+        if (registered and payload.local_event_count is not None and payload.local_event_count>=0
+            and len(payload.local_event_digest)==64 and all(c in "0123456789abcdef" for c in payload.local_event_digest)):
+            count,digest,highwater=_feedback_digest(conn,tenant_id,shop_key,cutoff)
             verified=int(not events and payload.epoch==epoch and payload.cursor>=highwater
                          and payload.local_event_count==count and payload.local_event_digest==digest)
-            conn.execute("""INSERT INTO bot_knowledge_v2_feedback_receipts
-                (client_id,shop_key,device_id,event_count,event_digest,cursor,verified,received_at)
-                VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(client_id,shop_key,device_id) DO UPDATE SET
+            conn.execute("""INSERT INTO bot_knowledge_v2_tenant_feedback_receipts
+                (tenant_id,device_id,event_count,event_digest,cursor,verified,received_at)
+                VALUES(?,?,?,?,?,?,?) ON CONFLICT(tenant_id,device_id) DO UPDATE SET
                 event_count=excluded.event_count,event_digest=excluded.event_digest,cursor=excluded.cursor,
                 verified=excluded.verified,received_at=excluded.received_at""",
-                (client_id,shop_key,payload.device_id,payload.local_event_count,payload.local_event_digest,
+                (tenant_id,payload.device_id,payload.local_event_count,payload.local_event_digest,
                  payload.cursor,verified,_cp.iso_now()))
         return {"epoch":epoch,"cursor":int(page[-1]["seq"]) if page else cursor,
             "has_more":len(rows)>200,"ack_ids":[e[0] for e in events],
