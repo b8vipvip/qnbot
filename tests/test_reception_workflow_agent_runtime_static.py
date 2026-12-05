@@ -227,7 +227,7 @@ def test_terminal_states_and_expiry_allow_new_conversations_after_completion():
     ]
     assert "x.OrderId" in fingerprint and "x.ItemId" in fingerprint
     assert "x.SkuId" in fingerprint and "x.Quantity" in fingerprint
-    assert "x.TradeStatus" not in fingerprint and "x.IsPaid" not in fingerprint
+    assert "x.EventType" in fingerprint and "x.TradeStatus" in fingerprint and "x.IsPaid" in fingerprint
     assert "OrderFingerprint = orderFingerprint" in runtime
     assert "NextStateTerminal" in runtime
     assert "IsDecisionCurrent" in runtime
@@ -666,3 +666,26 @@ def test_runtime_matches_general_consultation_flows_without_any_recent_order():
 def test_verified_account_evidence_can_trigger_a_workflow_after_visual_analysis():
     runtime = read("src/Bot/ChromeNs/ReceptionWorkflowRuntimeService.cs")
     assert 'var accountTrigger = hasAccountEvidence' in runtime
+
+
+
+def test_order_status_events_re_evaluate_workflows_without_direct_customer_sends():
+    runtime = read("src/Bot/ChromeNs/ReceptionWorkflowRuntimeService.cs")
+    event = runtime[
+        runtime.index("internal static ReceptionWorkflowDecision EvaluateOrderEvent"):
+        runtime.index("private static bool ContainsAny")
+    ]
+    evaluate = runtime[
+        runtime.index("private static ReceptionWorkflowDecision Evaluate("):
+        runtime.index("internal static bool IsDecisionCurrent")
+    ]
+
+    assert "OrderGuidanceDeliveryGuard.ObserveOrder(snapshot)" in event
+    assert "Evaluate(snapshot.Seller, snapshot.Buyer, snapshot.ShopKey" in event
+    assert "string.Empty, eventKey, false, string.Empty, true" in event
+    assert "LoadRecentOrderSnapshots(seller, buyer, shopKey)" in evaluate
+    assert "orderEventTrigger && FlowRequiresOrderScope(candidate)" in evaluate
+    assert 'action == "ASK_EVIDENCE" || action == "REPLY_REVIEWED"' in evaluate
+    assert "订单状态已主动重新评估" in evaluate
+    for forbidden in ("SendTextWithRetryAsync", "SendTimiMsg", "SendMessage("):
+        assert forbidden not in runtime
