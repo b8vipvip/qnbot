@@ -799,12 +799,23 @@ namespace Bot.ChromeNs
             var startedNow = Interlocked.CompareExchange(ref pending.Started, 1, 0) == 0;
             if (startedNow)
             {
-                pending.WatchStartedAt = DateTime.Now;
-                if (!PersistPending(pending))
+                lock (pending.Sync)
                 {
-                    pending.WatchStartedAt = DateTime.MinValue;
-                    Interlocked.Exchange(ref pending.Started, 0);
-                    return false;
+                    PendingDelivery current;
+                    if (pending.Terminal != 0
+                        || !Pending.TryGetValue(pending.Id, out current)
+                        || !ReferenceEquals(current, pending))
+                    {
+                        Interlocked.Exchange(ref pending.Started, 0);
+                        return false;
+                    }
+                    pending.WatchStartedAt = DateTime.Now;
+                    if (!PersistPending(pending))
+                    {
+                        pending.WatchStartedAt = DateTime.MinValue;
+                        Interlocked.Exchange(ref pending.Started, 0);
+                        return false;
+                    }
                 }
             }
             else if (Interlocked.CompareExchange(ref pending.Started, 0, 0) == 0) return false;
