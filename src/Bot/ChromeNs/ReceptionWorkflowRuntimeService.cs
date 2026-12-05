@@ -525,26 +525,37 @@ namespace Bot.ChromeNs
 
             ShopContext shop = null;
             CatalogIndex catalog;
-            List<OrderSnapshot> orders;
+            var orders = new List<OrderSnapshot>();
             try
             {
                 shop = ResolveShop(seller, shopKey);
                 using (ShopSettingsScope.Enter(shop))
-                {
                     catalog = LoadCatalog(seller, shopKey);
-                    orders = LoadRecentNonterminalOrders(seller, buyer, shopKey);
-                }
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("Reception Agent运行时无法确认本店策略、流程目录或订单证据：" + ex.Message, 10);
+                Log.ErrorWithMaxCount("Reception Agent运行时无法确认本店策略或流程目录：" + ex.Message, 10);
                 if (shop == null) return null;
                 var queued = QueueHandoff(shop, seller, buyer, question, shopKey, "runtime-bootstrap-error");
                 return Suppressed(seller, buyer, shopKey, "runtime-bootstrap-error", 1,
                     0, string.Empty, string.Empty, queued ? "HANDOFF" : "WAIT", sourceKey,
                     queued
-                        ? "已启用接待流程，但流程目录或订单证据暂时不可用；已阻止普通AI绕过流程并通知人工"
-                        : "已启用接待流程，但流程目录或订单证据暂时不可用；已阻止普通AI绕过流程，等待人工处理");
+                        ? "已启用接待流程，但本店流程目录暂时不可用；已阻止普通AI绕过流程并通知人工"
+                        : "已启用接待流程，但本店流程目录暂时不可用；已阻止普通AI绕过流程，等待人工处理");
+            }
+            if (catalog != null && catalog.Flows != null && catalog.Flows.Any(FlowRequiresOrderScope))
+            {
+                try
+                {
+                    using (ShopSettingsScope.Enter(shop))
+                        orders = LoadRecentNonterminalOrders(seller, buyer, shopKey);
+                }
+                catch (Exception ex)
+                {
+                    // Order-ledger failure must fail closed only for order-scoped flows. A
+                    // general consultation flow has no dependency on the order ledger.
+                    Log.ErrorWithMaxCount("Reception Agent读取订单证据失败；本轮仅暂停订单依赖流程，普通咨询流程继续：" + ex.Message, 10);
+                }
             }
             if (catalog == null || catalog.Flows == null || catalog.Flows.Count == 0)
                 return null;
@@ -1133,13 +1144,8 @@ namespace Bot.ChromeNs
             try
             {
                 CatalogIndex catalog;
-                List<OrderSnapshot> currentOrders;
                 using (ShopSettingsScope.Enter(shop))
-                {
                     catalog = LoadCatalog(decision.Seller, decision.ShopKey);
-                    currentOrders = LoadRecentNonterminalOrders(
-                        decision.Seller, decision.Buyer, decision.ShopKey);
-                }
                 if (catalog == null || catalog.Revision != decision.CatalogRevision)
                     return false;
                 var flow = catalog.Flows.FirstOrDefault(x =>
@@ -1147,6 +1153,18 @@ namespace Bot.ChromeNs
                 if (flow == null || (flow.Value<int?>("flow_version") ?? 0) != decision.FlowVersion)
                     return false;
                 var requiresOrderScope = FlowRequiresOrderScope(flow);
+                if (requiresOrderScope)
+                {
+                    List<OrderSnapshot> currentOrders;
+                    using (ShopSettingsScope.Enter(shop))
+                        currentOrders = LoadRecentNonterminalOrders(
+                            decision.Seller, decision.Buyer, decision.ShopKey);
+                    var currentMatchingOrders = MatchFlowOrders(flow, currentOrders);
+                    if (currentMatchingOrders.Count == 0
+                        || !string.Equals(FingerprintOrders(currentMatchingOrders), decision.OrderFingerprint,
+                            StringComparison.Ordinal))
+                        return false;
+                }
                 if (!string.IsNullOrWhiteSpace(decision.VisualEvidenceMessageKey)
                     && (VisionImageCacheService.IsMessageKeyWithdrawn(
                             decision.Seller, decision.Buyer, decision.VisualEvidenceMessageKey, decision.ShopKey)
@@ -1168,15 +1186,6 @@ namespace Bot.ChromeNs
                             StringComparison.Ordinal))
                         return false;
                 }
-                if (requiresOrderScope)
-                {
-                    var currentMatchingOrders = MatchFlowOrders(flow, currentOrders);
-                    if (currentMatchingOrders.Count == 0
-                        || !string.Equals(FingerprintOrders(currentMatchingOrders), decision.OrderFingerprint,
-                            StringComparison.Ordinal))
-                        return false;
-                }
-
                 return Mutate(shop, document =>
                 {
                     var buyerKey = Digest(decision.ShopKey + "|" + decision.Seller + "|" + decision.Buyer);
