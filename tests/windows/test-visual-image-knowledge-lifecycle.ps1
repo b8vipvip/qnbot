@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$BotAssembly = 'src\Bot\bin\x64\Release\Bot.exe'
 )
 $ErrorActionPreference = 'Stop'
