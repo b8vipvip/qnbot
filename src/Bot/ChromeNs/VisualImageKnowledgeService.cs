@@ -154,9 +154,9 @@ namespace Bot.ChromeNs
             HitInfoRuleSet configuredHitInfo;
             if (entry.HitInfo.Length > 0 && !TryParseHitInfoRules(entry.HitInfo, out configuredHitInfo))
                 throw new InvalidOperationException("命中信息规则无效：请至少配置一条必须包含或任一命中规则。");
-            // Description is optional for automatic OCR fallback imports. When the
-            // upstream vision provider is unavailable, the OCR hit information remains
-            // useful and the image must still be saved/enabled with an empty description.
+            // Description is optional for manually curated entries. When upstream
+            // vision analysis is unavailable, callers may provide a redacted OCR excerpt;
+            // an empty description remains valid for intentionally blank manual entries.
             entry.Description = Clean(entry.Description, MaxDescriptionChars);
 
             EnsureSchema();

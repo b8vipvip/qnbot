@@ -613,6 +613,18 @@ namespace Bot.ChromeNs
             value = Regex.Replace(value,
                 @"(?i)(银行卡号|信用卡号|储蓄卡号|card\s*number)\s*[:：=]?\s*(?:\d[ -]?){13,19}",
                 "$1：[已脱敏]");
+            // OCR may contain contact details without a descriptive label. Keep the
+            // searchable text but remove common personal identifiers before it is
+            // copied into hit rules, fallback descriptions, or AI-generated metadata.
+            value = Regex.Replace(value,
+                @"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b",
+                "[邮箱已脱敏]");
+            value = Regex.Replace(value,
+                @"(?<!\d)1[3-9]\d(?:[ -]?\d){8}(?!\d)",
+                "[手机号已脱敏]");
+            value = Regex.Replace(value,
+                @"(?<!\d)(?:\d{17}[\dXx]|\d{15})(?!\d)",
+                "[身份证号已脱敏]");
             return value.Trim();
         }
 

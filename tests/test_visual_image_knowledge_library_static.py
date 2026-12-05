@@ -597,3 +597,23 @@ def test_auto_import_ocr_observation_link_is_committed_under_the_current_worker_
     assert check < write
     assert "拒绝旧执行者写入原始消息关联" in record
     assert "if (!leaseFenced && !withdrawn" in record
+
+
+def test_image_knowledge_ai_and_ocr_fallback_redact_unlabelled_personal_identifiers():
+    auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
+    redact = auto.split("private static string RedactSensitiveText(", 1)[1].split(
+        "private static string ExtractMessageContent(", 1
+    )[0]
+    manual = auto.split("internal static async Task<Tuple<bool, string, string>> AnalyzeForManualAsync(", 1)[1].split(
+        "private static async Task<AiMetadata> AnalyzeWithConfiguredVisionAiAsync(", 1
+    )[0]
+    parse = auto.split("private static AiMetadata ParseMetadata(", 1)[1].split(
+        "private static string NormalizeAiHitInfo(", 1
+    )[0]
+    assert "[邮箱已脱敏]" in redact
+    assert "[手机号已脱敏]" in redact
+    assert "[身份证号已脱敏]" in redact
+    assert "RedactSensitiveText(ocrText)" in manual
+    assert "RedactSensitiveText(value)" in parse
+    assert "BuildOcrFallbackHitInfo(job.OcrText)" in auto
+
