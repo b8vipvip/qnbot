@@ -40,6 +40,16 @@ if ($Mode -eq 'child') {
             } while ([DateTime]::UtcNow -lt $deadline)
             throw ("Timed out waiting for top-level window: " + $id)
         }
+        function Wait-TopWindowByName($application, $automation, [string]$name, [int]$seconds = 30) {
+            $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+            do {
+                $windows = $application.GetAllTopLevelWindows($automation)
+                $window = @($windows | Where-Object { $_.Name -eq $name } | Select-Object -First 1)[0]
+                if ($null -ne $window) { return $window }
+                Start-Sleep -Milliseconds 250
+            } while ([DateTime]::UtcNow -lt $deadline)
+            throw ("Timed out waiting for top-level window name: " + $name)
+        }
         function Wait-EditorClosed($application, $automation, [int]$seconds = 30) {
             $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
             do {
@@ -87,7 +97,7 @@ if ($Mode -eq 'child') {
         Set-Value $answer '这条修改将被取消，不应写入知识库。'
         (Wait-ElementById $editor 'KnowledgeV2.Editor.Cancel').Click()
 
-        $confirm = Wait-TopWindowById $app $automation '放弃修改'
+        $confirm = Wait-TopWindowByName $app $automation '放弃修改'
         $yes = $confirm.FindFirstDescendant($automation.ConditionFactory.ByName('是'))
         if ($null -eq $yes) { $yes = $confirm.FindFirstDescendant($automation.ConditionFactory.ByName('Yes')) }
         if ($null -eq $yes) { throw 'Discard confirmation dialog did not expose a Yes action.' }
@@ -113,7 +123,7 @@ if ($Mode -eq 'child') {
         if ($persisted -ne $UpdatedAnswer) {
             throw ('Saved edit did not persist. Expected=' + $UpdatedAnswer + '; actual=' + $persisted)
         }
-        $editor.Close()
+        $editor.Patterns.Window.Pattern.Close()
         Wait-EditorClosed $app $automation
 
         $imageTab = $tabs.FindFirstDescendant($automation.ConditionFactory.ByName('图片知识'))
