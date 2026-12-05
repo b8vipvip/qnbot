@@ -29,28 +29,40 @@ public static class QnBotBuyerConcurrencyProbe
         Parallel.For(0, buyerCount, buyerIndex =>
         {
             var buyer = "runtime-buyer-" + buyerIndex;
-            for (var turn = 0; turn < turns; turn++)
+            var firstMessageKey = "runtime-message-" + buyerIndex + "-0";
+            var firstObservation = agent.ObserveBuyerMessage(
+                seller, buyer, firstMessageKey, 1, DateTime.Now, shopKey);
+            if (firstObservation == null || firstObservation.Duplicate || firstObservation.Generation <= 0)
+                throw new InvalidOperationException("A unique buyer first turn was not accepted.");
+            if (!first.TryAdd(buyer, firstObservation))
+                throw new InvalidOperationException("First generation was recorded twice.");
+
+            // The seller takes over while this buyer generation is still active.
+            // A human reply is an observation, not a cancellation of the generation.
+            var humanAt = DateTime.Now;
+            var human = agent.RecordEvent(
+                seller, buyer, BuyerSessionEventKind.SellerHumanReply,
+                "runtime-human-reply-" + buyerIndex, 2,
+                humanAt, humanAt, "runtime_manual_takeover", true, shopKey);
+            if (!human.Accepted || human.CancelledCurrentGeneration
+                || firstObservation.CancellationToken.IsCancellationRequested
+                || !agent.IsCurrent(seller, buyer, firstObservation.Generation, shopKey))
+                throw new InvalidOperationException("A human seller reply incorrectly cancelled an in-flight buyer generation.");
+
+            for (var turn = 1; turn < turns; turn++)
             {
                 var messageKey = "runtime-message-" + buyerIndex + "-" + turn;
                 var observation = agent.ObserveBuyerMessage(
                     seller, buyer, messageKey, turn + 1, DateTime.Now, shopKey);
-                if (observation == null || observation.Duplicate || observation.Generation <= 0)
-                    throw new InvalidOperationException("A unique buyer turn was not accepted.");
-                if (turn == 0)
-                {
-                    if (!first.TryAdd(buyer, observation))
-                        throw new InvalidOperationException("First generation was recorded twice.");
-                }
-                else
-                {
-                    var original = first[buyer];
-                    if (original.CancellationToken.IsCancellationRequested
-                        || !agent.IsCurrent(seller, buyer, original.Generation, shopKey))
-                        throw new InvalidOperationException("A later ordinary turn cancelled an in-flight generation.");
-                }
+                if (observation == null || observation.Duplicate || observation.Generation != firstObservation.Generation)
+                    throw new InvalidOperationException("A later ordinary turn did not reuse the active buyer generation.");
+                if (firstObservation.CancellationToken.IsCancellationRequested
+                    || !agent.IsCurrent(seller, buyer, firstObservation.Generation, shopKey))
+                    throw new InvalidOperationException("A later ordinary turn cancelled an in-flight generation.");
                 latest[buyer] = observation;
                 Interlocked.Increment(ref accepted);
             }
+            Interlocked.Increment(ref accepted); // Count the first buyer turn.
 
             var current = latest[buyer];
             var duplicate = agent.ObserveBuyerMessage(
@@ -58,18 +70,7 @@ public static class QnBotBuyerConcurrencyProbe
                 turns, DateTime.Now, shopKey);
             if (duplicate == null || !duplicate.Duplicate || duplicate.Generation != current.Generation)
                 throw new InvalidOperationException("Duplicate buyer replay created a new generation.");
-
-            var humanAt = DateTime.Now;
-            var human = agent.RecordEvent(
-                seller, buyer, BuyerSessionEventKind.SellerHumanReply,
-                "runtime-human-reply-" + buyerIndex, turns + 1,
-                humanAt, humanAt, "runtime_manual_takeover", true, shopKey);
-            if (!human.Accepted || human.CancelledCurrentGeneration
-                || current.CancellationToken.IsCancellationRequested
-                || !agent.IsCurrent(seller, buyer, current.Generation, shopKey))
-                throw new InvalidOperationException("A human seller reply incorrectly cancelled a buyer generation.");
         });
-
         // A hard withdrawal for one buyer cancels only that buyer's current generation.
         var targetBuyer = "runtime-buyer-0";
         var target = latest[targetBuyer];
