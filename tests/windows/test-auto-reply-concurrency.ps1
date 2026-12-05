@@ -96,8 +96,10 @@ public static class QnBotBuyerConcurrencyProbe
                 var observation = observe.Invoke(agent, new object[] {
                     seller, buyer, messageKey, (long)(turn + 1), DateTime.Now, shopKey
                 });
+                if (observation == null)
+                    throw new InvalidOperationException("A later ordinary buyer turn returned no observation.");
                 var generation = LongProperty(observation, "Generation");
-                if (observation == null || BoolProperty(observation, "Duplicate") || generation <= previousGeneration)
+                if (BoolProperty(observation, "Duplicate") || generation <= previousGeneration)
                     throw new InvalidOperationException("A later ordinary turn did not receive its own independent generation.");
                 if (TokenProperty(firstObservation).IsCancellationRequested
                     || !IsCurrent(isCurrent, agent, seller, buyer, LongProperty(firstObservation, "Generation"), shopKey)
