@@ -437,13 +437,18 @@ namespace Bot.ChromeNs
                 messageKey, !withdrawn, withdrawn ? string.Empty : visualSummary);
         }
 
-        internal static ReceptionWorkflowDecision EvaluateOrderEvent(OrderSnapshot snapshot)
+        internal static ReceptionWorkflowDecision EvaluateOrderEvent(
+            OrderSnapshot snapshot, DateTime acceptedAt)
         {
             if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.Seller)
                 || string.IsNullOrWhiteSpace(snapshot.Buyer) || string.IsNullOrWhiteSpace(snapshot.OrderId)
                 || string.IsNullOrWhiteSpace(snapshot.ShopKey)) return null;
             try
             {
+                if (snapshot.EventTime == DateTime.MinValue)
+                    snapshot.EventTime = acceptedAt == DateTime.MinValue ? DateTime.Now : acceptedAt;
+                else if (snapshot.EventTime.Kind == DateTimeKind.Utc)
+                    snapshot.EventTime = snapshot.EventTime.ToLocalTime();
                 var shop = ResolveShop(snapshot.Seller, snapshot.ShopKey);
                 if (shop == null || !string.Equals(shop.ShopKey, snapshot.ShopKey, StringComparison.Ordinal))
                     return null;
