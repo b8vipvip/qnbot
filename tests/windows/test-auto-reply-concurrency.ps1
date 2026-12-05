@@ -14,92 +14,132 @@ $seller = 'runtime-seller'
 $helperSource = @'
 using System;
 using System.Collections.Concurrent;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
-using Bot.ChromeNs;
 
 public static class QnBotBuyerConcurrencyProbe
 {
-    public static int Run(BuyerSessionAgent agent, string seller, string shopKey, int buyerCount, int turns)
+    private static object Property(object value, string name)
+    {
+        return value.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public).GetValue(value, null);
+    }
+
+    private static bool BoolProperty(object value, string name)
+    {
+        return (bool)Property(value, name);
+    }
+
+    private static long LongProperty(object value, string name)
+    {
+        return (long)Property(value, name);
+    }
+
+    private static CancellationToken TokenProperty(object value)
+    {
+        return (CancellationToken)Property(value, "CancellationToken");
+    }
+
+    private static bool IsCurrent(MethodInfo method, object agent, string seller, string buyer, long generation, string shopKey)
+    {
+        return (bool)method.Invoke(agent, new object[] { seller, buyer, generation, shopKey });
+    }
+
+    public static int Run(object agent, string seller, string shopKey, object humanEventKind, object withdrawalEventKind, int buyerCount, int turns)
     {
         if (agent == null) throw new ArgumentNullException("agent");
-        var first = new ConcurrentDictionary<string, BuyerSessionAgentObservation>(StringComparer.Ordinal);
-        var latest = new ConcurrentDictionary<string, BuyerSessionAgentObservation>(StringComparer.Ordinal);
-        var history = new ConcurrentDictionary<string, ConcurrentBag<BuyerSessionAgentObservation>>(StringComparer.Ordinal);
+        var type = agent.GetType();
+        var observe = type.GetMethod("ObserveBuyerMessage", BindingFlags.Instance | BindingFlags.Public);
+        var record = type.GetMethod("RecordEvent", BindingFlags.Instance | BindingFlags.Public);
+        var isCurrent = type.GetMethod("IsCurrent", BindingFlags.Instance | BindingFlags.Public);
+        var cancelAll = type.GetMethod("CancelAll", BindingFlags.Instance | BindingFlags.Public);
+        if (observe == null || record == null || isCurrent == null || cancelAll == null)
+            throw new InvalidOperationException("BuyerSessionAgent runtime methods are missing.");
+
+        var first = new ConcurrentDictionary<string, object>(StringComparer.Ordinal);
+        var latest = new ConcurrentDictionary<string, object>(StringComparer.Ordinal);
+        var history = new ConcurrentDictionary<string, ConcurrentBag<object>>(StringComparer.Ordinal);
         var accepted = 0;
         Parallel.For(0, buyerCount, buyerIndex =>
         {
             var buyer = "runtime-buyer-" + buyerIndex;
             var firstMessageKey = "runtime-message-" + buyerIndex + "-0";
-            var firstObservation = agent.ObserveBuyerMessage(
-                seller, buyer, firstMessageKey, 1, DateTime.Now, shopKey);
-            if (firstObservation == null || firstObservation.Duplicate || firstObservation.Generation <= 0)
+            var firstObservation = observe.Invoke(agent, new object[] {
+                seller, buyer, firstMessageKey, 1L, DateTime.Now, shopKey
+            });
+            if (firstObservation == null || BoolProperty(firstObservation, "Duplicate") || LongProperty(firstObservation, "Generation") <= 0)
                 throw new InvalidOperationException("A unique buyer first turn was not accepted.");
             if (!first.TryAdd(buyer, firstObservation))
                 throw new InvalidOperationException("First generation was recorded twice.");
-            var buyerHistory = new ConcurrentBag<BuyerSessionAgentObservation>();
+
+            var buyerHistory = new ConcurrentBag<object>();
             buyerHistory.Add(firstObservation);
             history[buyer] = buyerHistory;
             latest[buyer] = firstObservation;
             Interlocked.Increment(ref accepted);
 
-            // The seller takes over while this buyer generation is still active.
-            // A human reply is an observation, not a cancellation of the generation.
+            // Human takeover is recorded while the first generation is still active.
             var humanAt = DateTime.Now;
-            var human = agent.RecordEvent(
-                seller, buyer, BuyerSessionEventKind.SellerHumanReply,
-                "runtime-human-reply-" + buyerIndex, 2,
-                humanAt, humanAt, "runtime_manual_takeover", true, shopKey);
-            if (!human.Accepted || human.CancelledCurrentGeneration
-                || firstObservation.CancellationToken.IsCancellationRequested
-                || !agent.IsCurrent(seller, buyer, firstObservation.Generation, shopKey))
+            var human = record.Invoke(agent, new object[] {
+                seller, buyer, humanEventKind, "runtime-human-reply-" + buyerIndex,
+                2L, humanAt, humanAt, "runtime_manual_takeover", true, shopKey
+            });
+            if (!BoolProperty(human, "Accepted") || BoolProperty(human, "CancelledCurrentGeneration")
+                || TokenProperty(firstObservation).IsCancellationRequested
+                || !IsCurrent(isCurrent, agent, seller, buyer, LongProperty(firstObservation, "Generation"), shopKey))
                 throw new InvalidOperationException("A human seller reply incorrectly cancelled an in-flight buyer generation.");
 
-            var previousGeneration = firstObservation.Generation;
+            var previousGeneration = LongProperty(firstObservation, "Generation");
             for (var turn = 1; turn < turns; turn++)
             {
                 var messageKey = "runtime-message-" + buyerIndex + "-" + turn;
-                var observation = agent.ObserveBuyerMessage(
-                    seller, buyer, messageKey, turn + 1, DateTime.Now, shopKey);
-                if (observation == null || observation.Duplicate || observation.Generation <= previousGeneration)
+                var observation = observe.Invoke(agent, new object[] {
+                    seller, buyer, messageKey, (long)(turn + 1), DateTime.Now, shopKey
+                });
+                var generation = LongProperty(observation, "Generation");
+                if (observation == null || BoolProperty(observation, "Duplicate") || generation <= previousGeneration)
                     throw new InvalidOperationException("A later ordinary turn did not receive its own independent generation.");
-                if (firstObservation.CancellationToken.IsCancellationRequested
-                    || !agent.IsCurrent(seller, buyer, firstObservation.Generation, shopKey)
-                    || observation.CancellationToken.IsCancellationRequested
-                    || !agent.IsCurrent(seller, buyer, observation.Generation, shopKey))
+                if (TokenProperty(firstObservation).IsCancellationRequested
+                    || !IsCurrent(isCurrent, agent, seller, buyer, LongProperty(firstObservation, "Generation"), shopKey)
+                    || TokenProperty(observation).IsCancellationRequested
+                    || !IsCurrent(isCurrent, agent, seller, buyer, generation, shopKey))
                     throw new InvalidOperationException("A later ordinary turn cancelled an earlier or current buyer generation.");
                 buyerHistory.Add(observation);
                 latest[buyer] = observation;
-                previousGeneration = observation.Generation;
+                previousGeneration = generation;
                 Interlocked.Increment(ref accepted);
             }
 
             var current = latest[buyer];
-            var duplicate = agent.ObserveBuyerMessage(
+            var currentGeneration = LongProperty(current, "Generation");
+            var duplicate = observe.Invoke(agent, new object[] {
                 seller, buyer, "runtime-message-" + buyerIndex + "-" + (turns - 1),
-                turns, DateTime.Now, shopKey);
-            if (duplicate == null || !duplicate.Duplicate || duplicate.Generation != current.Generation)
+                (long)turns, DateTime.Now, shopKey
+            });
+            if (duplicate == null || !BoolProperty(duplicate, "Duplicate")
+                || LongProperty(duplicate, "Generation") != currentGeneration)
                 throw new InvalidOperationException("Duplicate buyer replay created a new generation.");
         });
 
-        // A hard withdrawal cancels only the buyer's newest generation. Older
-        // independent generations stay active until the conversation-wide cleanup.
+        // A hard withdrawal cancels only the newest generation for that buyer.
         var targetBuyer = "runtime-buyer-0";
         var target = latest[targetBuyer];
+        var targetGeneration = LongProperty(target, "Generation");
         var withdrawalAt = DateTime.Now.AddSeconds(1);
-        var withdrawal = agent.RecordEvent(
-            seller, targetBuyer, BuyerSessionEventKind.BuyerWithdrawal,
-            "runtime-withdrawal-0", turns + 2,
-            withdrawalAt, withdrawalAt, "runtime_withdrawal", true, shopKey);
-        if (!withdrawal.Accepted || !withdrawal.CancelledCurrentGeneration
-            || !target.CancellationToken.IsCancellationRequested
-            || agent.IsCurrent(seller, targetBuyer, target.Generation, shopKey))
+        var withdrawal = record.Invoke(agent, new object[] {
+            seller, targetBuyer, withdrawalEventKind, "runtime-withdrawal-0",
+            (long)(turns + 2), withdrawalAt, withdrawalAt, "runtime_withdrawal", true, shopKey
+        });
+        if (!BoolProperty(withdrawal, "Accepted") || !BoolProperty(withdrawal, "CancelledCurrentGeneration")
+            || !TokenProperty(target).IsCancellationRequested
+            || IsCurrent(isCurrent, agent, seller, targetBuyer, targetGeneration, shopKey))
             throw new InvalidOperationException("Buyer withdrawal did not cancel its own current generation.");
+
         foreach (var older in history[targetBuyer])
         {
-            if (older.Generation == target.Generation) continue;
-            if (older.CancellationToken.IsCancellationRequested
-                || !agent.IsCurrent(seller, targetBuyer, older.Generation, shopKey))
+            if (LongProperty(older, "Generation") == targetGeneration) continue;
+            if (TokenProperty(older).IsCancellationRequested
+                || !IsCurrent(isCurrent, agent, seller, targetBuyer, LongProperty(older, "Generation"), shopKey))
                 throw new InvalidOperationException("Buyer withdrawal cancelled an older independent generation.");
         }
 
@@ -108,8 +148,8 @@ public static class QnBotBuyerConcurrencyProbe
             var buyer = "runtime-buyer-" + buyerIndex;
             foreach (var observation in history[buyer])
             {
-                if (observation.CancellationToken.IsCancellationRequested
-                    || !agent.IsCurrent(seller, buyer, observation.Generation, shopKey))
+                if (TokenProperty(observation).IsCancellationRequested
+                    || !IsCurrent(isCurrent, agent, seller, buyer, LongProperty(observation, "Generation"), shopKey))
                     throw new InvalidOperationException("One buyer's withdrawal cancelled another buyer's generation.");
             }
         }
@@ -117,11 +157,11 @@ public static class QnBotBuyerConcurrencyProbe
         for (var buyerIndex = 0; buyerIndex < buyerCount; buyerIndex++)
         {
             var buyer = "runtime-buyer-" + buyerIndex;
-            agent.CancelAll(seller, buyer, "runtime_cleanup", shopKey);
+            cancelAll.Invoke(agent, new object[] { seller, buyer, "runtime_cleanup", shopKey });
             foreach (var observation in history[buyer])
             {
-                if (!observation.CancellationToken.IsCancellationRequested
-                    || agent.IsCurrent(seller, buyer, observation.Generation, shopKey))
+                if (!TokenProperty(observation).IsCancellationRequested
+                    || IsCurrent(isCurrent, agent, seller, buyer, LongProperty(observation, "Generation"), shopKey))
                     throw new InvalidOperationException("Conversation cleanup did not cancel every outstanding generation.");
             }
         }
@@ -130,10 +170,11 @@ public static class QnBotBuyerConcurrencyProbe
 }
 '@
 Add-Type -TypeDefinition $helperSource -ReferencedAssemblies @(
-    $BotAssembly,
     [System.Threading.Tasks.Parallel].Assembly.Location
 )
-$accepted = [QnBotBuyerConcurrencyProbe]::Run($agent, $seller, $shopKey, 8, 12)
+$humanEventKind = [Enum]::Parse($eventKindType, 'SellerHumanReply')
+$withdrawalEventKind = [Enum]::Parse($eventKindType, 'BuyerWithdrawal')
+$accepted = [QnBotBuyerConcurrencyProbe]::Run($agent, $seller, $shopKey, $humanEventKind, $withdrawalEventKind, 8, 12)
 if ($accepted -ne 96) { throw ("Expected 96 independent buyer turns, got " + $accepted) }
 
 $coordinator = $bot.GetType('Bot.ChromeNs.BotActivityCoordinator', $true)
@@ -144,10 +185,7 @@ $before = [long]$versionMethod.Invoke($null, [object[]]@($seller, $shopKey))
 $markMethod.Invoke($null, [object[]]@($seller, 'runtime manual takeover', $shopKey))
 $after = [long]$versionMethod.Invoke($null, [object[]]@($seller, $shopKey))
 if ($after -le $before) { throw 'Manual takeover did not advance the shop-scoped interaction version.' }
-$safeArgs = [object[]]::new(3)
-$safeArgs[0] = $seller
-$safeArgs[1] = ''
-$safeArgs[2] = $shopKey
+$safeArgs = [object[]]@($seller, '', $shopKey)
 $isSafe = [bool]$safeMethod.Invoke($null, $safeArgs)
 if ($isSafe -or [string]::IsNullOrWhiteSpace([string]$safeArgs[1])) {
     throw 'Shop-scoped manual interaction did not block the next automatic foreground action.'
