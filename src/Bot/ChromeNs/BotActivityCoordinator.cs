@@ -285,7 +285,7 @@ namespace Bot.ChromeNs
 
                     // Workflow reevaluation may also consume a newer duplicate observation
                     // (SeenAt + EventTime), while historical replay remains rejected.
-                    if (IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt, StartedAt))
+                    if (IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt))
                     {
                         var workflowKey = BuildWorkflowKey(snapshot, acceptedAt);
                         if (WorkflowScheduled.TryAdd(workflowKey, DateTime.Now))
@@ -317,7 +317,7 @@ namespace Bot.ChromeNs
         {
             try
             {
-                if (snapshot == null || !IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt, StartedAt)) return;
+                if (snapshot == null || !IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt)) return;
                 ShopContext shop = null;
                 for (var attempt = 0; attempt < 20 && shop == null; attempt++)
                 {
@@ -474,18 +474,27 @@ namespace Bot.ChromeNs
         }
 
         internal static bool IsFreshWorkflowEvent(
-            OrderSnapshot snapshot, DateTime acceptedAt, DateTime seenAt, DateTime runtimeStartedAt)
+            OrderSnapshot snapshot, DateTime acceptedAt, DateTime seenAt)
         {
             if (snapshot == null) return false;
-            var eventTime = snapshot.EventTime == DateTime.MinValue ? acceptedAt : snapshot.EventTime;
+            var eventTime = snapshot.EventTime == DateTime.MinValue
+                ? (acceptedAt == DateTime.MinValue ? seenAt : acceptedAt)
+                : snapshot.EventTime;
             if (eventTime.Kind == DateTimeKind.Utc) eventTime = eventTime.ToLocalTime();
-            if (runtimeStartedAt.Kind == DateTimeKind.Utc) runtimeStartedAt = runtimeStartedAt.ToLocalTime();
             var now = DateTime.Now;
-            if (eventTime == DateTime.MinValue
-                || eventTime < runtimeStartedAt.AddSeconds(-8)
-                || eventTime > now.AddMinutes(1)) return false;
-            return IsFreshAcceptedAt(acceptedAt, runtimeStartedAt)
-                || IsFreshAcceptedAt(seenAt, runtimeStartedAt);
+            var cutoff = now.Subtract(HubEventFreshnessWindow);
+            if (eventTime == DateTime.MinValue || eventTime < cutoff || eventTime > now.AddMinutes(1))
+                return false;
+
+            Func<DateTime, bool> recentlyObserved = value =>
+            {
+                if (value == DateTime.MinValue) return false;
+                if (value.Kind == DateTimeKind.Utc) value = value.ToLocalTime();
+                return value >= cutoff && value <= now.AddMinutes(1);
+            };
+            // Unlike customer-facing auto-replies, workflow state reconciliation is idempotent
+            // and must recover a just-accepted event after a process restart.
+            return recentlyObserved(acceptedAt) || recentlyObserved(seenAt);
         }
 
         private static void CleanupScheduled()
