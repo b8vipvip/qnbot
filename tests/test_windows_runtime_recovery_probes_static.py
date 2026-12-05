@@ -194,7 +194,15 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     discard = script.index("$yes = Wait-Enabled (Wait-ElementById $confirm 'KnowledgeV2.Editor.Discard.Confirm')")
     close = script.index("Activate-ButtonAndWaitForEditorClosed $yes $app $automation $window 'confirm discard edit'")
     verify = script.index("if ($afterCancel -ne $OriginalAnswer)")
-    assert cancel < confirm < discard < close < verify
+    verify_saved = script.index("if ($persisted -ne $UpdatedAnswer)")
+    close_identity = script.index("$editor.AutomationId -ne 'KnowledgeV2.Editor.Window' -or $editor.Properties.ProcessId.Value -ne $TargetPid")
+    window_wrapper = script.index("[FlaUI.Core.AutomationElements.Window]::new($editor.FrameworkAutomationElement)")
+    close_saved_editor = script.index("$editorWindow.Close()", window_wrapper)
+    wait_closed = script.index("Wait-EditorClosed $app $automation $window", close_saved_editor)
+    open_image_tab = script.index("$imageTab = ", wait_closed)
+    assert cancel < confirm < discard < close < verify < verify_saved
+    assert verify_saved < close_identity < window_wrapper < close_saved_editor < wait_closed < open_image_tab
+    assert "$editor.Close()" not in script
 
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")

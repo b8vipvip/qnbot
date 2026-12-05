@@ -286,7 +286,11 @@ if ($Mode -eq 'child') {
         if ($persisted -ne $UpdatedAnswer) {
             throw ('Saved edit did not persist. Expected=' + $UpdatedAnswer + '; actual=' + $persisted)
         }
-        $editor.Close()
+        if ($editor.AutomationId -ne 'KnowledgeV2.Editor.Window' -or $editor.Properties.ProcessId.Value -ne $TargetPid) {
+            throw 'Cannot close the editor: its automation identity no longer matches the test process.'
+        }
+        $editorWindow = [FlaUI.Core.AutomationElements.Window]::new($editor.FrameworkAutomationElement)
+        $editorWindow.Close()
         Wait-EditorClosed $app $automation $window
 
         $imageTab = $tabs.FindFirstDescendant($automation.ConditionFactory.ByName('图片知识'))
