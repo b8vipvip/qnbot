@@ -104,6 +104,7 @@ def test_image_knowledge_runtime_probe_covers_ocr_lease_attachment_withdrawal_an
         "$sqliteCtor.GetParameters()[1].ParameterType",
         "$sqliteArgs = [object[]]::new(2)",
         "$sqliteArgs[0] = [string]$imageDbPath",
+        "[string]$sourcePath = Join-Path $tempRoot 'buyer-original.png'",
         "RecoverStaleProcessing",
         "TryMarkProcessing",
         "SaveAutomatic",

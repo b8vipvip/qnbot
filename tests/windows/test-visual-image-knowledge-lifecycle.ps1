@@ -209,7 +209,7 @@ try {
     $imageBytes = [byte[]]::new($png.Length + 1)
     [Array]::Copy($png,$imageBytes,$png.Length)
     $imageBytes[$imageBytes.Length - 1] = 1
-    $sourcePath = Join-Path $tempRoot 'buyer-original.png'
+    [string]$sourcePath = Join-Path $tempRoot 'buyer-original.png'
     [IO.File]::WriteAllBytes($sourcePath,$imageBytes)
     $imageSha = Get-Sha256 $imageBytes
     $ocrText = '商品A价格10元，有效期30天，图片原始证据完整。'
