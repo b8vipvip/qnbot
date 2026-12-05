@@ -1274,6 +1274,14 @@ def test_revision_history_partial_server_loss_rewinds_ack_and_recovers_missing_r
             str(row["CreatedAtTicks"]),
         ]))
     local_digest = hashlib.sha256("\n".join(canonical).encode("utf-8")).hexdigest()
+    zero_cursor_proof = module.runtime_revision_sync(
+        model(epoch=first["epoch"], cursor=0, device_id="d" * 32,
+              local_revision_count=3, local_revision_digest=local_digest),
+        None, "shop-a",
+    )
+    assert zero_cursor_proof["reset_required"] is True
+    assert zero_cursor_proof["reset_reason"] == "local_history_ahead_of_server"
+
     proof = module.runtime_revision_sync(
         model(epoch=first["epoch"], cursor=first["cursor"], device_id=device,
               local_revision_count=3, local_revision_digest=local_digest),
