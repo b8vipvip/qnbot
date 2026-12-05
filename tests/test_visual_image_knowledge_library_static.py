@@ -138,6 +138,12 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
     assert "服务端OCR完成后创建图片知识自动入库任务失败" in record_ocr
     assert "create table if not exists VisualImageKnowledgeAutoImportJob" in auto
     assert "RecoverStaleProcessing();" in auto
+    assert "ProcessingLeaseMinutes = 5" in auto
+    assert "ProcessingHeartbeatSeconds = 60" in auto
+    assert "using (var heartbeat = new ProcessingHeartbeat(job.JobId))" in auto
+    assert "RefreshProcessingLease(jobId)" in auto
+    assert "where JobId = ? and Status = ?" in auto
+    assert "DateTime.Now.AddMinutes(-ProcessingLeaseMinutes).Ticks" in auto
     assert "AiEndpointStore.GetVisionEnabledEndpoints()" in auto
     assert "改用完整OCR结果入库" in auto
     assert "BuildOcrFallbackHitInfo(job.OcrText)" in auto
