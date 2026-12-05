@@ -296,6 +296,7 @@ namespace Bot.Knowledge
                 FontSize = 13,
                 ItemContainerStyle = BuildNavigationItemStyle()
             };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_nav, "KnowledgeCenterV2.Navigation");
             ScrollViewer.SetVerticalScrollBarVisibility(_nav, ScrollBarVisibility.Auto);
             Grid.SetColumn(_nav, 0);
             body.Children.Add(_nav);
@@ -648,6 +649,7 @@ namespace Bot.Knowledge
         public KnowledgeV2SectionHubPage(IEnumerable<KnowledgeV2HubTab> tabs)
         {
             _tabs = new TabControl { Margin = new Thickness(2, 0, 2, 2) };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_tabs, "KnowledgeCenterV2.HubTabs");
             foreach (var spec in tabs ?? Enumerable.Empty<KnowledgeV2HubTab>())
             {
                 if (spec == null || string.IsNullOrWhiteSpace(spec.Key) || spec.Factory == null
