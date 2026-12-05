@@ -11,7 +11,6 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 
 namespace Bot.Knowledge
 {
@@ -53,7 +52,7 @@ namespace Bot.Knowledge
         private bool _ocrRecognized;
         private bool _operationInProgress;
         private bool _listLoading;
-        private readonly DispatcherTimer _autoRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        private bool _autoImportSubscribed;
         private int _ocrGeneration;
 
         public KnowledgeV2VisualUnderstandingPage(string seller, string shopKey, Action<string> openKnowledgeSearch = null)
@@ -62,13 +61,12 @@ namespace Bot.Knowledge
             _shopKey = (shopKey ?? string.Empty).Trim();
             _openKnowledgeSearch = openKnowledgeSearch;
             Build();
-            _autoRefreshTimer.Tick += delegate { RefreshAutomatically(); };
             Loaded += delegate
             {
+                SubscribeAutoImportNotifications();
                 RefreshAutomatically();
-                _autoRefreshTimer.Start();
             };
-            Unloaded += delegate { _autoRefreshTimer.Stop(); };
+            Unloaded += delegate { UnsubscribeAutoImportNotifications(); };
         }
 
         public void RefreshView()
@@ -82,6 +80,29 @@ namespace Bot.Knowledge
             // Keep the editor open and let the user finish any in-progress changes.
             if (_editorWindow != null && _editorWindow.IsVisible) return;
             RefreshList(false);
+        }
+
+        private void SubscribeAutoImportNotifications()
+        {
+            if (_autoImportSubscribed) return;
+            VisualImageKnowledgeAutoImportService.KnowledgeCreated += OnAutoImageKnowledgeCreated;
+            _autoImportSubscribed = true;
+        }
+
+        private void UnsubscribeAutoImportNotifications()
+        {
+            if (!_autoImportSubscribed) return;
+            VisualImageKnowledgeAutoImportService.KnowledgeCreated -= OnAutoImageKnowledgeCreated;
+            _autoImportSubscribed = false;
+        }
+
+        private void OnAutoImageKnowledgeCreated(string shopKey)
+        {
+            if (!string.Equals(_shopKey, shopKey ?? string.Empty, StringComparison.Ordinal)) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (IsLoaded) RefreshAutomatically();
+            }));
         }
 
         private void RefreshList(bool allowEditorClose)
@@ -371,6 +392,7 @@ namespace Bot.Knowledge
             window.Closed += delegate
             {
                 if (ReferenceEquals(_editorWindow, window)) _editorWindow = null;
+                if (IsLoaded) RefreshAutomatically();
             };
 
             if (!string.IsNullOrWhiteSpace(initialImagePath))

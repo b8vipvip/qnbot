@@ -58,6 +58,7 @@ namespace Bot.ChromeNs
         private static int _started;
         private static int _draining;
         private static Timer _timer;
+        internal static event Action<string> KnowledgeCreated;
 
         private const int MaxJobsPerPass = 12;
         private const int ProcessingLeaseMinutes = 5;
@@ -350,6 +351,7 @@ namespace Bot.ChromeNs
                         : "上游视觉AI已生成命中信息和图片说明")))
                 return;
             if (savedWasWithdrawn) return;
+            NotifyKnowledgeCreated(job.ShopKey);
             Log.Info("买家图片已自动整理并启用图片知识：shopRef="
                 + MyWebSocketServer.DiagnosticRef("shop", job.ShopKey)
                 + ", knowledgeId=" + saved.EntityId
@@ -358,6 +360,22 @@ namespace Bot.ChromeNs
                 + ", ocrChars=" + (job.OcrText == null ? 0 : job.OcrText.Length)
                 + ", hitInfoChars=" + (saved.HitInfo == null ? 0 : saved.HitInfo.Length)
                 + ", descriptionChars=" + (saved.Description == null ? 0 : saved.Description.Length));
+        }
+
+        private static void NotifyKnowledgeCreated(string shopKey)
+        {
+            var handlers = KnowledgeCreated;
+            if (handlers == null) return;
+            foreach (var callback in handlers.GetInvocationList())
+            {
+                var listener = callback as Action<string>;
+                if (listener == null) continue;
+                try { listener(shopKey ?? string.Empty); }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("图片知识自动入库通知界面刷新失败: " + ex.GetType().Name, 5);
+                }
+            }
         }
 
         private static bool RecordKnowledgeLink(

@@ -11,7 +11,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace Bot.Knowledge
 {
@@ -77,7 +76,6 @@ namespace Bot.Knowledge
         private bool _recordsRefreshFailed;
         private bool _recordSaving;
         private bool _suppressSelectionChanged;
-        private readonly DispatcherTimer _autoRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
 
         public KnowledgeV2RecordsPage(Window owner, string seller, KnowledgeV2RecordsPageMode mode,
             Action<string> openReplySearch = null)
@@ -88,13 +86,7 @@ namespace Bot.Knowledge
             _openReplySearch = openReplySearch;
             _shopKey = KnowledgeCenterV2Context.ResolveShopKey(owner, _seller);
             Build();
-            _autoRefreshTimer.Tick += delegate { RefreshAutomatically(); };
-            Loaded += delegate
-            {
-                RefreshAutomatically();
-                _autoRefreshTimer.Start();
-            };
-            Unloaded += delegate { _autoRefreshTimer.Stop(); };
+            Loaded += delegate { RefreshAutomatically(); };
         }
 
         private ShopContext RequireShop()
@@ -540,7 +532,7 @@ namespace Bot.Knowledge
             {
                 case KnowledgeV2RecordsPageMode.Product: return "维护商品功能、规格、适用范围和购买前后常见问题。";
                 case KnowledgeV2RecordsPageMode.Process: return "维护店铺办理步骤、订单规则和业务处理说明。";
-                default: return "把店铺业务整理成 AI 能理解、能正确回答的知识。列表自动更新，点击操作中的编辑按钮即可在弹窗中修改。";
+                default: return "把店铺业务整理成 AI 能理解、能正确回答的知识。每次打开列表会自动同步，点击操作中的编辑按钮即可在弹窗中修改。";
             }
         }
 
