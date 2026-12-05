@@ -56,9 +56,11 @@ namespace Bot.ChromeNs
         {
             public DateTime At;
             public string Reason;
+            public long Version;
         }
 
         private static long _nextId;
+        private static long _nextHumanInteractionVersion;
         private static readonly ConcurrentDictionary<long, ActivityRecord> Activities =
             new ConcurrentDictionary<long, ActivityRecord>();
         private static readonly ConcurrentDictionary<string, HumanRecord> HumanInteractions =
@@ -97,9 +99,26 @@ namespace Bot.ChromeNs
             HumanInteractions[key] = new HumanRecord
             {
                 At = DateTime.Now,
-                Reason = (reason ?? string.Empty).Trim()
+                Reason = (reason ?? string.Empty).Trim(),
+                Version = Interlocked.Increment(ref _nextHumanInteractionVersion)
             };
             Log.Info("已记录人工操作保护: seller=" + seller + ", reason=" + (reason ?? string.Empty));
+        }
+
+        public static long GetHumanInteractionVersion(string seller, string shopKey = null)
+        {
+            seller = Normalize(seller);
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (seller.Length == 0) return 0;
+            var version = 0L;
+            HumanRecord human;
+            if (shopKey.Length > 0
+                && HumanInteractions.TryGetValue(HumanKey(shopKey, seller), out human)
+                && human != null)
+                version = Math.Max(version, human.Version);
+            if (HumanInteractions.TryGetValue(seller, out human) && human != null)
+                version = Math.Max(version, human.Version);
+            return version;
         }
 
         public static bool IsSafeToAutoFocus(string seller, out string reason, string shopKey = null)
