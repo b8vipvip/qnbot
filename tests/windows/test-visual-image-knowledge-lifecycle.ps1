@@ -94,33 +94,29 @@ $profilesField = $null
 $originalProfiles = $null
 $defaultShopRoot = ''
 $sourceAttachmentPath = ''
+$registryPath = ''
+$registryExisted = $false
+$registryBackup = $null
 try {
     $providerType = $bot.GetType('Bot.ShopScope.ShopScopedPathProvider', $true)
-    $providerCtor = $providerType.GetConstructor(
-        [Reflection.BindingFlags]'Instance,Public,NonPublic',
-        $null, [type[]]@([string],[string]), $null)
-    $profilePaths = $providerCtor.Invoke([object[]]@($tempRoot,$tempRoot))
-    $profileStoreType = $bot.GetType('Bot.ShopScope.ShopProfileStore', $true)
-    $providerInterfaceType = $bot.GetType('Bot.ShopScope.IShopScopedPathProvider', $true)
-    $profileStoreCtor = $profileStoreType.GetConstructor(
-        [Reflection.BindingFlags]'Instance,Public,NonPublic',
-        $null, [type[]]@($providerInterfaceType), $null)
-    $profileStore = $profileStoreCtor.Invoke([object[]]@($profilePaths))
+    $defaultProvider = [Activator]::CreateInstance($providerType)
+    $registryPath = [string]$defaultProvider.RegistryPath
+    $registryExisted = [IO.File]::Exists($registryPath)
+    if ($registryExisted) { $registryBackup = [IO.File]::ReadAllBytes($registryPath) }
     $locatorType = $bot.GetType('Bot.ShopScope.ShopContextLocator', $true)
     $profilesField = $locatorType.GetField('Profiles', $flags)
     $originalProfiles = $profilesField.GetValue($null)
-    $profilesField.SetValue($null, $profileStore)
+    $profileStoreType = $bot.GetType('Bot.ShopScope.ShopProfileStore', $true)
 
     $shopType = $bot.GetType('Bot.ShopScope.ShopContext', $true)
     $shopCtor = $shopType.GetConstructor(
         [Reflection.BindingFlags]'Instance,Public,NonPublic',
         $null, [type[]]@([string],[string],[string],[string],[bool],[string]), $null)
     $shop = $shopCtor.Invoke([object[]]@($shopKey,'qianniu','stable-seller-id',$seller,$true,$seller))
-    $null = $profileStoreType.GetMethod('GetOrCreate').Invoke($profileStore,[object[]]@($shop))
+    $null = $profileStoreType.GetMethod('GetOrCreate').Invoke($originalProfiles,[object[]]@($shop))
     $scopeType = $bot.GetType('Bot.ShopScope.ShopSettingsScope', $true)
     $scope = $scopeType.GetMethod('Enter',[type[]]@($shopType,[bool])).Invoke($null,[object[]]@($shop,$false))
 
-    $defaultProvider = [Activator]::CreateInstance($providerType)
     $defaultShopRoot = [string]$defaultProvider.GetShopRoot($shop)
     $defaultKnowledgeRoot = [string]$defaultProvider.GetKnowledgeRoot($shop)
     $sourceDirectory = Join-Path $defaultKnowledgeRoot 'vision-evidence'
@@ -326,7 +322,12 @@ try {
 finally {
     if ($null -ne $scope) { try { $scope.Dispose() } catch { } }
     if ($null -ne $dbField -and $null -ne $originalDb) { try { $dbField.SetValue($null,$originalDb) } catch { } }
-    if ($null -ne $profilesField) { try { $profilesField.SetValue($null,$originalProfiles) } catch { } }
+    if (-not [string]::IsNullOrWhiteSpace($registryPath)) {
+        try {
+            if ($registryExisted) { [IO.File]::WriteAllBytes($registryPath,$registryBackup) }
+            else { Remove-Item -LiteralPath $registryPath -Force -ErrorAction SilentlyContinue }
+        } catch { }
+    }
     if (-not [string]::IsNullOrWhiteSpace($defaultShopRoot)) {
         Remove-Item -LiteralPath $defaultShopRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
