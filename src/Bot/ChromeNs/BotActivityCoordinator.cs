@@ -289,7 +289,7 @@ namespace Bot.ChromeNs
                     {
                         var workflowKey = BuildWorkflowKey(snapshot, acceptedAt);
                         if (WorkflowScheduled.TryAdd(workflowKey, DateTime.Now))
-                            Task.Run(async () => await HandleWorkflowEventAsync(snapshot, acceptedAt, workflowKey));
+                            Task.Run(async () => await HandleWorkflowEventAsync(snapshot, acceptedAt, seenAt, workflowKey));
                     }
 
                     // Customer-facing fixed order-created/paid sends still require the immutable
@@ -313,11 +313,11 @@ namespace Bot.ChromeNs
         }
 
         private static async Task HandleWorkflowEventAsync(
-            OrderSnapshot snapshot, DateTime acceptedAt, string key)
+            OrderSnapshot snapshot, DateTime acceptedAt, DateTime seenAt, string key)
         {
             try
             {
-                if (snapshot == null || !IsFreshAcceptedAt(acceptedAt, StartedAt)) return;
+                if (snapshot == null || !IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt, StartedAt)) return;
                 ShopContext shop = null;
                 for (var attempt = 0; attempt < 20 && shop == null; attempt++)
                 {
