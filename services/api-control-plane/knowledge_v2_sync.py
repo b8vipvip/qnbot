@@ -1505,8 +1505,8 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
         raise HTTPException(status_code=400,detail="上传会话ID无效")
     with _cp.db() as conn:
         conn.execute("BEGIN" if operation in {"manifest","page","delta_manifest","delta_page"} else "BEGIN IMMEDIATE")
-        shop=_feedback_binding(conn,client_id,x_shop_key.strip())
-        revision,digest,record_count=_paged_snapshot(conn,client_id)
+        tenant_id, shop = _knowledge_tenant(conn,client_id,x_shop_key.strip())
+        revision,digest,record_count=_paged_snapshot(conn,tenant_id)
         manifest=_paged_manifest(revision,digest,record_count)
         if operation=="manifest":
             return manifest
@@ -1520,7 +1520,7 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
         delta_count = None
         if operation in {"delta_manifest","delta_page"}:
             delta_count = _paged_delta_count(
-                conn, client_id, payload.base_revision, payload.base_digest, revision, digest
+                conn, tenant_id, payload.base_revision, payload.base_digest, revision, digest
             )
             if delta_count is None:
                 return dict(manifest,available=False)
@@ -1532,9 +1532,9 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             page_count = record_count if operation == "page" else delta_count
             if not 0<=payload.offset<=page_count:
                 raise HTTPException(status_code=400,detail="分页位置无效")
-            page = (_paged_state_page(conn, client_id, payload.offset, _PAGE_RECORDS)
+            page = (_paged_state_page(conn, tenant_id, payload.offset, _PAGE_RECORDS)
                     if operation == "page" else
-                    _paged_delta_page(conn, client_id, payload.base_revision, payload.base_digest,
+                    _paged_delta_page(conn, tenant_id, payload.base_revision, payload.base_digest,
                                       revision, digest, payload.offset))
             if payload.offset<page_count and not page:
                 raise HTTPException(status_code=500,detail="Knowledge V2 分页快照提前结束")
@@ -1602,7 +1602,7 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
             WHERE client_id=? AND shop_key=? AND upload_id=?""",key).fetchone()["n"]
         if page_count!=stage["batch_count"]:
             raise HTTPException(status_code=409,detail="分批上传尚未完整")
-        current=_paged_state_all(conn,client_id,record_count)
+        current=_paged_state_all(conn,tenant_id,record_count)
         # Reuse the authoritative ID map in place. Keep only the bounded delta
         # candidates needed for the previous-revision download endpoint.
         merged=current
@@ -1662,13 +1662,13 @@ def runtime_paged_sync(payload: KnowledgeV2PagedSyncInput, request: Request,
         target_digest=hasher.hexdigest()
         encoded=stream.getvalue()
         stream.close()
-        _store_paged_delta_rows(conn,client_id,revision,digest,changed_rows if not delta_overflow else None,target_digest)
+        _store_paged_delta_rows(conn,tenant_id,revision,digest,changed_rows if not delta_overflow else None,target_digest)
         revision+=1
-        conn.execute("""INSERT INTO bot_knowledge_v2_state(client_id,revision,records_json,updated_at,updated_by,digest)
-            VALUES(?,?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET revision=excluded.revision,
+        conn.execute("""INSERT INTO bot_knowledge_v2_tenant_state(tenant_id,revision,records_json,updated_at,updated_by,digest)
+            VALUES(?,?,?,?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET revision=excluded.revision,
             records_json=excluded.records_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by,
             digest=excluded.digest""",
-            (client_id,revision,encoded,_cp.iso_now(),"windows",target_digest))
+            (tenant_id,revision,encoded,_cp.iso_now(),"windows",target_digest))
         conn.execute("DELETE FROM bot_knowledge_v2_upload_page WHERE client_id=? AND shop_key=? AND upload_id=?",key)
         conn.execute("DELETE FROM bot_knowledge_v2_upload WHERE client_id=? AND shop_key=? AND upload_id=?",key)
         return dict(_paged_manifest(revision,target_digest,len(merged)),
