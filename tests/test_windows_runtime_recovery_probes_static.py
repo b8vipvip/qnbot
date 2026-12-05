@@ -187,3 +187,20 @@ def test_knowledge_v2_repository_state_initializes_sqlite_once_per_shop_under_co
     get_state = source[source.index("private static RepositoryState GetState(ShopContext shop)"): ]
     assert "new Lazy<RepositoryState>(() =>" in get_state
     assert "new SQLiteHelper(path" in get_state
+
+def test_knowledge_v2_discard_is_safe_before_lazy_editor_controls_are_created():
+    source = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    discard = source[
+        source.index("private void DiscardEditorChanges()"):
+        source.index("private void CancelCurrentEdit()")
+    ]
+    assert "if (_title == null)" in discard
+    assert "_editorDirty = false;" in discard
+    assert "UpdateEditorActionState();" in discard
+    assert "return;" in discard
+    new_record = source[
+        source.index("private void NewRecord()"):
+        source.index("private void RollbackLastBotCorrection()")
+    ]
+    assert "DiscardEditorChanges();" in new_record
+    assert "ShowEditorWindow(_selected, \"新增知识\");" in new_record
