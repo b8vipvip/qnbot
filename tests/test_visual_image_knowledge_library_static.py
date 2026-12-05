@@ -497,7 +497,8 @@ def test_ocr_observation_write_rechecks_withdrawal_under_db_lock_and_tombstone_w
     assert record.index('string.Equals(entity.Status, "图片已撤回", StringComparison.Ordinal)') > record.index(
         "lock (DbSync)"
     )
-    assert record.index("withdrawn = true;") < record.index("DbHelper.Db.SaveRecordsInTransaction")
+    assert record.index("withdrawn = true;") < record.index("DbHelper.Db.RunInTransaction")
+    assert "conn.InsertOrReplace(entity)" in record
     assert record.index("if (!withdrawn && !string.IsNullOrWhiteSpace(entity.VisionImageSha256)") < record.index(
         'if (withdrawn) entity.Status = "图片已撤回";'
     )
@@ -574,3 +575,25 @@ def test_image_knowledge_page_is_list_first_with_on_demand_original_preview_and_
     assert 'CreateButton("查看图片")' in page
     assert "private UIElement BuildEditorContent()" in page
     assert "window.Content = BuildEditorContent();" in page
+
+
+def test_auto_import_ocr_observation_link_is_committed_under_the_current_worker_lease():
+    auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    link = auto.split("private static bool RecordKnowledgeLink(", 1)[1].split(
+        "private static bool TryFinalizeWithdrawnJob", 1
+    )[0]
+    record = learning.split("internal static void RecordOcrEvidence(", 1)[1].split(
+        "internal static void RecordSourceAttachmentReference(", 1
+    )[0]
+
+    assert "job.EntityId" not in link
+    assert "entry.EntityId, 1d, entry.Description ?? string.Empty, job.JobId, job.LeaseToken" in link
+    assert "string leaseJobId = null, string leaseToken = null" in record
+    assert "var leaseFenced = !string.IsNullOrWhiteSpace(leaseJobId)" in record
+    assert "DbHelper.Db.RunInTransaction(conn =>" in record
+    check = record.index("select count(1) from VisualImageKnowledgeAutoImportJob")
+    write = record.index("conn.InsertOrReplace(entity)")
+    assert check < write
+    assert "拒绝旧执行者写入原始消息关联" in record
+    assert "if (!leaseFenced && !withdrawn" in record
