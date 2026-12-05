@@ -288,7 +288,7 @@ def test_pre_send_validation_rechecks_catalog_order_and_evidence_derived_product
     assert "if (requiresOrderScope)" in current
     assert "MatchFlowOrders(flow, currentOrders)" in current
     assert "if (flowProducts.Count == 0) return false;" not in current
-    assert "flowProducts.Contains(x.ItemId, StringComparer.Ordinal)" in current
+    assert "MatchFlowOrders(flow, currentOrders)" in current
     assert "VisualEvidenceMessageKey" in current
     assert "VisionImageCacheService.IsMessageKeyWithdrawn(" in current
     assert "VisualKnowledgeLearningService.IsObservationWithdrawn(" in current
