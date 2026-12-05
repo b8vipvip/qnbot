@@ -676,10 +676,12 @@ def test_image_knowledge_preview_uses_explicit_row_binding_and_isolated_decoder(
     assert "Log.Info(\"图片知识预览窗口初始化失败：" in preview
 
 
-def test_windows_image_knowledge_lifecycle_script_uses_powershell_51_safe_assert_arguments():
+def test_windows_image_knowledge_lifecycle_script_uses_named_scriptblock_assertions():
     script = read("tests/windows/test-visual-image-knowledge-lifecycle.ps1")
-    assert "param([bool]$Condition, [string]$Message)" in script
-    assert "Assert-True (" in script
-    assert "Assert-True -Condition {" not in script
-    assert ") '" in script
+    assert "param([scriptblock]$Condition, [string]$Message)" in script
+    assert "$result = & $Condition" in script
+    assert "Assert-True -Condition {" in script
+    assert "Assert-True (" not in script
+    assert script.count("Assert-True -Condition {") == 32
+    assert "-Message '" in script
 
