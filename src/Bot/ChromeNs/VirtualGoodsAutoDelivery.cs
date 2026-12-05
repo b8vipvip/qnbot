@@ -89,7 +89,8 @@ namespace Bot.ChromeNs
         private static readonly TimeSpan SilentPreflightRetryDelay = TimeSpan.FromMinutes(2);
         private static readonly TimeSpan ConversationNavigationRetryDelay = TimeSpan.FromMinutes(2);
         private static readonly TimeSpan UncertainRetryDelay = TimeSpan.FromMinutes(2);
-        private static readonly TimeSpan MaxPendingAge = TimeSpan.FromHours(24);
+        // The configured delay can be 24 hours; retain one additional day for retry/recovery after the due time.
+        private static readonly TimeSpan MaxPendingAge = TimeSpan.FromHours(48);
         private static StateDocument _state;
         private static volatile bool _stateLoadFailed;
         private static volatile bool _stateFileMustExistForRecovery;
@@ -278,6 +279,16 @@ namespace Bot.ChromeNs
 
             var now = DateTime.Now;
             var anchor = ResolveAnchor(snapshot, now);
+            var expiresAt = anchor.Add(MaxPendingAge);
+            if (expiresAt <= now)
+            {
+                // The event cursor may replay a backlog after a long process outage.
+                // Never turn a stale order event into a fresh 24-hour auto-delivery window.
+                Log.Info("自动发货忽略超过最大事件年龄的历史订单，不重新开启自动发货窗口: shopRef="
+                    + MyWebSocketServer.DiagnosticRef("shop", snapshot.ShopKey)
+                    + ", orderId=" + snapshot.OrderId);
+                return true;
+            }
             var due = anchor.AddMinutes(cfg.DelayMinutes);
             if (due < now) due = now;
             var key = BuildKey(snapshot.ShopKey, snapshot.Seller, snapshot.OrderId);
@@ -315,7 +326,7 @@ namespace Bot.ChromeNs
                             EnqueuedAt = now,
                             DueAt = due,
                             NextAttemptAt = due,
-                            ExpiresAt = now.Add(MaxPendingAge),
+                            ExpiresAt = expiresAt,
                             Attempts = 0,
                             ConfirmationUncertainCount = 0,
                             ConfirmationIntentAt = null
@@ -327,10 +338,18 @@ namespace Bot.ChromeNs
                     {
                         MergeSnapshot(existing.Snapshot, snapshot);
                         var refreshedAnchor = ResolveAnchor(existing.Snapshot, now);
+                        var refreshedExpiresAt = refreshedAnchor.Add(MaxPendingAge);
+                        if (refreshedExpiresAt <= now)
+                        {
+                            existing.ExpiresAt = now;
+                            CleanupExpiredLocked(now);
+                            SaveStateLocked();
+                            return true;
+                        }
                         existing.DueAt = refreshedAnchor.AddMinutes(cfg.DelayMinutes);
                         if (existing.DueAt < now) existing.DueAt = now;
                         if (!existing.ConfirmationIntentAt.HasValue && existing.NextAttemptAt < existing.DueAt) existing.NextAttemptAt = existing.DueAt;
-                        existing.ExpiresAt = now.Add(MaxPendingAge);
+                        existing.ExpiresAt = refreshedExpiresAt;
                         Log.Info("虚拟商品自动发货任务已用新订单状态刷新: seller=" + snapshot.Seller + ", orderId=" + snapshot.OrderId + ", due=" + existing.DueAt.ToString("yyyy-MM-dd HH:mm:ss") + ", confirmationIntent=" + existing.ConfirmationIntentAt.HasValue);
                     }
                     CleanupExpiredLocked(now);
@@ -969,9 +988,22 @@ namespace Bot.ChromeNs
         private static DateTime ResolveAnchor(OrderSnapshot snapshot, DateTime fallback)
         {
             if (snapshot == null) return fallback;
-            if (snapshot.CreatedAt.HasValue) return snapshot.CreatedAt.Value;
+            if (snapshot.EventType == OrderEventType.Paid)
+            {
+                if (snapshot.PaidAt.HasValue) return snapshot.PaidAt.Value;
+                if (snapshot.EventTime != DateTime.MinValue) return snapshot.EventTime;
+                if (snapshot.CreatedAt.HasValue) return snapshot.CreatedAt.Value;
+            }
+            else if (snapshot.EventType == OrderEventType.Created)
+            {
+                if (snapshot.CreatedAt.HasValue) return snapshot.CreatedAt.Value;
+                if (snapshot.EventTime != DateTime.MinValue) return snapshot.EventTime;
+                if (snapshot.PaidAt.HasValue) return snapshot.PaidAt.Value;
+            }
+            if (snapshot.EventTime != DateTime.MinValue) return snapshot.EventTime;
             if (snapshot.PaidAt.HasValue) return snapshot.PaidAt.Value;
-            return snapshot.EventTime == DateTime.MinValue ? fallback : snapshot.EventTime;
+            if (snapshot.CreatedAt.HasValue) return snapshot.CreatedAt.Value;
+            return fallback;
         }
 
         private static string BuildKey(string shopKey, string seller, string orderId)
