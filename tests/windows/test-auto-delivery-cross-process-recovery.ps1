@@ -93,8 +93,7 @@ function Get-LedgerChildDiagnostics([System.Diagnostics.Process]$process) {
     }
     $exitCode = '<running>'
     if ($process.HasExited) { $exitCode = [string]$process.ExitCode }
-    return ('pid=' + $process.Id + '; hasExited=' + $process.HasExited
-        + '; exitCode=' + $exitCode + '; stdout=' + $stdout + '; stderr=' + $stderr)
+    return ('pid=' + $process.Id + '; hasExited=' + $process.HasExited + '; exitCode=' + $exitCode + '; stdout=' + $stdout + '; stderr=' + $stderr)
 }
 function Wait-LedgerChild([System.Diagnostics.Process]$process, [string]$purpose) {
     if ($null -eq $process) { throw ($purpose + ': child process was not created.') }
