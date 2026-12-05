@@ -284,6 +284,12 @@ def _feedback_now_ticks():
     return _UNIX_TICKS + int(time.time() * _TICKS_PER_SECOND)
 
 def _feedback_binding(conn, client_id, requested=None):
+    # The binding table is owned by bot_client_shop_binding and is initialized
+    # by the production bootstrap before tenant-scoped APIs are served. If an
+    # extension is invoked out of order (or a partial restore omitted the table),
+    # fail closed with an actionable service error instead of leaking SQLite SQL.
+    if not _table_exists(conn, "bot_client_shop_binding"):
+        raise HTTPException(status_code=503, detail="店铺绑定表尚未初始化，Knowledge V2 暂不可用")
     row = conn.execute("SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?", (client_id,)).fetchone()
     bound = str(row["shop_key"] or "").strip() if row else ""
     if not bound or (requested is not None and requested != bound):
