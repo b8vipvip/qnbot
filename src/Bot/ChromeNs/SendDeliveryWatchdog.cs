@@ -239,6 +239,9 @@ namespace Bot.ChromeNs
                     || Interlocked.CompareExchange(ref _lastRecoveryAttemptUtcTicks,
                         attemptTicks, priorAttemptTicks) != priorAttemptTicks)
                     return;
+
+                var recoveries = new List<Tuple<PendingDelivery, int>>();
+                var unresolved = false;
                 lock (StoreSync)
                 {
                     if (_recoveryLoaded != 0) return;
@@ -262,7 +265,6 @@ namespace Bot.ChromeNs
                     var rows = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
                         "where Terminal=0 order by UpdatedAtTicks desc") ?? new List<object>())
                         .OfType<SendDeliveryWatchdogPendingRow>().ToList();
-                    var unresolved = false;
                     foreach (var row in rows)
                     {
                         if (row == null || string.IsNullOrWhiteSpace(row.Id)
@@ -326,15 +328,21 @@ namespace Bot.ChromeNs
                         var elapsed = Math.Max(0d, (DateTime.Now - pending.WatchStartedAt).TotalMilliseconds);
                         var remaining = elapsed >= VerifyDelayMilliseconds
                             ? 0 : VerifyDelayMilliseconds - (int)elapsed;
-                        if (!Activate(pending, remaining))
-                        {
-                            PendingDelivery ignored;
-                            Pending.TryRemove(pending.Id, out ignored);
-                            unresolved = true;
-                        }
+                        recoveries.Add(Tuple.Create(pending, remaining));
                     }
-                    if (!unresolved) Volatile.Write(ref _recoveryLoaded, 1);
                 }
+
+                // Activate outside StoreSync: Activate serializes against manual takeover
+                // under each pending.Sync and persists through StoreSync. Reversing that
+                // lock order would deadlock a concurrent manual takeover during recovery.
+                foreach (var recovery in recoveries)
+                {
+                    if (Activate(recovery.Item1, recovery.Item2)) continue;
+                    PendingDelivery ignored;
+                    Pending.TryRemove(recovery.Item1.Id, out ignored);
+                    unresolved = true;
+                }
+                if (!unresolved) Volatile.Write(ref _recoveryLoaded, 1);
             }
             catch (Exception ex)
             {
