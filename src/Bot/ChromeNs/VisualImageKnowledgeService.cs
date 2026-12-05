@@ -112,6 +112,17 @@ namespace Bot.ChromeNs
             VisualImageKnowledgeEntry entry,
             string sourceImagePath)
         {
+            return Save(shopKey, seller, entry, sourceImagePath, null, null);
+        }
+
+        private static VisualImageKnowledgeEntry Save(
+            string shopKey,
+            string seller,
+            VisualImageKnowledgeEntry entry,
+            string sourceImagePath,
+            string requiredLeaseJobId,
+            string requiredLeaseToken)
+        {
             var shop = ResolveScope(shopKey, seller);
             seller = (shop.SellerNick ?? string.Empty).Trim();
             if (entry == null) throw new ArgumentNullException("entry");
@@ -271,6 +282,17 @@ namespace Bot.ChromeNs
 
                     DbHelper.Db.RunInTransaction(conn =>
                     {
+                        // The job lease is checked inside the same SQLite transaction as
+                        // the knowledge insert. Recovery/claim cannot interleave between
+                        // authorization and commit, so an expired worker cannot publish.
+                        if (!string.IsNullOrWhiteSpace(requiredLeaseJobId))
+                        {
+                            var activeLease = conn.ExecuteScalar<int>(
+                                "select count(1) from VisualImageKnowledgeAutoImportJob where JobId = ? and Status = ? and LeaseToken = ?",
+                                requiredLeaseJobId, "processing", requiredLeaseToken);
+                            if (activeLease != 1)
+                                throw new OperationCanceledException("图片知识自动入库任务租约已失效，拒绝提交旧执行者的知识记录。");
+                        }
                         conn.InsertOrReplace(entry);
                         conn.Execute("delete from VisualImageKnowledgeSyncTombstone where EntityId = ? and ShopKey = ? and Seller = ?",
                             entry.EntityId, shop.ShopKey, seller);
@@ -322,8 +344,11 @@ namespace Bot.ChromeNs
         }
 
         internal static VisualImageKnowledgeEntry SaveAutomatic(
-            string shopKey, string seller, VisualImageKnowledgeEntry entry, string sourceImagePath)
+            string shopKey, string seller, VisualImageKnowledgeEntry entry, string sourceImagePath,
+            string leaseJobId, string leaseToken)
         {
+            if (string.IsNullOrWhiteSpace(leaseJobId) || string.IsNullOrWhiteSpace(leaseToken))
+                throw new InvalidOperationException("图片知识自动入库缺少有效任务租约。");
             var shop = ResolveScope(shopKey, seller);
             seller = (shop.SellerNick ?? string.Empty).Trim();
             if (entry == null) throw new ArgumentNullException("entry");
@@ -358,7 +383,7 @@ namespace Bot.ChromeNs
                 entry.ShopKey = shop.ShopKey;
                 entry.Seller = seller;
                 entry.ImageSha256 = imageSha256;
-                return Save(shop.ShopKey, seller, entry, sourceImagePath);
+                return Save(shop.ShopKey, seller, entry, sourceImagePath, leaseJobId, leaseToken);
             }
         }
 
