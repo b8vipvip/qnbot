@@ -384,6 +384,8 @@ namespace Bot.ChromeNs
             var turnKey = ResolveTerminalTurnKey(seller, buyer, shopKey);
             Entry entry;
             if (!TryRemoveTurn(turnKey, out entry) || entry == null) return;
+            CancelUnstartedDeliveryExpectation(
+                seller, buyer, entry, "回复任务失败，物理发送尚未开始", shopKey);
             MessageProcessingTraceService.RecordFailure(seller, buyer, detail);
             lock (entry.Sync)
             {
@@ -400,6 +402,8 @@ namespace Bot.ChromeNs
             var turnKey = ResolveTerminalTurnKey(seller, buyer, shopKey);
             Entry entry;
             if (!TryRemoveTurn(turnKey, out entry) || entry == null) return;
+            CancelUnstartedDeliveryExpectation(
+                seller, buyer, entry, detail ?? "回复任务已取消，物理发送尚未开始", shopKey);
             MessageProcessingTraceService.RecordCancelled(seller, buyer, detail);
             lock (entry.Sync)
             {
@@ -418,7 +422,27 @@ namespace Bot.ChromeNs
                 if (entry.AnswerReadyAt == DateTime.MinValue) return;
             }
             Entry ignored;
-            TryRemoveTurn(turnKey, out ignored);
+            if (TryRemoveTurn(turnKey, out ignored) && ignored != null)
+                CancelUnstartedDeliveryExpectation(
+                    seller, buyer, ignored, "回复任务已结束且物理发送尚未开始", shopKey);
+        }
+
+        private static void CancelUnstartedDeliveryExpectation(
+            string seller, string buyer, Entry entry, string reason, string shopKey)
+        {
+            if (entry == null || string.IsNullOrWhiteSpace(entry.Answer)) return;
+            try
+            {
+                // Only remove a watchdog row whose physical-dispatch marker is still zero.
+                // CancelPending performs that check again under the row lock, so an
+                // in-flight/uncertain physical send keeps its durable reconciliation.
+                SendDeliveryWatchdog.CancelPending(
+                    seller, buyer, entry.Answer, reason ?? string.Empty, shopKey);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("清理尚未物理发送的回显监控检查点失败: " + ex.GetType().Name, 10);
+            }
         }
 
         private static void PromoteCurrentTurn(string conversationKey, Entry entry, string seller, string buyer)
