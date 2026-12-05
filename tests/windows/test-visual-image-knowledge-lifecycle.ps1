@@ -11,6 +11,7 @@ $jsonAssembly = [Reflection.Assembly]::LoadFrom((Join-Path $bin 'Newtonsoft.Json
 $helperType = $lib.GetType('BotLib.Db.Sqlite.SQLiteHelper', $true)
 $jObjectType = $jsonAssembly.GetType('Newtonsoft.Json.Linq.JObject', $true)
 $jArrayType = $jsonAssembly.GetType('Newtonsoft.Json.Linq.JArray', $true)
+$jValueType = $jsonAssembly.GetType('Newtonsoft.Json.Linq.JValue', $true)
 $flags = [Reflection.BindingFlags]'Public,NonPublic,Static'
 function Assert-True {
     param([bool]$Condition, [string]$Message)
@@ -58,8 +59,8 @@ function New-V2EvidenceRecord([string]$id, [string]$title, [string]$answer, [str
 }
 function New-CloudResponse($shopKey, [long]$revision, $upsert, $delete) {
     $response = [Activator]::CreateInstance($jObjectType)
-    $response['shop_key'] = $shopKey
-    $response['revision'] = $revision
+    $response['shop_key'] = [Activator]::CreateInstance($jValueType,[object[]]@([string]$shopKey))
+    $response['revision'] = [Activator]::CreateInstance($jValueType,[object[]]@([long]$revision))
     $upserts = [Activator]::CreateInstance($jArrayType)
     if ($null -ne $upsert) { $upserts.Add($upsert) }
     $deletes = [Activator]::CreateInstance($jArrayType)
@@ -379,9 +380,9 @@ try {
     Assert-True ( $null -ne $restored -and $restored.CloudRevision -eq 6 -and !$restored.SyncDirty ) 'Cloud acknowledgement commits the explicit restore at a newer revision'
 
     $staleDelete = [Activator]::CreateInstance($jObjectType)
-    $staleDelete['id'] = $saved.EntityId
-    $staleDelete['revision'] = 5
-    $staleDelete['deleted_at'] = [DateTime]::UtcNow.ToString('o')
+    $staleDelete['id'] = [Activator]::CreateInstance($jValueType,[object[]]@([string]$saved.EntityId))
+    $staleDelete['revision'] = [Activator]::CreateInstance($jValueType,[object[]]@([long]5))
+    $staleDelete['deleted_at'] = [Activator]::CreateInstance($jValueType,[object[]]@([string][DateTime]::UtcNow.ToString('o')))
     $staleDeleteResponse = New-CloudResponse $shopKey 6 $null $staleDelete
     $applyCloudSyncMethod.Invoke($null,[object[]]@($shopKey,$seller,$staleDeleteResponse)) | Out-Null
     $restored = Get-ImageEntry $shopKey $seller $saved.EntityId
