@@ -178,8 +178,19 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     ):
         assert required in script
 
-    cancel = script.index("$cancel.Click($true)")
-    confirm = script.index("$confirm = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.DiscardDialog'")
+    finder_start = script.index("function Wait-OwnedDiscardDialog(")
+    finder_end = script.index("function Wait-TopWindowByName(", finder_start)
+    finder = script[finder_start:finder_end]
+    assert "KnowledgeV2.Editor.DiscardDialog" in finder
+    assert "Get-AllVisibleWindows $application $automation" in finder
+    assert "@($editorWindow,$ownerWindow)" in finder
+    assert "$root.FindFirstDescendant($id)" in finder
+    assert "$candidate.Properties.ProcessId.Value -ne $processId" in finder
+    assert "$candidate.AutomationId -eq $id -and !$candidate.IsOffscreen -and $candidate.IsEnabled" in finder
+    activate = script.index("$cancelInvoke.Pattern.Invoke()")
+    cancel = script.index("$cancel.Click($true)", activate)
+    confirm = script.index("$confirm = Wait-OwnedDiscardDialog $app $automation $window $editor $TargetPid")
+    assert activate < cancel < confirm
     discard = script.index("$yes = Wait-Enabled (Wait-ElementById $confirm 'KnowledgeV2.Editor.Discard.Confirm')")
     close = script.index("Activate-ButtonAndWaitForEditorClosed $yes $app $automation $window 'confirm discard edit'")
     verify = script.index("if ($afterCancel -ne $OriginalAnswer)")

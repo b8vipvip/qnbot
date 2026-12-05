@@ -77,6 +77,32 @@ if ($Mode -eq 'child') {
             }) -join " | "
             throw ("Timed out waiting for visible top-level window: " + $id + "; candidates=" + $details)
         }
+        function Wait-OwnedDiscardDialog($application, $automation, $ownerWindow, $editorWindow, [int]$processId) {
+            $id = 'KnowledgeV2.Editor.DiscardDialog'
+            $deadline = [DateTime]::UtcNow.AddSeconds(30)
+            $lastSameProcessWindows = @()
+            do {
+                $candidates = @(Get-AllVisibleWindows $application $automation)
+                foreach ($root in @($editorWindow,$ownerWindow)) {
+                    try {
+                        $owned = $root.FindFirstDescendant($id)
+                        if ($null -ne $owned) { $candidates += $owned }
+                    } catch { }
+                }
+                $lastSameProcessWindows = @()
+                foreach ($candidate in $candidates) {
+                    try {
+                        if ($null -eq $candidate -or $candidate.Properties.ProcessId.Value -ne $processId) { continue }
+                        $lastSameProcessWindows += ('id=[' + $candidate.AutomationId + '],offscreen=[' + $candidate.IsOffscreen + '],enabled=[' + $candidate.IsEnabled + ']')
+                        if ($candidate.AutomationId -eq $id -and !$candidate.IsOffscreen -and $candidate.IsEnabled) {
+                            return $candidate
+                        }
+                    } catch { }
+                }
+                Start-Sleep -Milliseconds 250
+            } while ([DateTime]::UtcNow -lt $deadline)
+            throw ("Timed out waiting for the owned discard dialog; same-process candidates=" + ($lastSameProcessWindows -join ' | '))
+        }
         function Wait-TopWindowByName($application, $automation, [string]$name, [int]$seconds = 30) {
             $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
             do {
@@ -229,8 +255,16 @@ if ($Mode -eq 'child') {
         $cancelInfo = "name=[" + $cancel.Name + "],id=[" + $cancel.AutomationId + "],offscreen=[" + $cancel.IsOffscreen + "],enabled=[" + $cancel.IsEnabled + "],bounds=[" + $cancel.BoundingRectangle + "]"
         [IO.File]::AppendAllText($LogPath, ("Before cancel action: " + $cancelInfo + [Environment]::NewLine))
         if ($cancel.IsOffscreen) { throw ("Knowledge editor cancel button is offscreen: " + $cancelInfo) }
-        $cancel.Click($true)
-        $confirm = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.DiscardDialog'
+        $cancelInvoke = $cancel.Patterns.Invoke
+        if ($null -ne $cancelInvoke -and $cancelInvoke.IsSupported) {
+            $cancelInvoke.Pattern.Invoke()
+            [IO.File]::AppendAllText($LogPath, ("UIA InvokePattern: open discard dialog" + [Environment]::NewLine))
+        } else {
+            $editor.Focus()
+            $cancel.Click($true)
+            [IO.File]::AppendAllText($LogPath, ("Pointer click: open discard dialog" + [Environment]::NewLine))
+        }
+        $confirm = Wait-OwnedDiscardDialog $app $automation $window $editor $TargetPid
         $yes = Wait-Enabled (Wait-ElementById $confirm 'KnowledgeV2.Editor.Discard.Confirm')
         Activate-ButtonAndWaitForEditorClosed $yes $app $automation $window 'confirm discard edit'
         Wait-EditorClosed $app $automation $window
