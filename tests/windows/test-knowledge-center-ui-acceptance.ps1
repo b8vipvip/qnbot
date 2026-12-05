@@ -65,12 +65,17 @@ if ($Mode -eq 'child') {
         function Wait-TopWindowById($application, $automation, [string]$id, [int]$seconds = 30) {
             $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
             do {
-                $windows = $application.GetAllTopLevelWindows($automation)
-                $window = @($windows | Where-Object { $_.AutomationId -eq $id } | Select-Object -First 1)[0]
-                if ($null -ne $window) { return $window }
+                $windows = @($application.GetAllTopLevelWindows($automation))
+                $matches = @($windows | Where-Object {
+                    $_.AutomationId -eq $id -and !$_.IsOffscreen -and $_.IsEnabled
+                })
+                if ($matches.Count -gt 0) { return $matches[0] }
                 Start-Sleep -Milliseconds 250
             } while ([DateTime]::UtcNow -lt $deadline)
-            throw ("Timed out waiting for top-level window: " + $id)
+            $details = @($windows | ForEach-Object {
+                "name=[" + $_.Name + "],id=[" + $_.AutomationId + "],offscreen=[" + $_.IsOffscreen + "],enabled=[" + $_.IsEnabled + "]"
+            }) -join " | "
+            throw ("Timed out waiting for visible top-level window: " + $id + "; candidates=" + $details)
         }
         function Wait-TopWindowByName($application, $automation, [string]$name, [int]$seconds = 30) {
             $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
@@ -153,13 +158,13 @@ if ($Mode -eq 'child') {
         if ($null -eq $recordsTab) { throw 'Knowledge records tab was not exposed to UI Automation.' }
         $recordsTab.Click()
 
+        $window.Focus()
         $add = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.Add')
-        $invoke = $add.Patterns.Invoke
-        if ($null -ne $invoke -and $invoke.IsSupported) {
-            $invoke.Pattern.Invoke()
-        } else {
-            $add.Click()
-        }
+        $addInfo = "name=[" + $add.Name + "],id=[" + $add.AutomationId + "],offscreen=[" + $add.IsOffscreen + "],enabled=[" + $add.IsEnabled + "],type=[" + $add.ControlType + "]"
+        [IO.File]::AppendAllText($LogPath, ("Before add click: " + $addInfo + [Environment]::NewLine))
+        # Use a real pointer click here. InvokePattern can be accepted by WPF UIA
+        # without dispatching the routed Click event on hosted Windows runners.
+        $add.Click()
         $editor = Wait-EditorWindow $app $automation $window
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Title') $Title
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer') $OriginalAnswer
