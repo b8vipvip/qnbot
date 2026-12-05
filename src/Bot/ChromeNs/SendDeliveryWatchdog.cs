@@ -172,8 +172,10 @@ namespace Bot.ChromeNs
                         if (PersistPending(pending)) return;
                     }
                 }
-                Log.ErrorWithMaxCount("发送已被千牛接受，但提交证据检查点多次持久化失败；保留回显监控并等待真实卖家回显: "
-                    + pending.Id, 10);
+                var detail = Interlocked.Read(ref pending.SubmissionAcceptedTicks) > 0
+                    ? "千牛已接受发送动作，但提交证据检查点多次持久化失败"
+                    : "人工接管状态检查点多次持久化失败";
+                Log.ErrorWithMaxCount(detail + "；保留回显监控并等待后续证据: " + pending.Id, 10);
             });
         }
 
@@ -710,7 +712,15 @@ namespace Bot.ChromeNs
                         || !Pending.TryGetValue(pending.Id, out current)
                         || !ReferenceEquals(current, pending)) continue;
                     Interlocked.Exchange(ref pending.SupersededByManual, 1);
-                    PersistPending(pending);
+                    if (!PersistPending(pending))
+                    {
+                        // Preserve the in-memory suppression immediately, then keep
+                        // retrying the durable checkpoint. Otherwise a restart could
+                        // forget manual takeover and publish a false Bot-send failure.
+                        SchedulePendingPersistenceRetry(pending);
+                        Log.ErrorWithMaxCount("人工接管已在内存中生效，但持久化尚未确认；已安排检查点重试: "
+                            + pending.Id, 10);
+                    }
                     markedCount++;
                 }
             }
