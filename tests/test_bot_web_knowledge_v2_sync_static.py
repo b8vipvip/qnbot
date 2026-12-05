@@ -555,9 +555,6 @@ def test_feedback_two_devices_retry_and_paginate_without_duplicate_counts(tmp_pa
     from fastapi import HTTPException
     import uuid
     m=_load_v2_cas_module(tmp_path)
-    with m._cp.db() as conn:
-        conn.execute("CREATE TABLE bot_client_shop_binding(client_id INTEGER PRIMARY KEY,shop_key TEXT)")
-        conn.execute("INSERT INTO bot_client_shop_binding VALUES(1,'shop-a')")
     def event(kind="sent"):
         return {"Id":uuid.uuid4().hex,"KnowledgeId":"a","EventType":kind,"UtcTicks":m._feedback_now_ticks()}
     a,b=event(),event("accepted")
@@ -827,9 +824,6 @@ def test_revision_history_two_devices_isolated_idempotent_and_never_replays_corp
     from fastapi import HTTPException
     import json
     module = _load_v2_cas_module(tmp_path)
-    with module._cp.db() as conn:
-        conn.execute("CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT)")
-        conn.execute("INSERT INTO bot_client_shop_binding VALUES (1,'shop-a')")
     row={"Id":"a"*32,"KnowledgeId":"a","MessageRecordId":"revision-candidate:example",
          "Action":"apply","PreviousJson":json.dumps(_v2_cas_record("before")),
          "CurrentJson":json.dumps(_v2_cas_record("after")),"CreatedAtTicks":638000000000000000}
@@ -926,9 +920,6 @@ def test_revision_convergence_requires_two_registered_persisted_matching_receipt
 def test_paged_v2_upload_atomic_cas_tombstones_over_50000_and_survives_restart(tmp_path):
     from fastapi import HTTPException
     module=_load_v2_cas_module(tmp_path)
-    with module._cp.db() as conn:
-        conn.execute("CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT)")
-        conn.execute("INSERT INTO bot_client_shop_binding VALUES (1,'shop-a')")
     model=module.KnowledgeV2PagedSyncInput
     def send(operation, **kwargs):
         return module.runtime_paged_sync(model(operation=operation,**kwargs),None,"shop-a")
@@ -1040,14 +1031,14 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert "json_each(state.records_json)" in state_page
     state_all=server[server.index("def _paged_state_all("):server.index("def _paged_manifest(")]
     assert "json_each(state.records_json)" in state_all
-    assert "_paged_state_all(conn,client_id,record_count)" in server
+    assert "_paged_state_all(conn,tenant_id,record_count)" in server
     assert "records = {}" in state_all
     assert 'record_id = item.get("Id")' in state_all
     assert "record_id in records" in state_all
     assert "return records" in state_all
-    assert "_store_paged_delta_rows(conn,client_id,revision,digest,changed_rows if not delta_overflow else None,target_digest)" in runtime
+    assert "_store_paged_delta_rows(conn,tenant_id,revision,digest,changed_rows if not delta_overflow else None,target_digest)" in runtime
     assert "def _store_paged_delta_rows(" in server
-    commit = runtime[runtime.index("current=_paged_state_all"):runtime.index("_store_paged_delta_rows(conn,client_id,revision,digest,changed_rows if not delta_overflow else None,target_digest)")]
+    commit = runtime[runtime.index("current=_paged_state_all"):runtime.index("_store_paged_delta_rows(conn,tenant_id,revision,digest,changed_rows if not delta_overflow else None,target_digest)")]
     assert "merged=current" in commit
     assert "merged=dict(current)" not in commit
     assert "changed_rows.append(row)" in commit
@@ -1077,9 +1068,6 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
 def test_paged_download_delta_pins_base_and_target_for_legacy_and_paged_writes(tmp_path):
     from fastapi import HTTPException
     module=_load_v2_cas_module(tmp_path)
-    with module._cp.db() as conn:
-        conn.execute("CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT)")
-        conn.execute("INSERT INTO bot_client_shop_binding VALUES (1,'shop-a')")
     model=module.KnowledgeV2PagedSyncInput
     def send(operation, **kwargs):
         return module.runtime_paged_sync(model(operation=operation,**kwargs),None,"shop-a")
@@ -1112,9 +1100,6 @@ def test_paged_upload_refreshes_stage_expiry_after_each_successful_batch(tmp_pat
     pytest.importorskip("fastapi")
     from types import SimpleNamespace
     module=_load_v2_cas_module(tmp_path)
-    with module._cp.db() as conn:
-        conn.execute("CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT)")
-        conn.execute("INSERT INTO bot_client_shop_binding VALUES (1,'shop-a')")
     clock=[1000.0]
     module.time=SimpleNamespace(time=lambda: clock[0])
     model=module.KnowledgeV2PagedSyncInput
