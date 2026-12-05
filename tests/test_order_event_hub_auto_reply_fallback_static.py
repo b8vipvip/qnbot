@@ -69,3 +69,38 @@ def test_fallback_execution_boundary_rejects_stale_hub_history_before_side_effec
     assert gate < observe < attention < plan
     assert "Hub兜底拒绝历史回放，未发送" in method
     assert "hubAcceptedAt=" in method
+
+
+
+def test_every_fresh_order_event_is_dispatched_to_reception_workflow_before_auto_reply_filter():
+    code = read("src/Bot/ChromeNs/BotActivityCoordinator.cs")
+    tick = code[
+        code.index("private static void Tick()"):
+        code.index("private static async Task HandleWorkflowEventAsync")
+    ]
+    handler = code[
+        code.index("private static async Task HandleWorkflowEventAsync"):
+        code.index("private static async Task HandleAsync")
+    ]
+
+    schedule = tick.index("WorkflowScheduled.TryAdd(workflowKey, DateTime.Now)")
+    auto_reply_filter = tick.index("if (snapshot.EventType != OrderEventType.Created")
+    assert schedule < auto_reply_filter
+    assert "HandleWorkflowEventAsync(snapshot, acceptedAt, workflowKey)" in tick
+    assert "ResolveRuntimeByShopKey(snapshot.ShopKey)" in handler
+    assert "ReceptionWorkflowRuntimeService.EvaluateOrderEvent(snapshot)" in handler
+    assert "WorkflowScheduled.TryRemove(key, out ignored)" in handler
+    assert "DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, snapshot.Seller)" in handler
+
+
+def test_order_event_workflow_dedupe_is_bounded_and_separate_from_auto_reply_ledger():
+    code = read("src/Bot/ChromeNs/BotActivityCoordinator.cs")
+    assert "ConcurrentDictionary<string, DateTime> WorkflowScheduled" in code
+    cleanup = code[
+        code.index("private static void CleanupScheduled"):
+        code.index("public partial class QN")
+    ]
+    assert "foreach (var pair in WorkflowScheduled)" in cleanup
+    assert "WorkflowScheduled.TryRemove(pair.Key, out ignored)" in cleanup
+    assert "Scheduled.TryAdd(key, DateTime.Now)" in code
+    assert "WorkflowScheduled.TryAdd(workflowKey, DateTime.Now)" in code
