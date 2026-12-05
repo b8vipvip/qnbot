@@ -376,6 +376,17 @@ def setup_v2_revision_cp(tmp_path):
         )
     v2sync._cp = cp
     v2sync.bot_web_console = core
+    # The tenant-scoped V2 repository enforces the same ShopKey binding
+    # that runtime/API requests require. Give this isolated fixture a real binding
+    # instead of relying on the production bootstrap side effect.
+    binding._cp = cp
+    binding.init_db()
+    with cp.db() as conn:
+        conn.execute(
+            """INSERT INTO bot_client_shop_binding(client_id,shop_key,seller,bound_at,updated_at)
+               VALUES(1,'shop-a','seller-a',?,?)""",
+            (cp.iso_now(), cp.iso_now()),
+        )
     v2sync.init_db()
     return cp
 
