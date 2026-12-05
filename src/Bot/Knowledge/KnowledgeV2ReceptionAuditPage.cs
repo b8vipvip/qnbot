@@ -162,7 +162,7 @@ namespace Bot.Knowledge
             Task.Run(() => viewMode == 0
                     ? ShopReceptionPolicy.GetAuditJson(_seller)
                     : viewMode == 1
-                        ? ReceptionEvidenceLedger.GetAuditJson(_seller)
+                        ? ReceptionEvidenceLedger.GetAuditJson(_seller, _shopKey)
                         : ConditionalBusinessAdviceService.GetDiagnosticEventsJson(_shopKey))
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
                 {
