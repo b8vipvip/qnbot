@@ -1093,8 +1093,8 @@ def _migrate_legacy_shop_data(conn, tenant_id, shop_key):
                    ON CONFLICT(tenant_id,device_id) DO UPDATE SET
                      event_count=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_feedback_receipts.received_at THEN excluded.event_count ELSE bot_knowledge_v2_tenant_feedback_receipts.event_count END,
                      event_digest=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_feedback_receipts.received_at THEN excluded.event_digest ELSE bot_knowledge_v2_tenant_feedback_receipts.event_digest END,
-                     cursor=MAX(bot_knowledge_v2_tenant_feedback_receipts.cursor,excluded.cursor),
-                     verified=MAX(bot_knowledge_v2_tenant_feedback_receipts.verified,excluded.verified),
+                     cursor=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_feedback_receipts.received_at THEN excluded.cursor ELSE bot_knowledge_v2_tenant_feedback_receipts.cursor END,
+                     verified=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_feedback_receipts.received_at THEN excluded.verified ELSE bot_knowledge_v2_tenant_feedback_receipts.verified END,
                      received_at=MAX(bot_knowledge_v2_tenant_feedback_receipts.received_at,excluded.received_at)""",
                 (tenant_id, row["device_id"], row["event_count"], row["event_digest"],
                  row["cursor"], row["verified"], row["received_at"] or now),
@@ -1152,7 +1152,7 @@ def _migrate_legacy_shop_data(conn, tenant_id, shop_key):
                    ON CONFLICT(tenant_id,device_id) DO UPDATE SET
                      row_count=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_revision_receipts.received_at THEN excluded.row_count ELSE bot_knowledge_v2_tenant_revision_receipts.row_count END,
                      digest=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_revision_receipts.received_at THEN excluded.digest ELSE bot_knowledge_v2_tenant_revision_receipts.digest END,
-                     verified=MAX(bot_knowledge_v2_tenant_revision_receipts.verified,excluded.verified),
+                     verified=CASE WHEN excluded.received_at >= bot_knowledge_v2_tenant_revision_receipts.received_at THEN excluded.verified ELSE bot_knowledge_v2_tenant_revision_receipts.verified END,
                      received_at=MAX(bot_knowledge_v2_tenant_revision_receipts.received_at,excluded.received_at)""",
                 (tenant_id, row["device_id"], row["row_count"], row["digest"],
                  row["verified"], row["received_at"] or now),
@@ -1178,19 +1178,36 @@ def _migrate_legacy_shop_data(conn, tenant_id, shop_key):
             (shop_key, *client_ids),
         ).fetchall():
             existing = conn.execute(
-                """SELECT row_digest FROM bot_knowledge_v2_tenant_revision_origins
+                """SELECT first_reported_by_device_id,first_reported_at,row_digest
+                   FROM bot_knowledge_v2_tenant_revision_origins
                    WHERE tenant_id=? AND revision_id=?""",
                 (tenant_id, row["revision_id"]),
             ).fetchone()
-            if existing and existing["row_digest"] and row["row_digest"] and existing["row_digest"] != row["row_digest"]:
+            incoming_digest = row["row_digest"] or ""
+            incoming_device = row["first_reported_by_device_id"] or ""
+            incoming_time = row["first_reported_at"] or now
+            if existing and existing["row_digest"] and incoming_digest and existing["row_digest"] != incoming_digest:
                 raise RuntimeError("conflicting Knowledge V2 revision origin during ShopKey migration")
-            conn.execute(
-                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_origins
-                   (tenant_id,revision_id,first_reported_by_device_id,first_reported_at,row_digest)
-                   VALUES(?,?,?,?,?)""",
-                (tenant_id, row["revision_id"], row["first_reported_by_device_id"],
-                 row["first_reported_at"] or now, row["row_digest"] or ""),
-            )
+            if existing:
+                existing_device = existing["first_reported_by_device_id"] or ""
+                existing_time = existing["first_reported_at"] or now
+                if incoming_device and (not existing_device or incoming_time < existing_time):
+                    conn.execute("""UPDATE bot_knowledge_v2_tenant_revision_origins
+                        SET first_reported_by_device_id=?,first_reported_at=?,
+                            row_digest=CASE WHEN row_digest='' THEN ? ELSE row_digest END
+                        WHERE tenant_id=? AND revision_id=?""",
+                        (incoming_device,incoming_time,incoming_digest,tenant_id,row["revision_id"]))
+                elif not existing["row_digest"] and incoming_digest:
+                    conn.execute("""UPDATE bot_knowledge_v2_tenant_revision_origins SET row_digest=?
+                        WHERE tenant_id=? AND revision_id=?""",
+                        (incoming_digest,tenant_id,row["revision_id"]))
+            else:
+                conn.execute(
+                    """INSERT INTO bot_knowledge_v2_tenant_revision_origins
+                       (tenant_id,revision_id,first_reported_by_device_id,first_reported_at,row_digest)
+                       VALUES(?,?,?,?,?)""",
+                    (tenant_id, row["revision_id"], incoming_device, incoming_time, incoming_digest),
+                )
 
     # A tenant migration invalidates client-specific deltas. Every device will
     # negotiate the single authoritative tenant revision and fetch a full page
