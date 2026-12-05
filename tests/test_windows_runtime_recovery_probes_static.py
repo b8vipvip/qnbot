@@ -98,6 +98,8 @@ def test_image_knowledge_runtime_probe_covers_ocr_lease_attachment_withdrawal_an
         "EvidenceRevocationPending",
         "base_revision",
         "revision'] = 6",
+        "AnalyzeForManualAsync",
+        "Manual OCR fallback preserves complete hit info and leaves image description empty",
     ):
         assert required in script
     assert "Expired OCR worker cannot commit" in script
@@ -119,8 +121,6 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "KnowledgeV2.Editor.Cancel",
         "KnowledgeV2.Editor.Save",
         "KnowledgeV2.ImageKnowledge.Root",
-        "AnalyzeForManualAsync",
-        "Manual OCR fallback preserves complete hit info and leaves image description empty",
         "Wait-EditorClosed",
         "这条修改将被取消，不应写入知识库",
         "Saved edit did not persist",
