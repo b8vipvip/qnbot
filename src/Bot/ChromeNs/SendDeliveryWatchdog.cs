@@ -727,8 +727,8 @@ namespace Bot.ChromeNs
                     || !Pending.TryGetValue(pending.Id, out observed)
                     || !ReferenceEquals(observed, pending)) continue;
                 // Publish the human-takeover signal before waiting for the terminal
-                // lock. If the watchdog is about to publish a negative result, it
-                // must see this already-observed manual event and defer.
+                // lock. If the watchdog has not yet sampled terminal state, it sees
+                // this already-observed manual event and defers the negative result.
                 Interlocked.Exchange(ref pending.ManualTakeoverPersisted, 0);
                 Interlocked.Exchange(ref pending.SupersededByManual, 1);
                 lock (pending.Sync)
