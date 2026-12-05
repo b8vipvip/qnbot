@@ -69,9 +69,6 @@ jobs:
       - name: Run Windows-specific lifecycle tests
         shell: pwsh
         run: python -m unittest discover -s tools/qn_discovery_lab/tests
-      - name: Run auto-reply multi-buyer concurrency runtime tests
-        shell: powershell
-        run: .\tests\windows\test-auto-reply-concurrency.ps1
       - name: Validate updater with Windows PowerShell 5.1 parser
         shell: powershell
         run: |
@@ -89,7 +86,10 @@ jobs:
             'scripts\Invoke-QnBotAcceptanceDiagnostics.ps1',
             'scripts\Collect-QnBotMemory.ps1',
             'scripts\Compare-QnBotKnowledgeV2Devices.ps1',
-            'scripts\Invoke-QnBotAutoDeliveryDiagnostics.ps1'
+            'scripts\Invoke-QnBotAutoDeliveryDiagnostics.ps1',
+             'tests\windows\test-auto-reply-concurrency.ps1',
+             'tests\windows\test-auto-delivery-cross-process-recovery.ps1',
+             'tests\windows\test-visual-image-knowledge-lifecycle.ps1'
           )
           foreach ($path in $paths) {
             $tokens = $null
@@ -106,9 +106,6 @@ jobs:
       - name: Run auto-delivery read-only diagnostics runtime tests
         shell: powershell
         run: .\tests\windows\test-auto-delivery-diagnostics.ps1
-      - name: Run auto-delivery cross-process crash and restart runtime tests
-        shell: powershell
-        run: .\tests\windows\test-auto-delivery-cross-process-recovery.ps1
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
       - name: Restore NuGet packages
@@ -120,6 +117,15 @@ jobs:
           msbuild src/Bot.sln /t:Build /m /nologo /verbosity:minimal /p:Configuration=Release /p:Platform=x64 /bl:msbuild.binlog '/flp:logfile=msbuild.log;verbosity=diagnostic'
           $code = $LASTEXITCODE
           if ($code -ne 0) { Select-String -Path msbuild.log -Pattern ': error ',' error CS',' error MSB' | Select-Object -Last 120 | ForEach-Object { Write-Host $_.Line }; exit $code }
+      - name: Run auto-reply multi-buyer concurrency runtime tests
+        shell: powershell
+        run: .\tests\windows\test-auto-reply-concurrency.ps1
+      - name: Run auto-delivery cross-process crash and restart runtime tests
+        shell: powershell
+        run: .\tests\windows\test-auto-delivery-cross-process-recovery.ps1
+      - name: Run visual image knowledge lifecycle runtime tests
+        shell: powershell
+        run: .\tests\windows\test-visual-image-knowledge-lifecycle.ps1
       - name: Run compiled Knowledge V2 fact and scope regressions
         shell: powershell
         run: .\tests\windows\test-knowledge-v2-fact-scope.ps1
