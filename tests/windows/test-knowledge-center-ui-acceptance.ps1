@@ -59,7 +59,7 @@ if ($Mode -eq 'child') {
             $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
             do {
                 $windows = $application.GetAllTopLevelWindows($automation)
-                $window = @($windows | Where-Object { $_.Name -eq $name } | Select-Object -First 1)[0]
+                $window = @($windows | Where-Object { $_.Title -eq $name -or $_.Name -eq $name } | Select-Object -First 1)[0]
                 if ($null -ne $window) { return $window }
                 Start-Sleep -Milliseconds 250
             } while ([DateTime]::UtcNow -lt $deadline)
@@ -71,6 +71,8 @@ if ($Mode -eq 'child') {
                 $windows = $application.GetAllTopLevelWindows($automation)
                 $editor = @($windows | Where-Object {
                     $_.AutomationId -eq 'KnowledgeV2.Editor.Window'
+                    -or $_.Title -eq '新增知识'
+                    -or $_.Title -eq '编辑知识'
                     -or $_.Name -eq '新增知识'
                     -or $_.Name -eq '编辑知识'
                 } | Select-Object -First 1)[0]
