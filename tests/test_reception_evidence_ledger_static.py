@@ -161,3 +161,23 @@ def test_conditional_advice_audit_links_the_ocr_digest_without_persisting_raw_oc
     assert 'row["OcrRef"]' in page
     assert "OCR 匿名摘要引用：" in page
 
+
+
+
+def test_every_reception_evidence_entry_point_carries_exact_shopkey():
+    ledger = source("src/Bot/ChromeNs/ReceptionEvidenceLedger.cs")
+    policy = source("src/Bot/ChromeNs/ShopReceptionPolicy.cs")
+    vision = source("src/Bot/ChromeNs/VisionRequestService.cs")
+    followup = source("src/Bot/ChromeNs/VisionFollowUpContextPipeline.cs")
+    order = source("src/Bot/ChromeNs/OrderPlacedAutoReplyService.cs")
+    page = source("src/Bot/Knowledge/KnowledgeV2ReceptionAuditPage.cs")
+
+    assert "PathForShopKey(string seller, string shopKey)" in ledger
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in ledger
+    assert "string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase)" in ledger
+    assert "PathForSeller(" not in ledger
+    assert "RecordDeliveredEvidenceRequest(shopKey, seller, buyer, text)" in policy
+    assert "ObserveDeliveredOrderInstruction(plan.Seller, plan.Buyer, text, plan.ShopKey)" in order
+    assert "task.ShopKey, task.SellerNick, task.BuyerNick, task.MessageKey" in vision
+    assert "burst.ShopKey, burst.SellerNick, burst.BuyerNick, recent.Item.MessageKey" in followup
+    assert page.count("ReceptionEvidenceLedger.GetAuditJson(_seller, _shopKey)") == 2
