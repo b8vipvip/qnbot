@@ -142,6 +142,36 @@ if ($Mode -eq 'child') {
             } while ([DateTime]::UtcNow -lt $deadline)
             throw 'Timed out waiting for a UI control to become enabled.'
         }
+        function Activate-EditorButton($button, $application, $automation, $ownerWindow, [string]$actionLabel) {
+            $button = Wait-Enabled $button
+            $button.Focus()
+            $editor = $null
+            $invoke = $button.Patterns.Invoke
+            if ($null -ne $invoke -and $invoke.IsSupported) {
+                $invoke.Pattern.Invoke()
+                [IO.File]::AppendAllText($LogPath, ("UIA InvokePattern: " + $actionLabel + [Environment]::NewLine))
+                $deadline = [DateTime]::UtcNow.AddSeconds(2)
+                do {
+                    $editor = Find-EditorWindow $application $automation $ownerWindow
+                    if ($null -ne $editor) { return $editor }
+                    Start-Sleep -Milliseconds 200
+                } while ([DateTime]::UtcNow -lt $deadline)
+            }
+            $button.Click($true)
+            [IO.File]::AppendAllText($LogPath, ("Pointer click fallback: " + $actionLabel + [Environment]::NewLine))
+            $deadline = [DateTime]::UtcNow.AddSeconds(2)
+            do {
+                $editor = Find-EditorWindow $application $automation $ownerWindow
+                if ($null -ne $editor) { return $editor }
+                Start-Sleep -Milliseconds 200
+            } while ([DateTime]::UtcNow -lt $deadline)
+            $ownerWindow.Focus()
+            $button.FocusNative()
+            [FlaUI.Core.Input.Keyboard]::Press([FlaUI.Core.WindowsAPI.VirtualKeyShort]::RETURN)
+            [IO.File]::AppendAllText($LogPath, ("Native keyboard fallback: " + $actionLabel + [Environment]::NewLine))
+            try { return (Wait-EditorWindow $application $automation $ownerWindow 5) }
+            catch { throw ("Editor did not open after " + $actionLabel + ": " + $_.Exception.Message) }
+        }
         function Set-Value($element, [string]$value) {
             $element.Patterns.Value.Pattern.SetValue($value)
         }
@@ -158,39 +188,10 @@ if ($Mode -eq 'child') {
         if ($null -eq $recordsTab) { throw 'Knowledge records tab was not exposed to UI Automation.' }
         $recordsTab.Click()
 
-        $window.Focus()
         $add = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.Add')
         $addInfo = "name=[" + $add.Name + "],id=[" + $add.AutomationId + "],offscreen=[" + $add.IsOffscreen + "],enabled=[" + $add.IsEnabled + "],type=[" + $add.ControlType + "],bounds=[" + $add.BoundingRectangle + "]"
         [IO.File]::AppendAllText($LogPath, ("Before add action: " + $addInfo + [Environment]::NewLine))
-        $editor = $null
-        $invoke = $add.Patterns.Invoke
-        if ($null -ne $invoke -and $invoke.IsSupported) {
-            $invoke.Pattern.Invoke()
-            [IO.File]::AppendAllText($LogPath, ("Activated add button through UIA InvokePattern." + [Environment]::NewLine))
-            $invokeDeadline = [DateTime]::UtcNow.AddSeconds(2)
-            do {
-                $editor = Find-EditorWindow $app $automation $window
-                if ($null -ne $editor) { break }
-                Start-Sleep -Milliseconds 200
-            } while ([DateTime]::UtcNow -lt $invokeDeadline)
-        }
-        if ($null -eq $editor) {
-            $add.Click($true)
-            [IO.File]::AppendAllText($LogPath, ("UIA InvokePattern did not open editor; performed slow pointer click." + [Environment]::NewLine))
-            $clickDeadline = [DateTime]::UtcNow.AddSeconds(2)
-            do {
-                $editor = Find-EditorWindow $app $automation $window
-                if ($null -ne $editor) { break }
-                Start-Sleep -Milliseconds 200
-            } while ([DateTime]::UtcNow -lt $clickDeadline)
-        }
-        if ($null -eq $editor) {
-            $window.Focus()
-            $add.FocusNative()
-            [FlaUI.Core.Input.Keyboard]::Press([FlaUI.Core.WindowsAPI.VirtualKeyShort]::RETURN)
-            [IO.File]::AppendAllText($LogPath, ("Pointer click did not open editor; sent Enter after native focus." + [Environment]::NewLine))
-        }
-        if ($null -eq $editor) { $editor = Wait-EditorWindow $app $automation $window }
+        $editor = Activate-EditorButton $add $app $automation $window 'create knowledge'
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Title') $Title
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer') $OriginalAnswer
         (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Save')).Click()
@@ -200,8 +201,7 @@ if ($Mode -eq 'child') {
         Set-Value $search $Title
         (Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.SearchButton')).Click()
         $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
-        $edit.Click()
-        $editor = Wait-EditorWindow $app $automation $window
+        $editor = Activate-EditorButton $edit $app $automation $window 'edit knowledge'
         $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
         Set-Value $answer '这条修改将被取消，不应写入知识库。'
         (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Cancel')).Click()
@@ -214,8 +214,7 @@ if ($Mode -eq 'child') {
         Wait-EditorClosed $app $automation $window
 
         $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
-        $edit.Click()
-        $editor = Wait-EditorWindow $app $automation $window
+        $editor = Activate-EditorButton $edit $app $automation $window 'edit knowledge'
         $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
         $afterCancel = Get-Value $answer
         if ($afterCancel -ne $OriginalAnswer) {
@@ -226,8 +225,7 @@ if ($Mode -eq 'child') {
         Wait-EditorClosed $app $automation $window
 
         $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
-        $edit.Click()
-        $editor = Wait-EditorWindow $app $automation $window
+        $editor = Activate-EditorButton $edit $app $automation $window 'edit knowledge'
         $persisted = Get-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer')
         if ($persisted -ne $UpdatedAnswer) {
             throw ('Saved edit did not persist. Expected=' + $UpdatedAnswer + '; actual=' + $persisted)
