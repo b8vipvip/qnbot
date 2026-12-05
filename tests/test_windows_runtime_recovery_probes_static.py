@@ -28,6 +28,7 @@ def test_windows_workflow_runs_runtime_recovery_probes_after_x64_build():
     assert "test-auto-delivery-cross-process-recovery.ps1" in parser
     assert "test-visual-image-knowledge-lifecycle.ps1" in parser
     assert "test-knowledge-center-ui-acceptance.ps1" in parser
+    assert "powershell.exe -NoProfile -STA" in workflow
 
 
 def test_auto_delivery_runtime_probe_uses_real_cross_process_atomic_store_and_crash_restart():
@@ -107,6 +108,7 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "Wait-EditorClosed",
         "这条修改将被取消，不应写入知识库",
         "Saved edit did not persist",
+        "Quote-ProcessArgument",
     ):
         assert required in script
 
