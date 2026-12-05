@@ -133,6 +133,9 @@ function Quote-ProcessArgument([string]$value) {
 }
 function Start-LedgerChild {
     param([string]$ChildMode, [string]$ChildOrderId)
+    $stdoutPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.stdout.log')
+    $stderrPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.stderr.log')
+    $statusPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.status')
     $arguments = @(
         '-NoProfile','-NonInteractive','-ExecutionPolicy Bypass',
         ('-File ' + (Quote-ProcessArgument $scriptPath)),
@@ -143,10 +146,6 @@ function Start-LedgerChild {
         ('-StatusFile ' + (Quote-ProcessArgument $statusPath)),
         ('-BotAssembly ' + (Quote-ProcessArgument $BotAssembly))
     ) -join ' '
-    $stdoutPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.stdout.log')
-    $stderrPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.stderr.log')
-    $statusPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.status')
-    $arguments = $arguments -replace [regex]::Escape((' -BotAssembly ' + (Quote-ProcessArgument $BotAssembly))), (' -StatusFile ' + (Quote-ProcessArgument $statusPath) + ' -BotAssembly ' + (Quote-ProcessArgument $BotAssembly))
     $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
     $children.Add($process)
     $childLogs[$process.Id] = [pscustomobject]@{ StdOut = $stdoutPath; StdErr = $stderrPath; Status = $statusPath }
@@ -192,7 +191,11 @@ try {
         $uncertainOrders += $uncertainOrder
         $crash = Start-LedgerChild -ChildMode 'crash-after-commit' -ChildOrderId $uncertainOrder
         Wait-LedgerChild -process $crash -purpose 'Crash-injection child'
-        if ([IO.File]::Exists($childLogs[$crash.Id].Status)) {
+        $crashStderr = ''
+        if ([IO.File]::Exists($childLogs[$crash.Id].StdErr)) {
+            $crashStderr = [IO.File]::ReadAllText($childLogs[$crash.Id].StdErr)
+        }
+        if ([IO.File]::Exists($childLogs[$crash.Id].Status) -or -not [string]::IsNullOrWhiteSpace($crashStderr)) {
             throw ('Crash injection did not terminate abruptly: ' + (Get-LedgerChildDiagnostics $crash))
         }
         # The first process to touch the ledger after the crash is a fresh child.

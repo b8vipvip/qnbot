@@ -52,6 +52,8 @@ def test_auto_delivery_runtime_probe_exercises_the_production_ledger_across_cras
     assert "Get-LedgerChildDiagnostics" in script
     assert "WaitForExit(60000)" in script
     assert "StatusFile" in script
+    assert "('-StatusFile ' + (Quote-ProcessArgument $statusPath))" in script
+    assert "$arguments = $arguments -replace" not in script
     assert "WriteAllText($StatusFile, 'exit=0')" in script
     assert "WriteAllText($StatusFile, 'exit=10')" in script
     assert "status=" in script
