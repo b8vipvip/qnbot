@@ -293,6 +293,24 @@ def _revoke_knowledge_v2_tenant_access(conn, client_id: int, shop_key: str) -> N
     if conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_knowledge_v2_tenant_devices'"
     ).fetchone():
+        # Device revocation also invalidates convergence receipts. Otherwise a
+        # later re-registration of the same device ID could inherit a fresh-looking
+        # receipt from the previous token owner without proving current convergence.
+        for table in (
+            "bot_knowledge_v2_tenant_revision_receipts",
+            "bot_knowledge_v2_tenant_feedback_receipts",
+        ):
+            if conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                (table,),
+            ).fetchone():
+                conn.execute(
+                    f"""DELETE FROM {table} WHERE tenant_id=? AND device_id IN (
+                        SELECT device_id FROM bot_knowledge_v2_tenant_devices
+                        WHERE tenant_id=? AND registered_client_id=?
+                    )""",
+                    (tenant_id, tenant_id, client_id),
+                )
         conn.execute(
             "DELETE FROM bot_knowledge_v2_tenant_devices WHERE tenant_id=? AND registered_client_id=?",
             (tenant_id, client_id),
