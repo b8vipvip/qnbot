@@ -258,9 +258,6 @@ namespace Bot.Knowledge
                 })));
         }
 
-
-        }
-
         private void Build()
         {
             var root = new Grid { Margin = new Thickness(4), Background = Brushes.Transparent };
