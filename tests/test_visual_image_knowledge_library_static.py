@@ -86,7 +86,7 @@ def test_image_hit_info_rules_are_persisted_synced_and_authoritative():
 
     assert "TryParseHitInfoRules" in service
     assert "TryMatchHitInfo" in service
-    assert "OR alternative" in service
+    assert "alternative (OR)" in service
     assert "排除规则" in service
     assert "rules.Alternatives" in service
     assert "rule.All(term => normalizedOcr.Contains(term))" in service

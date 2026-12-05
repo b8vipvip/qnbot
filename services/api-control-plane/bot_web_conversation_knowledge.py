@@ -401,7 +401,7 @@ def _validate_image_hit_info(value: str) -> None:
     if not str(value or "").strip():
         return
     has_rule = False
-    for raw_line in re.split(r"[\\r\\n]+", str(value or "")):
+    for raw_line in re.split(r"[\r\n]+", str(value or "")):
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
