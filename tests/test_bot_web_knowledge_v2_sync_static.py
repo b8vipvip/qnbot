@@ -629,6 +629,53 @@ def test_feedback_local_history_loss_at_highwater_rewinds_and_replays_pages(tmp_
 
 
 @pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_feedback_server_rollback_resubmits_local_events_with_old_acknowledgements(tmp_path):
+    import uuid
+
+    m = _load_v2_cas_module(tmp_path)
+    device = "b" * 32
+    _register_v2_tenant_devices(m, "shop-a", [device])
+    events = [{
+        "Id": uuid.uuid4().hex,
+        "KnowledgeId": "a",
+        "EventType": "sent",
+        "UtcTicks": m._feedback_now_ticks(),
+    } for _ in range(201)]
+    first = m.runtime_feedback_sync(
+        m.KnowledgeV2FeedbackInput(events=events[:200]), None, "shop-a"
+    )
+    second = m.runtime_feedback_sync(
+        m.KnowledgeV2FeedbackInput(epoch=first["epoch"], cursor=first["cursor"],
+                                   events=events[200:]), None, "shop-a"
+    )
+    assert second["cursor"] == 201
+
+    # Simulate restoring an older server database without changing its epoch.
+    with m._cp.db() as conn:
+        tenant_id = int(conn.execute(
+            "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key='shop-a'"
+        ).fetchone()["tenant_id"])
+        conn.execute(
+            "DELETE FROM bot_knowledge_v2_tenant_feedback WHERE tenant_id=? AND event_id=?",
+            (tenant_id, events[-1]["Id"]),
+        )
+
+    replay = m.runtime_feedback_sync(
+        m.KnowledgeV2FeedbackInput(epoch=second["epoch"], cursor=second["cursor"],
+                                   device_id=device, local_event_count=201,
+                                   local_event_digest="0" * 64),
+        None, "shop-a",
+    )
+    assert replay["reset_required"] is True
+    assert replay["resubmit_local_events"] is True
+    assert replay["reset_reason"] == "local_history_ahead_of_server"
+    assert replay["cursor"] == 200 and len(replay["events"]) == 200
+
+
+
 def test_web_delete_preserves_tombstone_and_rejects_resurrection(tmp_path):
     from fastapi import HTTPException
     module=_load_v2_cas_module(tmp_path)
