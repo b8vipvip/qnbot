@@ -189,6 +189,33 @@ namespace Bot.ChromeNs
                 .ToList();
         }
 
+        private static bool FlowRequiresOrderScope(JObject flow)
+        {
+            if (flow == null) return false;
+            var products = (flow["product_ids"] as JArray ?? new JArray()).Values<string>()
+                .Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+            var skus = (flow["sku_ids"] as JArray ?? new JArray()).Values<string>()
+                .Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+            if (products.Count > 0 || skus.Count > 0) return true;
+            return (flow["steps"] as JArray ?? new JArray()).OfType<JObject>().Any(step =>
+                (step["required_evidence"] as JArray ?? new JArray())
+                    .Any(x => string.Equals(Convert.ToString(x), "order_snapshot", StringComparison.Ordinal)));
+        }
+
+        private static List<OrderSnapshot> MatchFlowOrders(
+            JObject flow, IEnumerable<OrderSnapshot> orders)
+        {
+            var products = (flow == null ? new JArray() : flow["product_ids"] as JArray ?? new JArray())
+                .Values<string>().Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+            var skus = (flow == null ? new JArray() : flow["sku_ids"] as JArray ?? new JArray())
+                .Values<string>().Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+            return (orders ?? Enumerable.Empty<OrderSnapshot>())
+                .Where(x => x != null
+                    && (products.Count == 0 || products.Contains(x.ItemId, StringComparer.Ordinal))
+                    && (skus.Count == 0 || skus.Contains(x.SkuId, StringComparer.Ordinal)))
+                .ToList();
+        }
+
         private static string RuntimePath(ShopContext shop)
         {
             if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey) || !shop.HasStableSellerId)
@@ -517,16 +544,13 @@ namespace Bot.ChromeNs
                         ? "已启用接待流程，但流程目录或订单证据暂时不可用；已阻止普通AI绕过流程并通知人工"
                         : "已启用接待流程，但流程目录或订单证据暂时不可用；已阻止普通AI绕过流程，等待人工处理");
             }
-            if (catalog == null || catalog.Flows == null || catalog.Flows.Count == 0 || orders.Count == 0)
+            if (catalog == null || catalog.Flows == null || catalog.Flows.Count == 0)
                 return null;
+            // General consultation workflows are not tied to an order or product. Only flows
+            // that explicitly declare product/SKU scope or order_snapshot evidence require a
+            // matching recent order; an empty order ledger must not disable ordinary reception.
             var matchingFlows = catalog.Flows.Where(flow =>
-            {
-                var products = (flow["product_ids"] as JArray ?? new JArray()).Values<string>().ToList();
-                var skus = (flow["sku_ids"] as JArray ?? new JArray()).Values<string>().ToList();
-                return products.Count > 0 && orders.Any(x =>
-                    products.Contains(x.ItemId, StringComparer.Ordinal)
-                    && (skus.Count == 0 || skus.Contains(x.SkuId, StringComparer.Ordinal)));
-            }).ToList();
+                !FlowRequiresOrderScope(flow) || MatchFlowOrders(flow, orders).Count > 0).ToList();
             if (matchingFlows.Count == 0) return null;
 
             // Read the visual ledger before taking the cross-process state lock. SQLite I/O
@@ -581,12 +605,7 @@ namespace Bot.ChromeNs
                         var terminalOrderChanged = false;
                         if (candidateStep != null && candidateStep.Value<bool?>("terminal") == true)
                         {
-                            var candidateProducts = (candidate["product_ids"] as JArray ?? new JArray()).Values<string>().ToList();
-                            var candidateSkus = (candidate["sku_ids"] as JArray ?? new JArray()).Values<string>().ToList();
-                            var candidateOrders = orders.Where(x =>
-                                candidateProducts.Count > 0
-                                && candidateProducts.Contains(x.ItemId, StringComparer.Ordinal)
-                                && (candidateSkus.Count == 0 || candidateSkus.Contains(x.SkuId, StringComparer.Ordinal)));
+                            var candidateOrders = MatchFlowOrders(candidate, orders);
                             var currentFingerprint = FingerprintOrders(candidateOrders);
                             var completedAt = candidateRecord == null
                                 ? 0 : candidateRecord.Value<long?>("completed_utc_ticks") ?? 0;
@@ -626,7 +645,7 @@ namespace Bot.ChromeNs
                         var imageTrigger = (isImage || hasRecentImage)
                             && candidateRequired.Any(x => Convert.ToString(x) == "image_message"
                                 || Convert.ToString(x) == "vision_observation");
-                        var accountTrigger = isImage
+                        var accountTrigger = hasAccountEvidence
                             && candidateRequired.Any(x => Convert.ToString(x) == "account_evidence");
                         if ((candidateKeywords.Count > 0 && ContainsAny(question, candidateKeywords))
                             || imageTrigger || accountTrigger || terminalOrderChanged)
@@ -682,13 +701,7 @@ namespace Bot.ChromeNs
                         var record = FindRecord(records, buyerKey, flowId);
                         var currentState = record == null ? initial : Convert.ToString(record["current_state"]);
                         var savedVersion = record == null ? flowVersion : record.Value<int?>("flow_version") ?? 0;
-                        var flowProducts = (flow["product_ids"] as JArray ?? new JArray()).Values<string>().ToList();
-                        var flowSkus = (flow["sku_ids"] as JArray ?? new JArray()).Values<string>().ToList();
-                        var matchingOrders = orders.Where(x =>
-                            flowProducts.Count > 0
-                            && flowProducts.Contains(x.ItemId, StringComparer.Ordinal)
-                            && (flowSkus.Count == 0 || flowSkus.Contains(x.SkuId, StringComparer.Ordinal)))
-                            .ToList();
+                        var matchingOrders = MatchFlowOrders(flow, orders);
                         var orderFingerprint = FingerprintOrders(matchingOrders);
                         var faults = document["faults"] as JArray;
                         var faultKey = flowId + "|" + catalog.Revision.ToString(CultureInfo.InvariantCulture);
@@ -1131,8 +1144,7 @@ namespace Bot.ChromeNs
                     string.Equals(Convert.ToString(x["flow_id"]), decision.FlowId, StringComparison.Ordinal));
                 if (flow == null || (flow.Value<int?>("flow_version") ?? 0) != decision.FlowVersion)
                     return false;
-                var flowProducts = (flow["product_ids"] as JArray ?? new JArray()).Values<string>().ToList();
-                if (flowProducts.Count == 0) return false;
+                var requiresOrderScope = FlowRequiresOrderScope(flow);
                 if (!string.IsNullOrWhiteSpace(decision.VisualEvidenceMessageKey)
                     && (VisionImageCacheService.IsMessageKeyWithdrawn(
                             decision.Seller, decision.Buyer, decision.VisualEvidenceMessageKey, decision.ShopKey)
@@ -1154,14 +1166,14 @@ namespace Bot.ChromeNs
                             StringComparison.Ordinal))
                         return false;
                 }
-                var flowSkus = (flow["sku_ids"] as JArray ?? new JArray()).Values<string>().ToList();
-                var currentMatchingOrders = currentOrders.Where(x =>
-                    flowProducts.Contains(x.ItemId, StringComparer.Ordinal)
-                    && (flowSkus.Count == 0 || flowSkus.Contains(x.SkuId, StringComparer.Ordinal))).ToList();
-                if (currentMatchingOrders.Count == 0
-                    || !string.Equals(FingerprintOrders(currentMatchingOrders), decision.OrderFingerprint,
-                        StringComparison.Ordinal))
-                    return false;
+                if (requiresOrderScope)
+                {
+                    var currentMatchingOrders = MatchFlowOrders(flow, currentOrders);
+                    if (currentMatchingOrders.Count == 0
+                        || !string.Equals(FingerprintOrders(currentMatchingOrders), decision.OrderFingerprint,
+                            StringComparison.Ordinal))
+                        return false;
+                }
 
                 return Mutate(shop, document =>
                 {
