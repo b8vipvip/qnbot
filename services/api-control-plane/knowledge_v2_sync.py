@@ -995,15 +995,27 @@ def _migrate_legacy_shop_data(conn, tenant_id, shop_key):
 
     # Preserve each source snapshot before merging. The archive is intentionally
     # keyed by ShopKey and survives token rebinds/deletions.
-    state_rows = conn.execute(
+    legacy_state_rows = conn.execute(
         f"""SELECT client_id,revision,records_json,updated_at,updated_by,digest
             FROM bot_knowledge_v2_state WHERE client_id IN ({placeholders})
             ORDER BY client_id""",
         tuple(client_ids),
     ).fetchall()
-    merged_records = []
-    if state_rows:
-        for row in state_rows:
+    tenant_state_row = conn.execute(
+        """SELECT revision,records_json,updated_at,updated_by,digest
+           FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?""",
+        (tenant_id,),
+    ).fetchone()
+    state_sources = ([{
+        "client_id": 0,
+        "revision": tenant_state_row["revision"],
+        "records_json": tenant_state_row["records_json"],
+        "updated_at": tenant_state_row["updated_at"],
+        "updated_by": tenant_state_row["updated_by"],
+        "digest": tenant_state_row["digest"],
+    }] if tenant_state_row else []) + list(legacy_state_rows)
+    if legacy_state_rows:
+        for row in legacy_state_rows:
             raw = row["records_json"] or "[]"
             digest = row["digest"] or hashlib.sha256(raw.encode("utf-8")).hexdigest()
             conn.execute(
@@ -1012,18 +1024,26 @@ def _migrate_legacy_shop_data(conn, tenant_id, shop_key):
                    VALUES(?,?,?,?,?,?)""",
                 (shop_key, int(row["client_id"]), int(row["revision"] or 0), raw, digest, now),
             )
-        merged_records = _merge_legacy_knowledge_records(state_rows)
+    if state_sources:
+        merged_records = _merge_legacy_knowledge_records(state_sources)
         encoded = json.dumps(
             merged_records, ensure_ascii=False, separators=(",", ":"), sort_keys=True
         )
-        max_revision = max(int(row["revision"] or 0) for row in state_rows)
+        max_revision = max(int(row["revision"] or 0) for row in state_sources)
         source_digests = {
             hashlib.sha256((row["records_json"] or "[]").encode("utf-8")).hexdigest()
-            for row in state_rows
+            for row in state_sources
         }
-        revision = max_revision + (1 if len(state_rows) > 1 and len(source_digests) > 1 else 0)
-        updated_at = max([row["updated_at"] or "" for row in state_rows] + [now])
-        updated_by = "shopkey-migration" if len(state_rows) > 1 else (state_rows[0]["updated_by"] or "migration")
+        tenant_changed = bool(legacy_state_rows and (
+            not tenant_state_row
+            or encoded != json.dumps(json.loads(tenant_state_row["records_json"] or "[]"),
+                                     ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        ))
+        revision = max_revision + (1 if tenant_changed or (
+            len(legacy_state_rows) > 1 and len(source_digests) > 1
+        ) else 0)
+        updated_at = now if legacy_state_rows else (tenant_state_row["updated_at"] or now)
+        updated_by = "shopkey-migration" if legacy_state_rows else (tenant_state_row["updated_by"] or "migration")
         digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
         conn.execute(
             """INSERT OR REPLACE INTO bot_knowledge_v2_tenant_state
