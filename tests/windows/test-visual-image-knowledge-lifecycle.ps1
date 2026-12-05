@@ -152,13 +152,13 @@ try {
     $db = $sqliteCtor.Invoke([object[]]@($imageDbPath,$entityTypes))
     $dbField.SetValue($null,$db)
 
-    foreach ($pair in @(
-        @($imageServiceType,'_schemaReady'),
-        @($autoType,'_schemaReady'),
-        @($learningType,'_schemaReady'),
-        @($learningType,'_initialized')
+    foreach ($spec in @(
+        @{ Type = $imageServiceType; Name = '_schemaReady' },
+        @{ Type = $autoType; Name = '_schemaReady' },
+        @{ Type = $learningType; Name = '_schemaReady' },
+        @{ Type = $learningType; Name = '_initialized' }
     )) {
-        $field = $pair[0].GetField([string]$pair[1],$flags)
+        $field = $spec.Type.GetField([string]$spec.Name,$flags)
         if ($null -ne $field) { $field.SetValue($null,0) }
     }
     Invoke-Static $autoType 'EnsureSchema' ([object[]]@()) | Out-Null
@@ -233,9 +233,9 @@ try {
         Invoke-Static $autoType 'RecordKnowledgeLink' ([object[]]@($recovered,$saved)) | Out-Null
     } catch { $staleLinkRejected = $true }
     Assert-True $staleLinkRejected 'Expired OCR worker cannot attach a stale message-to-image knowledge link'
-    $linked = [bool](Invoke-Static $autoType 'RecordKnowledgeLink' ([object[]]@($retryJob,$saved))
+    $linked = [bool](Invoke-Static $autoType 'RecordKnowledgeLink' ([object[]]@($retryJob,$saved)))
     Assert-True (-not $linked) 'Current OCR worker records a live message-to-image evidence link'
-    Assert-True ([bool](Invoke-Static $autoType 'MarkTerminal' ([object[]]@($retryJob,'completed','runtime OCR import complete'))) 'OCR job terminal completion is persisted with the current lease'
+    Assert-True ([bool](Invoke-Static $autoType 'MarkTerminal' ([object[]]@($retryJob,'completed','runtime OCR import complete')))) 'OCR job terminal completion is persisted with the current lease'
 
     $getObservation = $learningType.GetMethod('GetObservationForMessageKeys',$flags)
     $observation = $getObservation.Invoke($null,[object[]]@($shopKey,$seller,$buyer,[string[]]@($messageKey)))
@@ -271,7 +271,7 @@ try {
     Assert-True ($withdrawnObservation.Status -eq '图片已撤回' -and [string]::IsNullOrWhiteSpace($withdrawnObservation.SourceAttachmentId)) 'Withdrawal retains an audit digest but removes the original attachment pointer'
     $messageKnowledge = Get-V2Record $seller 'v2-image-message-evidence'
     Assert-True ($null -ne $messageKnowledge -and !$messageKnowledge.Enabled -and $messageKnowledge.Status -eq 'disabled') 'Knowledge V2 fact tied to the withdrawn message is disabled'
-    Assert-True ([bool](Invoke-Static $learningType 'IsObservationWithdrawn' ([object[]]@($shopKey,$seller,$buyer,$messageKey))) 'Withdrawn message cannot be reintroduced by a later OCR pass'
+    Assert-True ([bool](Invoke-Static $learningType 'IsObservationWithdrawn' ([object[]]@($shopKey,$seller,$buyer,$messageKey)))) 'Withdrawn message cannot be reintroduced by a later OCR pass'
 
     $deleted = [bool](Invoke-Static $imageServiceType 'Delete' ([object[]]@($shopKey,$seller,$saved.EntityId)))
     Assert-True $deleted 'Image knowledge delete commits its local tombstone'
@@ -288,7 +288,11 @@ try {
     Assert-True ($null -eq (Get-ImageEntry $shopKey $seller $saved.EntityId)) 'Stale cloud upsert cannot resurrect a pending local image delete'
 
     $restoreEntry = New-ImageEntry $saved.EntityId $ocrText $fallbackHitInfo $ocrText
-    $restored = Invoke-Static $imageServiceType 'Save' ([object[]]@($shopKey,$seller,$restoreEntry,$sourcePath))
+    $saveMethod = $imageServiceType.GetMethods($flags) | Where-Object {
+        $_.Name -eq 'Save' -and $_.GetParameters().Count -eq 4
+    } | Select-Object -First 1
+    if ($null -eq $saveMethod) { throw 'Public image knowledge Save method was not found.' }
+    $restored = $saveMethod.Invoke($null,[object[]]@($shopKey,$seller,$restoreEntry,$sourcePath))
     Assert-True ($null -ne $restored -and $restored.Enabled -and $restored.CloudRevision -eq 5
         -and $restored.EvidenceRevocationPending) 'Explicit same-ID restore carries the delete revision and requires dependent evidence review'
     Invoke-Static $imageServiceType 'ReconcilePendingEvidenceRevocations' ([object[]]@($shopKey,$seller)) | Out-Null
@@ -299,7 +303,7 @@ try {
     Assert-True (!$messageKnowledge.Enabled -and !$imageKnowledge.Enabled) 'Restoring image bytes never silently re-enables facts revoked by the prior withdrawal/delete'
 
     $restoreRequest = Invoke-Static $imageServiceType 'BuildCloudSyncRequest' ([object[]]@($shopKey,$seller))
-    Assert-True ($restoreRequest['upserts'].Count -eq 1 -and $restoreRequest['upserts'][0]['base_revision'].Value -eq 5) 'Explicit restore is uploaded against the acknowledged delete revision'
+    Assert-True ($restoreRequest['upserts'].Count -eq 1 -and [long]$restoreRequest['upserts'][0]['base_revision'] -eq 5) 'Explicit restore is uploaded against the acknowledged delete revision'
     $restoreUpsert = $restoreRequest['upserts'][0].DeepClone()
     $restoreUpsert['revision'] = 6
     $restoreAck = New-CloudResponse $shopKey 6 $restoreUpsert $null
