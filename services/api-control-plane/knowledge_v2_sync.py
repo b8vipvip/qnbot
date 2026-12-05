@@ -490,30 +490,6 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                     conn.execute("""UPDATE bot_knowledge_v2_tenant_revision_origins SET row_digest=?
                         WHERE tenant_id=? AND revision_id=? AND row_digest=''""",
                         (row_digest,tenant_id,rid))
-        rows=conn.execute("""SELECT seq,row_json,revision_id FROM bot_knowledge_v2_tenant_revision_history
-            WHERE tenant_id=? AND seq>? ORDER BY seq LIMIT 21""",
-            (tenant_id,cursor)).fetchall()
-        page=rows[:20]
-        if device_id:
-            for row in page:
-                conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_sources
-                    (tenant_id,revision_id,device_id,seen_at) VALUES(?,?,?,?)""",
-                    (tenant_id,row["revision_id"],device_id,_cp.iso_now()))
-        source_ids=list(dict.fromkeys([rid for rid,_ in incoming]+[row["revision_id"] for row in page]))
-        source_devices={}
-        first_reported_by={}
-        if source_ids:
-            placeholders=",".join("?" for _ in source_ids)
-            query="""SELECT revision_id,device_id FROM bot_knowledge_v2_tenant_revision_sources
-                WHERE tenant_id=? AND revision_id IN ("""+placeholders+""")
-                ORDER BY revision_id,device_id"""
-            for source in conn.execute(query,(tenant_id,*source_ids)):
-                source_devices.setdefault(source["revision_id"],[]).append(source["device_id"])
-            for origin in conn.execute("""SELECT revision_id,first_reported_by_device_id
-                FROM bot_knowledge_v2_tenant_revision_origins WHERE tenant_id=?
-                AND first_reported_by_device_id<>'' AND revision_id IN ("""+placeholders+""") ORDER BY revision_id""",
-                (tenant_id,*source_ids)):
-                first_reported_by[origin["revision_id"]]=origin["first_reported_by_device_id"]
         registered = (device_id and conn.execute("""SELECT 1 FROM bot_knowledge_v2_tenant_devices
             WHERE tenant_id=? AND device_id=? AND registered_client_id=?""",
             (tenant_id,device_id,client_id)).fetchone())
@@ -543,6 +519,30 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                 row_count=excluded.row_count,digest=excluded.digest,verified=excluded.verified,
                 received_at=excluded.received_at""",(tenant_id,device_id,
                 payload.local_revision_count,payload.local_revision_digest,verified,_cp.iso_now()))
+        rows=conn.execute("""SELECT seq,row_json,revision_id FROM bot_knowledge_v2_tenant_revision_history
+            WHERE tenant_id=? AND seq>? ORDER BY seq LIMIT 21""",
+            (tenant_id,cursor)).fetchall()
+        page=rows[:20]
+        if device_id:
+            for row in page:
+                conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_sources
+                    (tenant_id,revision_id,device_id,seen_at) VALUES(?,?,?,?)""",
+                    (tenant_id,row["revision_id"],device_id,_cp.iso_now()))
+        source_ids=list(dict.fromkeys([rid for rid,_ in incoming]+[row["revision_id"] for row in page]))
+        source_devices={}
+        first_reported_by={}
+        if source_ids:
+            placeholders=",".join("?" for _ in source_ids)
+            query="""SELECT revision_id,device_id FROM bot_knowledge_v2_tenant_revision_sources
+                WHERE tenant_id=? AND revision_id IN ("""+placeholders+""")
+                ORDER BY revision_id,device_id"""
+            for source in conn.execute(query,(tenant_id,*source_ids)):
+                source_devices.setdefault(source["revision_id"],[]).append(source["device_id"])
+            for origin in conn.execute("""SELECT revision_id,first_reported_by_device_id
+                FROM bot_knowledge_v2_tenant_revision_origins WHERE tenant_id=?
+                AND first_reported_by_device_id<>'' AND revision_id IN ("""+placeholders+""") ORDER BY revision_id""",
+                (tenant_id,*source_ids)):
+                first_reported_by[origin["revision_id"]]=origin["first_reported_by_device_id"]
         return {"epoch":epoch,"cursor":int(page[-1]["seq"]) if page else cursor,
                 "reset_required":reset_required,"reset_reason":reset_reason,"has_more":len(rows)>20,
                 "ack_ids":[rid for rid,_ in incoming],
