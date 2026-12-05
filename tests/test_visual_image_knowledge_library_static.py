@@ -162,6 +162,7 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
         "private static string RedactSensitiveText(", 1
     )[0]
     assert 'Regex.Replace(safeText, @"[\\r\\n]+", " ")' in fallback
+    assert 'Regex.Replace(safeText, @"[:：]", " ")' in fallback
     assert "return Limit(safeText, MaxHitInfoChars);" in fallback
     assert '"任一命中：" + safeText' not in fallback
     assert 'string.Join("|", terms)' not in fallback

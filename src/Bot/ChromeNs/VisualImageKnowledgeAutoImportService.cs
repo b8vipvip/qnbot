@@ -299,8 +299,8 @@ namespace Bot.ChromeNs
                 metadata = new AiMetadata { Success = false, Error = ex.GetType().Name };
             }
             var usedFallback = metadata == null || !metadata.Success;
-            // The OCR fallback is the complete OCR payload (as one OR-rule), not
-            // a keyword sample. Do not run it through AI-rule validation and erase it:
+            // The OCR fallback is the complete OCR payload as one exact-text rule,
+            // not a keyword sample. Do not run it through AI-rule validation and erase it:
             // even very short OCR output must remain visible in HitInfo for review.
             var hitInfo = usedFallback
                 ? BuildOcrFallbackHitInfo(job.OcrText)
@@ -631,6 +631,9 @@ namespace Bot.ChromeNs
             if (string.IsNullOrWhiteSpace(safeText)) return string.Empty;
             safeText = Regex.Replace(safeText, @"[\r\n]+", " ").Trim();
             safeText = Regex.Replace(safeText, @"[|｜]+", " ").Trim();
+            // A colon is only rule-label syntax in curated input; OCR is untrusted
+            // evidence and must never be interpreted as a legacy rule prefix.
+            safeText = Regex.Replace(safeText, @"[:：]", " ").Trim();
             return Limit(safeText, MaxHitInfoChars);
         }
 
