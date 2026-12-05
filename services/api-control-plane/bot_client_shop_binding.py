@@ -272,6 +272,10 @@ def _delete_old_shop_wecom_handoffs(conn, client_id: int) -> None:
 
 
 def _revoke_knowledge_v2_tenant_access(conn, client_id: int, shop_key: str) -> None:
+    if conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_knowledge_v2_tenants'"
+    ).fetchone() is None:
+        return
     tenant = conn.execute(
         "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?",
         (str(shop_key or "").strip(),),
@@ -296,6 +300,10 @@ def _revoke_knowledge_v2_tenant_access(conn, client_id: int, shop_key: str) -> N
 
 
 def _grant_knowledge_v2_tenant_access(conn, client_id: int, shop_key: str) -> None:
+    if conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_knowledge_v2_tenants'"
+    ).fetchone() is None:
+        return
     tenant = conn.execute(
         "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?",
         (str(shop_key or "").strip(),),
