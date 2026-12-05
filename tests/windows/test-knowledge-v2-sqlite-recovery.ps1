@@ -737,6 +737,68 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     Assert-True ($null -ne $secondProof -and $secondProof.Merged.Answer -eq '价格25元，有效期90天') 'Second-generation SQLite merge uses the persisted composite baseline'
     Assert-True ($secondProof.SourceRevisionIds.Count -eq 2) 'Second-generation merge keeps only its two independent branch witnesses'
 
+    # Three independent devices: A and B merge two facts first; C retains an
+    # independent third-fact edit from the original baseline. Reconstruct the
+    # composite branch from committed history, then merge it with C's branch.
+    $mergeDbC = Open-Db (Join-Path $root 'atomic-device-c.db')
+    $threeBase = New-AtomicRecord 'atomic-three-device' '价格10元，并且有效期30天，并且支持电视'
+    $threeBase.Title = '商品ID:12345678 价格、有效期和设备支持'
+    foreach ($database in @($mergeDbA,$mergeDbB,$mergeDbC)) {
+        $database.SaveOneRecord($toRow.Invoke($null, [object[]]@($threeBase)))
+    }
+    $threeAtoms = $atomicRowBuilder.Invoke($null, [object[]]@($threeBase,'',''))
+    $threePriceAtom = @($threeAtoms | Where-Object { $_.FactKey -like '*numeric:price' })[0]
+    $threeDurationAtom = @($threeAtoms | Where-Object { $_.FactKey -like '*numeric:duration' })[0]
+    $threeCapabilityAtom = @($threeAtoms | Where-Object { $_.FactKey -like '*capability:*' })[0]
+    Assert-True ($threeAtoms.Count -ge 3 -and $null -ne $threePriceAtom -and $null -ne $threeDurationAtom -and $null -ne $threeCapabilityAtom) 'Three-device fixture exposes three separately scoped atomic facts'
+
+    $threeBranchA = Clone-AtomicRecord $threeBase
+    $threeBranchA.Answer = $threeBranchA.Answer.Replace('10元','20元')
+    $threeBranchA.ShortAnswer = $threeBranchA.Answer
+    $threeBranchB = Clone-AtomicRecord $threeBase
+    $threeBranchB.Answer = $threeBranchB.Answer.Replace('30天','60天')
+    $threeBranchB.ShortAnswer = $threeBranchB.Answer
+    $threeBranchC = Clone-AtomicRecord $threeBase
+    $threeBranchC.Answer = $threeBranchC.Answer.Replace('支持电视','不支持电视')
+    $threeBranchC.ShortAnswer = $threeBranchC.Answer
+    $threeRevisionA = New-AtomicRevision $threeBase $threeBranchA $threePriceAtom.Id 'device-a-three-way'
+    $threeRevisionB = New-AtomicRevision $threeBase $threeBranchB $threeDurationAtom.Id 'device-b-three-way'
+    $threeRevisionC = New-AtomicRevision $threeBase $threeBranchC $threeCapabilityAtom.Id 'device-c-three-way'
+    $mergeDbA.SaveOneRecord($threeRevisionA)
+    $mergeDbB.SaveOneRecord($threeRevisionB)
+    $mergeDbC.SaveOneRecord($threeRevisionC)
+    $threeBaseFingerprint = $recordFingerprint.Invoke($null, [object[]]@($threeBase))
+    $threeRowsAB = Read-MergedRevisionRows $mergeDbA $mergeDbB
+    $threeProofAB = Invoke-AtomicHistoryMerge $threeBranchA $threeBranchB $threeBaseFingerprint $threeRowsAB
+    Assert-True ($null -ne $threeProofAB -and $threeProofAB.Merged.Answer.Contains('20元') -and $threeProofAB.Merged.Answer.Contains('60天')) 'First two devices produce a committed-history composite branch'
+
+    $threeMergeRevision = [Activator]::CreateInstance($revType)
+    $threeMergeRevision.Id = [Guid]::NewGuid().ToString('N').ToLowerInvariant()
+    $threeMergeRevision.KnowledgeId = $threeBase.Id
+    $threeMergeRevision.Action = 'apply'
+    $threeMergeRevision.MessageRecordId = 'atomic-merge:' + [string]::Join('+', $threeProofAB.SourceRevisionIds)
+    $threeMergeRevision.PreviousJson = $serialize.Invoke($null, [object[]]@($threeBase))
+    $threeMergeRevision.CurrentJson = $serialize.Invoke($null, [object[]]@($threeProofAB.Merged))
+    $threeMergeRevision.CreatedAtTicks = [DateTime]::Now.Ticks
+    $mergeDbA.SaveOneRecord($threeMergeRevision)
+    $mergeDbA.SaveOneRecord($toRow.Invoke($null, [object[]]@($threeProofAB.Merged)))
+    $threeRowsAll = Read-MergedRevisionRows $mergeDbA $mergeDbB
+    foreach ($revisionRow in $mergeDbC.ReadTable($revType)) { $threeRowsAll.Add($revisionRow) }
+    $threeProofABC = Invoke-AtomicHistoryMerge $threeProofAB.Merged $threeBranchC $threeBaseFingerprint $threeRowsAll
+    Assert-True ($null -ne $threeProofABC -and $threeProofABC.Merged.Answer.Contains('20元') -and $threeProofABC.Merged.Answer.Contains('60天') -and $threeProofABC.Merged.Answer.Contains('不支持电视')) 'Third device merges its independent capability edit with the persisted A+B composite'
+    Assert-True ($threeProofABC.SourceRevisionIds.Count -eq 3) 'Three-device recursive proof retains all three independent leaf revisions'
+    $threeMergeFinalRevision = [Activator]::CreateInstance($revType)
+    $threeMergeFinalRevision.Id = [Guid]::NewGuid().ToString('N').ToLowerInvariant()
+    $threeMergeFinalRevision.KnowledgeId = $threeBase.Id
+    $threeMergeFinalRevision.Action = 'apply'
+    $threeMergeFinalRevision.MessageRecordId = 'atomic-merge:' + [string]::Join('+', $threeProofABC.SourceRevisionIds)
+    $threeMergeFinalRevision.PreviousJson = $serialize.Invoke($null, [object[]]@($threeBase))
+    $threeMergeFinalRevision.CurrentJson = $serialize.Invoke($null, [object[]]@($threeProofABC.Merged))
+    $threeMergeFinalRevision.CreatedAtTicks = [DateTime]::Now.Ticks
+    $mergeDbC.SaveRecordsInTransaction([System.Collections.Generic.List[object]]@(
+        $threeMergeFinalRevision, $toRow.Invoke($null, [object[]]@($threeProofABC.Merged))))
+    Write-Host 'Three-device recursive atomic merge preserved all three independent source revisions.'
+
     $conflictA = Clone-AtomicRecord $firstProof.Merged
     $conflictA.Answer = '价格25元，有效期60天'
     $conflictA.ShortAnswer = $conflictA.Answer
@@ -817,6 +879,31 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     try { $null = $appendAtomic.Invoke($null, $resurrectionArgs) }
     catch { $resurrectionRejected = $true }
     Assert-True $resurrectionRejected 'Committed SQLite delete revision blocks stale active snapshot resurrection'
+
+    # A third device that was offline during deletion must receive the committed
+    # tombstone and must not restore its older active snapshot on reconnect.
+    $deleteDbC = Open-Db (Join-Path $root 'delete-device-c.db')
+    $deleteDbC.SaveOneRecord($toRow.Invoke($null, [object[]]@($deleteActive)))
+    $thirdCloudDeleteRecords = [Activator]::CreateInstance($recordListType)
+    $thirdLocalDeleteRecords = [Activator]::CreateInstance($recordListType)
+    $thirdCloudDeleteRecords.Add($deleteTombstone)
+    $thirdLocalDeleteRecords.Add($deleteActive)
+    $thirdDeleteMerge = $mergeMethod.Invoke($null,[object[]]@($thirdCloudDeleteRecords,$thirdLocalDeleteRecords,$true,$null))
+    Assert-True ($thirdDeleteMerge.Count -eq 1 -and !$thirdDeleteMerge[0].Enabled -and $thirdDeleteMerge[0].Status -eq 'deleted') 'Third offline device adopts the persisted delete tombstone'
+    $deleteDbC.SaveRecordsInTransaction([System.Collections.Generic.List[object]]@(
+        $toRow.Invoke($null, [object[]]@($thirdDeleteMerge[0])), $deleteRevision))
+    $thirdRepositoryState = [Activator]::CreateInstance($repo.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic'), $true)
+    $repo.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic').GetField(
+        'Db', [Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($thirdRepositoryState, $deleteDbC)
+    $thirdResurrectionArgs = [object[]]::new(3)
+    $thirdResurrectionArgs[0] = $thirdRepositoryState
+    $thirdResurrectionArgs[1] = $resurrectionRecords
+    $thirdResurrectionArgs[2] = [System.Collections.Generic.List[object]]::new()
+    $thirdResurrectionRejected = $false
+    try { $null = $appendAtomic.Invoke($null, $thirdResurrectionArgs) }
+    catch { $thirdResurrectionRejected = $true }
+    Assert-True $thirdResurrectionRejected 'Third device cannot resurrect a stale active snapshot after receiving the delete revision'
+    Write-Host 'Three-device recursive atomic merge and three-device delete resurrection guards passed.'
     Write-Host 'SQLite recursive atomic merge, conflict, delete tombstone and resurrection guards passed.'
 
     # Continuous bounded recall with periodic persisted updates and index rebuilds.
