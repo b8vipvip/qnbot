@@ -153,7 +153,7 @@ namespace Bot.ChromeNs
             entry.HitInfo = Clean(entry.HitInfo, MaxHitInfoChars);
             HitInfoRuleSet configuredHitInfo;
             if (entry.HitInfo.Length > 0 && !TryParseHitInfoRules(entry.HitInfo, out configuredHitInfo))
-                throw new InvalidOperationException("命中信息规则无效：请至少配置一条必须包含或任一命中规则。");
+                throw new InvalidOperationException("命中信息规则无效：每行是一组或条件，同一行用 | 分隔的关键词必须全部命中；不再支持排除规则。");
             // Description is optional for manually curated entries. When upstream
             // vision analysis is unavailable, callers may provide a redacted OCR excerpt;
             // an empty description remains valid for intentionally blank manual entries.
@@ -1289,9 +1289,8 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
 
         private sealed class HitInfoRuleSet
         {
-            public readonly List<List<string>> Required = new List<List<string>>();
-            public readonly List<List<string>> Any = new List<List<string>>();
-            public readonly List<List<string>> Excluded = new List<List<string>>();
+            // Each line is one alternative (OR); all terms within a line must match (AND).
+            public readonly List<List<string>> Alternatives = new List<List<string>>();
         }
 
         private static bool TryParseHitInfoRules(string value, out HitInfoRuleSet rules)
@@ -1301,24 +1300,31 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
             {
                 var line = (rawLine ?? string.Empty).Trim();
                 if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
-                var separator = line.IndexOfAny(new[] { '：', ':' });
-                var prefix = separator > 0 ? line.Substring(0, separator).Trim().ToLowerInvariant() : string.Empty;
-                var body = separator > 0 ? line.Substring(separator + 1).Trim() : line;
-                var terms = body.Split(new[] { '|', '｜' }, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(x => Normalize(x))
-                    .Where(x => x.Length >= 2)
-                    .Distinct(StringComparer.Ordinal)
-                    .ToList();
-                if (terms.Count == 0) continue;
 
-                if (prefix == "必须包含" || prefix == "必含" || prefix == "required")
-                    rules.Required.Add(terms);
-                else if (prefix == "排除" || prefix == "不包含" || prefix == "exclude")
-                    rules.Excluded.Add(terms);
-                else
-                    rules.Any.Add(terms);
+                var separator = line.IndexOfAny(new[] { '：', ':' });
+                if (separator > 0)
+                {
+                    var prefix = line.Substring(0, separator).Trim().ToLowerInvariant();
+                    if (prefix == "排除" || prefix == "不包含" || prefix == "exclude")
+                        return false;
+                    if (prefix == "必须包含" || prefix == "必含" || prefix == "required"
+                        || prefix == "任一" || prefix == "任一命中" || prefix == "any")
+                        line = line.Substring(separator + 1).Trim();
+                }
+
+                var rawTerms = line.Split(new[] { '|', '｜' }, StringSplitOptions.None);
+                var terms = new List<string>();
+                foreach (var rawTerm in rawTerms)
+                {
+                    var term = Normalize(rawTerm);
+                    // Do not silently drop an invalid term: doing so would weaken an AND rule.
+                    if (term.Length < 2) return false;
+                    if (!terms.Contains(term)) terms.Add(term);
+                }
+                if (terms.Count == 0) return false;
+                rules.Alternatives.Add(terms);
             }
-            return rules.Required.Count + rules.Any.Count > 0;
+            return rules.Alternatives.Count > 0;
         }
 
         private static bool TryMatchHitInfo(
@@ -1335,33 +1341,17 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
             if (normalizedOcr.Length < 4) return false;
 
             var matched = new List<string>();
-            foreach (var group in rules.Required)
+            var matchedRuleCount = 0;
+            foreach (var rule in rules.Alternatives)
             {
-                var term = group.FirstOrDefault(x => normalizedOcr.Contains(x));
-                if (term == null) return false;
-                matched.Add(term);
+                // One complete line is sufficient. Every term in that line is required.
+                if (!rule.All(term => normalizedOcr.Contains(term))) continue;
+                matchedRuleCount++;
+                matched.AddRange(rule);
             }
+            if (matchedRuleCount == 0) return false;
 
-            foreach (var group in rules.Excluded)
-            {
-                if (group.Any(x => normalizedOcr.Contains(x))) return false;
-            }
-
-            if (rules.Any.Count > 0)
-            {
-                var anyMatched = false;
-                foreach (var group in rules.Any)
-                {
-                    var term = group.FirstOrDefault(x => normalizedOcr.Contains(x));
-                    if (term == null) continue;
-                    anyMatched = true;
-                    matched.Add(term);
-                }
-                if (!anyMatched) return false;
-            }
-
-            var positiveGroupCount = Math.Max(1, rules.Required.Count + rules.Any.Count);
-            var coverage = Math.Min(1d, (double)matched.Count / positiveGroupCount);
+            var coverage = (double)matchedRuleCount / rules.Alternatives.Count;
             score = Math.Max(MatchThreshold, Math.Min(1d, 0.90d + coverage * 0.10d));
             matchedHitInfo = string.Join("；", matched.Distinct(StringComparer.Ordinal));
             return true;

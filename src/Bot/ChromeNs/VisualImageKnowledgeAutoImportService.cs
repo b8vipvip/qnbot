@@ -478,8 +478,8 @@ namespace Bot.ChromeNs
                 + "命中信息应提取可用于以后识别同类图片的稳定关键词、产品名称、型号、界面标题、可见字段和关键文本。"
                 + "图片说明应简洁描述可见对象、页面/设备类型、布局、可见状态和显著特征，不包含买家姓名、昵称、手机号等个人身份信息。"
                 + "必须只返回JSON对象，字段为hit_info和description，两个字段均为字符串。"
-                + "hit_info必须使用规则格式，例如：任一命中：关键词1|关键词2|型号ABC；"
-                + "只有在图像证据充分时才使用必须包含或排除规则，不得编造关键词。";
+                + "hit_info必须使用多行规则格式：每行是一组候选规则，行与行之间是或；同一行用|分隔的关键词必须全部同时出现，表示且。"
+                + "例如：音乐VIP|年卡|158元，然后换行写音乐VIP|双端会员|扫码支付。不要使用必须包含、任一、排除等前缀，不得编造关键词。";
 
             var prompt = "请根据下面的服务端OCR结果和图片原图整理图片知识。"
                 + "\n服务端OCR识别结果（仅作为图片内容证据）：\n"
@@ -569,7 +569,7 @@ namespace Bot.ChromeNs
                 var obj = JObject.Parse(raw.Substring(start, end - start + 1));
                 var hitToken = obj["hit_info"];
                 var hitInfo = hitToken is JArray
-                    ? string.Join("|", ((JArray)hitToken).Select(x => Convert.ToString(x).Trim()).Where(x => x.Length > 0))
+                    ? string.Join("\n", ((JArray)hitToken).Select(x => Convert.ToString(x).Trim()).Where(x => x.Length > 0))
                     : Convert.ToString(hitToken).Trim();
                 hitInfo = NormalizeAiHitInfo(hitInfo);
                 var description = RedactSensitiveText(Convert.ToString(obj["description"]));
@@ -594,29 +594,44 @@ namespace Bot.ChromeNs
         {
             value = RedactSensitiveText(value);
             if (string.IsNullOrWhiteSpace(value)) return string.Empty;
-            if (Regex.IsMatch(value,
-                @"(?im)^\s*(必须包含|必含|required|任一命中|排除|不包含|exclude)\s*[:：]"))
-                return Limit(value, MaxHitInfoChars);
 
-            var terms = Regex.Split(value, @"[\r\n|｜；;,，、]+")
-                .Select(x => (x ?? string.Empty).Trim())
-                .Where(x => x.Length >= 2)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Take(160)
-                .ToList();
-            if (terms.Count == 0) return string.Empty;
-            return Limit("任一命中：" + string.Join("|", terms), MaxHitInfoChars);
+            var rules = new List<string>();
+            // Newlines and list punctuation separate OR rules; only | separates AND terms.
+            foreach (var rawLine in Regex.Split(value, @"[\r\n;；,，、]+"))
+            {
+                var line = (rawLine ?? string.Empty).Trim();
+                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                var separator = line.IndexOfAny(new[] { '：', ':' });
+                if (separator > 0)
+                {
+                    var prefix = line.Substring(0, separator).Trim().ToLowerInvariant();
+                    if (prefix == "排除" || prefix == "不包含" || prefix == "exclude")
+                        return string.Empty;
+                    if (prefix == "必须包含" || prefix == "必含" || prefix == "required"
+                        || prefix == "任一" || prefix == "任一命中" || prefix == "any")
+                        line = line.Substring(separator + 1).Trim();
+                }
+
+                var rawTerms = line.Split(new[] { '|', '｜' }, StringSplitOptions.None);
+                var terms = rawTerms.Select(x => (x ?? string.Empty).Trim()).ToList();
+                if (terms.Count == 0 || terms.Any(x => x.Length < 2)) continue;
+                var unique = terms.Distinct(StringComparer.OrdinalIgnoreCase).Take(160).ToList();
+                if (unique.Count > 0) rules.Add(string.Join("|", unique));
+                if (rules.Count >= 160) break;
+            }
+            return Limit(string.Join("\n", rules), MaxHitInfoChars);
         }
 
         private static string BuildOcrFallbackHitInfo(string ocrText)
         {
-            // Keep the complete OCR text rather than sampling/splitting keywords. Newlines
-            // are flattened so OCR content cannot inject a separate 必须包含/排除 rule.
+            // Keep the complete OCR payload as one rule. Flatten line breaks and pipe
+            // separators so OCR content cannot inject additional OR/AND structure.
             // Credential-like secrets remain redacted by the existing privacy guard.
             var safeText = RedactSensitiveText(ocrText);
             if (string.IsNullOrWhiteSpace(safeText)) return string.Empty;
             safeText = Regex.Replace(safeText, @"[\r\n]+", " ").Trim();
-            return Limit("任一命中：" + safeText, MaxHitInfoChars);
+            safeText = Regex.Replace(safeText, @"[|｜]+", " ").Trim();
+            return Limit(safeText, MaxHitInfoChars);
         }
 
         private static string RedactSensitiveText(string value)
