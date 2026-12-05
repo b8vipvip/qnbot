@@ -92,7 +92,7 @@ if ($Mode -eq 'child') {
         (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Save')).Click()
         Wait-EditorClosed $app $automation
 
-        $search = Wait-ElementById $window 'KnowledgeV2.Records.Search'
+        $search = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.Search')
         Set-Value $search $Title
         (Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.SearchButton')).Click()
         $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
