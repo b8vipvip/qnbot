@@ -795,8 +795,10 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     $threeMergeFinalRevision.PreviousJson = $serialize.Invoke($null, [object[]]@($threeBase))
     $threeMergeFinalRevision.CurrentJson = $serialize.Invoke($null, [object[]]@($threeProofABC.Merged))
     $threeMergeFinalRevision.CreatedAtTicks = [DateTime]::Now.Ticks
-    $mergeDbC.SaveRecordsInTransaction([System.Collections.Generic.List[object]]@(
-        $threeMergeFinalRevision, $toRow.Invoke($null, [object[]]@($threeProofABC.Merged))))
+    $threeFinalWrites = [System.Collections.Generic.List[object]]::new()
+    $threeFinalWrites.Add($threeMergeFinalRevision)
+    $threeFinalWrites.Add($toRow.Invoke($null, [object[]]@($threeProofABC.Merged)))
+    $mergeDbC.SaveRecordsInTransaction($threeFinalWrites)
     Write-Host 'Three-device recursive atomic merge preserved all three independent source revisions.'
 
     $conflictA = Clone-AtomicRecord $firstProof.Merged
@@ -890,8 +892,10 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     $thirdLocalDeleteRecords.Add($deleteActive)
     $thirdDeleteMerge = $mergeMethod.Invoke($null,[object[]]@($thirdCloudDeleteRecords,$thirdLocalDeleteRecords,$true,$null))
     Assert-True ($thirdDeleteMerge.Count -eq 1 -and !$thirdDeleteMerge[0].Enabled -and $thirdDeleteMerge[0].Status -eq 'deleted') 'Third offline device adopts the persisted delete tombstone'
-    $deleteDbC.SaveRecordsInTransaction([System.Collections.Generic.List[object]]@(
-        $toRow.Invoke($null, [object[]]@($thirdDeleteMerge[0])), $deleteRevision))
+    $thirdDeleteWrites = [System.Collections.Generic.List[object]]::new()
+    $thirdDeleteWrites.Add($toRow.Invoke($null, [object[]]@($thirdDeleteMerge[0])))
+    $thirdDeleteWrites.Add($deleteRevision)
+    $deleteDbC.SaveRecordsInTransaction($thirdDeleteWrites)
     $thirdRepositoryState = [Activator]::CreateInstance($repo.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic'), $true)
     $repo.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic').GetField(
         'Db', [Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($thirdRepositoryState, $deleteDbC)
