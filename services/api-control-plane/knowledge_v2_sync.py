@@ -905,6 +905,16 @@ def _knowledge_tenant(conn, client_id, requested_shop_key=None):
     return tenant_id, shop_key
 
 
+def _tenant_client_ids(conn, tenant_id):
+    return sorted({
+        int(row["client_id"])
+        for row in conn.execute(
+            "SELECT client_id FROM bot_knowledge_v2_tenant_clients WHERE tenant_id=?",
+            (int(tenant_id),),
+        ).fetchall()
+    })
+
+
 def _merge_legacy_knowledge_records(state_rows):
     merged = []
     versions = {}
