@@ -104,3 +104,41 @@ def test_order_event_workflow_dedupe_is_bounded_and_separate_from_auto_reply_led
     assert "WorkflowScheduled.TryRemove(pair.Key, out ignored)" in cleanup
     assert "Scheduled.TryAdd(key, DateTime.Now)" in code
     assert "WorkflowScheduled.TryAdd(workflowKey, DateTime.Now)" in code
+
+
+
+def test_workflow_event_consumer_rechecks_fresh_status_updates_without_rearming_auto_reply():
+    code = read("src/Bot/ChromeNs/BotActivityCoordinator.cs")
+    tick = code[
+        code.index("private static void Tick()"):
+        code.index("private static async Task HandleWorkflowEventAsync")
+    ]
+    freshness = code[
+        code.index("internal static bool IsFreshWorkflowEvent"):
+        code.index("private static void CleanupScheduled")
+    ]
+
+    assert "IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt, StartedAt)" in tick
+    assert "BuildWorkflowKey(snapshot, acceptedAt)" in tick
+    assert "if (!IsFreshAcceptedAt(acceptedAt, StartedAt)) continue" in tick
+    assert "eventTime < runtimeStartedAt.AddSeconds(-8)" in freshness
+    assert "IsFreshAcceptedAt(seenAt, runtimeStartedAt)" in freshness
+    assert "snapshot.TradeStatus" in freshness or "snapshot.TradeStatus" in code
+    assert "snapshot.IsPaid" in code
+
+
+def test_order_event_hub_merges_newer_status_and_never_regresses_terminal_order():
+    hub = read("src/Bot/ChromeNs/OrderEventHub.cs")
+    merge = hub[
+        hub.index("private static void Merge(OrderSnapshot target"):
+        hub.index("private static void EnsureLoaded")
+    ]
+
+    assert "var targetTime" in merge and "var incomingTime" in merge
+    assert "var targetTerminal = IsTerminalOrderEvent(target)" in merge
+    assert "var incomingTerminal = IsTerminalOrderEvent(incoming)" in merge
+    assert "incomingTerminal || !targetTerminal" in merge
+    assert "target.TradeStatus = incoming.TradeStatus" in merge
+    assert "target.IsPaid = incoming.IsPaid" in merge
+    assert "OrderEventType.Closed" in merge
+    assert "OrderEventType.RefundRequested" in merge
