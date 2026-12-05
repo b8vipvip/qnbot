@@ -199,8 +199,7 @@ namespace Bot.ChromeNs
                     && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
                     && string.Equals(x.Seller, seller, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(x.Buyer, buyer, StringComparison.OrdinalIgnoreCase)
-                    && !string.IsNullOrWhiteSpace(x.OrderId)
-                    && x.EventTime >= DateTime.Now.AddDays(-7))
+                    && !string.IsNullOrWhiteSpace(x.OrderId))
                 .GroupBy(x => x.OrderId, StringComparer.Ordinal)
                 .Select(g => g.OrderByDescending(x => x.EventTime).First())
                 .ToList();
@@ -689,7 +688,11 @@ namespace Bot.ChromeNs
                                 || !string.IsNullOrWhiteSpace(Convert.ToString(candidateRecord["pending_source_key"]))
                                 || candidateRecord.Value<bool?>("delivery_uncertain") == true))
                         {
-                            progressedFlows.Add(candidate);
+                            // An order event may advance only an order-scoped workflow. It must
+                            // not wake an unrelated general consultation merely because that
+                            // buyer has an in-progress state record.
+                            if (!orderEventTrigger || FlowRequiresOrderScope(candidate))
+                                progressedFlows.Add(candidate);
                             continue;
                         }
                         var candidateKeywords = (candidateStep == null
