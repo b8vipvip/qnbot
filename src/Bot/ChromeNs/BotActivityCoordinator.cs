@@ -343,7 +343,7 @@ namespace Bot.ChromeNs
 
                 using (ShopSettingsScope.Enter(shop, false))
                 {
-                    var decision = ReceptionWorkflowRuntimeService.EvaluateOrderEvent(snapshot);
+                    var decision = ReceptionWorkflowRuntimeService.EvaluateOrderEvent(snapshot, acceptedAt);
                     if (decision != null && decision.RequiresSend)
                         Log.ErrorWithMaxCount("Reception Agent订单事件意外生成客户发送决策；已拒绝脱离买家消息统一发送链路。", 10);
                 }
