@@ -877,10 +877,15 @@ def runtime_bot_web_sync(
                         tenant_id=int(tenant["tenant_id"])
                     conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients(tenant_id,client_id,bound_at)
                         VALUES(?,?,?)""",(tenant_id,client_id,_now()))
+                    prior_device=conn.execute("""SELECT registered_client_id FROM bot_knowledge_v2_tenant_devices
+                        WHERE tenant_id=? AND device_id=?""",(tenant_id,device_id)).fetchone()
+                    if prior_device and int(prior_device["registered_client_id"] or 0)!=client_id:
+                        raise HTTPException(status_code=409,detail="设备ID已绑定本店的其他客户端，拒绝接管设备授权")
                     conn.execute("""INSERT INTO bot_knowledge_v2_tenant_devices
                         (tenant_id,device_id,registered_client_id,last_seen_at) VALUES(?,?,?,?)
                         ON CONFLICT(tenant_id,device_id) DO UPDATE SET
-                        registered_client_id=excluded.registered_client_id,last_seen_at=excluded.last_seen_at""",
+                        last_seen_at=excluded.last_seen_at
+                        WHERE registered_client_id=excluded.registered_client_id""",
                         (tenant_id,device_id,client_id,_now()))
     settings = _settings_for(client_id)["desired"]
     if bool(settings.get("message_sync_enabled", True)):
