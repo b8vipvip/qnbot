@@ -972,7 +972,7 @@ namespace Bot.ChromeNs
                                 + item.Snapshot.Seller + ", orderId=" + item.Snapshot.OrderId);
                             continue;
                         }
-                        Log.Error("虚拟商品自动发货只读复核任务超过24小时，已转人工复核；长期防重账本继续阻止重复确认: seller="
+                        Log.Error("虚拟商品自动发货只读复核任务超过最大保留期，已转人工复核；长期防重账本继续阻止重复确认: seller="
                             + item.Snapshot.Seller + ", orderId=" + item.Snapshot.OrderId);
                     }
                     else if (item != null && item.Snapshot != null)
