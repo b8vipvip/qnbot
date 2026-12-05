@@ -243,7 +243,10 @@ try {
     $retryOne = [bool]$retryOne
     Assert-True ( $retryOne ) 'Current OCR worker can persist a retry after a transient failure'
     $db.Execute('update VisualImageKnowledgeAutoImportJob set NextAttemptAtTicks = ? where JobId = ?',[DateTime]::Now.Ticks,$jobId)
-    $retryJob = @($selectJobs.Invoke($null,[object[]]@('where JobId = ?',$jobId)) | Select-Object -First 1)[0]
+    $selectRetryArgs = [object[]]::new(2)
+    $selectRetryArgs[0] = [string]'where JobId = ?'
+    $selectRetryArgs[1] = [object[]]@([string]$jobId)
+    $retryJob = @($selectJobs.Invoke($null,$selectRetryArgs) | Select-Object -First 1)[0]
     $retryClaimed = $tryMarkProcessingMethod.Invoke($null,[object[]]@($retryJob))
     Assert-True ( [bool]$retryClaimed ) 'OCR retry can be claimed after its backoff is due'
     $leaseTwo = [string]$retryJob.LeaseToken
