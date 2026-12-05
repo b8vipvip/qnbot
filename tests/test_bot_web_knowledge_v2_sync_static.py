@@ -859,7 +859,7 @@ def test_revision_history_two_devices_isolated_idempotent_and_never_replays_corp
 
     # Simulate restoring a backup retaining its epoch but missing history.
     with module._cp.db() as conn:
-        conn.execute("DELETE FROM bot_knowledge_v2_revision_history WHERE client_id=1 AND shop_key='shop-a'")
+        conn.execute("DELETE FROM bot_knowledge_v2_tenant_revision_history WHERE tenant_id=(SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key='shop-a')")
     reset=send(model(epoch=other["epoch"],cursor=other["cursor"]),None,"shop-a")
     assert reset["epoch"]==other["epoch"] and reset["cursor"]==0
     assert reset["reset_required"] is True
@@ -894,10 +894,7 @@ def test_revision_convergence_requires_two_registered_persisted_matching_receipt
     module = _load_v2_cas_module(tmp_path)
     module._cp.iso_now=lambda: datetime.now(timezone.utc).isoformat()
     with module._cp.db() as conn:
-        conn.execute("CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT)")
-        conn.execute("INSERT INTO bot_client_shop_binding VALUES (1,'shop-a')")
-        for device in ("a"*32,"b"*32):
-            conn.execute("INSERT INTO bot_knowledge_v2_devices VALUES (1,'shop-a',?,?)",(device,module._cp.iso_now()))
+    _register_v2_tenant_devices(module, "shop-a", ["a" * 32, "b" * 32])
     row={"Id":"c"*32,"KnowledgeId":"a","MessageRecordId":"test","Action":"apply",
         "PreviousJson":json.dumps(_v2_cas_record("before")),"CurrentJson":json.dumps(_v2_cas_record("after")),
         "CreatedAtTicks":638000000000000000}
@@ -1026,7 +1023,7 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert ".fetchall()" not in page
     assert 'def _paged_json_array_query(query, value_expr="value")' in server
     assert '@router.get("/api/bot-web/knowledge-v2/manifest")' in server
-    assert "_paged_state_count(conn, client_id, q)" in server
+    assert "_paged_state_count(conn, tenant_id, q)" in server
     delta_page=server[server.index("def _paged_delta_page("):server.index("def _paged_state_count(")]
     assert "json_each(delta.records_json)" in delta_page
     assert ".fetchall()" not in delta_page
@@ -1034,10 +1031,10 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert "ALTER TABLE bot_knowledge_v2_state ADD COLUMN digest" in server
     assert "digest=excluded.digest" in server
     runtime=server[server.index("def runtime_paged_sync("):server.index('@router.post("/api/runtime/v1/bot-web/knowledge-v2-sync")')]
-    assert "_paged_snapshot(conn,client_id)" in runtime
-    assert "_paged_state_page(conn, client_id, payload.offset, _PAGE_RECORDS)" in runtime
+    assert "_paged_snapshot(conn,tenant_id)" in runtime
+    assert "_paged_state_page(conn, tenant_id, payload.offset, _PAGE_RECORDS)" in runtime
     assert "_paged_delta_page(" in runtime
-    assert "_paged_state_all(conn,client_id,record_count)" in runtime
+    assert "_paged_state_all(conn,tenant_id,record_count)" in runtime
     assert "records_json=_paged_snapshot" not in runtime
     state_page=server[server.index("def _paged_state_page("):server.index("def _paged_state_all(")]
     assert "json_each(state.records_json)" in state_page
@@ -1143,9 +1140,9 @@ def test_paged_upload_refreshes_stage_expiry_after_each_successful_batch(tmp_pat
 def test_revision_history_tracks_first_reporter_separately_from_replica_receipts():
     server=read(SERVER)
     repository=read(ROOT/"src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
-    assert "bot_knowledge_v2_revision_origins" in server
+    assert "bot_knowledge_v2_tenant_revision_origins" in server
     assert '"first_reported_by":first_reported_by' in server
-    assert "INSERT OR IGNORE INTO bot_knowledge_v2_revision_origins" in server
+    assert "INSERT OR IGNORE INTO bot_knowledge_v2_tenant_revision_origins" in server
     assert "is_new_revision=prior_history is None" in server
     assert "origin_device=device_id if is_new_revision else \"\"" in server
     assert "first_reported_by_device_id<>''" in server
