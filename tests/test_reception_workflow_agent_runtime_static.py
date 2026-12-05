@@ -34,7 +34,7 @@ def test_ai_learning_proposals_are_bound_to_real_shop_scoped_evidence_and_auto_p
     assert '"manual_review"' not in learning[learning.index("private static string SerializeSuggestionsWithWorkflowReview"):learning.index("private static string SerializeSuggestions(")]
 
 
-def test_agent_requires_buyer_human_order_evidence_and_derives_product_scope_from_orders():
+def test_agent_requires_buyer_human_evidence_and_derives_product_scope_only_for_order_flows():
     agent = read("src/Bot/ChromeNs/ReceptionWorkflowAgentService.cs")
 
     assert '"buyer_message"' in agent
@@ -621,3 +621,45 @@ def test_reception_catalog_cache_is_bounded_and_reclaims_idle_shop_indexes():
     assert "OrderBy(x => Interlocked.Read(ref x.Value.LastAccessUtcTicks))" in trim
     assert "now - lastAccess < CatalogCacheIdleTicks" in trim
     assert "ICollection<KeyValuePair<string, CatalogIndex>>" in trim
+
+
+def test_agent_can_publish_general_consultation_workflows_without_order_evidence():
+    agent = read("src/Bot/ChromeNs/ReceptionWorkflowAgentService.cs")
+    build = agent[
+        agent.index("private static bool TryBuildFlow"):
+        agent.index("internal static ReceptionWorkflowPublishResult PublishProposals")
+    ]
+    prompt = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+
+    assert 'var requiresOrderEvidence = stepTokens.OfType<JObject>().Any' in build
+    assert 'if (requiresOrderEvidence && !selected.Any(x => x.Kind == "order_snapshot"))' in build
+    assert 'var productIds = requiresOrderEvidence' in build
+    assert ': new List<string>()' in build
+    assert '普通咨询流程不要求订单或商品范围' in prompt
+    assert '不得为了凑证据虚构或强行关联订单' in prompt
+
+
+def test_runtime_matches_general_consultation_flows_without_any_recent_order():
+    runtime = read("src/Bot/ChromeNs/ReceptionWorkflowRuntimeService.cs")
+    evaluate = runtime[
+        runtime.index("private static ReceptionWorkflowDecision Evaluate("):
+        runtime.index("internal static bool IsDecisionCurrent")
+    ]
+    current = runtime[
+        runtime.index("internal static bool IsDecisionCurrent"):
+        runtime.index("internal static void CompleteDecision")
+    ]
+
+    assert "private static bool FlowRequiresOrderScope(JObject flow)" in runtime
+    assert "private static List<OrderSnapshot> MatchFlowOrders(" in runtime
+    assert "catalog.Flows.Count == 0)" in evaluate
+    assert "orders.Count == 0" not in evaluate
+    assert "!FlowRequiresOrderScope(flow) || MatchFlowOrders(flow, orders).Count > 0" in evaluate
+    assert "var matchingOrders = MatchFlowOrders(flow, orders);" in evaluate
+    assert "if (requiresOrderScope)" in current
+    assert "if (flowProducts.Count == 0) return false" not in current
+
+
+def test_verified_account_evidence_can_trigger_a_workflow_after_visual_analysis():
+    runtime = read("src/Bot/ChromeNs/ReceptionWorkflowRuntimeService.cs")
+    assert 'var accountTrigger = hasAccountEvidence' in runtime
