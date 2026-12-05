@@ -266,8 +266,6 @@ namespace Bot.ChromeNs
                         // Backward compatibility for state files written before AcceptedAt existed.
                         acceptedAt = seenAt;
                     }
-                    if (!IsFreshAcceptedAt(acceptedAt, StartedAt)) continue;
-
                     OrderSnapshot snapshot;
                     try
                     {
@@ -285,15 +283,18 @@ namespace Bot.ChromeNs
                         || string.IsNullOrWhiteSpace(snapshot.OrderId)
                         || string.IsNullOrWhiteSpace(snapshot.ShopKey)) continue;
 
-                    // Every newly accepted order status event re-evaluates only the exact
-                    // ShopKey/buyer workflow state. Customer-facing sends remain on the next
-                    // real buyer-message path; this event consumer never sends directly.
-                    var workflowKey = BuildKey(snapshot);
-                    if (WorkflowScheduled.TryAdd(workflowKey, DateTime.Now))
-                        Task.Run(async () => await HandleWorkflowEventAsync(snapshot, acceptedAt, workflowKey));
+                    // Workflow reevaluation may also consume a newer duplicate observation
+                    // (SeenAt + EventTime), while historical replay remains rejected.
+                    if (IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt, StartedAt))
+                    {
+                        var workflowKey = BuildWorkflowKey(snapshot, acceptedAt);
+                        if (WorkflowScheduled.TryAdd(workflowKey, DateTime.Now))
+                            Task.Run(async () => await HandleWorkflowEventAsync(snapshot, acceptedAt, workflowKey));
+                    }
 
-                    // The existing fixed order-created/paid auto-reply consumer is intentionally
-                    // narrower and retains its separate durable send ledger.
+                    // Customer-facing fixed order-created/paid sends still require the immutable
+                    // first-accepted timestamp and retain their separate durable send ledger.
+                    if (!IsFreshAcceptedAt(acceptedAt, StartedAt)) continue;
                     if (snapshot.EventType != OrderEventType.Created
                         && snapshot.EventType != OrderEventType.Paid) continue;
                     var key = BuildKey(snapshot);
@@ -461,6 +462,30 @@ namespace Bot.ChromeNs
                 + "#" + (snapshot.Seller ?? string.Empty).Trim().ToLowerInvariant()
                 + "#" + (snapshot.OrderId ?? string.Empty).Trim()
                 + "#" + snapshot.EventType;
+        }
+
+        private static string BuildWorkflowKey(OrderSnapshot snapshot, DateTime acceptedAt)
+        {
+            if (snapshot == null) return string.Empty;
+            var eventTime = snapshot.EventTime == DateTime.MinValue ? acceptedAt : snapshot.EventTime;
+            return BuildKey(snapshot) + "#" + eventTime.Ticks
+                + "#" + (snapshot.TradeStatus ?? string.Empty)
+                + "#" + (snapshot.IsPaid.HasValue ? (snapshot.IsPaid.Value ? "1" : "0") : "?");
+        }
+
+        internal static bool IsFreshWorkflowEvent(
+            OrderSnapshot snapshot, DateTime acceptedAt, DateTime seenAt, DateTime runtimeStartedAt)
+        {
+            if (snapshot == null) return false;
+            var eventTime = snapshot.EventTime == DateTime.MinValue ? acceptedAt : snapshot.EventTime;
+            if (eventTime.Kind == DateTimeKind.Utc) eventTime = eventTime.ToLocalTime();
+            if (runtimeStartedAt.Kind == DateTimeKind.Utc) runtimeStartedAt = runtimeStartedAt.ToLocalTime();
+            var now = DateTime.Now;
+            if (eventTime == DateTime.MinValue
+                || eventTime < runtimeStartedAt.AddSeconds(-8)
+                || eventTime > now.AddMinutes(1)) return false;
+            return IsFreshAcceptedAt(acceptedAt, runtimeStartedAt)
+                || IsFreshAcceptedAt(seenAt, runtimeStartedAt);
         }
 
         private static void CleanupScheduled()
