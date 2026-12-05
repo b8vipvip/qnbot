@@ -284,7 +284,10 @@ def test_pre_send_validation_rechecks_catalog_order_and_evidence_derived_product
     assert "ShopReceptionConfigService.GetConfig(shop)" not in current
     assert "config.Enabled" not in current
     assert "config.ProductIds" not in current
-    assert "if (flowProducts.Count == 0) return false;" in current
+    assert "var requiresOrderScope = FlowRequiresOrderScope(flow);" in current
+    assert "if (requiresOrderScope)" in current
+    assert "MatchFlowOrders(flow, currentOrders)" in current
+    assert "if (flowProducts.Count == 0) return false;" not in current
     assert "flowProducts.Contains(x.ItemId, StringComparer.Ordinal)" in current
     assert "VisualEvidenceMessageKey" in current
     assert "VisionImageCacheService.IsMessageKeyWithdrawn(" in current
@@ -376,7 +379,7 @@ def test_reception_agent_uses_masked_verified_account_evidence_and_rechecks_with
     assert "AccountEvidenceMessageKey" in runtime
     assert "TryGetRecentAccountEvidence(" in runtime_current
     assert "VisionImageCacheService.IsMessageKeyWithdrawn(" in runtime_current
-    assert "var accountTrigger = isImage" in runtime
+    assert "var accountTrigger = hasAccountEvidence" in runtime
     assert "if (evidenceReady && action == \"ASK_EVIDENCE\")" in runtime
     assert "hasAccountEvidence" in runtime
     assert "account_evidence" in session
@@ -474,7 +477,7 @@ def test_initial_visual_observation_step_is_triggered_by_image_event_without_tex
     assert "(isImage || hasRecentImage)" in trigger
     assert 'Convert.ToString(x) == "image_message"' in trigger
     assert 'Convert.ToString(x) == "vision_observation"' in trigger
-    assert "var accountTrigger = isImage" in trigger
+    assert "var accountTrigger = hasAccountEvidence" in trigger
 
 
 def test_vision_ocr_failure_still_routes_through_active_workflow_evidence_requests():
@@ -525,7 +528,7 @@ def test_active_workflow_bootstrap_read_errors_do_not_fall_back_to_unconstrained
         evaluate.index("if (catalog == null")
     ]
 
-    assert "无法确认本店策略、流程目录或订单证据" in failure
+    assert "无法确认本店策略或流程目录" in failure
     assert "if (shop == null) return null;" in failure
     assert "QueueHandoff(shop, seller, buyer, question, shopKey, \"runtime-bootstrap-error\")" in failure
     assert "return Suppressed(" in failure
