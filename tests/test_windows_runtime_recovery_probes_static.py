@@ -208,6 +208,15 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     image_grid = script.index("$imageGrid = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Grid'", open_image_tab)
     image_search = script.index("$imageSearch = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Search'", image_grid)
     assert open_image_tab < image_grid < image_search
+    dispose = script.index("$automation.Dispose()", image_search)
+    publish = script.index("[IO.File]::Move(($LogPath + '.result.tmp'), ($LogPath + '.result'))", dispose)
+    child_exit = script.index("exit 0", publish)
+    wait_process = script.index("$uiProcess.WaitForExit()", child_exit)
+    deadline_failure = script.index("if ($completion.TimedOut)", wait_process)
+    read_result = script.index("[IO.File]::ReadAllText($statusPath) -ceq 'passed'", deadline_failure)
+    reject_failure = script.index("if (!$passed -or ($null -ne $exitCode -and $exitCode -ne 0))", read_result)
+    assert image_search < dispose < publish < child_exit < wait_process < deadline_failure < read_result < reject_failure
+
     assert cancel < confirm < discard < close < verify < verify_saved
     assert verify_saved < close_identity < window_wrapper < close_saved_editor < wait_closed < open_image_tab
     assert "$editor.Close()" not in script

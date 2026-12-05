@@ -60,7 +60,18 @@ def test_runtime_batch_can_be_queried_grouped_and_exported_by_authenticated_admi
     message_processing_traces.install(cp)
     message_processing_traces.init_db()
 
-    base = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=15)
+    # Keep the export cutoff and occurrences on the same controlled clock.
+    # At UTC 16:13 the old 15-minute fixture crossed midnight in Beijing.
+    fixed_now = datetime(2026, 12, 5, 16, 13, tzinfo=timezone.utc)
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_now.astimezone(tz) if tz is not None else fixed_now.replace(tzinfo=None)
+
+    monkeypatch.setattr(message_processing_traces, "datetime", FixedDatetime)
+    monkeypatch.setattr(cp, "iso_now", fixed_now.isoformat)
+    base = fixed_now - timedelta(minutes=10)
     timestamps = [(base + timedelta(minutes=i)).isoformat() for i in range(3)]
     beijing_day = (base + timedelta(hours=8)).strftime("%Y-%m-%d")
 

@@ -307,8 +307,6 @@ if ($Mode -eq 'child') {
         $imageSearch = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Search'
         if ($imageGrid.IsOffscreen -or $imageSearch.IsOffscreen) { throw 'Image Knowledge controls are not visible after selecting the tab.' }
 
-        [IO.File]::WriteAllText($LogPath, 'PASS: WPF navigation, create, search, edit cancel, edit save, persisted value and image knowledge navigation.')
-        exit 0
     }
     catch {
         if (-not [string]::IsNullOrWhiteSpace($LogPath)) {
@@ -319,6 +317,11 @@ if ($Mode -eq 'child') {
     finally {
         if ($null -ne $automation) { $automation.Dispose() }
     }
+    # Publish success only after all UI assertions and automation cleanup finish.
+    [IO.File]::WriteAllText($LogPath, 'PASS: WPF navigation, create, search, edit cancel, edit save, persisted value and image knowledge navigation.')
+    [IO.File]::WriteAllText(($LogPath + '.result.tmp'), 'passed')
+    [IO.File]::Move(($LogPath + '.result.tmp'), ($LogPath + '.result'))
+    exit 0
 }
 
 $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('qnbot-knowledge-ui-' + [Guid]::NewGuid().ToString('N'))
@@ -335,7 +338,7 @@ $registryBackup = $null
 $defaultShopRoot = ''
 $uiProcess = $null
 $timer = $null
-$timedOut = $false
+$completion = @{ TimedOut = $false }
 try {
     $bot = [Reflection.Assembly]::LoadFrom($BotAssembly)
     $providerType = $bot.GetType('Bot.ShopScope.ShopScopedPathProvider',$true)
@@ -398,7 +401,7 @@ try {
             $timer.Stop()
             $application.Shutdown()
         } elseif ([DateTime]::UtcNow -gt $deadline) {
-            $timedOut = $true
+            $completion.TimedOut = $true
             try { Stop-Process -Id $uiProcess.Id -Force } catch { }
             $timer.Stop()
             $application.Shutdown()
@@ -407,10 +410,16 @@ try {
     $timer.Start()
     $null = $application.Run()
     $uiProcess.WaitForExit()
-    if ($timedOut) { throw 'Windows knowledge center UI acceptance timed out after four minutes.' }
-    if ($uiProcess.ExitCode -ne 0) {
+    if ($completion.TimedOut) { throw 'Windows knowledge center UI acceptance timed out after four minutes.' }
+    $exitCode = $uiProcess.ExitCode
+    $statusPath = $logPath + '.result'
+    $passed = [IO.File]::Exists($statusPath) -and [IO.File]::ReadAllText($statusPath) -ceq 'passed'
+    # Windows PowerShell can leave ExitCode unavailable for Start-Process.
+    # The child must supply its fresh completion marker even when the code is zero.
+    if (!$passed -or ($null -ne $exitCode -and $exitCode -ne 0)) {
+        $exitDetail = if ($null -eq $exitCode) { 'unavailable' } else { [string]$exitCode }
         $details = if ([IO.File]::Exists($logPath)) { [IO.File]::ReadAllText($logPath) } else { 'No UI acceptance log was produced.' }
-        throw ('Windows knowledge center UI acceptance failed: ' + $details)
+        throw ('Windows knowledge center UI acceptance failed (exitCode=' + $exitDetail + '): ' + $details)
     }
     Write-Host ([IO.File]::ReadAllText($logPath))
 }
