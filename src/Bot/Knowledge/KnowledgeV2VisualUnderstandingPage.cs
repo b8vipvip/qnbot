@@ -53,6 +53,7 @@ namespace Bot.Knowledge
         private bool _operationInProgress;
         private bool _listLoading;
         private bool _autoImportSubscribed;
+        private bool _autoImportRefreshPending;
         private int _ocrGeneration;
 
         public KnowledgeV2VisualUnderstandingPage(string seller, string shopKey, Action<string> openKnowledgeSearch = null)
@@ -101,7 +102,13 @@ namespace Bot.Knowledge
             if (!string.Equals(_shopKey, shopKey ?? string.Empty, StringComparison.Ordinal)) return;
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (IsLoaded) RefreshAutomatically();
+                if (!IsLoaded) return;
+                if (_editorWindow != null && _editorWindow.IsVisible)
+                {
+                    _autoImportRefreshPending = true;
+                    return;
+                }
+                RefreshAutomatically();
             }));
         }
 
@@ -392,7 +399,11 @@ namespace Bot.Knowledge
             window.Closed += delegate
             {
                 if (ReferenceEquals(_editorWindow, window)) _editorWindow = null;
-                if (IsLoaded) RefreshAutomatically();
+                if (IsLoaded && _autoImportRefreshPending)
+                {
+                    _autoImportRefreshPending = false;
+                    RefreshAutomatically();
+                }
             };
 
             if (!string.IsNullOrWhiteSpace(initialImagePath))

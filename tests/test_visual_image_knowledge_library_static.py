@@ -622,13 +622,23 @@ def test_image_knowledge_ai_and_ocr_fallback_redact_unlabelled_personal_identifi
     assert "BuildOcrFallbackHitInfo(job.OcrText)" in auto
 
 
-def test_image_knowledge_list_auto_refreshes_without_interrupting_editor():
+def test_image_knowledge_list_refreshes_on_activation_and_after_durable_auto_import():
     page = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
-    assert "private readonly DispatcherTimer _autoRefreshTimer" in page
+    worker = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
     assert "Loaded += delegate" in page and "RefreshAutomatically();" in page
-    assert "_autoRefreshTimer.Start();" in page and "_autoRefreshTimer.Stop();" in page
+    assert "SubscribeAutoImportNotifications();" in page
+    assert "UnsubscribeAutoImportNotifications();" in page
+    assert "VisualImageKnowledgeAutoImportService.KnowledgeCreated += OnAutoImageKnowledgeCreated;" in page
+    assert "VisualImageKnowledgeAutoImportService.KnowledgeCreated -= OnAutoImageKnowledgeCreated;" in page
+    assert "private bool _autoImportRefreshPending;" in page
+    assert "if (_editorWindow != null && _editorWindow.IsVisible)" in page
+    assert "_autoImportRefreshPending = true;" in page
+    assert "if (IsLoaded && _autoImportRefreshPending)" in page
+    assert "internal static event Action<string> KnowledgeCreated;" in worker
+    assert "NotifyKnowledgeCreated(job.ShopKey);" in worker
+    assert worker.index("if (!MarkTerminal(job, savedWasWithdrawn") < worker.index("NotifyKnowledgeCreated(job.ShopKey);")
     automatic = page.split("private void RefreshAutomatically()", 1)[1].split(
-        "private void RefreshList(bool allowEditorClose)", 1
+        "private void SubscribeAutoImportNotifications()", 1
     )[0]
     assert "if (_editorWindow != null && _editorWindow.IsVisible) return;" in automatic
     assert "RefreshList(false);" in automatic
