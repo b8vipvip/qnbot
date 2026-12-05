@@ -20,15 +20,7 @@ $isSafeOrderId = $ledgerType.GetMethod('IsSafeOrderId', $flags)
 $statePathMethod = $ledgerType.GetMethod('StatePath', [Reflection.BindingFlags]'NonPublic,Static')
 $crossProcessType = $bot.GetType('Bot.ChromeNs.CrossProcessAtomicStateFile', $true)
 $acquireCrossProcessLease = $crossProcessType.GetMethod('Acquire', $flags)
-if (
-    $null -eq $initialize -or
-    $null -eq $tryRecord -or
-    $null -eq $tryGet -or
-    $null -eq $markResolved -or
-    $null -eq $isSafeOrderId -or
-    $null -eq $statePathMethod -or
-    $null -eq $acquireCrossProcessLease
-) {
+if ($null -eq $initialize -or $null -eq $tryRecord -or $null -eq $tryGet -or $null -eq $markResolved -or $null -eq $isSafeOrderId -or $null -eq $statePathMethod -or $null -eq $acquireCrossProcessLease) {
     throw 'AutoDeliveryConfirmationLedger runtime methods are missing from the compiled Bot assembly.'
 }
 
