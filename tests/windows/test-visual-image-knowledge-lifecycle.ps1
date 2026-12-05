@@ -362,9 +362,14 @@ try {
         catch { $tombstoneState += '; isoError=' + $_.Exception.ToString() }
     }
     Assert-True ( $null -ne $deletedTombstone -and $deletedTombstone.SyncDirty -and -not $deletedTombstone.IdentityRetiredOnly ) ('Image deletion persists an outgoing cloud tombstone; ' + $tombstoneState)
+    $filteredTombstoneArgs = [object[]]::new(2)
+    $filteredTombstoneArgs[0] = [string]'where ShopKey = ? and Seller = ? and SyncDirty = 1 and IdentityRetiredOnly = 0 order by DeletedAtTicks asc, EntityId asc'
+    $filteredTombstoneArgs[1] = [object[]]@([string]$shopKey,[string]$seller)
+    $filteredBeforeBuild = $selectTombstonesMethod.Invoke($null,$filteredTombstoneArgs)
     $deleteRequest = $buildCloudSyncMethod.Invoke($null,[object[]]@($shopKey,$seller))
+    $filteredAfterBuild = $selectTombstonesMethod.Invoke($null,$filteredTombstoneArgs)
     $deleteIds = @($deleteRequest['deletes'] | ForEach-Object { [string]$_.id })
-    Assert-True ( $deleteIds.Count -eq 1 -and $deleteIds[0] -eq $saved.EntityId ) ('Image deletion is retained as a cloud-sync tombstone; deletes=' + $deleteIds.Count + '; tombstone=' + $tombstoneState)
+    Assert-True ( $deleteIds.Count -eq 1 -and $deleteIds[0] -eq $saved.EntityId ) ('Image deletion is retained as a cloud-sync tombstone; deletes=' + $deleteIds.Count + '; filteredBefore=' + $filteredBeforeBuild.Count + '; filteredAfter=' + $filteredAfterBuild.Count + '; tombstone=' + $tombstoneState)
 
     $staleUpsert = $firstUpsert.DeepClone()
     $staleUpsert['revision'] = 5
