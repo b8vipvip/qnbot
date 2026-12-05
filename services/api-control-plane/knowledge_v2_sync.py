@@ -408,20 +408,24 @@ def _revision_rows(rows):
     return result
 
 def _revision_digest(conn,tenant_id,shop_key):
-    rows=conn.execute("""SELECT revision_id,row_json,seq FROM bot_knowledge_v2_tenant_revision_history
-        WHERE tenant_id=? ORDER BY revision_id""",(tenant_id,))
     digest=hashlib.sha256()
-    fields=("KnowledgeId","MessageRecordId","Action","PreviousJson","CurrentJson")
     count=0
     highwater=0
+    # Iterate the SQLite cursor directly. Revision history can grow for years;
+    # never fetchall() or build a second list of canonical rows just to verify it.
+    rows=conn.execute("""SELECT revision_id,row_json,seq FROM bot_knowledge_v2_tenant_revision_history
+        WHERE tenant_id=? ORDER BY revision_id""",(tenant_id,))
     for row in rows:
         data=json.loads(row["row_json"])
-        parts=[row["revision_id"]]+[base64.b64encode(data[f].encode("utf-8")).decode("ascii") for f in fields]+[str(data["CreatedAtTicks"])]
-        if count: digest.update(b"\n")
+        parts=[row["revision_id"]]+[base64.b64encode(data[f].encode("utf-8")).decode("ascii")
+            for f in ("KnowledgeId","MessageRecordId","Action","PreviousJson","CurrentJson")]+[str(data["CreatedAtTicks"])]
+        if count:
+            digest.update(b"\n")
         digest.update("\n".join(parts).encode("utf-8"))
         count+=1
-        highwater=max(highwater,row["seq"])
+        highwater=max(highwater,int(row["seq"]))
     return count,digest.hexdigest(),highwater
+
 
 @router.post("/api/runtime/v1/bot-web/knowledge-v2-revision-sync")
 def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Request, x_shop_key: str | None = Header(default=None)):
