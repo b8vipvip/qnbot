@@ -1775,13 +1775,12 @@ _OPERATION_MUTATIONS = {"history_scan","history_resume","revision_generate","rev
 def web_v2_devices(client=Depends(bot_web_console._web_client)):
     from datetime import datetime,timezone,timedelta
     with _cp.db() as conn:
-        shop_key=_feedback_binding(conn,int(client["id"]))
-        client_id=int(client["id"])
+        tenant_id,shop_key=_knowledge_tenant(conn,int(client["id"]))
         rows=conn.execute("""SELECT d.device_id,d.last_seen_at,r.event_count,r.event_digest,r.verified,r.received_at
-            FROM bot_knowledge_v2_devices d LEFT JOIN bot_knowledge_v2_feedback_receipts r
-            ON d.client_id=r.client_id AND d.shop_key=r.shop_key AND d.device_id=r.device_id
-            WHERE d.client_id=? AND d.shop_key=? ORDER BY d.last_seen_at DESC LIMIT 30""",(client_id,shop_key)).fetchall()
-        count,digest,_=_feedback_digest(conn,client_id,shop_key,_feedback_now_ticks()-180*86400*_TICKS_PER_SECOND)
+            FROM bot_knowledge_v2_tenant_devices d LEFT JOIN bot_knowledge_v2_tenant_feedback_receipts r
+            ON d.tenant_id=r.tenant_id AND d.device_id=r.device_id
+            WHERE d.tenant_id=? ORDER BY d.last_seen_at DESC LIMIT 30""",(tenant_id,)).fetchall()
+        count,digest,_=_feedback_digest(conn,tenant_id,shop_key,_feedback_now_ticks()-180*86400*_TICKS_PER_SECOND)
     cutoff=datetime.now(timezone.utc)-timedelta(seconds=90)
     result=[]
     for row in rows:
@@ -1803,6 +1802,7 @@ def web_v2_devices(client=Depends(bot_web_console._web_client)):
     return {"items":result,"server_feedback_event_count":count,
         "verified_devices":sum(1 for item in result if item["feedback_verified"]),
         "two_device_nonempty_convergence":count>0 and sum(1 for item in result if item["feedback_verified"])>=2}
+
 
 @router.post("/api/bot-web/knowledge-v2/operations")
 def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_console._web_client)):
@@ -1841,45 +1841,63 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
     client_id=int(client["id"])
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        shop_key=_feedback_binding(conn,client_id)
-        if not payload.device_id or not conn.execute("""SELECT 1 FROM bot_knowledge_v2_devices WHERE client_id=?
-            AND shop_key=? AND device_id=?""",(client_id,shop_key,payload.device_id)).fetchone():
+        tenant_id,shop_key=_knowledge_tenant(conn,client_id)
+        device=conn.execute("""SELECT registered_client_id FROM bot_knowledge_v2_tenant_devices
+            WHERE tenant_id=? AND device_id=?""",(tenant_id,payload.device_id)).fetchone()
+        if not payload.device_id or not device:
             raise HTTPException(status_code=400,detail="请选择本店已注册的Windows设备")
-        active=conn.execute("""SELECT id FROM bot_commands WHERE client_id=? AND command_type='knowledge_v2_operation'
+        target_client_id=int(device["registered_client_id"] or 0)
+        if not conn.execute("""SELECT 1 FROM bot_client_shop_binding
+            WHERE client_id=? AND shop_key=?""",(target_client_id,shop_key)).fetchone():
+            raise HTTPException(status_code=409,detail="目标设备授权已撤销或已切换店铺")
+        client_ids=_tenant_client_ids(conn,tenant_id)
+        if not client_ids:
+            raise HTTPException(status_code=409,detail="本店没有有效授权客户端")
+        placeholders=",".join("?" for _ in client_ids)
+        active=conn.execute(f"""SELECT id FROM bot_commands WHERE client_id IN ({placeholders})
+            AND command_type='knowledge_v2_operation'
             AND status IN ('pending','running','cancel_requested')
             AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.shop_key') END=?
-            ORDER BY id DESC LIMIT 1""",(client_id,shop_key)).fetchone()
+            ORDER BY id DESC LIMIT 1""",(*client_ids,shop_key)).fetchone()
         if active:
             raise HTTPException(status_code=409,detail={"message":"本店已有知识操作正在处理","command_id":active["id"]})
         data=payload.model_dump() if hasattr(payload,"model_dump") else payload.dict()
         data["shop_key"]=shop_key
         row=conn.execute("""INSERT INTO bot_commands(client_id,command_type,payload_json,status,result_json,error,created_at)
             VALUES(?, 'knowledge_v2_operation', ?, 'pending', '{}', '', ?)""",
-            (client_id,json.dumps(data,ensure_ascii=False),_cp.iso_now()))
+            (target_client_id,json.dumps(data,ensure_ascii=False),_cp.iso_now()))
         return {"command_id":int(row.lastrowid),"status":"pending"}
+
 
 @router.get("/api/bot-web/knowledge-v2/operations")
 def web_v2_operations(client=Depends(bot_web_console._web_client)):
     with _cp.db() as conn:
         client_id=int(client["id"])
-        shop_key=_feedback_binding(conn,client_id)
-        rows=conn.execute("""SELECT id,status,payload_json,created_at,completed_at FROM bot_commands WHERE client_id=?
+        tenant_id,shop_key=_knowledge_tenant(conn,client_id)
+        client_ids=_tenant_client_ids(conn,tenant_id)
+        if not client_ids:
+            return {"items":[]}
+        placeholders=",".join("?" for _ in client_ids)
+        rows=conn.execute(f"""SELECT id,status,payload_json,created_at,completed_at FROM bot_commands WHERE client_id IN ({placeholders})
             AND command_type='knowledge_v2_operation'
             AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.shop_key') END=?
-            ORDER BY id DESC LIMIT 30""",(client_id,shop_key)).fetchall()
+            ORDER BY id DESC LIMIT 30""",(*client_ids,shop_key)).fetchall()
     return {"items":[{"command_id":r["id"],"status":r["status"],"action":json.loads(r["payload_json"] or "{}").get("action"),
         "device_id":json.loads(r["payload_json"] or "{}").get("device_id"),
         "created_at":r["created_at"],"updated_at":r["completed_at"]} for r in rows]}
+
 
 @router.get("/api/bot-web/knowledge-v2/operations/{command_id}")
 def web_v2_operation_status(command_id:int,client=Depends(bot_web_console._web_client)):
     with _cp.db() as conn:
         client_id=int(client["id"])
-        shop_key=_feedback_binding(conn,client_id)
-        row=conn.execute("""SELECT status,result_json,error,payload_json,created_at,completed_at FROM bot_commands
-            WHERE id=? AND client_id=? AND command_type='knowledge_v2_operation'
+        tenant_id,shop_key=_knowledge_tenant(conn,client_id)
+        client_ids=_tenant_client_ids(conn,tenant_id)
+        placeholders=",".join("?" for _ in client_ids) or "NULL"
+        row=conn.execute(f"""SELECT status,result_json,error,payload_json,created_at,completed_at FROM bot_commands
+            WHERE id=? AND client_id IN ({placeholders}) AND command_type='knowledge_v2_operation'
             AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.shop_key') END=?""",
-            (command_id,client_id,shop_key)).fetchone()
+            (command_id,*client_ids,shop_key)).fetchone()
     if not row:
         raise HTTPException(status_code=404,detail="知识操作不存在")
     return {"command_id":command_id,"status":row["status"],"result":json.loads(row["result_json"] or "{}"),
@@ -1887,16 +1905,19 @@ def web_v2_operation_status(command_id:int,client=Depends(bot_web_console._web_c
         "device_id":json.loads(row["payload_json"] or "{}").get("device_id"),
         "created_at":row["created_at"],"updated_at":row["completed_at"]}
 
+
 @router.post("/api/bot-web/knowledge-v2/operations/{command_id}/cancel")
 def web_v2_operation_cancel(command_id:int,client=Depends(bot_web_console._web_client)):
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         client_id=int(client["id"])
-        shop_key=_feedback_binding(conn,client_id)
-        row=conn.execute("""SELECT status,payload_json FROM bot_commands WHERE id=? AND client_id=?
+        tenant_id,shop_key=_knowledge_tenant(conn,client_id)
+        client_ids=_tenant_client_ids(conn,tenant_id)
+        placeholders=",".join("?" for _ in client_ids) or "NULL"
+        row=conn.execute(f"""SELECT status,payload_json,client_id FROM bot_commands WHERE id=? AND client_id IN ({placeholders})
             AND command_type='knowledge_v2_operation'
             AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.shop_key') END=?""",
-            (command_id,client_id,shop_key)).fetchone()
+            (command_id,*client_ids,shop_key)).fetchone()
         if not row:
             raise HTTPException(status_code=404,detail="知识操作不存在")
         if row["status"]=="pending":
@@ -1906,8 +1927,9 @@ def web_v2_operation_cancel(command_id:int,client=Depends(bot_web_console._web_c
         else:
             raise HTTPException(status_code=409,detail="操作已结束或不可中断")
         conn.execute("UPDATE bot_commands SET status=?,completed_at=? WHERE id=? AND client_id=?",
-            (status,_cp.iso_now(),command_id,int(client["id"])))
+            (status,_cp.iso_now(),command_id,int(row["client_id"])))
     return {"command_id":command_id,"status":status}
+
 
 @router.post("/api/bot-web/knowledge-v2/operations/{command_id}/abandon")
 def web_v2_operation_abandon(command_id:int,client=Depends(bot_web_console._web_client)):
@@ -1918,11 +1940,13 @@ def web_v2_operation_abandon(command_id:int,client=Depends(bot_web_console._web_
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         client_id=int(client["id"])
-        shop_key=_feedback_binding(conn,client_id)
-        row=conn.execute("""SELECT status,completed_at FROM bot_commands WHERE id=? AND client_id=?
+        tenant_id,shop_key=_knowledge_tenant(conn,client_id)
+        client_ids=_tenant_client_ids(conn,tenant_id)
+        placeholders=",".join("?" for _ in client_ids) or "NULL"
+        row=conn.execute(f"""SELECT status,completed_at,client_id FROM bot_commands WHERE id=? AND client_id IN ({placeholders})
             AND command_type='knowledge_v2_operation'
             AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.shop_key') END=?""",
-            (command_id,client_id,shop_key)).fetchone()
+            (command_id,*client_ids,shop_key)).fetchone()
         if not row:
             raise HTTPException(status_code=404,detail="知识操作不存在")
         if row["status"] not in ("running","cancel_requested"):
@@ -1936,8 +1960,9 @@ def web_v2_operation_abandon(command_id:int,client=Depends(bot_web_console._web_
         if datetime.now(timezone.utc)-last<timedelta(minutes=30):
             raise HTTPException(status_code=409,detail="最近30分钟内仍有领取或执行心跳，禁止放弃")
         conn.execute("UPDATE bot_commands SET status='abandoned',error=?,completed_at=? WHERE id=? AND client_id=?",
-            ("执行结果未知，请检查当前知识或原设备断点",_cp.iso_now(),command_id,int(client["id"])))
+            ("执行结果未知，请检查当前知识或原设备断点",_cp.iso_now(),command_id,int(row["client_id"])))
     return {"command_id":command_id,"status":"abandoned"}
+
 
 @router.post("/api/bot-web/knowledge-v2/smart-import")
 def web_smart_import(payload: KnowledgeV2SmartImportInput, client=Depends(bot_web_console._web_client)):
