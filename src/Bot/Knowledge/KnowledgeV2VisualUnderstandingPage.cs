@@ -129,6 +129,9 @@ namespace Bot.Knowledge
                 _editorWindow.Close();
             }
 
+            // Invalidate any delayed OCR callback before a list reload can replace
+            // the editor's selected image state.
+            ++_ocrGeneration;
             _listLoading = true;
             var generation = ++_loadGeneration;
             _listStatus.Text = "正在读取当前店铺的图片知识…";
