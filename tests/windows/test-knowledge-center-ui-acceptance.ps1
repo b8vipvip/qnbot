@@ -195,18 +195,21 @@ try {
     $application.MainWindow = $window
 
     $scriptPath = (Resolve-Path -LiteralPath $MyInvocation.MyCommand.Path).Path
+    function Quote-ProcessArgument([string]$value) {
+        return ([string][char]34 + $value + [string][char]34)
+    }
     $arguments = @(
         '-NoProfile','-NonInteractive','-ExecutionPolicy Bypass',
-        ('-File "' + $scriptPath + '"'),
+        ('-File ' + (Quote-ProcessArgument $scriptPath)),
         '-Mode child',
         ('-TargetPid ' + $PID),
-        ('-ShopKey "' + $shopKey + '"'),
-        ('-Seller "' + $seller + '"'),
-        ('-Title "' + $title + '"'),
-        ('-OriginalAnswer "' + $originalAnswer + '"'),
-        ('-UpdatedAnswer "' + $updatedAnswer + '"'),
-        ('-BotAssembly "' + $BotAssembly + '"'),
-        ('-LogPath "' + $logPath + '"')
+        ('-ShopKey ' + (Quote-ProcessArgument $shopKey)),
+        ('-Seller ' + (Quote-ProcessArgument $seller)),
+        ('-Title ' + (Quote-ProcessArgument $title)),
+        ('-OriginalAnswer ' + (Quote-ProcessArgument $originalAnswer)),
+        ('-UpdatedAnswer ' + (Quote-ProcessArgument $updatedAnswer)),
+        ('-BotAssembly ' + (Quote-ProcessArgument $BotAssembly)),
+        ('-LogPath ' + (Quote-ProcessArgument $logPath))
     ) -join ' '
     $uiProcess = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -PassThru -NoNewWindow
 
