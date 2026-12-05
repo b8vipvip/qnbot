@@ -260,7 +260,17 @@ namespace Bot.Knowledge
                 {
                     item.EntityId, item.ImageName, item.Description, item.HitInfo, item.OcrText
                 });
-                return haystack.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                var compactHaystack = KnowledgeEngineV2Semantics.Compact(haystack);
+                foreach (var term in query.Split(new[] { ' ', '\t', '\r', '\n' },
+                    StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (haystack.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    var compactTerm = KnowledgeEngineV2Semantics.Compact(term);
+                    if (compactTerm.Length == 0
+                        || compactHaystack.IndexOf(compactTerm, StringComparison.OrdinalIgnoreCase) < 0)
+                        return false;
+                }
+                return true;
             };
             view.Refresh();
         }

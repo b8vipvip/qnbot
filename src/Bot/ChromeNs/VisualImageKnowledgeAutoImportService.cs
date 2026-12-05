@@ -408,10 +408,10 @@ namespace Bot.ChromeNs
             try
             {
                 var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-                if (shop == null
+                if (shop == null || !shop.HasStableSellerId
                     || !string.Equals(shop.ShopKey, shopKey ?? string.Empty, StringComparison.Ordinal)
-                    || !string.Equals((shop.SellerNick ?? string.Empty).Trim(),
-                        (seller ?? string.Empty).Trim(), StringComparison.Ordinal))
+                    || (!DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller)
+                        && !DirectOrderIdentityResolver.IdentityEquals(shop.DisplayName, seller)))
                     throw new InvalidOperationException("无法确认手动图片知识所属店铺身份。");
 
                 var metadata = await AnalyzeWithConfiguredVisionAiAsync(shop, imagePath, ocrText)

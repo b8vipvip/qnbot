@@ -171,6 +171,7 @@ namespace Bot.Knowledge
         public void PrepareForEvidenceSearch()
         {
             if (!ConfirmDiscardEditorChanges("打开证据搜索")) return;
+            DiscardEditorChanges();
             _selected = null;
             _selectedFingerprint = string.Empty;
             if (_grid != null)
@@ -185,6 +186,7 @@ namespace Bot.Knowledge
         {
             if (string.IsNullOrWhiteSpace(_seller) || _recordsLoading || _recordSaving) return;
             if (!ConfirmDiscardEditorChanges("刷新知识列表")) return;
+            DiscardEditorChanges();
             _recordsLoading = true;
             if (_grid != null) _grid.IsEnabled = false;
             if (_search != null) _search.IsEnabled = false;
@@ -491,6 +493,7 @@ namespace Bot.Knowledge
                     e.Cancel = true;
                     return;
                 }
+                DiscardEditorChanges();
                 _editorDirty = false;
             };
             window.Closed += delegate

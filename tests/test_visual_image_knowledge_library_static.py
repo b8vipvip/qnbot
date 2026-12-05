@@ -567,6 +567,8 @@ def test_image_knowledge_page_is_list_first_with_on_demand_original_preview_and_
     assert 'ButtonColumn("操作", "编辑"' in build
     assert "SearchImages();" in build
     assert "OpenEditorWindow(null);" in build
+    assert "KnowledgeEngineV2Semantics.Compact(haystack)" in page
+    assert "StringSplitOptions.RemoveEmptyEntries" in page
     assert "previewBorder" not in page
     assert "private void ShowImagePreview(" in page
     assert 'Button("查看图片")' in page
