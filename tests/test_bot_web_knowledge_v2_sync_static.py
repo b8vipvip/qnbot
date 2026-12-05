@@ -1427,7 +1427,7 @@ def test_revision_history_loss_with_retained_highwater_cursor_forces_full_replay
         "KnowledgeId": "a",
         "MessageRecordId": f"highwater-loss-{index}",
         "Action": "apply",
-        "PreviousJson": "{}",
+        "PreviousJson": json.dumps(_v2_cas_record(f"before-{index}"), ensure_ascii=False),
         "CurrentJson": json.dumps(_v2_cas_record(f"answer-{index}"), ensure_ascii=False),
         "CreatedAtTicks": 638000000000000000 + index,
     } for index in range(3)]
