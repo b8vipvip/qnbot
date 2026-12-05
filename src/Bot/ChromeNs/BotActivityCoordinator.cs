@@ -206,6 +206,8 @@ namespace Bot.ChromeNs
 
         private static readonly ConcurrentDictionary<string, DateTime> Scheduled =
             new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<string, DateTime> WorkflowScheduled =
+            new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
         private static Timer _timer;
         private static int _initialized;
         private static int _tickRunning;
@@ -280,10 +282,20 @@ namespace Bot.ChromeNs
                     if (snapshot == null
                         || string.IsNullOrWhiteSpace(snapshot.Seller)
                         || string.IsNullOrWhiteSpace(snapshot.Buyer)
-                        || string.IsNullOrWhiteSpace(snapshot.OrderId)) continue;
+                        || string.IsNullOrWhiteSpace(snapshot.OrderId)
+                        || string.IsNullOrWhiteSpace(snapshot.ShopKey)) continue;
+
+                    // Every newly accepted order status event re-evaluates only the exact
+                    // ShopKey/buyer workflow state. Customer-facing sends remain on the next
+                    // real buyer-message path; this event consumer never sends directly.
+                    var workflowKey = BuildKey(snapshot);
+                    if (WorkflowScheduled.TryAdd(workflowKey, DateTime.Now))
+                        Task.Run(async () => await HandleWorkflowEventAsync(snapshot, acceptedAt, workflowKey));
+
+                    // The existing fixed order-created/paid auto-reply consumer is intentionally
+                    // narrower and retains its separate durable send ledger.
                     if (snapshot.EventType != OrderEventType.Created
                         && snapshot.EventType != OrderEventType.Paid) continue;
-
                     var key = BuildKey(snapshot);
                     if (!Scheduled.TryAdd(key, DateTime.Now)) continue;
                     Task.Run(async () => await HandleAsync(snapshot, acceptedAt, key));
@@ -296,6 +308,52 @@ namespace Bot.ChromeNs
             finally
             {
                 Interlocked.Exchange(ref _tickRunning, 0);
+            }
+        }
+
+        private static async Task HandleWorkflowEventAsync(
+            OrderSnapshot snapshot, DateTime acceptedAt, string key)
+        {
+            try
+            {
+                if (snapshot == null || !IsFreshAcceptedAt(acceptedAt, StartedAt)) return;
+                ShopContext shop = null;
+                for (var attempt = 0; attempt < 20 && shop == null; attempt++)
+                {
+                    try { shop = ShopContextLocator.ResolveRuntimeByShopKey(snapshot.ShopKey); }
+                    catch { shop = null; }
+                    if (shop == null) await Task.Delay(250).ConfigureAwait(false);
+                }
+                if (shop == null)
+                {
+                    DateTime ignored;
+                    WorkflowScheduled.TryRemove(key, out ignored);
+                    _lastFileStamp = string.Empty;
+                    Log.Info("Reception Agent订单事件暂未解析到店铺，等待下一轮持久事件扫描: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", snapshot.ShopKey));
+                    return;
+                }
+                if (!shop.HasStableSellerId
+                    || !string.Equals(shop.ShopKey, snapshot.ShopKey, StringComparison.Ordinal)
+                    || !DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, snapshot.Seller))
+                {
+                    Log.ErrorWithMaxCount("Reception Agent订单事件Seller/ShopKey不匹配，已拒绝跨店重新评估。", 10);
+                    return;
+                }
+
+                using (ShopSettingsScope.Enter(shop, false))
+                {
+                    var decision = ReceptionWorkflowRuntimeService.EvaluateOrderEvent(snapshot);
+                    if (decision != null && decision.RequiresSend)
+                        Log.ErrorWithMaxCount("Reception Agent订单事件意外生成客户发送决策；已拒绝脱离买家消息统一发送链路。", 10);
+                }
+            }
+            catch (Exception ex)
+            {
+                DateTime ignored;
+                WorkflowScheduled.TryRemove(key, out ignored);
+                _lastFileStamp = string.Empty;
+                Log.ErrorWithMaxCount("Reception Agent订单状态事件重新评估失败，保留持久事件供后续扫描：" + ex.Message, 10);
             }
         }
 
@@ -416,6 +474,12 @@ namespace Bot.ChromeNs
                 if (pair.Value >= cutoff) continue;
                 DateTime ignored;
                 Scheduled.TryRemove(pair.Key, out ignored);
+            }
+            foreach (var pair in WorkflowScheduled)
+            {
+                if (pair.Value >= cutoff) continue;
+                DateTime ignored;
+                WorkflowScheduled.TryRemove(pair.Key, out ignored);
             }
         }
     }
