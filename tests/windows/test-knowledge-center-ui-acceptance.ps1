@@ -164,7 +164,7 @@ if ($Mode -eq 'child') {
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Title') $Title
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer') $OriginalAnswer
         (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Save')).Click()
-        Wait-EditorClosed $app $automation $window
+        Wait-EditorClosed $app $automation $window $window
 
         $search = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.Search')
         Set-Value $search $Title
@@ -181,11 +181,11 @@ if ($Mode -eq 'child') {
         if ($null -eq $yes) { $yes = $confirm.FindFirstDescendant($automation.ConditionFactory.ByName('Yes')) }
         if ($null -eq $yes) { throw 'Discard confirmation dialog did not expose a Yes action.' }
         $yes.Click()
-        Wait-EditorClosed $app $automation
+        Wait-EditorClosed $app $automation $window
 
         $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
         $edit.Click()
-        $editor = Wait-TopWindowByName $app $automation '编辑知识'
+        $editor = Wait-EditorWindow $app $automation $window
         $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
         $afterCancel = Get-Value $answer
         if ($afterCancel -ne $OriginalAnswer) {
@@ -193,17 +193,17 @@ if ($Mode -eq 'child') {
         }
         Set-Value $answer $UpdatedAnswer
         (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Save')).Click()
-        Wait-EditorClosed $app $automation
+        Wait-EditorClosed $app $automation $window
 
         $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
         $edit.Click()
-        $editor = Wait-TopWindowByName $app $automation '编辑知识'
+        $editor = Wait-EditorWindow $app $automation $window
         $persisted = Get-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer')
         if ($persisted -ne $UpdatedAnswer) {
             throw ('Saved edit did not persist. Expected=' + $UpdatedAnswer + '; actual=' + $persisted)
         }
         $editor.Close()
-        Wait-EditorClosed $app $automation
+        Wait-EditorClosed $app $automation $window
 
         $imageTab = $tabs.FindFirstDescendant($automation.ConditionFactory.ByName('图片知识'))
         if ($null -eq $imageTab) { throw 'Image knowledge tab was not exposed to UI Automation.' }
