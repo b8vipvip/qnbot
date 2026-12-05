@@ -128,6 +128,8 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     script = read("tests/windows/test-knowledge-center-ui-acceptance.ps1")
     for required in (
         "FlaUI.UIA3.UIA3Automation",
+        "$nativeDependencyRoot = Join-Path (Get-Location) 'src\\Bin'",
+        '$env:PATH = "$bin;$nativeDependencyRoot;$env:PATH"',
         "Application]::Attach($TargetPid)",
         "KnowledgeCenterV2.Navigation",
         "KnowledgeCenterV2.HubTabs",
