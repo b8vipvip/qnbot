@@ -1683,13 +1683,15 @@ def runtime_sync(payload: KnowledgeV2SyncInput, request: Request, x_shop_key: st
         raise HTTPException(status_code=400,detail="缺少 X-Shop-Key")
     if payload.revision < 0:
         raise HTTPException(status_code=400,detail="revision 无效")
-    current=_state(client_id)
+    with _cp.db() as conn:
+        _knowledge_tenant(conn, client_id, shop_key)
+    current=_state(client_id, shop_key)
     # First Windows report seeds cloud state. Later, a newer cloud revision wins and is
     # returned to Windows; an equal revision with changed local data is treated as a
     # Windows-originated update. This keeps the existing local repository authoritative
     # during first adoption without allowing stale clients to overwrite Web changes.
     if current["revision"] == 0 and payload.records is not None:
-        return _save(client_id,payload.records,"windows",expected_revision=0)
+        return _save(client_id,payload.records,"windows",expected_revision=0,requested_shop_key=shop_key)
     if current["revision"] > payload.revision:
         return current
     if payload.records is not None:
@@ -1755,7 +1757,7 @@ def runtime_sync(payload: KnowledgeV2SyncInput, request: Request, x_shop_key: st
                         "conflict_count": len(resurrected_ids),
                     },
                 }
-        return _save(client_id,payload.records,"windows",expected_revision=payload.revision)
+        return _save(client_id,payload.records,"windows",expected_revision=payload.revision,requested_shop_key=shop_key)
     return current
 
 
