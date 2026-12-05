@@ -1224,7 +1224,7 @@ namespace Bot.Knowledge
             List<AtomicEditStep> left, List<AtomicEditStep> right)
         {
             if (baseline == null || left == null || right == null || left.Count == 0 || right.Count == 0
-                || left.Count + right.Count > 32 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(baseline)) return null;
+                || left.Count + right.Count > 64 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(baseline)) return null;
             var scope = KnowledgeEngineV2Repository.AtomicApplicabilitySignature(baseline);
             Func<List<AtomicEditStep>, List<Tuple<string,string,string>>> verify = chain =>
             {
@@ -1387,7 +1387,7 @@ namespace Bot.Knowledge
                     {
                         var version = KnowledgeEngineV2Repository.AtomicFactVersion(current);
                         List<AtomicEditStep> matches;
-                        if (chain.Count >= 16 || !seen.Add(version) || !byVersion.TryGetValue(version, out matches))
+                        if (chain.Count >= 32 || !seen.Add(version) || !byVersion.TryGetValue(version, out matches))
                             return null;
                         var step = ChooseEquivalentAtomicStep(matches);
                         if (step == null) return null;
