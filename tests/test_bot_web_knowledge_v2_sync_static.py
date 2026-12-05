@@ -779,11 +779,7 @@ def test_feedback_convergence_requires_two_registered_persisted_device_receipts(
     from datetime import datetime,timezone
     m=_load_v2_cas_module(tmp_path)
     m._cp.iso_now=lambda:datetime.now(timezone.utc).isoformat()
-    with m._cp.db() as conn:
-        conn.execute("CREATE TABLE bot_client_shop_binding(client_id INTEGER PRIMARY KEY,shop_key TEXT)")
-        conn.execute("INSERT INTO bot_client_shop_binding VALUES(1,'shop-a')")
-        for device in ("a"*32,"b"*32):
-            conn.execute("INSERT INTO bot_knowledge_v2_devices VALUES(1,'shop-a',?,?)",(device,m._cp.iso_now()))
+    _register_v2_tenant_devices(m, "shop-a", ["a" * 32, "b" * 32])
     event={"Id":uuid.uuid4().hex,"KnowledgeId":"a","EventType":"sent","UtcTicks":m._feedback_now_ticks()}
     canonical="\n".join((event["Id"],base64.b64encode(event["KnowledgeId"].encode()).decode(),event["EventType"],str(event["UtcTicks"])))
     digest=hashlib.sha256(canonical.encode()).hexdigest()
