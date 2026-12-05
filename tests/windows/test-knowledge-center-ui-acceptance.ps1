@@ -250,6 +250,9 @@ if ($Mode -eq 'child') {
         $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
         Set-Value $answer '这条修改将被取消，不应写入知识库。'
         $cancel = Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Cancel')
+        $cancelInfo = "name=[" + $cancel.Name + "],id=[" + $cancel.AutomationId + "],offscreen=[" + $cancel.IsOffscreen + "],enabled=[" + $cancel.IsEnabled + "],bounds=[" + $cancel.BoundingRectangle + "]"
+        [IO.File]::AppendAllText($LogPath, ("Before cancel action: " + $cancelInfo + [Environment]::NewLine))
+        if ($cancel.IsOffscreen) { throw ("Knowledge editor cancel button is offscreen: " + $cancelInfo) }
         $confirm = Activate-ButtonAndWaitForWindow $cancel $app $automation $window '放弃修改' 'cancel unsaved edit'
         $yes = $confirm.FindFirstDescendant($automation.ConditionFactory.ByName('是'))
         if ($null -eq $yes) { $yes = $confirm.FindFirstDescendant($automation.ConditionFactory.ByName('Yes')) }
