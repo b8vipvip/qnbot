@@ -690,3 +690,20 @@ def test_delete_wins_merge_only_keeps_changed_remote_answer_as_candidate():
     harness = read("tests/windows/test-knowledge-v2-sqlite-recovery.ps1")
     assert "unchanged stale cloud snapshot must not create a duplicate candidate" in harness
     assert "Concurrent cloud answer is preserved only as a disabled review candidate" in harness
+
+
+
+def test_atomic_merge_history_supports_bounded_longer_revision_branches():
+    cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    chain = cloud.split("private static KnowledgeV2Record TryBuildAtomicChainMerge(", 1)[1].split(
+        "private static AtomicEditStep ChooseEquivalentAtomicStep", 1
+    )[0]
+    trace = cloud.split("Func<KnowledgeV2Record,List<AtomicEditStep>> trace", 1)[1].split(
+        "var l = trace(cloud)", 1
+    )[0]
+
+    assert "left.Count + right.Count > 64" in chain
+    assert "chain.Count >= 32" in trace
+    assert "chain.Count >= 16" not in trace
+    assert "left.Count + right.Count > 32" not in chain
+    assert "sourceIds.Count > 64" in cloud
