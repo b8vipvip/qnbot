@@ -397,6 +397,11 @@ namespace Bot.ChromeNs
                 }
                 if (!selected.Any(x => x.Digest == reference.Digest)) selected.Add(reference);
             }
+            if (selected.Count < 3)
+            {
+                reason = "必须引用至少3条不同的真实证据，重复引用不能增加证据数量";
+                return false;
+            }
             if (!selected.Any(x => x.Kind == "buyer_message")
                 || !selected.Any(x => x.Kind == "manual_correction"))
             {
