@@ -554,3 +554,14 @@ def test_rebinding_one_token_revokes_only_its_tenant_membership_and_device(tmp_p
     assert devices == ["b" * 32]
     assert state["revision"] == 1
     assert v2sync._state(2, "shop_a")["records"][0]["Answer"] == "同店铺共享答案"
+
+
+
+def test_knowledge_v2_fails_closed_when_shop_binding_schema_is_missing(tmp_path):
+    cp = FakeControlPlane(tmp_path / "missing-shop-binding.db")
+    v2sync._cp = cp
+    with cp.db() as conn:
+        with pytest.raises(HTTPException) as caught:
+            v2sync._feedback_binding(conn, 1, "shop-a")
+    assert caught.value.status_code == 503
+    assert "店铺绑定表尚未初始化" in caught.value.detail
