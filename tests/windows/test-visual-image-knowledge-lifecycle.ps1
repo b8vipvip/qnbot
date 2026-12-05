@@ -232,7 +232,10 @@ try {
         'processing',$oldLease,1,$oldTicks,$oldTicks,$oldTicks,'')
     $recoverStaleMethod.Invoke($null,[object[]]@()) | Out-Null
     $selectJobs = $autoType.GetMethod('SelectJobs',$flags)
-    $recovered = @($selectJobs.Invoke($null,[object[]]@('where JobId = ?',$jobId)) | Select-Object -First 1)[0]
+    $selectJobArgs = [object[]]::new(2)
+    $selectJobArgs[0] = [string]'where JobId = ?'
+    $selectJobArgs[1] = [object[]]@([string]$jobId)
+    $recovered = @($selectJobs.Invoke($null,$selectJobArgs) | Select-Object -First 1)[0]
     Assert-True ( $recovered.Status -eq 'retry' -and [string]::IsNullOrWhiteSpace($recovered.LeaseToken) ) 'Expired image OCR worker lease is recovered into durable retry'
     $claim = $tryMarkProcessingMethod.Invoke($null,[object[]]@($recovered))
     $claim = [bool]$claim
