@@ -1320,3 +1320,43 @@ def test_revision_history_client_accepts_proof_triggered_rewind_at_zero_cursor()
     assert "request.Value<long?>(\"local_revision_count\") ?? 0L" in method
     assert "resetRequired &&" in method
     assert "Clear only this endpoint/shop's acknowledgements" in method
+
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_registered_tenant_device_cannot_be_taken_over_by_another_shop_token(tmp_path):
+    from fastapi import HTTPException
+    module = _load_v2_cas_module(tmp_path)
+    device_id = "e" * 32
+    model = module.KnowledgeV2RevisionHistoryInput
+
+    first = module.runtime_revision_sync(
+        model(device_id=device_id), None, "shop-a"
+    )
+    with module._cp.db() as conn:
+        tenant_id = int(conn.execute(
+            "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key='shop-a'"
+        ).fetchone()["tenant_id"])
+        conn.execute("UPDATE bot_client_shop_binding SET shop_key='shop-a' WHERE client_id=2")
+
+    module.bot_web_console._runtime_client = lambda request=None: {"id": 2}
+    with pytest.raises(HTTPException) as takeover:
+        module.runtime_revision_sync(
+            model(epoch=first["epoch"], cursor=first["cursor"], device_id=device_id),
+            None, "shop-a",
+        )
+    assert takeover.value.status_code == 409
+    with module._cp.db() as conn:
+        owner = conn.execute(
+            "SELECT registered_client_id FROM bot_knowledge_v2_tenant_devices WHERE tenant_id=? AND device_id=?",
+            (tenant_id, device_id),
+        ).fetchone()
+    assert owner["registered_client_id"] == 1
+
+
+def test_runtime_and_web_device_registration_keep_first_client_owner():
+    runtime = read(ROOT / "services/api-control-plane/knowledge_v2_sync.py")
+    console = read(ROOT / "services/api-control-plane/bot_web_console.py")
+    for source in (runtime, console):
+        assert "设备ID已绑定本店的其他客户端，拒绝接管设备授权" in source
+        assert "WHERE registered_client_id=excluded.registered_client_id" in source
