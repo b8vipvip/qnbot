@@ -172,6 +172,51 @@ if ($Mode -eq 'child') {
             try { return (Wait-EditorWindow $application $automation $ownerWindow 5) }
             catch { throw ("Editor did not open after " + $actionLabel + ": " + $_.Exception.Message) }
         }
+        function Activate-ButtonAndWaitForWindow($button, $application, $automation, $ownerWindow,
+            [string]$windowName, [string]$actionLabel) {
+            $button = Wait-Enabled $button
+            $button.Focus()
+            $invoke = $button.Patterns.Invoke
+            if ($null -ne $invoke -and $invoke.IsSupported) {
+                try {
+                    $invoke.Pattern.Invoke()
+                    [IO.File]::AppendAllText($LogPath, ("UIA InvokePattern: " + $actionLabel + [Environment]::NewLine))
+                    try { return (Wait-TopWindowByName $application $automation $windowName 2) } catch { }
+                } catch { }
+            }
+            try {
+                $button.Click($true)
+                [IO.File]::AppendAllText($LogPath, ("Pointer click fallback: " + $actionLabel + [Environment]::NewLine))
+                try { return (Wait-TopWindowByName $application $automation $windowName 2) } catch { }
+            } catch { }
+            $ownerWindow.Focus()
+            $button.FocusNative()
+            [FlaUI.Core.Input.Keyboard]::Press([FlaUI.Core.WindowsAPI.VirtualKeyShort]::RETURN)
+            [IO.File]::AppendAllText($LogPath, ("Native keyboard fallback: " + $actionLabel + [Environment]::NewLine))
+            try { return (Wait-TopWindowByName $application $automation $windowName 10) }
+            catch { throw ("Dialog did not open after " + $actionLabel + ": " + $_.Exception.Message) }
+        }
+        function Activate-ButtonAndWaitForEditorClosed($button, $application, $automation, $ownerWindow,
+            [string]$actionLabel) {
+            $button = Wait-Enabled $button
+            $button.Focus()
+            $invoke = $button.Patterns.Invoke
+            if ($null -ne $invoke -and $invoke.IsSupported) {
+                try {
+                    $invoke.Pattern.Invoke()
+                    try { Wait-EditorClosed $application $automation $ownerWindow 2; return } catch { }
+                } catch { }
+            }
+            try {
+                $button.Click($true)
+                try { Wait-EditorClosed $application $automation $ownerWindow 2; return } catch { }
+            } catch { }
+            $ownerWindow.Focus()
+            $button.FocusNative()
+            [FlaUI.Core.Input.Keyboard]::Press([FlaUI.Core.WindowsAPI.VirtualKeyShort]::RETURN)
+            try { Wait-EditorClosed $application $automation $ownerWindow 10; return }
+            catch { throw ("Editor did not close after " + $actionLabel + ": " + $_.Exception.Message) }
+        }
         function Set-Value($element, [string]$value) {
             $element.Patterns.Value.Pattern.SetValue($value)
         }
@@ -204,13 +249,12 @@ if ($Mode -eq 'child') {
         $editor = Activate-EditorButton $edit $app $automation $window 'edit knowledge'
         $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
         Set-Value $answer '这条修改将被取消，不应写入知识库。'
-        (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Cancel')).Click()
-
-        $confirm = Wait-TopWindowByName $app $automation '放弃修改'
+        $cancel = Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Cancel')
+        $confirm = Activate-ButtonAndWaitForWindow $cancel $app $automation $window '放弃修改' 'cancel unsaved edit'
         $yes = $confirm.FindFirstDescendant($automation.ConditionFactory.ByName('是'))
         if ($null -eq $yes) { $yes = $confirm.FindFirstDescendant($automation.ConditionFactory.ByName('Yes')) }
         if ($null -eq $yes) { throw 'Discard confirmation dialog did not expose a Yes action.' }
-        $yes.Click()
+        Activate-ButtonAndWaitForEditorClosed $yes $app $automation $window 'confirm discard edit'
         Wait-EditorClosed $app $automation $window
 
         $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
