@@ -14,17 +14,20 @@ def test_windows_workflow_runs_runtime_recovery_probes_after_x64_build():
     auto_reply = workflow.index("- name: Run auto-reply multi-buyer concurrency runtime tests")
     delivery = workflow.index("- name: Run auto-delivery cross-process crash and restart runtime tests")
     image = workflow.index("- name: Run visual image knowledge lifecycle runtime tests")
-    assert build < auto_reply < delivery < image
+    ui = workflow.index("- name: Run Windows knowledge center WPF UI operation acceptance")
+    assert build < auto_reply < delivery < image < ui
     for script in (
         "tests\\windows\\test-auto-reply-concurrency.ps1",
         "tests\\windows\\test-auto-delivery-cross-process-recovery.ps1",
         "tests\\windows\\test-visual-image-knowledge-lifecycle.ps1",
+        "tests\\windows\\test-knowledge-center-ui-acceptance.ps1",
     ):
         assert script in workflow
     parser = workflow[workflow.index("- name: Validate read-only acceptance diagnostics with Windows PowerShell 5.1 parser"):build]
     assert "test-auto-reply-concurrency.ps1" in parser
     assert "test-auto-delivery-cross-process-recovery.ps1" in parser
     assert "test-visual-image-knowledge-lifecycle.ps1" in parser
+    assert "test-knowledge-center-ui-acceptance.ps1" in parser
 
 
 def test_auto_delivery_runtime_probe_uses_real_cross_process_atomic_store_and_crash_restart():
@@ -86,3 +89,43 @@ def test_image_knowledge_runtime_probe_covers_ocr_lease_attachment_withdrawal_an
     assert "Original source attachment bytes are deleted" in script
     assert "Stale cloud upsert cannot resurrect" in script
     assert "Restoring image bytes never silently re-enables facts" in script
+
+
+def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persists_edits():
+    script = read("tests/windows/test-knowledge-center-ui-acceptance.ps1")
+    for required in (
+        "FlaUI.UIA3.UIA3Automation",
+        "Application]::Attach($TargetPid)",
+        "KnowledgeCenterV2.Navigation",
+        "KnowledgeCenterV2.HubTabs",
+        "KnowledgeV2.Records.Add",
+        "KnowledgeV2.Editor.Title",
+        "KnowledgeV2.Editor.Answer",
+        "KnowledgeV2.Editor.Cancel",
+        "KnowledgeV2.Editor.Save",
+        "KnowledgeV2.ImageKnowledge.Root",
+        "Wait-EditorClosed",
+        "这条修改将被取消，不应写入知识库",
+        "Saved edit did not persist",
+    ):
+        assert required in script
+
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    image = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    window = read("src/Bot/Knowledge/KnowledgeCenterWindow.cs")
+    assert 'SetAutomationId(_nav, "KnowledgeCenterV2.Navigation")' in ui
+    assert 'SetAutomationId(_tabs, "KnowledgeCenterV2.HubTabs")' in ui
+    for automation_id in (
+        "KnowledgeV2.Records.Add",
+        "KnowledgeV2.Records.Search",
+        "KnowledgeV2.Records.SearchButton",
+        "KnowledgeV2.Records.EditRow",
+        "KnowledgeV2.Editor.Title",
+        "KnowledgeV2.Editor.Answer",
+        "KnowledgeV2.Editor.Cancel",
+        "KnowledgeV2.Editor.Save",
+    ):
+        assert automation_id in records
+    assert 'SetAutomationId(root, "KnowledgeV2.ImageKnowledge.Root")' in image
+    assert 'SetAutomationId(this, "KnowledgeCenterV2.Window")' in window
