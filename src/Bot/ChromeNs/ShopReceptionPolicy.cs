@@ -186,19 +186,39 @@ namespace Bot.ChromeNs
 
         // Called only after the order action ledger confirms the instruction was delivered.
         // This does not claim that payment, binding or recharge has been verified.
-        internal static void ObserveDeliveredOrderInstruction(string seller, string buyer, string text)
+        internal static void ObserveDeliveredOrderInstruction(
+            string seller, string buyer, string text, string shopKey)
         {
-            if (!Applies(seller)) return;
-            var config = ShopReceptionConfigService.GetConfig(seller);
-            if (!config.EnablePhoneWait) return;
-            text = (text ?? string.Empty).Trim();
-            if (!PhotoInstruction.IsMatch(text)
-                || !HasAllCues(text, config.PhotoInstructionAllCues)
-                || !HasAnyCue(text, config.PhotoInstructionAnyCues)
-                || HasAnyCue(text, config.PhotoInstructionExcludedCues)) return;
-            ReceptionEvidenceLedger.RecordDeliveredEvidenceRequest(seller, buyer, text);
-            Audit(seller, buyer, "WAIT", "awaiting_account_screenshot",
-                "verified_order_photo_instruction_delivered", "configured_photo_instruction");
+            seller = (seller ?? string.Empty).Trim();
+            shopKey = (shopKey ?? string.Empty).Trim();
+            ShopContext shop;
+            try
+            {
+                shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                if (shop == null || !shop.HasStableSellerId
+                    || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                    || !string.Equals(shop.SellerNick, seller, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Seller/ShopKey身份不匹配");
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("已送达订单索证未能绑定精确店铺，跳过诊断记录：" + ex.Message, 5);
+                return;
+            }
+            using (ShopSettingsScope.Enter(shop, false))
+            {
+                if (!Applies(seller)) return;
+                var config = ShopReceptionConfigService.GetConfig(shop);
+                if (config == null || !config.EnablePhoneWait) return;
+                text = (text ?? string.Empty).Trim();
+                if (!PhotoInstruction.IsMatch(text)
+                    || !HasAllCues(text, config.PhotoInstructionAllCues)
+                    || !HasAnyCue(text, config.PhotoInstructionAnyCues)
+                    || HasAnyCue(text, config.PhotoInstructionExcludedCues)) return;
+                ReceptionEvidenceLedger.RecordDeliveredEvidenceRequest(shopKey, seller, buyer, text);
+                Audit(seller, buyer, "WAIT", "awaiting_account_screenshot",
+                    "verified_order_photo_instruction_delivered", "configured_photo_instruction");
+            }
         }
 
         public static bool TryWaitForEvidence(string seller, string buyer, string question, out string reason)
