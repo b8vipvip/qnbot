@@ -53,6 +53,8 @@ def test_auto_reply_runtime_probe_exercises_parallel_buyers_turns_and_human_take
     assert "Parallel.For(0, buyerCount" in script
     assert "buyerCount, int turns" in script
     assert "BuyerSessionEventKind.SellerHumanReply" in script
+    assert "runtime-human-reply-" in script
+    assert "human seller reply incorrectly cancelled an in-flight buyer generation" in script
     assert "BuyerSessionEventKind.BuyerWithdrawal" in script
     assert "CancellationToken.IsCancellationRequested" in script
     assert "BotActivityCoordinator" in script
