@@ -412,7 +412,7 @@ namespace Bot.ChromeNs
                     DbHelper.Db.RunInTransaction(conn =>
                     {
                         conn.Execute(
-                            "insert or replace into VisualImageKnowledgeSyncTombstone(EntityId,ShopKey,Seller,ImageSha256,DeletedAtTicks,SyncDirty,CloudRevision) values(?,?,?,?,?,1,?)",
+                            "insert or replace into VisualImageKnowledgeSyncTombstone(EntityId,ShopKey,Seller,ImageSha256,DeletedAtTicks,SyncDirty,CloudRevision,DependentKnowledgeRevoked,IdentityRetiredOnly) values(?,?,?,?,?,1,?,0,0)",
                             item.EntityId, shop.ShopKey, seller, item.ImageSha256, DateTime.Now.Ticks, item.CloudRevision);
                         var deleted = conn.Execute(
                             "delete from VisualImageKnowledgeEntry where EntityId = ? and ShopKey = ? and Seller = ?",
@@ -1608,6 +1608,10 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
                     if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
                         throw;
                 }
+                // SQLiteHelper may pre-create CLR bool columns without SQL defaults. Normalize
+                // NULL outbox flags first: C# reads NULL as false, but SQL "= 0" filters exclude it.
+                DbHelper.Db.Execute("update VisualImageKnowledgeEntry set SyncDirty=1 where SyncDirty is null");
+                DbHelper.Db.Execute("update VisualImageKnowledgeEntry set EvidenceRevocationPending=0 where EvidenceRevocationPending is null");
                 // Backfill old disabled image entries so their dependent Knowledge V2
                 // facts are revoked once after upgrading from versions without this outbox.
                 DbHelper.Db.Execute(
@@ -1626,6 +1630,11 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
                     if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
                         throw;
                 }
+                // ORM-created bool columns can exist without SQL defaults; NULL flags are
+                // false in C# but cannot be selected by the outbox's explicit "= 0" predicates.
+                DbHelper.Db.Execute("update VisualImageKnowledgeSyncTombstone set SyncDirty=1 where SyncDirty is null");
+                DbHelper.Db.Execute("update VisualImageKnowledgeSyncTombstone set DependentKnowledgeRevoked=0 where DependentKnowledgeRevoked is null");
+                DbHelper.Db.Execute("update VisualImageKnowledgeSyncTombstone set IdentityRetiredOnly=0 where IdentityRetiredOnly is null");
                 DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeSyncState (ShopKey text primary key not null,Seller text not null,LastCloudRevision integer not null default 0,UpdatedAtTicks integer not null default 0)");
                 DbHelper.Db.Execute("create index if not exists IX_VisualImageKnowledge_ShopSeller on VisualImageKnowledgeEntry(ShopKey,Seller,Enabled,UpdatedAtTicks)");
                 DbHelper.Db.Execute("create unique index if not exists UX_VisualImageKnowledge_ShopSellerImage on VisualImageKnowledgeEntry(ShopKey,Seller,ImageSha256)");
