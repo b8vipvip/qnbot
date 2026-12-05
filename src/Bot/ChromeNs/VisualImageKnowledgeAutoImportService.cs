@@ -377,7 +377,7 @@ namespace Bot.ChromeNs
             };
             VisualKnowledgeLearningService.RecordOcrEvidence(
                 job.ShopKey, job.Seller, job.Buyer, null, job.MessageKey, ocr,
-                entry.EntityId, 1d, entry.Description ?? string.Empty);
+                entry.EntityId, 1d, entry.Description ?? string.Empty, job.JobId, job.LeaseToken);
             var withdrawn = VisionImageCacheService.IsMessageKeyWithdrawn(
                 job.Seller, job.Buyer, job.MessageKey, job.ShopKey);
             if (withdrawn && !VisualKnowledgeLearningService.MarkObservationWithdrawn(
