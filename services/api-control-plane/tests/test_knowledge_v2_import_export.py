@@ -180,12 +180,6 @@ def test_manual_editor_create_revision_is_accepted_and_replicated(tmp_path):
     from fastapi import HTTPException
 
     module, _ = load_module(tmp_path)
-    with module._cp.db() as conn:
-        conn.execute(
-            "CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT)"
-        )
-        conn.execute("INSERT INTO bot_client_shop_binding VALUES (1,'shop-a')")
-
     row = {
         "Id": "f" * 32,
         "KnowledgeId": "manual-created",
@@ -205,7 +199,7 @@ def test_manual_editor_create_revision_is_accepted_and_replicated(tmp_path):
 
     with module._cp.db() as conn:
         stored = conn.execute(
-            "SELECT row_json FROM bot_knowledge_v2_revision_history WHERE client_id=1 AND shop_key='shop-a' AND revision_id=?",
+            "SELECT row_json FROM bot_knowledge_v2_tenant_revision_history WHERE tenant_id=(SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key='shop-a') AND revision_id=?",
             (row["Id"],),
         ).fetchone()
     assert json.loads(stored["row_json"])["Action"] == "create"
