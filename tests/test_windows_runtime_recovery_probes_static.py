@@ -45,7 +45,7 @@ def test_auto_delivery_runtime_probe_exercises_the_production_ledger_across_cras
     assert "duplicate.ExitCode -ne 10" in script
     assert "$expectedCount = 8 + 3 + 3" in script
     assert "finalRecords.Count -ne $expectedCount" in script
-    assert "Concurrent processes=8; uncertain crash/restart cycles=3" in script
+    assert "concurrent processes=8; uncertain crash/restart cycles=3" in script
 
 
 def test_auto_reply_runtime_probe_exercises_parallel_buyers_turns_and_human_takeover():
