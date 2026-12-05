@@ -134,7 +134,7 @@ def test_delayed_jobs_and_order_event_cursor_are_durable_and_non_retroactive():
     bootstrap = text("src/Bot/AutoDeliveryAppBootstrap.cs")
 
     assert '"virtual-goods-auto-delivery-queue.json"' in runtime
-    assert "ExpiresAt = now.Add(MaxPendingAge)" in runtime
+    assert "ExpiresAt = expiresAt" in runtime
     assert '"order-event-state.json"' in seed
     assert '"virtual-goods-auto-delivery-event-cursor.json"' in seed
     assert "cursor.LastSeenAt = DateTime.Now;" in seed
@@ -927,3 +927,30 @@ def test_confirmation_ledger_fails_closed_on_null_duplicate_or_mismatched_order_
     assert "!seenKeys.Add(record.Key)" in load
     assert "_failClosed = true;" in load
     assert "保留原文件并禁止新的自动确认" in load
+
+
+
+def test_auto_delivery_expiry_covers_max_delay_and_never_restarts_stale_event_window():
+    runtime = text("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
+    settings = text("src/Bot/Options/AutoDeliveryOptionsControl.cs")
+    enqueue = runtime[
+        runtime.index("public static bool Enqueue"):
+        runtime.index("public static void ReconfigureSeller")
+    ]
+    anchor = runtime[
+        runtime.index("private static DateTime ResolveAnchor"):
+        runtime.index("private static string BuildKey")
+    ]
+
+    assert "MaxDelayMinutes = 1440" in settings
+    assert "MaxPendingAge = TimeSpan.FromHours(48)" in runtime
+    assert "var expiresAt = anchor.Add(MaxPendingAge);" in enqueue
+    assert "if (expiresAt <= now)" in enqueue
+    assert "ExpiresAt = expiresAt" in enqueue
+    assert "existing.ExpiresAt = refreshedExpiresAt;" in enqueue
+    assert "OrderEventType.Paid" in anchor
+    assert "snapshot.PaidAt.HasValue" in anchor
+    assert "OrderEventType.Created" in anchor
+    assert "snapshot.CreatedAt.HasValue" in anchor
+    assert "超过最大事件年龄的历史订单" in enqueue
+    assert "if (!SaveStateLocked()) return false;" in enqueue
