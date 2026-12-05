@@ -31,18 +31,21 @@ def test_windows_workflow_runs_runtime_recovery_probes_after_x64_build():
     assert "powershell.exe -NoProfile -STA" in workflow
 
 
-def test_auto_delivery_runtime_probe_uses_real_cross_process_atomic_store_and_crash_restart():
+def test_auto_delivery_runtime_probe_exercises_the_production_ledger_across_crash_restart_cycles():
     script = read("tests/windows/test-auto-delivery-cross-process-recovery.ps1")
-    assert "CrossProcessAtomicStateFile" in script
     assert "AutoDeliveryConfirmationLedger" in script
+    assert "TryRecordIntent" in script
+    assert "TryGetIntent" in script
+    assert "MarkResolved" in script
     assert "Start-Process" in script
     assert "crash-after-commit" in script
-    assert "uncertain-order" in script
-    assert "after-restart-order" in script
-    assert "Abandoned" not in script  # abandoned mutex recovery is exercised by a fresh process
-    assert "WriteAllTextAtomic" in script
+    assert "Stop-Process -Id $PID -Force" in script
+    assert "for ($cycle = 0; $cycle -lt 3; $cycle++)" in script
+    assert "intent_persisted" in script
     assert "duplicate.ExitCode -ne 10" in script
-    assert "finalRecords.Count -ne 18" in script
+    assert "$expectedCount = 8 + 3 + 3" in script
+    assert "finalRecords.Count -ne $expectedCount" in script
+    assert "Concurrent processes=8; uncertain crash/restart cycles=3" in script
 
 
 def test_auto_reply_runtime_probe_exercises_parallel_buyers_turns_and_human_takeover():
