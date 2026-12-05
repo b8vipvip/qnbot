@@ -3,6 +3,7 @@ param(
     [string]$ShopKey = '',
     [string]$Seller = '',
     [string]$OrderId = '',
+    [string]$StatusFile = '',
     [string]$BotAssembly = 'src\Bot\bin\x64\Release\Bot.exe'
 )
 $ErrorActionPreference = 'Stop'
@@ -25,34 +26,53 @@ if ($null -eq $initialize -or $null -eq $tryRecord -or $null -eq $tryGet -or $nu
 }
 
 if ($Mode -ne 'parent') {
-    $safeOrderId = [bool]$isSafeOrderId.Invoke($null, [object[]]@($OrderId))
-    if ([string]::IsNullOrWhiteSpace($ShopKey) -or [string]::IsNullOrWhiteSpace($Seller) -or !$safeOrderId) {
-        throw 'Ledger child requires ShopKey, Seller and a safe numeric order ID.'
-    }
-    $initialize.Invoke($null, [object[]]@()) | Out-Null
-    $created = [bool]$tryRecord.Invoke($null, [object[]]@($ShopKey, $Seller, $OrderId, [DateTime]::Now))
-    if ($Mode -eq 'crash-after-commit') {
-        if (!$created) { throw 'The first durable confirmation intent was not committed.' }
-        # Reacquire the production ledger mutex after its atomic commit, then terminate
-        # without disposing the lease. The OS must mark this exact mutex abandoned.
-        $statePath = [string]$statePathMethod.Invoke($null, [object[]]@())
-        $abandonedLease = $acquireCrossProcessLease.Invoke(
-            $null, [object[]]@($statePath, 'AutoDeliveryConfirmationLedger', 10000))
-        if ($null -eq $abandonedLease -or !$abandonedLease.Acquired) {
-            throw 'Unable to acquire the production ledger mutex for crash injection.'
+    try {
+        if ([string]::IsNullOrWhiteSpace($StatusFile)) {
+            throw 'Ledger child requires a status-file path.'
         }
-        Stop-Process -Id $PID -Force
-        exit 97
+        $safeOrderId = [bool]$isSafeOrderId.Invoke($null, [object[]]@($OrderId))
+        if ([string]::IsNullOrWhiteSpace($ShopKey) -or [string]::IsNullOrWhiteSpace($Seller) -or !$safeOrderId) {
+            throw 'Ledger child requires ShopKey, Seller and a safe numeric order ID.'
+        }
+        $initialize.Invoke($null, [object[]]@()) | Out-Null
+        $created = [bool]$tryRecord.Invoke($null, [object[]]@($ShopKey, $Seller, $OrderId, [DateTime]::Now))
+        if ($Mode -eq 'crash-after-commit') {
+            if (!$created) { throw 'The first durable confirmation intent was not committed.' }
+            # Reacquire the production ledger mutex after its atomic commit, then terminate
+            # without disposing the lease. The OS must mark this exact mutex abandoned.
+            $statePath = [string]$statePathMethod.Invoke($null, [object[]]@())
+            $abandonedLease = $acquireCrossProcessLease.Invoke(
+                $null, [object[]]@($statePath, 'AutoDeliveryConfirmationLedger', 10000))
+            if ($null -eq $abandonedLease -or !$abandonedLease.Acquired) {
+                throw 'Unable to acquire the production ledger mutex for crash injection.'
+            }
+            Stop-Process -Id $PID -Force
+            exit 97
+        }
+        if ($Mode -eq 'duplicate') {
+            if ($created) {
+                [IO.File]::WriteAllText($StatusFile, 'exit=0')
+                exit 0
+            }
+            $readArgs = [object[]]@($ShopKey, $Seller, $OrderId, $false)
+            $readable = [bool]$tryGet.Invoke($null, $readArgs)
+            if ($readable -and [bool]$readArgs[3]) {
+                [IO.File]::WriteAllText($StatusFile, 'exit=10')
+                exit 10
+            }
+            throw 'Duplicate intent was rejected without a readable durable barrier.'
+        }
+        if (!$created) { throw 'A fresh cross-process confirmation intent was not committed.' }
+        [IO.File]::WriteAllText($StatusFile, 'exit=0')
+        exit 0
     }
-    if ($Mode -eq 'duplicate') {
-        if ($created) { exit 0 }
-        $readArgs = [object[]]@($ShopKey, $Seller, $OrderId, $false)
-        $readable = [bool]$tryGet.Invoke($null, $readArgs)
-        if ($readable -and [bool]$readArgs[3]) { exit 10 }
-        throw 'Duplicate intent was rejected without a readable durable barrier.'
+    catch {
+        if (-not [string]::IsNullOrWhiteSpace($StatusFile)) {
+            try { [IO.File]::WriteAllText($StatusFile, ('error=' + $_.Exception.ToString())) } catch { }
+        }
+        [Console]::Error.WriteLine($_.Exception.ToString())
+        exit 1
     }
-    if (!$created) { throw 'A fresh cross-process confirmation intent was not committed.' }
-    exit 0
 }
 
 # Isolate the actual production ledger under the CI runner's LocalApplicationData.
@@ -87,13 +107,15 @@ function Get-LedgerChildDiagnostics([System.Diagnostics.Process]$process) {
     $paths = $childLogs[$process.Id]
     $stdout = ''
     $stderr = ''
+    $status = '<missing>'
     if ($null -ne $paths) {
         if ([IO.File]::Exists($paths.StdOut)) { $stdout = [IO.File]::ReadAllText($paths.StdOut) }
         if ([IO.File]::Exists($paths.StdErr)) { $stderr = [IO.File]::ReadAllText($paths.StdErr) }
+        if ([IO.File]::Exists($paths.Status)) { $status = [IO.File]::ReadAllText($paths.Status) }
     }
-    $exitCode = '<running>'
-    if ($process.HasExited) { $exitCode = [string]$process.ExitCode }
-    return ('pid=' + $process.Id + '; hasExited=' + $process.HasExited + '; exitCode=' + $exitCode + '; stdout=' + $stdout + '; stderr=' + $stderr)
+    $exitCode = '<unavailable>'
+    if ($process.HasExited) { try { $exitCode = [string]$process.ExitCode } catch { } }
+    return ('pid=' + $process.Id + '; hasExited=' + $process.HasExited + '; exitCode=' + $exitCode + '; status=' + $status + '; stdout=' + $stdout + '; stderr=' + $stderr)
 }
 function Wait-LedgerChild([System.Diagnostics.Process]$process, [string]$purpose) {
     if ($null -eq $process) { throw ($purpose + ': child process was not created.') }
@@ -118,13 +140,16 @@ function Start-LedgerChild {
         ('-ShopKey ' + (Quote-ProcessArgument $shopKey)),
         ('-Seller ' + (Quote-ProcessArgument $seller)),
         ('-OrderId ' + (Quote-ProcessArgument $ChildOrderId)),
+        ('-StatusFile ' + (Quote-ProcessArgument $statusPath)),
         ('-BotAssembly ' + (Quote-ProcessArgument $BotAssembly))
     ) -join ' '
     $stdoutPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.stdout.log')
     $stderrPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.stderr.log')
+    $statusPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.status')
+    $arguments = $arguments -replace [regex]::Escape((' -BotAssembly ' + (Quote-ProcessArgument $BotAssembly))), (' -StatusFile ' + (Quote-ProcessArgument $statusPath) + ' -BotAssembly ' + (Quote-ProcessArgument $BotAssembly))
     $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
     $children.Add($process)
-    $childLogs[$process.Id] = [pscustomobject]@{ StdOut = $stdoutPath; StdErr = $stderrPath }
+    $childLogs[$process.Id] = [pscustomobject]@{ StdOut = $stdoutPath; StdErr = $stderrPath; Status = $statusPath }
     return $process
 }
 function Read-LedgerIntent([string]$targetOrderId) {
@@ -147,7 +172,8 @@ try {
     }
     foreach ($writer in $writers) {
         Wait-LedgerChild -process $writer -purpose 'Concurrent ledger writer'
-        if ($writer.ExitCode -ne 0) {
+        $writerStatus = [IO.File]::ReadAllText($childLogs[$writer.Id].Status).Trim()
+        if ($writerStatus -ne 'exit=0') {
             throw ('Concurrent ledger writer failed: ' + (Get-LedgerChildDiagnostics $writer))
         }
     }
@@ -166,14 +192,15 @@ try {
         $uncertainOrders += $uncertainOrder
         $crash = Start-LedgerChild -ChildMode 'crash-after-commit' -ChildOrderId $uncertainOrder
         Wait-LedgerChild -process $crash -purpose 'Crash-injection child'
-        if ($crash.ExitCode -eq 0) {
-            throw ('Crash injection unexpectedly exited normally: ' + (Get-LedgerChildDiagnostics $crash))
+        if ([IO.File]::Exists($childLogs[$crash.Id].Status)) {
+            throw ('Crash injection did not terminate abruptly: ' + (Get-LedgerChildDiagnostics $crash))
         }
         # The first process to touch the ledger after the crash is a fresh child.
         # Its TryRecordIntent call must recover the abandoned mutex and deny replay.
         $duplicate = Start-LedgerChild -ChildMode 'duplicate' -ChildOrderId $uncertainOrder
         Wait-LedgerChild -process $duplicate -purpose 'Duplicate-intent recovery child'
-        if ($duplicate.ExitCode -ne 10) {
+        $duplicateStatus = [IO.File]::ReadAllText($childLogs[$duplicate.Id].Status).Trim()
+        if ($duplicateStatus -ne 'exit=10') {
             throw ('Restarted process did not recover the abandoned mutex and reject a duplicate uncertain intent: ' + (Get-LedgerChildDiagnostics $duplicate))
         }
 
@@ -190,7 +217,8 @@ try {
         $restartOrders += $restartOrder
         $afterRestart = Start-LedgerChild -ChildMode 'child' -ChildOrderId $restartOrder
         Wait-LedgerChild -process $afterRestart -purpose 'Post-restart ledger writer'
-        if ($afterRestart.ExitCode -ne 0) {
+        $restartStatus = [IO.File]::ReadAllText($childLogs[$afterRestart.Id].Status).Trim()
+        if ($restartStatus -ne 'exit=0') {
             throw ('Fresh process could not recover the abandoned mutex and commit a new order: ' + (Get-LedgerChildDiagnostics $afterRestart))
         }
         if (-not (Read-LedgerIntent $restartOrder)) {
@@ -206,7 +234,8 @@ try {
     }
     $resolvedDuplicate = Start-LedgerChild -ChildMode 'duplicate' -ChildOrderId $resolvedOrder
     Wait-LedgerChild -process $resolvedDuplicate -purpose 'Resolved duplicate-intent child'
-    if ($resolvedDuplicate.ExitCode -ne 10) {
+    $resolvedStatus = [IO.File]::ReadAllText($childLogs[$resolvedDuplicate.Id].Status).Trim()
+    if ($resolvedStatus -ne 'exit=10') {
         throw ('Resolved order was not protected against a duplicate confirmation: ' + (Get-LedgerChildDiagnostics $resolvedDuplicate))
     }
 
