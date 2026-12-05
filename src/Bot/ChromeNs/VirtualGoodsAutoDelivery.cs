@@ -343,7 +343,7 @@ namespace Bot.ChromeNs
                         {
                             existing.ExpiresAt = now;
                             CleanupExpiredLocked(now);
-                            SaveStateLocked();
+                            if (!SaveStateLocked()) return false;
                             return true;
                         }
                         existing.DueAt = refreshedAnchor.AddMinutes(cfg.DelayMinutes);
