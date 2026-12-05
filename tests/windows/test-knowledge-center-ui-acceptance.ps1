@@ -123,7 +123,7 @@ if ($Mode -eq 'child') {
         if ($persisted -ne $UpdatedAnswer) {
             throw ('Saved edit did not persist. Expected=' + $UpdatedAnswer + '; actual=' + $persisted)
         }
-        $editor.Patterns.Window.Pattern.Close()
+        $editor.Close()
         Wait-EditorClosed $app $automation
 
         $imageTab = $tabs.FindFirstDescendant($automation.ConditionFactory.ByName('图片知识'))
