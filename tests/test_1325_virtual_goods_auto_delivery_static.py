@@ -999,3 +999,28 @@ def test_auto_delivery_fences_manual_intervention_before_irreversible_confirmati
     assert capture < safety < begin < before_intent < persist_intent < after_intent < confirm_click
     assert "取消确认发货并保留未消费确认权限" in execute
     assert "保持只读复核且绝不再次确认" in execute
+
+
+def test_auto_delivery_rechecks_human_composer_and_manual_reply_before_confirmation():
+    runtime = text("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
+    learn = text("src/Bot/ChromeNs/KnowledgeLearningService.cs")
+    execute = runtime[
+        runtime.index("internal async Task<AutoDeliveryAttemptResult> TryExecuteVirtualGoodsAutoDeliveryAsync"):
+        runtime.index("private bool IsAutoDeliverySourceSessionCurrent")
+    ]
+    manual = learn[
+        learn.index("public static bool TryBlockForManualReply("):
+        learn.index("public static bool TryTakeSendBlock(")
+    ]
+    before = execute.index("var preConfirmInput = await TryGetInputboxEmptyAsync()")
+    persist = execute.index("AutoDeliveryCoordinator.TryPersistConfirmationIntent(", before)
+    final_input = execute.index("var finalConfirmInput = await TryGetInputboxEmptyAsync()", persist)
+    renew = execute.index("AutoDeliveryCoordinator.RenewWorkerClaim(", final_input)
+    click = execute.index('ReadModalStateAsync(sourceClient, "confirm")', renew)
+    assert before < persist < final_input < renew < click
+    assert "检测到客服已发送人工回复" in manual
+    assert manual.index("BotActivityCoordinator.MarkHumanInteraction(") < manual.index(
+        "SendDeliveryWatchdog.MarkManualTakeover("
+    )
+    assert "确认意图已持久化，但检测到客服输入内容" in execute
+    assert "最终复核期间发生人工操作" in execute
