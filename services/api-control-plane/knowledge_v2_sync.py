@@ -954,6 +954,8 @@ def _merge_legacy_knowledge_records(state_rows):
                 "Knowledge V2 ShopKey migration found an invalid legacy snapshot for client "
                 + str(state["client_id"])
             ) from exc
+        if any(not row.get("Id") for row in rows):
+            raise RuntimeError("Knowledge V2 ShopKey migration found a legacy record without a stable ID")
         for row in rows:
             versions.setdefault(row["Id"], []).append(row)
         merged = rows if not merged else _merge_web_package(merged, rows, "merge")
