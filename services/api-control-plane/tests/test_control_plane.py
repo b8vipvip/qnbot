@@ -311,6 +311,9 @@ def test_knowledge_v2_stale_runtime_write_cannot_overwrite_concurrent_web_edit(c
     sync = importlib.import_module("knowledge_v2_sync")
     sync._cp = control_plane
     sync.init_db()
+    binding = importlib.import_module("bot_client_shop_binding")
+    binding._cp = control_plane
+    binding.init_db()
 
     with control_plane.db() as conn:
         cursor = conn.execute(
@@ -318,6 +321,12 @@ def test_knowledge_v2_stale_runtime_write_cannot_overwrite_concurrent_web_edit(c
             ("Knowledge V2 CAS test", "knowledge-v2-cas-test-hash", "cas-test", 1, control_plane.iso_now()),
         )
         client_id = int(cursor.lastrowid)
+        now = control_plane.iso_now()
+        conn.execute(
+            """INSERT INTO bot_client_shop_binding(client_id,shop_key,seller,bound_at,updated_at)
+               VALUES(?,?,?,?,?)""",
+            (client_id, "shop-knowledge-v2-cas", "seller-cas", now, now),
+        )
 
     initial = [{"Id": "one", "Title": "Initial", "Answer": "initial"}]
     web_edit = [{"Id": "one", "Title": "Edited on web", "Answer": "new web answer"}]
