@@ -1,0 +1,237 @@
+param(
+    [ValidateSet('parent','child')][string]$Mode = 'parent',
+    [int]$TargetPid = 0,
+    [string]$ShopKey = '',
+    [string]$Seller = '',
+    [string]$Title = '',
+    [string]$OriginalAnswer = '',
+    [string]$UpdatedAnswer = '',
+    [string]$BotAssembly = 'src\Bot\bin\x64\Release\Bot.exe',
+    [string]$LogPath = ''
+)
+$ErrorActionPreference = 'Stop'
+$BotAssembly = (Resolve-Path -LiteralPath $BotAssembly).Path
+$bin = Split-Path $BotAssembly
+
+if ($Mode -eq 'child') {
+    [Reflection.Assembly]::LoadFrom((Join-Path $bin 'FlaUI.Core.dll')) | Out-Null
+    [Reflection.Assembly]::LoadFrom((Join-Path $bin 'FlaUI.UIA3.dll')) | Out-Null
+    $automation = New-Object FlaUI.UIA3.UIA3Automation
+    try {
+        $app = [FlaUI.Core.Application]::Attach($TargetPid)
+        function Wait-ElementById($root, [string]$id, [int]$seconds = 30) {
+            $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+            do {
+                try {
+                    $element = $root.FindFirstDescendant($id)
+                    if ($null -ne $element) { return $element }
+                } catch { }
+                Start-Sleep -Milliseconds 250
+            } while ([DateTime]::UtcNow -lt $deadline)
+            throw ("Timed out waiting for UI AutomationId: " + $id)
+        }
+        function Wait-TopWindowById($application, $automation, [string]$id, [int]$seconds = 30) {
+            $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+            do {
+                $windows = $application.GetAllTopLevelWindows($automation)
+                $window = @($windows | Where-Object { $_.AutomationId -eq $id } | Select-Object -First 1)[0]
+                if ($null -ne $window) { return $window }
+                Start-Sleep -Milliseconds 250
+            } while ([DateTime]::UtcNow -lt $deadline)
+            throw ("Timed out waiting for top-level window: " + $id)
+        }
+        function Wait-EditorClosed($application, $automation, [int]$seconds = 30) {
+            $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+            do {
+                $windows = $application.GetAllTopLevelWindows($automation)
+                $editor = @($windows | Where-Object { $_.AutomationId -eq 'KnowledgeV2.Editor.Window' } | Select-Object -First 1)[0]
+                if ($null -eq $editor) { return }
+                Start-Sleep -Milliseconds 250
+            } while ([DateTime]::UtcNow -lt $deadline)
+            throw 'Knowledge editor did not close after the requested action.'
+        }
+        function Set-Value($element, [string]$value) {
+            $element.Patterns.Value.Pattern.SetValue($value)
+        }
+        function Get-Value($element) {
+            return [string]$element.Patterns.Value.Pattern.Value
+        }
+        $window = $app.GetMainWindow($automation, [TimeSpan]::FromSeconds(90))
+        if ($window.AutomationId -ne 'KnowledgeCenterV2.Window') {
+            throw ('Unexpected knowledge center main window: ' + $window.AutomationId)
+        }
+        $nav = Wait-ElementById $window 'KnowledgeCenterV2.Navigation'
+        $knowledgeNav = $nav.FindFirstDescendant($automation.ConditionFactory.ByName('知识库'))
+        if ($null -eq $knowledgeNav) { throw 'Knowledge base navigation item was not exposed to UI Automation.' }
+        $knowledgeNav.Click()
+        $tabs = Wait-ElementById $window 'KnowledgeCenterV2.HubTabs'
+        $recordsTab = $tabs.FindFirstDescendant($automation.ConditionFactory.ByName('知识记录'))
+        if ($null -eq $recordsTab) { throw 'Knowledge records tab was not exposed to UI Automation.' }
+        $recordsTab.Click()
+
+        $add = Wait-ElementById $window 'KnowledgeV2.Records.Add'
+        $add.Click()
+        $editor = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.Window'
+        Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Title') $Title
+        Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer') $OriginalAnswer
+        (Wait-ElementById $editor 'KnowledgeV2.Editor.Save').Click()
+        Wait-EditorClosed $app $automation
+
+        $search = Wait-ElementById $window 'KnowledgeV2.Records.Search'
+        Set-Value $search $Title
+        (Wait-ElementById $window 'KnowledgeV2.Records.SearchButton').Click()
+        $edit = Wait-ElementById $window 'KnowledgeV2.Records.EditRow'
+        $edit.Click()
+        $editor = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.Window'
+        $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
+        Set-Value $answer '这条修改将被取消，不应写入知识库。'
+        (Wait-ElementById $editor 'KnowledgeV2.Editor.Cancel').Click()
+
+        $confirm = Wait-TopWindowById $app $automation '放弃修改'
+        $yes = $confirm.FindFirstDescendant($automation.ConditionFactory.ByName('是'))
+        if ($null -eq $yes) { $yes = $confirm.FindFirstDescendant($automation.ConditionFactory.ByName('Yes')) }
+        if ($null -eq $yes) { throw 'Discard confirmation dialog did not expose a Yes action.' }
+        $yes.Click()
+        Wait-EditorClosed $app $automation
+
+        $edit = Wait-ElementById $window 'KnowledgeV2.Records.EditRow'
+        $edit.Click()
+        $editor = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.Window'
+        $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
+        $afterCancel = Get-Value $answer
+        if ($afterCancel -ne $OriginalAnswer) {
+            throw ('Cancel persisted an unintended edit. Expected=' + $OriginalAnswer + '; actual=' + $afterCancel)
+        }
+        Set-Value $answer $UpdatedAnswer
+        (Wait-ElementById $editor 'KnowledgeV2.Editor.Save').Click()
+        Wait-EditorClosed $app $automation
+
+        $edit = Wait-ElementById $window 'KnowledgeV2.Records.EditRow'
+        $edit.Click()
+        $editor = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.Window'
+        $persisted = Get-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer')
+        if ($persisted -ne $UpdatedAnswer) {
+            throw ('Saved edit did not persist. Expected=' + $UpdatedAnswer + '; actual=' + $persisted)
+        }
+        $editor.Close()
+        Wait-EditorClosed $app $automation
+
+        $imageTab = $tabs.FindFirstDescendant($automation.ConditionFactory.ByName('图片知识'))
+        if ($null -eq $imageTab) { throw 'Image knowledge tab was not exposed to UI Automation.' }
+        $imageTab.Click()
+        $imageRoot = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Root'
+        if ($null -eq $imageRoot) { throw 'Image knowledge workspace did not become visible.' }
+
+        [IO.File]::WriteAllText($LogPath, 'PASS: WPF navigation, create, search, edit cancel, edit save, persisted value and image knowledge navigation.')
+        exit 0
+    }
+    catch {
+        if (-not [string]::IsNullOrWhiteSpace($LogPath)) {
+            [IO.File]::WriteAllText($LogPath, ('FAIL: ' + $_.Exception.ToString()))
+        }
+        throw
+    }
+    finally {
+        if ($null -ne $automation) { $automation.Dispose() }
+    }
+}
+
+$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('qnbot-knowledge-ui-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+$shopKey = 'qn_' + [Guid]::NewGuid().ToString('N').Substring(0,12).ToLowerInvariant()
+$seller = 'ui-acceptance-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
+$title = 'UI验收知识-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
+$originalAnswer = 'UI自动化验收标准答案-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
+$updatedAnswer = 'UI自动化保存后的答案-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
+$logPath = Join-Path $tempRoot 'ui-acceptance.log'
+$registryPath = ''
+$registryExisted = $false
+$registryBackup = $null
+$defaultShopRoot = ''
+$uiProcess = $null
+$timer = $null
+$timedOut = $false
+try {
+    $bot = [Reflection.Assembly]::LoadFrom($BotAssembly)
+    $providerType = $bot.GetType('Bot.ShopScope.ShopScopedPathProvider',$true)
+    $provider = [Activator]::CreateInstance($providerType)
+    $registryPath = [string]$provider.RegistryPath
+    $registryExisted = [IO.File]::Exists($registryPath)
+    if ($registryExisted) { $registryBackup = [IO.File]::ReadAllBytes($registryPath) }
+
+    $locatorType = $bot.GetType('Bot.ShopScope.ShopContextLocator',$true)
+    $profilesField = $locatorType.GetField('Profiles',[Reflection.BindingFlags]'Public,NonPublic,Static')
+    $profiles = $profilesField.GetValue($null)
+    $profileStoreType = $bot.GetType('Bot.ShopScope.ShopProfileStore',$true)
+    $shopType = $bot.GetType('Bot.ShopScope.ShopContext',$true)
+    $shopCtor = $shopType.GetConstructor(
+        [Reflection.BindingFlags]'Instance,Public,NonPublic',
+        $null,[type[]]@([string],[string],[string],[string],[bool],[string]),$null)
+    $shop = $shopCtor.Invoke([object[]]@($shopKey,'qianniu','ui-acceptance-stable-id',$seller,$true,$seller))
+    $null = $profileStoreType.GetMethod('GetOrCreate').Invoke($profiles,[object[]]@($shop))
+    $defaultShopRoot = [string]$provider.GetShopRoot($shop)
+
+    Add-Type -AssemblyName PresentationFramework
+    $application = New-Object System.Windows.Application
+    $application.ShutdownMode = [System.Windows.ShutdownMode]::OnMainWindowClose
+    $windowType = $bot.GetType('Bot.Knowledge.KnowledgeCenterWindow',$true)
+    $show = $windowType.GetMethod('ShowForSeller',[Reflection.BindingFlags]'Public,NonPublic,Static')
+    $window = $show.Invoke($null,[object[]]@($null,$seller,$shopKey))
+    $application.MainWindow = $window
+
+    $scriptPath = (Resolve-Path -LiteralPath $MyInvocation.MyCommand.Path).Path
+    $arguments = @(
+        '-NoProfile','-NonInteractive','-ExecutionPolicy Bypass',
+        ('-File "' + $scriptPath + '"'),
+        '-Mode child',
+        ('-TargetPid ' + $PID),
+        ('-ShopKey "' + $shopKey + '"'),
+        ('-Seller "' + $seller + '"'),
+        ('-Title "' + $title + '"'),
+        ('-OriginalAnswer "' + $originalAnswer + '"'),
+        ('-UpdatedAnswer "' + $updatedAnswer + '"'),
+        ('-BotAssembly "' + $BotAssembly + '"'),
+        ('-LogPath "' + $logPath + '"')
+    ) -join ' '
+    $uiProcess = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -PassThru -NoNewWindow
+
+    $deadline = [DateTime]::UtcNow.AddMinutes(4)
+    $timer = New-Object System.Windows.Threading.DispatcherTimer
+    $timer.Interval = [TimeSpan]::FromMilliseconds(250)
+    $timer.Add_Tick({
+        if ($uiProcess.HasExited) {
+            $timer.Stop()
+            $application.Shutdown()
+        } elseif ([DateTime]::UtcNow -gt $deadline) {
+            $timedOut = $true
+            try { Stop-Process -Id $uiProcess.Id -Force } catch { }
+            $timer.Stop()
+            $application.Shutdown()
+        }
+    })
+    $timer.Start()
+    $null = $application.Run()
+    $uiProcess.WaitForExit()
+    if ($timedOut) { throw 'Windows knowledge center UI acceptance timed out after four minutes.' }
+    if ($uiProcess.ExitCode -ne 0) {
+        $details = if ([IO.File]::Exists($logPath)) { [IO.File]::ReadAllText($logPath) } else { 'No UI acceptance log was produced.' }
+        throw ('Windows knowledge center UI acceptance failed: ' + $details)
+    }
+    Write-Host ([IO.File]::ReadAllText($logPath))
+}
+finally {
+    if ($null -ne $timer) { try { $timer.Stop() } catch { } }
+    if ($null -ne $uiProcess -and -not $uiProcess.HasExited) {
+        try { Stop-Process -Id $uiProcess.Id -Force } catch { }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($registryPath)) {
+        try {
+            if ($registryExisted) { [IO.File]::WriteAllBytes($registryPath,$registryBackup) }
+            else { Remove-Item -LiteralPath $registryPath -Force -ErrorAction SilentlyContinue }
+        } catch { }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($defaultShopRoot)) {
+        Remove-Item -LiteralPath $defaultShopRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
