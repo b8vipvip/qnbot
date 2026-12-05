@@ -190,3 +190,13 @@ def test_feedback_client_accepts_only_explicit_server_cursor_rewind():
     assert 'response["reset_required"]' in apply
     assert "cursor.Value<long>() < request[\"cursor\"].Value<long>() && !resetRequired" in apply
     assert "state.Db.SaveRecordsInTransaction(writes)" in apply
+
+
+def test_feedback_client_resubmits_local_events_after_server_history_rollback():
+    feedback = read("src/Bot/Knowledge/KnowledgeEngineV2FeedbackService.cs")
+    apply = feedback.split("internal static bool ApplyCloudFeedbackResponse", 1)[1].split(
+        "internal static List<KnowledgeV2FeedbackEventRow> ExportEvents", 1
+    )[0]
+    assert 'response["resubmit_local_events"]' in apply
+    assert "delete from KnowledgeV2FeedbackAckRow where substr(Id,1,?) = ?" in apply
+    assert "resubmitLocalEvents && !resetRequired" in apply
