@@ -672,7 +672,7 @@ def test_verified_account_evidence_can_trigger_a_workflow_after_visual_analysis(
 def test_order_status_events_re_evaluate_workflows_without_direct_customer_sends():
     runtime = read("src/Bot/ChromeNs/ReceptionWorkflowRuntimeService.cs")
     event = runtime[
-        runtime.index("internal static ReceptionWorkflowDecision EvaluateOrderEvent"):
+        runtime.index("internal static ReceptionWorkflowDecision EvaluateOrderEvent("):
         runtime.index("private static bool ContainsAny")
     ]
     evaluate = runtime[
@@ -682,6 +682,8 @@ def test_order_status_events_re_evaluate_workflows_without_direct_customer_sends
 
     assert "OrderGuidanceDeliveryGuard.ObserveOrder(snapshot)" in event
     assert "Evaluate(snapshot.Seller, snapshot.Buyer, snapshot.ShopKey" in event
+    assert "snapshot, DateTime acceptedAt" in event
+    assert "snapshot.EventTime = acceptedAt" in event
     assert "string.Empty, eventKey, false, string.Empty, true" in event
     assert "LoadRecentOrderSnapshots(seller, buyer, shopKey)" in evaluate
     assert "orderEventTrigger && FlowRequiresOrderScope(candidate)" in evaluate
