@@ -493,7 +493,7 @@ def test_rebinding_one_token_revokes_only_its_tenant_membership_and_device(tmp_p
         tenant_id, _ = v2sync._knowledge_tenant(conn, 1, "shop_a")
         other_tenant_id, _ = v2sync._knowledge_tenant(conn, 2, "shop_a")
         assert tenant_id == other_tenant_id
-        v2sync._save(1, [{
+    v2sync._save(1, [{
             "Id": "shared",
             "Type": "general",
             "Title": "共享知识",
@@ -515,7 +515,8 @@ def test_rebinding_one_token_revokes_only_its_tenant_membership_and_device(tmp_p
             "Confidence": 0.9,
             "Enabled": True,
             "Status": "active",
-        }], "windows", expected_revision=0, requested_shop_key="shop_a")
+    }], "windows", expected_revision=0, requested_shop_key="shop_a")
+    with cp.db() as conn:
         for device, client_id in (("a" * 32, 1), ("b" * 32, 2)):
             conn.execute("""INSERT INTO bot_knowledge_v2_tenant_devices
                 (tenant_id,device_id,registered_client_id,last_seen_at) VALUES(?,?,?,?)""",
