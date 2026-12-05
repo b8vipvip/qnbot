@@ -584,11 +584,16 @@ namespace Bot.Knowledge
             var resetRequiredToken = response["reset_required"];
             var resetRequired = resetRequiredToken != null
                 && resetRequiredToken.Type == JTokenType.Boolean && resetRequiredToken.Value<bool>();
+            var resubmitLocalEventsToken = response["resubmit_local_events"];
+            var resubmitLocalEvents = resubmitLocalEventsToken != null
+                && resubmitLocalEventsToken.Type == JTokenType.Boolean && resubmitLocalEventsToken.Value<bool>();
             Guid epochId;
             if (!Guid.TryParseExact(epoch, "N", out epochId) || epochId == Guid.Empty
                 || cursor == null || cursor.Type != JTokenType.Integer || cursor.Value<long>() < 0
                 || page == null || page.Count > 200 || acks == null || hasMore == null || hasMore.Type != JTokenType.Boolean
                 || (resetRequiredToken != null && resetRequiredToken.Type != JTokenType.Boolean)
+                || (resubmitLocalEventsToken != null && resubmitLocalEventsToken.Type != JTokenType.Boolean)
+                || (resubmitLocalEvents && !resetRequired)
                 || (epoch == (string)request["epoch"] && cursor.Value<long>() < request["cursor"].Value<long>() && !resetRequired))
                 throw new InvalidDataException("反馈同步响应无效，未更新游标。");
             var submitted = ((JArray)request["events"]).Select(x => (string)x["Id"]).ToList();
@@ -626,6 +631,13 @@ namespace Bot.Knowledge
                 if ((prior == null ? string.Empty : prior.Epoch ?? string.Empty) != (string)request["epoch"]
                     || (prior == null ? 0L : prior.Cursor) != request["cursor"].Value<long>())
                     throw new InvalidOperationException("反馈同步游标已变化，拒绝迟到响应。");
+                if (resubmitLocalEvents)
+                {
+                    var ackPrefix = FeedbackAckKey(scope, epoch, string.Empty);
+                    state.Db.Execute(
+                        "delete from KnowledgeV2FeedbackAckRow where substr(Id,1,?) = ?",
+                        ackPrefix.Length, ackPrefix);
+                }
                 var existing = state.Db.ReadRecords<KnowledgeV2FeedbackEventRow>(null).ToDictionary(x => x.Id, StringComparer.Ordinal);
                 var writes = new List<object>();
                 foreach (var row in incoming)
