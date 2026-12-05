@@ -45,6 +45,23 @@ if ($Mode -eq 'child') {
             } while ([DateTime]::UtcNow -lt $deadline)
             throw ("Timed out waiting for UI AutomationId: " + $id)
         }
+        function Get-AllVisibleWindows($application, $automation) {
+            $items = New-Object System.Collections.ArrayList
+            try {
+                foreach ($item in $application.GetAllTopLevelWindows($automation)) {
+                    if ($null -ne $item) { $null = $items.Add($item) }
+                }
+            } catch { }
+            try {
+                foreach ($item in $automation.GetDesktop().FindAllChildren()) {
+                    if ($null -ne $item) { $null = $items.Add($item) }
+                }
+            } catch { }
+            return @($items.ToArray())
+        }
+        function Get-WindowTitle($window) {
+            try { return [string]$window.Title } catch { return [string]$window.Name }
+        }
         function Wait-TopWindowById($application, $automation, [string]$id, [int]$seconds = 30) {
             $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
             do {
@@ -58,21 +75,26 @@ if ($Mode -eq 'child') {
         function Wait-TopWindowByName($application, $automation, [string]$name, [int]$seconds = 30) {
             $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
             do {
-                $windows = $application.GetAllTopLevelWindows($automation)
-                $window = @($windows | Where-Object { $_.Title -eq $name -or $_.Name -eq $name } | Select-Object -First 1)[0]
+                $windows = Get-AllVisibleWindows $application $automation
+                $window = @($windows | Where-Object {
+                    (Get-WindowTitle $_) -eq $name -or $_.Name -eq $name
+                } | Select-Object -First 1)[0]
                 if ($null -ne $window) { return $window }
                 Start-Sleep -Milliseconds 250
             } while ([DateTime]::UtcNow -lt $deadline)
-            throw ("Timed out waiting for top-level window name: " + $name)
+            $visible = @($windows | ForEach-Object {
+                "title=[" + (Get-WindowTitle $_) + "],name=[" + $_.Name + "],automationId=[" + $_.AutomationId + "]"
+            }) -join " | "
+            throw ("Timed out waiting for top-level window name: " + $name + "; visibleWindows=" + $visible)
         }
         function Wait-EditorClosed($application, $automation, [int]$seconds = 30) {
             $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
             do {
-                $windows = $application.GetAllTopLevelWindows($automation)
+                $windows = Get-AllVisibleWindows $application $automation
                 $editor = @($windows | Where-Object {
                     $_.AutomationId -eq 'KnowledgeV2.Editor.Window'
-                    -or $_.Title -eq '新增知识'
-                    -or $_.Title -eq '编辑知识'
+                    -or (Get-WindowTitle $_) -eq '新增知识'
+                    -or (Get-WindowTitle $_) -eq '编辑知识'
                     -or $_.Name -eq '新增知识'
                     -or $_.Name -eq '编辑知识'
                 } | Select-Object -First 1)[0]
