@@ -869,6 +869,7 @@ def test_record_editor_discard_confirmation_waits_for_replacement_action():
     refresh = page.split("public void RefreshView()", 1)[1].split("private void Build()", 1)[0]
     assert refresh.index("Task.Run") < refresh.index("_selected = _all.FirstOrDefault")
     assert "EditorRecordFingerprint(_selected)" in refresh
+    assert "if (_editorDirty) DiscardEditorChanges();" in refresh
     assert "LoadEditor(refreshed);" not in refresh
     assert "if (_grid != null) _grid.IsEnabled = false;" in refresh
     assert "if (_bulkEditButton != null) _bulkEditButton.IsEnabled = false;" in refresh

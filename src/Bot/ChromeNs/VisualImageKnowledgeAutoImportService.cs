@@ -39,8 +39,8 @@ namespace Bot.ChromeNs
     /// <summary>
     /// Durable, shop-scoped post-OCR image knowledge import. AI metadata generation is
     /// deliberately detached from buyer reply generation. A failed upstream vision call
-    /// falls back to the complete OCR text for both hit information and description,
-    /// then still publishes an enabled image knowledge entry.
+    /// falls back to the complete OCR text for hit information and a redacted,
+    /// length-bounded OCR excerpt for description, then still publishes an enabled entry.
     /// </summary>
     internal static class VisualImageKnowledgeAutoImportService
     {
