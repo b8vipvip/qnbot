@@ -12,6 +12,10 @@
 $ErrorActionPreference = 'Stop'
 $BotAssembly = (Resolve-Path -LiteralPath $BotAssembly).Path
 $bin = Split-Path $BotAssembly
+# The test host is powershell.exe, not Bot.exe. Ensure its native DLL search path
+# resolves the same x64 sqlite3.dll shipped beside the application's dependencies.
+$nativeDependencyRoot = Join-Path (Get-Location) 'src\Bin'
+$env:PATH = "$bin;$nativeDependencyRoot;$env:PATH"
 
 if ($Mode -eq 'child') {
     [Reflection.Assembly]::LoadFrom((Join-Path $bin 'FlaUI.Core.dll')) | Out-Null
