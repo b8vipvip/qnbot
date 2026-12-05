@@ -69,6 +69,9 @@ jobs:
       - name: Run Windows-specific lifecycle tests
         shell: pwsh
         run: python -m unittest discover -s tools/qn_discovery_lab/tests
+      - name: Run auto-reply multi-buyer concurrency runtime tests
+        shell: powershell
+        run: .\tests\windows\test-auto-reply-concurrency.ps1
       - name: Validate updater with Windows PowerShell 5.1 parser
         shell: powershell
         run: |
