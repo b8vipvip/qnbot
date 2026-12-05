@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 
@@ -140,9 +141,10 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
     assert "RecoverStaleProcessing();" in auto
     assert "ProcessingLeaseMinutes = 5" in auto
     assert "ProcessingHeartbeatSeconds = 60" in auto
-    assert "using (var heartbeat = new ProcessingHeartbeat(job.JobId))" in auto
-    assert "RefreshProcessingLease(jobId)" in auto
-    assert "where JobId = ? and Status = ?" in auto
+    assert "using (var heartbeat = new ProcessingHeartbeat(job.JobId, job.LeaseToken))" in auto
+    assert "RefreshProcessingLease(jobId, leaseToken)" in auto
+    assert "where JobId = ? and Status = ? and LeaseToken = ?" in auto
+    assert "add column LeaseToken text not null default ''" in auto
     assert "DateTime.Now.AddMinutes(-ProcessingLeaseMinutes).Ticks" in auto
     assert "AiEndpointStore.GetVisionEnabledEndpoints()" in auto
     assert "改用完整OCR结果入库" in auto
@@ -164,7 +166,9 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
     retry = auto.split("private static void MarkRetry(", 1)[1].split(
         "private static void MarkTerminal(", 1
     )[0]
-    assert 'job.Status = "retry";' in retry
+    assert '"retry"' in retry
+    assert "LeaseToken = ''" in retry
+    assert "where JobId = ? and Status = ? and LeaseToken = ?" in retry
     assert "job.Attempts >= MaxAttempts" not in retry
     assert "one-hour ceiling" in retry
     assert "VisualImageKnowledgeAutoImportService.InitializeForApp()" in app
@@ -172,6 +176,145 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
     assert "if (existing != null)" in image
     assert "return null;" in image
     assert "Description.Length == 0" not in image
+
+
+
+
+def test_auto_import_worker_lease_tokens_fence_reclaimed_jobs_and_old_mutations():
+    auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
+    image = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    enqueue = auto.split("internal static void Enqueue(", 1)[1].split(
+        "private static void EnsureSchema(", 1
+    )[0]
+    claim = auto.split("private static bool TryMarkProcessing(", 1)[1].split(
+        "private static bool IsLeaseCurrent(", 1
+    )[0]
+    heartbeat = auto.split("private static void RefreshProcessingLease(", 1)[1].split(
+        "public static void InitializeForApp(", 1
+    )[0]
+    recovery = auto.split("private static void RecoverStaleProcessing(", 1)[1].split(
+        "private static bool MarkRetry(", 1
+    )[0]
+    retry = auto.split("private static bool MarkRetry(", 1)[1].split(
+        "private static bool MarkTerminal(", 1
+    )[0]
+    terminal = auto.split("private static bool MarkTerminal(", 1)[1].split(
+        "private static List<VisualImageKnowledgeAutoImportJob> SelectJobs(", 1
+    )[0]
+    process = auto.split("private static async Task ProcessJobAsync(", 1)[1].split(
+        "private static bool RecordKnowledgeLink(", 1
+    )[0]
+    save = image.split("private static VisualImageKnowledgeEntry Save(", 1)[1].split(
+        "public static bool Delete(", 1
+    )[0]
+    save_auto = image.split("internal static VisualImageKnowledgeEntry SaveAutomatic(", 1)[1].split(
+        "internal static bool IsValidHitInfoRules(", 1
+    )[0]
+
+    assert "insert or ignore into VisualImageKnowledgeAutoImportJob" in enqueue
+    assert "Status <> 'processing' or UpdatedAtTicks < ?" in enqueue
+    assert "LeaseToken = ''" in enqueue
+    assert 'Guid.NewGuid().ToString("N")' in claim
+    assert "Attempts = Attempts + 1" in claim
+    assert "NextAttemptAtTicks <= ?" in claim
+    assert "job.LeaseToken = leaseToken;" in claim
+    assert "LeaseToken = ?" in heartbeat
+    assert "UpdatedAtTicks < ? and LeaseToken = ?" in recovery
+    assert "LeaseToken = ''" in recovery
+    assert "where JobId = ? and Status = ? and LeaseToken = ?" in retry
+    assert "where JobId = ? and Status = ? and LeaseToken = ?" in terminal
+    assert "ExecuteScalar<int>" in auto
+    assert "if (!IsLeaseCurrent(job)) return;" in process
+    assert process.index("if (!IsLeaseCurrent(job)) return;") < process.index(
+        "VisualImageKnowledgeService.SaveAutomatic("
+    )
+    assert "job.JobId, job.LeaseToken" in process
+    assert "requiredLeaseJobId" in save and "requiredLeaseToken" in save
+    assert "ExecuteScalar<int>" in save
+    assert "拒绝提交旧执行者的知识记录" in save
+    assert "return Save(shop.ShopKey, seller, entry, sourceImagePath, leaseJobId, leaseToken);" in save_auto
+
+    db = sqlite3.connect(":memory:")
+    db.execute(
+        "create table jobs (job_id text primary key, status text, attempts integer, "
+        "next_attempt integer, updated_at integer, lease_token text, last_error text)"
+    )
+    db.execute(
+        "insert into jobs values (?, ?, ?, ?, ?, ?, ?)",
+        ("image-1", "pending", 0, 0, 0, "", ""),
+    )
+
+    claim_sql = (
+        "update jobs set status = ?, attempts = attempts + 1, updated_at = ?, "
+        "lease_token = ?, last_error = '' where job_id = ? "
+        "and (status = ? or status = ?) and next_attempt <= ?"
+    )
+    assert db.execute(
+        claim_sql, ("processing", 100, "old-worker", "image-1", "pending", "retry", 100)
+    ).rowcount == 1
+
+    # A stale enqueue must not revoke a lease renewed after its initial read.
+    db.execute(
+        "update jobs set updated_at = ? where job_id = ? and status = ? and lease_token = ?",
+        (200, "image-1", "processing", "old-worker"),
+    )
+    enqueue_sql = (
+        "update jobs set status = 'pending', lease_token = '', next_attempt = ?, updated_at = ? "
+        "where job_id = ? and status not in ('completed','cancelled','suppressed') "
+        "and (status <> 'processing' or updated_at < ?)"
+    )
+    assert db.execute(enqueue_sql, (201, 201, "image-1", 150)).rowcount == 0
+    assert db.execute(
+        "select status, lease_token from jobs where job_id = ?", ("image-1",)
+    ).fetchone() == ("processing", "old-worker")
+
+    # Simulate lease timeout and recovery, then a new worker claiming the same job.
+    recovery_sql = (
+        "update jobs set status = ?, lease_token = '', next_attempt = ?, updated_at = ?, "
+        "last_error = ? where job_id = ? and status = ? and updated_at < ? and lease_token = ?"
+    )
+    assert db.execute(
+        recovery_sql,
+        ("retry", 200, 200, "lease expired", "image-1", "processing", 250, "old-worker"),
+    ).rowcount == 1
+    assert db.execute(
+        claim_sql, ("processing", 251, "new-worker", "image-1", "pending", "retry", 251)
+    ).rowcount == 1
+    assert db.execute(
+        claim_sql, ("processing", 252, "third-worker", "image-1", "pending", "retry", 252)
+    ).rowcount == 0
+
+    # The old worker's delayed heartbeat, retry, and terminal write are fenced out.
+    assert db.execute(
+        "update jobs set updated_at = ? where job_id = ? and status = ? and lease_token = ?",
+        (260, "image-1", "processing", "old-worker"),
+    ).rowcount == 0
+    assert db.execute(
+        "update jobs set status = ?, lease_token = '', next_attempt = ?, updated_at = ?, "
+        "last_error = ? where job_id = ? and status = ? and lease_token = ?",
+        ("retry", 300, 300, "old retry", "image-1", "processing", "old-worker"),
+    ).rowcount == 0
+    assert db.execute(
+        "update jobs set status = ?, lease_token = '', updated_at = ?, last_error = ? "
+        "where job_id = ? and status = ? and lease_token = ?",
+        ("completed", 301, "", "image-1", "processing", "old-worker"),
+    ).rowcount == 0
+
+    # Only the currently leased worker can renew and complete the job.
+    assert db.execute(
+        "update jobs set updated_at = ? where job_id = ? and status = ? and lease_token = ?",
+        (261, "image-1", "processing", "new-worker"),
+    ).rowcount == 1
+    assert db.execute(
+        "update jobs set status = ?, lease_token = '', updated_at = ?, last_error = ? "
+        "where job_id = ? and status = ? and lease_token = ?",
+        ("completed", 302, "", "image-1", "processing", "new-worker"),
+    ).rowcount == 1
+    row = db.execute(
+        "select status, lease_token from jobs where job_id = ?", ("image-1",)
+    ).fetchone()
+    assert row == ("completed", "")
+
 
 
 def test_buyer_image_message_menu_imports_exact_shop_scoped_cached_original():
@@ -316,7 +459,7 @@ def test_auto_import_does_not_complete_a_withdrawn_image_until_revocation_is_dur
         "private static bool TryFinalizeWithdrawnJob", 1
     )[0]
     assert "catch (Exception ex)" in drain
-    assert "MarkRetry(job.JobId" in drain
+    assert "MarkRetry(job," in drain
     assert "if (withdrawn && !VisualKnowledgeLearningService.MarkObservationWithdrawn(" in link
     assert "throw new IOException(\"图片消息已撤回" in link
     assert link.index("MarkObservationWithdrawn") < link.index("throw new IOException")
@@ -334,7 +477,7 @@ def test_auto_import_withdrawal_exits_retry_until_observation_and_knowledge_v2_r
         "private static bool TryFinalizeWithdrawnJob", 1
     )[0]
     assert process.count("TryFinalizeWithdrawnJob(job,") == 3
-    assert "MarkTerminal(job.JobId, \"cancelled\"" in finalize
+    assert "MarkTerminal(job, \"cancelled\"" in finalize
     assert finalize.index("MarkObservationWithdrawn") < finalize.index("MarkTerminal")
     assert "throw new IOException" in finalize
     assert "return withdrawn;" in link
