@@ -39,6 +39,9 @@ def test_windows_workflow_runs_runtime_recovery_probes_after_x64_build():
 def test_auto_delivery_runtime_probe_exercises_the_production_ledger_across_crash_restart_cycles():
     script = read("tests/windows/test-auto-delivery-cross-process-recovery.ps1")
     assert "AutoDeliveryConfirmationLedger" in script
+    assert "CrossProcessAtomicStateFile" in script
+    assert "StatePath" in script
+    assert "abandonedLease" in script
     assert "TryRecordIntent" in script
     assert "TryGetIntent" in script
     assert "MarkResolved" in script
