@@ -135,20 +135,21 @@ try {
         $crash = Start-LedgerChild -ChildMode 'crash-after-commit' -ChildOrderId $uncertainOrder
         $crash.WaitForExit()
         if ($crash.ExitCode -eq 0) { throw 'Crash injection unexpectedly exited normally.' }
+        # The first process to touch the ledger after the crash is a fresh child.
+        # Its TryRecordIntent call must recover the abandoned mutex and deny replay.
+        $duplicate = Start-LedgerChild -ChildMode 'duplicate' -ChildOrderId $uncertainOrder
+        $duplicate.WaitForExit()
+        if ($duplicate.ExitCode -ne 10) {
+            throw ('Restarted process did not recover the abandoned mutex and reject a duplicate uncertain intent: exitCode=' + $duplicate.ExitCode)
+        }
+
         if (-not (Read-LedgerIntent $uncertainOrder)) {
             throw ('Committed uncertain confirmation intent did not survive process termination: ' + $uncertainOrder)
         }
-
         $document = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath))
         $record = @($document.Records | Where-Object { $_.OrderId -eq $uncertainOrder -and $_.ShopKey -eq $shopKey -and $_.Seller -eq $seller }) | Select-Object -First 1
         if ($null -eq $record -or $record.Resolution -ne 'intent_persisted' -or $null -ne $record.ResolvedAt) {
             throw ('Uncertain order must remain unresolved and at-most-once after restart: ' + $uncertainOrder)
-        }
-
-        $duplicate = Start-LedgerChild -ChildMode 'duplicate' -ChildOrderId $uncertainOrder
-        $duplicate.WaitForExit()
-        if ($duplicate.ExitCode -ne 10) {
-            throw ('Restarted process did not reject a duplicate uncertain order intent: exitCode=' + $duplicate.ExitCode)
         }
 
         $restartOrder = (3000000000000000L + $cycle).ToString()
@@ -187,6 +188,7 @@ finally {
     foreach ($child in $children) {
         if ($null -ne $child -and -not $child.HasExited) {
             try { Stop-Process -Id $child.Id -Force } catch { }
+            try { $child.WaitForExit() } catch { }
         }
     }
     foreach ($managedPath in $managedPaths) {
