@@ -276,6 +276,8 @@ def test_manual_takeover_marks_pending_delivery_and_suppresses_only_unsubmitted_
 
     assert "public int SupersededByManual;" in watchdog
     assert "Interlocked.Exchange(ref pending.SupersededByManual, 1);" in method
+    assert method.index("Interlocked.Exchange(ref pending.SupersededByManual, 1);") < method.index("lock (pending.Sync)")
+    assert "If the watchdog is about to publish a negative result" in method
     assert "if (!PersistPending(pending))" in method
     assert "SchedulePendingPersistenceRetry(pending);" in method
     assert "人工接管已在内存中生效，但持久化尚未确认" in method
