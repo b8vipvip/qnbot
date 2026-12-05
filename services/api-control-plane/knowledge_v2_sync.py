@@ -350,9 +350,16 @@ def runtime_feedback_sync(payload: KnowledgeV2FeedbackInput, request: Request, x
                 WHERE tenant_id=? AND event_id=?""", (tenant_id,eid)).fetchone()
             if (prior["knowledge_id"],prior["event_type"],prior["utc_ticks"]) != (kid,typ,ticks):
                 raise HTTPException(status_code=409,detail="反馈事件ID内容冲突")
-        rows = conn.execute("""SELECT seq,event_id,knowledge_id,event_type,utc_ticks FROM bot_knowledge_v2_tenant_feedback
-            WHERE tenant_id=? AND seq>? ORDER BY seq LIMIT 201""", (tenant_id,cursor)).fetchall()
-        page = rows[:200]
+        server_highwater = int(conn.execute(
+            "SELECT COALESCE(MAX(seq),0) AS highwater FROM bot_knowledge_v2_tenant_feedback WHERE tenant_id=?",
+            (tenant_id,)).fetchone()["highwater"])
+        reset_required = False
+        reset_reason = ""
+        if payload.epoch == epoch and cursor > server_highwater:
+            reset_required = True
+            reset_reason = "cursor_ahead_of_server"
+            cursor = 0
+
         # Receipts are tenant-wide, but only the token that registered a device
         # may submit that device's convergence proof.
         registered = (payload.device_id and conn.execute("""SELECT 1 FROM bot_knowledge_v2_tenant_devices
@@ -361,8 +368,20 @@ def runtime_feedback_sync(payload: KnowledgeV2FeedbackInput, request: Request, x
         if (registered and payload.local_event_count is not None and payload.local_event_count>=0
             and len(payload.local_event_digest)==64 and all(c in "0123456789abcdef" for c in payload.local_event_digest)):
             count,digest,highwater=_feedback_digest(conn,tenant_id,shop_key,cutoff)
-            verified=int(not events and payload.epoch==epoch and payload.cursor>=highwater
-                         and payload.local_event_count==count and payload.local_event_digest==digest)
+            if not events and payload.epoch==epoch and not reset_required:
+                if payload.local_event_count<count and payload.cursor>=highwater:
+                    # The client may have lost local feedback rows but retained its
+                    # high-water cursor. Rewind so the server can replay the missing events.
+                    reset_required = True
+                    reset_reason = "local_history_missing_at_highwater"
+                    cursor = 0
+                elif payload.local_event_count==count and payload.local_event_digest!=digest:
+                    reset_required = True
+                    reset_reason = "history_digest_mismatch"
+                    cursor = 0
+            verified=int(not reset_required and not events and payload.epoch==epoch
+                         and payload.cursor>=highwater and payload.local_event_count==count
+                         and payload.local_event_digest==digest)
             conn.execute("""INSERT INTO bot_knowledge_v2_tenant_feedback_receipts
                 (tenant_id,device_id,event_count,event_digest,cursor,verified,received_at)
                 VALUES(?,?,?,?,?,?,?) ON CONFLICT(tenant_id,device_id) DO UPDATE SET
@@ -370,8 +389,13 @@ def runtime_feedback_sync(payload: KnowledgeV2FeedbackInput, request: Request, x
                 verified=excluded.verified,received_at=excluded.received_at""",
                 (tenant_id,payload.device_id,payload.local_event_count,payload.local_event_digest,
                  payload.cursor,verified,_cp.iso_now()))
+
+        rows = conn.execute("""SELECT seq,event_id,knowledge_id,event_type,utc_ticks FROM bot_knowledge_v2_tenant_feedback
+            WHERE tenant_id=? AND seq>? ORDER BY seq LIMIT 201""", (tenant_id,cursor)).fetchall()
+        page = rows[:200]
         return {"epoch":epoch,"cursor":int(page[-1]["seq"]) if page else cursor,
             "has_more":len(rows)>200,"ack_ids":[e[0] for e in events],
+            "reset_required":reset_required,"reset_reason":reset_reason,
             "events":[{"Id":row["event_id"],"KnowledgeId":row["knowledge_id"],"EventType":row["event_type"],
                        "UtcTicks":row["utc_ticks"]} for row in page]}
 
