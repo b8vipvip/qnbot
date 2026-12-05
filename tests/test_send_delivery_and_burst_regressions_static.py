@@ -767,3 +767,19 @@ def test_late_seller_echo_is_rechecked_before_every_native_fallback():
     for stage in ("CDP页面发送回退前", "HWND发送回退前", "原生UIA发送回退前"):
         assert stage in native
         assert native.index(stage) < native.index("MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey)", native.index(stage))
+
+
+
+def test_watchdog_recovery_activates_outside_store_lock_to_avoid_manual_takeover_deadlock():
+    watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    recovery = watchdog[
+        watchdog.index("private static void EnsureRecovered"):
+        watchdog.index("public static void InitializeForApp")
+    ]
+    assert "var recoveries = new List<Tuple<PendingDelivery, int>>();" in recovery
+    assert "recoveries.Add(Tuple.Create(pending, remaining));" in recovery
+    assert "// Activate outside StoreSync" in recovery
+    assert "foreach (var recovery in recoveries)" in recovery
+    assert "if (Activate(recovery.Item1, recovery.Item2)) continue;" in recovery
+    assert recovery.index("lock (StoreSync)") < recovery.index("// Activate outside StoreSync")
+    assert "lock (pending.Sync)" in watchdog[watchdog.index("private static bool Activate"):watchdog.index("public static bool ConfirmDelivery")]
