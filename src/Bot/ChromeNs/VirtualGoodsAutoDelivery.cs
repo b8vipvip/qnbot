@@ -1428,6 +1428,16 @@ namespace Bot.ChromeNs
                     if (selected == null || !selected.Found || !selected.NoLogistics || !selected.Confirm || !selected.Selected) return AutoDeliveryAttemptResult.Uncertain("已点击“无需物流”，但未读取到其选中状态；不会点击确认发货");
 
                     if (!sourceSessionCurrent()) return AutoDeliveryAttemptResult.Deferred("持久化确认意图前来源CDP会话已变化");
+                    var preConfirmInput = await TryGetInputboxEmptyAsync().ConfigureAwait(false);
+                    if (!sourceSessionCurrent()) return AutoDeliveryAttemptResult.Deferred("确认意图持久化前复核客服输入框期间来源CDP会话已变化");
+                    if (!preConfirmInput.Success)
+                        return AutoDeliveryAttemptResult.Deferred("确认意图持久化前无法确认客服输入框状态，取消发货确认");
+                    if (!preConfirmInput.Empty)
+                    {
+                        if (!(await rpa.IsKnownBotOwnedDraftAsync().ConfigureAwait(false)))
+                            BotActivityCoordinator.MarkHumanInteraction(seller, "确认发货前检测到客服输入内容", snapshot.ShopKey);
+                        return AutoDeliveryAttemptResult.Deferred("确认发货前检测到客服输入内容，取消本次确认");
+                    }
                     if (BotActivityCoordinator.GetHumanInteractionVersion(seller, snapshot.ShopKey)
                         != humanInteractionVersion)
                         return AutoDeliveryAttemptResult.Deferred("自动发货执行期间检测到人工操作，取消确认发货并保留未消费确认权限");
@@ -1438,6 +1448,20 @@ namespace Bot.ChromeNs
                     if (BotActivityCoordinator.GetHumanInteractionVersion(seller, snapshot.ShopKey)
                         != humanInteractionVersion)
                         return AutoDeliveryAttemptResult.Uncertain("确认意图已持久化，但检测到人工操作；保持只读复核且绝不再次确认");
+                    var finalConfirmInput = await TryGetInputboxEmptyAsync().ConfigureAwait(false);
+                    if (!sourceSessionCurrent())
+                        return AutoDeliveryAttemptResult.Uncertain("确认意图已持久化，但最终客服输入框复核期间来源CDP会话变化；保持只读复核");
+                    if (!finalConfirmInput.Success)
+                        return AutoDeliveryAttemptResult.Uncertain("确认意图已持久化，但无法确认客服输入框状态；保持只读复核且绝不再次确认");
+                    if (!finalConfirmInput.Empty)
+                    {
+                        if (!(await rpa.IsKnownBotOwnedDraftAsync().ConfigureAwait(false)))
+                            BotActivityCoordinator.MarkHumanInteraction(seller, "确认发货最终校验检测到客服输入内容", snapshot.ShopKey);
+                        return AutoDeliveryAttemptResult.Uncertain("确认意图已持久化，但检测到客服输入内容；保持只读复核且绝不再次确认");
+                    }
+                    if (BotActivityCoordinator.GetHumanInteractionVersion(seller, snapshot.ShopKey)
+                        != humanInteractionVersion)
+                        return AutoDeliveryAttemptResult.Uncertain("确认意图已持久化，但最终复核期间发生人工操作；保持只读复核且绝不再次确认");
                     // The durable claim is renewed after the long preflight and immediately
                     // before the irreversible modal action. If another process reclaimed
                     // the task, this worker must not click even though the ledger intent exists.
