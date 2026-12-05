@@ -282,6 +282,9 @@ namespace Bot.Knowledge
             factory.SetValue(Button.HeightProperty, 28d);
             factory.SetValue(Button.MarginProperty, new Thickness(3, 2, 3, 2));
             factory.SetValue(Button.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            // Bind the complete row object explicitly. DataContext inheritance can be
+            // lost when a DataGrid template is recycled by the virtualizing panel.
+            factory.SetBinding(FrameworkElement.TagProperty, new System.Windows.Data.Binding());
             factory.AddHandler(Button.ClickEvent, click);
             return new DataGridTemplateColumn
             {
@@ -343,20 +346,49 @@ namespace Bot.Knowledge
             _listStatus.Text = "共 " + _items.Count + " 条图片知识，当前显示 " + visible + " 条；仅当前店铺可用。";
         }
 
-        private void EditClicked(object sender, RoutedEventArgs e)
+        private static VisualImageKnowledgeEntry ResolveRowEntry(object sender)
         {
             var button = sender as Button;
-            var item = button == null ? null : button.DataContext as VisualImageKnowledgeEntry;
-            if (item == null) return;
+            if (button == null) return null;
+            // Tag is explicitly bound to the row item by ButtonColumn. Keep
+            // DataContext as a compatibility fallback for existing templates.
+            return button.Tag as VisualImageKnowledgeEntry
+                ?? button.DataContext as VisualImageKnowledgeEntry;
+        }
+
+        private void EditClicked(object sender, RoutedEventArgs e)
+        {
+            var item = ResolveRowEntry(sender);
+            if (item == null)
+            {
+                if (_listStatus != null) _listStatus.Text = "无法读取当前图片知识记录，请刷新列表后重试。";
+                e.Handled = true;
+                return;
+            }
+            _grid.SelectedItem = item;
             OpenEditorWindow(item);
             e.Handled = true;
         }
 
         private void ViewOriginalClicked(object sender, RoutedEventArgs e)
         {
-            var button = sender as Button;
-            var item = button == null ? null : button.DataContext as VisualImageKnowledgeEntry;
-            if (item == null) return;
+            var item = ResolveRowEntry(sender);
+            if (item == null)
+            {
+                if (_listStatus != null) _listStatus.Text = "无法读取当前图片知识记录，请刷新列表后重试。";
+                e.Handled = true;
+                return;
+            }
+
+            _grid.SelectedItem = item;
+            if (string.IsNullOrWhiteSpace(item.ImagePath) || !File.Exists(item.ImagePath))
+            {
+                if (_listStatus != null)
+                    _listStatus.Text = "这条图片知识没有可用的本地原图；请打开编辑并重新上传原图，或等待图片同步完成。";
+                e.Handled = true;
+                return;
+            }
+
             ShowImagePreview(item.ImagePath, item.ImageName);
             e.Handled = true;
         }
@@ -845,23 +877,42 @@ namespace Bot.Knowledge
             ShowImagePreview(_currentImagePath, _imageName == null ? "图片预览" : _imageName.Text);
         }
 
+        private void SetPreviewStatus(string message)
+        {
+            if (_status != null) _status.Text = message;
+            else if (_listStatus != null) _listStatus.Text = message;
+        }
+
         private void ShowImagePreview(string path, string name)
         {
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             {
-                if (_status != null) _status.Text = "原图文件不存在，可能已被清理或尚未同步。";
-                else if (_listStatus != null) _listStatus.Text = "原图文件不存在，可能已被清理或尚未同步。";
+                SetPreviewStatus("原图文件不存在，可能已被清理或尚未同步。");
                 return;
             }
+
+            BitmapSource source;
+            try
+            {
+                source = LoadBitmap(path);
+            }
+            catch (Exception ex)
+            {
+                Log.Info("图片知识原图解码失败：file=" + Path.GetFileName(path) + "; exception=" + ex);
+                SetPreviewStatus("图片文件无法解码：" + ex.GetType().Name + " - " + ex.Message);
+                return;
+            }
+
             try
             {
                 var image = new Image
                 {
-                    Source = LoadBitmap(path),
+                    Source = source,
                     Stretch = Stretch.Uniform,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 };
+                var owner = _editorWindow ?? Window.GetWindow(this);
                 var preview = new Window
                 {
                     Title = "图片预览 · " + (string.IsNullOrWhiteSpace(name) ? Path.GetFileName(path) : name),
@@ -869,7 +920,11 @@ namespace Bot.Knowledge
                     Height = 720,
                     MinWidth = 480,
                     MinHeight = 360,
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    WindowStartupLocation = owner == null
+                        ? WindowStartupLocation.CenterScreen
+                        : WindowStartupLocation.CenterOwner,
+                    Background = Brushes.White,
+                    FontFamily = new FontFamily("Microsoft YaHei UI"),
                     Content = new Border
                     {
                         Padding = new Thickness(12),
@@ -882,30 +937,40 @@ namespace Bot.Knowledge
                         }
                     }
                 };
-                var owner = _editorWindow ?? Window.GetWindow(this);
                 if (owner != null) preview.Owner = owner;
-                KnowledgeV2ControlStyle.ApplyWorkspaceWindow(preview);
+
+                // The preview is a standalone viewer. Do not inject the shared
+                // workspace ResourceDictionary here; this avoids coupling image
+                // decoding to implicit resource-key lookups in the host window.
                 preview.ShowDialog();
             }
             catch (Exception ex)
             {
-                if (_status != null) _status.Text = "图片预览加载失败：" + ex.Message;
-                else if (_listStatus != null) _listStatus.Text = "图片预览加载失败：" + ex.Message;
+                Log.Info("图片知识预览窗口初始化失败：file=" + Path.GetFileName(path) + "; exception=" + ex);
+                SetPreviewStatus("图片预览加载失败：" + ex.GetType().Name + " - " + ex.Message);
             }
         }
 
-        private static BitmapImage LoadBitmap(string path)
+        private static BitmapSource LoadBitmap(string path)
         {
-            using (var stream = File.OpenRead(path))
+            // Decode from a stable in-memory copy so the source file can be
+            // synchronized/replaced while WPF is rendering the preview window.
+            var bytes = File.ReadAllBytes(path);
+            if (bytes == null || bytes.Length == 0)
+                throw new InvalidDataException("图片文件为空。");
+            using (var stream = new MemoryStream(bytes, false))
             {
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit();
-                bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-                bitmap.StreamSource = stream;
-                bitmap.EndInit();
-                bitmap.Freeze();
-                return bitmap;
+                var decoder = BitmapDecoder.Create(
+                    stream,
+                    BitmapCreateOptions.PreservePixelFormat
+                        | BitmapCreateOptions.IgnoreColorProfile
+                        | BitmapCreateOptions.IgnoreImageCache,
+                    BitmapCacheOption.OnLoad);
+                if (decoder.Frames == null || decoder.Frames.Count == 0)
+                    throw new InvalidDataException("图片文件中没有可显示的图像帧。");
+                var frame = decoder.Frames[0];
+                if (frame.CanFreeze) frame.Freeze();
+                return frame;
             }
         }
 

@@ -650,3 +650,28 @@ def test_image_knowledge_list_refreshes_on_activation_and_after_durable_auto_imp
     assert "_listLoading = false;" in refresh
     assert "if (!allowEditorClose) return;" in refresh
 
+
+def test_image_knowledge_preview_uses_explicit_row_binding_and_isolated_decoder():
+    page = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    column = page.split("private static DataGridTemplateColumn ButtonColumn(", 1)[1].split(
+        "private void SetListEnabled(", 1
+    )[0]
+    handlers = page.split("private static VisualImageKnowledgeEntry ResolveRowEntry(", 1)[1].split(
+        "private void OpenEditorWindow(", 1
+    )[0]
+    preview = page.split("private void ShowImagePreview(", 1)[1].split(
+        "private static Button CreateButton(", 1
+    )[0]
+    assert "factory.SetBinding(FrameworkElement.TagProperty, new System.Windows.Data.Binding());" in column
+    assert "button.Tag as VisualImageKnowledgeEntry" in handlers
+    assert "button.DataContext as VisualImageKnowledgeEntry" in handlers
+    assert "_grid.SelectedItem = item;" in handlers
+    assert "没有可用的本地原图" in handlers
+    assert "BitmapDecoder.Create(" in preview
+    assert "BitmapCacheOption.OnLoad" in preview
+    assert "BitmapCreateOptions.IgnoreColorProfile" in preview
+    assert "WindowStartupLocation.CenterScreen" in preview
+    assert "KnowledgeV2ControlStyle.ApplyWorkspaceWindow(preview)" not in preview
+    assert "Log.Info(\"图片知识原图解码失败：" in preview
+    assert "Log.Info(\"图片知识预览窗口初始化失败：" in preview
+
