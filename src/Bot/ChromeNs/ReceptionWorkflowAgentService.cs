@@ -398,10 +398,24 @@ namespace Bot.ChromeNs
                 if (!selected.Any(x => x.Digest == reference.Digest)) selected.Add(reference);
             }
             if (!selected.Any(x => x.Kind == "buyer_message")
-                || !selected.Any(x => x.Kind == "manual_correction")
-                || !selected.Any(x => x.Kind == "order_snapshot"))
+                || !selected.Any(x => x.Kind == "manual_correction"))
             {
-                reason = "缺少买家原始消息、人工实际回复或已核验订单证据";
+                reason = "缺少买家原始消息或人工实际回复证据";
+                return false;
+            }
+
+            var stepTokens = proposal["steps"] as JArray;
+            if (stepTokens == null || stepTokens.Count < 1 || stepTokens.Count > 8)
+            {
+                reason = "流程必须包含1到8个状态步骤";
+                return false;
+            }
+            var requiresOrderEvidence = stepTokens.OfType<JObject>().Any(x =>
+                (x["required_evidence"] as JArray ?? new JArray())
+                    .Any(e => string.Equals(Convert.ToString(e), "order_snapshot", StringComparison.Ordinal)));
+            if (requiresOrderEvidence && !selected.Any(x => x.Kind == "order_snapshot"))
+            {
+                reason = "订单业务流程必须引用同一买家的已核验订单证据";
                 return false;
             }
             if (!HasUniqueHumanEvidencePair(evidence, selected))
@@ -436,24 +450,21 @@ namespace Bot.ChromeNs
             // Product scope is derived from exact ShopKey-scoped order snapshots
             // already selected as evidence. A user-maintained product whitelist is
             // neither required nor authoritative for Knowledge V2 Agent workflows.
-            var productIds = selected.Where(x => x.Kind == "order_snapshot")
-                .Select(x => x.ProductId).Where(IsSafeKey)
-                .Distinct(StringComparer.Ordinal).Take(20).ToList();
-            if (productIds.Count == 0)
+            var productIds = requiresOrderEvidence
+                ? selected.Where(x => x.Kind == "order_snapshot")
+                    .Select(x => x.ProductId).Where(IsSafeKey)
+                    .Distinct(StringComparer.Ordinal).Take(20).ToList()
+                : new List<string>();
+            if (requiresOrderEvidence && productIds.Count == 0)
             {
-                reason = "订单商品范围无法从当前店铺已核验的订单证据中确定";
+                reason = "订单业务流程的商品范围无法从当前店铺已核验的订单证据中确定";
                 return false;
             }
-            var skuIds = selected.Where(x => x.Kind == "order_snapshot" && productIds.Contains(x.ProductId, StringComparer.Ordinal))
-                .Select(x => x.SkuId).Where(IsSafeKey).Distinct(StringComparer.Ordinal)
-                .Take(40).ToList();
-
-            var stepTokens = proposal["steps"] as JArray;
-            if (stepTokens == null || stepTokens.Count < 1 || stepTokens.Count > 8)
-            {
-                reason = "流程必须包含1到8个状态步骤";
-                return false;
-            }
+            var skuIds = requiresOrderEvidence
+                ? selected.Where(x => x.Kind == "order_snapshot" && productIds.Contains(x.ProductId, StringComparer.Ordinal))
+                    .Select(x => x.SkuId).Where(IsSafeKey).Distinct(StringComparer.Ordinal)
+                    .Take(40).ToList()
+                : new List<string>();
             var states = new HashSet<string>(StringComparer.Ordinal);
             var steps = new JArray();
             foreach (var token in stepTokens)
