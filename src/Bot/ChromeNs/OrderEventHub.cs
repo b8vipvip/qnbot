@@ -855,14 +855,40 @@ namespace Bot.ChromeNs
             if (target.Quantity <= 0) target.Quantity = incoming.Quantity;
             if (!target.TotalAmount.HasValue) target.TotalAmount = incoming.TotalAmount;
             if (!target.PaidAmount.HasValue) target.PaidAmount = incoming.PaidAmount;
-            if (string.IsNullOrWhiteSpace(target.TradeStatus)) target.TradeStatus = incoming.TradeStatus;
-            if (!target.IsPaid.HasValue) target.IsPaid = incoming.IsPaid;
             if (!target.CreatedAt.HasValue) target.CreatedAt = incoming.CreatedAt;
             if (!target.PaidAt.HasValue) target.PaidAt = incoming.PaidAt;
             if (string.IsNullOrWhiteSpace(target.ProductUrl)) target.ProductUrl = incoming.ProductUrl;
             if (string.IsNullOrWhiteSpace(target.ImageUrl)) target.ImageUrl = incoming.ImageUrl;
             if (string.IsNullOrWhiteSpace(target.RawCardHash)) target.RawCardHash = incoming.RawCardHash;
+
+            // A duplicate Hub key may carry a newer order-status observation. Preserve the
+            // first-accepted timestamp, but advance mutable status only by event time; terminal
+            // close/refund facts dominate stale nonterminal snapshots and cannot be regressed.
+            var targetTime = target.EventTime == DateTime.MinValue ? target.DetectedAt : target.EventTime;
+            var incomingTime = incoming.EventTime == DateTime.MinValue ? incoming.DetectedAt : incoming.EventTime;
+            var targetTerminal = IsTerminalOrderEvent(target);
+            var incomingTerminal = IsTerminalOrderEvent(incoming);
+            var incomingMayAdvance = incomingTerminal || !targetTerminal;
+            if (incomingMayAdvance
+                && (incomingTerminal || targetTime == DateTime.MinValue || incomingTime >= targetTime))
+            {
+                if (!string.IsNullOrWhiteSpace(incoming.TradeStatus)) target.TradeStatus = incoming.TradeStatus;
+                if (incoming.IsPaid.HasValue) target.IsPaid = incoming.IsPaid;
+                if (!string.IsNullOrWhiteSpace(incoming.EventText)) target.EventText = incoming.EventText;
+                if (!string.IsNullOrWhiteSpace(incoming.Source)) target.Source = incoming.Source;
+                target.EventType = incoming.EventType;
+                if (incomingTime != DateTime.MinValue) target.EventTime = incomingTime;
+            }
             if (incoming.DetectedAt > target.DetectedAt) target.DetectedAt = incoming.DetectedAt;
+        }
+
+        private static bool IsTerminalOrderEvent(OrderSnapshot snapshot)
+        {
+            if (snapshot == null) return false;
+            if (snapshot.EventType == OrderEventType.Closed
+                || snapshot.EventType == OrderEventType.RefundRequested) return true;
+            var status = (snapshot.TradeStatus ?? string.Empty) + " " + (snapshot.EventText ?? string.Empty);
+            return Regex.IsMatch(status, @"关闭|退款|CLOSED|REFUND|CANCEL", RegexOptions.IgnoreCase);
         }
 
         private static void EnsureLoaded()
