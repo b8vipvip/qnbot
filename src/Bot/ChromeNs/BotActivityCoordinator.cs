@@ -338,7 +338,11 @@ namespace Bot.ChromeNs
                     || !string.Equals(shop.ShopKey, snapshot.ShopKey, StringComparison.Ordinal)
                     || !DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, snapshot.Seller))
                 {
-                    Log.ErrorWithMaxCount("Reception Agent订单事件Seller/ShopKey不匹配，已拒绝跨店重新评估。", 10);
+                    // Keep the event suppressed for the normal dedupe window, but force
+                    // the durable hub to be rescanned later. A transient reconnect or
+                    // stale runtime profile must not permanently consume this event.
+                    _lastFileStamp = string.Empty;
+                    Log.ErrorWithMaxCount("Reception Agent订单事件Seller/ShopKey不匹配，已拒绝跨店重新评估；保留事件等待身份恢复后重试。", 10);
                     return;
                 }
 
