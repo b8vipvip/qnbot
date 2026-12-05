@@ -33,6 +33,7 @@ namespace Bot.Knowledge
         public KnowledgeCenterWindow()
         {
             Title = "知识库";
+            System.Windows.Automation.AutomationProperties.SetAutomationId(this, "KnowledgeCenterV2.Window");
             Width = 1320;
             Height = 820;
             MinWidth = 1100;
