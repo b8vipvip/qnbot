@@ -954,3 +954,22 @@ def test_auto_delivery_expiry_covers_max_delay_and_never_restarts_stale_event_wi
     assert "snapshot.CreatedAt.HasValue" in anchor
     assert "超过最大事件年龄的历史订单" in enqueue
     assert "if (!SaveStateLocked()) return false;" in enqueue
+
+
+def test_auto_delivery_preserves_read_only_reconciliation_when_original_shop_identity_is_unavailable():
+    runtime = text("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
+    process = runtime[
+        runtime.index("private static async Task ProcessRecordAsync"):
+        runtime.index("private static bool IsSilentPreflightReason")
+    ]
+    guard = process.split(
+        "if (shop == null || !string.Equals(shop.SellerNick, snapshot.Seller, StringComparison.Ordinal))",
+        1
+    )[1].split("var qn = ShopContextLocator.FindConnectedQnByShopKey", 1)[0]
+
+    assert "if (HasConfirmationIntent(record))" in guard
+    assert "DeferRecord(record, TimeSpan.FromHours(1)" in guard
+    assert "保留只读复核任务" in guard
+    assert "禁止跨店执行" in guard
+    assert "else" in guard
+    assert "RemoveRecord(record, \"任务ShopKey与卖家身份不匹配，尚未消费确认权限" in guard
