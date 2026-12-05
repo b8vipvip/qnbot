@@ -35,7 +35,8 @@ def test_order_delivery_and_vision_analysis_are_written_only_as_observations():
     vision=source("src/Bot/ChromeNs/VisionRequestService.cs")
     assert "ReceptionEvidenceLedger.RecordDeliveredEvidenceRequest(shopKey, seller, buyer, text)" in instruction
     assert "ReceptionEvidenceLedger.RecordVisionObservation(" in vision
-    assert "task.ShopKey, task.SellerNick, task.BuyerNick, task.MessageKey, result.VisualSummary, result.LocalOcrConfidence, false" in vision
+    assert "task.ShopKey, task.SellerNick, task.BuyerNick, task.MessageKey," in vision
+    assert "result.VisualSummary, result.LocalOcrConfidence, false" in vision
     assert "vision_observation_only" in source("src/Bot/ChromeNs/ReceptionEvidenceLedger.cs")
 
 def test_followup_uses_original_image_identity_without_raw_chat_storage():
