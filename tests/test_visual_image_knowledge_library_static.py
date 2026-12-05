@@ -86,13 +86,19 @@ def test_image_hit_info_rules_are_persisted_synced_and_authoritative():
 
     assert "TryParseHitInfoRules" in service
     assert "TryMatchHitInfo" in service
-    assert "rules.Required" in service and "rules.Any" in service and "rules.Excluded" in service
+    assert "OR alternative" in service
+    assert "排除规则" in service
+    assert "rules.Alternatives" in service
+    assert "rule.All(term => normalizedOcr.Contains(term))" in service
+    assert "rules.Required" not in service and "rules.Excluded" not in service
     assert "An explicitly configured hit rule is authoritative" in service
     assert '["hit_info"] = pending.HitInfo' in service
     assert 'data["hit_info"]' in service
     assert "HitInfo = cloudHitInfo" in service
     assert "add column HitInfo text not null default ''" in service
     assert 'TextColumn("命中信息", "HitInfo"' in page
+    assert "行与行之间是或" in page and "表示这些关键词必须同时出现在买家图片 OCR 中" in page
+    assert "行内关键词必须全部命中" in page
     assert 'HitInfo = _hitInfo.Text' in page
     assert "_hitInfo.Text = item == null ? string.Empty : item.HitInfo ?? string.Empty" in page
     assert 'hit_info TEXT NOT NULL DEFAULT' in api
@@ -106,6 +112,8 @@ def test_image_hit_info_rules_are_persisted_synced_and_authoritative():
     assert "public const int MaxHitInfoChars = MaxOcrChars + 16;" in service
     assert '"hit_info": row["hit_info"] or ""' in api
     assert 'id="imageKnowledgeHitInfo"' in web_html
+    assert "行与行之间是或" in web_html and "表示且" in web_html
+    assert "音乐VIP|年卡|158元" in web_html
     assert 'maxlength="12016"' in web_html.split('id="imageKnowledgeHitInfo"', 1)[1].split("</textarea>", 1)[0]
     assert 'id="imageKnowledgeDescription"' in web_html
     assert 'required' not in web_html.split('id="imageKnowledgeDescription"', 1)[1].split("</textarea>", 1)[0]
@@ -154,7 +162,8 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
         "private static string RedactSensitiveText(", 1
     )[0]
     assert 'Regex.Replace(safeText, @"[\\r\\n]+", " ")' in fallback
-    assert '"任一命中：" + safeText' in fallback
+    assert "return Limit(safeText, MaxHitInfoChars);" in fallback
+    assert '"任一命中：" + safeText' not in fallback
     assert 'string.Join("|", terms)' not in fallback
     assert "Description = Limit(description, VisualImageKnowledgeService.MaxDescriptionChars)" in auto
     assert "Enabled = true" in auto

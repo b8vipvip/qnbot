@@ -396,30 +396,38 @@ def _normalize_image_hit_term(value: str) -> str:
 
 
 def _validate_image_hit_info(value: str) -> None:
-    # Keep the Web writer and Windows VisualImageKnowledgeService.Save on the
-    # same rule contract: exclusions alone cannot identify an image.
+    # Each non-empty line is an OR alternative; every pipe-separated term on
+    # that line is required. Legacy positive labels are accepted but ignored.
     if not str(value or "").strip():
         return
-    has_positive_rule = False
-    for raw_line in re.split(r"[\r\n]+", str(value or "")):
+    has_rule = False
+    for raw_line in re.split(r"[\\r\\n]+", str(value or "")):
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
         separators = [position for position in (line.find(":"), line.find("：")) if position > 0]
         separator = min(separators) if separators else -1
-        prefix = line[:separator].strip().lower() if separator > 0 else ""
-        body = line[separator + 1:].strip() if separator > 0 else line
-        terms = [
-            _normalize_image_hit_term(term)
-            for term in re.split(r"[|｜]", body)
-        ]
-        terms = [term for term in terms if len(term) >= 2]
-        if terms and prefix not in {"排除", "不包含", "exclude"}:
-            has_positive_rule = True
-    if not has_positive_rule:
+        if separator > 0:
+            prefix = line[:separator].strip().lower()
+            if prefix in {"排除", "不包含", "exclude"}:
+                raise HTTPException(
+                    status_code=400,
+                    detail="命中信息不再支持排除规则，请改为正向关键词组合",
+                )
+            if prefix in {"必须包含", "必含", "required", "任一", "任一命中", "any"}:
+                line = line[separator + 1:].strip()
+        raw_terms = re.split(r"[|｜]", line)
+        terms = [_normalize_image_hit_term(term) for term in raw_terms]
+        if not terms or any(len(term) < 2 for term in terms):
+            raise HTTPException(
+                status_code=400,
+                detail="命中信息规则无效：每行至少一个关键词，同一行用 | 分隔的关键词必须全部有效",
+            )
+        has_rule = True
+    if not has_rule:
         raise HTTPException(
             status_code=400,
-            detail="命中信息规则无效：至少需要一条有效的正向命中规则",
+            detail="命中信息规则无效：至少需要一条有效规则",
         )
 
 

@@ -31,9 +31,11 @@ with patch.dict(sys.modules, {"bot_web_console": core, spec.name: module}):
         "exclude:account",
         "# 只有说明，没有正向规则",
         "必须包含：12345678",
+        "音乐VIP||年卡",
+        "音乐VIP|A",
     ],
 )
-def test_image_hit_info_rejects_exclusion_only_or_empty_positive_rules(value):
+def test_image_hit_info_rejects_exclusions_and_incomplete_and_rules(value):
     with pytest.raises(HTTPException) as caught:
         module._validate_image_hit_info(value)
     assert caught.value.status_code == 400
@@ -47,10 +49,10 @@ def test_image_hit_info_rejects_exclusion_only_or_empty_positive_rules(value):
         "必须包含：账号中心",
         "任一命中：会员状态|超级VIP",
         "required: account center",
-        "# comment\n排除：错误页面\n必须包含：登录界面",
+        "# comment\n音乐VIP|年卡|158元\n音乐VIP|双端会员|扫码支付",
     ],
 )
-def test_image_hit_info_accepts_a_positive_rule_and_optional_exclusions(value):
+def test_image_hit_info_accepts_or_of_and_rule_lines(value):
     module._validate_image_hit_info(value)
 
 @pytest.mark.parametrize(

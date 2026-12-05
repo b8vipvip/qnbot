@@ -491,9 +491,9 @@ namespace Bot.Knowledge
             fields.Children.Add(Label("OCR 识别结果（可编辑、可删除文字）"));
             _ocrText = Multi(190);
             fields.Children.Add(_ocrText);
-            fields.Children.Add(Label("命中信息（每行一条规则；必须包含 / 任一 / 排除）"));
+            fields.Children.Add(Label("命中信息（每行一组或条件；行内关键词必须全部命中）"));
             _hitInfo = Multi(112);
-            _hitInfo.ToolTip = "必须包含：每一组都要命中；任一：至少命中一组；排除：命中任一组即拒绝。可用 | 分隔同义词。";
+            _hitInfo.ToolTip = "每行是一组规则，行与行之间是或；同一行用 | 分隔关键词，表示这些关键词必须同时出现在买家图片 OCR 中。满足任意一行即命中。不再使用必须包含/任一/排除前缀。";
             fields.Children.Add(_hitInfo);
             fields.Children.Add(Label("图片说明（用于后续图片匹配和上下文理解）"));
             _description = Multi(100);
