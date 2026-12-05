@@ -201,6 +201,81 @@ def init_db():
             conn.execute("ALTER TABLE bot_knowledge_v2_revision_origins ADD COLUMN row_digest TEXT NOT NULL DEFAULT ''")
         conn.execute("CREATE INDEX IF NOT EXISTS ix_v2_revision_origins_device ON bot_knowledge_v2_revision_origins(client_id,shop_key,first_reported_by_device_id)")
 
+        # ShopKey is the Knowledge V2 tenant boundary. Client tokens are access
+        # credentials only; they must not partition the authoritative snapshot.
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenants (
+            tenant_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            shop_key TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_clients (
+            tenant_id INTEGER NOT NULL, client_id INTEGER NOT NULL, bound_at TEXT NOT NULL,
+            PRIMARY KEY(tenant_id,client_id),
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE,
+            FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_state (
+            tenant_id INTEGER PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0,
+            records_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL DEFAULT '',
+            updated_by TEXT NOT NULL DEFAULT '', digest TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_delta (
+            tenant_id INTEGER PRIMARY KEY, base_revision INTEGER NOT NULL,
+            base_digest TEXT NOT NULL, target_revision INTEGER NOT NULL,
+            target_digest TEXT NOT NULL, records_json TEXT NOT NULL,
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_backups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
+            revision INTEGER NOT NULL, records_json TEXT NOT NULL,
+            created_at TEXT NOT NULL, reason TEXT NOT NULL,
+            UNIQUE(tenant_id,revision),
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_devices (
+            tenant_id INTEGER NOT NULL, device_id TEXT NOT NULL,
+            registered_client_id INTEGER NOT NULL, last_seen_at TEXT NOT NULL,
+            PRIMARY KEY(tenant_id,device_id),
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE,
+            FOREIGN KEY(registered_client_id) REFERENCES client_tokens(id) ON DELETE CASCADE)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_feedback_receipts (
+            tenant_id INTEGER NOT NULL, device_id TEXT NOT NULL, event_count INTEGER NOT NULL,
+            event_digest TEXT NOT NULL, cursor INTEGER NOT NULL, verified INTEGER NOT NULL,
+            received_at TEXT NOT NULL, PRIMARY KEY(tenant_id,device_id),
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_feedback (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
+            event_id TEXT NOT NULL, knowledge_id TEXT NOT NULL, event_type TEXT NOT NULL,
+            utc_ticks INTEGER NOT NULL, UNIQUE(tenant_id,event_id),
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE)""")
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_v2_tenant_feedback_cursor ON bot_knowledge_v2_tenant_feedback(tenant_id,seq)")
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_v2_tenant_feedback_time ON bot_knowledge_v2_tenant_feedback(tenant_id,utc_ticks)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_revision_history (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
+            revision_id TEXT NOT NULL, row_json TEXT NOT NULL,
+            UNIQUE(tenant_id,revision_id),
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE)""")
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_v2_tenant_revision_cursor ON bot_knowledge_v2_tenant_revision_history(tenant_id,seq)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_revision_receipts (
+            tenant_id INTEGER NOT NULL, device_id TEXT NOT NULL, row_count INTEGER NOT NULL,
+            digest TEXT NOT NULL, verified INTEGER NOT NULL, received_at TEXT NOT NULL,
+            PRIMARY KEY(tenant_id,device_id),
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_revision_sources (
+            tenant_id INTEGER NOT NULL, revision_id TEXT NOT NULL, device_id TEXT NOT NULL,
+            seen_at TEXT NOT NULL, PRIMARY KEY(tenant_id,revision_id,device_id),
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE)""")
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_v2_tenant_revision_sources_device ON bot_knowledge_v2_tenant_revision_sources(tenant_id,device_id)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_revision_origins (
+            tenant_id INTEGER NOT NULL, revision_id TEXT NOT NULL,
+            first_reported_by_device_id TEXT NOT NULL, first_reported_at TEXT NOT NULL,
+            row_digest TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(tenant_id,revision_id),
+            FOREIGN KEY(tenant_id) REFERENCES bot_knowledge_v2_tenants(tenant_id) ON DELETE CASCADE)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_migration_archive (
+            shop_key TEXT NOT NULL, client_id INTEGER NOT NULL, revision INTEGER NOT NULL,
+            records_json TEXT NOT NULL, digest TEXT NOT NULL, archived_at TEXT NOT NULL,
+            PRIMARY KEY(shop_key,client_id,revision))""")
+
+        _migrate_legacy_shop_tenants(conn)
+
 _FEEDBACK_TYPES = {"sent", "send_failed", "accepted", "correction", "withdrawal", "buyer_negative"}
 _TICKS_PER_SECOND = 10_000_000
 _UNIX_TICKS = 621355968000000000
