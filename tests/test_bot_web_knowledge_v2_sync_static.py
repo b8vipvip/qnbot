@@ -19,10 +19,14 @@ PROPS=ROOT/"src/Bot/Directory.Build.props"
 
 def read(p): return p.read_text(encoding="utf-8-sig")
 
-def test_server_exposes_client_isolated_v2_bridge():
+def test_server_exposes_shopkey_tenant_v2_bridge():
     s=read(SERVER)
     assert "CREATE TABLE IF NOT EXISTS bot_knowledge_v2_state" in s
-    assert "client_id INTEGER PRIMARY KEY" in s
+    assert "CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenants" in s
+    assert "shop_key TEXT NOT NULL UNIQUE" in s
+    assert "CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_state" in s
+    assert "CREATE TABLE IF NOT EXISTS bot_knowledge_v2_tenant_clients" in s
+    assert "def _knowledge_tenant(" in s
     assert '@router.get("/api/bot-web/knowledge-v2")' in s
     assert '@router.put("/api/bot-web/knowledge-v2")' in s
     assert '@router.post("/api/runtime/v1/bot-web/knowledge-v2-sync")' in s
@@ -45,8 +49,8 @@ def test_first_runtime_report_seeds_state_and_stale_runtime_cannot_overwrite_web
     s=read(SERVER)
     assert 'current["revision"] == 0 and payload.records is not None' in s
     assert 'current["revision"] > payload.revision' in s
-    assert 'return _save(client_id,payload.records,"windows",expected_revision=0)' in s
-    assert 'return _save(client_id,payload.records,"windows",expected_revision=payload.revision)' in s
+    assert 'return _save(client_id,payload.records,"windows",expected_revision=0,requested_shop_key=shop_key)' in s
+    assert 'return _save(client_id,payload.records,"windows",expected_revision=payload.revision,requested_shop_key=shop_key)' in s
     assert 'expected_revision=payload.expected_revision' in s
     assert 'raise_on_conflict=True' in s
 
@@ -184,7 +188,11 @@ def _load_v2_cas_module(tmp_path):
     module.bot_web_console = core
     with module._cp.db() as conn:
         conn.execute("CREATE TABLE IF NOT EXISTS client_tokens (id INTEGER PRIMARY KEY)")
-        conn.execute("INSERT OR IGNORE INTO client_tokens(id) VALUES(1)")
+        conn.execute("INSERT OR IGNORE INTO client_tokens(id) VALUES(1),(2)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_client_shop_binding(
+            client_id INTEGER PRIMARY KEY,shop_key TEXT NOT NULL,seller TEXT NOT NULL DEFAULT '',
+            bound_at TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '')""")
+        conn.execute("INSERT OR IGNORE INTO bot_client_shop_binding(client_id,shop_key) VALUES(1,'shop-a'),(2,'shop-b')")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS bot_commands(
