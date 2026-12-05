@@ -747,10 +747,15 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
         $database.SaveOneRecord($toRow.Invoke($null, [object[]]@($threeBase)))
     }
     $threeAtoms = $atomicRowBuilder.Invoke($null, [object[]]@($threeBase,'',''))
-    $threePriceAtom = @($threeAtoms | Where-Object { $_.FactKey -like '*numeric:price' })[0]
-    $threeDurationAtom = @($threeAtoms | Where-Object { $_.FactKey -like '*numeric:duration' })[0]
-    $threeCapabilityAtom = @($threeAtoms | Where-Object { $_.FactKey -like '*capability:*' })[0]
-    Assert-True ($threeAtoms.Count -ge 3 -and $null -ne $threePriceAtom -and $null -ne $threeDurationAtom -and $null -ne $threeCapabilityAtom) 'Three-device fixture exposes three separately scoped atomic facts'
+    # Numeric atom keys carry both the business kind and unit. An explicit
+    # validity period is a validity fact, not an unqualified duration.
+    $threePriceAtoms = @($threeAtoms | Where-Object { $_.FactKey -like '*numeric:price:元' -and $_.FactValue -eq '10元' })
+    $threeValidityAtoms = @($threeAtoms | Where-Object { $_.FactKey -like '*numeric:validity:天' -and $_.FactValue -eq '30天' })
+    $threeCapabilityAtoms = @($threeAtoms | Where-Object { $_.FactKey -like '*capability:电视' -and $_.FactValue -eq '1' })
+    Assert-True ($threeAtoms.Count -ge 3 -and $threePriceAtoms.Count -eq 1 -and $threeValidityAtoms.Count -eq 1 -and $threeCapabilityAtoms.Count -eq 1) 'Three-device fixture exposes three separately scoped atomic facts'
+    $threePriceAtom = $threePriceAtoms[0]
+    $threeValidityAtom = $threeValidityAtoms[0]
+    $threeCapabilityAtom = $threeCapabilityAtoms[0]
 
     $threeBranchA = Clone-AtomicRecord $threeBase
     $threeBranchA.Answer = $threeBranchA.Answer.Replace('10元','20元')
@@ -762,7 +767,7 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     $threeBranchC.Answer = $threeBranchC.Answer.Replace('支持电视','不支持电视')
     $threeBranchC.ShortAnswer = $threeBranchC.Answer
     $threeRevisionA = New-AtomicRevision $threeBase $threeBranchA $threePriceAtom.Id 'device-a-three-way'
-    $threeRevisionB = New-AtomicRevision $threeBase $threeBranchB $threeDurationAtom.Id 'device-b-three-way'
+    $threeRevisionB = New-AtomicRevision $threeBase $threeBranchB $threeValidityAtom.Id 'device-b-three-way'
     $threeRevisionC = New-AtomicRevision $threeBase $threeBranchC $threeCapabilityAtom.Id 'device-c-three-way'
     $mergeDbA.SaveOneRecord($threeRevisionA)
     $mergeDbB.SaveOneRecord($threeRevisionB)
