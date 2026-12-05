@@ -659,10 +659,8 @@ def test_remote_v2_operations_are_shop_bound_confirmed_and_exclusive(tmp_path):
     from fastapi import HTTPException
     m=_load_v2_cas_module(tmp_path)
     with m._cp.db() as conn:
-        conn.execute("CREATE TABLE bot_client_shop_binding(client_id INTEGER PRIMARY KEY,shop_key TEXT)")
-        conn.execute("INSERT INTO bot_client_shop_binding VALUES(1,'shop-a')")
         conn.execute("ALTER TABLE bot_commands ADD COLUMN completed_at TEXT")
-        conn.execute("INSERT INTO bot_knowledge_v2_devices VALUES(1,'shop-a','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','2026-11-28T08:00:00+00:00')")
+    _register_v2_tenant_devices(m, "shop-a", ["a" * 32])
     with pytest.raises(HTTPException):
         m.web_v2_operation(m.KnowledgeV2OperationInput(action="history_scan"),{"id":1})
     with pytest.raises(HTTPException):
