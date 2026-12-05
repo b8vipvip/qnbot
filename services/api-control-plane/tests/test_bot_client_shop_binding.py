@@ -39,7 +39,7 @@ def setup_cp(tmp_path):
         conn.executescript(
             """
             CREATE TABLE client_tokens(id INTEGER PRIMARY KEY);
-            INSERT INTO client_tokens(id) VALUES(1);
+            INSERT INTO client_tokens(id) VALUES(1),(2);
             CREATE TABLE bot_messages(client_id INTEGER);
             CREATE TABLE bot_commands(client_id INTEGER);
             CREATE TABLE bot_client_state(client_id INTEGER);
@@ -482,3 +482,63 @@ def test_knowledge_v2_runtime_settings_reject_non_finite_thresholds(tmp_path, fi
     with v2sync._cp.db() as conn:
         queued = conn.execute("SELECT COUNT(*) FROM bot_commands").fetchone()[0]
     assert queued == 0
+
+
+
+def test_rebinding_one_token_revokes_only_its_tenant_membership_and_device(tmp_path):
+    cp = setup_cp(tmp_path)
+    binding.ensure_binding(1, "shop_a", False, "seller-a")
+    binding.ensure_binding(2, "shop_a", False, "seller-a")
+    with cp.db() as conn:
+        tenant_id, _ = v2sync._knowledge_tenant(conn, 1, "shop_a")
+        other_tenant_id, _ = v2sync._knowledge_tenant(conn, 2, "shop_a")
+        assert tenant_id == other_tenant_id
+        v2sync._save(1, [{
+            "Id": "shared",
+            "Type": "general",
+            "Title": "共享知识",
+            "Intent": "general",
+            "Subject": "商品",
+            "Predicate": "support",
+            "Entities": [],
+            "Aliases": [],
+            "Answer": "同店铺共享答案",
+            "ShortAnswer": "",
+            "Conditions": [],
+            "Exclusions": [],
+            "RequiredContext": [],
+            "ProductIds": [],
+            "RiskLevel": "normal",
+            "SourceType": "test",
+            "SourceId": "fixture",
+            "Authority": 0.9,
+            "Confidence": 0.9,
+            "Enabled": True,
+            "Status": "active",
+        }], "windows", expected_revision=0, requested_shop_key="shop_a")
+        for device, client_id in (("a" * 32, 1), ("b" * 32, 2)):
+            conn.execute("""INSERT INTO bot_knowledge_v2_tenant_devices
+                (tenant_id,device_id,registered_client_id,last_seen_at) VALUES(?,?,?,?)""",
+                (tenant_id, device, client_id, cp.iso_now()))
+
+    binding.ensure_binding(1, "shop_b", True, "seller-b")
+
+    with cp.db() as conn:
+        tenant_after, _ = v2sync._knowledge_tenant(conn, 2, "shop_a")
+        assert tenant_after == tenant_id
+        members = [row["client_id"] for row in conn.execute(
+            "SELECT client_id FROM bot_knowledge_v2_tenant_clients WHERE tenant_id=? ORDER BY client_id",
+            (tenant_id,),
+        )]
+        devices = [row["device_id"] for row in conn.execute(
+            "SELECT device_id FROM bot_knowledge_v2_tenant_devices WHERE tenant_id=? ORDER BY device_id",
+            (tenant_id,),
+        )]
+        state = conn.execute(
+            "SELECT revision,records_json FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
+            (tenant_id,),
+        ).fetchone()
+    assert members == [2]
+    assert devices == ["b" * 32]
+    assert state["revision"] == 1
+    assert v2sync._state(2, "shop_a")["records"][0]["Answer"] == "同店铺共享答案"
