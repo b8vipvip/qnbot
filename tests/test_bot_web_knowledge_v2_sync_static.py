@@ -628,6 +628,7 @@ def test_feedback_local_history_loss_at_highwater_rewinds_and_replays_pages(tmp_
 
 
 
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
 def test_web_delete_preserves_tombstone_and_rejects_resurrection(tmp_path):
     from fastapi import HTTPException
     module=_load_v2_cas_module(tmp_path)
