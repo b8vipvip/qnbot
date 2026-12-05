@@ -164,7 +164,9 @@ namespace Bot.ChromeNs
             var ids = (orders ?? Enumerable.Empty<OrderSnapshot>())
                 .Where(x => x != null && !string.IsNullOrWhiteSpace(x.OrderId))
                 .Select(x => x.OrderId + "|" + x.ItemId + "|" + x.SkuId + "|"
-                    + x.Quantity.ToString(CultureInfo.InvariantCulture))
+                    + x.Quantity.ToString(CultureInfo.InvariantCulture) + "|" + x.EventType
+                    + "|" + (x.TradeStatus ?? string.Empty) + "|"
+                    + (x.IsPaid.HasValue ? (x.IsPaid.Value ? "1" : "0") : "?"))
                 .Distinct(StringComparer.Ordinal)
                 .OrderBy(x => x, StringComparer.Ordinal);
             return Digest(string.Join("|", ids));
@@ -186,6 +188,21 @@ namespace Bot.ChromeNs
                     && !System.Text.RegularExpressions.Regex.IsMatch(
                         x.TradeStatus ?? string.Empty, @"关闭|退款|CLOSED|REFUND|CANCEL",
                         System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                .ToList();
+        }
+
+        private static List<OrderSnapshot> LoadRecentOrderSnapshots(
+            string seller, string buyer, string shopKey)
+        {
+            return OrderGuidanceDeliveryGuard.GetRecentOrderSnapshots(seller, buyer, 20, shopKey)
+                .Where(x => x != null
+                    && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(x.Seller, seller, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(x.Buyer, buyer, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(x.OrderId)
+                    && x.EventTime >= DateTime.Now.AddDays(-7))
+                .GroupBy(x => x.OrderId, StringComparer.Ordinal)
+                .Select(g => g.OrderByDescending(x => x.EventTime).First())
                 .ToList();
         }
 
@@ -420,6 +437,31 @@ namespace Bot.ChromeNs
                 messageKey, !withdrawn, withdrawn ? string.Empty : visualSummary);
         }
 
+        internal static ReceptionWorkflowDecision EvaluateOrderEvent(OrderSnapshot snapshot)
+        {
+            if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.Seller)
+                || string.IsNullOrWhiteSpace(snapshot.Buyer) || string.IsNullOrWhiteSpace(snapshot.OrderId)
+                || string.IsNullOrWhiteSpace(snapshot.ShopKey)) return null;
+            try
+            {
+                var shop = ResolveShop(snapshot.Seller, snapshot.ShopKey);
+                if (shop == null || !string.Equals(shop.ShopKey, snapshot.ShopKey, StringComparison.Ordinal))
+                    return null;
+                using (ShopSettingsScope.Enter(shop))
+                    OrderGuidanceDeliveryGuard.ObserveOrder(snapshot);
+                var eventKey = "order-event|" + Digest(snapshot.ShopKey + "|" + snapshot.Seller + "|"
+                    + snapshot.Buyer + "|" + snapshot.OrderId + "|" + snapshot.EventType + "|"
+                    + snapshot.EventTime.Ticks + "|" + (snapshot.RawCardHash ?? string.Empty));
+                return Evaluate(snapshot.Seller, snapshot.Buyer, snapshot.ShopKey,
+                    string.Empty, eventKey, false, string.Empty, true);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("Reception Agent订单事件重新评估失败；未触发客户消息发送：" + ex.Message, 10);
+                return null;
+            }
+        }
+
         private static bool ContainsAny(string text, IEnumerable<string> keywords)
         {
             text = (text ?? string.Empty).Trim();
@@ -508,7 +550,7 @@ namespace Bot.ChromeNs
 
         private static ReceptionWorkflowDecision Evaluate(
             string seller, string buyer, string shopKey, string question,
-            string messageKey, bool isImage, string visualSummary)
+            string messageKey, bool isImage, string visualSummary, bool orderEventTrigger = false)
         {
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
@@ -543,12 +585,15 @@ namespace Bot.ChromeNs
                         ? "已启用接待流程，但本店流程目录暂时不可用；已阻止普通AI绕过流程并通知人工"
                         : "已启用接待流程，但本店流程目录暂时不可用；已阻止普通AI绕过流程，等待人工处理");
             }
-            if (catalog != null && catalog.Flows != null && catalog.Flows.Any(FlowRequiresOrderScope))
+            if (catalog != null && catalog.Flows != null
+                && (orderEventTrigger || catalog.Flows.Any(FlowRequiresOrderScope)))
             {
                 try
                 {
                     using (ShopSettingsScope.Enter(shop))
-                        orders = LoadRecentNonterminalOrders(seller, buyer, shopKey);
+                        orders = orderEventTrigger
+                            ? LoadRecentOrderSnapshots(seller, buyer, shopKey)
+                            : LoadRecentNonterminalOrders(seller, buyer, shopKey);
                 }
                 catch (Exception ex)
                 {
@@ -661,7 +706,9 @@ namespace Bot.ChromeNs
                         var accountTrigger = hasAccountEvidence
                             && candidateRequired.Any(x => Convert.ToString(x) == "account_evidence");
                         if ((candidateKeywords.Count > 0 && ContainsAny(question, candidateKeywords))
-                            || imageTrigger || accountTrigger || terminalOrderChanged)
+                            || imageTrigger || accountTrigger || terminalOrderChanged
+                            || (orderEventTrigger && FlowRequiresOrderScope(candidate)
+                                && MatchFlowOrders(candidate, orders).Count > 0))
                             triggeredFlows.Add(candidate);
                     }
 
@@ -966,6 +1013,29 @@ namespace Bot.ChromeNs
                                     catalog.Revision, currentState, currentState, "HANDOFF", sourceKey,
                                     "runtime_failure:missing_reply_template");
                             action = "REPLY_REVIEWED";
+                        }
+
+                        if (orderEventTrigger && (action == "ASK_EVIDENCE" || action == "REPLY_REVIEWED"))
+                        {
+                            if (record == null)
+                            {
+                                record = new JObject { ["buyer_key"] = buyerKey, ["flow_id"] = flowId };
+                                records.Add(record);
+                            }
+                            var eventStateChanged = !string.Equals(
+                                Convert.ToString(record["current_state"]), currentState, StringComparison.Ordinal);
+                            record["flow_version"] = flowVersion;
+                            record["current_state"] = currentState;
+                            record["last_source_key"] = sourceKey;
+                            record["pending_source_key"] = string.Empty;
+                            record["pending_started_utc_ticks"] = 0;
+                            record["delivery_uncertain"] = false;
+                            if (eventStateChanged || (record.Value<long?>("state_entered_utc_ticks") ?? 0) <= 0)
+                                record["state_entered_utc_ticks"] = DateTime.UtcNow.Ticks;
+                            record["updated_utc_ticks"] = DateTime.UtcNow.Ticks;
+                            return Suppressed(seller, buyer, shopKey, flowId, flowVersion,
+                                catalog.Revision, currentState, currentState, "WAIT", sourceKey,
+                                "订单状态已主动重新评估；客户回复等待下一条买家消息进入统一发送链路");
                         }
 
                         if (action != "WAIT" && action != "HANDOFF"
