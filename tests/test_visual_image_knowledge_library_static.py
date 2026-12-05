@@ -163,8 +163,8 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
     assert "VisualKnowledgeLearningService.MarkObservationWithdrawn(" in auto
     assert "TryGetCachedImagePathAsync(" in auto
     assert "IsMessageKeyWithdrawn(" in auto
-    retry = auto.split("private static void MarkRetry(", 1)[1].split(
-        "private static void MarkTerminal(", 1
+    retry = auto.split("private static bool MarkRetry(", 1)[1].split(
+        "private static bool MarkTerminal(", 1
     )[0]
     assert '"retry"' in retry
     assert "LeaseToken = ''" in retry
