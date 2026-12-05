@@ -88,7 +88,7 @@ def test_every_fresh_order_event_is_dispatched_to_reception_workflow_before_auto
     assert schedule < auto_reply_filter
     assert "HandleWorkflowEventAsync(snapshot, acceptedAt, seenAt, workflowKey)" in tick
     assert "ResolveRuntimeByShopKey(snapshot.ShopKey)" in handler
-    assert "ReceptionWorkflowRuntimeService.EvaluateOrderEvent(snapshot)" in handler
+    assert "ReceptionWorkflowRuntimeService.EvaluateOrderEvent(snapshot, acceptedAt)" in handler
     assert "WorkflowScheduled.TryRemove(key, out ignored)" in handler
     assert "DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, snapshot.Seller)" in handler
 
