@@ -656,26 +656,32 @@ def _validate_records(records):
         clean.append(row)
     return clean
 
-def _state(client_id):
+def _state(client_id, requested_shop_key=None):
     with _cp.db() as conn:
-        row=conn.execute("SELECT revision,records_json,updated_at,updated_by FROM bot_knowledge_v2_state WHERE client_id=?",(client_id,)).fetchone()
+        tenant_id, _shop_key = _knowledge_tenant(conn, int(client_id), requested_shop_key)
+        row=conn.execute(
+            "SELECT revision,records_json,updated_at,updated_by FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
+            (tenant_id,),
+        ).fetchone()
     if not row:
         return {"revision":0,"records":[],"updated_at":"","updated_by":""}
     return {"revision":int(row["revision"] or 0),"records":json.loads(row["records_json"] or "[]"),"updated_at":row["updated_at"] or "","updated_by":row["updated_by"] or ""}
 
-def _save(client_id, records, updated_by, expected_revision=None, raise_on_conflict=False):
+
+def _save(client_id, records, updated_by, expected_revision=None, raise_on_conflict=False, requested_shop_key=None):
     records=_validate_records(records)
     if any(not row.get("Id") for row in records):
         raise HTTPException(status_code=400,detail="Knowledge V2 每条记录必须具有稳定ID")
     encoded=json.dumps(records,ensure_ascii=False,separators=(",",":"),sort_keys=True)
     now=_cp.iso_now()
     with _cp.db() as conn:
-        # Serialize read/compare/write. A runtime request can otherwise read revision N,
-        # race with a web edit to N+1, then overwrite that newer state using its stale N.
+        # Serialize tenant-scoped read/compare/write. Different client tokens for
+        # one ShopKey must compete on the same revision CAS.
         conn.execute("BEGIN IMMEDIATE")
+        tenant_id, _shop_key = _knowledge_tenant(conn, int(client_id), requested_shop_key)
         row=conn.execute(
-            "SELECT revision,records_json,updated_at,updated_by FROM bot_knowledge_v2_state WHERE client_id=?",
-            (client_id,)
+            "SELECT revision,records_json,updated_at,updated_by FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
+            (tenant_id,),
         ).fetchone()
         if not row:
             current={"revision":0,"records":[],"updated_at":"","updated_by":""}
@@ -692,7 +698,7 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
                     status_code=409,
                     detail={
                         "code": "revision_conflict",
-                        "message": "Knowledge V2 云端版本已被另一设备修改，请刷新后重试",
+                        "message": "Knowledge V2 云端版本已被同店铺另一设备修改，请刷新后重试",
                         "current_revision": current["revision"],
                     },
                 )
@@ -720,14 +726,14 @@ def _save(client_id, records, updated_by, expected_revision=None, raise_on_confl
         ).hexdigest()
         target_digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
         if updated_by=="web":
-            conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_backups(client_id,revision,records_json,created_at,reason)
-                VALUES(?,?,?,?,?)""",(client_id,current["revision"],current_encoded,now,"before_web_write"))
-            conn.execute("""DELETE FROM bot_knowledge_v2_backups WHERE client_id=? AND id NOT IN
-                (SELECT id FROM bot_knowledge_v2_backups WHERE client_id=? ORDER BY id DESC LIMIT 30)""",(client_id,client_id))
-        conn.execute("""INSERT INTO bot_knowledge_v2_state(client_id,revision,records_json,updated_at,updated_by,digest)
-          VALUES(?,?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET revision=excluded.revision,records_json=excluded.records_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by,digest=excluded.digest""",
-          (client_id,revision,encoded,now,updated_by,target_digest))
-        _store_paged_delta(conn,client_id,current["revision"],current_digest,
+            conn.execute("""INSERT OR IGNORE INTO bot_knowledge_v2_tenant_backups(tenant_id,revision,records_json,created_at,reason)
+                VALUES(?,?,?,?,?)""",(tenant_id,current["revision"],current_encoded,now,"before_web_write"))
+            conn.execute("""DELETE FROM bot_knowledge_v2_tenant_backups WHERE tenant_id=? AND id NOT IN
+                (SELECT id FROM bot_knowledge_v2_tenant_backups WHERE tenant_id=? ORDER BY id DESC LIMIT 30)""",(tenant_id,tenant_id))
+        conn.execute("""INSERT INTO bot_knowledge_v2_tenant_state(tenant_id,revision,records_json,updated_at,updated_by,digest)
+          VALUES(?,?,?,?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET revision=excluded.revision,records_json=excluded.records_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by,digest=excluded.digest""",
+          (tenant_id,revision,encoded,now,updated_by,target_digest))
+        _store_paged_delta(conn,tenant_id,current["revision"],current_digest,
             current["records"],records,target_digest)
         return {"revision":revision,"records":records,"updated_at":now,"updated_by":updated_by}
 
