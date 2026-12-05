@@ -66,10 +66,7 @@ if ($Mode -eq 'child') {
         function Get-Value($element) {
             return [string]$element.Patterns.Value.Pattern.Value
         }
-        $window = $app.GetMainWindow($automation, [TimeSpan]::FromSeconds(90))
-        if ($window.AutomationId -ne 'KnowledgeCenterV2.Window') {
-            throw ('Unexpected knowledge center main window: ' + $window.AutomationId)
-        }
+        $window = Wait-TopWindowById $app $automation 'KnowledgeCenterV2.Window' 90
         $nav = Wait-ElementById $window 'KnowledgeCenterV2.Navigation'
         $knowledgeNav = $nav.FindFirstDescendant($automation.ConditionFactory.ByName('知识库'))
         if ($null -eq $knowledgeNav) { throw 'Knowledge base navigation item was not exposed to UI Automation.' }
