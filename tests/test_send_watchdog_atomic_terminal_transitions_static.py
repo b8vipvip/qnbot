@@ -170,3 +170,15 @@ def test_terminal_reply_turn_cleans_only_unstarted_delivery_watchdog_expectation
     assert "pair.Value.PhysicalAttemptStarted == 0" in cancel
     assert "pending.PhysicalAttemptStarted, 0, 0) != 0" in cancel
     assert "Pending.TryRemove(" in cancel
+
+
+def test_terminal_turn_cleanup_uses_compare_and_swap_for_current_conversation_pointer():
+    progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
+    remove = progress.split("private static bool TryRemoveTurn(", 1)[1].split(
+        "private static void CleanupEntries", 1
+    )[0]
+    assert "((ICollection<KeyValuePair<string, string>>)CurrentTurns).Remove(" in remove
+    assert "new KeyValuePair<string, string>(conversationKey, turnKey)" in remove
+    assert "CurrentTurns.TryUpdate(conversationKey, replacement.TurnKey, turnKey)" in remove
+    assert "CurrentTurns.TryRemove(conversationKey, out ignored)" not in remove
+    assert "CurrentTurns[conversationKey] = replacement.TurnKey" not in remove
