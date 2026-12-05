@@ -211,6 +211,22 @@ def _load_v2_cas_module(tmp_path):
     return module
 
 
+def _register_v2_tenant_devices(module, shop_key, devices, client_id=1):
+    with module._cp.db() as conn:
+        tenant_id, _ = module._knowledge_tenant(conn, client_id, shop_key)
+        for device in devices:
+            now = module._cp.iso_now()
+            conn.execute("""INSERT OR REPLACE INTO bot_knowledge_v2_devices
+                (client_id,shop_key,device_id,last_seen_at) VALUES(?,?,?,?)""",
+                (client_id, shop_key, device, now))
+            conn.execute("""INSERT INTO bot_knowledge_v2_tenant_devices
+                (tenant_id,device_id,registered_client_id,last_seen_at) VALUES(?,?,?,?)
+                ON CONFLICT(tenant_id,device_id) DO UPDATE SET
+                registered_client_id=excluded.registered_client_id,last_seen_at=excluded.last_seen_at""",
+                (tenant_id, device, client_id, now))
+    return tenant_id
+
+
 def _v2_cas_record(answer):
     return {
         "Id": "a",
