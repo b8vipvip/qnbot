@@ -784,7 +784,7 @@ def test_knowledge_detail_and_image_editors_have_explicit_discard_paths():
         "window.Closed += delegate", 1
     )[0]
     assert "DiscardEditorChanges();" in close_handler
-    assert '_cancelButton = Button("放弃修改")' in image
+    assert '_cancelButton = CreateButton("放弃修改")' in image
     assert "private void CancelEdit()" in image
     assert "ConfirmDiscardChanges" in image
     assert "private void AttachDirtyTracking()" in image

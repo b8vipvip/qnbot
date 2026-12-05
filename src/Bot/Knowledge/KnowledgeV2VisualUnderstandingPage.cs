@@ -148,14 +148,14 @@ namespace Bot.Knowledge
             DockPanel.SetDock(_search, Dock.Left);
             toolbar.Children.Add(_search);
 
-            _searchButton = Button("搜索");
+            _searchButton = CreateButton("搜索");
             _searchButton.Width = 72;
             _searchButton.Margin = new Thickness(0, 0, 8, 0);
             _searchButton.Click += delegate { SearchImages(); };
             DockPanel.SetDock(_searchButton, Dock.Left);
             toolbar.Children.Add(_searchButton);
 
-            _newButton = Button("新增图片知识");
+            _newButton = CreateButton("新增图片知识");
             _newButton.Width = 112;
             _newButton.Click += delegate { OpenEditorWindow(null); };
             DockPanel.SetDock(_newButton, Dock.Left);
@@ -364,13 +364,13 @@ namespace Bot.Knowledge
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var imageRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 10) };
-            _uploadButton = Button("上传图片");
+            _uploadButton = CreateButton("上传图片");
             _uploadButton.Width = 92;
             _uploadButton.Click += async delegate { await UploadImageAsync(); };
             DockPanel.SetDock(_uploadButton, Dock.Left);
             imageRow.Children.Add(_uploadButton);
 
-            _viewImageButton = Button("查看图片");
+            _viewImageButton = CreateButton("查看图片");
             _viewImageButton.Width = 92;
             _viewImageButton.Margin = new Thickness(8, 0, 0, 0);
             _viewImageButton.Click += delegate { ShowCurrentImagePreview(); };
@@ -419,13 +419,13 @@ namespace Bot.Knowledge
 
             var footer = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = true };
             var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-            _saveButton = Button("保存");
+            _saveButton = CreateButton("保存");
             _saveButton.Click += async delegate { await SaveAsync(); };
-            _cancelButton = Button("放弃修改");
+            _cancelButton = CreateButton("放弃修改");
             _cancelButton.Click += delegate { CancelEdit(); };
-            _deleteButton = Button("删除");
+            _deleteButton = CreateButton("删除");
             _deleteButton.Click += async delegate { await DeleteAsync(); };
-            _relatedKnowledgeButton = Button("查看关联知识");
+            _relatedKnowledgeButton = CreateButton("查看关联知识");
             _relatedKnowledgeButton.ToolTip = "按当前图片知识 ID 查找引用它的 Knowledge V2 记录";
             _relatedKnowledgeButton.Click += delegate
             {
@@ -843,7 +843,7 @@ namespace Bot.Knowledge
             }
         }
 
-        private static Button Button(string text)
+        private static Button CreateButton(string text)
         {
             return KnowledgeV2ControlStyle.Button(text, 92);
         }
