@@ -229,6 +229,7 @@ if ($Mode -eq 'child') {
         $cancelInfo = "name=[" + $cancel.Name + "],id=[" + $cancel.AutomationId + "],offscreen=[" + $cancel.IsOffscreen + "],enabled=[" + $cancel.IsEnabled + "],bounds=[" + $cancel.BoundingRectangle + "]"
         [IO.File]::AppendAllText($LogPath, ("Before cancel action: " + $cancelInfo + [Environment]::NewLine))
         if ($cancel.IsOffscreen) { throw ("Knowledge editor cancel button is offscreen: " + $cancelInfo) }
+        $cancel.Click($true)
         $confirm = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.DiscardDialog'
         $yes = Wait-Enabled (Wait-ElementById $confirm 'KnowledgeV2.Editor.Discard.Confirm')
         Activate-ButtonAndWaitForEditorClosed $yes $app $automation $window 'confirm discard edit'

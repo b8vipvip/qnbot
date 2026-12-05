@@ -163,9 +163,9 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "Get-AllVisibleWindows",
         "$automation.GetDesktop().FindAllChildren()",
         "visibleWindows=",
-        "function Activate-ButtonAndWaitForWindow(",
+        "function Wait-TopWindowById(",
         "function Activate-ButtonAndWaitForEditorClosed(",
-        "cancel unsaved edit",
+        "Cancel persisted an unintended edit",
         "confirm discard edit",
         "Before cancel action:",
         "$cancel.IsOffscreen",
@@ -177,6 +177,13 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "Quote-ProcessArgument",
     ):
         assert required in script
+
+    cancel = script.index("$cancel.Click($true)")
+    confirm = script.index("$confirm = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.DiscardDialog'")
+    discard = script.index("$yes = Wait-Enabled (Wait-ElementById $confirm 'KnowledgeV2.Editor.Discard.Confirm')")
+    close = script.index("Activate-ButtonAndWaitForEditorClosed $yes $app $automation $window 'confirm discard edit'")
+    verify = script.index("if ($afterCancel -ne $OriginalAnswer)")
+    assert cancel < confirm < discard < close < verify
 
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
