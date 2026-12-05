@@ -1236,6 +1236,7 @@ def _migrate_legacy_shop_data(conn, tenant_id, shop_key):
         f"DELETE FROM bot_knowledge_v2_delta WHERE client_id IN ({placeholders})",
         tuple(client_ids),
     )
+    conn.execute("DELETE FROM bot_knowledge_v2_tenant_delta WHERE tenant_id=?", (tenant_id,))
     conn.execute(
         f"DELETE FROM bot_knowledge_v2_state WHERE client_id IN ({placeholders})",
         tuple(client_ids),
@@ -1255,6 +1256,35 @@ def _migrate_legacy_shop_data(conn, tenant_id, shop_key):
                 f"DELETE FROM {table} WHERE shop_key=? AND client_id IN ({placeholders})",
                 (shop_key, *client_ids),
             )
+
+
+def _has_legacy_shop_data(conn, shop_key):
+    bindings = conn.execute(
+        "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_key,)
+    ).fetchall()
+    client_ids = sorted({int(row["client_id"]) for row in bindings})
+    if not client_ids:
+        return False
+    placeholders = ",".join("?" for _ in client_ids)
+    checks = [
+        ("bot_knowledge_v2_state", f"SELECT 1 FROM bot_knowledge_v2_state WHERE client_id IN ({placeholders}) LIMIT 1", tuple(client_ids)),
+        ("bot_knowledge_v2_delta", f"SELECT 1 FROM bot_knowledge_v2_delta WHERE client_id IN ({placeholders}) LIMIT 1", tuple(client_ids)),
+        ("bot_knowledge_v2_backups", f"SELECT 1 FROM bot_knowledge_v2_backups WHERE client_id IN ({placeholders}) LIMIT 1", tuple(client_ids)),
+    ]
+    for table in (
+        "bot_knowledge_v2_devices", "bot_knowledge_v2_feedback_receipts",
+        "bot_knowledge_v2_feedback", "bot_knowledge_v2_revision_history",
+        "bot_knowledge_v2_revision_receipts", "bot_knowledge_v2_revision_sources",
+        "bot_knowledge_v2_revision_origins",
+    ):
+        if _table_exists(conn, table):
+            checks.append((table,
+                f"SELECT 1 FROM {table} WHERE shop_key=? AND client_id IN ({placeholders}) LIMIT 1",
+                (shop_key, *client_ids)))
+    for table, query, args in checks:
+        if _table_exists(conn, table) and conn.execute(query, args).fetchone():
+            return True
+    return False
 
 
 def _migrate_legacy_shop_tenants(conn):
