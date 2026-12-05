@@ -127,9 +127,6 @@ def package(rows):
 @needs_server_deps
 def test_legacy_revision_history_does_not_gain_a_false_first_reporter(tmp_path):
     module, _ = load_module(tmp_path)
-    with module._cp.db() as conn:
-        conn.execute("CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT)")
-        conn.execute("INSERT INTO bot_client_shop_binding VALUES (1,'shop-a')")
     row = {
         "Id": "d" * 32,
         "KnowledgeId": "knowledge-legacy",
@@ -141,6 +138,9 @@ def test_legacy_revision_history_does_not_gain_a_false_first_reporter(tmp_path):
     }
     encoded = json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     with module._cp.db() as conn:
+        tenant_id = int(conn.execute(
+            "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key='shop-a'"
+        ).fetchone()["tenant_id"])
         conn.execute(
             "INSERT INTO bot_knowledge_v2_revision_history(client_id,shop_key,revision_id,row_json) VALUES(1,?,?,?)",
             ("shop-a", row["Id"], encoded),
@@ -149,6 +149,7 @@ def test_legacy_revision_history_does_not_gain_a_false_first_reporter(tmp_path):
             "INSERT INTO bot_knowledge_v2_revision_sources(client_id,shop_key,revision_id,device_id,seen_at) VALUES(1,?,?,?,?)",
             ("shop-a", row["Id"], "a" * 32, module._cp.iso_now()),
         )
+        module._migrate_legacy_shop_data(conn, tenant_id, "shop-a")
 
     response = module.runtime_revision_sync(
         module.KnowledgeV2RevisionHistoryInput(rows=[row], device_id="b" * 32),
@@ -161,9 +162,9 @@ def test_legacy_revision_history_does_not_gain_a_false_first_reporter(tmp_path):
     with module._cp.db() as conn:
         origin = conn.execute(
             """SELECT first_reported_by_device_id,first_reported_at,row_digest
-               FROM bot_knowledge_v2_revision_origins
-               WHERE client_id=1 AND shop_key='shop-a' AND revision_id=?""",
-            (row["Id"],),
+               FROM bot_knowledge_v2_tenant_revision_origins
+               WHERE tenant_id=? AND revision_id=?""",
+            (tenant_id,row["Id"]),
         ).fetchone()
     assert origin["first_reported_by_device_id"] == ""
     assert origin["first_reported_at"] == ""
