@@ -1411,7 +1411,7 @@ namespace Bot.ChromeNs
                 }
                 if (sent)
                 {
-                    ShopReceptionPolicy.ObserveDeliveredOrderInstruction(plan.Seller, plan.Buyer, text);
+                    ShopReceptionPolicy.ObserveDeliveredOrderInstruction(plan.Seller, plan.Buyer, text, plan.ShopKey);
                     return true;
                 }
 
@@ -1427,7 +1427,7 @@ namespace Bot.ChromeNs
                 {
                     Log.Info("订单发送已由远端历史二次确认，取消自动重试: seller=" + plan.Seller
                         + ", buyer=" + plan.Buyer + ", orderId=" + plan.OrderId);
-                    ShopReceptionPolicy.ObserveDeliveredOrderInstruction(plan.Seller, plan.Buyer, text);
+                    ShopReceptionPolicy.ObserveDeliveredOrderInstruction(plan.Seller, plan.Buyer, text, plan.ShopKey);
                     return true;
                 }
                 if (remote == RemoteSellerEchoVerification.Unavailable)
