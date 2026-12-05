@@ -1364,3 +1364,65 @@ def test_runtime_and_web_device_registration_keep_first_client_owner():
     for source in (runtime, console):
         assert "设备ID已绑定本店的其他客户端，拒绝接管设备授权" in source
         assert "WHERE registered_client_id=excluded.registered_client_id" in source
+
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_revoked_device_must_reprove_revision_convergence_when_re_registered(tmp_path):
+    from datetime import datetime, timezone
+    import json
+    module = _load_v2_cas_module(tmp_path)
+    module._cp.iso_now = lambda: datetime.now(timezone.utc).isoformat()
+    device = "f" * 32
+    row = {
+        "Id": "1" * 32,
+        "KnowledgeId": "a",
+        "MessageRecordId": "re-register",
+        "Action": "apply",
+        "PreviousJson": json.dumps(_v2_cas_record("before")),
+        "CurrentJson": json.dumps(_v2_cas_record("after")),
+        "CreatedAtTicks": 638000000000000000,
+    }
+    model = module.KnowledgeV2RevisionHistoryInput
+    first = module.runtime_revision_sync(model(rows=[row], device_id=device), None, "shop-a")
+    with module._cp.db() as conn:
+        tenant_id = int(conn.execute(
+            "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key='shop-a'"
+        ).fetchone()["tenant_id"])
+        count, digest, highwater = module._revision_digest(conn, tenant_id, "shop-a")
+    verified = module.runtime_revision_sync(
+        model(epoch=first["epoch"], cursor=highwater, device_id=device,
+              local_revision_count=count, local_revision_digest=digest),
+        None, "shop-a",
+    )
+    assert verified["reset_required"] is False
+    assert module.web_revision_sync_status({"id": 1})["verified_devices"] == 1
+
+    # Simulate a revoked authorization row whose old receipt was not removed by
+    # a legacy cleanup path. Re-registering must invalidate that orphaned proof.
+    with module._cp.db() as conn:
+        conn.execute(
+            "DELETE FROM bot_knowledge_v2_tenant_devices WHERE tenant_id=? AND device_id=?",
+            (tenant_id, device),
+        )
+    rejoined = module.runtime_revision_sync(
+        model(epoch=first["epoch"], cursor=highwater, device_id=device),
+        None, "shop-a",
+    )
+    assert rejoined["reset_required"] is False
+    assert module.web_revision_sync_status({"id": 1})["verified_devices"] == 0
+    with module._cp.db() as conn:
+        receipt = conn.execute(
+            "SELECT 1 FROM bot_knowledge_v2_tenant_revision_receipts WHERE tenant_id=? AND device_id=?",
+            (tenant_id, device),
+        ).fetchone()
+    assert receipt is None
+
+
+def test_runtime_and_web_device_registration_invalidate_orphaned_convergence_receipts():
+    runtime = read(ROOT / "services/api-control-plane/knowledge_v2_sync.py")
+    console = read(ROOT / "services/api-control-plane/bot_web_console.py")
+    for source in (runtime, console):
+        assert "if not prior_device:" in source
+        assert "DELETE FROM bot_knowledge_v2_tenant_revision_receipts" in source
+        assert "DELETE FROM bot_knowledge_v2_tenant_feedback_receipts" in source
