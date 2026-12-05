@@ -158,7 +158,10 @@ def test_transient_seller_shop_identity_mismatch_keeps_durable_workflow_event_re
         "using (ShopSettingsScope.Enter(shop, false))", 1
     )[0]
 
-    assert "_lastFileStamp = string.Empty;" in mismatch
-    assert "保留事件等待身份恢复后重试" in mismatch
-    assert "WorkflowScheduled.TryRemove(key, out ignored)" not in mismatch
+    assert "ScheduleWorkflowRetry(key);" in mismatch
+    assert "退避后等待身份恢复重试" in mismatch
+    assert "WorkflowRetryAfter[key] = DateTime.Now.Add(WorkflowRetryBackoff)" in code
+    assert "if (retryAt > DateTime.Now) canScheduleWorkflow = false;" in code
+    assert "WorkflowScheduled.TryRemove(key, out ignored)" in code
+    assert "WorkflowRetryBackoff = TimeSpan.FromMinutes(1)" in code
     assert "private static void CleanupScheduled" in code
