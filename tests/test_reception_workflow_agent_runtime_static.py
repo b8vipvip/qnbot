@@ -42,6 +42,8 @@ def test_agent_requires_buyer_human_evidence_and_derives_product_scope_only_for_
     assert '"order_snapshot"' in agent
     assert 'confidence < 0.90' in agent
     assert 'refs.Count < 3' in agent
+    assert "if (selected.Count < 3)" in agent
+    assert "重复引用不能增加证据数量" in agent
     assert 'selected.Where(x => x.Kind == "order_snapshot")' in agent
     assert 'Distinct(StringComparer.Ordinal).Take(20).ToList()' in agent
     assert 'config.ProductIds' not in agent
