@@ -68,6 +68,9 @@ namespace Bot.ChromeNs
             public long SubmissionAcceptedTicks;
             public string SubmissionEvidence;
             public int SupersededByManual;
+            // In-memory gate: do not publish a terminal failure until a manual
+            // takeover marker has been confirmed durable in SQLite.
+            public int ManualTakeoverPersisted;
         }
 
         private static void EnsureStoreInitialized()
@@ -169,7 +172,12 @@ namespace Bot.ChromeNs
                             || !Pending.TryGetValue(pending.Id, out current)
                             || !ReferenceEquals(current, pending))
                             return;
-                        if (PersistPending(pending)) return;
+                        if (PersistPending(pending))
+                        {
+                            if (Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0) != 0)
+                                Interlocked.Exchange(ref pending.ManualTakeoverPersisted, 1);
+                            return;
+                        }
                     }
                 }
                 var detail = Interlocked.Read(ref pending.SubmissionAcceptedTicks) > 0
@@ -283,7 +291,8 @@ namespace Bot.ChromeNs
                             PhysicalAttemptStarted = row.PhysicalAttemptStarted,
                             SubmissionAcceptedTicks = row.SubmissionAcceptedTicks,
                             SubmissionEvidence = row.SubmissionEvidence ?? string.Empty,
-                            SupersededByManual = row.SupersededByManual
+                            SupersededByManual = row.SupersededByManual,
+                            ManualTakeoverPersisted = row.SupersededByManual != 0 ? 1 : 0
                         };
                         if (!Pending.TryAdd(pending.Id, pending)) continue;
                         if (pending.Started == 0 || pending.PhysicalAttemptStarted == 0)
@@ -711,15 +720,20 @@ namespace Bot.ChromeNs
                     if (pending.Terminal != 0
                         || !Pending.TryGetValue(pending.Id, out current)
                         || !ReferenceEquals(current, pending)) continue;
+                    Interlocked.Exchange(ref pending.ManualTakeoverPersisted, 0);
                     Interlocked.Exchange(ref pending.SupersededByManual, 1);
                     if (!PersistPending(pending))
                     {
                         // Preserve the in-memory suppression immediately, then keep
-                        // retrying the durable checkpoint. Otherwise a restart could
-                        // forget manual takeover and publish a false Bot-send failure.
+                        // retrying the durable checkpoint. The watchdog must not
+                        // terminalize a negative result while this write is outstanding.
                         SchedulePendingPersistenceRetry(pending);
                         Log.ErrorWithMaxCount("人工接管已在内存中生效，但持久化尚未确认；已安排检查点重试: "
                             + pending.Id, 10);
+                    }
+                    else
+                    {
+                        Interlocked.Exchange(ref pending.ManualTakeoverPersisted, 1);
                     }
                     markedCount++;
                 }
@@ -873,23 +887,37 @@ namespace Bot.ChromeNs
                             {
                                 submissionTicks = Interlocked.Read(ref pending.SubmissionAcceptedTicks);
                                 supersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0) != 0;
-                                pending.Terminal = 1;
-                                // Do not remove the in-memory checkpoint or publish a terminal
-                                // result until SQLite confirms the terminal row is durable.
-                                if (!PersistTerminal(pending, delivered || submissionTicks > 0))
+                                var manualTakeoverPersisted =
+                                    Interlocked.CompareExchange(ref pending.ManualTakeoverPersisted, 0, 0) != 0;
+                                if (!delivered && submissionTicks <= 0
+                                    && supersededByManual && !manualTakeoverPersisted)
+                                {
+                                    // A transient database failure must not turn a known
+                                    // manual takeover into a Bot-send failure after restart.
+                                    Interlocked.Exchange(ref pending.VerificationScheduled, 0);
+                                    deferVerification = true;
+                                    deferDelay = 1500;
+                                }
+                                else
+                                {
+                                    pending.Terminal = 1;
+                                    // Do not remove the in-memory checkpoint or publish a terminal
+                                    // result until SQLite confirms the terminal row is durable.
+                                    if (!PersistTerminal(pending, delivered || submissionTicks > 0))
                                 {
                                     pending.Terminal = 0;
                                     Interlocked.Exchange(ref pending.VerificationScheduled, 0);
                                     terminalPersistFailed = true;
                                 }
-                                else
-                                {
-                                    PendingDelivery removed;
-                                    if (!Pending.TryRemove(pending.Id, out removed) || !ReferenceEquals(removed, pending))
+                                    else
                                     {
-                                        pending.Terminal = 0;
-                                        Interlocked.Exchange(ref pending.VerificationScheduled, 0);
-                                        terminalPersistFailed = true;
+                                        PendingDelivery removed;
+                                        if (!Pending.TryRemove(pending.Id, out removed) || !ReferenceEquals(removed, pending))
+                                        {
+                                            pending.Terminal = 0;
+                                            Interlocked.Exchange(ref pending.VerificationScheduled, 0);
+                                            terminalPersistFailed = true;
+                                        }
                                     }
                                 }
                             }
