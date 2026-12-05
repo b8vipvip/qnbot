@@ -450,6 +450,13 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                 WHERE tenant_id=? AND device_id=?""",(tenant_id,device_id)).fetchone()
             if prior_device and int(prior_device["registered_client_id"] or 0)!=client_id:
                 raise HTTPException(status_code=409,detail="设备ID已绑定本店的其他客户端，拒绝接管设备授权")
+            if not prior_device:
+                # An orphaned receipt is not a fresh authorization. A device
+                # returning after revocation must submit a new convergence proof.
+                conn.execute("""DELETE FROM bot_knowledge_v2_tenant_revision_receipts
+                    WHERE tenant_id=? AND device_id=?""",(tenant_id,device_id))
+                conn.execute("""DELETE FROM bot_knowledge_v2_tenant_feedback_receipts
+                    WHERE tenant_id=? AND device_id=?""",(tenant_id,device_id))
             now=_cp.iso_now()
             # Keep the token-local device row for the existing command poller,
             # and bind the tenant device identity to its first registering token.
