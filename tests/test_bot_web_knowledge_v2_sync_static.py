@@ -1321,6 +1321,7 @@ def test_revision_history_partial_server_loss_rewinds_ack_and_recovers_missing_r
 @pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
 def test_revision_history_loss_with_retained_highwater_cursor_forces_full_replay(tmp_path):
     import hashlib
+    import json
 
     module = _load_v2_cas_module(tmp_path)
     device = "e" * 32
