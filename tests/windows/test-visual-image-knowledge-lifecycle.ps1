@@ -298,7 +298,7 @@ try {
     $staleUpsert = $firstUpsert.DeepClone()
     $staleUpsert['revision'] = 5
     $staleResponse = New-CloudResponse $shopKey 5 $staleUpsert $null
-    Invoke-Static $imageServiceType 'ApplyCloudSyncResponse' ([object[]]@($shopKey,$seller,$staleResponse)) | Out-Null
+    Invoke-Static -TargetType $imageServiceType -MethodName 'ApplyCloudSyncResponse' -MethodArgs ([object[]]@($shopKey,$seller,$staleResponse)) | Out-Null
     Assert-True ($null -eq (Get-ImageEntry $shopKey $seller $saved.EntityId)) 'Stale cloud upsert cannot resurrect a pending local image delete'
 
     $restoreEntry = New-ImageEntry $saved.EntityId $ocrText $fallbackHitInfo $ocrText
