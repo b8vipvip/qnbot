@@ -581,6 +581,53 @@ def test_feedback_two_devices_retry_and_paginate_without_duplicate_counts(tmp_pa
     assert m.web_feedback({"id":1})["items"]["a"]["sent"]==201
 
 @pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_feedback_local_history_loss_at_highwater_rewinds_and_replays_pages(tmp_path):
+    import uuid
+
+    m = _load_v2_cas_module(tmp_path)
+    device = "a" * 32
+    _register_v2_tenant_devices(m, "shop-a", [device])
+    events = [{
+        "Id": uuid.uuid4().hex,
+        "KnowledgeId": "a",
+        "EventType": "sent",
+        "UtcTicks": m._feedback_now_ticks(),
+    } for _ in range(201)]
+
+    first = m.runtime_feedback_sync(
+        m.KnowledgeV2FeedbackInput(events=events[:200]), None, "shop-a"
+    )
+    second = m.runtime_feedback_sync(
+        m.KnowledgeV2FeedbackInput(epoch=first["epoch"], cursor=first["cursor"],
+                                   events=events[200:]), None, "shop-a"
+    )
+    assert second["cursor"] == 201
+
+    # Simulate one missing local event while the client still claims the server
+    # high-water cursor. The server must rewind and return the first page again.
+    reset = m.runtime_feedback_sync(
+        m.KnowledgeV2FeedbackInput(epoch=second["epoch"], cursor=second["cursor"],
+                                   device_id=device, local_event_count=200,
+                                   local_event_digest="0" * 64),
+        None, "shop-a",
+    )
+    assert reset["reset_required"] is True
+    assert reset["reset_reason"] == "local_history_missing_at_highwater"
+    assert reset["cursor"] == 200 and len(reset["events"]) == 200 and reset["has_more"]
+
+    tail = m.runtime_feedback_sync(
+        m.KnowledgeV2FeedbackInput(epoch=reset["epoch"], cursor=reset["cursor"],
+                                   device_id=device),
+        None, "shop-a",
+    )
+    assert len(tail["events"]) == 1
+    assert tail["events"][0]["Id"] == events[-1]["Id"]
+
+
+
 def test_web_delete_preserves_tombstone_and_rejects_resurrection(tmp_path):
     from fastapi import HTTPException
     module=_load_v2_cas_module(tmp_path)
