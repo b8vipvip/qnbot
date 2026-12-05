@@ -685,12 +685,14 @@ def test_image_knowledge_preview_uses_explicit_row_binding_and_isolated_decoder(
     assert "Log.Info(\"图片知识预览窗口初始化失败：" in preview
 
 
-def test_windows_image_knowledge_lifecycle_script_uses_named_scriptblock_assertions():
+def test_windows_image_knowledge_lifecycle_script_uses_powershell_51_safe_boolean_assertions_and_tests_or_and_matcher():
     script = read("tests/windows/test-visual-image-knowledge-lifecycle.ps1")
-    assert "param([scriptblock]$Condition, [string]$Message)" in script
-    assert "$result = & $Condition" in script
-    assert "Assert-True -Condition {" in script
-    assert "Assert-True (" not in script
-    assert script.count("Assert-True -Condition {") == 32
-    assert "-Message '" in script
+    assert "param([bool]$Condition, [string]$Message)" in script
+    assert "Assert-True (" in script
+    assert "Assert-True -Condition {" not in script
+    assert "Any one complete OR row matches when every AND term is present" in script
+    assert "A partial row does not match when one AND term is missing" in script
+    assert "Terms from separate OR rows cannot be combined" in script
+    assert "Full-width vertical bars are accepted as AND separators" in script
+    assert "Legacy exclusion rules fail closed" in script
 
