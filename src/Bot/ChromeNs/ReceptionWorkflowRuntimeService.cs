@@ -209,6 +209,8 @@ namespace Bot.ChromeNs
                 .Values<string>().Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
             var skus = (flow == null ? new JArray() : flow["sku_ids"] as JArray ?? new JArray())
                 .Values<string>().Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+            if (products.Count == 0 && skus.Count == 0 && !FlowRequiresOrderScope(flow))
+                return new List<OrderSnapshot>();
             return (orders ?? Enumerable.Empty<OrderSnapshot>())
                 .Where(x => x != null
                     && (products.Count == 0 || products.Contains(x.ItemId, StringComparer.Ordinal))
