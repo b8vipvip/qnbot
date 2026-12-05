@@ -69,6 +69,12 @@ def load_module(tmp_path: Path):
             """
             CREATE TABLE client_tokens (id INTEGER PRIMARY KEY);
             INSERT INTO client_tokens(id) VALUES(1),(2);
+            CREATE TABLE bot_client_shop_binding (
+                client_id INTEGER PRIMARY KEY, shop_key TEXT NOT NULL,
+                seller TEXT NOT NULL DEFAULT '', bound_at TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT ''
+            );
+            INSERT INTO bot_client_shop_binding(client_id,shop_key) VALUES(1,'shop-a'),(2,'shop-b');
             """
         )
     module.init_db()
