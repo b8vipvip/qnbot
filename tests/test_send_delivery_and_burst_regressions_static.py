@@ -280,6 +280,11 @@ def test_manual_takeover_marks_pending_delivery_and_suppresses_only_unsubmitted_
     assert "SchedulePendingPersistenceRetry(pending);" in method
     assert "人工接管已在内存中生效，但持久化尚未确认" in method
     assert "人工接管状态检查点多次持久化失败" in watchdog
+    assert "ManualTakeoverPersisted = row.SupersededByManual != 0 ? 1 : 0" in watchdog
+    assert "Interlocked.Exchange(ref pending.ManualTakeoverPersisted, 0);" in method
+    assert "Interlocked.Exchange(ref pending.ManualTakeoverPersisted, 1);" in watchdog
+    assert "supersededByManual && !manualTakeoverPersisted" in activation
+    assert "deferDelay = 1500;" in activation
     suppressed = activation.index("submissionTicks <= 0")
     assert "supersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0) != 0;" in activation
     assert "&& supersededByManual)" in activation[suppressed:suppressed + 500]
