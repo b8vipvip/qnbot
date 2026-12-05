@@ -69,7 +69,11 @@ if ($Mode -eq 'child') {
             $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
             do {
                 $windows = $application.GetAllTopLevelWindows($automation)
-                $editor = @($windows | Where-Object { $_.AutomationId -eq 'KnowledgeV2.Editor.Window' } | Select-Object -First 1)[0]
+                $editor = @($windows | Where-Object {
+                    $_.AutomationId -eq 'KnowledgeV2.Editor.Window'
+                    -or $_.Name -eq '新增知识'
+                    -or $_.Name -eq '编辑知识'
+                } | Select-Object -First 1)[0]
                 if ($null -eq $editor) { return }
                 Start-Sleep -Milliseconds 250
             } while ([DateTime]::UtcNow -lt $deadline)
@@ -101,7 +105,7 @@ if ($Mode -eq 'child') {
 
         $add = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.Add')
         $add.Click()
-        $editor = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.Window'
+        $editor = Wait-TopWindowByName $app $automation '新增知识'
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Title') $Title
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer') $OriginalAnswer
         (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Save')).Click()
@@ -112,7 +116,7 @@ if ($Mode -eq 'child') {
         (Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.SearchButton')).Click()
         $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
         $edit.Click()
-        $editor = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.Window'
+        $editor = Wait-TopWindowByName $app $automation '编辑知识'
         $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
         Set-Value $answer '这条修改将被取消，不应写入知识库。'
         (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Cancel')).Click()
@@ -126,7 +130,7 @@ if ($Mode -eq 'child') {
 
         $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
         $edit.Click()
-        $editor = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.Window'
+        $editor = Wait-TopWindowByName $app $automation '编辑知识'
         $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
         $afterCancel = Get-Value $answer
         if ($afterCancel -ne $OriginalAnswer) {
@@ -138,7 +142,7 @@ if ($Mode -eq 'child') {
 
         $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
         $edit.Click()
-        $editor = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.Window'
+        $editor = Wait-TopWindowByName $app $automation '编辑知识'
         $persisted = Get-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer')
         if ($persisted -ne $UpdatedAnswer) {
             throw ('Saved edit did not persist. Expected=' + $UpdatedAnswer + '; actual=' + $persisted)
