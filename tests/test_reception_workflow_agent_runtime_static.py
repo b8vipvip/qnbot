@@ -687,6 +687,7 @@ def test_order_status_events_re_evaluate_workflows_without_direct_customer_sends
     assert "string.Empty, eventKey, false, string.Empty, true" in event
     assert "LoadRecentOrderSnapshots(seller, buyer, shopKey)" in evaluate
     assert "orderEventTrigger && FlowRequiresOrderScope(candidate)" in evaluate
+    assert "if (!orderEventTrigger || FlowRequiresOrderScope(candidate))" in evaluate
     assert 'action == "ASK_EVIDENCE" || action == "REPLY_REVIEWED"' in evaluate
     assert "订单状态已主动重新评估" in evaluate
     for forbidden in ("SendTextWithRetryAsync", "SendTimiMsg", "SendMessage("):
