@@ -700,7 +700,21 @@ namespace Bot.ChromeNs
             }
             if (shop == null || !string.Equals(shop.SellerNick, snapshot.Seller, StringComparison.Ordinal))
             {
-                RemoveRecord(record, "任务ShopKey与卖家身份不匹配，已阻止跨店执行");
+                if (HasConfirmationIntent(record))
+                {
+                    // Once confirmation rights have been consumed, losing the runtime
+                    // shop binding must not discard the only read-only reconciliation task.
+                    // Preserve the durable barrier and retry identity recovery without
+                    // opening another shop or issuing another confirmation.
+                    DeferRecord(record, TimeSpan.FromHours(1),
+                        "已消费确认权限但暂时无法验证原店铺身份；保留只读复核任务，禁止跨店执行");
+                    Log.ErrorWithMaxCount("自动发货恢复发现原店铺身份暂不可验证；保留长期防重屏障和只读复核任务: seller="
+                        + snapshot.Seller + ", orderId=" + snapshot.OrderId, 20);
+                }
+                else
+                {
+                    RemoveRecord(record, "任务ShopKey与卖家身份不匹配，尚未消费确认权限，已阻止跨店执行");
+                }
                 return;
             }
 
