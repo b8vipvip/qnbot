@@ -748,11 +748,8 @@ def test_remote_operation_claims_once_across_two_devices_and_rejects_unclaimed_r
     spec.loader.exec_module(console)
     console._cp=m._cp
     with m._cp.db() as conn:
-        conn.execute("CREATE TABLE bot_client_shop_binding(client_id INTEGER PRIMARY KEY,shop_key TEXT)")
-        conn.execute("INSERT INTO bot_client_shop_binding VALUES(1,'shop-a')")
         conn.execute("ALTER TABLE bot_commands ADD COLUMN completed_at TEXT")
-        for device in ("a"*32,"b"*32):
-            conn.execute("INSERT INTO bot_knowledge_v2_devices VALUES(1,'shop-a',?,?)",(device,m._cp.iso_now()))
+    _register_v2_tenant_devices(m, "shop-a", ["a" * 32, "b" * 32])
     task=m.web_v2_operation(m.KnowledgeV2OperationInput(action="history_scan",confirmed=True,device_id="a"*32),{"id":1})
     assert console._command_rows(1,"shop-a","b"*32)==[]
     barrier=threading.Barrier(2)
