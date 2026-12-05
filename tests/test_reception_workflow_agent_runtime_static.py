@@ -658,6 +658,9 @@ def test_runtime_matches_general_consultation_flows_without_any_recent_order():
     assert "var matchingOrders = MatchFlowOrders(flow, orders);" in evaluate
     assert "if (requiresOrderScope)" in current
     assert "if (flowProducts.Count == 0) return false" not in current
+    assert "if (products.Count == 0 && skus.Count == 0 && !FlowRequiresOrderScope(flow))" in runtime
+    assert "catalog.Flows.Any(FlowRequiresOrderScope)" in evaluate
+    assert "Order-ledger failure must fail closed only for order-scoped flows" in evaluate
 
 
 def test_verified_account_evidence_can_trigger_a_workflow_after_visual_analysis():
