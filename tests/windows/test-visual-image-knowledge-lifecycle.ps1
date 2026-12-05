@@ -286,10 +286,7 @@ try {
 
     $getObservation = $learningType.GetMethod('GetObservationForMessageKeys',$flags)
     $observation = $getObservation.Invoke($null,[object[]]@($shopKey,$seller,$buyer,[string[]]@($messageKey)))
-    Assert-True ( $null -ne $observation -and $observation.OcrImageSha256 -eq $imageSha
-            -and $observation.MatchedImageKnowledgeId -eq $saved.EntityId
-            -and $observation.SourceAttachmentId -eq $attachmentId
-            -and $observation.SourceAttachmentSha256 -eq $sourceSha ) 'Original attachment, OCR result and image knowledge are linked to the exact buyer message'
+    Assert-True ($null -ne $observation -and $observation.OcrImageSha256 -eq $imageSha -and $observation.MatchedImageKnowledgeId -eq $saved.EntityId -and $observation.SourceAttachmentId -eq $attachmentId -and $observation.SourceAttachmentSha256 -eq $sourceSha) 'Original attachment, OCR result and image knowledge are linked to the exact buyer message'
 
     # Confirm that the image bytes and OCR metadata survive a real local/cloud
     # acknowledgement round trip before exercising delete and restore semantics.
@@ -346,8 +343,7 @@ try {
     } | Select-Object -First 1
     if ($null -eq $saveMethod) { throw 'Public image knowledge Save method was not found.' }
     $restored = $saveMethod.Invoke($null,[object[]]@($shopKey,$seller,$restoreEntry,$sourcePath))
-    Assert-True ( $null -ne $restored -and $restored.Enabled -and $restored.CloudRevision -eq 5
-            -and $restored.EvidenceRevocationPending ) 'Explicit same-ID restore carries the delete revision and requires dependent evidence review'
+    Assert-True ($null -ne $restored -and $restored.Enabled -and $restored.CloudRevision -eq 5 -and $restored.EvidenceRevocationPending) 'Explicit same-ID restore carries the delete revision and requires dependent evidence review'
     $reconcileEvidenceMethod.Invoke($null,[object[]]@($shopKey,$seller)) | Out-Null
     $restored = Get-ImageEntry $shopKey $seller $saved.EntityId
     Assert-True ( $null -ne $restored -and !$restored.EvidenceRevocationPending ) 'Restore reconciliation durably clears its evidence-revocation outbox'
