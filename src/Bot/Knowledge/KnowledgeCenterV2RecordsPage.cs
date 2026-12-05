@@ -279,6 +279,7 @@ namespace Bot.Knowledge
 
             var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
             var add = Btn("新增知识", 86);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(add, "KnowledgeV2.Records.Add");
             add.Click += delegate { NewRecord(); };
             toolbar.Children.Add(add);
 
@@ -304,6 +305,7 @@ namespace Bot.Knowledge
                 VerticalContentAlignment = VerticalAlignment.Center,
                 ToolTip = "关键词可留空；留空时仅按状态和分类条件筛选"
             };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_search, "KnowledgeV2.Records.Search");
             _search.KeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
             {
                 if (e.Key != System.Windows.Input.Key.Enter) return;
@@ -320,6 +322,7 @@ namespace Bot.Knowledge
                 Margin = new Thickness(0, 0, 8, 0),
                 VerticalContentAlignment = VerticalAlignment.Center
             };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_statusFilter, "KnowledgeV2.Records.StatusFilter");
             _statusFilter.Items.Add(new ComboBoxItem { Content = "全部状态", Tag = "all" });
             _statusFilter.Items.Add(new ComboBoxItem { Content = "正常使用", Tag = "active" });
             _statusFilter.Items.Add(new ComboBoxItem { Content = "已停用", Tag = "disabled" });
@@ -336,6 +339,7 @@ namespace Bot.Knowledge
                 VerticalContentAlignment = VerticalAlignment.Center,
                 ToolTip = "与状态和关键词组合筛选，多个条件同时满足才显示"
             };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_typeFilter, "KnowledgeV2.Records.TypeFilter");
             _typeFilter.Items.Add(new ComboBoxItem { Content = "全部分类", Tag = "all" });
             _typeFilter.Items.Add(new ComboBoxItem { Content = "商品知识", Tag = "product_scope" });
             _typeFilter.Items.Add(new ComboBoxItem { Content = "业务流程知识", Tag = "process_scope" });
@@ -352,6 +356,7 @@ namespace Bot.Knowledge
             filters.Children.Add(_typeFilter);
 
             _searchButton = Btn("搜索", 64);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_searchButton, "KnowledgeV2.Records.SearchButton");
             _searchButton.Margin = new Thickness(0, 0, 8, 0);
             _searchButton.ToolTip = "点击“搜索”或按 Enter 搜索；关键词可留空，直接执行状态与分类组合筛选";
             _searchButton.Click += delegate { SearchRecords(); };
@@ -359,6 +364,7 @@ namespace Bot.Knowledge
             filters.Children.Add(_searchButton);
 
             _bulkEditButton = Btn("批量修改", 88);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_bulkEditButton, "KnowledgeV2.Records.BulkEdit");
             _bulkEditButton.Margin = new Thickness(0, 0, 8, 0);
             _bulkEditButton.ToolTip = "只操作当前列表显示的筛选结果；关键词可留空，状态和分类条件仍然生效。";
             _bulkEditButton.Click += delegate { BulkEditCurrentResults(); };
@@ -381,6 +387,7 @@ namespace Bot.Knowledge
                 AlternationCount = 2,
                 Margin = new Thickness(0)
             };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_grid, "KnowledgeV2.Records.Grid");
             _grid.Columns.Add(Col("知识名称", "Title", 160));
             var typeColumn = Col("知识分类", "Type", 104);
             typeColumn.Binding = new Binding("Type") { Converter = new KnowledgeV2TypeLabelConverter() };
@@ -405,6 +412,7 @@ namespace Bot.Knowledge
 
             var editFactory = new FrameworkElementFactory(typeof(Button));
             editFactory.SetValue(Button.ContentProperty, "编辑");
+            editFactory.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "KnowledgeV2.Records.EditRow");
             editFactory.SetValue(Button.WidthProperty, 58d);
             editFactory.SetValue(Button.HeightProperty, 28d);
             editFactory.SetValue(Button.MarginProperty, new Thickness(3, 2, 3, 2));
@@ -492,6 +500,7 @@ namespace Bot.Knowledge
                 MinHeight = 620,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(window, "KnowledgeV2.Editor.Window");
             _editorWindow = window;
             KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);
             window.Content = BuildEditor();
@@ -742,6 +751,7 @@ namespace Bot.Knowledge
 
             AddSectionHeading(panel, "基本信息");
             _title = Field(panel, "知识名称", false, 34);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_title, "KnowledgeV2.Editor.Title");
             _type = FriendlyCombo(panel, "知识分类",
                 new[] { "普通业务知识", "business_fact" },
                 new[] { "商品知识", "product_knowledge" },
@@ -757,6 +767,7 @@ namespace Bot.Knowledge
 
             AddSectionHeading(panel, "AI 应该怎样回答");
             _answer = Field(panel, "标准答案", true, 132);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_answer, "KnowledgeV2.Editor.Answer");
             _answer.ToolTip = "这是 AI 回答客户时最主要的业务依据。请填写真实、完整、可执行的说明。";
             _shortAnswer = Field(panel, "简短答案（可选）", true, 58);
 
@@ -874,11 +885,13 @@ namespace Bot.Knowledge
 
             var footer = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
             _editorCancelButton = Btn("放弃修改", 88);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_editorCancelButton, "KnowledgeV2.Editor.Cancel");
             _editorCancelButton.IsEnabled = false;
             _editorCancelButton.Click += delegate { CancelCurrentEdit(); };
             DockPanel.SetDock(_editorCancelButton, Dock.Right);
             footer.Children.Add(_editorCancelButton);
             _editorSaveButton = Btn("保存修改", 104);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_editorSaveButton, "KnowledgeV2.Editor.Save");
             _editorSaveButton.IsEnabled = false;
             _editorSaveButton.Click += delegate { SaveCurrent(); };
             DockPanel.SetDock(_editorSaveButton, Dock.Right);
