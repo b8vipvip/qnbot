@@ -722,14 +722,21 @@ namespace Bot.ChromeNs
             var markedCount = 0;
             foreach (var pending in matches)
             {
+                PendingDelivery observed;
+                if (pending.Terminal != 0
+                    || !Pending.TryGetValue(pending.Id, out observed)
+                    || !ReferenceEquals(observed, pending)) continue;
+                // Publish the human-takeover signal before waiting for the terminal
+                // lock. If the watchdog is about to publish a negative result, it
+                // must see this already-observed manual event and defer.
+                Interlocked.Exchange(ref pending.ManualTakeoverPersisted, 0);
+                Interlocked.Exchange(ref pending.SupersededByManual, 1);
                 lock (pending.Sync)
                 {
                     PendingDelivery current;
                     if (pending.Terminal != 0
                         || !Pending.TryGetValue(pending.Id, out current)
                         || !ReferenceEquals(current, pending)) continue;
-                    Interlocked.Exchange(ref pending.ManualTakeoverPersisted, 0);
-                    Interlocked.Exchange(ref pending.SupersededByManual, 1);
                     if (!PersistPending(pending))
                     {
                         // Preserve the in-memory suppression immediately, then keep
