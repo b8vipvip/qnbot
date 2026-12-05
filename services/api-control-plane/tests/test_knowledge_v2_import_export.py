@@ -258,10 +258,13 @@ def test_v2_export_merge_replace_and_backups_are_client_isolated(tmp_path):
     manifest = module.web_v2_manifest(client={"id": 1})
     assert manifest["revision"] == 1 and manifest["record_count"] == 1
     with module._cp.db() as conn:
-        conn.execute("UPDATE bot_knowledge_v2_state SET digest='' WHERE client_id=1")
+        tenant_id = int(conn.execute(
+            "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key='shop-a'"
+        ).fetchone()["tenant_id"])
+        conn.execute("UPDATE bot_knowledge_v2_tenant_state SET digest='' WHERE tenant_id=?", (tenant_id,))
     with module._cp.db() as conn:
-        revision, digest, count = module._paged_snapshot(conn, 1)
-        stored = conn.execute("SELECT digest,records_json FROM bot_knowledge_v2_state WHERE client_id=1").fetchone()
+        revision, digest, count = module._paged_snapshot(conn, tenant_id)
+        stored = conn.execute("SELECT digest,records_json FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?", (tenant_id,)).fetchone()
         assert revision == 1 and count == 1
         assert digest == hashlib.sha256(stored["records_json"].encode("utf-8")).hexdigest()
         assert stored["digest"] == digest
