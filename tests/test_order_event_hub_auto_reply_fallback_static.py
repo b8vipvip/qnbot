@@ -86,7 +86,7 @@ def test_every_fresh_order_event_is_dispatched_to_reception_workflow_before_auto
     schedule = tick.index("WorkflowScheduled.TryAdd(workflowKey, DateTime.Now)")
     auto_reply_filter = tick.index("if (snapshot.EventType != OrderEventType.Created")
     assert schedule < auto_reply_filter
-    assert "HandleWorkflowEventAsync(snapshot, acceptedAt, workflowKey)" in tick
+    assert "HandleWorkflowEventAsync(snapshot, acceptedAt, seenAt, workflowKey)" in tick
     assert "ResolveRuntimeByShopKey(snapshot.ShopKey)" in handler
     assert "ReceptionWorkflowRuntimeService.EvaluateOrderEvent(snapshot)" in handler
     assert "WorkflowScheduled.TryRemove(key, out ignored)" in handler
@@ -119,6 +119,7 @@ def test_workflow_event_consumer_rechecks_fresh_status_updates_without_rearming_
     ]
 
     assert "IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt, StartedAt)" in tick
+    assert "IsFreshWorkflowEvent(snapshot, acceptedAt, seenAt, StartedAt)" in code
     assert "BuildWorkflowKey(snapshot, acceptedAt)" in tick
     assert "if (!IsFreshAcceptedAt(acceptedAt, StartedAt)) continue" in tick
     assert "eventTime < runtimeStartedAt.AddSeconds(-8)" in freshness
