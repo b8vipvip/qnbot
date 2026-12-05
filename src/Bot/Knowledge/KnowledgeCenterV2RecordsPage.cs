@@ -1375,9 +1375,56 @@ namespace Bot.Knowledge
         private bool ConfirmDiscardEditorChanges(string action)
         {
             if (!_editorDirty) return true;
-            return MessageBox.Show(_editorWindow ?? _owner,
-                "当前知识详情有未保存修改。继续" + action + "将放弃这些修改，是否继续？",
-                "放弃未保存修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+            return ShowDiscardConfirmation(
+                "当前知识详情有未保存修改。继续" + action + "将放弃这些修改，是否继续？");
+        }
+
+        private bool ShowDiscardConfirmation(string message)
+        {
+            var dialog = new Window
+            {
+                Owner = _editorWindow ?? _owner,
+                Title = "放弃修改",
+                Width = 440,
+                Height = 190,
+                MinWidth = 400,
+                MinHeight = 170,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                dialog, "KnowledgeV2.Editor.DiscardDialog");
+            KnowledgeV2ControlStyle.ApplyWorkspaceWindow(dialog);
+
+            var root = new DockPanel { Margin = new Thickness(18) };
+            var actions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            var keepEditing = Btn("继续编辑", 96);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                keepEditing, "KnowledgeV2.Editor.Discard.Cancel");
+            keepEditing.IsCancel = true;
+            keepEditing.Click += delegate { dialog.DialogResult = false; };
+            var discard = Btn("放弃修改", 96);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                discard, "KnowledgeV2.Editor.Discard.Confirm");
+            discard.Click += delegate { dialog.DialogResult = true; };
+            actions.Children.Add(keepEditing);
+            actions.Children.Add(discard);
+            DockPanel.SetDock(actions, Dock.Bottom);
+            root.Children.Add(actions);
+
+            root.Children.Add(new TextBlock
+            {
+                Text = message ?? string.Empty,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 16)
+            });
+            dialog.Content = root;
+            return dialog.ShowDialog() == true;
         }
 
         private void DiscardEditorChanges()
@@ -1406,9 +1453,7 @@ namespace Bot.Knowledge
         private void CancelCurrentEdit()
         {
             if (!_editorDirty) return;
-            if (MessageBox.Show(_editorWindow ?? _owner, "放弃当前知识详情的所有未保存修改？",
-                "放弃修改", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                return;
+            if (!ShowDiscardConfirmation("放弃当前知识详情的所有未保存修改？")) return;
             DiscardEditorChanges();
             if (_count != null) _count.Text = "已放弃未保存修改，恢复到当前已保存版本。";
             if (_editorWindow != null) _editorWindow.Close();
