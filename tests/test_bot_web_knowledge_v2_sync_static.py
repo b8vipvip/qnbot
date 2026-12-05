@@ -1195,12 +1195,12 @@ def test_long_revision_chain_upload_and_download_resume_across_sync_passes(tmp_p
         canonical = []
         for row in sorted(rows, key=lambda item: item["Id"]):
             encode = lambda value: base64.b64encode(value.encode("utf-8")).decode("ascii")
-            canonical.append("\\n".join([
+            canonical.append("\n".join([
                 row["Id"], encode(row["KnowledgeId"]), encode(row["MessageRecordId"]),
                 encode(row["Action"]), encode(row["PreviousJson"]), encode(row["CurrentJson"]),
                 str(row["CreatedAtTicks"]),
             ]))
-        return hashlib.sha256("\\n".join(canonical).encode("utf-8")).hexdigest()
+        return hashlib.sha256("\n".join(canonical).encode("utf-8")).hexdigest()
 
     download_cursor = 0
     downloaded_rows = []
