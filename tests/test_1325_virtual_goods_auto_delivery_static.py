@@ -321,7 +321,7 @@ def test_disabling_auto_delivery_preserves_consumed_confirmation_for_read_only_r
     focus = execute.index("BotActivityCoordinator.IsSafeToAutoFocus", verification_stop)
     assert verification_stop < focus
     assert '"manual_review_required"' in cleanup
-    assert "只读复核任务超过24小时，已转人工复核" in cleanup
+    assert "只读复核任务超过最大保留期，已转人工复核" in cleanup
 
 
 
