@@ -7,7 +7,7 @@ def source(path):
 
 def test_event_ledger_is_shop_scoped_atomic_and_deduplicated():
     code=source("src/Bot/ChromeNs/ReceptionEvidenceLedger.cs")
-    assert "ShopReceptionPolicy.ResolveShopForSeller(seller)" in code
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in code
     assert "ShopSettingsScope.Current" not in code
     assert 'Path.Combine(parent, "reception-evidence-ledger.json")' in code
     assert "CrossProcessAtomicStateFile.Acquire" in code
@@ -19,7 +19,7 @@ def test_event_ledger_is_shop_scoped_atomic_and_deduplicated():
 
 def test_evidence_has_no_raw_account_or_photo_data_and_no_fulfillment_authority():
     code=source("src/Bot/ChromeNs/ReceptionEvidenceLedger.cs")
-    assert "Digest(seller + " in code
+    assert "Digest(shopKey + " in code
     assert "EvidenceDigest = sourceHash" in code
     assert "SourceMessageKey = sourceKey" in code
     assert "ProductKey = Digest(productId ?? " in code
@@ -33,9 +33,9 @@ def test_evidence_has_no_raw_account_or_photo_data_and_no_fulfillment_authority(
 def test_order_delivery_and_vision_analysis_are_written_only_as_observations():
     instruction=source("src/Bot/ChromeNs/ShopReceptionPolicy.cs")
     vision=source("src/Bot/ChromeNs/VisionRequestService.cs")
-    assert "ReceptionEvidenceLedger.RecordDeliveredEvidenceRequest(seller, buyer, text)" in instruction
+    assert "ReceptionEvidenceLedger.RecordDeliveredEvidenceRequest(shopKey, seller, buyer, text)" in instruction
     assert "ReceptionEvidenceLedger.RecordVisionObservation(" in vision
-    assert "result.VisualSummary, result.LocalOcrConfidence, false" in vision
+    assert "task.ShopKey, task.SellerNick, task.BuyerNick, task.MessageKey, result.VisualSummary, result.LocalOcrConfidence, false" in vision
     assert "vision_observation_only" in source("src/Bot/ChromeNs/ReceptionEvidenceLedger.cs")
 
 def test_followup_uses_original_image_identity_without_raw_chat_storage():
@@ -44,7 +44,7 @@ def test_followup_uses_original_image_identity_without_raw_chat_storage():
     assert "RecordImageFollowUp(" in ledger
     assert '"image_followup", "linked_to_prior_image"' in ledger
     assert "ReceptionEvidenceLedger.RecordImageFollowUp(" in followup
-    assert "recent.Item.MessageKey, question" in followup
+    assert "burst.ShopKey, burst.SellerNick, burst.BuyerNick, recent.Item.MessageKey, question" in followup
 
 
 
@@ -72,11 +72,11 @@ def test_evidence_audit_read_failure_is_not_misreported_as_an_empty_ledger():
 def test_evidence_ledger_requires_stable_seller_identity_and_nonempty_shopkey():
     code = source("src/Bot/ChromeNs/ReceptionEvidenceLedger.cs")
     path = code[
-        code.index("private static string PathForSeller"):
-        code.index("/// <summary>", code.index("private static string PathForSeller"))
+        code.index("private static string PathForShopKey"):
+        code.index("/// <summary>", code.index("private static string PathForShopKey"))
     ]
 
-    assert "ShopReceptionPolicy.ResolveShopForSeller(seller)" in path
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in path
     assert "string.IsNullOrWhiteSpace(shop.ShopKey)" in path
     assert "!shop.HasStableSellerId" in path
     assert "拒绝证据写入" in path
@@ -87,7 +87,7 @@ def test_evidence_ledger_never_persists_non_finite_confidence():
     code = source("src/Bot/ChromeNs/ReceptionEvidenceLedger.cs")
     normalizer = code[
         code.index("private static double NormalizeConfidence"):
-        code.index("private static string PathForSeller")
+        code.index("private static string PathForShopKey")
     ]
     append = code[
         code.index("private static void Append"):
