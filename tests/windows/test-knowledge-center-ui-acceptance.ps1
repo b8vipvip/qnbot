@@ -164,7 +164,7 @@ if ($Mode -eq 'child') {
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Title') $Title
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer') $OriginalAnswer
         (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Save')).Click()
-        Wait-EditorClosed $app $automation $window $window
+        Wait-EditorClosed $app $automation $window
 
         $search = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.Search')
         Set-Value $search $Title
