@@ -312,9 +312,9 @@ namespace Bot.ChromeNs
                 usedFallback = true;
                 hitInfo = BuildOcrFallbackHitInfo(job.OcrText);
             }
-            var description = usedFallback
-                ? Limit(RedactSensitiveText(job.OcrText), MaxDescriptionChars)
-                : metadata.Description;
+            // If upstream AI analysis fails, preserve the full OCR payload in
+            // HitInfo and leave the optional human-facing image description empty.
+            var description = usedFallback ? string.Empty : metadata.Description;
 
             if (TryFinalizeWithdrawnJob(job, "AI分析期间图片消息已撤回")) return;
 
@@ -422,7 +422,7 @@ namespace Bot.ChromeNs
             string shopKey, string seller, string imagePath, string ocrText)
         {
             var fallbackHitInfo = BuildOcrFallbackHitInfo(ocrText);
-            var fallbackDescription = Limit(RedactSensitiveText(ocrText), MaxDescriptionChars);
+            var fallbackDescription = string.Empty;
             try
             {
                 var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
@@ -437,12 +437,12 @@ namespace Bot.ChromeNs
                 if (metadata != null && metadata.Success)
                     return Tuple.Create(true, metadata.HitInfo ?? string.Empty, metadata.Description ?? string.Empty);
 
-                Log.Info("手动图片知识上游AI分析不可用，改用OCR结果填充命中信息和图片说明："
+                Log.Info("手动图片知识上游AI分析不可用，保留完整OCR命中信息并将图片说明留空："
                     + Limit(metadata == null ? "empty" : metadata.Error, 100));
             }
             catch (Exception ex)
             {
-                Log.Info("手动图片知识上游AI分析异常，改用OCR结果填充命中信息和图片说明："
+                Log.Info("手动图片知识上游AI分析异常，保留完整OCR命中信息并将图片说明留空："
                     + Limit(ex.GetType().Name, 100));
             }
 
