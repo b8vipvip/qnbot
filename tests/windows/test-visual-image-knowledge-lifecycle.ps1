@@ -20,10 +20,15 @@ function Get-Sha256([byte[]]$bytes) {
     try { return [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','').ToLowerInvariant() }
     finally { $sha.Dispose() }
 }
-function Invoke-Static([Type]$type, [string]$name, [object[]]$arguments) {
-    $method = $type.GetMethod($name, $flags)
-    if ($null -eq $method) { throw ("Missing method: " + $type.FullName + "." + $name) }
-    return $method.Invoke($null, $arguments)
+function Invoke-Static {
+    param(
+        [Type]$TargetType,
+        [string]$MethodName,
+        [object[]]$MethodArgs
+    )
+    $method = $TargetType.GetMethod($MethodName, $flags)
+    if ($null -eq $method) { throw ("Missing method: " + $TargetType.FullName + "." + $MethodName) }
+    return $method.Invoke($null, $MethodArgs)
 }
 function New-ImageEntry([string]$id, [string]$ocr, [string]$hitInfo, [string]$description) {
     $entry = [Activator]::CreateInstance($imageEntryType, $true)
@@ -73,11 +78,11 @@ function New-CloudResponse($shopKey, [long]$revision, $upsert, $delete) {
     return $response
 }
 function Get-ImageEntry([string]$shopKey, [string]$seller, [string]$id) {
-    $items = Invoke-Static $imageServiceType 'Load' ([object[]]@($shopKey,$seller))
+    $items = Invoke-Static -TargetType $imageServiceType -MethodName 'Load' -MethodArgs ([object[]]@($shopKey,$seller))
     return @($items | Where-Object { $_.EntityId -eq $id } | Select-Object -First 1)[0]
 }
 function Get-V2Record([string]$seller, [string]$id) {
-    $items = Invoke-Static $repoType 'LoadAll' ([object[]]@($seller))
+    $items = Invoke-Static -TargetType $repoType -MethodName 'LoadAll' -MethodArgs ([object[]]@($seller))
     return @($items | Where-Object { $_.Id -eq $id } | Select-Object -First 1)[0]
 }
 
@@ -158,7 +163,7 @@ try {
         $field = $spec.Type.GetField([string]$spec.Name,$flags)
         if ($null -ne $field) { $field.SetValue($null,0) }
     }
-    Invoke-Static $autoType 'EnsureSchema' ([object[]]@()) | Out-Null
+    Invoke-Static -TargetType $autoType -MethodName 'EnsureSchema' -MethodArgs ([object[]]@()) | Out-Null
 
     # Seed a durable processing job with an expired worker lease, then recover,
     # retry and reclaim it. The stale lease must never publish or link image knowledge.
@@ -170,7 +175,8 @@ try {
     [IO.File]::WriteAllBytes($sourcePath,$imageBytes)
     $imageSha = Get-Sha256 $imageBytes
     $ocrText = '商品A价格10元，有效期30天，图片原始证据完整。'
-    $fallbackHitInfo = [string](Invoke-Static $autoType 'BuildOcrFallbackHitInfo' ([object[]]@($ocrText)))
+    $fallbackHitInfo = Invoke-Static -TargetType $autoType -MethodName 'BuildOcrFallbackHitInfo' -MethodArgs ([object[]]@($ocrText))
+    $fallbackHitInfo = [string]$fallbackHitInfo
     Assert-True ($fallbackHitInfo.Contains($ocrText)) 'OCR fallback hit info preserves the complete OCR payload'
 
     $jobId = Get-Sha256 ([Text.Encoding]::UTF8.GetBytes($shopKey + '|' + $messageKey))
@@ -181,32 +187,36 @@ try {
         "insert into VisualImageKnowledgeAutoImportJob (JobId,ShopKey,Seller,Buyer,MessageKey,OcrText,OcrImageSha256,OcrConfidence,OcrEngine,Status,LeaseToken,Attempts,NextAttemptAtTicks,CreatedAtTicks,UpdatedAtTicks,LastError) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         $jobId,$shopKey,$seller,$buyer,$messageKey,$ocrText,$imageSha,0.98,'runtime-ocr',
         'processing',$oldLease,1,$oldTicks,$oldTicks,$oldTicks,'')
-    Invoke-Static $autoType 'RecoverStaleProcessing' ([object[]]@()) | Out-Null
+    Invoke-Static -TargetType $autoType -MethodName 'RecoverStaleProcessing' -MethodArgs ([object[]]@()) | Out-Null
     $selectJobs = $autoType.GetMethod('SelectJobs',$flags)
     $recovered = @($selectJobs.Invoke($null,[object[]]@('where JobId = ?',$jobId)) | Select-Object -First 1)[0]
     Assert-True ($recovered.Status -eq 'retry' -and [string]::IsNullOrWhiteSpace($recovered.LeaseToken)) 'Expired image OCR worker lease is recovered into durable retry'
-    $claim = [bool](Invoke-Static $autoType 'TryMarkProcessing' ([object[]]@($recovered)))
+    $claim = Invoke-Static -TargetType $autoType -MethodName 'TryMarkProcessing' -MethodArgs ([object[]]@($recovered))
+    $claim = [bool]$claim
     Assert-True $claim 'Recovered OCR job can be claimed by a new worker'
     $leaseOne = [string]$recovered.LeaseToken
     Assert-True ($leaseOne.Length -eq 32 -and $leaseOne -ne $oldLease) 'New OCR worker receives a fresh lease token'
-    $retryOne = [bool](Invoke-Static $autoType 'MarkRetry' ([object[]]@($recovered,'simulated transient OCR evidence storage failure')))
+    $retryOne = Invoke-Static -TargetType $autoType -MethodName 'MarkRetry' -MethodArgs ([object[]]@($recovered,'simulated transient OCR evidence storage failure'))
+    $retryOne = [bool]$retryOne
     Assert-True $retryOne 'Current OCR worker can persist a retry after a transient failure'
     $db.Execute('update VisualImageKnowledgeAutoImportJob set NextAttemptAtTicks = ? where JobId = ?',[DateTime]::Now.Ticks,$jobId)
     $retryJob = @($selectJobs.Invoke($null,[object[]]@('where JobId = ?',$jobId)) | Select-Object -First 1)[0]
-    Assert-True ([bool](Invoke-Static $autoType 'TryMarkProcessing' ([object[]]@($retryJob)))) 'OCR retry can be claimed after its backoff is due'
+    $retryClaimed = Invoke-Static -TargetType $autoType -MethodName 'TryMarkProcessing' -MethodArgs ([object[]]@($retryJob))
+    Assert-True ([bool]$retryClaimed) 'OCR retry can be claimed after its backoff is due'
     $leaseTwo = [string]$retryJob.LeaseToken
     Assert-True ($leaseTwo.Length -eq 32 -and $leaseTwo -ne $leaseOne) 'Every OCR retry receives a distinct worker lease'
-    Assert-True (-not [bool](Invoke-Static $autoType 'IsLeaseCurrent' ([object[]]@($recovered)))) 'Old OCR worker loses authority after retry claim'
+    $oldLeaseCurrent = Invoke-Static -TargetType $autoType -MethodName 'IsLeaseCurrent' -MethodArgs ([object[]]@($recovered))
+    Assert-True (-not [bool]$oldLeaseCurrent) 'Old OCR worker loses authority after retry claim'
 
     $staleEntry = New-ImageEntry 'stale-auto-import-image' $ocrText $fallbackHitInfo $ocrText
     $staleSaveRejected = $false
     try {
-        Invoke-Static $imageServiceType 'SaveAutomatic' ([object[]]@($shopKey,$seller,$staleEntry,$sourcePath,$jobId,$leaseOne)) | Out-Null
+        Invoke-Static -TargetType $imageServiceType -MethodName 'SaveAutomatic' -MethodArgs ([object[]]@($shopKey,$seller,$staleEntry,$sourcePath,$jobId,$leaseOne)) | Out-Null
     } catch { $staleSaveRejected = $true }
     Assert-True $staleSaveRejected 'Expired OCR worker cannot commit an image knowledge row with its old lease'
 
     $savedEntry = New-ImageEntry 'image-auto-import-lifecycle' $ocrText $fallbackHitInfo $ocrText
-    $saved = Invoke-Static $imageServiceType 'SaveAutomatic' ([object[]]@($shopKey,$seller,$savedEntry,$sourcePath,$jobId,$leaseTwo))
+    $saved = Invoke-Static -TargetType $imageServiceType -MethodName 'SaveAutomatic' -MethodArgs ([object[]]@($shopKey,$seller,$savedEntry,$sourcePath,$jobId,$leaseTwo))
     Assert-True ($null -ne $saved -and $saved.Enabled -and $saved.EntityId -eq 'image-auto-import-lifecycle') 'Current OCR worker atomically saves and enables image knowledge'
 
     # Archive the exact original buyer attachment, then link OCR to the same message,
@@ -215,9 +225,10 @@ try {
     $sourceSha = Get-Sha256 $imageBytes
     $sourceAttachmentPath = Join-Path $sourceDirectory ($attachmentId + '.source')
     [IO.File]::WriteAllBytes($sourceAttachmentPath,$imageBytes)
-    Invoke-Static $learningType 'RecordSourceAttachmentReference' ([object[]]@(
+    $attachmentArgs = [object[]]@(
         $shopKey,$seller,$buyer,$messageKey,$attachmentId,$sourceSha,'image/png',[long]$imageBytes.Length,$imageSha,[DateTime]::Now.Ticks
-    )) | Out-Null
+    )
+    Invoke-Static -TargetType $learningType -MethodName 'RecordSourceAttachmentReference' -MethodArgs $attachmentArgs | Out-Null
 
     $ocr = [Activator]::CreateInstance($ocrType,$true)
     $ocr.Success = $true
@@ -227,12 +238,14 @@ try {
     $ocr.ImageSha256 = $imageSha
     $staleLinkRejected = $false
     try {
-        Invoke-Static $autoType 'RecordKnowledgeLink' ([object[]]@($recovered,$saved)) | Out-Null
+        Invoke-Static -TargetType $autoType -MethodName 'RecordKnowledgeLink' -MethodArgs ([object[]]@($recovered,$saved)) | Out-Null
     } catch { $staleLinkRejected = $true }
     Assert-True $staleLinkRejected 'Expired OCR worker cannot attach a stale message-to-image knowledge link'
-    $linked = [bool](Invoke-Static $autoType 'RecordKnowledgeLink' ([object[]]@($retryJob,$saved)))
+    $linked = Invoke-Static -TargetType $autoType -MethodName 'RecordKnowledgeLink' -MethodArgs ([object[]]@($retryJob,$saved))
+    $linked = [bool]$linked
     Assert-True (-not $linked) 'Current OCR worker records a live message-to-image evidence link'
-    Assert-True ([bool](Invoke-Static $autoType 'MarkTerminal' ([object[]]@($retryJob,'completed','runtime OCR import complete')))) 'OCR job terminal completion is persisted with the current lease'
+    $terminal = Invoke-Static -TargetType $autoType -MethodName 'MarkTerminal' -MethodArgs ([object[]]@($retryJob,'completed','runtime OCR import complete'))
+    Assert-True ([bool]$terminal) 'OCR job terminal completion is persisted with the current lease'
 
     $getObservation = $learningType.GetMethod('GetObservationForMessageKeys',$flags)
     $observation = $getObservation.Invoke($null,[object[]]@($shopKey,$seller,$buyer,[string[]]@($messageKey)))
@@ -243,39 +256,43 @@ try {
 
     # Confirm that the image bytes and OCR metadata survive a real local/cloud
     # acknowledgement round trip before exercising delete and restore semantics.
-    $cloudRequest = Invoke-Static $imageServiceType 'BuildCloudSyncRequest' ([object[]]@($shopKey,$seller))
+    $cloudRequest = Invoke-Static -TargetType $imageServiceType -MethodName 'BuildCloudSyncRequest' -MethodArgs ([object[]]@($shopKey,$seller))
     Assert-True ($cloudRequest['upserts'].Count -eq 1 -and $cloudRequest['deletes'].Count -eq 0) 'Image knowledge emits a bounded original-image upsert'
     $firstUpsert = $cloudRequest['upserts'][0].DeepClone()
     $firstUpsert['revision'] = 5
     $firstAck = New-CloudResponse $shopKey 5 $firstUpsert $null
-    Invoke-Static $imageServiceType 'ApplyCloudSyncResponse' ([object[]]@($shopKey,$seller,$firstAck)) | Out-Null
+    Invoke-Static -TargetType $imageServiceType -MethodName 'ApplyCloudSyncResponse' -MethodArgs ([object[]]@($shopKey,$seller,$firstAck)) | Out-Null
     $acknowledged = Get-ImageEntry $shopKey $seller $saved.EntityId
     Assert-True ($null -ne $acknowledged -and -not $acknowledged.SyncDirty -and $acknowledged.CloudRevision -eq 5) 'Cloud image acknowledgement commits its revision without losing the local original'
 
-    $messageRef = [string](Invoke-Static $learningType 'BuildImageMessageEvidenceReference' ([object[]]@($shopKey,$messageKey)))
+    $messageRef = Invoke-Static -TargetType $learningType -MethodName 'BuildImageMessageEvidenceReference' -MethodArgs ([object[]]@($shopKey,$messageKey))
+    $messageRef = [string]$messageRef
     $v2Message = New-V2EvidenceRecord 'v2-image-message-evidence' '图片消息证据' '来自原始图片消息的知识' @() @($messageRef)
     $v2Image = New-V2EvidenceRecord 'v2-image-knowledge-evidence' '图片知识证据' '来自图片知识记录的知识' @($saved.EntityId) @()
     $v2ListType = [System.Collections.Generic.List[object]].GetGenericTypeDefinition().MakeGenericType([type[]]@($v2RecordType))
     $v2Records = [Activator]::CreateInstance($v2ListType)
     $v2Records.Add($v2Message)
     $v2Records.Add($v2Image)
-    Invoke-Static $repoType 'ReplaceAll' ([object[]]@($seller,$v2Records)) | Out-Null
+    Invoke-Static -TargetType $repoType -MethodName 'ReplaceAll' -MethodArgs ([object[]]@($seller,$v2Records)) | Out-Null
 
-    $withdrawn = [bool](Invoke-Static $learningType 'MarkObservationWithdrawn' ([object[]]@($shopKey,$seller,$buyer,$messageKey)))
+    $withdrawn = Invoke-Static -TargetType $learningType -MethodName 'MarkObservationWithdrawn' -MethodArgs ([object[]]@($shopKey,$seller,$buyer,$messageKey))
+    $withdrawn = [bool]$withdrawn
     Assert-True $withdrawn 'Original image message withdrawal commits its durable observation tombstone and V2 evidence revocation'
     Assert-True (-not [IO.File]::Exists($sourceAttachmentPath)) 'Original source attachment bytes are deleted after withdrawal'
     $withdrawnObservation = $getObservation.Invoke($null,[object[]]@($shopKey,$seller,$buyer,[string[]]@($messageKey)))
     Assert-True ($withdrawnObservation.Status -eq '图片已撤回' -and [string]::IsNullOrWhiteSpace($withdrawnObservation.SourceAttachmentId)) 'Withdrawal retains an audit digest but removes the original attachment pointer'
     $messageKnowledge = Get-V2Record $seller 'v2-image-message-evidence'
     Assert-True ($null -ne $messageKnowledge -and !$messageKnowledge.Enabled -and $messageKnowledge.Status -eq 'disabled') 'Knowledge V2 fact tied to the withdrawn message is disabled'
-    Assert-True ([bool](Invoke-Static $learningType 'IsObservationWithdrawn' ([object[]]@($shopKey,$seller,$buyer,$messageKey)))) 'Withdrawn message cannot be reintroduced by a later OCR pass'
+    $isWithdrawn = Invoke-Static -TargetType $learningType -MethodName 'IsObservationWithdrawn' -MethodArgs ([object[]]@($shopKey,$seller,$buyer,$messageKey))
+    Assert-True ([bool]$isWithdrawn) 'Withdrawn message cannot be reintroduced by a later OCR pass'
 
-    $deleted = [bool](Invoke-Static $imageServiceType 'Delete' ([object[]]@($shopKey,$seller,$saved.EntityId)))
+    $deleted = Invoke-Static -TargetType $imageServiceType -MethodName 'Delete' -MethodArgs ([object[]]@($shopKey,$seller,$saved.EntityId))
+    $deleted = [bool]$deleted
     Assert-True $deleted 'Image knowledge delete commits its local tombstone'
     Assert-True ($null -eq (Get-ImageEntry $shopKey $seller $saved.EntityId)) 'Deleted image knowledge is absent from the active corpus'
     $imageKnowledge = Get-V2Record $seller 'v2-image-knowledge-evidence'
     Assert-True ($null -ne $imageKnowledge -and !$imageKnowledge.Enabled -and $imageKnowledge.Status -eq 'disabled') 'Knowledge V2 fact tied to deleted image knowledge is disabled'
-    $deleteRequest = Invoke-Static $imageServiceType 'BuildCloudSyncRequest' ([object[]]@($shopKey,$seller))
+    $deleteRequest = Invoke-Static -TargetType $imageServiceType -MethodName 'BuildCloudSyncRequest' -MethodArgs ([object[]]@($shopKey,$seller))
     Assert-True ($deleteRequest['deletes'].Count -eq 1 -and $deleteRequest['deletes'][0]['id'] -eq $saved.EntityId) 'Image deletion is retained as a cloud-sync tombstone'
 
     $staleUpsert = $firstUpsert.DeepClone()
@@ -292,19 +309,19 @@ try {
     $restored = $saveMethod.Invoke($null,[object[]]@($shopKey,$seller,$restoreEntry,$sourcePath))
     Assert-True ($null -ne $restored -and $restored.Enabled -and $restored.CloudRevision -eq 5
         -and $restored.EvidenceRevocationPending) 'Explicit same-ID restore carries the delete revision and requires dependent evidence review'
-    Invoke-Static $imageServiceType 'ReconcilePendingEvidenceRevocations' ([object[]]@($shopKey,$seller)) | Out-Null
+    Invoke-Static -TargetType $imageServiceType -MethodName 'ReconcilePendingEvidenceRevocations' -MethodArgs ([object[]]@($shopKey,$seller)) | Out-Null
     $restored = Get-ImageEntry $shopKey $seller $saved.EntityId
     Assert-True ($null -ne $restored -and !$restored.EvidenceRevocationPending) 'Restore reconciliation durably clears its evidence-revocation outbox'
     $messageKnowledge = Get-V2Record $seller 'v2-image-message-evidence'
     $imageKnowledge = Get-V2Record $seller 'v2-image-knowledge-evidence'
     Assert-True (!$messageKnowledge.Enabled -and !$imageKnowledge.Enabled) 'Restoring image bytes never silently re-enables facts revoked by the prior withdrawal/delete'
 
-    $restoreRequest = Invoke-Static $imageServiceType 'BuildCloudSyncRequest' ([object[]]@($shopKey,$seller))
+    $restoreRequest = Invoke-Static -TargetType $imageServiceType -MethodName 'BuildCloudSyncRequest' -MethodArgs ([object[]]@($shopKey,$seller))
     Assert-True ($restoreRequest['upserts'].Count -eq 1 -and [long]$restoreRequest['upserts'][0]['base_revision'] -eq 5) 'Explicit restore is uploaded against the acknowledged delete revision'
     $restoreUpsert = $restoreRequest['upserts'][0].DeepClone()
     $restoreUpsert['revision'] = 6
     $restoreAck = New-CloudResponse $shopKey 6 $restoreUpsert $null
-    Invoke-Static $imageServiceType 'ApplyCloudSyncResponse' ([object[]]@($shopKey,$seller,$restoreAck)) | Out-Null
+    Invoke-Static -TargetType $imageServiceType -MethodName 'ApplyCloudSyncResponse' -MethodArgs ([object[]]@($shopKey,$seller,$restoreAck)) | Out-Null
     $restored = Get-ImageEntry $shopKey $seller $saved.EntityId
     Assert-True ($null -ne $restored -and $restored.CloudRevision -eq 6 -and !$restored.SyncDirty) 'Cloud acknowledgement commits the explicit restore at a newer revision'
 
@@ -313,7 +330,7 @@ try {
     $staleDelete['revision'] = 5
     $staleDelete['deleted_at'] = [DateTime]::UtcNow.ToString('o')
     $staleDeleteResponse = New-CloudResponse $shopKey 6 $null $staleDelete
-    Invoke-Static $imageServiceType 'ApplyCloudSyncResponse' ([object[]]@($shopKey,$seller,$staleDeleteResponse)) | Out-Null
+    Invoke-Static -TargetType $imageServiceType -MethodName 'ApplyCloudSyncResponse' -MethodArgs ([object[]]@($shopKey,$seller,$staleDeleteResponse)) | Out-Null
     $restored = Get-ImageEntry $shopKey $seller $saved.EntityId
     Assert-True ($null -ne $restored -and $restored.CloudRevision -eq 6) 'Out-of-order cloud delete cannot roll back a newer restored image'
 
