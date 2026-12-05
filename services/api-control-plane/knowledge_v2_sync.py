@@ -534,9 +534,9 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
             verified=int(not reset_required and not incoming and payload.epoch==epoch and payload.cursor==highwater
                          and payload.local_revision_count==count and payload.local_revision_digest==digest)
             conn.execute("""INSERT INTO bot_knowledge_v2_tenant_revision_receipts
-                (tenant_id,device_id,row_count,event_digest,verified,received_at)
+                (tenant_id,device_id,row_count,digest,verified,received_at)
                 VALUES(?,?,?,?,?,?) ON CONFLICT(tenant_id,device_id) DO UPDATE SET
-                row_count=excluded.row_count,event_digest=excluded.event_digest,verified=excluded.verified,
+                row_count=excluded.row_count,digest=excluded.digest,verified=excluded.verified,
                 received_at=excluded.received_at""",(tenant_id,device_id,
                 payload.local_revision_count,payload.local_revision_digest,verified,_cp.iso_now()))
         return {"epoch":epoch,"cursor":int(page[-1]["seq"]) if page else cursor,
