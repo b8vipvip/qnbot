@@ -16,13 +16,14 @@ $initialize = $ledgerType.GetMethod('Initialize', $flags)
 $tryRecord = $ledgerType.GetMethod('TryRecordIntent', $flags)
 $tryGet = $ledgerType.GetMethod('TryGetIntent', $flags)
 $markResolved = $ledgerType.GetMethod('MarkResolved', $flags)
-if ($null -eq $initialize -or $null -eq $tryRecord -or $null -eq $tryGet -or $null -eq $markResolved) {
+$isSafeOrderId = $ledgerType.GetMethod('IsSafeOrderId', $flags)
+if ($null -eq $initialize -or $null -eq $tryRecord -or $null -eq $tryGet -or $null -eq $markResolved -or $null -eq $isSafeOrderId) {
     throw 'AutoDeliveryConfirmationLedger runtime methods are missing from the compiled Bot assembly.'
 }
 
 if ($Mode -ne 'parent') {
     if ([string]::IsNullOrWhiteSpace($ShopKey) -or [string]::IsNullOrWhiteSpace($Seller)
-        -or -not [Bot.ChromeNs.AutoDeliveryConfirmationLedger]::IsSafeOrderId($OrderId)) {
+        -or -not [bool]$isSafeOrderId.Invoke($null, [object[]]@($OrderId))) {
         throw 'Ledger child requires ShopKey, Seller and a safe numeric order ID.'
     }
     $initialize.Invoke($null, [object[]]@()) | Out-Null
