@@ -163,6 +163,7 @@ namespace Bot.Knowledge
         private void Build()
         {
             var root = new Grid { Margin = new Thickness(4), Background = Brushes.White };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(root, "KnowledgeV2.ImageKnowledge.Root");
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -195,6 +196,7 @@ namespace Bot.Knowledge
                 VerticalContentAlignment = VerticalAlignment.Center,
                 ToolTip = "搜索图片名称、图片说明、命中信息、OCR 内容或图片 ID；按 Enter 或点击搜索"
             };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_search, "KnowledgeV2.ImageKnowledge.Search");
             _search.KeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
             {
                 if (e.Key != System.Windows.Input.Key.Enter) return;
@@ -205,6 +207,7 @@ namespace Bot.Knowledge
             toolbar.Children.Add(_search);
 
             _searchButton = CreateButton("搜索");
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_searchButton, "KnowledgeV2.ImageKnowledge.SearchButton");
             _searchButton.Width = 72;
             _searchButton.Margin = new Thickness(0, 0, 8, 0);
             _searchButton.Click += delegate { SearchImages(); };
@@ -212,6 +215,7 @@ namespace Bot.Knowledge
             toolbar.Children.Add(_searchButton);
 
             _newButton = CreateButton("新增图片知识");
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_newButton, "KnowledgeV2.ImageKnowledge.Add");
             _newButton.Width = 112;
             _newButton.Click += delegate { OpenEditorWindow(null); };
             DockPanel.SetDock(_newButton, Dock.Left);
@@ -232,6 +236,7 @@ namespace Bot.Knowledge
                 GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
                 AlternationCount = 2
             };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_grid, "KnowledgeV2.ImageKnowledge.Grid");
             _grid.Columns.Add(TextColumn("图片名称", "ImageName", 1.1));
             _grid.Columns.Add(TextColumn("图片说明", "Description", 1.35));
             _grid.Columns.Add(TextColumn("命中信息", "HitInfo", 1.45));
