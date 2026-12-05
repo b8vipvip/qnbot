@@ -166,6 +166,7 @@ def test_successful_server_ocr_automatically_creates_enabled_image_knowledge_wit
     assert "return Limit(safeText, MaxHitInfoChars);" in fallback
     assert '"任一命中：" + safeText' not in fallback
     assert 'string.Join("|", terms)' not in fallback
+    assert "var description = usedFallback ? string.Empty : metadata.Description;" in auto
     assert "Description = Limit(description, VisualImageKnowledgeService.MaxDescriptionChars)" in auto
     assert "Enabled = true" in auto
     assert "VisualImageKnowledgeService.SaveAutomatic(" in auto
@@ -549,7 +550,7 @@ def test_auto_import_requires_ocr_hash_to_match_exact_shop_scoped_message_image(
 
 
 
-def test_manual_image_knowledge_runs_vision_ai_after_ocr_and_uses_ocr_for_both_fallback_fields():
+def test_manual_image_knowledge_runs_vision_ai_after_ocr_and_leaves_description_empty_on_fallback():
     page = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
     auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
     recognize = page.split("private async Task RecognizeImageAsync()", 1)[1].split(
@@ -563,12 +564,14 @@ def test_manual_image_knowledge_runs_vision_ai_after_ocr_and_uses_ocr_for_both_f
     assert "_hitInfo.Text = metadata == null ? string.Empty : metadata.Item2 ?? string.Empty;" in recognize
     assert "_description.Text = metadata == null ? string.Empty : metadata.Item3 ?? string.Empty;" in recognize
     assert "BuildOcrFallbackHitInfo(ocrText)" in manual
-    assert "Limit(RedactSensitiveText(ocrText), MaxDescriptionChars)" in manual
+    assert "var fallbackDescription = string.Empty;" in manual
+    assert "RedactSensitiveText(ocrText)" not in manual
     assert "return Tuple.Create(false, fallbackHitInfo, fallbackDescription)" in manual
     process = auto.split("private static async Task ProcessJobAsync(", 1)[1].split(
         "private static bool RecordKnowledgeLink(", 1
     )[0]
-    assert "Limit(RedactSensitiveText(job.OcrText), MaxDescriptionChars)" in process
+    assert "var description = usedFallback ? string.Empty : metadata.Description;" in process
+    assert "RedactSensitiveText(job.OcrText)" not in process
 
 
 def test_image_knowledge_page_is_list_first_with_on_demand_original_preview_and_popup_editor():
@@ -609,7 +612,7 @@ def test_auto_import_ocr_observation_link_is_committed_under_the_current_worker_
     assert "if (!leaseFenced && !withdrawn" in record
 
 
-def test_image_knowledge_ai_and_ocr_fallback_redact_unlabelled_personal_identifiers():
+def test_image_knowledge_ai_descriptions_redact_personal_identifiers_and_ocr_fallback_stays_in_hit_info():
     auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
     redact = auto.split("private static string RedactSensitiveText(", 1)[1].split(
         "private static string ExtractMessageContent(", 1
@@ -623,7 +626,8 @@ def test_image_knowledge_ai_and_ocr_fallback_redact_unlabelled_personal_identifi
     assert "[邮箱已脱敏]" in redact
     assert "[手机号已脱敏]" in redact
     assert "[身份证号已脱敏]" in redact
-    assert "RedactSensitiveText(ocrText)" in manual
+    assert "var fallbackDescription = string.Empty;" in manual
+    assert "BuildOcrFallbackHitInfo(ocrText)" in manual
     assert "RedactSensitiveText(Convert.ToString(obj[\"description\"]))" in parse
     normalize = auto.split("private static string NormalizeAiHitInfo(", 1)[1].split(
         "private static string BuildOcrFallbackHitInfo(", 1
