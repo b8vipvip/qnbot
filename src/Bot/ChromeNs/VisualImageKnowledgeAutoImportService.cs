@@ -59,8 +59,45 @@ namespace Bot.ChromeNs
         private static Timer _timer;
 
         private const int MaxJobsPerPass = 12;
+        private const int ProcessingLeaseMinutes = 5;
+        private const int ProcessingHeartbeatSeconds = 60;
         private const int MaxHitInfoChars = VisualImageKnowledgeService.MaxHitInfoChars;
         private const int MaxDescriptionChars = 1200;
+
+        private sealed class ProcessingHeartbeat : IDisposable
+        {
+            private readonly Timer _timer;
+            private int _disposed;
+
+            public ProcessingHeartbeat(string jobId)
+            {
+                _timer = new Timer(_ => RefreshProcessingLease(jobId),
+                    null, TimeSpan.FromSeconds(ProcessingHeartbeatSeconds),
+                    TimeSpan.FromSeconds(ProcessingHeartbeatSeconds));
+            }
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+                _timer.Dispose();
+            }
+        }
+
+        private static void RefreshProcessingLease(string jobId)
+        {
+            try
+            {
+                // A long vision-AI timeout must not let the startup recovery scanner
+                // reclaim a still-live job and run duplicate analysis concurrently.
+                DbHelper.Db.Execute(
+                    "update VisualImageKnowledgeAutoImportJob set UpdatedAtTicks = ? where JobId = ? and Status = ?",
+                    DateTime.Now.Ticks, jobId, "processing");
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("图片知识自动入库任务租约续期失败: " + ex.GetType().Name, 10);
+            }
+        }
 
         public static void InitializeForApp()
         {
@@ -192,13 +229,16 @@ namespace Bot.ChromeNs
             {
                 if (job == null || string.IsNullOrWhiteSpace(job.JobId)) continue;
                 if (!TryMarkProcessing(job.JobId)) continue;
-                try
+                using (var heartbeat = new ProcessingHeartbeat(job.JobId))
                 {
-                    await ProcessJobAsync(job).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    MarkRetry(job.JobId, ex.GetType().Name + ": " + Limit(ex.Message, 220));
+                    try
+                    {
+                        await ProcessJobAsync(job).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        MarkRetry(job.JobId, ex.GetType().Name + ": " + Limit(ex.Message, 220));
+                    }
                 }
             }
         }
@@ -586,7 +626,7 @@ namespace Bot.ChromeNs
                 lock (Sync)
                 {
                     var stale = SelectJobs("where Status = ? and UpdatedAtTicks < ?",
-                        "processing", DateTime.Now.AddMinutes(-5).Ticks);
+                        "processing", DateTime.Now.AddMinutes(-ProcessingLeaseMinutes).Ticks);
                     foreach (var job in stale)
                     {
                         job.Status = "retry";
