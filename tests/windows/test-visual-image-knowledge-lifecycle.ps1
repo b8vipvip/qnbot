@@ -235,7 +235,8 @@ try {
     $selectJobArgs = [object[]]::new(2)
     $selectJobArgs[0] = [string]'where JobId = ?'
     $selectJobArgs[1] = [object[]]@([string]$jobId)
-    $recovered = @($selectJobs.Invoke($null,$selectJobArgs) | Select-Object -First 1)[0]
+    $recoveredRows = $selectJobs.Invoke($null,$selectJobArgs)
+    $recovered = $recoveredRows[0]
     Assert-True ( $recovered.Status -eq 'retry' -and [string]::IsNullOrWhiteSpace($recovered.LeaseToken) ) 'Expired image OCR worker lease is recovered into durable retry'
     $claim = $tryMarkProcessingMethod.Invoke($null,[object[]]@($recovered))
     $claim = [bool]$claim
@@ -249,7 +250,8 @@ try {
     $selectRetryArgs = [object[]]::new(2)
     $selectRetryArgs[0] = [string]'where JobId = ?'
     $selectRetryArgs[1] = [object[]]@([string]$jobId)
-    $retryJob = @($selectJobs.Invoke($null,$selectRetryArgs) | Select-Object -First 1)[0]
+    $retryRows = $selectJobs.Invoke($null,$selectRetryArgs)
+    $retryJob = $retryRows[0]
     $retryClaimed = $tryMarkProcessingMethod.Invoke($null,[object[]]@($retryJob))
     Assert-True ( [bool]$retryClaimed ) 'OCR retry can be claimed after its backoff is due'
     $leaseTwo = [string]$retryJob.LeaseToken
