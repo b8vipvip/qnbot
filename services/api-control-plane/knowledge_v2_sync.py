@@ -525,6 +525,13 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
                     reset_required=True
                     reset_reason="local_history_ahead_of_server"
                     cursor=0
+                elif local_count<count and cursor==highwater:
+                    # A client may lose old local rows while retaining its persisted
+                    # high-water cursor. Without this check it would receive no rows
+                    # and appear caught up forever despite an incomplete local ledger.
+                    reset_required=True
+                    reset_reason="local_history_missing_at_highwater"
+                    cursor=0
                 elif local_count==count and payload.local_revision_digest!=digest:
                     reset_required=True
                     reset_reason="history_digest_mismatch"
