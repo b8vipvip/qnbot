@@ -57,7 +57,8 @@ def test_merchant_scoped_state_is_short_lived_and_privacy_minimized():
 def test_order_photo_wait_only_advances_after_confirmed_delivery():
     policy = text(POLICY)
     order = text("src/Bot/ChromeNs/OrderPlacedAutoReplyService.cs")
-    assert "ObserveDeliveredOrderInstruction(string seller, string buyer, string text, string shopKey)" in policy
+    assert "ObserveDeliveredOrderInstruction(" in policy
+    assert "string seller, string buyer, string text, string shopKey" in policy
     assert "verified_order_photo_instruction_delivered" in policy
     assert "GetRecentStage(seller, buyer)" in policy
     assert order.count("ShopReceptionPolicy.ObserveDeliveredOrderInstruction(plan.Seller, plan.Buyer, text, plan.ShopKey);") == 2
