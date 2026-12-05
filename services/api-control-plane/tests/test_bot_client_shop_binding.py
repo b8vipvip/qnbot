@@ -565,3 +565,15 @@ def test_knowledge_v2_fails_closed_when_shop_binding_schema_is_missing(tmp_path)
             v2sync._feedback_binding(conn, 1, "shop-a")
     assert caught.value.status_code == 503
     assert "店铺绑定表尚未初始化" in caught.value.detail
+
+
+
+def test_v2_revision_fixture_registers_the_shop_binding_before_tenant_sync(tmp_path):
+    cp = setup_v2_revision_cp(tmp_path)
+    with cp.db() as conn:
+        row = conn.execute(
+            "SELECT client_id,shop_key,seller FROM bot_client_shop_binding WHERE client_id=1"
+        ).fetchone()
+    assert row is not None
+    assert row["shop_key"] == "shop-a"
+    assert row["seller"] == "seller-a"
