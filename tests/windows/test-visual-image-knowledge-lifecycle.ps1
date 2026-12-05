@@ -320,7 +320,10 @@ try {
     $v2Records = [Activator]::CreateInstance($v2ListType)
     $v2Records.Add($v2Message)
     $v2Records.Add($v2Image)
-    $replaceAllV2Method.Invoke($null,[object[]]@($seller,$v2Records)) | Out-Null
+    $replaceAllV2Args = [object[]]::new(2)
+    $replaceAllV2Args[0] = [string]$seller
+    $replaceAllV2Args[1] = $v2Records
+    $replaceAllV2Method.Invoke($null,$replaceAllV2Args) | Out-Null
 
     $withdrawn = $markObservationWithdrawnMethod.Invoke($null,[object[]]@($shopKey,$seller,$buyer,$messageKey))
     $withdrawn = [bool]$withdrawn

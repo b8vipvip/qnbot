@@ -107,6 +107,8 @@ def test_image_knowledge_runtime_probe_covers_ocr_lease_attachment_withdrawal_an
         "[string]$sourcePath = Join-Path $tempRoot 'buyer-original.png'",
         "$selectJobArgs[1] = [object[]]@([string]$jobId)",
         "$selectRetryArgs[1] = [object[]]@([string]$jobId)",
+        "$replaceAllV2Args = [object[]]::new(2)",
+        "$replaceAllV2Args[1] = $v2Records",
         "RecoverStaleProcessing",
         "TryMarkProcessing",
         "SaveAutomatic",
