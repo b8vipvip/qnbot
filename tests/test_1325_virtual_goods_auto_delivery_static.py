@@ -973,3 +973,29 @@ def test_auto_delivery_preserves_read_only_reconciliation_when_original_shop_ide
     assert "禁止跨店执行" in guard
     assert "else" in guard
     assert "RemoveRecord(record, \"任务ShopKey与卖家身份不匹配，尚未消费确认权限" in guard
+
+
+def test_auto_delivery_fences_manual_intervention_before_irreversible_confirmation():
+    coordinator = text("src/Bot/ChromeNs/BotActivityCoordinator.cs")
+    runtime = text("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
+    assert "public long Version;" in coordinator
+    assert "Interlocked.Increment(ref _nextHumanInteractionVersion)" in coordinator
+    assert "public static long GetHumanInteractionVersion(" in coordinator
+    assert "HumanInteractions.TryGetValue(HumanKey(shopKey, seller)" in coordinator
+    assert "HumanInteractions.TryGetValue(seller, out human)" in coordinator
+
+    execute = runtime[
+        runtime.index("internal async Task<AutoDeliveryAttemptResult> TryExecuteVirtualGoodsAutoDeliveryAsync"):
+        runtime.index("private bool IsAutoDeliverySourceSessionCurrent")
+    ]
+    capture = execute.index("var humanInteractionVersion = BotActivityCoordinator.GetHumanInteractionVersion(")
+    safety = execute.index("if (!BotActivityCoordinator.IsSafeToAutoFocus(seller, out activityReason, snapshot.ShopKey))", capture)
+    begin = execute.index('using (BotActivityCoordinator.Begin("虚拟商品自动发货"', safety)
+    before_intent = execute.index("!= humanInteractionVersion", begin)
+    persist_intent = execute.index("AutoDeliveryCoordinator.TryPersistConfirmationIntent(", before_intent)
+    after_intent = execute.index("!= humanInteractionVersion", persist_intent)
+    confirm_click = execute.index('ReadModalStateAsync(sourceClient, "confirm")', after_intent)
+
+    assert capture < safety < begin < before_intent < persist_intent < after_intent < confirm_click
+    assert "取消确认发货并保留未消费确认权限" in execute
+    assert "保持只读复核且绝不再次确认" in execute
