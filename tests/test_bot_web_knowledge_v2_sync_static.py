@@ -1142,3 +1142,150 @@ def test_first_reporter_receipt_is_bound_to_exact_immutable_revision_payload():
     assert "hashlib.sha256(encoded.encode(\"utf-8\")).hexdigest()" in server
     assert "修订首报凭证与修订内容不一致" in server
     assert 'ALTER TABLE bot_knowledge_v2_revision_origins ADD COLUMN row_digest' in server
+
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_long_revision_chain_upload_and_download_resume_across_sync_passes(tmp_path):
+    import json
+    import hashlib
+    module = _load_v2_cas_module(tmp_path)
+    devices = ["a" * 32, "b" * 32]
+    _register_v2_tenant_devices(module, "shop-a", devices)
+    model = module.KnowledgeV2RevisionHistoryInput
+    records = []
+    for index in range(105):
+        records.append({
+            "Id": f"{index + 1:032x}",
+            "KnowledgeId": "a",
+            "MessageRecordId": f"message-{index}",
+            "Action": "apply",
+            "PreviousJson": json.dumps(_v2_cas_record(f"before-{index}"), ensure_ascii=False),
+            "CurrentJson": json.dumps(_v2_cas_record(f"after-{index}"), ensure_ascii=False),
+            "CreatedAtTicks": 638000000000000000 + index,
+        })
+
+    # The Windows sync worker sends at most four 20-row batches per timer pass.
+    epoch = ""
+    cursor = 0
+    acknowledged = []
+    for pass_number, start in enumerate((0, 80)):
+        pass_end = min(start + 80, len(records))
+        for batch_start in range(start, pass_end, 20):
+            batch = records[batch_start:min(batch_start + 20, pass_end)]
+            response = module.runtime_revision_sync(
+                model(epoch=epoch, cursor=cursor, rows=batch, device_id=devices[0]),
+                None, "shop-a",
+            )
+            epoch, cursor = response["epoch"], response["cursor"]
+            assert response["ack_ids"] == [row["Id"] for row in batch]
+            assert len(response["rows"]) <= 20
+            acknowledged.extend(response["ack_ids"])
+        assert len(acknowledged) == pass_end
+        if pass_number == 0:
+            assert pass_end == 80 and len(records) - pass_end == 25
+
+    assert len(set(acknowledged)) == 105
+    assert cursor == 105
+
+    # A second device resumes download from its durable cursor without replaying
+    # the active corpus; every revision is returned once across bounded pages.
+    download_cursor = 0
+    downloaded = []
+    while True:
+        response = module.runtime_revision_sync(
+            model(epoch=epoch, cursor=download_cursor, device_id=devices[1],
+                  local_revision_count=0,
+                  local_revision_digest=hashlib.sha256(b"").hexdigest()),
+            None, "shop-a",
+        )
+        assert response["reset_required"] is False
+        assert len(response["rows"]) <= 20
+        downloaded.extend(row["Id"] for row in response["rows"])
+        download_cursor = response["cursor"]
+        if not response["has_more"]:
+            break
+    assert len(downloaded) == 105
+    assert len(set(downloaded)) == 105
+    assert set(downloaded) == {row["Id"] for row in records}
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_revision_history_partial_server_loss_rewinds_ack_and_recovers_missing_rows(tmp_path):
+    import json
+    import base64
+    import hashlib
+    module = _load_v2_cas_module(tmp_path)
+    device = "c" * 32
+    tenant_id = _register_v2_tenant_devices(module, "shop-a", [device])
+    records = [{
+        "Id": f"{index + 1:032x}",
+        "KnowledgeId": "a",
+        "MessageRecordId": f"message-{index}",
+        "Action": "apply",
+        "PreviousJson": json.dumps(_v2_cas_record(f"before-{index}"), ensure_ascii=False),
+        "CurrentJson": json.dumps(_v2_cas_record(f"after-{index}"), ensure_ascii=False),
+        "CreatedAtTicks": 638000000000000000 + index,
+    } for index in range(3)]
+    model = module.KnowledgeV2RevisionHistoryInput
+    first = module.runtime_revision_sync(
+        model(rows=records, device_id=device), None, "shop-a"
+    )
+    assert first["cursor"] == 3
+
+    # Simulate a partial server restore: an older row is missing, but the
+    # maximum sequence and device cursor remain unchanged.
+    with module._cp.db() as conn:
+        conn.execute(
+            """DELETE FROM bot_knowledge_v2_tenant_revision_history
+               WHERE tenant_id=? AND revision_id=?""",
+            (tenant_id, records[1]["Id"]),
+        )
+
+    canonical = []
+    for row in sorted(records, key=lambda item: item["Id"]):
+        encode = lambda value: base64.b64encode(value.encode("utf-8")).decode("ascii")
+        canonical.append("\n".join([
+            row["Id"], encode(row["KnowledgeId"]), encode(row["MessageRecordId"]),
+            encode(row["Action"]), encode(row["PreviousJson"]), encode(row["CurrentJson"]),
+            str(row["CreatedAtTicks"]),
+        ]))
+    local_digest = hashlib.sha256("\n".join(canonical).encode("utf-8")).hexdigest()
+    proof = module.runtime_revision_sync(
+        model(epoch=first["epoch"], cursor=first["cursor"], device_id=device,
+              local_revision_count=3, local_revision_digest=local_digest),
+        None, "shop-a",
+    )
+    assert proof["reset_required"] is True
+    assert proof["reset_reason"] == "local_history_ahead_of_server"
+    assert proof["cursor"] == 0
+
+    # The client clears its acknowledgements and re-uploads the immutable rows.
+    restored = module.runtime_revision_sync(
+        model(epoch=first["epoch"], cursor=proof["cursor"], rows=records, device_id=device),
+        None, "shop-a",
+    )
+    assert restored["ack_ids"] == [row["Id"] for row in records]
+    with module._cp.db() as conn:
+        count, digest, highwater = module._revision_digest(conn, tenant_id, "shop-a")
+    assert count == 3
+    assert highwater > first["cursor"]
+    assert digest == local_digest
+
+    verified = module.runtime_revision_sync(
+        model(epoch=first["epoch"], cursor=restored["cursor"], device_id=device,
+              local_revision_count=3, local_revision_digest=local_digest),
+        None, "shop-a",
+    )
+    assert verified["reset_required"] is False
+    assert module.web_revision_sync_status({"id": 1})["verified_devices"] == 1
+
+
+def test_revision_history_client_accepts_proof_triggered_rewind_at_zero_cursor():
+    source = read(ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    start = source.index("private static bool ApplyRevisionSyncResponseCore")
+    end = source.index("private static void AppendRevisionAtomicProjection", start)
+    method = source[start:end]
+    assert "request.Value<long?>(\"local_revision_count\") ?? 0L" in method
+    assert "resetRequired &&" in method
+    assert "Clear only this endpoint/shop's acknowledgements" in method
