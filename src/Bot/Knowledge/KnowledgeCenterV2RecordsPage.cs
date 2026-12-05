@@ -1376,6 +1376,17 @@ namespace Bot.Knowledge
 
         private void DiscardEditorChanges()
         {
+            // The editor is created lazily when the user first opens a record.
+            // NewRecord and navigation actions may call this before BuildEditor has
+            // initialized any editor controls; in that state there is nothing to
+            // discard and LoadEditor(null) would dereference uninitialized controls.
+            if (_title == null)
+            {
+                _editorDirty = false;
+                UpdateEditorActionState();
+                return;
+            }
+
             var selectedId = _selected == null ? string.Empty : (_selected.Id ?? string.Empty);
             var persisted = string.IsNullOrWhiteSpace(selectedId)
                 ? null
