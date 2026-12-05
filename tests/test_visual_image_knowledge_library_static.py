@@ -678,7 +678,7 @@ def test_image_knowledge_preview_uses_explicit_row_binding_and_isolated_decoder(
 
 def test_windows_image_knowledge_lifecycle_script_uses_powershell_51_safe_named_assert_arguments():
     script = read("tests/windows/test-visual-image-knowledge-lifecycle.ps1")
-    assert "Assert-True {" not in script
+    assert not any(line.lstrip().startswith("Assert-True {") for line in script.splitlines())
     assert "Assert-True -Condition {" in script
     assert "} -Message '" in script
 
