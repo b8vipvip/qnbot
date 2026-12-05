@@ -87,17 +87,43 @@ if ($Mode -eq 'child') {
             }) -join " | "
             throw ("Timed out waiting for top-level window name: " + $name + "; visibleWindows=" + $visible)
         }
-        function Wait-EditorClosed($application, $automation, [int]$seconds = 30) {
+        function Find-EditorWindow($application, $automation, $ownerWindow) {
+            # WPF owned modal windows may be surfaced under the owner UIA tree
+            # rather than as a separate top-level process window on hosted runners.
+            try {
+                $editor = $ownerWindow.FindFirstDescendant('KnowledgeV2.Editor.Window')
+                if ($null -ne $editor) { return $editor }
+            } catch { }
+            try {
+                foreach ($candidate in $application.GetAllTopLevelWindows($automation)) {
+                    if ($null -ne $candidate -and $candidate.AutomationId -eq 'KnowledgeV2.Editor.Window') {
+                        return $candidate
+                    }
+                }
+            } catch { }
+            try {
+                $desktop = $automation.GetDesktop()
+                $editor = $desktop.FindFirstDescendant('KnowledgeV2.Editor.Window')
+                if ($null -ne $editor) { return $editor }
+            } catch { }
+            return $null
+        }
+        function Wait-EditorWindow($application, $automation, $ownerWindow, [int]$seconds = 30) {
             $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
             do {
-                $windows = Get-AllVisibleWindows $application $automation
-                $editor = @($windows | Where-Object {
-                    $_.AutomationId -eq 'KnowledgeV2.Editor.Window'
-                    -or (Get-WindowTitle $_) -eq '新增知识'
-                    -or (Get-WindowTitle $_) -eq '编辑知识'
-                    -or $_.Name -eq '新增知识'
-                    -or $_.Name -eq '编辑知识'
-                } | Select-Object -First 1)[0]
+                $editor = Find-EditorWindow $application $automation $ownerWindow
+                if ($null -ne $editor) { return $editor }
+                Start-Sleep -Milliseconds 250
+            } while ([DateTime]::UtcNow -lt $deadline)
+            $visible = @(Get-AllVisibleWindows $application $automation | ForEach-Object {
+                "title=[" + (Get-WindowTitle $_) + "],name=[" + $_.Name + "],automationId=[" + $_.AutomationId + "]"
+            }) -join " | "
+            throw ("Timed out waiting for KnowledgeV2.Editor.Window in the owner/desktop UIA tree; visibleWindows=" + $visible)
+        }
+        function Wait-EditorClosed($application, $automation, $ownerWindow, [int]$seconds = 30) {
+            $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+            do {
+                $editor = Find-EditorWindow $application $automation $ownerWindow
                 if ($null -eq $editor) { return }
                 Start-Sleep -Milliseconds 250
             } while ([DateTime]::UtcNow -lt $deadline)
@@ -134,18 +160,18 @@ if ($Mode -eq 'child') {
         } else {
             $add.Click()
         }
-        $editor = Wait-TopWindowByName $app $automation '新增知识'
+        $editor = Wait-EditorWindow $app $automation $window
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Title') $Title
         Set-Value (Wait-ElementById $editor 'KnowledgeV2.Editor.Answer') $OriginalAnswer
         (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Save')).Click()
-        Wait-EditorClosed $app $automation
+        Wait-EditorClosed $app $automation $window
 
         $search = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.Search')
         Set-Value $search $Title
         (Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.SearchButton')).Click()
         $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
         $edit.Click()
-        $editor = Wait-TopWindowByName $app $automation '编辑知识'
+        $editor = Wait-EditorWindow $app $automation $window
         $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
         Set-Value $answer '这条修改将被取消，不应写入知识库。'
         (Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Cancel')).Click()
@@ -237,6 +263,13 @@ try {
     Add-Type -AssemblyName PresentationFramework
     $application = New-Object System.Windows.Application
     $application.ShutdownMode = [System.Windows.ShutdownMode]::OnMainWindowClose
+    $application.add_DispatcherUnhandledException({
+        param($sender, $eventArgs)
+        try {
+            [IO.File]::AppendAllText($logPath, ("WPF dispatcher exception: " + $eventArgs.Exception.ToString() + [Environment]::NewLine))
+        } catch { }
+        $eventArgs.Handled = $true
+    })
     $windowType = $bot.GetType('Bot.Knowledge.KnowledgeCenterWindow',$true)
     $show = $windowType.GetMethod('ShowForSeller',[Reflection.BindingFlags]'Public,NonPublic,Static')
     $window = $show.Invoke($null,[object[]]@($null,$seller,$shopKey))
