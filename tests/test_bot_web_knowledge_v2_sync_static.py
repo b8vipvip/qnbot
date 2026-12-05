@@ -1056,7 +1056,7 @@ def test_paged_manifest_and_page_decode_are_bounded_to_sqlite_json_each():
     assert "len(encoded.encode(\"utf-8\"))" not in commit
     assert ".fetchall()" not in state_page
     route=server[server.index('def web_get_page('):server.index('@router.put("/api/bot-web/knowledge-v2")')]
-    assert "_paged_state_page(conn, client_id, offset, limit, q)" in route
+    assert "_paged_state_page(conn, tenant_id, offset, limit, q)" in route
     assert 'SELECT revision,records_json' not in route
     assert 'row["records_json"]' not in route
     assert "_MAX_PAGED_RECORDS = 100000" in server
