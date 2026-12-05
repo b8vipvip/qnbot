@@ -106,6 +106,9 @@ jobs:
       - name: Run auto-delivery read-only diagnostics runtime tests
         shell: powershell
         run: .\tests\windows\test-auto-delivery-diagnostics.ps1
+      - name: Run auto-delivery cross-process crash and restart runtime tests
+        shell: powershell
+        run: .\tests\windows\test-auto-delivery-cross-process-recovery.ps1
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
       - name: Restore NuGet packages
