@@ -101,9 +101,10 @@ try {
         $null, [type[]]@([string],[string]), $null)
     $profilePaths = $providerCtor.Invoke([object[]]@($tempRoot,$tempRoot))
     $profileStoreType = $bot.GetType('Bot.ShopScope.ShopProfileStore', $true)
+    $providerInterfaceType = $bot.GetType('Bot.ShopScope.IShopScopedPathProvider', $true)
     $profileStoreCtor = $profileStoreType.GetConstructor(
         [Reflection.BindingFlags]'Instance,Public,NonPublic',
-        $null, [type[]]@($providerType), $null)
+        $null, [type[]]@($providerInterfaceType), $null)
     $profileStore = $profileStoreCtor.Invoke([object[]]@($profilePaths))
     $locatorType = $bot.GetType('Bot.ShopScope.ShopContextLocator', $true)
     $profilesField = $locatorType.GetField('Profiles', $flags)
