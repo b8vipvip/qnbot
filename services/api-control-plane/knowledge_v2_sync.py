@@ -440,16 +440,21 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
         conn.execute("BEGIN IMMEDIATE")
         tenant_id,shop_key=_knowledge_tenant(conn,client_id,x_shop_key.strip())
         if device_id:
+            prior_device=conn.execute("""SELECT registered_client_id FROM bot_knowledge_v2_tenant_devices
+                WHERE tenant_id=? AND device_id=?""",(tenant_id,device_id)).fetchone()
+            if prior_device and int(prior_device["registered_client_id"] or 0)!=client_id:
+                raise HTTPException(status_code=409,detail="设备ID已绑定本店的其他客户端，拒绝接管设备授权")
             now=_cp.iso_now()
             # Keep the token-local device row for the existing command poller,
-            # and the tenant row for shared visibility/authorization.
+            # and bind the tenant device identity to its first registering token.
             conn.execute("""INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at)
                 VALUES(?,?,?,?) ON CONFLICT(client_id,shop_key,device_id)
                 DO UPDATE SET last_seen_at=excluded.last_seen_at""",
                 (client_id,shop_key,device_id,now))
             conn.execute("""INSERT INTO bot_knowledge_v2_tenant_devices(tenant_id,device_id,registered_client_id,last_seen_at)
                 VALUES(?,?,?,?) ON CONFLICT(tenant_id,device_id)
-                DO UPDATE SET registered_client_id=excluded.registered_client_id,last_seen_at=excluded.last_seen_at""",
+                DO UPDATE SET last_seen_at=excluded.last_seen_at
+                WHERE registered_client_id=excluded.registered_client_id""",
                 (tenant_id,device_id,client_id,now))
         seed=conn.execute("SELECT epoch FROM bot_knowledge_v2_feedback_epoch WHERE id=1").fetchone()["epoch"]
         epoch=uuid.uuid5(uuid.UUID(hex=seed),f"revision:{tenant_id}:{shop_key}").hex
