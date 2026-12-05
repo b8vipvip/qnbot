@@ -189,10 +189,8 @@ if ($Mode -eq 'child') {
                 [IO.File]::AppendAllText($LogPath, ("Pointer click fallback: " + $actionLabel + [Environment]::NewLine))
                 try { return (Wait-TopWindowByName $application $automation $windowName 2) } catch { }
             } catch { }
-            $ownerWindow.Focus()
-            $button.FocusNative()
-            [FlaUI.Core.Input.Keyboard]::Press([FlaUI.Core.WindowsAPI.VirtualKeyShort]::RETURN)
-            [IO.File]::AppendAllText($LogPath, ("Native keyboard fallback: " + $actionLabel + [Environment]::NewLine))
+            # Do not send Enter while waiting for a confirmation dialog: it could
+            # activate the dialog's default Yes button before the test has inspected it.
             try { return (Wait-TopWindowByName $application $automation $windowName 10) }
             catch { throw ("Dialog did not open after " + $actionLabel + ": " + $_.Exception.Message) }
         }
