@@ -865,6 +865,13 @@ def _merge_web_package(current, incoming, mode):
     return list(result.values())
 
 
+def _table_exists(conn, table_name):
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+        (str(table_name),),
+    ).fetchone() is not None
+
+
 def _tenant_id_for_shop(conn, shop_key):
     shop_key = str(shop_key or "").strip()
     if not shop_key:
