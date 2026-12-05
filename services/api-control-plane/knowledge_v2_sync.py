@@ -890,7 +890,17 @@ def _tenant_id_for_shop(conn, shop_key):
         "SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key=?", (shop_key,)
     ).fetchone()
     if row:
-        return int(row["tenant_id"])
+        tenant_id = int(row["tenant_id"])
+        if _table_exists(conn, "bot_client_shop_binding"):
+            for binding in conn.execute(
+                "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_key,)
+            ).fetchall():
+                conn.execute(
+                    """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients
+                       (tenant_id,client_id,bound_at) VALUES(?,?,?)""",
+                    (tenant_id, int(binding["client_id"]), _cp.iso_now()),
+                )
+        return tenant_id
     now = _cp.iso_now()
     conn.execute(
         "INSERT INTO bot_knowledge_v2_tenants(shop_key,created_at,updated_at) VALUES(?,?,?)",
