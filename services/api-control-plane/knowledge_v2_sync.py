@@ -891,6 +891,15 @@ def _tenant_id_for_shop(conn, shop_key):
     )
     tenant_id = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
     _migrate_legacy_shop_data(conn, tenant_id, shop_key)
+    if _table_exists(conn, "bot_client_shop_binding"):
+        for binding in conn.execute(
+            "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_key,)
+        ).fetchall():
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_knowledge_v2_tenant_clients
+                   (tenant_id,client_id,bound_at) VALUES(?,?,?)""",
+                (tenant_id, int(binding["client_id"]), _cp.iso_now()),
+            )
     return tenant_id
 
 
