@@ -231,7 +231,7 @@ namespace Bot.ChromeNs
                             }
 
                             ReceptionEvidenceLedger.RecordVisionObservation(
-                                task.SellerNick, task.BuyerNick, task.MessageKey,
+                                task.ShopKey, task.SellerNick, task.BuyerNick, task.MessageKey,
                                 result.VisualSummary, result.LocalOcrConfidence, false);
                             VisualKnowledgeLearningService.RecordVisionAnalysis(
                                 task.ShopKey,
