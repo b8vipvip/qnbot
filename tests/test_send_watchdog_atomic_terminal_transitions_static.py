@@ -141,3 +141,32 @@ def test_accepted_send_proof_retries_durable_checkpoint_without_becoming_a_send_
     assert "acceptedCount++;" in accepted
     assert "Keep the in-memory accepted proof" in accepted
     assert "false send failure" in accepted
+
+
+def test_terminal_reply_turn_cleans_only_unstarted_delivery_watchdog_expectations():
+    progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
+    watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    for start, end in (
+        ("public static void Fail(", "public static void Cancel("),
+        ("public static void Cancel(", "public static void Complete("),
+    ):
+        method = progress.split(start, 1)[1].split(end, 1)[0]
+        assert "CancelUnstartedDeliveryExpectation(" in method
+
+    complete = progress.split("public static void Complete(", 1)[1].split(
+        "private static void CancelUnstartedDeliveryExpectation", 1
+    )[0]
+    assert "CancelUnstartedDeliveryExpectation(" in complete
+
+    cleanup = progress.split("private static void CancelUnstartedDeliveryExpectation(", 1)[1].split(
+        "private static void PromoteCurrentTurn", 1
+    )[0]
+    assert "entry.Answer" in cleanup
+    assert "SendDeliveryWatchdog.CancelPending(" in cleanup
+
+    cancel = watchdog.split("public static int CancelPending(", 1)[1].split(
+        "public static int MarkManualTakeover(", 1
+    )[0]
+    assert "pair.Value.PhysicalAttemptStarted == 0" in cancel
+    assert "pending.PhysicalAttemptStarted, 0, 0) != 0" in cancel
+    assert "Pending.TryRemove(" in cancel
