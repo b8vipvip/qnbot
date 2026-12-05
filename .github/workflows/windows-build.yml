@@ -89,7 +89,8 @@ jobs:
             'scripts\Invoke-QnBotAutoDeliveryDiagnostics.ps1',
              'tests\windows\test-auto-reply-concurrency.ps1',
              'tests\windows\test-auto-delivery-cross-process-recovery.ps1',
-             'tests\windows\test-visual-image-knowledge-lifecycle.ps1'
+             'tests\windows\test-visual-image-knowledge-lifecycle.ps1',
+             'tests\windows\test-knowledge-center-ui-acceptance.ps1'
           )
           foreach ($path in $paths) {
             $tokens = $null
@@ -126,6 +127,9 @@ jobs:
       - name: Run visual image knowledge lifecycle runtime tests
         shell: powershell
         run: .\tests\windows\test-visual-image-knowledge-lifecycle.ps1
+      - name: Run Windows knowledge center WPF UI operation acceptance
+        shell: powershell
+        run: .\tests\windows\test-knowledge-center-ui-acceptance.ps1
       - name: Run compiled Knowledge V2 fact and scope regressions
         shell: powershell
         run: .\tests\windows\test-knowledge-v2-fact-scope.ps1
