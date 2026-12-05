@@ -1287,6 +1287,8 @@ def _migrate_legacy_shop_data(conn, tenant_id, shop_key):
 
 
 def _has_legacy_shop_data(conn, shop_key):
+    if not _table_exists(conn, "bot_client_shop_binding"):
+        return False
     bindings = conn.execute(
         "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_key,)
     ).fetchall()
