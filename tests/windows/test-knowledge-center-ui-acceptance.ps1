@@ -172,28 +172,6 @@ if ($Mode -eq 'child') {
             try { return (Wait-EditorWindow $application $automation $ownerWindow 5) }
             catch { throw ("Editor did not open after " + $actionLabel + ": " + $_.Exception.Message) }
         }
-        function Activate-ButtonAndWaitForWindow($button, $application, $automation, $ownerWindow,
-            [string]$windowName, [string]$actionLabel) {
-            $button = Wait-Enabled $button
-            $button.Focus()
-            $invoke = $button.Patterns.Invoke
-            if ($null -ne $invoke -and $invoke.IsSupported) {
-                try {
-                    $invoke.Pattern.Invoke()
-                    [IO.File]::AppendAllText($LogPath, ("UIA InvokePattern: " + $actionLabel + [Environment]::NewLine))
-                    try { return (Wait-TopWindowByName $application $automation $windowName 2) } catch { }
-                } catch { }
-            }
-            try {
-                $button.Click($true)
-                [IO.File]::AppendAllText($LogPath, ("Pointer click fallback: " + $actionLabel + [Environment]::NewLine))
-                try { return (Wait-TopWindowByName $application $automation $windowName 2) } catch { }
-            } catch { }
-            # Do not send Enter while waiting for a confirmation dialog: it could
-            # activate the dialog's default Yes button before the test has inspected it.
-            try { return (Wait-TopWindowByName $application $automation $windowName 10) }
-            catch { throw ("Dialog did not open after " + $actionLabel + ": " + $_.Exception.Message) }
-        }
         function Activate-ButtonAndWaitForEditorClosed($button, $application, $automation, $ownerWindow,
             [string]$actionLabel) {
             $button = Wait-Enabled $button
@@ -251,10 +229,8 @@ if ($Mode -eq 'child') {
         $cancelInfo = "name=[" + $cancel.Name + "],id=[" + $cancel.AutomationId + "],offscreen=[" + $cancel.IsOffscreen + "],enabled=[" + $cancel.IsEnabled + "],bounds=[" + $cancel.BoundingRectangle + "]"
         [IO.File]::AppendAllText($LogPath, ("Before cancel action: " + $cancelInfo + [Environment]::NewLine))
         if ($cancel.IsOffscreen) { throw ("Knowledge editor cancel button is offscreen: " + $cancelInfo) }
-        $confirm = Activate-ButtonAndWaitForWindow $cancel $app $automation $window '放弃修改' 'cancel unsaved edit'
-        $yes = $confirm.FindFirstDescendant($automation.ConditionFactory.ByName('是'))
-        if ($null -eq $yes) { $yes = $confirm.FindFirstDescendant($automation.ConditionFactory.ByName('Yes')) }
-        if ($null -eq $yes) { throw 'Discard confirmation dialog did not expose a Yes action.' }
+        $confirm = Wait-TopWindowById $app $automation 'KnowledgeV2.Editor.DiscardDialog'
+        $yes = Wait-Enabled (Wait-ElementById $confirm 'KnowledgeV2.Editor.Discard.Confirm')
         Activate-ButtonAndWaitForEditorClosed $yes $app $automation $window 'confirm discard edit'
         Wait-EditorClosed $app $automation $window
 
