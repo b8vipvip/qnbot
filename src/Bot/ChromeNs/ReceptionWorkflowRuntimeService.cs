@@ -450,7 +450,7 @@ namespace Bot.ChromeNs
                     snapshot.EventTime = snapshot.EventTime.ToLocalTime();
                 var shop = ResolveShop(snapshot.Seller, snapshot.ShopKey);
                 if (shop == null || !string.Equals(shop.ShopKey, snapshot.ShopKey, StringComparison.Ordinal))
-                    return null;
+                    throw new InvalidOperationException("订单事件ShopKey无法再次验证");
                 using (ShopSettingsScope.Enter(shop))
                     OrderGuidanceDeliveryGuard.ObserveOrder(snapshot);
                 var eventKey = "order-event|" + Digest(snapshot.ShopKey + "|" + snapshot.Seller + "|"
@@ -461,8 +461,8 @@ namespace Bot.ChromeNs
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("Reception Agent订单事件重新评估失败；未触发客户消息发送：" + ex.Message, 10);
-                return null;
+                Log.ErrorWithMaxCount("Reception Agent订单事件重新评估失败；未触发客户消息发送，交由持久事件消费者重试：" + ex.Message, 10);
+                throw;
             }
         }
 
@@ -604,6 +604,7 @@ namespace Bot.ChromeNs
                     // Order-ledger failure must fail closed only for order-scoped flows. A
                     // general consultation flow has no dependency on the order ledger.
                     Log.ErrorWithMaxCount("Reception Agent读取订单证据失败；本轮仅暂停订单依赖流程，普通咨询流程继续：" + ex.Message, 10);
+                    if (orderEventTrigger) throw;
                 }
             }
             if (catalog == null || catalog.Flows == null || catalog.Flows.Count == 0)
