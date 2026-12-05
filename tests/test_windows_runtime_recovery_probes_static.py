@@ -167,6 +167,8 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "function Activate-ButtonAndWaitForEditorClosed(",
         "cancel unsaved edit",
         "confirm discard edit",
+        "Before cancel action:",
+        "$cancel.IsOffscreen",
         "function Get-WindowTitle($window)",
         "(Get-WindowTitle $_) -eq $name -or $_.Name -eq $name",
         "WPF dispatcher exception",
@@ -195,6 +197,8 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         assert automation_id in records
     assert 'SetAutomationId(root, "KnowledgeV2.ImageKnowledge.Root")' in image
     assert 'SetAutomationId(this, "KnowledgeCenterV2.Window")' in window
+    assert "var workArea = SystemParameters.WorkArea;" in records
+    assert "var editorHeight = Math.Max(520, Math.Min(760, workArea.Height - 40));" in records
 
 def test_knowledge_v2_repository_state_initializes_sqlite_once_per_shop_under_contention():
     source = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
