@@ -3296,7 +3296,9 @@ namespace Bot.Knowledge
             var resetRequired = response.Value<bool?>("reset_required") == true;
             if (string.IsNullOrWhiteSpace(epoch) || !cursor.HasValue || cursor.Value < 0
                 || incoming == null || incoming.Count > 20 || ack == null || uploaded == null
-                || (resetRequired && ((string)request["epoch"] != epoch || (request.Value<long?>("cursor") ?? 0L) <= 0))
+                || (resetRequired && ((string)request["epoch"] != epoch
+                    || ((request.Value<long?>("cursor") ?? 0L) <= 0
+                        && (request.Value<long?>("local_revision_count") ?? 0L) <= 0)))
                 || (!resetRequired && (string)request["epoch"] == epoch && cursor.Value < (request.Value<long?>("cursor") ?? 0L))
                 || !new HashSet<string>(ack.Values<string>(), StringComparer.Ordinal)
                     .SetEquals(uploaded.Select(x => (string)x["Id"])))
