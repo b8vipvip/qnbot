@@ -490,14 +490,20 @@ namespace Bot.Knowledge
 
         private void ShowEditorWindow(KnowledgeV2Record item, string title)
         {
+            // Keep the editor fully reachable on compact Windows desktops and
+            // remote sessions. The form body already scrolls, so do not force a
+            // 760-DIP modal onto a work area that may be shorter than that.
+            var workArea = SystemParameters.WorkArea;
+            var editorWidth = Math.Max(640, Math.Min(860, workArea.Width - 40));
+            var editorHeight = Math.Max(520, Math.Min(760, workArea.Height - 40));
             var window = new Window
             {
                 Owner = _owner,
                 Title = title,
-                Width = 860,
-                Height = 760,
-                MinWidth = 760,
-                MinHeight = 620,
+                Width = editorWidth,
+                Height = editorHeight,
+                MinWidth = Math.Min(760, editorWidth),
+                MinHeight = Math.Min(620, editorHeight),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
             System.Windows.Automation.AutomationProperties.SetAutomationId(window, "KnowledgeV2.Editor.Window");
