@@ -891,6 +891,8 @@ def _tenant_id_for_shop(conn, shop_key):
     ).fetchone()
     if row:
         tenant_id = int(row["tenant_id"])
+        if _has_legacy_shop_data(conn, shop_key):
+            _migrate_legacy_shop_data(conn, tenant_id, shop_key)
         if _table_exists(conn, "bot_client_shop_binding"):
             for binding in conn.execute(
                 "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_key,)
@@ -1302,6 +1304,8 @@ def _migrate_legacy_shop_tenants(conn):
         ).fetchone()
         if tenant:
             tenant_id = int(tenant["tenant_id"])
+            if _has_legacy_shop_data(conn, shop_key):
+                _migrate_legacy_shop_data(conn, tenant_id, shop_key)
             bindings = conn.execute(
                 "SELECT client_id FROM bot_client_shop_binding WHERE shop_key=?", (shop_key,)
             ).fetchall()
