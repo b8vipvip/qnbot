@@ -17,7 +17,11 @@ $tryRecord = $ledgerType.GetMethod('TryRecordIntent', $flags)
 $tryGet = $ledgerType.GetMethod('TryGetIntent', $flags)
 $markResolved = $ledgerType.GetMethod('MarkResolved', $flags)
 $isSafeOrderId = $ledgerType.GetMethod('IsSafeOrderId', $flags)
-if ($null -eq $initialize -or $null -eq $tryRecord -or $null -eq $tryGet -or $null -eq $markResolved -or $null -eq $isSafeOrderId) {
+$statePathMethod = $ledgerType.GetMethod('StatePath', [Reflection.BindingFlags]'NonPublic,Static')
+$crossProcessType = $bot.GetType('Bot.ChromeNs.CrossProcessAtomicStateFile', $true)
+$acquireCrossProcessLease = $crossProcessType.GetMethod('Acquire', $flags)
+if ($null -eq $initialize -or $null -eq $tryRecord -or $null -eq $tryGet -or $null -eq $markResolved
+    -or $null -eq $isSafeOrderId -or $null -eq $statePathMethod -or $null -eq $acquireCrossProcessLease) {
     throw 'AutoDeliveryConfirmationLedger runtime methods are missing from the compiled Bot assembly.'
 }
 
@@ -30,8 +34,14 @@ if ($Mode -ne 'parent') {
     $created = [bool]$tryRecord.Invoke($null, [object[]]@($ShopKey, $Seller, $OrderId, [DateTime]::Now))
     if ($Mode -eq 'crash-after-commit') {
         if (!$created) { throw 'The first durable confirmation intent was not committed.' }
-        # Terminate the entire process after the ledger commit and before any result
-        # acknowledgement. The named mutex is deliberately abandoned by the OS.
+        # Reacquire the production ledger mutex after its atomic commit, then terminate
+        # without disposing the lease. The OS must mark this exact mutex abandoned.
+        $statePath = [string]$statePathMethod.Invoke($null, [object[]]@())
+        $abandonedLease = $acquireCrossProcessLease.Invoke(
+            $null, [object[]]@($statePath, 'AutoDeliveryConfirmationLedger', 10000))
+        if ($null -eq $abandonedLease -or !$abandonedLease.Acquired) {
+            throw 'Unable to acquire the production ledger mutex for crash injection.'
+        }
         Stop-Process -Id $PID -Force
         exit 97
     }
