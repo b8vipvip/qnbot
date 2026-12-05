@@ -581,11 +581,15 @@ namespace Bot.Knowledge
             var page = response["events"] as JArray;
             var acks = response["ack_ids"] as JArray;
             var hasMore = response["has_more"];
+            var resetRequiredToken = response["reset_required"];
+            var resetRequired = resetRequiredToken != null
+                && resetRequiredToken.Type == JTokenType.Boolean && resetRequiredToken.Value<bool>();
             Guid epochId;
             if (!Guid.TryParseExact(epoch, "N", out epochId) || epochId == Guid.Empty
                 || cursor == null || cursor.Type != JTokenType.Integer || cursor.Value<long>() < 0
                 || page == null || page.Count > 200 || acks == null || hasMore == null || hasMore.Type != JTokenType.Boolean
-                || (epoch == (string)request["epoch"] && cursor.Value<long>() < request["cursor"].Value<long>()))
+                || (resetRequiredToken != null && resetRequiredToken.Type != JTokenType.Boolean)
+                || (epoch == (string)request["epoch"] && cursor.Value<long>() < request["cursor"].Value<long>() && !resetRequired))
                 throw new InvalidDataException("反馈同步响应无效，未更新游标。");
             var submitted = ((JArray)request["events"]).Select(x => (string)x["Id"]).ToList();
             if (acks.Any(x => x.Type != JTokenType.String)
