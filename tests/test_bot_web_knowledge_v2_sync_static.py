@@ -678,11 +678,8 @@ def test_atomic_operations_require_version_confirmation_and_hide_old_shop_histor
     from fastapi import HTTPException
     m=_load_v2_cas_module(tmp_path)
     with m._cp.db() as conn:
-        conn.execute("CREATE TABLE bot_client_shop_binding(client_id INTEGER PRIMARY KEY,shop_key TEXT)")
-        conn.execute("INSERT INTO bot_client_shop_binding VALUES(1,'shop-a')")
         conn.execute("ALTER TABLE bot_commands ADD COLUMN completed_at TEXT")
-        conn.execute("INSERT INTO bot_knowledge_v2_devices VALUES(1,'shop-a',?,?)",("a"*32,m._cp.iso_now()))
-        conn.execute("INSERT INTO bot_knowledge_v2_devices VALUES(1,'shop-b',?,?)",("b"*32,m._cp.iso_now()))
+    _register_v2_tenant_devices(m, "shop-a", ["a" * 32])
     with pytest.raises(HTTPException) as batch_unconfirmed:
         m.web_v2_operation(m.KnowledgeV2OperationInput(action="atomic_conflict_batch",fact_key="scope",
             atom_id="a"*64,fingerprint="b"*64,device_id="a"*32),{"id":1})
@@ -702,7 +699,12 @@ def test_atomic_operations_require_version_confirmation_and_hide_old_shop_histor
     task=m.web_v2_operation(m.KnowledgeV2OperationInput(**args,confirmed=True),{"id":1})
     cid=task["command_id"]
     with m._cp.db() as conn:
+        tenant_a = conn.execute("SELECT tenant_id FROM bot_knowledge_v2_tenants WHERE shop_key='shop-a'").fetchone()["tenant_id"]
+        conn.execute("DELETE FROM bot_knowledge_v2_tenant_clients WHERE tenant_id=? AND client_id=1", (tenant_a,))
+        conn.execute("DELETE FROM bot_knowledge_v2_tenant_devices WHERE tenant_id=? AND registered_client_id=1", (tenant_a,))
+        conn.execute("DELETE FROM bot_knowledge_v2_devices WHERE client_id=1 AND shop_key='shop-a'")
         conn.execute("UPDATE bot_client_shop_binding SET shop_key='shop-b' WHERE client_id=1")
+    _register_v2_tenant_devices(m, "shop-b", ["b" * 32])
     assert m.web_v2_operations({"id":1})["items"]==[]
     for handler in (m.web_v2_operation_status,m.web_v2_operation_cancel,m.web_v2_operation_abandon):
         with pytest.raises(HTTPException) as exc:
