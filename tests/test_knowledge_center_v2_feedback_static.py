@@ -180,3 +180,13 @@ def test_feedback_rank_is_version_specific_and_negative_reactions_do_not_become_
     assert 'type == "buyer_negative"' in feedback
     assert "pending.NegativeBuyerReaction || pending.WithdrawalRecorded" in feedback
     assert "answer.Length >= 1400" in feedback
+
+
+def test_feedback_client_accepts_only_explicit_server_cursor_rewind():
+    feedback = read("src/Bot/Knowledge/KnowledgeEngineV2FeedbackService.cs")
+    apply = feedback.split("internal static bool ApplyCloudFeedbackResponse", 1)[1].split(
+        "internal static List<KnowledgeV2FeedbackEventRow> ExportEvents", 1
+    )[0]
+    assert 'response["reset_required"]' in apply
+    assert "cursor.Value<long>() < request[\"cursor\"].Value<long>() && !resetRequired" in apply
+    assert "state.Db.SaveRecordsInTransaction(writes)" in apply
