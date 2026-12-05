@@ -46,6 +46,11 @@ def test_auto_delivery_runtime_probe_exercises_the_production_ledger_across_cras
     assert "TryGetIntent" in script
     assert "MarkResolved" in script
     assert "Start-Process" in script
+    assert "RedirectStandardOutput" in script
+    assert "RedirectStandardError" in script
+    assert "Wait-LedgerChild" in script
+    assert "Get-LedgerChildDiagnostics" in script
+    assert "WaitForExit(60000)" in script
     assert "crash-after-commit" in script
     assert "Stop-Process -Id $PID -Force" in script
     assert "first process to touch the ledger after the crash is a fresh child" in script

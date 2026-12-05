@@ -78,6 +78,35 @@ $scriptPath = (Resolve-Path -LiteralPath $MyInvocation.MyCommand.Path).Path
 $shopKey = 'qn_' + [Guid]::NewGuid().ToString('N').Substring(0,12).ToLowerInvariant()
 $seller = 'delivery-recovery-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
 $children = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
+$childLogs = @{}
+$childLogRoot = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-auto-delivery-ledger-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $childLogRoot -Force | Out-Null
+function Get-LedgerChildDiagnostics([System.Diagnostics.Process]$process) {
+    if ($null -eq $process) { return 'process object is null' }
+    $process.Refresh()
+    $paths = $childLogs[$process.Id]
+    $stdout = ''
+    $stderr = ''
+    if ($null -ne $paths) {
+        if ([IO.File]::Exists($paths.StdOut)) { $stdout = [IO.File]::ReadAllText($paths.StdOut) }
+        if ([IO.File]::Exists($paths.StdErr)) { $stderr = [IO.File]::ReadAllText($paths.StdErr) }
+    }
+    $exitCode = '<running>'
+    if ($process.HasExited) { $exitCode = [string]$process.ExitCode }
+    return ('pid=' + $process.Id + '; hasExited=' + $process.HasExited
+        + '; exitCode=' + $exitCode + '; stdout=' + $stdout + '; stderr=' + $stderr)
+}
+function Wait-LedgerChild([System.Diagnostics.Process]$process, [string]$purpose) {
+    if ($null -eq $process) { throw ($purpose + ': child process was not created.') }
+    if (-not $process.WaitForExit(60000)) {
+        try { Stop-Process -Id $process.Id -Force } catch { }
+        throw ($purpose + ': child process timed out after 60 seconds; ' + (Get-LedgerChildDiagnostics $process))
+    }
+    $process.Refresh()
+    if (-not $process.HasExited) {
+        throw ($purpose + ': WaitForExit returned but child is still running; ' + (Get-LedgerChildDiagnostics $process))
+    }
+}
 function Quote-ProcessArgument([string]$value) {
     return ([string][char]34 + $value + [string][char]34)
 }
@@ -92,8 +121,11 @@ function Start-LedgerChild {
         ('-OrderId ' + (Quote-ProcessArgument $ChildOrderId)),
         ('-BotAssembly ' + (Quote-ProcessArgument $BotAssembly))
     ) -join ' '
-    $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -PassThru -NoNewWindow
+    $stdoutPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.stdout.log')
+    $stderrPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.stderr.log')
+    $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
     $children.Add($process)
+    $childLogs[$process.Id] = [pscustomobject]@{ StdOut = $stdoutPath; StdErr = $stderrPath }
     return $process
 }
 function Read-LedgerIntent([string]$targetOrderId) {
@@ -115,9 +147,9 @@ try {
         $writers += Start-LedgerChild -ChildMode 'child' -ChildOrderId $orderId
     }
     foreach ($writer in $writers) {
-        $writer.WaitForExit()
+        Wait-LedgerChild -process $writer -purpose 'Concurrent ledger writer'
         if ($writer.ExitCode -ne 0) {
-            throw ('Concurrent ledger writer failed: exitCode=' + $writer.ExitCode)
+            throw ('Concurrent ledger writer failed: ' + (Get-LedgerChildDiagnostics $writer))
         }
     }
     foreach ($orderId in $normalOrders) {
@@ -134,14 +166,16 @@ try {
         $uncertainOrder = (2000000000000000L + $cycle).ToString()
         $uncertainOrders += $uncertainOrder
         $crash = Start-LedgerChild -ChildMode 'crash-after-commit' -ChildOrderId $uncertainOrder
-        $crash.WaitForExit()
-        if ($crash.ExitCode -eq 0) { throw 'Crash injection unexpectedly exited normally.' }
+        Wait-LedgerChild -process $crash -purpose 'Crash-injection child'
+        if ($crash.ExitCode -eq 0) {
+            throw ('Crash injection unexpectedly exited normally: ' + (Get-LedgerChildDiagnostics $crash))
+        }
         # The first process to touch the ledger after the crash is a fresh child.
         # Its TryRecordIntent call must recover the abandoned mutex and deny replay.
         $duplicate = Start-LedgerChild -ChildMode 'duplicate' -ChildOrderId $uncertainOrder
-        $duplicate.WaitForExit()
+        Wait-LedgerChild -process $duplicate -purpose 'Duplicate-intent recovery child'
         if ($duplicate.ExitCode -ne 10) {
-            throw ('Restarted process did not recover the abandoned mutex and reject a duplicate uncertain intent: exitCode=' + $duplicate.ExitCode)
+            throw ('Restarted process did not recover the abandoned mutex and reject a duplicate uncertain intent: ' + (Get-LedgerChildDiagnostics $duplicate))
         }
 
         if (-not (Read-LedgerIntent $uncertainOrder)) {
@@ -156,9 +190,9 @@ try {
         $restartOrder = (3000000000000000L + $cycle).ToString()
         $restartOrders += $restartOrder
         $afterRestart = Start-LedgerChild -ChildMode 'child' -ChildOrderId $restartOrder
-        $afterRestart.WaitForExit()
+        Wait-LedgerChild -process $afterRestart -purpose 'Post-restart ledger writer'
         if ($afterRestart.ExitCode -ne 0) {
-            throw ('Fresh process could not recover the abandoned mutex and commit a new order: exitCode=' + $afterRestart.ExitCode)
+            throw ('Fresh process could not recover the abandoned mutex and commit a new order: ' + (Get-LedgerChildDiagnostics $afterRestart))
         }
         if (-not (Read-LedgerIntent $restartOrder)) {
             throw ('Post-restart order intent was not readable: ' + $restartOrder)
@@ -172,9 +206,9 @@ try {
         throw 'Unable to persist the completed confirmation resolution.'
     }
     $resolvedDuplicate = Start-LedgerChild -ChildMode 'duplicate' -ChildOrderId $resolvedOrder
-    $resolvedDuplicate.WaitForExit()
+    Wait-LedgerChild -process $resolvedDuplicate -purpose 'Resolved duplicate-intent child'
     if ($resolvedDuplicate.ExitCode -ne 10) {
-        throw ('Resolved order was not protected against a duplicate confirmation: exitCode=' + $resolvedDuplicate.ExitCode)
+        throw ('Resolved order was not protected against a duplicate confirmation: ' + (Get-LedgerChildDiagnostics $resolvedDuplicate))
     }
 
     $finalDocument = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath))
@@ -191,6 +225,9 @@ finally {
             try { Stop-Process -Id $child.Id -Force } catch { }
             try { $child.WaitForExit() } catch { }
         }
+    }
+    if ([IO.Directory]::Exists($childLogRoot)) {
+        Write-Host ('Auto-delivery child diagnostics: ' + $childLogRoot)
     }
     foreach ($managedPath in $managedPaths) {
         if ($null -ne $backups[$managedPath]) {
