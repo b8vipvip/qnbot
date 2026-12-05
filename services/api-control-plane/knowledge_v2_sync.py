@@ -436,10 +436,17 @@ def runtime_revision_sync(payload: KnowledgeV2RevisionHistoryInput, request: Req
         conn.execute("BEGIN IMMEDIATE")
         tenant_id,shop_key=_knowledge_tenant(conn,client_id,x_shop_key.strip())
         if device_id:
+            now=_cp.iso_now()
+            # Keep the token-local device row for the existing command poller,
+            # and the tenant row for shared visibility/authorization.
+            conn.execute("""INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at)
+                VALUES(?,?,?,?) ON CONFLICT(client_id,shop_key,device_id)
+                DO UPDATE SET last_seen_at=excluded.last_seen_at""",
+                (client_id,shop_key,device_id,now))
             conn.execute("""INSERT INTO bot_knowledge_v2_tenant_devices(tenant_id,device_id,registered_client_id,last_seen_at)
                 VALUES(?,?,?,?) ON CONFLICT(tenant_id,device_id)
                 DO UPDATE SET registered_client_id=excluded.registered_client_id,last_seen_at=excluded.last_seen_at""",
-                (tenant_id,device_id,client_id,_cp.iso_now()))
+                (tenant_id,device_id,client_id,now))
         seed=conn.execute("SELECT epoch FROM bot_knowledge_v2_feedback_epoch WHERE id=1").fetchone()["epoch"]
         epoch=uuid.uuid5(uuid.UUID(hex=seed),f"revision:{tenant_id}:{shop_key}").hex
         cursor=payload.cursor if payload.epoch==epoch else 0
