@@ -131,7 +131,7 @@ public static class QnBotBuyerConcurrencyProbe
 '@
 Add-Type -TypeDefinition $helperSource -ReferencedAssemblies @(
     $BotAssembly,
-    [System.Core].Assembly.Location
+    [System.Threading.Tasks.Parallel].Assembly.Location
 )
 $accepted = [QnBotBuyerConcurrencyProbe]::Run($agent, $seller, $shopKey, 8, 12)
 if ($accepted -ne 96) { throw ("Expected 96 independent buyer turns, got " + $accepted) }
