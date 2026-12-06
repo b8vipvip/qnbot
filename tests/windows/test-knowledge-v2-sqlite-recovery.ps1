@@ -259,27 +259,51 @@ try {
     $readback = Open-Db $DbPath
     $base = [GC]::GetTotalMemory($true)
     $latencies = [System.Collections.Generic.List[double]]::new()
-    # Reload and rebuild the actual persisted corpus, not just in-memory fixtures.
+    $readLatencies = [System.Collections.Generic.List[double]]::new()
+    $convertLatencies = [System.Collections.Generic.List[double]]::new()
+    $buildLatencies = [System.Collections.Generic.List[double]]::new()
+    $recallLatencies = [System.Collections.Generic.List[double]]::new()
+    # Separate SQLite materialization, JSON/model conversion, index construction,
+    # and recall. This keeps the cold-start optimization target evidence-based.
     for ($round = 0; $round -lt 20; $round++) {
+        $timer.Restart()
+        $readRows = $readback.ReadTable($rowType)
+        $readLatencies.Add($timer.Elapsed.TotalMilliseconds)
+
         $timer.Restart()
         $records = [Activator]::CreateInstance($listType)
         $target = -1
-        foreach ($row in $readback.ReadTable($rowType)) {
+        foreach ($row in $readRows) {
             if ($row.Id -eq 'r-00000') { $target = $records.Count }
             $records.Add($fromRow.Invoke($null, [object[]]@($row)))
         }
+        $convertLatencies.Add($timer.Elapsed.TotalMilliseconds)
+
         $args2 = [object[]]::new(2)
         $args2[0] = 'sqlite-synthetic'
         $args2[1] = $records
+        $timer.Restart()
         $snapshot = $build.Invoke($null, $args2)
+        $buildLatencies.Add($timer.Elapsed.TotalMilliseconds)
+
+        $timer.Restart()
         $matches = $recall.Invoke($null, [object[]]@($snapshot, $query))
+        $recallLatencies.Add($timer.Elapsed.TotalMilliseconds)
         Assert-True ($target -ge 0 -and $matches.Contains($target)) 'Persisted applicable product must be retrieved'
-        $latencies.Add($timer.Elapsed.TotalMilliseconds)
+        $latencies.Add($readLatencies[$round] + $convertLatencies[$round]
+            + $buildLatencies[$round] + $recallLatencies[$round])
     }
-    $sorted = @($latencies | Sort-Object)
-    $p95 = $sorted[[int][Math]::Ceiling($sorted.Count * 0.95) - 1]
+    function Get-P95([System.Collections.Generic.List[double]]$values) {
+        $sortedValues = @($values | Sort-Object)
+        return $sortedValues[[int][Math]::Ceiling($sortedValues.Count * 0.95) - 1]
+    }
+    $p95 = Get-P95 $latencies
+    $readP95 = Get-P95 $readLatencies
+    $convertP95 = Get-P95 $convertLatencies
+    $buildP95 = Get-P95 $buildLatencies
+    $recallP95 = Get-P95 $recallLatencies
     $retained = [GC]::GetTotalMemory($true) - $base
-    Write-Host ("Windows SQLite: {0} records, write_ms={1}, reload_rebuild_recall_p95_ms={2:N1}, retained_bytes_delta={3}" -f $CorpusSize,$writeMs,$p95,$retained)
+    Write-Host ("Windows SQLite: {0} records, write_ms={1}, total_p95_ms={2:N1}, read_p95_ms={3:N1}, convert_p95_ms={4:N1}, build_p95_ms={5:N1}, recall_p95_ms={6:N3}, retained_bytes_delta={7}" -f $CorpusSize,$writeMs,$p95,$readP95,$convertP95,$buildP95,$recallP95,$retained)
     # The large shared posting bucket is immutable across answer-only edits.
     $cloneSnapshot = $service.GetMethod('CloneSnapshot', $flags)
     $replaceIndexes = $service.GetMethod('ReplaceRecordInIndexes', $flags)
