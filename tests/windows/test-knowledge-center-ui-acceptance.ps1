@@ -407,7 +407,17 @@ try {
         'Save',[Reflection.BindingFlags]'Public,Static',$null,
         [type[]]@([string],[string],$imageEntryType,[string]),$null)
     if ($null -eq $saveImageMethod) { throw 'Public image knowledge Save overload was not found.' }
-    $savedImage = $saveImageMethod.Invoke($null,[object[]]@($shopKey,$seller,$imageEntry,$previewImagePath))
+    $shopSettingsScopeType = $bot.GetType('Bot.ShopScope.ShopSettingsScope',$true)
+    $enterShopScope = $shopSettingsScopeType.GetMethod('Enter',[type[]]@($shopType,[bool]))
+    if ($null -eq $enterShopScope) { throw 'ShopSettingsScope.Enter overload was not found for image preview fixture.' }
+    $shopSettingsScope = $enterShopScope.Invoke($null,[object[]]@($shop,$false))
+    try {
+        # DbHelper is process-static. Initialize it while the fixture shop scope is
+        # active so the test database and image bytes are removed with this shop root.
+        $savedImage = $saveImageMethod.Invoke($null,[object[]]@($shopKey,$seller,$imageEntry,$previewImagePath))
+    } finally {
+        if ($null -ne $shopSettingsScope) { $shopSettingsScope.Dispose() }
+    }
     if ($null -eq $savedImage -or -not [IO.File]::Exists([string]$savedImage.ImagePath)) {
         throw 'The UI preview fixture did not persist its managed original image.'
     }
