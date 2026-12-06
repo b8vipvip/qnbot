@@ -158,6 +158,13 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "$imageTabSelection.Pattern.Select()",
         "KnowledgeV2.ImageKnowledge.Grid",
         "KnowledgeV2.ImageKnowledge.Search",
+        "KnowledgeV2.ImageKnowledge.ViewOriginal",
+        "KnowledgeV2.ImageKnowledge.PreviewWindow",
+        "KnowledgeV2.ImageKnowledge.PreviewImage",
+        "WriteableBitmap",
+        "VisualImageKnowledgeService",
+        "$previewWindow.Close()",
+        "Original image preview decoded",
         "$imageGrid.IsOffscreen -or $imageSearch.IsOffscreen",
         "Wait-EditorWindow",
         "Wait-EditorClosed",
@@ -207,8 +214,15 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     open_image_tab = script.index("$imageTabSelection.Pattern.Select()", wait_closed)
     image_grid = script.index("$imageGrid = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Grid'", open_image_tab)
     image_search = script.index("$imageSearch = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Search'", image_grid)
-    assert open_image_tab < image_grid < image_search
-    dispose = script.index("$automation.Dispose()", image_search)
+    image_button = script.index("$imageViewButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.ViewOriginal')", image_search)
+    preview_window = script.index("$previewWindow = Wait-TopWindowById $app $automation 'KnowledgeV2.ImageKnowledge.PreviewWindow'", image_button)
+    preview_image = script.index("$previewImage = Wait-ElementById $previewWindow 'KnowledgeV2.ImageKnowledge.PreviewImage'", preview_window)
+    preview_close = script.index("$previewWindow.Close()", preview_image)
+    assert open_image_tab < image_grid < image_search < image_button < preview_window < preview_image < preview_close
+    seed = script.index("# Seed one real shop-scoped image with valid PNG bytes.")
+    show = script.index("$show.Invoke($null,[object[]]@($null,$seller,$shopKey))")
+    assert seed < show
+    dispose = script.index("$automation.Dispose()", preview_close)
     publish = script.index("[IO.File]::Move(($LogPath + '.result.tmp'), ($LogPath + '.result'))", dispose)
     child_exit = script.index("exit 0", publish)
     wait_process = script.index("$uiProcess.WaitForExit()", child_exit)
@@ -240,6 +254,9 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         assert automation_id in records
     assert 'SetAutomationId(_grid, "KnowledgeV2.ImageKnowledge.Grid")' in image
     assert 'SetAutomationId(_search, "KnowledgeV2.ImageKnowledge.Search")' in image
+    assert 'factory.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty' in image
+    assert 'SetAutomationId(\n                    image, "KnowledgeV2.ImageKnowledge.PreviewImage")' in image
+    assert 'SetAutomationId(\n                    preview, "KnowledgeV2.ImageKnowledge.PreviewWindow")' in image
     assert 'SetAutomationId(this, "KnowledgeCenterV2.Window")' in window
     assert "var workArea = SystemParameters.WorkArea;" in records
     assert "var editorHeight = Math.Max(520, Math.Min(760, workArea.Height - 40));" in records
