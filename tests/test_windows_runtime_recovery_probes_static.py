@@ -171,6 +171,8 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "Activate-ButtonAndWaitForOwnedWindow $imageViewButton",
         "Original list preview remains open after editor opened (same HWND)",
         "$originalListPreviewHandle = [int]$previewWindow.Properties.NativeWindowHandle.Value",
+        "Activate-ButtonAndWaitForOwnedWindow $editorPreviewButton",
+        "Editor view-original action reused the same preview HWND",
         "$editorPreviewHandle -ne $originalListPreviewHandle",
         "Patterns.Invoke",
         "Pointer click fallback",
