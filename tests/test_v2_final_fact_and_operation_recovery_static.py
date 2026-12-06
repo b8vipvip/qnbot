@@ -743,6 +743,24 @@ def test_snapshot_cache_estimator_counts_verified_image_and_order_provenance():
     assert "var entries = lists.Where" in estimate
 
 
+def test_cold_snapshot_build_reuses_precomputed_index_keys_and_atomic_facts():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    build = index[
+        index.index("private static Snapshot BuildSnapshot"):
+        index.index("private static void IndexAtomicFacts")
+    ]
+    assert "CollectRecordIndexKeys(record" in build
+    assert "EstimateRecordCacheBytes(\n                    record, exactKeys, ngramKeys, entityKeys, atoms)" in build
+    assert "IndexAtomicFacts(snapshot, record, i, false, atoms)" in build
+    assert "RecallNgrams" not in build
+    assert "IndexableAtomicFacts(record)" in build
+    estimate = index[
+        index.index("private static long EstimateRecordCacheBytes(KnowledgeV2Record row)"):
+        index.index("private static void CollectRecordIndexKeys")
+    ]
+    assert "CollectRecordIndexKeys(row" in estimate
+
+
 
 def test_image_and_order_provenance_ids_use_case_sensitive_normalization():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
