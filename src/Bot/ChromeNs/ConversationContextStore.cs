@@ -193,17 +193,14 @@ namespace Bot.ChromeNs
             try
             {
                 scope = ShopSettingsScope.Enter(shop);
-                // Seller echoes can expose a different buyer nick than the active
-                // conversation snapshot. Resolve only aliases observed in this exact
-                // shop scope; do not accept an unverified third-party participant.
-                BuyerIdentityAliasService.ObserveMessage(seller, message);
+                // A seller echo is outbound evidence, not an alias-learning source.
+                // Only a previously verified inbound buyer message may establish the
+                // ShopKey-scoped internal/display/targetId mapping.
                 var from = message.fromid == null ? string.Empty
                     : (message.fromid.nick ?? string.Empty).Trim();
                 var to = message.toid == null ? string.Empty
                     : (message.toid.nick ?? string.Empty).Trim();
-                if (!DirectOrderIdentityResolver.IdentityEquals(from, seller)
-                    || (!string.Equals(to, buyer, StringComparison.Ordinal)
-                        && !BuyerIdentityAliasService.AreEquivalent(seller, to, buyer)))
+                if (!DirectOrderIdentityResolver.IdentityEquals(from, seller))
                     return false;
 
                 var loginNick = message.loginid == null ? string.Empty
@@ -225,6 +222,12 @@ namespace Bot.ChromeNs
                         && !string.Equals(loginTargetId, expectedTargetId, StringComparison.Ordinal))
                         return false;
                 }
+
+                // The sender and seller endpoint are now verified. Match only the
+                // exact buyer or an alias learned from an earlier verified inbound event.
+                if (!string.Equals(to, buyer, StringComparison.Ordinal)
+                    && !BuyerIdentityAliasService.AreEquivalent(seller, to, buyer))
+                    return false;
                 var canonicalBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, buyer);
                 if (!string.IsNullOrWhiteSpace(canonicalBuyer)) buyer = canonicalBuyer;
                 var state = GetState(seller, buyer);

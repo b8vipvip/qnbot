@@ -45,9 +45,15 @@ def test_live_and_history_messages_resolve_buyer_aliases_within_shop_scope():
     # a buyer alias already observed by the shop-scoped identity service.
     assert "var shop = ResolveShop(seller, shopKey);" in seller_echo
     assert "ShopSettingsScope.Enter(shop)" in seller_echo
-    assert "BuyerIdentityAliasService.ObserveMessage(seller, message);" in seller_echo
+    # Outbound seller echoes consume, but never create, buyer aliases.
+    assert "BuyerIdentityAliasService.ObserveMessage(seller, message);" not in seller_echo
     assert "BuyerIdentityAliasService.AreEquivalent(seller, to, buyer)" in seller_echo
-    assert "DirectOrderIdentityResolver.IdentityEquals(from, seller)" in seller_echo
+    assert seller_echo.index("DirectOrderIdentityResolver.IdentityEquals(from, seller)") < seller_echo.index(
+        "DirectOrderIdentityResolver.IdentityEquals(loginNick, seller)"
+    )
+    assert seller_echo.index("if (shop.HasStableSellerId)") < seller_echo.index(
+        "BuyerIdentityAliasService.AreEquivalent(seller, to, buyer)"
+    )
 
     # Remote history uses the same alias-aware role classification as live messages.
     assert "BuyerIdentityAliasService.ObserveMessage(seller, message);" in record

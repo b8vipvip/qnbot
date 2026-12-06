@@ -56,3 +56,19 @@ def test_mirror_never_shows_internal_system_style_prompts():
     )[0]
     assert '(t.Role == "user" || t.Role == "assistant")' in mirror
     assert "var eligible = state.Turns" in mirror
+
+
+def test_unverified_seller_echo_cannot_mutate_buyer_alias_cache():
+    store = source("src/Bot/ChromeNs/ConversationContextStore.cs")
+    seller_echo = store.split(
+        "internal static bool RecordObservedSellerMessage(", 1
+    )[1].split("public static bool IsPlatformSystemTip(", 1)[0]
+
+    # Outbound seller echoes must never teach buyer aliases. Only verified inbound
+    # buyer messages are allowed to establish the ShopKey-scoped alias mapping.
+    assert "BuyerIdentityAliasService.ObserveMessage(seller, message)" not in seller_echo
+    sender_check = seller_echo.index("DirectOrderIdentityResolver.IdentityEquals(from, seller)")
+    login_check = seller_echo.index("DirectOrderIdentityResolver.IdentityEquals(loginNick, seller)")
+    stable_target_checks = seller_echo.index("if (shop.HasStableSellerId)")
+    buyer_alias_match = seller_echo.index("BuyerIdentityAliasService.AreEquivalent(seller, to, buyer)")
+    assert sender_check < login_check < stable_target_checks < buyer_alias_match
