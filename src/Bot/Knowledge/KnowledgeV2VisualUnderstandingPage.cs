@@ -988,36 +988,37 @@ namespace Bot.Knowledge
 
             try
             {
-                var owner = _editorWindow ?? Window.GetWindow(this);
+                // Keep one preview window for this image-knowledge workspace.
+                // The editor is modeless and may open/close while the list preview
+                // is already visible; changing its WPF Owner would close/recreate
+                // the preview and lose its position/scroll state. Keep the stable
+                // workspace window as Owner, but place a newly-created preview
+                // beside the editor when the editor is currently open.
+                var owner = Window.GetWindow(this);
+                var placementOwner = _editorWindow ?? owner;
                 var title = "图片预览 · " + (string.IsNullOrWhiteSpace(name) ? Path.GetFileName(path) : name);
-                if (_previewWindow != null && _previewWindow.IsVisible
-                    && ReferenceEquals(_previewWindow.Owner, owner))
+                if (_previewWindow != null && _previewWindow.IsVisible)
                 {
                     _previewWindow.Title = title;
                     _previewWindow.Content = BuildPreviewContent(source);
                     _previewWindow.Activate();
                     return;
                 }
-                if (_previewWindow != null && _previewWindow.IsVisible)
-                    _previewWindow.Close();
 
-                // Keep the modeless preview beside its owner whenever the
-                // current work area has room. Centering a large preview over the
-                // editor hides the very controls the user needs to keep operating.
                 var workArea = SystemParameters.WorkArea;
                 var previewWidth = Math.Min(720d, Math.Max(320d, workArea.Width * 0.42d));
                 var previewHeight = Math.Min(680d, Math.Max(320d, workArea.Height - 24d));
                 var previewLeft = workArea.Left + Math.Max(0d, (workArea.Width - previewWidth) / 2d);
                 var previewTop = workArea.Top + Math.Max(0d, (workArea.Height - previewHeight) / 2d);
-                var startupLocation = owner == null
+                var startupLocation = placementOwner == null
                     ? WindowStartupLocation.CenterScreen
                     : WindowStartupLocation.Manual;
 
-                if (owner != null)
+                if (placementOwner != null)
                 {
-                    var ownerWidth = owner.ActualWidth > 0 ? owner.ActualWidth : owner.Width;
-                    var ownerTop = double.IsNaN(owner.Top) ? workArea.Top : owner.Top;
-                    var ownerLeft = double.IsNaN(owner.Left) ? workArea.Left : owner.Left;
+                    var ownerWidth = placementOwner.ActualWidth > 0 ? placementOwner.ActualWidth : placementOwner.Width;
+                    var ownerTop = double.IsNaN(placementOwner.Top) ? workArea.Top : placementOwner.Top;
+                    var ownerLeft = double.IsNaN(placementOwner.Left) ? workArea.Left : placementOwner.Left;
                     var rightSpace = workArea.Right - (ownerLeft + ownerWidth + 12d);
                     var leftSpace = ownerLeft - workArea.Left - 12d;
                     var sideSpace = Math.Max(rightSpace, leftSpace);
@@ -1070,8 +1071,8 @@ namespace Bot.Knowledge
                     if (ReferenceEquals(_previewWindow, preview)) _previewWindow = null;
                 };
 
-                // Keep the preview modeless so the editor remains interactive.
-                // The owner relationship still ties the preview lifetime to the editor.
+                // Keep the preview modeless and owned by the stable workspace window,
+                // so the editor and preview remain independently interactive siblings.
                 preview.Show();
                 preview.Activate();
             }
