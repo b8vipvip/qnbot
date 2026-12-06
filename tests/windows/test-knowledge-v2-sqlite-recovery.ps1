@@ -546,6 +546,84 @@ try {
     $removedSettings = $null
     $settingsCache.TryRemove('live-settings-shop',[ref]$removedSettings) | Out-Null
 
+    # The Bot Web outbox is bounded across all shops, not just one shop at a time.
+    $botWebSync = $bot.GetType('Bot.ChromeNs.BotWebConsoleSyncService',$true)
+    $botWebStateType = $botWebSync.GetNestedType('ShopWebState',$flags)
+    $webMessageType = $botWebSync.GetNestedType('WebMessage',$flags)
+    $tryGlobalEnqueue = $botWebSync.GetMethod('TryEnqueueWithinGlobalBudget',$flags)
+    $removeAcknowledged = $botWebSync.GetMethod('RemoveAcknowledgedMessages',$flags)
+    $clearPending = $botWebSync.GetMethod('ClearPendingMessages',$flags)
+    $pendingCountField = $botWebSync.GetField('_pendingMessageCountAcrossShops',$flags)
+    $pendingBytesField = $botWebSync.GetField('_pendingMessageBytesAcrossShops',$flags)
+    $maxPendingCount = [int]$botWebSync.GetField('MaxPendingMessagesAcrossShops',$flags).GetRawConstantValue()
+    $maxPendingBytes = [long]$botWebSync.GetField('MaxPendingMessageBytesAcrossShops',$flags).GetRawConstantValue()
+    Assert-True ($null -ne $tryGlobalEnqueue -and $null -ne $removeAcknowledged -and $null -ne $clearPending) 'Bot Web global pending budget helpers are available'
+    $baselinePendingCount = [int]$pendingCountField.GetValue($null)
+    $baselinePendingBytes = [long]$pendingBytesField.GetValue($null)
+    $queueState = [Activator]::CreateInstance($botWebStateType,$true)
+    $message = [Activator]::CreateInstance($webMessageType,$true)
+    $message.MessageKey = 'global-budget-message'
+    $message.Seller = 'seller'
+    $message.Buyer = 'buyer'
+    $message.Role = 'user'
+    $message.Text = 'global budget test'
+    $message.OccurredAt = [DateTime]::Now
+    $messageBytesMethod = $botWebSync.GetMethod('PendingMessageSizeBytes',$flags)
+    $messageBytes = [long]$messageBytesMethod.Invoke($null,[object[]]@($message))
+    $accepted = [bool]$tryGlobalEnqueue.Invoke($null,[object[]]@($queueState,$message,$null,1,$messageBytes))
+    Assert-True $accepted 'Bot Web accepts a message while the aggregate queue is below budget'
+    Assert-True ([int]$pendingCountField.GetValue($null) -eq ($baselinePendingCount + 1)) 'Bot Web global message count increments exactly once'
+    Assert-True ([long]$pendingBytesField.GetValue($null) -eq ($baselinePendingBytes + $messageBytes)) 'Bot Web global payload bytes increment exactly once'
+
+    $replacement = [Activator]::CreateInstance($webMessageType,$true)
+    $replacement.MessageKey = 'global-budget-message'
+    $replacement.Seller = 'seller'
+    $replacement.Buyer = 'buyer'
+    $replacement.Role = 'user'
+    $replacement.Text = ('replacement payload ' * 8)
+    $replacement.OccurredAt = [DateTime]::Now
+    $replacementBytes = [long]$messageBytesMethod.Invoke($null,[object[]]@($replacement))
+    $accepted = [bool]$tryGlobalEnqueue.Invoke($null,[object[]]@($queueState,$replacement,$message,1,$replacementBytes))
+    Assert-True $accepted 'Replacing a pending message adjusts bytes without incrementing global count'
+    Assert-True ([int]$pendingCountField.GetValue($null) -eq ($baselinePendingCount + 1)) 'Replacing a pending message preserves global count'
+    Assert-True ([long]$pendingBytesField.GetValue($null) -eq ($baselinePendingBytes + $replacementBytes)) 'Replacing a pending message updates global byte accounting'
+    $messageSnapshot = [Array]::CreateInstance($webMessageType,1)
+    $messageSnapshot.SetValue($message,0)
+    $removeAcknowledged.Invoke($null,[object[]]@($queueState,$messageSnapshot))
+    Assert-True ([int]$pendingCountField.GetValue($null) -eq ($baselinePendingCount + 1)) 'An obsolete message snapshot cannot acknowledge a newer replacement'
+    $messageSnapshot.SetValue($replacement,0)
+    $removeAcknowledged.Invoke($null,[object[]]@($queueState,$messageSnapshot))
+    Assert-True ([int]$pendingCountField.GetValue($null) -eq $baselinePendingCount) 'Acknowledging the exact message snapshot releases global count'
+    Assert-True ([long]$pendingBytesField.GetValue($null) -eq $baselinePendingBytes) 'Acknowledging the exact message snapshot releases global bytes'
+
+    $pendingCountField.SetValue($null,[int]$maxPendingCount)
+    $blockedState = [Activator]::CreateInstance($botWebStateType,$true)
+    $blockedMessage = [Activator]::CreateInstance($webMessageType,$true)
+    $blockedMessage.MessageKey = 'global-count-limit'
+    $blockedMessage.Text = 'blocked'
+    $blockedMessage.OccurredAt = [DateTime]::Now
+    $blockedBytes = [long]$messageBytesMethod.Invoke($null,[object[]]@($blockedMessage))
+    $accepted = [bool]$tryGlobalEnqueue.Invoke($null,[object[]]@($blockedState,$blockedMessage,$null,1,$blockedBytes))
+    Assert-True (!$accepted -and $blockedState.PendingMessages.Count -eq 0) 'Global message-count limit rejects without losing the retry source'
+    $pendingCountField.SetValue($null,$baselinePendingCount)
+
+    $pendingBytesField.SetValue($null,[long]($maxPendingBytes - $blockedBytes + 1))
+    $accepted = [bool]$tryGlobalEnqueue.Invoke($null,[object[]]@($blockedState,$blockedMessage,$null,1,$blockedBytes))
+    Assert-True (!$accepted -and $blockedState.PendingMessages.Count -eq 0) 'Global payload-byte limit rejects without mutating the shop queue'
+    $pendingBytesField.SetValue($null,$baselinePendingBytes)
+
+    $clearState = [Activator]::CreateInstance($botWebStateType,$true)
+    $clearMessage = [Activator]::CreateInstance($webMessageType,$true)
+    $clearMessage.MessageKey = 'global-clear-message'
+    $clearMessage.Text = 'clear test'
+    $clearMessage.OccurredAt = [DateTime]::Now
+    $clearBytes = [long]$messageBytesMethod.Invoke($null,[object[]]@($clearMessage))
+    $accepted = [bool]$tryGlobalEnqueue.Invoke($null,[object[]]@($clearState,$clearMessage,$null,1,$clearBytes))
+    Assert-True $accepted 'Bot Web accepts a message before explicit queue clear'
+    $clearPending.Invoke($null,[object[]]@($clearState))
+    Assert-True ([int]$pendingCountField.GetValue($null) -eq $baselinePendingCount) 'Disabling message sync releases global pending count'
+    Assert-True ([long]$pendingBytesField.GetValue($null) -eq $baselinePendingBytes) 'Disabling message sync releases global pending bytes'
+
     # Cache eviction releases shop-scoped working memory together with
     # its idle immutable index; an active shop remains protected.
     $trimCache = $service.GetMethod('TrimSnapshotCacheCore',$flags)

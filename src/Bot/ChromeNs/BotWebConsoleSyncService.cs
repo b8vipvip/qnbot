@@ -42,6 +42,14 @@ namespace Bot.ChromeNs
         private const string ProcessedCommandsKey = "BotWebProcessedCommandIds";
         private const int MaxPendingMessagesPerShop = 20000;
         private const long MaxPendingMessageBytesPerShop = 64L * 1024 * 1024;
+        // A disconnected shop must not multiply the per-shop outbox limit into
+        // unbounded process memory. Rejected messages remain in the desktop mirror
+        // and are retried by the next full conversation scan.
+        private const int MaxPendingMessagesAcrossShops = 80000;
+        private const long MaxPendingMessageBytesAcrossShops = 256L * 1024 * 1024;
+        private static readonly object PendingMessageBudgetSync = new object();
+        private static int _pendingMessageCountAcrossShops;
+        private static long _pendingMessageBytesAcrossShops;
         private static long _pendingMessageBackpressureCount;
 
         private sealed class WebMessage
@@ -590,10 +598,102 @@ namespace Bot.ChromeNs
                     }
                     return false;
                 }
-                state.PendingMessages[item.MessageKey] = item;
-                state.PendingMessageBytes = nextBytes;
+                if (!TryEnqueueWithinGlobalBudget(state, item, previous, nextCount, nextBytes))
+                {
+                    var total = Interlocked.Increment(ref _pendingMessageBackpressureCount);
+                    if (total <= 3 || total % 100 == 0)
+                    {
+                        Log.Info("Bot Web跨店铺消息同步队列达到全局容量上限，未入队消息保留在桌面镜像中等待后续同步: "
+                            + "backpressureEvents=" + total
+                            + ", pendingTotal=" + GetPendingMessageCountAcrossShops()
+                            + ", pendingBytesTotal=" + GetPendingMessageBytesAcrossShops()
+                            + ", countLimit=" + MaxPendingMessagesAcrossShops
+                            + ", byteLimit=" + MaxPendingMessageBytesAcrossShops);
+                    }
+                    return false;
+                }
             }
             return true;
+        }
+
+        private static bool TryEnqueueWithinGlobalBudget(
+            ShopWebState state, WebMessage item, WebMessage previous, int nextCount, long nextBytes)
+        {
+            if (state == null || item == null) return false;
+            var countDelta = previous == null ? 1 : 0;
+            var byteDelta = PendingMessageSizeBytes(item)
+                - (previous == null ? 0 : PendingMessageSizeBytes(previous));
+            lock (PendingMessageBudgetSync)
+            {
+                var nextTotalCount = _pendingMessageCountAcrossShops + countDelta;
+                var nextTotalBytes = _pendingMessageBytesAcrossShops + byteDelta;
+                if (nextTotalCount < 0 || nextTotalBytes < 0
+                    || nextTotalCount > MaxPendingMessagesAcrossShops
+                    || nextTotalBytes > MaxPendingMessageBytesAcrossShops)
+                    return false;
+
+                // Caller holds this shop's PendingMessagesSync. Mutate the shop queue
+                // before publishing the global counters, so failed insertion cannot
+                // reserve budget without an actual queued message.
+                state.PendingMessages[item.MessageKey] = item;
+                state.PendingMessageBytes = nextBytes;
+                _pendingMessageCountAcrossShops = nextTotalCount;
+                _pendingMessageBytesAcrossShops = nextTotalBytes;
+                return true;
+            }
+        }
+
+        private static void RemoveAcknowledgedMessages(ShopWebState state, IEnumerable<WebMessage> snapshot)
+        {
+            if (state == null || snapshot == null) return;
+            lock (state.PendingMessagesSync)
+            {
+                lock (PendingMessageBudgetSync)
+                {
+                    var removedCount = 0;
+                    long removedBytes = 0;
+                    foreach (var item in snapshot)
+                    {
+                        if (item == null) continue;
+                        if (!((ICollection<KeyValuePair<string, WebMessage>>)state.PendingMessages).Remove(
+                            new KeyValuePair<string, WebMessage>(item.MessageKey, item)))
+                            continue;
+                        removedCount++;
+                        var itemBytes = PendingMessageSizeBytes(item);
+                        removedBytes += itemBytes;
+                        state.PendingMessageBytes = Math.Max(0, state.PendingMessageBytes - itemBytes);
+                    }
+                    _pendingMessageCountAcrossShops = Math.Max(0, _pendingMessageCountAcrossShops - removedCount);
+                    _pendingMessageBytesAcrossShops = Math.Max(0, _pendingMessageBytesAcrossShops - removedBytes);
+                }
+            }
+        }
+
+        private static void ClearPendingMessages(ShopWebState state)
+        {
+            if (state == null) return;
+            lock (state.PendingMessagesSync)
+            {
+                lock (PendingMessageBudgetSync)
+                {
+                    var removedCount = state.PendingMessages.Count;
+                    var removedBytes = state.PendingMessageBytes;
+                    state.PendingMessages.Clear();
+                    state.PendingMessageBytes = 0;
+                    _pendingMessageCountAcrossShops = Math.Max(0, _pendingMessageCountAcrossShops - removedCount);
+                    _pendingMessageBytesAcrossShops = Math.Max(0, _pendingMessageBytesAcrossShops - removedBytes);
+                }
+            }
+        }
+
+        private static int GetPendingMessageCountAcrossShops()
+        {
+            lock (PendingMessageBudgetSync) return _pendingMessageCountAcrossShops;
+        }
+
+        private static long GetPendingMessageBytesAcrossShops()
+        {
+            lock (PendingMessageBudgetSync) return _pendingMessageBytesAcrossShops;
         }
 
         private static void QueueDueSyncs()
@@ -764,16 +864,7 @@ namespace Bot.ChromeNs
                                 throw new Exception("HTTP " + (int)response.StatusCode + " " + Safe(body, 300));
                             var root = JObject.Parse(body);
                             // A successful response acknowledges only this exact snapshot.
-                            lock (state.PendingMessagesSync)
-                            {
-                                foreach (var item in messageSnapshot)
-                                {
-                                    if (((ICollection<KeyValuePair<string, WebMessage>>)state.PendingMessages).Remove(
-                                        new KeyValuePair<string, WebMessage>(item.MessageKey, item)))
-                                        state.PendingMessageBytes = Math.Max(
-                                            0, state.PendingMessageBytes - PendingMessageSizeBytes(item));
-                                }
-                            }
+                            RemoveAcknowledgedMessages(state, messageSnapshot);
                             knowledgeReceipts = root["knowledge_result_receipts"] as JArray;
                             ApplyDesiredSettings(state, root["desired_settings"] as JObject);
                             await ApplyCommandsAsync(state, root["commands"] as JArray, journalScope);
@@ -884,6 +975,8 @@ namespace Bot.ChromeNs
                     ["online_seller_count"] = sellers.Count,
                     ["pending_message_count"] = state.PendingMessages.Count,
                     ["pending_message_bytes"] = GetPendingMessageBytes(state),
+                    ["pending_message_total_count"] = GetPendingMessageCountAcrossShops(),
+                    ["pending_message_total_bytes"] = GetPendingMessageBytesAcrossShops(),
                     ["pending_command_result_count"] = state.PendingCommandResults.Count,
                     ["sync_in_progress"] = state.Syncing != 0,
                     ["message_sync_enabled"] = state.MessageSyncEnabled,
@@ -1013,8 +1106,7 @@ namespace Bot.ChromeNs
                                 string ignored;
                                 state.CapturedMessageSignatures.TryRemove(key, out ignored);
                             }
-                            state.PendingMessages.Clear();
-                            state.PendingMessageBytes = 0;
+                            ClearPendingMessages(state);
                         }
                     }
                 }

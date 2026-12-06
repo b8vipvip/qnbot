@@ -179,9 +179,13 @@ def test_bot_web_sync_queue_enforces_per_shop_payload_byte_budget_and_exact_acco
     assert "public long PendingMessageBytes;" in sync
     assert "PendingMessageSizeBytes(item)" in enqueue
     assert "nextBytes > MaxPendingMessageBytesPerShop" in enqueue
-    assert "state.PendingMessageBytes = nextBytes;" in enqueue
-    assert "state.PendingMessageBytes - PendingMessageSizeBytes(item)" in flush
-    assert "state.PendingMessageBytes = 0;" in settings
+    global_enqueue = sync[sync.index("private static bool TryEnqueueWithinGlobalBudget"):sync.index("private static void RemoveAcknowledgedMessages")]
+    remove_ack = sync[sync.index("private static void RemoveAcknowledgedMessages"):sync.index("private static void ClearPendingMessages")]
+    clear_pending = sync[sync.index("private static void ClearPendingMessages"):sync.index("private static int GetPendingMessageCountAcrossShops")]
+    assert "state.PendingMessageBytes = nextBytes;" in global_enqueue
+    assert "state.PendingMessageBytes - itemBytes" in remove_ack
+    assert "state.PendingMessageBytes = 0;" in clear_pending
+    assert "ClearPendingMessages(state);" in settings
     assert "pending_message_bytes" in sync
     assert "PendingMessages.TryRemove(old.MessageKey" not in enqueue
 
@@ -267,3 +271,37 @@ def test_bot_web_sync_acknowledges_only_the_exact_command_result_snapshot():
     assert "state.PendingCommandResults[id] = Result(" not in commands
     assert "ReferenceEquals(current, pair.Value)" in ack
     assert "state.PendingCommandResults.TryRemove(pair.Key, out ignored);" in ack
+
+
+def test_bot_web_sync_outbox_has_a_process_wide_multi_shop_memory_budget():
+    sync = read(WINDOWS)
+    enqueue = sync[sync.index("private static bool EnqueueMessage"):sync.index("private static void QueueDueSyncs")]
+    global_enqueue = sync[
+        sync.index("private static bool TryEnqueueWithinGlobalBudget"):
+        sync.index("private static void RemoveAcknowledgedMessages")
+    ]
+    remove_ack = sync[
+        sync.index("private static void RemoveAcknowledgedMessages"):
+        sync.index("private static void ClearPendingMessages")
+    ]
+    clear_pending = sync[
+        sync.index("private static void ClearPendingMessages"):
+        sync.index("private static int GetPendingMessageCountAcrossShops")
+    ]
+    assert "MaxPendingMessagesAcrossShops = 80000" in sync
+    assert "MaxPendingMessageBytesAcrossShops = 256L * 1024 * 1024" in sync
+    assert "PendingMessageBudgetSync" in global_enqueue
+    assert "nextTotalCount > MaxPendingMessagesAcrossShops" in global_enqueue
+    assert "nextTotalBytes > MaxPendingMessageBytesAcrossShops" in global_enqueue
+    assert "state.PendingMessages[item.MessageKey] = item" in global_enqueue
+    assert "_pendingMessageCountAcrossShops = nextTotalCount" in global_enqueue
+    assert "_pendingMessageBytesAcrossShops = nextTotalBytes" in global_enqueue
+    assert "RemoveAcknowledgedMessages(state, messageSnapshot)" in sync
+    assert "_pendingMessageCountAcrossShops = Math.Max" in remove_ack
+    assert "_pendingMessageBytesAcrossShops = Math.Max" in remove_ack
+    assert "ClearPendingMessages(state)" in sync
+    assert "_pendingMessageCountAcrossShops = Math.Max" in clear_pending
+    assert "_pendingMessageBytesAcrossShops = Math.Max" in clear_pending
+    assert "pending_message_total_count" in sync
+    assert "pending_message_total_bytes" in sync
+    assert "if (EnqueueMessage(" in sync
