@@ -242,11 +242,14 @@ try {
     $scopeRecords = [Activator]::CreateInstance($listType)
     $scopeSpecificRow = New-TestRow 'scope-specific' 'scoped answer' '12345678'
     $scopeGenericRow = New-TestRow 'scope-generic' 'generic answer' ''
-    $scopeGenericRow.ProductIds.Clear()
     $scopeWrongRow = New-TestRow 'scope-wrong' 'wrong product answer' '87654321'
-    $scopeRecords.Add($fromRow.Invoke($null, [object[]]@($scopeSpecificRow)))
-    $scopeRecords.Add($fromRow.Invoke($null, [object[]]@($scopeGenericRow)))
-    $scopeRecords.Add($fromRow.Invoke($null, [object[]]@($scopeWrongRow)))
+    $scopeSpecific = $fromRow.Invoke($null, [object[]]@($scopeSpecificRow))
+    $scopeGeneric = $fromRow.Invoke($null, [object[]]@($scopeGenericRow))
+    $scopeWrong = $fromRow.Invoke($null, [object[]]@($scopeWrongRow))
+    $scopeGeneric.ProductIds.Clear()
+    $scopeRecords.Add($scopeSpecific)
+    $scopeRecords.Add($scopeGeneric)
+    $scopeRecords.Add($scopeWrong)
     $scopeSnapshot = $build.Invoke($null, [object[]]@('scope-test', $scopeRecords))
     $scopeMatches = $recall.Invoke($null, [object[]]@($scopeSnapshot, $query))
     Assert-True ($scopeMatches.Count -eq 2 -and $scopeMatches.Contains(0) -and $scopeMatches.Contains(1) -and !$scopeMatches.Contains(2)) 'Single-product recall keeps matching and unscoped generic knowledge but excludes wrong products'
