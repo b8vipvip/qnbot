@@ -257,24 +257,38 @@ namespace Bot.Knowledge
             exactKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             ngramKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             entityKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            CollectRecordIndexKeys(row, exactKeys, ngramKeys, entityKeys);
+            var ngramSeen = new HashSet<string>(StringComparer.Ordinal);
+            var ngramOrdered = new List<string>();
+            CollectRecordIndexKeys(row, exactKeys, ngramKeys, entityKeys, ngramSeen, ngramOrdered);
         }
 
         private static void CollectRecordIndexKeys(KnowledgeV2Record row,
             HashSet<string> exactKeys, HashSet<string> ngramKeys, HashSet<string> entityKeys)
         {
+            var ngramSeen = new HashSet<string>(StringComparer.Ordinal);
+            var ngramOrdered = new List<string>();
+            CollectRecordIndexKeys(row, exactKeys, ngramKeys, entityKeys, ngramSeen, ngramOrdered);
+        }
+
+        private static void CollectRecordIndexKeys(KnowledgeV2Record row,
+            HashSet<string> exactKeys, HashSet<string> ngramKeys, HashSet<string> entityKeys,
+            HashSet<string> ngramSeen, List<string> ngramOrdered)
+        {
             exactKeys.Clear();
             ngramKeys.Clear();
             entityKeys.Clear();
+            ngramSeen.Clear();
+            ngramOrdered.Clear();
             if (row == null) return;
 
             if (row.Aliases != null)
-                foreach (var alias in row.Aliases) AddRecordTextIndexKeys(alias, exactKeys, ngramKeys);
-            AddRecordTextIndexKeys(row.Title, exactKeys, ngramKeys);
+                foreach (var alias in row.Aliases)
+                    AddRecordTextIndexKeys(alias, exactKeys, ngramKeys, ngramSeen, ngramOrdered);
+            AddRecordTextIndexKeys(row.Title, exactKeys, ngramKeys, ngramSeen, ngramOrdered);
 
             // Build the entity/product index directly into its destination set.
-            // BuildSnapshot reuses these scratch sets across records to avoid three
-            // short-lived HashSet allocations per corpus row.
+            // BuildSnapshot reuses both the index-key sets and ngram scratch storage
+            // across corpus rows, avoiding per-alias result lists and seen sets.
             if (row.Entities != null)
                 foreach (var entity in row.Entities)
                 {
@@ -398,13 +412,14 @@ namespace Bot.Knowledge
             }
         }
 
-        private static void AddRecordTextIndexKeys(string text, HashSet<string> exactKeys, HashSet<string> ngramKeys)
+        private static void AddRecordTextIndexKeys(string text, HashSet<string> exactKeys,
+            HashSet<string> ngramKeys, HashSet<string> ngramSeen, List<string> ngramOrdered)
         {
             var exact = KnowledgeEngineV2Semantics.Compact(text);
             if (exact.Length >= 2 && !string.Equals(exact, "general", StringComparison.OrdinalIgnoreCase))
                 exactKeys.Add(exact);
-            foreach (var gram in KnowledgeEngineV2Semantics.RecallNgramsFromCompact(exact, 2, 24))
-                if (!string.IsNullOrWhiteSpace(gram)) ngramKeys.Add(gram);
+            KnowledgeEngineV2Semantics.AddRecallNgramsFromCompact(
+                exact, 2, 24, ngramKeys, ngramSeen, ngramOrdered);
         }
 
         private static Snapshot BuildSnapshot(string shopKey, List<KnowledgeV2Record> records)
@@ -428,10 +443,12 @@ namespace Bot.Knowledge
             var exactKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var ngramKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var entityKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ngramSeen = new HashSet<string>(StringComparer.Ordinal);
+            var ngramOrdered = new List<string>();
             for (var i = 0; i < snapshot.Records.Count; i++)
             {
                 var record = snapshot.Records[i];
-                CollectRecordIndexKeys(record, exactKeys, ngramKeys, entityKeys);
+                CollectRecordIndexKeys(record, exactKeys, ngramKeys, entityKeys, ngramSeen, ngramOrdered);
                 var productCount = CountNormalizedProductIdsUpToTwo(record.ProductIds);
                 var approved = KnowledgeV2AuthorityPolicy.IsProductionApproved(record);
                 var atoms = approved ? IndexableAtomicFacts(record, productCount) : null;
