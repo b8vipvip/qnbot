@@ -384,7 +384,9 @@ try {
 
     # Seed one real shop-scoped image with valid PNG bytes. The page's Loaded
     # callback runs only when Application.Run starts, so it will read this row.
-    $previewImagePath = Join-Path $tempRoot 'ui-image-preview.png'
+    # Use a CLR string directly: Join-Path can wrap its output as a PSObject,
+# which MethodInfo.Invoke cannot bind to the Save overload's string parameter.
+$previewImagePath = [IO.Path]::Combine($tempRoot, 'ui-image-preview.png')
     $previewBitmap = [System.Windows.Media.Imaging.WriteableBitmap]::new(
         2,2,96,96,[System.Windows.Media.PixelFormats]::Bgra32,$null)
     $previewPixels = [byte[]]@(0,0,255,255, 0,255,0,255, 255,0,0,255, 255,255,255,255)
