@@ -57,6 +57,29 @@
 - 本轮没有新建分支或 Issue。
 - 当前正式版本为 `bot-v1.1.6102`；代码层面已完成并通过 exact-SHA CI/Windows 构建的项目不再因缺少真实店铺样本而标记为未完成。真实千牛订单、双设备和多店 A→B→A 属于环境验收。
 
+## 4.1 Historical branch and closed-PR audit — 2026-12-06
+
+- Repository snapshot: 302 branch refs including `master` (301 non-master refs), 540 closed PRs, 0 open PRs, 0 open Issues. The current `master` is the only active integration target.
+- Closed-but-unmerged PRs were reviewed individually; do not merge their stale branch tips wholesale:
+  - #532 was explicitly superseded by #533; #510 by #511.
+  - #445's OCR routing, authoritative ShopKey scope, redacted OCR task details, admin detail/export UI and regressions are present on current master; its closure comments explicitly confirm the replacement.
+  - #345's confirmed Bot echo fallback and human-takeover / evidence-wait guards are covered by current master code and `tests/test_20261029_bot_reception_recovery_static.py`; the mirror-ingress follow-up is merged as #350.
+  - #225 was superseded by #287; #158 by #160; #249 by #248.
+  - #325 is an obsolete GPTAuto v0.15.7 sync snapshot; current master contains later canonical GPTAuto sync/runtime.
+  - #112's old returning-buyer bridge is superseded by the current first-inquiry reservation/runtime implementation and its current regression tests.
+  - #2 and #6 are exploratory/read-only IMSDK discovery work, not production product changes; they are not safe to merge into the product runtime.
+- Forty-six non-master branch refs have no PR head association. They were sampled by commit and compared against master:
+  - Historical GPTAuto version/token/quoting aliases point to old snapshots or duplicate SHAs and are superseded by current GPTAuto integration.
+  - Shared image Web import and visual-understanding rules are already represented in master via merged image-sync PRs #465–#467 and current `VisualUnderstandingRuleService` plus tests.
+  - The old `KnowledgeMemoryEngine` direct-delay branch targets a retired engine; current runtime uses Knowledge V2.
+  - The first-inquiry shadow-reservation fix is present in current runtime/tests.
+  - The mobile Knowledge V2 smart-import branch adds only server-side queue endpoints; current master has no matching Windows Bot consumer/poller. Do not merge a stranded API queue without completing the client protocol and UI.
+  - The configured-account OCR branch adds account phone/mobile fields to API output. Do not merge this PII expansion without a separately reviewed necessity, authorization, minimization and redaction contract.
+  - The old guarded-recharge branch is tied to closed Issue #70 and high-risk account/payment operations. Keep all such operations fail-closed; do not merge the stale branch tip into the product runtime.
+  - Mobile safe-diagnostics, ShopKey cloud sync, and release-shadowed reservation protections are already represented by current master code/tests.
+- No safe, unique, production-ready branch delta was identified that should be merged into current master. Keep historical refs as audit evidence; do not create replacement branches or Issues. The available GitHub integration is read-only for branch refs, so branch deletion is not part of this audit.
+- Future fixes must be committed directly to `master`, covered by regression tests, and validated with exact-SHA API CI and Windows x64 build before release.
+
 ## 5. Architecture
 
 - Windows WPF Bot：`src/Bot/`
