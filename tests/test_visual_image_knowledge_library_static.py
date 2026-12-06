@@ -166,14 +166,20 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "KnowledgeV2.ImageKnowledge.Grid",
         "KnowledgeV2.ImageKnowledge.Search",
         "KnowledgeV2.ImageKnowledge.ViewOriginal",
+        "KnowledgeV2.ImageKnowledge.Status",
         "KnowledgeV2.ImageKnowledge.PreviewWindow",
         "KnowledgeV2.ImageKnowledge.PreviewImage",
+        "Find-OwnedWindowById(",
+        "Wait-OwnedWindowById(",
+        "$imageViewButton.Click($true)",
+        "$imageStatusText -match '共\\s*1\\s*条图片知识'",
+
         "WriteableBitmap",
         "VisualImageKnowledgeService",
         "Bot.ShopScope.ShopSettingsScope",
         "$enterShopScope",
         "$shopSettingsScope.Dispose()",
-        "$previewWindow.Close()",
+        "$previewWindowWrapper.Close()",
         "Original image preview decoded",
         "Wait-EditorClosed",
         "这条修改将被取消，不应写入知识库",
@@ -200,6 +206,7 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     ):
         assert automation_id in records
     assert 'SetAutomationId(root, "KnowledgeV2.ImageKnowledge.Root")' in image
+    assert 'SetAutomationId(\n                _listStatus, "KnowledgeV2.ImageKnowledge.Status")' in image
     assert 'factory.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty' in image
     assert 'SetAutomationId(\n                    image, "KnowledgeV2.ImageKnowledge.PreviewImage")' in image
     assert 'SetAutomationId(\n                    preview, "KnowledgeV2.ImageKnowledge.PreviewWindow")' in image
