@@ -284,6 +284,20 @@ namespace Bot.ChromeNs
                 return;
             }
 
+            var existingByOcr = VisualImageKnowledgeService.FindByOcrText(
+                job.ShopKey, job.Seller, job.OcrText);
+            if (existingByOcr != null)
+            {
+                if (!IsLeaseCurrent(job)) return;
+                if (!MarkTerminal(job, "completed",
+                    "当前ShopKey下已存在OCR结果相同的图片知识，跳过自动新增"))
+                    return;
+                Log.Info("图片知识自动导入OCR去重完成：shopRef="
+                    + MyWebSocketServer.DiagnosticRef("shop", job.ShopKey)
+                    + ", knowledgeId=" + existingByOcr.EntityId);
+                return;
+            }
+
             AiMetadata metadata;
             try
             {
@@ -335,6 +349,20 @@ namespace Bot.ChromeNs
             if (saved == null)
             {
                 MarkTerminal(job, "suppressed", "该图片哈希存在人工删除记录，未自动恢复");
+                return;
+            }
+            if (!string.Equals(saved.ImageSha256 ?? string.Empty, imageSha,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                // SaveAutomatic can discover a same-OCR record created by another
+                // worker after the pre-analysis lookup. Do not create a second entry
+                // or attach a different source image to the existing record.
+                if (!MarkTerminal(job, "completed",
+                    "并发任务已写入OCR结果相同的图片知识，跳过自动新增"))
+                    return;
+                Log.Info("图片知识自动入库并发OCR去重完成：shopRef="
+                    + MyWebSocketServer.DiagnosticRef("shop", job.ShopKey)
+                    + ", knowledgeId=" + saved.EntityId);
                 return;
             }
 
@@ -624,17 +652,30 @@ namespace Bot.ChromeNs
 
         private static string BuildOcrFallbackHitInfo(string ocrText)
         {
-            // Keep the complete OCR payload as one rule. Flatten line breaks and pipe
-            // separators so OCR content cannot inject additional OR/AND structure.
-            // Credential-like secrets remain redacted by the existing privacy guard.
+            // Each non-empty OCR line becomes one AND term. The terms are joined by
+            // "|" into a single rule, so every recognized line must be present to match.
+            // OCR-supplied pipes/colons are neutralized before constructing our separators.
             var safeText = RedactSensitiveText(ocrText);
             if (string.IsNullOrWhiteSpace(safeText)) return string.Empty;
-            safeText = Regex.Replace(safeText, @"[\r\n]+", " ").Trim();
-            safeText = Regex.Replace(safeText, @"[|｜]+", " ").Trim();
-            // A colon is only rule-label syntax in curated input; OCR is untrusted
-            // evidence and must never be interpreted as a legacy rule prefix.
-            safeText = Regex.Replace(safeText, @"[:：]", " ").Trim();
-            return Limit(safeText, MaxHitInfoChars);
+
+            var terms = new List<string>();
+            foreach (var rawLine in Regex.Split(safeText, @"[\r\n]+"))
+            {
+                var line = (rawLine ?? string.Empty).Trim();
+                if (line.Length == 0) continue;
+                line = Regex.Replace(line, @"[|｜]+", " ");
+                line = Regex.Replace(line, @"[:：]", " ");
+                line = Regex.Replace(line, @"\s+", " ").Trim();
+                if (line.Length == 0 || !VisualImageKnowledgeService.IsValidHitInfoRules(line))
+                    continue;
+                if (!terms.Contains(line, StringComparer.OrdinalIgnoreCase))
+                    terms.Add(line);
+                if (terms.Count >= 160) break;
+            }
+
+            while (terms.Count > 0 && string.Join("|", terms).Length > MaxHitInfoChars)
+                terms.RemoveAt(terms.Count - 1);
+            return string.Join("|", terms);
         }
 
         private static string RedactSensitiveText(string value)

@@ -7,8 +7,11 @@ using System.Threading;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
+using Microsoft.Win32;
+using System.Windows.Media.Imaging;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -46,6 +49,10 @@ namespace Bot.Knowledge
         private readonly TextBlock _status;
         private readonly TextBox _diagnostics;
         private readonly Button _send;
+        private readonly Button _imageButton;
+        private readonly Button _clearImageButton;
+        private string _selectedImagePath = string.Empty;
+        private string _lastImagePath = string.Empty;
         private string _syntheticBuyer;
         private bool _firstInquiryUsed;
         private readonly HashSet<string> _orderPreviewed = new HashSet<string>(StringComparer.Ordinal);
@@ -285,13 +292,41 @@ namespace Bot.Knowledge
             _send.Click += async delegate { await RunAsync(); };
             DockPanel.SetDock(_send, Dock.Right);
             inputRow.Children.Add(_send);
+
+            var imageActions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            _imageButton = new Button
+            {
+                Content = "选择图片",
+                Width = 76,
+                Height = 66,
+                Margin = new Thickness(0, 0, 5, 0),
+                ToolTip = "选择一张图片作为模拟买家消息；不会自动新增图片知识"
+            };
+            _imageButton.Click += delegate { SelectSandboxImage(); };
+            _clearImageButton = new Button
+            {
+                Content = "清除",
+                Width = 52,
+                Height = 66,
+                ToolTip = "清除当前图片及后续追问使用的图片上下文"
+            };
+            _clearImageButton.Click += delegate { ClearSandboxImage(); };
+            imageActions.Children.Add(_imageButton);
+            imageActions.Children.Add(_clearImageButton);
+            DockPanel.SetDock(imageActions, Dock.Left);
+            inputRow.Children.Add(imageActions);
+
             _input = new TextBox
             {
                 AcceptsReturn = true,
                 TextWrapping = TextWrapping.Wrap,
                 Height = 66,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                ToolTip = "回车模拟发送；Shift+Enter 换行。不会真正联系买家"
+                ToolTip = "输入文字，或选择图片后模拟发送；回车发送，Shift+Enter 换行。不会真正联系买家"
             };
             _input.KeyDown += async (sender, e) =>
             {
@@ -358,6 +393,10 @@ namespace Bot.Knowledge
             _firstInquiryUsed = false;
             _orderPreviewed.Clear();
             _conversation.Clear();
+            _selectedImagePath = string.Empty;
+            _lastImagePath = string.Empty;
+            _imageButton.Content = "选择图片";
+            _imageButton.ToolTip = "选择一张图片作为模拟买家消息；不会自动新增图片知识";
             _lastMissQuestion = string.Empty;
             _lastMissAnswer = string.Empty;
             _lastMissWasHighRisk = false;
@@ -370,9 +409,56 @@ namespace Bot.Knowledge
             TraceSandbox("new_session", "success", null, null, "context_reset");
         }
 
+        private void SelectSandboxImage()
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = "选择模拟买家图片",
+                Filter = "支持的图片|*.png;*.jpg;*.jpeg;*.webp;*.gif|所有文件|*.*",
+                CheckFileExists = true,
+                Multiselect = false
+            };
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+            try
+            {
+                var info = new FileInfo(dialog.FileName);
+                if (info.Length <= 0 || info.Length > VisualImageKnowledgeService.MaxImageBytes)
+                {
+                    _status.Text = "模拟图片大小必须在 1 字节至 8 MB 之间。";
+                    return;
+                }
+                var bytes = File.ReadAllBytes(dialog.FileName);
+                var mime = VisionImageResolver.DetectMime(bytes);
+                if (!VisionImageResolver.IsSupportedVisionMime(mime))
+                {
+                    _status.Text = "图片格式不受视觉模型支持，请选择 PNG、JPG、WEBP 或 GIF。";
+                    return;
+                }
+                _selectedImagePath = Path.GetFullPath(dialog.FileName);
+                _imageButton.Content = "已选图片";
+                _imageButton.ToolTip = Path.GetFileName(_selectedImagePath)
+                    + "（仅用于模拟对话，不会自动新增图片知识）";
+                _status.Text = "已选择 " + Path.GetFileName(_selectedImagePath)
+                    + "。图片只用于当前模拟会话，不会进入图片知识库。";
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "读取模拟图片失败：" + ex.Message;
+            }
+        }
+
+        private void ClearSandboxImage()
+        {
+            _selectedImagePath = string.Empty;
+            _lastImagePath = string.Empty;
+            _imageButton.Content = "选择图片";
+            _imageButton.ToolTip = "选择一张图片作为模拟买家消息；不会自动新增图片知识";
+            _status.Text = "已清除模拟图片及后续追问的图片上下文。";
+        }
+
         private void AddBubble(string role, string message, string source,
             bool isKnowledgeMiss = false, string originalQuestion = null, string suggestedAnswer = null,
-            bool isHighRisk = false, bool hasConflict = false)
+            bool isHighRisk = false, bool hasConflict = false, string imagePath = null)
         {
             var bot = string.Equals(role, "Bot", StringComparison.Ordinal);
             var surface = new Border
@@ -396,6 +482,35 @@ namespace Bot.Knowledge
                 FontSize = 11,
                 TextWrapping = TextWrapping.Wrap
             });
+            if (!string.IsNullOrWhiteSpace(imagePath))
+            {
+                try
+                {
+                    var bitmap = new BitmapImage();
+                    bitmap.BeginInit();
+                    bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmap.UriSource = new Uri(Path.GetFullPath(imagePath), UriKind.Absolute);
+                    bitmap.EndInit();
+                    bitmap.Freeze();
+                    panel.Children.Add(new Image
+                    {
+                        Source = bitmap,
+                        MaxWidth = 320,
+                        MaxHeight = 220,
+                        Stretch = Stretch.Uniform,
+                        Margin = new Thickness(0, 5, 0, 4)
+                    });
+                }
+                catch
+                {
+                    panel.Children.Add(new TextBlock
+                    {
+                        Text = "图片预览不可用：" + Path.GetFileName(imagePath),
+                        Foreground = Brushes.DimGray,
+                        Margin = new Thickness(0, 4, 0, 0)
+                    });
+                }
+            }
             panel.Children.Add(new TextBlock { Text = message ?? "", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
             surface.Child = panel;
             if (bot && !string.IsNullOrWhiteSpace(originalQuestion))
@@ -440,14 +555,27 @@ namespace Bot.Knowledge
                 StringComparer.Ordinal);
             var isOrder = !string.IsNullOrWhiteSpace(forcedEvent);
             var message = (_input.Text ?? "").Trim();
+            var selectedImagePath = isOrder ? string.Empty : (_selectedImagePath ?? string.Empty).Trim();
+            var imageContextPath = isOrder ? string.Empty
+                : (selectedImagePath.Length > 0 ? selectedImagePath : (_lastImagePath ?? string.Empty).Trim());
+            if (imageContextPath.Length > 0 && !File.Exists(imageContextPath))
+            {
+                if (selectedImagePath.Length > 0)
+                {
+                    _status.Text = "所选模拟图片已不存在，请重新选择。";
+                    return;
+                }
+                _lastImagePath = string.Empty;
+                imageContextPath = string.Empty;
+            }
             if (isOrder && !scenes.Contains(forcedEvent))
             {
                 _status.Text = "该模拟事件未勾选；如需测试请先启用对应场景。";
                 return;
             }
-            if (!isOrder && (message.Length == 0 || message.Length > 3000))
+            if (!isOrder && ((message.Length == 0 && selectedImagePath.Length == 0) || message.Length > 3000))
             {
-                _status.Text = "请输入 1～3000 字的模拟买家消息。";
+                _status.Text = "请输入 1～3000 字的模拟买家消息，或选择一张图片。";
                 return;
             }
             if (string.IsNullOrWhiteSpace(_seller))
@@ -455,13 +583,21 @@ namespace Bot.Knowledge
                 _status.Text = "无法确定店铺，已拒绝测试。";
                 return;
             }
+            var question = message.Length == 0 && selectedImagePath.Length > 0
+                ? "请查看我发送的图片。" : message;
+            var routeMessage = message.Length == 0 && selectedImagePath.Length > 0 ? "[图片]" : message;
+            if (selectedImagePath.Length > 0) _lastImagePath = selectedImagePath;
+
             _busy = true;
             _send.IsEnabled = false;
+            _imageButton.IsEnabled = false;
+            _clearImageButton.IsEnabled = false;
             _status.Text = "正在模拟路由（不会发送千牛消息）...";
-            TraceSandbox("request_start", "running", message, null, isOrder ? forcedEvent : "chat");
+            TraceSandbox("request_start", "running", question, null,
+                (isOrder ? forcedEvent : "chat") + ";hasImage=" + (imageContextPath.Length > 0));
             if (isOrder && string.Equals((_orderId.Text ?? "").Trim(), "SIM-ORDER-001", StringComparison.Ordinal))
                 await LoadHistoricalSampleAsync(true); // Reuse a detached sample for this simulated order.
-            if ((isOrder || IsOnlyProductLink(scenes, message))
+            if ((isOrder || IsOnlyProductLink(scenes, routeMessage))
                 && (_product.Text ?? "").Contains("未读取真实素材"))
                 await LoadProductSampleAsync(true);
             var selectedOrder = (_orderId.Text ?? "").Trim();
@@ -470,35 +606,43 @@ namespace Bot.Knowledge
             var first = !_firstInquiryUsed;
             var enableAi = _enableAi.IsChecked == true;
             var history = _conversation.Skip(Math.Max(0, _conversation.Count - 12)).ToList();
-            AddBubble(isOrder ? "模拟事件" : "买家", isOrder ? forcedEvent : message,
-                isOrder ? "独立事件" : "模拟买家");
+            AddBubble(isOrder ? "模拟事件" : "买家",
+                isOrder ? forcedEvent : (message.Length == 0 && selectedImagePath.Length > 0
+                    ? "发送了一张图片" : message),
+                isOrder ? "独立事件" : "模拟买家", imagePath: selectedImagePath);
             try
             {
                 var result = await Task.Run(() => Preview(
-                    forcedEvent, scenes, message, selectedOrder, amount, product, first));
+                    forcedEvent, scenes, routeMessage, selectedOrder, amount, product, first));
                 if (!isOrder)
                 {
-                    _firstInquiryUsed = _firstInquiryUsed || !IsOnlyProductLink(scenes, message);
+                    _firstInquiryUsed = _firstInquiryUsed || !IsOnlyProductLink(scenes, routeMessage);
                     _turns++;
                 }
 
-                if (result.NeedsAi && enableAi && !isOrder)
+                if (!isOrder && enableAi
+                    && (result.NeedsAi || !string.IsNullOrWhiteSpace(imageContextPath)))
                 {
-                    _status.Text = "正在调用当前店铺已配置的 AI 接口（只发送模拟对话文本，最长等待"
-                        + SandboxAiTimeoutSeconds + "秒）...";
-                    TraceSandbox("ai_start", "running", message, null, "fallback");
+                    _status.Text = string.IsNullOrWhiteSpace(imageContextPath)
+                        ? "正在调用当前店铺已配置的 AI 接口（最长等待" + SandboxAiTimeoutSeconds + "秒）..."
+                        : "正在调用当前店铺视觉AI分析模拟图片（不会写入图片知识）...";
+                    TraceSandbox("ai_start", "running", question, null,
+                        string.IsNullOrWhiteSpace(imageContextPath) ? "fallback" : "vision_preview");
                     var ai = await Task.Run(() => GenerateAiPreview(
-                        message, history, result.Detail, result.KnowledgeCandidates));
+                        question, history, result.Detail, result.KnowledgeCandidates, imageContextPath));
                     result.Detail += "\nAI调用：" + ai.Detail;
                     TraceSandbox("ai_finish",
                         ai.TimedOut ? "timeout" : (ai.Success ? "success" : "error"),
-                        message, null, "replyLength=" + (ai.Answer ?? "").Length
-                            + ";timeoutSeconds=" + SandboxAiTimeoutSeconds);
+                        question, null, "replyLength=" + (ai.Answer ?? "").Length
+                            + ";timeoutSeconds=" + SandboxAiTimeoutSeconds
+                            + ";vision=" + ai.UsedVision);
                     if (ai.Success)
                     {
                         result.Reply = (string.IsNullOrWhiteSpace(result.Prefix) ? ""
                             : result.Prefix + "\n\n") + ai.Answer;
-                        result.Source = "AI接口 · 模拟生成（未经人工核实）";
+                        result.Source = ai.UsedVision
+                            ? "视觉AI接口 · 模拟生成（未经人工核实）"
+                            : "AI接口 · 模拟生成（未经人工核实）";
                         result.Outcome = "模拟AI已生成";
                         result.SuggestedAnswer = ai.Answer;
                     }
@@ -516,41 +660,58 @@ namespace Bot.Knowledge
                         : result.Prefix + "\n\n")
                         + "当前未命中安全直答，AI回退已关闭。";
                 }
+                else if (!isOrder && !enableAi && !string.IsNullOrWhiteSpace(imageContextPath))
+                {
+                    result.Detail += "\n图片已附加，但视觉AI调用已关闭；本轮仅预览本地规则结果。";
+                }
                 if (result.OrderDedupKey.Length > 0)
                     _orderPreviewed.Add(result.OrderDedupKey);
 
                 AddBubble("Bot", result.Reply, result.Source,
-                    result.IsKnowledgeMiss, isOrder ? null : message, result.SuggestedAnswer,
+                    result.IsKnowledgeMiss, isOrder ? null : question, result.SuggestedAnswer,
                     result.IsHighRisk, result.HasConflict);
                 _diagnostics.Text = result.Detail;
                 _status.Text = "沙盒完成（未向千牛发送） · " + result.Outcome;
                 if (!isOrder)
                 {
-                    _conversation.Add(new KeyValuePair<string, string>("buyer", message));
+                    _conversation.Add(new KeyValuePair<string, string>("buyer",
+                        question + (selectedImagePath.Length > 0 ? "\n[本轮附带图片]" : "")));
                     if (!string.IsNullOrWhiteSpace(result.SuggestedAnswer))
                         _conversation.Add(new KeyValuePair<string, string>("assistant",
                             result.SuggestedAnswer));
                 }
-                _lastMissQuestion = result.IsKnowledgeMiss && !isOrder ? message : string.Empty;
+                _lastMissQuestion = result.IsKnowledgeMiss && !isOrder ? question : string.Empty;
                 _lastMissAnswer = result.SuggestedAnswer;
                 _lastMissWasHighRisk = result.IsHighRisk;
                 _lastMissHadConflict = result.HasConflict;
                 TraceSandbox("request_finish", result.IsKnowledgeMiss ? "not_direct" : "success",
-                    message, null, "source=" + SafeKind(result.Source) + ";mode="
+                    question, null, "source=" + SafeKind(result.Source) + ";mode="
                         + SafeKind(KnowledgeEngineV2Service.GetMode(_seller))
-                        + ";candidates=" + SafeCount(result.KnowledgeCandidates));
-                if (!isOrder) _input.Clear();
+                        + ";candidates=" + SafeCount(result.KnowledgeCandidates)
+                        + ";hasImage=" + (imageContextPath.Length > 0));
+                if (!isOrder)
+                {
+                    _input.Clear();
+                    if (selectedImagePath.Length > 0)
+                    {
+                        _selectedImagePath = string.Empty;
+                        _imageButton.Content = "选择图片";
+                        _imageButton.ToolTip = "选择一张图片作为模拟买家消息；不会自动新增图片知识";
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _status.Text = "模拟失败：" + ex.Message;
-                TraceSandbox("request_failed", "error", message, null, "exception=" + ex.GetType().Name);
+                TraceSandbox("request_failed", "error", question, null, "exception=" + ex.GetType().Name);
                 _diagnostics.Text = "沙盒异常，未发送千牛消息或订单操作。";
             }
             finally
             {
                 _busy = false;
                 _send.IsEnabled = true;
+                _imageButton.IsEnabled = true;
+                _clearImageButton.IsEnabled = true;
             }
         }
 
@@ -707,14 +868,45 @@ namespace Bot.Knowledge
         {
             public bool Success;
             public bool TimedOut;
+            public bool UsedVision;
             public string Answer;
             public string Detail;
         }
 
         private SandboxAiResult GenerateAiPreview(string question,
-            List<KeyValuePair<string, string>> history, string routeDetail, string candidates)
+            List<KeyValuePair<string, string>> history, string routeDetail, string candidates,
+            string imagePath)
         {
             var shop = RequireShop();
+            if (!string.IsNullOrWhiteSpace(imagePath))
+            {
+                var historyText = string.Join("\n",
+                    (history ?? new List<KeyValuePair<string, string>>()).Take(12)
+                        .Select(turn => (turn.Key == "assistant" ? "客服：" : "买家：") + (turn.Value ?? "")));
+                var visionContext = "模拟对话历史：\n" + historyText
+                    + "\n本地路由证据：\n" + (routeDetail ?? "").Substring(
+                        0, Math.Min(1800, (routeDetail ?? "").Length))
+                    + "\n已召回知识候选（仅供判断，不一定适用）：\n"
+                    + (candidates ?? "").Substring(0, Math.Min(2400, (candidates ?? "").Length));
+                var vision = new VisionRequestService().PreviewSandboxImageAsync(
+                    _shopKey, _seller, imagePath, question, visionContext, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                return new SandboxAiResult
+                {
+                    Success = vision != null && vision.Success
+                        && !string.IsNullOrWhiteSpace(vision.Answer),
+                    TimedOut = vision != null && (vision.Error ?? string.Empty).IndexOf(
+                        "超时", StringComparison.Ordinal) >= 0,
+                    UsedVision = true,
+                    Answer = vision == null ? "" : (vision.Answer ?? "").Trim(),
+                    Detail = vision == null ? "视觉AI接口未返回结果"
+                        : vision.Success
+                            ? "视觉AI调用成功，模型=" + (vision.VisionModel ?? "")
+                                + "，耗时" + vision.LatencyMs + "ms（仅沙盒预览）"
+                            : "视觉AI调用失败：" + (vision.Error ?? "未知错误")
+                };
+            }
+
             using (ShopSettingsScope.Enter(shop))
             {
                 var messages = new JArray

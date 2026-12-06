@@ -141,7 +141,7 @@ def test_image_knowledge_runtime_probe_covers_ocr_lease_attachment_withdrawal_an
         "base_revision",
         "revision'] = 6",
         "AnalyzeForManualAsync",
-        "Manual OCR fallback preserves complete hit info and leaves image description empty",
+        "Manual OCR fallback uses the same OCR-line AND rule and leaves image description empty",
     ):
         assert required in script
     assert "Expired OCR worker cannot commit" in script
@@ -211,3 +211,30 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     assert 'SetAutomationId(\n                    image, "KnowledgeV2.ImageKnowledge.PreviewImage")' in image
     assert 'SetAutomationId(\n                    preview, "KnowledgeV2.ImageKnowledge.PreviewWindow")' in image
     assert 'SetAutomationId(this, "KnowledgeCenterV2.Window")' in window
+
+
+def test_ocr_fallback_maps_each_recognized_line_to_one_and_term():
+    auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
+    fallback = auto.split("private static string BuildOcrFallbackHitInfo(", 1)[1].split(
+        "private static string RedactSensitiveText(", 1
+    )[0]
+    assert r'Regex.Split(safeText, @"[\r\n]+")' in fallback
+    assert 'string.Join("|", terms)' in fallback
+    assert "IsValidHitInfoRules(line)" in fallback
+    assert 'Regex.Replace(line, @"[|｜]+", " ")' in fallback
+
+
+def test_automatic_image_knowledge_deduplicates_by_normalized_ocr_text():
+    auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    process = auto.split("private static async Task ProcessJobAsync(", 1)[1].split(
+        "private static void NotifyKnowledgeCreated(", 1
+    )[0]
+    save = service.split("internal static VisualImageKnowledgeEntry SaveAutomatic(", 1)[1].split(
+        "internal static bool IsValidHitInfoRules(", 1
+    )[0]
+    assert "FindByOcrText(" in process
+    assert "FindByOcrTextUnsafe(" in save
+    assert "NormalizeOcrForDedup" in service
+    assert "OcrText" in service
+    assert "ShopKey" in service and "Seller" in service

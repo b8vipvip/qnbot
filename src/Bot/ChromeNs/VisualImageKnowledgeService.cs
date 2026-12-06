@@ -343,6 +343,42 @@ namespace Bot.ChromeNs
             }
         }
 
+        internal static VisualImageKnowledgeEntry FindByOcrText(
+            string shopKey, string seller, string ocrText)
+        {
+            var shop = ResolveScope(shopKey, seller);
+            seller = (shop.SellerNick ?? string.Empty).Trim();
+            var fingerprint = NormalizeOcrForDedup(ocrText);
+            if (fingerprint.Length < 2) return null;
+            EnsureSchema();
+            lock (Sync)
+            {
+                return FindByOcrTextUnsafe(shop.ShopKey, seller, fingerprint);
+            }
+        }
+
+        private static VisualImageKnowledgeEntry FindByOcrTextUnsafe(
+            string shopKey, string seller, string fingerprint)
+        {
+            if (string.IsNullOrWhiteSpace(fingerprint) || fingerprint.Length < 2) return null;
+            var candidates = Select(
+                "where ShopKey = ? and Seller = ? and OcrText is not null and OcrText <> '' order by UpdatedAtTicks desc",
+                shopKey, seller);
+            return candidates.FirstOrDefault(item => item != null
+                && string.Equals(NormalizeOcrForDedup(item.OcrText), fingerprint, StringComparison.Ordinal));
+        }
+
+        private static string NormalizeOcrForDedup(string value)
+        {
+            value = Clean(value, MaxOcrChars);
+            try { value = value.Normalize(NormalizationForm.FormKC); }
+            catch { /* Keep the original OCR if it contains an invalid Unicode sequence. */ }
+            value = value.ToLowerInvariant();
+            // Ignore OCR line wrapping and whitespace differences, but retain punctuation,
+            // symbols and all digits so different prices and identifiers stay distinct.
+            return Regex.Replace(value, @"\s+", string.Empty);
+        }
+
         internal static VisualImageKnowledgeEntry SaveAutomatic(
             string shopKey, string seller, VisualImageKnowledgeEntry entry, string sourceImagePath,
             string leaseJobId, string leaseToken)
@@ -367,6 +403,14 @@ namespace Bot.ChromeNs
                     // Existing records may have been manually edited or disabled. An
                     // automatic replay is idempotent and must never overwrite that choice.
                     return existing;
+                }
+
+                var ocrFingerprint = NormalizeOcrForDedup(entry.OcrText);
+                if (ocrFingerprint.Length >= 2)
+                {
+                    var duplicateByOcr = FindByOcrTextUnsafe(shop.ShopKey, seller, ocrFingerprint);
+                    if (duplicateByOcr != null)
+                        return duplicateByOcr;
                 }
 
                 var deleted = SelectTombstones(

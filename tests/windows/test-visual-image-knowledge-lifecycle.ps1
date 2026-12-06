@@ -213,14 +213,21 @@ try {
     [string]$sourcePath = Join-Path $tempRoot 'buyer-original.png'
     [IO.File]::WriteAllBytes($sourcePath,$imageBytes)
     $imageSha = Get-Sha256 $imageBytes
-    $ocrText = '商品A价格10元，有效期30天，图片原始证据完整。'
+    $ocrText = "商品A价格10元" + [Environment]::NewLine + "有效期30天" + [Environment]::NewLine + "图片原始证据完整。"
     $fallbackHitInfo = $buildFallbackMethod.Invoke($null,[object[]]@($ocrText))
     $fallbackHitInfo = [string]$fallbackHitInfo
-    Assert-True ( $fallbackHitInfo.Contains($ocrText) ) 'OCR fallback hit info preserves the complete OCR payload'
+    Assert-True ( $fallbackHitInfo -eq '商品A价格10元|有效期30天|图片原始证据完整。' ) 'Each OCR line becomes one AND term joined with vertical bars'
+    Assert-True ( [bool]$validHitInfoMethod.Invoke($null,[object[]]@($fallbackHitInfo)) ) 'OCR line terms remain a valid image knowledge AND rule'
+    $normalizeOcrMethod = $imageServiceType.GetMethod('NormalizeOcrForDedup',$flags)
+    $fingerprintA = [string]$normalizeOcrMethod.Invoke($null,[object[]]@("音乐会员" + [Environment]::NewLine + "年卡 ￥132"))
+    $fingerprintB = [string]$normalizeOcrMethod.Invoke($null,[object[]]@("音乐会员 年卡 ￥132"))
+    $fingerprintC = [string]$normalizeOcrMethod.Invoke($null,[object[]]@("音乐会员 年卡 ￥133"))
+    Assert-True ( $fingerprintA -eq $fingerprintB ) 'OCR dedup ignores line wrapping and whitespace differences'
+    Assert-True ( $fingerprintA -ne $fingerprintC ) 'OCR dedup retains different numeric values'
     $manualAnalyzeMethod = $autoType.GetMethod('AnalyzeForManualAsync',$flags)
     $manualFallbackTask = $manualAnalyzeMethod.Invoke($null,[object[]]@('missing-shop','missing-seller',$sourcePath,$ocrText))
     $manualFallback = $manualFallbackTask.GetAwaiter().GetResult()
-    Assert-True ( !$manualFallback.Item1 -and $manualFallback.Item2.Contains($ocrText) -and [string]::IsNullOrWhiteSpace($manualFallback.Item3) ) 'Manual OCR fallback preserves complete hit info and leaves image description empty'
+    Assert-True ( !$manualFallback.Item1 -and $manualFallback.Item2 -eq $fallbackHitInfo -and [string]::IsNullOrWhiteSpace($manualFallback.Item3) ) 'Manual OCR fallback uses the same OCR-line AND rule and leaves image description empty'
 
     $jobIdInput = [Text.Encoding]::UTF8.GetBytes($shopKey + '|' + $messageKey)
     $jobId = Get-Sha256 $jobIdInput

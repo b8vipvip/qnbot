@@ -109,7 +109,7 @@ def test_historical_order_samples_only_read_shop_data_not_real_order_ids():
 
 def test_ai_fallback_uses_sandbox_history_and_never_calls_real_getanswer():
     ui = source("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")
-    assert "if (result.NeedsAi && enableAi && !isOrder)" in ui
+    assert "result.NeedsAi || !string.IsNullOrWhiteSpace(imageContextPath)" in ui
     assert "MyOpenAI.CallStructuredChat(" in ui
     assert "ShopSettingsScope.Enter(shop)" in ui
     assert '"__knowledge_v2_sandbox__"' in ui
@@ -217,3 +217,23 @@ def test_knowledge_debugger_and_sandbox_are_shopkey_isolated():
     assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in sandbox
     assert "ResolveRuntimeBySellerNick(_seller)" not in sandbox
     assert "InShop(() => KnowledgeEngineV2Repository.TrySaveReviewedDirectAnswer" in sandbox
+
+
+def test_sandbox_can_send_images_without_learning_or_auto_import():
+    ui = source("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")
+    vision = source("src/Bot/ChromeNs/VisionRequestService.cs")
+    assert "OpenFileDialog" in ui
+    assert "SelectSandboxImage()" in ui
+    assert "_selectedImagePath" in ui
+    assert "new Image" in ui
+    assert "PreviewSandboxImageAsync(" in ui
+    assert "VisualImageKnowledgeAutoImportService.Enqueue(" not in ui
+    assert "VisualKnowledgeLearningService.RecordVisionAnalysis(" not in ui
+    assert "PreviewSandboxImageAsync(" in vision
+    preview = vision.split("PreviewSandboxImageAsync(", 1)[1].split(
+        "public static JObject BuildVisionPayload(", 1
+    )[0]
+    assert "GetVisionEnabledEndpoints()" in preview
+    assert "CallVisionAsync(" in preview
+    assert "VisualKnowledgeLearningService." not in preview
+    assert "VisualImageKnowledgeAutoImportService." not in preview
