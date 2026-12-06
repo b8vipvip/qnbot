@@ -372,7 +372,9 @@ try {
 
     # Equal-length aliases can create very different n-gram posting sets. The
     # cache estimate must account for index cardinality, not only source text.
-    $estimateRecord = $service.GetMethod('EstimateRecordCacheBytes',$flags)
+    $estimateRecord = $service.GetMethod(
+        'EstimateRecordCacheBytes',$flags,$null,[type[]]@($recordType),$null)
+    if ($null -eq $estimateRecord) { throw 'Single-record cache estimator overload was not found.' }
     $indexHeavy = [Activator]::CreateInstance($recordType)
     $indexHeavy.Title = '商品操作说明'
     $indexHeavy.Answer = '支持常见商品问题'
