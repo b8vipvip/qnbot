@@ -50,4 +50,4 @@ def test_cloud_sync_rejects_nickname_fallback_shop_identity_before_state_creatio
     assert "EvictStateForShop(shop.ShopKey)" in queue
     assert "if (!shop.HasStableSellerId)" in manual
     assert manual.index("if (!shop.HasStableSellerId)") < manual.index("States.GetOrAdd")
-    assert "nickname fallback ShopKeys" in queue
+    assert "Nickname fallback ShopKeys" in queue

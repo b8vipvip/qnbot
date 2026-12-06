@@ -10,7 +10,7 @@ def test_policy_switch_is_shop_scoped_and_neutral_when_disabled():
     assert not (ROOT / "src/Bot/ChromeNs/KnowledgePolicyProfileService.cs").exists()
     source = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
-    assert "SettingsLocks.GetOrAdd(shop.ShopKey" in source
+    assert "using (EnterShopLock(SettingsLocks, shop.ShopKey))" in source
     assert "KnowledgeEngineV2Constants.ModeProduction" in source
     assert "DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller)" in index
     assert "ShopReceptionPolicy.IsQuarantined" in index
