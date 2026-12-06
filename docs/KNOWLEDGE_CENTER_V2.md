@@ -1,6 +1,15 @@
 # Knowledge Center V2 / Local Knowledge Engine V2
 
-最后更新：2026-08-24
+最后更新：2026-12-06
+
+## 2026-12-06 verified baseline / 当前验证基线
+
+- Source SHA: `95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`; stable release `bot-v1.1.6044`.
+- Product-scoped recall builds the product candidate intersection before scanning broad Intent/Predicate/Entity/Ngram postings. A single-product query also retains unscoped generic knowledge; multi-product queries use product-scope intersection. The unscoped set participates in snapshot Copy-on-Write and incremental add/remove/replace paths.
+- Image knowledge rules are line-OR / pipe-AND. OCR fallback preserves each recognized OCR line as a separate OR alternative and sanitizes OCR-provided separators so plain OCR text cannot inject rule operators.
+- Exact-SHA API CI run `47610834232`: 2,527 passed / 70 skipped. Windows x64 run `47610834230`: full build, WPF UI, image/OCR lifecycle, Knowledge V2 scope, SQLite crash recovery, complete package verification and upload passed.
+- 50,001-record SQLite stress: write `3,924ms`; cold reload/rebuild P95 `17,172.9ms`; 180.6-second soak, 2,750 recalls, maximum hot-recall P95 `0.23ms`; heap delta `375,568 bytes`; private-memory delta `-15,589,376 bytes`; handles delta `-15`.
+- The `17.17s` metric is cold corpus reload/index rebuild, not hot-query latency. The documented hot-query target `P95 <= 50ms` is met by the `0.23ms` measured soak result.
 
 ## 目标
 

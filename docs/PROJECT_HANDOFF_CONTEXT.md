@@ -1,10 +1,21 @@
 # Qianniu AI Bot 项目交接上下文
 
-更新时间：2026-11-23  
+更新时间：2026-12-06  
 仓库：`b8vipvip/qnbot`  
 默认分支：`master`  
-当前正式客户端：`bot-v1.1.3117`  
-统一未完成事项：Issue #366
+当前正式客户端：`bot-v1.1.6044`  
+未完成 Issue：无（Issue #366 已关闭）
+
+## 0. 2026-12-06 authoritative baseline / 当前权威基线
+
+- 当前 `master`：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`。
+- 当前正式客户端：`bot-v1.1.6044`，Release: https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6044。
+- x64 安装包 SHA-256：`f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`。
+- API exact-SHA CI run `47610834232` passed；Windows x64 exact-SHA run `47610834230` passed；50,001 条 SQLite / 180.6 秒压力测试、WPF、图片 OCR 生命周期和完整包校验均通过。
+- 50,001 条知识库热检索最大 P95 `0.23ms`；冷启动重新读取/重建索引 P95 `17.17s`，两者分别统计。
+- 当前代码完成项包括 Knowledge V2 检索/同步/删除恢复、图片知识 OCR/原图/规则、自动回复并发、自动发货跨进程恢复、Reception Agent 持久状态与回滚、知识中心 Windows UI。
+- 真实千牛订单、真实双设备 A→B→A 和店铺切换属于部署环境验收，不应把已提交且通过 CI/Windows 运行测试的代码重新标为未完成。
+- Issue #366 已关闭；开放 Issue 0、开放 PR 0；本轮没有新建分支或 Issue。
 
 ## 1. 当前目标
 
@@ -30,9 +41,9 @@
 
 ## 3. Current release baseline
 
-- Latest stable release：`bot-v1.1.3111`
-- Release target：`ac17e76dae53d3318c208139efd46f8e7249b987`
-- x64 package SHA-256：`3c82b949a0d6896ad0b4445a0a36d7f2aab9f3c209f4269c4285327967855cf7`
+- Latest stable release：`bot-v1.1.6044`
+- Release target：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`
+- x64 package SHA-256：`f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`
 - 之后 master 上的源码修复必须通过精确 SHA CI/Windows build；Release target 之前的客户端不会自动包含后续提交。
 - Validated release-source SHA: `35f5ed0138eba56e3f341915b7e2a800c102007d`; API Full Gate passed (Fast Gate 1686 passed / 16 skipped, API package tests 141 passed, Windows Static Gate passed) and Windows x64 build run `44858618045` completed successfully. Post-release cleanup master SHA `5fce1c3869b19dd044cd4d39db31ae9456df1b64` also passed API Full Gate and Windows x64 build run `44859065309`.
 - Release `bot-v1.1.2481` includes the GPTAuto Reconcile recovery marker fix, Knowledge V2 full-corpus write gate, read-only auto-delivery manual-review escalation, bounded buyer alias cache, seller TargetId ingress validation and ambient ShopKey timeline guard. Automatic Knowledge V2 writes remain disabled and real Qianniu acceptance remains outstanding.

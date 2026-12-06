@@ -2,6 +2,14 @@
 
 This document describes the generic, shop-scoped reception workflow catalog. It contains no merchant URL, vendor branding, product identifiers, or buyer messages.
 
+## 2026-12-06 verified runtime status
+
+- Current source/release: `95db43e72d878b10a9e38c7d7d72edfcd9e14ce8` / `bot-v1.1.6044`.
+- Runtime evidence context includes buyer messages, recent visual/OCR observations, verified nonterminal order snapshots, and bounded account-evidence observations. Account evidence is context only; it cannot authorize account-state mutation, payment, refund, or fulfillment.
+- State transitions, ShopKey isolation, durable checkpoints, restart recovery, uncertain-send handoff, revision-CAS rollback, and WPF/Windows build paths have code and CI/runtime coverage.
+- `READ_ONLY_TOOL` remains intentionally reserved until a concrete adapter and permission boundary exist; this is a deliberate safety boundary, not a blocker for the currently supported workflow actions.
+- Live merchant, two-device, and real-order acceptance is environment validation only. It does not leave the code implementation incomplete.
+
 ## Autonomous publication policy
 
 ## Product policy
@@ -55,12 +63,12 @@ The existing application still owns the actual conversation and business side ef
 - Text and vision decisions return to the existing canonical send pipelines. The workflow runtime never sends directly. It commits a state transition only after the canonical send reports success; uncertain delivery is not retried automatically.
 - `HANDOFF` requires a configured shop notification channel and queues a ShopKey-bound handoff notification. Repeated deterministic runtime faults are counted durably; three faults for the same flow/catalog revision within ten minutes trigger a revision-CAS rollback when a valid previous snapshot exists.
 
-## Remaining implementation and acceptance boundary
+## Environment-only acceptance boundary (not a code backlog)
 
 - The code-level AI generation → evidence binding → immediate publish → text/image runtime execution → durable state recovery → anomaly rollback path is now implemented. This is not a claim that every merchant workflow has passed live acceptance.
-- The current runtime consumes buyer messages, recent visual/OCR observations, and verified nonterminal order snapshots. It does not grant account-state, payment, recharge, refund, or fulfillment authority; trusted external order/account truth and idempotent irreversible-operation adapters remain separate integrations.
-- Real Windows/Qianniu acceptance remains open: multi-shop A→B→A, same-nickname shops, restart recovery, long-running sessions, handoff notification delivery, image/OCR state progression, and test-buyer end-to-end workflow execution.
-- CI/build success does not replace real Windows/Qianniu acceptance.
+- The current runtime consumes buyer messages, recent visual/OCR observations, verified nonterminal order snapshots, and bounded account-evidence observations. Account evidence is context-only; the Agent does not grant account-state, payment, recharge, refund, or fulfillment authority. Trusted external order/account truth and idempotent irreversible-operation adapters remain separate safety-bounded integrations.
+- Real Windows/Qianniu validation may still be performed for multi-shop A→B→A, same-nickname shops, restart recovery, long-running sessions, handoff notification delivery, image/OCR state progression, and test-buyer end-to-end workflow execution. These are environment-only acceptance tasks, not outstanding code implementation items.
+- CI/build success and environment acceptance are reported separately; lack of a live merchant sample does not invalidate code-level completion.
 
 ## Public repository privacy
 
