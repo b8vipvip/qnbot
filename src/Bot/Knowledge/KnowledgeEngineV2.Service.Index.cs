@@ -310,6 +310,7 @@ namespace Bot.Knowledge
                 Predicate = NewIndex(),
                 Entity = NewIndex(),
                 Ngram = NewIndex(),
+                UnscopedProductRecords = new HashSet<int>(),
                 AtomicFactOwners = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase)
             };
             for (var i = 0; i < snapshot.Records.Count; i++)
@@ -323,6 +324,11 @@ namespace Bot.Knowledge
 
                 snapshot.EstimatedCacheBytes += EstimateRecordCacheBytes(
                     record, exactKeys, ngramKeys, entityKeys, atoms);
+                if (KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds).Count == 0)
+                {
+                    snapshot.UnscopedProductRecords.Add(i);
+                    snapshot.EstimatedCacheBytes += 4L;
+                }
                 if (!IsIndexableRecord(record)) snapshot.InactiveCount++;
                 IndexAtomicFacts(snapshot, record, i, false, atoms);
                 Add(snapshot.Intent, record.Intent, i);
@@ -547,25 +553,102 @@ namespace Bot.Knowledge
                 .Distinct(StringComparer.OrdinalIgnoreCase);
         }
 
+        private static HashSet<int> BuildProductScopeCandidates(Snapshot snapshot, KnowledgeV2Query query)
+        {
+            if (snapshot == null || query == null || query.ProductEvidenceConflict || query.ProductReferenceOverflow)
+                return null;
+            var productIds = KnowledgeEngineV2Semantics.NormalizeProductIds(
+                (query.Entities ?? new List<string>()).Where(x =>
+                    !string.IsNullOrWhiteSpace(x)
+                    && x.StartsWith("product:", StringComparison.OrdinalIgnoreCase)));
+            if (productIds.Count == 0) return null;
+
+            HashSet<int> candidates = null;
+            foreach (var productId in productIds)
+            {
+                HashSet<int> ids;
+                var key = KnowledgeEngineV2Semantics.Compact("product:" + productId);
+                if (!snapshot.Entity.TryGetValue(key, out ids) || ids == null)
+                    return new HashSet<int>();
+                if (candidates == null) candidates = new HashSet<int>(ids);
+                else candidates.IntersectWith(ids);
+                if (candidates.Count == 0) break;
+            }
+            if (candidates == null) candidates = new HashSet<int>();
+            // IsApplicable permits unscoped knowledge for one product, but rejects
+            // it for multi-product questions. Keep that exact rule in the candidate set.
+            if (productIds.Count == 1 && snapshot.UnscopedProductRecords != null)
+                candidates.UnionWith(snapshot.UnscopedProductRecords);
+            return candidates;
+        }
+
+        private static HashSet<int> IntersectCandidates(HashSet<int> source, HashSet<int> scope)
+        {
+            if (source == null || scope == null) return source;
+            var result = new HashSet<int>();
+            var smaller = source.Count <= scope.Count ? source : scope;
+            foreach (var id in smaller)
+                if (source.Contains(id) && scope.Contains(id)) result.Add(id);
+            return result;
+        }
+
+        private static void AddFromIndexScoped(Dictionary<string, HashSet<int>> index, string key,
+            HashSet<int> target, HashSet<int> scope)
+        {
+            if (scope == null)
+            {
+                AddFromIndex(index, key, target);
+                return;
+            }
+            key = (key ?? string.Empty).Trim();
+            if (key.Length == 0 || key == "general" || scope.Count == 0) return;
+            HashSet<int> ids;
+            if (!index.TryGetValue(key, out ids) || ids == null || ids.Count == 0) return;
+            var smaller = scope.Count <= ids.Count ? scope : ids;
+            foreach (var id in smaller)
+                if (scope.Contains(id) && ids.Contains(id)) target.Add(id);
+        }
+
         private static HashSet<int> Recall(Snapshot snapshot, KnowledgeV2Query query)
         {
             var result = new HashSet<int>();
+            // Strong product scope is applied before touching broad intent,
+            // predicate, entity, exact, and n-gram postings. This prevents a
+            // common title bucket from forcing a full-corpus wrong-product scan.
+            var productScope = BuildProductScopeCandidates(snapshot, query);
             HashSet<int> exact;
-            if (snapshot.Exact.TryGetValue(query.Normalized, out exact)) result.UnionWith(exact);
-            AddFromIndex(snapshot.Predicate, query.Predicate, result);
-            AddFromIndex(snapshot.Intent, query.Intent, result);
+            if (snapshot.Exact.TryGetValue(query.Normalized, out exact))
+            {
+                exact = IntersectCandidates(exact, productScope);
+                result.UnionWith(exact);
+            }
+            AddFromIndexScoped(snapshot.Predicate, query.Predicate, result, productScope);
+            AddFromIndexScoped(snapshot.Intent, query.Intent, result, productScope);
             foreach (var entity in query.Entities ?? new List<string>())
-                AddFromIndex(snapshot.Entity, KnowledgeEngineV2Semantics.Compact(entity), result);
+                AddFromIndexScoped(snapshot.Entity, KnowledgeEngineV2Semantics.Compact(entity), result, productScope);
 
             var gramVotes = new Dictionary<int, int>();
             foreach (var gram in KnowledgeEngineV2Semantics.RecallNgrams(query.Normalized, 2, 24))
             {
                 HashSet<int> ids;
                 if (!snapshot.Ngram.TryGetValue(gram, out ids)) continue;
-                foreach (var id in ids)
+                if (productScope == null)
                 {
-                    int count;
-                    gramVotes[id] = gramVotes.TryGetValue(id, out count) ? count + 1 : 1;
+                    foreach (var id in ids)
+                    {
+                        int count;
+                        gramVotes[id] = gramVotes.TryGetValue(id, out count) ? count + 1 : 1;
+                    }
+                }
+                else
+                {
+                    var smaller = productScope.Count <= ids.Count ? productScope : ids;
+                    foreach (var id in smaller)
+                    {
+                        if (!productScope.Contains(id) || !ids.Contains(id)) continue;
+                        int count;
+                        gramVotes[id] = gramVotes.TryGetValue(id, out count) ? count + 1 : 1;
+                    }
                 }
             }
             // Do not consume the lexical budget with wrong-product results
@@ -589,8 +672,8 @@ namespace Bot.Knowledge
                     query.RecallBudgetAmbiguous = true;
                 var exactIds = new HashSet<int>(applicableExact.Take(96));
                 // Filter scope-inapplicable candidates before consuming the
-                // bounded ranking budget. Otherwise thousands of same-intent but
-                // wrong-product or excluded records can hide the only valid match.
+                // bounded ranking budget. Otherwise thousands of same-intent or
+                // wrong-product records can hide the only valid match.
                 var ordered = result.Where(i => !exactIds.Contains(i))
                     .Where(i =>
                     {

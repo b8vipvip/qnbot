@@ -691,7 +691,7 @@ namespace Bot.Knowledge
                 _dirty = true;
                 _status.Text = metadata != null && metadata.Item1
                     ? "OCR 与视觉 AI 分析完成，已自动填充命中信息和图片说明；核对后保存即可。"
-                    : "上游视觉 AI 不可用，已按完整 OCR 结果自动填充命中信息和图片说明；核对后保存即可。";
+                    : "上游视觉 AI 不可用，已按完整 OCR 结果自动填充命中信息，图片说明留空；核对后保存即可。";
             }
             catch (Exception ex)
             {

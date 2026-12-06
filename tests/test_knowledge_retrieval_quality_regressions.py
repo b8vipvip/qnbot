@@ -818,6 +818,24 @@ def test_dense_governance_budget_is_explicit_and_cannot_resolve_partial_review()
     assert 'data.CanBatch?' in web
 
 
+def test_product_scoped_recall_prunes_common_postings_and_preserves_unscoped_knowledge():
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
+    assert "UnscopedProductRecords" in public
+    assert "BuildProductScopeCandidates(snapshot, query)" in index
+    assert "AddFromIndexScoped(snapshot.Predicate" in index
+    assert "AddFromIndexScoped(snapshot.Intent" in index
+    assert "IntersectCandidates(exact, productScope)" in index
+    assert "productScope.Count <= ids.Count ? productScope : ids" in index
+    assert "snapshot.UnscopedProductRecords" in index
+    assert "UnscopedProductRecords = source.UnscopedProductRecords" in incremental
+    assert "UnscopedProductRecordsIndexMask" in incremental
+    assert "UpdateUnscopedProductIndex(snapshot, previous, replacement, ordinal)" in incremental
+    assert "AddUnscopedProductRecord(snapshot, id)" in incremental
+    assert "RemoveUnscopedProductRecord(snapshot, id)" in incremental
+
+
 def test_numeric_condition_and_claim_relation_guards():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     assert "TryEvaluateNumericCondition" in semantics

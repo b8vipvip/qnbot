@@ -27,6 +27,9 @@ namespace Bot.Knowledge
             public Dictionary<string, HashSet<int>> Predicate;
             public Dictionary<string, HashSet<int>> Entity;
             public Dictionary<string, HashSet<int>> Ngram;
+            // Records without a structured product scope remain eligible for a
+            // single-product question, but must not force a scan of every scoped posting.
+            public HashSet<int> UnscopedProductRecords;
             public Dictionary<string, HashSet<int>> AtomicFactOwners;
             // Bitmask of maps still shared with an older published generation.
             public int SharedIndexMask;

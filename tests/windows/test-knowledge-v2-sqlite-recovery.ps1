@@ -237,6 +237,22 @@ try {
     $recall = $service.GetMethod('Recall', $flags)
     $parse = $semantics.GetMethod('Parse', $flags)
     $query = $parse.Invoke($null, [object[]]@('商品ID:12345678 商品操作说明', $null))
+    # Explicit product scope must narrow broad shared intent/predicate/title postings
+    # while preserving eligible unscoped generic knowledge for a single-product query.
+    $scopeRecords = [Activator]::CreateInstance($listType)
+    $scopeSpecificRow = New-TestRow 'scope-specific' 'scoped answer' '12345678'
+    $scopeGenericRow = New-TestRow 'scope-generic' 'generic answer' ''
+    $scopeGenericRow.ProductIds.Clear()
+    $scopeWrongRow = New-TestRow 'scope-wrong' 'wrong product answer' '87654321'
+    $scopeRecords.Add($fromRow.Invoke($null, [object[]]@($scopeSpecificRow)))
+    $scopeRecords.Add($fromRow.Invoke($null, [object[]]@($scopeGenericRow)))
+    $scopeRecords.Add($fromRow.Invoke($null, [object[]]@($scopeWrongRow)))
+    $scopeSnapshot = $build.Invoke($null, [object[]]@('scope-test', $scopeRecords))
+    $scopeMatches = $recall.Invoke($null, [object[]]@($scopeSnapshot, $query))
+    Assert-True ($scopeMatches.Count -eq 2 -and $scopeMatches.Contains(0) -and $scopeMatches.Contains(1) -and !$scopeMatches.Contains(2)) 'Single-product recall keeps matching and unscoped generic knowledge but excludes wrong products'
+    $genericQuery = $parse.Invoke($null, [object[]]@('商品操作说明', $null))
+    $genericMatches = $recall.Invoke($null, [object[]]@($scopeSnapshot, $genericQuery))
+    Assert-True ($genericMatches.Count -eq 3) 'Queries without product scope retain the full lexical candidate set'
     $readback = Open-Db $DbPath
     $base = [GC]::GetTotalMemory($true)
     $latencies = [System.Collections.Generic.List[double]]::new()
@@ -973,7 +989,7 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     Assert-True ($count -gt 0) 'Soak must exercise actual recall'
     Assert-True ($finalHeapDelta -lt 64MB) "Retained managed heap grew excessively: $finalHeapDelta"
     Assert-True (($process.HandleCount - $handlesStart) -lt 128) 'Process handle count grew excessively'
-    Assert-True ($maxP95 -lt 2000) "Recall p95 exceeded 2 seconds: $maxP95"
+    Assert-True ($maxP95 -lt 50) "Product-scoped recall p95 exceeded 50ms: $maxP95"
     Write-Host ("SQLite soak passed: seconds={0:N1}; recalls={1}; max_p95_ms={2:N2}; heap_delta={3}; private_delta={4}; handles_delta={5}" -f $soak.Elapsed.TotalSeconds,$count,$maxP95,$finalHeapDelta,($process.PrivateMemorySize64-$privateStart),($process.HandleCount-$handlesStart))
 } finally {
     # SQLiteHelper caches its connection for the lifetime of the process;

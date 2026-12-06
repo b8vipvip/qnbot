@@ -831,6 +831,7 @@ def test_image_ocr_save_and_delete_operations_are_serialized_and_use_path_snapsh
     assert "generation != _ocrGeneration" in recognize
     assert "string.Equals(_currentImagePath, imagePath" in recognize
     assert "AnalyzeForManualAsync" in recognize
+    assert "图片说明留空" in recognize
     assert recognize.index("LocalOcrService.TryRecognizeAsync") < recognize.index("AnalyzeForManualAsync")
     assert "if (generation == _ocrGeneration)" in recognize
 

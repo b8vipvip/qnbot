@@ -172,6 +172,7 @@ namespace Bot.Knowledge
                 Predicate = source.Predicate,
                 Entity = source.Entity,
                 Ngram = source.Ngram,
+                UnscopedProductRecords = source.UnscopedProductRecords,
                 AtomicFactOwners = source.AtomicFactOwners,
                 SharedIndexMask = AllIndexMasks
             };
@@ -183,8 +184,9 @@ namespace Bot.Knowledge
         private const int EntityIndexMask = 8;
         private const int NgramIndexMask = 16;
         private const int AtomicFactOwnersIndexMask = 32;
+        private const int UnscopedProductRecordsIndexMask = 64;
         private const int AllIndexMasks = ExactIndexMask | IntentIndexMask | PredicateIndexMask
-            | EntityIndexMask | NgramIndexMask | AtomicFactOwnersIndexMask;
+            | EntityIndexMask | NgramIndexMask | AtomicFactOwnersIndexMask | UnscopedProductRecordsIndexMask;
 
         private static void EnsureIndexWritable(Snapshot snapshot, int mask)
         {
@@ -197,6 +199,9 @@ namespace Bot.Knowledge
                 case EntityIndexMask: snapshot.Entity = CloneIndex(snapshot.Entity); break;
                 case NgramIndexMask: snapshot.Ngram = CloneIndex(snapshot.Ngram); break;
                 case AtomicFactOwnersIndexMask: snapshot.AtomicFactOwners = CloneIndex(snapshot.AtomicFactOwners); break;
+                case UnscopedProductRecordsIndexMask:
+                    snapshot.UnscopedProductRecords = new HashSet<int>(snapshot.UnscopedProductRecords ?? new HashSet<int>());
+                    break;
                 default: throw new ArgumentOutOfRangeException(nameof(mask));
             }
             snapshot.SharedIndexMask &= ~mask;
@@ -231,6 +236,7 @@ namespace Bot.Knowledge
         private static void ReplaceRecordInIndexes(Snapshot snapshot, KnowledgeV2Record previous,
             KnowledgeV2Record replacement, int ordinal)
         {
+            UpdateUnscopedProductIndex(snapshot, previous, replacement, ordinal);
             Func<KnowledgeV2Record, IEnumerable<string>> exact = row =>
                 (row.Aliases ?? new List<string>()).Concat(new[] { row.Title })
                     .Select(KnowledgeEngineV2Semantics.Compact).Where(x => x.Length >= 2);
@@ -275,6 +281,7 @@ namespace Bot.Knowledge
         private static void AddRecordToIndexes(Snapshot snapshot, KnowledgeV2Record record, int id)
         {
             if (snapshot == null || record == null || !record.Enabled) return;
+            if (IsUnscopedProductRecord(record)) AddUnscopedProductRecord(snapshot, id);
             IndexAtomicFacts(snapshot, record, id, true);
             AddIncremental(snapshot, IntentIndexMask, record.Intent, id);
             AddIncremental(snapshot, PredicateIndexMask, record.Predicate, id);
@@ -292,6 +299,7 @@ namespace Bot.Knowledge
         private static void RemoveRecordFromIndexes(Snapshot snapshot, KnowledgeV2Record record, int id)
         {
             if (snapshot == null || record == null) return;
+            if (IsUnscopedProductRecord(record)) RemoveUnscopedProductRecord(snapshot, id);
             if (KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
             {
                 var atoms = IndexableAtomicFacts(record);
@@ -308,6 +316,42 @@ namespace Bot.Knowledge
                 foreach (var gram in KnowledgeEngineV2Semantics.RecallNgrams(exact, 2, 24))
                     Remove(snapshot, NgramIndexMask, gram, id);
             }
+        }
+
+        private static bool IsUnscopedProductRecord(KnowledgeV2Record record)
+        {
+            return record != null
+                && KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds).Count == 0;
+        }
+
+        private static void UpdateUnscopedProductIndex(Snapshot snapshot, KnowledgeV2Record previous,
+            KnowledgeV2Record replacement, int ordinal)
+        {
+            var wasUnscoped = IsUnscopedProductRecord(previous);
+            var isUnscoped = IsUnscopedProductRecord(replacement);
+            if (wasUnscoped == isUnscoped) return;
+            if (isUnscoped) AddUnscopedProductRecord(snapshot, ordinal);
+            else RemoveUnscopedProductRecord(snapshot, ordinal);
+        }
+
+        private static void AddUnscopedProductRecord(Snapshot snapshot, int ordinal)
+        {
+            if (snapshot == null) return;
+            if (snapshot.UnscopedProductRecords == null)
+                snapshot.UnscopedProductRecords = new HashSet<int>();
+            if (snapshot.UnscopedProductRecords.Contains(ordinal)) return;
+            EnsureIndexWritable(snapshot, UnscopedProductRecordsIndexMask);
+            if (snapshot.UnscopedProductRecords.Add(ordinal))
+                snapshot.EstimatedCacheBytes += 4L;
+        }
+
+        private static void RemoveUnscopedProductRecord(Snapshot snapshot, int ordinal)
+        {
+            if (snapshot == null || snapshot.UnscopedProductRecords == null
+                || !snapshot.UnscopedProductRecords.Contains(ordinal)) return;
+            EnsureIndexWritable(snapshot, UnscopedProductRecordsIndexMask);
+            if (snapshot.UnscopedProductRecords.Remove(ordinal))
+                snapshot.EstimatedCacheBytes = Math.Max(0L, snapshot.EstimatedCacheBytes - 4L);
         }
 
         private static void AddIncremental(Snapshot snapshot, int mask, string key, int id)
