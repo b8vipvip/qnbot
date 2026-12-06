@@ -250,6 +250,7 @@ def test_image_preview_is_modeless_and_hit_info_has_line_preserving_auto_organiz
     assert "ReferenceEquals(_previewWindow.Owner, owner)" in preview
     assert "_previewWindow.Activate();" in preview
     assert "KnowledgeV2.ImageKnowledge.Editor.ViewOriginal" in image
+    assert "factory.AddHandler(Button.ClickEvent, click, true)" in image
     assert "KnowledgeV2.ImageKnowledge.NormalizeHitInfo" in image
     assert "KnowledgeV2.ImageKnowledge.HitInfo" in image
     assert "KnowledgeV2.ImageKnowledge.Description" in image

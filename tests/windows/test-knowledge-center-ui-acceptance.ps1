@@ -118,6 +118,32 @@ if ($Mode -eq 'child') {
             }) -join " | "
             throw ("Timed out waiting for owned WPF window: " + $id + "; imageKnowledgeStatus=[" + $statusText + "]; visibleWindows=" + $windows)
         }
+        function Activate-ButtonAndWaitForOwnedWindow($button, $application, $automation, $ownerWindow,
+            [string]$id, [string]$actionLabel) {
+            $button = Wait-Enabled $button
+            $button.Focus()
+            $invoke = $button.Patterns.Invoke
+            if ($null -ne $invoke -and $invoke.IsSupported) {
+                try {
+                    $invoke.Pattern.Invoke()
+                    [IO.File]::AppendAllText($LogPath, ("UIA InvokePattern: " + $actionLabel + [Environment]::NewLine))
+                    try { return (Wait-OwnedWindowById $application $automation $ownerWindow $id 5) } catch { }
+                } catch {
+                    [IO.File]::AppendAllText($LogPath, ("UIA InvokePattern failed: " + $actionLabel + "; " + $_.Exception.Message + [Environment]::NewLine))
+                }
+            }
+            try {
+                $button.Click($true)
+                [IO.File]::AppendAllText($LogPath, ("Pointer click fallback: " + $actionLabel + [Environment]::NewLine))
+                return (Wait-OwnedWindowById $application $automation $ownerWindow $id 10)
+            } catch {
+                $ownerWindow.Focus()
+                $button.FocusNative()
+                [FlaUI.Core.Input.Keyboard]::Press([FlaUI.Core.WindowsAPI.VirtualKeyShort]::RETURN)
+                [IO.File]::AppendAllText($LogPath, ("Native keyboard fallback: " + $actionLabel + [Environment]::NewLine))
+                return (Wait-OwnedWindowById $application $automation $ownerWindow $id 10)
+            }
+        }
         function Wait-OwnedDiscardDialog($application, $automation, $ownerWindow, $editorWindow, [int]$processId) {
             $id = 'KnowledgeV2.Editor.DiscardDialog'
             $deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -364,9 +390,7 @@ if ($Mode -eq 'child') {
 
         # The list-level preview is modeless: the owner list must remain interactive.
         $imageViewButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.ViewOriginal')
-        $imageViewButton.Click($true)
-        [IO.File]::AppendAllText($LogPath, ('Pointer click: open modeless original image preview' + [Environment]::NewLine))
-        $previewWindow = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 30
+        $previewWindow = Activate-ButtonAndWaitForOwnedWindow $imageViewButton $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 'open modeless original image preview'
         $previewImage = Wait-ElementById $previewWindow 'KnowledgeV2.ImageKnowledge.PreviewImage'
         $previewBounds = $previewImage.BoundingRectangle
         if ($previewImage.IsOffscreen -or $previewBounds.Width -le 0 -or $previewBounds.Height -le 0) {
@@ -395,8 +419,7 @@ if ($Mode -eq 'child') {
         }
 
         $editorPreviewButton = Wait-Enabled (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Editor.ViewOriginal')
-        $editorPreviewButton.Click($true)
-        $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 30
+        $editorPreview = Activate-ButtonAndWaitForOwnedWindow $editorPreviewButton $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 'open editor original image preview'
         $editorPreviewImage = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.PreviewImage'
         if ($editorPreviewImage.IsOffscreen) { throw 'Editor-owned original image preview is not visible.' }
 

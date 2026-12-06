@@ -294,7 +294,9 @@ namespace Bot.Knowledge
             // Bind the complete row object explicitly. DataContext inheritance can be
             // lost when a DataGrid template is recycled by the virtualizing panel.
             factory.SetBinding(FrameworkElement.TagProperty, new System.Windows.Data.Binding());
-            factory.AddHandler(Button.ClickEvent, click);
+            // The DataGrid may mark mouse input handled while it selects/recycles a cell.
+            // Observe handled Click events as well so row actions still reach the page handler.
+            factory.AddHandler(Button.ClickEvent, click, true);
             return new DataGridTemplateColumn
             {
                 Header = header,
