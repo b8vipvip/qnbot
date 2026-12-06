@@ -220,6 +220,129 @@ if ($Mode -eq 'child') {
             }
             throw ("Unsupported scroll axis: " + $axis)
         }
+        function Assert-ScrollBarThumbDragMoves($element, [string]$axis, [string]$label) {
+            $pattern = $element.Patterns.Scroll.Pattern
+            if ($axis -eq 'Vertical') {
+                if (-not $pattern.VerticallyScrollable) { throw ($label + " has no vertical scrollbar to drag.") }
+                $before = [double]$pattern.VerticalScrollPercent
+                $viewSize = [double]$pattern.VerticalViewSize
+            } elseif ($axis -eq 'Horizontal') {
+                if (-not $pattern.HorizontallyScrollable) { throw ($label + " has no horizontal scrollbar to drag.") }
+                $before = [double]$pattern.HorizontalScrollPercent
+                $viewSize = [double]$pattern.HorizontalViewSize
+            } else {
+                throw ("Unsupported scrollbar drag axis: " + $axis)
+            }
+            $targetPercent = if ($before -lt 55) { [Math]::Min(95.0, $before + 35.0) } else { [Math]::Max(5.0, $before - 35.0) }
+            $expectIncrease = $targetPercent -gt $before
+
+            # Prefer the actual WPF ScrollBar/Thumb automation bounds. Some WPF
+            # themes omit the Thumb peer, so retain a geometry fallback based on
+            # the ScrollViewer viewport and UIA ViewSize/ScrollPercent.
+            $scrollBarType = [FlaUI.Core.Definitions.ControlType]::ScrollBar
+            $thumbType = [FlaUI.Core.Definitions.ControlType]::Thumb
+            $descendants = @($element.FindAllDescendants())
+            $bars = @($descendants | Where-Object {
+                $_.ControlType -eq $scrollBarType -and !$_.IsOffscreen
+            })
+            $bar = $null
+            foreach ($candidate in $bars) {
+                $candidateBounds = $candidate.BoundingRectangle
+                if (($axis -eq 'Vertical' -and $candidateBounds.Height -gt $candidateBounds.Width) -or
+                    ($axis -eq 'Horizontal' -and $candidateBounds.Width -gt $candidateBounds.Height)) {
+                    $bar = $candidate
+                    break
+                }
+            }
+            $thumb = $null
+            if ($null -ne $bar) {
+                $thumbs = @($bar.FindAllDescendants() | Where-Object {
+                    $_.ControlType -eq $thumbType -and !$_.IsOffscreen
+                })
+                if ($thumbs.Count -gt 0) { $thumb = $thumbs[0] }
+            }
+
+            if ($null -ne $thumb) {
+                $thumbBounds = $thumb.BoundingRectangle
+                $barBounds = $bar.BoundingRectangle
+                if ($axis -eq 'Vertical') {
+                    $startX = [int][Math]::Round($thumbBounds.X + $thumbBounds.Width / 2)
+                    $startY = [int][Math]::Round($thumbBounds.Y + $thumbBounds.Height / 2)
+                    $targetX = $startX
+                    $targetY = if ($expectIncrease) {
+                        [int][Math]::Round($barBounds.Bottom - $thumbBounds.Height / 2 - 2)
+                    } else {
+                        [int][Math]::Round($barBounds.Top + $thumbBounds.Height / 2 + 2)
+                    }
+                } else {
+                    $startX = [int][Math]::Round($thumbBounds.X + $thumbBounds.Width / 2)
+                    $startY = [int][Math]::Round($thumbBounds.Y + $thumbBounds.Height / 2)
+                    $targetY = $startY
+                    $targetX = if ($expectIncrease) {
+                        [int][Math]::Round($barBounds.Right - $thumbBounds.Width / 2 - 2)
+                    } else {
+                        [int][Math]::Round($barBounds.Left + $thumbBounds.Width / 2 + 2)
+                    }
+                }
+                $dragSource = 'UIA Thumb'
+            } else {
+                $bounds = $element.BoundingRectangle
+                if ($axis -eq 'Vertical') {
+                    $trackStart = $bounds.Top + 16
+                    $trackEnd = $bounds.Bottom - $(if ($pattern.HorizontallyScrollable) { 32 } else { 16 })
+                    $trackLength = $trackEnd - $trackStart
+                    $thumbLength = [Math]::Max(18.0, [Math]::Min($trackLength - 12.0, $trackLength * $viewSize / 100.0))
+                    $travel = $trackLength - $thumbLength
+                    if ($travel -lt 8) { throw ($label + " vertical scrollbar thumb has no usable travel.") }
+                    $startY = [int][Math]::Round($trackStart + $thumbLength / 2 + $travel * $before / 100.0)
+                    $targetY = [int][Math]::Round($trackStart + $thumbLength / 2 + $travel * $targetPercent / 100.0)
+                    $startX = [int][Math]::Round($bounds.Right - 8)
+                    $targetX = $startX
+                } else {
+                    $trackStart = $bounds.Left + 16
+                    $trackEnd = $bounds.Right - $(if ($pattern.VerticallyScrollable) { 32 } else { 16 })
+                    $trackLength = $trackEnd - $trackStart
+                    $thumbLength = [Math]::Max(18.0, [Math]::Min($trackLength - 12.0, $trackLength * $viewSize / 100.0))
+                    $travel = $trackLength - $thumbLength
+                    if ($travel -lt 8) { throw ($label + " horizontal scrollbar thumb has no usable travel.") }
+                    $startX = [int][Math]::Round($trackStart + $thumbLength / 2 + $travel * $before / 100.0)
+                    $targetX = [int][Math]::Round($trackStart + $thumbLength / 2 + $travel * $targetPercent / 100.0)
+                    $startY = [int][Math]::Round($bounds.Bottom - 8)
+                    $targetY = $startY
+                }
+                $dragSource = 'viewport geometry'
+            }
+
+            if (-not [QnBotNative.LibrarySearch]::SetCursorPos($startX, $startY)) {
+                throw ("Unable to position pointer on " + $label + " " + $axis + " scrollbar thumb. Win32Error=" + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
+            }
+            [QnBotNative.LibrarySearch]::mouse_event([uint32]0x0002, [uint32]0, [uint32]0, [uint32]0, [UIntPtr]::Zero)
+            try {
+                Start-Sleep -Milliseconds 100
+                for ($step = 1; $step -le 5; $step++) {
+                    $ratio = $step / 5.0
+                    $x = [int][Math]::Round($startX + ($targetX - $startX) * $ratio)
+                    $y = [int][Math]::Round($startY + ($targetY - $startY) * $ratio)
+                    if (-not [QnBotNative.LibrarySearch]::SetCursorPos($x, $y)) {
+                        throw ("Unable to drag " + $label + " " + $axis + " scrollbar thumb. Win32Error=" + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
+                    }
+                    Start-Sleep -Milliseconds 55
+                }
+            } finally {
+                [QnBotNative.LibrarySearch]::mouse_event([uint32]0x0004, [uint32]0, [uint32]0, [uint32]0, [UIntPtr]::Zero)
+            }
+            Start-Sleep -Milliseconds 250
+            $after = if ($axis -eq 'Vertical') {
+                [double]$pattern.VerticalScrollPercent
+            } else {
+                [double]$pattern.HorizontalScrollPercent
+            }
+            if (($expectIncrease -and $after -le $before + 3) -or
+                (!$expectIncrease -and $after -ge $before - 3)) {
+                throw ($label + " " + $axis + " scrollbar thumb did not move content after a real mouse drag. Before=" + $before + "; after=" + $after + "; source=" + $dragSource)
+            }
+            [IO.File]::AppendAllText($LogPath, ($label + " " + $axis + " scrollbar thumb moved by real mouse drag (" + $dragSource + "): before=" + $before + "; after=" + $after + [Environment]::NewLine))
+        }
         function Wait-OwnedDiscardDialog($application, $automation, $ownerWindow, $editorWindow, [int]$processId) {
             $id = 'KnowledgeV2.Editor.DiscardDialog'
             $deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -518,6 +641,7 @@ if ($Mode -eq 'child') {
         $imageEditor = Wait-OwnedWindowById $app $automation $window $imageEditorId 10
         $editorScrollViewer = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Editor.ScrollViewer'
         Assert-ScrollPatternMoves $editorScrollViewer 'Vertical' 'Image knowledge editor'
+        Assert-ScrollBarThumbDragMoves $editorScrollViewer 'Vertical' 'Image knowledge editor'
         [IO.File]::AppendAllText($LogPath, ('Image editor vertical scrollbar works: ' + $editorScrollViewer.BoundingRectangle + [Environment]::NewLine))
 
         $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
@@ -526,6 +650,8 @@ if ($Mode -eq 'child') {
         $previewScrollViewer = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.Preview.ScrollViewer'
         Assert-ScrollPatternMoves $previewScrollViewer 'Horizontal' 'Image preview'
         Assert-ScrollPatternMoves $previewScrollViewer 'Vertical' 'Image preview'
+        Assert-ScrollBarThumbDragMoves $previewScrollViewer 'Horizontal' 'Image preview'
+        Assert-ScrollBarThumbDragMoves $previewScrollViewer 'Vertical' 'Image preview'
         [IO.File]::AppendAllText($LogPath, ('Image preview horizontal and vertical scrollbars work: ' + $previewScrollViewer.BoundingRectangle + [Environment]::NewLine))
 
         # Move the preview through its native caption, then independently move
