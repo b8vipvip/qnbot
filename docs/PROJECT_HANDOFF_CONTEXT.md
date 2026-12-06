@@ -9,7 +9,7 @@
 ## 0. 2026-12-06 authoritative baseline / 当前权威基线
 
 - 当前 `master` 包含正式产品源码后的文档状态同步提交；正式产品源码 / Release target：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`。后续仅有文档状态对齐，不改变已发布产品代码。
-- 当前正式客户端：`bot-v1.1.6044`，Release: https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6044。
+- 当前正式客户端：`bot-v1.1.6044`。
 - x64 安装包 SHA-256：`f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`。
 - API exact-SHA CI run `47610834232` passed；Windows x64 exact-SHA run `47610834230` passed；50,001 条 SQLite / 180.6 秒压力测试、WPF、图片 OCR 生命周期和完整包校验均通过。
 - 50,001 条知识库热检索最大 P95 `0.23ms`；冷启动重新读取/重建索引 P95 `17.17s`，两者分别统计。
@@ -53,7 +53,7 @@
 
 ## 4. Repository status
 
-- 当前开放 PR：0；开放 Issue：0；Issue #366 已关闭。
+- 当前没有开放 PR；当前没有开放 Issue；Issue #366 已关闭。
 - 本轮没有新建分支或 Issue。
 - 当前正式版本为 `bot-v1.1.6044`；代码层面已完成并通过 exact-SHA CI/Windows 构建的项目不再因缺少真实店铺样本而标记为未完成。真实千牛订单、双设备和多店 A→B→A 属于环境验收。
 

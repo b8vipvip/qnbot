@@ -303,7 +303,7 @@ try {
     $buildP95 = Get-P95 $buildLatencies
     $recallP95 = Get-P95 $recallLatencies
     $retained = [GC]::GetTotalMemory($true) - $base
-    Write-Host ("Windows SQLite: {0} records, write_ms={1}, total_p95_ms={2:N1}, read_p95_ms={3:N1}, convert_p95_ms={4:N1}, build_p95_ms={5:N1}, recall_p95_ms={6:N3}, retained_bytes_delta={7}" -f $CorpusSize,$writeMs,$p95,$readP95,$convertP95,$buildP95,$recallP95,$retained)
+    Write-Host ("Windows SQLite: {0} records, write_ms={1}, reload_rebuild_recall_p95_ms={2:N1}, read_p95_ms={3:N1}, convert_p95_ms={4:N1}, build_p95_ms={5:N1}, recall_p95_ms={6:N3}, retained_bytes_delta={7}" -f $CorpusSize,$writeMs,$p95,$readP95,$convertP95,$buildP95,$recallP95,$retained)
     # The large shared posting bucket is immutable across answer-only edits.
     $cloneSnapshot = $service.GetMethod('CloneSnapshot', $flags)
     $replaceIndexes = $service.GetMethod('ReplaceRecordInIndexes', $flags)

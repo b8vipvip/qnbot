@@ -10,7 +10,7 @@ Last updated / 最后更新：2026-12-06
 
 - **当前 master**：包含正式产品源码后的文档状态同步提交；正式产品源码 / Release target 仍为 `95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`。
 - **正式产品源码 / Release target**：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`。
-- **正式版本**：`bot-v1.1.6044`，Release: https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6044；x64 包 SHA-256：`f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`。
+- **正式版本**：`bot-v1.1.6044`；x64 包 SHA-256：`f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`。
 - **精确 SHA 验证**：API CI run `47610834232` 成功（2,527 passed / 70 skipped）；Windows x64 run `47610834230` 成功，完整运行包已校验并上传。
 - **Knowledge V2 规模与性能**：50,001 条 SQLite 记录；180.6 秒持续压力测试、2,750 次检索；最大热检索 P95 `0.23ms`，堆增量约 376KB，进程私有内存减少约 15.6MB。冷启动重新读取/重建索引 P95 约 17.17 秒，属于冷启动指标，不是热查询延迟。
 - **检索修复**：商品范围候选在访问宽泛的 Intent/Predicate/Entity/Ngram posting 前先过滤；单商品查询保留无商品范围的通用知识，多商品查询使用商品范围交集；增量集合使用 Copy-on-Write。

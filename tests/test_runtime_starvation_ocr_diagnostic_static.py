@@ -55,4 +55,6 @@ def test_handoff_docs_track_current_runtime_contract_instead_of_2026_08_pending_
     assert "55 秒绝对期限覆盖" in progress
     assert "1.5 秒" in progress and "9 秒" in progress
     assert "当前没有开放 PR" in handoff
-    assert "下一步应使用 `bot-v1.1.2481` 真实运行证据继续验收" in handoff
+    assert "当前没有开放 Issue" in handoff
+    assert "bot-v1.1.6044" in handoff
+    assert "真实千牛订单、双设备和多店 A→B→A 属于环境验收" in handoff
