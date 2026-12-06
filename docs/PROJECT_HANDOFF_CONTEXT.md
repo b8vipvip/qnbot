@@ -8,7 +8,7 @@
 
 ## 0. 2026-12-06 authoritative baseline / 当前权威基线
 
-- 当前 `master` HEAD：`4333c1688d8a928a2643ed73de7436f84eeb6ede`（本次仅文档状态同步）；正式产品源码 / Release target：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`。
+- 当前 `master` 包含正式产品源码后的文档状态同步提交；正式产品源码 / Release target：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`。后续仅有文档状态对齐，不改变已发布产品代码。
 - 当前正式客户端：`bot-v1.1.6044`，Release: https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6044。
 - x64 安装包 SHA-256：`f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`。
 - API exact-SHA CI run `47610834232` passed；Windows x64 exact-SHA run `47610834230` passed；50,001 条 SQLite / 180.6 秒压力测试、WPF、图片 OCR 生命周期和完整包校验均通过。

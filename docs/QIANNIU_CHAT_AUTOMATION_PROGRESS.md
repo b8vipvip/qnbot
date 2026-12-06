@@ -8,7 +8,7 @@ Last updated / 最后更新：2026-12-06
 
 > 本节覆盖并更新下方 2026-12-04、2026-12-03 等历史检查点。真实千牛/双设备现场验证属于环境验收，不再作为已经提交并通过代码测试的功能的未完成开发项。
 
-- **当前 master HEAD**：`4333c1688d8a928a2643ed73de7436f84eeb6ede`（本次仅文档状态同步）。
+- **当前 master**：包含正式产品源码后的文档状态同步提交；正式产品源码 / Release target 仍为 `95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`。
 - **正式产品源码 / Release target**：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`。
 - **正式版本**：`bot-v1.1.6044`，Release: https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6044；x64 包 SHA-256：`f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`。
 - **精确 SHA 验证**：API CI run `47610834232` 成功（2,527 passed / 70 skipped）；Windows x64 run `47610834230` 成功，完整运行包已校验并上传。
@@ -42,7 +42,7 @@ Last updated / 最后更新：2026-12-06
 
 - Repository：`b8vipvip/qnbot`
 - Default branch：`master`
-- Current master HEAD：`4333c1688d8a928a2643ed73de7436f84eeb6ede`（仅文档状态同步）。
+- Current master：包含正式产品源码后的文档状态同步提交；Product source / Release target 为 `95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`。
 - Latest stable client：`bot-v1.1.6044`
 - Product source / Release target：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`
 - x64 package SHA-256：`f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`
