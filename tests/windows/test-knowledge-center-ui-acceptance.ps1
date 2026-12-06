@@ -116,8 +116,7 @@ if ($Mode -eq 'child') {
             $windows = @(Get-AllVisibleWindows $application $automation | ForEach-Object {
                 "name=[" + $_.Name + "],id=[" + $_.AutomationId + "],offscreen=[" + $_.IsOffscreen + "],enabled=[" + $_.IsEnabled + "]"
             }) -join " | "
-            throw ("Timed out waiting for owned WPF window: " + $id
-                + "; imageKnowledgeStatus=[" + $statusText + "]; visibleWindows=" + $windows)
+            throw ("Timed out waiting for owned WPF window: " + $id + "; imageKnowledgeStatus=[" + $statusText + "]; visibleWindows=" + $windows)
         }
         function Wait-OwnedDiscardDialog($application, $automation, $ownerWindow, $editorWindow, [int]$processId) {
             $id = 'KnowledgeV2.Editor.DiscardDialog'
