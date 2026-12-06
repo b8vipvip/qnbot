@@ -441,14 +441,22 @@ if ($Mode -eq 'child') {
         $previewCenterX = $beforeDragBounds.X + ($beforeDragBounds.Width / 2)
         $editorCenterX = $editorBoundsForDrag.X + ($editorBoundsForDrag.Width / 2)
         $deltaX = if ($previewCenterX -ge $editorCenterX) { 40 } else { -40 }
-        $screenWidth = [int][Math]::Ceiling([System.Windows.SystemParameters]::PrimaryScreenWidth)
-        $screenHeight = [int][Math]::Ceiling([System.Windows.SystemParameters]::PrimaryScreenHeight)
-        if (($beforeDragBounds.X + $deltaX) -lt 8 -or ($beforeDragBounds.Right + $deltaX) -gt ($screenWidth - 8)) {
+        # Use the FlaUI desktop bounds instead of WPF SystemParameters:
+        # this acceptance script runs in a separate PowerShell process that
+        # does not load PresentationFramework.
+        $desktopBounds = $automation.GetDesktop().BoundingRectangle
+        $screenLeft = [int][Math]::Floor($desktopBounds.Left)
+        $screenTop = [int][Math]::Floor($desktopBounds.Top)
+        $screenRight = [int][Math]::Ceiling($desktopBounds.Right)
+        $screenBottom = [int][Math]::Ceiling($desktopBounds.Bottom)
+        if (($beforeDragBounds.X + $deltaX) -lt ($screenLeft + 8) -or
+            ($beforeDragBounds.Right + $deltaX) -gt ($screenRight - 8)) {
             $deltaX = -$deltaX
         }
         $targetX = $startX + $deltaX
         $targetY = $startY + 24
-        if ($targetY -gt ($screenHeight - 8)) { $targetY = $startY - 24 }
+        if ($targetY -gt ($screenBottom - 8)) { $targetY = $startY - 24 }
+        if ($targetY -lt ($screenTop + 8)) { $targetY = $startY + 24 }
         if (-not [QnBotNative.LibrarySearch]::SetCursorPos($startX, $startY)) {
             throw ('Unable to position pointer on image preview drag handle. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
         }
