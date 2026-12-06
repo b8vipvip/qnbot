@@ -307,6 +307,18 @@ if ($Mode -eq 'child') {
         $imageSearch = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Search'
         if ($imageGrid.IsOffscreen -or $imageSearch.IsOffscreen) { throw 'Image Knowledge controls are not visible after selecting the tab.' }
 
+        # Exercise the real original-image row action, not just tab navigation.
+        $imageViewButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.ViewOriginal')
+        $imageViewButton.Click()
+        $previewWindow = Wait-TopWindowById $app $automation 'KnowledgeV2.ImageKnowledge.PreviewWindow'
+        $previewImage = Wait-ElementById $previewWindow 'KnowledgeV2.ImageKnowledge.PreviewImage'
+        $previewBounds = $previewImage.BoundingRectangle
+        if ($previewImage.IsOffscreen -or $previewBounds.Width -le 0 -or $previewBounds.Height -le 0) {
+            throw 'Original image preview window opened without a visible decoded image.'
+        }
+        $previewWindow.Close()
+        [IO.File]::AppendAllText($LogPath, ('Original image preview decoded: ' + $previewBounds.Width + 'x' + $previewBounds.Height + [Environment]::NewLine))
+
     }
     catch {
         if (-not [string]::IsNullOrWhiteSpace($LogPath)) {
@@ -318,7 +330,7 @@ if ($Mode -eq 'child') {
         if ($null -ne $automation) { $automation.Dispose() }
     }
     # Publish success only after all UI assertions and automation cleanup finish.
-    [IO.File]::WriteAllText($LogPath, 'PASS: WPF navigation, create, search, edit cancel, edit save, persisted value and image knowledge navigation.')
+    [IO.File]::WriteAllText($LogPath, 'PASS: WPF navigation, create, search, edit cancel, edit save, persisted value, image knowledge navigation and original image preview.')
     [IO.File]::WriteAllText(($LogPath + '.result.tmp'), 'passed')
     [IO.File]::Move(($LogPath + '.result.tmp'), ($LogPath + '.result'))
     exit 0
@@ -373,6 +385,36 @@ try {
     $show = $windowType.GetMethod('ShowForSeller',[Reflection.BindingFlags]'Public,NonPublic,Static')
     $window = $show.Invoke($null,[object[]]@($null,$seller,$shopKey))
     $application.MainWindow = $window
+
+    # Seed one real shop-scoped image with valid PNG bytes. The page's Loaded
+    # callback runs only when Application.Run starts, so it will read this row.
+    $previewImagePath = Join-Path $tempRoot 'ui-image-preview.png'
+    $previewBitmap = [System.Windows.Media.Imaging.WriteableBitmap]::new(
+        2,2,96,96,[System.Windows.Media.PixelFormats]::Bgra32,$null)
+    $previewPixels = [byte[]]@(0,0,255,255, 0,255,0,255, 255,0,0,255, 255,255,255,255)
+    $previewBitmap.WritePixels([System.Windows.Int32Rect]::new(0,0,2,2),$previewPixels,8,0)
+    $previewEncoder = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+    $previewEncoder.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($previewBitmap))
+    $previewStream = [IO.File]::Open($previewImagePath,[IO.FileMode]::Create)
+    try { $previewEncoder.Save($previewStream) } finally { $previewStream.Dispose() }
+
+    $imageEntryType = $bot.GetType('Bot.ChromeNs.VisualImageKnowledgeEntry',$true)
+    $imageEntry = [Activator]::CreateInstance($imageEntryType)
+    $imageEntry.EntityId = 'ui-image-preview-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
+    $imageEntry.ImageName = 'ui-image-preview.png'
+    $imageEntry.OcrText = 'UI验收原图 OCR 内容'
+    $imageEntry.HitInfo = 'UI验收原图'
+    $imageEntry.Description = '用于验证图片知识原图预览'
+    $imageEntry.Enabled = $true
+    $imageServiceType = $bot.GetType('Bot.ChromeNs.VisualImageKnowledgeService',$true)
+    $saveImageMethod = $imageServiceType.GetMethod(
+        'Save',[Reflection.BindingFlags]'Public,Static',$null,
+        [type[]]@([string],[string],$imageEntryType,[string]),$null)
+    if ($null -eq $saveImageMethod) { throw 'Public image knowledge Save overload was not found.' }
+    $savedImage = $saveImageMethod.Invoke($null,[object[]]@($shopKey,$seller,$imageEntry,$previewImagePath))
+    if ($null -eq $savedImage -or -not [IO.File]::Exists([string]$savedImage.ImagePath)) {
+        throw 'The UI preview fixture did not persist its managed original image.'
+    }
 
     $scriptPath = (Resolve-Path -LiteralPath $MyInvocation.MyCommand.Path).Path
     function Quote-ProcessArgument([string]$value) {
