@@ -466,7 +466,13 @@ namespace Bot.Knowledge
                 BeginImage(initialImagePath);
                 _ = RecognizeImageAsync();
             }
-            window.ShowDialog();
+            // Keep the editor modeless: the original-image preview is a second
+            // independent WPF window, and both windows must accept native mouse
+            // input (title-bar dragging and ScrollViewer scrollbar dragging) at
+            // the same time. ShowDialog() disables the editor's owner and can
+            // interfere with input routing between this editor and its preview.
+            window.Show();
+            window.Activate();
         }
 
         private UIElement BuildEditorContent()
