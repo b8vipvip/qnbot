@@ -182,7 +182,7 @@ def test_new_direct_answer_menu_and_runtimelog_trace_require_explicit_confirm():
     ui = source("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")
     assert 'var modify = new MenuItem { Header = "修改答案" };' in ui
     assert 'var create = new MenuItem { Header = "新增" };' in ui
-    assert "result.IsKnowledgeMiss, isOrder ? null : message, result.SuggestedAnswer" in ui
+    assert "result.IsKnowledgeMiss, isOrder ? null : question, result.SuggestedAnswer" in ui
     assert "win.ShowDialog()" in ui
     assert "MessageBoxResult.Yes" in ui
     assert "TraceSandbox(" in ui

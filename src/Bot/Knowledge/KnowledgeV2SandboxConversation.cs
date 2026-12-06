@@ -695,8 +695,8 @@ namespace Bot.Knowledge
                     if (selectedImagePath.Length > 0)
                     {
                         _selectedImagePath = string.Empty;
-                        _imageButton.Content = "选择图片";
-                        _imageButton.ToolTip = "选择一张图片作为模拟买家消息；不会自动新增图片知识";
+                        _imageButton.Content = "更换图片";
+                        _imageButton.ToolTip = "上一张图片仍作为当前模拟会话上下文；点击可更换，点击清除可移除上下文。";
                     }
                 }
             }

@@ -29,7 +29,7 @@ def test_sandbox_plain_enter_sends_shift_enter_still_inserts_newline():
     assert 'e.Key == System.Windows.Input.Key.Enter' in sandbox
     assert 'System.Windows.Input.ModifierKeys.Shift) == 0' in sandbox
     assert 'await RunAsync();' in sandbox
-    assert 'ToolTip = "回车模拟发送；Shift+Enter 换行。不会真正联系买家"' in sandbox
+    assert 'ToolTip = "输入文字，或选择图片后模拟发送；回车发送，Shift+Enter 换行。不会真正联系买家"' in sandbox
     assert 'AcceptsReturn = true' in sandbox
     assert 'if (_busy) return;' in sandbox
 

@@ -313,9 +313,9 @@ namespace Bot.ChromeNs
                 metadata = new AiMetadata { Success = false, Error = ex.GetType().Name };
             }
             var usedFallback = metadata == null || !metadata.Success;
-            // The OCR fallback is the complete OCR payload as one exact-text rule,
-            // not a keyword sample. Do not run it through AI-rule validation and erase it:
-            // even very short OCR output must remain visible in HitInfo for review.
+            // OCR fallback builds one AND rule from valid OCR lines. Per-line validation
+            // filters only blank/noise terms that cannot be represented by the rule parser;
+            // the remaining OCR lines stay together in one rule rather than becoming OR alternatives.
             var hitInfo = usedFallback
                 ? BuildOcrFallbackHitInfo(job.OcrText)
                 : metadata.HitInfo;
