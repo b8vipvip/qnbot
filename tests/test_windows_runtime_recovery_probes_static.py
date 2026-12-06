@@ -174,7 +174,7 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "Bot.ShopScope.ShopSettingsScope",
         "$enterShopScope",
         "$shopSettingsScope.Dispose()",
-        "$previewWindow.Close()",
+        "$previewWindowWrapper.Close()",
         "Original image preview decoded",
         "$imageGrid.IsOffscreen -or $imageSearch.IsOffscreen",
         "Wait-EditorWindow",
