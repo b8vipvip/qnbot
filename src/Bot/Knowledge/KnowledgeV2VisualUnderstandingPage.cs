@@ -242,8 +242,10 @@ namespace Bot.Knowledge
             _grid.Columns.Add(TextColumn("图片说明", "Description", 1.35));
             _grid.Columns.Add(TextColumn("命中信息", "HitInfo", 1.45));
             _grid.Columns.Add(TextColumn("OCR 内容预览", "OcrText", 1.65));
-            _grid.Columns.Add(ButtonColumn("原图", "查看", 76, ViewOriginalClicked));
-            _grid.Columns.Add(ButtonColumn("操作", "编辑", 76, EditClicked));
+            _grid.Columns.Add(ButtonColumn("原图", "查看", 76, ViewOriginalClicked,
+                "KnowledgeV2.ImageKnowledge.ViewOriginal"));
+            _grid.Columns.Add(ButtonColumn("操作", "编辑", 76, EditClicked,
+                "KnowledgeV2.ImageKnowledge.Edit"));
             Grid.SetRow(_grid, 2);
             root.Children.Add(_grid);
 
@@ -275,7 +277,7 @@ namespace Bot.Knowledge
         }
 
         private static DataGridTemplateColumn ButtonColumn(
-            string header, string caption, double width, RoutedEventHandler click)
+            string header, string caption, double width, RoutedEventHandler click, string automationId)
         {
             var factory = new FrameworkElementFactory(typeof(Button));
             factory.SetValue(Button.ContentProperty, caption);
@@ -283,6 +285,8 @@ namespace Bot.Knowledge
             factory.SetValue(Button.HeightProperty, 28d);
             factory.SetValue(Button.MarginProperty, new Thickness(3, 2, 3, 2));
             factory.SetValue(Button.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(factory,
+                automationId ?? string.Empty);
             // Bind the complete row object explicitly. DataContext inheritance can be
             // lost when a DataGrid template is recycled by the virtualizing panel.
             factory.SetBinding(FrameworkElement.TagProperty, new System.Windows.Data.Binding());
@@ -913,6 +917,9 @@ namespace Bot.Knowledge
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(
+                    image, "KnowledgeV2.ImageKnowledge.PreviewImage");
+                System.Windows.Automation.AutomationProperties.SetName(image, "原图预览");
                 var owner = _editorWindow ?? Window.GetWindow(this);
                 var preview = new Window
                 {
@@ -938,6 +945,8 @@ namespace Bot.Knowledge
                         }
                     }
                 };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(
+                    preview, "KnowledgeV2.ImageKnowledge.PreviewWindow");
                 if (owner != null) preview.Owner = owner;
 
                 // The preview is a standalone viewer. Do not inject the shared
