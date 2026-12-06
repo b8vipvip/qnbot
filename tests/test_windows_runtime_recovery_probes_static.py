@@ -163,6 +163,8 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "KnowledgeV2.ImageKnowledge.PreviewImage",
         "WriteableBitmap",
         "VisualImageKnowledgeService",
+        "ShopSettingsScope.Enter",
+        "$shopSettingsScope.Dispose()",
         "$previewWindow.Close()",
         "Original image preview decoded",
         "$imageGrid.IsOffscreen -or $imageSearch.IsOffscreen",
