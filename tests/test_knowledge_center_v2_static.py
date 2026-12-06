@@ -1160,6 +1160,10 @@ def test_windows_sqlite_regression_measures_real_conversion_and_concurrent_shop_
     assert "return ,$convertSnapshotRows.Invoke($null, $invokeArgs)" in script
     assert "$records = Convert-SnapshotRows $readRows" in script
     assert "$shopCount = 4" in script
+    assert "$scope.Count -eq $CorpusSize" in script
+    assert "$expectedRecall = [Math]::Min(96, $CorpusSize)" in script
+    assert "$scope.Contains($candidate)" in script
+    assert "-RedirectStandardError" in script
     assert "peak_aggregate_working_set_bytes" in script
     assert "peak_cpu_utilization_percent" in script
     assert "TryPublishSnapshotAtVersion" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")

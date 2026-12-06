@@ -33,6 +33,7 @@ $readStrict = $helperType.GetMethod('ReadTableStrict').MakeGenericMethod($rowTyp
 $convertSnapshotRows = $repo.GetMethod('ConvertSnapshotRows', $flags)
 $buildSnapshot = $service.GetMethod('BuildSnapshot', $flags)
 $recallSnapshot = $service.GetMethod('Recall', $flags)
+$scopeSnapshot = $service.GetMethod('BuildProductScopeCandidates', $flags)
 $parseSnapshotQuery = $semantics.GetMethod('Parse', $flags)
 $receiptKey = 'a' * 64
 function Assert-True([bool]$value, [string]$message) {
@@ -208,7 +209,15 @@ if ($Mode -eq 'startup') {
     $query = $parseSnapshotQuery.Invoke($null, [object[]]@(("商品ID:" + $ProductId + " 商品操作说明"), $null))
     $matches = $recallSnapshot.Invoke($null, [object[]]@($snapshot, $query))
     $recallMs = $timer.Elapsed.TotalMilliseconds
-    Assert-True ($matches.Count -eq $CorpusSize) "Shop $ShopKey must retrieve only its complete scoped corpus"
+    # The scope must cover the full corpus, but Recall applies a 96-candidate ranking budget.
+    $scope = $scopeSnapshot.Invoke($null, [object[]]@($snapshot, $query))
+    Assert-True ($records.Count -eq $CorpusSize) "Shop $ShopKey must load its complete corpus"
+    Assert-True (($null -ne $scope) -and ($scope.Count -eq $CorpusSize)) "Shop $ShopKey must index its complete product scope"
+    $expectedRecall = [Math]::Min(96, $CorpusSize)
+    Assert-True ($matches.Count -eq $expectedRecall) "Shop $ShopKey recalled $($matches.Count) candidates; expected $expectedRecall"
+    foreach ($candidate in $matches) {
+        Assert-True ($scope.Contains($candidate)) "Shop $ShopKey recalled a candidate outside its product scope"
+    }
     $snapshotShop = $snapshot.GetType().GetField('ShopKey').GetValue($snapshot)
     Assert-True ($snapshotShop -eq $ShopKey) "Snapshot shop identity must remain $ShopKey"
 
@@ -1144,7 +1153,8 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
             '-ProductId', $shopProduct,
             '-MetricsPath', ('"' + $metricsPath + '"')
         )
-        $child = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -WindowStyle Hidden
+        $child = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput "$metricsPath.stdout.log" -RedirectStandardError "$metricsPath.stderr.log"
         $shopProcesses.Add($child) | Out-Null
     }
 
@@ -1183,8 +1193,17 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
         if ($active -gt 0) { Start-Sleep -Milliseconds 100 }
     } while ($active -gt 0)
 
-    foreach ($child in $shopProcesses) {
+    for ($shop = 0; $shop -lt $shopProcesses.Count; $shop++) {
+        $child = $shopProcesses[$shop]
         $child.WaitForExit()
+        if ($child.ExitCode -ne 0) {
+            $metricsPath = [string]$shopMetricsPaths[$shop]
+            foreach ($logPath in @("$metricsPath.stdout.log", "$metricsPath.stderr.log")) {
+                if (Test-Path -LiteralPath $logPath) {
+                    Get-Content -LiteralPath $logPath -Tail 30 | ForEach-Object { Write-Host "[startup-shop-${shop}] $_" }
+                }
+            }
+        }
         Assert-True ($child.ExitCode -eq 0) "Concurrent shop startup child $($child.Id) failed with exit code $($child.ExitCode)"
     }
     $multiShopTimer.Stop()
