@@ -24,7 +24,8 @@ def test_structured_product_ids_participate_in_full_and_incremental_knowledge_in
     full_build = index.split("private static void CollectRecordIndexKeys", 1)[1].split(
         "private static Snapshot TouchSnapshot", 1
     )[0]
-    assert "foreach (var entity in RecordEntities(row))" in full_build
+    assert "foreach (var entity in row.Entities)" in full_build
+    assert "foreach (var productId in row.ProductIds)" in full_build
     assert "foreach (var entity in entityKeys)" in index
     assert "EntitySimilarity(query.Entities, RecordEntities(record))" in index
     assert "foreach (var entity in RecordEntities(record))" in incremental
@@ -242,7 +243,7 @@ def test_v2_ngram_recall_uses_deterministic_even_sampling_not_hashset_order():
     assert "Ngrams(exact, 2).Take(24)" not in index
     assert "Ngrams(query.Normalized, 2).Take(24)" not in index
     assert "Ngrams(exact, 2).Take(24)" not in incremental
-    assert "RecallNgrams(exact, 2, 24)" in index
+    assert "RecallNgramsFromCompact(exact, 2, 24)" in index
     assert "RecallNgrams(query.Normalized, 2, 24)" in index
     assert "RecallNgrams(exact, 2, 24)" in incremental
 

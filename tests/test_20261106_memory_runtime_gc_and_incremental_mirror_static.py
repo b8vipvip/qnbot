@@ -96,4 +96,5 @@ def test_v2_incremental_snapshot_copies_only_mutated_index_buckets():
     assert "new HashSet<int>(previous)" in source
     assert "new HashSet<int>(values)" in source
     assert "next.Remove(id)" in source
-    assert "PublishSnapshot(next);" in source
+    assert "TryPublishSnapshotAtVersion" in source
+    assert "() => PublishSnapshot(next)" in source

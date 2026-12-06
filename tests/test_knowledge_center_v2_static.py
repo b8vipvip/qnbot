@@ -53,9 +53,10 @@ def test_v2_edits_use_atomic_incremental_snapshot_updates():
     assert 'after.Where(x => !before.Contains(x))' in incremental
     assert 'RemoveRecordFromIndexes' in incremental
     assert 'AddRecordToIndexes' in incremental
-    assert 'PublishSnapshot(next);' in incremental
+    assert 'TryPublishSnapshotAtVersion' in incremental
+    assert '() => PublishSnapshot(next)' in incremental
     refresh = incremental[incremental.index("private static void RefreshCommittedRecord"):incremental.index("internal static void ApplyRecordDelete")]
-    assert refresh.index("lock (BuildLocks.GetOrAdd(shopKey") < refresh.index("KnowledgeEngineV2Repository.LoadCommittedRecordForSnapshot(seller, id, out version, out mutationId)") < refresh.index("PublishSnapshot(next);")
+    assert refresh.index("lock (BuildLocks.GetOrAdd(shopKey") < refresh.index("KnowledgeEngineV2Repository.LoadCommittedRecordForSnapshot(seller, id, out version, out mutationId)") < refresh.index("TryPublishSnapshotAtVersion")
     assert "KnowledgeV2AuthorityPolicy.NormalizeForRead(record)" in refresh
     assert "RefreshCommittedRecord(seller, shop.ShopKey, record.Id)" in incremental
     assert "internal static KnowledgeV2Record LoadCommittedRecord" in repo
@@ -1095,3 +1096,68 @@ def test_knowledge_records_use_list_first_and_edit_only_in_a_popup():
     assert "main.Children.Add" not in build
     assert "window.Content = BuildEditor();" in page
     assert "window.ShowDialog();" in page
+
+
+
+def test_snapshot_load_uses_strict_typed_sqlite_and_single_pass_row_conversion():
+    helper = read("src/BotLib/Db/Sqlite/SQLiteHelper.cs")
+    repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    assert "public List<T> ReadTableStrict<T>() where T : new()" in helper
+    assert "return conn.Query<T>(sql, new object[0]);" in helper
+    load = repo.split("internal static List<KnowledgeV2Record> LoadSnapshotCorpus", 1)[1].split(
+        "internal static KnowledgeV2Record LoadCommittedRecordForSnapshot", 1
+    )[0]
+    assert "ReadTableStrict<KnowledgeV2RecordRow>()" in load
+    assert "ConvertSnapshotRows(rows)" in load
+    assert "internal static List<KnowledgeV2Record> ConvertSnapshotRows(" in repo
+    parse = repo.split("private static List<string> ParseList", 1)[1].split(
+        "private static ShopContext ResolveShopRequired", 1
+    )[0]
+    assert "json.Length == 2 && json[0] == '[' && json[1] == ']'" in parse
+
+
+def test_cold_snapshot_publication_is_fenced_against_concurrent_commits():
+    repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    fence = repo.split("private static bool TryPublishSnapshotAtVersion(RepositoryState state", 1)[1].split(
+        "internal static bool TryPublishSnapshotAtVersion(string seller", 1
+    )[0]
+    assert "lock (state.Sync)" in fence
+    assert "Interlocked.Read(ref state.CorpusVersion) != expectedVersion" in fence
+    assert fence.index("expectedVersion") < fence.index("publish();")
+
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    cold = index.split("private static Snapshot GetSnapshot", 1)[1].split(
+        "private const long SnapshotCacheBudgetBytes", 1
+    )[0]
+    assert "attempt < 4" in cold
+    assert "TryPublishSnapshotAtVersion" in cold
+    assert cold.index("TryPublishSnapshotAtVersion") < cold.index("return snapshot;")
+    assert "已拒绝发布旧快照" in cold
+
+    incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
+    assert "TryPublishSnapshotAtVersion" in incremental
+    assert "Invalidate(seller);" in incremental
+
+
+def test_cold_index_build_reuses_normalized_aliases_and_avoids_redundant_scope_allocations():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    build = index.split("private static Snapshot BuildSnapshot", 1)[1].split(
+        "private static void IndexAtomicFacts", 1
+    )[0]
+    assert "IndexableAtomicFacts(record, productIds.Count)" in build
+    assert "if (productIds.Count == 0)" in build
+    assert "AddRecordTextIndexKeys" in index
+    assert "RecallNgramsFromCompact" in index
+    assert "internal static List<string> RecallNgramsFromCompact" in semantics
+
+
+def test_windows_sqlite_regression_measures_real_conversion_and_concurrent_shop_cold_start():
+    script = read("tests/windows/test-knowledge-v2-sqlite-recovery.ps1")
+    assert "'startup'" in script
+    assert "$readStrict.Invoke($readback, @())" in script
+    assert "$convertSnapshotRows.Invoke($null, [object[]]@($readRows))" in script
+    assert "$shopCount = 4" in script
+    assert "peak_aggregate_working_set_bytes" in script
+    assert "peak_cpu_utilization_percent" in script
+    assert "TryPublishSnapshotAtVersion" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")

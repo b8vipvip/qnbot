@@ -289,6 +289,25 @@ try {
     $build = $service.GetMethod('BuildSnapshot', $flags)
     $recall = $service.GetMethod('Recall', $flags)
     $parse = $semantics.GetMethod('Parse', $flags)
+
+    # A build that read corpus version N must be rejected if a writer commits
+    # version N+1 before publication. A current version may publish atomically.
+    $stateType = $repo.GetNestedType('RepositoryState', [Reflection.BindingFlags]'NonPublic')
+    $syntheticState = [Activator]::CreateInstance($stateType, $true)
+    $stateVersion = $stateType.GetField('CorpusVersion', [Reflection.BindingFlags]'Public,NonPublic,Instance')
+    $stateVersion.SetValue($syntheticState, [long]11)
+    $publishFence = $repo.GetMethod('TryPublishSnapshotAtVersion',
+        [Reflection.BindingFlags]'NonPublic,Static', $null,
+        [type[]]@($stateType, [long], [Action]), $null)
+    $staleMarker = Join-Path $root 'stale-snapshot-must-not-publish.marker'
+    $staleAction = [Action]{ [IO.File]::WriteAllText($staleMarker, 'published') }
+    $staleAccepted = $publishFence.Invoke($null, [object[]]@($syntheticState, [long]10, $staleAction))
+    Assert-True (!$staleAccepted -and !(Test-Path -LiteralPath $staleMarker)) 'A stale snapshot is rejected after a concurrent corpus commit'
+    $currentMarker = Join-Path $root 'current-snapshot-may-publish.marker'
+    $currentAction = [Action]{ [IO.File]::WriteAllText($currentMarker, 'published') }
+    $currentAccepted = $publishFence.Invoke($null, [object[]]@($syntheticState, [long]11, $currentAction))
+    Assert-True ($currentAccepted -and (Test-Path -LiteralPath $currentMarker)) 'A snapshot matching the committed corpus version may publish'
+
     $query = $parse.Invoke($null, [object[]]@('商品ID:12345678 商品操作说明', $null))
     # Explicit product scope must narrow broad shared intent/predicate/title postings
     # while preserving eligible unscoped generic knowledge for a single-product query.

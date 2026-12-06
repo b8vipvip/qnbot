@@ -217,7 +217,7 @@ def test_cross_scope_conflicts_are_visible_but_never_bulk_disabled():
 def test_corpus_version_fences_all_active_mutation_paths_before_commit():
     repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     assert "Interlocked.Increment(ref state.CorpusVersion)" in repo
-    assert "LoadSnapshotCorpus" in repo and "ReadTable<KnowledgeV2RecordRow>()" in repo
+    assert "LoadSnapshotCorpus" in repo and "ReadTableStrict<KnowledgeV2RecordRow>()" in repo
     lines = repo.splitlines()
     for i, line in enumerate(lines):
         if "state.Db.SaveOneRecord(ToRow" in line or "state.Db.SaveRecordsInTransaction(new List<object> { ToRow" in line:
@@ -759,7 +759,7 @@ def test_cold_snapshot_build_reuses_precomputed_index_keys_and_atomic_facts():
     assert "EstimateRecordCacheBytes(\n                    record, exactKeys, ngramKeys, entityKeys, atoms)" in build
     assert "IndexAtomicFacts(snapshot, record, i, false, atoms)" in build
     assert "RecallNgrams" not in build
-    assert "IndexableAtomicFacts(record)" in build
+    assert "IndexableAtomicFacts(record, productIds.Count)" in build
     estimate = index[
         index.index("private static long EstimateRecordCacheBytes(KnowledgeV2Record row)"):
         index.index("private static void CollectRecordIndexKeys")
