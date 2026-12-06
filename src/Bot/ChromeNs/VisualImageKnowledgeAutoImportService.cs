@@ -652,13 +652,13 @@ namespace Bot.ChromeNs
 
         private static string BuildOcrFallbackHitInfo(string ocrText)
         {
-            // Each non-empty OCR line becomes one AND term. The terms are joined by
-            // "|" into a single rule, so every recognized line must be present to match.
-            // OCR-supplied pipes/colons are neutralized before constructing our separators.
+            // Preserve each non-empty OCR line as an independent OR alternative.
+            // The hit-info parser treats "|" inside one line as AND, so OCR-supplied
+            // pipes and colons are neutralized rather than allowed to alter rule semantics.
             var safeText = RedactSensitiveText(ocrText);
             if (string.IsNullOrWhiteSpace(safeText)) return string.Empty;
 
-            var terms = new List<string>();
+            var rules = new List<string>();
             foreach (var rawLine in Regex.Split(safeText, @"[\r\n]+"))
             {
                 var line = (rawLine ?? string.Empty).Trim();
@@ -668,14 +668,14 @@ namespace Bot.ChromeNs
                 line = Regex.Replace(line, @"\s+", " ").Trim();
                 if (line.Length == 0 || !VisualImageKnowledgeService.IsValidHitInfoRules(line))
                     continue;
-                if (!terms.Contains(line, StringComparer.OrdinalIgnoreCase))
-                    terms.Add(line);
-                if (terms.Count >= 160) break;
+                if (!rules.Contains(line, StringComparer.OrdinalIgnoreCase))
+                    rules.Add(line);
+                if (rules.Count >= 160) break;
             }
 
-            while (terms.Count > 0 && string.Join("|", terms).Length > MaxHitInfoChars)
-                terms.RemoveAt(terms.Count - 1);
-            return string.Join("|", terms);
+            while (rules.Count > 0 && string.Join(Environment.NewLine, rules).Length > MaxHitInfoChars)
+                rules.RemoveAt(rules.Count - 1);
+            return string.Join(Environment.NewLine, rules);
         }
 
         private static string RedactSensitiveText(string value)

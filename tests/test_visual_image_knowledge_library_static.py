@@ -141,7 +141,7 @@ def test_image_knowledge_runtime_probe_covers_ocr_lease_attachment_withdrawal_an
         "base_revision",
         "revision'] = 6",
         "AnalyzeForManualAsync",
-        "Manual OCR fallback uses the same OCR-line AND rule and leaves image description empty",
+        "Manual OCR fallback preserves OCR-line OR rules and leaves image description empty",
     ):
         assert required in script
     assert "Expired OCR worker cannot commit" in script
