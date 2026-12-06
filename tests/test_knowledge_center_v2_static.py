@@ -1145,11 +1145,36 @@ def test_cold_index_build_reuses_normalized_aliases_and_avoids_redundant_scope_a
     build = index.split("private static Snapshot BuildSnapshot", 1)[1].split(
         "private static void IndexAtomicFacts", 1
     )[0]
-    assert "IndexableAtomicFacts(record, productIds.Count)" in build
-    assert "if (productIds.Count == 0)" in build
+    assert "IndexableAtomicFacts(record, productCount)" in build
+    assert "CountNormalizedProductIdsUpToTwo(record.ProductIds)" in build
+    assert "if (productCount == 0)" in build
+    assert "var exactKeys = new HashSet<string>" in build
+    assert "CollectRecordIndexKeys(record, exactKeys, ngramKeys, entityKeys)" in build
     assert "AddRecordTextIndexKeys" in index
     assert "RecallNgramsFromCompact" in index
     assert "internal static List<string> RecallNgramsFromCompact" in semantics
+
+    collect = index.split("private static void CollectRecordIndexKeys(KnowledgeV2Record row,", 1)[1].split(
+        "private static int CountNormalizedProductIdsUpToTwo", 1
+    )[0]
+    assert "exactKeys.Clear();" in collect
+    assert "ngramKeys.Clear();" in collect
+    assert "entityKeys.Clear();" in collect
+    product_count = index.split("private static int CountNormalizedProductIdsUpToTwo", 1)[1].split(
+        "private static Snapshot TouchSnapshot", 1
+    )[0]
+    assert "StringComparison.OrdinalIgnoreCase" in product_count
+    assert "KnowledgeEngineV2Semantics.Compact(normalized)" in product_count
+    assert "return 2;" in product_count
+
+    estimate = index.split("private static void AccumulateListCacheMetrics", 1)[1].split(
+        "private static void CollectRecordIndexKeys", 1
+    )[0]
+    assert "AccumulateListCacheMetrics(row.EvidenceOrderRefs" in estimate
+    assert "EstimateIndexKeyBytes(row.Intent, row.Predicate)" in estimate
+    assert ".SelectMany(" not in estimate
+    assert ".Sum(" not in estimate
+    assert "new[] { row.Id" not in estimate
 
 
 def test_windows_sqlite_regression_measures_real_conversion_and_concurrent_shop_cold_start():
