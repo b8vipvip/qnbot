@@ -36,6 +36,11 @@ $recallSnapshot = $service.GetMethod('Recall', $flags)
 $scopeSnapshot = $service.GetMethod('BuildProductScopeCandidates', $flags)
 $parseSnapshotQuery = $semantics.GetMethod('Parse', $flags)
 $productCountMethod = $service.GetMethod('CountNormalizedProductIdsUpToTwo', $flags)
+$receiptKey = 'a' * 64
+function Assert-True([bool]$value, [string]$message) {
+    if (!$value) { throw $message }
+}
+$productCountMethod = $service.GetMethod('CountNormalizedProductIdsUpToTwo', $flags)
 Assert-True ($null -ne $productCountMethod) 'Cold snapshot product-scope counter is available'
 $emptyProducts = [System.Collections.Generic.List[string]]::new()
 $productCountArgs = [object[]]::new(1)
@@ -49,10 +54,6 @@ $multipleProducts = [System.Collections.Generic.List[string]]::new()
 $multipleProducts.Add('12345678'); $multipleProducts.Add('87654321')
 $productCountArgs[0] = $multipleProducts
 Assert-True ([int]$productCountMethod.Invoke($null, $productCountArgs) -eq 2) 'Distinct normalized product IDs remain a multi-product scope'
-$receiptKey = 'a' * 64
-function Assert-True([bool]$value, [string]$message) {
-    if (!$value) { throw $message }
-}
 $imageIdValidator = $imageServiceType.GetMethod('IsSafeEntityId',$flags)
 $imagePathValidator = $imageServiceType.GetMethod('IsManagedImagePath',$flags)
 Assert-True ($imageIdValidator.Invoke($null,@('image-abc_123'))) 'Safe image knowledge IDs are accepted'
