@@ -365,14 +365,11 @@ if ($Mode -eq 'child') {
 
         # Exercise the real original-image row action, not just tab navigation.
         $imageViewButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.ViewOriginal')
-        $viewInvoke = $imageViewButton.Patterns.Invoke
-        if ($null -ne $viewInvoke -and $viewInvoke.IsSupported) {
-            $viewInvoke.Pattern.Invoke()
-            [IO.File]::AppendAllText($LogPath, ('UIA InvokePattern: open original image preview' + [Environment]::NewLine))
-        } else {
-            $imageViewButton.Click($true)
-            [IO.File]::AppendAllText($LogPath, ('Pointer click: open original image preview' + [Environment]::NewLine))
-        }
+        # Use a real pointer click for this modal action. UIA InvokePattern may
+        # synchronously wait for ShowDialog to return, preventing the test host
+        # from observing and closing the owned preview window.
+        $imageViewButton.Click($true)
+        [IO.File]::AppendAllText($LogPath, ('Pointer click: open original image preview' + [Environment]::NewLine))
         $previewWindow = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 30
         $previewImage = Wait-ElementById $previewWindow 'KnowledgeV2.ImageKnowledge.PreviewImage'
         $previewBounds = $previewImage.BoundingRectangle
