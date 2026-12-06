@@ -193,7 +193,10 @@ if ($Mode -eq 'startup') {
     $convertMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
-    $snapshot = $buildSnapshot.Invoke($null, [object[]]@($ShopKey, $records))
+    $buildArgs = [object[]]::new(2)
+    $buildArgs[0] = $ShopKey
+    $buildArgs[1] = $records
+    $snapshot = $buildSnapshot.Invoke($null, $buildArgs)
     $buildMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
@@ -1052,8 +1055,11 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
             if ($soakRecords[$recordIndex].Id -eq 'r-00000') { $soakTarget = $recordIndex; break }
         }
         Assert-True ($soakTarget -ge 0) 'Soak corpus contains the applicable product'
+        $buildArgs = [object[]]::new(2)
+        $buildArgs[0] = 'sqlite-soak'
+        $buildArgs[1] = $soakRecords
         return [pscustomobject]@{
-            Snapshot = $buildSnapshot.Invoke($null, [object[]]@('sqlite-soak', $soakRecords))
+            Snapshot = $buildSnapshot.Invoke($null, $buildArgs)
             Target = $soakTarget
         }
     }
