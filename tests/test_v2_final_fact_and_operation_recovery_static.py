@@ -739,8 +739,14 @@ def test_snapshot_cache_estimator_counts_verified_image_and_order_provenance():
     assert "row.EvidenceImageKnowledgeIds" in estimate
     assert "row.EvidenceImageMessageRefs" in estimate
     assert "row.EvidenceOrderRefs" in estimate
-    assert "var characters = strings.Sum" in estimate
-    assert "var entries = lists.Where" in estimate
+    assert "AccumulateListCacheMetrics(row.EvidenceImageKnowledgeIds" in estimate
+    assert "AccumulateListCacheMetrics(row.EvidenceImageMessageRefs" in estimate
+    assert "AccumulateListCacheMetrics(row.EvidenceOrderRefs" in estimate
+    assert "EstimateIndexKeyBytes(row.Intent, row.Predicate)" in estimate
+    assert "var characters = strings.Sum" not in estimate
+    assert "var entries = lists.Where" not in estimate
+    assert ".SelectMany(" not in estimate
+    assert ".Sum(" not in estimate
 
 
 def test_large_corpus_probe_selects_single_record_cache_estimator_overload():
@@ -755,11 +761,15 @@ def test_cold_snapshot_build_reuses_precomputed_index_keys_and_atomic_facts():
         index.index("private static Snapshot BuildSnapshot"):
         index.index("private static void IndexAtomicFacts")
     ]
-    assert "CollectRecordIndexKeys(record" in build
+    assert "CollectRecordIndexKeys(record, exactKeys, ngramKeys, entityKeys)" in build
     assert "EstimateRecordCacheBytes(\n                    record, exactKeys, ngramKeys, entityKeys, atoms)" in build
     assert "IndexAtomicFacts(snapshot, record, i, false, atoms)" in build
     assert "RecallNgrams" not in build
-    assert "IndexableAtomicFacts(record, productIds.Count)" in build
+    assert "CountNormalizedProductIdsUpToTwo(record.ProductIds)" in build
+    assert "IndexableAtomicFacts(record, productCount)" in build
+    assert "var exactKeys = new HashSet<string>" in build
+    assert "var ngramKeys = new HashSet<string>" in build
+    assert "var entityKeys = new HashSet<string>" in build
     estimate = index[
         index.index("private static long EstimateRecordCacheBytes(KnowledgeV2Record row)"):
         index.index("private static void CollectRecordIndexKeys")
