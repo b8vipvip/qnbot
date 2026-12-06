@@ -381,10 +381,6 @@ try {
         } catch { }
         $eventArgs.Handled = $true
     })
-    $windowType = $bot.GetType('Bot.Knowledge.KnowledgeCenterWindow',$true)
-    $show = $windowType.GetMethod('ShowForSeller',[Reflection.BindingFlags]'Public,NonPublic,Static')
-    $window = $show.Invoke($null,[object[]]@($null,$seller,$shopKey))
-    $application.MainWindow = $window
 
     # Seed one real shop-scoped image with valid PNG bytes. The page's Loaded
     # callback runs only when Application.Run starts, so it will read this row.
@@ -415,6 +411,12 @@ try {
     if ($null -eq $savedImage -or -not [IO.File]::Exists([string]$savedImage.ImagePath)) {
         throw 'The UI preview fixture did not persist its managed original image.'
     }
+
+    $windowType = $bot.GetType('Bot.Knowledge.KnowledgeCenterWindow',$true)
+    $show = $windowType.GetMethod('ShowForSeller',[Reflection.BindingFlags]'Public,NonPublic,Static')
+    $window = $show.Invoke($null,[object[]]@($null,$seller,$shopKey))
+    $application.MainWindow = $window
+
 
     $scriptPath = (Resolve-Path -LiteralPath $MyInvocation.MyCommand.Path).Path
     function Quote-ProcessArgument([string]$value) {
