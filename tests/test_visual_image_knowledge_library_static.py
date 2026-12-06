@@ -179,6 +179,8 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "Assert-ScrollBarThumbDragMoves $editorScrollViewer 'Vertical'",
         "Assert-ScrollBarThumbDragMoves $previewScrollViewer 'Horizontal'",
         "Assert-ScrollBarThumbDragMoves $previewScrollViewer 'Vertical'",
+        "preview moved aside to expose editor scrollbar",
+        "Both image windows remain open",
         "real mouse drag",
         "Image preview native title bar moved window",
         "Image editor native title bar moved independently",
