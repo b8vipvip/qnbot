@@ -1,5 +1,6 @@
 using Bot.ChatRecord;
 using BotLib;
+using Bot.ShopScope;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -83,13 +84,26 @@ namespace Bot.ChromeNs
             if (qn == null || e == null || string.IsNullOrWhiteSpace(e.Message)) return;
             try
             {
-                var seller = qn.Seller == null ? string.Empty : (qn.Seller.Nick ?? string.Empty).Trim();
+                // Resolve from the event's QN instance, never from a seller nickname:
+                // two connected shops may legitimately share the same visible nickname.
+                var shop = ShopContextLocator.ResolveRuntimeBySeller(qn);
+                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                    || qn.Seller == null
+                    || !DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, qn.Seller.Nick))
+                    return;
+
                 var response = JsonConvert.DeserializeObject<ChatResponse>(e.Message);
-                foreach (var message in response == null || response.result == null
-                    ? new List<QNChatMessage>()
-                    : response.result.Where(x => x != null))
+                using (ShopSettingsScope.Enter(shop))
                 {
-                    BuyerIdentityAliasService.ObserveMessage(seller, message);
+                    foreach (var message in response == null || response.result == null
+                        ? new List<QNChatMessage>()
+                        : response.result.Where(x => x != null))
+                    {
+                        // Alias state is written only after seller endpoint, login identity,
+                        // and stable seller TargetId have been validated against this ShopKey.
+                        if (!DirectOrderIdentityResolver.IsMessageFromShop(message, shop)) continue;
+                        BuyerIdentityAliasService.ObserveMessage(shop.SellerNick, message);
+                    }
                 }
             }
             catch (Exception ex)
@@ -100,22 +114,44 @@ namespace Bot.ChromeNs
 
         private static void OnBuyerSwitched(object sender, BuyerSwitchedEventArgs e)
         {
-            ObserveConversation(e == null ? null : e.Seller, e == null ? null : e.Buyer);
+            ObserveConversation(sender as QN, e == null ? null : e.Seller, e == null ? null : e.Buyer);
         }
 
         private static void OnSellerSwitched(object sender, SellerSwitchedEventArgs e)
         {
-            ObserveConversation(e == null ? null : e.Seller, e == null ? null : e.Buyer);
+            ObserveConversation(sender as QN, e == null ? null : e.Seller, e == null ? null : e.Buyer);
         }
 
-        private static void ObserveConversation(DbEntity.LocalUser seller, DbEntity.Conversation buyer)
+        private static void ObserveConversation(
+            QN qn,
+            DbEntity.LocalUser seller,
+            DbEntity.Conversation buyer)
         {
-            if (seller == null || buyer == null) return;
-            BuyerIdentityAliasService.Observe(
-                seller.Nick,
-                buyer.Nick,
-                buyer.Display,
-                string.Empty);
+            if (qn == null || seller == null || buyer == null) return;
+            try
+            {
+                // Conversation-switch callbacks also need the QN-owned ShopKey scope.
+                // A seller-nickname-only lookup is ambiguous for duplicate-nickname shops.
+                var shop = ShopContextLocator.ResolveRuntimeBySeller(qn);
+                if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                    || !DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller.Nick)
+                    || qn.Seller == null
+                    || !DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, qn.Seller.Nick))
+                    return;
+
+                using (ShopSettingsScope.Enter(shop))
+                {
+                    BuyerIdentityAliasService.Observe(
+                        shop.SellerNick,
+                        buyer.Nick,
+                        buyer.Display,
+                        buyer.TargetId);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("观察当前会话买家昵称别名失败：" + ex.Message, 10);
+            }
         }
     }
 }
