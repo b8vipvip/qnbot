@@ -258,6 +258,12 @@ def test_image_preview_is_modeless_and_hit_info_has_line_preserving_auto_organiz
     )[0]
     assert "preview.Show();" in preview
     assert "preview.ShowDialog();" not in preview
+    editor = image.split("private void OpenEditorWindow(", 1)[1].split(
+        "private UIElement BuildEditorContent(", 1
+    )[0]
+    assert "window.Show();" in editor
+    assert "window.Activate();" in editor
+    assert "window.ShowDialog();" not in editor
     assert "ReferenceEquals(_previewWindow.Owner, owner)" in preview
     assert "_previewWindow.Activate();" in preview
     assert "KnowledgeV2.ImageKnowledge.Editor.ViewOriginal" in image
