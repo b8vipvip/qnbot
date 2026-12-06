@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -31,6 +32,7 @@ namespace Bot.Knowledge
         private Button _newButton;
         private TextBlock _listStatus;
         private Window _editorWindow;
+        private Window _previewWindow;
         private TextBox _ocrText;
         private TextBox _hitInfo;
         private TextBox _description;
@@ -479,6 +481,8 @@ namespace Bot.Knowledge
             _viewImageButton.Width = 92;
             _viewImageButton.Margin = new Thickness(8, 0, 0, 0);
             _viewImageButton.Click += delegate { ShowCurrentImagePreview(); };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                _viewImageButton, "KnowledgeV2.ImageKnowledge.Editor.ViewOriginal");
             DockPanel.SetDock(_viewImageButton, Dock.Right);
             imageRow.Children.Add(_viewImageButton);
 
@@ -498,12 +502,34 @@ namespace Bot.Knowledge
             fields.Children.Add(Label("OCR 识别结果（可编辑、可删除文字）"));
             _ocrText = Multi(190);
             fields.Children.Add(_ocrText);
-            fields.Children.Add(Label("命中信息（每行一组或条件；行内关键词必须全部命中）"));
+            var hitInfoHeader = new DockPanel
+            {
+                LastChildFill = true,
+                Margin = new Thickness(0, 8, 0, 4)
+            };
+            var normalizeHitInfoButton = CreateButton("自动整理");
+            normalizeHitInfoButton.Width = 84;
+            normalizeHitInfoButton.Height = 26;
+            normalizeHitInfoButton.Margin = new Thickness(8, 0, 0, 0);
+            normalizeHitInfoButton.ToolTip = "将每行内的空格整理为 |，保留原有换行；行内为且条件，行间为或条件。";
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                normalizeHitInfoButton, "KnowledgeV2.ImageKnowledge.NormalizeHitInfo");
+            normalizeHitInfoButton.Click += delegate { NormalizeHitInfo(); };
+            DockPanel.SetDock(normalizeHitInfoButton, Dock.Right);
+            hitInfoHeader.Children.Add(normalizeHitInfoButton);
+            var hitInfoLabel = Label("命中信息（每行一组或条件；行内关键词必须全部命中）");
+            hitInfoLabel.Margin = new Thickness(0);
+            hitInfoHeader.Children.Add(hitInfoLabel);
+            fields.Children.Add(hitInfoHeader);
             _hitInfo = Multi(112);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                _hitInfo, "KnowledgeV2.ImageKnowledge.HitInfo");
             _hitInfo.ToolTip = "每行是一组规则，行与行之间是或；同一行用 | 分隔关键词，表示这些关键词必须同时出现在买家图片 OCR 中。满足任意一行即命中。不再使用必须包含/任一/排除前缀。";
             fields.Children.Add(_hitInfo);
             fields.Children.Add(Label("图片说明（用于后续图片匹配和上下文理解）"));
             _description = Multi(100);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                _description, "KnowledgeV2.ImageKnowledge.Description");
             fields.Children.Add(_description);
             fields.Children.Add(new TextBlock
             {
@@ -525,6 +551,8 @@ namespace Bot.Knowledge
             var footer = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = true };
             var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
             _saveButton = CreateButton("保存");
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                _saveButton, "KnowledgeV2.ImageKnowledge.Save");
             _saveButton.Click += async delegate { await SaveAsync(); };
             _cancelButton = CreateButton("放弃修改");
             _cancelButton.Click += delegate { CancelEdit(); };
@@ -584,6 +612,40 @@ namespace Bot.Knowledge
             _loading = false;
             _dirty = false;
             UpdateEditorActions();
+        }
+
+        internal static string OrganizeHitInfoSeparators(string value)
+        {
+            // Split with captured line endings so CRLF/LF/CR are preserved exactly.
+            // Horizontal whitespace becomes one separator; repeated separators are
+            // collapsed so an existing " | " does not create empty AND terms.
+            var parts = Regex.Split(value ?? string.Empty, @"(\r\n|\r|\n)");
+            for (var i = 0; i < parts.Length; i += 2)
+            {
+                var line = Regex.Replace(parts[i], @"^[^\S\r\n]+|[^\S\r\n]+$", string.Empty);
+                line = Regex.Replace(line, @"[^\S\r\n]+", "|");
+                parts[i] = Regex.Replace(line, @"\|{2,}", "|");
+            }
+            return string.Concat(parts);
+        }
+
+        private void NormalizeHitInfo()
+        {
+            if (_hitInfo == null) return;
+            var original = _hitInfo.Text ?? string.Empty;
+            var organized = OrganizeHitInfoSeparators(original);
+            if (string.Equals(original, organized, StringComparison.Ordinal))
+            {
+                if (_status != null) _status.Text = "命中信息无需整理；原有换行保持不变。";
+                return;
+            }
+
+            var caret = _hitInfo.CaretIndex;
+            _hitInfo.Text = organized;
+            _hitInfo.CaretIndex = Math.Min(caret, organized.Length);
+            _hitInfo.Focus();
+            if (_status != null)
+                _status.Text = "已将每行内的空格整理为“|”，原有换行保持不变；请核对后保存。";
         }
 
         private void AttachDirtyTracking()
@@ -912,20 +974,22 @@ namespace Bot.Knowledge
 
             try
             {
-                var image = new Image
-                {
-                    Source = source,
-                    Stretch = Stretch.Uniform,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                System.Windows.Automation.AutomationProperties.SetAutomationId(
-                    image, "KnowledgeV2.ImageKnowledge.PreviewImage");
-                System.Windows.Automation.AutomationProperties.SetName(image, "原图预览");
                 var owner = _editorWindow ?? Window.GetWindow(this);
+                var title = "图片预览 · " + (string.IsNullOrWhiteSpace(name) ? Path.GetFileName(path) : name);
+                if (_previewWindow != null && _previewWindow.IsVisible
+                    && ReferenceEquals(_previewWindow.Owner, owner))
+                {
+                    _previewWindow.Title = title;
+                    _previewWindow.Content = BuildPreviewContent(source);
+                    _previewWindow.Activate();
+                    return;
+                }
+                if (_previewWindow != null && _previewWindow.IsVisible)
+                    _previewWindow.Close();
+
                 var preview = new Window
                 {
-                    Title = "图片预览 · " + (string.IsNullOrWhiteSpace(name) ? Path.GetFileName(path) : name),
+                    Title = title,
                     Width = 900,
                     Height = 720,
                     MinWidth = 480,
@@ -935,32 +999,52 @@ namespace Bot.Knowledge
                         : WindowStartupLocation.CenterOwner,
                     Background = Brushes.White,
                     FontFamily = new FontFamily("Microsoft YaHei UI"),
-                    Content = new Border
-                    {
-                        Padding = new Thickness(12),
-                        Background = Brushes.White,
-                        Child = new ScrollViewer
-                        {
-                            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                            Content = image
-                        }
-                    }
+                    Content = BuildPreviewContent(source)
                 };
                 System.Windows.Automation.AutomationProperties.SetAutomationId(
                     preview, "KnowledgeV2.ImageKnowledge.PreviewWindow");
                 if (owner != null) preview.Owner = owner;
+                _previewWindow = preview;
+                preview.Closed += delegate
+                {
+                    if (ReferenceEquals(_previewWindow, preview)) _previewWindow = null;
+                };
 
-                // The preview is a standalone viewer. Do not inject the shared
-                // workspace ResourceDictionary here; this avoids coupling image
-                // decoding to implicit resource-key lookups in the host window.
-                preview.ShowDialog();
+                // Keep the preview modeless so the editor remains interactive.
+                // The owner relationship still ties the preview lifetime to the editor.
+                preview.Show();
+                preview.Activate();
             }
             catch (Exception ex)
             {
                 Log.Info("图片知识预览窗口初始化失败：file=" + Path.GetFileName(path) + "; exception=" + ex);
                 SetPreviewStatus("图片预览加载失败：" + ex.GetType().Name + " - " + ex.Message);
             }
+        }
+
+        private static UIElement BuildPreviewContent(BitmapSource source)
+        {
+            var image = new Image
+            {
+                Source = source,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                image, "KnowledgeV2.ImageKnowledge.PreviewImage");
+            System.Windows.Automation.AutomationProperties.SetName(image, "原图预览");
+            return new Border
+            {
+                Padding = new Thickness(12),
+                Background = Brushes.White,
+                Child = new ScrollViewer
+                {
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Content = image
+                }
+            };
         }
 
         private static BitmapSource LoadBitmap(string path)

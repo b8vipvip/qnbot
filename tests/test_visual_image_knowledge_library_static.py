@@ -238,3 +238,26 @@ def test_automatic_image_knowledge_deduplicates_by_normalized_ocr_text():
     assert "NormalizeOcrForDedup" in service
     assert "OcrText" in service
     assert "ShopKey" in service and "Seller" in service
+
+
+def test_image_preview_is_modeless_and_hit_info_has_line_preserving_auto_organizer():
+    image = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    preview = image.split("private void ShowImagePreview(", 1)[1].split(
+        "private static UIElement BuildPreviewContent(", 1
+    )[0]
+    assert "preview.Show();" in preview
+    assert "preview.ShowDialog();" not in preview
+    assert "ReferenceEquals(_previewWindow.Owner, owner)" in preview
+    assert "_previewWindow.Activate();" in preview
+    assert "KnowledgeV2.ImageKnowledge.Editor.ViewOriginal" in image
+    assert "KnowledgeV2.ImageKnowledge.NormalizeHitInfo" in image
+    assert "KnowledgeV2.ImageKnowledge.HitInfo" in image
+    assert "KnowledgeV2.ImageKnowledge.Description" in image
+    assert "KnowledgeV2.ImageKnowledge.Save" in image
+    organizer = image.split("internal static string OrganizeHitInfoSeparators(", 1)[1].split(
+        "private void NormalizeHitInfo(", 1
+    )[0]
+    assert r'Regex.Split(value ?? string.Empty, @"(\r\n|\r|\n)")' in image
+    assert r'Regex.Replace(line, @"[^\S\r\n]+", "|")' in organizer
+    assert r'Regex.Replace(line, @"\|{2,}", "|")' in organizer
+    assert "string.Concat(parts)" in organizer

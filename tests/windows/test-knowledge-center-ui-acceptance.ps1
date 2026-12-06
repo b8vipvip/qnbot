@@ -362,22 +362,59 @@ if ($Mode -eq 'child') {
             throw ('Image knowledge fixture did not finish loading exactly one row: ' + $imageStatusText)
         }
 
-        # Exercise the real original-image row action, not just tab navigation.
+        # The list-level preview is modeless: the owner list must remain interactive.
         $imageViewButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.ViewOriginal')
-        # Use a real pointer click for this modal action. UIA InvokePattern may
-        # synchronously wait for ShowDialog to return, preventing the test host
-        # from observing and closing the owned preview window.
         $imageViewButton.Click($true)
-        [IO.File]::AppendAllText($LogPath, ('Pointer click: open original image preview' + [Environment]::NewLine))
+        [IO.File]::AppendAllText($LogPath, ('Pointer click: open modeless original image preview' + [Environment]::NewLine))
         $previewWindow = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 30
         $previewImage = Wait-ElementById $previewWindow 'KnowledgeV2.ImageKnowledge.PreviewImage'
         $previewBounds = $previewImage.BoundingRectangle
         if ($previewImage.IsOffscreen -or $previewBounds.Width -le 0 -or $previewBounds.Height -le 0) {
             throw 'Original image preview window opened without a visible decoded image.'
         }
+        $imageEditButtonWhilePreviewOpen = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.Edit')
+        if ($imageEditButtonWhilePreviewOpen.IsOffscreen) {
+            throw 'Image knowledge list is not interactive while the modeless preview is open.'
+        }
         $previewWindowWrapper = [FlaUI.Core.AutomationElements.Window]::new($previewWindow.FrameworkAutomationElement)
         $previewWindowWrapper.Close()
-        [IO.File]::AppendAllText($LogPath, ('Original image preview decoded: ' + $previewBounds.Width + 'x' + $previewBounds.Height + [Environment]::NewLine))
+        [IO.File]::AppendAllText($LogPath, ('Modeless original image preview decoded: ' + $previewBounds.Width + 'x' + $previewBounds.Height + [Environment]::NewLine))
+
+        # Open the editor, open its preview, then modify and save fields while
+        # the preview remains visible. This reproduces the user's overlapping windows.
+        $imageEditButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.Edit')
+        $imageEditor = Activate-EditorButton $imageEditButton $app $automation $window 'edit image knowledge'
+        $imageHitInfo = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.HitInfo'
+        $rawHitInfo = "第一组   关键词一  关键词二" + [Environment]::NewLine + "第二组  关键词三"
+        $expectedHitInfo = "第一组|关键词一|关键词二" + [Environment]::NewLine + "第二组|关键词三"
+        Set-Value $imageHitInfo $rawHitInfo
+        (Wait-Enabled (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.NormalizeHitInfo')).Click()
+        $organizedHitInfo = Get-Value $imageHitInfo
+        if ($organizedHitInfo -ne $expectedHitInfo) {
+            throw ('Hit info auto-organize did not preserve line-based OR rules. Expected=[' + $expectedHitInfo + ']; actual=[' + $organizedHitInfo + ']')
+        }
+
+        $editorPreviewButton = Wait-Enabled (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Editor.ViewOriginal')
+        $editorPreviewButton.Click($true)
+        $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 30
+        $editorPreviewImage = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.PreviewImage'
+        if ($editorPreviewImage.IsOffscreen) { throw 'Editor-owned original image preview is not visible.' }
+
+        $imageDescription = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Description'
+        Set-Value $imageDescription '预览打开时仍可编辑和保存'
+        (Wait-Enabled (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Save')).Click()
+        Wait-EditorClosed $app $automation $window
+
+        $imageEditButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.Edit')
+        $imageEditor = Activate-EditorButton $imageEditButton $app $automation $window 'verify saved image knowledge edit'
+        $persistedHitInfo = Get-Value (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.HitInfo')
+        $persistedDescription = Get-Value (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Description')
+        if ($persistedHitInfo -ne $expectedHitInfo -or $persistedDescription -ne '预览打开时仍可编辑和保存') {
+            throw ('Image knowledge edit was not persisted while preview was open. HitInfo=[' + $persistedHitInfo + ']; Description=[' + $persistedDescription + ']')
+        }
+        $imageEditorWindow = [FlaUI.Core.AutomationElements.Window]::new($imageEditor.FrameworkAutomationElement)
+        $imageEditorWindow.Close()
+        Wait-EditorClosed $app $automation $window
 
     }
     catch {
@@ -390,7 +427,7 @@ if ($Mode -eq 'child') {
         if ($null -ne $automation) { $automation.Dispose() }
     }
     # Publish success only after all UI assertions and automation cleanup finish.
-    [IO.File]::WriteAllText($LogPath, 'PASS: WPF navigation, create, search, edit cancel, edit save, persisted value, image knowledge navigation and original image preview.')
+    [IO.File]::WriteAllText($LogPath, 'PASS: WPF navigation, create, search, edit cancel/save, persisted values, modeless image preview, edit while preview is open, and line-preserving hit-info auto-organize.')
     [IO.File]::WriteAllText(($LogPath + '.result.tmp'), 'passed')
     [IO.File]::Move(($LogPath + '.result.tmp'), ($LogPath + '.result'))
     exit 0
