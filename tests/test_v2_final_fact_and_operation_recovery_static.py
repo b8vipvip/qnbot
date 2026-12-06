@@ -851,7 +851,7 @@ def test_atomic_fact_prefilter_covers_all_existing_fact_families():
         "internal static Dictionary<string, HashSet<string>> ComparableFactAtoms(", 1
     )[0]
     for marker in (
-        "ComparableNumberMarkers",
+        "ConcreteNumberRegex.IsMatch(answer)",
         "IndexOf('已')",
         "IndexOf('未')",
         "ComparableCapabilityMarkers",

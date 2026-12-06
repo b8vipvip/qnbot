@@ -88,8 +88,6 @@ namespace Bot.ChromeNs
         // Atomic fact extraction only produces numeric, capability and explicit
         // state facts. Ordinary FAQ prose has none of these markers; bypass the
         // clause/entity/regex pipeline for that text without changing its result.
-        private static readonly char[] ComparableNumberMarkers =
-            "0123456789零〇一二两三四五六七八九十百千万负点".ToCharArray();
         private static readonly string[] ComparableCapabilityMarkers =
         {
             "不支持", "不兼容", "不能使用", "不可以使用", "不可以用", "不能用", "不可用", "不通用",
@@ -99,7 +97,9 @@ namespace Bot.ChromeNs
         private static bool MayContainComparableFact(string answer)
         {
             if (string.IsNullOrEmpty(answer)) return false;
-            if (answer.IndexOfAny(ComparableNumberMarkers) >= 0
+            // Reuse the exact compiled numeric pattern so full-width and other
+            // Unicode decimal digits cannot be skipped by an ASCII-only prefilter.
+            if (ConcreteNumberRegex.IsMatch(answer)
                 || answer.IndexOf('已') >= 0 || answer.IndexOf('未') >= 0)
                 return true;
             for (var i = 0; i < ComparableCapabilityMarkers.Length; i++)

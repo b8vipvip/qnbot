@@ -1747,8 +1747,11 @@ Assert-Equal (($conditionalRecordAtoms.Invoke($null,@($conditionalRecord,$true,$
 $conditionalRecord.RequiredContext.Clear()
 Assert-Equal (($conditionalRecordAtoms.Invoke($null,@($conditionalRecord,$true,$null))).Count) 0 'unscoped conditional reply cannot yield production atom'
 $atomExtractor = $validator.GetMethod('ComparableFactAtoms',$flags)
-$plainAtoms = $atomExtractor.Invoke($null,@('商品ID:12345678 商品操作说明','这是一段普通商品说明',$oneProduct,$true))
+$plainAtoms = $atomExtractor.Invoke($null,@('商品ID:12345678 商品操作说明','普通商品说明文本',$oneProduct,$true))
 Assert-Equal ($plainAtoms.Count) 0 'ordinary prose without numeric, capability or state claims produces no atomic facts'
+$prefilter = $validator.GetMethod('MayContainComparableFact',$flags)
+Assert-Equal ($prefilter.Invoke($null,@('价格１２元'))) $true 'full-width Unicode digits remain eligible for numeric fact extraction'
+Assert-Equal ($prefilter.Invoke($null,@('有效期十天'))) $true 'Chinese numeral facts remain eligible for numeric fact extraction'
 $stateAtoms = $atomExtractor.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',$oneProduct,$true))
 Assert-Equal ($stateAtoms.Count) 1 'explicit membership state still produces a scoped atomic fact'
 $capabilityAtoms = $atomExtractor.Invoke($null,@('商品ID:12345678 电视支持情况','不支持电视',$oneProduct,$true))
