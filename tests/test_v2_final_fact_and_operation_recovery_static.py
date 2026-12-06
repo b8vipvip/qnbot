@@ -743,6 +743,12 @@ def test_snapshot_cache_estimator_counts_verified_image_and_order_provenance():
     assert "var entries = lists.Where" in estimate
 
 
+def test_large_corpus_probe_selects_single_record_cache_estimator_overload():
+    script = read("tests/windows/test-knowledge-v2-sqlite-recovery.ps1")
+    assert "'EstimateRecordCacheBytes',$flags,$null,[type[]]@($recordType),$null)" in script
+    assert "Single-record cache estimator overload was not found." in script
+
+
 def test_cold_snapshot_build_reuses_precomputed_index_keys_and_atomic_facts():
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     build = index[
