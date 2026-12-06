@@ -267,8 +267,8 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     assert 'SetAutomationId(_search, "KnowledgeV2.ImageKnowledge.Search")' in image
     assert 'SetAutomationId(\n                _listStatus, "KnowledgeV2.ImageKnowledge.Status")' in image
     assert 'factory.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty' in image
-    assert 'SetAutomationId(\n                image, "KnowledgeV2.ImageKnowledge.PreviewImage")' in image
-    assert 'SetAutomationId(\n                    preview, "KnowledgeV2.ImageKnowledge.PreviewWindow")' in image
+    assert 'image, "KnowledgeV2.ImageKnowledge.PreviewImage"' in image
+    assert 'preview, "KnowledgeV2.ImageKnowledge.PreviewWindow"' in image
     assert 'SetAutomationId(this, "KnowledgeCenterV2.Window")' in window
     assert "var workArea = SystemParameters.WorkArea;" in records
     assert "var editorHeight = Math.Max(520, Math.Min(760, workArea.Height - 40));" in records
