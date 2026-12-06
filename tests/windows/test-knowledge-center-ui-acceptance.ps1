@@ -603,15 +603,22 @@ if ($Mode -eq 'child') {
         if ($imageEditButtonWhilePreviewOpen.IsOffscreen) {
             throw 'Image knowledge list is not interactive while the modeless preview is open.'
         }
-        $previewWindowWrapper = [FlaUI.Core.AutomationElements.Window]::new($previewWindow.FrameworkAutomationElement)
-        $previewWindowWrapper.Close()
+        $originalListPreviewHandle = [int]$previewWindow.Properties.NativeWindowHandle.Value
         [IO.File]::AppendAllText($LogPath, ('Original image preview decoded (modeless): ' + $previewBounds.Width + 'x' + $previewBounds.Height + [Environment]::NewLine))
 
-        # Open the editor, open its preview, then modify and save fields while
-        # the preview remains visible. This reproduces the user's overlapping windows.
+        # Match the user's actual sequence: open the list's original-image
+        # preview first, then open the editor without closing or recreating it.
         $imageEditorId = 'KnowledgeV2.ImageKnowledge.Editor.Window'
         $imageEditButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.Edit')
         $imageEditor = Activate-EditorButton $imageEditButton $app $automation $window 'edit image knowledge' $imageEditorId
+        $editorPreview = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+        $editorPreviewHandle = [int]$editorPreview.Properties.NativeWindowHandle.Value
+        if ($editorPreviewHandle -ne $originalListPreviewHandle) {
+            throw ('Opening the image editor closed or recreated the already-open list preview. Before=' + $originalListPreviewHandle + '; after=' + $editorPreviewHandle)
+        }
+        $editorPreviewImage = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.PreviewImage'
+        if ($editorPreviewImage.IsOffscreen) { throw 'The original list preview was not visible after opening the editor.' }
+        [IO.File]::AppendAllText($LogPath, ('Original list preview remains open after editor opened (same HWND): ' + $editorPreviewHandle + [Environment]::NewLine))
         $imageHitInfo = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.HitInfo'
         $rawHitInfo = "第一组   关键词一  关键词二" + [Environment]::NewLine + "第二组  关键词三"
         $expectedHitInfo = "第一组|关键词一|关键词二" + [Environment]::NewLine + "第二组|关键词三"
@@ -622,10 +629,8 @@ if ($Mode -eq 'child') {
             throw ('Hit info auto-organize did not preserve line-based OR rules. Expected=[' + $expectedHitInfo + ']; actual=[' + $organizedHitInfo + ']')
         }
 
-        $editorPreviewButton = Wait-Enabled (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Editor.ViewOriginal')
-        $editorPreview = Activate-ButtonAndWaitForOwnedWindow $editorPreviewButton $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 'open editor original image preview'
-        $editorPreviewImage = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.PreviewImage'
-        if ($editorPreviewImage.IsOffscreen) { throw 'Editor-owned original image preview is not visible.' }
+        # The preview above is still the original list-owned modeless window.
+        # Keep it open while exercising the editor and its independent scrollbars.
 
         # Both windows use their native title bars: moving the preview must
         # not require an extra content strip, and the editor remains movable too.
@@ -644,7 +649,7 @@ if ($Mode -eq 'child') {
         Start-Sleep -Milliseconds 350
         $imageEditor = Wait-OwnedWindowById $app $automation $window $imageEditorId 10
         $editorScrollViewer = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Editor.ScrollViewer'
-        $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+        $editorPreview = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
         $editorScrollBounds = $editorScrollViewer.BoundingRectangle
         $previewBoundsForEditorScroll = $editorPreview.BoundingRectangle
         $desktopBoundsForEditorScroll = $automation.GetDesktop().BoundingRectangle
