@@ -4,12 +4,12 @@
 
 ## 2026-12-06 verified baseline / 当前验证基线
 
-- Source SHA: `95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`; stable release `bot-v1.1.6044`.
+- Source SHA: `438ed627e00b007e56b7b7f6fea19ae54a84747d`; stable release `bot-v1.1.6063`.
 - Product-scoped recall builds the product candidate intersection before scanning broad Intent/Predicate/Entity/Ngram postings. A single-product query also retains unscoped generic knowledge; multi-product queries use product-scope intersection. The unscoped set participates in snapshot Copy-on-Write and incremental add/remove/replace paths.
 - Image knowledge rules are line-OR / pipe-AND. OCR fallback preserves each recognized OCR line as a separate OR alternative and sanitizes OCR-provided separators so plain OCR text cannot inject rule operators.
-- Exact-SHA API CI run `47610834232`: 2,527 passed / 70 skipped. Windows x64 run `47610834230`: full build, WPF UI, image/OCR lifecycle, Knowledge V2 scope, SQLite crash recovery, complete package verification and upload passed.
-- 50,001-record SQLite stress: write `3,924ms`; cold reload/rebuild P95 `17,172.9ms`; 180.6-second soak, 2,750 recalls, maximum hot-recall P95 `0.23ms`; heap delta `375,568 bytes`; private-memory delta `-15,589,376 bytes`; handles delta `-15`.
-- The `17.17s` metric is cold corpus reload/index rebuild, not hot-query latency. The documented hot-query target `P95 <= 50ms` is met by the `0.23ms` measured soak result.
+- Exact-SHA API CI run `47624477627` and Windows x64 run `47624477687` both passed for the same source SHA. WPF UI drag/preview acceptance, image/OCR lifecycle, Knowledge V2 scope, SQLite crash recovery, complete package verification and upload passed.
+- 50,001-record SQLite stress (latest x64 run): write `4,675ms`; cold reload + model conversion + index rebuild + recall P95 `2,751.5ms` (SQLite read `638.8ms`, row conversion `1,090.7ms`, index build `1,064.9ms`, recall `0.048ms`); 180.7-second soak, 16,750 recalls, maximum hot-recall P95 `0.08ms`; retained heap during load `164,067,424 bytes`; post-soak heap delta `446,160 bytes`; private-memory delta `-25,878,528 bytes`; handles delta `-6`.
+- The latest `2.75s` cold reload/conversion/index build/recall metric is separate from hot-query latency. The documented hot-query target `P95 <= 50ms` is met by the `0.08ms` measured soak result. Further cold-path work should target row conversion and index construction, not recall.
 
 ## 目标
 

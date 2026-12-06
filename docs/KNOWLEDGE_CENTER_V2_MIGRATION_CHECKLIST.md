@@ -39,5 +39,5 @@
 - API Control Plane CI: run `47610834232`, source SHA `95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`; Fast Gate and Full Gate passed (2,527 passed, 70 skipped).
 - Windows x64 Release Build: run `47610834230`, same exact source SHA; x64 build, image/OCR lifecycle, WPF UI, Knowledge V2 fact/scope, SQLite crash recovery, 50,001-record stress, package verification and upload all passed.
 - 50,001-record hot-recall soak: 180.6 seconds, 2,750 recalls, maximum per-window P95 `0.23ms`; heap delta `375,568 bytes`, private-memory delta `-15,589,376 bytes`, handles delta `-15`.
-- Stable release: `bot-v1.1.6044`; package SHA-256 `f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`.
+- Stable release: `bot-v1.1.6063`; source SHA `438ed627e00b007e56b7b7f6fea19ae54a84747d`; package SHA-256 `a59400197757b3a12a1570355a67d801f9bd12ae48ebf904259550dead453a9e`.
 - Real-store/two-device acceptance is tracked separately as environment validation. It does not leave these code/CI checklist items incomplete.
