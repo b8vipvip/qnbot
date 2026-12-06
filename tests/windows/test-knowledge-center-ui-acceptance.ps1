@@ -77,6 +77,48 @@ if ($Mode -eq 'child') {
             }) -join " | "
             throw ("Timed out waiting for visible top-level window: " + $id + "; candidates=" + $details)
         }
+        function Find-OwnedWindowById($application, $automation, $ownerWindow, [string]$id) {
+            # Owned WPF modal windows are not consistently returned by
+            # Application.GetAllTopLevelWindows on hosted Windows runners.
+            try {
+                $owned = $ownerWindow.FindFirstDescendant($id)
+                if ($null -ne $owned) { return $owned }
+            } catch { }
+            try {
+                $desktop = $automation.GetDesktop()
+                $owned = $desktop.FindFirstDescendant($id)
+                if ($null -ne $owned) { return $owned }
+            } catch { }
+            try {
+                foreach ($candidate in $application.GetAllTopLevelWindows($automation)) {
+                    if ($null -ne $candidate -and $candidate.AutomationId -eq $id) {
+                        return $candidate
+                    }
+                }
+            } catch { }
+            return $null
+        }
+        function Wait-OwnedWindowById($application, $automation, $ownerWindow,
+            [string]$id, [int]$seconds = 30) {
+            $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+            do {
+                $candidate = Find-OwnedWindowById $application $automation $ownerWindow $id
+                if ($null -ne $candidate -and !$candidate.IsOffscreen -and $candidate.IsEnabled) {
+                    return $candidate
+                }
+                Start-Sleep -Milliseconds 250
+            } while ([DateTime]::UtcNow -lt $deadline)
+            $statusText = ''
+            try {
+                $status = $ownerWindow.FindFirstDescendant('KnowledgeV2.ImageKnowledge.Status')
+                if ($null -ne $status) { $statusText = [string]$status.Name }
+            } catch { }
+            $windows = @(Get-AllVisibleWindows $application $automation | ForEach-Object {
+                "name=[" + $_.Name + "],id=[" + $_.AutomationId + "],offscreen=[" + $_.IsOffscreen + "],enabled=[" + $_.IsEnabled + "]"
+            }) -join " | "
+            throw ("Timed out waiting for owned WPF window: " + $id
+                + "; imageKnowledgeStatus=[" + $statusText + "]; visibleWindows=" + $windows)
+        }
         function Wait-OwnedDiscardDialog($application, $automation, $ownerWindow, $editorWindow, [int]$processId) {
             $id = 'KnowledgeV2.Editor.DiscardDialog'
             $deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -305,18 +347,40 @@ if ($Mode -eq 'child') {
         $imageTabSelection.Pattern.Select()
         $imageGrid = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Grid'
         $imageSearch = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Search'
+        $imageStatus = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Status'
         if ($imageGrid.IsOffscreen -or $imageSearch.IsOffscreen) { throw 'Image Knowledge controls are not visible after selecting the tab.' }
+
+        # Wait until the asynchronously loaded fixture row is present before
+        # invoking its actual row command. This prevents clicking an empty or
+        # recycled DataGrid template during the initial load.
+        $imageLoadDeadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            $imageStatusText = [string]$imageStatus.Name
+            if ($imageStatusText -match '共\s*1\s*条图片知识') { break }
+            Start-Sleep -Milliseconds 250
+        } while ([DateTime]::UtcNow -lt $imageLoadDeadline)
+        if ($imageStatusText -notmatch '共\s*1\s*条图片知识') {
+            throw ('Image knowledge fixture did not finish loading exactly one row: ' + $imageStatusText)
+        }
 
         # Exercise the real original-image row action, not just tab navigation.
         $imageViewButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.ViewOriginal')
-        $imageViewButton.Click()
-        $previewWindow = Wait-TopWindowById $app $automation 'KnowledgeV2.ImageKnowledge.PreviewWindow'
+        $viewInvoke = $imageViewButton.Patterns.Invoke
+        if ($null -ne $viewInvoke -and $viewInvoke.IsSupported) {
+            $viewInvoke.Pattern.Invoke()
+            [IO.File]::AppendAllText($LogPath, ('UIA InvokePattern: open original image preview' + [Environment]::NewLine))
+        } else {
+            $imageViewButton.Click($true)
+            [IO.File]::AppendAllText($LogPath, ('Pointer click: open original image preview' + [Environment]::NewLine))
+        }
+        $previewWindow = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 30
         $previewImage = Wait-ElementById $previewWindow 'KnowledgeV2.ImageKnowledge.PreviewImage'
         $previewBounds = $previewImage.BoundingRectangle
         if ($previewImage.IsOffscreen -or $previewBounds.Width -le 0 -or $previewBounds.Height -le 0) {
             throw 'Original image preview window opened without a visible decoded image.'
         }
-        $previewWindow.Close()
+        $previewWindowWrapper = [FlaUI.Core.AutomationElements.Window]::new($previewWindow.FrameworkAutomationElement)
+        $previewWindowWrapper.Close()
         [IO.File]::AppendAllText($LogPath, ('Original image preview decoded: ' + $previewBounds.Width + 'x' + $previewBounds.Height + [Environment]::NewLine))
 
     }
