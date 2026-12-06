@@ -1747,6 +1747,12 @@ Assert-Equal (($conditionalRecordAtoms.Invoke($null,@($conditionalRecord,$true,$
 $conditionalRecord.RequiredContext.Clear()
 Assert-Equal (($conditionalRecordAtoms.Invoke($null,@($conditionalRecord,$true,$null))).Count) 0 'unscoped conditional reply cannot yield production atom'
 $atomExtractor = $validator.GetMethod('ComparableFactAtoms',$flags)
+$plainAtoms = $atomExtractor.Invoke($null,@('商品ID:12345678 商品操作说明','这是一段普通商品说明',$oneProduct,$true))
+Assert-Equal ($plainAtoms.Count) 0 'ordinary prose without numeric, capability or state claims produces no atomic facts'
+$stateAtoms = $atomExtractor.Invoke($null,@('商品ID:12345678 会员状态','会员已开通',$oneProduct,$true))
+Assert-Equal ($stateAtoms.Count) 1 'explicit membership state still produces a scoped atomic fact'
+$capabilityAtoms = $atomExtractor.Invoke($null,@('商品ID:12345678 电视支持情况','不支持电视',$oneProduct,$true))
+Assert-Equal ($capabilityAtoms.Count) 1 'negative capability still produces a scoped atomic fact'
 $atomicMap = $atomExtractor.Invoke($null,@('商品ID:12345678 价格和退款','价格10元，退款5元',$oneProduct,$true))
 Assert-Equal ($atomicMap.Count) 2 'different numeric business categories become separate atoms'
 $atomicMap = $atomExtractor.Invoke($null,@('商品ID:12345678 价格','价格10元，价格20元',$oneProduct,$true))

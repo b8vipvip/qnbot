@@ -840,3 +840,20 @@ def test_revision_latest_selection_has_deterministic_tiebreak_for_rollback_and_r
     assert ".ThenByDescending(x => x.Id, StringComparer.Ordinal).ToList();" in bot
     assert ".ThenByDescending(x => x.Id, StringComparer.Ordinal).First()" in options
     assert ".ThenByDescending(x => x.Id, StringComparer.Ordinal).Take(200)" in options
+
+
+
+def test_atomic_fact_prefilter_covers_all_existing_fact_families():
+    source = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
+    assert "if (!MayContainComparableFact(answer)) return result;" in source
+    assert "if (!MayContainComparableFact(answer))" in source
+    prefilter = source.split("private static bool MayContainComparableFact(", 1)[1].split(
+        "internal static Dictionary<string, HashSet<string>> ComparableFactAtoms(", 1
+    )[0]
+    for marker in (
+        "ComparableNumberMarkers",
+        "IndexOf('已')",
+        "IndexOf('未')",
+        "ComparableCapabilityMarkers",
+    ):
+        assert marker in prefilter

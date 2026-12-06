@@ -85,6 +85,29 @@ namespace Bot.ChromeNs
             @"(?<![\d.,零〇一二两三四五六七八九十百千万])(?:[-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|负?[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二三四五六七八九]+)?)\s*(?:工作日|个月|小时|分钟|元|块|天|秒|次|台|个|件|年|月|%|折)(?![\dA-Za-z])",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        // Atomic fact extraction only produces numeric, capability and explicit
+        // state facts. Ordinary FAQ prose has none of these markers; bypass the
+        // clause/entity/regex pipeline for that text without changing its result.
+        private static readonly char[] ComparableNumberMarkers =
+            "0123456789零〇一二两三四五六七八九十百千万负点".ToCharArray();
+        private static readonly string[] ComparableCapabilityMarkers =
+        {
+            "不支持", "不兼容", "不能使用", "不可以使用", "不可以用", "不能用", "不可用", "不通用",
+            "无法使用", "支持", "兼容", "能用", "可用", "通用", "可以使用", "能够使用", "可以用"
+        };
+
+        private static bool MayContainComparableFact(string answer)
+        {
+            if (string.IsNullOrEmpty(answer)) return false;
+            if (answer.IndexOfAny(ComparableNumberMarkers) >= 0
+                || answer.IndexOf('已') >= 0 || answer.IndexOf('未') >= 0)
+                return true;
+            for (var i = 0; i < ComparableCapabilityMarkers.Length; i++)
+                if (answer.IndexOf(ComparableCapabilityMarkers[i], StringComparison.Ordinal) >= 0)
+                    return true;
+            return false;
+        }
+
         public static AnswerValidationResult Validate(
             string seller,
             string buyer,
@@ -930,6 +953,8 @@ namespace Bot.ChromeNs
         {
             if (record == null) return new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             var answer = record.Answer;
+            if (!MayContainComparableFact(answer))
+                return new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             string condition, consequent;
             if (KnowledgeEngineV2Semantics.TryCompileVerifiedConditionalReply(answer, out condition, out consequent))
             {
@@ -945,6 +970,7 @@ namespace Bot.ChromeNs
             Action<string, string, string> observe)
         {
             var result = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            if (!MayContainComparableFact(answer)) return result;
             var products = KnowledgeEngineV2Semantics.NormalizeProductIds(productIds);
             var questionObjects = KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(question);
             var questionScope = string.Join("|", questionObjects.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
