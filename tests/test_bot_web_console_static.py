@@ -201,9 +201,11 @@ def test_bot_web_message_sync_disable_preserves_retry_for_unacknowledged_message
     assert "if (!state.MessageSyncEnabled) return string.Empty;" in capture
     assert "if (!state.MessageSyncEnabled) return false;" in enqueue
     assert "state.CapturedMessageSignatures.TryRemove(key, out ignored);" in settings
-    assert "state.PendingMessages.Clear();" in settings
-    assert "state.PendingMessageBytes = 0;" in settings
-    assert flush.index("PendingMessages).Remove(") < flush.index("ApplyDesiredSettings(state,")
+    clear_pending = sync[sync.index("private static void ClearPendingMessages"):sync.index("private static int GetPendingMessageCountAcrossShops")]
+    assert "ClearPendingMessages(state);" in settings
+    assert "state.PendingMessages.Clear();" in clear_pending
+    assert "state.PendingMessageBytes = 0;" in clear_pending
+    assert flush.index("RemoveAcknowledgedMessages(state, messageSnapshot)") < flush.index("ApplyDesiredSettings(state,")
     assert "pending_message_bytes" in sync
 
 
