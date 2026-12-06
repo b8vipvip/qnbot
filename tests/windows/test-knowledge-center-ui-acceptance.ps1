@@ -619,6 +619,17 @@ if ($Mode -eq 'child') {
         $editorPreviewImage = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.PreviewImage'
         if ($editorPreviewImage.IsOffscreen) { throw 'The original list preview was not visible after opening the editor.' }
         [IO.File]::AppendAllText($LogPath, ('Original list preview remains open after editor opened (same HWND): ' + $editorPreviewHandle + [Environment]::NewLine))
+
+        # The editor's own "view original" action must reuse that same preview
+        # rather than closing/recreating it under a different WPF owner.
+        $editorPreviewButton = Wait-Enabled (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Editor.ViewOriginal')
+        $editorPreview = Activate-ButtonAndWaitForOwnedWindow $editorPreviewButton $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 'reuse existing list preview from editor'
+        $editorPreviewHandle = [int]$editorPreview.Properties.NativeWindowHandle.Value
+        if ($editorPreviewHandle -ne $originalListPreviewHandle) {
+            throw ('Editor view-original action closed or recreated the list preview. Before=' + $originalListPreviewHandle + '; after=' + $editorPreviewHandle)
+        }
+        [IO.File]::AppendAllText($LogPath, ('Editor view-original action reused the same preview HWND: ' + $editorPreviewHandle + [Environment]::NewLine))
+
         $imageHitInfo = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.HitInfo'
         $rawHitInfo = "第一组   关键词一  关键词二" + [Environment]::NewLine + "第二组  关键词三"
         $expectedHitInfo = "第一组|关键词一|关键词二" + [Environment]::NewLine + "第二组|关键词三"
