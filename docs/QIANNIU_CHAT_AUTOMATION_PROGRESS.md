@@ -8,7 +8,8 @@ Last updated / 最后更新：2026-12-06
 
 > 本节覆盖并更新下方 2026-12-04、2026-12-03 等历史检查点。真实千牛/双设备现场验证属于环境验收，不再作为已经提交并通过代码测试的功能的未完成开发项。
 
-- **当前源码**：`master` 精确 SHA `95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`。
+- **当前 master HEAD**：`4333c1688d8a928a2643ed73de7436f84eeb6ede`（本次仅文档状态同步）。
+- **正式产品源码 / Release target**：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`。
 - **正式版本**：`bot-v1.1.6044`，Release: https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6044；x64 包 SHA-256：`f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`。
 - **精确 SHA 验证**：API CI run `47610834232` 成功（2,527 passed / 70 skipped）；Windows x64 run `47610834230` 成功，完整运行包已校验并上传。
 - **Knowledge V2 规模与性能**：50,001 条 SQLite 记录；180.6 秒持续压力测试、2,750 次检索；最大热检索 P95 `0.23ms`，堆增量约 376KB，进程私有内存减少约 15.6MB。冷启动重新读取/重建索引 P95 约 17.17 秒，属于冷启动指标，不是热查询延迟。
@@ -41,12 +42,12 @@ Last updated / 最后更新：2026-12-06
 
 - Repository：`b8vipvip/qnbot`
 - Default branch：`master`
-- Current source baseline：以 GitHub `master` 当前 HEAD 为准；不要使用早期交接文档中的 2026-09 SHA。
-- Latest stable client：bot-v1.1.5165
-- Release target：9e8241ecc92e5945eca75eef7585f17902f19465
-- x64 package SHA-256：469cd5ec65f5da9e9afcfb4fc0243a775754f9c14699236d8143aabf0c3c7277
-- Knowledge Center 2.0 code checkpoint：881c672993da458a4823b1639402376fa76a5d44
-- Release bot-v1.1.5165 已发布；后续 2026-12-03 知识中心界面和编译修复提交尚未进入该稳定包。
+- Current master HEAD：`4333c1688d8a928a2643ed73de7436f84eeb6ede`（仅文档状态同步）。
+- Latest stable client：`bot-v1.1.6044`
+- Product source / Release target：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`
+- x64 package SHA-256：`f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`
+- Knowledge Center 2.0 verified code checkpoint：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`
+- Release `bot-v1.1.6044` 已发布，包含本轮检索、图片知识、Windows UI 和稳定性修复。
 - master 后续源码修复不会自动等同于已发布客户端；以 Release target SHA 为准判断客户端包含哪些代码。
 
 ## 2. Completed source capabilities / 已实现的源码能力
