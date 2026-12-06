@@ -192,6 +192,8 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "Activate-ButtonAndWaitForOwnedWindow $imageViewButton",
         "Original list preview remains open after editor opened (same HWND)",
         "$originalListPreviewHandle = [int]$previewWindow.Properties.NativeWindowHandle.Value",
+        "Activate-ButtonAndWaitForOwnedWindow $editorPreviewButton",
+        "Editor view-original action reused the same preview HWND",
         "$editorPreviewHandle -ne $originalListPreviewHandle",
         "Patterns.Invoke",
         "Pointer click fallback",
@@ -278,7 +280,11 @@ def test_image_preview_is_modeless_and_hit_info_has_line_preserving_auto_organiz
     assert "window.Show();" in editor
     assert "window.Activate();" in editor
     assert "window.ShowDialog();" not in editor
-    assert "ReferenceEquals(_previewWindow.Owner, owner)" in preview
+    assert "var owner = Window.GetWindow(this);" in preview
+    assert "var placementOwner = _editorWindow ?? owner;" in preview
+    assert "if (_previewWindow != null && _previewWindow.IsVisible)" in preview
+    assert "if (owner != null) preview.Owner = owner;" in preview
+    assert "_previewWindow.Close();" not in preview
     assert "_previewWindow.Activate();" in preview
     assert "KnowledgeV2.ImageKnowledge.Editor.ViewOriginal" in image
     assert "factory.AddHandler(Button.ClickEvent, click, true)" in image
