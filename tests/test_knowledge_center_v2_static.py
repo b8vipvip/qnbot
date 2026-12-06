@@ -1194,4 +1194,7 @@ def test_windows_sqlite_regression_measures_real_conversion_and_concurrent_shop_
     assert "$exitCode = $child.ExitCode" in script
     assert "peak_aggregate_working_set_bytes" in script
     assert "peak_cpu_utilization_percent" in script
+    assert "CountNormalizedProductIdsUpToTwo" in script
+    assert "Equivalent normalized product IDs remain a single-product scope" in script
+    assert "Distinct normalized product IDs remain a multi-product scope" in script
     assert "TryPublishSnapshotAtVersion" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
