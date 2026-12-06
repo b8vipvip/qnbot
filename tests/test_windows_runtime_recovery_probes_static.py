@@ -166,7 +166,7 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "function Wait-OwnedWindowById(",
         "$ownerWindow.FindFirstDescendant($id)",
         "$desktop.FindFirstDescendant($id)",
-        "$viewInvoke.Pattern.Invoke()",
+        "$imageViewButton.Click($true)",
         "$imageStatusText -match '共\\s*1\\s*条图片知识'",
         "$previewWindowWrapper.Close()",
         "WriteableBitmap",
