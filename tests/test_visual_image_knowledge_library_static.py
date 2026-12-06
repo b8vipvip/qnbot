@@ -258,6 +258,9 @@ def test_image_preview_is_modeless_and_hit_info_has_line_preserving_auto_organiz
     assert "KnowledgeV2.ImageKnowledge.HitInfo" in image
     assert "KnowledgeV2.ImageKnowledge.Description" in image
     assert "KnowledgeV2.ImageKnowledge.Save" in image
+    assert "KnowledgeV2.ImageKnowledge.Preview.DragHandle" in image
+    assert "previewWindow.DragMove();" in image
+    assert "ResizeMode = ResizeMode.CanResizeWithGrip" in image
     organizer = image.split("internal static string OrganizeHitInfoSeparators(", 1)[1].split(
         "private void NormalizeHitInfo(", 1
     )[0]

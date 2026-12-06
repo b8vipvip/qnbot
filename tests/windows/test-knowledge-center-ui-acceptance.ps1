@@ -23,6 +23,10 @@ $env:PATH = "$bin;$nativeDependencyRoot;$env:PATH"
 Add-Type -Namespace QnBotNative -Name LibrarySearch -MemberDefinition @'
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
     public static extern bool SetDllDirectory(string lpPathName);
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetCursorPos(int X, int Y);
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, System.UIntPtr dwExtraInfo);
 '@
 if (-not [QnBotNative.LibrarySearch]::SetDllDirectory($nativeDependencyRoot)) {
     throw ('Unable to add the bundled native dependency directory. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
@@ -423,6 +427,50 @@ if ($Mode -eq 'child') {
         $editorPreview = Activate-ButtonAndWaitForOwnedWindow $editorPreviewButton $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 'open editor original image preview'
         $editorPreviewImage = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.PreviewImage'
         if ($editorPreviewImage.IsOffscreen) { throw 'Editor-owned original image preview is not visible.' }
+
+        # Drag from the explicit in-window handle, not the OS title bar, and
+        # verify the preview window actually changes position while the editor
+        # remains open and interactive.
+        $previewDragHandle = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.Preview.DragHandle'
+        if ($previewDragHandle.IsOffscreen) { throw 'Image preview drag handle is not visible.' }
+        $beforeDragBounds = $editorPreview.BoundingRectangle
+        $dragHandleBounds = $previewDragHandle.BoundingRectangle
+        $startX = [int][Math]::Round($dragHandleBounds.X + ($dragHandleBounds.Width / 2))
+        $startY = [int][Math]::Round($dragHandleBounds.Y + ($dragHandleBounds.Height / 2))
+        $editorBoundsForDrag = $imageEditor.BoundingRectangle
+        $previewCenterX = $beforeDragBounds.X + ($beforeDragBounds.Width / 2)
+        $editorCenterX = $editorBoundsForDrag.X + ($editorBoundsForDrag.Width / 2)
+        $deltaX = if ($previewCenterX -ge $editorCenterX) { 40 } else { -40 }
+        $screenWidth = [int][Math]::Ceiling([System.Windows.SystemParameters]::PrimaryScreenWidth)
+        $screenHeight = [int][Math]::Ceiling([System.Windows.SystemParameters]::PrimaryScreenHeight)
+        if (($beforeDragBounds.X + $deltaX) -lt 8 -or ($beforeDragBounds.Right + $deltaX) -gt ($screenWidth - 8)) {
+            $deltaX = -$deltaX
+        }
+        $targetX = $startX + $deltaX
+        $targetY = $startY + 24
+        if ($targetY -gt ($screenHeight - 8)) { $targetY = $startY - 24 }
+        if (-not [QnBotNative.LibrarySearch]::SetCursorPos($startX, $startY)) {
+            throw ('Unable to position pointer on image preview drag handle. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
+        }
+        [QnBotNative.LibrarySearch]::mouse_event([uint32]0x0002, [uint32]0, [uint32]0, [uint32]0, [UIntPtr]::Zero)
+        try {
+            Start-Sleep -Milliseconds 120
+            if (-not [QnBotNative.LibrarySearch]::SetCursorPos($targetX, $targetY)) {
+                throw ('Unable to drag image preview window. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
+            }
+            Start-Sleep -Milliseconds 180
+        } finally {
+            [QnBotNative.LibrarySearch]::mouse_event([uint32]0x0004, [uint32]0, [uint32]0, [uint32]0, [UIntPtr]::Zero)
+        }
+        Start-Sleep -Milliseconds 250
+        $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+        $afterDragBounds = $editorPreview.BoundingRectangle
+        if ([Math]::Abs($afterDragBounds.X - $beforeDragBounds.X) -lt 10 -and
+            [Math]::Abs($afterDragBounds.Y - $beforeDragBounds.Y) -lt 10) {
+            throw ('Dragging the preview handle did not move the preview window. Before=[' + $beforeDragBounds + ']; after=[' + $afterDragBounds + ']')
+        }
+        if ($editorPreview.IsOffscreen) { throw 'Dragged image preview window became offscreen.' }
+        [IO.File]::AppendAllText($LogPath, ('Image preview drag handle moved window: before=' + $beforeDragBounds + '; after=' + $afterDragBounds + [Environment]::NewLine))
 
         $imageDescription = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Description'
         Set-Value $imageDescription '预览打开时仍可编辑和保存'
