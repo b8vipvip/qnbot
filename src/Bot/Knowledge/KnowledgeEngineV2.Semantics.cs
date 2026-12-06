@@ -545,6 +545,42 @@ namespace Bot.Knowledge
             return sampled;
         }
 
+        // Allocation-bounded variant for bulk index construction. Callers reuse the
+        // scratch set/list across aliases and add selected grams directly to the
+        // destination posting-key set instead of allocating a result list per alias.
+        internal static void AddRecallNgramsFromCompact(string value, int n, int maxCount,
+            HashSet<string> target, HashSet<string> scratchSeen, List<string> scratchOrdered)
+        {
+            if (target == null || scratchSeen == null || scratchOrdered == null) return;
+            value = value ?? string.Empty;
+            scratchSeen.Clear();
+            scratchOrdered.Clear();
+            if (n <= 0 || value.Length < n || maxCount <= 0) return;
+            for (var i = 0; i <= value.Length - n; i++)
+            {
+                var gram = value.Substring(i, n);
+                if (scratchSeen.Add(gram)) scratchOrdered.Add(gram);
+            }
+            if (scratchOrdered.Count <= maxCount)
+            {
+                foreach (var gram in scratchOrdered) target.Add(gram);
+                return;
+            }
+            if (maxCount == 1)
+            {
+                target.Add(scratchOrdered[scratchOrdered.Count / 2]);
+                return;
+            }
+
+            // The destination HashSet performs the same duplicate suppression as
+            // the old sampled List, while preserving the exact deterministic indices.
+            for (var i = 0; i < maxCount; i++)
+            {
+                var index = (int)Math.Round((double)i * (scratchOrdered.Count - 1) / (maxCount - 1));
+                target.Add(scratchOrdered[index]);
+            }
+        }
+
         // One semantic-completeness contract is shared by context classification,
         // contextual rewriting and the final direct-answer gate. It deliberately
         // covers every recognized intent/predicate pair instead of special-casing
