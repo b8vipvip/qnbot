@@ -428,6 +428,8 @@ namespace Bot.Knowledge
             if (owner != null) window.Owner = owner;
             _editorWindow = window;
             KnowledgeV2ControlStyle.ApplyWorkspaceWindow(window);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                window, "KnowledgeV2.ImageKnowledge.Editor.Window");
             window.Content = BuildEditorContent();
             LoadEditor(item);
             AttachDirtyTracking();

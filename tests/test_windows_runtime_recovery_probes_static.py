@@ -126,6 +126,8 @@ def test_image_knowledge_runtime_probe_covers_ocr_lease_attachment_withdrawal_an
 
 def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persists_edits():
     script = read("tests/windows/test-knowledge-center-ui-acceptance.ps1")
+    image_page = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    assert 'window, "KnowledgeV2.ImageKnowledge.Editor.Window"' in image_page
     for required in (
         "FlaUI.UIA3.UIA3Automation",
         "$nativeDependencyRoot = Join-Path (Get-Location) 'src\\Bin'",
@@ -184,8 +186,12 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "Wait-EditorClosed",
         "Find-EditorWindow",
         "KnowledgeV2.Editor.Window",
-        "$ownerWindow.FindFirstDescendant('KnowledgeV2.Editor.Window')",
-        "$desktop.FindFirstDescendant('KnowledgeV2.Editor.Window')",
+        "$ownerWindow.FindFirstDescendant($id)",
+        "$desktop.FindFirstDescendant($id)",
+        "$imageEditorId = 'KnowledgeV2.ImageKnowledge.Editor.Window'",
+        "'edit image knowledge' $imageEditorId",
+        "'verify saved image knowledge edit' $imageEditorId",
+        "Wait-EditorClosed $app $automation $window -id $imageEditorId",
         "Get-AllVisibleWindows",
         "$automation.GetDesktop().FindAllChildren()",
         "visibleWindows=",

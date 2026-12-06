@@ -185,43 +185,43 @@ if ($Mode -eq 'child') {
             }) -join " | "
             throw ("Timed out waiting for top-level window name: " + $name + "; visibleWindows=" + $visible)
         }
-        function Find-EditorWindow($application, $automation, $ownerWindow) {
+        function Find-EditorWindow($application, $automation, $ownerWindow, [string]$id = 'KnowledgeV2.Editor.Window') {
             # WPF owned modal windows may be surfaced under the owner UIA tree
             # rather than as a separate top-level process window on hosted runners.
             try {
-                $editor = $ownerWindow.FindFirstDescendant('KnowledgeV2.Editor.Window')
+                $editor = $ownerWindow.FindFirstDescendant($id)
                 if ($null -ne $editor) { return $editor }
             } catch { }
             try {
                 foreach ($candidate in $application.GetAllTopLevelWindows($automation)) {
-                    if ($null -ne $candidate -and $candidate.AutomationId -eq 'KnowledgeV2.Editor.Window') {
+                    if ($null -ne $candidate -and $candidate.AutomationId -eq $id) {
                         return $candidate
                     }
                 }
             } catch { }
             try {
                 $desktop = $automation.GetDesktop()
-                $editor = $desktop.FindFirstDescendant('KnowledgeV2.Editor.Window')
+                $editor = $desktop.FindFirstDescendant($id)
                 if ($null -ne $editor) { return $editor }
             } catch { }
             return $null
         }
-        function Wait-EditorWindow($application, $automation, $ownerWindow, [int]$seconds = 30) {
+        function Wait-EditorWindow($application, $automation, $ownerWindow, [int]$seconds = 30, [string]$id = 'KnowledgeV2.Editor.Window') {
             $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
             do {
-                $editor = Find-EditorWindow $application $automation $ownerWindow
+                $editor = Find-EditorWindow $application $automation $ownerWindow $id
                 if ($null -ne $editor) { return $editor }
                 Start-Sleep -Milliseconds 250
             } while ([DateTime]::UtcNow -lt $deadline)
             $visible = @(Get-AllVisibleWindows $application $automation | ForEach-Object {
                 "title=[" + (Get-WindowTitle $_) + "],name=[" + $_.Name + "],automationId=[" + $_.AutomationId + "]"
             }) -join " | "
-            throw ("Timed out waiting for KnowledgeV2.Editor.Window in the owner/desktop UIA tree; visibleWindows=" + $visible)
+            throw ("Timed out waiting for " + $id + " in the owner/desktop UIA tree; visibleWindows=" + $visible)
         }
-        function Wait-EditorClosed($application, $automation, $ownerWindow, [int]$seconds = 30) {
+        function Wait-EditorClosed($application, $automation, $ownerWindow, [int]$seconds = 30, [string]$id = 'KnowledgeV2.Editor.Window') {
             $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
             do {
-                $editor = Find-EditorWindow $application $automation $ownerWindow
+                $editor = Find-EditorWindow $application $automation $ownerWindow $id
                 if ($null -eq $editor) { return }
                 Start-Sleep -Milliseconds 250
             } while ([DateTime]::UtcNow -lt $deadline)
@@ -235,7 +235,7 @@ if ($Mode -eq 'child') {
             } while ([DateTime]::UtcNow -lt $deadline)
             throw 'Timed out waiting for a UI control to become enabled.'
         }
-        function Activate-EditorButton($button, $application, $automation, $ownerWindow, [string]$actionLabel) {
+        function Activate-EditorButton($button, $application, $automation, $ownerWindow, [string]$actionLabel, [string]$id = 'KnowledgeV2.Editor.Window') {
             $button = Wait-Enabled $button
             $button.Focus()
             $editor = $null
@@ -245,7 +245,7 @@ if ($Mode -eq 'child') {
                 [IO.File]::AppendAllText($LogPath, ("UIA InvokePattern: " + $actionLabel + [Environment]::NewLine))
                 $deadline = [DateTime]::UtcNow.AddSeconds(2)
                 do {
-                    $editor = Find-EditorWindow $application $automation $ownerWindow
+                    $editor = Find-EditorWindow $application $automation $ownerWindow $id
                     if ($null -ne $editor) { return $editor }
                     Start-Sleep -Milliseconds 200
                 } while ([DateTime]::UtcNow -lt $deadline)
@@ -254,7 +254,7 @@ if ($Mode -eq 'child') {
             [IO.File]::AppendAllText($LogPath, ("Pointer click fallback: " + $actionLabel + [Environment]::NewLine))
             $deadline = [DateTime]::UtcNow.AddSeconds(2)
             do {
-                $editor = Find-EditorWindow $application $automation $ownerWindow
+                $editor = Find-EditorWindow $application $automation $ownerWindow $id
                 if ($null -ne $editor) { return $editor }
                 Start-Sleep -Milliseconds 200
             } while ([DateTime]::UtcNow -lt $deadline)
@@ -262,7 +262,7 @@ if ($Mode -eq 'child') {
             $button.FocusNative()
             [FlaUI.Core.Input.Keyboard]::Press([FlaUI.Core.WindowsAPI.VirtualKeyShort]::RETURN)
             [IO.File]::AppendAllText($LogPath, ("Native keyboard fallback: " + $actionLabel + [Environment]::NewLine))
-            try { return (Wait-EditorWindow $application $automation $ownerWindow 5) }
+            try { return (Wait-EditorWindow $application $automation $ownerWindow 5 $id) }
             catch { throw ("Editor did not open after " + $actionLabel + ": " + $_.Exception.Message) }
         }
         function Activate-ButtonAndWaitForEditorClosed($button, $application, $automation, $ownerWindow,
@@ -406,8 +406,9 @@ if ($Mode -eq 'child') {
 
         # Open the editor, open its preview, then modify and save fields while
         # the preview remains visible. This reproduces the user's overlapping windows.
+        $imageEditorId = 'KnowledgeV2.ImageKnowledge.Editor.Window'
         $imageEditButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.Edit')
-        $imageEditor = Activate-EditorButton $imageEditButton $app $automation $window 'edit image knowledge'
+        $imageEditor = Activate-EditorButton $imageEditButton $app $automation $window 'edit image knowledge' $imageEditorId
         $imageHitInfo = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.HitInfo'
         $rawHitInfo = "第一组   关键词一  关键词二" + [Environment]::NewLine + "第二组  关键词三"
         $expectedHitInfo = "第一组|关键词一|关键词二" + [Environment]::NewLine + "第二组|关键词三"
@@ -426,10 +427,10 @@ if ($Mode -eq 'child') {
         $imageDescription = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Description'
         Set-Value $imageDescription '预览打开时仍可编辑和保存'
         (Wait-Enabled (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Save')).Click()
-        Wait-EditorClosed $app $automation $window
+        Wait-EditorClosed $app $automation $window -id $imageEditorId
 
         $imageEditButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.Edit')
-        $imageEditor = Activate-EditorButton $imageEditButton $app $automation $window 'verify saved image knowledge edit'
+        $imageEditor = Activate-EditorButton $imageEditButton $app $automation $window 'verify saved image knowledge edit' $imageEditorId
         $persistedHitInfo = Get-Value (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.HitInfo')
         $persistedDescription = Get-Value (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Description')
         if ($persistedHitInfo -ne $expectedHitInfo -or $persistedDescription -ne '预览打开时仍可编辑和保存') {
@@ -437,7 +438,7 @@ if ($Mode -eq 'child') {
         }
         $imageEditorWindow = [FlaUI.Core.AutomationElements.Window]::new($imageEditor.FrameworkAutomationElement)
         $imageEditorWindow.Close()
-        Wait-EditorClosed $app $automation $window
+        Wait-EditorClosed $app $automation $window -id $imageEditorId
 
     }
     catch {
