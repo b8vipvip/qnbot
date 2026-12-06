@@ -256,6 +256,8 @@ namespace Bot.Knowledge
                 FontSize = 12,
                 Text = "正在读取图片知识…"
             };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                _listStatus, "KnowledgeV2.ImageKnowledge.Status");
             Grid.SetRow(_listStatus, 3);
             root.Children.Add(_listStatus);
             Content = root;
