@@ -687,10 +687,31 @@ if ($Mode -eq 'child') {
         Assert-ScrollBarThumbDragMoves $previewScrollViewer 'Vertical' 'Image preview'
         [IO.File]::AppendAllText($LogPath, ('Image preview horizontal and vertical scrollbars work: ' + $previewScrollViewer.BoundingRectangle + [Environment]::NewLine))
 
+        # Keep the preview open but move it below the editor caption. The hosted
+        # desktop is narrower than both windows side-by-side, so a top-left
+        # preview can otherwise occlude the editor's native title bar.
+        $previewBoundsBeforeEditorCaption = $editorPreview.BoundingRectangle
+        $desktopBounds = $automation.GetDesktop().BoundingRectangle
+        $previewHandleBeforeEditorCaption = [IntPtr]([int]$editorPreview.Properties.NativeWindowHandle.Value)
+        if ($previewHandleBeforeEditorCaption -eq [IntPtr]::Zero) {
+            throw 'Image preview did not expose a native window handle before editor caption drag.'
+        }
+        $previewBottomY = [int]($desktopBounds.Bottom - $previewBoundsBeforeEditorCaption.Height - 8)
+        if (-not [QnBotNative.LibrarySearch]::SetWindowPos(
+            $previewHandleBeforeEditorCaption, [IntPtr]::Zero,
+            [int]($desktopBounds.Left + 8), $previewBottomY,
+            [int]$previewBoundsBeforeEditorCaption.Width,
+            [int]$previewBoundsBeforeEditorCaption.Height, $resizeFlags)) {
+            throw ('Unable to move preview below editor caption for independent drag acceptance. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
+        }
+        Start-Sleep -Milliseconds 300
+        $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+        $previewBoundsBeforeEditorCaption = $editorPreview.BoundingRectangle
+        [IO.File]::AppendAllText($LogPath, ('Preview moved below editor title bar while both windows remain open: ' + $previewBoundsBeforeEditorCaption + [Environment]::NewLine))
+
         # Move the preview through its native caption, then independently move
         # the editor through its own caption while the preview remains open.
         $beforePreviewDragBounds = $editorPreview.BoundingRectangle
-        $desktopBounds = $automation.GetDesktop().BoundingRectangle
         $previewDeltaX = 0
         $previewDeltaY = 0
         if (($beforePreviewDragBounds.Right + 72) -lt ($desktopBounds.Right - 8)) {
