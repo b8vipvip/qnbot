@@ -213,13 +213,13 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     assert 'SetAutomationId(this, "KnowledgeCenterV2.Window")' in window
 
 
-def test_ocr_fallback_maps_each_recognized_line_to_one_and_term():
+def test_ocr_fallback_preserves_each_recognized_line_as_or_alternative():
     auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
     fallback = auto.split("private static string BuildOcrFallbackHitInfo(", 1)[1].split(
         "private static string RedactSensitiveText(", 1
     )[0]
     assert r'Regex.Split(safeText, @"[\r\n]+")' in fallback
-    assert 'string.Join("|", terms)' in fallback
+    assert "string.Join(Environment.NewLine, rules)" in fallback
     assert "IsValidHitInfoRules(line)" in fallback
     assert 'Regex.Replace(line, @"[|｜]+", " ")' in fallback
 
