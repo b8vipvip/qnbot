@@ -36,8 +36,9 @@
 
 ## 2026-12-06 exact-SHA verification
 
-- API Control Plane CI: run `47610834232`, source SHA `95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`; Fast Gate and Full Gate passed (2,527 passed, 70 skipped).
-- Windows x64 Release Build: run `47610834230`, same exact source SHA; x64 build, image/OCR lifecycle, WPF UI, Knowledge V2 fact/scope, SQLite crash recovery, 50,001-record stress, package verification and upload all passed.
-- 50,001-record hot-recall soak: 180.6 seconds, 2,750 recalls, maximum per-window P95 `0.23ms`; heap delta `375,568 bytes`, private-memory delta `-15,589,376 bytes`, handles delta `-15`.
-- Stable release: `bot-v1.1.6063`; source SHA `438ed627e00b007e56b7b7f6fea19ae54a84747d`; package SHA-256 `a59400197757b3a12a1570355a67d801f9bd12ae48ebf904259550dead453a9e`.
+- API Control Plane CI: run `47638049696`, source SHA `65d096d0be0e8e39e64857ff766a6320e85209bc`; Fast Gate 2,533 passed / 70 skipped; Full Gate 206 + 72 passed.
+- Windows x64 Release Build: run `47638049867`, same exact source SHA; x64 build, image/OCR lifecycle, WPF UI, Knowledge V2 fact/scope, SQLite crash recovery, 50,001-record stress, four-shop concurrent startup and package verification/upload all passed.
+- 50,001-record cold path: P95 `1,539.9ms` (SQLite read `497.3ms`, conversion `406.4ms`, index build `890.3ms`, recall `0.043ms`). Soak: 181.7 seconds, 31,000 recalls, maximum per-window P95 `0.15ms`; heap delta `657,296 bytes`, private-memory delta `-60,035,072 bytes`, handles delta `-26`.
+- Four-shop concurrent startup: 20,004 records, wall `1,891.8ms`, maximum per-shop build `275ms`, peak aggregate working set `721,035,264 bytes`, peak aggregate private memory `674,537,472 bytes`, peak normalized CPU `102.8%`.
+- Stable release: `bot-v1.1.6072`; source SHA `65d096d0be0e8e39e64857ff766a6320e85209bc`; package SHA-256 `3926f2ac31aca2b5b306bfc0e35d66b1c44547cbe951bb44578815db26b0f61e`.
 - Real-store/two-device acceptance is tracked separately as environment validation. It does not leave these code/CI checklist items incomplete.

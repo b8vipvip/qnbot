@@ -8,9 +8,9 @@
 
 ## 0. 2026-12-06 authoritative baseline / 当前权威基线
 
-- 当前 `master` 包含正式产品源码后的文档状态同步提交；正式产品源码 / Release target：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`。后续仅有文档状态对齐，不改变已发布产品代码。
-- 当前正式客户端：`bot-v1.1.6044`。
-- x64 安装包 SHA-256：`f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`。
+- 当前 `master` 正式产品源码 / Release target：`65d096d0be0e8e39e64857ff766a6320e85209bc`。
+- 当前正式客户端：`bot-v1.1.6072`。
+- x64 安装包 SHA-256：`3926f2ac31aca2b5b306bfc0e35d66b1c44547cbe951bb44578815db26b0f61e`。
 - API exact-SHA CI run `47610834232` passed；Windows x64 exact-SHA run `47610834230` passed；50,001 条 SQLite / 180.6 秒压力测试、WPF、图片 OCR 生命周期和完整包校验均通过。
 - 50,001 条知识库热检索最大 P95 `0.23ms`；冷启动重新读取/重建索引 P95 `17.17s`，两者分别统计。
 - 当前代码完成项包括 Knowledge V2 检索/同步/删除恢复、图片知识 OCR/原图/规则、自动回复并发、自动发货跨进程恢复、Reception Agent 持久状态与回滚、知识中心 Windows UI。
@@ -41,11 +41,11 @@
 
 ## 3. Current release baseline
 
-- Latest stable release：`bot-v1.1.6044`
-- Release target：`95db43e72d878b10a9e38c7d7d72edfcd9e14ce8`
-- x64 package SHA-256：`f1609082184da49217dde57af9f6868c9386b14535b2b05cb8e06cb811322cad`
+- Latest stable release：`bot-v1.1.6072`
+- Release target：`65d096d0be0e8e39e64857ff766a6320e85209bc`
+- x64 package SHA-256：`3926f2ac31aca2b5b306bfc0e35d66b1c44547cbe951bb44578815db26b0f61e`
 - 之后 master 上的源码修复必须通过精确 SHA CI/Windows build；Release target 之前的客户端不会自动包含后续提交。
-- Current exact-SHA validation: API CI run `47610834232` passed (2,527 passed / 70 skipped); Windows x64 run `47610834230` passed, including the 50,001-record SQLite soak, image/OCR lifecycle, WPF UI, crash recovery and package verification.
+- Current exact-SHA validation: API CI run `47638049696` passed (Fast Gate 2,533 passed / 70 skipped; Full Gate 206 + 72 passed); Windows x64 run `47638049867` passed, including the 50,001-record SQLite soak, four-shop concurrent cold-start profile, image/OCR lifecycle, WPF UI, crash recovery and package verification.
 - Historical note: `bot-v1.1.2481` was an earlier release and its write-gate status is superseded. Current `bot-v1.1.6044` enables evidence-complete, low-risk verified-corpus FAQ new/correction writes; unverified generic suggestions and reply-style profiles remain dry-run, and high-risk business actions remain fail-closed.
 - Historical GPTAuto task PR #434 (`GA-ddf0aa319783`, merge `483b07f03eeeeef5e9339b286d2c179378489ccc`, release_required=false) is now terminal DONE. Reconcile run `44858934200` succeeded; Completion Lease is RELEASED with the exact merge SHA. The one-time recovery workflow was removed after success; the generic Executor retry fix remains.
 - 2026-11-20 上传的 Windows 诊断显示：Bot-owned 41010 正常、1 个权威会话、0 个重复 standby；bench_im/CDP 目标尚未识别。后续诊断脚本正在补充命令行可见性、loopback 候选端口和 release-info.json 产品版本识别，尚需 exact-SHA CI/Windows build。
@@ -55,7 +55,7 @@
 
 - 当前没有开放 PR；当前没有开放 Issue；Issue #366 已关闭。
 - 本轮没有新建分支或 Issue。
-- 当前正式版本为 `bot-v1.1.6044`；代码层面已完成并通过 exact-SHA CI/Windows 构建的项目不再因缺少真实店铺样本而标记为未完成。真实千牛订单、双设备和多店 A→B→A 属于环境验收。
+- 当前正式版本为 `bot-v1.1.6072`；代码层面已完成并通过 exact-SHA CI/Windows 构建的项目不再因缺少真实店铺样本而标记为未完成。真实千牛订单、双设备和多店 A→B→A 属于环境验收。
 
 ## 5. Architecture
 
