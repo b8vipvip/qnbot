@@ -290,8 +290,8 @@ try {
         $matches = $recall.Invoke($null, [object[]]@($snapshot, $query))
         $recallLatencies.Add($timer.Elapsed.TotalMilliseconds)
         Assert-True ($target -ge 0 -and $matches.Contains($target)) 'Persisted applicable product must be retrieved'
-        $latencies.Add($readLatencies[$round] + $convertLatencies[$round]
-            + $buildLatencies[$round] + $recallLatencies[$round])
+        $roundTotalMs = $readLatencies[$round] + $convertLatencies[$round] + $buildLatencies[$round] + $recallLatencies[$round]
+        $latencies.Add($roundTotalMs)
     }
     function Get-P95([System.Collections.Generic.List[double]]$values) {
         $sortedValues = @($values | Sort-Object)
