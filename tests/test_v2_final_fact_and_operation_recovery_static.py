@@ -761,7 +761,7 @@ def test_cold_snapshot_build_reuses_precomputed_index_keys_and_atomic_facts():
         index.index("private static Snapshot BuildSnapshot"):
         index.index("private static void IndexAtomicFacts")
     ]
-    assert "CollectRecordIndexKeys(record, exactKeys, ngramKeys, entityKeys)" in build
+    assert "CollectRecordIndexKeys(record, exactKeys, ngramKeys, entityKeys, ngramSeen, ngramOrdered)" in build
     assert "EstimateRecordCacheBytes(\n                    record, exactKeys, ngramKeys, entityKeys, atoms)" in build
     assert "IndexAtomicFacts(snapshot, record, i, false, atoms)" in build
     assert "RecallNgrams" not in build
@@ -770,6 +770,8 @@ def test_cold_snapshot_build_reuses_precomputed_index_keys_and_atomic_facts():
     assert "var exactKeys = new HashSet<string>" in build
     assert "var ngramKeys = new HashSet<string>" in build
     assert "var entityKeys = new HashSet<string>" in build
+    assert "var ngramSeen = new HashSet<string>" in build
+    assert "var ngramOrdered = new List<string>" in build
     estimate = index[
         index.index("private static long EstimateRecordCacheBytes(KnowledgeV2Record row)"):
         index.index("private static void CollectRecordIndexKeys")
