@@ -3,17 +3,17 @@
 更新时间：2026-12-06  
 仓库：`b8vipvip/qnbot`  
 默认分支：`master`  
-当前正式客户端：`bot-v1.1.6044`  
+当前正式客户端：`bot-v1.1.6102`  
 未完成 Issue：无（Issue #366 已关闭）
 
 ## 0. 2026-12-06 authoritative baseline / 当前权威基线
 
-- 当前 `master` 正式产品源码 / Release target：`65d096d0be0e8e39e64857ff766a6320e85209bc`。
-- 当前正式客户端：`bot-v1.1.6072`。
-- x64 安装包 SHA-256：`3926f2ac31aca2b5b306bfc0e35d66b1c44547cbe951bb44578815db26b0f61e`。
-- API exact-SHA CI run `47610834232` passed；Windows x64 exact-SHA run `47610834230` passed；50,001 条 SQLite / 180.6 秒压力测试、WPF、图片 OCR 生命周期和完整包校验均通过。
-- 50,001 条知识库热检索最大 P95 `0.23ms`；冷启动重新读取/重建索引 P95 `17.17s`，两者分别统计。
-- 当前代码完成项包括 Knowledge V2 检索/同步/删除恢复、图片知识 OCR/原图/规则、自动回复并发、自动发货跨进程恢复、Reception Agent 持久状态与回滚、知识中心 Windows UI。
+- 当前 `master` 正式产品源码 / Release target：`a1877bf04d4574158567e53bd30d26918e74a1bc`。
+- 当前正式客户端：`bot-v1.1.6102`。
+- x64 安装包 SHA-256：`8e67fb0df7ef53d7dc441684a9e659c67521aac728f2fbb9cbda0ab19b53868d`；安装包 12,481,809 bytes。
+- API exact-SHA CI run `47652538736` passed；Windows x64 exact-SHA run `47652538805` passed；API Fast Gate 2,533 passed / 70 skipped，Full Gate 206 + 72 passed；Windows 编译、WPF、图片 OCR 生命周期、自动回复/自动发货恢复、Knowledge V2 三设备合并、50,001 条 SQLite / 181.5 秒压力测试和完整包校验均通过。
+- 50,001 条知识库冷重载/重建索引/检索 P95 `2.0375s`（读库 725.6ms、对象转换 584.9ms、索引构建 1,160ms）；热检索 P95 `0.061ms`。181.5 秒持续检索 23,000 次，最大 P95 `0.09ms`，堆内存增量约 0.56MB、私有内存增量约 7.6MB、句柄减少 11。四店并发启动 20,004 条记录，墙钟 2.586s，峰值工作集约 614MB、私有内存约 566MB。
+- 当前代码完成项包括 Knowledge V2 检索/同步/删除恢复、图片知识 OCR/原图/规则、稳定模型ess预览窗口复用、图片知识双窗口独立标题栏拖动和滚动条拖拽、自动回复并发、自动发货跨进程恢复、Reception Agent 持久状态与回滚、知识中心 Windows UI。
 - 真实千牛订单、真实双设备 A→B→A 和店铺切换属于部署环境验收，不应把已提交且通过 CI/Windows 运行测试的代码重新标为未完成。
 - Issue #366 已关闭；开放 Issue 0、开放 PR 0；本轮没有新建分支或 Issue。
 
@@ -41,12 +41,12 @@
 
 ## 3. Current release baseline
 
-- Latest stable release：`bot-v1.1.6072`
-- Release target：`65d096d0be0e8e39e64857ff766a6320e85209bc`
-- x64 package SHA-256：`3926f2ac31aca2b5b306bfc0e35d66b1c44547cbe951bb44578815db26b0f61e`
+- Latest stable release：`bot-v1.1.6102`
+- Release target：`a1877bf04d4574158567e53bd30d26918e74a1bc`
+- x64 package SHA-256：`8e67fb0df7ef53d7dc441684a9e659c67521aac728f2fbb9cbda0ab19b53868d`
 - 之后 master 上的源码修复必须通过精确 SHA CI/Windows build；Release target 之前的客户端不会自动包含后续提交。
-- Current exact-SHA validation: API CI run `47638049696` passed (Fast Gate 2,533 passed / 70 skipped; Full Gate 206 + 72 passed); Windows x64 run `47638049867` passed, including the 50,001-record SQLite soak, four-shop concurrent cold-start profile, image/OCR lifecycle, WPF UI, crash recovery and package verification.
-- Historical note: `bot-v1.1.2481` was an earlier release and its write-gate status is superseded. Current `bot-v1.1.6044` enables evidence-complete, low-risk verified-corpus FAQ new/correction writes; unverified generic suggestions and reply-style profiles remain dry-run, and high-risk business actions remain fail-closed.
+- Current exact-SHA validation: API CI run `47652538736` passed (Fast Gate 2,533 passed / 70 skipped; Full Gate 206 + 72 passed); Windows x64 run `47652538805` passed, including 50,001-record SQLite recovery/soak, four-shop concurrent cold-start, image/OCR lifecycle, same-HWND modeless preview reuse, real mouse dragging of both window captions and all scrollbars, crash recovery and complete package verification.
+- Historical note: `bot-v1.1.2481` was an earlier release and its write-gate status is superseded. Current `bot-v1.1.6102` includes evidence-complete, low-risk verified-corpus FAQ new/correction writes; unverified generic suggestions and reply-style profiles remain dry-run, and high-risk business actions remain fail-closed.
 - Historical GPTAuto task PR #434 (`GA-ddf0aa319783`, merge `483b07f03eeeeef5e9339b286d2c179378489ccc`, release_required=false) is now terminal DONE. Reconcile run `44858934200` succeeded; Completion Lease is RELEASED with the exact merge SHA. The one-time recovery workflow was removed after success; the generic Executor retry fix remains.
 - 2026-11-20 上传的 Windows 诊断显示：Bot-owned 41010 正常、1 个权威会话、0 个重复 standby；bench_im/CDP 目标尚未识别。后续诊断脚本正在补充命令行可见性、loopback 候选端口和 release-info.json 产品版本识别，尚需 exact-SHA CI/Windows build。
 - 生产安装仍需要管理员/用户明确操作；CI 不得触发生产主机部署。
@@ -55,7 +55,7 @@
 
 - 当前没有开放 PR；当前没有开放 Issue；Issue #366 已关闭。
 - 本轮没有新建分支或 Issue。
-- 当前正式版本为 `bot-v1.1.6072`；代码层面已完成并通过 exact-SHA CI/Windows 构建的项目不再因缺少真实店铺样本而标记为未完成。真实千牛订单、双设备和多店 A→B→A 属于环境验收。
+- 当前正式版本为 `bot-v1.1.6102`；代码层面已完成并通过 exact-SHA CI/Windows 构建的项目不再因缺少真实店铺样本而标记为未完成。真实千牛订单、双设备和多店 A→B→A 属于环境验收。
 
 ## 5. Architecture
 
@@ -86,7 +86,7 @@ Qianniu renderer
 - Multi-shop runtime coordinator uses exact ShopKey / CDP SessionId / TargetId and focused WebView proof.
 - Generation watchdog, bounded CDP execute gate, active buyer confirmation deadline and reliable-send evidence checks are in the production source.
 - Knowledge V2 session learning uses five-minute inactivity, complete paginated history, full-corpus batches, durable checkpoints, source/transcript fingerprints and per-ShopKey circuit breakers.
-- Verified human-evidence auto-add is now integrated in `master`: AI-generated FAQ and conditional outcomes are grounded in exact buyer + non-Bot human-reply evidence, published through atomic Knowledge V2 transactions, and covered by dedicated regression tests. The historical `feat/knowledge-v2-human-evidence-auto-add` branch is no longer a required merge source; the current master still needs its own Windows CI and release pipeline to finish before any stable package is considered publishable.
+- Verified human-evidence auto-add is integrated in `master`: AI-generated FAQ and conditional outcomes are grounded in exact buyer + non-Bot human-reply evidence, published through atomic Knowledge V2 transactions, and covered by dedicated regression tests. The historical `feat/knowledge-v2-human-evidence-auto-add` branch is no longer a required merge source. Exact-SHA API CI and Windows x64 build for `a1877bf04d4574158567e53bd30d26918e74a1bc` passed, and stable release `bot-v1.1.6102` was published from that exact SHA.
 - BuyerIdentityAliasService now has a bounded 5,000-entry trigger / 4,000-entry LRU target with coalesced cleanup and conditional key/value removal.
 - QN inbound buyer messages and seller echoes validate the seller endpoint/login nickname and stable TargetId when available; ConversationContextStore rejects timeline writes outside the exact ambient ShopKey scope.
 - PRs #426/#429/#430/#431 are already merged into master and included in the 1.1.2379 lineage; 1.1.2380 adds the ShopKey catalog refresh/settings fix.
@@ -110,7 +110,7 @@ Qianniu renderer
 - 150+ turns, complete timeline, all current V2 records covered in batches.
 - Restart checkpoint resume, source revision drift, upstream 502/503 and scheduler invariant circuit recovery.
 - Human evidence IDs must map to the exact current transcript.
-- The current master baseline remains dry-run. The new branch intentionally removes human approval and gray rollout for the narrow AI-generated FAQ auto-publish path; it still requires exact-SHA CI/build, shop isolation, evidence/PII/risk/dedup/version gates, atomic transaction, rollback history and immediate index refresh before merge/release.
+- Current master includes the narrow evidence-gated AI-generated FAQ auto-publish path without per-item human approval or mandatory gray rollout. It is limited to complete exact buyer + non-Bot human-reply evidence, verified low-risk corpus writes, exact ShopKey isolation, PII/risk/dedup/version gates, atomic transaction, rollback history and immediate index refresh. Unverified generic suggestions and reply-style profiles remain dry-run; high-risk business actions remain fail-closed.
 
 ### P1 — Reception Agent autonomous workflow publication (#346)
 - PR #442 changed the workflow catalog from draft-only to a ShopKey-scoped active catalog; validated Agent publications take effect immediately without administrator approval or mandatory gray rollout.
@@ -148,8 +148,8 @@ Optional existing samplers:
 
 ## 9. Acceptance and issue management
 
-- #366 remains the only unified open issue.
-- Do not create new ordinary issues or branches; continue direct source fixes and update #366.
+- Issue #366 is closed; current open Issue count is 0 and open PR count is 0.
+- Do not create new ordinary issues or branches; continue direct source fixes on `master` and keep the handoff/progress documents current. Do not reopen #366 solely to track already-verified code work.
 - Every source fix gets regression coverage.
 - Every Windows script must pass the Windows PowerShell 5.1 parser.
 - Exact-SHA CI and x64 build are required before release.
