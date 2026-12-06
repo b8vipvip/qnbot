@@ -187,7 +187,9 @@ if ($Mode -eq 'startup') {
     $readMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
-    $records = $convertSnapshotRows.Invoke($null, [object[]]@($rows))
+    $convertArgs = [object[]]::new(1)
+    $convertArgs[0] = $rows
+    $records = $convertSnapshotRows.Invoke($null, $convertArgs)
     $convertMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
@@ -343,7 +345,9 @@ try {
         $readLatencies.Add($timer.Elapsed.TotalMilliseconds)
 
         $timer.Restart()
-        $records = $convertSnapshotRows.Invoke($null, [object[]]@($readRows))
+        $convertArgs = [object[]]::new(1)
+        $convertArgs[0] = $readRows
+        $records = $convertSnapshotRows.Invoke($null, $convertArgs)
         $target = -1
         for ($recordIndex = 0; $recordIndex -lt $records.Count; $recordIndex++) {
             if ($records[$recordIndex].Id -eq 'r-00000') { $target = $recordIndex; break }
@@ -1041,7 +1045,9 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
         $soakRecords = [Activator]::CreateInstance($listType)
         $soakTarget = -1
         $soakRows = $readStrict.Invoke($db, @())
-        $soakRecords = $convertSnapshotRows.Invoke($null, [object[]]@($soakRows))
+        $convertArgs = [object[]]::new(1)
+        $convertArgs[0] = $soakRows
+        $soakRecords = $convertSnapshotRows.Invoke($null, $convertArgs)
         for ($recordIndex = 0; $recordIndex -lt $soakRecords.Count; $recordIndex++) {
             if ($soakRecords[$recordIndex].Id -eq 'r-00000') { $soakTarget = $recordIndex; break }
         }
