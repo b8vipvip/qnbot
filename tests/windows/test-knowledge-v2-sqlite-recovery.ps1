@@ -298,13 +298,13 @@ try {
     $stateVersion.SetValue($syntheticState, [long]11)
     $publishFence = $repo.GetMethod('TryPublishSnapshotAtVersion',
         [Reflection.BindingFlags]'NonPublic,Static', $null,
-        [type[]]@($stateType, [long], [Action]), $null)
+        [type[]]@($stateType, [long], [System.Action]), $null)
     $staleMarker = Join-Path $root 'stale-snapshot-must-not-publish.marker'
-    $staleAction = [Action]{ [IO.File]::WriteAllText($staleMarker, 'published') }
+    $staleAction = [System.Action]{ [IO.File]::WriteAllText($staleMarker, 'published') }
     $staleAccepted = $publishFence.Invoke($null, [object[]]@($syntheticState, [long]10, $staleAction))
     Assert-True (!$staleAccepted -and !(Test-Path -LiteralPath $staleMarker)) 'A stale snapshot is rejected after a concurrent corpus commit'
     $currentMarker = Join-Path $root 'current-snapshot-may-publish.marker'
-    $currentAction = [Action]{ [IO.File]::WriteAllText($currentMarker, 'published') }
+    $currentAction = [System.Action]{ [IO.File]::WriteAllText($currentMarker, 'published') }
     $currentAccepted = $publishFence.Invoke($null, [object[]]@($syntheticState, [long]11, $currentAction))
     Assert-True ($currentAccepted -and (Test-Path -LiteralPath $currentMarker)) 'A snapshot matching the committed corpus version may publish'
 
