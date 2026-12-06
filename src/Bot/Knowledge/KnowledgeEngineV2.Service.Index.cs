@@ -154,13 +154,29 @@ namespace Bot.Knowledge
                 + ", processWorkingSetBytes=" + metrics.ProcessWorkingSetBytes);
         }
 
-        private static long EstimateIndexKeyBytes(IEnumerable<string> keys)
+        private static bool IsEstimateIndexKey(string key)
         {
-            return (keys ?? Enumerable.Empty<string>())
-                .Where(x => !string.IsNullOrWhiteSpace(x)
-                    && !string.Equals(x.Trim(), "general", StringComparison.OrdinalIgnoreCase))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Sum(x => 112L + 8L * x.Length);
+            return !string.IsNullOrWhiteSpace(key)
+                && !string.Equals(key.Trim(), "general", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static long EstimateIndexKeyBytes(string first, string second)
+        {
+            long estimate = 0;
+            if (IsEstimateIndexKey(first)) estimate += 112L + 8L * first.Length;
+            if (IsEstimateIndexKey(second)
+                && !string.Equals(first, second, StringComparison.OrdinalIgnoreCase))
+                estimate += 112L + 8L * second.Length;
+            return estimate;
+        }
+
+        private static long EstimateIndexKeyBytes(HashSet<string> keys)
+        {
+            if (keys == null || keys.Count == 0) return 0;
+            long estimate = 0;
+            foreach (var key in keys)
+                if (IsEstimateIndexKey(key)) estimate += 112L + 8L * key.Length;
+            return estimate;
         }
 
         private static long EstimateRecordCacheBytes(KnowledgeV2Record row)
@@ -174,24 +190,48 @@ namespace Bot.Knowledge
             return EstimateRecordCacheBytes(row, exactKeys, ngramKeys, entityKeys, atoms);
         }
 
+        private static void AccumulateListCacheMetrics(
+            List<string> values, ref long characters, ref long entries)
+        {
+            if (values == null) return;
+            entries += values.Count;
+            for (var i = 0; i < values.Count; i++)
+                characters += (values[i] ?? string.Empty).Length;
+        }
+
         private static long EstimateRecordCacheBytes(KnowledgeV2Record row,
             HashSet<string> exactKeys, HashSet<string> ngramKeys, HashSet<string> entityKeys,
             Dictionary<string, HashSet<string>> atoms)
         {
             if (row == null) return 64;
-            var strings = new[] { row.Id,row.Title,row.Answer,row.ShortAnswer,row.Subject,row.Intent,row.Predicate,
-                row.Type,row.RiskLevel,row.SourceId,row.SourceType,row.Status };
-            var lists = new[] { row.Entities,row.Aliases,row.Conditions,row.Exclusions,row.RequiredContext,row.ProductIds,
-                row.EvidenceImageKnowledgeIds,row.EvidenceImageMessageRefs,row.EvidenceOrderRefs };
-            var characters = strings.Sum(x => (long)(x ?? "").Length)
-                + lists.Where(x => x != null).SelectMany(x => x).Sum(x => (long)(x ?? "").Length);
-            var entries = lists.Where(x => x != null).Sum(x => (long)x.Count);
+            long characters = (long)(row.Id ?? string.Empty).Length
+                + (row.Title ?? string.Empty).Length
+                + (row.Answer ?? string.Empty).Length
+                + (row.ShortAnswer ?? string.Empty).Length
+                + (row.Subject ?? string.Empty).Length
+                + (row.Intent ?? string.Empty).Length
+                + (row.Predicate ?? string.Empty).Length
+                + (row.Type ?? string.Empty).Length
+                + (row.RiskLevel ?? string.Empty).Length
+                + (row.SourceId ?? string.Empty).Length
+                + (row.SourceType ?? string.Empty).Length
+                + (row.Status ?? string.Empty).Length;
+            long entries = 0;
+            AccumulateListCacheMetrics(row.Entities, ref characters, ref entries);
+            AccumulateListCacheMetrics(row.Aliases, ref characters, ref entries);
+            AccumulateListCacheMetrics(row.Conditions, ref characters, ref entries);
+            AccumulateListCacheMetrics(row.Exclusions, ref characters, ref entries);
+            AccumulateListCacheMetrics(row.RequiredContext, ref characters, ref entries);
+            AccumulateListCacheMetrics(row.ProductIds, ref characters, ref entries);
+            AccumulateListCacheMetrics(row.EvidenceImageKnowledgeIds, ref characters, ref entries);
+            AccumulateListCacheMetrics(row.EvidenceImageMessageRefs, ref characters, ref entries);
+            AccumulateListCacheMetrics(row.EvidenceOrderRefs, ref characters, ref entries);
             var estimate = 2048L + 8L * characters + 160L * entries;
 
             // BuildSnapshot supplies the exact key sets and atomic facts it already
             // computed while publishing indexes. Incremental callers use the one-arg
             // overload above, so both paths retain the same conservative accounting.
-            estimate += EstimateIndexKeyBytes(new[] { row.Intent, row.Predicate });
+            estimate += EstimateIndexKeyBytes(row.Intent, row.Predicate);
             estimate += EstimateIndexKeyBytes(entityKeys);
             estimate += EstimateIndexKeyBytes(exactKeys);
             estimate += EstimateIndexKeyBytes(ngramKeys);
@@ -201,9 +241,11 @@ namespace Bot.Knowledge
                 estimate += 192L + 128L * atoms.Count;
                 foreach (var atom in atoms)
                 {
-                    var values = atom.Value ?? new HashSet<string>();
-                    estimate += 8L * (atom.Key ?? string.Empty).Length + 64L * values.Count;
-                    estimate += values.Sum(x => 8L * (x ?? string.Empty).Length);
+                    var values = atom.Value;
+                    estimate += 8L * (atom.Key ?? string.Empty).Length + 64L * (values == null ? 0 : values.Count);
+                    if (values == null) continue;
+                    foreach (var value in values)
+                        estimate += 8L * (value ?? string.Empty).Length;
                 }
             }
             return estimate;
@@ -215,6 +257,15 @@ namespace Bot.Knowledge
             exactKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             ngramKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             entityKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            CollectRecordIndexKeys(row, exactKeys, ngramKeys, entityKeys);
+        }
+
+        private static void CollectRecordIndexKeys(KnowledgeV2Record row,
+            HashSet<string> exactKeys, HashSet<string> ngramKeys, HashSet<string> entityKeys)
+        {
+            exactKeys.Clear();
+            ngramKeys.Clear();
+            entityKeys.Clear();
             if (row == null) return;
 
             if (row.Aliases != null)
@@ -222,7 +273,8 @@ namespace Bot.Knowledge
             AddRecordTextIndexKeys(row.Title, exactKeys, ngramKeys);
 
             // Build the entity/product index directly into its destination set.
-            // This avoids iterator, Concat and Distinct allocations for every row.
+            // BuildSnapshot reuses these scratch sets across records to avoid three
+            // short-lived HashSet allocations per corpus row.
             if (row.Entities != null)
                 foreach (var entity in row.Entities)
                 {
@@ -240,6 +292,34 @@ namespace Bot.Knowledge
                     if (value.Length > 0)
                         entityKeys.Add(KnowledgeEngineV2Semantics.Compact("product:" + value));
                 }
+        }
+
+        private static int CountNormalizedProductIdsUpToTwo(IEnumerable<string> values)
+        {
+            if (values == null) return 0;
+            string first = null;
+            var count = 0;
+            foreach (var value in values)
+            {
+                if (string.IsNullOrWhiteSpace(value)) continue;
+                var normalized = value.Trim();
+                if (normalized.StartsWith("product:", StringComparison.OrdinalIgnoreCase))
+                    normalized = normalized.Substring("product:".Length).Trim();
+                normalized = KnowledgeEngineV2Semantics.Compact(normalized);
+                if (normalized.Length == 0) continue;
+                if (count == 0)
+                {
+                    first = normalized;
+                    count = 1;
+                }
+                else if (!string.Equals(first, normalized, StringComparison.OrdinalIgnoreCase))
+                {
+                    // BuildSnapshot only needs to distinguish zero, one, or
+                    // multiple products; stop once the third state is proven.
+                    return 2;
+                }
+            }
+            return count;
         }
 
         private static Snapshot TouchSnapshot(Snapshot snapshot)
@@ -342,18 +422,23 @@ namespace Bot.Knowledge
                 UnscopedProductRecords = new HashSet<int>(),
                 AtomicFactOwners = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase)
             };
+            // Reuse per-record scratch sets while building a cold snapshot. The
+            // indexed keys themselves are immutable strings copied into snapshot
+            // dictionaries before the sets are cleared for the next row.
+            var exactKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ngramKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var entityKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < snapshot.Records.Count; i++)
             {
                 var record = snapshot.Records[i];
-                HashSet<string> exactKeys, ngramKeys, entityKeys;
-                CollectRecordIndexKeys(record, out exactKeys, out ngramKeys, out entityKeys);
-                var productIds = KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds);
+                CollectRecordIndexKeys(record, exactKeys, ngramKeys, entityKeys);
+                var productCount = CountNormalizedProductIdsUpToTwo(record.ProductIds);
                 var approved = KnowledgeV2AuthorityPolicy.IsProductionApproved(record);
-                var atoms = approved ? IndexableAtomicFacts(record, productIds.Count) : null;
+                var atoms = approved ? IndexableAtomicFacts(record, productCount) : null;
 
                 snapshot.EstimatedCacheBytes += EstimateRecordCacheBytes(
                     record, exactKeys, ngramKeys, entityKeys, atoms);
-                if (productIds.Count == 0)
+                if (productCount == 0)
                 {
                     snapshot.UnscopedProductRecords.Add(i);
                     snapshot.EstimatedCacheBytes += 4L;
