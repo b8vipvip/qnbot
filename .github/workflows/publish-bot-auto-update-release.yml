@@ -45,8 +45,9 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
+          source .github/gptauto/gh_api_retry.sh
 
-          latest_release="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+          latest_release="$(gh_api_get_retry "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '[.[] | select(.draft == false and (.tag_name | startswith("bot-v")))] | sort_by(.published_at) | reverse | .[0] // empty')"
           base_sha=""
           if [[ -n "$latest_release" ]]; then
@@ -54,7 +55,7 @@ jobs:
           fi
 
           if [[ -z "$base_sha" ]]; then
-            base_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA" --jq '.parents[0].sha // ""')"
+            base_sha="$(gh_api_get_retry "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA" --jq '.parents[0].sha // ""')"
           fi
           if [[ -z "$base_sha" ]]; then
             echo "release=false" >> "$GITHUB_OUTPUT"
@@ -62,7 +63,7 @@ jobs:
             exit 0
           fi
 
-          compare="$(gh api "repos/$GITHUB_REPOSITORY/compare/$base_sha...$HEAD_SHA")"
+          compare="$(gh_api_get_retry "repos/$GITHUB_REPOSITORY/compare/$base_sha...$HEAD_SHA")"
           status="$(jq -r '.status' <<<"$compare")"
           if [[ "$status" == "behind" || "$status" == "diverged" ]]; then
             echo "release=false" >> "$GITHUB_OUTPUT"
@@ -98,9 +99,10 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
+          source .github/gptauto/gh_api_retry.sh
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             if [[ -n "$SOURCE_SHA" ]]; then
-              runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SOURCE_SHA&per_page=100")"
+              runs="$(gh_api_get_retry "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SOURCE_SHA&per_page=100")"
               run_json="$(jq -c --arg source_sha "$SOURCE_SHA" '[.workflow_runs[] | select(.name == "Windows x64 release build" and .head_branch == "master" and .status == "completed" and .conclusion == "success" and .head_sha == $source_sha)] | sort_by(.created_at, .id) | reverse | .[0] // empty' <<<"$runs")"
               if [[ -z "$run_json" || "$run_json" == "null" ]]; then
                 echo "No successful master Windows x64 release build exists for requested source SHA $SOURCE_SHA." >&2
@@ -114,14 +116,8 @@ jobs:
                 exit 1
               }
             else
-              run_json="$(gh run list \
-                --repo "$GITHUB_REPOSITORY" \
-                --workflow "Windows x64 release build" \
-                --branch master \
-                --status success \
-                --limit 1 \
-                --json databaseId,number,headSha \
-                --jq '.[0]')"
+              runs="$(gh_api_get_retry "repos/$GITHUB_REPOSITORY/actions/runs?branch=master&status=success&per_page=100")"
+              run_json="$(jq -c '[.workflow_runs[] | select(.name == "Windows x64 release build" and .head_branch == "master" and .status == "completed" and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0] // empty' <<<"$runs")"
               if [[ -z "$run_json" || "$run_json" == "null" ]]; then
                 echo "No successful master Windows x64 release build was found." >&2
                 exit 1
@@ -154,17 +150,18 @@ jobs:
           SOURCE_SHA: ${{ steps.build.outputs.head_sha }}
         run: |
           set -Eeuo pipefail
+          source .github/gptauto/gh_api_retry.sh
           [[ -n "$SOURCE_SHA" ]] || { echo "::error::Verified Windows build did not expose a source SHA"; exit 1; }
 
           check_newer_master_gates() {
             local latest_master_sha latest_runs latest_api latest_windows
             local latest_api_status latest_api_conclusion latest_windows_status latest_windows_conclusion
-            latest_master_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq '.sha')"
+            latest_master_sha="$(gh_api_get_retry "repos/$GITHUB_REPOSITORY/commits/master" --jq '.sha')"
             if [[ "$latest_master_sha" == "$SOURCE_SHA" ]]; then
               return 3
             fi
 
-            latest_runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$latest_master_sha&per_page=100")"
+            latest_runs="$(gh_api_get_retry "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$latest_master_sha&per_page=100")"
             latest_api="$(jq -c --arg sha "$latest_master_sha" '[.workflow_runs[] | select(.name == "API control plane CI" and .head_branch == "master" and .head_sha == $sha)] | sort_by(.created_at, .id) | reverse | .[0] // {}' <<<"$latest_runs")"
             latest_windows="$(jq -c --arg sha "$latest_master_sha" '[.workflow_runs[] | select(.name == "Windows x64 release build" and .head_branch == "master" and .head_sha == $sha)] | sort_by(.created_at, .id) | reverse | .[0] // {}' <<<"$latest_runs")"
             latest_api_status="$(jq -r '.status // "missing"' <<<"$latest_api")"
@@ -207,7 +204,7 @@ jobs:
               fi
             fi
 
-            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SOURCE_SHA&per_page=100")"
+            runs="$(gh_api_get_retry "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SOURCE_SHA&per_page=100")"
             row="$(jq -c --arg source_sha "$SOURCE_SHA" '[.workflow_runs[] | select(.name == "API control plane CI" and .head_branch == "master" and .head_sha == $source_sha)] | sort_by(.created_at, .id) | reverse | .[0] // {}' <<<"$runs")"
             run_id="$(jq -r '.id // ""' <<<"$row")"
             status="$(jq -r '.status // "missing"' <<<"$row")"
@@ -251,7 +248,8 @@ jobs:
           RUN_ID: ${{ steps.build.outputs.run_id }}
         run: |
           set -euo pipefail
-          artifact_id="$(gh api \
+          source .github/gptauto/gh_api_retry.sh
+          artifact_id="$(gh_api_get_retry \
             "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
             --paginate \
             --jq '.artifacts[] | select(.expired == false and (.name | startswith("qianniu-bot-complete-x64-"))) | .id' \
@@ -260,7 +258,7 @@ jobs:
             echo "The verified workflow did not publish a complete x64 Bot artifact." >&2
             exit 1
           fi
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > verified-artifact.zip
+          gh_api_get_retry_to_file verified-artifact.zip "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip"
           test -s verified-artifact.zip
           echo "Downloaded artifact $artifact_id"
 
@@ -347,7 +345,8 @@ jobs:
           SHA256: ${{ steps.package.outputs.sha256 }}
         run: |
           set -euo pipefail
-          commit_message="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA" --jq '.commit.message' | head -n 1)"
+          source .github/gptauto/gh_api_retry.sh
+          commit_message="$(gh_api_get_retry "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA" --jq '.commit.message' | head -n 1)"
           cat > release-notes.md <<EOF
           ## Qianniu AI Bot $VERSION
 
@@ -361,8 +360,11 @@ jobs:
           客户端会先校验 SHA-256，再备份当前程序和永久用户数据；新版本启动失败时会自动回滚。
           EOF
 
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh_api_get_retry "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >/dev/null 2>&1; then
             gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          else
+            lookup_status=$?
+            if [[ "$lookup_status" -ne 44 ]]; then exit "$lookup_status"; fi
           fi
           gh release create "$TAG" \
             qianniu-bot-x64.zip \
@@ -382,7 +384,8 @@ jobs:
           TAG: ${{ steps.build.outputs.tag }}
         run: |
           set -euo pipefail
-          assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          source .github/gptauto/gh_api_retry.sh
+          assets="$(gh_api_get_retry "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name')"
           grep -Fx 'qianniu-bot-x64.zip' <<<"$assets"
           grep -Fx 'update.json' <<<"$assets"
           grep -Fx 'qianniu-bot-rescue-update.ps1' <<<"$assets"

@@ -512,3 +512,25 @@ def test_gptauto_multiline_comment_writes_use_the_shared_json_rest_writer():
     assert "local method=" in helper
     assert "200|201|202|204" in helper
     assert "Content-Type: application/json" in helper
+
+
+def test_release_workflow_retries_transient_github_api_reads_without_weakening_exact_sha_gates():
+    release = read(".github/workflows/publish-bot-auto-update-release.yml")
+    helper = read(".github/gptauto/gh_api_retry.sh")
+    gate = release[
+        release.index("- name: Require exact-SHA API control plane CI"):
+        release.index("- name: Download complete x64 artifact")
+    ]
+
+    assert "gh_api_get_retry()" in helper
+    assert "gh_api_get_retry_to_file()" in helper
+    assert "HTTP[[:space:]]+(408|425|429|5[0-9][0-9])" in helper
+    assert "return 75" in helper
+    assert "refusing to bypass the release gate" in helper
+    assert "source .github/gptauto/gh_api_retry.sh" in release
+    assert "gh_api_get_retry" in gate
+    assert "gh api " not in gate
+    assert 'select(.name == "API control plane CI" and .head_branch == "master" and .head_sha == $source_sha)' in gate
+    assert '[[ "$head_sha" == "$SOURCE_SHA" ]]' in release
+    assert '[[ "$conclusion" == "success" ]]' in gate
+    assert "check_newer_master_gates()" in gate
