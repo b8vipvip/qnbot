@@ -44,7 +44,7 @@ Last updated / 最后更新：2026-12-06
 - Default branch：`master`
 - Repository：`b8vipvip/qnbot`
 - Default branch：`master`
-- Current master：`a1877bf04d4574158567e53bd30d26918e74a1bc`
+- Current master：包含本次文档状态同步提交；Product source / Release target 为 `a1877bf04d4574158567e53bd30d26918e74a1bc`
 - Latest stable client：`bot-v1.1.6102`
 - Product source / Release target：`a1877bf04d4574158567e53bd30d26918e74a1bc`
 - x64 package SHA-256：`8e67fb0df7ef53d7dc441684a9e659c67521aac728f2fbb9cbda0ab19b53868d`
