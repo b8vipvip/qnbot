@@ -35,10 +35,36 @@ $buildSnapshot = $service.GetMethod('BuildSnapshot', $flags)
 $recallSnapshot = $service.GetMethod('Recall', $flags)
 $scopeSnapshot = $service.GetMethod('BuildProductScopeCandidates', $flags)
 $parseSnapshotQuery = $semantics.GetMethod('Parse', $flags)
+$recallNgramsMethod = $semantics.GetMethod('RecallNgramsFromCompact', $flags)
+$addRecallNgramsMethod = $semantics.GetMethod('AddRecallNgramsFromCompact', $flags)
 $productCountMethod = $service.GetMethod('CountNormalizedProductIdsUpToTwo', $flags)
 $receiptKey = 'a' * 64
 function Assert-True([bool]$value, [string]$message) {
     if (!$value) { throw $message }
+}
+Assert-True ($null -ne $recallNgramsMethod -and $null -ne $addRecallNgramsMethod) 'Bulk ngram index helper methods are available'
+foreach ($sampleText in @('', 'x', 'abababababababababababababab', ('abcdefghijklmnopqrstuvwxyz' * 4), 'abcdeABCDE12345abcdeABCDE12345')) {
+    foreach ($limit in @(1, 24)) {
+        $expectedArgs = [object[]]::new(3)
+        $expectedArgs[0] = [string]$sampleText
+        $expectedArgs[1] = [int]2
+        $expectedArgs[2] = [int]$limit
+        $expectedNgrams = $recallNgramsMethod.Invoke($null, $expectedArgs)
+        $targetNgrams = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $scratchSeen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $scratchOrdered = [System.Collections.Generic.List[string]]::new()
+        $bulkArgs = [object[]]::new(6)
+        $bulkArgs[0] = [string]$sampleText
+        $bulkArgs[1] = [int]2
+        $bulkArgs[2] = [int]$limit
+        $bulkArgs[3] = $targetNgrams
+        $bulkArgs[4] = $scratchSeen
+        $bulkArgs[5] = $scratchOrdered
+        $addRecallNgramsMethod.Invoke($null, $bulkArgs)
+        $expectedSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($gram in $expectedNgrams) { $expectedSet.Add([string]$gram) | Out-Null }
+        Assert-True ($expectedSet.SetEquals($targetNgrams)) 'Bulk ngram helper preserves the original selected posting-key set'
+    }
 }
 $productCountMethod = $service.GetMethod('CountNormalizedProductIdsUpToTwo', $flags)
 Assert-True ($null -ne $productCountMethod) 'Cold snapshot product-scope counter is available'
