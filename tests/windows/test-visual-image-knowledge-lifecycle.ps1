@@ -216,9 +216,12 @@ try {
     $ocrText = "商品A价格10元" + [Environment]::NewLine + "有效期30天" + [Environment]::NewLine + "图片原始证据完整。"
     $fallbackHitInfo = $buildFallbackMethod.Invoke($null,[object[]]@($ocrText))
     $fallbackHitInfo = [string]$fallbackHitInfo
-    $expectedFallback = '商品A价格10元' + [Environment]::NewLine + '有效期30天' + [Environment]::NewLine + '图片原始证据完整。'
-    Assert-True ( $fallbackHitInfo -eq $expectedFallback ) 'Each OCR line remains a separate OR alternative'
-    Assert-True ( [bool]$validHitInfoMethod.Invoke($null,[object[]]@($fallbackHitInfo)) ) 'OCR line alternatives remain valid image knowledge rules'
+    $expectedFallback = '商品A价格10元|有效期30天|图片原始证据完整。'
+    Assert-True ( $fallbackHitInfo -eq $expectedFallback ) 'Each OCR line becomes one AND term joined with vertical bars'
+    Assert-True ( [bool]$validHitInfoMethod.Invoke($null,[object[]]@($fallbackHitInfo)) ) 'OCR line terms remain a valid image knowledge AND rule'
+    $unsafeOcr = "商品A|商品B" + [Environment]::NewLine + "价格:10元"
+    $unsafeFallback = [string]$buildFallbackMethod.Invoke($null,[object[]]@($unsafeOcr))
+    Assert-True ( $unsafeFallback -eq '商品A 商品B|价格 10元' ) 'OCR-supplied separators cannot inject extra hit-info terms'
     $normalizeOcrMethod = $imageServiceType.GetMethod('NormalizeOcrForDedup',$flags)
     $fingerprintA = [string]$normalizeOcrMethod.Invoke($null,[object[]]@("音乐会员" + [Environment]::NewLine + "年卡 ￥132"))
     $fingerprintB = [string]$normalizeOcrMethod.Invoke($null,[object[]]@("音乐会员 年卡 ￥132"))
@@ -228,7 +231,7 @@ try {
     $manualAnalyzeMethod = $autoType.GetMethod('AnalyzeForManualAsync',$flags)
     $manualFallbackTask = $manualAnalyzeMethod.Invoke($null,[object[]]@('missing-shop','missing-seller',$sourcePath,$ocrText))
     $manualFallback = $manualFallbackTask.GetAwaiter().GetResult()
-    Assert-True ( !$manualFallback.Item1 -and $manualFallback.Item2 -eq $fallbackHitInfo -and [string]::IsNullOrWhiteSpace($manualFallback.Item3) ) 'Manual OCR fallback preserves OCR-line OR rules and leaves image description empty'
+    Assert-True ( !$manualFallback.Item1 -and $manualFallback.Item2 -eq $fallbackHitInfo -and [string]::IsNullOrWhiteSpace($manualFallback.Item3) ) 'Manual OCR fallback uses the same OCR-line AND rule and leaves image description empty'
 
     $jobIdInput = [Text.Encoding]::UTF8.GetBytes($shopKey + '|' + $messageKey)
     $jobId = Get-Sha256 $jobIdInput
@@ -278,6 +281,22 @@ try {
     $savedEntry = New-ImageEntry 'image-auto-import-lifecycle' $ocrText $fallbackHitInfo $ocrText
     $saved = $saveAutomaticMethod.Invoke($null,[object[]]@($shopKey,$seller,$savedEntry,$sourcePath,$jobId,$leaseTwo))
     Assert-True ( $null -ne $saved -and $saved.Enabled -and $saved.EntityId -eq 'image-auto-import-lifecycle' ) 'Current OCR worker atomically saves and enables image knowledge'
+
+    # A different image file with the same normalized OCR must not create a second
+    # automatic image-knowledge record. The second source must have a distinct SHA
+    # so this specifically exercises OCR deduplication rather than image-hash dedup.
+    [string]$duplicateSourcePath = Join-Path $tempRoot 'buyer-original-duplicate.png'
+    $duplicateImageBytes = [byte[]]::new($imageBytes.Length + 1)
+    [Array]::Copy($imageBytes,$duplicateImageBytes,$imageBytes.Length)
+    $duplicateImageBytes[$duplicateImageBytes.Length - 1] = 2
+    [IO.File]::WriteAllBytes($duplicateSourcePath,$duplicateImageBytes)
+    $duplicateImageSha = Get-Sha256 $duplicateImageBytes
+    Assert-True ( $duplicateImageSha -ne $imageSha ) 'OCR duplicate fixture uses a different source image hash'
+    $duplicateOcr = $ocrText.Replace([Environment]::NewLine,' ')
+    $duplicateEntry = New-ImageEntry 'image-auto-import-duplicate' $duplicateOcr $fallbackHitInfo $duplicateOcr
+    $duplicateSaved = $saveAutomaticMethod.Invoke($null,[object[]]@(
+        $shopKey,$seller,$duplicateEntry,$duplicateSourcePath,$jobId,$leaseTwo))
+    Assert-True ( $null -ne $duplicateSaved -and $duplicateSaved.EntityId -eq $saved.EntityId ) 'Different source image with identical normalized OCR reuses the existing knowledge and skips auto-add'
 
     # Archive the exact original buyer attachment, then link OCR to the same message,
     # image digest and newly saved image-knowledge identity under the active lease.

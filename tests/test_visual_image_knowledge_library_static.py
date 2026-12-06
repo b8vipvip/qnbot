@@ -141,7 +141,7 @@ def test_image_knowledge_runtime_probe_covers_ocr_lease_attachment_withdrawal_an
         "base_revision",
         "revision'] = 6",
         "AnalyzeForManualAsync",
-        "Manual OCR fallback preserves OCR-line OR rules and leaves image description empty",
+        "Manual OCR fallback uses the same OCR-line AND rule and leaves image description empty",
     ):
         assert required in script
     assert "Expired OCR worker cannot commit" in script
@@ -213,13 +213,13 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     assert 'SetAutomationId(this, "KnowledgeCenterV2.Window")' in window
 
 
-def test_ocr_fallback_preserves_each_recognized_line_as_or_alternative():
+def test_ocr_fallback_joins_each_recognized_line_as_one_and_term():
     auto = read("src/Bot/ChromeNs/VisualImageKnowledgeAutoImportService.cs")
     fallback = auto.split("private static string BuildOcrFallbackHitInfo(", 1)[1].split(
         "private static string RedactSensitiveText(", 1
     )[0]
     assert r'Regex.Split(safeText, @"[\r\n]+")' in fallback
-    assert "string.Join(Environment.NewLine, rules)" in fallback
+    assert 'string.Join("|", terms)' in fallback
     assert "IsValidHitInfoRules(line)" in fallback
     assert 'Regex.Replace(line, @"[|｜]+", " ")' in fallback
 
