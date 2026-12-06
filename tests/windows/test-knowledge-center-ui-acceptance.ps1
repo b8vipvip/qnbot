@@ -426,7 +426,20 @@ if ($Mode -eq 'child') {
 
         $imageDescription = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Description'
         Set-Value $imageDescription '预览打开时仍可编辑和保存'
-        (Wait-Enabled (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Save')).Click()
+        $saveButtonWhilePreviewOpen = Wait-Enabled (Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Save')
+        $saveBounds = $saveButtonWhilePreviewOpen.BoundingRectangle
+        $previewBounds = $editorPreview.BoundingRectangle
+        $overlapWidth = [Math]::Max(0, [Math]::Min($saveBounds.Right, $previewBounds.Right) - [Math]::Max($saveBounds.Left, $previewBounds.Left))
+        $overlapHeight = [Math]::Max(0, [Math]::Min($saveBounds.Bottom, $previewBounds.Bottom) - [Math]::Max($saveBounds.Top, $previewBounds.Top))
+        if ($overlapWidth -gt 0 -and $overlapHeight -gt 0) {
+            throw 'Modeless image preview overlaps the editor Save button; the user cannot save without moving the preview.'
+        }
+        if ($saveButtonWhilePreviewOpen.IsOffscreen) {
+            throw 'Editor Save button is not visible while the original image preview is open.'
+        }
+        [IO.File]::AppendAllText($LogPath, ('Editor Save button remains visible beside preview: ' + $saveBounds + [Environment]::NewLine))
+        Set-Value $imageDescription '预览打开时仍可编辑和保存'
+        $saveButtonWhilePreviewOpen.Click()
         Wait-EditorClosed $app $automation $window -id $imageEditorId
 
         $imageEditButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.Edit')

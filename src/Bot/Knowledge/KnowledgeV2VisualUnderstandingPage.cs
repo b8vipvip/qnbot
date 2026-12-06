@@ -991,16 +991,60 @@ namespace Bot.Knowledge
                 if (_previewWindow != null && _previewWindow.IsVisible)
                     _previewWindow.Close();
 
+                // Keep the modeless preview beside its owner whenever the
+                // current work area has room. Centering a large preview over the
+                // editor hides the very controls the user needs to keep operating.
+                var workArea = SystemParameters.WorkArea;
+                var previewWidth = Math.Min(720d, Math.Max(320d, workArea.Width * 0.42d));
+                var previewHeight = Math.Min(680d, Math.Max(320d, workArea.Height - 24d));
+                var previewLeft = workArea.Left + Math.Max(0d, (workArea.Width - previewWidth) / 2d);
+                var previewTop = workArea.Top + Math.Max(0d, (workArea.Height - previewHeight) / 2d);
+                var startupLocation = owner == null
+                    ? WindowStartupLocation.CenterScreen
+                    : WindowStartupLocation.Manual;
+
+                if (owner != null)
+                {
+                    var ownerWidth = owner.ActualWidth > 0 ? owner.ActualWidth : owner.Width;
+                    var ownerTop = double.IsNaN(owner.Top) ? workArea.Top : owner.Top;
+                    var ownerLeft = double.IsNaN(owner.Left) ? workArea.Left : owner.Left;
+                    var rightSpace = workArea.Right - (ownerLeft + ownerWidth + 12d);
+                    var leftSpace = ownerLeft - workArea.Left - 12d;
+                    var sideSpace = Math.Max(rightSpace, leftSpace);
+                    if (sideSpace >= 320d)
+                    {
+                        previewWidth = Math.Min(720d, sideSpace);
+                        previewHeight = Math.Min(680d, Math.Max(320d, workArea.Height - 24d));
+                        previewLeft = rightSpace >= leftSpace
+                            ? ownerLeft + ownerWidth + 12d
+                            : ownerLeft - previewWidth - 12d;
+                        previewTop = Math.Max(workArea.Top + 12d,
+                            Math.Min(ownerTop + 12d, workArea.Bottom - previewHeight - 12d));
+                    }
+                    else
+                    {
+                        // Small screens may not have a full side panel available.
+                        // Use a compact, draggable preview and keep the editor footer
+                        // exposed so Save/Cancel remain reachable.
+                        previewWidth = Math.Min(520d, Math.Max(320d, workArea.Width * 0.42d));
+                        previewHeight = Math.Min(480d, Math.Max(320d, workArea.Height * 0.5d));
+                        previewLeft = Math.Max(workArea.Left + 12d,
+                            Math.Min(workArea.Right - previewWidth - 12d,
+                                ownerLeft + ownerWidth - previewWidth));
+                        previewTop = workArea.Top + 12d;
+                    }
+                }
+
                 var preview = new Window
                 {
                     Title = title,
-                    Width = 900,
-                    Height = 720,
-                    MinWidth = 480,
-                    MinHeight = 360,
-                    WindowStartupLocation = owner == null
-                        ? WindowStartupLocation.CenterScreen
-                        : WindowStartupLocation.CenterOwner,
+                    Width = previewWidth,
+                    Height = previewHeight,
+                    MinWidth = 320,
+                    MinHeight = 300,
+                    WindowStartupLocation = startupLocation,
+                    Left = previewLeft,
+                    Top = previewTop,
                     Background = Brushes.White,
                     FontFamily = new FontFamily("Microsoft YaHei UI"),
                     Content = BuildPreviewContent(source)
