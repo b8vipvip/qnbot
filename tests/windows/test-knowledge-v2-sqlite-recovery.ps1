@@ -35,6 +35,20 @@ $buildSnapshot = $service.GetMethod('BuildSnapshot', $flags)
 $recallSnapshot = $service.GetMethod('Recall', $flags)
 $scopeSnapshot = $service.GetMethod('BuildProductScopeCandidates', $flags)
 $parseSnapshotQuery = $semantics.GetMethod('Parse', $flags)
+$productCountMethod = $service.GetMethod('CountNormalizedProductIdsUpToTwo', $flags)
+Assert-True ($null -ne $productCountMethod) 'Cold snapshot product-scope counter is available'
+$emptyProducts = [System.Collections.Generic.List[string]]::new()
+$productCountArgs = [object[]]::new(1)
+$productCountArgs[0] = $emptyProducts
+Assert-True ([int]$productCountMethod.Invoke($null, $productCountArgs) -eq 0) 'Empty product scope remains unscoped'
+$duplicateProducts = [System.Collections.Generic.List[string]]::new()
+$duplicateProducts.Add('12345678'); $duplicateProducts.Add('product:12345678'); $duplicateProducts.Add('PRODUCT:12345678')
+$productCountArgs[0] = $duplicateProducts
+Assert-True ([int]$productCountMethod.Invoke($null, $productCountArgs) -eq 1) 'Equivalent normalized product IDs remain a single-product scope'
+$multipleProducts = [System.Collections.Generic.List[string]]::new()
+$multipleProducts.Add('12345678'); $multipleProducts.Add('87654321')
+$productCountArgs[0] = $multipleProducts
+Assert-True ([int]$productCountMethod.Invoke($null, $productCountArgs) -eq 2) 'Distinct normalized product IDs remain a multi-product scope'
 $receiptKey = 'a' * 64
 function Assert-True([bool]$value, [string]$message) {
     if (!$value) { throw $message }
