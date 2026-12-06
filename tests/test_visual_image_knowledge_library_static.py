@@ -203,6 +203,8 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "$enterShopScope",
         "$shopSettingsScope.Dispose()",
         "Original list preview remains open after editor opened (same HWND)",
+        "Original list preview closed after save verification",
+        "$previewWindowWrapper.Close()",
         "Original image preview decoded",
         "Wait-EditorClosed",
         "这条修改将被取消，不应写入知识库",
