@@ -1087,7 +1087,10 @@ namespace Bot.Knowledge
 
             // Provide an obvious in-content drag surface so users can move the
             // modeless preview without having to grab the native title bar.
-            var dragHandle = new Border
+            // Use a real WPF Button rather than a decorative Border so the
+            // drag surface has a stable UI Automation peer and is discoverable
+            // by accessibility tools and the Windows UI acceptance test.
+            var dragHandle = new Button
             {
                 Height = 36,
                 Padding = new Thickness(12, 0, 12, 0),
@@ -1095,7 +1098,12 @@ namespace Bot.Knowledge
                 BorderBrush = new SolidColorBrush(Color.FromRgb(220, 227, 236)),
                 BorderThickness = new Thickness(0, 0, 0, 1),
                 Cursor = Cursors.SizeAll,
-                Child = new TextBlock
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Focusable = false,
+                IsTabStop = false,
+                FocusVisualStyle = null,
+                Content = new TextBlock
                 {
                     Text = "按住这里拖动，调整图片预览位置",
                     VerticalAlignment = VerticalAlignment.Center,
@@ -1108,7 +1116,9 @@ namespace Bot.Knowledge
                 dragHandle, "KnowledgeV2.ImageKnowledge.Preview.DragHandle");
             System.Windows.Automation.AutomationProperties.SetName(
                 dragHandle, "按住这里拖动，调整图片预览窗口位置");
-            dragHandle.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs args)
+            System.Windows.Automation.AutomationProperties.SetIsControlElement(dragHandle, true);
+            System.Windows.Automation.AutomationProperties.SetIsContentElement(dragHandle, true);
+            dragHandle.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs args)
             {
                 if (previewWindow == null || args.ButtonState != MouseButtonState.Pressed)
                     return;
