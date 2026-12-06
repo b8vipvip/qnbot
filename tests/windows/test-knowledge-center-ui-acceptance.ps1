@@ -378,7 +378,7 @@ if ($Mode -eq 'child') {
         }
         $previewWindowWrapper = [FlaUI.Core.AutomationElements.Window]::new($previewWindow.FrameworkAutomationElement)
         $previewWindowWrapper.Close()
-        [IO.File]::AppendAllText($LogPath, ('Modeless original image preview decoded: ' + $previewBounds.Width + 'x' + $previewBounds.Height + [Environment]::NewLine))
+        [IO.File]::AppendAllText($LogPath, ('Original image preview decoded (modeless): ' + $previewBounds.Width + 'x' + $previewBounds.Height + [Environment]::NewLine))
 
         # Open the editor, open its preview, then modify and save fields while
         # the preview remains visible. This reproduces the user's overlapping windows.
