@@ -644,6 +644,35 @@ if ($Mode -eq 'child') {
         Start-Sleep -Milliseconds 350
         $imageEditor = Wait-OwnedWindowById $app $automation $window $imageEditorId 10
         $editorScrollViewer = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Editor.ScrollViewer'
+        $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+        $editorScrollBounds = $editorScrollViewer.BoundingRectangle
+        $previewBoundsForEditorScroll = $editorPreview.BoundingRectangle
+        $desktopBoundsForEditorScroll = $automation.GetDesktop().BoundingRectangle
+        if ($previewBoundsForEditorScroll.Right -ge $editorScrollBounds.Right - 8) {
+            # On the narrow hosted desktop the preview is intentionally placed
+            # over the editor's right edge. Move it aside while keeping both
+            # modeless windows open so the editor's native scrollbar is exposed
+            # to a real pointer drag rather than hidden underneath the preview.
+            $previewHandleForEditorScroll = [IntPtr]([int]$editorPreview.Properties.NativeWindowHandle.Value)
+            if ($previewHandleForEditorScroll -eq [IntPtr]::Zero) {
+                throw 'Image preview did not expose a native window handle for independent repositioning.'
+            }
+            if (-not [QnBotNative.LibrarySearch]::SetWindowPos(
+                $previewHandleForEditorScroll, [IntPtr]::Zero,
+                [int]($desktopBoundsForEditorScroll.Left + 8),
+                [int]($desktopBoundsForEditorScroll.Top + 8),
+                [int]$previewBoundsForEditorScroll.Width,
+                [int]$previewBoundsForEditorScroll.Height, $resizeFlags)) {
+                throw ('Unable to move image preview aside while keeping both windows open. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
+            }
+            Start-Sleep -Milliseconds 300
+            $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+            $previewBoundsForEditorScroll = $editorPreview.BoundingRectangle
+        }
+        if ($previewBoundsForEditorScroll.Right -ge $editorScrollBounds.Right - 8) {
+            throw ('Image preview still covers the editor scrollbar after repositioning. Preview=' + $previewBoundsForEditorScroll + '; editorScroll=' + $editorScrollBounds)
+        }
+        [IO.File]::AppendAllText($LogPath, ('Both image windows remain open; preview moved aside to expose editor scrollbar: preview=' + $previewBoundsForEditorScroll + '; editorScroll=' + $editorScrollBounds + [Environment]::NewLine))
         Assert-ScrollPatternMoves $editorScrollViewer 'Vertical' 'Image knowledge editor'
         Assert-ScrollBarThumbDragMoves $editorScrollViewer 'Vertical' 'Image knowledge editor'
         [IO.File]::AppendAllText($LogPath, ('Image editor vertical scrollbar works: ' + $editorScrollViewer.BoundingRectangle + [Environment]::NewLine))
