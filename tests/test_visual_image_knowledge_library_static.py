@@ -171,7 +171,10 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "KnowledgeV2.ImageKnowledge.PreviewImage",
         "Find-OwnedWindowById(",
         "Wait-OwnedWindowById(",
-        "$imageViewButton.Click($true)",
+        "Activate-ButtonAndWaitForOwnedWindow $imageViewButton",
+        "Activate-ButtonAndWaitForOwnedWindow $editorPreviewButton",
+        "Patterns.Invoke",
+        "Pointer click fallback",
         "$imageStatusText -match '共\\s*1\\s*条图片知识'",
 
         "WriteableBitmap",
