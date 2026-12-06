@@ -285,7 +285,7 @@ namespace Bot.Knowledge
             factory.SetValue(Button.HeightProperty, 28d);
             factory.SetValue(Button.MarginProperty, new Thickness(3, 2, 3, 2));
             factory.SetValue(Button.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-            System.Windows.Automation.AutomationProperties.SetAutomationId(factory,
+            factory.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty,
                 automationId ?? string.Empty);
             // Bind the complete row object explicitly. DataContext inheritance can be
             // lost when a DataGrid template is recycled by the virtualizing panel.
