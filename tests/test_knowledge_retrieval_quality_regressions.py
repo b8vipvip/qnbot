@@ -21,7 +21,11 @@ def test_structured_product_ids_participate_in_full_and_incremental_knowledge_in
     assert '"product:" + value' in record_entities
     assert "Distinct(StringComparer.OrdinalIgnoreCase)" in record_entities
 
-    assert "foreach (var entity in RecordEntities(record))" in index
+    full_build = index.split("private static void CollectRecordIndexKeys", 1)[1].split(
+        "private static Snapshot TouchSnapshot", 1
+    )[0]
+    assert "foreach (var entity in RecordEntities(row))" in full_build
+    assert "foreach (var entity in entityKeys)" in index
     assert "EntitySimilarity(query.Entities, RecordEntities(record))" in index
     assert "foreach (var entity in RecordEntities(record))" in incremental
     assert "AddIncremental(snapshot, EntityIndexMask" in incremental
