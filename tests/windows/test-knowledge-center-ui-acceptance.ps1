@@ -27,6 +27,9 @@ Add-Type -Namespace QnBotNative -Name LibrarySearch -MemberDefinition @'
     public static extern bool SetCursorPos(int X, int Y);
     [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
     public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, System.UIntPtr dwExtraInfo);
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetWindowPos(System.IntPtr hWnd, System.IntPtr hWndInsertAfter,
+        int X, int Y, int cx, int cy, uint uFlags);
 '@
 if (-not [QnBotNative.LibrarySearch]::SetDllDirectory($nativeDependencyRoot)) {
     throw ('Unable to add the bundled native dependency directory. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
@@ -147,6 +150,75 @@ if ($Mode -eq 'child') {
                 [IO.File]::AppendAllText($LogPath, ("Native keyboard fallback: " + $actionLabel + [Environment]::NewLine))
                 return (Wait-OwnedWindowById $application $automation $ownerWindow $id 10)
             }
+        }
+        function Move-WindowByCaption($window, [int]$deltaX, [int]$deltaY, [string]$label) {
+            $bounds = $window.BoundingRectangle
+            if ($bounds.Width -lt 180 -or $bounds.Height -lt 40) {
+                throw ("Cannot drag " + $label + ": invalid window bounds " + $bounds)
+            }
+            $desktop = $automation.GetDesktop().BoundingRectangle
+            # Stay in the native caption area, away from the system buttons.
+            $startX = [int][Math]::Round($bounds.X + [Math]::Min(120, [Math]::Max(48, $bounds.Width * 0.3)))
+            $startY = [int][Math]::Round($bounds.Y + 12)
+            $targetX = [int][Math]::Max($desktop.Left + 8, [Math]::Min($desktop.Right - 8, $startX + $deltaX))
+            $targetY = [int][Math]::Max($desktop.Top + 8, [Math]::Min($desktop.Bottom - 8, $startY + $deltaY))
+            if ($targetX -eq $startX -and $targetY -eq $startY) {
+                throw ("Cannot drag " + $label + ": no safe caption movement is available.")
+            }
+            if (-not [QnBotNative.LibrarySearch]::SetCursorPos($startX, $startY)) {
+                throw ("Unable to position pointer on " + $label + " title bar. Win32Error=" + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
+            }
+            [QnBotNative.LibrarySearch]::mouse_event([uint32]0x0002, [uint32]0, [uint32]0, [uint32]0, [UIntPtr]::Zero)
+            try {
+                Start-Sleep -Milliseconds 120
+                if (-not [QnBotNative.LibrarySearch]::SetCursorPos($targetX, $targetY)) {
+                    throw ("Unable to drag " + $label + " title bar. Win32Error=" + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
+                }
+                Start-Sleep -Milliseconds 180
+            } finally {
+                [QnBotNative.LibrarySearch]::mouse_event([uint32]0x0004, [uint32]0, [uint32]0, [uint32]0, [UIntPtr]::Zero)
+            }
+            Start-Sleep -Milliseconds 250
+        }
+        function Assert-ScrollPatternMoves($element, [string]$axis, [string]$label) {
+            $pattern = $element.Patterns.Scroll.Pattern
+            if ($axis -eq 'Vertical') {
+                if (-not $pattern.VerticallyScrollable) {
+                    throw ($label + " does not expose a usable vertical scrollbar.")
+                }
+                $before = [double]$pattern.VerticalScrollPercent
+                $pattern.Scroll(
+                    [FlaUI.Core.Definitions.ScrollAmount]::NoAmount,
+                    [FlaUI.Core.Definitions.ScrollAmount]::LargeIncrement)
+                Start-Sleep -Milliseconds 180
+                $after = [double]$pattern.VerticalScrollPercent
+                if ($after -le $before) {
+                    throw ($label + " vertical scrollbar did not advance. Before=" + $before + "; after=" + $after)
+                }
+                $pattern.Scroll(
+                    [FlaUI.Core.Definitions.ScrollAmount]::NoAmount,
+                    [FlaUI.Core.Definitions.ScrollAmount]::LargeDecrement)
+                return
+            }
+            if ($axis -eq 'Horizontal') {
+                if (-not $pattern.HorizontallyScrollable) {
+                    throw ($label + " does not expose a usable horizontal scrollbar.")
+                }
+                $before = [double]$pattern.HorizontalScrollPercent
+                $pattern.Scroll(
+                    [FlaUI.Core.Definitions.ScrollAmount]::LargeIncrement,
+                    [FlaUI.Core.Definitions.ScrollAmount]::NoAmount)
+                Start-Sleep -Milliseconds 180
+                $after = [double]$pattern.HorizontalScrollPercent
+                if ($after -le $before) {
+                    throw ($label + " horizontal scrollbar did not advance. Before=" + $before + "; after=" + $after)
+                }
+                $pattern.Scroll(
+                    [FlaUI.Core.Definitions.ScrollAmount]::LargeDecrement,
+                    [FlaUI.Core.Definitions.ScrollAmount]::NoAmount)
+                return
+            }
+            throw ("Unsupported scroll axis: " + $axis)
         }
         function Wait-OwnedDiscardDialog($application, $automation, $ownerWindow, $editorWindow, [int]$processId) {
             $id = 'KnowledgeV2.Editor.DiscardDialog'
@@ -428,57 +500,75 @@ if ($Mode -eq 'child') {
         $editorPreviewImage = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.PreviewImage'
         if ($editorPreviewImage.IsOffscreen) { throw 'Editor-owned original image preview is not visible.' }
 
-        # Drag from the explicit in-window handle, not the OS title bar, and
-        # verify the preview window actually changes position while the editor
-        # remains open and interactive.
-        $previewDragHandle = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.Preview.DragHandle'
-        if ($previewDragHandle.IsOffscreen) { throw 'Image preview drag handle is not visible.' }
-        $beforeDragBounds = $editorPreview.BoundingRectangle
-        $dragHandleBounds = $previewDragHandle.BoundingRectangle
-        $startX = [int][Math]::Round($dragHandleBounds.X + ($dragHandleBounds.Width / 2))
-        $startY = [int][Math]::Round($dragHandleBounds.Y + ($dragHandleBounds.Height / 2))
-        $editorBoundsForDrag = $imageEditor.BoundingRectangle
-        $previewCenterX = $beforeDragBounds.X + ($beforeDragBounds.Width / 2)
-        $editorCenterX = $editorBoundsForDrag.X + ($editorBoundsForDrag.Width / 2)
-        $deltaX = if ($previewCenterX -ge $editorCenterX) { 40 } else { -40 }
-        # Use the FlaUI desktop bounds instead of WPF SystemParameters:
-        # this acceptance script runs in a separate PowerShell process that
-        # does not load PresentationFramework.
-        $desktopBounds = $automation.GetDesktop().BoundingRectangle
-        $screenLeft = [int][Math]::Floor($desktopBounds.Left)
-        $screenTop = [int][Math]::Floor($desktopBounds.Top)
-        $screenRight = [int][Math]::Ceiling($desktopBounds.Right)
-        $screenBottom = [int][Math]::Ceiling($desktopBounds.Bottom)
-        if (($beforeDragBounds.X + $deltaX) -lt ($screenLeft + 8) -or
-            ($beforeDragBounds.Right + $deltaX) -gt ($screenRight - 8)) {
-            $deltaX = -$deltaX
+        # Both windows use their native title bars: moving the preview must
+        # not require an extra content strip, and the editor remains movable too.
+        # First shrink the editor to its supported minimum so its own ScrollViewer
+        # has real overflow and can be exercised while the preview is open.
+        $editorBoundsBeforeResize = $imageEditor.BoundingRectangle
+        $editorHandle = [IntPtr]([int]$imageEditor.Properties.NativeWindowHandle.Value)
+        if ($editorHandle -eq [IntPtr]::Zero) { throw 'Image editor did not expose a native window handle.' }
+        $resizeFlags = [uint32](0x0004 -bor 0x0010) # SWP_NOZORDER | SWP_NOACTIVATE
+        if (-not [QnBotNative.LibrarySearch]::SetWindowPos(
+            $editorHandle, [IntPtr]::Zero,
+            [int]$editorBoundsBeforeResize.X, [int]$editorBoundsBeforeResize.Y,
+            [int]$editorBoundsBeforeResize.Width, 620, $resizeFlags)) {
+            throw ('Unable to resize image editor for scrollbar acceptance. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
         }
-        $targetX = $startX + $deltaX
-        $targetY = $startY + 24
-        if ($targetY -gt ($screenBottom - 8)) { $targetY = $startY - 24 }
-        if ($targetY -lt ($screenTop + 8)) { $targetY = $startY + 24 }
-        if (-not [QnBotNative.LibrarySearch]::SetCursorPos($startX, $startY)) {
-            throw ('Unable to position pointer on image preview drag handle. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
-        }
-        [QnBotNative.LibrarySearch]::mouse_event([uint32]0x0002, [uint32]0, [uint32]0, [uint32]0, [UIntPtr]::Zero)
-        try {
-            Start-Sleep -Milliseconds 120
-            if (-not [QnBotNative.LibrarySearch]::SetCursorPos($targetX, $targetY)) {
-                throw ('Unable to drag image preview window. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
-            }
-            Start-Sleep -Milliseconds 180
-        } finally {
-            [QnBotNative.LibrarySearch]::mouse_event([uint32]0x0004, [uint32]0, [uint32]0, [uint32]0, [UIntPtr]::Zero)
-        }
-        Start-Sleep -Milliseconds 250
+        Start-Sleep -Milliseconds 350
+        $imageEditor = Wait-OwnedWindowById $app $automation $window $imageEditorId 10
+        $editorScrollViewer = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Editor.ScrollViewer'
+        Assert-ScrollPatternMoves $editorScrollViewer 'Vertical' 'Image knowledge editor'
+        [IO.File]::AppendAllText($LogPath, ('Image editor vertical scrollbar works: ' + $editorScrollViewer.BoundingRectangle + [Environment]::NewLine))
+
         $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
-        $afterDragBounds = $editorPreview.BoundingRectangle
-        if ([Math]::Abs($afterDragBounds.X - $beforeDragBounds.X) -lt 10 -and
-            [Math]::Abs($afterDragBounds.Y - $beforeDragBounds.Y) -lt 10) {
-            throw ('Dragging the preview handle did not move the preview window. Before=[' + $beforeDragBounds + ']; after=[' + $afterDragBounds + ']')
+        $editorPreviewImage = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.PreviewImage'
+        if ($editorPreviewImage.IsOffscreen) { throw 'Editor-owned original image preview is not visible.' }
+        $previewScrollViewer = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.Preview.ScrollViewer'
+        Assert-ScrollPatternMoves $previewScrollViewer 'Horizontal' 'Image preview'
+        Assert-ScrollPatternMoves $previewScrollViewer 'Vertical' 'Image preview'
+        [IO.File]::AppendAllText($LogPath, ('Image preview horizontal and vertical scrollbars work: ' + $previewScrollViewer.BoundingRectangle + [Environment]::NewLine))
+
+        # Move the preview through its native caption, then independently move
+        # the editor through its own caption while the preview remains open.
+        $beforePreviewDragBounds = $editorPreview.BoundingRectangle
+        $desktopBounds = $automation.GetDesktop().BoundingRectangle
+        $previewDeltaX = 0
+        $previewDeltaY = 0
+        if (($beforePreviewDragBounds.Right + 72) -lt ($desktopBounds.Right - 8)) {
+            $previewDeltaX = 72
+        } elseif (($beforePreviewDragBounds.Left - 72) -gt ($desktopBounds.Left + 8)) {
+            $previewDeltaX = -72
+        } elseif (($beforePreviewDragBounds.Bottom + 48) -lt ($desktopBounds.Bottom - 8)) {
+            $previewDeltaY = 48
+        } else {
+            $previewDeltaY = -48
+        }
+        Move-WindowByCaption $editorPreview $previewDeltaX $previewDeltaY 'image preview'
+        $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+        $afterPreviewDragBounds = $editorPreview.BoundingRectangle
+        if ([Math]::Abs($afterPreviewDragBounds.X - $beforePreviewDragBounds.X) -lt 10 -and
+            [Math]::Abs($afterPreviewDragBounds.Y - $beforePreviewDragBounds.Y) -lt 10) {
+            throw ('Dragging the native preview title bar did not move the preview window. Before=[' + $beforePreviewDragBounds + ']; after=[' + $afterPreviewDragBounds + ']')
         }
         if ($editorPreview.IsOffscreen) { throw 'Dragged image preview window became offscreen.' }
-        [IO.File]::AppendAllText($LogPath, ('Image preview drag handle moved window: before=' + $beforeDragBounds + '; after=' + $afterDragBounds + [Environment]::NewLine))
+        [IO.File]::AppendAllText($LogPath, ('Image preview native title bar moved window: before=' + $beforePreviewDragBounds + '; after=' + $afterPreviewDragBounds + [Environment]::NewLine))
+
+        $beforeEditorDragBounds = $imageEditor.BoundingRectangle
+        $editorDeltaX = if (($beforeEditorDragBounds.Right + 48) -lt ($desktopBounds.Right - 8)) { 48 } else { -48 }
+        Move-WindowByCaption $imageEditor $editorDeltaX 20 'image knowledge editor'
+        $imageEditor = Wait-OwnedWindowById $app $automation $window $imageEditorId 10
+        $afterEditorDragBounds = $imageEditor.BoundingRectangle
+        if ([Math]::Abs($afterEditorDragBounds.X - $beforeEditorDragBounds.X) -lt 10 -and
+            [Math]::Abs($afterEditorDragBounds.Y - $beforeEditorDragBounds.Y) -lt 10) {
+            throw ('Dragging the native editor title bar did not move the editor window. Before=[' + $beforeEditorDragBounds + ']; after=[' + $afterEditorDragBounds + ']')
+        }
+        $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+        $previewAfterEditorDragBounds = $editorPreview.BoundingRectangle
+        if ([Math]::Abs($previewAfterEditorDragBounds.X - $afterPreviewDragBounds.X) -gt 10 -or
+            [Math]::Abs($previewAfterEditorDragBounds.Y - $afterPreviewDragBounds.Y) -gt 10) {
+            throw ('Moving the editor unexpectedly moved the independently controlled preview window. Preview before=[' + $afterPreviewDragBounds + ']; after editor drag=[' + $previewAfterEditorDragBounds + ']')
+        }
+        [IO.File]::AppendAllText($LogPath, ('Image editor native title bar moved independently while preview remained open: before=' + $beforeEditorDragBounds + '; after=' + $afterEditorDragBounds + [Environment]::NewLine))
 
         $imageDescription = Wait-ElementById $imageEditor 'KnowledgeV2.ImageKnowledge.Description'
         Set-Value $imageDescription '预览打开时仍可编辑和保存'
@@ -520,7 +610,7 @@ if ($Mode -eq 'child') {
         if ($null -ne $automation) { $automation.Dispose() }
     }
     # Publish success only after all UI assertions and automation cleanup finish.
-    [IO.File]::WriteAllText($LogPath, 'PASS: WPF navigation, create, search, edit cancel/save, persisted values, modeless image preview, edit while preview is open, and line-preserving hit-info auto-organize.')
+    [IO.File]::WriteAllText($LogPath, 'PASS: WPF navigation, create, search, edit cancel/save, persisted values, modeless image preview, native caption drag for editor and preview, editor and preview scrollbars, edit while preview is open, and line-preserving hit-info auto-organize.')
     [IO.File]::WriteAllText(($LogPath + '.result.tmp'), 'passed')
     [IO.File]::Move(($LogPath + '.result.tmp'), ($LogPath + '.result'))
     exit 0
@@ -578,9 +668,9 @@ try {
 # which MethodInfo.Invoke cannot bind to the Save overload's string parameter.
 $previewImagePath = [IO.Path]::Combine($tempRoot, 'ui-image-preview.png')
     $previewBitmap = [System.Windows.Media.Imaging.WriteableBitmap]::new(
-        2,2,96,96,[System.Windows.Media.PixelFormats]::Bgra32,$null)
-    $previewPixels = [byte[]]@(0,0,255,255, 0,255,0,255, 255,0,0,255, 255,255,255,255)
-    $previewBitmap.WritePixels([System.Windows.Int32Rect]::new(0,0,2,2),$previewPixels,8,0)
+        1600,1200,96,96,[System.Windows.Media.PixelFormats]::Bgr32,$null)
+    $previewPixels = [byte[]]::new(1600 * 1200 * 4)
+    $previewBitmap.WritePixels([System.Windows.Int32Rect]::new(0,0,1600,1200),$previewPixels,1600 * 4,0)
     $previewEncoder = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
     $previewEncoder.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($previewBitmap))
     $previewStream = [IO.File]::Open($previewImagePath,[IO.FileMode]::Create)

@@ -424,6 +424,7 @@ namespace Bot.Knowledge
                 MinWidth = 720,
                 MinHeight = 620,
                 WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
+                WindowStyle = WindowStyle.SingleBorderWindow,
                 ResizeMode = ResizeMode.CanResize
             };
             if (owner != null) window.Owner = owner;
@@ -550,6 +551,8 @@ namespace Bot.Knowledge
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 Content = fields
             };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                scroll, "KnowledgeV2.ImageKnowledge.Editor.ScrollViewer");
             Grid.SetRow(scroll, 1);
             root.Children.Add(scroll);
 
@@ -985,7 +988,7 @@ namespace Bot.Knowledge
                     && ReferenceEquals(_previewWindow.Owner, owner))
                 {
                     _previewWindow.Title = title;
-                    _previewWindow.Content = BuildPreviewContent(source, _previewWindow);
+                    _previewWindow.Content = BuildPreviewContent(source);
                     _previewWindow.Activate();
                     return;
                 }
@@ -1043,6 +1046,7 @@ namespace Bot.Knowledge
                     Height = previewHeight,
                     MinWidth = 320,
                     MinHeight = 300,
+                    WindowStyle = WindowStyle.SingleBorderWindow,
                     ResizeMode = ResizeMode.CanResizeWithGrip,
                     WindowStartupLocation = startupLocation,
                     Left = previewLeft,
@@ -1050,7 +1054,7 @@ namespace Bot.Knowledge
                     Background = Brushes.White,
                     FontFamily = new FontFamily("Microsoft YaHei UI"),
                 };
-                preview.Content = BuildPreviewContent(source, preview);
+                preview.Content = BuildPreviewContent(source);
                 System.Windows.Automation.AutomationProperties.SetAutomationId(
                     preview, "KnowledgeV2.ImageKnowledge.PreviewWindow");
                 if (owner != null) preview.Owner = owner;
@@ -1072,7 +1076,7 @@ namespace Bot.Knowledge
             }
         }
 
-        private static UIElement BuildPreviewContent(BitmapSource source, Window previewWindow)
+        private static UIElement BuildPreviewContent(BitmapSource source)
         {
             var image = new Image
             {
@@ -1085,72 +1089,24 @@ namespace Bot.Knowledge
                 image, "KnowledgeV2.ImageKnowledge.PreviewImage");
             System.Windows.Automation.AutomationProperties.SetName(image, "原图预览");
 
-            // Provide an obvious in-content drag surface so users can move the
-            // modeless preview without having to grab the native title bar.
-            // Use a real WPF Button rather than a decorative Border so the
-            // drag surface has a stable UI Automation peer and is discoverable
-            // by accessibility tools and the Windows UI acceptance test.
-            var dragHandle = new Button
+            // Keep the preview as a normal, independently movable WPF window.
+            // Its native title bar moves the window; the ScrollViewer remains
+            // dedicated to scrolling oversized source images.
+            var scroll = new ScrollViewer
             {
-                Height = 36,
-                Padding = new Thickness(12, 0, 12, 0),
-                Background = new SolidColorBrush(Color.FromRgb(239, 243, 248)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(220, 227, 236)),
-                BorderThickness = new Thickness(0, 0, 0, 1),
-                Cursor = Cursors.SizeAll,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                Focusable = false,
-                IsTabStop = false,
-                FocusVisualStyle = null,
-                Content = new TextBlock
-                {
-                    Text = "按住这里拖动，调整图片预览位置",
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = new SolidColorBrush(Color.FromRgb(73, 88, 108)),
-                    FontSize = 12,
-                    FontWeight = FontWeights.SemiBold
-                }
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = image
             };
             System.Windows.Automation.AutomationProperties.SetAutomationId(
-                dragHandle, "KnowledgeV2.ImageKnowledge.Preview.DragHandle");
-            System.Windows.Automation.AutomationProperties.SetName(
-                dragHandle, "按住这里拖动，调整图片预览窗口位置");
-            dragHandle.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs args)
-            {
-                if (previewWindow == null || args.ButtonState != MouseButtonState.Pressed)
-                    return;
-                args.Handled = true;
-                try
-                {
-                    previewWindow.DragMove();
-                }
-                catch (InvalidOperationException)
-                {
-                    // The pointer may have been released before WPF starts its
-                    // native move loop; the next drag gesture remains available.
-                }
-            };
+                scroll, "KnowledgeV2.ImageKnowledge.Preview.ScrollViewer");
 
-            var layout = new DockPanel
-            {
-                LastChildFill = true,
-                Background = Brushes.White
-            };
-            DockPanel.SetDock(dragHandle, Dock.Top);
-            layout.Children.Add(dragHandle);
-            layout.Children.Add(new Border
+            return new Border
             {
                 Padding = new Thickness(12),
                 Background = Brushes.White,
-                Child = new ScrollViewer
-                {
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    Content = image
-                }
-            });
-            return layout;
+                Child = scroll
+            };
         }
 
         private static BitmapSource LoadBitmap(string path)

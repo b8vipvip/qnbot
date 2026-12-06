@@ -169,6 +169,14 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "KnowledgeV2.ImageKnowledge.Status",
         "KnowledgeV2.ImageKnowledge.PreviewWindow",
         "KnowledgeV2.ImageKnowledge.PreviewImage",
+        "KnowledgeV2.ImageKnowledge.Editor.ScrollViewer",
+        "KnowledgeV2.ImageKnowledge.Preview.ScrollViewer",
+        "function Move-WindowByCaption(",
+        "function Assert-ScrollPatternMoves(",
+        "Image preview native title bar moved window",
+        "Image editor native title bar moved independently",
+        "Image editor vertical scrollbar works",
+        "Image preview horizontal and vertical scrollbars work",
         "Find-OwnedWindowById(",
         "Wait-OwnedWindowById(",
         "Activate-ButtonAndWaitForOwnedWindow $imageViewButton",
@@ -258,10 +266,12 @@ def test_image_preview_is_modeless_and_hit_info_has_line_preserving_auto_organiz
     assert "KnowledgeV2.ImageKnowledge.HitInfo" in image
     assert "KnowledgeV2.ImageKnowledge.Description" in image
     assert "KnowledgeV2.ImageKnowledge.Save" in image
-    assert "KnowledgeV2.ImageKnowledge.Preview.DragHandle" in image
-    assert "var dragHandle = new Button" in image
-    assert "dragHandle.PreviewMouseLeftButtonDown" in image
-    assert "previewWindow.DragMove();" in image
+    assert "WindowStyle = WindowStyle.SingleBorderWindow" in image
+    assert "KnowledgeV2.ImageKnowledge.Editor.ScrollViewer" in image
+    assert "KnowledgeV2.ImageKnowledge.Preview.ScrollViewer" in image
+    assert "var dragHandle = new Button" not in image
+    assert "Preview.DragHandle" not in image
+    assert "previewWindow.DragMove();" not in image
     assert "ResizeMode = ResizeMode.CanResizeWithGrip" in image
     organizer = image.split("internal static string OrganizeHitInfoSeparators(", 1)[1].split(
         "private void NormalizeHitInfo(", 1
