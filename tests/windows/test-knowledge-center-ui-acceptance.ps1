@@ -671,7 +671,7 @@ if ($Mode -eq 'child') {
                 throw ('Unable to move image preview aside while keeping both windows open. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
             }
             Start-Sleep -Milliseconds 300
-            $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+            $editorPreview = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
             $previewBoundsForEditorScroll = $editorPreview.BoundingRectangle
         }
         if ($previewBoundsForEditorScroll.Right -ge $editorScrollBounds.Right - 8) {
@@ -682,7 +682,7 @@ if ($Mode -eq 'child') {
         Assert-ScrollBarThumbDragMoves $editorScrollViewer 'Vertical' 'Image knowledge editor'
         [IO.File]::AppendAllText($LogPath, ('Image editor vertical scrollbar works: ' + $editorScrollViewer.BoundingRectangle + [Environment]::NewLine))
 
-        $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+        $editorPreview = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
         $editorPreviewImage = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.PreviewImage'
         if ($editorPreviewImage.IsOffscreen) { throw 'Editor-owned original image preview is not visible.' }
         $previewScrollViewer = Wait-ElementById $editorPreview 'KnowledgeV2.ImageKnowledge.Preview.ScrollViewer'
@@ -710,7 +710,7 @@ if ($Mode -eq 'child') {
             throw ('Unable to move preview below editor caption for independent drag acceptance. Win32Error=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
         }
         Start-Sleep -Milliseconds 300
-        $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+        $editorPreview = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
         $previewBoundsBeforeEditorCaption = $editorPreview.BoundingRectangle
         [IO.File]::AppendAllText($LogPath, ('Preview moved below editor title bar while both windows remain open: ' + $previewBoundsBeforeEditorCaption + [Environment]::NewLine))
 
@@ -729,7 +729,7 @@ if ($Mode -eq 'child') {
             $previewDeltaY = -48
         }
         Move-WindowByCaption $editorPreview $previewDeltaX $previewDeltaY 'image preview'
-        $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+        $editorPreview = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
         $afterPreviewDragBounds = $editorPreview.BoundingRectangle
         if ([Math]::Abs($afterPreviewDragBounds.X - $beforePreviewDragBounds.X) -lt 10 -and
             [Math]::Abs($afterPreviewDragBounds.Y - $beforePreviewDragBounds.Y) -lt 10) {
@@ -747,7 +747,7 @@ if ($Mode -eq 'child') {
             [Math]::Abs($afterEditorDragBounds.Y - $beforeEditorDragBounds.Y) -lt 10) {
             throw ('Dragging the native editor title bar did not move the editor window. Before=[' + $beforeEditorDragBounds + ']; after=[' + $afterEditorDragBounds + ']')
         }
-        $editorPreview = Wait-OwnedWindowById $app $automation $imageEditor 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+        $editorPreview = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
         $previewAfterEditorDragBounds = $editorPreview.BoundingRectangle
         if ([Math]::Abs($previewAfterEditorDragBounds.X - $afterPreviewDragBounds.X) -gt 10 -or
             [Math]::Abs($previewAfterEditorDragBounds.Y - $afterPreviewDragBounds.Y) -gt 10) {
@@ -783,6 +783,15 @@ if ($Mode -eq 'child') {
         $imageEditorWindow = [FlaUI.Core.AutomationElements.Window]::new($imageEditor.FrameworkAutomationElement)
         $imageEditorWindow.Close()
         Wait-EditorClosed $app $automation $window -id $imageEditorId
+
+        # Keep the original list preview alive throughout the entire edit,
+        # scrolling and independent drag sequence; close it only after save
+        # persistence has been verified so the child run leaves no UI behind.
+        $previewWindowToClose = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 10
+        $previewWindowWrapper = [FlaUI.Core.AutomationElements.Window]::new($previewWindowToClose.FrameworkAutomationElement)
+        $previewWindowWrapper.Close()
+        Start-Sleep -Milliseconds 180
+        [IO.File]::AppendAllText($LogPath, ('Original list preview closed after save verification: ' + $originalListPreviewHandle + [Environment]::NewLine))
 
     }
     catch {
