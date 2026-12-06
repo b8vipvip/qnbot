@@ -1116,8 +1116,6 @@ namespace Bot.Knowledge
                 dragHandle, "KnowledgeV2.ImageKnowledge.Preview.DragHandle");
             System.Windows.Automation.AutomationProperties.SetName(
                 dragHandle, "按住这里拖动，调整图片预览窗口位置");
-            System.Windows.Automation.AutomationProperties.SetIsControlElement(dragHandle, true);
-            System.Windows.Automation.AutomationProperties.SetIsContentElement(dragHandle, true);
             dragHandle.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs args)
             {
                 if (previewWindow == null || args.ButtonState != MouseButtonState.Pressed)

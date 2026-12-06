@@ -260,7 +260,6 @@ def test_image_preview_is_modeless_and_hit_info_has_line_preserving_auto_organiz
     assert "KnowledgeV2.ImageKnowledge.Save" in image
     assert "KnowledgeV2.ImageKnowledge.Preview.DragHandle" in image
     assert "var dragHandle = new Button" in image
-    assert "SetIsControlElement(dragHandle, true)" in image
     assert "dragHandle.PreviewMouseLeftButtonDown" in image
     assert "previewWindow.DragMove();" in image
     assert "ResizeMode = ResizeMode.CanResizeWithGrip" in image
