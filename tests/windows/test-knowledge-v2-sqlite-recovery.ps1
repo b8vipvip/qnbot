@@ -175,6 +175,13 @@ function New-TestRow([string]$id, [string]$answer, [string]$product) {
 function Read-Row($db, $type, [string]$key, [string]$value) {
     return $db.ReadOneRecordByPropertyValue($type, $key, $value)
 }
+function Convert-SnapshotRows([object]$rows) {
+    $invokeArgs = [object[]]::new(1)
+    $invokeArgs[0] = $rows
+    # Keep the List<KnowledgeV2Record> as one object; PowerShell otherwise
+    # enumerates generic collections into the caller's pipeline.
+    return ,$convertSnapshotRows.Invoke($null, $invokeArgs)
+}
 if ($Mode -eq 'startup') {
     if ([string]::IsNullOrWhiteSpace($MetricsPath)) { throw 'Startup metrics path is required' }
     $db = Open-Db $DbPath
@@ -187,9 +194,7 @@ if ($Mode -eq 'startup') {
     $readMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
-    $convertArgs = [object[]]::new(1)
-    $convertArgs[0] = $rows
-    $records = $convertSnapshotRows.Invoke($null, $convertArgs)
+    $records = Convert-SnapshotRows $rows
     $convertMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
@@ -348,9 +353,7 @@ try {
         $readLatencies.Add($timer.Elapsed.TotalMilliseconds)
 
         $timer.Restart()
-        $convertArgs = [object[]]::new(1)
-        $convertArgs[0] = $readRows
-        $records = $convertSnapshotRows.Invoke($null, $convertArgs)
+        $records = Convert-SnapshotRows $readRows
         $target = -1
         for ($recordIndex = 0; $recordIndex -lt $records.Count; $recordIndex++) {
             if ($records[$recordIndex].Id -eq 'r-00000') { $target = $recordIndex; break }
@@ -1048,9 +1051,7 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
         $soakRecords = [Activator]::CreateInstance($listType)
         $soakTarget = -1
         $soakRows = $readStrict.Invoke($db, @())
-        $convertArgs = [object[]]::new(1)
-        $convertArgs[0] = $soakRows
-        $soakRecords = $convertSnapshotRows.Invoke($null, $convertArgs)
+        $soakRecords = Convert-SnapshotRows $soakRows
         for ($recordIndex = 0; $recordIndex -lt $soakRecords.Count; $recordIndex++) {
             if ($soakRecords[$recordIndex].Id -eq 'r-00000') { $soakTarget = $recordIndex; break }
         }

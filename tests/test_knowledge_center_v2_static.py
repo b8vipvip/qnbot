@@ -1156,8 +1156,9 @@ def test_windows_sqlite_regression_measures_real_conversion_and_concurrent_shop_
     script = read("tests/windows/test-knowledge-v2-sqlite-recovery.ps1")
     assert "'startup'" in script
     assert "$readStrict.Invoke($readback, @())" in script
-    assert "$convertArgs[0] = $readRows" in script
-    assert "$convertSnapshotRows.Invoke($null, $convertArgs)" in script
+    assert "function Convert-SnapshotRows([object]$rows)" in script
+    assert "return ,$convertSnapshotRows.Invoke($null, $invokeArgs)" in script
+    assert "$records = Convert-SnapshotRows $readRows" in script
     assert "$shopCount = 4" in script
     assert "peak_aggregate_working_set_bytes" in script
     assert "peak_cpu_utilization_percent" in script
