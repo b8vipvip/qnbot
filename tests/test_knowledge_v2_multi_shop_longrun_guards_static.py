@@ -1,0 +1,53 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8-sig")
+
+
+def test_shop_scoped_keyed_locks_retire_after_last_holder_and_settings_cache_is_swept():
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    assert "ConcurrentDictionary<string, ShopScopedLockEntry> BuildLocks" in public
+    assert "ConcurrentDictionary<string, ShopScopedLockEntry> SettingsLocks" in public
+    assert "entry.References++" in public
+    assert "Monitor.Enter(entry.Gate, ref entered)" in public
+    assert "Monitor.Exit(entry.Gate)" in public
+    assert "ReleaseShopLockReference" in public
+    assert "ICollection<KeyValuePair<string, ShopScopedLockEntry>>" in public
+    assert "using (EnterShopLock(BuildLocks, shop.ShopKey))" in index
+    assert "using (EnterShopLock(SettingsLocks, shop.ShopKey))" in index
+    settings = index.split("private static RuntimeSettings GetSettings", 1)[1].split(
+        "private static ", 1
+    )[0]
+    assert "EnsureSnapshotCacheTimer();" in settings
+    assert "TrimExpiredSettingsCache(DateTime.Now);" in index
+    assert "ICollection<KeyValuePair<string, RuntimeSettings>>" in index
+
+
+def test_multi_shop_coordinator_refresh_skips_overlapping_timer_callbacks():
+    source = read("src/Bot/ChromeNs/MultiShopRuntimeSessionCoordinator.cs")
+    refresh = source.split("private static void Refresh()", 1)[1].split(
+        "private static void QueueActiveShopProbe", 1
+    )[0]
+    assert "Interlocked.CompareExchange(ref _refreshRunning, 1, 0)" in refresh
+    assert "finally" in refresh
+    assert "Interlocked.Exchange(ref _refreshRunning, 0)" in refresh
+
+
+def test_cloud_sync_rejects_nickname_fallback_shop_identity_before_state_creation():
+    cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    queue = cloud.split("private static void Queue(ShopContext shop)", 1)[1].split(
+        "internal static void QueueSync", 1
+    )[0]
+    manual = cloud.split("internal static async Task<bool> SyncNowAsync", 1)[1].split(
+        "private static bool TryAcquireState", 1
+    )[0]
+    assert "if (!shop.HasStableSellerId)" in queue
+    assert queue.index("if (!shop.HasStableSellerId)") < queue.index("States.GetOrAdd")
+    assert "EvictStateForShop(shop.ShopKey)" in queue
+    assert "if (!shop.HasStableSellerId)" in manual
+    assert manual.index("if (!shop.HasStableSellerId)") < manual.index("States.GetOrAdd")
+    assert "nickname fallback ShopKeys" in queue

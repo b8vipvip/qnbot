@@ -43,6 +43,7 @@ namespace Bot.ChromeNs
         private static Timer _timer;
         private static int _started;
         private static int _probeRunning;
+        private static int _refreshRunning;
         private static DateTime _lastProbeStartedUtc = DateTime.MinValue;
 
         public static object InitializeForApp()
@@ -73,6 +74,9 @@ namespace Bot.ChromeNs
 
         private static void Refresh()
         {
+            // Timer callbacks may overlap when one shop's CDP/UI binding is slow.
+            // Only one coordinator pass may enumerate and rebind the shared QN set.
+            if (Interlocked.CompareExchange(ref _refreshRunning, 1, 0) != 0) return;
             try
             {
                 var snapshot = QN.GetRuntimeSafetySnapshot().Where(x => x != null).ToList();
@@ -127,6 +131,10 @@ namespace Bot.ChromeNs
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("刷新多店铺运行时会话失败: " + ex.Message, 10);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _refreshRunning, 0);
             }
         }
 

@@ -172,6 +172,15 @@ namespace Bot.Knowledge
         private static void Queue(ShopContext shop)
         {
             if (shop == null) return;
+            if (!shop.HasStableSellerId)
+            {
+                // Nickname fallback ShopKeys are compatibility identities, not durable
+                // cloud ownership. Never sync a corpus that can be reassigned by a nick change.
+                EvictStateForShop(shop.ShopKey);
+                Log.ErrorWithMaxCount("Knowledge V2 云同步拒绝缺少稳定卖家身份的店铺，等待千牛 TargetId 确认: shop="
+                    + shop.ShopKey, 10);
+                return;
+            }
             if (!IsEnabledForShop(shop) || !ShopTokenBindingService.ShouldAttemptSync(shop))
             {
                 EvictStateForShop(shop.ShopKey);
@@ -212,6 +221,8 @@ namespace Bot.Knowledge
         internal static async Task<bool> SyncNowAsync(ShopContext shop)
         {
             if (shop == null) throw new ArgumentNullException(nameof(shop));
+            if (!shop.HasStableSellerId)
+                throw new InvalidOperationException("当前店铺缺少稳定卖家身份，已阻止 Knowledge V2 云同步；请先确认千牛 TargetId。");
             SetEnabledForShop(shop, true, false);
             var state = States.GetOrAdd(shop.ShopKey, _ => LoadState(shop));
             var acquired = false;

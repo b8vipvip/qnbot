@@ -19,7 +19,7 @@ namespace Bot.Knowledge
             if (Snapshots.TryGetValue(shop.ShopKey, out existing) && existing != null
                     && existing.CorpusVersion == KnowledgeEngineV2Repository.GetCorpusVersion(seller))
                     return TouchSnapshot(existing);
-            lock (BuildLocks.GetOrAdd(shop.ShopKey, _ => new object()))
+            using (EnterShopLock(BuildLocks, shop.ShopKey))
             {
                 if (Snapshots.TryGetValue(shop.ShopKey, out existing) && existing != null
                     && existing.CorpusVersion == KnowledgeEngineV2Repository.GetCorpusVersion(seller))
@@ -350,21 +350,39 @@ namespace Bot.Knowledge
                 Snapshots[snapshot.ShopKey] = snapshot;
                 TrimSnapshotCacheCore(snapshot.ShopKey, DateTime.UtcNow.Ticks, SnapshotCacheBudgetBytes,
                     SnapshotCacheMaxShops, TimeSpan.FromMinutes(30).Ticks);
-                if (SnapshotCacheTimer == null)
-                    SnapshotCacheTimer = new Timer(_ =>
+            }
+            EnsureSnapshotCacheTimer();
+        }
+
+        private static void EnsureSnapshotCacheTimer()
+        {
+            lock (SnapshotCacheGate)
+            {
+                if (SnapshotCacheTimer != null) return;
+                SnapshotCacheTimer = new Timer(_ =>
+                {
+                    try
                     {
-                        try
-                        {
-                            lock (SnapshotCacheGate)
-                                TrimSnapshotCacheCore(null, DateTime.UtcNow.Ticks, SnapshotCacheBudgetBytes,
-                                    SnapshotCacheMaxShops, TimeSpan.FromMinutes(30).Ticks);
-                            LogSnapshotCacheMetrics();
-                        }
-                        catch (Exception ex)
-                        {
-                            BotLib.Log.ErrorWithMaxCount("Knowledge V2索引缓存回收失败：" + ex.GetType().Name, 10);
-                        }
-                    }, null, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(2));
+                        lock (SnapshotCacheGate)
+                            TrimSnapshotCacheCore(null, DateTime.UtcNow.Ticks, SnapshotCacheBudgetBytes,
+                                SnapshotCacheMaxShops, TimeSpan.FromMinutes(30).Ticks);
+                        TrimExpiredSettingsCache(DateTime.Now);
+                        LogSnapshotCacheMetrics();
+                    }
+                    catch (Exception ex)
+                    {
+                        BotLib.Log.ErrorWithMaxCount("Knowledge V2索引/设置缓存回收失败：" + ex.GetType().Name, 10);
+                    }
+                }, null, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(2));
+            }
+        }
+
+        private static void TrimExpiredSettingsCache(DateTime now)
+        {
+            foreach (var pair in SettingsCache.ToArray())
+            {
+                if (pair.Value != null && pair.Value.ExpiresAt >= now) continue;
+                ((ICollection<KeyValuePair<string, RuntimeSettings>>)SettingsCache).Remove(pair);
             }
         }
 
@@ -1466,10 +1484,11 @@ namespace Bot.Knowledge
                     ExpiresAt = DateTime.Now.AddMinutes(1)
                 };
             }
+            EnsureSnapshotCacheTimer();
             RuntimeSettings cached;
             if (SettingsCache.TryGetValue(shop.ShopKey, out cached)
                 && cached != null && cached.ExpiresAt >= DateTime.Now) return cached;
-            lock (SettingsLocks.GetOrAdd(shop.ShopKey, _ => new object()))
+            using (EnterShopLock(SettingsLocks, shop.ShopKey))
             {
                 if (SettingsCache.TryGetValue(shop.ShopKey, out cached)
                     && cached != null && cached.ExpiresAt >= DateTime.Now) return cached;

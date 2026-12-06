@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using Newtonsoft.Json;
 using System.Text.RegularExpressions;
 
@@ -44,11 +45,98 @@ namespace Bot.Knowledge
             public DateTime ExpiresAt;
         }
 
+        private sealed class ShopScopedLockEntry
+        {
+            public readonly object Sync = new object();
+            public readonly object Gate = new object();
+            public int References;
+        }
+
+        private sealed class ShopScopedLockLease : IDisposable
+        {
+            private readonly ConcurrentDictionary<string, ShopScopedLockEntry> _entries;
+            private readonly string _shopKey;
+            private ShopScopedLockEntry _entry;
+
+            public ShopScopedLockLease(
+                ConcurrentDictionary<string, ShopScopedLockEntry> entries,
+                string shopKey,
+                ShopScopedLockEntry entry)
+            {
+                _entries = entries;
+                _shopKey = shopKey;
+                _entry = entry;
+            }
+
+            public void Dispose()
+            {
+                var entry = Interlocked.Exchange(ref _entry, null);
+                if (entry == null) return;
+                Monitor.Exit(entry.Gate);
+                ReleaseShopLockReference(_entries, _shopKey, entry);
+            }
+        }
+
         private static readonly ConcurrentDictionary<string, Snapshot> Snapshots = new ConcurrentDictionary<string, Snapshot>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, KnowledgeV2WorkingMemory> Working = new ConcurrentDictionary<string, KnowledgeV2WorkingMemory>(StringComparer.Ordinal);
-        private static readonly ConcurrentDictionary<string, object> BuildLocks = new ConcurrentDictionary<string, object>(StringComparer.Ordinal);
+        // Reference-counted keyed monitors preserve per-ShopKey serialization while
+        // retiring entries as soon as the last holder/waiter leaves a removed shop.
+        private static readonly ConcurrentDictionary<string, ShopScopedLockEntry> BuildLocks = new ConcurrentDictionary<string, ShopScopedLockEntry>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, RuntimeSettings> SettingsCache = new ConcurrentDictionary<string, RuntimeSettings>(StringComparer.Ordinal);
-        private static readonly ConcurrentDictionary<string, object> SettingsLocks = new ConcurrentDictionary<string, object>(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<string, ShopScopedLockEntry> SettingsLocks = new ConcurrentDictionary<string, ShopScopedLockEntry>(StringComparer.Ordinal);
+        private static IDisposable EnterShopLock(
+            ConcurrentDictionary<string, ShopScopedLockEntry> entries,
+            string shopKey)
+        {
+            if (entries == null) throw new ArgumentNullException(nameof(entries));
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0) throw new ArgumentException("ShopKey不能为空。", nameof(shopKey));
+
+            while (true)
+            {
+                var entry = entries.GetOrAdd(shopKey, _ => new ShopScopedLockEntry());
+                lock (entry.Sync)
+                {
+                    ShopScopedLockEntry current;
+                    if (!entries.TryGetValue(shopKey, out current) || !ReferenceEquals(current, entry))
+                        continue;
+                    entry.References++;
+                }
+
+                var entered = false;
+                try
+                {
+                    Monitor.Enter(entry.Gate, ref entered);
+                    if (!entered) throw new InvalidOperationException("店铺操作锁获取失败。");
+                    return new ShopScopedLockLease(entries, shopKey, entry);
+                }
+                catch
+                {
+                    if (entered) Monitor.Exit(entry.Gate);
+                    ReleaseShopLockReference(entries, shopKey, entry);
+                    throw;
+                }
+            }
+        }
+
+        private static void ReleaseShopLockReference(
+            ConcurrentDictionary<string, ShopScopedLockEntry> entries,
+            string shopKey,
+            ShopScopedLockEntry entry)
+        {
+            lock (entry.Sync)
+            {
+                if (entry.References > 0) entry.References--;
+                if (entry.References == 0)
+                {
+                    // Exact key/value removal cannot retire a replacement entry
+                    // created after this lease's generation became obsolete.
+                    ((ICollection<KeyValuePair<string, ShopScopedLockEntry>>)entries).Remove(
+                        new KeyValuePair<string, ShopScopedLockEntry>(shopKey, entry));
+                }
+            }
+        }
+
         private static readonly IShopScopedPathProvider Paths = new ShopScopedPathProvider();
 
         public static bool IsEnabled(string seller) { return GetSettings(seller).Enabled; }
@@ -89,7 +177,7 @@ namespace Bot.Knowledge
                 || double.IsNaN(minConfidence) || double.IsInfinity(minConfidence))
                 throw new ArgumentOutOfRangeException(nameof(threshold), "知识库检索阈值必须是有限数字。");
             var shop = ResolveShopRequired(seller);
-            lock (SettingsLocks.GetOrAdd(shop.ShopKey, _ => new object()))
+            using (EnterShopLock(SettingsLocks, shop.ShopKey))
             {
                 var store = new ShopScopedSettingsStore(shop, Paths);
                 var direct = Math.Max(0.70, Math.Min(0.96, threshold));
@@ -130,7 +218,7 @@ namespace Bot.Knowledge
         {
             if (before == null || target == null) return false;
             var shop = ResolveShopRequired(seller);
-            lock (SettingsLocks.GetOrAdd(shop.ShopKey, _ => new object()))
+            using (EnterShopLock(SettingsLocks, shop.ShopKey))
             {
                 RuntimeSettings ignored;
                 SettingsCache.TryRemove(shop.ShopKey, out ignored);

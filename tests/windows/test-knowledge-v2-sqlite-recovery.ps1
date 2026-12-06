@@ -510,6 +510,41 @@ try {
     Assert-True ($metrics.ProcessPrivateBytes -gt 0) 'Cache metrics sample actual process private bytes'
     Assert-True ($metrics.ProcessWorkingSetBytes -gt 0) 'Cache metrics sample actual process working set'
 
+    # Reference-counted keyed locks must not accumulate one monitor per historical ShopKey.
+    $enterShopLock = $service.GetMethod('EnterShopLock',$flags)
+    $buildLocks = $service.GetField('BuildLocks',$flags).GetValue($null)
+    $settingsLocks = $service.GetField('SettingsLocks',$flags).GetValue($null)
+    Assert-True ($null -ne $enterShopLock) 'Shop-scoped keyed lock lease helper is available'
+    for ($lockIndex = 0; $lockIndex -lt 1200; $lockIndex++) {
+        $lease = $enterShopLock.Invoke($null,[object[]]@($buildLocks,('retired-build-shop-' + $lockIndex)))
+        $lease.Dispose()
+        $lease = $enterShopLock.Invoke($null,[object[]]@($settingsLocks,('retired-settings-shop-' + $lockIndex)))
+        $lease.Dispose()
+    }
+    Assert-True ($buildLocks.Count -eq 0) 'Build lock registry retires thousands of idle per-shop locks'
+    Assert-True ($settingsLocks.Count -eq 0) 'Settings lock registry retires thousands of idle per-shop locks'
+    $outerLease = $enterShopLock.Invoke($null,[object[]]@($buildLocks,'reentrant-shop-lock'))
+    $innerLease = $enterShopLock.Invoke($null,[object[]]@($buildLocks,'reentrant-shop-lock'))
+    Assert-True ($buildLocks.Count -eq 1) 'reentrant settings/build lock leases retain one registry entry'
+    $innerLease.Dispose()
+    Assert-True ($buildLocks.Count -eq 1) 'nested lease keeps the shared lock entry alive'
+    $outerLease.Dispose()
+    Assert-True ($buildLocks.Count -eq 0) 'last nested lease retires the shared lock entry'
+
+    $settingsCache = $service.GetField('SettingsCache',$flags).GetValue($null)
+    $settingsType = $service.GetNestedType('RuntimeSettings',$flags)
+    $expiredSettings = [Activator]::CreateInstance($settingsType,$true)
+    $expiredSettings.ExpiresAt = [DateTime]::Now.AddMinutes(-1)
+    $liveSettings = [Activator]::CreateInstance($settingsType,$true)
+    $liveSettings.ExpiresAt = [DateTime]::Now.AddMinutes(10)
+    $settingsCache.TryAdd('expired-settings-shop',$expiredSettings) | Out-Null
+    $settingsCache.TryAdd('live-settings-shop',$liveSettings) | Out-Null
+    $trimSettings = $service.GetMethod('TrimExpiredSettingsCache',$flags)
+    $trimSettings.Invoke($null,[object[]]@([DateTime]::Now))
+    Assert-True (!$settingsCache.ContainsKey('expired-settings-shop')) 'expired settings cache entries are reclaimed without a snapshot eviction'
+    Assert-True ($settingsCache.ContainsKey('live-settings-shop')) 'settings cache sweep preserves unexpired entries'
+    $removedSettings = $null
+    $settingsCache.TryRemove('live-settings-shop',[ref]$removedSettings) | Out-Null
 
     # Cache eviction releases shop-scoped working memory together with
     # its idle immutable index; an active shop remains protected.
