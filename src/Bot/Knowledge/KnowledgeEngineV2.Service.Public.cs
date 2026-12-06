@@ -1641,7 +1641,7 @@ namespace Bot.Knowledge
         {
             var shop = ResolveShop(seller);
             if (shop == null) return;
-            lock (BuildLocks.GetOrAdd(shop.ShopKey, _ => new object()))
+            using (EnterShopLock(BuildLocks, shop.ShopKey))
             {
                 lock (SnapshotCacheGate)
                 {

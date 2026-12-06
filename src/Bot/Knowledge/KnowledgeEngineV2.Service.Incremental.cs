@@ -29,7 +29,7 @@ namespace Bot.Knowledge
 
         private static void RefreshCommittedRecord(string seller, string shopKey, string id)
         {
-            lock (BuildLocks.GetOrAdd(shopKey, _ => new object()))
+            using (EnterShopLock(BuildLocks, shopKey))
             {
                 Snapshot current;
                 if (!Snapshots.TryGetValue(shopKey, out current) || current == null)
@@ -130,7 +130,7 @@ namespace Bot.Knowledge
         {
             var shop = ResolveShop(seller);
             if (shop == null) return;
-            lock (BuildLocks.GetOrAdd(shop.ShopKey, _ => new object()))
+            using (EnterShopLock(BuildLocks, shop.ShopKey))
             {
                 // A bulk/cloud callback can arrive after a newer local edit.
                 // Rebuild from the committed repository, never the old caller list.

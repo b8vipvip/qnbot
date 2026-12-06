@@ -18,6 +18,10 @@ def test_shop_scoped_keyed_locks_retire_after_last_holder_and_settings_cache_is_
     assert "ReleaseShopLockReference" in public
     assert "ICollection<KeyValuePair<string, ShopScopedLockEntry>>" in public
     assert "using (EnterShopLock(BuildLocks, shop.ShopKey))" in index
+    incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
+    assert "using (EnterShopLock(BuildLocks, shopKey))" in incremental
+    assert "using (EnterShopLock(BuildLocks, shop.ShopKey))" in incremental
+    assert "using (EnterShopLock(BuildLocks, shop.ShopKey))" in public
     assert "using (EnterShopLock(SettingsLocks, shop.ShopKey))" in index
     settings = index.split("private static RuntimeSettings GetSettings", 1)[1].split(
         "private static ", 1
