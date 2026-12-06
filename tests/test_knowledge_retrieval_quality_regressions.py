@@ -243,7 +243,8 @@ def test_v2_ngram_recall_uses_deterministic_even_sampling_not_hashset_order():
     assert "Ngrams(exact, 2).Take(24)" not in index
     assert "Ngrams(query.Normalized, 2).Take(24)" not in index
     assert "Ngrams(exact, 2).Take(24)" not in incremental
-    assert "RecallNgramsFromCompact(exact, 2, 24)" in index
+    assert "AddRecallNgramsFromCompact(" in index
+    assert "exact, 2, 24, ngramKeys, ngramSeen, ngramOrdered)" in index
     assert "RecallNgrams(query.Normalized, 2, 24)" in index
     assert "RecallNgrams(exact, 2, 24)" in incremental
 
