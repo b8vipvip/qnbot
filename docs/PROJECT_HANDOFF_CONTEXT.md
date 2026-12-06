@@ -13,7 +13,7 @@
 - x64 安装包 SHA-256：`8e67fb0df7ef53d7dc441684a9e659c67521aac728f2fbb9cbda0ab19b53868d`；安装包 12,481,809 bytes。
 - API exact-SHA CI run `47652538736` passed；Windows x64 exact-SHA run `47652538805` passed；API Fast Gate 2,533 passed / 70 skipped，Full Gate 206 + 72 passed；Windows 编译、WPF、图片 OCR 生命周期、自动回复/自动发货恢复、Knowledge V2 三设备合并、50,001 条 SQLite / 181.5 秒压力测试和完整包校验均通过。
 - 50,001 条知识库冷重载/重建索引/检索 P95 `2.0375s`（读库 725.6ms、对象转换 584.9ms、索引构建 1,160ms）；热检索 P95 `0.061ms`。181.5 秒持续检索 23,000 次，最大 P95 `0.09ms`，堆内存增量约 0.56MB、私有内存增量约 7.6MB、句柄减少 11。四店并发启动 20,004 条记录，墙钟 2.586s，峰值工作集约 614MB、私有内存约 566MB。
-- 当前代码完成项包括 Knowledge V2 检索/同步/删除恢复、图片知识 OCR/原图/规则、稳定模型ess预览窗口复用、图片知识双窗口独立标题栏拖动和滚动条拖拽、自动回复并发、自动发货跨进程恢复、Reception Agent 持久状态与回滚、知识中心 Windows UI。
+- 当前代码完成项包括 Knowledge V2 检索/同步/删除恢复、图片知识 OCR/原图/规则、非模态预览窗口复用、图片知识双窗口独立标题栏拖动和滚动条拖拽、自动回复并发、自动发货跨进程恢复、Reception Agent 持久状态与回滚、知识中心 Windows UI。
 - 真实千牛订单、真实双设备 A→B→A 和店铺切换属于部署环境验收，不应把已提交且通过 CI/Windows 运行测试的代码重新标为未完成。
 - Issue #366 已关闭；开放 Issue 0、开放 PR 0；本轮没有新建分支或 Issue。
 
