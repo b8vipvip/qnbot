@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace Bot.Knowledge
 {
@@ -97,7 +98,13 @@ namespace Bot.Knowledge
                 if (ShouldCompactSnapshot(next))
                     next = BuildSnapshot(shopKey, next.Records.Where(IsIndexableRecord).ToList());
                 next.CorpusVersion = version;
-                PublishSnapshot(next);
+                if (!KnowledgeEngineV2Repository.TryPublishSnapshotAtVersion(
+                    seller, version, () => PublishSnapshot(next)))
+                {
+                    // A later write committed while this incremental generation
+                    // was being assembled. Never expose the obsolete projection.
+                    Invalidate(seller);
+                }
             }
         }
 
@@ -127,17 +134,26 @@ namespace Bot.Knowledge
             {
                 // A bulk/cloud callback can arrive after a newer local edit.
                 // Rebuild from the committed repository, never the old caller list.
-                long version;
-                var enabled = KnowledgeEngineV2Repository.LoadSnapshotCorpus(seller, out version)
-                    .Where(x => x != null)
-                    .Select(KnowledgeV2AuthorityPolicy.NormalizeForRead)
-                    .Where(x => x != null && x.Enabled
-                        && !string.Equals(x.Status, "disabled", StringComparison.OrdinalIgnoreCase)
-                        && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-                var snapshot = BuildSnapshot(shop.ShopKey, enabled);
-                snapshot.CorpusVersion = version;
-                PublishSnapshot(snapshot);
+                for (var attempt = 0; attempt < 4; attempt++)
+                {
+                    long version;
+                    var enabled = KnowledgeEngineV2Repository.LoadSnapshotCorpus(seller, out version)
+                        .Where(x => x != null)
+                        .Select(KnowledgeV2AuthorityPolicy.NormalizeForRead)
+                        .Where(x => x != null && x.Enabled
+                            && !string.Equals(x.Status, "disabled", StringComparison.OrdinalIgnoreCase)
+                            && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    var snapshot = BuildSnapshot(shop.ShopKey, enabled);
+                    snapshot.CorpusVersion = version;
+                    if (KnowledgeEngineV2Repository.TryPublishSnapshotAtVersion(
+                        seller, version, () => PublishSnapshot(snapshot))) return;
+                    Thread.Yield();
+                }
+                // A bulk rebuild is best-effort after the committed write. If
+                // contention persists, invalidate the stale cache; the next buyer
+                // request performs a fresh fenced build instead of using old data.
+                Invalidate(seller);
             }
         }
 

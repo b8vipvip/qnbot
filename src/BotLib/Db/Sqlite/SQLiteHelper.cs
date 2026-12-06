@@ -325,6 +325,20 @@ namespace BotLib.Db.Sqlite
             return ReadMultiRecordByPropertyValue(type, null, 0);
         }
 
+        // Typed, fail-fast full-table read for hot repository paths. Unlike the
+        // reflection-based Type overload, SQLiteConnection.Query<T> uses its
+        // cached generic mapping and avoids a List<object> plus a second cast list.
+        // Deliberately do not swallow SQLite errors: a partial/empty corpus must
+        // never be published as a valid Knowledge V2 snapshot.
+        public List<T> ReadTableStrict<T>() where T : new()
+        {
+            using (var conn = GetConnection())
+            {
+                var sql = string.Format("select * from {0}", typeof(T).Name);
+                return conn.Query<T>(sql, new object[0]);
+            }
+        }
+
         public List<T> ReadTable<T>()
         {
             var ets = ReadTable(typeof(T));

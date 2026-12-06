@@ -24,20 +24,32 @@ namespace Bot.Knowledge
                 if (Snapshots.TryGetValue(shop.ShopKey, out existing) && existing != null
                     && existing.CorpusVersion == KnowledgeEngineV2Repository.GetCorpusVersion(seller))
                     return TouchSnapshot(existing);
-                long version;
-                var records = KnowledgeEngineV2Repository.LoadSnapshotCorpus(seller, out version)
-                    .Where(x => x != null)
-                    .Select(KnowledgeV2AuthorityPolicy.NormalizeForRead)
-                    .Where(x => x != null && x.Enabled
-                        && !string.Equals(x.Status, "disabled", StringComparison.OrdinalIgnoreCase)
-                        && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-                var snapshot = BuildSnapshot(shop.ShopKey, records);
-                snapshot.CorpusVersion = version;
-                PublishSnapshot(snapshot);
-                BotLib.Log.Info("Knowledge Engine V2内存索引已构建: shop=" + shop.ShopKey
-                    + ", records=" + records.Count + ", builtAt=" + snapshot.BuiltAt.ToString("HH:mm:ss.fff"));
-                return snapshot;
+                for (var attempt = 0; attempt < 4; attempt++)
+                {
+                    long version;
+                    var records = KnowledgeEngineV2Repository.LoadSnapshotCorpus(seller, out version)
+                        .Where(x => x != null)
+                        .Select(KnowledgeV2AuthorityPolicy.NormalizeForRead)
+                        .Where(x => x != null && x.Enabled
+                            && !string.Equals(x.Status, "disabled", StringComparison.OrdinalIgnoreCase)
+                            && !string.Equals(x.Status, "deleted", StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    var snapshot = BuildSnapshot(shop.ShopKey, records);
+                    snapshot.CorpusVersion = version;
+                    if (!KnowledgeEngineV2Repository.TryPublishSnapshotAtVersion(
+                        seller, version, () => PublishSnapshot(snapshot)))
+                    {
+                        Thread.Yield();
+                        continue;
+                    }
+                    BotLib.Log.Info("Knowledge Engine V2内存索引已构建: shop=" + shop.ShopKey
+                        + ", records=" + records.Count + ", builtAt=" + snapshot.BuiltAt.ToString("HH:mm:ss.fff")
+                        + ", attempts=" + (attempt + 1));
+                    return snapshot;
+                }
+                // Do not return the last stale generation when writes continuously
+                // race a long cold build. Fail closed so the caller can retry.
+                throw new InvalidOperationException("Knowledge V2语料在索引构建期间持续变化，已拒绝发布旧快照，请重试。");
             }
         }
 
@@ -184,9 +196,8 @@ namespace Bot.Knowledge
             estimate += EstimateIndexKeyBytes(exactKeys);
             estimate += EstimateIndexKeyBytes(ngramKeys);
 
-            if (KnowledgeV2AuthorityPolicy.IsProductionApproved(row))
+            if (atoms != null)
             {
-                atoms = atoms ?? IndexableAtomicFacts(row);
                 estimate += 192L + 128L * atoms.Count;
                 foreach (var atom in atoms)
                 {
@@ -206,20 +217,29 @@ namespace Bot.Knowledge
             entityKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (row == null) return;
 
-            foreach (var alias in (row.Aliases ?? new List<string>()).Concat(new[] { row.Title }))
-            {
-                var exact = KnowledgeEngineV2Semantics.Compact(alias);
-                if (exact.Length >= 2 && !string.Equals(exact, "general", StringComparison.OrdinalIgnoreCase))
-                    exactKeys.Add(exact);
-                foreach (var gram in KnowledgeEngineV2Semantics.RecallNgrams(exact, 2, 24))
-                    if (!string.IsNullOrWhiteSpace(gram)) ngramKeys.Add(gram);
-            }
+            if (row.Aliases != null)
+                foreach (var alias in row.Aliases) AddRecordTextIndexKeys(alias, exactKeys, ngramKeys);
+            AddRecordTextIndexKeys(row.Title, exactKeys, ngramKeys);
 
-            foreach (var entity in RecordEntities(row))
-            {
-                var key = KnowledgeEngineV2Semantics.Compact(entity);
-                if (!string.IsNullOrWhiteSpace(key)) entityKeys.Add(key);
-            }
+            // Build the entity/product index directly into its destination set.
+            // This avoids iterator, Concat and Distinct allocations for every row.
+            if (row.Entities != null)
+                foreach (var entity in row.Entities)
+                {
+                    var key = KnowledgeEngineV2Semantics.Compact(entity);
+                    if (key.Length > 0) entityKeys.Add(key);
+                }
+            if (row.ProductIds != null)
+                foreach (var productId in row.ProductIds)
+                {
+                    if (string.IsNullOrWhiteSpace(productId)) continue;
+                    var value = productId.Trim();
+                    if (value.StartsWith("product:", StringComparison.OrdinalIgnoreCase))
+                        value = value.Substring("product:".Length).Trim();
+                    value = KnowledgeEngineV2Semantics.Compact(value);
+                    if (value.Length > 0)
+                        entityKeys.Add(KnowledgeEngineV2Semantics.Compact("product:" + value));
+                }
         }
 
         private static Snapshot TouchSnapshot(Snapshot snapshot)
@@ -298,8 +318,17 @@ namespace Bot.Knowledge
             }
         }
 
-        private static Snapshot BuildSnapshot(string shopKey, List<KnowledgeV2Record> records)
+        private static void AddRecordTextIndexKeys(string text, HashSet<string> exactKeys, HashSet<string> ngramKeys)
         {
+            var exact = KnowledgeEngineV2Semantics.Compact(text);
+            if (exact.Length >= 2 && !string.Equals(exact, "general", StringComparison.OrdinalIgnoreCase))
+                exactKeys.Add(exact);
+            foreach (var gram in KnowledgeEngineV2Semantics.RecallNgramsFromCompact(exact, 2, 24))
+                if (!string.IsNullOrWhiteSpace(gram)) ngramKeys.Add(gram);
+        }
+
+        private static Snapshot BuildSnapshot(string shopKey, List<KnowledgeV2Record> records)
+{
             var snapshot = new Snapshot
             {
                 ShopKey = shopKey,
@@ -318,13 +347,13 @@ namespace Bot.Knowledge
                 var record = snapshot.Records[i];
                 HashSet<string> exactKeys, ngramKeys, entityKeys;
                 CollectRecordIndexKeys(record, out exactKeys, out ngramKeys, out entityKeys);
-                var atoms = record != null && KnowledgeV2AuthorityPolicy.IsProductionApproved(record)
-                    ? IndexableAtomicFacts(record)
-                    : null;
+                var productIds = KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds);
+                var approved = KnowledgeV2AuthorityPolicy.IsProductionApproved(record);
+                var atoms = approved ? IndexableAtomicFacts(record, productIds.Count) : null;
 
                 snapshot.EstimatedCacheBytes += EstimateRecordCacheBytes(
                     record, exactKeys, ngramKeys, entityKeys, atoms);
-                if (KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds).Count == 0)
+                if (productIds.Count == 0)
                 {
                     snapshot.UnscopedProductRecords.Add(i);
                     snapshot.EstimatedCacheBytes += 4L;
@@ -348,9 +377,12 @@ namespace Bot.Knowledge
         private static void IndexAtomicFacts(Snapshot snapshot, KnowledgeV2Record record, int ordinal,
             bool incremental, Dictionary<string, HashSet<string>> atoms)
         {
-            if (snapshot == null || record == null || string.IsNullOrWhiteSpace(record.Id)
-                || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)) return;
-            atoms = atoms ?? IndexableAtomicFacts(record);
+            if (snapshot == null || record == null || string.IsNullOrWhiteSpace(record.Id)) return;
+            if (atoms == null)
+            {
+                if (!KnowledgeV2AuthorityPolicy.IsProductionApproved(record)) return;
+                atoms = IndexableAtomicFacts(record);
+            }
             foreach (var key in atoms.Keys)
             {
                 if (incremental) AddIncremental(snapshot, AtomicFactOwnersIndexMask, key, ordinal);
@@ -435,11 +467,18 @@ namespace Bot.Knowledge
 
         private static Dictionary<string, HashSet<string>> IndexableAtomicFacts(KnowledgeV2Record record)
         {
+            var productCount = record == null ? 0
+                : KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds).Count;
+            return IndexableAtomicFacts(record, productCount);
+        }
+
+        private static Dictionary<string, HashSet<string>> IndexableAtomicFacts(KnowledgeV2Record record, int productCount)
+        {
             var raw = PreSendAnswerValidator.ComparableRecordFactAtoms(record, false);
             var result = ScopeUnboundAtoms(raw, AtomicTopics(record.Title, record.Aliases, record.Subject, record.Predicate));
             // Do not synthesize a product owner for explicitly multi-product or
             // model-scoped facts. Their existing scoped index remains authoritative.
-            if (KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds).Count <= 1)
+            if (productCount <= 1)
                 AddCrossScopeAtoms(result, raw, CrossScopeTopics(record.Title, record.Aliases));
             return result;
         }

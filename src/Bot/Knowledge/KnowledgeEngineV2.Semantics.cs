@@ -514,7 +514,14 @@ namespace Bot.Knowledge
 
         public static List<string> RecallNgrams(string value, int n, int maxCount)
         {
-            value = Compact(value);
+            return RecallNgramsFromCompact(Compact(value), n, maxCount);
+        }
+
+        // Index builders already hold Compact() output; reuse it instead of
+        // running the same regex normalization a second time for every alias.
+        internal static List<string> RecallNgramsFromCompact(string value, int n, int maxCount)
+        {
+            value = value ?? string.Empty;
             var ordered = new List<string>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             if (n <= 0 || value.Length < n || maxCount <= 0) return ordered;

@@ -1,9 +1,12 @@
 ﻿param(
     [string]$BotAssembly = 'src\Bot\bin\x64\Release\Bot.exe',
     [string]$DbPath = '',
-    [ValidateSet('parent','before','after')][string]$Mode = 'parent',
+    [ValidateSet('parent','before','after','startup')][string]$Mode = 'parent',
     [ValidateRange(10,14400)][int]$SoakSeconds = 60,
-    [ValidateRange(5001,100000)][int]$CorpusSize = 10001
+    [ValidateRange(5001,100000)][int]$CorpusSize = 10001,
+    [string]$ShopKey = 'synthetic-shop',
+    [string]$ProductId = '12345678',
+    [string]$MetricsPath = ''
 )
 $ErrorActionPreference = 'Stop'
 $BotAssembly = (Resolve-Path -LiteralPath $BotAssembly).Path
@@ -26,6 +29,11 @@ $flags = [Reflection.BindingFlags]'Public,NonPublic,Static'
 $toRow = $repo.GetMethod('ToRow', $flags)
 $fromRow = $repo.GetMethod('FromRow', $flags)
 $receiptFactory = $repo.GetMethod('RemoteMutationReceipt', $flags)
+$readStrict = $helperType.GetMethod('ReadTableStrict').MakeGenericMethod($rowType)
+$convertSnapshotRows = $repo.GetMethod('ConvertSnapshotRows', $flags)
+$buildSnapshot = $service.GetMethod('BuildSnapshot', $flags)
+$recallSnapshot = $service.GetMethod('Recall', $flags)
+$parseSnapshotQuery = $semantics.GetMethod('Parse', $flags)
 $receiptKey = 'a' * 64
 function Assert-True([bool]$value, [string]$message) {
     if (!$value) { throw $message }
@@ -167,6 +175,50 @@ function New-TestRow([string]$id, [string]$answer, [string]$product) {
 function Read-Row($db, $type, [string]$key, [string]$value) {
     return $db.ReadOneRecordByPropertyValue($type, $key, $value)
 }
+if ($Mode -eq 'startup') {
+    if ([string]::IsNullOrWhiteSpace($MetricsPath)) { throw 'Startup metrics path is required' }
+    $db = Open-Db $DbPath
+    $process = [Diagnostics.Process]::GetCurrentProcess()
+    $cpuStart = $process.TotalProcessorTime
+    $total = [Diagnostics.Stopwatch]::StartNew()
+
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $rows = $readStrict.Invoke($db, @())
+    $readMs = $timer.Elapsed.TotalMilliseconds
+
+    $timer.Restart()
+    $records = $convertSnapshotRows.Invoke($null, [object[]]@($rows))
+    $convertMs = $timer.Elapsed.TotalMilliseconds
+
+    $timer.Restart()
+    $snapshot = $buildSnapshot.Invoke($null, [object[]]@($ShopKey, $records))
+    $buildMs = $timer.Elapsed.TotalMilliseconds
+
+    $timer.Restart()
+    $query = $parseSnapshotQuery.Invoke($null, [object[]]@(("商品ID:" + $ProductId + " 商品操作说明"), $null))
+    $matches = $recallSnapshot.Invoke($null, [object[]]@($snapshot, $query))
+    $recallMs = $timer.Elapsed.TotalMilliseconds
+    Assert-True ($matches.Count -eq $CorpusSize) "Shop $ShopKey must retrieve only its complete scoped corpus"
+    $snapshotShop = $snapshot.GetType().GetField('ShopKey').GetValue($snapshot)
+    Assert-True ($snapshotShop -eq $ShopKey) "Snapshot shop identity must remain $ShopKey"
+
+    $total.Stop()
+    $process.Refresh()
+    $metrics = [ordered]@{
+        shop = $ShopKey
+        records = $records.Count
+        read_ms = [Math]::Round($readMs, 2)
+        convert_ms = [Math]::Round($convertMs, 2)
+        build_ms = [Math]::Round($buildMs, 2)
+        recall_ms = [Math]::Round($recallMs, 3)
+        total_ms = [Math]::Round($total.Elapsed.TotalMilliseconds, 2)
+        cpu_ms = [Math]::Round(($process.TotalProcessorTime - $cpuStart).TotalMilliseconds, 2)
+        peak_working_set_bytes = [long]$process.PeakWorkingSet64
+        private_bytes = [long]$process.PrivateMemorySize64
+    }
+    [IO.File]::WriteAllText($MetricsPath, (ConvertTo-Json $metrics -Compress))
+    exit 0
+}
 if ($Mode -ne 'parent') {
     $db = Open-Db $DbPath
     $row = New-TestRow 'r-00000' 'committed' '12345678'
@@ -215,7 +267,8 @@ try {
     }
     $db.SaveRecordsInTransaction($writes)
     $writeMs = $timer.ElapsedMilliseconds
-    Assert-True ($db.ReadTable($rowType).Count -eq $CorpusSize) 'SQLite initial corpus must contain all requested records'
+    $initialRows = $readStrict.Invoke($db, @())
+    Assert-True ($initialRows.Count -eq $CorpusSize) 'Strict typed SQLite read must contain the full initial corpus'
     $exe = Join-Path $PSHOME 'powershell.exe'
     foreach ($phase in @('before','after')) {
         & $exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $PSCommandPath -BotAssembly $BotAssembly -DbPath $DbPath -Mode $phase
@@ -267,15 +320,14 @@ try {
     # and recall. This keeps the cold-start optimization target evidence-based.
     for ($round = 0; $round -lt 20; $round++) {
         $timer.Restart()
-        $readRows = $readback.ReadTable($rowType)
+        $readRows = $readStrict.Invoke($readback, @())
         $readLatencies.Add($timer.Elapsed.TotalMilliseconds)
 
         $timer.Restart()
-        $records = [Activator]::CreateInstance($listType)
+        $records = $convertSnapshotRows.Invoke($null, [object[]]@($readRows))
         $target = -1
-        foreach ($row in $readRows) {
-            if ($row.Id -eq 'r-00000') { $target = $records.Count }
-            $records.Add($fromRow.Invoke($null, [object[]]@($row)))
+        for ($recordIndex = 0; $recordIndex -lt $records.Count; $recordIndex++) {
+            if ($records[$recordIndex].Id -eq 'r-00000') { $target = $recordIndex; break }
         }
         $convertLatencies.Add($timer.Elapsed.TotalMilliseconds)
 
@@ -969,13 +1021,14 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     function Read-SoakSnapshot {
         $soakRecords = [Activator]::CreateInstance($listType)
         $soakTarget = -1
-        foreach ($row in $db.ReadTable($rowType)) {
-            if ($row.Id -eq 'r-00000') { $soakTarget = $soakRecords.Count }
-            $soakRecords.Add($fromRow.Invoke($null, [object[]]@($row)))
+        $soakRows = $readStrict.Invoke($db, @())
+        $soakRecords = $convertSnapshotRows.Invoke($null, [object[]]@($soakRows))
+        for ($recordIndex = 0; $recordIndex -lt $soakRecords.Count; $recordIndex++) {
+            if ($soakRecords[$recordIndex].Id -eq 'r-00000') { $soakTarget = $recordIndex; break }
         }
         Assert-True ($soakTarget -ge 0) 'Soak corpus contains the applicable product'
         return [pscustomobject]@{
-            Snapshot = $build.Invoke($null, [object[]]@('sqlite-soak', $soakRecords))
+            Snapshot = $buildSnapshot.Invoke($null, [object[]]@('sqlite-soak', $soakRecords))
             Target = $soakTarget
         }
     }
@@ -1018,6 +1071,103 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     Assert-True (($process.HandleCount - $handlesStart) -lt 128) 'Process handle count grew excessively'
     Assert-True ($maxP95 -lt 50) "Product-scoped recall p95 exceeded 50ms: $maxP95"
     Write-Host ("SQLite soak passed: seconds={0:N1}; recalls={1}; max_p95_ms={2:N2}; heap_delta={3}; private_delta={4}; handles_delta={5}" -f $soak.Elapsed.TotalSeconds,$count,$maxP95,$finalHeapDelta,($process.PrivateMemorySize64-$privateStart),($process.HandleCount-$handlesStart))
+
+    # Concurrent cold-start profile: four isolated shops each read, convert and
+    # build their own 5k-record index in separate processes. Capture aggregate
+    # peak working set/private bytes and normalized CPU utilization while all
+    # shops are starting; each process also verifies its own product scope.
+    $shopCount = 4
+    $shopCorpusSize = 5001
+    $shopProcesses = New-Object System.Collections.ArrayList
+    $shopMetricsPaths = New-Object System.Collections.ArrayList
+    $shopProducts = New-Object System.Collections.ArrayList
+    for ($shop = 0; $shop -lt $shopCount; $shop++) {
+        $shopDbPath = Join-Path $root ("shop-" + $shop + ".db")
+        $shopProduct = [string](50000000 + $shop)
+        $shopDb = Open-Db $shopDbPath
+        $shopWrites = [System.Collections.Generic.List[object]]::new()
+        for ($i = 0; $i -lt $shopCorpusSize; $i++) {
+            $shopWrites.Add((New-TestRow ("shop-" + $shop + "-r-" + $i.ToString('D5')) 'shop scoped answer' $shopProduct))
+        }
+        $shopDb.SaveRecordsInTransaction($shopWrites)
+        $metricsPath = Join-Path $root ("shop-" + $shop + ".metrics.json")
+        $shopMetricsPaths.Add($metricsPath)
+        $shopProducts.Add($shopProduct)
+    }
+
+    $multiShopTimer = [Diagnostics.Stopwatch]::StartNew()
+    for ($shop = 0; $shop -lt $shopCount; $shop++) {
+        $shopDbPath = Join-Path $root ("shop-" + $shop + ".db")
+        $metricsPath = [string]$shopMetricsPaths[$shop]
+        $shopKey = "startup-shop-" + $shop
+        $shopProduct = [string]$shopProducts[$shop]
+        $arguments = @(
+            '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+            '-File', ('"' + $PSCommandPath + '"'),
+            '-BotAssembly', ('"' + $BotAssembly + '"'),
+            '-DbPath', ('"' + $shopDbPath + '"'),
+            '-Mode', 'startup',
+            '-CorpusSize', [string]$shopCorpusSize,
+            '-ShopKey', $shopKey,
+            '-ProductId', $shopProduct,
+            '-MetricsPath', ('"' + $metricsPath + '"')
+        )
+        $child = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -WindowStyle Hidden
+        $shopProcesses.Add($child) | Out-Null
+    }
+
+    $peakAggregateWorkingSet = 0L
+    $peakAggregatePrivate = 0L
+    $peakCpuPercent = 0.0
+    $lastCpuMs = 0.0
+    $lastWallMs = 0.0
+    do {
+        $active = 0
+        $aggregateWorkingSet = 0L
+        $aggregatePrivate = 0L
+        $aggregateCpuMs = 0.0
+        foreach ($child in $shopProcesses) {
+            $child.Refresh()
+            if (!$child.HasExited) {
+                $active++
+                try {
+                    $live = Get-Process -Id $child.Id -ErrorAction Stop
+                    $aggregateWorkingSet += [long]$live.WorkingSet64
+                    $aggregatePrivate += [long]$live.PrivateMemorySize64
+                    $aggregateCpuMs += $live.TotalProcessorTime.TotalMilliseconds
+                } catch { }
+            }
+        }
+        $peakAggregateWorkingSet = [Math]::Max($peakAggregateWorkingSet, $aggregateWorkingSet)
+        $peakAggregatePrivate = [Math]::Max($peakAggregatePrivate, $aggregatePrivate)
+        $wallMs = $multiShopTimer.Elapsed.TotalMilliseconds
+        if ($lastWallMs -gt 0 -and $wallMs -gt $lastWallMs) {
+            $cpuPercent = 100.0 * ($aggregateCpuMs - $lastCpuMs) /
+                (($wallMs - $lastWallMs) * [Math]::Max(1, [Environment]::ProcessorCount))
+            $peakCpuPercent = [Math]::Max($peakCpuPercent, [Math]::Max(0.0, $cpuPercent))
+        }
+        $lastCpuMs = $aggregateCpuMs
+        $lastWallMs = $wallMs
+        if ($active -gt 0) { Start-Sleep -Milliseconds 100 }
+    } while ($active -gt 0)
+
+    foreach ($child in $shopProcesses) {
+        $child.WaitForExit()
+        Assert-True ($child.ExitCode -eq 0) "Concurrent shop startup child $($child.Id) failed with exit code $($child.ExitCode)"
+    }
+    $multiShopTimer.Stop()
+    $shopMetrics = @()
+    foreach ($metricsPath in $shopMetricsPaths) {
+        Assert-True (Test-Path -LiteralPath $metricsPath) "Missing concurrent shop metrics: $metricsPath"
+        $shopMetrics += (Get-Content -LiteralPath $metricsPath -Raw | ConvertFrom-Json)
+    }
+    Assert-True ($shopMetrics.Count -eq $shopCount) 'All concurrent shops must report startup metrics'
+    Assert-True (($shopMetrics | Measure-Object -Property records -Sum).Sum -eq ($shopCount * $shopCorpusSize)) 'Concurrent shop corpus counts must remain isolated and complete'
+    Assert-True (($shopMetrics | Select-Object -ExpandProperty shop -Unique).Count -eq $shopCount) 'Concurrent shop snapshots must retain unique shop identities'
+    Assert-True ($peakAggregateWorkingSet -gt 0 -and $peakAggregatePrivate -gt 0) 'Concurrent startup must capture aggregate memory peaks'
+    $aggregateCpuMs = ($shopMetrics | Measure-Object -Property cpu_ms -Sum).Sum
+    $maxShopBuildMs = ($shopMetrics | Measure-Object -Property build_ms -Maximum).Maximum
+    Write-Host ("Multi-shop startup passed: shops={0}; records={1}; wall_ms={2:N1}; max_shop_build_ms={3:N1}; peak_aggregate_working_set_bytes={4}; peak_aggregate_private_bytes={5}; peak_cpu_utilization_percent={6:N1}; aggregate_cpu_ms={7:N1}" -f $shopCount,($shopCount*$shopCorpusSize),$multiShopTimer.Elapsed.TotalMilliseconds,$maxShopBuildMs,$peakAggregateWorkingSet,$peakAggregatePrivate,$peakCpuPercent,$aggregateCpuMs)
 } finally {
     # SQLiteHelper caches its connection for the lifetime of the process;
     # leave any locked temp files to runner teardown, never touch live shop data.

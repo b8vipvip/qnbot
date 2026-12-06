@@ -86,6 +86,28 @@ namespace Bot.Knowledge
             return Interlocked.Read(ref state.CorpusVersion);
         }
 
+        // Snapshot publication is serialized with corpus mutations. A builder may
+        // spend seconds converting/indexing after its SQLite read; reject that
+        // generation if any writer committed in the meantime.
+        private static bool TryPublishSnapshotAtVersion(RepositoryState state, long expectedVersion, Action publish)
+        {
+            if (state == null) throw new ArgumentNullException(nameof(state));
+            if (publish == null) throw new ArgumentNullException(nameof(publish));
+            lock (state.Sync)
+            {
+                if (Interlocked.Read(ref state.CorpusVersion) != expectedVersion) return false;
+                publish();
+                return true;
+            }
+        }
+
+        internal static bool TryPublishSnapshotAtVersion(string seller, long expectedVersion, Action publish)
+        {
+            var state = GetState(ResolveShopRequired(seller));
+            EnsureSchemaInitialized(state);
+            return TryPublishSnapshotAtVersion(state, expectedVersion, publish);
+        }
+
         internal static List<KnowledgeV2Record> LoadSnapshotCorpus(string seller, out long version)
         {
             var state = GetState(ResolveShopRequired(seller));
@@ -94,7 +116,8 @@ namespace Bot.Knowledge
             {
                 // ReadTable throws on SQLite failure rather than returning an
                 // empty/partial list that could be published as a valid snapshot.
-                var records = state.Db.ReadTable<KnowledgeV2RecordRow>().Select(FromRow).Where(x => x != null).ToList();
+                var rows = state.Db.ReadTableStrict<KnowledgeV2RecordRow>();
+                var records = ConvertSnapshotRows(rows);
                 version = state.CorpusVersion;
                 return records;
             }
@@ -4612,6 +4635,22 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             };
         }
 
+        // Keep row-to-domain conversion in one compiled loop. This is also the
+        // exact conversion path used by cold-start profiling; reflection per row
+        // would materially overstate production conversion cost.
+        internal static List<KnowledgeV2Record> ConvertSnapshotRows(IEnumerable<KnowledgeV2RecordRow> rows)
+        {
+            if (rows == null) return new List<KnowledgeV2Record>();
+            var collection = rows as ICollection<KnowledgeV2RecordRow>;
+            var records = new List<KnowledgeV2Record>(collection == null ? 0 : collection.Count);
+            foreach (var row in rows)
+            {
+                var record = FromRow(row);
+                if (record != null) records.Add(record);
+            }
+            return records;
+        }
+
         private static KnowledgeV2Record FromRow(KnowledgeV2RecordRow row)
         {
             if (row == null) return null;
@@ -4660,6 +4699,11 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
         private static List<string> ParseList(string json)
         {
             if (string.IsNullOrWhiteSpace(json)) return new List<string>();
+            // Empty arrays are the normal representation for absent optional
+            // metadata. Avoid invoking Json.NET for the majority of empty fields
+            // in large corpora while preserving a fresh mutable List per record.
+            if (json.Length == 2 && json[0] == '[' && json[1] == ']')
+                return new List<string>();
 
             List<string> values;
             try
