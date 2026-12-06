@@ -1153,9 +1153,20 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
             '-ProductId', $shopProduct,
             '-MetricsPath', ('"' + $metricsPath + '"')
         )
-        $child = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -WindowStyle Hidden `
-            -RedirectStandardOutput "$metricsPath.stdout.log" -RedirectStandardError "$metricsPath.stderr.log"
-        $shopProcesses.Add($child) | Out-Null
+        # Own the process handle and drain both streams while each child runs.
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $exe
+        $startInfo.Arguments = $arguments -join ' '
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $child = [System.Diagnostics.Process]::Start($startInfo)
+        $shopProcesses.Add([pscustomobject]@{
+            Process = $child
+            Stdout = $child.StandardOutput.ReadToEndAsync()
+            Stderr = $child.StandardError.ReadToEndAsync()
+        }) | Out-Null
     }
 
     $peakAggregateWorkingSet = 0L
@@ -1168,8 +1179,8 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
         $aggregateWorkingSet = 0L
         $aggregatePrivate = 0L
         $aggregateCpuMs = 0.0
-        foreach ($child in $shopProcesses) {
-            $child.Refresh()
+        foreach ($shopProcess in $shopProcesses) {
+            $child = $shopProcess.Process
             if (!$child.HasExited) {
                 $active++
                 try {
@@ -1194,17 +1205,22 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     } while ($active -gt 0)
 
     for ($shop = 0; $shop -lt $shopProcesses.Count; $shop++) {
-        $child = $shopProcesses[$shop]
-        $child.WaitForExit()
-        if ($child.ExitCode -ne 0) {
-            $metricsPath = [string]$shopMetricsPaths[$shop]
-            foreach ($logPath in @("$metricsPath.stdout.log", "$metricsPath.stderr.log")) {
-                if (Test-Path -LiteralPath $logPath) {
-                    Get-Content -LiteralPath $logPath -Tail 30 | ForEach-Object { Write-Host "[startup-shop-${shop}] $_" }
+        $shopProcess = $shopProcesses[$shop]
+        $child = $shopProcess.Process
+        try {
+            $child.WaitForExit()
+            $exitCode = $child.ExitCode
+            $stdout = $shopProcess.Stdout.GetAwaiter().GetResult()
+            $stderr = $shopProcess.Stderr.GetAwaiter().GetResult()
+            if ($exitCode -ne 0) {
+                foreach ($output in @($stdout, $stderr)) {
+                    $output -split '\r?\n' | Select-Object -Last 30 | ForEach-Object { Write-Host "[startup-shop-${shop}] $_" }
                 }
             }
+            Assert-True ($exitCode -eq 0) "Concurrent shop startup child $($child.Id) failed with exit code $exitCode"
+        } finally {
+            $child.Dispose()
         }
-        Assert-True ($child.ExitCode -eq 0) "Concurrent shop startup child $($child.Id) failed with exit code $($child.ExitCode)"
     }
     $multiShopTimer.Stop()
     $shopMetrics = @()
