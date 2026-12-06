@@ -165,6 +165,13 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "$imageTabSelection.Pattern.Select()",
         "KnowledgeV2.ImageKnowledge.Grid",
         "KnowledgeV2.ImageKnowledge.Search",
+        "KnowledgeV2.ImageKnowledge.ViewOriginal",
+        "KnowledgeV2.ImageKnowledge.PreviewWindow",
+        "KnowledgeV2.ImageKnowledge.PreviewImage",
+        "WriteableBitmap",
+        "VisualImageKnowledgeService",
+        "$previewWindow.Close()",
+        "Original image preview decoded",
         "Wait-EditorClosed",
         "这条修改将被取消，不应写入知识库",
         "Saved edit did not persist",
@@ -190,4 +197,7 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     ):
         assert automation_id in records
     assert 'SetAutomationId(root, "KnowledgeV2.ImageKnowledge.Root")' in image
+    assert 'factory.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty' in image
+    assert 'SetAutomationId(\n                    image, "KnowledgeV2.ImageKnowledge.PreviewImage")' in image
+    assert 'SetAutomationId(\n                    preview, "KnowledgeV2.ImageKnowledge.PreviewWindow")' in image
     assert 'SetAutomationId(this, "KnowledgeCenterV2.Window")' in window
