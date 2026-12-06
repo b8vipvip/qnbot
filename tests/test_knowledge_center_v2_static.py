@@ -1149,10 +1149,13 @@ def test_cold_index_build_reuses_normalized_aliases_and_avoids_redundant_scope_a
     assert "CountNormalizedProductIdsUpToTwo(record.ProductIds)" in build
     assert "if (productCount == 0)" in build
     assert "var exactKeys = new HashSet<string>" in build
-    assert "CollectRecordIndexKeys(record, exactKeys, ngramKeys, entityKeys)" in build
+    assert "var ngramSeen = new HashSet<string>" in build
+    assert "var ngramOrdered = new List<string>" in build
+    assert "CollectRecordIndexKeys(record, exactKeys, ngramKeys, entityKeys, ngramSeen, ngramOrdered)" in build
     assert "AddRecordTextIndexKeys" in index
-    assert "RecallNgramsFromCompact" in index
+    assert "AddRecallNgramsFromCompact" in index
     assert "internal static List<string> RecallNgramsFromCompact" in semantics
+    assert "internal static void AddRecallNgramsFromCompact" in semantics
 
     collect = index.split("private static void CollectRecordIndexKeys(KnowledgeV2Record row,", 1)[1].split(
         "private static int CountNormalizedProductIdsUpToTwo", 1
@@ -1195,6 +1198,8 @@ def test_windows_sqlite_regression_measures_real_conversion_and_concurrent_shop_
     assert "peak_aggregate_working_set_bytes" in script
     assert "peak_cpu_utilization_percent" in script
     assert "CountNormalizedProductIdsUpToTwo" in script
+    assert "AddRecallNgramsFromCompact" in script
+    assert "Bulk ngram helper preserves the original selected posting-key set" in script
     assert "Equivalent normalized product IDs remain a single-product scope" in script
     assert "Distinct normalized product IDs remain a multi-product scope" in script
     assert "TryPublishSnapshotAtVersion" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
