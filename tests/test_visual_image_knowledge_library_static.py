@@ -208,7 +208,7 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     assert 'SetAutomationId(root, "KnowledgeV2.ImageKnowledge.Root")' in image
     assert 'SetAutomationId(\n                _listStatus, "KnowledgeV2.ImageKnowledge.Status")' in image
     assert 'factory.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty' in image
-    assert 'SetAutomationId(\n                    image, "KnowledgeV2.ImageKnowledge.PreviewImage")' in image
+    assert 'SetAutomationId(\n                image, "KnowledgeV2.ImageKnowledge.PreviewImage")' in image
     assert 'SetAutomationId(\n                    preview, "KnowledgeV2.ImageKnowledge.PreviewWindow")' in image
     assert 'SetAutomationId(this, "KnowledgeCenterV2.Window")' in window
 
