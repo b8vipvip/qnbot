@@ -229,7 +229,7 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
     image_grid = script.index("$imageGrid = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Grid'", open_image_tab)
     image_search = script.index("$imageSearch = Wait-ElementById $window 'KnowledgeV2.ImageKnowledge.Search'", image_grid)
     image_button = script.index("$imageViewButton = Wait-Enabled (Wait-ElementById $imageGrid 'KnowledgeV2.ImageKnowledge.ViewOriginal')", image_search)
-    preview_window = script.index("$previewWindow = Wait-OwnedWindowById $app $automation $window 'KnowledgeV2.ImageKnowledge.PreviewWindow' 30", image_button)
+    preview_window = script.index("$previewWindow = Activate-ButtonAndWaitForOwnedWindow $imageViewButton", image_button)
     preview_image = script.index("$previewImage = Wait-ElementById $previewWindow 'KnowledgeV2.ImageKnowledge.PreviewImage'", preview_window)
     preview_close = script.index("$previewWindowWrapper.Close()", preview_image)
     assert open_image_tab < image_grid < image_search < image_button < preview_window < preview_image < preview_close
