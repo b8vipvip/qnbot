@@ -154,6 +154,19 @@ namespace Bot.Knowledge
         private static long EstimateRecordCacheBytes(KnowledgeV2Record row)
         {
             if (row == null) return 64;
+            HashSet<string> exactKeys, ngramKeys, entityKeys;
+            CollectRecordIndexKeys(row, out exactKeys, out ngramKeys, out entityKeys);
+            var atoms = KnowledgeV2AuthorityPolicy.IsProductionApproved(row)
+                ? IndexableAtomicFacts(row)
+                : null;
+            return EstimateRecordCacheBytes(row, exactKeys, ngramKeys, entityKeys, atoms);
+        }
+
+        private static long EstimateRecordCacheBytes(KnowledgeV2Record row,
+            HashSet<string> exactKeys, HashSet<string> ngramKeys, HashSet<string> entityKeys,
+            Dictionary<string, HashSet<string>> atoms)
+        {
+            if (row == null) return 64;
             var strings = new[] { row.Id,row.Title,row.Answer,row.ShortAnswer,row.Subject,row.Intent,row.Predicate,
                 row.Type,row.RiskLevel,row.SourceId,row.SourceType,row.Status };
             var lists = new[] { row.Entities,row.Aliases,row.Conditions,row.Exclusions,row.RequiredContext,row.ProductIds,
@@ -163,32 +176,17 @@ namespace Bot.Knowledge
             var entries = lists.Where(x => x != null).Sum(x => (long)x.Count);
             var estimate = 2048L + 8L * characters + 160L * entries;
 
-            // Mirror the per-record contributions made by BuildSnapshot. These
-            // postings are part of the retained cache too; omitting n-gram and
-            // atomic indexes made the old 192 MiB eviction budget undercount
-            // large alias-heavy or fact-heavy shops. Shared keys are deliberately
-            // charged per record so the estimate remains conservative and can be
-            // adjusted incrementally when a single record changes.
+            // BuildSnapshot supplies the exact key sets and atomic facts it already
+            // computed while publishing indexes. Incremental callers use the one-arg
+            // overload above, so both paths retain the same conservative accounting.
             estimate += EstimateIndexKeyBytes(new[] { row.Intent, row.Predicate });
-            estimate += EstimateIndexKeyBytes(RecordEntities(row)
-                .Select(KnowledgeEngineV2Semantics.Compact));
-
-            var exactKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var ngramKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var alias in (row.Aliases ?? new List<string>()).Concat(new[] { row.Title }))
-            {
-                var exact = KnowledgeEngineV2Semantics.Compact(alias);
-                if (exact.Length >= 2 && !string.Equals(exact, "general", StringComparison.OrdinalIgnoreCase))
-                    exactKeys.Add(exact);
-                foreach (var gram in KnowledgeEngineV2Semantics.RecallNgrams(exact, 2, 24))
-                    if (!string.IsNullOrWhiteSpace(gram)) ngramKeys.Add(gram);
-            }
+            estimate += EstimateIndexKeyBytes(entityKeys);
             estimate += EstimateIndexKeyBytes(exactKeys);
             estimate += EstimateIndexKeyBytes(ngramKeys);
 
             if (KnowledgeV2AuthorityPolicy.IsProductionApproved(row))
             {
-                var atoms = IndexableAtomicFacts(row);
+                atoms = atoms ?? IndexableAtomicFacts(row);
                 estimate += 192L + 128L * atoms.Count;
                 foreach (var atom in atoms)
                 {
@@ -198,6 +196,30 @@ namespace Bot.Knowledge
                 }
             }
             return estimate;
+        }
+
+        private static void CollectRecordIndexKeys(KnowledgeV2Record row,
+            out HashSet<string> exactKeys, out HashSet<string> ngramKeys, out HashSet<string> entityKeys)
+        {
+            exactKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            ngramKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            entityKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (row == null) return;
+
+            foreach (var alias in (row.Aliases ?? new List<string>()).Concat(new[] { row.Title }))
+            {
+                var exact = KnowledgeEngineV2Semantics.Compact(alias);
+                if (exact.Length >= 2 && !string.Equals(exact, "general", StringComparison.OrdinalIgnoreCase))
+                    exactKeys.Add(exact);
+                foreach (var gram in KnowledgeEngineV2Semantics.RecallNgrams(exact, 2, 24))
+                    if (!string.IsNullOrWhiteSpace(gram)) ngramKeys.Add(gram);
+            }
+
+            foreach (var entity in RecordEntities(row))
+            {
+                var key = KnowledgeEngineV2Semantics.Compact(entity);
+                if (!string.IsNullOrWhiteSpace(key)) entityKeys.Add(key);
+            }
         }
 
         private static Snapshot TouchSnapshot(Snapshot snapshot)
@@ -293,28 +315,36 @@ namespace Bot.Knowledge
             for (var i = 0; i < snapshot.Records.Count; i++)
             {
                 var record = snapshot.Records[i];
-                snapshot.EstimatedCacheBytes += EstimateRecordCacheBytes(record);
+                HashSet<string> exactKeys, ngramKeys, entityKeys;
+                CollectRecordIndexKeys(record, out exactKeys, out ngramKeys, out entityKeys);
+                var atoms = record != null && KnowledgeV2AuthorityPolicy.IsProductionApproved(record)
+                    ? IndexableAtomicFacts(record)
+                    : null;
+
+                snapshot.EstimatedCacheBytes += EstimateRecordCacheBytes(
+                    record, exactKeys, ngramKeys, entityKeys, atoms);
                 if (!IsIndexableRecord(record)) snapshot.InactiveCount++;
-                IndexAtomicFacts(snapshot, record, i, false);
+                IndexAtomicFacts(snapshot, record, i, false, atoms);
                 Add(snapshot.Intent, record.Intent, i);
                 Add(snapshot.Predicate, record.Predicate, i);
-                foreach (var entity in RecordEntities(record))
-                    Add(snapshot.Entity, KnowledgeEngineV2Semantics.Compact(entity), i);
-                foreach (var alias in (record.Aliases ?? new List<string>()).Concat(new[] { record.Title }))
-                {
-                    var exact = KnowledgeEngineV2Semantics.Compact(alias);
-                    if (exact.Length >= 2) Add(snapshot.Exact, exact, i);
-                    foreach (var gram in KnowledgeEngineV2Semantics.RecallNgrams(exact, 2, 24)) Add(snapshot.Ngram, gram, i);
-                }
+                foreach (var entity in entityKeys) Add(snapshot.Entity, entity, i);
+                foreach (var exact in exactKeys) Add(snapshot.Exact, exact, i);
+                foreach (var gram in ngramKeys) Add(snapshot.Ngram, gram, i);
             }
             return snapshot;
         }
 
         private static void IndexAtomicFacts(Snapshot snapshot, KnowledgeV2Record record, int ordinal, bool incremental)
         {
+            IndexAtomicFacts(snapshot, record, ordinal, incremental, null);
+        }
+
+        private static void IndexAtomicFacts(Snapshot snapshot, KnowledgeV2Record record, int ordinal,
+            bool incremental, Dictionary<string, HashSet<string>> atoms)
+        {
             if (snapshot == null || record == null || string.IsNullOrWhiteSpace(record.Id)
                 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record)) return;
-            var atoms = IndexableAtomicFacts(record);
+            atoms = atoms ?? IndexableAtomicFacts(record);
             foreach (var key in atoms.Keys)
             {
                 if (incremental) AddIncremental(snapshot, AtomicFactOwnersIndexMask, key, ordinal);
