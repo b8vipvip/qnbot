@@ -72,6 +72,7 @@ def test_demonstrative_question_can_still_use_high_confidence_local_direct():
     assert "IsSelfContainedDemonstrativeQuestion" in source
     assert "!IsSelfContainedDemonstrativeQuestion(message)" in source
     assert 'StartsWith("product:", StringComparison.OrdinalIgnoreCase)' in source
-    assert "query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason)" in public
+    assert "HasSafeResolvedScopeForSimilarDirect(query)" in public
+    assert "private static bool HasSafeResolvedScopeForSimilarDirect" in public
 
 # CI trigger: final feature branch contains no temporary workflow or patch helper files.
