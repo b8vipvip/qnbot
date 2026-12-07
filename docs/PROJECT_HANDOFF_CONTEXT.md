@@ -188,7 +188,7 @@ Optional existing samplers:
 - Release 源码 SHA：`4b231a49d9c7c43a9eee14f61919df1c2a7f9734`。
 - x64 安装包 SHA-256：`3f87baf9555fab8c4238143b815985f9594efd9cd5ab6876d53660aadfcc9da0`。
 - 安装包大小：12,512,226 bytes。
-- Release：https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6359
+- Release：bot-v1.1.6359（正式稳定版本）
 - 未执行服务器部署或真实千牛消息发送；本轮完成的是源码、Windows x64、API 和运行回归验收。
 
 ### 本轮修复

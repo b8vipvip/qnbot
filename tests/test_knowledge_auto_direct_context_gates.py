@@ -11,7 +11,7 @@ def test_standalone_semantic_faq_ignores_stale_commerce_and_recharge_context():
     commerce = read("src/Bot/ChromeNs/CommerceReplyAuthorityService.cs")
     authority = commerce[
         commerce.index("public static CommerceReplyAuthorityDecision Evaluate(ConversationStateSnapshot state)"):
-        commerce.index("\n        }\n    }\}")
+        commerce.index("\n        }\n    }\n}")
     ]
     assert "IsOrderDependentQuestion(currentQuestion)" in authority
     assert "HasExplicitSemanticFrame(currentQuestion)" in authority

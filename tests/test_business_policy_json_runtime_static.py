@@ -145,7 +145,7 @@ def test_neutral_default_keeps_privacy_and_image_detection_enabled():
 
     # The runtime stores only progress booleans / input kinds, never the matched values.
     source = read(BOT / "ChromeNs" / "ConversationProgressGuardService.cs")
-    assert "HasPhoneNumber = R(\"phone\").IsMatch(buyerText)" in source
+    assert "HasPhoneNumber = !independentSemanticQuestion && R(\"phone\").IsMatch(buyerText)" in source
     assert "CurrentInputKind = \"phone_number\"" in source
     assert "CurrentInputKind = \"verification_code\"" in source
     assert "AddFact(state, progress.HasPhoneNumber, T(\"facts.phone\"))" in source

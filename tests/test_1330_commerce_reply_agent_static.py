@@ -320,7 +320,7 @@ def test_current_semantic_question_does_not_inherit_a_stale_order_topic():
     authority = read("src/Bot/ChromeNs/CommerceReplyAuthorityService.cs")
     method = authority[
         authority.index("public static CommerceReplyAuthorityDecision Evaluate(ConversationStateSnapshot state)"):
-        authority.index("\n        }\n    }\}", authority.index("public static CommerceReplyAuthorityDecision Evaluate(ConversationStateSnapshot state)"))
+        authority.index("\n        }\n    }\n}", authority.index("public static CommerceReplyAuthorityDecision Evaluate(ConversationStateSnapshot state)"))
     ]
     assert "var currentQuestion = (state.CurrentQuestion ?? string.Empty).Trim();" in method
     assert "var orderDependent = IsOrderDependentQuestion(currentQuestion);" in method

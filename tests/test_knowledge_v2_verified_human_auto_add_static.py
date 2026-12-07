@@ -502,7 +502,7 @@ def test_auto_published_human_evidence_answers_strongly_similar_questions_withou
     assert "match.ConfidenceScore < 0.90" in helper
     assert "HasSafeResolvedScopeForSimilarDirect(query)" in helper
     assert "private static bool HasSafeResolvedScopeForSimilarDirect" in public
-    assert "KnowledgeEngineV2Semantics.IsHighRisk(query.Original)" in helper
+    assert "KnowledgeEngineV2Semantics.IsHighRisk(GetBuyerAuthoredMessage(query, query.Original))" in helper
     assert "match.EntityScore >= 0.80 || subjectSimilarity >= 0.86" in helper
 
 
