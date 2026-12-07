@@ -860,6 +860,7 @@ namespace Bot.ChromeNs
             for (var i = 0; i < matches.Count; i++)
             {
                 var record = matches[i].Record;
+                // Use inferred retrieval metadata for legacy rows without rewriting persisted knowledge.
                 var semanticEntities = matches[i].SemanticEntities
                     ?? (record.Entities ?? new System.Collections.Generic.List<string>());
                 sb.Append("V2知识").Append(i + 1).Append("：\n")
