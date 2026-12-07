@@ -548,8 +548,8 @@ namespace Bot.Knowledge
         }
 
         internal static async Task<JObject> RunWebSandboxAsync(string seller, string shopKey,
-            string question, bool enableAi, List<KeyValuePair<string, string>> history,
-            CancellationToken cancellationToken)
+            string question, string eventScene, string orderId, string amount, string product,
+            bool enableAi, List<KeyValuePair<string, string>> history, CancellationToken cancellationToken)
         {
             KnowledgeV2SandboxConversation sandbox;
             var application = Application.Current;
@@ -559,15 +559,19 @@ namespace Bot.Knowledge
             else
                 sandbox = new KnowledgeV2SandboxConversation(seller, shopKey);
             return await sandbox.RunWebSandboxTurnAsync(
-                question, enableAi, history, cancellationToken).ConfigureAwait(false);
+                question, eventScene, orderId, amount, product, enableAi, history, cancellationToken).ConfigureAwait(false);
         }
 
-        private async Task<JObject> RunWebSandboxTurnAsync(string question, bool enableAi,
-            List<KeyValuePair<string, string>> history, CancellationToken cancellationToken)
+        private async Task<JObject> RunWebSandboxTurnAsync(string question, string eventScene, string orderId,
+            string amount, string product, bool enableAi, List<KeyValuePair<string, string>> history,
+            CancellationToken cancellationToken)
         {
             question = (question ?? string.Empty).Trim();
-            if (question.Length == 0 || question.Length > 3000)
-                throw new InvalidOperationException("模拟问题不能为空且不能超过3000字。");
+            var isOrder = !string.IsNullOrWhiteSpace(eventScene);
+            if ((!isOrder && question.Length == 0) || question.Length > 3000)
+                throw new InvalidOperationException("普通模拟问题不能为空且不能超过3000字。");
+            if (isOrder && !new[] { "模拟下单", "模拟付款", "模拟发货" }.Contains(eventScene))
+                throw new InvalidOperationException("不支持的模拟订单事件。");
             cancellationToken.ThrowIfCancellationRequested();
             var turns = history ?? new List<KeyValuePair<string, string>>();
             var scenes = new HashSet<string>(new[]
@@ -575,11 +579,11 @@ namespace Bot.Knowledge
                 "普通咨询 / 知识V2", "首条咨询", "商品链接", "本地短消息",
                 "特定固定规则", "下班回复", "模拟下单", "模拟付款", "模拟发货"
             }, StringComparer.Ordinal);
-            var result = await Task.Run(() => Preview(null, scenes, question,
-                string.Empty, string.Empty, string.Empty, turns.Count == 0), cancellationToken)
+            var result = await Task.Run(() => Preview(eventScene, scenes, question,
+                orderId ?? string.Empty, amount ?? string.Empty, product ?? string.Empty, turns.Count == 0), cancellationToken)
                 .ConfigureAwait(false);
             var aiAttempted = false;
-            if (enableAi && result.NeedsAi)
+            if (!isOrder && enableAi && result.NeedsAi)
             {
                 aiAttempted = true;
                 var ai = await Task.Run(() => GenerateAiPreview(question, turns,
@@ -604,13 +608,13 @@ namespace Bot.Knowledge
                     result.Outcome = "AI失败";
                 }
             }
-            else if (result.NeedsAi && !enableAi)
+            else if (!isOrder && result.NeedsAi && !enableAi)
             {
                 result.Reply = (string.IsNullOrWhiteSpace(result.Prefix) ? string.Empty
                     : result.Prefix + "\n\n") + "当前未命中安全直答，AI回退已关闭。";
             }
             TraceSandbox("web_request_finish", result.IsKnowledgeMiss ? "not_direct" : "success",
-                question, null, "source=" + SafeKind(result.Source) + ";ai=" + aiAttempted
+                question, eventScene, "source=" + SafeKind(result.Source) + ";ai=" + aiAttempted
                     + ";history=" + turns.Count);
             return new JObject
             {
@@ -619,6 +623,11 @@ namespace Bot.Knowledge
                 ["order_mutated"] = false,
                 ["knowledge_mutated"] = false,
                 ["question"] = question,
+                ["is_event"] = isOrder,
+                ["event_scene"] = eventScene ?? string.Empty,
+                ["order_id"] = orderId ?? string.Empty,
+                ["amount"] = amount ?? string.Empty,
+                ["product"] = product ?? string.Empty,
                 ["reply"] = result.Reply ?? string.Empty,
                 ["source"] = result.Source ?? string.Empty,
                 ["outcome"] = result.Outcome ?? string.Empty,
