@@ -1478,6 +1478,7 @@ namespace Bot.ChromeNs
                 ["temperature"] = 0.15,
                 ["max_tokens"] = 220,
                 ["stream"] = true,
+                // The proxy uses this budget to select the provider-specific stream deadline.
                 ["timeout_seconds"] = BuyerStreamingReplyPipeline.TotalAiBudgetSeconds
             };
             var payloadText = payload.ToString(Newtonsoft.Json.Formatting.None);
