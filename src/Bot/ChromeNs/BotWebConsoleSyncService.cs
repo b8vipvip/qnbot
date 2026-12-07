@@ -1591,7 +1591,7 @@ namespace Bot.ChromeNs
             switch (action)
             {
                 case "reception_test":
-                    var question = (Convert.ToString(payload["question"] ?? string.Empty) ?? string.Empty).Trim();
+                    var question = (payload.Value<string>("question") ?? string.Empty).Trim();
                     if (question.Length == 0 || question.Length > 2000)
                         throw new InvalidOperationException("模拟问题不能为空且不能超过2000字。");
                     token.ThrowIfCancellationRequested();
