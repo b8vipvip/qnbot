@@ -175,7 +175,7 @@ namespace Bot.Knowledge
         {
             if (double.IsNaN(threshold) || double.IsInfinity(threshold)
                 || double.IsNaN(minConfidence) || double.IsInfinity(minConfidence))
-                throw new ArgumentOutOfRangeException(nameof(threshold), "知识库检索阈值必须是有限数字。");
+                throw new ArgumentOutOfRangeException(nameof(threshold), "文本知识检索阈值必须是有限数字。");
             var shop = ResolveShopRequired(seller);
             using (EnterShopLock(SettingsLocks, shop.ShopKey))
             {
@@ -1672,7 +1672,7 @@ namespace Bot.Knowledge
             var record = KnowledgeEngineV2Repository.LoadCommittedRecord(seller, id);
             if (record == null || string.Equals(record.Status, "deleted", StringComparison.OrdinalIgnoreCase))
             {
-                failureReason = "知识记录不存在或已删除";
+                failureReason = "文本知识不存在或已删除";
                 return false;
             }
             if (!string.Equals(record.Status, "candidate", StringComparison.OrdinalIgnoreCase)
