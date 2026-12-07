@@ -1122,7 +1122,7 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     $negativeCheckpoint.Value = '{"epoch":"epoch-negative","cursor":-1}'
     $negativeCursorDb.SaveOneRecord($negativeCheckpoint)
     $negativeRequest = Revision-Request $negativeCursorDb $negativeScope
-    Assert-True ($negativeRequest.Value<long>('cursor') -eq 0) 'Negative persisted revision cursor is clamped to zero for safe replay'
+    Assert-True ([long]$negativeRequest['cursor'] -eq 0) 'Negative persisted revision cursor is clamped to zero for safe replay'
 
     $deviceAPath = Join-Path $root 'device-a.db'
     $deviceBPath = Join-Path $root 'device-b.db'
