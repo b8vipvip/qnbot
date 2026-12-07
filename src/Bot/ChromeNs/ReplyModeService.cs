@@ -34,7 +34,12 @@ namespace Bot.ChromeNs
                 var shop = ShopContextLocator.ResolveCurrentOrBySellerNick(seller);
                 var store = new ShopScopedSettingsStore(shop, Paths);
                 string value;
-                if (!store.TryGetString(SettingsKey, out value)) return BotReplyMode.AiFirst;
+                // Default to local-first for an unconfigured shop. This does not
+                // force every message into a canned answer: only Knowledge V2's
+                // approved high-confidence direct decision can short-circuit AI;
+                // misses and rejected candidates continue through the normal AI path.
+                if (!store.TryGetString(SettingsKey, out value)) return BotReplyMode.LocalFirst;
+                // Preserve an explicitly saved AI-first preference.
                 return Parse(value);
             }
             catch (Exception ex)
