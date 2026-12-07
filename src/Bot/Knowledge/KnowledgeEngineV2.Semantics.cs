@@ -28,13 +28,13 @@ namespace Bot.Knowledge
             @"多久|多长时间|多长|什么时候|几天|时效|到账|有效期|期限",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex TroubleshootingQuestion = new Regex(
-            @"为什么|失败|不行|报错|异常|不能用|没反应|没到账|故障|绑定失败|充值失败|支付失败|无法登录|无法使用",
+            @"为什么|失败|不行|报错|异常|不能用|没反应|没到账|故障|找不到|查不到|无法找到|无法识别|失效|无效|过期|没有入口|绑定失败|充值失败|支付失败|无法登录|无法使用",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex GreetingQuestion = new Regex(
             @"在吗|有人吗|你好|您好|哈喽",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex AccountOwnershipQuestion = new Regex(
-            @"用你们的号还是我的|自己的号|我的号|你们的号|用谁的账号|账号归属",
+            @"用你们的号还是我的|自己的号|我的号|你们的号|用谁的账号|账号归属|酷狗账号是手机号|账号是不是手机号|账号是否是手机号|账号是手机号",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex RedemptionCodeQuestion = new Regex(
             @"兑换码在哪里|兑换码怎么查看|兑换码如何查看|兑换码",
@@ -52,13 +52,16 @@ namespace Bot.Knowledge
             @"发货方式|什么方式发货|怎么发货|如何发货|通过什么方式发货",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex DeviceSupportQuestion = new Regex(
-            @"(?:电视|tv|大屏|车机|手机|电脑|平板|设备|投影仪|投影|投屏|投播).{0,12}(?:支持|可以|能用|能不能|能否|可不可以|兼容|适配|适用|使用吗)|(?:支持|兼容|适配|适用).{0,8}(?:电视|tv|大屏|车机|手机|电脑|平板|设备|投影仪|投影|投屏|投播)",
+            @"(?:电视|tv|大屏|车机|手机|电脑|平板|设备|汽车|车辆|车型|车载|投影仪|投影|投屏|投播).{0,12}(?:支持|可以|能用|能不能|能否|可不可以|兼容|适配|适用|使用吗)|(?:支持|兼容|适配|适用).{0,8}(?:电视|tv|大屏|车机|手机|电脑|平板|设备|汽车|车辆|车型|车载|投影仪|投影|投屏|投播)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex DeviceVersionQuestion = new Regex(
+            @"(?:电视|tv|大屏|车载|汽车|投影仪).{0,8}(?:版本|版|端)|(?:版本|版|端).{0,8}(?:电视|tv|大屏|车载|汽车|投影仪)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex RequirementQuestion = new Regex(
-            @"二维码|拍哪个|拍什么|发哪个|上传什么|提供什么|需要什么|截图|哪张图|哪个页面|什么页面|需要拍.*页面|拍.*页面|提供.*照片|需要.*照片|拍.*截图|需要.*截图|资料|条件",
+            @"二维码|拍哪个|拍什么|发哪个|上传什么|提供什么|需要什么|需要提供哪些|需要提供什么|提供哪些|提供什么信息|需要哪些信息|要提供哪些信息|截图|哪张图|哪个页面|什么页面|需要拍.*页面|拍.*页面|提供.*照片|需要.*照片|拍.*截图|需要.*截图|资料|条件",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ProcedureQuestion = new Regex(
-            @"流程|步骤|注意什么|需要注意|注意事项|怎么用|咋用|如何使用|怎么操作|如何操作|使用方法|操作方法|恢复出厂设置|拍了之后|拍完之后|提交之后|上传之后",
+            @"流程|步骤|注意什么|需要注意|注意事项|怎么用|咋用|如何使用|怎么操作|如何操作|使用方法|操作方法|如何刷新|怎么刷新|刷新当前页面|刷新页面|按F5|F5刷新|怎么查找|如何查找|怎么查询|如何查询|怎么进入|如何进入|恢复出厂设置|拍了之后|拍完之后|提交之后|上传之后",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex MembershipTypeQuestion = new Regex(
             @"豪华(?:VIP|会员)|超级(?:VIP|会员)|大屏VIP|电视端VIP|电视版VIP|TV版VIP|酷狗电视端VIP|哪种会员|哪类会员|什么类型的会员|会员类型|会员是.{0,8}(?:VIP|会员)|会员.{0,8}(?:电视端|电视版|TV版|大屏|手机端|手机会员)|电视端会员|电视版会员|手机端会员",
@@ -438,6 +441,7 @@ namespace Bot.Knowledge
             if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
             if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价|月费|按月计费")) return "price";
             if (MembershipTypeQuestion.IsMatch(value)) return "capability";
+            if (DeviceVersionQuestion.IsMatch(value)) return "capability";
             if (StockQuestion.IsMatch(value)) return "capability";
             if (PurchaseCapabilityQuestion.IsMatch(value) || PurchaseQuestion.IsMatch(value)) return "purchase";
             if (DeliveryMethodQuestion.IsMatch(value)) return "how_to";
@@ -462,11 +466,12 @@ namespace Bot.Knowledge
             // Resolve specific business predicates before broad procedure/troubleshooting
             // labels. Refund duration remains a time question, while "退货流程" is
             // refund_policy rather than a generic procedure.
+            if (GreetingQuestion.IsMatch(value)) return "greeting";
             if (RedemptionCodeQuestion.IsMatch(value)) return "redemption_code";
             if (AccountOwnershipQuestion.IsMatch(value)) return "account_binding";
             if (PriceValidityQuestion.IsMatch(value)) return "price_validity";
             if (MembershipTypeQuestion.IsMatch(value)) return "membership_type";
-            if (DeviceSupportQuestion.IsMatch(value)) return "device_support";
+            if (DeviceVersionQuestion.IsMatch(value) || DeviceSupportQuestion.IsMatch(value)) return "device_support";
             if (StockQuestion.IsMatch(value)) return "inventory_status";
             if (PurchaseCapabilityQuestion.IsMatch(value)) return "purchase_channel";
             if (CustomerServiceContactQuestion.IsMatch(value)) return "customer_service_contact";
