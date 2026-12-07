@@ -132,7 +132,11 @@ $semanticCases = @(
     @{ Question = '这个商品是通过什么方式发货的？'; Intent = 'how_to'; Predicate = 'delivery_method' },
     @{ Question = '这种会员服务能使用吗？'; Intent = 'capability'; Predicate = 'feature_support' },
     @{ Question = '这个会员是TV电视版的吗？'; Intent = 'capability'; Predicate = 'membership_type' },
-    @{ Question = '会员是豪华VIP还是超级VIP？'; Intent = 'capability'; Predicate = 'membership_type' }
+    @{ Question = '会员是豪华VIP还是超级VIP？'; Intent = 'capability'; Predicate = 'membership_type' },
+    @{ Question = '这是酷狗电视端VIP吗？'; Intent = 'capability'; Predicate = 'membership_type' },
+    @{ Question = '投影仪可以使用吗？'; Intent = 'capability'; Predicate = 'device_support' },
+    @{ Question = '提交之后需要拍什么照片？'; Intent = 'requirements'; Predicate = 'requirements' },
+    @{ Question = '退款失败怎么办？'; Intent = 'after_sale'; Predicate = 'refund_policy' }
 )
 foreach ($case in $semanticCases) {
     Assert-Equal ($intentMethod.Invoke($null, @($case.Question))) $case.Intent ($case.Question + ' intent')
