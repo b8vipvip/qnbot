@@ -168,3 +168,21 @@ def test_conversation_mirror_cache_exposes_cross_shop_pressure_without_evicting_
     assert "activeWindowStateCount" in context
     assert "estimatedBytes" in context
     assert "idle < TimelineContextWindow" in context
+
+
+def test_global_sqlite_reaper_respects_all_service_operation_locks():
+    helper = read("src/BotLib/Db/Sqlite/SQLiteHelper.cs")
+    assert "internal object ExternalOperationLock { get; set; }" in helper
+    close = helper.split("public bool TryCloseIdleConnection(TimeSpan idle)", 1)[1].split(
+        "private static int SweepIdleConnections", 1
+    )[0]
+    assert "Monitor.TryEnter(externalLock)" in close
+    assert "Monitor.Exit(externalLock)" in close
+    for path in (
+        "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs",
+        "src/Bot/Knowledge/KnowledgeEngineV2RevisionService.cs",
+        "src/Bot/Knowledge/KnowledgeEngineV2FeedbackService.cs",
+        "src/Bot/Knowledge/KnowledgeEngineV2GovernanceAuditService.cs",
+        "src/Bot/Knowledge/BuyerMessageArchiveService.cs",
+    ):
+        assert "ExternalOperationLock = state.Sync" in read(path)
