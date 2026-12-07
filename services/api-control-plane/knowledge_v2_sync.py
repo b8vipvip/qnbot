@@ -93,6 +93,8 @@ class KnowledgeV2OperationInput(BaseModel):
     question: str = ""
     history: list[dict[str, Any]] = []
     use_ai: bool = True
+    first_inquiry_used: bool = False
+    order_dedup_keys: list[str] = []
     event_scene: str = ""
     order_id: str = ""
     amount: str = ""
@@ -2011,6 +2013,8 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
         for turn in payload.history:
             if turn.get("role") not in ("user","assistant") or not isinstance(turn.get("content",""),str) or len(turn.get("content",""))>3000:
                 raise HTTPException(status_code=400,detail="模拟对话历史格式无效")
+        if len(payload.order_dedup_keys)>50 or any(not key or len(key)>400 for key in payload.order_dedup_keys):
+            raise HTTPException(status_code=400,detail="模拟订单事件历史格式无效")
     if not 1<=payload.max_contacts<=5000:
         raise HTTPException(status_code=400,detail="扫描联系人范围无效")
     if action in {"revision_apply","revision_reject"} and not payload.candidate_id.strip():
