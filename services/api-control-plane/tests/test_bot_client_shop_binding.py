@@ -463,6 +463,12 @@ def test_knowledge_v2_stale_windows_revision_cannot_overwrite_web_edit(tmp_path)
     assert v2sync._state(1)["records"][0]["Answer"] == "web answer"
 
 
+def test_knowledge_v2_runtime_settings_default_confidence_matches_windows():
+    payload = v2sync.KnowledgeV2RuntimeSettingsInput(enabled=True)
+    assert payload.direct_threshold == 0.82
+    assert payload.min_confidence == 0.68
+
+
 @pytest.mark.parametrize(
     "field,value",
     [
@@ -480,7 +486,7 @@ def test_knowledge_v2_runtime_settings_reject_non_finite_thresholds(tmp_path, fi
         "enabled": True,
         "mode": "production",
         "direct_threshold": 0.82,
-        "min_confidence": 0.72,
+        "min_confidence": 0.68,
     }
     values[field] = value
     payload = v2sync.KnowledgeV2RuntimeSettingsInput(**values)
