@@ -30,8 +30,29 @@ namespace Bot.Knowledge
         private static readonly Regex TroubleshootingQuestion = new Regex(
             @"为什么|失败|不行|报错|异常|不能用|没反应|没到账|故障|绑定失败|充值失败|支付失败|无法登录|无法使用",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex GreetingQuestion = new Regex(
+            @"在吗|有人吗|你好|您好|哈喽|hello|hi",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex ValidityPeriodQuestion = new Regex(
+            @"有效期|使用期限|会员时间|会员时长|使用时长|能用多久|用多久|几个月|几天|多久到期|到期时间|月卡|年卡",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex RenewalPolicyQuestion = new Regex(
+            @"自动续费|自动扣费|续费|续订",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex DeliveryQuestion = new Regex(
+            @"发货|物流|快递|运单|发货状态|物流状态|没发货|未发货|没有发货|没显示发货|未显示发货",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex RequirementQuestion = new Regex(
+            @"二维码|拍哪个|拍什么|发哪个|上传什么|提供什么|需要什么|截图|哪张图|哪个页面|资料|条件",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex NextStepQuestion = new Regex(
+            @"还需要做什么|下一步|接下来|之后怎么|兑换成功后|成功后怎么|怎么查看|如何查看|在哪里获取|在哪获取|哪个页面",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex DisplayTroubleshootingQuestion = new Regex(
+            @"显示延迟|不显示|没显示|没有显示|显示不了|显示不出来|未显示|没显示发货|未显示发货",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ConversationFactSubject = new Regex(
-            @"会员账号|支付方式|付款方式|会员卡|优惠券|订单金额|购买数量|购买次数|会员等级|订单|会员|账号|账户|设备|商品|电视机?|手机|电脑|平板|应用|软件|套餐|库存|物流|网络|权益|资格|余额|积分|年龄|数量|件数|等级|系统|版本|地区|国家|平台|微信|支付宝|抖音|快手|酷狗|QQ|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|Mac|苹果|iPhone|发货|付款|支付|退款|登录|绑定|激活",
+            @"会员账号|支付方式|付款方式|会员卡|优惠券|订单金额|购买数量|购买次数|会员等级|会员时间|会员时长|使用期限|有效期|自动续费|二维码|兑换码|兑换|截图|标价|订单|会员|账号|账户|设备|商品|电视机?|手机|电脑|平板|应用|软件|套餐|库存|物流|快递|运单|网络|权益|资格|余额|积分|年龄|数量|件数|等级|系统|版本|地区|国家|平台|微信|支付宝|抖音|快手|酷狗|QQ|安卓|鸿蒙|Android|iOS|Windows|macOS|Linux|HarmonyOS|Mac|苹果|iPhone|发货|付款|支付|退款|登录|绑定|激活",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex SensitiveConversationFact = new Regex(
             @"(?<!\d)1[3-9]\d{9}(?!\d)|(?<!\d)\d{8,15}(?!\d)|(?<!\d)\d{17}[0-9Xx](?!\d)|(?<!\d)\d{16,19}(?!\d)|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}",
@@ -370,18 +391,24 @@ namespace Bot.Knowledge
             var value = Compact(text);
             if (value.Length == 0) return "general";
 
-            // Resolve time-qualified commerce questions before the underlying
-            // business domain: "退款多久" is a time question, not a refund policy.
+            // Resolve explicit symptoms before broad time/capability words:
+            // "会员时间显示延迟" is troubleshooting, while "退款多久" is time.
+            if (GreetingQuestion.IsMatch(value)) return "greeting";
+            if (DisplayTroubleshootingQuestion.IsMatch(value)) return "troubleshoot";
+            if (ValidityPeriodQuestion.IsMatch(value)) return "time";
+            if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";
             if (TimeQuestion.IsMatch(value)) return "time";
             if (Regex.IsMatch(value, @"退款|退货|售后|赔偿|投诉")) return "after_sale";
-            if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";
             if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
-            if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额")) return "price";
+            if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价")) return "price";
             if (PurchaseQuestion.IsMatch(value)) return "purchase";
-            if (Regex.IsMatch(value, @"需要什么|提供什么|要什么|什么型号|型号要求|资料|条件|截图")) return "requirements";
-            if (Regex.IsMatch(value, @"怎么|如何|步骤|操作|登录|绑定|充值方法|怎么充|激活|开通")) return "how_to";
+            if (RequirementQuestion.IsMatch(value)
+                || Regex.IsMatch(value, @"要什么|什么型号|型号要求|拍摄什么|需要提供|要提供")) return "requirements";
+            if (NextStepQuestion.IsMatch(value)
+                || Regex.IsMatch(value, @"怎么|如何|步骤|操作|登录|绑定|充值方法|怎么充|激活|开通|在哪里|在哪|哪个")) return "how_to";
             if (Regex.IsMatch(value, @"会员类型|是什么会员|什么会员|会员权益|权益|功能|k歌|听歌")) return "capability";
-            if (Regex.IsMatch(value, @"是不是|是否|能不能|能否|可以|支持|可不可以|会员吗|能用吗|可以用吗")) return "capability";
+            if (RenewalPolicyQuestion.IsMatch(value)
+                || Regex.IsMatch(value, @"是不是|是否|能不能|能否|可以|支持|可不可以|会员吗|能用吗|可以用吗|会不会|会影响|是否影响|会开启|会关闭")) return "capability";
             return "general";
         }
 
@@ -390,22 +417,29 @@ namespace Bot.Knowledge
             var value = Compact(text);
             if (value.Length == 0) return "general";
 
-            // Keep predicate priority aligned with intent classification so
-            // "充值失败" cannot become an activation instruction and "退款多久"
-            // cannot become a refund-policy lookup.
+            // Keep semantic predicates independent from broad intent labels.
+            // "没显示发货" is a delivery-state issue; "自动续费" is not activation.
+            if (DisplayTroubleshootingQuestion.IsMatch(value))
+                return DeliveryQuestion.IsMatch(value) ? "delivery_status" : "troubleshooting";
+            if (ValidityPeriodQuestion.IsMatch(value)) return "validity_period";
+            if (RenewalPolicyQuestion.IsMatch(value)) return "renewal_policy";
+            if (DeliveryQuestion.IsMatch(value)) return "delivery_status";
+            if (TroubleshootingQuestion.IsMatch(value))
+                return DeliveryQuestion.IsMatch(value) ? "delivery_status" : "troubleshooting";
             if (TimeQuestion.IsMatch(value)) return "time";
             if (Regex.IsMatch(value, @"退款|退货|赔偿|售后")) return "refund_policy";
-            if (TroubleshootingQuestion.IsMatch(value)) return "troubleshooting";
             if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
             if (PurchaseQuestion.IsMatch(value)) return "purchase_channel";
-            if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额")) return "price";
+            if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价")) return "price";
             if (Regex.IsMatch(value, @"登录|绑定|账号")) return "account_binding";
-            if (Regex.IsMatch(value, @"充值|怎么充|如何充|激活|开通")) return "activation_method";
             if (Regex.IsMatch(value, @"是什么会员|什么会员|是不是.*会员|会员吗|电视会员|tv会员")) return "membership_type";
-            if (Regex.IsMatch(value, @"k歌|听歌|功能|权益")) return "feature_support";
+            if (Regex.IsMatch(value, @"k歌|听歌|功能|权益|会影响|是否影响")) return "feature_support";
             if (Regex.IsMatch(value, @"电视|tv|大屏|车机|手机|电脑|平板|设备")
                 && Regex.IsMatch(value, @"支持|可以|能用|能不能|能否|可不可以")) return "device_support";
-            if (Regex.IsMatch(value, @"需要什么|提供什么|资料|条件|截图|需要什么型号|什么型号|型号要求")) return "requirements";
+            if (RequirementQuestion.IsMatch(value)
+                || Regex.IsMatch(value, @"需要什么|提供什么|要什么|资料|条件|截图|需要什么型号|什么型号|型号要求")) return "requirements";
+            if (NextStepQuestion.IsMatch(value)
+                || Regex.IsMatch(value, @"充值|怎么充|如何充|激活|开通|兑换成功")) return "activation_method";
             return "general";
         }
 
@@ -419,7 +453,7 @@ namespace Bot.Knowledge
             foreach (var productId in ExtractProductIds(value))
                 result.Add("product:" + productId);
             foreach (Match match in Regex.Matches(value,
-                @"超级会员|豪华会员|电视机|电视|TV|大屏|车机|手机|电脑|平板|账号|会员|K歌|充值|支付|付款|验证码|订单|退款|支付宝|微信|APP|软件|TCL|海信|创维|小米|华为",
+                @"会员时间|会员时长|使用期限|使用时长|有效期|自动续费|自动扣费|二维码|兑换码|兑换|物流状态|发货状态|快递|运单|标价|截图|超级会员|豪华会员|电视机|电视|TV|大屏|车机|手机|电脑|平板|账号|会员|K歌|充值|支付|付款|验证码|订单|退款|发货|物流|支付宝|微信|APP|软件|TCL|海信|创维|小米|华为",
                 RegexOptions.IgnoreCase))
             {
                 result.Add(NormalizeEntity(match.Value));
@@ -442,7 +476,7 @@ namespace Bot.Knowledge
                 @"[\u4e00-\u9fff]{2,8}(?=(?:音乐|视频|应用|软件|APP|TV))",
                 RegexOptions.IgnoreCase);
             if (appMatch.Success) selected.Add(appMatch.Value);
-            var preferred = new[] { "电视", "TV", "车机", "手机", "电脑", "平板", "会员", "K歌", "账号", "微信", "支付宝", "支付", "付款" };
+            var preferred = new[] { "电视", "TV", "车机", "手机", "电脑", "平板", "二维码", "兑换码", "自动续费", "有效期", "物流", "发货", "会员时间", "会员", "K歌", "账号", "微信", "支付宝", "支付", "付款" };
             selected.AddRange(preferred.Where(x => list.Any(y => string.Equals(x, y, StringComparison.OrdinalIgnoreCase))));
             selected = selected.Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToList();
             if (selected.Count > 0) return string.Join("/", selected);
