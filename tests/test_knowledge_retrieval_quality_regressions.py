@@ -430,6 +430,8 @@ def test_short_standalone_faqs_use_one_semantic_frame_for_all_intents():
         semantics.index("public static bool IsHighRisk")
     ]
     assert "HasExplicitSemanticFrame(message)" in contextual
+    assert "ContextFragmentUsage.IsMatch(compact)" in contextual
+    assert "K歌用" in semantics
     assert "HasImplicitContextDependency(message, memory, observationTime)" in semantics
     implicit_context = semantics.split("private static bool HasImplicitContextDependency", 1)[1].split(
         "public static bool IsContextDependent", 1
