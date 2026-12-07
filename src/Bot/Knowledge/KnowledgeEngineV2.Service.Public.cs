@@ -642,11 +642,18 @@ namespace Bot.Knowledge
             var recallSw = Stopwatch.StartNew();
             var candidates = Recall(snapshot, query);
             decision.CandidateCount = candidates.Count;
+            decision.RecallBudgetAmbiguous = query.RecallBudgetAmbiguous;
             decision.HasConflict = query.RecallBudgetAmbiguous;
             decision.RecallMs = recallSw.ElapsedMilliseconds;
 
             var rankSw = Stopwatch.StartNew();
             var rankedMatches = candidates.Select(i => Score(seller, snapshot.Records[i], query)).Where(x => x != null && x.Score >= 0.30).OrderByDescending(x => x.Score).ThenByDescending(x => x.ConfidenceScore).ToList();
+            // AI context has a wider, separately validated candidate set. This does
+            // not change allProductionMatches or the local direct-send decision.
+            decision.ContextMatches = rankedMatches
+                .Where(x => IsEligibleAiContextMatch(x, query))
+                .Take(8)
+                .ToList();
             var allProductionMatches = rankedMatches.Where(x => IsEligibleProductionMatch(x, query)).ToList();
             var productionMatches = allProductionMatches.Take(5).ToList();
             // Operator-reviewed direct replies take precedence at the exact question
@@ -678,7 +685,14 @@ namespace Bot.Knowledge
             var decideSw = Stopwatch.StartNew();
             if (best == null)
             {
-                decision.Reason = rankedMatches.Count > 0 ? "当前只命中尚未批准的学习候选，继续兼容上下文/AI链路" : "结构化索引没有找到足够相关的候选知识";
+                var onlyUnapprovedCandidates = rankedMatches.Count > 0
+                    && rankedMatches.All(x => x != null && x.Record != null
+                        && KnowledgeV2AuthorityPolicy.IsCandidate(x.Record));
+                decision.Reason = onlyUnapprovedCandidates
+                    ? "当前只命中尚未批准的学习候选，继续 AI 链路"
+                    : (rankedMatches.Count > 0
+                        ? "检索到相关候选，但没有候选通过生产授权、数字一致性或自动适用性校验，继续 AI 链路"
+                        : "结构化索引没有找到足够相关的候选知识");
                 Finish(decision, total, decideSw);
                 return decision;
             }
@@ -720,7 +734,9 @@ namespace Bot.Knowledge
             decision.SafetyGateReason = safetyGateReason;
             if (!decision.CanDirectReply && string.IsNullOrWhiteSpace(decision.SafetyGateReason))
             {
-                if (decision.HasConflict) decision.SafetyGateReason = "知识证据存在冲突或召回范围不完整";
+                if (decision.HasConflict) decision.SafetyGateReason = query.RecallBudgetAmbiguous
+                    ? "检索候选预算不完整，无法证明当前知识是唯一可靠答案"
+                    : "知识证据存在相互矛盾的生产事实";
                 else if (highRisk) decision.SafetyGateReason = "问题或候选知识属于高风险内容";
                 else if (best.ConfidenceScore < minConfidence) decision.SafetyGateReason = "候选知识置信度低于本地直答阈值";
                 else decision.SafetyGateReason = BuildRejectReason(best, decision, threshold, minConfidence, effectiveMargin, highRisk);
@@ -932,6 +948,40 @@ namespace Bot.Knowledge
                 && !string.Equals(match.Record.RiskLevel, "critical", StringComparison.OrdinalIgnoreCase)
                 && !KnowledgeEngineV2Semantics.IsHighRisk(match.Record.Answer)
                 && !(match.Record.RequiredContext ?? new List<string>()).Any(ConditionalBusinessAdviceService.IsEvidenceRequirement);
+        }
+
+        // AI may synthesize from semantically related production facts even when
+        // the stricter local-direct matcher rejects an auto-learned paraphrase.
+        // Applicability, numeric/product scope, risk and typed evidence gates remain mandatory.
+        internal static bool IsEligibleAiContextMatch(KnowledgeV2Match match, KnowledgeV2Query query)
+        {
+            if (match == null || match.Record == null || query == null
+                || !IsApprovedProductionMatch(match)
+                || query.ProductEvidenceConflict || query.ObjectEvidenceConflict
+                || query.RecallBudgetAmbiguous)
+                return false;
+
+            var scoped = match.ContextQuery;
+            if (scoped != null)
+            {
+                if (string.IsNullOrWhiteSpace(scoped.IndependentProductId)
+                    || !(query.Entities ?? new List<string>()).Contains(scoped.IndependentProductId, StringComparer.OrdinalIgnoreCase)
+                    || !IsIndependentExactMatch(match.Record, scoped))
+                    return false;
+                query = scoped;
+            }
+
+            if (!HasCompatibleQuestionNumbers(match.Record, query)) return false;
+            string reason;
+            if (!KnowledgeEngineV2Semantics.IsApplicable(match.Record, query, out reason)) return false;
+            if (string.Equals(match.Record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(match.Record.RiskLevel, "critical", StringComparison.OrdinalIgnoreCase)
+                || KnowledgeEngineV2Semantics.IsHighRisk(match.Record.Answer))
+                return false;
+            if ((match.Record.RequiredContext ?? new List<string>())
+                .Any(ConditionalBusinessAdviceService.IsEvidenceRequirement))
+                return false;
+            return true;
         }
 
         private static bool IsStrongManualReviewedSimilarMatch(
