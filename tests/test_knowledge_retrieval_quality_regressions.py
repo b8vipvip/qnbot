@@ -504,7 +504,8 @@ def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_i
     # Resolved context-dependent follow-ups are allowed only after explicit semantic
     # frame and inherited product/object scope checks; no unconditional early reject.
     assert "if (query.ContextDependent) return false;" not in gate
-    assert "var dependsOnConversation = KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage);" in gate
+    assert "var dependsOnConversation = query.ContextDependent" in gate
+    assert "|| KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage);" in gate
     assert "if (!HasResolvedContextScope(query))" in gate
     assert "处理进度|订单进度|处理好了吗|处理完成了吗|补差价|人工核对|首充|之前充值过|历史充值" in gate
     assert "IsSafeGenericPriceNavigationAnswer" not in service
