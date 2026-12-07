@@ -213,7 +213,8 @@ try {
 
     # Verify the aggregate source-attachment budget across four independent shops.
     # Expired, unreferenced source files may be reclaimed; live evidence remains protected.
-    $trimGlobalSources = $imageServiceType.GetMethod('TrimGlobalSourceAttachmentsForTesting',$flags)
+    $cacheServiceType = $bot.GetType('Bot.ChromeNs.VisionImageCacheService',$true)
+    $trimGlobalSources = $cacheServiceType.GetMethod('TrimGlobalSourceAttachmentsForTesting',$flags)
     Assert-True ($null -ne $trimGlobalSources) 'Global source-attachment budget helper is available'
     [string[]]$globalBudgetPaths = [string[]]::new(8)
     [string[]]$globalBudgetShopKeys = [string[]]::new(8)
