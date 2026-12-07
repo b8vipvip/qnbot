@@ -103,3 +103,9 @@ def test_web_reception_test_uses_the_shop_registered_online_windows_sandbox():
     assert 'if(target.querySelector(".empty"))target.replaceChildren()' in ui
     assert 'if(resultList.querySelector(".empty"))resultList.replaceChildren()' in ui
     assert 'use_ai:useAi' in ui
+
+
+def test_web_knowledge_center_operation_script_is_syntax_checked_by_ci():
+    workflow = read(".github/workflows/api-control-plane-ci.yml")
+    assert "node --check services/api-control-plane/static/bot-web-v2.js" in workflow
+    assert "node --check services/api-control-plane/static/bot-web-v2-operations.js" in workflow
