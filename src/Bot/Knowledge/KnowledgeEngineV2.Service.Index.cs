@@ -685,12 +685,11 @@ namespace Bot.Knowledge
         private static string RecordSemanticText(KnowledgeV2Record record)
         {
             if (record == null) return string.Empty;
-            // Legacy rows sometimes have a generic title but a specific, grounded
-            // answer. Use the answer only as fallback metadata evidence; never rewrite
-            // the persisted record or treat answer wording as a buyer alias.
+            // Entity scope must come only from the question/title and its aliases.
+            // Answer text can mention unrelated devices, models or products and must
+            // never broaden the record's inferred subject scope.
             return string.Join(" ", new[] { record.Title }
                 .Concat(record.Aliases ?? new List<string>())
-                .Concat(new[] { record.Answer })
                 .Where(x => !string.IsNullOrWhiteSpace(x)));
         }
 
