@@ -289,6 +289,13 @@ def test_ai_context_can_use_safe_semantic_v2_candidates_without_weakening_local_
     assert "match.Record.RequiredContext" in public
     assert "decision.ContextMatches" in runtime
     assert "候选上下文，不保证与买家原话完全相同" in runtime
+    context_filter = runtime.split("private static System.Collections.Generic.List<KnowledgeV2Match> GetContextMatches", 1)[1].split(
+        "internal static bool IsContextKnowledgeCurrent", 1
+    )[0]
+    assert "KnowledgeEngineV2Service.IsSafeUnscopedSemanticAnswer" in context_filter
+    assert "match.PredicateScore >= 0.99" in context_filter
+    assert "match.IntentScore >= 0.99" in context_filter
+    assert "internal static bool IsSafeUnscopedSemanticAnswer" in public
     # The direct-send threshold and authority path remain separate from AI context.
     direct = public.split("internal static bool IsEligibleProductionMatch", 1)[1].split(
         "internal static bool HasContextConflict", 1
