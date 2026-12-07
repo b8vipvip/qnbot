@@ -459,7 +459,7 @@ namespace Bot.Options
 
             _tabs = new TabControl();
             root.Children.Add(_tabs);
-            _tabs.Items.Add(new TabItem { Header = "知识库", Content = BuildKnowledgeTab() });
+            _tabs.Items.Add(new TabItem { Header = "智能知识中心", Content = BuildKnowledgeTab() });
             _tabs.Items.Add(new TabItem { Header = "自动回复规则", Content = BuildRulesTab() });
             _tabs.Items.Add(new TabItem { Header = "消息通知", Content = BuildNotificationTab() });
             _tabs.Items.Add(new TabItem { Header = "消息策略", Content = BuildPolicyTab() });
@@ -523,7 +523,7 @@ namespace Bot.Options
                 Foreground = new SolidColorBrush(Color.FromRgb(75, 85, 99)),
                 Margin = new Thickness(0, 0, 0, 12)
             });
-            var open = MakeButton("打开 Knowledge V2 知识库", 190);
+            var open = MakeButton("打开智能知识中心", 190);
             open.Click += (s, e) => KnowledgeCenterWindow.MyShow(this);
             panel.Children.Add(open);
             return Card(panel);
@@ -540,10 +540,10 @@ namespace Bot.Options
             _handoffText = AddLabeledText(sp, "工作时间转人工话术", cfg.HandoffText, 62, "人工在线时命中规则：Bot 不自动发送，只在面板提示并通知人工。", true);
             _knowledgeDirectReplyDelaySeconds = AddLabeledText(
                 sp,
-                "知识库直答延迟(秒)",
+                "文本知识直答延迟(秒)",
                 cfg.KnowledgeDirectReplyDelaySeconds.ToString(),
                 30,
-                "仅延迟本地知识库直接命中的答案；调用AI、首条咨询和下单后自动回复不使用此延迟。默认3秒，0表示立即发送。",
+                "仅延迟本地文本知识直接命中的答案；调用AI、首条咨询和下单后自动回复不使用此延迟。默认3秒，0表示立即发送。",
                 false);
 
             sp.Children.Add(SectionTitle("买家下单后自动发送"));
