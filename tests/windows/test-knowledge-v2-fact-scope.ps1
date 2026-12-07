@@ -47,6 +47,7 @@ Assert-Equal ($importIdentity.Invoke($null,@($importA))) ($importIdentity.Invoke
 $importB.Conditions = [System.Collections.Generic.List[string]]@('续费')
 Assert-Equal ($importIdentity.Invoke($null,@($importA)) -ne $importIdentity.Invoke($null,@($importB))) $true 'same answer remains distinct across condition scopes'
 $queryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Query', $true)
+$matchType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Match', $true)
 $learningType = $assembly.GetType('Bot.ChromeNs.ConversationSessionLearningService', $true)
 $questionSemanticsEquivalent = $learningType.GetMethod('AreQuestionSemanticsEquivalent', $flags)
 $generalQuestionA = [Activator]::CreateInstance($queryType,$true)
