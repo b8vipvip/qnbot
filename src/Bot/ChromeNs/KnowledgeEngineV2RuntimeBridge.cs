@@ -403,8 +403,22 @@ namespace Bot.ChromeNs
                 Log.Info("Knowledge V2 当前会话需要上下文处理，禁止固定知识直答。");
             }
 
+            var diagnosticTopMatch = decision == null || decision.Matches == null
+                ? null : decision.Matches.OrderByDescending(x => x == null ? 0 : x.Score).FirstOrDefault();
+            var diagnosticTopRecordId = diagnosticTopMatch == null || diagnosticTopMatch.Record == null
+                ? string.Empty : (diagnosticTopMatch.Record.Id ?? string.Empty);
+            if (diagnosticTopRecordId.Length > 8) diagnosticTopRecordId = diagnosticTopRecordId.Substring(0, 8);
             Log.Info("Knowledge V2直答诊断: buyer=" + burst.BuyerNick
                 + ", replyMode=" + ReplyModeService.GetDisplayName(ReplyModeService.GetMode(burst.SellerNick))
+                + ", queryIntent=" + (decision == null || decision.Query == null ? "unknown" : decision.Query.Intent ?? "general")
+                + ", queryPredicate=" + (decision == null || decision.Query == null ? "unknown" : decision.Query.Predicate ?? "general")
+                + ", topMatchId=" + diagnosticTopRecordId
+                + ", topMatchIntent=" + (diagnosticTopMatch == null ? string.Empty : diagnosticTopMatch.SemanticIntent ?? string.Empty)
+                + ", topMatchPredicate=" + (diagnosticTopMatch == null ? string.Empty : diagnosticTopMatch.SemanticPredicate ?? string.Empty)
+                + ", topScore=" + (diagnosticTopMatch == null ? "0.00" : diagnosticTopMatch.Score.ToString("0.00"))
+                + ", topAlias=" + (diagnosticTopMatch == null ? "0.00" : diagnosticTopMatch.AliasScore.ToString("0.00"))
+                + ", topEntity=" + (diagnosticTopMatch == null ? "0.00" : diagnosticTopMatch.EntityScore.ToString("0.00"))
+                + ", topConfidence=" + (diagnosticTopMatch == null ? "0.00" : diagnosticTopMatch.ConfidenceScore.ToString("0.00"))
                 + ", contextDependent=" + (decision == null ? "unknown" : decision.ContextDependent.ToString().ToLowerInvariant())
                 + ", workingMemoryReason=" + (decision == null ? string.Empty : decision.WorkingMemoryReason ?? string.Empty)
                 + ", handoffRuleHit=" + (decision == null || !decision.HandoffRuleHit.HasValue
