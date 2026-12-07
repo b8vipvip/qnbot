@@ -74,7 +74,7 @@ def test_windows_client_syncs_per_shop_state_and_recent_conversation_without_log
     assert "InitializeForApp" in source
     assert '"/api/runtime/v1/bot-web/sync"' in source
     assert "ConversationContextStore.GetMirrorTurns" in source
-    assert "ConversationContextStore.GetMirrorConversationSnapshots" in source
+    assert "ConversationContextStore.EnumerateMirrorConversationSnapshots" in source
     assert "CapturedMessageSignatures" in source
     assert "effective_auto_reply_enabled" in source
     assert "ApplyDesiredSettings" in source
@@ -117,7 +117,7 @@ def test_bot_web_inbox_uses_the_desktop_message_mirror():
     assert "仅显示买家问题与 Bot 自动回答" not in page
     assert "同步 Windows Bot 已采集的买家与客服消息" in page
     assert "ConversationContextStore.GetMirrorTurns" in sync
-    assert "ConversationContextStore.GetMirrorConversationSnapshots" in sync
+    assert "ConversationContextStore.EnumerateMirrorConversationSnapshots" in sync
     assert "GetMirrorConversationSnapshots" in context
     assert '["is_bot"]' in sync
     assert '["withdrawn"]' in sync
@@ -146,7 +146,7 @@ def test_bot_web_mirror_exports_all_buyers_and_matches_desktop_100_turn_window()
     assert "var take = Math.Max(10, Math.Min(100, maxTurns));" in context
     assert "GetMirrorTurns(seller, buyer, 100)" in sync
     assert "GetMirrorConversationSnapshots(" in sync
-    assert "state.Shop.ShopKey, int.MaxValue, fullMirrorScan ? 0 : 100" in sync
+    assert "EnumerateMirrorConversationSnapshots(state.Shop.ShopKey, fullMirrorScan ? 0 : 100)" in sync
     assert "Math.Min(256, maxConversations)" not in context
 
 
@@ -166,7 +166,7 @@ def test_bot_web_sync_queue_uses_backpressure_instead_of_silently_evicting_unsen
 
     capture = sync[sync.index("private static string CaptureTurn"):sync.index("private static bool EnqueueMessage")]
     assert "if (EnqueueMessage(" in capture
-    assert "state.CapturedMessageSignatures[messageKey] = signature;" in capture
+    assert "RecordCapturedMessageSignature(state, state.Shop.ShopKey, messageKey, signature);" in capture
 
 
 def test_bot_web_sync_queue_enforces_per_shop_payload_byte_budget_and_exact_accounting():
@@ -200,7 +200,7 @@ def test_bot_web_message_sync_disable_preserves_retry_for_unacknowledged_message
     assert "lock (state.PendingMessagesSync)" in capture
     assert "if (!state.MessageSyncEnabled) return string.Empty;" in capture
     assert "if (!state.MessageSyncEnabled) return false;" in enqueue
-    assert "state.CapturedMessageSignatures.TryRemove(key, out ignored);" in settings
+    assert "RemoveCapturedMessageSignature(state, key);" in settings
     clear_pending = sync[sync.index("private static void ClearPendingMessages"):sync.index("private static int GetPendingMessageCountAcrossShops")]
     assert "ClearPendingMessages(state);" in settings
     assert "state.PendingMessages.Clear();" in clear_pending
