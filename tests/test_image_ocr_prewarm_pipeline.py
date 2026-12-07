@@ -257,8 +257,12 @@ def test_original_attachment_archive_has_global_multi_shop_disk_cap():
     assert "Select(file => Tuple.Create(file, shopKey))" in cleanup
     assert "CrossProcessAtomicStateFile.Acquire(" in cleanup
     assert "VisionSourceAttachmentGlobalCleanup" in cleanup
-    assert "OrderByDescending(x => x.Item1.LastWriteTimeUtc)" in cleanup
-    assert "TryDeleteExpiredSourceAttachment(file, item.Item2, globalCutoff)" in cleanup
+    trim_global = cache.split("private static void TrimGlobalSourceAttachments(", 1)[1].split(
+        "internal static void TrimGlobalSourceAttachmentsForTesting", 1
+    )[0]
+    assert "TrimGlobalSourceAttachments(allFiles, MaxGlobalSourceAttachmentFiles" in cleanup
+    assert "OrderByDescending(x => x.Item1.LastWriteTimeUtc)" in trim_global
+    assert "TryDeleteExpiredSourceAttachment(file, item.Item2, retentionCutoffUtc)" in trim_global
     assert "MaxGlobalSourceAttachmentFiles" in cleanup
     assert "MaxGlobalSourceAttachmentBytes" in cleanup
 
@@ -352,7 +356,10 @@ def test_retention_and_global_caps_never_delete_active_image_evidence():
     assert 'Timers.ContainsKey(row.EntityId)' in expire
     assert 'Status, "已学习"' in expire
     assert 'Status, "已通过人工即时回复学习"' in expire
-    assert 'globalCount++' in cache.split("foreach (var item in allFiles.OrderByDescending", 1)[1]
+    trim_global = cache.split("private static void TrimGlobalSourceAttachments(", 1)[1].split(
+        "internal static void TrimGlobalSourceAttachmentsForTesting", 1
+    )[0]
+    assert 'globalCount++' in trim_global
 
 
 def test_withdrawal_tombstone_is_committed_before_raw_attachment_delete():

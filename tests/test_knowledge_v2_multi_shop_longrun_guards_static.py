@@ -103,7 +103,11 @@ def test_knowledge_v2_cloud_baselines_have_a_global_lru_budget_and_safe_oversize
     assert "LastAccessUtcTicks" in state
     assert "EvictStateForShop(candidate.Item1)" in trim
     assert "protectedShopKey" in trim
-    assert "Syncing" in trim
+    evict = cloud.split("private static void EvictStateForShop", 1)[1].split(
+        "private static void ReleaseStateAfterSync", 1
+    )[0]
+    assert "CompareExchange(ref state.Syncing" in evict
+    assert "TryRemoveEvictedState" in evict
     assert "MaxBaselineJsonCharactersToLoad" in load
     assert "baseline_cache_skipped" in load
     assert "BaselineCacheSkipped = baselineCacheSkipped" in load

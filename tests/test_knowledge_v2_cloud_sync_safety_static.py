@@ -457,7 +457,7 @@ def test_cloud_three_way_merge_keeps_independent_same_id_edits_and_persists_reco
     assert "store.TryGetString(BaselineKey, out baselineJson)" in normalized
     assert 'stored["fingerprint"] == fingerprint' in service
     assert "state.Baseline = baseline;" in normalized
-    assert "state.Baseline.Count == 0 && localFingerprint == state.Fingerprint" in normalized
+    assert "state.Baseline.Count == 0 && !state.BaselineCacheSkipped" in normalized
     merge = service.split("internal static List<KnowledgeV2Record> MergeCloudAndLocal",1)[1].split("private static HashSet<string> DeletedEvidenceKeys",1)[0]
     assert "if (localUnchanged && !cloudUnchanged)" in merge
     assert "if (cloudUnchanged && !localUnchanged)" in merge
