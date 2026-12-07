@@ -295,6 +295,9 @@ namespace Bot.Knowledge
     {
         public KnowledgeV2Record Record { get; set; }
         internal KnowledgeV2Query ContextQuery { get; set; }
+        public string SemanticIntent { get; set; }
+        public string SemanticPredicate { get; set; }
+        public List<string> SemanticEntities { get; set; }
         public double Score { get; set; }
         public double AliasScore { get; set; }
         public double EntityScore { get; set; }
