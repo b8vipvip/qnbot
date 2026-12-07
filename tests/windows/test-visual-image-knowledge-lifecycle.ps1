@@ -193,6 +193,29 @@ try {
     $db = $sqliteCtor.Invoke($sqliteArgs)
     $dbField.SetValue($null,$db)
 
+    # Verify the aggregate source-attachment budget across multiple shop streams.
+    # Expired, unreferenced source files may be reclaimed; live evidence remains protected.
+    $trimGlobalSources = $imageServiceType.GetMethod('TrimGlobalSourceAttachmentsForTesting',$flags)
+    Assert-True ($null -ne $trimGlobalSources) 'Global source-attachment budget helper is available'
+    [string[]]$globalBudgetPaths = [string[]]::new(8)
+    for ($globalIndex = 0; $globalIndex -lt 8; $globalIndex++) {
+        $attachmentId = [Guid]::NewGuid().ToString('N') + ('a' * 32)
+        $globalPath = Join-Path $sourceDirectory ($attachmentId + '.source')
+        [IO.File]::WriteAllBytes($globalPath,[byte[]]@(1,2,3,4))
+        [IO.File]::SetLastWriteTimeUtc($globalPath,[DateTime]::UtcNow.AddDays(-31).AddMinutes($globalIndex))
+        $globalBudgetPaths[$globalIndex] = $globalPath
+    }
+    $globalTrimArgs = [object[]]::new(5)
+    $globalTrimArgs[0] = $globalBudgetPaths
+    $globalTrimArgs[1] = $shopKey
+    $globalTrimArgs[2] = [int]4
+    $globalTrimArgs[3] = [long]1048576
+    $globalTrimArgs[4] = [DateTime]::UtcNow.AddDays(-30)
+    $trimGlobalSources.Invoke($null,$globalTrimArgs) | Out-Null
+    $globalRemaining = @($globalBudgetPaths | Where-Object { [IO.File]::Exists($_) })
+    Assert-True ($globalRemaining.Count -eq 4) 'Global source-attachment count budget applies across all supplied shop files'
+    Assert-True (!( [IO.File]::Exists($globalBudgetPaths[0]) ) -and [IO.File]::Exists($globalBudgetPaths[7])) 'Global source cleanup evicts oldest expired unreferenced bytes first'
+
     foreach ($spec in @(
         @{ Type = $imageServiceType; Name = '_schemaReady' },
         @{ Type = $autoType; Name = '_schemaReady' },

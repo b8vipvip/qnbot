@@ -328,3 +328,24 @@ def test_duplicate_withdrawal_notice_does_not_skip_latest_in_memory_tombstone():
     assert ".Where(x => !x.Withdrawn" not in withdraw
     assert "OrderByDescending(x => x.ObservedAt)" in withdraw
     assert "FindLatestObservationMessageKey(" in withdraw
+
+
+def test_image_source_attachments_have_one_cross_shop_budget_and_preserve_live_evidence():
+    cache = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    learning = read("src/Bot/ChromeNs/VisualKnowledgeLearningService.cs")
+    cleanup = cache.split("private static void CleanupAllSourceAttachments", 1)[1].split(
+        "internal static bool DeleteSourceAttachment", 1
+    )[0]
+    trim = cache.split("private static void TrimGlobalSourceAttachments(", 1)[1].split(
+        "internal static void TrimGlobalSourceAttachmentsForTesting", 1
+    )[0]
+    expired = learning.split("internal static bool TryMarkSourceAttachmentExpired", 1)[1].split(
+        "internal static void RecordSourceAttachmentUnavailable", 1
+    )[0]
+    assert "MaxGlobalSourceAttachmentFiles = 5000" in cache
+    assert "MaxGlobalSourceAttachmentBytes = 2L * 1024L * 1024L * 1024L" in cache
+    assert "TrimGlobalSourceAttachments(allFiles, MaxGlobalSourceAttachmentFiles" in cleanup
+    assert "TryDeleteExpiredSourceAttachment(file, item.Item2, retentionCutoffUtc)" in trim
+    assert "Timers.ContainsKey(row.EntityId)" in expired
+    assert "row.SourceAttachmentId = string.Empty;" in expired
+    assert "Evidence still referenced by a live/retained observation" in trim
