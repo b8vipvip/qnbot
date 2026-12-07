@@ -480,9 +480,10 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价")) return "price";
             if (Regex.IsMatch(value, @"登录|绑定|账号")) return "account_binding";
             if (Regex.IsMatch(value, @"是什么会员|什么会员|是不是.*会员|会员吗|电视会员|tv会员")) return "membership_type";
-            if (Regex.IsMatch(value, @"k歌|听歌|功能|权益|会影响|是否影响|支持吗|是否支持|能用吗|可以用吗|可用吗|能不能用|能否使用|兼容吗|适配吗|有没有这个功能")) return "feature_support";
+            // Device-specific support takes precedence over generic feature support.
             if (Regex.IsMatch(value, @"电视|tv|大屏|车机|手机|电脑|平板|设备")
-                && Regex.IsMatch(value, @"支持|可以|能用|能不能|能否|可不可以")) return "device_support";
+                && Regex.IsMatch(value, @"支持|可以|能用|能不能|能否|可不可以|兼容|适配")) return "device_support";
+            if (Regex.IsMatch(value, @"k歌|听歌|功能|权益|会影响|是否影响|支持吗|是否支持|能用吗|可以用吗|可用吗|能不能用|能否使用|兼容吗|适配吗|有没有这个功能")) return "feature_support";
             if (RequirementQuestion.IsMatch(value)
                 || Regex.IsMatch(value, @"需要什么|提供什么|要什么|资料|条件|截图|需要什么型号|什么型号|型号要求")) return "requirements";
             if (NextStepQuestion.IsMatch(value)
