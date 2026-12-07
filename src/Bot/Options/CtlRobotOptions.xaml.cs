@@ -1696,7 +1696,7 @@ namespace Bot.ChromeNs
             var sb = new StringBuilder();
             sb.AppendLine();
             sb.AppendLine("店铺回复策略：");
-            sb.AppendLine("- 知识检索由 Knowledge V2 独立负责；此处只提供输出风格与安全约束，不读取旧知识库。");
+            sb.AppendLine("- 知识检索由 Knowledge V2 独立负责；此处只提供输出风格与安全约束，不读取旧版知识数据。");
             sb.AppendLine("- 语气风格：" + policy.Tone + "。");
             if (policy.OneSentence) sb.AppendLine("- 回复尽量控制为一句话，不要长篇解释。");
             if (policy.MaxAnswerLength > 0) sb.AppendLine("- 回复长度不超过 " + policy.MaxAnswerLength + " 个中文字符左右。");

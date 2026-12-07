@@ -654,7 +654,7 @@ namespace Bot.Knowledge
                 if (!undo && replacement.Length == 0) { status.Text = "请输入新的事实值。"; return; }
                 var restoreHistory = viewingHistory;
                 var description = undo ? (restoreHistory ? "恢复选中的历史事实值（其他事实保持当前值）" : "回滚最近一次独立事实修订") : selected.FactValue + " → " + replacement;
-                if (MessageBox.Show(dialog, selected.EvidenceClause + "\n" + description + "\n确认提交到当前店铺知识库？",
+                if (MessageBox.Show(dialog, selected.EvidenceClause + "\n" + description + "\n确认提交到当前店铺的文本知识？",
                     "确认原子事实操作", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 busy = true; edit.IsEnabled = rollback.IsEnabled = false;
                 try

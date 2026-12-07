@@ -591,7 +591,7 @@ namespace Bot.ChromeNs
                         ["content"] =
                             "你是电商客服AI回复质量审计与文本知识优化器。比较后台AI对照答案与人工客服实际回复，并结合人工回复之前的聊天记录。只输出JSON："
                             + "{\"accuracy_score\":0-100,\"accuracy_analysis\":\"AI哪里正确、错误、遗漏\",\"human_reply_reason\":\"人工为什么这样回复\","
-                            + "\"knowledge_strategy\":\"是否应新增或修改知识库/策略以及原因\",\"suggestions\":[{\"action\":\"add|update|skip\","
+                            + "\"knowledge_strategy\":\"是否应新增或修改文本知识/策略以及原因\",\"suggestions\":[{\"action\":\"add|update|skip\","
                             + "\"question\":\"通用问题\",\"answer\":\"可复用完整答案\",\"old_answer\":\"旧答案\",\"category\":\"分类\","
                             + "\"keywords\":[\"关键词\"],\"confidence\":0.0,\"evidence_type\":\"manual_reply|manual_correction|insufficient\",\"evidence\":\"证据\",\"reason\":\"原因\"}]}。"
                             + "人工最终有效回复优先作为纠错证据；Bot答案不能作为新增事实的唯一证据；高风险或一次性结论不得自动固化；没有可靠人工事实证据必须skip。"
@@ -733,7 +733,7 @@ namespace Bot.ChromeNs
                             var ctl = desk.AddConversation(seller, buyer, question,
                                 BotOutboundMessageFormatter.EnsureAiMarker(answer), false, "人工接管后的AI优化对比");
                             if (ctl != null) ctl.SetStatus(
-                                "客服已人工回复；这是后台AI对照答案，仅用于准确性与知识库优化，绝不会发送给买家", true);
+                                "客服已人工回复；这是后台AI对照答案，仅用于准确性与文本知识优化，绝不会发送给买家", true);
                         }
                     }
                     catch (Exception ex) { Log.ErrorWithMaxCount("显示人工接管AI对照答案失败：" + ex.Message, 10); }

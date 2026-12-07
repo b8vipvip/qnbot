@@ -209,7 +209,7 @@ namespace Bot.Knowledge
         private static FlowDocument BuildNavigationDocument()
         {
             var document = NewDocument();
-            document.Blocks.Add(TitleBlock("知识中心 2.0 功能地图"));
+            document.Blocks.Add(TitleBlock("智能知识中心功能地图"));
             document.Blocks.Add(BodyBlock(
                 "左侧只保留五个日常工作区；进入工作区后，通过顶部标签切换具体功能。下面说明每项功能负责什么，以及什么时候应该使用。"));
 
@@ -382,7 +382,7 @@ namespace Bot.Knowledge
             document.Blocks.Add(LabelBlock("导出完整备份", "包含当前店铺结构化知识、V2 设置和反馈事件；推荐在批量操作或调整生产设置前使用。"));
             document.Blocks.Add(LabelBlock("导入知识包", "默认安全合并；可选仅追加或完整替换。完整替换会先自动创建 JSON 备份并要求 Yes/No 确认。"));
             document.Blocks.Add(LabelBlock("导出结构化知识", "只导出记录，不包含完整 V2 设置和店铺反馈事件，适合跨店迁移。"));
-            document.Blocks.Add(LabelBlock("V2 完整包恢复", "只支持导入 Knowledge V2 完整包；导入前自动备份当前 V2 数据，不读取旧版知识库。"));
+            document.Blocks.Add(LabelBlock("V2 完整包恢复", "只支持导入 Knowledge V2 完整包；导入前自动备份当前 V2 数据，不读取旧版知识数据。"));
 
             document.Blocks.Add(HeadingBlock("单一知识引擎"));
             document.Blocks.Add(BodyBlock(

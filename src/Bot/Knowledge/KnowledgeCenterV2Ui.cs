@@ -228,11 +228,11 @@ namespace Bot.Knowledge
                 window.Width = Math.Max(window.Width, 1320);
                 window.Height = Math.Max(window.Height, 820);
                 window.Content = new KnowledgeCenterV2Shell(window);
-                Log.Info("知识库界面已替换旧知识库页。");
+                Log.Info("智能知识中心界面已替换旧版知识管理页面。");
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("加载Knowledge Center V2界面失败，已阻止回退到旧知识库: " + ex.Message, 10);
+                Log.ErrorWithMaxCount("加载Knowledge Center V2界面失败，已阻止回退到旧版知识管理: " + ex.Message, 10);
                 window.Content = new Border
                 {
                     Background = Brushes.White,
