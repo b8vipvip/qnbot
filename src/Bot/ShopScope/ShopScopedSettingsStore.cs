@@ -294,7 +294,7 @@ namespace Bot.ShopScope
 
         private sealed class Lease : IDisposable
         {
-            private ShopKeyLockRegistry _owner;
+            private readonly ShopKeyLockRegistry _owner;
             private readonly string _shopKey;
             private Entry _entry;
 
@@ -308,8 +308,7 @@ namespace Bot.ShopScope
             public void Dispose()
             {
                 var entry = Interlocked.Exchange(ref _entry, null);
-                var owner = Interlocked.Exchange(ref _owner, null);
-                if (entry != null && owner != null) owner.Exit(_shopKey, entry);
+                if (entry != null) _owner.Exit(_shopKey, entry);
             }
         }
 
@@ -333,13 +332,15 @@ namespace Bot.ShopScope
                     continue;
                 }
 
+                var entered = false;
                 try
                 {
-                    Monitor.Enter(entry.SyncRoot);
+                    Monitor.Enter(entry.SyncRoot, ref entered);
                     return new Lease(this, shopKey, entry);
                 }
                 catch
                 {
+                    if (entered) Monitor.Exit(entry.SyncRoot);
                     ReleaseReference(shopKey, entry);
                     throw;
                 }
