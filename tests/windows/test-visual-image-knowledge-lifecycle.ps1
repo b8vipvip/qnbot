@@ -94,6 +94,8 @@ $profilesField = $null
 $originalProfiles = $null
 $defaultShopRoot = ''
 $globalShopRoots = [System.Collections.Generic.List[string]]::new()
+$globalShops = [System.Collections.Generic.List[object]]::new()
+$globalSellers = [System.Collections.Generic.List[string]]::new()
 $sourceAttachmentPath = ''
 $registryPath = ''
 $registryExisted = $false
@@ -222,6 +224,8 @@ try {
             $globalShopKey,'qianniu',('stable-global-id-' + $globalShopIndex),
             $globalSeller,$true,$globalSeller))
         $null = $getOrCreateProfile.Invoke($originalProfiles,[object[]]@($globalShop))
+        $globalShops.Add($globalShop)
+        $globalSellers.Add($globalSeller)
         $globalShopRoot = [string]$defaultProvider.GetShopRoot($globalShop)
         $globalShopRoots.Add($globalShopRoot)
         $globalSourceDirectory = Join-Path ([string]$defaultProvider.GetKnowledgeRoot($globalShop)) 'vision-evidence'
@@ -246,6 +250,63 @@ try {
     $globalRemaining = @($globalBudgetPaths | Where-Object { [IO.File]::Exists($_) })
     Assert-True ($globalRemaining.Count -eq 4) 'Global source-attachment count budget applies across four shops'
     Assert-True (!( [IO.File]::Exists($globalBudgetPaths[0]) ) -and [IO.File]::Exists($globalBudgetPaths[7])) 'Global source cleanup evicts oldest expired unreferenced bytes first'
+
+    # Stress the seven-day conversation mirror across four shops. The soft state
+    # budget may evict timelines older than the 72-hour active context, but never
+    # drops a recently active buyer just to satisfy the count target.
+    $contextType = $bot.GetType('Bot.ChromeNs.ConversationContextStore',$true)
+    $contextFlags = [Reflection.BindingFlags]'Public,NonPublic,Static'
+    $contextStates = $contextType.GetField('States',$contextFlags).GetValue($null)
+    $timelineStateType = $contextStates.GetType().GetGenericArguments()[1]
+    $timelineFlags = [Reflection.BindingFlags]'Public,NonPublic,Instance'
+    $timelineGetState = $contextType.GetMethod('GetState',$contextFlags)
+    $timelineTurnType = $bot.GetType('Bot.ChromeNs.ConversationContextTurn',$true)
+    $turnsField = $timelineStateType.GetField('Turns',$timelineFlags)
+    $lastTouchedField = $timelineStateType.GetField('LastTouchedUtc',$timelineFlags)
+    $metricsMethod = $contextType.GetMethod('GetTimelineCacheMetrics',$contextFlags)
+    $sweepTimelines = $contextType.GetMethod('SweepInactiveTimelinesForTesting',$contextFlags)
+    Assert-True ($null -ne $timelineGetState -and $null -ne $metricsMethod -and $null -ne $sweepTimelines) 'Conversation mirror pressure metrics and sweep are available'
+    $contextStates.Clear()
+    $timelineStates = [System.Collections.Generic.List[object]]::new()
+    $timelineNow = [DateTime]::UtcNow
+    for ($timelineShopIndex = 0; $timelineShopIndex -lt 4; $timelineShopIndex++) {
+        $timelineScope = $enterScope.Invoke($null,[object[]]@($globalShops[$timelineShopIndex],$false))
+        try {
+            for ($buyerIndex = 0; $buyerIndex -lt 75; $buyerIndex++) {
+                $buyerName = 'mirror-pressure-buyer-' + $timelineShopIndex + '-' + $buyerIndex
+                $timeline = $timelineGetState.Invoke($null,[object[]]@($globalSellers[$timelineShopIndex],$buyerName))
+                $turns = $turnsField.GetValue($timeline)
+                for ($turnIndex = 0; $turnIndex -lt 100; $turnIndex++) {
+                    $turn = [Activator]::CreateInstance($timelineTurnType,$true)
+                    $turn.Role = 'user'
+                    $turn.Text = 'cross-shop mirror pressure sample ' + $timelineShopIndex + '/' + $buyerIndex + '/' + $turnIndex
+                    $turn.Timestamp = $timelineNow.AddMinutes(-$turnIndex)
+                    $turn.MessageKey = 'mirror-pressure-' + $timelineShopIndex + '-' + $buyerIndex + '-' + $turnIndex
+                    $turns.Add($turn)
+                }
+                $timelineStates.Add($timeline)
+            }
+        }
+        finally {
+            if ($null -ne $timelineScope) { $timelineScope.Dispose() }
+        }
+    }
+    for ($timelineIndex = 0; $timelineIndex -lt $timelineStates.Count; $timelineIndex++) {
+        if ($timelineIndex -lt 50) {
+            $lastTouchedField.SetValue($timelineStates[$timelineIndex],$timelineNow.AddDays(-4))
+        } else {
+            $lastTouchedField.SetValue($timelineStates[$timelineIndex],$timelineNow)
+        }
+    }
+    $sweepTimelines.Invoke($null,@()) | Out-Null
+    $timelineMetricsArgs = [object[]]::new(4)
+    for ($metricIndex = 0; $metricIndex -lt 4; $metricIndex++) { $timelineMetricsArgs[$metricIndex] = 0 }
+    $metricsMethod.Invoke($null,$timelineMetricsArgs) | Out-Null
+    Assert-True ([int]$timelineMetricsArgs[0] -le 256) 'Conversation mirror soft cache limit applies across all four shops'
+    Assert-True ([int]$timelineMetricsArgs[1] -ge 25000) 'Conversation mirror retains the active 72-hour buyer timelines and their turns'
+    Assert-True ([long]$timelineMetricsArgs[2] -gt 1048576) 'Conversation mirror metrics account for cross-shop retained turn memory'
+    Assert-True ([int]$timelineMetricsArgs[3] -ge 250) 'Conversation mirror never evicts the 72-hour active context to satisfy the soft limit'
+    $contextStates.Clear()
 
     foreach ($spec in @(
         @{ Type = $imageServiceType; Name = '_schemaReady' },
