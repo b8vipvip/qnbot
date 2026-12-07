@@ -52,7 +52,7 @@ def test_navigation_is_grouped_by_user_task_and_ai_service_page_is_removed():
         assert group in code
     for page in (
         "店铺绑定",
-        "知识库",
+        "智能知识中心",
         "自动回复规则",
         "转人工策略",
         "消息策略",

@@ -192,7 +192,7 @@ def test_disabled_records_remain_visible_to_knowledge_center_management():
 def test_new_knowledge_center_has_required_navigation_and_debugger():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     ops = read("src/Bot/Knowledge/KnowledgeCenterV2OperationsPages.cs")
-    for label in ["知识库", "接待中心", "质量与治理", "回复与来源", "更多工具"]:
+    for label in ["知识管理", "接待中心", "质量与治理", "回复与来源", "更多工具"]:
         assert f'Nav("{label}"' in ui
     for key in ["知识", "图片知识", "测试台", "导入导出", "设置"]:
         assert f'new KnowledgeV2HubTab("{key}"' in ui
@@ -340,7 +340,7 @@ def test_knowledge_center_navigation_uses_four_lazy_loaded_work_hubs():
     assert 'GetHubPage<KnowledgeV2RecordsPage>("知识")' in ui
     assert 'GetHubPage<KnowledgeV2BotReplyManagementPage>("Bot回复管理")' in ui
     assert "hub.SelectPage(name)" in ui
-    for hub in ["知识库", "接待中心", "回复与来源", "更多工具"]:
+    for hub in ["知识管理", "接待中心", "回复与来源", "更多工具"]:
         assert f'Nav("{hub}"' in ui
     assert 'Nav("质量与治理"' in ui
     assert 'Nav("学习与质量"' not in ui
@@ -384,7 +384,7 @@ def test_knowledge_center_help_explains_agent_first_reception_and_answer_source_
 
 def test_user_help_doc_matches_knowledge_center_v2_workspaces_and_source_paths():
     doc = read("docs/KNOWLEDGE_CENTER_V2_USER_HELP.md")
-    for label in ["知识库", "接待中心", "质量与治理", "回复与来源", "更多工具"]:
+    for label in ["知识管理", "接待中心", "质量与治理", "回复与来源", "更多工具"]:
         assert label in doc
     assert "学习与质量" not in doc
     assert "业务流程知识" in doc and "Agent 自动接待" in doc and "高级人工覆盖" in doc
@@ -396,10 +396,10 @@ def test_user_help_doc_matches_knowledge_center_v2_workspaces_and_source_paths()
 
 def test_knowledge_center_branding_matches_knowledge_center_2_0():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
-    assert 'Text = "智能知识中心 2.0"' in ui
+    assert 'Text = "智能知识中心"' in ui
     assert "FontSize = 22" in ui
     assert "图片知识、接待规则、质量治理与回复来源" in ui
-    assert 'window.Title = "AI客服 - 知识库"' in ui
+    assert 'window.Title = "AI客服 - 智能知识中心"' in ui
 
 
 def test_knowledge_center_new_ui_compile_regressions_are_guarded():
@@ -612,7 +612,7 @@ def test_import_export_actions_are_consolidated_with_safe_merge_as_default():
 def test_second_round_workspaces_place_tools_with_their_business_context():
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
-    knowledge = ui.split('Nav("知识库"', 1)[1].split('Nav("接待中心"', 1)[0]
+    knowledge = ui.split('Nav("知识管理"', 1)[1].split('Nav("接待中心"', 1)[0]
     reception = ui.split('Nav("接待中心"', 1)[1].split('Nav("质量与治理"', 1)[0]
     more = ui.split('Nav("更多工具"', 1)[1].split('};', 1)[0]
     assert 'new KnowledgeV2HubTab("智能导入"' not in knowledge

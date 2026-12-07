@@ -150,7 +150,9 @@ def test_shop_ai_settings_payload_is_dpapi_protected_and_shop_key_bound():
     assert "CrossProcessAtomicStateFile.WriteAllTextAtomic" in source
     assert 'path + ".bak"' in source
     assert "File.Copy(temp, path, true)" not in source
-    assert "ConcurrentDictionary<string, object>" in source
+    assert "ConcurrentDictionary<string, Entry>" in source
+    assert "Interlocked.Increment(ref entry.RefCount)" in source
+    assert "ReleaseReference(shopKey, entry)" in source
 
 
 def test_persistent_params_routes_scoped_reads_and_writes_before_global_db():
