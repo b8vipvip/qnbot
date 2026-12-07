@@ -297,6 +297,37 @@ $unscopedRecord.Entities = [System.Collections.Generic.List[string]]@('电视','
 Assert-Equal ($safeUnscoped.Invoke($null,@($unscopedQuery,'多少钱',$unscopedRecord))) $false 'unscoped price cannot borrow TV-specific answer'
 $unscopedQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
 Assert-Equal ($safeUnscoped.Invoke($null,@($unscopedQuery,'多少钱',$unscopedRecord))) $true 'inherited TV entity scopes the price answer'
+$safeDirect = $service.GetMethod('IsSafeStandaloneLocalDirect', $flags)
+$scopedRecord = [Activator]::CreateInstance($recordType)
+$scopedRecord.Id = 'scoped-price'
+$scopedRecord.Title = '会员价格说明'
+$scopedRecord.Answer = '点击下单后查看对应规格的价格说明。'
+$scopedRecord.Intent = 'price'
+$scopedRecord.Predicate = 'price'
+$scopedRecord.Entities = [System.Collections.Generic.List[string]]@('会员')
+$scopedRecord.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+$scopedRecord.Status = 'active'
+$scopedRecord.RiskLevel = 'normal'
+$scopedRecord.Type = 'business_fact'
+$scopedRecord.SourceType = 'manual_reviewed_direct'
+$scopedRecord.Enabled = $true
+$scopedRecord.Authority = 0.99
+$scopedRecord.Confidence = 0.99
+$scopedQuery = [Activator]::CreateInstance($queryType, $true)
+$scopedQuery.Original = '多少钱'
+$scopedQuery.UserOriginal = '多少钱'
+$scopedQuery.Intent = 'price'
+$scopedQuery.Predicate = 'price'
+$scopedQuery.ContextDependent = $true
+$scopedQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+Assert-Equal ($safeDirect.Invoke($null,@($scopedQuery,'多少钱',$scopedRecord))) $true 'resolved short price follow-up may use exact inherited product'
+$unresolvedQuery = [Activator]::CreateInstance($queryType, $true)
+$unresolvedQuery.Original = '多少钱'
+$unresolvedQuery.UserOriginal = '多少钱'
+$unresolvedQuery.Intent = 'price'
+$unresolvedQuery.Predicate = 'price'
+$unresolvedQuery.ContextDependent = $true
+Assert-Equal ($safeDirect.Invoke($null,@($unresolvedQuery,'多少钱',$scopedRecord))) $false 'short price follow-up without resolved scope stays blocked'
 $buildSnapshot = $service.GetMethod('BuildSnapshot', $flags)
 $recall = $service.GetMethod('Recall', $flags)
 $listType = [System.Collections.Generic.List[string]].GetGenericTypeDefinition().MakeGenericType([type[]]@($recordType))
