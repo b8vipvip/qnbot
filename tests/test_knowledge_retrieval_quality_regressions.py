@@ -317,6 +317,11 @@ def test_ai_context_can_use_safe_semantic_v2_candidates_without_weakening_local_
     assert "match.PredicateScore >= 0.99" in context_filter
     assert "match.IntentScore >= 0.99" in context_filter
     assert "internal static bool IsSafeUnscopedSemanticAnswer" in public
+    unscoped = public.split("internal static bool IsSafeUnscopedSemanticAnswer", 1)[1].split(
+        "internal static bool IsSafeStandaloneLocalDirect", 1
+    )[0]
+    assert "RecordEntities(record).Any(x =>" in unscoped
+    assert "KnowledgeEngineV2Semantics.IsGenericReferenceSubject(x)" in unscoped
     # The direct-send threshold and authority path remain separate from AI context.
     direct = public.split("internal static bool IsEligibleProductionMatch", 1)[1].split(
         "internal static bool HasContextConflict", 1
