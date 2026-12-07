@@ -395,6 +395,23 @@ def test_knowledge_v2_sync_isolates_profile_failures_per_shop():
     assert "Profiles.GetAll()" in queue_all
 
 
+def test_server_revision_action_allowlist_covers_all_windows_revision_actions():
+    server = read("services/api-control-plane/knowledge_v2_sync.py")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    allowlist = server.split("_REVISION_ACTIONS =", 1)[1].split("\n", 1)[0]
+
+    for action in (
+        "create", "apply", "rollback", "buyer_direct_apply", "buyer_direct_rollback",
+        "delete", "enable", "disable", "bulk_edit", "image_knowledge_deleted",
+        "image_knowledge_disabled", "image_evidence_withdrawn",
+    ):
+        assert f'"{action}"' in allowlist
+    assert 'Action = "bulk_edit"' in repository
+    assert 'Action = "image_evidence_withdrawn"' in repository
+    assert '"image_knowledge_deleted"' in repository
+    assert '"image_knowledge_disabled"' in repository
+
+
 def test_cloud_cas_fingerprint_does_not_use_lossy_faq_normalization():
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     fingerprint = repository.split("internal static string ComputeCloudSyncFingerprint", 1)[1].split("internal static bool TryReplaceAllIfUnchanged", 1)[0]
