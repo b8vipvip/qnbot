@@ -130,7 +130,7 @@ $semanticCases = @(
     @{ Question = '商品或服务是永久有效的吗？'; Intent = 'time'; Predicate = 'validity_period' },
     @{ Question = '今天有货吗？'; Intent = 'capability'; Predicate = 'inventory_status' },
     @{ Question = '这个商品是通过什么方式发货的？'; Intent = 'how_to'; Predicate = 'delivery_method' },
-    @{ Question = '这种会员服务能使用吗？'; Intent = 'capability'; Predicate = 'feature_support' },
+    @{ Question = '会员服务能使用吗？'; Intent = 'capability'; Predicate = 'feature_support' },
     @{ Question = '这个会员是TV电视版的吗？'; Intent = 'capability'; Predicate = 'membership_type' },
     @{ Question = '会员是豪华VIP还是超级VIP？'; Intent = 'capability'; Predicate = 'membership_type' },
     @{ Question = '这是酷狗电视端VIP吗？'; Intent = 'capability'; Predicate = 'membership_type' },
@@ -155,6 +155,7 @@ foreach ($case in $semanticCases) {
 Assert-Equal ($contextMethod.Invoke($null, @('那价格呢'))) $true 'discourse-leading price followup is contextual without history'
 Assert-Equal ($contextMethod.Invoke($null, @('然后微信能用吗'))) $true 'discourse-leading payment followup is contextual without history'
 Assert-Equal ($contextMethod.Invoke($null, @('这个会员多少钱'))) $true 'generic member noun does not resolve demonstrative subject'
+Assert-Equal ($contextMethod.Invoke($null, @('这种会员服务能使用吗'))) $true 'demonstrative membership service requires resolved context'
 Assert-Equal ($contextMethod.Invoke($null, @('这款支持手机吗'))) $true 'capability target is not the discussed product'
 Assert-Equal ($contextMethod.Invoke($null, @('这个TCL电视支持手机吗'))) $false 'explicit concrete product subject is standalone'
 $switchedMemory = [Activator]::CreateInstance($memoryType)
