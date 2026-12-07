@@ -229,7 +229,7 @@ namespace Bot.Knowledge
 
             AddSection(advancedPanel, "知识与消息过滤", "以下设置用于特殊隔离或精确拦截；不确定正则含义时请保持为空。");
             _quarantineKnowledgeIds = Field(advancedPanel, "隔离知识 ID", true, 62,
-                "填写需要从本店接待检索中隔离的知识记录 ID，不会删除知识本身。");
+                "填写需要从本店接待检索中隔离的文本知识 ID，不会删除知识本身。");
             _quarantineTextPatterns = Field(advancedPanel, "需要隔离的买家消息关键词 / 正则（每行一条）", true, 64,
                 "匹配后用于隔离或限制对应文本，不会自动修改知识。每条正则最多1000字符。");
             _blockedOutgoingPatterns = Field(advancedPanel, "禁止发送的内容模式（每行一条）", true, 64,
