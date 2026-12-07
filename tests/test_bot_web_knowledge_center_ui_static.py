@@ -57,7 +57,7 @@ def test_settings_are_grouped_and_mobile_layout_respects_safe_areas():
     assert "env(safe-area-inset-top)" in css
     assert ".app{width:100%;height:100vh;min-height:100vh;display:flex;flex-direction:column;overflow:hidden;padding-bottom:0;height:100dvh;min-height:0}" in css
     assert "grid-template-columns:minmax(0,1fr)" in css
-    assert ".app{width:100%;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}" in css
+    assert ".app{width:100%;height:100vh;min-height:100vh;display:flex;flex-direction:column;overflow:hidden;padding-bottom:0;height:100dvh;min-height:0}" in css
     assert "main{flex:1 1 auto;min-height:0;overflow-y:auto" in css
     assert ".knowledge-search-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 88px" in css
     assert ".knowledge-bulk-toolbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))" in css
