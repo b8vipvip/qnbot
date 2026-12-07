@@ -573,7 +573,7 @@ namespace Bot.Knowledge
             _deleteButton = CreateButton("删除");
             _deleteButton.Click += async delegate { await DeleteAsync(); };
             _relatedKnowledgeButton = CreateButton("查看关联知识");
-            _relatedKnowledgeButton.ToolTip = "按当前图片知识 ID 查找引用它的 Knowledge V2 记录";
+            _relatedKnowledgeButton.ToolTip = "按当前图片知识 ID 查找引用它的文本知识";
             _relatedKnowledgeButton.Click += delegate
             {
                 if (_selected == null || _openKnowledgeSearch == null) return;
