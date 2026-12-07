@@ -121,7 +121,18 @@ $semanticCases = @(
     @{ Question = '会员有什么权益'; Intent = 'capability'; Predicate = 'feature_support' },
     @{ Question = '电视支持吗'; Intent = 'capability'; Predicate = 'device_support' },
     @{ Question = '能退款吗'; Intent = 'after_sale'; Predicate = 'refund_policy' },
-    @{ Question = '退货流程'; Intent = 'after_sale'; Predicate = 'refund_policy' }
+    @{ Question = '退货流程'; Intent = 'after_sale'; Predicate = 'refund_policy' },
+    @{ Question = '电视二维码应该拍哪个？'; Intent = 'requirements'; Predicate = 'requirements' },
+    @{ Question = '兑换成功后还需要做什么？'; Intent = 'how_to'; Predicate = 'activation_method' },
+    @{ Question = '免密直充会开启或关闭自动续费吗？'; Intent = 'capability'; Predicate = 'renewal_policy' },
+    @{ Question = '会员时间显示延迟会影响使用吗？'; Intent = 'troubleshoot'; Predicate = 'troubleshooting' },
+    @{ Question = '该会员商品是按月计费吗，月费是多少？'; Intent = 'price'; Predicate = 'price' },
+    @{ Question = '商品或服务是永久有效的吗？'; Intent = 'time'; Predicate = 'validity_period' },
+    @{ Question = '今天有货吗？'; Intent = 'capability'; Predicate = 'inventory_status' },
+    @{ Question = '这个商品是通过什么方式发货的？'; Intent = 'how_to'; Predicate = 'delivery_method' },
+    @{ Question = '这种会员服务能使用吗？'; Intent = 'capability'; Predicate = 'feature_support' },
+    @{ Question = '这个会员是TV电视版的吗？'; Intent = 'capability'; Predicate = 'membership_type' },
+    @{ Question = '会员是豪华VIP还是超级VIP？'; Intent = 'capability'; Predicate = 'membership_type' }
 )
 foreach ($case in $semanticCases) {
     Assert-Equal ($intentMethod.Invoke($null, @($case.Question))) $case.Intent ($case.Question + ' intent')
