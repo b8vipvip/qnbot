@@ -248,6 +248,7 @@ function updateReceptionTestEventMode(){
 function renderReceptionTestResult(data){
   const target=$("receptionTestResult");
   if(!target)return;
+  if(target.querySelector(".empty"))target.replaceChildren();
   if(receptionTestPendingCard&&receptionTestPendingCard.parentNode)receptionTestPendingCard.parentNode.removeChild(receptionTestPendingCard);
   receptionTestPendingCard=null;
   const isEvent=data.is_event===true;
@@ -323,6 +324,8 @@ startV2Operation=async function(action,args={},confirmed=false,device=null){
   if(action==="reception_test"){
     const isEvent=!!args.event_scene;
     $("receptionTestStatus").textContent=isEvent?"正在提交模拟订单事件…":"正在提交模拟接待消息…";
+    const resultList=$("receptionTestResult");
+    if(resultList.querySelector(".empty"))resultList.replaceChildren();
     receptionTestPendingCard=v2OpsCard(isEvent?"模拟事件处理中":"模拟消息处理中",["正在等待所选 Windows 客户端执行模拟规则与 AI 回退。"]);
     $("receptionTestResult").append(receptionTestPendingCard);
   }
