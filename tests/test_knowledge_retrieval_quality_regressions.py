@@ -228,6 +228,10 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert intent.index('@"退款|退货|售后|赔偿|投诉"') < intent.index('if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";')
     predicate = semantics.split("public static string DetectPredicate", 1)[1]
     assert predicate.index("PaymentMethodQuestion.IsMatch(value)") < predicate.index("ProcedureQuestion.IsMatch(value)")
+    assert predicate.index('Regex.IsMatch(value, @"退款|退货|赔偿|售后|投诉")') < predicate.index("ProcedureQuestion.IsMatch(value)")
+    assert predicate.index("RequirementQuestion.IsMatch(value)") < predicate.index("ProcedureQuestion.IsMatch(value)")
+    assert '投影仪|投影|投屏|投播' in semantics
+    assert '电视端VIP|电视版VIP|TV版VIP|酷狗电视端VIP' in semantics
 
 
 def test_legacy_invalid_image_hit_info_cannot_poison_cloud_sync_batch():
