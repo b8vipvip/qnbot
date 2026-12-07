@@ -8,7 +8,7 @@ def read(p): return p.read_text(encoding="utf-8-sig")
 
 def test_mobile_exposes_native_knowledge_v2_editor():
     h=read(HTML); s=read(JS)
-    assert "知识库" in h
+    assert '<button data-page="knowledge"><span>◆</span>知识中心</button>' in h
     assert "Knowledge Center V2" not in h
     assert 'id="addKnowledgeV2Btn"' in h
     assert 'id="knowledgeV2List"' in h
@@ -31,7 +31,7 @@ def test_mobile_exposes_native_knowledge_v2_editor():
     assert "SourceType:old.SourceType||\"web_manual\"" in s
     assert "CreatedAt:old.CreatedAt||now" in s
     assert "UpdatedAt:now" in s
-    assert "confirm(\"确定删除这条 Knowledge V2 知识吗？" in s
+    assert "confirm(\"确定删除这条文本知识吗？" in s
 
 def test_mobile_v2_save_preserves_governance_counters_and_structured_policy_fields():
     s=read(JS)
