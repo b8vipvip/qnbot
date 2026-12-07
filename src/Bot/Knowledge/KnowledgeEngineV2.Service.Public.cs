@@ -1059,7 +1059,8 @@ namespace Bot.Knowledge
             // frame is explicit and the resolved product/object scope is unique.
             // Do not reject query.ContextDependent unconditionally here: ParseWithObservationTime
             // keeps that flag even after Working Memory has resolved the reference.
-            var dependsOnConversation = KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage);
+            var dependsOnConversation = query.ContextDependent
+                || KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage);
             if (dependsOnConversation)
             {
                 if (!KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerMessage)
