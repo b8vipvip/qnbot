@@ -240,6 +240,17 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert '如何刷新|怎么刷新|刷新当前页面|刷新页面|按F5' in semantics
     assert '找不到|查不到|无法找到|无法识别|失效|无效|过期' in semantics
     assert 'if (GreetingQuestion.IsMatch(value)) return "greeting";' in semantics
+    assert '购买链接|下单链接|购买渠道|下单入口' in semantics
+    assert '购买|下单' not in semantics.split("private static readonly Regex PurchaseQuestion", 1)[1].split(
+        "private static readonly Regex TimeQuestion", 1
+    )[0]
+    assert '直接下单(?:就行|即可)?吗|下单就行吗' in semantics
+    assert '电视端.{0,8}手机端.{0,8}会员' in semantics
+    assert '等同于|通用吗|一样吗' in semantics
+    assert 'DownloadQuotaQuestion' in semantics
+    assert 'return "usage_quota";' in semantics
+    assert '用于).{0,8}(?:电视' in semantics
+    assert '有没有.{0,8}(?:音乐会员|会员套餐)' in semantics
 
 
 def test_legacy_invalid_image_hit_info_cannot_poison_cloud_sync_batch():
