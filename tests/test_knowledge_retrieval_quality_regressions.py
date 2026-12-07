@@ -208,6 +208,10 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert '什么页面|哪一个页面|哪个页面|需要拍.*页面|拍.*页面' in semantics
     assert 'PriceValidityQuestion' in semantics
     assert 'DeliveryMethodQuestion' in semantics
+    assert 'DeviceSupportQuestion' in semantics
+    assert '永久有效|永久使用|长期有效' in semantics
+    assert '电视端会员|电视版会员|手机端会员' in semantics
+    assert '月费|按月计费' in semantics
     assert semantics.index('return "device_support"') < semantics.index('return "feature_support"')
 
 
