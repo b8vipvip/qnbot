@@ -682,11 +682,15 @@ namespace Bot.Knowledge
                 var root = Paths.GetKnowledgeRoot(shop);
                 if (!Directory.Exists(root)) Directory.CreateDirectory(root);
                 var path = Path.Combine(root, "knowledge-revision-v2.db");
-                return new StoreState
+                var state = new StoreState { Path = path };
+                state.Db = new SQLiteHelper(path, new List<Type>
                 {
-                    Path = path,
-                    Db = new SQLiteHelper(path, new List<Type> { typeof(KnowledgeV2RevisionCandidateRow), typeof(KnowledgeV2CandidateMutationReceiptRow) })
+                    typeof(KnowledgeV2RevisionCandidateRow), typeof(KnowledgeV2CandidateMutationReceiptRow)
+                })
+                {
+                    ExternalOperationLock = state.Sync
                 };
+                return state;
             });
         }
 

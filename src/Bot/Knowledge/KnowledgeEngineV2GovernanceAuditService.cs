@@ -243,11 +243,12 @@ namespace Bot.Knowledge
                 var root = Paths.GetKnowledgeRoot(shop);
                 if (!Directory.Exists(root)) Directory.CreateDirectory(root);
                 var path = Path.Combine(root, "knowledge-governance-v2.db");
-                return new StoreState
+                var state = new StoreState { Path = path };
+                state.Db = new SQLiteHelper(path, new List<Type> { typeof(KnowledgeV2GovernanceAuditRow) })
                 {
-                    Path = path,
-                    Db = new SQLiteHelper(path, new List<Type> { typeof(KnowledgeV2GovernanceAuditRow) })
+                    ExternalOperationLock = state.Sync
                 };
+                return state;
             });
         }
 

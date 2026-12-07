@@ -88,8 +88,13 @@ namespace Bot.Knowledge
             {
                 var root = Paths.GetKnowledgeRoot(shop);
                 Directory.CreateDirectory(root);
-                return new State { Db = new SQLiteHelper(Path.Combine(root, "buyer-questions-v2.db"),
-                    new List<Type> { typeof(BuyerQuestionRow), typeof(BuyerAiOptimizationRow) }) };
+                var state = new State();
+                state.Db = new SQLiteHelper(Path.Combine(root, "buyer-questions-v2.db"),
+                    new List<Type> { typeof(BuyerQuestionRow), typeof(BuyerAiOptimizationRow) })
+                {
+                    ExternalOperationLock = state.Sync
+                };
+                return state;
             });
         }
         internal static void Observe(string seller, string text, string messageKey, DateTime timestamp)

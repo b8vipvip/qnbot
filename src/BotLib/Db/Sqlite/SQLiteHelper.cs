@@ -25,6 +25,10 @@ namespace BotLib.Db.Sqlite
         private object _synObj = new object();
         private long _lastConnectionAccessUtcTicks;
 
+        // Optional service-level lease lock. Reaping acquires it before the SQLite
+        // monitor so a multi-query repository operation cannot be interrupted.
+        internal object ExternalOperationLock { get; set; }
+
         public SQLiteHelper(string dbpath, List<Type> initTables = null)
         {
             _dbPath = dbpath;
@@ -86,31 +90,45 @@ namespace BotLib.Db.Sqlite
         public bool TryCloseIdleConnection(TimeSpan idle)
         {
             if (idle < TimeSpan.Zero) idle = TimeSpan.Zero;
-            if (!Monitor.TryEnter(_synObj)) return false;
+            var externalLock = ExternalOperationLock;
+            var externalAcquired = false;
+            if (externalLock != null)
+            {
+                if (!Monitor.TryEnter(externalLock)) return false;
+                externalAcquired = true;
+            }
             try
             {
-                var connection = _conn;
-                if (connection == null) return false;
-                var lastAccess = Interlocked.Read(ref _lastConnectionAccessUtcTicks);
-                if (idle > TimeSpan.Zero && lastAccess > 0
-                    && DateTime.UtcNow.Ticks - lastAccess < idle.Ticks)
-                    return false;
-
-                // Close(), not Dispose(): shared-lock Dispose() only releases Monitor.
-                _conn = null;
+                if (!Monitor.TryEnter(_synObj)) return false;
                 try
                 {
-                    connection.Close();
-                    return true;
+                    var connection = _conn;
+                    if (connection == null) return false;
+                    var lastAccess = Interlocked.Read(ref _lastConnectionAccessUtcTicks);
+                    if (idle > TimeSpan.Zero && lastAccess > 0
+                        && DateTime.UtcNow.Ticks - lastAccess < idle.Ticks)
+                        return false;
+
+                    // Close(), not Dispose(): shared-lock Dispose() only releases Monitor.
+                    _conn = null;
+                    try
+                    {
+                        connection.Close();
+                        return true;
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _lastConnectionAccessUtcTicks, 0);
+                    }
                 }
                 finally
                 {
-                    Interlocked.Exchange(ref _lastConnectionAccessUtcTicks, 0);
+                    Monitor.Exit(_synObj);
                 }
             }
             finally
             {
-                Monitor.Exit(_synObj);
+                if (externalAcquired) Monitor.Exit(externalLock);
             }
         }
 

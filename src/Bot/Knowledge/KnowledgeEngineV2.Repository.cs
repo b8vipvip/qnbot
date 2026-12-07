@@ -4461,17 +4461,18 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 var root = Paths.GetKnowledgeRoot(shop);
                 if (!Directory.Exists(root)) Directory.CreateDirectory(root);
                 var path = Path.Combine(root, "knowledge-center-v2.db");
-                return new RepositoryState
+                var state = new RepositoryState { Path = path };
+                state.Db = new SQLiteHelper(path, new List<Type>
                 {
-                    Path = path,
-                    Db = new SQLiteHelper(path, new List<Type>
-                    {
-                        typeof(KnowledgeV2RecordRow),
-                        typeof(KnowledgeV2MetaRow),
-                        typeof(KnowledgeV2ManualEditRevisionRow),
-                        typeof(KnowledgeV2AtomicFactRow)
-                    })
+                    typeof(KnowledgeV2RecordRow),
+                    typeof(KnowledgeV2MetaRow),
+                    typeof(KnowledgeV2ManualEditRevisionRow),
+                    typeof(KnowledgeV2AtomicFactRow)
+                })
+                {
+                    ExternalOperationLock = state.Sync
                 };
+                return state;
             }, LazyThreadSafetyMode.ExecutionAndPublication)).Value;
         }
 
