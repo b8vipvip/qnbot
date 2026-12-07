@@ -1119,7 +1119,7 @@ namespace Bot.Knowledge
                 .Any(x => !string.IsNullOrWhiteSpace(x) && !originalObjects.Contains(x));
         }
 
-        private static bool IsSafeUnscopedSemanticAnswer(
+        internal static bool IsSafeUnscopedSemanticAnswer(
             KnowledgeV2Query query, string buyerMessage, KnowledgeV2Record record)
         {
             if (query == null || record == null
