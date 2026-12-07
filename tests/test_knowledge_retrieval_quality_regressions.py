@@ -199,6 +199,8 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert 'return "renewal_policy"' in semantics
     assert 'return "delivery_status"' in semantics
     assert 'return "validity_period"' in semantics
+    assert '多长时间|多长' in semantics
+    assert '支持吗|是否支持|能用吗|可以用吗|可用吗|能不能用|能否使用|兼容吗|适配吗' in semantics
 
 
 def test_legacy_invalid_image_hit_info_cannot_poison_cloud_sync_batch():
