@@ -27,7 +27,7 @@ namespace BotLib.Db.Sqlite
 
         // Optional service-level lease lock. Reaping acquires it before the SQLite
         // monitor so a multi-query repository operation cannot be interrupted.
-        internal object ExternalOperationLock { get; set; }
+        public object ExternalOperationLock { get; set; }
 
         public SQLiteHelper(string dbpath, List<Type> initTables = null)
         {
