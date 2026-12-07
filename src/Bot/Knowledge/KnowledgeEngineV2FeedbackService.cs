@@ -571,7 +571,7 @@ namespace Bot.Knowledge
                 using (var sha = SHA256.Create())
                     digest = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(string.Join("\n", canonical))))
                         .Replace("-", string.Empty).ToLowerInvariant();
-                return new JObject { ["epoch"] = epoch, ["cursor"] = cursor == null ? 0L : cursor.Cursor,
+                return new JObject { ["epoch"] = epoch, ["cursor"] = Math.Max(0L, cursor == null ? 0L : cursor.Cursor),
                     ["events"] = new JArray(outgoing), ["local_event_count"] = retained.Count,
                     ["local_event_digest"] = digest };
             }
