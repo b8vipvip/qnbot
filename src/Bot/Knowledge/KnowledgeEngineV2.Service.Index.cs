@@ -685,18 +685,24 @@ namespace Bot.Knowledge
         private static string RecordSemanticText(KnowledgeV2Record record)
         {
             if (record == null) return string.Empty;
+            // Legacy rows sometimes have a generic title but a specific, grounded
+            // answer. Use the answer only as fallback metadata evidence; never rewrite
+            // the persisted record or treat answer wording as a buyer alias.
             return string.Join(" ", new[] { record.Title }
                 .Concat(record.Aliases ?? new List<string>())
+                .Concat(new[] { record.Answer })
                 .Where(x => !string.IsNullOrWhiteSpace(x)));
         }
 
         private static string InferRecordSemanticValue(
-            string title, IEnumerable<string> aliases, Func<string, string> classifier)
+            string title, IEnumerable<string> aliases, string answer, Func<string, string> classifier)
         {
-            var primary = classifier == null ? "general" : classifier(title ?? string.Empty);
+            if (classifier == null) return "general";
+            var primary = classifier(title ?? string.Empty);
             if (!string.Equals(primary, "general", StringComparison.OrdinalIgnoreCase))
                 return primary;
-            var inferred = (aliases ?? Enumerable.Empty<string>())
+            var candidates = (aliases ?? Enumerable.Empty<string>())
+                .Concat(new[] { answer })
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Select(x => classifier(x))
                 .Where(x => !string.IsNullOrWhiteSpace(x)
@@ -705,7 +711,7 @@ namespace Bot.Knowledge
                 .OrderByDescending(x => x.Count())
                 .ThenBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault();
-            return inferred == null ? "general" : inferred.Key;
+            return candidates == null ? "general" : candidates.Key;
         }
 
         private static string RecordIntentForMatching(KnowledgeV2Record record)
@@ -713,7 +719,7 @@ namespace Bot.Knowledge
             if (record == null) return "general";
             var stored = KnowledgeEngineV2Semantics.NormalizeIntent(record.Intent);
             if (!string.Equals(stored, "general", StringComparison.OrdinalIgnoreCase)) return stored;
-            return InferRecordSemanticValue(record.Title, record.Aliases, KnowledgeEngineV2Semantics.DetectIntent);
+            return InferRecordSemanticValue(record.Title, record.Aliases, record.Answer, KnowledgeEngineV2Semantics.DetectIntent);
         }
 
         private static string RecordPredicateForMatching(KnowledgeV2Record record)
@@ -721,7 +727,7 @@ namespace Bot.Knowledge
             if (record == null) return "general";
             var stored = KnowledgeEngineV2Semantics.NormalizePredicate(record.Predicate);
             if (!string.Equals(stored, "general", StringComparison.OrdinalIgnoreCase)) return stored;
-            return InferRecordSemanticValue(record.Title, record.Aliases, KnowledgeEngineV2Semantics.DetectPredicate);
+            return InferRecordSemanticValue(record.Title, record.Aliases, record.Answer, KnowledgeEngineV2Semantics.DetectPredicate);
         }
 
         private static IEnumerable<string> RecordEntities(KnowledgeV2Record record)
