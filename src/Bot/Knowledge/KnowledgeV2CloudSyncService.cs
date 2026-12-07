@@ -68,6 +68,12 @@ namespace Bot.Knowledge
         private const string RevisionKey = "KnowledgeV2CloudRevision";
         private const string FingerprintKey = "KnowledgeV2CloudFingerprint";
         private const string BaselineKey = "KnowledgeV2CloudRecordBaseline";
+        private const int MaxCachedCloudSyncStates = 32;
+        private const int MaxCachedBaselineRecords = 100000;
+        private const long MaxCachedBaselineBytes = 64L * 1024 * 1024;
+        private const int MaxCachedBaselineRecordsPerShop = 40000;
+        private const long MaxCachedBaselineBytesPerShop = 16L * 1024 * 1024;
+        private const int MaxBaselineJsonCharactersToLoad = 12 * 1024 * 1024;
 
         internal struct BaselineEntry
         {
@@ -102,6 +108,11 @@ namespace Bot.Knowledge
             // overhead for every record in every active shop.
             public Dictionary<string,BaselineEntry> Baseline = new Dictionary<string,BaselineEntry>(StringComparer.Ordinal);
             public bool BaselinePersisted;
+            // Oversized baselines remain represented by the durable revision/fingerprint
+            // checkpoint, but are intentionally not retained in RAM. Such shops use a
+            // verified full snapshot instead of transport-delta optimization.
+            public bool BaselineCacheSkipped;
+            public long LastAccessUtcTicks = DateTime.UtcNow.Ticks;
             public string TransportDigest = "";
             public string ShopRef = string.Empty;
             public DateTime? LastAttemptUtc;
@@ -117,14 +128,18 @@ namespace Bot.Knowledge
         private static readonly ShopScopedPathProvider Paths = new ShopScopedPathProvider();
         private static readonly ShopProfileStore Profiles = new ShopProfileStore(Paths);
         private static readonly ConcurrentDictionary<string, State> States = new ConcurrentDictionary<string, State>(StringComparer.Ordinal);
-        private static Timer _timer; private static int _initialized;
+        private static Timer _timer;
+        private static Timer _cacheTrimTimer;
+        private static int _initialized;
 
         public static object InitializeForApp()
         {
             if (Interlocked.Exchange(ref _initialized,1)==0)
             {
                 _timer=new Timer(_=>QueueAll(),null,9000,10000);
-                Log.Info("Knowledge V2 云同步服务已启动：按 ShopKey/客户端令牌隔离。");
+                _cacheTrimTimer = new Timer(_ => TrimStateCache(null), null,
+                    TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(2));
+                Log.Info("Knowledge V2 云同步服务已启动：按 ShopKey/客户端令牌隔离，并启用全局基线 LRU 内存预算。");
             }
             return new object();
         }
@@ -188,6 +203,7 @@ namespace Bot.Knowledge
             }
             var state=States.GetOrAdd(shop.ShopKey,_=>LoadState(shop));
             if(!TryAcquireState(shop.ShopKey,state)) return;
+            TrimStateCache(shop.ShopKey);
             lock(state.SyncRoot)
             {
                 state.LastAttemptUtc=DateTime.UtcNow;
@@ -245,6 +261,7 @@ namespace Bot.Knowledge
             if (!acquired)
                 throw new InvalidOperationException("本店 Knowledge V2 正在同步，请稍后重试。");
 
+            TrimStateCache(shop.ShopKey);
             lock (state.SyncRoot)
             {
                 state.LastAttemptUtc = DateTime.UtcNow;
@@ -285,6 +302,7 @@ namespace Bot.Knowledge
                 TryRemoveEvictedState(shopKey,state);
                 return false;
             }
+            TouchState(state);
             return true;
         }
 
@@ -307,7 +325,9 @@ namespace Bot.Knowledge
         {
             if (state == null) return;
             Interlocked.Exchange(ref state.Syncing, 0);
+            TouchState(state);
             TryRemoveEvictedState(shopKey,state);
+            TrimStateCache(null);
         }
 
         private static void TryRemoveEvictedState(string shopKey, State state)
@@ -371,7 +391,8 @@ namespace Bot.Knowledge
                 var localFingerprint=Fingerprint(local);
                 // Upgrade an older aggregate-only checkpoint only when the local
                 // snapshot is provably identical to the acknowledged server state.
-                if (state.Baseline.Count == 0 && localFingerprint == state.Fingerprint)
+                if (state.Baseline.Count == 0 && !state.BaselineCacheSkipped
+                    && localFingerprint == state.Fingerprint)
                     state.Baseline = BuildRecordBaseline(local, ValidTransportDigest(state.TransportDigest));
                 // An acknowledged local snapshot can already contain independently
                 // generated duplicate evidence IDs. Repair those deletes before uploading.
@@ -908,6 +929,114 @@ namespace Bot.Knowledge
             }
         }
 
+        private static void TouchState(State state)
+        {
+            if (state != null) Interlocked.Exchange(ref state.LastAccessUtcTicks, DateTime.UtcNow.Ticks);
+        }
+
+        private static long EstimateBaselineBytes(IDictionary<string,BaselineEntry> baseline, out int recordCount)
+        {
+            recordCount = 0;
+            long bytes = 512;
+            if (baseline == null) return bytes;
+            foreach (var item in baseline)
+            {
+                recordCount++;
+                bytes += 144L + 8L * (item.Key ?? string.Empty).Length
+                    + 8L * (item.Value.CombinedHash ?? string.Empty).Length;
+            }
+            return bytes;
+        }
+
+        private static long EstimateBaselineBytes(IEnumerable<KnowledgeV2Record> records, bool includeTransport, out int recordCount)
+        {
+            recordCount = 0;
+            long bytes = 512;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var record in records ?? Enumerable.Empty<KnowledgeV2Record>())
+            {
+                if (record == null || string.IsNullOrWhiteSpace(record.Id) || !seen.Add(record.Id)) continue;
+                recordCount++;
+                bytes += 144L + 8L * (record.Id ?? string.Empty).Length + 8L * (includeTransport ? 64 : 32);
+            }
+            return bytes;
+        }
+
+        private static long EstimateBaselineJsonBytes(JObject records, out int recordCount)
+        {
+            recordCount = 0;
+            long bytes = 512;
+            if (records == null) return bytes;
+            foreach (var item in records.Properties())
+            {
+                recordCount++;
+                bytes += 144L + 8L * (item.Name ?? string.Empty).Length
+                    + 8L * ((string)item.Value ?? string.Empty).Length;
+            }
+            return bytes;
+        }
+
+        private static bool ShouldCacheBaseline(int recordCount, long estimatedBytes)
+        {
+            return recordCount <= MaxCachedBaselineRecordsPerShop
+                && estimatedBytes <= MaxCachedBaselineBytesPerShop;
+        }
+
+        private static int TrimStateCache(string protectedShopKey)
+        {
+            return TrimStateCacheCore(protectedShopKey, MaxCachedCloudSyncStates,
+                MaxCachedBaselineRecords, MaxCachedBaselineBytes);
+        }
+
+        // Exposed internally for deterministic Windows pressure tests with small budgets.
+        internal static int TrimStateCacheForTesting(string protectedShopKey, int maxStates, int maxRecords, long maxBytes)
+        {
+            return TrimStateCacheCore(protectedShopKey, maxStates, maxRecords, maxBytes);
+        }
+
+        private static int TrimStateCacheCore(string protectedShopKey, int maxStates, int maxRecords, long maxBytes)
+        {
+            var snapshot = States.ToArray();
+            var stateCount = snapshot.Length;
+            var recordCount = 0;
+            long estimatedBytes = snapshot.Length * 512L;
+            var candidates = new List<Tuple<string,State,int,long,long>>();
+            foreach (var pair in snapshot)
+            {
+                var state = pair.Value;
+                if (state == null) continue;
+                int records;
+                long bytes;
+                lock (state.SyncRoot)
+                    bytes = EstimateBaselineBytes(state.Baseline, out records);
+                recordCount += records;
+                estimatedBytes += Math.Max(0, bytes - 512L);
+                candidates.Add(Tuple.Create(pair.Key, state, records, bytes,
+                    Interlocked.Read(ref state.LastAccessUtcTicks)));
+            }
+
+            if (stateCount <= maxStates && recordCount <= maxRecords && estimatedBytes <= maxBytes)
+                return stateCount;
+
+            foreach (var candidate in candidates
+                .Where(x => !string.Equals(x.Item1, protectedShopKey, StringComparison.Ordinal))
+                .OrderBy(x => x.Item5))
+            {
+                if (stateCount <= maxStates && recordCount <= maxRecords && estimatedBytes <= maxBytes)
+                    break;
+
+                EvictStateForShop(candidate.Item1);
+                State current;
+                if (!States.TryGetValue(candidate.Item1, out current) || !ReferenceEquals(current, candidate.Item2))
+                {
+                    stateCount--;
+                    recordCount = Math.Max(0, recordCount - candidate.Item3);
+                    estimatedBytes = Math.Max(0, estimatedBytes - candidate.Item4);
+                }
+            }
+            return States.Count;
+        }
+
         private static State LoadState(ShopContext shop)
         {
             using (ShopSettingsScope.Enter(shop))
@@ -925,73 +1054,89 @@ namespace Bot.Knowledge
 
                 var baseline = new Dictionary<string,BaselineEntry>(StringComparer.Ordinal);
                 var baselinePersisted = false;
+                var baselineCacheSkipped = false;
                 var transportDigest = string.Empty;
                 if (!string.IsNullOrWhiteSpace(baselineJson))
                 {
-                    try
+                    // Avoid parsing a very large JSON object into a second full in-memory
+                    // tree. The revision/fingerprint remain usable; the next sync performs
+                    // a verified full snapshot instead of relying on an omitted baseline.
+                    if (baselineJson.Length > MaxBaselineJsonCharactersToLoad)
                     {
-                        var stored = JObject.Parse(baselineJson);
-                        if ((string)stored["fingerprint"] == fingerprint
-                            && (int?)stored["revision"] == revision
-                            && stored["records"] is JObject)
+                        baselineCacheSkipped = true;
+                    }
+                    else
+                    {
+                        try
                         {
-                            var storedRecords = stored["records"] as JObject;
-                            var version = (int?)stored["baseline_version"] ?? 1;
-                            var valid = storedRecords != null && storedRecords.Properties().All(item =>
-                                !string.IsNullOrWhiteSpace(item.Name)
-                                && item.Value.Type == JTokenType.String
-                                && Regex.IsMatch((string)item.Value ?? string.Empty,
-                                    @"^(?:[0-9a-f]{32}|[0-9a-f]{64})$"));
-                            if (valid && version >= 2)
+                            var stored = JObject.Parse(baselineJson);
+                            if ((string)stored["fingerprint"] == fingerprint
+                                && (int?)stored["revision"] == revision
+                                && stored["records"] is JObject)
                             {
-                                foreach (var item in storedRecords.Properties())
+                                var storedRecords = stored["records"] as JObject;
+                                var version = (int?)stored["baseline_version"] ?? 1;
+                                var explicitlySkipped = (bool?)stored["baseline_cache_skipped"] == true;
+                                int storedRecordCount;
+                                var storedBytes = EstimateBaselineJsonBytes(storedRecords, out storedRecordCount);
+                                if (explicitlySkipped || !ShouldCacheBaseline(storedRecordCount, storedBytes))
                                 {
-                                    baseline[item.Name] = new BaselineEntry { CombinedHash = (string)item.Value };
+                                    baselineCacheSkipped = true;
+                                    baselinePersisted = explicitlySkipped;
+                                    transportDigest = string.Empty;
                                 }
-                                var candidateDigest = (string)stored["transport_digest"];
-                                if (ValidTransportDigest(candidateDigest)
-                                    && HasCompleteTransportBaseline(baseline, baseline.Count))
-                                    transportDigest = candidateDigest;
-                                baselinePersisted = !ValidTransportDigest(candidateDigest)
-                                    || transportDigest.Length > 0;
-                            }
-                            else if (valid)
-                            {
-                                // Migrate the previous two-map format without materializing
-                                // a second full Dictionary<string,string> beside the baseline.
-                                var candidateDigest = (string)stored["transport_digest"];
-                                var transportRecords = stored["transport_records"] as JObject;
-                                var transportValid = ValidTransportDigest(candidateDigest)
-                                    && transportRecords != null
-                                    && transportRecords.Properties().Count() == storedRecords.Properties().Count()
-                                    && storedRecords.Properties().All(item =>
-                                    {
-                                        var transport = transportRecords.Property(item.Name);
-                                        return transport != null && transport.Value.Type == JTokenType.String
-                                            && ValidTransportRecordFingerprint((string)transport.Value);
-                                    });
-                                foreach (var item in storedRecords.Properties())
+                                else
                                 {
-                                    var contentHash = ((string)item.Value).Length == 64
-                                        ? ((string)item.Value).Substring(0, 32) : (string)item.Value;
-                                    var transport = transportValid ? (string)transportRecords.Property(item.Name).Value : string.Empty;
-                                    baseline[item.Name] = new BaselineEntry
+                                    var valid = storedRecords != null && storedRecords.Properties().All(item =>
+                                        !string.IsNullOrWhiteSpace(item.Name)
+                                        && item.Value.Type == JTokenType.String
+                                        && Regex.IsMatch((string)item.Value ?? string.Empty,
+                                            @"^(?:[0-9a-f]{32}|[0-9a-f]{64})$"));
+                                    if (valid && version >= 2)
                                     {
-                                        CombinedHash = contentHash + (transport ?? string.Empty)
-                                    };
+                                        foreach (var item in storedRecords.Properties())
+                                            baseline[item.Name] = new BaselineEntry { CombinedHash = (string)item.Value };
+                                        var candidateDigest = (string)stored["transport_digest"];
+                                        if (ValidTransportDigest(candidateDigest)
+                                            && HasCompleteTransportBaseline(baseline, baseline.Count))
+                                            transportDigest = candidateDigest;
+                                        baselinePersisted = !ValidTransportDigest(candidateDigest)
+                                            || transportDigest.Length > 0;
+                                    }
+                                    else if (valid)
+                                    {
+                                        // Migrate the previous two-map format without materializing
+                                        // a second full Dictionary<string,string> beside the baseline.
+                                        var candidateDigest = (string)stored["transport_digest"];
+                                        var transportRecords = stored["transport_records"] as JObject;
+                                        var transportValid = ValidTransportDigest(candidateDigest)
+                                            && transportRecords != null
+                                            && transportRecords.Properties().Count() == storedRecords.Properties().Count()
+                                            && storedRecords.Properties().All(item =>
+                                            {
+                                                var transport = transportRecords.Property(item.Name);
+                                                return transport != null && transport.Value.Type == JTokenType.String
+                                                    && ValidTransportRecordFingerprint((string)transport.Value);
+                                            });
+                                        foreach (var item in storedRecords.Properties())
+                                        {
+                                            var contentHash = ((string)item.Value).Length == 64
+                                                ? ((string)item.Value).Substring(0, 32) : (string)item.Value;
+                                            var transport = transportValid ? (string)transportRecords.Property(item.Name).Value : string.Empty;
+                                            baseline[item.Name] = new BaselineEntry { CombinedHash = contentHash + (transport ?? string.Empty) };
+                                        }
+                                        if (transportValid) transportDigest = candidateDigest;
+                                        baselinePersisted = false;
+                                    }
                                 }
-                                if (transportValid) transportDigest = candidateDigest;
-                                // Force one verified write in the compact v2 format after
-                                // loading the legacy two-map checkpoint.
-                                baselinePersisted = false;
                             }
                         }
-                    }
-                    catch (JsonException)
-                    {
-                        // Missing/invalid baseline must never authorize an overwrite.
-                        baseline.Clear();
-                        transportDigest = string.Empty;
+                        catch (JsonException)
+                        {
+                            // Missing/invalid baseline must never authorize an overwrite.
+                            baseline.Clear();
+                            transportDigest = string.Empty;
+                        }
                     }
                 }
 
@@ -1001,7 +1146,9 @@ namespace Bot.Knowledge
                     Fingerprint = fingerprint ?? string.Empty,
                     Baseline = baseline,
                     BaselinePersisted = baselinePersisted,
+                    BaselineCacheSkipped = baselineCacheSkipped,
                     TransportDigest = transportDigest,
+                    LastAccessUtcTicks = DateTime.UtcNow.Ticks,
                     ShopRef = MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("shop", shop.ShopKey),
                     LastCloudFingerprintPrefix = FingerprintPrefix(fingerprint ?? string.Empty),
                     LastStatus = "loaded"
@@ -1024,7 +1171,15 @@ namespace Bot.Knowledge
                     return;
 
             var includeTransport = ValidTransportDigest(transportDigest);
-            var baseline = BuildRecordBaseline(baselineRecords, includeTransport);
+            var records = (baselineRecords ?? Enumerable.Empty<KnowledgeV2Record>())
+                .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Id)).ToList();
+            int estimatedRecordCount;
+            var estimatedBaselineBytes = EstimateBaselineBytes(records, includeTransport, out estimatedRecordCount);
+            var baselineCacheSkipped = estimatedRecordCount > 0
+                && !ShouldCacheBaseline(estimatedRecordCount, estimatedBaselineBytes);
+            var baseline = baselineCacheSkipped
+                ? new Dictionary<string,BaselineEntry>(StringComparer.Ordinal)
+                : BuildRecordBaseline(records, includeTransport);
             var serializedRecords = new JObject();
             foreach (var item in baseline)
                 serializedRecords[item.Key] = item.Value.CombinedHash ?? string.Empty;
@@ -1034,6 +1189,7 @@ namespace Bot.Knowledge
                 ["revision"] = Math.Max(0, targetRevision),
                 ["fingerprint"] = fingerprint,
                 ["records"] = serializedRecords,
+                ["baseline_cache_skipped"] = baselineCacheSkipped,
                 ["transport_digest"] = includeTransport ? transportDigest : string.Empty
             }.ToString(Formatting.None);
 
@@ -1064,8 +1220,10 @@ namespace Bot.Knowledge
                 state.Revision = Math.Max(0, targetRevision);
                 state.Fingerprint = targetFingerprint ?? string.Empty;
                 state.Baseline = baseline;
+                state.BaselineCacheSkipped = baselineCacheSkipped;
                 state.TransportDigest = includeTransport ? transportDigest : string.Empty;
                 state.BaselinePersisted = true;
+                TouchState(state);
             }
         }
 
@@ -1092,6 +1250,11 @@ namespace Bot.Knowledge
                 });
             }
             return baseline;
+        }
+
+        internal static int GetKnowledgeV2CloudSyncCacheStateCount()
+        {
+            return States.Count;
         }
 
         internal static void GetKnowledgeV2CloudSyncCacheMetrics(

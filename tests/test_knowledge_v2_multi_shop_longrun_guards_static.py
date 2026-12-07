@@ -79,3 +79,37 @@ def test_knowledge_v2_sqlite_connections_are_closed_only_after_operation_leases_
     assert "state.Db.TryCloseIdleConnection(idle)" in sweep
     assert "TimeSpan.FromMinutes(10)" in repository
     assert "GetDatabaseConnectionCacheMetrics" in repository
+
+
+def test_knowledge_v2_cloud_baselines_have_a_global_lru_budget_and_safe_oversize_fallback():
+    cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    state = cloud.split("private sealed class State", 1)[1].split(
+        "private static readonly ShopScopedPathProvider", 1
+    )[0]
+    trim = cloud.split("private static int TrimStateCacheCore", 1)[1].split(
+        "private static State LoadState", 1
+    )[0]
+    load = cloud.split("private static State LoadState", 1)[1].split(
+        "private static void PersistState", 1
+    )[0]
+    persist = cloud.split("private static void PersistState", 1)[1].split(
+        "private static string RecordContentFingerprint", 1
+    )[0]
+    assert "MaxCachedCloudSyncStates = 32" in cloud
+    assert "MaxCachedBaselineRecords = 100000" in cloud
+    assert "MaxCachedBaselineBytes = 64L * 1024 * 1024" in cloud
+    assert "MaxCachedBaselineRecordsPerShop = 40000" in cloud
+    assert "MaxCachedBaselineBytesPerShop = 16L * 1024 * 1024" in cloud
+    assert "LastAccessUtcTicks" in state
+    assert "EvictStateForShop(candidate.Item1)" in trim
+    assert "protectedShopKey" in trim
+    assert "Syncing" in trim
+    assert "MaxBaselineJsonCharactersToLoad" in load
+    assert "baseline_cache_skipped" in load
+    assert "BaselineCacheSkipped = baselineCacheSkipped" in load
+    assert "ShouldCacheBaseline" in persist
+    assert "BaselineCacheSkipped = baselineCacheSkipped" in persist
+    assert "state.Baseline.Count == 0 && !state.BaselineCacheSkipped" in cloud
+    assert "TrimStateCache(shop.ShopKey)" in cloud
+    assert "TrimStateCache(null)" in cloud
+    assert "GetKnowledgeV2CloudSyncCacheMetrics" in cloud

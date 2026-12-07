@@ -510,6 +510,40 @@ try {
     $releaseState.Invoke($null,@('busy-shop-memory-test',$busyCloudState))
     Assert-True (!$states.ContainsKey('busy-shop-memory-test')) 'Busy cloud sync state is evicted after sync completion'
 
+    # Global cloud-baseline LRU: preserve the current shop, evict oldest idle shops,
+    # and defer eviction for a state that still owns a sync lease.
+    $trimCloudCache = $cloudSyncType.GetMethod('TrimStateCacheForTesting',$cloudFlags)
+    $lastCloudAccess = $stateType.GetField('LastAccessUtcTicks',$stateFlags)
+    $states.Clear()
+    $cloudNowTicks = [DateTime]::UtcNow.Ticks
+    for ($cloudIndex = 0; $cloudIndex -lt 8; $cloudIndex++) {
+        $cloudState = [Activator]::CreateInstance($stateType,$true)
+        $lastCloudAccess.SetValue($cloudState,[long]($cloudNowTicks - (($cloudIndex + 1) * 10000000)))
+        $states.TryAdd(('cloud-lru-shop-' + $cloudIndex),$cloudState) | Out-Null
+    }
+    $protectedCloudState = [Activator]::CreateInstance($stateType,$true)
+    $lastCloudAccess.SetValue($protectedCloudState,[long]$cloudNowTicks)
+    $states.TryAdd('cloud-lru-protected',$protectedCloudState) | Out-Null
+    $trimCloudCache.Invoke($null,[object[]]@('cloud-lru-protected',[int]4,[int]100,[long]1048576)) | Out-Null
+    Assert-True ($states.Count -le 4 -and $states.ContainsKey('cloud-lru-protected')) 'Cloud baseline LRU stays within global state budget and protects current sync'
+    Assert-True (!$states.ContainsKey('cloud-lru-shop-0')) 'Cloud baseline LRU evicts the oldest idle shop first'
+
+    $states.Clear()
+    $busyLruState = [Activator]::CreateInstance($stateType,$true)
+    $syncingField.SetValue($busyLruState,1)
+    $lastCloudAccess.SetValue($busyLruState,[long]($cloudNowTicks - 10000000))
+    $states.TryAdd('cloud-lru-busy',$busyLruState) | Out-Null
+    for ($cloudIndex = 0; $cloudIndex -lt 4; $cloudIndex++) {
+        $cloudState = [Activator]::CreateInstance($stateType,$true)
+        $lastCloudAccess.SetValue($cloudState,[long]($cloudNowTicks - (($cloudIndex + 2) * 10000000)))
+        $states.TryAdd(('cloud-lru-idle-' + $cloudIndex),$cloudState) | Out-Null
+    }
+    $trimCloudCache.Invoke($null,[object[]]@('never-protect',[int]2,[int]100,[long]1048576)) | Out-Null
+    Assert-True ($states.ContainsKey('cloud-lru-busy') -and $evictWhenIdleField.GetValue($busyLruState) -eq 1) 'Cloud LRU marks busy states for deferred eviction without removing active leases'
+    $releaseState.Invoke($null,@('cloud-lru-busy',$busyLruState))
+    Assert-True (!$states.ContainsKey('cloud-lru-busy')) 'Cloud LRU releases deferred state after sync lease ends'
+    $states.Clear()
+
     $cache = $service.GetField('Snapshots',$flags).GetValue($null)
     $trimCache = $service.GetMethod('TrimSnapshotCacheCore',$flags)
     $lastAccess = $snapshotType.GetField('LastAccessUtcTicks')
