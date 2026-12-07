@@ -381,7 +381,7 @@ async def _stream_chat_impl(
                                         break
                                     # SSE comment frames are ignored by clients but
                                     # reset idle reverse-proxy read timeouts.
-                                    yield b": ping\\n\\n"
+                                    yield b": ping\n\n"
                             finally:
                                 if timed_out or not next_line_task.done():
                                     next_line_task.cancel()
