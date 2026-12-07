@@ -55,6 +55,12 @@ def test_settings_are_grouped_and_mobile_layout_respects_safe_areas():
     assert "100dvh" in css
     assert "env(safe-area-inset-bottom)" in css
     assert "grid-template-columns:minmax(0,1fr)" in css
+    assert ".app{width:100%;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}" in css
+    assert "main{flex:1 1 auto;min-height:0;overflow-y:auto" in css
+    assert ".knowledge-search-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 88px" in css
+    assert ".knowledge-bulk-toolbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))" in css
+    assert "dialog.knowledge-dialog{position:fixed;inset:auto 0 0" in css
+    assert "mobileSettingsGroups.forEach" in read("services/api-control-plane/static/bot-web-v2.js")
 
 
 def test_web_reception_test_uses_the_shop_registered_online_windows_sandbox():
