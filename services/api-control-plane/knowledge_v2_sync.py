@@ -91,6 +91,8 @@ class KnowledgeV2OperationInput(BaseModel):
     max_contacts: int = 5000
     device_id: str = ""
     question: str = ""
+    history: list[dict[str, Any]] = []
+    use_ai: bool = True
     learn_knowledge: bool = False
 
 class KnowledgeV2SmartImportInput(BaseModel):
@@ -1993,8 +1995,14 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
     for value in (payload.candidate_id,payload.knowledge_id,payload.revision_id,payload.checkpoint_id,payload.reason,payload.fact_key,payload.fingerprint,payload.atom_id,payload.replacement_value):
         if len(value)>1000:
             raise HTTPException(status_code=400,detail="操作参数过长")
-    if action=="reception_test" and not 1<=len(payload.question.strip())<=2000:
-        raise HTTPException(status_code=400,detail="模拟问题不能为空且不能超过2000字")
+    if action=="reception_test":
+        if not 1<=len(payload.question.strip())<=3000:
+            raise HTTPException(status_code=400,detail="模拟问题不能为空且不能超过3000字")
+        if len(payload.history)>12:
+            raise HTTPException(status_code=400,detail="模拟对话历史最多保留12条")
+        for turn in payload.history:
+            if turn.get("role") not in ("user","assistant") or not isinstance(turn.get("content",""),str) or len(turn.get("content",""))>3000:
+                raise HTTPException(status_code=400,detail="模拟对话历史格式无效")
     if not 1<=payload.max_contacts<=5000:
         raise HTTPException(status_code=400,detail="扫描联系人范围无效")
     if action in {"revision_apply","revision_reject"} and not payload.candidate_id.strip():
