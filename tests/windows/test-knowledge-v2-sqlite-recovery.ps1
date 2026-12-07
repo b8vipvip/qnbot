@@ -685,6 +685,41 @@ try {
     Assert-True ($states.Count -le 4 -and $states.ContainsKey('cloud-lru-protected')) 'Cloud baseline LRU stays within global state budget and protects current sync'
     Assert-True (!$states.ContainsKey('cloud-lru-shop-7')) 'Cloud baseline LRU evicts the oldest idle shop first'
 
+    # Exercise the global record/byte budgets with real in-memory baseline entries,
+    # not only empty state objects. Two 2-record shops fit; the remaining LRU shops
+    # must be removed until both global limits are satisfied.
+    $states.Clear()
+    $baselineField = $stateType.GetField('Baseline',$stateFlags)
+    $baselineEntryType = $cloudSyncType.GetNestedType('BaselineEntry',[Reflection.BindingFlags]'Public,NonPublic')
+    $baselineHashField = $baselineEntryType.GetField('CombinedHash',[Reflection.BindingFlags]'Public,Instance')
+    for ($cloudIndex = 0; $cloudIndex -lt 5; $cloudIndex++) {
+        $cloudState = [Activator]::CreateInstance($stateType,$true)
+        $lastCloudAccess.SetValue($cloudState,[long]($cloudNowTicks - (($cloudIndex + 1) * 10000000)))
+        $baseline = $baselineField.GetValue($cloudState)
+        for ($recordIndex = 0; $recordIndex -lt 2; $recordIndex++) {
+            $entry = [Activator]::CreateInstance($baselineEntryType)
+            $baselineHashField.SetValue($entry,[string]('a' * 64))
+            $baseline.Add(('r' + $cloudIndex + $recordIndex),$entry)
+        }
+        $states.TryAdd(('cloud-record-shop-' + $cloudIndex),$cloudState) | Out-Null
+    }
+    $protectedRecordState = [Activator]::CreateInstance($stateType,$true)
+    $lastCloudAccess.SetValue($protectedRecordState,[long]$cloudNowTicks)
+    $protectedBaseline = $baselineField.GetValue($protectedRecordState)
+    for ($recordIndex = 0; $recordIndex -lt 2; $recordIndex++) {
+        $entry = [Activator]::CreateInstance($baselineEntryType)
+        $baselineHashField.SetValue($entry,[string]('b' * 64))
+        $protectedBaseline.Add(('p' + $recordIndex),$entry)
+    }
+    $states.TryAdd('cloud-record-protected',$protectedRecordState) | Out-Null
+    $trimCloudCache.Invoke($null,[object[]]@('cloud-record-protected',[int]10,[int]5,[long]4096)) | Out-Null
+    Assert-True ($states.Count -eq 2 -and $states.ContainsKey('cloud-record-protected') -and $states.ContainsKey('cloud-record-shop-0')) 'Cloud baseline LRU enforces global record and estimated-byte budgets while protecting the current shop'
+    Assert-True (!$states.ContainsKey('cloud-record-shop-4') -and !$states.ContainsKey('cloud-record-shop-3') -and !$states.ContainsKey('cloud-record-shop-2') -and !$states.ContainsKey('cloud-record-shop-1')) 'Cloud baseline record/byte pressure evicts least-recently-used baselines first'
+    $shouldCacheBaseline = $cloudSyncType.GetMethod('ShouldCacheBaseline',$cloudFlags)
+    Assert-True ([bool]$shouldCacheBaseline.Invoke($null,[object[]]@([int]40000,[long]16777216))) 'Per-shop baseline cache accepts values exactly at configured limits'
+    Assert-True (-not [bool]$shouldCacheBaseline.Invoke($null,[object[]]@([int]40001,[long]1))) 'Per-shop baseline cache rejects record counts above its limit'
+    Assert-True (-not [bool]$shouldCacheBaseline.Invoke($null,[object[]]@([int]1,[long]16777217))) 'Per-shop baseline cache rejects estimated bytes above its limit'
+
     $states.Clear()
     $busyLruState = [Activator]::CreateInstance($stateType,$true)
     $states.TryAdd('cloud-lru-busy',$busyLruState) | Out-Null
