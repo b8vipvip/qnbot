@@ -13,6 +13,8 @@ def test_manual_takeover_generates_compare_only_ai_and_history():
     assert "double.IsNaN(confidence) || double.IsInfinity(confidence)" in learning
     assert "KnowledgeEngineV2Repository.TrySaveReviewedDirectAnswer(" in learning
     assert "seller, question, manualAnswer, sourceMessageIds" in learning
+    assert "ManualLearningCompareTimeoutSeconds = 60" in learning
+    assert "ManualLearningCompareTimeoutSeconds, CancellationToken.None" in learning
 
 
 def test_ingress_watchdog_recovers_active_history_and_order_panel():
