@@ -78,7 +78,7 @@
       </div><div id="knowledgeV2AdvancedSettings" hidden><div class="knowledge-toolbar"><strong>V2 运行策略</strong><button id="refreshKnowledgeV2SettingsBtn">读取 Windows 设置</button></div>
       <div class="knowledge-toolbar"><label class="remember"><input id="knowledgeV2RuntimeEnabled" type="checkbox" checked disabled>Knowledge V2 始终启用</label><label>模式<select id="knowledgeV2RuntimeMode" disabled><option value="production">Production（允许安全直答）</option></select></label></div>
       <div class="knowledge-toolbar"><label>本地直答阈值<input id="knowledgeV2DirectThreshold" type="number" min="0.70" max="0.96" step="0.01" value="0.82"></label><label>最低可信度<input id="knowledgeV2MinConfidence" type="number" min="0.50" max="0.95" step="0.01" value="0.72"></label><button id="saveKnowledgeV2SettingsBtn" class="primary">保存运行策略</button></div>
-      <div id="knowledgeV2SettingsHint" class="hint">设置保存在当前 Windows 店铺作用域；Production 仍受冲突、高风险、上下文和发送安全门控限制。</div><div class="knowledge-toolbar"><strong>运行策略审计</strong><button id="refreshKnowledgeV2SettingsAuditBtn">刷新审计</button></div><div id="knowledgeV2SettingsAudit" class="knowledge-list"><div class="empty">暂无运行策略操作记录</div></div></div><div id="knowledgeV2Meta" class="knowledge-meta">等待 V2 同步</div><div class="knowledge-toolbar"><button id="knowledgeV2SelectAll" type="button">全选当前</button><button id="knowledgeV2SelectNone" type="button">取消全选</button><button id="knowledgeV2BulkDisable" type="button">停用所选</button><button id="knowledgeV2BulkEnable" type="button">启用所选</button><button id="knowledgeV2BulkDelete" type="button" class="danger">删除所选</button><span id="knowledgeV2SelectedCount" class="hint">已选 0 条</span></div><div id="knowledgeV2List" class="knowledge-list"><div class="empty">暂无文本知识</div></div></section>
+      <div id="knowledgeV2SettingsHint" class="hint">设置保存在当前 Windows 店铺作用域；Production 仍受冲突、高风险、上下文和发送安全门控限制。</div><div class="knowledge-toolbar"><strong>运行策略审计</strong><button id="refreshKnowledgeV2SettingsAuditBtn">刷新审计</button></div><div id="knowledgeV2SettingsAudit" class="knowledge-list"><div class="empty">暂无运行策略操作记录</div></div></div><div id="knowledgeV2Meta" class="knowledge-meta">等待文本知识同步</div><div class="knowledge-toolbar"><button id="knowledgeV2SelectAll" type="button">全选当前</button><button id="knowledgeV2SelectNone" type="button">取消全选</button><button id="knowledgeV2BulkDisable" type="button">停用所选</button><button id="knowledgeV2BulkEnable" type="button">启用所选</button><button id="knowledgeV2BulkDelete" type="button" class="danger">删除所选</button><span id="knowledgeV2SelectedCount" class="hint">已选 0 条</span></div><div id="knowledgeV2List" class="knowledge-list"><div class="empty">暂无文本知识</div></div></section>
         </div>
         <div id="knowledgeImageWorkspace" hidden>
           <section class="panel knowledge-panel" id="knowledgeImagePanel"><div class="panel-head"><div><h3>图片知识</h3><small>上传图片后自动调用服务端 OCR，编辑识别结果和图片说明</small></div><button id="addImageKnowledgeBtn" class="primary">新增图片知识</button></div><div id="imageKnowledgeScopeNotice" class="hint"></div><div id="imageKnowledgeList" class="knowledge-list"><div class="empty">暂无图片知识</div></div></section>
@@ -115,7 +115,7 @@
             <span id="receptionTestStatus" class="hint" aria-live="polite">请选择在线 Windows 设备。</span>
           </div>
           <div id="receptionTestResult" class="knowledge-list"><div class="empty">输入一个买家问题后开始测试</div></div>
-          <p class="hint reception-test-safety">安全说明：复用 Windows 模拟接待规则与 Knowledge V2 沙盒；下单/付款/发货仅生成模拟结果，不会发送千牛消息、修改真实订单或写入知识。勾选 AI 回退会调用当前店铺已配置的 AI 接口并消耗额度。</p>
+          <p class="hint reception-test-safety">安全说明：复用 Windows 模拟接待规则与模拟接待沙盒；下单/付款/发货仅生成模拟结果，不会发送千牛消息、修改真实订单或写入知识。勾选 AI 回退会调用当前店铺已配置的 AI 接口并消耗额度。</p>
         </section>
       </section>
     </section>
@@ -221,7 +221,7 @@
     <label>商品 ID（每行一个）<textarea id="knowledgeV2ProductIds" rows="2" maxlength="3000"></textarea></label>
     <label>风险级别<select id="knowledgeV2Risk"><option value="normal">普通</option><option value="high">高风险</option></select></label>
     <label class="remember"><input id="knowledgeV2Enabled" type="checkbox" checked>启用这条文本知识</label>
-    <div class="dialog-actions"><button id="deleteKnowledgeV2Btn" type="button" class="danger hidden">删除</button><span></span><button value="cancel" class="secondary">取消</button><button id="saveKnowledgeV2Btn" type="button" class="primary">保存 V2</button></div>
+    <div class="dialog-actions"><button id="deleteKnowledgeV2Btn" type="button" class="danger hidden">删除</button><span></span><button value="cancel" class="secondary">取消</button><button id="saveKnowledgeV2Btn" type="button" class="primary">保存文本知识</button></div>
   </form>
 </dialog>
 
