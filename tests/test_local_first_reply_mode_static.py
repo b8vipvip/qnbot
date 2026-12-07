@@ -63,6 +63,12 @@ def test_local_first_high_confidence_v2_knowledge_returns_before_ai():
     assert "if (decision == null || !decision.CanDirectReply" in route
     assert "KnowledgeV2RuntimeResult.HandledResult()" in route
     assert 'replyMode=" + ReplyModeService.GetDisplayName(ReplyModeService.GetMode(burst.SellerNick))' in route
+    assert 'queryIntent=' in route
+    assert 'queryPredicate=' in route
+    assert 'topScore=' in route
+    assert 'topAlias=' in route
+    assert 'topEntity=' in route
+    assert 'topConfidence=' in route
 
 def test_ai_first_keeps_approved_v2_knowledge_as_context_and_does_not_direct_send():
     runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
