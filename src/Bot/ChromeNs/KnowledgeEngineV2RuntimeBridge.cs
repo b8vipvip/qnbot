@@ -404,6 +404,7 @@ namespace Bot.ChromeNs
             }
 
             Log.Info("Knowledge V2直答诊断: buyer=" + burst.BuyerNick
+                + ", replyMode=" + ReplyModeService.GetDisplayName(ReplyModeService.GetMode(burst.SellerNick))
                 + ", contextDependent=" + (decision == null ? "unknown" : decision.ContextDependent.ToString().ToLowerInvariant())
                 + ", workingMemoryReason=" + (decision == null ? string.Empty : decision.WorkingMemoryReason ?? string.Empty)
                 + ", handoffRuleHit=" + (decision == null || !decision.HandoffRuleHit.HasValue
