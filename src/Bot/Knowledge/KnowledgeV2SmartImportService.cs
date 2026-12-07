@@ -44,7 +44,7 @@ namespace Bot.Knowledge
             "risk_level 只能 normal/high；status 固定 active；confidence/authority 范围0到1。" +
             "entities/aliases/conditions/exclusions/required_context/product_ids 必须是 JSON 字符串数组。" +
             "title 是便于管理的短标题，answer 是可直接给买家的标准答案，short_answer 是简短直答。" +
-            "intent 应从 purchase/price/capability/how_to/troubleshoot/requirements/account_binding/payment_method/after_sale/time/greeting/general 中选择；predicate 应使用具体稳定关系，如 purchase_channel/price/device_support/account_binding/activation_method/renewal_policy/validity_period/delivery_status/order_status/refund_policy/payment_method/requirements/troubleshooting/feature_support/membership_type/time。" +
+            "intent 应从 purchase/price/capability/how_to/troubleshoot/requirements/account_binding/payment_method/after_sale/time/greeting/general 中选择；predicate 应使用具体稳定关系，如 purchase_channel/price/device_support/account_binding/activation_method/renewal_policy/validity_period/delivery_status/order_status/redemption_code/refund_policy/payment_method/requirements/troubleshooting/feature_support/membership_type/time。" +
             "只有确实无法识别买家意图或业务关系时才使用 general，不能把普通问答默认标成 general/general。" +
             "aliases 至少生成3-6条自然买家问法，覆盖口语表达、不同语序和常见改写，不要只复制标题；entities 应提取具体商品、设备、平台、功能和操作对象。" +
             "无法从资料确定的事实不得猜测，可选字段用空字符串或空数组。禁止输出旧版 faqs/category/question/keywords 结构。";
