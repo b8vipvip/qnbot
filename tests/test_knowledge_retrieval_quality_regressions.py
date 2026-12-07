@@ -219,6 +219,8 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert '月费|按月计费' in semantics
     assert '能使用吗|可以使用吗|可使用吗' in semantics
     assert semantics.index('return "device_support"') < semantics.index('return "feature_support"')
+    predicate = semantics.split("public static string DetectPredicate", 1)[1]
+    assert predicate.index("PaymentMethodQuestion.IsMatch(value)") < predicate.index("ProcedureQuestion.IsMatch(value)")
 
 
 def test_legacy_invalid_image_hit_info_cannot_poison_cloud_sync_batch():
