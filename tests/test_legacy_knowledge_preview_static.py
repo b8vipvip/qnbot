@@ -17,8 +17,8 @@ def test_legacy_preview_and_v1_runtime_ui_are_retired():
     assert "LegacyKnowledgePreviewWindow" not in shell
     assert "旧版知识库预览" not in shell
     assert 'Title = "智能知识中心";' in window
-    assert "旧知识库页面不会作为兜底" in shell
-    assert "已阻止回退到旧知识库" in shell
+    assert "旧版知识管理页面不会作为兜底" in shell
+    assert "已阻止回退到旧版知识管理" in shell
     assert "KnowledgeCenterWindow.MyShow(this)" in settings
     assert "private UIElement BuildKnowledgeTab()" in settings
 
