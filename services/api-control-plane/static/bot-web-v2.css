@@ -206,8 +206,8 @@ button:disabled{cursor:not-allowed;opacity:.55}
 /* Mobile browser viewport, bottom navigation and touch targets. */
 @media (max-width:720px){
   html,body{width:100%;height:100%;min-height:100%;overflow:hidden}
-  .app{width:100%;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
-  .topbar{position:relative;top:auto;flex:0 0 56px;height:56px;min-height:56px;padding:8px 12px}
+  .app{width:100%;height:100vh;min-height:100vh;display:flex;flex-direction:column;overflow:hidden;padding-bottom:0;height:100dvh;min-height:0}
+  .topbar{position:relative;top:auto;flex:0 0 calc(56px + env(safe-area-inset-top));height:calc(56px + env(safe-area-inset-top));min-height:calc(56px + env(safe-area-inset-top));padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
   .top-title strong{font-size:15px}
   .top-title span{font-size:11px}
   main{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;padding:0 12px calc(82px + env(safe-area-inset-bottom))}
