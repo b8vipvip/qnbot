@@ -31,7 +31,13 @@ namespace Bot.Knowledge
             @"为什么|失败|不行|报错|异常|不能用|没反应|没到账|故障|绑定失败|充值失败|支付失败|无法登录|无法使用",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex GreetingQuestion = new Regex(
-            @"在吗|有人吗|你好|您好|哈喽|hello|hi",
+            @"在吗|有人吗|你好|您好|哈喽",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex AccountOwnershipQuestion = new Regex(
+            @"用你们的号还是我的|自己的号|我的号|你们的号|用谁的账号|账号归属",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex RedemptionCodeQuestion = new Regex(
+            @"兑换码在哪里|兑换码怎么查看|兑换码如何查看|兑换码",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ValidityPeriodQuestion = new Regex(
             @"有效期|使用期限|会员时间|会员时长|使用时长|能用多久|用多久|几个月|几天|多久到期|到期时间|月卡|年卡",
@@ -46,7 +52,7 @@ namespace Bot.Knowledge
             @"二维码|拍哪个|拍什么|发哪个|上传什么|提供什么|需要什么|截图|哪张图|哪个页面|资料|条件",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex NextStepQuestion = new Regex(
-            @"还需要做什么|下一步|接下来|之后怎么|兑换成功后|成功后怎么|怎么查看|如何查看|在哪里获取|在哪获取|哪个页面",
+            @"还需要做什么|下一步|接下来|之后怎么|兑换成功后|成功后怎么|怎么查看|如何查看|在哪里获取|在哪获取|哪个页面|兑换码在哪里|兑换码怎么查看|兑换码如何查看",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex DisplayTroubleshootingQuestion = new Regex(
             @"显示延迟|不显示|没显示|没有显示|显示不了|显示不出来|未显示|没显示发货|未显示发货",
@@ -393,7 +399,9 @@ namespace Bot.Knowledge
 
             // Resolve explicit symptoms before broad time/capability words:
             // "会员时间显示延迟" is troubleshooting, while "退款多久" is time.
-            if (GreetingQuestion.IsMatch(value)) return "greeting";
+            if (GreetingQuestion.IsMatch(value)
+                || Regex.IsMatch(text ?? string.Empty, @"\b(?:hello|hi)\b", RegexOptions.IgnoreCase)) return "greeting";
+            if (AccountOwnershipQuestion.IsMatch(value)) return "account_binding";
             if (DisplayTroubleshootingQuestion.IsMatch(value)) return "troubleshoot";
             if (ValidityPeriodQuestion.IsMatch(value)) return "time";
             if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";
@@ -419,6 +427,8 @@ namespace Bot.Knowledge
 
             // Keep semantic predicates independent from broad intent labels.
             // "没显示发货" is a delivery-state issue; "自动续费" is not activation.
+            if (RedemptionCodeQuestion.IsMatch(value)) return "redemption_code";
+            if (AccountOwnershipQuestion.IsMatch(value)) return "account_binding";
             if (DisplayTroubleshootingQuestion.IsMatch(value))
                 return DeliveryQuestion.IsMatch(value) ? "delivery_status" : "troubleshooting";
             if (ValidityPeriodQuestion.IsMatch(value)) return "validity_period";
