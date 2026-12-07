@@ -1139,7 +1139,14 @@ namespace Bot.Knowledge
         private static bool ExactQuestionMatches(string left, string right)
         {
             var key = KnowledgeEngineV2Semantics.Compact(left);
-            return key.Length > 0 && key == KnowledgeEngineV2Semantics.Compact(right) && SameAnswerNumbers(left, right);
+            var rightKey = KnowledgeEngineV2Semantics.Compact(right);
+            // Entity-only aliases (电视/会员/账号/充值等) are retrieval tokens,
+            // not buyer questions. They must never create a conflict merely because
+            // two unrelated records share the same generic alias.
+            return key.Length > 0 && key == rightKey
+                && SameAnswerNumbers(left, right)
+                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(left)
+                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(right);
         }
 
         private static bool HasCompatibleQuestionNumbers(KnowledgeV2Record record, KnowledgeV2Query query)
