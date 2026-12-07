@@ -172,6 +172,29 @@ foreach ($case in $semanticCases) {
     Assert-Equal ($frameMethod.Invoke($null, @($case.Question))) $true ($case.Question + ' has explicit semantic frame')
     Assert-Equal ($contextMethod.Invoke($null, @($case.Question))) $false ($case.Question + ' standalone context')
 }
+# Imported/legacy records frequently persisted general semantic fields. Matching
+# must infer the same complete frame from their actual title, not require a preset.
+$recordIntentMethod = $service.GetMethod('RecordIntentForMatching', $flags)
+$recordPredicateMethod = $service.GetMethod('RecordPredicateForMatching', $flags)
+$legacySemanticCases = @(
+    @{ Title = '购买后怎么操作？'; Intent = 'how_to'; Predicate = 'procedure'; Answer = '下单后联系客服，按当前设备情况提供账号界面。' },
+    @{ Title = '下单后怎么充值？'; Intent = 'how_to'; Predicate = 'activation_method'; Answer = '下单后联系在线客服，按流程提交兑换。' },
+    @{ Title = '电视端酷狗会员是否等同于影视会员？'; Intent = 'capability'; Predicate = 'membership_type'; Answer = '不是，电视端音乐会员和影视会员是不同的服务。' },
+    @{ Title = '电视端和手机端会员如何计算？'; Intent = 'capability'; Predicate = 'membership_type'; Answer = '电视端与手机端的会员权益按各自服务规则计算。' },
+    @{ Title = '酷狗会员每月可以下载多少首歌曲？'; Intent = 'capability'; Predicate = 'usage_quota'; Answer = '每月可下载300首歌曲。' },
+    @{ Title = '这个商品是用于电视端的吗？'; Intent = 'capability'; Predicate = 'device_support'; Answer = '这是电视端使用的会员商品。' },
+    @{ Title = '店里有没有音乐会员？'; Intent = 'capability'; Predicate = 'inventory_status'; Answer = '有音乐会员商品，具体以当前商品列表为准。' }
+)
+foreach ($case in $legacySemanticCases) {
+    $legacyRecord = [Activator]::CreateInstance($recordType)
+    $legacyRecord.Title = $case.Title
+    $legacyRecord.Answer = $case.Answer
+    $legacyRecord.Intent = 'general'
+    $legacyRecord.Predicate = 'general'
+    $legacyRecord.Aliases = [System.Collections.Generic.List[string]]@($case.Title)
+    Assert-Equal ($recordIntentMethod.Invoke($null,@($legacyRecord))) $case.Intent ($case.Title + ' legacy intent inference')
+    Assert-Equal ($recordPredicateMethod.Invoke($null,@($legacyRecord))) $case.Predicate ($case.Title + ' legacy predicate inference')
+}
 Assert-Equal ($contextMethod.Invoke($null, @('那价格呢'))) $true 'discourse-leading price followup is contextual without history'
 Assert-Equal ($contextMethod.Invoke($null, @('然后微信能用吗'))) $true 'discourse-leading payment followup is contextual without history'
 Assert-Equal ($contextMethod.Invoke($null, @('这个会员多少钱'))) $true 'generic member noun does not resolve demonstrative subject'
