@@ -915,7 +915,13 @@ namespace Bot.ChromeNs
                         ? (match.AliasScore >= 0.42
                             || (match.PredicateScore >= 0.99
                                 && match.IntentScore >= 0.75
-                                && match.EntityScore >= 0.66))
+                                && match.EntityScore >= 0.66)
+                            || (match.IntentScore >= 0.99
+                                && match.PredicateScore >= 0.99
+                                && KnowledgeEngineV2Service.IsSafeUnscopedSemanticAnswer(
+                                    decision.Query,
+                                    decision.Query.UserOriginal ?? decision.Query.Original,
+                                    match.Record)))
                         : (match.AliasScore >= 0.30
                             || (match.PredicateScore >= 0.99
                                 && match.IntentScore >= 0.50
