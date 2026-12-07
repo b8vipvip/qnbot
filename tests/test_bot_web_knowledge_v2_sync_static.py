@@ -1580,3 +1580,10 @@ def test_runtime_and_web_device_registration_invalidate_orphaned_convergence_rec
         assert "if not prior_device:" in source
         assert "DELETE FROM bot_knowledge_v2_tenant_revision_receipts" in source
         assert "DELETE FROM bot_knowledge_v2_tenant_feedback_receipts" in source
+
+
+def test_revision_and_feedback_sync_cursors_are_clamped_non_negative():
+    repository = read(ROOT / "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    feedback = read(ROOT / "src/Bot/Knowledge/KnowledgeEngineV2FeedbackService.cs")
+    assert 'Math.Max(0L, checkpoint.Value<long?>("cursor") ?? 0L)' in repository
+    assert 'Math.Max(0L, cursor == null ? 0L : cursor.Cursor)' in feedback
