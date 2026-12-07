@@ -289,23 +289,11 @@ namespace Bot.Knowledge
             // Build the entity/product index directly into its destination set.
             // BuildSnapshot reuses both the index-key sets and ngram scratch storage
             // across corpus rows, avoiding per-alias result lists and seen sets.
-            if (row.Entities != null)
-                foreach (var entity in row.Entities)
-                {
-                    var key = KnowledgeEngineV2Semantics.Compact(entity);
-                    if (key.Length > 0) entityKeys.Add(key);
-                }
-            if (row.ProductIds != null)
-                foreach (var productId in row.ProductIds)
-                {
-                    if (string.IsNullOrWhiteSpace(productId)) continue;
-                    var value = productId.Trim();
-                    if (value.StartsWith("product:", StringComparison.OrdinalIgnoreCase))
-                        value = value.Substring("product:".Length).Trim();
-                    value = KnowledgeEngineV2Semantics.Compact(value);
-                    if (value.Length > 0)
-                        entityKeys.Add(KnowledgeEngineV2Semantics.Compact("product:" + value));
-                }
+            foreach (var entity in RecordEntities(row))
+            {
+                var key = KnowledgeEngineV2Semantics.Compact(entity);
+                if (key.Length > 0) entityKeys.Add(key);
+            }
         }
 
         private static int CountNormalizedProductIdsUpToTwo(IEnumerable<string> values)
@@ -480,8 +468,8 @@ namespace Bot.Knowledge
                 }
                 if (!IsIndexableRecord(record)) snapshot.InactiveCount++;
                 IndexAtomicFacts(snapshot, record, i, false, atoms);
-                Add(snapshot.Intent, record.Intent, i);
-                Add(snapshot.Predicate, record.Predicate, i);
+                Add(snapshot.Intent, RecordIntentForMatching(record), i);
+                Add(snapshot.Predicate, RecordPredicateForMatching(record), i);
                 foreach (var entity in entityKeys) Add(snapshot.Entity, entity, i);
                 foreach (var exact in exactKeys) Add(snapshot.Exact, exact, i);
                 foreach (var gram in ngramKeys) Add(snapshot.Ngram, gram, i);
@@ -694,10 +682,58 @@ namespace Bot.Knowledge
             return HasApplicableAtomicConflict(snapshot, query, answer, null, seller);
         }
 
+        private static string RecordSemanticText(KnowledgeV2Record record)
+        {
+            if (record == null) return string.Empty;
+            return string.Join(" ", new[] { record.Title }
+                .Concat(record.Aliases ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x)));
+        }
+
+        private static string InferRecordSemanticValue(
+            string title, IEnumerable<string> aliases, Func<string, string> classifier)
+        {
+            var primary = classifier == null ? "general" : classifier(title ?? string.Empty);
+            if (!string.Equals(primary, "general", StringComparison.OrdinalIgnoreCase))
+                return primary;
+            var inferred = (aliases ?? Enumerable.Empty<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => classifier(x))
+                .Where(x => !string.IsNullOrWhiteSpace(x)
+                    && !string.Equals(x, "general", StringComparison.OrdinalIgnoreCase))
+                .GroupBy(x => x, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(x => x.Count())
+                .ThenBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+            return inferred == null ? "general" : inferred.Key;
+        }
+
+        private static string RecordIntentForMatching(KnowledgeV2Record record)
+        {
+            if (record == null) return "general";
+            var stored = KnowledgeEngineV2Semantics.NormalizeIntent(record.Intent);
+            if (!string.Equals(stored, "general", StringComparison.OrdinalIgnoreCase)) return stored;
+            return InferRecordSemanticValue(record.Title, record.Aliases, KnowledgeEngineV2Semantics.DetectIntent);
+        }
+
+        private static string RecordPredicateForMatching(KnowledgeV2Record record)
+        {
+            if (record == null) return "general";
+            var stored = KnowledgeEngineV2Semantics.NormalizePredicate(record.Predicate);
+            if (!string.Equals(stored, "general", StringComparison.OrdinalIgnoreCase)) return stored;
+            return InferRecordSemanticValue(record.Title, record.Aliases, KnowledgeEngineV2Semantics.DetectPredicate);
+        }
+
         private static IEnumerable<string> RecordEntities(KnowledgeV2Record record)
         {
             if (record == null) return Enumerable.Empty<string>();
-            var entities = record.Entities ?? new List<string>();
+            var entities = (record.Entities ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .ToList();
+            // Older imports often left Entities empty. Infer only when there is no
+            // explicit domain entity, so we do not silently broaden a curated scope.
+            if (!entities.Any(x => !KnowledgeEngineV2Semantics.IsProductEntity(x)))
+                entities.AddRange(KnowledgeEngineV2Semantics.ExtractEntities(RecordSemanticText(record)));
             var products = (record.ProductIds ?? new List<string>())
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Select(x =>
@@ -874,11 +910,14 @@ namespace Bot.Knowledge
                 .Select(x => SameAnswerNumbers(query.Original, x)
                     ? KnowledgeEngineV2Semantics.TextSimilarity(query.Original, x) : 0)
                 .DefaultIfEmpty(0).Max();
-            var predicate = string.Equals(query.Predicate, record.Predicate, StringComparison.OrdinalIgnoreCase) ? 1.0
-                : (query.Predicate == "general" || record.Predicate == "general" ? 0.30 : 0.0);
-            var intent = string.Equals(query.Intent, record.Intent, StringComparison.OrdinalIgnoreCase) ? 1.0
-                : (query.Intent == "general" || record.Intent == "general" ? 0.35 : 0.0);
-            var entity = EntitySimilarity(query.Entities, RecordEntities(record));
+            var semanticPredicate = RecordPredicateForMatching(record);
+            var semanticIntent = RecordIntentForMatching(record);
+            var semanticEntities = RecordEntities(record).ToList();
+            var predicate = string.Equals(query.Predicate, semanticPredicate, StringComparison.OrdinalIgnoreCase) ? 1.0
+                : (query.Predicate == "general" || semanticPredicate == "general" ? 0.30 : 0.0);
+            var intent = string.Equals(query.Intent, semanticIntent, StringComparison.OrdinalIgnoreCase) ? 1.0
+                : (query.Intent == "general" || semanticIntent == "general" ? 0.35 : 0.0);
+            var entity = EntitySimilarity(query.Entities, semanticEntities);
             var feedbackAdjustment = KnowledgeEngineV2FeedbackService.GetQualityAdjustment(seller, record.Id, record.Answer);
             var confidence = Clamp(record.Confidence * 0.72 + record.Authority * 0.28 + feedbackAdjustment);
             var score = Clamp(predicate * 0.34 + entity * 0.25 + intent * 0.17 + alias * 0.16 + confidence * 0.08);
@@ -887,6 +926,9 @@ namespace Bot.Knowledge
             return new KnowledgeV2Match
             {
                 Record = record,
+                SemanticIntent = semanticIntent,
+                SemanticPredicate = semanticPredicate,
+                SemanticEntities = semanticEntities,
                 Score = score,
                 AliasScore = alias,
                 EntityScore = entity,
@@ -906,8 +948,8 @@ namespace Bot.Knowledge
         {
             if (record == null) return 0;
             var score = 0.0;
-            if (record.Predicate == query.Predicate) score += 4;
-            if (record.Intent == query.Intent) score += 2;
+            if (RecordPredicateForMatching(record) == query.Predicate) score += 4;
+            if (RecordIntentForMatching(record) == query.Intent) score += 2;
             score += EntitySimilarity(query.Entities, RecordEntities(record)) * 3;
             return score;
         }
