@@ -436,6 +436,11 @@ def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_i
         "record.Status", "record.RiskLevel", "KnowledgeV2AuthorityPolicy.IsProductionApproved(record)"
     ]:
         assert token in gate
+    # Resolved context-dependent follow-ups are allowed only after explicit semantic
+    # frame and inherited product/object scope checks; no unconditional early reject.
+    assert "if (query.ContextDependent) return false;" not in gate
+    assert "var dependsOnConversation = KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage);" in gate
+    assert "if (!HasResolvedContextScope(query))" in gate
     assert "IsSafeGenericPriceNavigationAnswer" not in service
     assert "IsStandaloneGenericPriceQuestion" not in service
     assert "queryPredicate == \"price\"" in gate
