@@ -51,7 +51,7 @@ namespace Bot.Options
         public FeatureSettingsOptionsControl(string seller)
         {
             Seller = seller ?? string.Empty;
-            _legacyWindow = new FeatureSettingsWindow("知识库");
+            _legacyWindow = new FeatureSettingsWindow("智能知识中心");
             _tabs = GetPrivateField<TabControl>(_legacyWindow, "_tabs");
             _saveAllMethod = typeof(FeatureSettingsWindow).GetMethod(
                 "SaveAll",
@@ -200,7 +200,7 @@ namespace Bot.Options
         public void NavHelp()
         {
             var page = string.IsNullOrWhiteSpace(_currentPage) ? "当前页面" : _currentPage;
-            if (string.Equals(page, "知识库", StringComparison.Ordinal))
+            if (string.Equals(page, "智能知识中心", StringComparison.Ordinal))
             {
                 KnowledgeCenterHelpWindow.MyShow(Window.GetWindow(this), Seller);
                 return;
@@ -244,7 +244,7 @@ namespace Bot.Options
             // the old intermediate launcher so it cannot surface as a blank
             // or stale page after a settings navigation or layout refresh.
             var knowledgeTab = _tabs.Items.OfType<TabItem>()
-                .FirstOrDefault(x => string.Equals(Convert.ToString(x.Header), "知识库",
+                .FirstOrDefault(x => string.Equals(Convert.ToString(x.Header), "智能知识中心",
                     StringComparison.Ordinal));
             if (knowledgeTab != null) _tabs.Items.Remove(knowledgeTab);
         }
@@ -314,14 +314,14 @@ namespace Bot.Options
                 Text = Math.Max(0, Math.Min(300, cfg.KnowledgeDirectReplyDelaySeconds)).ToString(),
                 Width = 70,
                 Height = 26,
-                ToolTip = "仅本地知识库高置信直答生效；调用AI生成答案时不使用此延迟。默认3秒。"
+                ToolTip = "仅本地文本知识高置信直答生效；调用AI生成答案时不使用此延迟。默认3秒。"
             };
             _orderPlacedReplyDelaySeconds = new TextBox
             {
                 Text = Math.Max(0, Math.Min(300, cfg.OrderPlacedReplyDelaySeconds)).ToString(),
                 Width = 70,
                 Height = 26,
-                ToolTip = "仅作用于下单后自动回复；与知识库直答、首条咨询延迟独立。默认0秒。"
+                ToolTip = "仅作用于下单后自动回复；与文本知识直答、首条咨询延迟独立。默认0秒。"
             };
 
             _offHoursEnabled = new CheckBox
@@ -405,7 +405,7 @@ namespace Bot.Options
             result.Add(MakeLabeledControl(
                 "回复模式",
                 _replyMode,
-                "AI优先：本地知识作为上下文，由AI生成最终答案。 本地优先：先检索本地知识库，高置信命中时直接回复且不调用AI；未达到高置信阈值时再调用AI。买家5分钟无新消息后，会把本轮买家、Bot和人工客服完整消息交给AI复盘，生成去重后的可复用问答进入本地知识库。"));
+                "AI优先：本地知识作为上下文，由AI生成最终答案。 本地优先：先检索本地文本知识，高置信命中时直接回复且不调用AI；未达到高置信阈值时再调用AI。买家5分钟无新消息后，会把本轮买家、Bot和人工客服完整消息交给AI复盘，生成去重后的可复用问答进入本地文本知识。"));
             result.Add(MakeLabeledControl(
                 "Bot消息后缀",
                 _botMessageSuffix,
@@ -425,7 +425,7 @@ namespace Bot.Options
             result.Add(MakeLabeledControl(
                 "下单后回复延迟(秒)",
                 _orderPlacedReplyDelaySeconds,
-                "仅作用于下单后自动回复，与知识库直答和首条咨询固定回复独立。默认0秒，范围0-300秒。"));
+                "仅作用于下单后自动回复，与文本知识直答和首条咨询固定回复独立。默认0秒，范围0-300秒。"));
 
             result.Add(MakeSectionTitle("首条咨询固定回复"));
             result.Add(_firstInquiryFixedReplyEnabled);
@@ -436,7 +436,7 @@ namespace Bot.Options
             result.Add(MakeLabeledControl(
                 "发送延迟(秒)",
                 _firstInquiryFixedReplyDelaySeconds,
-                "仅作用于首条咨询固定回复，与知识库直答和下单后自动回复的延迟独立；默认0秒。"));
+                "仅作用于首条咨询固定回复，与文本知识直答和下单后自动回复的延迟独立；默认0秒。"));
 
             result.Add(MakeSectionTitle("下班自动回复"));
             result.Add(_offHoursEnabled);
