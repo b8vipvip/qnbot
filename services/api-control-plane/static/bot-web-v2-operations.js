@@ -196,3 +196,118 @@ async function changeV2Task(action){
 $("v2OpsCancel").onclick=()=>changeV2Task("cancel");
 $("v2OpsAbandon").onclick=()=>changeV2Task("abandon");
 renderV2BulkSelection();updateV2OpsControls();
+
+// Web Knowledge Center: simple management tabs and a read-only Windows V2 simulator.
+function showKnowledgeCenterView(view){
+  const manage=view!=="test";
+  const manageView=$("knowledgeManageView"),testView=$("knowledgeReceptionView");
+  const manageTab=$("knowledgeManageViewTab"),testTab=$("knowledgeReceptionViewTab");
+  if(manageView)manageView.hidden=!manage;
+  if(testView)testView.hidden=manage;
+  if(manageTab){manageTab.classList.toggle("active",manage);manageTab.setAttribute("aria-selected",String(manage))}
+  if(testTab){testTab.classList.toggle("active",!manage);testTab.setAttribute("aria-selected",String(!manage))}
+  if(!manage)loadReceptionTestDevices();
+}
+function showKnowledgeManagementTab(tab){
+  const text=tab!=="image";
+  const textView=$("knowledgeTextWorkspace"),imageView=$("knowledgeImageWorkspace");
+  const textTab=$("knowledgeTextTab"),imageTab=$("knowledgeImageTab");
+  if(textView)textView.hidden=!text;
+  if(imageView)imageView.hidden=text;
+  if(textTab){textTab.classList.toggle("active",text);textTab.setAttribute("aria-selected",String(text))}
+  if(imageTab){imageTab.classList.toggle("active",!text);imageTab.setAttribute("aria-selected",String(!text))}
+}
+async function loadReceptionTestDevices(){
+  const select=$("receptionTestDevice");
+  if(!select)return;
+  const previous=select.value;
+  select.replaceChildren(new Option("正在读取在线设备…",""));
+  try{
+    const response=await api("/api/bot-web/knowledge-v2/devices");
+    const online=(response.items||[]).filter(x=>x.online);
+    select.replaceChildren(new Option(online.length?"请选择在线 Windows 设备":"暂无在线 Windows 设备",""),
+      ...online.map(x=>new Option("设备 "+String(x.id||"").slice(0,8)+" · 在线"+(x.feedback_verified?" · 同步已核验":""),x.id)));
+    if(online.some(x=>x.id===previous))select.value=previous;
+    else if(online.length===1)select.value=online[0].id;
+    $("receptionTestStatus").textContent=online.length?"已发现 "+online.length+" 台在线 Windows 设备。":"当前没有在线 Windows 设备，请先启动并连接 Windows 客户端。";
+  }catch(err){
+    select.replaceChildren(new Option("设备列表读取失败",""));
+    $("receptionTestStatus").textContent="读取设备失败："+err.message;
+  }
+  updateV2OpsControls();
+}
+function renderReceptionTestResult(data){
+  const target=$("receptionTestResult");
+  if(!target)return;
+  const direct=data.can_direct_reply===true;
+  const summary=v2OpsCard(direct?"命中知识 · 允许本地直答":"未通过本地直答",[
+    "测试问题："+(data.question||""),
+    "判断结果："+(direct?"通过安全门控":"未通过安全门控"),
+    "模拟答案："+(data.answer||"没有可直接发送的答案"),
+    "判断原因："+(data.reason||data.safety_gate_reason||"未返回"),
+    "冲突："+(data.has_conflict?"存在冲突":"未发现冲突"),
+    "候选数量："+(data.candidate_count??0),
+    "意图："+(data.intent||"未识别")+" · 主体："+(data.subject||"未识别")+" · 谓词："+(data.predicate||"未识别"),
+    "总耗时："+(data.total_ms??0)+" ms · 解析："+(data.parse_ms??0)+" ms · 召回："+(data.recall_ms??0)+" ms · 排序："+(data.rank_ms??0)+" ms",
+    "执行方式：Windows Knowledge V2 只读沙盒；未发送消息、未修改订单、未写入知识"
+  ]);
+  const matches=(data.matches||[]).slice(0,5).map((item,index)=>v2OpsCard(
+    "候选 "+(index+1)+" · "+(item.title||"未命名知识"),
+    ["相似度："+Number(item.score||0).toFixed(3)+" · 可信度："+Number(item.confidence||0).toFixed(3),"答案："+(item.answer||""),"匹配原因："+(item.reason||"未提供")]
+  ));
+  if(!matches.length)matches.push(v2OpsCard("没有候选知识",["当前问题未返回可展示的候选记录。"]));
+  target.replaceChildren(summary,...matches);
+}
+const renderV2OperationResultBeforeReceptionTest=renderV2OperationResult;
+renderV2OperationResult=function(task){
+  if(task.action==="reception_test"){
+    const envelope=task.result||{};
+    renderReceptionTestResult(envelope.result||{});
+    return;
+  }
+  return renderV2OperationResultBeforeReceptionTest(task);
+};
+const pollV2OperationBeforeReceptionTest=pollV2Operation;
+pollV2Operation=async function(id,select=false){
+  await pollV2OperationBeforeReceptionTest(id,select);
+  const task=v2Ops.task;
+  if(!task||task.action!=="reception_test")return;
+  if(v2OpsActive(task.status))$("receptionTestStatus").textContent="模拟接待测试执行中，正在等待 Windows Bot 返回结果…";
+  else if(task.status==="completed"&&task.result?.success!==false)$("receptionTestStatus").textContent="模拟测试完成。以下结果来自当前 Windows 客户端的只读沙盒。";
+  else $("receptionTestStatus").textContent="模拟测试失败："+(task.error||task.result?.error||"Windows Bot 未返回成功结果");
+};
+const updateV2OpsControlsBeforeReceptionTest=updateV2OpsControls;
+updateV2OpsControls=function(){
+  updateV2OpsControlsBeforeReceptionTest();
+  const run=$("receptionTestRunBtn"),device=$("receptionTestDevice");
+  if(run)run.disabled=v2Ops.busy||v2OpsActive(v2Ops.task?.status)||!device||!device.value;
+};
+const startV2OperationBeforeReceptionTest=startV2Operation;
+startV2Operation=async function(action,args={},confirmed=false,device=null){
+  if(action==="reception_test"){
+    $("receptionTestStatus").textContent="正在提交模拟接待测试…";
+    $("receptionTestResult").replaceChildren(v2OpsCard("正在执行",["正在等待所选 Windows 客户端领取沙盒任务。"]));
+  }
+  const previousId=v2Ops.id;
+  await startV2OperationBeforeReceptionTest(action,args,confirmed,device);
+  if(action==="reception_test"&&v2Ops.id===previousId&&!v2OpsActive(v2Ops.task?.status)){
+    const hint=$("v2OpsStatus")?.textContent||"";
+    if(hint.includes("失败"))$("receptionTestStatus").textContent=hint;
+  }
+};
+$("knowledgeManageViewTab").onclick=()=>showKnowledgeCenterView("manage");
+$("knowledgeReceptionViewTab").onclick=()=>showKnowledgeCenterView("test");
+$("knowledgeTextTab").onclick=()=>showKnowledgeManagementTab("text");
+$("knowledgeImageTab").onclick=()=>showKnowledgeManagementTab("image");
+$("refreshReceptionTestDevices").onclick=loadReceptionTestDevices;
+$("receptionTestDevice").onchange=updateV2OpsControls;
+$("receptionTestRunBtn").onclick=()=>{
+  const question=$("receptionTestQuestion").value.trim();
+  const device=$("receptionTestDevice").value;
+  if(!question){toast("请先输入一个买家问题");return}
+  if(!device){toast("请选择在线 Windows 设备");return}
+  startV2Operation("reception_test",{question},false,device);
+};
+showKnowledgeCenterView("manage");
+showKnowledgeManagementTab("text");
+updateV2OpsControls();
