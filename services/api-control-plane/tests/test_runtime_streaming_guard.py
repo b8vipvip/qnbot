@@ -107,8 +107,18 @@ def test_streaming_waits_are_capped_by_remaining_total_budget():
     source = Path(guard.__file__).read_text(encoding="utf-8")
     assert "total_budget = min(requested_budget, _streaming_budget_cap(routes))" in source
     assert "if remaining <= 0:" in source
-    assert "max(1.0, remaining)" in source
+    assert "wait_deadline = min(" in source
+    assert "wait_remaining = wait_deadline - time.monotonic()" in source
     assert "_stream_timeouts_for_provider(provider)" in source
+
+
+def test_long_first_token_wait_emits_sse_heartbeats_for_reverse_proxies():
+    source = Path(guard.__file__).read_text(encoding="utf-8")
+    assert "first_text_deadline" in source
+    assert "asyncio.create_task(iterator.__anext__())" in source
+    assert "asyncio.wait(" in source
+    assert 'yield b": ping\\n\\n"' in source
+    assert '"X-Accel-Buffering": "no"' in source
 
 
 def test_bootstrap_installs_streaming_guard_and_ci_packages_module():
