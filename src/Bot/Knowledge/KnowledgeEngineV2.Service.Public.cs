@@ -1217,7 +1217,7 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(compact, @"^\d{5,20}$")) return "消息仅包含数字标识，不能继承会话事实";
             if (Regex.IsMatch(compact, @"^[?？!！.。]+$")) return "消息仅包含标点，缺少可独立验证的业务意图";
             if (Regex.IsMatch(compact,
-                @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|没到账|未到账|付款没|发货没|没发货|未发货|订单状态)",
+                @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|没到账|未到账|付款没|发货没|没发货|未发货|订单状态|处理进度|订单进度|处理好了吗|处理完成了吗|补差价|人工核对|首充|之前充值过|历史充值)",
                 RegexOptions.IgnoreCase))
                 return "命中人工、投诉、售后或订单状态控制语义，交由完整上下文/人工链路";
             if (query.ProductEvidenceConflict) return "商品范围证据冲突，不能确定当前问题对应的商品";
@@ -1227,9 +1227,9 @@ namespace Bot.Knowledge
 
             var buyerMessage = string.IsNullOrWhiteSpace(query.UserOriginal)
                 ? message : query.UserOriginal;
-            if (query.ContextDependent)
-                return "检索问题仍包含未解析的上下文指代，不能直接发送固定答案";
-            if (KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage))
+            var dependsOnConversation = query.ContextDependent
+                || KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage);
+            if (dependsOnConversation)
             {
                 if (!KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerMessage))
                     return "当前追问缺少明确的业务意图和谓词，不能仅凭上一轮内容自动直答";
