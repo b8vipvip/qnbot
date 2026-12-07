@@ -140,3 +140,15 @@ def test_knowledge_v2_cloud_sync_bounds_concurrent_full_snapshot_materialization
     assert "profileList[(startIndex + profileOffset) % profileList.Count]" in queue_all
     assert '["maxConcurrentCloudSyncs"]=MaxConcurrentCloudSyncs' in cloud
     assert '["baselineCacheSkipped"]=state.BaselineCacheSkipped' in cloud
+
+
+def test_conversation_mirror_cache_exposes_cross_shop_pressure_without_evicting_active_72h_context():
+    context = read("src/Bot/ChromeNs/ConversationContextStore.cs")
+    assert "SoftTimelineStateLimit = 256" in context
+    assert "TimelineContextWindow = TimeSpan.FromHours(72)" in context
+    assert "TimelineMaxIdle = TimeSpan.FromDays(8)" in context
+    assert "GetTimelineCacheMetrics(" in context
+    assert "SweepInactiveTimelinesForTesting()" in context
+    assert "activeWindowStateCount" in context
+    assert "estimatedBytes" in context
+    assert "idle < TimelineContextWindow" in context
