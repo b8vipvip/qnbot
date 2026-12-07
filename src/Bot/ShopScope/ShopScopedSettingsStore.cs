@@ -16,8 +16,7 @@ namespace Bot.ShopScope
         private static readonly string LegacySchema = "qianniu" + "-ai-bot.shop-settings";
         private const int SchemaVersion = 1;
         private const string Algorithm = "DPAPI-CurrentUser";
-        private static readonly ConcurrentDictionary<string, object> Locks =
-            new ConcurrentDictionary<string, object>(StringComparer.Ordinal);
+        private static readonly ShopKeyLockRegistry Locks = new ShopKeyLockRegistry();
 
         private readonly ShopContext _shop;
         private readonly IShopScopedPathProvider _paths;
@@ -35,7 +34,7 @@ namespace Bot.ShopScope
         public bool TryGetString(string key, out string value)
         {
             key = RequireKey(key);
-            lock (GetLock())
+            using (Locks.Enter(_shop.ShopKey))
             {
                 var document = Load();
                 return document.Values.TryGetValue(key, out value);
@@ -45,7 +44,7 @@ namespace Bot.ShopScope
         public void SetString(string key, string value)
         {
             key = RequireKey(key);
-            lock (GetLock())
+            using (Locks.Enter(_shop.ShopKey))
             {
                 var document = Load();
                 document.Values[key] = value ?? string.Empty;
@@ -57,7 +56,7 @@ namespace Bot.ShopScope
         public bool Remove(string key)
         {
             key = RequireKey(key);
-            lock (GetLock())
+            using (Locks.Enter(_shop.ShopKey))
             {
                 var document = Load();
                 if (!document.Values.Remove(key)) return false;
@@ -69,7 +68,7 @@ namespace Bot.ShopScope
 
         public IDictionary<string, string> ExportValues()
         {
-            lock (GetLock())
+            using (Locks.Enter(_shop.ShopKey))
             {
                 return new Dictionary<string, string>(Load().Values, StringComparer.Ordinal);
             }
@@ -77,7 +76,7 @@ namespace Bot.ShopScope
 
         public void ReplaceValues(IDictionary<string, string> values)
         {
-            lock (GetLock())
+            using (Locks.Enter(_shop.ShopKey))
             {
                 var document = NewDocument();
                 document.Values = NormalizeValues(values);
@@ -89,7 +88,7 @@ namespace Bot.ShopScope
         public void MergeValues(IDictionary<string, string> values, bool overwrite)
         {
             if (values == null) return;
-            lock (GetLock())
+            using (Locks.Enter(_shop.ShopKey))
             {
                 var document = Load();
                 foreach (var pair in NormalizeValues(values))
@@ -105,11 +104,6 @@ namespace Bot.ShopScope
         public string SettingsPath
         {
             get { return _path; }
-        }
-
-        private object GetLock()
-        {
-            return Locks.GetOrAdd(_shop.ShopKey, _ => new object());
         }
 
         private SettingsDocument Load()
@@ -284,4 +278,85 @@ namespace Bot.ShopScope
             public Dictionary<string, string> Values { get; set; }
         }
     }
+    /// <summary>
+    /// Per-ShopKey operation locks whose entries are removed when the last holder
+    /// exits. This preserves same-shop serialization without retaining one monitor
+    /// forever for every shop that has ever been opened.
+    /// </summary>
+    internal sealed class ShopKeyLockRegistry
+    {
+        private sealed class Entry
+        {
+            public readonly object SyncRoot = new object();
+            public int RefCount;
+        }
+
+        private sealed class Lease : IDisposable
+        {
+            private ShopKeyLockRegistry _owner;
+            private readonly string _shopKey;
+            private Entry _entry;
+
+            public Lease(ShopKeyLockRegistry owner, string shopKey, Entry entry)
+            {
+                _owner = owner;
+                _shopKey = shopKey;
+                _entry = entry;
+            }
+
+            public void Dispose()
+            {
+                var entry = Interlocked.Exchange(ref _entry, null);
+                var owner = Interlocked.Exchange(ref _owner, null);
+                if (entry != null && owner != null) owner.Exit(_shopKey, entry);
+            }
+        }
+
+        private readonly ConcurrentDictionary<string, Entry> _entries =
+            new ConcurrentDictionary<string, Entry>(StringComparer.Ordinal);
+
+        internal int Count { get { return _entries.Count; } }
+
+        internal IDisposable Enter(string shopKey)
+        {
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0) throw new ArgumentException("A ShopKey is required.", nameof(shopKey));
+            while (true)
+            {
+                var entry = _entries.GetOrAdd(shopKey, _ => new Entry());
+                Interlocked.Increment(ref entry.RefCount);
+                Entry current;
+                if (!_entries.TryGetValue(shopKey, out current) || !ReferenceEquals(current, entry))
+                {
+                    ReleaseReference(shopKey, entry);
+                    continue;
+                }
+
+                try
+                {
+                    Monitor.Enter(entry.SyncRoot);
+                    return new Lease(this, shopKey, entry);
+                }
+                catch
+                {
+                    ReleaseReference(shopKey, entry);
+                    throw;
+                }
+            }
+        }
+
+        private void Exit(string shopKey, Entry entry)
+        {
+            Monitor.Exit(entry.SyncRoot);
+            ReleaseReference(shopKey, entry);
+        }
+
+        private void ReleaseReference(string shopKey, Entry entry)
+        {
+            if (Interlocked.Decrement(ref entry.RefCount) != 0) return;
+            ((ICollection<KeyValuePair<string, Entry>>)_entries).Remove(
+                new KeyValuePair<string, Entry>(shopKey, entry));
+        }
+    }
+
 }
