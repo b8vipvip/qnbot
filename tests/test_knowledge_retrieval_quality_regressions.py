@@ -201,6 +201,14 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert 'return "validity_period"' in semantics
 
 
+def test_legacy_invalid_image_hit_info_cannot_poison_cloud_sync_batch():
+    source = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    builder = source.split("public static JObject BuildCloudSyncRequest", 1)[1]
+    assert "TryParseHitInfoRules(hitInfo, out parsedRules)" in builder
+    assert "跳过该条云同步以免整批失败" in builder
+    assert '["hit_info"] = hitInfo' in builder
+
+
 def test_account_redemption_and_greeting_phrasing_is_classified_safely():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     assert '用你们的号还是我的|自己的号|我的号|你们的号' in semantics
