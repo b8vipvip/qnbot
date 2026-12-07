@@ -27,6 +27,6 @@ def test_background_structured_learning_keeps_default_unrestricted_protocol_rout
     knowledge_learning = _read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
 
     assert re.search(
-        r"MyOpenAI\.CallStructuredChat\(\s*messages,\s*700,\s*0\.03,\s*25,\s*CancellationToken\.None\s*\)",
+        r"MyOpenAI\.CallStructuredChat\(\s*messages,\s*700,\s*0\.03,\s*ManualLearningCompareTimeoutSeconds,\s*CancellationToken\.None\s*\)",
         knowledge_learning,
     )
