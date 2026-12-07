@@ -74,7 +74,7 @@ def test_web_reception_test_uses_the_shop_registered_online_windows_sandbox():
     assert 'history: list[dict[str, Any]] = []' in server
     assert "use_ai: bool = True" in server
     assert 'if (!sandbox && message.Length > 0)' in engine
-    assert 'startV2Operation("reception_test",{question},false,device)' in ui
+    assert 'startV2Operation("reception_test",{question,history,use_ai:useAi},false,device)' in ui
     assert "loadReceptionTestDevices" in ui
     assert "receptionTestHistory" in ui
     assert 'use_ai:useAi' in ui
