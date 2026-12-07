@@ -111,6 +111,8 @@ def test_ai_fallback_uses_sandbox_history_and_never_calls_real_getanswer():
     ui = source("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")
     assert "result.NeedsAi || !string.IsNullOrWhiteSpace(imageContextPath)" in ui
     assert "MyOpenAI.CallStructuredChat(" in ui
+    assert "var assistantContext = !string.IsNullOrWhiteSpace(result.SuggestedAnswer)" in ui
+    assert "_conversation.RemoveRange(0, _conversation.Count - 12)" in ui
     assert "ShopSettingsScope.Enter(shop)" in ui
     assert '"__knowledge_v2_sandbox__"' in ui
     assert "MyOpenAI.GetAnswer(" not in ui
