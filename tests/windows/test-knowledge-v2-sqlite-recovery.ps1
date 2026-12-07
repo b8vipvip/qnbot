@@ -81,10 +81,11 @@ function Convert-SnapshotRows([object]$rows) {
 
 if ($Mode -eq 'startup') {
     if ([string]::IsNullOrWhiteSpace($MetricsPath)) { throw 'Startup metrics path is required' }
-    $db = Open-Db $DbPath
     $process = [Diagnostics.Process]::GetCurrentProcess()
     $cpuStart = $process.TotalProcessorTime
+    # Include SQLite connection construction in the measured per-shop startup path.
     $total = [Diagnostics.Stopwatch]::StartNew()
+    $db = Open-Db $DbPath
 
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $rows = $readStrict.Invoke($db, @())
@@ -590,6 +591,9 @@ try {
     $buildP95 = Get-P95 $buildLatencies
     $recallP95 = Get-P95 $recallLatencies
     $retained = [GC]::GetTotalMemory($true) - $base
+    Assert-True ($p95 -lt 5000) "50,001-record cold reload/rebuild/recall p95 exceeded 5s: $p95"
+    Assert-True ($buildP95 -lt 4000) "50,001-record index build p95 exceeded 4s: $buildP95"
+    Assert-True ($retained -lt 256MB) "50,001-record cold rebuild retained too much managed memory: $retained"
     Write-Host ("Windows SQLite: {0} records, write_ms={1}, reload_rebuild_recall_p95_ms={2:N1}, read_p95_ms={3:N1}, convert_p95_ms={4:N1}, build_p95_ms={5:N1}, recall_p95_ms={6:N3}, retained_bytes_delta={7}" -f $CorpusSize,$writeMs,$p95,$readP95,$convertP95,$buildP95,$recallP95,$retained)
     # The large shared posting bucket is immutable across answer-only edits.
     $cloneSnapshot = $service.GetMethod('CloneSnapshot', $flags)
@@ -1663,7 +1667,16 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     Assert-True ($peakAggregateWorkingSet -gt 0 -and $peakAggregatePrivate -gt 0) 'Concurrent startup must capture aggregate memory peaks'
     $aggregateCpuMs = ($shopMetrics | Measure-Object -Property cpu_ms -Sum).Sum
     $maxShopBuildMs = ($shopMetrics | Measure-Object -Property build_ms -Maximum).Maximum
-    Write-Host ("Multi-shop startup passed: shops={0}; records={1}; wall_ms={2:N1}; max_shop_build_ms={3:N1}; peak_aggregate_working_set_bytes={4}; peak_aggregate_private_bytes={5}; peak_cpu_utilization_percent={6:N1}; aggregate_cpu_ms={7:N1}" -f $shopCount,($shopCount*$shopCorpusSize),$multiShopTimer.Elapsed.TotalMilliseconds,$maxShopBuildMs,$peakAggregateWorkingSet,$peakAggregatePrivate,$peakCpuPercent,$aggregateCpuMs)
+    $maxShopTotalMs = ($shopMetrics | Measure-Object -Property total_ms -Maximum).Maximum
+    $harnessWallMs = $multiShopTimer.Elapsed.TotalMilliseconds
+    # Wall time includes four PowerShell host/assembly launches. The per-child
+    # total_ms is the product-path metric (DB open + read + convert + build + recall).
+    $orchestrationOverheadMs = [Math]::Max(0.0, $harnessWallMs - $maxShopTotalMs)
+    Assert-True ($maxShopTotalMs -lt 8000) "A 5k-record shop cold startup exceeded 8s: $maxShopTotalMs"
+    Assert-True ($maxShopBuildMs -lt 5000) "A 5k-record shop index build exceeded 5s: $maxShopBuildMs"
+    Assert-True ($peakAggregateWorkingSet -lt 2GB) "Concurrent shop startup working set exceeded 2GB: $peakAggregateWorkingSet"
+    Assert-True ($peakAggregatePrivate -lt 2GB) "Concurrent shop startup private bytes exceeded 2GB: $peakAggregatePrivate"
+    Write-Host ("Multi-shop isolated-process stress passed: shops={0}; records={1}; harness_wall_ms={2:N1}; max_shop_total_ms={3:N1}; max_shop_build_ms={4:N1}; orchestration_overhead_ms={5:N1}; peak_aggregate_working_set_bytes={6}; peak_aggregate_private_bytes={7}; peak_cpu_utilization_percent={8:N1}; aggregate_cpu_ms={9:N1}" -f $shopCount,($shopCount*$shopCorpusSize),$harnessWallMs,$maxShopTotalMs,$maxShopBuildMs,$orchestrationOverheadMs,$peakAggregateWorkingSet,$peakAggregatePrivate,$peakCpuPercent,$aggregateCpuMs)
 } finally {
     # SQLiteHelper reaps idle native handles process-wide. This root is isolated
     # test data, so remove only this test-owned directory and never live shop data.
