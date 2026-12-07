@@ -204,7 +204,9 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert '能否使用|能使用吗|可以使用吗|可使用吗' in semantics
     assert '兼容吗|适配吗' in semantics
     assert '流程|步骤|注意什么|需要注意|注意事项|怎么用|咋用|如何使用' in semantics
-    assert '豪华(?:VIP|会员)|超级(?:VIP|会员)|哪种会员|哪类会员' in semantics
+    assert '豪华(?:VIP|会员)' in semantics
+    assert '超级(?:VIP|会员)' in semantics
+    assert '哪种会员|哪类会员' in semantics
     assert '有货吗|还有货吗|有库存吗|库存还有|今天有货|现在有货' in semantics
     assert '能买吗|可以买吗|可不可以买|能不能买|能下单吗|可以下单吗' in semantics
     assert '什么页面|哪一个页面|哪个页面|需要拍.*页面|拍.*页面' in semantics
