@@ -58,6 +58,10 @@ namespace Bot.ChromeNs
     internal sealed class VisionRequestService
     {
         private readonly VisionImageResolver _resolver = new VisionImageResolver();
+        // OCR-only text fallback is not a real-time visual endpoint. Give the configured
+        // text model enough time to reason over OCR plus same-buyer history, while the
+        // caller's cancellation token still enforces the buyer-generation deadline.
+        private const int OcrTextFallbackTimeoutSeconds = 60;
         private const string UserPrompt =
             "你是淘宝/千牛客服视觉助手。请按图片的实际内容理解买家当前发送的图片，并结合当前会话上下文生成客服回复。"
             + "图片知识和视觉理解必须适用于所有行业与店铺类型，不得预设图片一定属于设备、电视、账号、会员、充值或某一种商品。"
@@ -353,7 +357,7 @@ namespace Bot.ChromeNs
                 // Use the customer's existing text AI configuration, without
                 // silently claiming that it supports multimodal input.
                 var ai = await Task.Run(() => MyOpenAI.CallStructuredChat(
-                    messages, 260, 0.1, 25, cancellationToken), cancellationToken);
+                    messages, 260, 0.1, OcrTextFallbackTimeoutSeconds, cancellationToken), cancellationToken);
                 if (ai == null || !ai.Success || string.IsNullOrWhiteSpace(ai.Answer))
                 {
                     Log.Info("OCR文字AI兜底未获得有效答案: buyer=" + task.BuyerNick
