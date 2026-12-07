@@ -1061,3 +1061,17 @@ def test_numeric_condition_and_claim_relation_guards():
     assert "NumericRelation(source, candidate) == relation" in validator
     assert '"range-to:"' in validator
     assert "NormalizeNumericClaim" in validator
+
+
+def test_conflict_detection_short_circuits_identical_answers_before_product_scope_normalization():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    pair = index.split("private static bool IsMeaningfulConflictPair", 1)[1].split(
+        "internal static bool AnswerFactsCompatible", 1
+    )[0]
+    assert "string.Equals(left.Answer, right.Answer, StringComparison.Ordinal)" in pair
+    assert pair.index("string.Equals(left.Answer, right.Answer, StringComparison.Ordinal)") < pair.index(
+        "KnowledgeEngineV2Semantics.ProductScopesOverlap(left, right)"
+    )
+    # Keep the semantic contradiction checks after the fast path.
+    assert "AnswersEquivalent(left.Answer, right.Answer)" in pair
+    assert "if (exactQuestion) return true;" in pair
