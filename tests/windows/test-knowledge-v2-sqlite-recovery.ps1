@@ -21,15 +21,20 @@ $metaType = $bot.GetType('Bot.Knowledge.KnowledgeV2MetaRow', $true)
 
 # SQLiteHelper's shared connection is an operation lease. Close the native handle
 # only after the lease is released, then verify that the same helper can reopen it.
-$leaseDbPath = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-sqlite-lease-' + [Guid]::NewGuid().ToString('N') + '.db')
+[string]$leaseDbPath = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-sqlite-lease-' + [Guid]::NewGuid().ToString('N') + '.db')
 $leaseTables = [System.Collections.Generic.List[Type]]::new()
 $leaseTables.Add($metaType)
 $leaseCtor = $helperType.GetConstructor([type[]]@([string],[System.Collections.Generic.List[Type]]))
-$leaseHelper = $leaseCtor.Invoke([object[]]@($leaseDbPath,$leaseTables))
+$leaseCtorArgs = [object[]]::new(2)
+$leaseCtorArgs[0] = [string]$leaseDbPath
+$leaseCtorArgs[1] = $leaseTables
+$leaseHelper = $leaseCtor.Invoke($leaseCtorArgs)
 $leaseRow = [Activator]::CreateInstance($metaType)
 $leaseRow.Key = 'connection-lease-recovery'
 $leaseRow.Value = 'persisted-across-close'
-$helperType.GetMethod('SaveOneRecord').Invoke($leaseHelper,[object[]]@($leaseRow))
+$saveLeaseRowArgs = [object[]]::new(1)
+$saveLeaseRowArgs[0] = $leaseRow
+$helperType.GetMethod('SaveOneRecord').Invoke($leaseHelper,$saveLeaseRowArgs)
 $isConnectionOpen = $helperType.GetProperty('IsConnectionOpen')
 $closeIdleConnection = $helperType.GetMethod('TryCloseIdleConnection')
 Assert-True ([bool]$isConnectionOpen.GetValue($leaseHelper)) 'SQLiteHelper opens a native connection for a database operation'
