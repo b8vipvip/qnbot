@@ -547,6 +547,94 @@ namespace Bot.Knowledge
             _scroll.ScrollToEnd();
         }
 
+        internal static async Task<JObject> RunWebSandboxAsync(string seller, string shopKey,
+            string question, bool enableAi, List<KeyValuePair<string, string>> history,
+            CancellationToken cancellationToken)
+        {
+            KnowledgeV2SandboxConversation sandbox;
+            var application = Application.Current;
+            if (application != null && !application.Dispatcher.CheckAccess())
+                sandbox = application.Dispatcher.Invoke(
+                    () => new KnowledgeV2SandboxConversation(seller, shopKey));
+            else
+                sandbox = new KnowledgeV2SandboxConversation(seller, shopKey);
+            return await sandbox.RunWebSandboxTurnAsync(
+                question, enableAi, history, cancellationToken).ConfigureAwait(false);
+        }
+
+        private async Task<JObject> RunWebSandboxTurnAsync(string question, bool enableAi,
+            List<KeyValuePair<string, string>> history, CancellationToken cancellationToken)
+        {
+            question = (question ?? string.Empty).Trim();
+            if (question.Length == 0 || question.Length > 3000)
+                throw new InvalidOperationException("模拟问题不能为空且不能超过3000字。");
+            cancellationToken.ThrowIfCancellationRequested();
+            var turns = history ?? new List<KeyValuePair<string, string>>();
+            var scenes = new HashSet<string>(new[]
+            {
+                "普通咨询 / 知识V2", "首条咨询", "商品链接", "本地短消息",
+                "特定固定规则", "下班回复", "模拟下单", "模拟付款", "模拟发货"
+            }, StringComparer.Ordinal);
+            var result = await Task.Run(() => Preview(null, scenes, question,
+                string.Empty, string.Empty, string.Empty, turns.Count == 0), cancellationToken)
+                .ConfigureAwait(false);
+            var aiAttempted = false;
+            if (enableAi && result.NeedsAi)
+            {
+                aiAttempted = true;
+                var ai = await Task.Run(() => GenerateAiPreview(question, turns,
+                    result.Detail, result.KnowledgeCandidates, string.Empty, cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
+                result.Detail += "\nAI调用：" + ai.Detail;
+                if (ai.Success)
+                {
+                    result.Reply = (string.IsNullOrWhiteSpace(result.Prefix) ? string.Empty
+                        : result.Prefix + "\n\n") + ai.Answer;
+                    result.Source = ai.UsedVision
+                        ? "视觉AI接口 · 模拟生成（未经人工核实）"
+                        : "AI接口 · 模拟生成（未经人工核实）";
+                    result.Outcome = "模拟AI已生成";
+                    result.SuggestedAnswer = ai.Answer;
+                }
+                else
+                {
+                    result.Reply = (string.IsNullOrWhiteSpace(result.Prefix) ? string.Empty
+                        : result.Prefix + "\n\n") + "AI生成失败：" + ai.Detail;
+                    result.Source = "模拟AI失败";
+                    result.Outcome = "AI失败";
+                }
+            }
+            else if (result.NeedsAi && !enableAi)
+            {
+                result.Reply = (string.IsNullOrWhiteSpace(result.Prefix) ? string.Empty
+                    : result.Prefix + "\n\n") + "当前未命中安全直答，AI回退已关闭。";
+            }
+            TraceSandbox("web_request_finish", result.IsKnowledgeMiss ? "not_direct" : "success",
+                question, null, "source=" + SafeKind(result.Source) + ";ai=" + aiAttempted
+                    + ";history=" + turns.Count);
+            return new JObject
+            {
+                ["sandbox"] = true,
+                ["outbound_message_sent"] = false,
+                ["order_mutated"] = false,
+                ["knowledge_mutated"] = false,
+                ["question"] = question,
+                ["reply"] = result.Reply ?? string.Empty,
+                ["source"] = result.Source ?? string.Empty,
+                ["outcome"] = result.Outcome ?? string.Empty,
+                ["detail"] = result.Detail ?? string.Empty,
+                ["needs_ai"] = result.NeedsAi,
+                ["ai_attempted"] = aiAttempted,
+                ["is_knowledge_miss"] = result.IsKnowledgeMiss,
+                ["is_high_risk"] = result.IsHighRisk,
+                ["has_conflict"] = result.HasConflict,
+                ["suggested_answer"] = result.SuggestedAnswer ?? string.Empty,
+                ["knowledge_candidates"] = result.KnowledgeCandidates ?? string.Empty,
+                ["history_count"] = turns.Count,
+                ["sandbox_session_id"] = _sandboxSessionId
+            };
+        }
+
         private async Task RunAsync(string forcedEvent = null)
         {
             if (_busy) return;
@@ -875,7 +963,7 @@ namespace Bot.Knowledge
 
         private SandboxAiResult GenerateAiPreview(string question,
             List<KeyValuePair<string, string>> history, string routeDetail, string candidates,
-            string imagePath)
+            string imagePath, CancellationToken cancellationToken = default(CancellationToken))
         {
             var shop = RequireShop();
             if (!string.IsNullOrWhiteSpace(imagePath))
@@ -943,7 +1031,7 @@ namespace Bot.Knowledge
                 {
                     var response = MyOpenAI.CallStructuredChat(
                         messages, 650, 0.2, SandboxAiTimeoutSeconds,
-                        CancellationToken.None, true);
+                        cancellationToken, true);
                     return new SandboxAiResult
                     {
                         Success = response != null && response.Success
@@ -956,6 +1044,7 @@ namespace Bot.Knowledge
                 }
                 catch (OperationCanceledException)
                 {
+                    if (cancellationToken.IsCancellationRequested) throw;
                     // The structured-chat client uses its own linked deadline;
                     // this sandbox passes CancellationToken.None. A deadline must
                     // become an explicit failed preview, not abort the entire turn.

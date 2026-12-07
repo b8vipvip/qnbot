@@ -1592,46 +1592,26 @@ namespace Bot.ChromeNs
             {
                 case "reception_test":
                     var question = (payload.Value<string>("question") ?? string.Empty).Trim();
-                    if (question.Length == 0 || question.Length > 2000)
-                        throw new InvalidOperationException("模拟问题不能为空且不能超过2000字。");
+                    if (question.Length == 0 || question.Length > 3000)
+                        throw new InvalidOperationException("模拟问题不能为空且不能超过3000字。");
                     token.ThrowIfCancellationRequested();
-                    var syntheticBuyer = "__knowledge_v2_web_sandbox__" + Guid.NewGuid().ToString("N");
-                    var decision = KnowledgeEngineV2Service.ResolveSandbox(seller, syntheticBuyer, question);
-                    var query = decision.Query;
-                    return new JObject
+                    var history = new List<KeyValuePair<string, string>>();
+                    var historyArray = payload["history"] as JArray;
+                    if (historyArray != null)
                     {
-                        ["sandbox"] = true,
-                        ["outbound_message_sent"] = false,
-                        ["order_mutated"] = false,
-                        ["knowledge_mutated"] = false,
-                        ["question"] = question,
-                        ["enabled"] = decision.Enabled,
-                        ["mode"] = Convert.ToString(decision.Mode) ?? string.Empty,
-                        ["can_direct_reply"] = decision.CanDirectReply,
-                        ["answer"] = decision.CanDirectReply ? (decision.Answer ?? string.Empty) : string.Empty,
-                        ["reason"] = decision.Reason ?? string.Empty,
-                        ["safety_gate_reason"] = decision.SafetyGateReason ?? string.Empty,
-                        ["has_conflict"] = decision.HasConflict,
-                        ["candidate_count"] = decision.CandidateCount,
-                        ["total_ms"] = decision.TotalMs,
-                        ["parse_ms"] = decision.ParseMs,
-                        ["recall_ms"] = decision.RecallMs,
-                        ["rank_ms"] = decision.RankMs,
-                        ["decision_ms"] = decision.DecisionMs,
-                        ["intent"] = query == null ? string.Empty : (query.Intent ?? string.Empty),
-                        ["subject"] = query == null ? string.Empty : (query.Subject ?? string.Empty),
-                        ["predicate"] = query == null ? string.Empty : (query.Predicate ?? string.Empty),
-                        ["entities"] = query == null || query.Entities == null ? new JArray() : JArray.FromObject(query.Entities),
-                        ["matches"] = decision.Matches == null ? new JArray() : JArray.FromObject(
-                            decision.Matches.Where(x => x != null && x.Record != null).Take(5).Select(x => new
-                            {
-                                title = x.Record.Title,
-                                answer = x.Record.Answer,
-                                score = x.Score,
-                                confidence = x.ConfidenceScore,
-                                reason = x.Reason
-                            }))
-                    };
+                        foreach (var turn in historyArray.OfType<JObject>().Take(12))
+                        {
+                            var role = turn.Value<string>("role");
+                            var content = turn.Value<string>("content") ?? string.Empty;
+                            if ((role != "user" && role != "assistant") || content.Length > 3000)
+                                throw new InvalidOperationException("模拟对话历史格式无效。");
+                            history.Add(new KeyValuePair<string, string>(
+                                role == "assistant" ? "assistant" : "buyer", content));
+                        }
+                    }
+                    var useAi = payload.Value<bool?>("use_ai") != false;
+                    return await KnowledgeV2SandboxConversation.RunWebSandboxAsync(
+                        seller, state.Shop.ShopKey, question, useAi, history, token);
                 case "history_status":
                     var latest = BuyerHistoryScanCheckpointStore.Latest(seller, payload.Value<bool?>("learn_knowledge"));
                     return new JObject { ["checkpoint"] = latest == null ? JValue.CreateNull() : JToken.FromObject(latest),
