@@ -133,3 +133,10 @@ def test_knowledge_v2_cloud_sync_bounds_concurrent_full_snapshot_materialization
     assert "CloudSyncSlots.Release();" in acquire
     assert "CloudSyncSlots.Release();" in release
     assert "TrimStateCache(shop.ShopKey);" in cloud
+    queue_all = cloud.split("private static void QueueAll()", 1)[1].split(
+        "private static void Queue(ShopContext shop)", 1
+    )[0]
+    assert "Interlocked.Increment(ref _queueRotation)" in queue_all
+    assert "profileList[(startIndex + profileOffset) % profileList.Count]" in queue_all
+    assert '["maxConcurrentCloudSyncs"]=MaxConcurrentCloudSyncs' in cloud
+    assert '["baselineCacheSkipped"]=state.BaselineCacheSkipped' in cloud
