@@ -90,6 +90,7 @@ class KnowledgeV2OperationInput(BaseModel):
     reason: str = ""
     max_contacts: int = 5000
     device_id: str = ""
+    question: str = ""
     learn_knowledge: bool = False
 
 class KnowledgeV2SmartImportInput(BaseModel):
@@ -1948,7 +1949,7 @@ def runtime_sync(payload: KnowledgeV2SyncInput, request: Request, x_shop_key: st
 
 _OPERATION_ACTIONS = {"history_status","history_scan","history_resume","revision_generate","revision_list",
     "revision_apply","revision_reject","conflict_list","conflict_resolve","rollback_list","rollback",
-    "atomic_list","atomic_history","atomic_revise","atomic_rollback","atomic_conflict_preview","atomic_conflict_batch"}
+    "atomic_list","atomic_history","atomic_revise","atomic_rollback","atomic_conflict_preview","atomic_conflict_batch","reception_test"}
 _OPERATION_MUTATIONS = {"history_scan","history_resume","revision_generate","revision_apply","revision_reject","conflict_resolve","rollback","atomic_revise","atomic_rollback","atomic_conflict_batch"}
 
 @router.get("/api/bot-web/knowledge-v2/devices")
@@ -1992,6 +1993,8 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
     for value in (payload.candidate_id,payload.knowledge_id,payload.revision_id,payload.checkpoint_id,payload.reason,payload.fact_key,payload.fingerprint,payload.atom_id,payload.replacement_value):
         if len(value)>1000:
             raise HTTPException(status_code=400,detail="操作参数过长")
+    if action=="reception_test" and not 1<=len(payload.question.strip())<=2000:
+        raise HTTPException(status_code=400,detail="模拟问题不能为空且不能超过2000字")
     if not 1<=payload.max_contacts<=5000:
         raise HTTPException(status_code=400,detail="扫描联系人范围无效")
     if action in {"revision_apply","revision_reject"} and not payload.candidate_id.strip():
@@ -2022,10 +2025,19 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         tenant_id,shop_key=_knowledge_tenant(conn,client_id)
-        device=conn.execute("""SELECT registered_client_id FROM bot_knowledge_v2_tenant_devices
+        device=conn.execute("""SELECT registered_client_id,last_seen_at FROM bot_knowledge_v2_tenant_devices
             WHERE tenant_id=? AND device_id=?""",(tenant_id,payload.device_id)).fetchone()
         if not payload.device_id or not device:
             raise HTTPException(status_code=400,detail="请选择本店已注册的Windows设备")
+        if action=="reception_test":
+            from datetime import datetime,timezone,timedelta
+            try:
+                last_seen=datetime.fromisoformat(device["last_seen_at"])
+                if last_seen.tzinfo is None: last_seen=last_seen.replace(tzinfo=timezone.utc)
+                if last_seen < datetime.now(timezone.utc)-timedelta(seconds=90):
+                    raise HTTPException(status_code=409,detail="所选Windows设备已离线，请刷新设备列表后重试")
+            except (TypeError,ValueError):
+                raise HTTPException(status_code=409,detail="无法确认Windows设备在线状态，请刷新设备列表后重试")
         target_client_id=int(device["registered_client_id"] or 0)
         if not conn.execute("""SELECT 1 FROM bot_client_shop_binding
             WHERE client_id=? AND shop_key=?""",(target_client_id,shop_key)).fetchone():

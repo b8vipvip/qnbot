@@ -1590,6 +1590,48 @@ namespace Bot.ChromeNs
                 throw new InvalidOperationException("知识操作未经确认。");
             switch (action)
             {
+                case "reception_test":
+                    var question = (Convert.ToString(payload["question"] ?? string.Empty) ?? string.Empty).Trim();
+                    if (question.Length == 0 || question.Length > 2000)
+                        throw new InvalidOperationException("模拟问题不能为空且不能超过2000字。");
+                    token.ThrowIfCancellationRequested();
+                    var syntheticBuyer = "__knowledge_v2_web_sandbox__" + Guid.NewGuid().ToString("N");
+                    var decision = KnowledgeEngineV2Service.ResolveSandbox(seller, syntheticBuyer, question);
+                    var query = decision.Query;
+                    return new JObject
+                    {
+                        ["sandbox"] = true,
+                        ["outbound_message_sent"] = false,
+                        ["order_mutated"] = false,
+                        ["knowledge_mutated"] = false,
+                        ["question"] = question,
+                        ["enabled"] = decision.Enabled,
+                        ["mode"] = Convert.ToString(decision.Mode) ?? string.Empty,
+                        ["can_direct_reply"] = decision.CanDirectReply,
+                        ["answer"] = decision.CanDirectReply ? (decision.Answer ?? string.Empty) : string.Empty,
+                        ["reason"] = decision.Reason ?? string.Empty,
+                        ["safety_gate_reason"] = decision.SafetyGateReason ?? string.Empty,
+                        ["has_conflict"] = decision.HasConflict,
+                        ["candidate_count"] = decision.CandidateCount,
+                        ["total_ms"] = decision.TotalMs,
+                        ["parse_ms"] = decision.ParseMs,
+                        ["recall_ms"] = decision.RecallMs,
+                        ["rank_ms"] = decision.RankMs,
+                        ["decision_ms"] = decision.DecisionMs,
+                        ["intent"] = query == null ? string.Empty : (query.Intent ?? string.Empty),
+                        ["subject"] = query == null ? string.Empty : (query.Subject ?? string.Empty),
+                        ["predicate"] = query == null ? string.Empty : (query.Predicate ?? string.Empty),
+                        ["entities"] = query == null || query.Entities == null ? new JArray() : JArray.FromObject(query.Entities),
+                        ["matches"] = decision.Matches == null ? new JArray() : JArray.FromObject(
+                            decision.Matches.Where(x => x != null && x.Record != null).Take(5).Select(x => new
+                            {
+                                title = x.Record.Title,
+                                answer = x.Record.Answer,
+                                score = x.Score,
+                                confidence = x.ConfidenceScore,
+                                reason = x.Reason
+                            }))
+                    };
                 case "history_status":
                     var latest = BuyerHistoryScanCheckpointStore.Latest(seller, payload.Value<bool?>("learn_knowledge"));
                     return new JObject { ["checkpoint"] = latest == null ? JValue.CreateNull() : JToken.FromObject(latest),
