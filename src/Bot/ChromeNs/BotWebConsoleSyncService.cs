@@ -1592,8 +1592,14 @@ namespace Bot.ChromeNs
             {
                 case "reception_test":
                     var question = (payload.Value<string>("question") ?? string.Empty).Trim();
-                    if (question.Length == 0 || question.Length > 3000)
-                        throw new InvalidOperationException("模拟问题不能为空且不能超过3000字。");
+                    var eventScene = (payload.Value<string>("event_scene") ?? string.Empty).Trim();
+                    var orderId = (payload.Value<string>("order_id") ?? string.Empty).Trim();
+                    var amount = (payload.Value<string>("amount") ?? string.Empty).Trim();
+                    var product = (payload.Value<string>("product") ?? string.Empty).Trim();
+                    if ((eventScene.Length == 0 && question.Length == 0) || question.Length > 3000)
+                        throw new InvalidOperationException("普通模拟问题不能为空且不能超过3000字。");
+                    if (eventScene.Length > 0 && !new[] { "模拟下单", "模拟付款", "模拟发货" }.Contains(eventScene))
+                        throw new InvalidOperationException("不支持的模拟订单事件。");
                     token.ThrowIfCancellationRequested();
                     var history = new List<KeyValuePair<string, string>>();
                     var historyArray = payload["history"] as JArray;
@@ -1611,7 +1617,7 @@ namespace Bot.ChromeNs
                     }
                     var useAi = payload.Value<bool?>("use_ai") != false;
                     return await KnowledgeV2SandboxConversation.RunWebSandboxAsync(
-                        seller, state.Shop.ShopKey, question, useAi, history, token);
+                        seller, state.Shop.ShopKey, question, eventScene, orderId, amount, product, useAi, history, token);
                 case "history_status":
                     var latest = BuyerHistoryScanCheckpointStore.Latest(seller, payload.Value<bool?>("learn_knowledge"));
                     return new JObject { ["checkpoint"] = latest == null ? JValue.CreateNull() : JToken.FromObject(latest),
