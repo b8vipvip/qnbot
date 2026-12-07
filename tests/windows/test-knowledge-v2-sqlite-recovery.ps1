@@ -85,9 +85,11 @@ if ($Mode -eq 'startup') {
     $cpuStart = $process.TotalProcessorTime
     # Include SQLite connection construction in the measured per-shop startup path.
     $total = [Diagnostics.Stopwatch]::StartNew()
-    $db = Open-Db $DbPath
-
     $timer = [Diagnostics.Stopwatch]::StartNew()
+    $db = Open-Db $DbPath
+    $openMs = $timer.Elapsed.TotalMilliseconds
+
+    $timer.Restart()
     $rows = $readStrict.Invoke($db, @())
     $readMs = $timer.Elapsed.TotalMilliseconds
 
@@ -104,29 +106,41 @@ if ($Mode -eq 'startup') {
 
     $timer.Restart()
     $query = $parseSnapshotQuery.Invoke($null, [object[]]@(("商品ID:" + $ProductId + " 商品操作说明"), $null))
+    $parseMs = $timer.Elapsed.TotalMilliseconds
+
+    $timer.Restart()
     $matches = $recallSnapshot.Invoke($null, [object[]]@($snapshot, $query))
     $recallMs = $timer.Elapsed.TotalMilliseconds
     # The scope must cover the full corpus, but Recall applies a 96-candidate ranking budget.
+    # Measure the independent completeness assertion separately from Recall itself.
+    $timer.Restart()
     $scope = $scopeSnapshot.Invoke($null, [object[]]@($snapshot, $query))
+    $scopeMs = $timer.Elapsed.TotalMilliseconds
+    $expectedRecall = [Math]::Min(96, $CorpusSize)
+    $timer.Restart()
     Assert-True ($records.Count -eq $CorpusSize) "Shop $ShopKey must load its complete corpus"
     Assert-True (($null -ne $scope) -and ($scope.Count -eq $CorpusSize)) "Shop $ShopKey must index its complete product scope"
-    $expectedRecall = [Math]::Min(96, $CorpusSize)
     Assert-True ($matches.Count -eq $expectedRecall) "Shop $ShopKey recalled $($matches.Count) candidates; expected $expectedRecall"
     foreach ($candidate in $matches) {
         Assert-True ($scope.Contains($candidate)) "Shop $ShopKey recalled a candidate outside its product scope"
     }
     $snapshotShop = $snapshot.GetType().GetField('ShopKey').GetValue($snapshot)
     Assert-True ($snapshotShop -eq $ShopKey) "Snapshot shop identity must remain $ShopKey"
+    $validationMs = $timer.Elapsed.TotalMilliseconds
 
     $total.Stop()
     $process.Refresh()
     $metrics = [ordered]@{
         shop = $ShopKey
         records = $records.Count
+        open_ms = [Math]::Round($openMs, 2)
         read_ms = [Math]::Round($readMs, 2)
         convert_ms = [Math]::Round($convertMs, 2)
         build_ms = [Math]::Round($buildMs, 2)
+        parse_ms = [Math]::Round($parseMs, 2)
         recall_ms = [Math]::Round($recallMs, 3)
+        scope_ms = [Math]::Round($scopeMs, 2)
+        validation_ms = [Math]::Round($validationMs, 2)
         total_ms = [Math]::Round($total.Elapsed.TotalMilliseconds, 2)
         cpu_ms = [Math]::Round(($process.TotalProcessorTime - $cpuStart).TotalMilliseconds, 2)
         peak_working_set_bytes = [long]$process.PeakWorkingSet64
@@ -1660,6 +1674,9 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     foreach ($metricsPath in $shopMetricsPaths) {
         Assert-True (Test-Path -LiteralPath $metricsPath) "Missing concurrent shop metrics: $metricsPath"
         $shopMetrics += (Get-Content -LiteralPath $metricsPath -Raw | ConvertFrom-Json)
+    }
+    foreach ($metric in $shopMetrics) {
+        Write-Host ("Shop startup detail: shop={0}; open_ms={1}; read_ms={2}; convert_ms={3}; build_ms={4}; parse_ms={5}; recall_ms={6}; scope_ms={7}; validation_ms={8}; total_ms={9}; cpu_ms={10}" -f $metric.shop,$metric.open_ms,$metric.read_ms,$metric.convert_ms,$metric.build_ms,$metric.parse_ms,$metric.recall_ms,$metric.scope_ms,$metric.validation_ms,$metric.total_ms,$metric.cpu_ms)
     }
     Assert-True ($shopMetrics.Count -eq $shopCount) 'All concurrent shops must report startup metrics'
     Assert-True (($shopMetrics | Measure-Object -Property records -Sum).Sum -eq ($shopCount * $shopCorpusSize)) 'Concurrent shop corpus counts must remain isolated and complete'
