@@ -783,9 +783,12 @@ namespace Bot.Knowledge
                 {
                     _conversation.Add(new KeyValuePair<string, string>("buyer",
                         question + (selectedImagePath.Length > 0 ? "\n[本轮附带图片]" : "")));
-                    if (!string.IsNullOrWhiteSpace(result.SuggestedAnswer))
-                        _conversation.Add(new KeyValuePair<string, string>("assistant",
-                            result.SuggestedAnswer));
+                    var assistantContext = !string.IsNullOrWhiteSpace(result.SuggestedAnswer)
+                        ? result.SuggestedAnswer : result.Reply;
+                    if (!string.IsNullOrWhiteSpace(assistantContext))
+                        _conversation.Add(new KeyValuePair<string, string>("assistant", assistantContext));
+                    if (_conversation.Count > 12)
+                        _conversation.RemoveRange(0, _conversation.Count - 12);
                 }
                 _lastMissQuestion = result.IsKnowledgeMiss && !isOrder ? question : string.Empty;
                 _lastMissAnswer = result.SuggestedAnswer;
