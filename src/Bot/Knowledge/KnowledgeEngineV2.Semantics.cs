@@ -433,10 +433,10 @@ namespace Bot.Knowledge
                 return DeliveryQuestion.IsMatch(value) ? "delivery_status" : "troubleshooting";
             if (ValidityPeriodQuestion.IsMatch(value)) return "validity_period";
             if (RenewalPolicyQuestion.IsMatch(value)) return "renewal_policy";
-            if (DeliveryQuestion.IsMatch(value)) return "delivery_status";
             if (TroubleshootingQuestion.IsMatch(value))
                 return DeliveryQuestion.IsMatch(value) ? "delivery_status" : "troubleshooting";
             if (TimeQuestion.IsMatch(value)) return "time";
+            if (DeliveryQuestion.IsMatch(value)) return "delivery_status";
             if (Regex.IsMatch(value, @"退款|退货|赔偿|售后")) return "refund_policy";
             if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
             if (PurchaseQuestion.IsMatch(value)) return "purchase_channel";
