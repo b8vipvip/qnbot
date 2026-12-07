@@ -197,7 +197,9 @@ $("v2OpsCancel").onclick=()=>changeV2Task("cancel");
 $("v2OpsAbandon").onclick=()=>changeV2Task("abandon");
 renderV2BulkSelection();updateV2OpsControls();
 
-// Web Knowledge Center: simple management tabs and a read-only Windows V2 simulator.
+// Web Knowledge Center: Windows-equivalent multi-turn, read-only reception simulator.
+let receptionTestHistory=[];
+let receptionTestPendingCard=null;
 function showKnowledgeCenterView(view){
   const manage=view!=="test";
   const manageView=$("knowledgeManageView"),testView=$("knowledgeReceptionView");
@@ -239,24 +241,29 @@ async function loadReceptionTestDevices(){
 function renderReceptionTestResult(data){
   const target=$("receptionTestResult");
   if(!target)return;
-  const direct=data.can_direct_reply===true;
-  const summary=v2OpsCard(direct?"命中知识 · 允许本地直答":"未通过本地直答",[
-    "测试问题："+(data.question||""),
-    "判断结果："+(direct?"通过安全门控":"未通过安全门控"),
-    "模拟答案："+(data.answer||"没有可直接发送的答案"),
-    "判断原因："+(data.reason||data.safety_gate_reason||"未返回"),
-    "冲突："+(data.has_conflict?"存在冲突":"未发现冲突"),
-    "候选数量："+(data.candidate_count??0),
-    "意图："+(data.intent||"未识别")+" · 主体："+(data.subject||"未识别")+" · 谓词："+(data.predicate||"未识别"),
-    "总耗时："+(data.total_ms??0)+" ms · 解析："+(data.parse_ms??0)+" ms · 召回："+(data.recall_ms??0)+" ms · 排序："+(data.rank_ms??0)+" ms",
-    "执行方式：Windows Knowledge V2 只读沙盒；未发送消息、未修改订单、未写入知识"
-  ]);
-  const matches=(data.matches||[]).slice(0,5).map((item,index)=>v2OpsCard(
-    "候选 "+(index+1)+" · "+(item.title||"未命名知识"),
-    ["相似度："+Number(item.score||0).toFixed(3)+" · 可信度："+Number(item.confidence||0).toFixed(3),"答案："+(item.answer||""),"匹配原因："+(item.reason||"未提供")]
-  ));
-  if(!matches.length)matches.push(v2OpsCard("没有候选知识",["当前问题未返回可展示的候选记录。"]));
-  target.replaceChildren(summary,...matches);
+  if(receptionTestPendingCard&&receptionTestPendingCard.parentNode)receptionTestPendingCard.parentNode.removeChild(receptionTestPendingCard);
+  receptionTestPendingCard=null;
+  const question=data.question||"";
+  const reply=data.reply||"模拟流程未返回回复文本。";
+  const userCard=v2OpsCard("模拟买家", [question]);
+  const botCard=v2OpsCard("Bot · "+(data.source||"沙盒"), [reply]);
+  const diagnostics=[
+    "结果："+(data.outcome||"已完成"),
+    "Knowledge V2 未直答："+(data.is_knowledge_miss?"是":"否"),
+    "高风险判断："+(data.is_high_risk?"是":"否")+" · 冲突："+(data.has_conflict?"是":"否"),
+    "AI 回退："+(data.ai_attempted?"已调用（可能消耗额度）":"未调用"),
+    "历史上下文："+(data.history_count??0)+" 条",
+    "候选知识："+(data.knowledge_candidates||"无")
+  ];
+  if(data.detail)diagnostics.push("详细诊断："+data.detail);
+  const diagnosticCard=v2OpsCard("接待诊断",diagnostics);
+  target.append(userCard,botCard,diagnosticCard);
+  receptionTestHistory.push({role:"user",content:question});
+  const assistantContext=data.suggested_answer||reply;
+  if(assistantContext)receptionTestHistory.push({role:"assistant",content:assistantContext});
+  if(receptionTestHistory.length>12)receptionTestHistory=receptionTestHistory.slice(-12);
+  $("receptionTestQuestion").value="";
+  target.scrollTop=target.scrollHeight;
 }
 const renderV2OperationResultBeforeReceptionTest=renderV2OperationResult;
 renderV2OperationResult=function(task){
@@ -272,41 +279,66 @@ pollV2Operation=async function(id,select=false){
   await pollV2OperationBeforeReceptionTest(id,select);
   const task=v2Ops.task;
   if(!task||task.action!=="reception_test")return;
-  if(v2OpsActive(task.status))$("receptionTestStatus").textContent="模拟接待测试执行中，正在等待 Windows Bot 返回结果…";
-  else if(task.status==="completed"&&task.result?.success!==false)$("receptionTestStatus").textContent="模拟测试完成。以下结果来自当前 Windows 客户端的只读沙盒。";
-  else $("receptionTestStatus").textContent="模拟测试失败："+(task.error||task.result?.error||"Windows Bot 未返回成功结果");
+  if(v2OpsActive(task.status))$("receptionTestStatus").textContent="模拟接待流程执行中，正在等待 Windows Bot 返回结果…";
+  else if(task.status==="completed"&&task.result?.success!==false)$("receptionTestStatus").textContent="本轮模拟完成。可继续追问，或点击“新会话”重新开始。";
+  else{
+    $("receptionTestStatus").textContent="模拟测试失败："+(task.error||task.result?.error||"Windows Bot 未返回成功结果");
+    if(receptionTestPendingCard&&receptionTestPendingCard.parentNode)receptionTestPendingCard.parentNode.removeChild(receptionTestPendingCard);
+    receptionTestPendingCard=null;
+    $("receptionTestResult").append(v2OpsCard("模拟失败",[$("receptionTestStatus").textContent]));
+  }
 };
 const updateV2OpsControlsBeforeReceptionTest=updateV2OpsControls;
 updateV2OpsControls=function(){
   updateV2OpsControlsBeforeReceptionTest();
+  const busy=v2Ops.busy||v2OpsActive(v2Ops.task?.status);
   const run=$("receptionTestRunBtn"),device=$("receptionTestDevice");
-  if(run)run.disabled=v2Ops.busy||v2OpsActive(v2Ops.task?.status)||!device||!device.value;
+  if(run)run.disabled=busy||!device||!device.value;
+  const newSession=$("receptionTestNewSession"),question=$("receptionTestQuestion"),ai=$("receptionTestEnableAi");
+  if(newSession)newSession.disabled=busy;
+  if(question)question.disabled=busy;
+  if(ai)ai.disabled=busy;
 };
 const startV2OperationBeforeReceptionTest=startV2Operation;
 startV2Operation=async function(action,args={},confirmed=false,device=null){
   if(action==="reception_test"){
-    $("receptionTestStatus").textContent="正在提交模拟接待测试…";
-    $("receptionTestResult").replaceChildren(v2OpsCard("正在执行",["正在等待所选 Windows 客户端领取沙盒任务。"]));
+    $("receptionTestStatus").textContent="正在提交模拟接待消息…";
+    receptionTestPendingCard=v2OpsCard("模拟处理中",["正在等待所选 Windows 客户端执行模拟规则与 AI 回退。"]);
+    $("receptionTestResult").append(receptionTestPendingCard);
   }
   const previousId=v2Ops.id;
   await startV2OperationBeforeReceptionTest(action,args,confirmed,device);
   if(action==="reception_test"&&v2Ops.id===previousId&&!v2OpsActive(v2Ops.task?.status)){
     const hint=$("v2OpsStatus")?.textContent||"";
-    if(hint.includes("失败"))$("receptionTestStatus").textContent=hint;
+    if(hint.includes("失败")){
+      $("receptionTestStatus").textContent=hint;
+      if(receptionTestPendingCard&&receptionTestPendingCard.parentNode)receptionTestPendingCard.parentNode.removeChild(receptionTestPendingCard);
+      receptionTestPendingCard=null;
+    }
   }
 };
+function resetReceptionTestSession(){
+  receptionTestHistory=[];
+  receptionTestPendingCard=null;
+  $("receptionTestQuestion").value="";
+  $("receptionTestResult").replaceChildren(v2OpsCard("新会话已开始",["输入第一条模拟买家消息即可开始。"]));
+  $("receptionTestStatus").textContent="模拟会话已重置；不会影响真实买家会话。";
+}
 $("knowledgeManageViewTab").onclick=()=>showKnowledgeCenterView("manage");
 $("knowledgeReceptionViewTab").onclick=()=>showKnowledgeCenterView("test");
 $("knowledgeTextTab").onclick=()=>showKnowledgeManagementTab("text");
 $("knowledgeImageTab").onclick=()=>showKnowledgeManagementTab("image");
 $("refreshReceptionTestDevices").onclick=loadReceptionTestDevices;
 $("receptionTestDevice").onchange=updateV2OpsControls;
+$("receptionTestNewSession").onclick=resetReceptionTestSession;
 $("receptionTestRunBtn").onclick=()=>{
   const question=$("receptionTestQuestion").value.trim();
   const device=$("receptionTestDevice").value;
   if(!question){toast("请先输入一个买家问题");return}
   if(!device){toast("请选择在线 Windows 设备");return}
-  startV2Operation("reception_test",{question},false,device);
+  const history=receptionTestHistory.slice(-12);
+  const useAi=$("receptionTestEnableAi").checked;
+  startV2Operation("reception_test",{question,history,use_ai:useAi},false,device);
 };
 showKnowledgeCenterView("manage");
 showKnowledgeManagementTab("text");
