@@ -1091,7 +1091,7 @@ namespace Bot.Knowledge
                     return;
                 }
                 if (_count != null)
-                    _count.Text = "没有找到这条知识记录（可能已删除或尚未同步）；不会自动选择相似条目。";
+                    _count.Text = "没有找到这条文本知识（可能已删除或尚未同步）；不会自动选择相似条目。";
                 return;
             }
             var visibleCount = (_all ?? new List<KnowledgeV2Record>())
@@ -1215,7 +1215,7 @@ namespace Bot.Knowledge
         {
             if (_selected == null || string.IsNullOrWhiteSpace(_selected.Id))
             {
-                _count.Text = "请先选择需要回滚的知识记录。";
+                _count.Text = "请先选择需要回滚的文本知识。";
                 return;
             }
             var id = _selected.Id;
@@ -1572,7 +1572,7 @@ namespace Bot.Knowledge
                 .Select(g => g.First()).ToList();
             if (targetRecords.Count == 0)
             {
-                MessageBox.Show(_owner, "当前操作范围没有可修改的知识记录。请先搜索或检查当前页面。", "批量修改", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(_owner, "当前操作范围没有可修改的文本知识。请先搜索或检查当前页面。", "批量修改", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             if (!ConfirmDiscardEditorChanges("批量修改知识")) return;
@@ -1806,7 +1806,7 @@ namespace Bot.Knowledge
                 Height = 30,
                 Margin = new Thickness(0, 0, 0, 8),
                 VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "搜索买家、订单、知识记录、来源或更新时间"
+                ToolTip = "搜索买家、订单、文本知识、来源或更新时间"
             };
             _search.TextChanged += delegate { ApplySearch(); };
             header.Children.Add(_search);
@@ -1823,7 +1823,7 @@ namespace Bot.Knowledge
             };
             _grid.Columns.Add(new DataGridTextColumn { Header = "买家", Binding = new Binding("Buyer"), Width = 150 });
             _grid.Columns.Add(new DataGridTextColumn { Header = "订单号", Binding = new Binding("OrderId"), Width = 170 });
-            _grid.Columns.Add(new DataGridTextColumn { Header = "知识记录", Binding = new Binding("AdviceKey"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+            _grid.Columns.Add(new DataGridTextColumn { Header = "文本知识", Binding = new Binding("AdviceKey"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
             _grid.Columns.Add(new DataGridTextColumn { Header = "记录来源", Binding = new Binding("SourceLabel"), Width = 120 });
             _grid.Columns.Add(new DataGridTextColumn { Header = "状态更新时间", Binding = new Binding("UpdatedAt"), Width = 160 });
             root.Children.Add(_grid);

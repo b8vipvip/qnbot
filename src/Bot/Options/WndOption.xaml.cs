@@ -120,7 +120,7 @@ namespace Bot.Options
                 aboutUpdate = new BotUpdateOptionsControl();
             });
 
-            AddPage("店铺与连接", "店铺绑定", "管理当前店铺身份、Bot 服务端地址、独立令牌和云端知识库同步。",
+            AddPage("店铺与连接", "店铺绑定", "管理当前店铺身份、Bot 服务端地址、独立令牌和云端智能知识中心同步。",
                 OptionEnum.ShopBinding, shopBinding);
             AddPage("店铺与连接", "店铺策略", "本店商品列表、每7天自动更新和立即获取商品。",
                 OptionEnum.ShopStrategy, shopStrategy);

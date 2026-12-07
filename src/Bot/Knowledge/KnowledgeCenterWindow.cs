@@ -532,7 +532,7 @@ namespace Bot.ChromeNs
             sb.AppendLine(); sb.AppendLine("人工客服实际回复："); sb.AppendLine(x.HumanAnswer ?? string.Empty);
             sb.AppendLine(); sb.AppendLine("AI回复准确性分析："); sb.AppendLine(x.AccuracyAnalysis ?? string.Empty);
             sb.AppendLine(); sb.AppendLine("人工为什么这样回复："); sb.AppendLine(x.HumanReplyReason ?? string.Empty);
-            sb.AppendLine(); sb.AppendLine("知识库/策略建议："); sb.AppendLine(x.KnowledgeStrategy ?? string.Empty);
+            sb.AppendLine(); sb.AppendLine("文本知识/策略建议："); sb.AppendLine(x.KnowledgeStrategy ?? string.Empty);
             sb.AppendLine(); sb.AppendLine("自动应用：" + x.AppliedCount + " 条；跳过：" + x.SkippedCount + " 条");
             if (!string.IsNullOrWhiteSpace(x.SuggestionsJson))
             {
@@ -589,7 +589,7 @@ namespace Bot.ChromeNs
                     {
                         ["role"] = "system",
                         ["content"] =
-                            "你是电商客服AI回复质量审计与知识库优化器。比较后台AI对照答案与人工客服实际回复，并结合人工回复之前的聊天记录。只输出JSON："
+                            "你是电商客服AI回复质量审计与文本知识优化器。比较后台AI对照答案与人工客服实际回复，并结合人工回复之前的聊天记录。只输出JSON："
                             + "{\"accuracy_score\":0-100,\"accuracy_analysis\":\"AI哪里正确、错误、遗漏\",\"human_reply_reason\":\"人工为什么这样回复\","
                             + "\"knowledge_strategy\":\"是否应新增或修改知识库/策略以及原因\",\"suggestions\":[{\"action\":\"add|update|skip\","
                             + "\"question\":\"通用问题\",\"answer\":\"可复用完整答案\",\"old_answer\":\"旧答案\",\"category\":\"分类\","

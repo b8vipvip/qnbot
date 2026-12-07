@@ -239,7 +239,7 @@ namespace Bot.Knowledge
                     Padding = new Thickness(28),
                     Child = new TextBlock
                     {
-                        Text = "Knowledge V2 知识库暂时无法加载。为保证数据来源唯一，旧知识库页面不会作为兜底。请检查日志后重试。",
+                        Text = "智能知识中心暂时无法加载。为保证数据来源唯一，旧版知识管理页面不会作为兜底。请检查日志后重试。",
                         TextWrapping = TextWrapping.Wrap,
                         FontSize = 16,
                         Foreground = Brushes.Firebrick
@@ -526,7 +526,8 @@ namespace Bot.Knowledge
         {
             switch (name)
             {
-                case "知识": case "全部知识": case "商品知识": case "图片知识": case "流程": case "业务流程知识": case "智能导入": return "知识库";
+                case "知识": case "全部知识": case "商品知识": case "流程": case "业务流程知识": case "智能导入": return "文本知识";
+                case "图片知识": return "图片知识";
                 case "接待规则": case "Reception Agent 接待流程": case "接待决策": case "测试台": return "接待中心";
                 case "学习": case "冲突": case "知识冲突检查": case "知识质量": case "知识质量反馈": case "修订候选": case "AI 修订候选": case "知识治理": case "知识治理中心": case "质量与治理": case "优化记录": case "AI 优化记录": return "质量与治理";
                 case "Bot回复管理": case "历史聊天整理": case "买家消息管理": case "短消息回复": return "回复与来源";
@@ -1042,8 +1043,8 @@ namespace Bot.Knowledge
                 metrics.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             for (var i = 0; i < 2; i++)
                 metrics.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            AddMetric(metrics, 0, 0, "知识总量", _total, "当前店铺的 V2 知识记录");
-            AddMetric(metrics, 0, 1, "待确认知识", _candidates, "在知识记录中筛选并核实");
+            AddMetric(metrics, 0, 0, "知识总量", _total, "当前店铺的文本知识");
+            AddMetric(metrics, 0, 1, "待确认知识", _candidates, "在文本知识中筛选并核实");
             AddMetric(metrics, 0, 2, "待核实冲突", _conflicts, "可能存在答案或适用范围冲突");
             AddMetric(metrics, 1, 0, "关联商品", _products, "已绑定商品范围的知识");
             AddMetric(metrics, 1, 1, "图片知识", _images, "图片、OCR 与命中规则");
@@ -1338,7 +1339,7 @@ namespace Bot.Knowledge
                     return new Route
                     {
                         Kind = RouteKind.KnowledgeRecord, TargetId = id,
-                        Path = "知识库 → 全部知识 → " + id,
+                        Path = "智能知识中心 → 知识管理 → 文本知识 → " + id,
                         Evidence = "本地知识引擎直接回复时保存的命中记录ID。"
                     };
             }

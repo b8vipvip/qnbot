@@ -179,7 +179,7 @@ namespace Bot.Knowledge
             document.Blocks.Add(Numbered(
                 "确认店铺与备份：在“设置 → 店铺与连接 → 店铺绑定”核对当前店铺。首次调整前进入“更多工具 → 备份与迁移”，先点“导出完整备份”。云同步是可选项，也只同步当前 ShopKey。",
                 "各列表均提供独立搜索框，搜索结果与状态、分类等筛选条件共同生效。选择回复模式：在“设置 → 回复与通知 → 自动回复规则 → 回复模式”选择 AI优先 或 本地优先。AI优先把本地知识作为上下文交给 AI 生成最终答案；本地优先才允许高置信知识零 AI 直答，未达到条件仍回退兼容 AI 链路。",
-                "录入结构化知识：进入“知识库 → 知识记录”，点击“新增知识”打开结构化编辑器。商品和流程知识通过分类筛选；至少认真填写标题、Intent、Subject、Predicate、Aliases、标准答案、风险等级、可信度、权威度，并保持 Enabled=true、Status=active。",
+                "录入结构化知识：进入“智能知识中心 → 知识管理 → 文本知识”，点击“新增知识”打开结构化编辑器。商品和流程知识通过分类筛选；至少认真填写标题、Intent、Subject、Predicate、Aliases、标准答案、风险等级、可信度、权威度，并保持 Enabled=true、Status=active。",
                 "先以 Shadow 验证：进入“设置”，启用 Knowledge Engine V2，运行模式先选 shadow；建议先保留默认本地直答匹配阈值 0.82、最低知识可信度 0.68，保存后索引会按需刷新；只有检索异常时，才到“更多工具 → 备份与迁移 → 高级维护”执行“重建检索索引”。",
                 "在“接待中心 → 模拟接待测试”验证：用真实但脱敏的典型问法、同义问法、上下文短句和容易混淆的问题逐条测试，查看 Intent / Subject / Predicate / Top Matches / 拒绝原因；新建和AI整理的合格知识默认正常使用；旧版候选按已停用记录处理，可直接批量启用；知识冲突和质量问题在“质量与治理”处理。",
                 "确认后再切 Production：只有“本地优先 + V2已启用 + production + active知识 + 无冲突 + 非高风险 + 分数达标”时才可能本地直答。切换后到“质量与治理”查看知识质量与治理；AI 修订候选统一从知识治理中心进入。"));
@@ -213,9 +213,9 @@ namespace Bot.Knowledge
             document.Blocks.Add(BodyBlock(
                 "左侧只保留五个日常工作区；进入工作区后，通过顶部标签切换具体功能。下面说明每项功能负责什么，以及什么时候应该使用。"));
 
-            document.Blocks.Add(HeadingBlock("知识库：维护可被检索的业务事实"));
+            document.Blocks.Add(HeadingBlock("智能知识中心：维护可被检索的业务事实"));
             document.Blocks.Add(Bullets(
-                "知识记录：统一查看和编辑普通、商品、流程、订单、售前、售后等知识；通过分类筛选切换商品知识和业务流程知识，不再拆成重复页面。",
+                "文本知识：统一查看和编辑普通、商品、流程、订单、售前、售后等知识；通过分类筛选切换商品知识和业务流程知识，不再拆成重复页面。",
                 "图片知识：独立维护原始图片、OCR 结果、命中信息和图片说明；Agent 默认自动理解图片证据，只有特殊场景才需要在高级人工覆盖中调整识别约束。",
                 "批量智能导入：在知识列表工具栏点击“批量智能导入”，整理剪贴板中的多段文字和图片并直接新增为正常使用的 Knowledge V2 知识；只新增、不覆盖已有知识。单条新增通过“新增知识”打开结构化编辑器。符合证据和质量门槛的AI知识直接启用，不再进入人工确认入库流程。",
                 "批量修改：不再需要手动多选或全选。状态、分类、关键词按 AND 组合筛选；关键词可以留空，只按状态和分类搜索。批量修改严格只作用于当前列表显示的筛选结果，不会在关键词为空时扩大到全店全部记录。将状态改为“正常使用”即直接启用并参与检索，不需要单独确认入库；仍会校验记录版本和图片证据，任意一条发生并发变化或证据失效时整批拒绝，避免部分写入。"));
@@ -231,12 +231,12 @@ namespace Bot.Knowledge
 
             document.Blocks.Add(HeadingBlock("质量与治理：检查知识质量与修订效果"));
             document.Blocks.Add(Bullets(
-                "旧版候选兼容：旧版本遗留的 candidate 记录在知识记录中按“已停用”显示；筛选后直接将状态改为“正常使用”即可启用，不再提供单独的确认入库入口。新建和AI整理的合格知识默认 active。",
+                "旧版候选兼容：旧版本遗留的 candidate 记录在文本知识中按“已停用”显示；筛选后直接将状态改为“正常使用”即可启用，不再提供单独的确认入库入口。新建和AI整理的合格知识默认 active。",
                 "质量与治理：统一进入冲突检查、真实使用质量、AI 修订候选、知识治理和 AI 优化记录；各工具仍保留独立审核与审计流程。"));
 
             document.Blocks.Add(HeadingBlock("回复与来源：找到实际发送内容及其来源"));
             document.Blocks.Add(LabelBlock("Bot 回复溯源", "查看已经发送的 Bot 回复及其知识/固定话术来源。选中已发送回复后，点击“修改回复并设为直答”会影响后续回复，不会改写历史消息。"));
-            document.Blocks.Add(LabelBlock("修改 Knowledge V2 标准答案", "进入“知识库 → 知识记录”，选择记录并编辑“标准答案”；保存会进行版本核对，防止旧窗口覆盖其他设备的新修改。"));
+            document.Blocks.Add(LabelBlock("修改 Knowledge V2 标准答案", "进入“智能知识中心 → 知识管理 → 文本知识”，选择记录并编辑“标准答案”；保存会进行版本核对，防止旧窗口覆盖其他设备的新修改。"));
             document.Blocks.Add(LabelBlock("从知识反查已发送回复", "在知识详情中点击“按答案查找已发送回复”，会到 Bot 回复溯源页按答案内容检索历史发送记录。"));
             document.Blocks.Add(LabelBlock("短消息固定回复", "维护短消息自动回复使用的固定话术；它与 Knowledge V2 标准答案是不同的数据入口。"));
 
@@ -291,7 +291,7 @@ namespace Bot.Knowledge
         private static FlowDocument BuildRuntimeDocument()
         {
             var document = NewDocument();
-            document.Blocks.Add(TitleBlock("知识库如何参与回复"));
+            document.Blocks.Add(TitleBlock("智能知识中心如何参与回复"));
             document.Blocks.Add(HeadingBlock("1. 入口条件"));
             document.Blocks.Add(BodyBlock(
                 "买家文本进入回复协调器后，只有当前店铺选择“本地优先”且 Knowledge Engine V2 已启用，V2 才尝试本地直答。AI优先模式继续把知识作为兼容链路的上下文，由 AI 生成最终答案。图片/视觉消息及不可回复消息继续走既有链路。"));
@@ -322,7 +322,7 @@ namespace Bot.Knowledge
 
             document.Blocks.Add(HeadingBlock("6. 发送仍走原安全链路"));
             document.Blocks.Add(BodyBlock(
-                "本地答案仍必须经过自动回复开关、任务有效性、并发相关性、目标买家确认、去重、Bot消息后缀、SendTextWithRetryAsync、发送回显和失败诊断。知识库不会绕过现有发送安全边界。"));
+                "本地答案仍必须经过自动回复开关、任务有效性、并发相关性、目标买家确认、去重、Bot消息后缀、SendTextWithRetryAsync、发送回显和失败诊断。知识管理不会绕过现有发送安全边界。"));
 
             document.Blocks.Add(HeadingBlock("7. 索引更新"));
             document.Blocks.Add(BodyBlock(
@@ -386,7 +386,7 @@ namespace Bot.Knowledge
 
             document.Blocks.Add(HeadingBlock("单一知识引擎"));
             document.Blocks.Add(BodyBlock(
-                "客户端运行时只使用 Knowledge Engine V2：SQLite 是唯一知识事实源，结构化索引、Working Memory、检索、自动学习、修订、反馈、云同步和审计均围绕 V2 工作。旧版知识库页面、数据模型、检索/自动回复、写入、迁移镜像和同步协议均已删除；新安装只初始化空 V2 数据库，恢复只接受 V2 完整包或本店 V2 云同步数据。"));
+                "客户端运行时只使用 Knowledge Engine V2：SQLite 是唯一知识事实源，结构化索引、Working Memory、检索、自动学习、修订、反馈、云同步和审计均围绕 V2 工作。旧版知识管理页面、数据模型、检索/自动回复、写入、迁移镜像和同步协议均已删除；新安装只初始化空 V2 数据库，恢复只接受 V2 完整包或本店 V2 云同步数据。"));
 
             document.Blocks.Add(HeadingBlock("为什么没有本地直答"));
             document.Blocks.Add(Numbered(

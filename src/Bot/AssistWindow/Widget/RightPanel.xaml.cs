@@ -653,7 +653,7 @@ namespace Bot.AssistWindow.Widget
 
         private void menuAbout_Click(object sender, RoutedEventArgs e)
         {
-            MessageBox.Show("AI客服 v2\n定位：千牛客服辅助回复工具。\n已接入：多API、知识库、自动回复规则、消息策略、日志、授权信息、商业化合规清单、独立数据台。", "关于", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("AI客服 v2\n定位：千牛客服辅助回复工具。\n已接入：多API、智能知识中心、自动回复规则、消息策略、日志、授权信息、商业化合规清单、独立数据台。", "关于", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         private void cboxPanelBotEnabled_Click(object sender, RoutedEventArgs e)
