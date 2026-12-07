@@ -133,6 +133,7 @@ namespace Bot.Knowledge
         private static readonly ConcurrentDictionary<string, State> States = new ConcurrentDictionary<string, State>(StringComparer.Ordinal);
         private static Timer _timer;
         private static Timer _cacheTrimTimer;
+        private static int _queueRotation;
         private static int _initialized;
 
         public static object InitializeForApp()
@@ -160,14 +161,18 @@ namespace Bot.Knowledge
             // A damaged/removed profile or one shop's bad local settings must not abort
             // the timer pass and starve every later ShopKey in the same process.
             var retainedShopKeys = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var profile in profiles ?? new List<ShopProfile>())
+            var profileList = (profiles ?? new List<ShopProfile>()).Where(x => x != null).ToList();
+            // Rotate the first profile on every pass. With a global sync-slot limit,
+            // a stable profile order would otherwise let the first two shops starve
+            // every later shop whenever their syncs remain continuously due.
+            var startIndex = profileList.Count == 0 ? 0
+                : (int)((uint)Interlocked.Increment(ref _queueRotation) % (uint)profileList.Count);
+            for (var profileOffset = 0; profileOffset < profileList.Count; profileOffset++)
             {
-                if (profile == null) continue;
+                var profile = profileList[(startIndex + profileOffset) % profileList.Count];
                 try
                 {
                     var shop = profile.ToContext();
-                    // Recover even when cloud sync is disabled. The durable import intent
-                    // must finish before sending a replacement corpus to another device.
                     if (shop != null && shop.HasStableSellerId)
                     {
                         var shopKey = (shop.ShopKey ?? string.Empty).Trim();
@@ -985,8 +990,9 @@ namespace Bot.Knowledge
             foreach (var item in records.Properties())
             {
                 recordCount++;
-                bytes += 144L + 8L * (item.Name ?? string.Empty).Length
-                    + 8L * ((string)item.Value ?? string.Empty).Length;
+                var hash = item.Value.Type == JTokenType.String
+                    ? ((string)item.Value ?? string.Empty) : string.Empty;
+                bytes += 144L + 8L * (item.Name ?? string.Empty).Length + 8L * hash.Length;
             }
             return bytes;
         }
@@ -2102,9 +2108,14 @@ namespace Bot.Knowledge
                         if(state==null) continue;
                         lock(state.SyncRoot)
                         {
+                            int baselineRecordCount;
+                            var baselineEstimatedBytes = EstimateBaselineBytes(state.Baseline, out baselineRecordCount);
                             shops.Add(new JObject
                             {
                                 ["shopRef"]=state.ShopRef??string.Empty,
+                                ["baselineRecordCount"]=baselineRecordCount,
+                                ["baselineEstimatedBytes"]=baselineEstimatedBytes,
+                                ["baselineCacheSkipped"]=state.BaselineCacheSkipped,
                                 ["cloudRevision"]=state.Revision,
                                  ["feedbackStatus"]=state.FeedbackStatus,
                                 ["localRecordCount"]=state.LastLocalRecordCount,
@@ -2133,6 +2144,16 @@ namespace Bot.Knowledge
                         ["collectedAtUtc"]=DateTime.UtcNow.ToString("o"),
                         ["processId"]=processId,
                         ["processStartTimeUtcTicks"]=processStartTicks,
+                        ["cacheBudget"]=new JObject
+                        {
+                            ["maxCachedStates"]=MaxCachedCloudSyncStates,
+                            ["maxCachedBaselineRecords"]=MaxCachedBaselineRecords,
+                            ["maxCachedBaselineBytes"]=MaxCachedBaselineBytes,
+                            ["maxCachedBaselineRecordsPerShop"]=MaxCachedBaselineRecordsPerShop,
+                            ["maxCachedBaselineBytesPerShop"]=MaxCachedBaselineBytesPerShop,
+                            ["maxConcurrentCloudSyncs"]=MaxConcurrentCloudSyncs,
+                            ["activeCloudSyncs"]=MaxConcurrentCloudSyncs-CloudSyncSlots.CurrentCount
+                        },
                         ["shops"]=shops
                     };
                     var directory=Path.Combine(
