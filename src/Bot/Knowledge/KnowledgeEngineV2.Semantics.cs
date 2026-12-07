@@ -25,7 +25,7 @@ namespace Bot.Knowledge
             @"哪里买|在哪买|怎么买|怎么购买|如何购买|怎么下单|如何下单|购买|下单|链接",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex TimeQuestion = new Regex(
-            @"多久|什么时候|几天|时效|到账|有效期|期限",
+            @"多久|多长时间|多长|什么时候|几天|时效|到账|有效期|期限",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex TroubleshootingQuestion = new Regex(
             @"为什么|失败|不行|报错|异常|不能用|没反应|没到账|故障|绑定失败|充值失败|支付失败|无法登录|无法使用",
@@ -443,7 +443,7 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价")) return "price";
             if (Regex.IsMatch(value, @"登录|绑定|账号")) return "account_binding";
             if (Regex.IsMatch(value, @"是什么会员|什么会员|是不是.*会员|会员吗|电视会员|tv会员")) return "membership_type";
-            if (Regex.IsMatch(value, @"k歌|听歌|功能|权益|会影响|是否影响")) return "feature_support";
+            if (Regex.IsMatch(value, @"k歌|听歌|功能|权益|会影响|是否影响|支持吗|是否支持|能用吗|可以用吗|可用吗|能不能用|能否使用|兼容吗|适配吗|有没有这个功能")) return "feature_support";
             if (Regex.IsMatch(value, @"电视|tv|大屏|车机|手机|电脑|平板|设备")
                 && Regex.IsMatch(value, @"支持|可以|能用|能不能|能否|可不可以")) return "device_support";
             if (RequirementQuestion.IsMatch(value)
