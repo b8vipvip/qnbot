@@ -513,6 +513,18 @@ namespace Bot.ChromeNs
                     if (upserts.Count >= 5 || pendingImageBytes >= 8L * 1024L * 1024L) break;
                     try
                     {
+                        var hitInfo = pending.HitInfo ?? string.Empty;
+                        if (!string.IsNullOrWhiteSpace(hitInfo))
+                        {
+                            HitInfoRuleSet parsedRules;
+                            if (!TryParseHitInfoRules(hitInfo, out parsedRules))
+                            {
+                                Log.ErrorWithMaxCount(
+                                    "图片知识命中信息格式无效，跳过该条云同步以免整批失败，请在图片知识编辑窗口修正。id=" + pending.EntityId,
+                                    5);
+                                continue;
+                            }
+                        }
                         if (!IsManagedImagePath(pending.ImagePath, GetImageDirectory(shop)) || !File.Exists(pending.ImagePath))
                         {
                             Log.ErrorWithMaxCount("图片知识原图缺失，保留待同步记录并继续处理其他图片: " + pending.EntityId, 5);
@@ -541,7 +553,7 @@ namespace Bot.ChromeNs
                             ["image_sha256"] = digest,
                             ["image_base64"] = Convert.ToBase64String(bytes),
                             ["ocr_text"] = pending.OcrText ?? string.Empty,
-                            ["hit_info"] = pending.HitInfo ?? string.Empty,
+                            ["hit_info"] = hitInfo,
                             ["description"] = pending.Description ?? string.Empty,
                             ["enabled"] = pending.Enabled,
                             ["updated_at"] = ToUtcIso(pending.UpdatedAtTicks)
