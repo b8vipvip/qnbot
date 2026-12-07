@@ -373,7 +373,7 @@ namespace Bot.Knowledge
             var item = ResolveRowEntry(sender);
             if (item == null)
             {
-                if (_listStatus != null) _listStatus.Text = "无法读取当前图片知识记录，请刷新列表后重试。";
+                if (_listStatus != null) _listStatus.Text = "无法读取当前图片知识，请刷新列表后重试。";
                 e.Handled = true;
                 return;
             }
@@ -387,7 +387,7 @@ namespace Bot.Knowledge
             var item = ResolveRowEntry(sender);
             if (item == null)
             {
-                if (_listStatus != null) _listStatus.Text = "无法读取当前图片知识记录，请刷新列表后重试。";
+                if (_listStatus != null) _listStatus.Text = "无法读取当前图片知识，请刷新列表后重试。";
                 e.Handled = true;
                 return;
             }
@@ -879,7 +879,7 @@ namespace Bot.Knowledge
                 }
 
                 _status.Text = string.IsNullOrWhiteSpace(revocationError)
-                    ? "图片知识已保存并启用，后续买家图片会先按命中信息匹配，再结合当前对话和知识库判断。"
+                    ? "图片知识已保存并启用，后续买家图片会先按命中信息匹配，再结合当前对话和文本知识判断。"
                     : "图片知识已保存；关联知识证据撤销尚未完成，系统会在后续同步中重试：" + revocationError;
                 _listStatus.Text = "图片知识已保存。";
                 closeEditor = true;
