@@ -201,6 +201,14 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert 'return "validity_period"' in semantics
 
 
+def test_account_redemption_and_greeting_phrasing_is_classified_safely():
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    assert '用你们的号还是我的|自己的号|我的号|你们的号' in semantics
+    assert '兑换码在哪里|兑换码怎么查看|兑换码如何查看|兑换码' in semantics
+    assert 'Regex.IsMatch(text ?? string.Empty, @"\\b(?:hello|hi)\\b"' in semantics
+    assert '@"在吗|有人吗|你好|您好|哈喽"' in semantics
+
+
 def test_legacy_general_metadata_is_inferred_for_full_and_incremental_retrieval():
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
