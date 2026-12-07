@@ -174,6 +174,13 @@ def test_server_ocr_upload_requires_complete_client_image_cache_and_posts_binary
     assert 'X-Image-Sha256' in ocr
 
 
+def test_ocr_text_fallback_uses_longer_bounded_ai_deadline():
+    service = read('src/Bot/ChromeNs/VisionRequestService.cs')
+    fallback = service[service.index('private async Task<VisionRequestResult> TryOcrTextAiFallbackAsync'):]
+    assert 'private const int OcrTextFallbackTimeoutSeconds = 60;' in service
+    assert 'OcrTextFallbackTimeoutSeconds, cancellationToken' in fallback
+
+
 def test_ocr_text_fallback_includes_the_same_buyers_recent_conversation_context():
     service = read('src/Bot/ChromeNs/VisionRequestService.cs')
     fallback = service[service.index('private async Task<VisionRequestResult> TryOcrTextAiFallbackAsync'):]
