@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
@@ -11,6 +12,14 @@ namespace BotLib.Db.Sqlite
 {
     public class SQLiteHelper
     {
+        private static readonly ConcurrentDictionary<long, WeakReference<SQLiteHelper>> LiveHelpers =
+            new ConcurrentDictionary<long, WeakReference<SQLiteHelper>>();
+        private static long _nextHelperId;
+        private static int _idleSweepRunning;
+        private static readonly Timer IdleConnectionReaper = new Timer(
+            _ => { SweepIdleConnections(TimeSpan.FromMinutes(10)); },
+            null, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(2));
+
         private string _dbPath;
         private SQLiteConnection _conn;
         private object _synObj = new object();
@@ -19,6 +28,8 @@ namespace BotLib.Db.Sqlite
         public SQLiteHelper(string dbpath, List<Type> initTables = null)
         {
             _dbPath = dbpath;
+            var helperId = Interlocked.Increment(ref _nextHelperId);
+            LiveHelpers[helperId] = new WeakReference<SQLiteHelper>(this);
             if (initTables != null)
             {
                 using (var conn = GetConnection())
@@ -75,7 +86,8 @@ namespace BotLib.Db.Sqlite
         public bool TryCloseIdleConnection(TimeSpan idle)
         {
             if (idle < TimeSpan.Zero) idle = TimeSpan.Zero;
-            lock (_synObj)
+            if (!Monitor.TryEnter(_synObj)) return false;
+            try
             {
                 var connection = _conn;
                 if (connection == null) return false;
@@ -95,6 +107,63 @@ namespace BotLib.Db.Sqlite
                 {
                     Interlocked.Exchange(ref _lastConnectionAccessUtcTicks, 0);
                 }
+            }
+            finally
+            {
+                Monitor.Exit(_synObj);
+            }
+        }
+
+        private static int SweepIdleConnections(TimeSpan idle)
+        {
+            if (Interlocked.Exchange(ref _idleSweepRunning, 1) != 0) return 0;
+            var closed = 0;
+            try
+            {
+                foreach (var pair in LiveHelpers.ToArray())
+                {
+                    SQLiteHelper helper;
+                    if (pair.Value == null || !pair.Value.TryGetTarget(out helper))
+                    {
+                        ((ICollection<KeyValuePair<long, WeakReference<SQLiteHelper>>>)LiveHelpers).Remove(pair);
+                        continue;
+                    }
+                    try
+                    {
+                        if (helper.TryCloseIdleConnection(idle)) closed++;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Exception(ex);
+                    }
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _idleSweepRunning, 0);
+            }
+            return closed;
+        }
+
+        internal static int SweepIdleConnectionsForTesting(TimeSpan idle)
+        {
+            return SweepIdleConnections(idle);
+        }
+
+        internal static void GetConnectionCacheMetrics(out int liveHelperCount, out int openConnectionCount)
+        {
+            liveHelperCount = 0;
+            openConnectionCount = 0;
+            foreach (var pair in LiveHelpers.ToArray())
+            {
+                SQLiteHelper helper;
+                if (pair.Value == null || !pair.Value.TryGetTarget(out helper))
+                {
+                    ((ICollection<KeyValuePair<long, WeakReference<SQLiteHelper>>>)LiveHelpers).Remove(pair);
+                    continue;
+                }
+                liveHelperCount++;
+                if (helper.IsConnectionOpen) openConnectionCount++;
             }
         }
 
