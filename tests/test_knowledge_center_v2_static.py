@@ -1164,7 +1164,7 @@ def test_cold_index_build_reuses_normalized_aliases_and_avoids_redundant_scope_a
     assert "ngramKeys.Clear();" in collect
     assert "entityKeys.Clear();" in collect
     assert "entityKeys.Contains(aliasKey)" in collect
-    assert "Entity-only aliases" in collect
+    assert "entity-only alias" in collect
     recall = index.split("private static HashSet<int> Recall(Snapshot snapshot, KnowledgeV2Query query)", 1)[1].split(
         "private static bool HasPrunedMeaningfulConflict", 1
     )[0]
