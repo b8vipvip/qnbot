@@ -85,6 +85,16 @@ $overflow = $parse.Invoke($null, [object[]]@($many, $null))
 $conflictProperty = $queryType.GetProperty('ProductEvidenceConflict', [Reflection.BindingFlags]'Instance,Public,NonPublic')
 Assert-Equal ($conflictProperty.GetValue($overflow, $null)) $true 'product evidence overflow'
 $memoryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2WorkingMemory', $true)
+$implicitMemory = [Activator]::CreateInstance($memoryType)
+$implicitMemory.UpdatedAt = [DateTime]::Now
+$implicitMemory.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$implicitPrice = $parse.Invoke($null,@('多少钱',$implicitMemory))
+Assert-Equal ($implicitPrice.ContextDependent) $true 'short subjectless price follow-up resolves recent product context'
+Assert-Equal ($implicitPrice.Entities.Contains('product:12345678')) $true 'short price follow-up inherits only the recent product scope'
+$standalonePrice = $parse.Invoke($null,@('多少钱',$null))
+Assert-Equal ($standalonePrice.ContextDependent) $false 'subjectless price question remains standalone without memory'
+$memoryGreeting = $parse.Invoke($null,@('在吗',$implicitMemory))
+Assert-Equal ($memoryGreeting.ContextDependent) $false 'greeting never inherits prior product scope'
 $memory = [Activator]::CreateInstance($memoryType)
 $memory.UpdatedAt = [DateTime]::Now
 $memory.Entities = [System.Collections.Generic.List[string]]@(1..10 | ForEach-Object { 'product:' + (10000000 + $_) })
