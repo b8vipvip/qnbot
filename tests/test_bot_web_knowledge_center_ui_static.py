@@ -1,0 +1,64 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8-sig")
+
+
+def test_windows_knowledge_center_names_match_the_new_information_architecture():
+    window = read("src/Bot/Knowledge/KnowledgeCenterWindow.cs")
+    ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
+    records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    assert 'Title = "智能知识中心";' in window
+    assert 'Nav("知识管理"' in ui
+    assert 'new KnowledgeV2HubTab("文本知识", "文本知识"' in ui
+    assert 'default: return "文本知识";' in records
+    assert 'SelectNav("文本知识")' in ui
+
+
+def test_web_knowledge_center_contains_management_and_reception_test_workspaces():
+    page = read("services/api-control-plane/static/bot-web.html")
+    assert '<button data-page="knowledge"><span>◆</span>知识中心</button>' in page
+    assert 'id="knowledgeManageViewTab"' in page
+    assert 'id="knowledgeReceptionViewTab"' in page
+    assert 'id="knowledgeTextWorkspace"' in page
+    assert 'id="knowledgeImageWorkspace" hidden' in page
+    assert 'id="knowledgeV2Operations" hidden' in page
+    assert 'id="knowledgeV2AdvancedSettings" hidden' in page
+    assert 'id="knowledgeV2SmartImportTools" hidden' in page
+    assert 'id="receptionTestQuestion"' in page
+    assert 'id="receptionTestDevice"' in page
+    assert 'id="receptionTestResult"' in page
+
+
+def test_settings_are_grouped_and_mobile_layout_respects_safe_areas():
+    page = read("services/api-control-plane/static/bot-web.html")
+    css = read("services/api-control-plane/static/bot-web-v2.css")
+    assert 'class="settings-page-head"' in page
+    assert 'class="settings-group" open' in page
+    assert "settings-groups" in page
+    assert "@media (max-width: 720px)" in css
+    assert "100dvh" in css
+    assert "env(safe-area-inset-bottom)" in css
+    assert "grid-template-columns:minmax(0,1fr)" in css
+
+
+def test_web_reception_test_uses_the_shop_registered_online_windows_sandbox():
+    server = read("services/api-control-plane/knowledge_v2_sync.py")
+    client = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    engine = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    ui = read("services/api-control-plane/static/bot-web-v2-operations.js")
+    assert '"reception_test"' in server
+    assert 'question: str = ""' in server
+    assert 'action=="reception_test" and not 1<=len(payload.question.strip())<=2000' in server
+    assert 'last_seen < datetime.now(timezone.utc)-timedelta(seconds=90)' in server
+    assert 'case "reception_test":' in client
+    assert 'KnowledgeEngineV2Service.ResolveSandbox(seller, syntheticBuyer, question)' in client
+    assert '["outbound_message_sent"] = false' in client
+    assert '["order_mutated"] = false' in client
+    assert '["knowledge_mutated"] = false' in client
+    assert 'if (!sandbox && message.Length > 0)' in engine
+    assert 'startV2Operation("reception_test",{question},false,device)' in ui
+    assert "loadReceptionTestDevices" in ui
