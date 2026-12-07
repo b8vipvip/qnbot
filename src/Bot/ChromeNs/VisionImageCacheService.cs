@@ -1342,12 +1342,15 @@ namespace Bot.ChromeNs
         }
 
         internal static void TrimGlobalSourceAttachmentsForTesting(
-            string[] paths, string shopKey, int maxFiles, long maxBytes, DateTime retentionCutoffUtc)
+            string[] paths, string[] shopKeys, int maxFiles, long maxBytes, DateTime retentionCutoffUtc)
         {
             var files = new List<Tuple<FileInfo,string>>();
-            foreach (var path in paths ?? new string[0])
+            var candidates = paths ?? new string[0];
+            for (var index = 0; index < candidates.Length; index++)
             {
-                if (string.IsNullOrWhiteSpace(path)) continue;
+                var path = candidates[index];
+                var shopKey = shopKeys != null && index < shopKeys.Length ? shopKeys[index] : string.Empty;
+                if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(shopKey)) continue;
                 var file = new FileInfo(path);
                 if (file.Exists) files.Add(Tuple.Create(file, shopKey));
             }
