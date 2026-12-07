@@ -866,11 +866,13 @@ namespace Bot.Knowledge
                     })
                     .OrderByDescending(i => KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i]))
                     .ThenBy(i => snapshot.Records[i].Id, StringComparer.Ordinal).ToList();
-                // More than a full ranking budget of production exact matches
-                // cannot safely be treated as consensus from a truncated sample.
-                if (applicableExact.Count(i => KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i])) > 96)
-                    query.RecallBudgetAmbiguous = true;
                 var exactIds = new HashSet<int>(applicableExact.Take(96));
+                // A truncated bucket is ambiguous only when an omitted production
+                // record actually conflicts with a retained production record.
+                // A popular alias such as "K歌" or "会员" is not itself evidence
+                // of conflicting business facts.
+                query.RecallBudgetAmbiguous = HasPrunedMeaningfulConflict(
+                    snapshot, exactIds, applicableExact.Skip(96));
                 // Filter scope-inapplicable candidates before consuming the
                 // bounded ranking budget. Otherwise thousands of same-intent or
                 // wrong-product records can hide the only valid match.
@@ -886,18 +888,79 @@ namespace Bot.Knowledge
                     .ThenBy(i => snapshot.Records[i].Id, StringComparer.Ordinal).ToList();
                 var selected = new HashSet<int>(exactIds);
                 selected.UnionWith(ordered.Take(Math.Max(0, 96 - exactIds.Count)));
-                // If a strong lexical candidate was pruned, do not silently
-                // claim that the retained candidates prove an unambiguous fact.
-                var overflow = ordered.Skip(Math.Max(0, 96 - exactIds.Count))
-                    .Where(i => KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i]));
+                var overflow = ordered.Skip(Math.Max(0, 96 - exactIds.Count));
                 if (!query.RecallBudgetAmbiguous)
-                    query.RecallBudgetAmbiguous = overflow.Any(i =>
-                        (snapshot.Records[i].Aliases ?? new List<string>()).Concat(new[] { snapshot.Records[i].Title })
-                            .Any(alias => SameAnswerNumbers(query.Original, alias)
-                                && KnowledgeEngineV2Semantics.TextSimilarity(query.Original, alias) >= 0.90));
+                    query.RecallBudgetAmbiguous = HasPrunedMeaningfulConflict(snapshot, selected, overflow);
                 return selected;
             }
             return result;
+        }
+
+        private static bool HasPrunedMeaningfulConflict(
+            Snapshot snapshot, IEnumerable<int> retainedIds, IEnumerable<int> prunedIds)
+        {
+            if (snapshot == null || snapshot.Records == null
+                || retainedIds == null || prunedIds == null) return false;
+
+            var retained = retainedIds
+                .Where(i => i >= 0 && i < snapshot.Records.Count)
+                .Where(i => KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i]))
+                .Distinct().ToList();
+            if (retained.Count == 0) return false;
+
+            var byFactKey = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            var byQuestion = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            foreach (var id in retained)
+            {
+                var record = snapshot.Records[id];
+                var factKey = KnowledgeEngineV2Semantics.FactKey(record);
+                if (!string.IsNullOrWhiteSpace(factKey))
+                    AddConflictIndexEntry(byFactKey, factKey, id);
+                foreach (var question in (record.Aliases ?? new List<string>())
+                    .Concat(new[] { record.Title })
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Select(KnowledgeEngineV2Semantics.Compact)
+                    .Where(x => x.Length > 0)
+                    .Distinct(StringComparer.Ordinal))
+                    AddConflictIndexEntry(byQuestion, question, id);
+            }
+
+            foreach (var prunedId in prunedIds)
+            {
+                if (prunedId < 0 || prunedId >= snapshot.Records.Count) continue;
+                var pruned = snapshot.Records[prunedId];
+                if (!KnowledgeV2AuthorityPolicy.IsProductionApproved(pruned)) continue;
+                var possibleConflicts = new HashSet<int>();
+                List<int> matches;
+                var factKey = KnowledgeEngineV2Semantics.FactKey(pruned);
+                if (!string.IsNullOrWhiteSpace(factKey) && byFactKey.TryGetValue(factKey, out matches))
+                    possibleConflicts.UnionWith(matches);
+                foreach (var question in (pruned.Aliases ?? new List<string>())
+                    .Concat(new[] { pruned.Title })
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Select(KnowledgeEngineV2Semantics.Compact)
+                    .Where(x => x.Length > 0)
+                    .Distinct(StringComparer.Ordinal))
+                {
+                    if (byQuestion.TryGetValue(question, out matches))
+                        possibleConflicts.UnionWith(matches);
+                }
+                foreach (var retainedId in possibleConflicts)
+                    if (IsMeaningfulConflictPair(snapshot.Records[retainedId], pruned))
+                        return true;
+            }
+            return false;
+        }
+
+        private static void AddConflictIndexEntry(Dictionary<string, List<int>> index, string key, int id)
+        {
+            List<int> values;
+            if (!index.TryGetValue(key, out values))
+            {
+                values = new List<int>();
+                index[key] = values;
+            }
+            values.Add(id);
         }
 
         private static KnowledgeV2Match Score(string seller, KnowledgeV2Record record, KnowledgeV2Query query)
