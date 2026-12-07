@@ -347,7 +347,7 @@ namespace Bot.Knowledge
                 MessageBox.Show(_owner, "两条知识的商品或条件范围不同，请在知识列表中修正适用条件，避免停用其他有效场景。");
                 return;
             }
-            if (MessageBox.Show(_owner, "保留所选答案，只停用与它直接矛盾的知识记录，是否继续？",
+            if (MessageBox.Show(_owner, "保留所选答案，只停用与它直接矛盾的文本知识，是否继续？",
                 "解决知识冲突", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             Task.Run(() => InConflictShop(() =>
                 KnowledgeEngineV2Service.TryResolveConflict(_seller, fingerprint, conflict.FactKey, selected.Id, asCandidate)))
@@ -627,7 +627,7 @@ namespace Bot.Knowledge
             {
                 using (ShopSettingsScope.Enter(RequireShop())) action();
             }
-            catch (Exception ex) { MessageBox.Show(_owner, "知识库操作失败：" + ex.Message); }
+            catch (Exception ex) { MessageBox.Show(_owner, "知识管理操作失败：" + ex.Message); }
         }
 
         private void Build()
@@ -680,7 +680,7 @@ namespace Bot.Knowledge
             var advancedPanel = new StackPanel { Margin = new Thickness(8, 8, 8, 4) };
             advancedPanel.Children.Add(new TextBlock
             {
-                Text = "重建前会自动备份当前知识；此操作不会删除或重写知识记录，只重建当前店铺的 V2 检索索引。",
+                Text = "重建前会自动备份当前知识；此操作不会删除或重写文本知识，只重建当前店铺的 V2 检索索引。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(0, 0, 0, 8)
@@ -786,7 +786,7 @@ namespace Bot.Knowledge
                     FeedbackEvents = package.FeedbackEvents
                 } : null;
                 if (!KnowledgeEngineV2Repository.TryReplaceAllIfUnchanged(_seller, expectedFingerprint, replacement, recovery))
-                    throw new InvalidOperationException("备份期间知识库已被自动学习或其他设备修改；未覆盖任何知识，请重新导入。");
+                    throw new InvalidOperationException("备份期间文本知识已被自动学习或其他设备修改；未覆盖任何知识，请重新导入。");
                 // In additive modes settings and feedback remain untouched. The full
                 // restore's durable intent was committed with its knowledge rows.
                 int restoredFeedback;
@@ -992,7 +992,7 @@ namespace Bot.Knowledge
             panel.Children.Add(new TextBlock { Text = "Knowledge Engine V2 设置", FontSize = 20, FontWeight = FontWeights.SemiBold });
             panel.Children.Add(new TextBlock
             {
-                Text = "Knowledge V2 是唯一知识库和唯一检索引擎，始终启用。未命中可靠知识时交由 AI 结合当前对话处理；高风险、冲突和订单流程保护始终生效。", 
+                Text = "Knowledge V2 是唯一文本知识数据源和唯一检索引擎，始终启用。未命中可靠知识时交由 AI 结合当前对话处理；高风险、冲突和订单流程保护始终生效。", 
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(0, 5, 0, 14)
