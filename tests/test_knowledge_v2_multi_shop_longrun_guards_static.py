@@ -172,7 +172,7 @@ def test_conversation_mirror_cache_exposes_cross_shop_pressure_without_evicting_
 
 def test_global_sqlite_reaper_respects_all_service_operation_locks():
     helper = read("src/BotLib/Db/Sqlite/SQLiteHelper.cs")
-    assert "internal object ExternalOperationLock { get; set; }" in helper
+    assert "public object ExternalOperationLock { get; set; }" in helper
     close = helper.split("public bool TryCloseIdleConnection(TimeSpan idle)", 1)[1].split(
         "private static int SweepIdleConnections", 1
     )[0]
