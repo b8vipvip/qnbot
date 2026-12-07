@@ -123,7 +123,8 @@ namespace Bot.Knowledge
                 Predicate = DetectPredicate(message),
                 Entities = ExtractEntities(message),
                 ObjectReferences = ExtractNamedObjectReferences(message),
-                ContextDependent = IsContextDependent(message),
+                ContextDependent = IsContextDependent(message)
+                    || HasImplicitContextDependency(message, memory, observationTime),
                 WorkingMemoryReason = string.Empty,
                 CurrentConditionEvidence = staleObservation ? string.Empty : BuildCurrentConditionEvidence(message)
             };
@@ -699,6 +700,44 @@ namespace Bot.Knowledge
                 || ExtractNamedObjectReferences(message).Count > 0;
         }
 
+        private static bool HasImplicitContextDependency(
+            string message, KnowledgeV2WorkingMemory memory, DateTime observedAt)
+        {
+            if (memory == null || memory.UpdatedAt < observedAt.AddMinutes(-45)
+                || memory.UpdatedAt > observedAt.AddMinutes(1))
+                return false;
+
+            var compact = Compact(message);
+            if (compact.Length == 0 || compact.Length > 8 || !HasExplicitSemanticFrame(message))
+                return false;
+            if (string.Equals(DetectIntent(message), "greeting", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(DetectPredicate(message), "greeting", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (ExtractProductIds(message).Count > 0 || ExtractNamedObjectReferences(message).Count > 0)
+                return false;
+
+            var hasPriorScope = memory.ProductReferenceOverflow || memory.ObjectReferenceOverflow
+                || memory.ProductEvidenceConflict || memory.ObjectEvidenceConflict
+                || (memory.Entities ?? new List<string>()).Any(x =>
+                    IsProductEntity(x) || !IsGenericReferenceSubject(x))
+                || (memory.ObjectReferences ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x));
+            if (!hasPriorScope) return false;
+
+            // A device mentioned after "支持/兼容/适配" is the requested target,
+            // not necessarily the product being discussed. In a short question it
+            // may inherit the prior product only when no concrete subject precedes
+            // that predicate.
+            var capabilityBoundary = Regex.Match(compact,
+                @"支持|兼容|适配|能用|能不能|能否|可不可以|可以", RegexOptions.IgnoreCase);
+            if (DeviceSupportQuestion.IsMatch(compact) && capabilityBoundary.Success)
+                return !HasExplicitConcreteSubject(compact.Substring(0, capabilityBoundary.Index));
+
+            // A short, subjectless semantic question ("多少钱", "多久", "怎么用")
+            // becomes a follow-up only when this same conversation has a recent
+            // product/object scope. Without that evidence it remains standalone.
+            return !HasExplicitConcreteSubject(message);
+        }
+
         public static bool IsContextDependent(string message)
         {
             var compact = Compact(message);
@@ -714,10 +753,9 @@ namespace Bot.Knowledge
 
             if (compact.Length <= 8)
             {
-                // Shortness alone is not evidence of context dependence. Every
-                // intent/predicate pair recognized by the semantic parser receives
-                // the same treatment, regardless of whether it is price, payment,
-                // time, purchase, requirements, procedure, capability or support.
+                // Shortness alone is not evidence of context dependence. Without a
+                // recent concrete scope from this conversation, every recognized
+                // semantic question can still stand alone.
                 return !HasExplicitSemanticFrame(message);
             }
             return false;
