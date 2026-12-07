@@ -1150,6 +1150,17 @@ namespace Bot.Knowledge
                 || (record.EvidenceImageMessageRefs ?? new List<string>()).Any(x => !string.IsNullOrWhiteSpace(x)))
                 return false;
 
+            // A store-wide query such as "多少钱" may use a generic membership
+            // answer, but must not borrow a device/app-specific fact merely because
+            // that record has no ProductId. An inherited entity from Working Memory
+            // is valid scope and is included in query.Entities.
+            var buyerEntities = new HashSet<string>(
+                query.Entities ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            if (RecordEntities(record).Any(x =>
+                !KnowledgeEngineV2Semantics.IsGenericReferenceSubject(x)
+                && !buyerEntities.Contains(x)))
+                return false;
+
             var answer = (record.Answer ?? string.Empty).Trim();
             if (answer.Length == 0) return false;
             // A numeric price without an identified product/plan is not a safe
