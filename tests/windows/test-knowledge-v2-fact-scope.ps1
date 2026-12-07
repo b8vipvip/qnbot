@@ -534,6 +534,33 @@ $exactSameRecalled = $recall.Invoke($null, [object[]]@($exactSameSnapshot, $exac
 Assert-Equal ($exactSameRecalled.Count -le 96) $true 'same-answer exact overflow bounded'
 Assert-Equal ($ambiguous.GetValue($exactSameQuery, $null)) $false 'same-answer exact overflow remains safe'
 
+# Generic entity aliases are frequent retrieval tokens, not exact buyer questions.
+# More than 96 unrelated facts sharing "电视" must not create a false conflict.
+$genericAliasRecords = [Activator]::CreateInstance($listType)
+for ($i = 0; $i -lt 120; $i++) {
+    $entry = [Activator]::CreateInstance($recordType)
+    $entry.Id = 'generic-alias-' + $i.ToString('D3')
+    $entry.Title = '知识' + [char](0x4E00 + $i)
+    $entry.Answer = '说明' + [char](0x4E00 + $i)
+    $entry.Subject = '电视'
+    $entry.Entities = [System.Collections.Generic.List[string]]@('电视')
+    $entry.Aliases = [System.Collections.Generic.List[string]]@('电视')
+    $entry.Intent = 'general'
+    $entry.Predicate = 'general'
+    $entry.Enabled = $true
+    $entry.Status = 'active'
+    $entry.Type = 'business_fact'
+    $entry.SourceType = 'manual_reviewed_direct'
+    $entry.Confidence = 1
+    $entry.Authority = 1
+    $genericAliasRecords.Add($entry)
+}
+$genericAliasSnapshot = $buildSnapshot.Invoke($null, [object[]]@('generic-alias-overflow', $genericAliasRecords))
+$genericAliasQuery = $parse.Invoke($null, [object[]]@('电视', $null))
+$genericAliasRecalled = $recall.Invoke($null, [object[]]@($genericAliasSnapshot, $genericAliasQuery))
+Assert-Equal ($genericAliasRecalled.Count -le 96) $true 'generic alias overflow bounded'
+Assert-Equal ($ambiguous.GetValue($genericAliasQuery, $null)) $false 'generic entity alias overflow does not invent conflict'
+
 # Independent changes relative to the same cloud baseline must converge without
 # keeping an arbitrary contradictory production answer.
 $cloudType = $assembly.GetType('Bot.Knowledge.KnowledgeV2CloudSyncService', $true)
