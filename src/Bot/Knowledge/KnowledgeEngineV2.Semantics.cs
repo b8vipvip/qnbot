@@ -13,7 +13,7 @@ namespace Bot.Knowledge
             @"退款|退货|赔偿|投诉|差评|举报|仲裁|验证码|密码|身份证|银行卡|法律|起诉|封号|解封",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ContextCue = new Regex(
-            @"^(?:这个|那个|这款|那款|这种|那种|它|这样|那样|上面|前面|刚才|然后呢|那呢|这个呢|那个呢|前一个|后一个|前面那个|后面那个|第(?:一|二|三|四|五|1|2|3|4|5)(?:个|款|件)|前者|后者|最后一个|另一个|其中一个)|^(?:可以吗|行吗|对吗|是不是|怎么弄|怎么办)$",
+            @"^(?:这个|那个|这款|那款|这种|那种|它|这样|那样|上面|前面|刚才|然后呢|那呢|这个呢|那个呢|前一个|后一个|前面那个|后面那个|第(?:一|二|三|四|五|1|2|3|4|5)(?:个|款|件)|前者|后者|最后一个|另一个|其中一个|该商品|此商品|该产品|此产品|该会员|此会员|该套餐|此套餐|该设备|此设备)|^(?:可以吗|行吗|对吗|是不是|怎么弄|怎么办)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ContextFragmentUsage = new Regex(
             @"^(?:k歌|听歌|手机|电视|电视端|手机端|车机|车载|电脑|平板|投影|大屏|会员|账号)(?:用|呢|吗|用吗|能用吗|可以吗)?$",
@@ -736,7 +736,7 @@ namespace Bot.Knowledge
             // may inherit the prior product only when no concrete subject precedes
             // that predicate.
             var capabilityBoundary = Regex.Match(compact,
-                @"支持|兼容|适配|能用|能不能|能否|可不可以|可以", RegexOptions.IgnoreCase);
+                @"支持|兼容|适配|用于|适用于|能用|能不能|能否|可不可以|可以", RegexOptions.IgnoreCase);
             if (DeviceSupportQuestion.IsMatch(compact) && capabilityBoundary.Success)
                 return !HasExplicitConcreteSubject(compact.Substring(0, capabilityBoundary.Index));
 
