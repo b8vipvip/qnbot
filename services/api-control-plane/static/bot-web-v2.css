@@ -130,3 +130,172 @@
   .reception-test-order-fields{grid-template-columns:minmax(0,1fr);gap:8px}
   .reception-test-order-fields input{min-height:42px}
 }
+
+
+/* Refined responsive layout for the Web Knowledge Center and Settings. */
+:root{
+  --surface:#fff;
+  --surface-muted:#f7f9fc;
+  --line:#e5eaf1;
+  --ink:#182230;
+  --muted:#667085;
+  --accent:#2f6feb;
+}
+html,body{min-height:100%;margin:0}
+body{min-height:100dvh;background:#f4f6fa;color:var(--ink)}
+button,input,select,textarea{touch-action:manipulation}
+button:disabled{cursor:not-allowed;opacity:.55}
+#page-knowledge,#page-settings{width:100%;max-width:960px;margin-inline:auto;min-width:0}
+.knowledge-page-head,.settings-page-head{padding:4px 2px 12px}
+.knowledge-page-head p,.settings-page-head p{max-width:66ch}
+.knowledge-main-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:4px 0 12px}
+.knowledge-main-tabs button{min-width:0;min-height:46px;border-radius:13px;font-size:14px;transition:background .16s,border-color .16s,box-shadow .16s}
+.knowledge-main-tabs button.active{box-shadow:0 2px 8px rgba(47,111,235,.08)}
+.knowledge-subtabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:0 0 10px}
+.knowledge-subtabs button{min-width:0;min-height:42px;border-radius:11px}
+.knowledge-panel{padding:18px;border-radius:17px;box-shadow:0 2px 8px rgba(16,24,40,.035)}
+.knowledge-panel .panel-head{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.knowledge-panel .panel-head>div{min-width:0}
+.knowledge-panel .panel-head small{max-width:60ch;font-size:12px}
+.knowledge-search-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:9px;margin:14px 0}
+.knowledge-search-toolbar input{width:100%;min-width:0;min-height:44px}
+.knowledge-search-toolbar button{min-height:44px}
+.knowledge-bulk-toolbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.knowledge-bulk-toolbar button{min-width:0;min-height:40px;padding-inline:9px}
+.knowledge-bulk-toolbar .hint{grid-column:1/-1}
+.knowledge-list{min-width:0}
+.knowledge-card{min-width:0;border-color:#e3e8f0;border-radius:14px;padding:15px;box-shadow:0 1px 2px rgba(16,24,40,.025)}
+.knowledge-card-head{align-items:flex-start;min-width:0}
+.knowledge-card-head h4{min-width:0;overflow-wrap:anywhere;line-height:1.45}
+.knowledge-answer{line-height:1.6}
+.knowledge-tags .tag{max-width:100%;overflow-wrap:anywhere}
+.settings-page-head{padding-bottom:14px}
+.settings-groups{gap:12px}
+.settings-group{border-color:#e3e8f0;border-radius:16px;box-shadow:0 2px 8px rgba(16,24,40,.035)}
+.settings-group>summary{min-height:68px;padding:15px 18px;transition:background .16s}
+.settings-group>summary:hover{background:#fafbfd}
+.settings-group>summary:focus-visible{outline:3px solid rgba(47,111,235,.24);outline-offset:-3px}
+.settings-group-copy strong{font-size:15px;line-height:1.35}
+.settings-group-copy small{font-size:12px;line-height:1.5}
+.settings-group>.panel{padding:18px}
+.settings-group .settings-panel{min-width:0;overflow-wrap:anywhere}
+.settings-group .settings-panel>label:not(.switch-row){min-width:0;line-height:1.45}
+.settings-group .settings-panel input:not([type=checkbox]),
+.settings-group .settings-panel select,
+.settings-group .settings-panel textarea{min-height:42px}
+.settings-group .switch-row{min-width:0}
+.settings-group .switch-row input{accent-color:var(--accent)}
+.settings-group .field-row{min-width:0}
+.settings-group .field-row>span{min-width:0}
+.settings-group .info-list{min-width:0}
+.settings-group .info-list dt{color:var(--muted)}
+.settings-group .info-list dd{overflow-wrap:anywhere}
+.ai-endpoint-card{min-width:0;overflow:hidden}
+.ai-endpoint-card .field-row{min-width:0;flex-wrap:wrap}
+.ai-endpoint-card .field-row input{min-width:0;max-width:100%}
+.settings-group .knowledge-toolbar{min-width:0}
+.settings-group .knowledge-toolbar button{min-width:0}
+.reception-test-panel{overflow:hidden}
+.reception-test-panel .panel-head{align-items:flex-start}
+.reception-test-panel .panel-head>div{min-width:0}
+.reception-test-fields label,.reception-test-order-fields label{line-height:1.45}
+#receptionTestResult{min-width:0}
+#receptionTestResult .knowledge-card{cursor:default}
+#receptionTestResult .knowledge-answer{display:block;-webkit-line-clamp:unset;overflow:visible}
+
+/* Mobile browser viewport, bottom navigation and touch targets. */
+@media (max-width:720px){
+  html,body{width:100%;height:100%;min-height:100%;overflow:hidden}
+  .app{width:100%;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
+  .topbar{position:relative;top:auto;flex:0 0 56px;height:56px;min-height:56px;padding:8px 12px}
+  .top-title strong{font-size:15px}
+  .top-title span{font-size:11px}
+  main{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;padding:0 12px calc(82px + env(safe-area-inset-bottom))}
+  .page:not(.messages-page){padding:12px 0 18px;min-width:0}
+  .page.messages-page.active{height:100%;min-height:0;padding:0;overflow:hidden}
+  #chatShell{height:100%;min-height:0;overflow:hidden;border:0;border-radius:0}
+  .conversation-pane,.chat-detail{height:100%;min-height:0}
+  .bottom-nav{position:fixed;left:0;right:0;bottom:0;transform:none;width:100%;height:auto;min-height:64px;padding:6px 5px calc(7px + env(safe-area-inset-bottom));background:rgba(255,255,255,.97);box-shadow:0 -4px 18px rgba(16,24,40,.06);backdrop-filter:blur(12px)}
+  .bottom-nav button{min-width:0;min-height:48px;gap:2px;font-size:11px}
+  .bottom-nav button span{font-size:18px;line-height:1.1}
+  #page-knowledge,#page-settings{max-width:none;width:100%;margin:0}
+  .knowledge-page-head,.settings-page-head{margin:0 0 10px;padding:0 2px 4px}
+  .knowledge-page-head h2,.settings-page-head h2{font-size:21px}
+  .knowledge-page-head p,.settings-page-head p{font-size:12px;line-height:1.5}
+  .knowledge-main-tabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:4px 0 10px}
+  .knowledge-main-tabs button{width:100%;min-width:0;min-height:46px;padding:8px 6px;font-size:13px}
+  .knowledge-subtabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .knowledge-subtabs button{width:100%;min-width:0;min-height:43px;padding:8px 6px}
+  .knowledge-panel,.knowledge-reception-view .panel{margin-top:8px;padding:14px;border-radius:15px}
+  .knowledge-panel .panel-head{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;align-items:start}
+  .knowledge-panel .panel-head .primary{width:100%;min-height:44px}
+  .knowledge-search-toolbar{grid-template-columns:minmax(0,1fr) 76px;gap:7px;margin:12px 0}
+  .knowledge-search-toolbar input{grid-column:auto;min-width:0;width:100%;min-height:44px;padding:10px}
+  .knowledge-search-toolbar button{width:100%;min-height:44px;padding:8px}
+  .knowledge-bulk-toolbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .knowledge-bulk-toolbar button{width:100%;min-height:42px;padding:8px 6px;font-size:12px}
+  .knowledge-bulk-toolbar .hint{grid-column:1/-1}
+  .knowledge-meta{font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+  .knowledge-card{padding:13px;border-radius:13px}
+  .knowledge-card-head{flex-wrap:wrap;gap:8px}
+  .knowledge-card h4{font-size:14px}
+  .knowledge-answer{display:block;-webkit-line-clamp:unset;overflow:visible;font-size:13px;line-height:1.6}
+  .knowledge-tags{gap:5px}
+  .knowledge-tags .tag{font-size:10px}
+  .reception-test-panel .panel-head{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+  .reception-test-panel .panel-head button{width:100%;min-height:42px}
+  .reception-test-fields{grid-template-columns:minmax(0,1fr);gap:11px;margin:12px 0}
+  .reception-test-fields label{font-size:12px}
+  .reception-test-fields select,.reception-test-fields textarea{width:100%;min-height:44px}
+  #receptionTestQuestion{min-height:92px;font-size:16px}
+  .reception-test-order-fields{grid-template-columns:minmax(0,1fr);gap:9px}
+  .reception-test-order-fields input{min-height:44px}
+  .reception-test-options{grid-template-columns:minmax(0,1fr) auto;gap:7px}
+  .reception-test-ai-toggle{font-size:12px}
+  #receptionTestNewSession{min-height:42px}
+  .reception-test-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  #receptionTestRunBtn{width:100%;min-height:46px}
+  #receptionTestStatus{min-width:0;font-size:12px;line-height:1.5}
+  .reception-test-panel #receptionTestResult{max-height:48dvh}
+  .settings-page-head{margin-bottom:12px}
+  .settings-groups{gap:9px}
+  .settings-group{border-radius:14px}
+  .settings-group>summary{min-height:62px;padding:12px 13px;gap:9px}
+  .settings-group-copy{gap:3px}
+  .settings-group-copy strong{font-size:14px}
+  .settings-group-copy small{font-size:11px;line-height:1.4}
+  .settings-group>.panel{padding:13px}
+  .settings-group .panel-head{align-items:flex-start;gap:8px}
+  .settings-group .panel-head h3,.settings-group .panel>h3{font-size:14px}
+  .settings-group .settings-panel>label:not(.switch-row){margin:10px 0;font-size:12px}
+  .settings-group .settings-panel input:not([type=checkbox]),
+  .settings-group .settings-panel select,
+  .settings-group .settings-panel textarea{width:100%;max-width:100%;min-width:0;min-height:44px;font-size:16px}
+  .settings-group .settings-panel textarea{min-height:88px}
+  .settings-group .switch-row{align-items:flex-start;gap:10px;padding:12px 0}
+  .settings-group .switch-row span{flex:1;min-width:0;padding-right:3px}
+  .settings-group .switch-row strong{font-size:13px}
+  .settings-group .switch-row small{font-size:11px;line-height:1.45}
+  .settings-group .switch-row input{flex:0 0 44px;width:44px;min-width:44px;height:25px;margin:2px 0 0}
+  .settings-group .field-row{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;padding:11px 0}
+  .settings-group .field-row select{width:100%}
+  .settings-group .knowledge-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  .settings-group .knowledge-toolbar button,.settings-group .wide{width:100%;min-height:44px}
+  .settings-group .info-list{grid-template-columns:minmax(0,1fr);gap:5px}
+  .settings-group .info-list dd{text-align:left;margin:0 0 8px}
+  .ai-endpoint-card{padding:12px;border-radius:13px}
+  .ai-endpoint-card .field-row{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+  .ai-endpoint-card .field-row input{width:100%;max-width:100%;text-align:left}
+  dialog.knowledge-dialog{position:fixed;inset:auto 0 0;width:100%;max-width:100%;max-height:calc(100dvh - env(safe-area-inset-top) - 8px);margin:0;border-radius:18px 18px 0 0;overflow:auto;overscroll-behavior:contain;padding-bottom:env(safe-area-inset-bottom)}
+  dialog.knowledge-dialog form{padding:16px 14px calc(18px + env(safe-area-inset-bottom))}
+  .dialog-head{position:sticky;top:-16px;z-index:2;padding:8px 0 12px;background:#fff}
+  .dialog-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .dialog-actions button{min-height:44px}
+}
+@media (max-width:380px){
+  .knowledge-main-tabs button{font-size:12px}
+  .knowledge-search-toolbar{grid-template-columns:minmax(0,1fr) 68px}
+  .knowledge-search-toolbar button{font-size:12px}
+  .settings-group>.panel{padding:11px}
+  .settings-group>summary{padding:11px}
+}
