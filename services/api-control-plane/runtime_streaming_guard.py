@@ -337,6 +337,13 @@ async def _stream_chat_impl(
                         first_text_seen = False
                         clean_finish_seen = False
                         iterator = response.aiter_lines().__aiter__()
+                        # Keep the first-token deadline fixed; SSE comments must not
+                        # extend it. Downstream heartbeats keep reverse proxies alive.
+                        first_text_deadline = min(
+                            deadline,
+                            time.monotonic() + float(first_event_timeout),
+                        )
+                        last_activity = time.monotonic()
 
                         while True:
                             if await request.is_disconnected():
@@ -345,21 +352,52 @@ async def _stream_chat_impl(
                             if remaining <= 0:
                                 attempt["error"] = "流式路由总预算已耗尽"
                                 break
+
+                            wait_deadline = min(
+                                deadline,
+                                first_text_deadline if not first_text_seen
+                                else last_activity + float(idle_timeout),
+                            )
+                            next_line_task = asyncio.create_task(iterator.__anext__())
+                            line = None
+                            timed_out = False
                             try:
-                                wait_seconds = min(
-                                    float(first_event_timeout if not first_text_seen else idle_timeout),
-                                    max(1.0, remaining),
-                                )
-                                line = await asyncio.wait_for(iterator.__anext__(), timeout=wait_seconds)
-                            except StopAsyncIteration:
-                                break
-                            except asyncio.TimeoutError:
+                                while True:
+                                    if await request.is_disconnected():
+                                        return
+                                    wait_remaining = wait_deadline - time.monotonic()
+                                    if wait_remaining <= 0:
+                                        timed_out = True
+                                        break
+                                    done, _ = await asyncio.wait(
+                                        {next_line_task},
+                                        timeout=min(15.0, wait_remaining),
+                                    )
+                                    if next_line_task in done:
+                                        try:
+                                            line = next_line_task.result()
+                                        except StopAsyncIteration:
+                                            line = None
+                                        break
+                                    # SSE comment frames are ignored by clients but
+                                    # reset idle reverse-proxy read timeouts.
+                                    yield b": ping\\n\\n"
+                            finally:
+                                if timed_out or not next_line_task.done():
+                                    next_line_task.cancel()
+                                    await asyncio.gather(next_line_task, return_exceptions=True)
+
+                            if timed_out:
                                 attempt["error"] = (
                                     "等待首个流式文本片段超时"
                                     if not first_text_seen
                                     else "流式输出空闲超时"
                                 )
                                 break
+                            if line is None:
+                                break
+                            if first_text_seen:
+                                last_activity = time.monotonic()
 
                             if not line:
                                 if first_text_seen:
