@@ -484,7 +484,10 @@ def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_i
     assert "HasExplicitSemanticFrame(buyerAuthoredMessage)" in service
     assert "query.Intent = KnowledgeEngineV2Semantics.DetectIntent(buyerAuthoredMessage)" in service
     assert "query.Predicate = KnowledgeEngineV2Semantics.DetectPredicate(buyerAuthoredMessage)" in service
-    assert "decision.ContextDependent = KnowledgeEngineV2Semantics.IsContextDependent(buyerAuthoredMessage);" in service
+    assert "query.UserOriginal = buyerAuthoredMessage ?? string.Empty;" in service
+    assert "HasImplicitResolvedContextDependency(buyerAuthoredMessage, query)" in service
+    assert "decision.ContextDependent = query.ContextDependent;" in service
+    assert "private static bool HasImplicitResolvedContextDependency" in service
     assert "IsContextDependent(buyerMessage, true)" not in service
     gate = service[
         service.index("private static bool IsSafeStandaloneLocalDirect"):
