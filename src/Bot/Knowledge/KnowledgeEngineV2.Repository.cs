@@ -3263,7 +3263,7 @@ namespace Bot.Knowledge
                 return new JObject
                 {
                     ["epoch"] = (string)checkpoint["epoch"] ?? string.Empty,
-                    ["cursor"] = checkpoint.Value<long?>("cursor") ?? 0L,
+                    ["cursor"] = Math.Max(0L, checkpoint.Value<long?>("cursor") ?? 0L),
                     ["local_revision_count"] = rows.Count != 0 ? JValue.CreateNull() : new JValue(historyCount),
                     ["local_revision_digest"] = historyDigest,
                     ["rows"] = JArray.FromObject(rows)
