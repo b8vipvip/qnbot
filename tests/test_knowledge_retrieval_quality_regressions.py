@@ -196,7 +196,7 @@ def test_ai_context_can_use_safe_semantic_v2_candidates_without_weakening_local_
     assert "internal List<KnowledgeV2Match> ContextMatches" in models
     assert "decision.ContextMatches = rankedMatches" in public
     assert "IsEligibleAiContextMatch(x, query)" in public
-    assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(match.Record)" in public
+    assert "IsApprovedProductionMatch(match)" in public
     assert "HasCompatibleQuestionNumbers(match.Record, query)" in public
     assert "KnowledgeEngineV2Semantics.IsApplicable(match.Record, query, out reason)" in public
     assert 'match.Record.RiskLevel, "high"' in public
