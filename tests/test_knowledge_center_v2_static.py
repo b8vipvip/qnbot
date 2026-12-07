@@ -1163,6 +1163,12 @@ def test_cold_index_build_reuses_normalized_aliases_and_avoids_redundant_scope_a
     assert "exactKeys.Clear();" in collect
     assert "ngramKeys.Clear();" in collect
     assert "entityKeys.Clear();" in collect
+    assert "entityKeys.Contains(aliasKey)" in collect
+    assert "Entity-only aliases" in collect
+    recall = index.split("private static HashSet<int> Recall(Snapshot snapshot, KnowledgeV2Query query)", 1)[1].split(
+        "private static bool HasPrunedMeaningfulConflict", 1
+    )[0]
+    assert "if (!query.ContextDependent || HasResolvedContextScope(query))" in recall
     product_count = index.split("private static int CountNormalizedProductIdsUpToTwo", 1)[1].split(
         "private static Snapshot TouchSnapshot", 1
     )[0]
