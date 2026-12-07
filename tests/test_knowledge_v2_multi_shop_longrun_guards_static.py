@@ -86,7 +86,7 @@ def test_per_shop_lock_registries_release_entries_after_the_last_operation_lease
     settings = registry.split("internal sealed class ShopKeyLockRegistry", 1)[1]
     assert "ConcurrentDictionary<string, Entry>" in settings
     assert "Interlocked.Increment(ref entry.RefCount)" in settings
-    assert "Monitor.Enter(entry.SyncRoot)" in settings
+    assert "Monitor.Enter(entry.SyncRoot, ref entered)" in settings
     assert "Monitor.Exit(entry.SyncRoot)" in settings
     assert "Interlocked.Decrement(ref entry.RefCount)" in settings
     assert "ICollection<KeyValuePair<string, Entry>>" in settings
