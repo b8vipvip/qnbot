@@ -15,6 +15,9 @@ namespace Bot.Knowledge
         private static readonly Regex ContextCue = new Regex(
             @"^(?:这个|那个|这款|那款|这种|那种|它|这样|那样|上面|前面|刚才|然后呢|那呢|这个呢|那个呢|前一个|后一个|前面那个|后面那个|第(?:一|二|三|四|五|1|2|3|4|5)(?:个|款|件)|前者|后者|最后一个|另一个|其中一个)|^(?:可以吗|行吗|对吗|是不是|怎么弄|怎么办)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex ContextFragmentUsage = new Regex(
+            @"^(?:k歌|听歌|手机|电视|电视端|手机端|车机|车载|电脑|平板|投影|大屏|会员|账号)(?:用|呢)?$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex GenericReferenceSubject = new Regex(
             @"^(?:会员|账号|账户|订单|商品|产品|宝贝|设备|服务|套餐|权益|退款|充值|支付|付款)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -749,6 +752,11 @@ namespace Bot.Knowledge
             if (compact.Length == 0) return true;
             if (ContextCue.IsMatch(compact))
                 return !IsSelfContainedDemonstrativeQuestion(message);
+            // Short elliptical fragments such as "K歌用" or "手机用" describe
+            // only a feature/device dimension. They need the current product scope
+            // and must not be treated as standalone FAQs just because a broad
+            // capability regex recognizes one keyword.
+            if (ContextFragmentUsage.IsMatch(compact)) return true;
 
             // Discourse-leading follow-ups are inherently contextual even when
             // history is unavailable. "Then, how much?" must not be learned or
