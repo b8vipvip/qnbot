@@ -262,6 +262,31 @@ Assert-Equal ($fingerprint.Invoke($null, @($rule)) -ne $originalFingerprint) $tr
 # Exercise the actual compiled in-memory recall index with a large same-intent bucket.
 # This is synthetic index coverage, not a live SQLite/UI or long-duration benchmark.
 $service = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
+$safeUnscoped = $service.GetMethod('IsSafeUnscopedSemanticAnswer', $flags)
+$unscopedRecord = [Activator]::CreateInstance($recordType)
+$unscopedRecord.Id = 'unscoped-price'
+$unscopedRecord.Title = '这个会员多少钱'
+$unscopedRecord.Answer = '点击下单后可以查看对应规格的有效期和价格说明，请按需选择。'
+$unscopedRecord.Intent = 'price'
+$unscopedRecord.Predicate = 'price'
+$unscopedRecord.Entities = [System.Collections.Generic.List[string]]@('会员')
+$unscopedRecord.Status = 'active'
+$unscopedRecord.RiskLevel = 'normal'
+$unscopedRecord.Type = 'business_fact'
+$unscopedRecord.SourceType = 'manual_reviewed_direct'
+$unscopedRecord.Enabled = $true
+$unscopedRecord.Authority = 0.99
+$unscopedRecord.Confidence = 0.99
+$unscopedQuery = [Activator]::CreateInstance($queryType, $true)
+$unscopedQuery.Original = '多少钱'
+$unscopedQuery.UserOriginal = '多少钱'
+$unscopedQuery.Intent = 'price'
+$unscopedQuery.Predicate = 'price'
+Assert-Equal ($safeUnscoped.Invoke($null,@($unscopedQuery,'多少钱',$unscopedRecord))) $true 'generic membership price navigation remains safe'
+$unscopedRecord.Entities = [System.Collections.Generic.List[string]]@('电视','会员')
+Assert-Equal ($safeUnscoped.Invoke($null,@($unscopedQuery,'多少钱',$unscopedRecord))) $false 'unscoped price cannot borrow TV-specific answer'
+$unscopedQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
+Assert-Equal ($safeUnscoped.Invoke($null,@($unscopedQuery,'多少钱',$unscopedRecord))) $true 'inherited TV entity scopes the price answer'
 $buildSnapshot = $service.GetMethod('BuildSnapshot', $flags)
 $recall = $service.GetMethod('Recall', $flags)
 $listType = [System.Collections.Generic.List[string]].GetGenericTypeDefinition().MakeGenericType([type[]]@($recordType))
