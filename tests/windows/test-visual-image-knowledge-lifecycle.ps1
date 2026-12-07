@@ -301,7 +301,10 @@ try {
     }
     $sweepTimelines.Invoke($null,@()) | Out-Null
     $timelineMetricsArgs = [object[]]::new(4)
-    for ($metricIndex = 0; $metricIndex -lt 4; $metricIndex++) { $timelineMetricsArgs[$metricIndex] = 0 }
+    $timelineMetricsArgs[0] = [int]0
+    $timelineMetricsArgs[1] = [int]0
+    $timelineMetricsArgs[2] = [long]0
+    $timelineMetricsArgs[3] = [int]0
     $metricsMethod.Invoke($null,$timelineMetricsArgs) | Out-Null
     Assert-True ([int]$timelineMetricsArgs[0] -le 256) 'Conversation mirror soft cache limit applies across all four shops'
     Assert-True ([int]$timelineMetricsArgs[1] -ge 25000) 'Conversation mirror retains the active 72-hour buyer timelines and their turns'
