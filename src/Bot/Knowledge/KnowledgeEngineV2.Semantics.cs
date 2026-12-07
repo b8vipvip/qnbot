@@ -688,6 +688,11 @@ namespace Bot.Knowledge
                 || ExtractNamedObjectReferences(message).Count > 0;
         }
 
+        internal static bool IsGenericReferenceSubject(string value)
+        {
+            return GenericReferenceSubject.IsMatch(Compact(value));
+        }
+
         internal static bool HasExplicitConcreteSubject(string message)
         {
             return ExtractEntities(message).Any(x => IsProductEntity(x) || !GenericReferenceSubject.IsMatch(x))
