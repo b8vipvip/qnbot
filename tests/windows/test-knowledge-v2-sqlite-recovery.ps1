@@ -111,6 +111,8 @@ if ($Mode -eq 'startup') {
     $timer.Restart()
     $matches = $recallSnapshot.Invoke($null, [object[]]@($snapshot, $query))
     $recallMs = $timer.Elapsed.TotalMilliseconds
+    $ambiguousProperty = $query.GetType().GetProperty('RecallBudgetAmbiguous', [Reflection.BindingFlags]'Instance,Public,NonPublic')
+    Assert-True (-not [bool]$ambiguousProperty.GetValue($query, $null)) "Shop $ShopKey identical-answer overflow must not invent a conflict"
     # The scope must cover the full corpus, but Recall applies a 96-candidate ranking budget.
     # Measure the independent completeness assertion separately from Recall itself.
     $timer.Restart()
