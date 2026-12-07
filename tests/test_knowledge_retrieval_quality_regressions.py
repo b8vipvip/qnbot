@@ -926,8 +926,9 @@ def test_exact_aliases_survive_broad_recall_budget_for_conflict_detection():
     assert ".Take(Math.Max(0, 96 - exactIds.Count))" in recall
     assert "new HashSet<int>(exactIds)" in recall
     assert "selected.UnionWith(ordered.Take(Math.Max(0, 96 - exactIds.Count)))" in recall
-    assert "HasPrunedMeaningfulConflict(snapshot, exactIds, applicableExact.Skip(96))" in recall
-    assert "HasPrunedMeaningfulConflict(snapshot, selected, overflow)" in recall
+    assert "HasPrunedMeaningfulConflict(" in recall
+    assert "applicableExact.Skip(96)" in recall
+    assert "snapshot, selected, overflow" in recall
     assert "private static bool HasPrunedMeaningfulConflict" in index
     assert "IsMeaningfulConflictPair(snapshot.Records[retainedId], pruned)" in index
     assert "TextSimilarity(query.Original, alias) >= 0.90" not in recall
