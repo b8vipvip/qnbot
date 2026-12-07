@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Bot.Knowledge;
 
 namespace Bot.ChromeNs
 {
@@ -86,14 +87,22 @@ namespace Bot.ChromeNs
                 return decision;
             }
 
-            var currentQuestion = string.Join(" ", new[]
-            {
-                state.CurrentQuestion ?? string.Empty,
-                state.CurrentTopic ?? string.Empty,
-                state.BuyerGoal ?? string.Empty,
-                state.PendingQuestion ?? string.Empty
-            });
+            var currentQuestion = (state.CurrentQuestion ?? string.Empty).Trim();
             var orderDependent = IsOrderDependentQuestion(currentQuestion);
+            // Historical topic/goal/pending-question fields can contain an old order
+            // after the buyer has moved on to a complete FAQ (for example, "多少钱").
+            // Only inherit those fields for a genuinely elliptical message.
+            if (!orderDependent
+                && !KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(currentQuestion))
+            {
+                var inheritedConversationContext = string.Join(" ", new[]
+                {
+                    state.CurrentTopic ?? string.Empty,
+                    state.BuyerGoal ?? string.Empty,
+                    state.PendingQuestion ?? string.Empty
+                });
+                orderDependent = IsOrderDependentQuestion(inheritedConversationContext);
+            }
             if (orderDependent && commerce.HasStructuredOrder)
             {
                 decision.RequiresContextualAgent = true;

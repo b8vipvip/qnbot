@@ -1075,3 +1075,40 @@ def test_conflict_detection_short_circuits_identical_answers_before_product_scop
     # Keep the semantic contradiction checks after the fast path.
     assert "AnswersEquivalent(left.Answer, right.Answer)" in pair
     assert "if (exactQuestion) return true;" in pair
+
+
+def test_safe_direct_matching_uses_current_buyer_text_and_human_confirmed_provenance():
+    service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    selection = service[
+        service.index("var manualSimilar ="):
+        service.index("var best = manualExact")
+    ]
+    assert "IsStrongExplicitHumanConfirmationSimilarMatch(x, query)" in selection
+
+    helper = service[
+        service.index("private static bool IsStrongExplicitHumanConfirmationSimilarMatch"):
+        service.index("private static bool IsStrongAutoPublishedHumanEvidenceSimilarMatch")
+    ]
+    assert "KnowledgeV2AuthorityPolicy.IsExplicitHumanConfirmationSource(sourceType)" in helper
+    assert "match.Score < 0.84" in helper
+    assert "match.AliasScore < 0.55" in helper
+    assert "match.PredicateScore < 0.99" in helper
+    assert "match.IntentScore < 0.99" in helper
+    assert "match.ConfidenceScore < 0.82" in helper
+    assert "HasSafeResolvedScopeForSimilarDirect(query)" in helper
+
+    direct = service[
+        service.index("private static bool IsSafeStandaloneLocalDirect"):
+        service.index("private static bool HasResolvedContextScope")
+    ]
+    assert "GetBuyerAuthoredMessage(query, message)" in direct
+    assert "var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);" in direct
+    assert "IsSafeUnscopedSemanticAnswer(query, buyerMessage, record)" in direct
+
+    safety_reason = service[
+        service.index("private static string GetDirectReplySafetyGateReason"):
+        service.index("private static bool IsSafeCuratedImageFollowUp")
+    ]
+    assert "GetBuyerAuthoredMessage(query, message)" in safety_reason
+    assert "var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);" in safety_reason
+    assert "KnowledgeEngineV2Semantics.IsHighRisk(\n                    GetBuyerAuthoredMessage(query, message))" in service

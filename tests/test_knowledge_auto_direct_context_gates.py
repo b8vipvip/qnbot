@@ -1,0 +1,82 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8-sig")
+
+
+def test_standalone_semantic_faq_ignores_stale_commerce_and_recharge_context():
+    commerce = read("src/Bot/ChromeNs/CommerceReplyAuthorityService.cs")
+    authority = commerce[
+        commerce.index("public static CommerceReplyAuthorityDecision Evaluate(ConversationStateSnapshot state)"):
+        commerce.index("\n        }\n    }\}")
+    ]
+    assert "IsOrderDependentQuestion(currentQuestion)" in authority
+    assert "HasExplicitSemanticFrame(currentQuestion)" in authority
+    assert "inheritedConversationContext" in authority
+
+    progress = read("src/Bot/ChromeNs/ConversationProgressGuardService.cs")
+    helper = progress[
+        progress.index("private static bool IsIndependentSemanticQuestion"):
+        progress.index("public static bool RequiresContextualHandling")
+    ]
+    gate = progress[
+        progress.index("public static bool RequiresContextualHandling"):
+        progress.index("public static void AddValidationIssues")
+    ]
+    assert "HasExplicitSemanticFrame(question)" in helper
+    assert "IsOrderDependentQuestion(question)" in helper
+    assert 'R("screenshotTargetQuestion").IsMatch(question)' in helper
+    assert "IsIndependentSemanticQuestion(state.CurrentQuestion)" in gate
+    assert gate.index("IsIndependentSemanticQuestion(state.CurrentQuestion)") < gate.index(
+        "CommerceReplyAuthorityService.Evaluate(state)"
+    )
+    for token in (
+        "HasOrderEvidence = !independentSemanticQuestion",
+        "ManualRechargeOffered = !independentSemanticQuestion",
+        "RechargeSubmitted = !independentSemanticQuestion",
+        "NormalAccountInquiry = !independentSemanticQuestion",
+    ):
+        assert token in progress
+
+
+def test_human_confirmed_knowledge_supports_only_strong_scoped_paraphrases():
+    service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    selection = service[
+        service.index("var manualSimilar ="):
+        service.index("var best = manualExact")
+    ]
+    assert "IsStrongExplicitHumanConfirmationSimilarMatch(x, query)" in selection
+    helper = service[
+        service.index("private static bool IsStrongExplicitHumanConfirmationSimilarMatch"):
+        service.index("private static bool IsStrongAutoPublishedHumanEvidenceSimilarMatch")
+    ]
+    assert "IsExplicitHumanConfirmationSource(sourceType)" in helper
+    assert "manual_reviewed_direct" in helper
+    assert "match.Score < 0.84" in helper
+    assert "match.AliasScore < 0.55" in helper
+    assert "match.PredicateScore < 0.99" in helper
+    assert "match.IntentScore < 0.99" in helper
+    assert "match.ConfidenceScore < 0.82" in helper
+    assert "HasSafeResolvedScopeForSimilarDirect(query)" in helper
+
+
+def test_safety_checks_use_the_current_buyer_turn_not_context_expansion():
+    service = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    direct = service[
+        service.index("private static bool IsSafeStandaloneLocalDirect"):
+        service.index("private static bool HasResolvedContextScope")
+    ]
+    reason = service[
+        service.index("private static string GetDirectReplySafetyGateReason"):
+        service.index("private static bool IsSafeCuratedImageFollowUp")
+    ]
+    assert "GetBuyerAuthoredMessage(query, message)" in direct
+    assert "GetBuyerAuthoredMessage(query, message)" in reason
+    assert "var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);" in direct
+    assert "var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);" in reason
+    assert "GetBuyerAuthoredMessage(query, message)" in service
+    assert "GetBuyerAuthoredMessage(query, query.Original)" in service
+    assert "KnowledgeEngineV2Semantics.IsHighRisk(\n                    GetBuyerAuthoredMessage(query, message))" in service

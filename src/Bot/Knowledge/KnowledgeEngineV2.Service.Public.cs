@@ -677,6 +677,7 @@ namespace Bot.Knowledge
             var manualSimilar = manualExact == null && !manualExactConflict
                 ? productionMatches
                     .Where(x => IsStrongManualReviewedSimilarMatch(x, query)
+                        || IsStrongExplicitHumanConfirmationSimilarMatch(x, query)
                         || IsStrongAutoPublishedHumanEvidenceSimilarMatch(x, query))
                     .OrderByDescending(x => x.AliasScore)
                     .FirstOrDefault()
@@ -712,7 +713,9 @@ namespace Bot.Knowledge
             var margin = second == null ? best.Score : best.Score - second.Score;
             var threshold = settings.DirectThreshold;
             var minConfidence = settings.MinConfidence;
-            var highRisk = KnowledgeEngineV2Semantics.IsHighRisk(message) || KnowledgeEngineV2Semantics.IsHighRisk(best.Record.Answer)
+            var highRisk = KnowledgeEngineV2Semantics.IsHighRisk(
+                    GetBuyerAuthoredMessage(query, message))
+                || KnowledgeEngineV2Semantics.IsHighRisk(best.Record.Answer)
                 || string.Equals(best.Record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(best.Record.RiskLevel, "critical", StringComparison.OrdinalIgnoreCase);
             var sameFactSecond = second != null && string.Equals(KnowledgeEngineV2Semantics.FactKey(best.Record), KnowledgeEngineV2Semantics.FactKey(second.Record), StringComparison.Ordinal);
@@ -989,6 +992,13 @@ namespace Bot.Knowledge
             return true;
         }
 
+        private static string GetBuyerAuthoredMessage(KnowledgeV2Query query, string fallback)
+        {
+            return query == null || string.IsNullOrWhiteSpace(query.UserOriginal)
+                ? (fallback ?? string.Empty)
+                : query.UserOriginal;
+        }
+
         private static bool HasSafeResolvedScopeForSimilarDirect(KnowledgeV2Query query)
         {
             if (query == null) return false;
@@ -1013,13 +1023,42 @@ namespace Bot.Knowledge
                 || match.PredicateScore < 0.99 || match.IntentScore < 0.99
                 || match.ConfidenceScore < 0.94)
                 return false;
-            if (KnowledgeEngineV2Semantics.IsHighRisk(query.Original)
+            if (KnowledgeEngineV2Semantics.IsHighRisk(GetBuyerAuthoredMessage(query, query.Original))
                 || KnowledgeEngineV2Semantics.IsHighRisk(match.Record.Answer))
                 return false;
 
             var subjectSimilarity = KnowledgeEngineV2Semantics.TextSimilarity(
                 query.Subject ?? string.Empty, match.Record.Subject ?? string.Empty);
             return match.EntityScore >= 0.66 || subjectSimilarity >= 0.82;
+        }
+
+        private static bool IsStrongExplicitHumanConfirmationSimilarMatch(
+            KnowledgeV2Match match,
+            KnowledgeV2Query query)
+        {
+            if (match == null || match.Record == null || query == null
+                || !HasSafeResolvedScopeForSimilarDirect(query))
+                return false;
+
+            var sourceType = (match.Record.SourceType ?? string.Empty).Trim();
+            if (!KnowledgeV2AuthorityPolicy.IsExplicitHumanConfirmationSource(sourceType)
+                || string.Equals(sourceType, "manual_reviewed_direct", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            // Explicitly human-confirmed/manual-edited records may answer strong
+            // semantic paraphrases. Keep a strict intent/predicate, lexical, confidence,
+            // subject and scope floor; history scans and AI-only candidates do not qualify.
+            if (match.Score < 0.84 || match.AliasScore < 0.55
+                || match.PredicateScore < 0.99 || match.IntentScore < 0.99
+                || match.ConfidenceScore < 0.82)
+                return false;
+            if (KnowledgeEngineV2Semantics.IsHighRisk(GetBuyerAuthoredMessage(query, query.Original))
+                || KnowledgeEngineV2Semantics.IsHighRisk(match.Record.Answer))
+                return false;
+
+            var subjectSimilarity = KnowledgeEngineV2Semantics.TextSimilarity(
+                query.Subject ?? string.Empty, match.Record.Subject ?? string.Empty);
+            return match.EntityScore >= 0.80 || subjectSimilarity >= 0.86;
         }
 
         private static bool IsStrongAutoPublishedHumanEvidenceSimilarMatch(
@@ -1043,7 +1082,7 @@ namespace Bot.Knowledge
                 || match.PredicateScore < 0.99 || match.IntentScore < 0.99
                 || match.ConfidenceScore < 0.90)
                 return false;
-            if (KnowledgeEngineV2Semantics.IsHighRisk(query.Original)
+            if (KnowledgeEngineV2Semantics.IsHighRisk(GetBuyerAuthoredMessage(query, query.Original))
                 || KnowledgeEngineV2Semantics.IsHighRisk(match.Record.Answer))
                 return false;
 
@@ -1058,7 +1097,8 @@ namespace Bot.Knowledge
             if (query == null || record == null
                 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
                 return false;
-            var compact = KnowledgeEngineV2Semantics.Compact(message);
+            var buyerMessage = GetBuyerAuthoredMessage(query, message);
+            var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);
             if (string.IsNullOrWhiteSpace(compact)) return false;
 
             // Control messages, identifiers and volatile order-state updates must
@@ -1069,8 +1109,6 @@ namespace Bot.Knowledge
                 @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|没到账|未到账|付款没|发货没|没发货|未发货|订单状态|处理进度|订单进度|处理好了吗|处理完成了吗|补差价|人工核对|首充|之前充值过|历史充值)",
                 RegexOptions.IgnoreCase)) return false;
 
-            var buyerMessage = string.IsNullOrWhiteSpace(query.UserOriginal)
-                ? message : query.UserOriginal;
             if (!string.IsNullOrWhiteSpace(query.WorkingMemoryReason)
                 && !HasResolvedContextScope(query))
                 return false;
@@ -1227,7 +1265,8 @@ namespace Bot.Knowledge
             if (query == null) return "缺少有效的 Knowledge V2 查询";
             if (record == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
                 return "候选或未达到生产授权门槛的知识不能本地直答";
-            var compact = KnowledgeEngineV2Semantics.Compact(message);
+            var buyerMessage = GetBuyerAuthoredMessage(query, message);
+            var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);
             if (string.IsNullOrWhiteSpace(compact)) return "消息为空，不能进行本地直答";
             if (Regex.IsMatch(compact, @"^\d{5,20}$")) return "消息仅包含数字标识，不能继承会话事实";
             if (Regex.IsMatch(compact, @"^[?？!！.。]+$")) return "消息仅包含标点，缺少可独立验证的业务意图";
@@ -1240,8 +1279,6 @@ namespace Bot.Knowledge
             if (query.RecallBudgetAmbiguous) return "检索候选预算不完整，无法证明当前知识是唯一可靠答案";
             if (highRisk) return "问题或候选知识属于高风险内容";
 
-            var buyerMessage = string.IsNullOrWhiteSpace(query.UserOriginal)
-                ? message : query.UserOriginal;
             var dependsOnConversation = query.ContextDependent
                 || KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage);
             if (dependsOnConversation)
@@ -1263,9 +1300,10 @@ namespace Bot.Knowledge
         private static bool IsSafeCuratedImageFollowUp(KnowledgeV2Query query, string message)
         {
             if (query == null || !query.ContextDependent) return false;
-            var compact = KnowledgeEngineV2Semantics.Compact(message);
+            var buyerMessage = GetBuyerAuthoredMessage(query, message);
+            var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);
             if (compact.Length == 0 || compact.Length > 16
-                || KnowledgeEngineV2Semantics.IsHighRisk(message))
+                || KnowledgeEngineV2Semantics.IsHighRisk(buyerMessage))
                 return false;
             if (Regex.IsMatch(compact,
                 @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|付款没|发货没)"))

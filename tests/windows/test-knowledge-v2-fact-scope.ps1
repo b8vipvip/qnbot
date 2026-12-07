@@ -348,6 +348,66 @@ $unscopedQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
 Assert-Equal ($safeUnscoped.Invoke($null,@($unscopedQuery,'多少钱',$unscopedRecord))) $true 'inherited TV entity scopes the price answer'
 $safeDirect = $service.GetMethod('IsSafeStandaloneLocalDirect', $flags)
 $strongAutoSimilar = $service.GetMethod('IsStrongAutoPublishedHumanEvidenceSimilarMatch', $flags)
+$strongExplicitHumanSimilar = $service.GetMethod('IsStrongExplicitHumanConfirmationSimilarMatch', $flags)
+
+# The exact active history-scanned price FAQ from the 2026-12-07 export must
+# remain eligible for a standalone "多少钱" question, even if retrieval text
+# also contains an older order/refund topic.
+$historyPriceRecord = [Activator]::CreateInstance($recordType)
+$historyPriceRecord.Id = '5e2b5a33fed94ef4b301c64736b649ee'
+$historyPriceRecord.Title = '这个会员多少钱？'
+$historyPriceRecord.Answer = '点击下单后可以查看对应规格的有效期和价格说明，请按需选择。'
+$historyPriceRecord.Intent = 'price'
+$historyPriceRecord.Predicate = 'price'
+$historyPriceRecord.Subject = '会员'
+$historyPriceRecord.Entities = [System.Collections.Generic.List[string]]@('会员')
+$historyPriceRecord.Status = 'active'
+$historyPriceRecord.RiskLevel = 'normal'
+$historyPriceRecord.Type = 'presale'
+$historyPriceRecord.SourceType = '历史聊天扫描'
+$historyPriceRecord.Enabled = $true
+$historyPriceRecord.Authority = 0.90
+$historyPriceRecord.Confidence = 0.926
+$historyPriceQuery = [Activator]::CreateInstance($queryType, $true)
+$historyPriceQuery.Original = '历史订单退款话题；买家当前追问：多少钱'
+$historyPriceQuery.UserOriginal = '多少钱'
+$historyPriceQuery.Intent = 'price'
+$historyPriceQuery.Predicate = 'price'
+Assert-Equal ($safeDirect.Invoke($null,@($historyPriceQuery,'历史订单退款话题；买家当前追问：多少钱',$historyPriceRecord))) $true 'standalone price question ignores stale order topic'
+$historyPriceQuery.UserOriginal = '我想申请退款'
+Assert-Equal ($safeDirect.Invoke($null,@($historyPriceQuery,'我想申请退款',$historyPriceRecord))) $false 'current buyer refund request still cannot inherit a price FAQ'
+
+# A previous order topic or recharge stage must not hijack a complete price FAQ,
+# while an actual order question and a live verification-code step remain guarded.
+$faqGateStateType = $assembly.GetType('Bot.ChromeNs.ConversationStateSnapshot', $true)
+$faqGateProgressType = $assembly.GetType('Bot.ChromeNs.ConversationProgressSnapshot', $true)
+$faqGateCommerceType = $assembly.GetType('Bot.ChromeNs.CommerceContextSnapshot', $true)
+$faqGateAuthorityType = $assembly.GetType('Bot.ChromeNs.CommerceReplyAuthorityService', $true)
+$faqGateEvaluateAuthority = $faqGateAuthorityType.GetMethod('Evaluate', $flags, $null, [Type[]]@($faqGateStateType), $null)
+$faqGateGuardType = $assembly.GetType('Bot.ChromeNs.ConversationProgressGuardService', $true)
+$faqGateRequiresContext = $faqGateGuardType.GetMethod('RequiresContextualHandling', $flags, $null, [Type[]]@($faqGateStateType), $null)
+$faqGateState = [Activator]::CreateInstance($faqGateStateType)
+$faqGateState.CurrentQuestion = '多少钱'
+$faqGateState.CurrentTopic = '之前订单状态'
+$faqGateState.BuyerGoal = '查询订单'
+$faqGateState.PendingQuestion = '订单号是多少'
+$faqGateState.CommerceContext = [Activator]::CreateInstance($faqGateCommerceType)
+$faqGateState.CommerceContext.PurchasePhase = 'post_order_unverified'
+$faqGateState.CommerceContext.HasStructuredOrder = $false
+$faqGateDecision = $faqGateEvaluateAuthority.Invoke($null,@($faqGateState))
+Assert-Equal ($faqGateDecision.RequiresContextualAgent) $false 'standalone price question ignores stale order topic'
+$faqGateProgress = [Activator]::CreateInstance($faqGateProgressType)
+$faqGateProgress.ManualRechargeOffered = $true
+$faqGateProgress.RechargeSubmitted = $true
+$faqGateProgress.CurrentInputKind = 'normal_account_inquiry'
+$faqGateState.Progress = $faqGateProgress
+Assert-Equal ($faqGateRequiresContext.Invoke($null,@($faqGateState))) $false 'standalone price FAQ is not blocked by stale recharge/account flow'
+$faqGateState.CurrentQuestion = '订单什么时候发货'
+$faqGateDecision = $faqGateEvaluateAuthority.Invoke($null,@($faqGateState))
+Assert-Equal ($faqGateDecision.RequiresContextualAgent) $true 'explicit order fulfillment question still requires commerce context'
+$faqGateState.CurrentQuestion = '验证码'
+$faqGateProgress.CurrentInputKind = 'verification_code'
+Assert-Equal ($faqGateRequiresContext.Invoke($null,@($faqGateState))) $true 'live verification-code input remains contextual'
 $autoRecord = [Activator]::CreateInstance($recordType)
 $autoRecord.Id = 'auto-semantic-price'
 $autoRecord.Title = '会员商品月费说明'
@@ -382,6 +442,17 @@ Assert-Equal ($strongAutoSimilar.Invoke($null,@($autoMatch,$autoQuery))) $true '
 $autoMatch.AliasScore = 0.40
 Assert-Equal ($strongAutoSimilar.Invoke($null,@($autoMatch,$autoQuery))) $false 'weak lexical overlap cannot become a direct reply'
 $autoMatch.AliasScore = 0.58
+
+# Explicitly human-confirmed/manual-edited knowledge can answer strong semantic
+# paraphrases; unreviewed history scans do not gain this broader authority.
+$autoRecord.SourceType = 'manual_confirmed'
+Assert-Equal ($strongExplicitHumanSimilar.Invoke($null,@($autoMatch,$autoQuery))) $true 'manual-confirmed knowledge permits strong semantic paraphrase'
+$autoRecord.SourceType = '人工修改'
+Assert-Equal ($strongExplicitHumanSimilar.Invoke($null,@($autoMatch,$autoQuery))) $true 'human-edited knowledge permits strong semantic paraphrase'
+$autoRecord.SourceType = '历史聊天扫描'
+Assert-Equal ($strongExplicitHumanSimilar.Invoke($null,@($autoMatch,$autoQuery))) $false 'history-scan provenance alone cannot broaden semantic direct matching'
+$autoRecord.SourceType = 'ai_auto_learned_human_evidence'
+
 $autoQuery.ContextDependent = $true
 $autoQuery.UserOriginal = '多少钱'
 $autoQuery.Original = '多少钱'

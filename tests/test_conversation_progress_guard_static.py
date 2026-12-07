@@ -71,3 +71,26 @@ def test_general_inquiry_does_not_force_a_business_specific_evidence_request_by_
 def test_progress_guard_is_in_shared_build_targets():
     targets = read("src/Directory.Build.targets")
     assert "ConversationProgressGuardService.cs" in targets
+
+
+def test_independent_semantic_faq_is_not_shadowed_by_historical_recharge_flow():
+    guard = read("src/Bot/ChromeNs/ConversationProgressGuardService.cs")
+    helper = guard[
+        guard.index("private static bool IsIndependentSemanticQuestion"):
+        guard.index("public static bool RequiresContextualHandling")
+    ]
+    gate = guard[
+        guard.index("public static bool RequiresContextualHandling"):
+        guard.index("public static void AddValidationIssues")
+    ]
+    assert "KnowledgeV2Semantics.HasExplicitSemanticFrame(question)" in helper
+    assert "CommerceReplyAuthorityService.IsOrderDependentQuestion(question)" in helper
+    assert 'R("screenshotTargetQuestion").IsMatch(question)' in helper
+    assert "IsIndependentSemanticQuestion(state.CurrentQuestion)" in gate
+    assert gate.index("IsIndependentSemanticQuestion(state.CurrentQuestion)") < gate.index(
+        "CommerceReplyAuthorityService.Evaluate(state)"
+    )
+    assert "HasOrderEvidence = !independentSemanticQuestion" in guard
+    assert "ManualRechargeOffered = !independentSemanticQuestion" in guard
+    assert "RechargeSubmitted = !independentSemanticQuestion" in guard
+    assert "NormalAccountInquiry = !independentSemanticQuestion" in guard

@@ -314,3 +314,16 @@ def test_structured_order_only_routes_order_dependent_questions_to_commerce_cont
     assert 'context.Source, "not_required"' in commerce
     assert "设备|电视|会员|充值" not in authority
 
+
+
+def test_current_semantic_question_does_not_inherit_a_stale_order_topic():
+    authority = read("src/Bot/ChromeNs/CommerceReplyAuthorityService.cs")
+    method = authority[
+        authority.index("public static CommerceReplyAuthorityDecision Evaluate(ConversationStateSnapshot state)"):
+        authority.index("\n        }\n    }\}", authority.index("public static CommerceReplyAuthorityDecision Evaluate(ConversationStateSnapshot state)"))
+    ]
+    assert "var currentQuestion = (state.CurrentQuestion ?? string.Empty).Trim();" in method
+    assert "var orderDependent = IsOrderDependentQuestion(currentQuestion);" in method
+    assert "if (!orderDependent" in method
+    assert "KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(currentQuestion)" in method
+    assert "inheritedConversationContext" in method

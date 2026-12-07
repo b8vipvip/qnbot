@@ -59,6 +59,7 @@ namespace Bot.ChromeNs
             var sellerText = string.Join("\n", sellerTexts);
             var allText = buyerText + "\n" + sellerText;
             var current = (currentQuestion ?? string.Empty).Trim();
+            var independentSemanticQuestion = IsIndependentSemanticQuestion(current);
 
             var latestCodeRequest = ordered
                 .Where(x => x.Role == "assistant" && R("codeRequest").IsMatch(x.Text ?? string.Empty))
@@ -80,28 +81,32 @@ namespace Bot.ChromeNs
 
             var progress = new ConversationProgressSnapshot
             {
-                HasOrderEvidence = R("orderEvidence").IsMatch(allText),
-                HasBuyerImage = R("image").IsMatch(buyerText),
-                HasPhoneNumber = R("phone").IsMatch(buyerText),
-                BuyerRefusedExchangeLink = R("linkRefusal").IsMatch(buyerText),
-                ManualRechargeOffered = R("manualRecharge").IsMatch(sellerText),
-                RechargeSubmitted = R("rechargeSubmitted").IsMatch(sellerText),
+                // A complete semantic FAQ is a new turn, not a continuation of every
+                // order/recharge/image event that happened earlier in this conversation.
+                // Keep those historical facts for contextual fragments only.
+                HasOrderEvidence = !independentSemanticQuestion && R("orderEvidence").IsMatch(allText),
+                HasBuyerImage = !independentSemanticQuestion && R("image").IsMatch(buyerText),
+                HasPhoneNumber = !independentSemanticQuestion && R("phone").IsMatch(buyerText),
+                BuyerRefusedExchangeLink = !independentSemanticQuestion && R("linkRefusal").IsMatch(buyerText),
+                ManualRechargeOffered = !independentSemanticQuestion && R("manualRecharge").IsMatch(sellerText),
+                RechargeSubmitted = !independentSemanticQuestion && R("rechargeSubmitted").IsMatch(sellerText),
                 ExplicitCompatibilityQuestion = R("compatibilityQuestion").IsMatch(current),
                 AsksScreenshotTarget = asksScreenshotTarget,
                 AsksPurchaseTarget = asksPurchaseTarget,
-                NormalAccountInquiry = R("normalAccountInquiry").IsMatch(current)
+                NormalAccountInquiry = !independentSemanticQuestion && R("normalAccountInquiry").IsMatch(current)
             };
 
-            progress.HasDeviceAccountEvidence =
-                (progress.HasBuyerImage && R("deviceEvidence").IsMatch(allText))
-                || R("deviceEvidence").IsMatch(visual);
-            progress.DeviceAccountConfirmed = progress.HasDeviceAccountEvidence
+            progress.HasDeviceAccountEvidence = !independentSemanticQuestion
+                && ((progress.HasBuyerImage && R("deviceEvidence").IsMatch(allText))
+                    || R("deviceEvidence").IsMatch(visual));
+            progress.DeviceAccountConfirmed = !independentSemanticQuestion
+                && progress.HasDeviceAccountEvidence
                 && (R("deviceConfirmation").IsMatch(sellerText) || R("visualDeviceEvidence").IsMatch(visual));
 
             var currentIsPhone = R("phone").IsMatch(current);
             var currentIsCode = R("verificationCode").IsMatch(current) && latestCodeRequest != null;
-            progress.HasVerificationCode = currentIsCode
-                || HasStructuredReplyAfter(ordered, latestCodeRequest, R("verificationCode"));
+            progress.HasVerificationCode = !independentSemanticQuestion
+                && (currentIsCode || HasStructuredReplyAfter(ordered, latestCodeRequest, R("verificationCode")));
 
             if (currentIsPhone) progress.CurrentInputKind = "phone_number";
             else if (currentIsCode) progress.CurrentInputKind = "verification_code";
@@ -195,9 +200,30 @@ namespace Bot.ChromeNs
             return sb.ToString();
         }
 
+        private static bool IsIndependentSemanticQuestion(string question)
+        {
+            if (string.IsNullOrWhiteSpace(question)
+                || !KnowledgeV2Semantics.HasExplicitSemanticFrame(question)
+                || CommerceReplyAuthorityService.IsOrderDependentQuestion(question))
+                return false;
+
+            // A complete FAQ should not be shadowed by an old recharge/order stage.
+            // Phone/code/recharge, image, handoff and live screenshot/purchase inputs
+            // remain on the contextual path with their existing evidence requirements.
+            if (R("image").IsMatch(question)
+                || R("linkRefusal").IsMatch(question)
+                || R("screenshotTargetQuestion").IsMatch(question)
+                || R("purchaseTargetQuestion").IsMatch(question))
+                return false;
+            return !Regex.IsMatch(question,
+                @"手机号|手机号码|联系电话|验证码|校验码|充值|兑换|到账|换绑|首充|续费|补差价|人工核对|人工|客服|投诉|不满意|差评|举报",
+                RegexOptions.IgnoreCase);
+        }
+
         public static bool RequiresContextualHandling(ConversationStateSnapshot state)
         {
             if (state == null) return false;
+            if (IsIndependentSemanticQuestion(state.CurrentQuestion)) return false;
             var commerceAuthority = CommerceReplyAuthorityService.Evaluate(state);
             if (commerceAuthority.RequiresContextualAgent) return true;
 
