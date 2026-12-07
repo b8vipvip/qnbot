@@ -374,7 +374,7 @@ def test_conflict_review_displays_scope_and_evidence_context_before_resolution()
 def test_knowledge_center_help_explains_agent_first_reception_and_answer_source_paths():
     help = read("src/Bot/Knowledge/KnowledgeCenterHelpWindow.cs")
     assert 'Tab("功能地图", BuildNavigationDocument())' in help
-    assert 'TitleBlock("知识中心 2.0 功能地图")' in help
+    assert 'TitleBlock("智能知识中心功能地图")' in help
     assert "Agent 自动接待 =" in help
     assert "高级人工覆盖 =" in help
     assert "接待决策记录 = 运行结果与证据审计" in help
