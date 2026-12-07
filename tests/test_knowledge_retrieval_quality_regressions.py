@@ -516,6 +516,14 @@ def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_i
     assert "IsStandaloneGenericPriceQuestion" not in service
     assert "queryPredicate == \"price\"" in gate
 
+    safety_reason = service.split("private static string GetDirectReplySafetyGateReason", 1)[1].split(
+        "private static bool IsSafeCuratedImageFollowUp", 1
+    )[0]
+    assert "var dependsOnConversation = query.ContextDependent" in safety_reason
+    assert "if (!HasResolvedContextScope(query))" in safety_reason
+    assert "处理进度|订单进度|处理好了吗|处理完成了吗|补差价|人工核对|首充|之前充值过|历史充值" in safety_reason
+    assert 'if (query.ContextDependent) return "检索问题仍包含未解析的上下文指代' not in safety_reason
+
 
 def test_verified_learning_accepts_short_standalone_procedures_but_blocks_volatile_facts():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
