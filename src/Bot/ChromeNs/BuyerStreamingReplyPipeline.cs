@@ -1477,7 +1477,8 @@ namespace Bot.ChromeNs
                 ["messages"] = messages,
                 ["temperature"] = 0.15,
                 ["max_tokens"] = 220,
-                ["stream"] = true
+                ["stream"] = true,
+                ["timeout_seconds"] = BuyerStreamingReplyPipeline.TotalAiBudgetSeconds
             };
             var payloadText = payload.ToString(Newtonsoft.Json.Formatting.None);
 
