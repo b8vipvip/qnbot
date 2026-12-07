@@ -386,7 +386,8 @@ def test_knowledge_v2_sync_isolates_profile_failures_per_shop():
     queue_all = service.split("private static void QueueAll()", 1)[1].split(
         "private static void Queue(ShopContext shop)", 1
     )[0]
-    assert "foreach (var profile in profiles ?? new List<ShopProfile>())" in queue_all
+    assert "var profileList = (profiles ?? new List<ShopProfile>()).Where(x => x != null).ToList();" in queue_all
+    assert "for (var profileOffset = 0; profileOffset < profileList.Count; profileOffset++)" in queue_all
     assert "try" in queue_all
     assert "Queue(shop);" in queue_all
     assert "catch (Exception ex)" in queue_all
