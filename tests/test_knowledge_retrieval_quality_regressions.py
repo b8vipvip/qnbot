@@ -208,6 +208,7 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert '什么页面|哪一个页面|哪个页面|需要拍.*页面|拍.*页面' in semantics
     assert 'PriceValidityQuestion' in semantics
     assert 'DeliveryMethodQuestion' in semantics
+    assert semantics.index('return "device_support"') < semantics.index('return "feature_support"')
 
 
 def test_legacy_invalid_image_hit_info_cannot_poison_cloud_sync_batch():
