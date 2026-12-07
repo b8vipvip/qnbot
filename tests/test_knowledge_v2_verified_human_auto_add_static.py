@@ -495,14 +495,15 @@ def test_auto_published_human_evidence_answers_strongly_similar_questions_withou
     assert "exactAlias || IsIndependentExactMatch(match.Record, query)" in eligibility
     assert "IsStrongAutoPublishedHumanEvidenceSimilarMatch(x, query)" in selection
     assert "IsAutoPublishedHumanEvidenceSource(match.Record.SourceType)" in helper
-    assert "match.Score < 0.82" in helper
-    assert "match.AliasScore < 0.80" in helper
+    assert "match.Score < 0.84" in helper
+    assert "match.AliasScore < 0.55" in helper
     assert "match.PredicateScore < 0.99" in helper
     assert "match.IntentScore < 0.99" in helper
     assert "match.ConfidenceScore < 0.90" in helper
-    assert "query.ContextDependent" in helper
+    assert "HasSafeResolvedScopeForSimilarDirect(query)" in helper
+    assert "private static bool HasSafeResolvedScopeForSimilarDirect" in public
     assert "KnowledgeEngineV2Semantics.IsHighRisk(query.Original)" in helper
-    assert "match.EntityScore >= 0.66 || subjectSimilarity >= 0.82" in helper
+    assert "match.EntityScore >= 0.80 || subjectSimilarity >= 0.86" in helper
 
 
 def test_verified_auto_add_persists_native_qianniu_ids_not_synthesized_message_keys():
