@@ -149,7 +149,7 @@ $semanticCases = @(
     @{ Question = '退款失败怎么办？'; Intent = 'after_sale'; Predicate = 'refund_policy' },
     @{ Question = '在吗？'; Intent = 'greeting'; Predicate = 'greeting' },
     @{ Question = '酷狗账号是手机号吗？'; Intent = 'account_binding'; Predicate = 'account_binding' },
-    @{ Question = '该商品是否适用于汽车？'; Intent = 'capability'; Predicate = 'device_support' },
+    @{ Question = 'TCL电视是否适用于汽车？'; Intent = 'capability'; Predicate = 'device_support' },
     @{ Question = '商品是否有电视版本？'; Intent = 'capability'; Predicate = 'device_support' },
     @{ Question = '电脑端如何刷新当前页面？'; Intent = 'how_to'; Predicate = 'procedure' },
     @{ Question = '电视主界面找不到音乐入口怎么办？'; Intent = 'troubleshoot'; Predicate = 'troubleshooting' },
@@ -163,7 +163,7 @@ $semanticCases = @(
     @{ Question = '电视端酷狗会员是否等同于影视会员？'; Intent = 'capability'; Predicate = 'membership_type' },
     @{ Question = '电视端和手机端会员如何计算？'; Intent = 'capability'; Predicate = 'membership_type' },
     @{ Question = '酷狗会员每月可以下载多少首歌曲？'; Intent = 'capability'; Predicate = 'usage_quota' },
-    @{ Question = '这个商品是用于电视端的吗？'; Intent = 'capability'; Predicate = 'device_support' },
+    @{ Question = '这个TCL电视是用于电视端的吗？'; Intent = 'capability'; Predicate = 'device_support' },
     @{ Question = '店里有没有音乐会员？'; Intent = 'capability'; Predicate = 'inventory_status' }
 )
 foreach ($case in $semanticCases) {
@@ -201,6 +201,8 @@ Assert-Equal ($contextMethod.Invoke($null, @('K歌用'))) $true 'elliptical KTV-
 Assert-Equal ($contextMethod.Invoke($null, @('K歌用吗'))) $true 'elliptical KTV-use question requires current product scope'
 Assert-Equal ($contextMethod.Invoke($null, @('手机用'))) $true 'elliptical device-use fragment requires current product scope'
 Assert-Equal ($contextMethod.Invoke($null, @('电视支持K歌吗'))) $false 'complete device capability question is standalone'
+Assert-Equal ($contextMethod.Invoke($null, @('这个商品是用于电视端的吗'))) $true 'generic product plus target device requires prior product scope'
+Assert-Equal ($contextMethod.Invoke($null, @('该商品是否适用于汽车'))) $true 'generic demonstrative product requires prior product scope'
 Assert-Equal ($contextMethod.Invoke($null, @('这个会员多少钱'))) $true 'generic member noun does not resolve demonstrative subject'
 Assert-Equal ($contextMethod.Invoke($null, @('这种会员服务能使用吗'))) $true 'demonstrative membership service requires resolved context'
 Assert-Equal ($contextMethod.Invoke($null, @('这款支持手机吗'))) $true 'capability target is not the discussed product'
