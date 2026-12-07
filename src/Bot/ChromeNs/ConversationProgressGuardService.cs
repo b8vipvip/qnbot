@@ -207,37 +207,33 @@ namespace Bot.ChromeNs
                 || CommerceReplyAuthorityService.IsOrderDependentQuestion(question))
                 return false;
 
-            // A complete FAQ should not be shadowed by an old recharge/order stage.
-            // Phone/code/recharge, image, handoff and live screenshot/purchase inputs
-            // remain on the contextual path with their existing evidence requirements.
-            if (R("image").IsMatch(question)
-                || R("linkRefusal").IsMatch(question)
-                || R("screenshotTargetQuestion").IsMatch(question)
-                || R("purchaseTargetQuestion").IsMatch(question))
-                return false;
+            // Keep live process/control inputs on the contextual path without
+            // loading the external policy file from this pure semantic gate.
+            // A complete FAQ should not be shadowed by stale order/recharge history.
             return !Regex.IsMatch(question,
-                @"手机号|手机号码|联系电话|验证码|校验码|充值|兑换|到账|换绑|首充|续费|补差价|人工核对|人工|客服|投诉|不满意|差评|举报",
+                @"手机号|手机号码|联系电话|验证码|校验码|充值|兑换|到账|换绑|首充|续费|补差价|人工核对|人工|客服|投诉|不满意|差评|举报|图片|图像|截图|截屏|照片|拍照|购买链接|下单链接|购买渠道|下单入口|哪里下单|在哪购买|怎么买|不要链接|不需要链接|拒绝链接|别发链接",
                 RegexOptions.IgnoreCase);
         }
 
         public static bool RequiresContextualHandling(ConversationStateSnapshot state)
         {
             if (state == null) return false;
-            if (IsIndependentSemanticQuestion(state.CurrentQuestion)) return false;
-            var commerceAuthority = CommerceReplyAuthorityService.Evaluate(state);
-            if (commerceAuthority.RequiresContextualAgent) return true;
-
             var p = state.Progress;
-            if (p == null) return false;
-            return p.CurrentInputKind == "phone_number"
+            // Hard current-turn inputs always retain their typed/contextual path.
+            // Only stale account/recharge/order state is bypassed for an independent FAQ.
+            if (p != null && (p.CurrentInputKind == "phone_number"
                 || p.CurrentInputKind == "verification_code"
                 || p.CurrentInputKind == "image"
                 || p.CurrentInputKind == "exchange_link_refusal"
                 || p.CurrentInputKind == "screenshot_target_question"
-                || p.CurrentInputKind == "purchase_target_question"
-                || p.CurrentInputKind == "normal_account_inquiry"
+                || p.CurrentInputKind == "purchase_target_question"))
+                return true;
+            if (IsIndependentSemanticQuestion(state.CurrentQuestion)) return false;
+            var commerceAuthority = CommerceReplyAuthorityService.Evaluate(state);
+            if (commerceAuthority.RequiresContextualAgent) return true;
+            return p != null && (p.CurrentInputKind == "normal_account_inquiry"
                 || p.ManualRechargeOffered
-                || p.RechargeSubmitted;
+                || p.RechargeSubmitted);
         }
 
         public static void AddValidationIssues(

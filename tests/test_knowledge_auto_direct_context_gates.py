@@ -28,7 +28,7 @@ def test_standalone_semantic_faq_ignores_stale_commerce_and_recharge_context():
     ]
     assert "HasExplicitSemanticFrame(question)" in helper
     assert "IsOrderDependentQuestion(question)" in helper
-    assert 'R("screenshotTargetQuestion").IsMatch(question)' in helper
+    assert "截图|截屏|照片|拍照" in helper
     assert "IsIndependentSemanticQuestion(state.CurrentQuestion)" in gate
     assert gate.index("IsIndependentSemanticQuestion(state.CurrentQuestion)") < gate.index(
         "CommerceReplyAuthorityService.Evaluate(state)"

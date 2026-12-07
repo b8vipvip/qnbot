@@ -85,7 +85,7 @@ def test_independent_semantic_faq_is_not_shadowed_by_historical_recharge_flow():
     ]
     assert "KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(question)" in helper
     assert "CommerceReplyAuthorityService.IsOrderDependentQuestion(question)" in helper
-    assert 'R("screenshotTargetQuestion").IsMatch(question)' in helper
+    assert "截图|截屏|照片|拍照" in helper
     assert "IsIndependentSemanticQuestion(state.CurrentQuestion)" in gate
     assert gate.index("IsIndependentSemanticQuestion(state.CurrentQuestion)") < gate.index(
         "CommerceReplyAuthorityService.Evaluate(state)"
