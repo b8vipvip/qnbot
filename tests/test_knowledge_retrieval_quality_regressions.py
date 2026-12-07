@@ -219,6 +219,9 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert '月费|按月计费' in semantics
     assert '能使用吗|可以使用吗|可使用吗' in semantics
     assert semantics.index('return "device_support"') < semantics.index('return "feature_support"')
+    intent = semantics.split("public static string DetectIntent", 1)[1].split("public static string DetectPredicate", 1)[0]
+    assert intent.index("TimeQuestion.IsMatch(value)") < intent.index('@"退款|退货|售后|赔偿|投诉"')
+    assert intent.index('@"退款|退货|售后|赔偿|投诉"') < intent.index("TroubleshootingQuestion.IsMatch(value)")
     predicate = semantics.split("public static string DetectPredicate", 1)[1]
     assert predicate.index("PaymentMethodQuestion.IsMatch(value)") < predicate.index("ProcedureQuestion.IsMatch(value)")
 
