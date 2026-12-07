@@ -8,7 +8,7 @@ def read(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8-sig")
 
 
-def test_reply_mode_is_shop_scoped_and_defaults_to_ai_first():
+def test_reply_mode_is_shop_scoped_and_defaults_to_safe_local_first():
     service = read("src/Bot/ChromeNs/ReplyModeService.cs")
     props = read("src/Bot/Directory.Build.props")
 
@@ -18,7 +18,10 @@ def test_reply_mode_is_shop_scoped_and_defaults_to_ai_first():
     assert "ShopContextLocator.ResolveCurrentOrBySellerNick" in service
     assert "ShopSettingsScope.Current" in service
     assert "ShopScopedSettingsStore" in service
-    assert "return BotReplyMode.AiFirst;" in service
+    assert "if (!store.TryGetString(SettingsKey, out value)) return BotReplyMode.LocalFirst;" in service
+    assert "Preserve an explicitly saved AI-first preference." in service
+    assert "return Parse(value);" in service
+    assert "return BotReplyMode.AiFirst;" in service  # missing shop scope and read errors fail closed
     assert 'GetDisplayName(BotReplyMode mode)' in service
     assert 'ChromeNs\\ReplyModeService.cs' in props
 
@@ -59,6 +62,7 @@ def test_local_first_high_confidence_v2_knowledge_returns_before_ai():
     )
     assert "if (decision == null || !decision.CanDirectReply" in route
     assert "KnowledgeV2RuntimeResult.HandledResult()" in route
+    assert 'replyMode=" + ReplyModeService.GetDisplayName(ReplyModeService.GetMode(burst.SellerNick))' in route
 
 def test_ai_first_keeps_approved_v2_knowledge_as_context_and_does_not_direct_send():
     runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
