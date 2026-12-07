@@ -339,6 +339,50 @@ Assert-Equal ($safeUnscoped.Invoke($null,@($unscopedQuery,'多少钱',$unscopedR
 $unscopedQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
 Assert-Equal ($safeUnscoped.Invoke($null,@($unscopedQuery,'多少钱',$unscopedRecord))) $true 'inherited TV entity scopes the price answer'
 $safeDirect = $service.GetMethod('IsSafeStandaloneLocalDirect', $flags)
+$strongAutoSimilar = $service.GetMethod('IsStrongAutoPublishedHumanEvidenceSimilarMatch', $flags)
+$autoRecord = [Activator]::CreateInstance($recordType)
+$autoRecord.Id = 'auto-semantic-price'
+$autoRecord.Title = '会员商品月费说明'
+$autoRecord.Answer = '点击下单后可以查看对应规格的有效期和价格说明，请按需选择。'
+$autoRecord.Intent = 'price'
+$autoRecord.Predicate = 'price'
+$autoRecord.Subject = '会员'
+$autoRecord.Entities = [System.Collections.Generic.List[string]]@('会员')
+$autoRecord.Status = 'active'
+$autoRecord.RiskLevel = 'normal'
+$autoRecord.Type = 'business_fact'
+$autoRecord.SourceType = 'ai_auto_learned_human_evidence'
+$autoRecord.Enabled = $true
+$autoRecord.Authority = 0.99
+$autoRecord.Confidence = 0.99
+$autoQuery = [Activator]::CreateInstance($queryType, $true)
+$autoQuery.Original = '会员商品是按月计费吗，月费是多少？'
+$autoQuery.UserOriginal = $autoQuery.Original
+$autoQuery.Intent = 'price'
+$autoQuery.Predicate = 'price'
+$autoQuery.Subject = '会员'
+$autoQuery.Entities = [System.Collections.Generic.List[string]]@('会员')
+$autoMatch = [Activator]::CreateInstance($matchType)
+$autoMatch.Record = $autoRecord
+$autoMatch.Score = 0.88
+$autoMatch.AliasScore = 0.58
+$autoMatch.EntityScore = 0.85
+$autoMatch.PredicateScore = 1.0
+$autoMatch.IntentScore = 1.0
+$autoMatch.ConfidenceScore = 0.93
+Assert-Equal ($strongAutoSimilar.Invoke($null,@($autoMatch,$autoQuery))) $true 'verified human evidence permits strong semantic paraphrase without preset alias'
+$autoMatch.AliasScore = 0.40
+Assert-Equal ($strongAutoSimilar.Invoke($null,@($autoMatch,$autoQuery))) $false 'weak lexical overlap cannot become a direct reply'
+$autoMatch.AliasScore = 0.58
+$autoQuery.ContextDependent = $true
+$autoQuery.UserOriginal = '多少钱'
+$autoQuery.Original = '多少钱'
+$autoQuery.WorkingMemoryReason = 'resolved previous product'
+$autoQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$autoRecord.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
+Assert-Equal ($strongAutoSimilar.Invoke($null,@($autoMatch,$autoQuery))) $true 'semantic paraphrase may direct-reply when prior product scope is resolved'
+$autoQuery.Entities = [System.Collections.Generic.List[string]]@()
+Assert-Equal ($strongAutoSimilar.Invoke($null,@($autoMatch,$autoQuery))) $false 'contextual paraphrase without a resolved product remains blocked'
 $implicitResolvedContext = $service.GetMethod('HasImplicitResolvedContextDependency', $flags)
 $expandedShortQuery = [Activator]::CreateInstance($queryType, $true)
 $expandedShortQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678','电视')
