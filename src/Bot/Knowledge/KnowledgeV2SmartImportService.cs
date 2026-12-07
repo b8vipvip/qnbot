@@ -177,7 +177,7 @@ namespace Bot.Knowledge
                     if (analyzed == null)
                     {
                         if (lastError != null) throw lastError;
-                        throw new InvalidOperationException("智能导入未返回有效 V2 结果，本批没有写入知识库。");
+                        throw new InvalidOperationException("智能导入未返回有效 V2 结果，本批没有写入文本知识。");
                     }
 
                     result.UnsupportedImageSkipped += analyzed.UnsupportedImages;
