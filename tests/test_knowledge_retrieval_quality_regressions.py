@@ -231,7 +231,14 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert predicate.index('Regex.IsMatch(value, @"退款|退货|赔偿|售后|投诉")') < predicate.index("ProcedureQuestion.IsMatch(value)")
     assert predicate.index("RequirementQuestion.IsMatch(value)") < predicate.index("ProcedureQuestion.IsMatch(value)")
     assert '投影仪|投影|投屏|投播' in semantics
+    assert '汽车|车辆|车型|车载' in semantics
+    assert 'DeviceVersionQuestion' in semantics
     assert '电视端VIP|电视版VIP|TV版VIP|酷狗电视端VIP' in semantics
+    assert '酷狗账号是手机号|账号是不是手机号|账号是否是手机号|账号是手机号' in semantics
+    assert '需要提供哪些|需要提供什么|提供哪些|提供什么信息|需要哪些信息' in semantics
+    assert '如何刷新|怎么刷新|刷新当前页面|刷新页面|按F5' in semantics
+    assert '找不到|查不到|无法找到|无法识别|失效|无效|过期' in semantics
+    assert 'if (GreetingQuestion.IsMatch(value)) return "greeting";' in semantics
 
 
 def test_legacy_invalid_image_hit_info_cannot_poison_cloud_sync_batch():
@@ -489,6 +496,7 @@ def test_context_rewrite_and_direct_safety_share_semantic_independence_for_all_i
     assert "if (query.ContextDependent) return false;" not in gate
     assert "var dependsOnConversation = KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage);" in gate
     assert "if (!HasResolvedContextScope(query))" in gate
+    assert "处理进度|订单进度|处理好了吗|处理完成了吗|补差价|人工核对|首充|之前充值过|历史充值" in gate
     assert "IsSafeGenericPriceNavigationAnswer" not in service
     assert "IsStandaloneGenericPriceQuestion" not in service
     assert "queryPredicate == \"price\"" in gate
