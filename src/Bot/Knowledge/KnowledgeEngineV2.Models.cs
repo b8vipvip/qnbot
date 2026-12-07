@@ -323,6 +323,9 @@ namespace Bot.Knowledge
         public KnowledgeV2Query Query { get; set; }
         internal string SnapshotGeneration { get; set; }
         public List<KnowledgeV2Match> Matches { get; set; }
+        // Broader production-approved semantic candidates may ground AI synthesis,
+        // but they never authorize a local direct send.
+        internal List<KnowledgeV2Match> ContextMatches { get; set; }
         // The selected match can differ from the score-ranked display list.
         public KnowledgeV2Match SelectedMatch { get; set; }
         public int CandidateCount { get; set; }
@@ -342,6 +345,7 @@ namespace Bot.Knowledge
         public KnowledgeV2Decision()
         {
             Matches = new List<KnowledgeV2Match>();
+            ContextMatches = new List<KnowledgeV2Match>();
             Reason = string.Empty;
             Answer = string.Empty;
         }
