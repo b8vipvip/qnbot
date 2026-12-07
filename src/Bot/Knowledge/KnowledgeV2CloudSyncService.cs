@@ -908,7 +908,11 @@ namespace Bot.Knowledge
                         }))
                     {
                         if (!response.IsSuccessStatusCode)
-                            throw new InvalidOperationException("修订同步 HTTP " + (int)response.StatusCode);
+                        {
+                            var errorBody = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                            throw new InvalidOperationException("修订同步 HTTP " + (int)response.StatusCode
+                                + " " + Safe(errorBody, 240));
+                        }
                         var body = JObject.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
                         if (!KnowledgeEngineV2Repository.ApplyRevisionSyncResponse(shop.DisplayName, scope, payload, body)) break;
                     }
