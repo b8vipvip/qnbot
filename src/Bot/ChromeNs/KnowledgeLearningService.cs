@@ -22,6 +22,10 @@ namespace Bot.ChromeNs
 
     internal static class KnowledgeLearningService
     {
+        // Human-reply comparison runs asynchronously after the customer-facing send.
+        // Allow the configured upstream enough time to judge reusable evidence.
+        private const int ManualLearningCompareTimeoutSeconds = 60;
+
         private sealed class SourceStamp
         {
             public string Source;
@@ -521,7 +525,7 @@ namespace Bot.ChromeNs
             };
 
             var result = await Task.Run(() => MyOpenAI.CallStructuredChat(
-                messages, 700, 0.03, 25, CancellationToken.None));
+                messages, 700, 0.03, ManualLearningCompareTimeoutSeconds, CancellationToken.None));
             if (result == null || !result.Success || string.IsNullOrWhiteSpace(result.Answer))
                 throw new InvalidOperationException("AI对比上游未返回可靠结构化结果，等待自动重试。");
 
