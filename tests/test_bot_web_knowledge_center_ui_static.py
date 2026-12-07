@@ -85,8 +85,15 @@ def test_web_reception_test_uses_the_shop_registered_online_windows_sandbox():
     assert '["knowledge_mutated"] = false' in sandbox
     assert 'history: list[dict[str, Any]] = []' in server
     assert "use_ai: bool = True" in server
+    assert "first_inquiry_used: bool = False" in server
+    assert "order_dedup_keys: list[str] = []" in server
+    assert "firstInquiryUsed" in sandbox
+    assert "nextFirstInquiryUsed" in sandbox
+    assert "orderDedupKeys" in sandbox
     assert 'if (!sandbox && message.Length > 0)' in engine
-    assert 'startV2Operation("reception_test",{question,event_scene:eventScene,order_id,amount,product,history,use_ai:useAi},false,device)' in ui
+    assert 'startV2Operation("reception_test",{question,event_scene:eventScene,order_id,amount,product,history,use_ai:useAi,first_inquiry_used:receptionTestFirstInquiryUsed,order_dedup_keys:receptionTestOrderDedupKeys},false,device)' in ui
+    assert "receptionTestFirstInquiryUsed=data.first_inquiry_used===true" in ui
+    assert "receptionTestOrderDedupKeys.push(data.order_dedup_key)" in ui
     assert 'Preview(eventScene, scenes, question' in sandbox
     assert '["is_event"] = isOrder' in sandbox
     assert "loadReceptionTestDevices" in ui
