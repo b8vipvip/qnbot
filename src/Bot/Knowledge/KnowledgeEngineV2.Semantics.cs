@@ -469,6 +469,7 @@ namespace Bot.Knowledge
             if (StockQuestion.IsMatch(value)) return "inventory_status";
             if (PurchaseCapabilityQuestion.IsMatch(value)) return "purchase_channel";
             if (CustomerServiceContactQuestion.IsMatch(value)) return "customer_service_contact";
+            if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
             if (ProcedureQuestion.IsMatch(value)) return "procedure";
             if (RequirementQuestion.IsMatch(value)) return "requirements";
             if (DeliveryMethodQuestion.IsMatch(value)) return "delivery_method";
