@@ -1111,6 +1111,19 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
         $arguments[3] = $response
         return $applyRevision.Invoke($null, $arguments)
     }
+    # A damaged/legacy negative cursor must be normalized to zero so the server
+    # can replay the immutable history instead of rejecting every sync with HTTP 400.
+    $negativeCursorDb = Open-Db (Join-Path $root 'negative-cursor.db')
+    $negativeScope = 'https://synthetic.invalid|negative-cursor-shop'
+    $revisionCheckpointKeyMethod = $repo.GetMethod('RevisionSyncCheckpointKey',$flags)
+    $negativeCheckpointKey = $revisionCheckpointKeyMethod.Invoke($null,[object[]]@($negativeScope))
+    $negativeCheckpoint = [Activator]::CreateInstance($metaType)
+    $negativeCheckpoint.Key = $negativeCheckpointKey
+    $negativeCheckpoint.Value = '{"epoch":"epoch-negative","cursor":-1}'
+    $negativeCursorDb.SaveOneRecord($negativeCheckpoint)
+    $negativeRequest = Revision-Request $negativeCursorDb $negativeScope
+    Assert-True ($negativeRequest.Value<long>('cursor') -eq 0) 'Negative persisted revision cursor is clamped to zero for safe replay'
+
     $deviceAPath = Join-Path $root 'device-a.db'
     $deviceBPath = Join-Path $root 'device-b.db'
     $deviceA = Open-Db $deviceAPath
