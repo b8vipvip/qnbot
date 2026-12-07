@@ -1169,6 +1169,9 @@ def test_cold_index_build_reuses_normalized_aliases_and_avoids_redundant_scope_a
         "private static bool HasPrunedMeaningfulConflict", 1
     )[0]
     assert "if (!query.ContextDependent || HasResolvedContextScope(query))" in recall
+    assert 'if (!query.ContextDependent || !string.Equals(query.Predicate, "general", StringComparison.OrdinalIgnoreCase))' in recall
+    assert 'if (!query.ContextDependent || !string.Equals(query.Intent, "general", StringComparison.OrdinalIgnoreCase))' in recall
+    assert "if (!query.ContextDependent || hasResolvedContext)" in recall
     product_count = index.split("private static int CountNormalizedProductIdsUpToTwo", 1)[1].split(
         "private static Snapshot TouchSnapshot", 1
     )[0]
