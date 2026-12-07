@@ -66,7 +66,7 @@ namespace Bot.Knowledge
             });
             header.Children.Add(new TextBlock
             {
-                Text = "将文字和图片整理为 Knowledge V2 结构化记录，按当前 ShopKey 去重并写入 V2 SQLite。只接受 V2 records 格式，不读取旧版知识库。",
+                Text = "将文字和图片整理为 Knowledge V2 结构化记录，按当前 ShopKey 去重并写入 V2 SQLite。只接受 V2 records 格式，不读取旧版知识数据。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(0, 4, 0, 0)
@@ -204,7 +204,7 @@ namespace Bot.Knowledge
                 _data = KnowledgeClipboardParser.ReadClipboard();
                 _text.Text = _data.Text;
                 RefreshSummary();
-                _status.Text = "剪贴板读取完成，尚未写入新版知识库。";
+                _status.Text = "剪贴板读取完成，尚未写入文本知识。";
             }
             catch (Exception ex)
             {
@@ -271,7 +271,7 @@ namespace Bot.Knowledge
         {
             var count = _data == null || _data.Videos == null ? 0 : _data.Videos.Count;
             return MessageBox.Show(
-                "检测到 " + count + " 个视频文件。\n\n当前 AI 接口不支持直接视频理解。是否跳过视频，仅分析文字和图片并写入新版知识库？",
+                "检测到 " + count + " 个视频文件。\n\n当前 AI 接口不支持直接视频理解。是否跳过视频，仅分析文字和图片并写入文本知识？",
                 "检测到视频", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
         }
 
@@ -315,7 +315,7 @@ namespace Bot.Knowledge
                     progressText => Dispatcher.Invoke(() => _status.Text = progressText));
                 _status.Text = "智能导入完成，结果已写入 Knowledge Center V2。";
                 var resultMessage = string.Format(
-                    "新版知识库智能导入成功\n\n本次分析：\n文字：{0:N0} 字\n图片：{1} 张\n跳过视频：{2} 个\n\nAI生成问答：{3} 条\n成功写入V2：{4} 条\n重复跳过：{5} 条",
+                    "文本知识智能导入成功\n\n本次分析：\n文字：{0:N0} 字\n图片：{1} 张\n跳过视频：{2} 个\n\nAI生成问答：{3} 条\n成功写入文本知识：{4} 条\n重复跳过：{5} 条",
                     result.TextChars, result.ImageCount, result.VideoSkipped, result.AiGenerated,
                     result.Added, result.DuplicateSkipped);
                 if (result.UnsupportedImageSkipped > 0)
