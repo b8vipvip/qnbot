@@ -989,12 +989,22 @@ namespace Bot.Knowledge
             return true;
         }
 
+        private static bool HasSafeResolvedScopeForSimilarDirect(KnowledgeV2Query query)
+        {
+            if (query == null) return false;
+            // Similarity is allowed for a contextual follow-up only after the
+            // current ShopKey/buyer conversation supplied a concrete inherited
+            // product or named-object scope. A mere Working Memory flag is not proof.
+            return (!query.ContextDependent && string.IsNullOrWhiteSpace(query.WorkingMemoryReason))
+                || HasResolvedContextScope(query);
+        }
+
         private static bool IsStrongManualReviewedSimilarMatch(
             KnowledgeV2Match match,
             KnowledgeV2Query query)
         {
             if (match == null || match.Record == null || query == null
-                || query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason))
+                || !HasSafeResolvedScopeForSimilarDirect(query))
                 return false;
             if (!string.Equals((match.Record.SourceType ?? string.Empty).Trim(),
                     "manual_reviewed_direct", StringComparison.OrdinalIgnoreCase))
@@ -1017,14 +1027,19 @@ namespace Bot.Knowledge
             KnowledgeV2Query query)
         {
             if (match == null || match.Record == null || query == null
-                || query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason))
+                || !HasSafeResolvedScopeForSimilarDirect(query))
                 return false;
             if (!KnowledgeV2AuthorityPolicy.IsAutoPublishedHumanEvidenceSource(match.Record.SourceType))
                 return false;
             // The answer is backed by an exact live buyer message and a subsequent
             // non-Bot human reply. Permit a carefully bounded semantic match without
             // pretending the AI confidence score alone is proof.
-            if (match.Score < 0.82 || match.AliasScore < 0.80
+            // Human-evidence auto-published facts can answer natural paraphrases
+            // that share a complete semantic frame and concrete subject even when
+            // their wording differs from the saved alias. Keep a meaningful lexical
+            // floor plus a stricter score/entity floor; applicability, conflicts,
+            // confidence, risk and the final direct-safety gate still run separately.
+            if (match.Score < 0.84 || match.AliasScore < 0.55
                 || match.PredicateScore < 0.99 || match.IntentScore < 0.99
                 || match.ConfidenceScore < 0.90)
                 return false;
@@ -1034,7 +1049,7 @@ namespace Bot.Knowledge
 
             var subjectSimilarity = KnowledgeEngineV2Semantics.TextSimilarity(
                 query.Subject ?? string.Empty, match.Record.Subject ?? string.Empty);
-            return match.EntityScore >= 0.66 || subjectSimilarity >= 0.82;
+            return match.EntityScore >= 0.80 || subjectSimilarity >= 0.86;
         }
 
         private static bool IsSafeStandaloneLocalDirect(
