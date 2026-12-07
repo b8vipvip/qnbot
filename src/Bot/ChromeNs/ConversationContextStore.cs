@@ -460,6 +460,56 @@ namespace Bot.ChromeNs
             }
         }
 
+        internal static IEnumerable<ConversationMirrorSnapshot> EnumerateMirrorConversationSnapshots(
+            string shopKey, int maxTurns)
+        {
+            shopKey = (shopKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0) yield break;
+            var turnLimit = maxTurns <= 0 ? int.MaxValue : Math.Max(10, Math.Min(100, maxTurns));
+            var now = DateTime.Now;
+
+            // Clone only one buyer timeline at a time and release its lock before
+            // yielding. This keeps full seven-day replay from materializing every
+            // buyer conversation for a large shop in one temporary List.
+            foreach (var state in States.Values)
+            {
+                if (state == null) continue;
+                ConversationMirrorSnapshot snapshot = null;
+                lock (state.Sync)
+                {
+                    if (string.Equals(state.ShopKey, shopKey, StringComparison.Ordinal))
+                    {
+                        Cleanup(state, now);
+                        var eligible = state.Turns
+                            .Where(t => t != null
+                                && (t.Role == "user" || t.Role == "assistant")
+                                && (!string.IsNullOrWhiteSpace(t.Text) || t.Withdrawn || t.HasImage))
+                            .OrderBy(t => t.Timestamp)
+                            .ToList();
+                        if (eligible.Count > 0
+                            && !string.IsNullOrWhiteSpace(state.Seller)
+                            && !string.IsNullOrWhiteSpace(state.Buyer))
+                        {
+                            var turns = eligible
+                                .Skip(Math.Max(0, eligible.Count - turnLimit))
+                                .Select(CloneTurn)
+                                .ToList();
+                            var latest = turns[turns.Count - 1];
+                            snapshot = new ConversationMirrorSnapshot
+                            {
+                                Seller = state.Seller,
+                                Buyer = state.Buyer,
+                                LastActivityUtc = latest.Timestamp == DateTime.MinValue
+                                    ? state.LastTouchedUtc : latest.Timestamp.ToUniversalTime(),
+                                Turns = turns
+                            };
+                        }
+                    }
+                }
+                if (snapshot != null) yield return snapshot;
+            }
+        }
+
         public static List<ConversationMirrorSnapshot> GetMirrorConversationSnapshots(
             string shopKey,
             int maxConversations,
