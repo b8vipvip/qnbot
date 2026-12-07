@@ -310,6 +310,7 @@ namespace Bot.Knowledge
         public string Mode { get; set; }
         public bool CanDirectReply { get; set; }
         public bool HasConflict { get; set; }
+        public bool RecallBudgetAmbiguous { get; set; }
         public string Reason { get; set; }
         // Structured diagnostics keep conversational context, handoff policy and
         // the V2 local safety gate independently observable.
