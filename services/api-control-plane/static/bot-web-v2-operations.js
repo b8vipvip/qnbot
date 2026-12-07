@@ -199,6 +199,8 @@ renderV2BulkSelection();updateV2OpsControls();
 
 // Web Knowledge Center: multi-turn, read-only Windows reception simulator.
 let receptionTestHistory=[];
+let receptionTestFirstInquiryUsed=false;
+let receptionTestOrderDedupKeys=[];
 let receptionTestPendingCard=null;
 function showKnowledgeCenterView(view){
   const manage=view!=="test";
@@ -264,6 +266,11 @@ function renderReceptionTestResult(data){
   ];
   if(data.detail)diagnostics.push("详细诊断："+data.detail);
   target.append(userCard,botCard,v2OpsCard("接待诊断",diagnostics));
+  receptionTestFirstInquiryUsed=data.first_inquiry_used===true;
+  if(isEvent&&data.order_dedup_key&&!receptionTestOrderDedupKeys.includes(data.order_dedup_key)){
+    receptionTestOrderDedupKeys.push(data.order_dedup_key);
+    if(receptionTestOrderDedupKeys.length>50)receptionTestOrderDedupKeys=receptionTestOrderDedupKeys.slice(-50);
+  }
   if(!isEvent){
     receptionTestHistory.push({role:"user",content:question});
     const assistantContext=data.suggested_answer||reply;
@@ -332,6 +339,8 @@ startV2Operation=async function(action,args={},confirmed=false,device=null){
 };
 function resetReceptionTestSession(){
   receptionTestHistory=[];
+  receptionTestFirstInquiryUsed=false;
+  receptionTestOrderDedupKeys=[];
   receptionTestPendingCard=null;
   $("receptionTestQuestion").value="";
   $("receptionTestEvent").value="";
@@ -358,7 +367,7 @@ $("receptionTestRunBtn").onclick=()=>{
   const order_id=$("receptionTestOrderId").value.trim();
   const amount=$("receptionTestAmount").value.trim();
   const product=$("receptionTestProduct").value.trim();
-  startV2Operation("reception_test",{question,event_scene:eventScene,order_id,amount,product,history,use_ai:useAi},false,device);
+  startV2Operation("reception_test",{question,event_scene:eventScene,order_id,amount,product,history,use_ai:useAi,first_inquiry_used:receptionTestFirstInquiryUsed,order_dedup_keys:receptionTestOrderDedupKeys},false,device);
 };
 showKnowledgeCenterView("manage");
 showKnowledgeManagementTab("text");
