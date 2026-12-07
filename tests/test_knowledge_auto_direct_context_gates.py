@@ -49,6 +49,12 @@ def test_human_confirmed_knowledge_supports_only_strong_scoped_paraphrases():
         service.index("var best = manualExact")
     ]
     assert "IsStrongExplicitHumanConfirmationSimilarMatch(x, query)" in selection
+    assert "allProductionMatches" in selection
+    direct_decision = service[
+        service.index("decision.CanDirectReply ="):
+        service.index("decision.SelectedMatch =")
+    ]
+    assert "approvedExact || approvedSimilar ||" in direct_decision
     helper = service[
         service.index("private static bool IsStrongExplicitHumanConfirmationSimilarMatch"):
         service.index("private static bool IsStrongAutoPublishedHumanEvidenceSimilarMatch")

@@ -675,11 +675,12 @@ namespace Bot.Knowledge
             var manualExactConflict = manualExactMatches.Count > 1;
             var manualExact = manualExactConflict ? null : manualExactMatches.FirstOrDefault();
             var manualSimilar = manualExact == null && !manualExactConflict
-                ? productionMatches
+                ? allProductionMatches
                     .Where(x => IsStrongManualReviewedSimilarMatch(x, query)
                         || IsStrongExplicitHumanConfirmationSimilarMatch(x, query)
                         || IsStrongAutoPublishedHumanEvidenceSimilarMatch(x, query))
-                    .OrderByDescending(x => x.AliasScore)
+                    .OrderByDescending(x => x.Score)
+                    .ThenByDescending(x => x.AliasScore)
                     .FirstOrDefault()
                 : null;
             var best = manualExact ?? manualSimilar ?? productionMatches.FirstOrDefault();
@@ -734,7 +735,7 @@ namespace Bot.Knowledge
                 && standaloneSafe
                 && best.Record.Enabled
                 && best.ConfidenceScore >= minConfidence
-                && (approvedExact || (best.Score >= threshold
+                && (approvedExact || approvedSimilar || (best.Score >= threshold
                     && (best.AliasScore >= 0.94 || best.PredicateScore >= 0.99)
                     && (effectiveMargin >= 0.08 || best.AliasScore >= 0.98)));
             decision.SelectedMatch = decision.CanDirectReply ? best : null;
