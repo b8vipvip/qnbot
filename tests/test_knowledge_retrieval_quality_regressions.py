@@ -241,9 +241,11 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert '找不到|查不到|无法找到|无法识别|失效|无效|过期' in semantics
     assert 'if (GreetingQuestion.IsMatch(value)) return "greeting";' in semantics
     assert '购买链接|下单链接|购买渠道|下单入口' in semantics
-    assert '购买|下单' not in semantics.split("private static readonly Regex PurchaseQuestion", 1)[1].split(
+    purchase = semantics.split("private static readonly Regex PurchaseQuestion", 1)[1].split(
         "private static readonly Regex TimeQuestion", 1
     )[0]
+    assert '(?:哪里|在哪(?:里)?|在哪儿)(?:买|购买|下单)' in purchase
+    assert '购买|下单|链接' not in purchase
     assert '直接下单(?:就行|即可)?吗|下单就行吗' in semantics
     assert '电视端.{0,8}手机端.{0,8}会员' in semantics
     assert '等同于|通用吗|一样吗' in semantics
