@@ -47,7 +47,12 @@ namespace Bot.ChromeNs
         // and are retried by the next full conversation scan.
         private const int MaxPendingMessagesAcrossShops = 80000;
         private const long MaxPendingMessageBytesAcrossShops = 256L * 1024 * 1024;
+        private const int MaxCapturedMessageSignaturesPerShop = 30000;
+        private const int MaxCapturedMessageSignaturesAcrossShops = 250000;
         private static readonly object PendingMessageBudgetSync = new object();
+        private static readonly object CapturedSignatureBudgetSync = new object();
+        private static Queue<CapturedSignatureEntry> CapturedSignatureOrder = new Queue<CapturedSignatureEntry>();
+        private static int _capturedMessageSignatureCount;
         private static int _pendingMessageCountAcrossShops;
         private static long _pendingMessageBytesAcrossShops;
         private static long _pendingMessageBackpressureCount;
@@ -67,6 +72,13 @@ namespace Bot.ChromeNs
             public string AttachmentMime;
             public string AttachmentName;
             public string AttachmentSha256;
+        }
+
+        private sealed class CapturedSignatureEntry
+        {
+            public string ShopKey;
+            public string MessageKey;
+            public string Signature;
         }
 
         private sealed class ShopWebState
@@ -373,30 +385,28 @@ namespace Bot.ChromeNs
                 var nowUtc = DateTime.UtcNow;
                 var fullMirrorScan = state.LastFullConversationMirrorScanUtc == DateTime.MinValue
                     || nowUtc - state.LastFullConversationMirrorScanUtc >= TimeSpan.FromMinutes(1);
-                var snapshots = ConversationContextStore.GetMirrorConversationSnapshots(
-                    state.Shop.ShopKey, int.MaxValue, fullMirrorScan ? 0 : 100);
-                var liveKeys = state.CapturedMessageSignatures.Count > 30000
-                    ? new HashSet<string>(StringComparer.Ordinal)
+                // Stream one buyer timeline at a time to avoid cloning every shop
+                // conversation and every retained turn into one large temporary List.
+                var signaturesToPrune = state.CapturedMessageSignatures.Count > MaxCapturedMessageSignaturesPerShop
+                    ? new HashSet<string>(state.CapturedMessageSignatures.Keys, StringComparer.Ordinal)
                     : null;
-
-                foreach (var snapshot in snapshots)
+                foreach (var snapshot in ConversationContextStore.EnumerateMirrorConversationSnapshots(
+                    state.Shop.ShopKey, fullMirrorScan ? 0 : 100))
                 {
                     if (snapshot == null || snapshot.Turns == null) continue;
                     foreach (var turn in snapshot.Turns)
                     {
                         var key = CaptureTurn(state, snapshot.Seller, snapshot.Buyer, turn);
-                        if (liveKeys != null && !string.IsNullOrWhiteSpace(key))
-                            liveKeys.Add(key);
+                        if (signaturesToPrune != null && !string.IsNullOrWhiteSpace(key))
+                            signaturesToPrune.Remove(key);
                     }
                 }
-
-                if (liveKeys != null)
+                if (signaturesToPrune != null)
                 {
-                    foreach (var key in state.CapturedMessageSignatures.Keys)
+                    foreach (var key in signaturesToPrune)
                     {
-                        if (liveKeys.Contains(key) || state.PendingMessages.ContainsKey(key)) continue;
-                        string ignored;
-                        state.CapturedMessageSignatures.TryRemove(key, out ignored);
+                        if (!state.PendingMessages.ContainsKey(key))
+                            RemoveCapturedMessageSignature(state, key);
                     }
                 }
                 if (fullMirrorScan)
@@ -500,9 +510,105 @@ namespace Bot.ChromeNs
                 if (EnqueueMessage(state, seller, buyer, role, text, isImage ? "image" : "text",
                     occurredAt, messageKey, turn.Withdrawn, isBot,
                     attachmentBytes, attachmentMime, attachmentName, attachmentSha))
-                    state.CapturedMessageSignatures[messageKey] = signature;
+                    RecordCapturedMessageSignature(state, state.Shop.ShopKey, messageKey, signature);
             }
             return messageKey;
+        }
+
+        private static void RecordCapturedMessageSignature(
+            ShopWebState state, string shopKey, string messageKey, string signature)
+        {
+            if (state == null || string.IsNullOrWhiteSpace(shopKey)
+                || string.IsNullOrWhiteSpace(messageKey) || string.IsNullOrWhiteSpace(signature)) return;
+            while (true)
+            {
+                string previous;
+                if (state.CapturedMessageSignatures.TryGetValue(messageKey, out previous))
+                {
+                    if (string.Equals(previous, signature, StringComparison.Ordinal)
+                        || state.CapturedMessageSignatures.TryUpdate(messageKey, signature, previous)) break;
+                }
+                else if (state.CapturedMessageSignatures.TryAdd(messageKey, signature))
+                {
+                    Interlocked.Increment(ref _capturedMessageSignatureCount);
+                    break;
+                }
+            }
+            lock (CapturedSignatureBudgetSync)
+            {
+                CapturedSignatureOrder.Enqueue(new CapturedSignatureEntry
+                { ShopKey = shopKey, MessageKey = messageKey, Signature = signature });
+                TrimCapturedMessageSignaturesLocked(MaxCapturedMessageSignaturesAcrossShops);
+                if (CapturedSignatureOrder.Count > MaxCapturedMessageSignaturesAcrossShops * 2)
+                    CompactCapturedSignatureOrderLocked();
+            }
+        }
+
+        private static bool RemoveCapturedMessageSignature(ShopWebState state, string messageKey)
+        {
+            if (state == null || string.IsNullOrWhiteSpace(messageKey)) return false;
+            string ignored;
+            if (!state.CapturedMessageSignatures.TryRemove(messageKey, out ignored)) return false;
+            if (Interlocked.Decrement(ref _capturedMessageSignatureCount) < 0)
+                Interlocked.Exchange(ref _capturedMessageSignatureCount, 0);
+            return true;
+        }
+
+        private static int TrimCapturedMessageSignatures(int maxCount)
+        {
+            lock (CapturedSignatureBudgetSync)
+            {
+                TrimCapturedMessageSignaturesLocked(maxCount);
+                return Math.Max(0, Volatile.Read(ref _capturedMessageSignatureCount));
+            }
+        }
+
+        internal static int TrimCapturedMessageSignaturesForTesting(int maxCount)
+        {
+            return TrimCapturedMessageSignatures(maxCount);
+        }
+
+        internal static int GetCapturedMessageSignatureCount()
+        {
+            return Math.Max(0, Volatile.Read(ref _capturedMessageSignatureCount));
+        }
+
+        private static void TrimCapturedMessageSignaturesLocked(int maxCount)
+        {
+            maxCount = Math.Max(0, maxCount);
+            var scanLimit = CapturedSignatureOrder.Count;
+            while (Volatile.Read(ref _capturedMessageSignatureCount) > maxCount
+                && scanLimit-- > 0 && CapturedSignatureOrder.Count > 0)
+            {
+                var entry = CapturedSignatureOrder.Dequeue();
+                if (entry == null || string.IsNullOrWhiteSpace(entry.ShopKey)
+                    || string.IsNullOrWhiteSpace(entry.MessageKey)) continue;
+                ShopWebState state;
+                if (!States.TryGetValue(entry.ShopKey, out state) || state == null) continue;
+                if (state.PendingMessages.ContainsKey(entry.MessageKey))
+                {
+                    CapturedSignatureOrder.Enqueue(entry);
+                    continue;
+                }
+                string current;
+                if (state.CapturedMessageSignatures.TryGetValue(entry.MessageKey, out current)
+                    && string.Equals(current, entry.Signature, StringComparison.Ordinal))
+                    RemoveCapturedMessageSignature(state, entry.MessageKey);
+            }
+        }
+
+        private static void CompactCapturedSignatureOrderLocked()
+        {
+            var compact = new Queue<CapturedSignatureEntry>();
+            foreach (var pair in States.ToArray())
+            {
+                var state = pair.Value;
+                if (state == null) continue;
+                foreach (var signature in state.CapturedMessageSignatures)
+                    compact.Enqueue(new CapturedSignatureEntry
+                    { ShopKey = pair.Key, MessageKey = signature.Key, Signature = signature.Value });
+            }
+            CapturedSignatureOrder = compact;
         }
 
         private static long PendingMessageSizeBytes(WebMessage item)
@@ -977,6 +1083,8 @@ namespace Bot.ChromeNs
                     ["pending_message_bytes"] = GetPendingMessageBytes(state),
                     ["pending_message_total_count"] = GetPendingMessageCountAcrossShops(),
                     ["pending_message_total_bytes"] = GetPendingMessageBytesAcrossShops(),
+                    ["captured_message_signature_count"] = GetCapturedMessageSignatureCount(),
+                    ["captured_message_signature_limit"] = MaxCapturedMessageSignaturesAcrossShops,
                     ["pending_command_result_count"] = state.PendingCommandResults.Count,
                     ["sync_in_progress"] = state.Syncing != 0,
                     ["message_sync_enabled"] = state.MessageSyncEnabled,
@@ -1104,7 +1212,7 @@ namespace Bot.ChromeNs
                             foreach (var key in state.PendingMessages.Keys)
                             {
                                 string ignored;
-                                state.CapturedMessageSignatures.TryRemove(key, out ignored);
+                                RemoveCapturedMessageSignature(state, key);
                             }
                             ClearPendingMessages(state);
                         }
