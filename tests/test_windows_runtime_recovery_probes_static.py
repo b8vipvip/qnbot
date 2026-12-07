@@ -208,7 +208,7 @@ def test_windows_knowledge_center_acceptance_drives_real_wpf_controls_and_persis
         "function Get-WindowTitle($window)",
         "(Get-WindowTitle $_) -eq $name -or $_.Name -eq $name",
         "WPF dispatcher exception",
-        "这条修改将被取消，不应写入知识库",
+        "这条修改将被取消，不应写入文本知识",
         "Saved edit did not persist",
         "Quote-ProcessArgument",
     ):

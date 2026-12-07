@@ -419,7 +419,7 @@ namespace Bot.Options
 
             result.Add(MakeSectionTitle("自动回复独立发送延迟"));
             result.Add(MakeLabeledControl(
-                "知识库直答延迟(秒)",
+                "文本知识直答延迟(秒)",
                 _knowledgeDirectReplyDelaySeconds,
                 "仅本地 Knowledge V2 高置信直答使用；调用AI生成的答案不使用此延迟。默认3秒，范围0-300秒。"));
             result.Add(MakeLabeledControl(
