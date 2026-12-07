@@ -48,8 +48,32 @@ namespace Bot.Knowledge
         private static readonly Regex DeliveryQuestion = new Regex(
             @"发货|物流|快递|运单|发货状态|物流状态|没发货|未发货|没有发货|没显示发货|未显示发货",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex DeliveryMethodQuestion = new Regex(
+            @"发货方式|什么方式发货|怎么发货|如何发货|通过什么方式发货",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex RequirementQuestion = new Regex(
-            @"二维码|拍哪个|拍什么|发哪个|上传什么|提供什么|需要什么|截图|哪张图|哪个页面|资料|条件",
+            @"二维码|拍哪个|拍什么|发哪个|上传什么|提供什么|需要什么|截图|哪张图|哪个页面|什么页面|需要拍.*页面|拍.*页面|提供.*照片|需要.*照片|拍.*截图|需要.*截图|资料|条件",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex ProcedureQuestion = new Regex(
+            @"流程|步骤|注意什么|需要注意|注意事项|怎么用|咋用|如何使用|怎么操作|如何操作|使用方法|操作方法|恢复出厂设置|拍了之后|拍完之后|提交之后|上传之后",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex MembershipTypeQuestion = new Regex(
+            @"豪华(?:VIP|会员)|超级(?:VIP|会员)|哪种会员|哪类会员|什么类型的会员|会员类型|会员是.{0,8}(?:VIP|会员)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex StockQuestion = new Regex(
+            @"有货吗|还有货吗|有库存吗|库存还有|今天有货|现在有货|能买到吗",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex PurchaseCapabilityQuestion = new Regex(
+            @"能买吗|可以买吗|可不可以买|能不能买|能下单吗|可以下单吗",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex CustomerServiceContactQuestion = new Regex(
+            @"在哪里联系人工客服|怎么联系人工客服|如何联系人工客服|怎么转人工|如何转人工|转人工客服|联系人工客服",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex DurationQuestion = new Regex(
+            @"几分钟|多少分钟|几小时|多少小时|几周|处理多久|办理多久|需要多久|需要多长时间|多长时间|多长",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex PriceValidityQuestion = new Regex(
+            @"(?:多少钱|价格|费用|收费|金额|标价|月费|按月计费).{0,12}(?:有效期|使用期限|会员时间|会员时长|多久|多长|几天|几个月|一个月)|(?:有效期|使用期限|会员时间|会员时长).{0,12}(?:多少钱|价格|费用|收费|金额|标价|月费|按月计费)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex NextStepQuestion = new Regex(
             @"还需要做什么|下一步|接下来|之后怎么|兑换成功后|成功后怎么|怎么查看|如何查看|在哪里获取|在哪获取|哪个页面|兑换码在哪里|兑换码怎么查看|兑换码如何查看",
@@ -403,17 +427,22 @@ namespace Bot.Knowledge
                 || Regex.IsMatch(text ?? string.Empty, @"\b(?:hello|hi)\b", RegexOptions.IgnoreCase)) return "greeting";
             if (AccountOwnershipQuestion.IsMatch(value)) return "account_binding";
             if (DisplayTroubleshootingQuestion.IsMatch(value)) return "troubleshoot";
-            if (ValidityPeriodQuestion.IsMatch(value)) return "time";
             if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";
-            if (TimeQuestion.IsMatch(value)) return "time";
             if (Regex.IsMatch(value, @"退款|退货|售后|赔偿|投诉")) return "after_sale";
+            if (PriceValidityQuestion.IsMatch(value)
+                || Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价|月费|按月计费")) return "price";
+            if (MembershipTypeQuestion.IsMatch(value)) return "capability";
+            if (StockQuestion.IsMatch(value)) return "capability";
+            if (PurchaseCapabilityQuestion.IsMatch(value) || PurchaseQuestion.IsMatch(value)) return "purchase";
+            if (ValidityPeriodQuestion.IsMatch(value) || DurationQuestion.IsMatch(value)
+                || TimeQuestion.IsMatch(value)) return "time";
             if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
-            if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价")) return "price";
-            if (PurchaseQuestion.IsMatch(value)) return "purchase";
+            if (CustomerServiceContactQuestion.IsMatch(value)) return "how_to";
+            if (ProcedureQuestion.IsMatch(value)) return "how_to";
             if (RequirementQuestion.IsMatch(value)
                 || Regex.IsMatch(value, @"要什么|什么型号|型号要求|拍摄什么|需要提供|要提供")) return "requirements";
             if (NextStepQuestion.IsMatch(value)
-                || Regex.IsMatch(value, @"怎么|如何|步骤|操作|登录|绑定|充值方法|怎么充|激活|开通|在哪里|在哪|哪个")) return "how_to";
+                || Regex.IsMatch(value, @"怎么|如何|步骤|操作|登录|绑定|充值方法|怎么充|咋用|激活|开通|在哪里|在哪|哪个")) return "how_to";
             if (Regex.IsMatch(value, @"会员类型|是什么会员|什么会员|会员权益|权益|功能|k歌|听歌")) return "capability";
             if (RenewalPolicyQuestion.IsMatch(value)
                 || Regex.IsMatch(value, @"是不是|是否|能不能|能否|可以|支持|可不可以|会员吗|能用吗|可以用吗|会不会|会影响|是否影响|会开启|会关闭")) return "capability";
@@ -429,13 +458,21 @@ namespace Bot.Knowledge
             // "没显示发货" is a delivery-state issue; "自动续费" is not activation.
             if (RedemptionCodeQuestion.IsMatch(value)) return "redemption_code";
             if (AccountOwnershipQuestion.IsMatch(value)) return "account_binding";
+            if (PriceValidityQuestion.IsMatch(value)) return "price_validity";
+            if (MembershipTypeQuestion.IsMatch(value)) return "membership_type";
+            if (StockQuestion.IsMatch(value)) return "inventory_status";
+            if (PurchaseCapabilityQuestion.IsMatch(value)) return "purchase_channel";
+            if (CustomerServiceContactQuestion.IsMatch(value)) return "customer_service_contact";
+            if (ProcedureQuestion.IsMatch(value)) return "procedure";
+            if (RequirementQuestion.IsMatch(value)) return "requirements";
+            if (DeliveryMethodQuestion.IsMatch(value)) return "delivery_method";
             if (DisplayTroubleshootingQuestion.IsMatch(value))
                 return DeliveryQuestion.IsMatch(value) ? "delivery_status" : "troubleshooting";
-            if (ValidityPeriodQuestion.IsMatch(value)) return "validity_period";
             if (RenewalPolicyQuestion.IsMatch(value)) return "renewal_policy";
+            if (ValidityPeriodQuestion.IsMatch(value)) return "validity_period";
             if (TroubleshootingQuestion.IsMatch(value))
                 return DeliveryQuestion.IsMatch(value) ? "delivery_status" : "troubleshooting";
-            if (TimeQuestion.IsMatch(value)) return "time";
+            if (DurationQuestion.IsMatch(value) || TimeQuestion.IsMatch(value)) return "time";
             if (DeliveryQuestion.IsMatch(value)) return "delivery_status";
             if (Regex.IsMatch(value, @"退款|退货|赔偿|售后")) return "refund_policy";
             if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
