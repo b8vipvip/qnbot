@@ -340,3 +340,40 @@ Historical pre-merge implementation snapshot. Its former branch status is supers
 ### Remaining acceptance
 - Real Windows/千牛 validation is still required for 150+ message full-corpus learning and restart recovery, two-device concurrent edits/convergence, multi-shop A→B→A, image/OCR/order evidence linkage, human takeover/auto-reply retry races, real test-order delivery recovery, and Reception Agent image/order/handoff/rollback flows.
 - CI and package success prove source/build/test gates only; they do not replace real client acceptance.
+
+## 2026-12-07 续修验收：Knowledge V2 与多店铺长期运行
+
+### 已完成并发布
+
+- `bot-v1.1.6359` 已发布，源码 SHA：`4b231a49d9c7c43a9eee14f61919df1c2a7f9734`。
+- 安装包 SHA-256：`3f87baf9555fab8c4238143b815985f9594efd9cd5ab6876d53660aadfcc9da0`。
+- 修复 Recall 超限时同答案记录重复执行 ProductScopesOverlap 的性能问题；相同非空答案先短路，不同答案仍保留冲突判断。
+- 修订历史与反馈同步游标对负值归零；新增负游标恢复运行测试。
+- CloudSync 基线缓存补齐真实记录数/估算字节上限测试，验证 LRU、当前同步店铺保护、忙碌状态延迟淘汰和每店超限拒绝缓存。
+
+### 精确 SHA CI
+
+- Fast Gate：2,564 passed，71 skipped。
+- API control plane：211 passed。
+- Knowledge V2 bridge integration：74 passed。
+- Windows x64 完整构建、WPF 操作验收、运行测试、完整包组装和包校验全部通过。
+- 自动回复 8 买家/96 轮、自动发货 8 并发进程/3 轮不确定结果恢复、图片知识生命周期、两设备比较、三设备递归合并及删除复活防护均通过。
+
+### 长期运行指标
+
+- 50,001 条知识重建/检索 P95：3.20 秒。
+- SQLite 183 秒持续压力、15,000 次检索，最大 P95 0.09 ms。
+- 四店 20,004 条记录并发启动：最大单店 1.66 秒，编排墙钟 2.35 秒，峰值 Working Set 918 MB。
+- 九店基线缓存估算约 197 MB；Private Bytes 约 403 MB。
+- 全局 CloudSync 基线记录/字节预算、ConversationContextStore 多店软上限、图片附件和消息签名跨店预算均有运行级测试。
+
+### 直答诊断结论
+
+旧版 1.1.6110 日志中的未直答样例分别涉及高风险信息、未批准学习候选和缺少明确上下文的短片段/多候选冲突。当前 1.1.6359 已包含短上下文片段分类及“K歌用”等运行回归；不应为追求直答率而放宽高风险、候选审批、冲突和作用域安全条件。Local-first 模式仍是本地零 AI 直答的必要配置。
+
+### 尚需服务端处理的事项
+
+- 旧版日志中一个店铺的 Bot 客户端令牌返回 401，认领失败；需要核对服务端客户端令牌记录是否存在且启用，不能客户端绕过。
+- 旧版分批云同步 HTTP 500 需要服务端 API/数据库日志确认根因。
+- 修订同步 HTTP 400 已增加负游标归零保护；升级 1.1.6359 后如仍发生，利用新版响应体诊断继续追查。
+- 未执行真实千牛消息发送或服务端部署；真实发送仍必须 dry-run 默认、单次尝试和明确授权。

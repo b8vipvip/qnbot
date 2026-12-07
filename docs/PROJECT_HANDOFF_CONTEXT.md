@@ -178,3 +178,57 @@ Optional existing samplers:
 - Exact-SHA CI and x64 build are required before release.
 - Real runtime behavior still requires real Windows/Qianniu evidence.
 - Keep high-risk business operations fail-closed until their independent evidence and idempotency gates pass. Reception workflow definition publication itself is autonomous and does not require administrator approval.
+
+
+## 2026-12-07 续修记录：Knowledge V2、多店铺压力与云同步恢复
+
+### 已验证产品修复与正式版本
+
+- 正式版本：`bot-v1.1.6359`。
+- Release 源码 SHA：`4b231a49d9c7c43a9eee14f61919df1c2a7f9734`。
+- x64 安装包 SHA-256：`3f87baf9555fab8c4238143b815985f9594efd9cd5ab6876d53660aadfcc9da0`。
+- 安装包大小：12,512,226 bytes。
+- Release：https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6359
+- 未执行服务器部署或真实千牛消息发送；本轮完成的是源码、Windows x64、API 和运行回归验收。
+
+### 本轮修复
+
+1. Knowledge V2 候选超限冲突判断：相同且非空的答案先做精确比较，避免对数千条重复答案反复执行商品范围归一化；不同答案仍保留原有冲突判定。
+2. 修订历史与反馈云同步游标：本地持久化负游标统一归零，避免服务端因负游标返回 HTTP 400；修订同步增加负游标恢复运行测试。
+3. 云同步基线缓存：补充真实基线条目压力测试，覆盖全局记录数、估算字节上限、LRU 淘汰、当前同步店铺保护和每店超限拒绝缓存。
+4. 保留并验证短上下文片段分类（如“K歌用”）的上下文依赖判断；不放宽高风险、未批准候选、冲突和未解析作用域的直答安全门禁。
+
+### 精确 SHA 验收结果
+
+- Fast Gate：2,564 passed，71 skipped。
+- API control plane：211 passed。
+- Knowledge V2 bridge integration：74 passed。
+- Windows PowerShell Static Gate：通过。
+- Windows x64 build、完整包组装、包内容检查、上传和 SHA-256 校验：通过。
+- 自动回复：8 买家 × 12 轮，96 条并发接待回归通过。
+- 自动发货：8 个并发进程、3 轮不确定结果崩溃/重启恢复通过。
+- 图片知识：OCR 重试、原图附件、消息撤回、V2 撤销、云端墓碑及显式恢复通过。
+- Knowledge V2：事实/作用域、两设备比较、三设备递归原子合并、删除墓碑和复活防护通过。
+- WPF 知识中心操作验收通过。
+
+### 长期运行指标
+
+- 50,001 条知识冷加载、重建与检索 P95：约 3.20 秒。
+- SQLite 连续压力：183 秒、15,000 次检索、最大 P95 约 0.09 ms；堆增量约 0.5 MB，Private Bytes 减少约 19.8 MB。
+- 四店并发：20,004 条记录；最大单店启动约 1.66 秒；四店编排墙钟约 2.35 秒；峰值 Working Set 约 918 MB。
+- 九店云同步基线估算约 197 MB；Private Bytes 约 403 MB。
+- CloudSync 全局基线记录数/估算字节预算、LRU、忙碌同步状态延迟回收均有运行级回归覆盖。
+- ConversationContextStore 的 72 小时保护窗口、256 条软上限和长期闲置回收已有多店运行测试；图片附件与消息签名缓存有跨店全局预算测试。
+
+### 旧版运行日志中的外部阻塞
+
+- 12 月 7 日上传的旧版 1.1.6110 日志中，有一个店铺的服务端 Bot 客户端令牌返回 401，恢复/认领失败。客户端必须继续 fail-closed；需要在服务端 Bot 客户端管理中核对该店铺令牌记录是否存在且启用，不能通过放宽授权绕过。
+- 同一批旧日志还出现分批同步 HTTP 500。当前客户端保留了受限的响应体诊断；要确认 500 根因仍需服务端 API/数据库异常日志，不能仅凭客户端 HTTP 状态猜测。
+- 旧版修订同步 HTTP 400 已增加负游标归零保护；若 1.1.6359 后仍发生，使用新版响应体诊断继续定位。
+
+### 当前仓库状态与后续边界
+
+- 默认分支：`master`；本轮直接在 master 修复。
+- 当前无开放 PR、无开放 Issue；未新建分支或 Issue。
+- 代码级 CI 与运行回归通过后，不再仅因缺少真实店铺环境而把已通过的代码修复登记为未完成。
+- 仍需区分代码验收与外部环境：服务端 401 令牌记录需管理员修复；HTTP 500 需服务端日志；真实千牛发送验证必须继续遵守 dry-run 默认、单次发送和明确授权规则。
