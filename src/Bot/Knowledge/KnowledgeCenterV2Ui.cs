@@ -222,7 +222,7 @@ namespace Bot.Knowledge
 
             try
             {
-                window.Title = "AI客服 - 知识库";
+                window.Title = "AI客服 - 智能知识中心";
                 window.MinWidth = 1100;
                 window.MinHeight = 720;
                 window.Width = Math.Max(window.Width, 1320);
@@ -308,9 +308,9 @@ namespace Bot.Knowledge
             var items = new[]
             {
                 Nav("总览", () => new KnowledgeV2OverviewPage(_seller, _shopKey)),
-                Nav("知识库", () => new KnowledgeV2SectionHubPage(new[]
+                Nav("知识管理", () => new KnowledgeV2SectionHubPage(new[]
                 {
-                    new KnowledgeV2HubTab("知识", "知识记录", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySourceSearch)),
+                    new KnowledgeV2HubTab("文本知识", "文本知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySourceSearch)),
                     new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences))
                 })),
                 Nav("接待中心", () => new KnowledgeV2SectionHubPage(new[]
@@ -369,14 +369,14 @@ namespace Bot.Knowledge
             var titlePanel = new StackPanel { Margin = new Thickness(12, 8, 20, 8) };
             titlePanel.Children.Add(new TextBlock
             {
-                Text = "智能知识中心 2.0",
+                Text = "智能知识中心",
                 FontSize = 22,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(Color.FromRgb(28, 39, 56))
             });
             _status = new TextBlock
             {
-                Text = "统一管理当前店铺的知识、图片知识、接待规则、质量治理与回复来源。",
+                Text = "统一管理当前店铺的文本知识、图片知识、接待规则、质量治理与回复来源。",
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(0, 4, 0, 0)
             };
@@ -429,8 +429,8 @@ namespace Bot.Knowledge
         {
             imageKnowledgeId = (imageKnowledgeId ?? string.Empty).Trim();
             if (imageKnowledgeId.Length == 0) return;
-            SelectNav("知识");
-            var page = GetHubPage<KnowledgeV2RecordsPage>("知识");
+            SelectNav("文本知识");
+            var page = GetHubPage<KnowledgeV2RecordsPage>("文本知识");
             if (page == null) return;
             page.PrepareForEvidenceSearch();
             var hub = _content.Content as KnowledgeV2SectionHubPage;
@@ -439,8 +439,8 @@ namespace Bot.Knowledge
 
         internal void OpenKnowledgeRecordById(string recordId)
         {
-            SelectNav("知识");
-            var page = GetHubPage<KnowledgeV2RecordsPage>("知识");
+            SelectNav("文本知识");
+            var page = GetHubPage<KnowledgeV2RecordsPage>("文本知识");
             if (page != null) page.OpenRecordById(recordId);
         }
 
@@ -468,11 +468,11 @@ namespace Bot.Knowledge
             switch (name)
             {
                 case "总览": return "知识总览";
-                case "知识库": return "知识库";
+                case "知识管理": return "知识管理";
                 case "接待中心": return "接待中心";
                 case "回复与来源": return "回复与来源";
                 case "更多工具": return "更多工具";
-                case "知识": case "全部知识": return "知识记录";
+                case "文本知识": case "知识": case "全部知识": return "文本知识";
                 case "图片知识": return "图片知识";
                 case "商品知识": return "商品知识";
                 case "流程": case "业务流程知识": return "业务流程知识";
@@ -1079,7 +1079,7 @@ namespace Bot.Knowledge
                 Padding = new Thickness(12),
                 Child = new TextBlock
                 {
-                    Text = "常用操作：知识维护进入“知识库”；待确认知识在知识记录中筛选；Agent 接待、决策记录和模拟测试进入“接待中心”；质量问题进入“质量与治理”；备份进入“更多工具”。",
+                    Text = "常用操作：知识维护进入“知识管理”；待确认知识在文本知识中筛选；Agent 接待、决策记录和模拟测试进入“接待中心”；质量问题进入“质量与治理”；备份进入“更多工具”。",
                     TextWrapping = TextWrapping.Wrap,
                     FontSize = 12,
                     Foreground = new SolidColorBrush(Color.FromRgb(91, 103, 122))

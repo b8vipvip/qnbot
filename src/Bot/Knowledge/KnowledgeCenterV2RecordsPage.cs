@@ -537,7 +537,7 @@ namespace Bot.Knowledge
             {
                 case KnowledgeV2RecordsPageMode.Product: return "商品知识";
                 case KnowledgeV2RecordsPageMode.Process: return "业务流程";
-                default: return "知识记录";
+                default: return "文本知识";
             }
         }
 
@@ -557,7 +557,7 @@ namespace Bot.Knowledge
             var knowledgeId = _selected.Id;
             var dialog = new Window
             {
-                Owner = _owner, Title = "知识库 · 原子事实与修订历史",
+                Owner = _owner, Title = "文本知识 · 原子事实与修订历史",
                 Width = 1020, Height = 640, MinWidth = 760, MinHeight = 480,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };

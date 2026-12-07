@@ -24,7 +24,7 @@ namespace Bot.Knowledge
         private KnowledgeCenterHelpWindow(string seller)
         {
             _seller = (seller ?? string.Empty).Trim();
-            Title = "知识库使用帮助";
+            Title = "智能知识中心使用帮助";
             Width = 1120;
             Height = 780;
             MinWidth = 900;
@@ -118,7 +118,7 @@ namespace Bot.Knowledge
             var title = new StackPanel();
             title.Children.Add(new TextBlock
             {
-                Text = "知识库使用帮助",
+                Text = "智能知识中心使用帮助",
                 FontSize = 24,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Heading

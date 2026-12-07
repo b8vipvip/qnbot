@@ -126,8 +126,8 @@ namespace Bot.Options
                 OptionEnum.ShopStrategy, shopStrategy);
             if (_featureSettings != null)
             {
-                AddFeaturePage("回复与通知", "知识库", "管理店铺问答、智能导入、搜索、分类和云同步状态。",
-                    OptionEnum.GoodsKnowledge, "知识库");
+                AddFeaturePage("回复与通知", "智能知识中心", "管理文本知识、图片知识和模拟接待测试。",
+                    OptionEnum.GoodsKnowledge, "智能知识中心");
                 AddFeaturePage("回复与通知", "自动回复规则", "设置首条咨询、下班、下单回复和关键词边界。",
                     OptionEnum.AutoReplyRules, "自动回复规则");
                 AddFeaturePage("回复与通知", "转人工策略", "配置转人工规则、转人工通知和通知渠道。",
@@ -275,14 +275,14 @@ namespace Bot.Options
                     if (ReferenceEquals(_knowledgeCenterWindow, knowledge))
                         _knowledgeCenterWindow = null;
                 };
-                Log.Info("[SettingsOperation] surface=bot_settings;page=知识库;event=open_knowledge_center_direct");
+                Log.Info("[SettingsOperation] surface=bot_settings;page=智能知识中心;event=open_knowledge_center_direct");
             }
             catch (Exception ex)
             {
-                Log.Info("[SettingsOperation] surface=bot_settings;page=知识库;event=open_failed;type="
+                Log.Info("[SettingsOperation] surface=bot_settings;page=智能知识中心;event=open_failed;type="
                     + ex.GetType().Name);
                 MessageBox.Show(this, "打开本店知识中心失败：" + ex.Message,
-                    "知识库", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    "智能知识中心", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 

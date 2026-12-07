@@ -612,12 +612,12 @@ namespace Bot.AssistWindow.Widget
         private void menuFeatureSettings_Click(object sender, RoutedEventArgs e)
         {
             var item = sender as MenuItem;
-            var page = "知识库";
+            var page = "智能知识中心";
             if (item != null)
             {
                 page = (item.Tag ?? item.Header ?? page).ToString();
             }
-            if (page == "知识库") KnowledgeCenterWindow.MyShow(Wnd);
+            if (page == "智能知识中心") KnowledgeCenterWindow.MyShow(Wnd);
             else FeatureSettingsWindow.MyShow(Wnd, page);
         }
 

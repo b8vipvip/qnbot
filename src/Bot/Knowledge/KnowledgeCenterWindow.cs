@@ -32,7 +32,7 @@ namespace Bot.Knowledge
 
         public KnowledgeCenterWindow()
         {
-            Title = "知识库";
+            Title = "智能知识中心";
             System.Windows.Automation.AutomationProperties.SetAutomationId(this, "KnowledgeCenterV2.Window");
             Width = 1320;
             Height = 820;
@@ -45,7 +45,7 @@ namespace Bot.Knowledge
             KnowledgeCenterV2UiBridge.Initialize();
             Content = new TextBlock
             {
-                Text = "正在加载知识库…",
+                Text = "正在加载智能知识中心…",
                 Margin = new Thickness(28),
                 FontSize = 16,
                 Foreground = Brushes.Gray
@@ -65,13 +65,13 @@ namespace Bot.Knowledge
             seller = (seller ?? string.Empty).Trim();
             shopKey = (shopKey ?? string.Empty).Trim();
             if (seller.Length == 0)
-                throw new InvalidOperationException("未识别当前店铺，无法打开知识库。");
+                throw new InvalidOperationException("未识别当前店铺，无法打开智能知识中心。");
             var shop = shopKey.Length == 0
                 ? ShopContextLocator.ResolveRuntimeBySellerNick(seller)
                 : ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
             if (shop == null || !shop.HasStableSellerId
                 || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), seller, StringComparison.Ordinal))
-                throw new InvalidOperationException("Seller与目标ShopKey不匹配，已阻止跨店打开知识库。");
+                throw new InvalidOperationException("Seller与目标ShopKey不匹配，已阻止跨店打开智能知识中心。");
 
             var window = new KnowledgeCenterWindow
             {
