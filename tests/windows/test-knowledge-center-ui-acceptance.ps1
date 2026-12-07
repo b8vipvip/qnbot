@@ -497,11 +497,11 @@ if ($Mode -eq 'child') {
         }
         $window = Wait-TopWindowById $app $automation 'KnowledgeCenterV2.Window' 90
         $nav = Wait-ElementById $window 'KnowledgeCenterV2.Navigation'
-        $knowledgeNav = $nav.FindFirstDescendant($automation.ConditionFactory.ByName('知识库'))
+        $knowledgeNav = $nav.FindFirstDescendant($automation.ConditionFactory.ByName('知识管理'))
         if ($null -eq $knowledgeNav) { throw 'Knowledge base navigation item was not exposed to UI Automation.' }
         $knowledgeNav.Click()
         $tabs = Wait-ElementById $window 'KnowledgeCenterV2.HubTabs'
-        $recordsTab = $tabs.FindFirstDescendant($automation.ConditionFactory.ByName('知识记录'))
+        $recordsTab = $tabs.FindFirstDescendant($automation.ConditionFactory.ByName('文本知识'))
         if ($null -eq $recordsTab) { throw 'Knowledge records tab was not exposed to UI Automation.' }
         $recordsTab.Click()
 
@@ -520,7 +520,7 @@ if ($Mode -eq 'child') {
         $edit = Wait-Enabled (Wait-ElementById $window 'KnowledgeV2.Records.EditRow')
         $editor = Activate-EditorButton $edit $app $automation $window 'edit knowledge'
         $answer = Wait-ElementById $editor 'KnowledgeV2.Editor.Answer'
-        Set-Value $answer '这条修改将被取消，不应写入知识库。'
+        Set-Value $answer '这条修改将被取消，不应写入文本知识。'
         $cancel = Wait-Enabled (Wait-ElementById $editor 'KnowledgeV2.Editor.Cancel')
         $cancelInfo = "name=[" + $cancel.Name + "],id=[" + $cancel.AutomationId + "],offscreen=[" + $cancel.IsOffscreen + "],enabled=[" + $cancel.IsEnabled + "],bounds=[" + $cancel.BoundingRectangle + "]"
         [IO.File]::AppendAllText($LogPath, ("Before cancel action: " + $cancelInfo + [Environment]::NewLine))
