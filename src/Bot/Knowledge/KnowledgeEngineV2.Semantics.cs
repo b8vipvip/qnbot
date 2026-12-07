@@ -3011,7 +3011,7 @@ namespace Bot.Knowledge
                 .ToList();
         }
 
-        private static List<string> ExtractProductIds(string text)
+        internal static List<string> ExtractProductIds(string text)
         {
             text = text ?? string.Empty;
             var result = new List<string>();
