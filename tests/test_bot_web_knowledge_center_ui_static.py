@@ -31,6 +31,9 @@ def test_web_knowledge_center_contains_management_and_reception_test_workspaces(
     assert 'id="receptionTestQuestion"' in page
     assert 'id="receptionTestDevice"' in page
     assert 'id="receptionTestResult"' in page
+    assert 'id="receptionTestEnableAi"' in page
+    assert 'id="receptionTestNewSession"' in page
+    assert 'maxlength="3000"' in page
 
 
 def test_settings_are_grouped_and_mobile_layout_respects_safe_areas():
@@ -52,13 +55,20 @@ def test_web_reception_test_uses_the_shop_registered_online_windows_sandbox():
     ui = read("services/api-control-plane/static/bot-web-v2-operations.js")
     assert '"reception_test"' in server
     assert 'question: str = ""' in server
-    assert 'action=="reception_test" and not 1<=len(payload.question.strip())<=2000' in server
+    assert 'action=="reception_test" and not 1<=len(payload.question.strip())<=3000' in server
     assert 'last_seen < datetime.now(timezone.utc)-timedelta(seconds=90)' in server
     assert 'case "reception_test":' in client
-    assert 'KnowledgeEngineV2Service.ResolveSandbox(seller, syntheticBuyer, question)' in client
-    assert '["outbound_message_sent"] = false' in client
-    assert '["order_mutated"] = false' in client
-    assert '["knowledge_mutated"] = false' in client
+    sandbox = read("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")
+    assert "KnowledgeV2SandboxConversation.RunWebSandboxAsync" in client
+    assert "ResolveSandbox(_seller, _syntheticBuyer, message)" in sandbox
+    assert "GenerateAiPreview" in sandbox
+    assert '["outbound_message_sent"] = false' in sandbox
+    assert '["order_mutated"] = false' in sandbox
+    assert '["knowledge_mutated"] = false' in sandbox
+    assert 'history: list[dict[str, Any]] = []' in server
+    assert "use_ai: bool = True" in server
     assert 'if (!sandbox && message.Length > 0)' in engine
     assert 'startV2Operation("reception_test",{question},false,device)' in ui
     assert "loadReceptionTestDevices" in ui
+    assert "receptionTestHistory" in ui
+    assert 'use_ai:useAi' in ui
