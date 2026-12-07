@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 import uuid
 from typing import Any, AsyncIterator, Dict, List, Sequence
@@ -20,8 +21,53 @@ STREAM_FIRST_EVENT_TIMEOUT_SECONDS = max(
 )
 STREAM_IDLE_TIMEOUT_SECONDS = max(
     10,
-    min(120, int(__import__("os").getenv("RUNTIME_STREAM_IDLE_TIMEOUT_SECONDS", "35"))),
+    min(120, int(os.getenv("RUNTIME_STREAM_IDLE_TIMEOUT_SECONDS", "35"))),
 )
+# Keep the serialized ChatGPT browser bridge aligned with chat2api_runtime_guard.
+# Ordinary providers retain the short first-token and idle failover windows.
+CHAT2API_REALTIME_ATTEMPT_TIMEOUT_SECONDS = max(
+    75,
+    min(150, int(os.getenv("CHAT2API_REALTIME_ATTEMPT_TIMEOUT_SECONDS", "75"))),
+)
+CHAT2API_STREAM_TOTAL_BUDGET_SECONDS = max(
+    90,
+    CHAT2API_REALTIME_ATTEMPT_TIMEOUT_SECONDS + 5,
+    min(180, int(os.getenv("CHAT2API_REALTIME_TOTAL_BUDGET_SECONDS", "90"))),
+)
+CHAT2API_STREAM_FIRST_EVENT_TIMEOUT_SECONDS = max(
+    60,
+    min(150, int(os.getenv("CHAT2API_STREAM_FIRST_EVENT_TIMEOUT_SECONDS", "75"))),
+)
+CHAT2API_STREAM_IDLE_TIMEOUT_SECONDS = max(
+    35,
+    min(120, int(os.getenv("CHAT2API_STREAM_IDLE_TIMEOUT_SECONDS", "60"))),
+)
+
+
+def _is_chat2api_provider(provider: Dict[str, Any]) -> bool:
+    name = str(provider.get("name") or "").strip().lower()
+    base_url = str(provider.get("base_url") or "").strip().lower()
+    return (
+        name == "chat2api"
+        or name.startswith("chat2api ")
+        or name.startswith("chat2api-")
+        or "chat2api.mv3.cn" in base_url
+    )
+
+
+def _streaming_budget_cap(routes: Sequence[Any]) -> int:
+    if any(_is_chat2api_provider(provider) for provider, _model, _protocol in routes):
+        return max(
+            int(runtime_routing_guard.RUNTIME_TOTAL_BUDGET_SECONDS),
+            CHAT2API_STREAM_TOTAL_BUDGET_SECONDS,
+        )
+    return int(runtime_routing_guard.RUNTIME_TOTAL_BUDGET_SECONDS)
+
+
+def _stream_timeouts_for_provider(provider: Dict[str, Any]) -> tuple[int, int]:
+    if _is_chat2api_provider(provider):
+        return CHAT2API_STREAM_FIRST_EVENT_TIMEOUT_SECONDS, CHAT2API_STREAM_IDLE_TIMEOUT_SECONDS
+    return STREAM_FIRST_EVENT_TIMEOUT_SECONDS, STREAM_IDLE_TIMEOUT_SECONDS
 
 
 def install(control_plane: Any) -> None:
@@ -190,21 +236,27 @@ async def _stream_chat_impl(
         if route[2] == "chat"
     ]
     requested_budget = max(5, int(timeout or runtime_routing_guard.RUNTIME_TOTAL_BUDGET_SECONDS))
-    total_budget = min(requested_budget, runtime_routing_guard.RUNTIME_TOTAL_BUDGET_SECONDS)
+    total_budget = min(requested_budget, _streaming_budget_cap(routes))
     deadline = time.monotonic() + total_budget
     failures: List[Dict[str, Any]] = []
+    has_chat2api_route = any(_is_chat2api_provider(provider) for provider, _model, _protocol in routes)
+    connection_timeout = min(
+        10.0,
+        float(CHAT2API_STREAM_FIRST_EVENT_TIMEOUT_SECONDS if has_chat2api_route else STREAM_FIRST_EVENT_TIMEOUT_SECONDS),
+    )
 
     timeout_config = httpx.Timeout(
-        connect=min(10.0, float(STREAM_FIRST_EVENT_TIMEOUT_SECONDS)),
+        connect=connection_timeout,
         read=None,
-        write=min(10.0, float(STREAM_FIRST_EVENT_TIMEOUT_SECONDS)),
-        pool=min(10.0, float(STREAM_FIRST_EVENT_TIMEOUT_SECONDS)),
+        write=connection_timeout,
+        pool=connection_timeout,
     )
 
     async with httpx.AsyncClient(timeout=timeout_config, follow_redirects=True) as http:
         for provider, model, protocol in routes:
             if await request.is_disconnected():
                 return
+            first_event_timeout, idle_timeout = _stream_timeouts_for_provider(provider)
             remaining = deadline - time.monotonic()
             if remaining < 2:
                 break
@@ -289,11 +341,14 @@ async def _stream_chat_impl(
                         while True:
                             if await request.is_disconnected():
                                 return
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                attempt["error"] = "流式路由总预算已耗尽"
+                                break
                             try:
-                                wait_seconds = (
-                                    min(float(STREAM_FIRST_EVENT_TIMEOUT_SECONDS), max(1.0, deadline - time.monotonic()))
-                                    if not first_text_seen
-                                    else float(STREAM_IDLE_TIMEOUT_SECONDS)
+                                wait_seconds = min(
+                                    float(first_event_timeout if not first_text_seen else idle_timeout),
+                                    max(1.0, remaining),
                                 )
                                 line = await asyncio.wait_for(iterator.__anext__(), timeout=wait_seconds)
                             except StopAsyncIteration:
