@@ -145,7 +145,7 @@ def test_bot_web_mirror_exports_all_buyers_and_matches_desktop_100_turn_window()
     assert "var turnLimit = maxTurns <= 0 ? int.MaxValue : Math.Max(10, Math.Min(100, maxTurns));" in context
     assert "var take = Math.Max(10, Math.Min(100, maxTurns));" in context
     assert "GetMirrorTurns(seller, buyer, 100)" in sync
-    assert "GetMirrorConversationSnapshots(" in sync
+    assert "EnumerateMirrorConversationSnapshots(" in sync
     assert "EnumerateMirrorConversationSnapshots(state.Shop.ShopKey, fullMirrorScan ? 0 : 100)" in sync
     assert "Math.Min(256, maxConversations)" not in context
 
