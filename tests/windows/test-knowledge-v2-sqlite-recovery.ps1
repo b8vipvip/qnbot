@@ -499,6 +499,7 @@ try {
     $states = $cloudSyncType.GetField('States',$cloudFlags).GetValue($null)
     $stateType = $states.GetType().GetGenericArguments()[1]
     $evictState = $cloudSyncType.GetMethod('EvictStateForShop',$cloudFlags)
+    $tryAcquireState = $cloudSyncType.GetMethod('TryAcquireState',$cloudFlags)
     $releaseState = $cloudSyncType.GetMethod('ReleaseStateAfterSync',$cloudFlags)
     $stateFlags = [Reflection.BindingFlags]'Public,NonPublic,Instance'
     $syncingField = $stateType.GetField('Syncing',$stateFlags)
@@ -508,8 +509,11 @@ try {
     $evictState.Invoke($null,@('disabled-shop-memory-test'))
     Assert-True (!$states.ContainsKey('disabled-shop-memory-test')) 'Disabled shop cloud merge baseline is evicted immediately when idle'
     $busyCloudState = [Activator]::CreateInstance($stateType,$true)
-    $syncingField.SetValue($busyCloudState,1)
     $states.TryAdd('busy-shop-memory-test',$busyCloudState) | Out-Null
+    $busyAcquireArgs = [object[]]::new(2)
+    $busyAcquireArgs[0] = 'busy-shop-memory-test'
+    $busyAcquireArgs[1] = $busyCloudState
+    Assert-True ([bool]$tryAcquireState.Invoke($null,$busyAcquireArgs)) 'Cloud sync acquires an operation slot before touching a state'
     $evictState.Invoke($null,@('busy-shop-memory-test'))
     Assert-True ($evictWhenIdleField.GetValue($busyCloudState) -eq 1 -and $states.ContainsKey('busy-shop-memory-test')) 'Busy cloud sync state defers eviction until its lease is released'
     $releaseState.Invoke($null,@('busy-shop-memory-test',$busyCloudState))
@@ -535,9 +539,12 @@ try {
 
     $states.Clear()
     $busyLruState = [Activator]::CreateInstance($stateType,$true)
-    $syncingField.SetValue($busyLruState,1)
-    $lastCloudAccess.SetValue($busyLruState,[long]($cloudNowTicks - 1000000000))
     $states.TryAdd('cloud-lru-busy',$busyLruState) | Out-Null
+    $busyLruAcquireArgs = [object[]]::new(2)
+    $busyLruAcquireArgs[0] = 'cloud-lru-busy'
+    $busyLruAcquireArgs[1] = $busyLruState
+    Assert-True ([bool]$tryAcquireState.Invoke($null,$busyLruAcquireArgs)) 'Cloud LRU busy state owns a real sync slot'
+    $lastCloudAccess.SetValue($busyLruState,[long]($cloudNowTicks - 1000000000))
     for ($cloudIndex = 0; $cloudIndex -lt 4; $cloudIndex++) {
         $cloudState = [Activator]::CreateInstance($stateType,$true)
         $lastCloudAccess.SetValue($cloudState,[long]($cloudNowTicks - (($cloudIndex + 2) * 10000000)))
@@ -547,6 +554,29 @@ try {
     Assert-True ($states.ContainsKey('cloud-lru-busy') -and $evictWhenIdleField.GetValue($busyLruState) -eq 1) 'Cloud LRU marks busy states for deferred eviction without removing active leases'
     $releaseState.Invoke($null,@('cloud-lru-busy',$busyLruState))
     Assert-True (!$states.ContainsKey('cloud-lru-busy')) 'Cloud LRU releases deferred state after sync lease ends'
+    $states.Clear()
+
+    # Two active shops may materialize baselines concurrently; a third must wait
+    # for a slot so transient full-snapshot dictionaries cannot scale with shop count.
+    $activeCloudStates = @()
+    for ($cloudIndex = 0; $cloudIndex -lt 3; $cloudIndex++) {
+        $cloudState = [Activator]::CreateInstance($stateType,$true)
+        $shopKey = 'cloud-slot-shop-' + $cloudIndex
+        $states.TryAdd($shopKey,$cloudState) | Out-Null
+        $args = [object[]]::new(2)
+        $args[0] = $shopKey
+        $args[1] = $cloudState
+        $acquired = [bool]$tryAcquireState.Invoke($null,$args)
+        if ($cloudIndex -lt 2) {
+            Assert-True $acquired 'Cloud sync admits up to two concurrent shop snapshots'
+            $activeCloudStates += ,@($shopKey,$cloudState)
+        } else {
+            Assert-True (!$acquired) 'Cloud sync backpressures additional shops while both snapshot slots are occupied'
+        }
+    }
+    foreach ($active in $activeCloudStates) {
+        $releaseState.Invoke($null,@($active[0],$active[1]))
+    }
     $states.Clear()
 
     # Bot Web signature memory has one process-wide LRU budget across shops.
