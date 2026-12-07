@@ -1168,7 +1168,8 @@ def test_cold_index_build_reuses_normalized_aliases_and_avoids_redundant_scope_a
     recall = index.split("private static HashSet<int> Recall(Snapshot snapshot, KnowledgeV2Query query)", 1)[1].split(
         "private static bool HasPrunedMeaningfulConflict", 1
     )[0]
-    assert "if (!query.ContextDependent || HasResolvedContextScope(query))" in recall
+    assert "var hasResolvedContext = HasResolvedContextScope(query);" in recall
+    assert recall.count("if (!query.ContextDependent || hasResolvedContext)") == 2
     assert 'if (!query.ContextDependent || !string.Equals(query.Predicate, "general", StringComparison.OrdinalIgnoreCase))' in recall
     assert 'if (!query.ContextDependent || !string.Equals(query.Intent, "general", StringComparison.OrdinalIgnoreCase))' in recall
     assert "if (!query.ContextDependent || hasResolvedContext)" in recall
