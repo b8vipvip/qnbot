@@ -178,6 +178,11 @@ foreach ($case in $semanticCases) {
 # Imported/legacy records frequently persisted general semantic fields. Matching
 # must infer the same complete frame from their actual title, not require a preset.
 $service = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
+$exactQuestion = $service.GetMethod('ExactQuestionMatches', $flags)
+Assert-Equal ($exactQuestion.Invoke($null,@('电视','电视'))) $false 'generic device alias is not a buyer question'
+Assert-Equal ($exactQuestion.Invoke($null,@('会员','会员'))) $false 'generic membership alias is not a buyer question'
+Assert-Equal ($exactQuestion.Invoke($null,@('会员多少钱','会员多少钱'))) $true 'same complete price question remains an exact conflict key'
+Assert-Equal ($exactQuestion.Invoke($null,@('电视是否支持K歌','电视是否支持K歌'))) $true 'same complete device support question remains an exact conflict key'
 $recordIntentMethod = $service.GetMethod('RecordIntentForMatching', $flags)
 $recordPredicateMethod = $service.GetMethod('RecordPredicateForMatching', $flags)
 $legacySemanticCases = @(
