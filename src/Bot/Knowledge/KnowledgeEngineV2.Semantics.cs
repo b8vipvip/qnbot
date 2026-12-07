@@ -430,16 +430,16 @@ namespace Bot.Knowledge
                 || Regex.IsMatch(text ?? string.Empty, @"\b(?:hello|hi)\b", RegexOptions.IgnoreCase)) return "greeting";
             if (AccountOwnershipQuestion.IsMatch(value)) return "account_binding";
             if (DisplayTroubleshootingQuestion.IsMatch(value)) return "troubleshoot";
-            if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";
+            if (PriceValidityQuestion.IsMatch(value)) return "price";
+            if (ValidityPeriodQuestion.IsMatch(value) || DurationQuestion.IsMatch(value)
+                || TimeQuestion.IsMatch(value)) return "time";
             if (Regex.IsMatch(value, @"退款|退货|售后|赔偿|投诉")) return "after_sale";
-            if (PriceValidityQuestion.IsMatch(value)
-                || Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价|月费|按月计费")) return "price";
+            if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";
+            if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
+            if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价|月费|按月计费")) return "price";
             if (MembershipTypeQuestion.IsMatch(value)) return "capability";
             if (StockQuestion.IsMatch(value)) return "capability";
             if (PurchaseCapabilityQuestion.IsMatch(value) || PurchaseQuestion.IsMatch(value)) return "purchase";
-            if (ValidityPeriodQuestion.IsMatch(value) || DurationQuestion.IsMatch(value)
-                || TimeQuestion.IsMatch(value)) return "time";
-            if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
             if (DeliveryMethodQuestion.IsMatch(value)) return "how_to";
             if (DeviceSupportQuestion.IsMatch(value)) return "capability";
             if (CustomerServiceContactQuestion.IsMatch(value)) return "how_to";
