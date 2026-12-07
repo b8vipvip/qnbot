@@ -1046,7 +1046,7 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(compact, @"^\d{5,20}$")) return false;
             if (Regex.IsMatch(compact, @"^[?？!！.。]+$")) return false;
             if (Regex.IsMatch(compact,
-                @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|没到账|未到账|付款没|发货没|没发货|未发货|订单状态)",
+                @"(人工|客服|转人工|投诉|不满意|有病|垃圾|骗子|差评|举报|生气|退款|退货|充没|充上没|到账没|没到账|未到账|付款没|发货没|没发货|未发货|订单状态|处理进度|订单进度|处理好了吗|处理完成了吗|补差价|人工核对|首充|之前充值过|历史充值)",
                 RegexOptions.IgnoreCase)) return false;
 
             var buyerMessage = string.IsNullOrWhiteSpace(query.UserOriginal)
