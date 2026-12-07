@@ -188,6 +188,48 @@ def test_v2_context_handoff_excludes_conflict_candidate_and_high_risk_records():
     assert "KnowledgeEngineV2Service.HasContextConflict(matches)" in helper
 
 
+def test_semantic_classifier_covers_natural_buyer_phrasing():
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    assert '二维码|拍哪个|拍什么|发哪个|上传什么|提供什么' in semantics
+    assert '还需要做什么|下一步|接下来|之后怎么|兑换成功后' in semantics
+    assert '自动续费|自动扣费|续费|续订' in semantics
+    assert '显示延迟|不显示|没显示|没有显示|显示不了' in semantics
+    assert '会员时间|会员时长|使用期限|使用时长|有效期' in semantics
+    assert 'return "renewal_policy"' in semantics
+    assert 'return "delivery_status"' in semantics
+    assert 'return "validity_period"' in semantics
+
+
+def test_legacy_general_metadata_is_inferred_for_full_and_incremental_retrieval():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    incremental = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Incremental.cs")
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+
+    assert "RecordIntentForMatching(record)" in index
+    assert "RecordPredicateForMatching(record)" in index
+    assert "KnowledgeEngineV2Semantics.DetectIntent" in index
+    assert "KnowledgeEngineV2Semantics.DetectPredicate" in index
+    assert "KnowledgeEngineV2Semantics.ExtractEntities(RecordSemanticText(record))" in index
+    assert "RecordIntentForMatching(record)" in incremental
+    assert "RecordPredicateForMatching(record)" in incremental
+    assert "RecordIntentForMatching(record)" in public
+    assert "SemanticIntent" in models
+    assert "SemanticPredicate" in models
+    assert "SemanticEntities" in models
+    assert "matches[i].SemanticIntent ?? record.Intent" in runtime
+
+
+def test_knowledge_import_prompts_require_specific_intent_predicate_and_paraphrase_aliases():
+    smart = read("src/Bot/Knowledge/KnowledgeV2SmartImportService.cs")
+    auto = read("src/Bot/Knowledge/KnowledgeAiService.cs")
+    for prompt in (smart, auto):
+        assert "不能把普通问答默认标成 general/general" in prompt
+        assert "aliases 至少生成3-6条自然买家问法" in prompt
+        assert "renewal_policy/validity_period/delivery_status" in prompt
+
+
 def test_ai_context_can_use_safe_semantic_v2_candidates_without_weakening_local_direct_send():
     models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
