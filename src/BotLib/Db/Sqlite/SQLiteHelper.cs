@@ -14,6 +14,7 @@ namespace BotLib.Db.Sqlite
         private string _dbPath;
         private SQLiteConnection _conn;
         private object _synObj = new object();
+        private long _lastConnectionAccessUtcTicks;
 
         public SQLiteHelper(string dbpath, List<Type> initTables = null)
         {
@@ -53,7 +54,48 @@ namespace BotLib.Db.Sqlite
                 Monitor.Exit(_synObj);
                 throw ex;
             }
+            Interlocked.Exchange(ref _lastConnectionAccessUtcTicks, DateTime.UtcNow.Ticks);
             return _conn;
+        }
+
+        /// <summary>
+        /// True when this helper currently owns an open native SQLite connection.
+        /// The monitor is shared with GetConnection so the value is race-safe.
+        /// </summary>
+        public bool IsConnectionOpen
+        {
+            get { lock (_synObj) return _conn != null; }
+        }
+
+        /// <summary>
+        /// Close the cached native handle only after all active operation leases have
+        /// released the shared monitor. The helper remains reusable: the next operation
+        /// opens a fresh connection to the same database path.
+        /// </summary>
+        public bool TryCloseIdleConnection(TimeSpan idle)
+        {
+            if (idle < TimeSpan.Zero) idle = TimeSpan.Zero;
+            lock (_synObj)
+            {
+                var connection = _conn;
+                if (connection == null) return false;
+                var lastAccess = Interlocked.Read(ref _lastConnectionAccessUtcTicks);
+                if (idle > TimeSpan.Zero && lastAccess > 0
+                    && DateTime.UtcNow.Ticks - lastAccess < idle.Ticks)
+                    return false;
+
+                // Close(), not Dispose(): shared-lock Dispose() only releases Monitor.
+                _conn = null;
+                try
+                {
+                    connection.Close();
+                    return true;
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _lastConnectionAccessUtcTicks, 0);
+                }
+            }
         }
 
         public void SaveOneRecord(object obj)

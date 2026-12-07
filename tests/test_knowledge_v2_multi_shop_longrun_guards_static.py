@@ -55,3 +55,27 @@ def test_cloud_sync_rejects_nickname_fallback_shop_identity_before_state_creatio
     assert "if (!shop.HasStableSellerId)" in manual
     assert manual.index("if (!shop.HasStableSellerId)") < manual.index("States.GetOrAdd")
     assert "Nickname fallback ShopKeys" in queue
+
+
+def test_knowledge_v2_sqlite_connections_are_closed_only_after_operation_leases_end():
+    helper = read("src/BotLib/Db/Sqlite/SQLiteHelper.cs")
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    get_connection = helper.split("private SQLiteConnection GetConnection()", 1)[1].split(
+        "public bool IsConnectionOpen", 1
+    )[0]
+    close = helper.split("public bool TryCloseIdleConnection(TimeSpan idle)", 1)[1].split(
+        "public void SaveOneRecord", 1
+    )[0]
+    sweep = repository.split("private static int CloseIdleDatabaseConnections(TimeSpan idle)", 1)[1].split(
+        "private static RepositoryState GetState", 1
+    )[0]
+    assert "Monitor.Enter(_synObj)" in get_connection
+    assert "Interlocked.Exchange(ref _lastConnectionAccessUtcTicks" in get_connection
+    assert "lock (_synObj)" in close
+    assert "connection.Close();" in close
+    assert "_conn = null;" in close
+    assert "connection.Dispose();" not in close
+    assert "Monitor.TryEnter(state.Sync)" in sweep
+    assert "state.Db.TryCloseIdleConnection(idle)" in sweep
+    assert "TimeSpan.FromMinutes(10)" in repository
+    assert "GetDatabaseConnectionCacheMetrics" in repository

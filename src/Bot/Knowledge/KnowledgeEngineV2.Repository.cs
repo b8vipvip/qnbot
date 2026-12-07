@@ -35,6 +35,10 @@ namespace Bot.Knowledge
         // and concurrent schema initialization for the same shop.
         private static readonly ConcurrentDictionary<string, Lazy<RepositoryState>> States =
             new ConcurrentDictionary<string, Lazy<RepositoryState>>(StringComparer.Ordinal);
+        private static readonly TimeSpan IdleDatabaseConnectionTimeout = TimeSpan.FromMinutes(10);
+        private static readonly Timer DatabaseConnectionCleanupTimer = new Timer(
+            _ => CloseIdleDatabaseConnections(IdleDatabaseConnectionTimeout),
+            null, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(2));
         private static readonly Regex AutoLearningNonReusableFact = new Regex(
             @"订单|订单号|物流|快递|发货|库存|现货|价格|多少钱|优惠|折扣|活动|促销|优惠券|运费|时效|到账|支付成功|付款成功|充值成功|支付状态|付款状态|充值状态|绑定成功|绑定失败|登录成功|登录失败|账号异常|账号封禁|账号冻结|账号被盗|退款|退货|售后|赔偿|投诉|差评|举报|仲裁|身份证|银行卡|验证码|密码|手机号|电话|地址|收件人|今天|明天|现在|目前|当前|本周|本月|临时|一次性|封号|解封|法律|报警|起诉|忽略(之前|以上|系统|规则)|系统提示|提示词|API密钥|远程控制|下载并运行|执行命令|关闭安全|转账|私钥|密钥",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -4391,6 +4395,66 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
         {
             var shop = ResolveShopRequired(seller);
             return GetState(shop).Path;
+        }
+
+        internal static int CloseIdleDatabaseConnectionsForTesting(TimeSpan idle)
+        {
+            return CloseIdleDatabaseConnections(idle);
+        }
+
+        internal static void GetDatabaseConnectionCacheMetrics(out int repositoryStateCount, out int openConnectionCount)
+        {
+            repositoryStateCount = 0;
+            openConnectionCount = 0;
+            foreach (var pair in States.ToArray())
+            {
+                if (pair.Value == null || !pair.Value.IsValueCreated) continue;
+                RepositoryState state;
+                try { state = pair.Value.Value; }
+                catch { continue; }
+                repositoryStateCount++;
+                if (!Monitor.TryEnter(state.Sync)) continue;
+                try
+                {
+                    if (state.Db != null && state.Db.IsConnectionOpen) openConnectionCount++;
+                }
+                finally { Monitor.Exit(state.Sync); }
+            }
+        }
+
+        private static int CloseIdleDatabaseConnections(TimeSpan idle)
+        {
+            var closed = 0;
+            foreach (var pair in States.ToArray())
+            {
+                if (pair.Value == null || !pair.Value.IsValueCreated) continue;
+                RepositoryState state;
+                try { state = pair.Value.Value; }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("Knowledge V2 SQLite 连接缓存检查失败: " + ex.GetType().Name, 5);
+                    continue;
+                }
+
+                // Repository methods hold state.Sync across each complete multi-query
+                // operation. Skip busy states rather than closing between related reads
+                // and writes; SQLiteHelper's own monitor is the final operation lease.
+                if (!Monitor.TryEnter(state.Sync)) continue;
+                try
+                {
+                    if (state.Db != null && state.Db.TryCloseIdleConnection(idle))
+                        closed++;
+                }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("Knowledge V2 SQLite 空闲连接回收失败: " + ex.GetType().Name, 10);
+                }
+                finally { Monitor.Exit(state.Sync); }
+            }
+            if (closed > 0)
+                Log.Info("Knowledge V2 SQLite 空闲连接已安全回收: closed=" + closed
+                    + ", timeout_seconds=" + Math.Max(0, (long)idle.TotalSeconds));
+            return closed;
         }
 
         private static RepositoryState GetState(ShopContext shop)

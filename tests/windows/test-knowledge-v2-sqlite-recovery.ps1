@@ -18,6 +18,29 @@ $helperType = $lib.GetType('BotLib.Db.Sqlite.SQLiteHelper', $true)
 $rowType = $bot.GetType('Bot.Knowledge.KnowledgeV2RecordRow', $true)
 $revType = $bot.GetType('Bot.Knowledge.KnowledgeV2ManualEditRevisionRow', $true)
 $metaType = $bot.GetType('Bot.Knowledge.KnowledgeV2MetaRow', $true)
+
+# SQLiteHelper's shared connection is an operation lease. Close the native handle
+# only after the lease is released, then verify that the same helper can reopen it.
+$leaseDbPath = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-sqlite-lease-' + [Guid]::NewGuid().ToString('N') + '.db')
+$leaseTables = [System.Collections.Generic.List[Type]]::new()
+$leaseTables.Add($metaType)
+$leaseCtor = $helperType.GetConstructor([type[]]@([string],[System.Collections.Generic.List[Type]]))
+$leaseHelper = $leaseCtor.Invoke([object[]]@($leaseDbPath,$leaseTables))
+$leaseRow = [Activator]::CreateInstance($metaType)
+$leaseRow.Key = 'connection-lease-recovery'
+$leaseRow.Value = 'persisted-across-close'
+$helperType.GetMethod('SaveOneRecord').Invoke($leaseHelper,[object[]]@($leaseRow))
+$isConnectionOpen = $helperType.GetProperty('IsConnectionOpen')
+$closeIdleConnection = $helperType.GetMethod('TryCloseIdleConnection')
+Assert-True ([bool]$isConnectionOpen.GetValue($leaseHelper)) 'SQLiteHelper opens a native connection for a database operation'
+Assert-True ([bool]$closeIdleConnection.Invoke($leaseHelper,[object[]]@([TimeSpan]::Zero))) 'SQLiteHelper closes an idle native connection'
+Assert-True (!$isConnectionOpen.GetValue($leaseHelper)) 'SQLiteHelper reports the native handle closed after idle reclamation'
+$readLeaseRows = $helperType.GetMethod('ReadTableStrict').MakeGenericMethod($metaType)
+$leaseRows = $readLeaseRows.Invoke($leaseHelper,@())
+Assert-True ($leaseRows.Count -eq 1 -and $leaseRows[0].Value -eq 'persisted-across-close') 'SQLiteHelper safely reopens the same database and preserves committed rows'
+Assert-True ([bool]$isConnectionOpen.GetValue($leaseHelper)) 'SQLiteHelper reopens a native handle on the next operation'
+Assert-True ([bool]$closeIdleConnection.Invoke($leaseHelper,[object[]]@([TimeSpan]::Zero))) 'SQLiteHelper closes the reopened idle connection'
+Remove-Item -LiteralPath $leaseDbPath -Force -ErrorAction SilentlyContinue
 $atomType = $bot.GetType('Bot.Knowledge.KnowledgeV2AtomicFactRow', $true)
 $recordType = $bot.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
 $repo = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
