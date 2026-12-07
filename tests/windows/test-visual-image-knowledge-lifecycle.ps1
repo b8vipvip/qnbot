@@ -194,6 +194,21 @@ try {
     $db = $sqliteCtor.Invoke($sqliteArgs)
     $dbField.SetValue($null,$db)
 
+    # Exercise the repository-level idle connection sweeper, not just SQLiteHelper
+    # directly: the shop state remains stable while its native handle is closed/reopened.
+    $repoStateGetter = $repoType.GetMethod('GetState',$flags)
+    $repoState = $repoStateGetter.Invoke($null,[object[]]@($shop))
+    $repoStateFlags = [Reflection.BindingFlags]'Public,NonPublic,Instance'
+    $repoDb = $repoState.GetType().GetField('Db',$repoStateFlags).GetValue($repoState)
+    $repoDbOpen = $helperType.GetProperty('IsConnectionOpen')
+    $closeRepositoryConnections = $repoType.GetMethod('CloseIdleDatabaseConnectionsForTesting',$flags)
+    $readRepositoryStatus = $repoType.GetMethod('GetLastPortableImportStatus',$flags)
+    Assert-True ([bool]$repoDbOpen.GetValue($repoDb)) 'Knowledge V2 repository opens its shop-scoped SQLite connection'
+    $closedRepositoryConnections = [int]$closeRepositoryConnections.Invoke($null,[object[]]@([TimeSpan]::Zero))
+    Assert-True ($closedRepositoryConnections -ge 1 -and !$repoDbOpen.GetValue($repoDb)) 'Repository sweeper closes an idle native handle without removing shop state'
+    $null = $readRepositoryStatus.Invoke($null,[object[]]@($seller))
+    Assert-True ([bool]$repoDbOpen.GetValue($repoDb)) 'Knowledge V2 reopens the same shop database after idle reclamation'
+
     # Verify the aggregate source-attachment budget across four independent shops.
     # Expired, unreferenced source files may be reclaimed; live evidence remains protected.
     $trimGlobalSources = $imageServiceType.GetMethod('TrimGlobalSourceAttachmentsForTesting',$flags)
