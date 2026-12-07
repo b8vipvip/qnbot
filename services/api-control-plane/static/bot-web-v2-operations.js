@@ -197,7 +197,7 @@ $("v2OpsCancel").onclick=()=>changeV2Task("cancel");
 $("v2OpsAbandon").onclick=()=>changeV2Task("abandon");
 renderV2BulkSelection();updateV2OpsControls();
 
-// Web Knowledge Center: Windows-equivalent multi-turn, read-only reception simulator.
+// Web Knowledge Center: multi-turn, read-only Windows reception simulator.
 let receptionTestHistory=[];
 let receptionTestPendingCard=null;
 function showKnowledgeCenterView(view){
@@ -238,31 +238,39 @@ async function loadReceptionTestDevices(){
   }
   updateV2OpsControls();
 }
+function updateReceptionTestEventMode(){
+  const eventScene=$("receptionTestEvent")?.value||"";
+  const run=$("receptionTestRunBtn");
+  if(run)run.textContent=eventScene?"触发模拟事件":"发送模拟消息";
+}
 function renderReceptionTestResult(data){
   const target=$("receptionTestResult");
   if(!target)return;
   if(receptionTestPendingCard&&receptionTestPendingCard.parentNode)receptionTestPendingCard.parentNode.removeChild(receptionTestPendingCard);
   receptionTestPendingCard=null;
+  const isEvent=data.is_event===true;
   const question=data.question||"";
   const reply=data.reply||"模拟流程未返回回复文本。";
-  const userCard=v2OpsCard("模拟买家", [question]);
-  const botCard=v2OpsCard("Bot · "+(data.source||"沙盒"), [reply]);
+  const eventLines=["订单号："+(data.order_id||"未设置"),"金额："+(data.amount||"未设置"),"商品："+(data.product||"未设置")];
+  const userCard=v2OpsCard(isEvent?"模拟事件 · "+(data.event_scene||"事件"):"模拟买家",isEvent?eventLines:[question]);
+  const botCard=v2OpsCard("Bot · "+(data.source||"沙盒"),[reply]);
   const diagnostics=[
     "结果："+(data.outcome||"已完成"),
     "Knowledge V2 未直答："+(data.is_knowledge_miss?"是":"否"),
     "高风险判断："+(data.is_high_risk?"是":"否")+" · 冲突："+(data.has_conflict?"是":"否"),
-    "AI 回退："+(data.ai_attempted?"已调用（可能消耗额度）":"未调用"),
+    "AI 回退："+(data.ai_attempted?"已调用（可能消耗额度）":(isEvent?"订单事件不调用AI":"未调用")),
     "历史上下文："+(data.history_count??0)+" 条",
     "候选知识："+(data.knowledge_candidates||"无")
   ];
   if(data.detail)diagnostics.push("详细诊断："+data.detail);
-  const diagnosticCard=v2OpsCard("接待诊断",diagnostics);
-  target.append(userCard,botCard,diagnosticCard);
-  receptionTestHistory.push({role:"user",content:question});
-  const assistantContext=data.suggested_answer||reply;
-  if(assistantContext)receptionTestHistory.push({role:"assistant",content:assistantContext});
-  if(receptionTestHistory.length>12)receptionTestHistory=receptionTestHistory.slice(-12);
-  $("receptionTestQuestion").value="";
+  target.append(userCard,botCard,v2OpsCard("接待诊断",diagnostics));
+  if(!isEvent){
+    receptionTestHistory.push({role:"user",content:question});
+    const assistantContext=data.suggested_answer||reply;
+    if(assistantContext)receptionTestHistory.push({role:"assistant",content:assistantContext});
+    if(receptionTestHistory.length>12)receptionTestHistory=receptionTestHistory.slice(-12);
+    $("receptionTestQuestion").value="";
+  }
   target.scrollTop=target.scrollHeight;
 }
 const renderV2OperationResultBeforeReceptionTest=renderV2OperationResult;
@@ -295,15 +303,20 @@ updateV2OpsControls=function(){
   const run=$("receptionTestRunBtn"),device=$("receptionTestDevice");
   if(run)run.disabled=busy||!device||!device.value;
   const newSession=$("receptionTestNewSession"),question=$("receptionTestQuestion"),ai=$("receptionTestEnableAi");
+  const eventSelect=$("receptionTestEvent");
   if(newSession)newSession.disabled=busy;
   if(question)question.disabled=busy;
-  if(ai)ai.disabled=busy;
+  if(ai)ai.disabled=busy||!!(eventSelect&&eventSelect.value);
+  if(eventSelect)eventSelect.disabled=busy;
+  ["receptionTestOrderId","receptionTestAmount","receptionTestProduct"].forEach(id=>{const field=$(id);if(field)field.disabled=busy});
+  updateReceptionTestEventMode();
 };
 const startV2OperationBeforeReceptionTest=startV2Operation;
 startV2Operation=async function(action,args={},confirmed=false,device=null){
   if(action==="reception_test"){
-    $("receptionTestStatus").textContent="正在提交模拟接待消息…";
-    receptionTestPendingCard=v2OpsCard("模拟处理中",["正在等待所选 Windows 客户端执行模拟规则与 AI 回退。"]);
+    const isEvent=!!args.event_scene;
+    $("receptionTestStatus").textContent=isEvent?"正在提交模拟订单事件…":"正在提交模拟接待消息…";
+    receptionTestPendingCard=v2OpsCard(isEvent?"模拟事件处理中":"模拟消息处理中",["正在等待所选 Windows 客户端执行模拟规则与 AI 回退。"]);
     $("receptionTestResult").append(receptionTestPendingCard);
   }
   const previousId=v2Ops.id;
@@ -321,8 +334,10 @@ function resetReceptionTestSession(){
   receptionTestHistory=[];
   receptionTestPendingCard=null;
   $("receptionTestQuestion").value="";
+  $("receptionTestEvent").value="";
   $("receptionTestResult").replaceChildren(v2OpsCard("新会话已开始",["输入第一条模拟买家消息即可开始。"]));
   $("receptionTestStatus").textContent="模拟会话已重置；不会影响真实买家会话。";
+  updateReceptionTestEventMode();
 }
 $("knowledgeManageViewTab").onclick=()=>showKnowledgeCenterView("manage");
 $("knowledgeReceptionViewTab").onclick=()=>showKnowledgeCenterView("test");
@@ -331,14 +346,19 @@ $("knowledgeImageTab").onclick=()=>showKnowledgeManagementTab("image");
 $("refreshReceptionTestDevices").onclick=loadReceptionTestDevices;
 $("receptionTestDevice").onchange=updateV2OpsControls;
 $("receptionTestNewSession").onclick=resetReceptionTestSession;
+$("receptionTestEvent").onchange=()=>{updateReceptionTestEventMode();updateV2OpsControls()};
 $("receptionTestRunBtn").onclick=()=>{
   const question=$("receptionTestQuestion").value.trim();
   const device=$("receptionTestDevice").value;
-  if(!question){toast("请先输入一个买家问题");return}
+  const eventScene=$("receptionTestEvent").value;
+  if(!eventScene&&!question){toast("请输入一个买家问题，或选择模拟订单事件");return}
   if(!device){toast("请选择在线 Windows 设备");return}
   const history=receptionTestHistory.slice(-12);
-  const useAi=$("receptionTestEnableAi").checked;
-  startV2Operation("reception_test",{question,history,use_ai:useAi},false,device);
+  const useAi=!eventScene&&$("receptionTestEnableAi").checked;
+  const order_id=$("receptionTestOrderId").value.trim();
+  const amount=$("receptionTestAmount").value.trim();
+  const product=$("receptionTestProduct").value.trim();
+  startV2Operation("reception_test",{question,event_scene:eventScene,order_id,amount,product,history,use_ai:useAi},false,device);
 };
 showKnowledgeCenterView("manage");
 showKnowledgeManagementTab("text");
