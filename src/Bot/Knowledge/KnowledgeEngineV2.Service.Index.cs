@@ -281,19 +281,22 @@ namespace Bot.Knowledge
             ngramOrdered.Clear();
             if (row == null) return;
 
-            if (row.Aliases != null)
-                foreach (var alias in row.Aliases)
-                    AddRecordTextIndexKeys(alias, exactKeys, ngramKeys, ngramSeen, ngramOrdered);
-            AddRecordTextIndexKeys(row.Title, exactKeys, ngramKeys, ngramSeen, ngramOrdered);
-
-            // Build the entity/product index directly into its destination set.
-            // BuildSnapshot reuses both the index-key sets and ngram scratch storage
-            // across corpus rows, avoiding per-alias result lists and seen sets.
+            // Entity/product tokens have their own index. Do not also insert an
+            // entity-only alias such as "电视", "会员" or "账号" into the exact-question
+            // and n-gram indexes: those broad tokens flood recall and are not buyer FAQs.
             foreach (var entity in RecordEntities(row))
             {
                 var key = KnowledgeEngineV2Semantics.Compact(entity);
                 if (key.Length > 0) entityKeys.Add(key);
             }
+            if (row.Aliases != null)
+                foreach (var alias in row.Aliases)
+                {
+                    var aliasKey = KnowledgeEngineV2Semantics.Compact(alias);
+                    if (aliasKey.Length > 0 && entityKeys.Contains(aliasKey)) continue;
+                    AddRecordTextIndexKeys(alias, exactKeys, ngramKeys, ngramSeen, ngramOrdered);
+                }
+            AddRecordTextIndexKeys(row.Title, exactKeys, ngramKeys, ngramSeen, ngramOrdered);
         }
 
         private static int CountNormalizedProductIdsUpToTwo(IEnumerable<string> values)
@@ -824,8 +827,13 @@ namespace Bot.Knowledge
             }
             AddFromIndexScoped(snapshot.Predicate, query.Predicate, result, productScope);
             AddFromIndexScoped(snapshot.Intent, query.Intent, result, productScope);
-            foreach (var entity in query.Entities ?? new List<string>())
-                AddFromIndexScoped(snapshot.Entity, KnowledgeEngineV2Semantics.Compact(entity), result, productScope);
+            // A context-dependent fragment without a uniquely resolved prior
+            // product/object must not fan out across every record sharing a generic
+            // entity (for example "电视" or "K歌用"). Keep entity recall for complete
+            // standalone questions or when Working Memory supplies a verified scope.
+            if (!query.ContextDependent || HasResolvedContextScope(query))
+                foreach (var entity in query.Entities ?? new List<string>())
+                    AddFromIndexScoped(snapshot.Entity, KnowledgeEngineV2Semantics.Compact(entity), result, productScope);
 
             var gramVotes = new Dictionary<int, int>();
             foreach (var gram in KnowledgeEngineV2Semantics.RecallNgrams(query.Normalized, 2, 24))
