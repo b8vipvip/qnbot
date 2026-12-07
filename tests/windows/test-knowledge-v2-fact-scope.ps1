@@ -154,7 +154,17 @@ $semanticCases = @(
     @{ Question = '电脑端如何刷新当前页面？'; Intent = 'how_to'; Predicate = 'procedure' },
     @{ Question = '电视主界面找不到音乐入口怎么办？'; Intent = 'troubleshoot'; Predicate = 'troubleshooting' },
     @{ Question = '发送表情后客服无法识别怎么办？'; Intent = 'troubleshoot'; Predicate = 'troubleshooting' },
-    @{ Question = '人工代充需要提供哪些信息？'; Intent = 'requirements'; Predicate = 'requirements' }
+    @{ Question = '人工代充需要提供哪些信息？'; Intent = 'requirements'; Predicate = 'requirements' },
+    @{ Question = '购买后怎么操作？'; Intent = 'how_to'; Predicate = 'procedure' },
+    @{ Question = '下单后怎么充值？'; Intent = 'how_to'; Predicate = 'activation_method' },
+    @{ Question = '在哪里购买？'; Intent = 'purchase'; Predicate = 'purchase_channel' },
+    @{ Question = '怎么购买？'; Intent = 'purchase'; Predicate = 'purchase_channel' },
+    @{ Question = '直接下单就行吗？'; Intent = 'purchase'; Predicate = 'purchase_channel' },
+    @{ Question = '电视端酷狗会员是否等同于影视会员？'; Intent = 'capability'; Predicate = 'membership_type' },
+    @{ Question = '电视端和手机端会员如何计算？'; Intent = 'capability'; Predicate = 'membership_type' },
+    @{ Question = '酷狗会员每月可以下载多少首歌曲？'; Intent = 'capability'; Predicate = 'usage_quota' },
+    @{ Question = '这个商品是用于电视端的吗？'; Intent = 'capability'; Predicate = 'device_support' },
+    @{ Question = '店里有没有音乐会员？'; Intent = 'capability'; Predicate = 'inventory_status' }
 )
 foreach ($case in $semanticCases) {
     Assert-Equal ($intentMethod.Invoke($null, @($case.Question))) $case.Intent ($case.Question + ' intent')
