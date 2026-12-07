@@ -33,7 +33,8 @@ def test_structured_product_ids_participate_in_full_and_incremental_knowledge_in
     assert "AddIncremental(snapshot, EntityIndexMask" in incremental
     assert "Remove(snapshot, EntityIndexMask" in incremental
     assert "foreach (var productId in ExtractProductIds(value))" in semantics
-    extractor = semantics.split("private static List<string> ExtractProductIds", 1)[1].split(
+    assert "internal static List<string> ExtractProductIds(string text)" in semantics
+    extractor = semantics.split("internal static List<string> ExtractProductIds", 1)[1].split(
         "private static string NormalizeEntity", 1
     )[0]
     assert "商品" in extractor and "产品" in extractor and "宝贝" in extractor
