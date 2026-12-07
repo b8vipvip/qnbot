@@ -267,6 +267,9 @@ def test_knowledge_import_prompts_require_specific_intent_predicate_and_paraphra
         assert "不能把普通问答默认标成 general/general" in prompt
         assert "aliases 至少生成3-6条自然买家问法" in prompt
         assert "renewal_policy/validity_period/delivery_status" in prompt
+        assert "price_validity" in prompt
+        assert "delivery_method/inventory_status" in prompt
+        assert "customer_service_contact/procedure" in prompt
 
 
 def test_ai_context_can_use_safe_semantic_v2_candidates_without_weakening_local_direct_send():
