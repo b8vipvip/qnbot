@@ -860,13 +860,15 @@ namespace Bot.ChromeNs
             for (var i = 0; i < matches.Count; i++)
             {
                 var record = matches[i].Record;
+                var semanticEntities = matches[i].SemanticEntities
+                    ?? (record.Entities ?? new System.Collections.Generic.List<string>());
                 sb.Append("V2知识").Append(i + 1).Append("：\n")
                     .Append("问题：").Append(SafeContext(record.Title, 220)).Append("\n")
                     .Append("答案：").Append(SafeContext(record.Answer, 800)).Append("\n")
                     .Append("Subject：").Append(SafeContext(record.Subject, 100))
-                    .Append("；Intent：").Append(SafeContext(record.Intent, 60))
-                    .Append("；Predicate：").Append(SafeContext(record.Predicate, 60)).Append("\n")
-                    .Append("Entities：").Append(SafeContext(string.Join("、", record.Entities ?? new System.Collections.Generic.List<string>()), 160)).Append("\n")
+                    .Append("；Intent：").Append(SafeContext(matches[i].SemanticIntent ?? record.Intent, 60))
+                    .Append("；Predicate：").Append(SafeContext(matches[i].SemanticPredicate ?? record.Predicate, 60)).Append("\n")
+                    .Append("Entities：").Append(SafeContext(string.Join("、", semanticEntities), 160)).Append("\n")
                     .Append("Aliases：").Append(SafeContext(string.Join("、", (record.Aliases ?? new System.Collections.Generic.List<string>()).Take(5)), 180)).Append("\n")
                     .Append("商品ID：").Append(SafeContext(matches[i].ContextQuery != null
                         ? matches[i].ContextQuery.IndependentProductId
