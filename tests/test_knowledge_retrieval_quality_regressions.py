@@ -181,9 +181,41 @@ def test_v2_context_handoff_excludes_conflict_candidate_and_high_risk_records():
     assert "KnowledgeEngineV2Semantics.IsHighRisk(decision.Query.Original)" in helper
     assert "IsProductionApproved(match.Record)" in helper
     assert "match.Score >= 0.52" in helper
+    assert "match.Score >= 0.40" in helper
     assert "match.ConfidenceScore >= 0.68" in helper
     assert "KnowledgeEngineV2Service.IsEligibleContextMatch(match, decision.Query)" in helper
+    assert "KnowledgeEngineV2Service.IsEligibleAiContextMatch(match, decision.Query)" in helper
     assert "KnowledgeEngineV2Service.HasContextConflict(matches)" in helper
+
+
+def test_ai_context_can_use_safe_semantic_v2_candidates_without_weakening_local_direct_send():
+    models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+
+    assert "internal List<KnowledgeV2Match> ContextMatches" in models
+    assert "decision.ContextMatches = rankedMatches" in public
+    assert "IsEligibleAiContextMatch(x, query)" in public
+    assert "KnowledgeV2AuthorityPolicy.IsProductionApproved(match.Record)" in public
+    assert "HasCompatibleQuestionNumbers(match.Record, query)" in public
+    assert "KnowledgeEngineV2Semantics.IsApplicable(match.Record, query, out reason)" in public
+    assert 'match.Record.RiskLevel, "high"' in public
+    assert "match.Record.RequiredContext" in public
+    assert "decision.ContextMatches" in runtime
+    assert "候选上下文，不保证与买家原话完全相同" in runtime
+    # The direct-send threshold and authority path remain separate from AI context.
+    direct = public.split("internal static bool IsEligibleProductionMatch", 1)[1].split(
+        "internal static bool HasContextConflict", 1
+    )[0]
+    assert "IsApprovedProductionMatch(match)" in direct
+
+
+def test_no_best_match_diagnostic_only_says_unapproved_candidate_when_all_ranked_rows_are_candidates():
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "onlyUnapprovedCandidates" in public
+    assert "rankedMatches.All(x => x != null && x.Record != null" in public
+    assert "KnowledgeV2AuthorityPolicy.IsCandidate(x.Record)" in public
+    assert "没有候选通过生产授权、数字一致性或自动适用性校验" in public
 
 
 def test_ai_general_route_does_not_retrieve_weak_or_unapproved_legacy_candidates():
