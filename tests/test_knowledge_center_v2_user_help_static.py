@@ -10,7 +10,7 @@ DOC = (ROOT / "docs/KNOWLEDGE_CENTER_V2_USER_HELP.md").read_text(encoding="utf-8
 
 
 def test_help_is_reachable_from_settings_help_and_direct_v2_header():
-    assert 'string.Equals(page, "知识库", StringComparison.Ordinal)' in SETTINGS
+    assert 'string.Equals(page, "智能知识中心", StringComparison.Ordinal)' in SETTINGS
     assert "KnowledgeCenterHelpWindow.MyShow(Window.GetWindow(this), Seller);" in SETTINGS
     assert "RemoveLegacyKnowledgeGuideTab();" in SETTINGS
     assert 'var help = Button("使用帮助", 92);' in SHELL
@@ -91,7 +91,7 @@ def test_help_source_and_written_guide_ship_with_the_client_change():
     assert "KnowledgeCenterHelpWindow.cs" in PROPS
     assert "# Knowledge Center V2 客户端使用帮助" in DOC
     assert "### 单一知识引擎" in DOC
-    assert "旧版知识库页面、旧版数据模型、旧版检索/自动回复、旧版写入和同步路径均已删除" in DOC
+    assert "旧版知识管理页面、旧版数据模型、旧版检索/自动回复、旧版写入和同步路径均已删除" in DOC
     assert "新安装只初始化空 V2 数据库" in DOC
     assert "不提供 V1 自动迁移或回退" in DOC
     assert "帮助窗口不会保存设置、修改知识或触发同步" in DOC
