@@ -16,7 +16,7 @@ def test_order_reply_delay_is_configurable_and_shop_scoped():
     assert "config.OrderPlacedReplyDelaySeconds = Clamp(seconds);" in settings
     assert "BotFeatureStore.SaveAutoReplyRules(config);" in settings
     assert "_knowledgeDirectReplyDelaySeconds" in options
-    assert "知识库直答延迟(秒)" in options
+    assert "文本知识直答延迟(秒)" in options
     assert "KnowledgeDirectReplyDelaySeconds = Math.Max(0, Math.Min(300, knowledgeDirectDelay))" in options
     assert "下单回复延迟(秒)" in options
     assert "OrderPlacedReplyDelaySeconds = Math.Max(0, Math.Min(300, orderReplyDelay))" in options
@@ -82,7 +82,7 @@ def test_unified_auto_reply_settings_page_exposes_and_persists_three_independent
     feature = read("src/Bot/Options/FeatureSettingsOptionsControl.cs")
     assert "_knowledgeDirectReplyDelaySeconds" in feature
     assert "_orderPlacedReplyDelaySeconds" in feature
-    assert '"知识库直答延迟(秒)"' in feature
+    assert '"文本知识直答延迟(秒)"' in feature
     assert '"下单后回复延迟(秒)"' in feature
     assert '"发送延迟(秒)"' in feature
     assert "KnowledgeDirectReplyDelaySeconds = Math.Max(0, Math.Min(300, knowledgeDelay))" in feature
