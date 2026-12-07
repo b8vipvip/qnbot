@@ -22,6 +22,63 @@ $rowType = $bot.GetType('Bot.Knowledge.KnowledgeV2RecordRow', $true)
 $revType = $bot.GetType('Bot.Knowledge.KnowledgeV2ManualEditRevisionRow', $true)
 $metaType = $bot.GetType('Bot.Knowledge.KnowledgeV2MetaRow', $true)
 
+# Fast child paths initialize only the reflection handles and helpers they need.
+# Parent-only regression probes below must not run in four concurrent startup children.
+$atomType = $bot.GetType('Bot.Knowledge.KnowledgeV2AtomicFactRow', $true)
+$recordType = $bot.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
+$repo = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
+$service = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
+$semantics = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Semantics', $true)
+$flags = [Reflection.BindingFlags]'Public,NonPublic,Static'
+$toRow = $repo.GetMethod('ToRow', $flags)
+$receiptFactory = $repo.GetMethod('RemoteMutationReceipt', $flags)
+$readStrict = $helperType.GetMethod('ReadTableStrict').MakeGenericMethod($rowType)
+$convertSnapshotRows = $repo.GetMethod('ConvertSnapshotRows', $flags)
+$buildSnapshot = $service.GetMethod('BuildSnapshot', $flags)
+$recallSnapshot = $service.GetMethod('Recall', $flags)
+$scopeSnapshot = $service.GetMethod('BuildProductScopeCandidates', $flags)
+$parseSnapshotQuery = $semantics.GetMethod('Parse', $flags)
+$receiptKey = 'a' * 64
+
+function Open-Db([string]$path) {
+    $constructor = $helperType.GetConstructors() | Where-Object { $_.GetParameters().Count -eq 2 } | Select-Object -First 1
+    if ($null -eq $constructor) { throw 'SQLiteHelper constructor not found' }
+    $types = [Activator]::CreateInstance($constructor.GetParameters()[1].ParameterType)
+    $types.Add($rowType); $types.Add($revType); $types.Add($metaType); $types.Add($atomType)
+    $ctor = [object[]]::new(2)
+    $ctor[0] = [string]$path
+    $ctor[1] = $types
+    return $constructor.Invoke($ctor)
+}
+
+function New-TestRow([string]$id, [string]$answer, [string]$product) {
+    $r = [Activator]::CreateInstance($recordType)
+    $r.Id = $id
+    $r.Title = '商品操作说明'
+    $r.Answer = $answer
+    $r.ShortAnswer = $answer
+    $r.Subject = '商品'
+    $r.Intent = 'general'
+    $r.Predicate = 'operation'
+    $r.Enabled = $true
+    $r.Status = 'active'
+    $r.Type = 'business_fact'
+    $r.SourceType = 'manual_reviewed_direct'
+    $r.Authority = 1
+    $r.Confidence = 1
+    $r.ProductIds = [System.Collections.Generic.List[string]]@($product)
+    $r.CreatedAt = [DateTime]::Now
+    $r.UpdatedAt = $r.CreatedAt
+    $r.LastVerifiedAt = $r.CreatedAt
+    return $toRow.Invoke($null, [object[]]@($r))
+}
+
+function Convert-SnapshotRows([object]$rows) {
+    $invokeArgs = [object[]]::new(1)
+    $invokeArgs[0] = $rows
+    return ,$convertSnapshotRows.Invoke($null, $invokeArgs)
+}
+
 if ($Mode -eq 'startup') {
     if ([string]::IsNullOrWhiteSpace($MetricsPath)) { throw 'Startup metrics path is required' }
     $db = Open-Db $DbPath
@@ -110,6 +167,7 @@ if ($Mode -ne 'parent') {
     Stop-Process -Id $PID -Force
     throw 'Crash injection did not terminate child'
 }
+
 
 # SQLiteHelper's shared connection is an operation lease. Close the native handle
 # only after the lease is released, then verify that the same helper can reopen it.
@@ -411,7 +469,6 @@ function Convert-SnapshotRows([object]$rows) {
     # enumerates generic collections into the caller's pipeline.
     return ,$convertSnapshotRows.Invoke($null, $invokeArgs)
 }
-
 $root = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-v2-sqlite-' + [Guid]::NewGuid().ToString('N'))
 New-Item -Path $root -ItemType Directory | Out-Null
 try {
