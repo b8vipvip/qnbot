@@ -93,6 +93,7 @@ $originalDb = $null
 $profilesField = $null
 $originalProfiles = $null
 $defaultShopRoot = ''
+$globalShopRoots = [System.Collections.Generic.List[string]]::new()
 $sourceAttachmentPath = ''
 $registryPath = ''
 $registryExisted = $false
@@ -193,27 +194,42 @@ try {
     $db = $sqliteCtor.Invoke($sqliteArgs)
     $dbField.SetValue($null,$db)
 
-    # Verify the aggregate source-attachment budget across multiple shop streams.
+    # Verify the aggregate source-attachment budget across four independent shops.
     # Expired, unreferenced source files may be reclaimed; live evidence remains protected.
     $trimGlobalSources = $imageServiceType.GetMethod('TrimGlobalSourceAttachmentsForTesting',$flags)
     Assert-True ($null -ne $trimGlobalSources) 'Global source-attachment budget helper is available'
     [string[]]$globalBudgetPaths = [string[]]::new(8)
-    for ($globalIndex = 0; $globalIndex -lt 8; $globalIndex++) {
-        $attachmentId = [Guid]::NewGuid().ToString('N') + ('a' * 32)
-        $globalPath = Join-Path $sourceDirectory ($attachmentId + '.source')
-        [IO.File]::WriteAllBytes($globalPath,[byte[]]@(1,2,3,4))
-        [IO.File]::SetLastWriteTimeUtc($globalPath,[DateTime]::UtcNow.AddDays(-31).AddMinutes($globalIndex))
-        $globalBudgetPaths[$globalIndex] = $globalPath
+    [string[]]$globalBudgetShopKeys = [string[]]::new(8)
+    for ($globalShopIndex = 0; $globalShopIndex -lt 4; $globalShopIndex++) {
+        $globalShopKey = 'qn_' + [Guid]::NewGuid().ToString('N').Substring(0,12).ToLowerInvariant()
+        $globalSeller = 'global-budget-seller-' + $globalShopIndex
+        $globalShop = $shopCtor.Invoke([object[]]@(
+            $globalShopKey,'qianniu',('stable-global-id-' + $globalShopIndex),
+            $globalSeller,$true,$globalSeller))
+        $null = $getOrCreateProfile.Invoke($originalProfiles,[object[]]@($globalShop))
+        $globalShopRoot = [string]$defaultProvider.GetShopRoot($globalShop)
+        $globalShopRoots.Add($globalShopRoot)
+        $globalSourceDirectory = Join-Path ([string]$defaultProvider.GetKnowledgeRoot($globalShop)) 'vision-evidence'
+        New-Item -ItemType Directory -Path $globalSourceDirectory -Force | Out-Null
+        for ($fileIndex = 0; $fileIndex -lt 2; $fileIndex++) {
+            $globalIndex = ($globalShopIndex * 2) + $fileIndex
+            $attachmentId = [Guid]::NewGuid().ToString('N') + ('a' * 32)
+            $globalPath = Join-Path $globalSourceDirectory ($attachmentId + '.source')
+            [IO.File]::WriteAllBytes($globalPath,[byte[]]@(1,2,3,4))
+            [IO.File]::SetLastWriteTimeUtc($globalPath,[DateTime]::UtcNow.AddDays(-31).AddMinutes($globalIndex))
+            $globalBudgetPaths[$globalIndex] = $globalPath
+            $globalBudgetShopKeys[$globalIndex] = $globalShopKey
+        }
     }
     $globalTrimArgs = [object[]]::new(5)
     $globalTrimArgs[0] = $globalBudgetPaths
-    $globalTrimArgs[1] = $shopKey
+    $globalTrimArgs[1] = $globalBudgetShopKeys
     $globalTrimArgs[2] = [int]4
     $globalTrimArgs[3] = [long]1048576
     $globalTrimArgs[4] = [DateTime]::UtcNow.AddDays(-30)
     $trimGlobalSources.Invoke($null,$globalTrimArgs) | Out-Null
     $globalRemaining = @($globalBudgetPaths | Where-Object { [IO.File]::Exists($_) })
-    Assert-True ($globalRemaining.Count -eq 4) 'Global source-attachment count budget applies across all supplied shop files'
+    Assert-True ($globalRemaining.Count -eq 4) 'Global source-attachment count budget applies across four shops'
     Assert-True (!( [IO.File]::Exists($globalBudgetPaths[0]) ) -and [IO.File]::Exists($globalBudgetPaths[7])) 'Global source cleanup evicts oldest expired unreferenced bytes first'
 
     foreach ($spec in @(
@@ -482,6 +498,11 @@ finally {
             if ($registryExisted) { [IO.File]::WriteAllBytes($registryPath,$registryBackup) }
             else { Remove-Item -LiteralPath $registryPath -Force -ErrorAction SilentlyContinue }
         } catch { }
+    }
+    foreach ($globalShopRoot in $globalShopRoots) {
+        if (-not [string]::IsNullOrWhiteSpace($globalShopRoot)) {
+            Remove-Item -LiteralPath $globalShopRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
     if (-not [string]::IsNullOrWhiteSpace($defaultShopRoot)) {
         Remove-Item -LiteralPath $defaultShopRoot -Recurse -Force -ErrorAction SilentlyContinue
