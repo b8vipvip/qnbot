@@ -549,7 +549,8 @@ namespace Bot.Knowledge
 
         internal static async Task<JObject> RunWebSandboxAsync(string seller, string shopKey,
             string question, string eventScene, string orderId, string amount, string product,
-            bool enableAi, List<KeyValuePair<string, string>> history, CancellationToken cancellationToken)
+            bool enableAi, bool firstInquiryUsed, List<string> orderDedupKeys,
+            List<KeyValuePair<string, string>> history, CancellationToken cancellationToken)
         {
             KnowledgeV2SandboxConversation sandbox;
             var application = Application.Current;
@@ -559,11 +560,13 @@ namespace Bot.Knowledge
             else
                 sandbox = new KnowledgeV2SandboxConversation(seller, shopKey);
             return await sandbox.RunWebSandboxTurnAsync(
-                question, eventScene, orderId, amount, product, enableAi, history, cancellationToken).ConfigureAwait(false);
+                question, eventScene, orderId, amount, product, enableAi, firstInquiryUsed,
+                orderDedupKeys, history, cancellationToken).ConfigureAwait(false);
         }
 
         private async Task<JObject> RunWebSandboxTurnAsync(string question, string eventScene, string orderId,
-            string amount, string product, bool enableAi, List<KeyValuePair<string, string>> history,
+            string amount, string product, bool enableAi, bool firstInquiryUsed,
+            List<string> orderDedupKeys, List<KeyValuePair<string, string>> history,
             CancellationToken cancellationToken)
         {
             question = (question ?? string.Empty).Trim();
@@ -574,14 +577,19 @@ namespace Bot.Knowledge
                 throw new InvalidOperationException("不支持的模拟订单事件。");
             cancellationToken.ThrowIfCancellationRequested();
             var turns = history ?? new List<KeyValuePair<string, string>>();
+            foreach (var key in orderDedupKeys ?? new List<string>())
+                if (!string.IsNullOrWhiteSpace(key) && key.Length <= 400)
+                    _orderPreviewed.Add(key);
             var scenes = new HashSet<string>(new[]
             {
                 "普通咨询 / 知识V2", "首条咨询", "商品链接", "本地短消息",
                 "特定固定规则", "下班回复", "模拟下单", "模拟付款", "模拟发货"
             }, StringComparer.Ordinal);
             var result = await Task.Run(() => Preview(eventScene, scenes, question,
-                orderId ?? string.Empty, amount ?? string.Empty, product ?? string.Empty, turns.Count == 0), cancellationToken)
+                orderId ?? string.Empty, amount ?? string.Empty, product ?? string.Empty, !firstInquiryUsed), cancellationToken)
                 .ConfigureAwait(false);
+            var nextFirstInquiryUsed = firstInquiryUsed
+                || (!isOrder && !IsOnlyProductLink(scenes, question));
             var aiAttempted = false;
             if (!isOrder && enableAi && result.NeedsAi)
             {
@@ -628,6 +636,8 @@ namespace Bot.Knowledge
                 ["order_id"] = orderId ?? string.Empty,
                 ["amount"] = amount ?? string.Empty,
                 ["product"] = product ?? string.Empty,
+                ["first_inquiry_used"] = nextFirstInquiryUsed,
+                ["order_dedup_key"] = result.OrderDedupKey ?? string.Empty,
                 ["reply"] = result.Reply ?? string.Empty,
                 ["source"] = result.Source ?? string.Empty,
                 ["outcome"] = result.Outcome ?? string.Empty,
