@@ -257,8 +257,11 @@ def test_legacy_general_metadata_is_inferred_for_full_and_incremental_retrieval(
     assert "RecordPredicateForMatching(record)" in index
     assert "KnowledgeEngineV2Semantics.DetectIntent" in index
     assert "KnowledgeEngineV2Semantics.DetectPredicate" in index
+    semantic_text = index.split("private static string RecordSemanticText", 1)[1].split(
+        "private static string InferRecordSemanticValue", 1
+    )[0]
     assert "KnowledgeEngineV2Semantics.ExtractEntities(RecordSemanticText(record))" in index
-    assert ".Concat(new[] { record.Answer })" in index
+    assert ".Concat(new[] { record.Answer })" not in semantic_text
     assert "InferRecordSemanticValue(record.Title, record.Aliases, record.Answer" in index
     assert "RecordIntentForMatching(record)" in incremental
     assert "RecordPredicateForMatching(record)" in incremental
