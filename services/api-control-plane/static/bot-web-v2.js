@@ -246,3 +246,12 @@ async function installBotUpdate(){if(!confirm("确认让当前客户端远程安
 $("runDiagnosticsBtn").onclick=runSafeDiagnostics;
 $("checkUpdateBtn").onclick=checkBotUpdate;
 $("installUpdateBtn").onclick=installBotUpdate;
+
+
+// Keep the mobile settings screen compact: one expanded group at a time.
+// Desktop retains the ability to compare multiple groups side by side.
+const mobileSettingsGroups=Array.from(document.querySelectorAll(".settings-group"));
+mobileSettingsGroups.forEach(group=>group.addEventListener("toggle",()=>{
+  if(!group.open||!window.matchMedia("(max-width: 720px)").matches)return;
+  mobileSettingsGroups.forEach(other=>{if(other!==group)other.open=false});
+}));
