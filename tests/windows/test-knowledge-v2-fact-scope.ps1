@@ -198,6 +198,7 @@ foreach ($case in $legacySemanticCases) {
 Assert-Equal ($contextMethod.Invoke($null, @('那价格呢'))) $true 'discourse-leading price followup is contextual without history'
 Assert-Equal ($contextMethod.Invoke($null, @('然后微信能用吗'))) $true 'discourse-leading payment followup is contextual without history'
 Assert-Equal ($contextMethod.Invoke($null, @('K歌用'))) $true 'elliptical KTV-use fragment requires current product scope'
+Assert-Equal ($contextMethod.Invoke($null, @('K歌用吗'))) $true 'elliptical KTV-use question requires current product scope'
 Assert-Equal ($contextMethod.Invoke($null, @('手机用'))) $true 'elliptical device-use fragment requires current product scope'
 Assert-Equal ($contextMethod.Invoke($null, @('电视支持K歌吗'))) $false 'complete device capability question is standalone'
 Assert-Equal ($contextMethod.Invoke($null, @('这个会员多少钱'))) $true 'generic member noun does not resolve demonstrative subject'
