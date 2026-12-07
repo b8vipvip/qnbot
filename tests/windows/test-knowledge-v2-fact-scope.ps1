@@ -174,6 +174,7 @@ foreach ($case in $semanticCases) {
 }
 # Imported/legacy records frequently persisted general semantic fields. Matching
 # must infer the same complete frame from their actual title, not require a preset.
+$service = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
 $recordIntentMethod = $service.GetMethod('RecordIntentForMatching', $flags)
 $recordPredicateMethod = $service.GetMethod('RecordPredicateForMatching', $flags)
 $legacySemanticCases = @(
@@ -310,7 +311,6 @@ $rule.Enabled = $false
 Assert-Equal ($fingerprint.Invoke($null, @($rule)) -ne $originalFingerprint) $true 'disabled rule invalidates evidence'
 # Exercise the actual compiled in-memory recall index with a large same-intent bucket.
 # This is synthetic index coverage, not a live SQLite/UI or long-duration benchmark.
-$service = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Service', $true)
 $safeUnscoped = $service.GetMethod('IsSafeUnscopedSemanticAnswer', $flags)
 $unscopedRecord = [Activator]::CreateInstance($recordType)
 $unscopedRecord.Id = 'unscoped-price'
