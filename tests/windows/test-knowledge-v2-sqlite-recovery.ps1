@@ -48,7 +48,74 @@ $leaseRows = $readLeaseRows.Invoke($leaseHelper,@())
 Assert-True ($leaseRows.Count -eq 1 -and $leaseRows[0].Value -eq 'persisted-across-close') 'SQLiteHelper safely reopens the same database and preserves committed rows'
 Assert-True ([bool]$isConnectionOpen.GetValue($leaseHelper)) 'SQLiteHelper reopens a native handle on the next operation'
 Assert-True ([bool]$closeIdleConnection.Invoke($leaseHelper,[object[]]@([TimeSpan]::Zero))) 'SQLiteHelper closes the reopened idle connection'
+
+# One process-wide weak registry reaps native handles from every SQLiteHelper
+# consumer, including Revision, Feedback, Governance, Buyer Archive and Repository.
+$helperFlags = [Reflection.BindingFlags]'Public,NonPublic,Static'
+$globalReaper = $helperType.GetMethod('SweepIdleConnectionsForTesting',$helperFlags)
+$globalMetrics = $helperType.GetMethod('GetConnectionCacheMetrics',$helperFlags)
+Assert-True ($null -ne $globalReaper -and $null -ne $globalMetrics) 'Process-wide SQLite connection reaper and metrics are available'
+$multiHelpers = [System.Collections.Generic.List[object]]::new()
+$multiHelperPaths = [System.Collections.Generic.List[string]]::new()
+for ($helperIndex = 0; $helperIndex -lt 4; $helperIndex++) {
+    [string]$multiPath = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-sqlite-global-reaper-' + $helperIndex + '-' + [Guid]::NewGuid().ToString('N') + '.db')
+    $multiArgs = [object[]]::new(2)
+    $multiArgs[0] = $multiPath
+    $multiArgs[1] = $leaseTables
+    $multiHelper = $leaseCtor.Invoke($multiArgs)
+    $multiRow = [Activator]::CreateInstance($metaType)
+    $multiRow.Key = 'global-reaper-' + $helperIndex
+    $multiRow.Value = 'multi-shop-helper'
+    $saveArgs = [object[]]::new(1)
+    $saveArgs[0] = $multiRow
+    $helperType.GetMethod('SaveOneRecord').Invoke($multiHelper,$saveArgs) | Out-Null
+    $multiHelpers.Add($multiHelper)
+    $multiHelperPaths.Add($multiPath)
+}
+$globalMetricsArgs = [object[]]::new(2)
+$globalMetricsArgs[0] = [int]0
+$globalMetricsArgs[1] = [int]0
+$globalMetrics.Invoke($null,$globalMetricsArgs) | Out-Null
+Assert-True ([int]$globalMetricsArgs[1] -ge 4) 'SQLiteHelper global registry observes open handles across independent helper instances'
+$globalClosed = [int]$globalReaper.Invoke($null,[object[]]@([TimeSpan]::Zero))
+Assert-True ($globalClosed -ge 4) 'SQLiteHelper process-wide reaper closes idle handles across all helper instances'
+foreach ($multiHelper in $multiHelpers) {
+    Assert-True (!$isConnectionOpen.GetValue($multiHelper)) 'Process-wide SQLite reaper closes every idle shop database handle'
+}
+$multiRead = $readLeaseRows.Invoke($multiHelpers[0],@())
+Assert-True ($multiRead.Count -eq 1 -and $multiRead[0].Value -eq 'multi-shop-helper') 'A globally reaped shop database reopens and preserves committed rows'
+foreach ($multiHelper in $multiHelpers) {
+    $closeIdleConnection.Invoke($multiHelper,[object[]]@([TimeSpan]::Zero)) | Out-Null
+}
+foreach ($multiPath in $multiHelperPaths) {
+    Remove-Item -LiteralPath $multiPath -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath ($multiPath + '-wal') -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath ($multiPath + '-shm') -Force -ErrorAction SilentlyContinue
+}
 Remove-Item -LiteralPath $leaseDbPath -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath ($leaseDbPath + '-wal') -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath ($leaseDbPath + '-shm') -Force -ErrorAction SilentlyContinue
+
+# The shared ShopKey lock registry must not accumulate historical shop monitors.
+$lockType = $bot.GetType('Bot.ShopScope.ShopKeyLockRegistry',$true)
+$lockFlags = [Reflection.BindingFlags]'Public,NonPublic,Instance'
+$lockRegistry = [Activator]::CreateInstance($lockType,$true)
+$enterShopLock = $lockType.GetMethod('Enter',$lockFlags)
+$lockCount = $lockType.GetProperty('Count',$lockFlags)
+Assert-True ($null -ne $enterShopLock -and $null -ne $lockCount) 'Reference-counted ShopKey lock registry is available'
+for ($lockIndex = 0; $lockIndex -lt 1200; $lockIndex++) {
+    $lockLease = $enterShopLock.Invoke($lockRegistry,[object[]]@('registry-shop-' + $lockIndex))
+    $lockLease.Dispose()
+}
+Assert-True ([int]$lockCount.GetValue($lockRegistry) -eq 0) 'ShopKey lock registry releases all 1200 unique shop entries'
+$nestedLockA = $enterShopLock.Invoke($lockRegistry,[object[]]@('nested-shop'))
+$nestedLockB = $enterShopLock.Invoke($lockRegistry,[object[]]@('nested-shop'))
+Assert-True ([int]$lockCount.GetValue($lockRegistry) -eq 1) 'Nested same-shop operations share one lock entry'
+$nestedLockB.Dispose()
+Assert-True ([int]$lockCount.GetValue($lockRegistry) -eq 1) 'Nested lock entry remains while the outer operation is active'
+$nestedLockA.Dispose()
+Assert-True ([int]$lockCount.GetValue($lockRegistry) -eq 0) 'Nested shop lock entry is reclaimed after the final lease'
+
 $atomType = $bot.GetType('Bot.Knowledge.KnowledgeV2AtomicFactRow', $true)
 $recordType = $bot.GetType('Bot.Knowledge.KnowledgeV2Record', $true)
 $repo = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2Repository', $true)
