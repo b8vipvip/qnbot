@@ -307,6 +307,7 @@ try {
     Assert-True ([long]$timelineMetricsArgs[2] -gt 1048576) 'Conversation mirror metrics account for cross-shop retained turn memory'
     Assert-True ([int]$timelineMetricsArgs[3] -ge 250) 'Conversation mirror never evicts the 72-hour active context to satisfy the soft limit'
     $contextStates.Clear()
+    $timelineStates.Clear()
 
     foreach ($spec in @(
         @{ Type = $imageServiceType; Name = '_schemaReady' },
