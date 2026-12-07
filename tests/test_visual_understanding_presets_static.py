@@ -33,7 +33,7 @@ def test_visual_understanding_is_shop_scoped_and_uses_only_a_generic_template():
     assert "KnowledgeV2VisualUnderstandingPage.cs" in targets
     assert 'Text = "智能知识中心"' in shell
     assert "FontSize = 22" in shell
-    assert 'window.Title = "AI客服 - 知识库"' in shell
+    assert 'window.Title = "AI客服 - 智能知识中心"' in shell
     assert "上传图片" in page and "await RecognizeImageAsync();" in page
     assert "识别图片" not in page
     assert "保存图片知识" in page and "删除图片知识" in page

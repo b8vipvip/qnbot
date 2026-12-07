@@ -55,7 +55,8 @@ def test_web_reception_test_uses_the_shop_registered_online_windows_sandbox():
     ui = read("services/api-control-plane/static/bot-web-v2-operations.js")
     assert '"reception_test"' in server
     assert 'question: str = ""' in server
-    assert 'action=="reception_test" and not 1<=len(payload.question.strip())<=3000' in server
+    assert 'if action=="reception_test":' in server
+    assert 'if not 1<=len(payload.question.strip())<=3000:' in server
     assert 'last_seen < datetime.now(timezone.utc)-timedelta(seconds=90)' in server
     assert 'case "reception_test":' in client
     sandbox = read("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")

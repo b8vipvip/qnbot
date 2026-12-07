@@ -18,7 +18,9 @@ def test_sandbox_ai_does_not_discard_valid_50_second_responses():
         "private async Task LoadHistoricalSampleAsync(", 1)[0]
     assert "private const int SandboxAiTimeoutSeconds = 180;" in ui
     assert "messages, 650, 0.2, SandboxAiTimeoutSeconds," in ai
-    assert "CancellationToken.None, true" in ai
+    assert "cancellationToken, true" in ai
+    assert "CancellationToken cancellationToken = default(CancellationToken)" in ai
+    assert "if (cancellationToken.IsCancellationRequested) throw;" in ai
     assert "messages, 650, 0.2, 45," not in ai
     assert "Success = response != null && response.Success" in ai
     assert "Answer = response == null ? \"\" : (response.Answer ?? \"\").Trim()" in ai
