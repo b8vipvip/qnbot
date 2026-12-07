@@ -22,6 +22,95 @@ $rowType = $bot.GetType('Bot.Knowledge.KnowledgeV2RecordRow', $true)
 $revType = $bot.GetType('Bot.Knowledge.KnowledgeV2ManualEditRevisionRow', $true)
 $metaType = $bot.GetType('Bot.Knowledge.KnowledgeV2MetaRow', $true)
 
+if ($Mode -eq 'startup') {
+    if ([string]::IsNullOrWhiteSpace($MetricsPath)) { throw 'Startup metrics path is required' }
+    $db = Open-Db $DbPath
+    $process = [Diagnostics.Process]::GetCurrentProcess()
+    $cpuStart = $process.TotalProcessorTime
+    $total = [Diagnostics.Stopwatch]::StartNew()
+
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $rows = $readStrict.Invoke($db, @())
+    $readMs = $timer.Elapsed.TotalMilliseconds
+
+    $timer.Restart()
+    $records = Convert-SnapshotRows $rows
+    $convertMs = $timer.Elapsed.TotalMilliseconds
+
+    $timer.Restart()
+    $buildArgs = [object[]]::new(2)
+    $buildArgs[0] = $ShopKey
+    $buildArgs[1] = $records
+    $snapshot = $buildSnapshot.Invoke($null, $buildArgs)
+    $buildMs = $timer.Elapsed.TotalMilliseconds
+
+    $timer.Restart()
+    $query = $parseSnapshotQuery.Invoke($null, [object[]]@(("商品ID:" + $ProductId + " 商品操作说明"), $null))
+    $matches = $recallSnapshot.Invoke($null, [object[]]@($snapshot, $query))
+    $recallMs = $timer.Elapsed.TotalMilliseconds
+    # The scope must cover the full corpus, but Recall applies a 96-candidate ranking budget.
+    $scope = $scopeSnapshot.Invoke($null, [object[]]@($snapshot, $query))
+    Assert-True ($records.Count -eq $CorpusSize) "Shop $ShopKey must load its complete corpus"
+    Assert-True (($null -ne $scope) -and ($scope.Count -eq $CorpusSize)) "Shop $ShopKey must index its complete product scope"
+    $expectedRecall = [Math]::Min(96, $CorpusSize)
+    Assert-True ($matches.Count -eq $expectedRecall) "Shop $ShopKey recalled $($matches.Count) candidates; expected $expectedRecall"
+    foreach ($candidate in $matches) {
+        Assert-True ($scope.Contains($candidate)) "Shop $ShopKey recalled a candidate outside its product scope"
+    }
+    $snapshotShop = $snapshot.GetType().GetField('ShopKey').GetValue($snapshot)
+    Assert-True ($snapshotShop -eq $ShopKey) "Snapshot shop identity must remain $ShopKey"
+
+    $total.Stop()
+    $process.Refresh()
+    $metrics = [ordered]@{
+        shop = $ShopKey
+        records = $records.Count
+        read_ms = [Math]::Round($readMs, 2)
+        convert_ms = [Math]::Round($convertMs, 2)
+        build_ms = [Math]::Round($buildMs, 2)
+        recall_ms = [Math]::Round($recallMs, 3)
+        total_ms = [Math]::Round($total.Elapsed.TotalMilliseconds, 2)
+        cpu_ms = [Math]::Round(($process.TotalProcessorTime - $cpuStart).TotalMilliseconds, 2)
+        peak_working_set_bytes = [long]$process.PeakWorkingSet64
+        private_bytes = [long]$process.PrivateMemorySize64
+    }
+    [IO.File]::WriteAllText($MetricsPath, (ConvertTo-Json $metrics -Compress))
+    exit 0
+}
+if ($Mode -ne 'parent') {
+    $db = Open-Db $DbPath
+    $row = New-TestRow 'r-00000' 'committed' '12345678'
+    $receipt = $receiptFactory.Invoke($null, [object[]]@($receiptKey, 'rollback'))
+    $revision = [Activator]::CreateInstance($revType)
+    $revision.Id = 'b' * 32
+    $revision.KnowledgeId = $row.Id
+    $revision.Action = 'rollback'
+    $revision.MessageRecordId = 'synthetic'
+    $revision.PreviousJson = '{}'
+    $revision.CurrentJson = '{}'
+    $revision.CreatedAtTicks = [DateTime]::Now.Ticks
+    $writes = [System.Collections.Generic.List[object]]::new()
+    $writes.Add($row); $writes.Add($revision); $writes.Add($receipt)
+    if ($Mode -eq 'before') {
+        # Use the same actual SQLite connection transaction helper, then
+        # terminate after writing but before its commit.
+        $connectionType = $lib.GetType('BotLib.Db.Sqlite.SQLiteConnection', $true)
+        $actionType = [System.Action[string]].GetGenericTypeDefinition().MakeGenericType([type[]]@($connectionType))
+        $action = [scriptblock]{
+            param($conn)
+            foreach ($item in $writes) { $null = $conn.InsertOrReplace($item) }
+            [IO.File]::WriteAllText($DbPath + '.before-marker', 'inside transaction')
+            Stop-Process -Id $PID -Force
+        }
+        $db.RunInTransaction($action -as $actionType)
+        throw 'Crash injection did not terminate child'
+    }
+    $db.SaveRecordsInTransaction($writes)
+    [IO.File]::WriteAllText($DbPath + '.after-marker', 'committed before acknowledgement')
+    Stop-Process -Id $PID -Force
+    throw 'Crash injection did not terminate child'
+}
+
 # SQLiteHelper's shared connection is an operation lease. Close the native handle
 # only after the lease is released, then verify that the same helper can reopen it.
 [string]$leaseDbPath = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-sqlite-lease-' + [Guid]::NewGuid().ToString('N') + '.db')
@@ -321,94 +410,6 @@ function Convert-SnapshotRows([object]$rows) {
     # Keep the List<KnowledgeV2Record> as one object; PowerShell otherwise
     # enumerates generic collections into the caller's pipeline.
     return ,$convertSnapshotRows.Invoke($null, $invokeArgs)
-}
-if ($Mode -eq 'startup') {
-    if ([string]::IsNullOrWhiteSpace($MetricsPath)) { throw 'Startup metrics path is required' }
-    $db = Open-Db $DbPath
-    $process = [Diagnostics.Process]::GetCurrentProcess()
-    $cpuStart = $process.TotalProcessorTime
-    $total = [Diagnostics.Stopwatch]::StartNew()
-
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    $rows = $readStrict.Invoke($db, @())
-    $readMs = $timer.Elapsed.TotalMilliseconds
-
-    $timer.Restart()
-    $records = Convert-SnapshotRows $rows
-    $convertMs = $timer.Elapsed.TotalMilliseconds
-
-    $timer.Restart()
-    $buildArgs = [object[]]::new(2)
-    $buildArgs[0] = $ShopKey
-    $buildArgs[1] = $records
-    $snapshot = $buildSnapshot.Invoke($null, $buildArgs)
-    $buildMs = $timer.Elapsed.TotalMilliseconds
-
-    $timer.Restart()
-    $query = $parseSnapshotQuery.Invoke($null, [object[]]@(("商品ID:" + $ProductId + " 商品操作说明"), $null))
-    $matches = $recallSnapshot.Invoke($null, [object[]]@($snapshot, $query))
-    $recallMs = $timer.Elapsed.TotalMilliseconds
-    # The scope must cover the full corpus, but Recall applies a 96-candidate ranking budget.
-    $scope = $scopeSnapshot.Invoke($null, [object[]]@($snapshot, $query))
-    Assert-True ($records.Count -eq $CorpusSize) "Shop $ShopKey must load its complete corpus"
-    Assert-True (($null -ne $scope) -and ($scope.Count -eq $CorpusSize)) "Shop $ShopKey must index its complete product scope"
-    $expectedRecall = [Math]::Min(96, $CorpusSize)
-    Assert-True ($matches.Count -eq $expectedRecall) "Shop $ShopKey recalled $($matches.Count) candidates; expected $expectedRecall"
-    foreach ($candidate in $matches) {
-        Assert-True ($scope.Contains($candidate)) "Shop $ShopKey recalled a candidate outside its product scope"
-    }
-    $snapshotShop = $snapshot.GetType().GetField('ShopKey').GetValue($snapshot)
-    Assert-True ($snapshotShop -eq $ShopKey) "Snapshot shop identity must remain $ShopKey"
-
-    $total.Stop()
-    $process.Refresh()
-    $metrics = [ordered]@{
-        shop = $ShopKey
-        records = $records.Count
-        read_ms = [Math]::Round($readMs, 2)
-        convert_ms = [Math]::Round($convertMs, 2)
-        build_ms = [Math]::Round($buildMs, 2)
-        recall_ms = [Math]::Round($recallMs, 3)
-        total_ms = [Math]::Round($total.Elapsed.TotalMilliseconds, 2)
-        cpu_ms = [Math]::Round(($process.TotalProcessorTime - $cpuStart).TotalMilliseconds, 2)
-        peak_working_set_bytes = [long]$process.PeakWorkingSet64
-        private_bytes = [long]$process.PrivateMemorySize64
-    }
-    [IO.File]::WriteAllText($MetricsPath, (ConvertTo-Json $metrics -Compress))
-    exit 0
-}
-if ($Mode -ne 'parent') {
-    $db = Open-Db $DbPath
-    $row = New-TestRow 'r-00000' 'committed' '12345678'
-    $receipt = $receiptFactory.Invoke($null, [object[]]@($receiptKey, 'rollback'))
-    $revision = [Activator]::CreateInstance($revType)
-    $revision.Id = 'b' * 32
-    $revision.KnowledgeId = $row.Id
-    $revision.Action = 'rollback'
-    $revision.MessageRecordId = 'synthetic'
-    $revision.PreviousJson = '{}'
-    $revision.CurrentJson = '{}'
-    $revision.CreatedAtTicks = [DateTime]::Now.Ticks
-    $writes = [System.Collections.Generic.List[object]]::new()
-    $writes.Add($row); $writes.Add($revision); $writes.Add($receipt)
-    if ($Mode -eq 'before') {
-        # Use the same actual SQLite connection transaction helper, then
-        # terminate after writing but before its commit.
-        $connectionType = $lib.GetType('BotLib.Db.Sqlite.SQLiteConnection', $true)
-        $actionType = [System.Action[string]].GetGenericTypeDefinition().MakeGenericType([type[]]@($connectionType))
-        $action = [scriptblock]{
-            param($conn)
-            foreach ($item in $writes) { $null = $conn.InsertOrReplace($item) }
-            [IO.File]::WriteAllText($DbPath + '.before-marker', 'inside transaction')
-            Stop-Process -Id $PID -Force
-        }
-        $db.RunInTransaction($action -as $actionType)
-        throw 'Crash injection did not terminate child'
-    }
-    $db.SaveRecordsInTransaction($writes)
-    [IO.File]::WriteAllText($DbPath + '.after-marker', 'committed before acknowledgement')
-    Stop-Process -Id $PID -Force
-    throw 'Crash injection did not terminate child'
 }
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-v2-sqlite-' + [Guid]::NewGuid().ToString('N'))
