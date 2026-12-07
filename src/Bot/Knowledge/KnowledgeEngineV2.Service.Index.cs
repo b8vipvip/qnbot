@@ -825,40 +825,47 @@ namespace Bot.Knowledge
                 exact = IntersectCandidates(exact, productScope);
                 result.UnionWith(exact);
             }
-            AddFromIndexScoped(snapshot.Predicate, query.Predicate, result, productScope);
-            AddFromIndexScoped(snapshot.Intent, query.Intent, result, productScope);
+            var hasResolvedContext = HasResolvedContextScope(query);
+            // Do not load the corpus-wide "general" buckets for an unresolved
+            // contextual fragment. Keep useful typed intent/predicate candidates
+            // (such as a contextual price follow-up), but avoid broad fallback scans.
+            if (!query.ContextDependent || !string.Equals(query.Predicate, "general", StringComparison.OrdinalIgnoreCase))
+                AddFromIndexScoped(snapshot.Predicate, query.Predicate, result, productScope);
+            if (!query.ContextDependent || !string.Equals(query.Intent, "general", StringComparison.OrdinalIgnoreCase))
+                AddFromIndexScoped(snapshot.Intent, query.Intent, result, productScope);
             // A context-dependent fragment without a uniquely resolved prior
             // product/object must not fan out across every record sharing a generic
             // entity (for example "电视" or "K歌用"). Keep entity recall for complete
             // standalone questions or when Working Memory supplies a verified scope.
-            if (!query.ContextDependent || HasResolvedContextScope(query))
+            if (!query.ContextDependent || hasResolvedContext)
                 foreach (var entity in query.Entities ?? new List<string>())
                     AddFromIndexScoped(snapshot.Entity, KnowledgeEngineV2Semantics.Compact(entity), result, productScope);
 
             var gramVotes = new Dictionary<int, int>();
-            foreach (var gram in KnowledgeEngineV2Semantics.RecallNgrams(query.Normalized, 2, 24))
-            {
-                HashSet<int> ids;
-                if (!snapshot.Ngram.TryGetValue(gram, out ids)) continue;
-                if (productScope == null)
+            if (!query.ContextDependent || hasResolvedContext)
+                foreach (var gram in KnowledgeEngineV2Semantics.RecallNgrams(query.Normalized, 2, 24))
                 {
-                    foreach (var id in ids)
+                    HashSet<int> ids;
+                    if (!snapshot.Ngram.TryGetValue(gram, out ids)) continue;
+                    if (productScope == null)
                     {
-                        int count;
-                        gramVotes[id] = gramVotes.TryGetValue(id, out count) ? count + 1 : 1;
+                        foreach (var id in ids)
+                        {
+                            int count;
+                            gramVotes[id] = gramVotes.TryGetValue(id, out count) ? count + 1 : 1;
+                        }
+                    }
+                    else
+                    {
+                        var smaller = productScope.Count <= ids.Count ? productScope : ids;
+                        foreach (var id in smaller)
+                        {
+                            if (!productScope.Contains(id) || !ids.Contains(id)) continue;
+                            int count;
+                            gramVotes[id] = gramVotes.TryGetValue(id, out count) ? count + 1 : 1;
+                        }
                     }
                 }
-                else
-                {
-                    var smaller = productScope.Count <= ids.Count ? productScope : ids;
-                    foreach (var id in smaller)
-                    {
-                        if (!productScope.Contains(id) || !ids.Contains(id)) continue;
-                        int count;
-                        gramVotes[id] = gramVotes.TryGetValue(id, out count) ? count + 1 : 1;
-                    }
-                }
-            }
             // Do not consume the lexical budget with wrong-product results
             // before checking applicability. Retain votes for final tie-breaking.
             foreach (var item in gramVotes) result.Add(item.Key);
