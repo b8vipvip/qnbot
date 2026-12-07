@@ -450,7 +450,7 @@ namespace Bot.Knowledge
                 || Regex.IsMatch(value, @"怎么|如何|步骤|操作|登录|绑定|充值方法|怎么充|咋用|激活|开通|在哪里|在哪|哪个")) return "how_to";
             if (Regex.IsMatch(value, @"会员类型|是什么会员|什么会员|会员权益|权益|功能|k歌|听歌")) return "capability";
             if (RenewalPolicyQuestion.IsMatch(value)
-                || Regex.IsMatch(value, @"是不是|是否|能不能|能否|可以|支持|可不可以|会员吗|能用吗|可以用吗|会不会|会影响|是否影响|会开启|会关闭")) return "capability";
+                || Regex.IsMatch(value, @"是不是|是否|能不能|能否|可以|支持|可不可以|会员吗|能用吗|可以用吗|能使用吗|可以使用吗|可使用吗|会不会|会影响|是否影响|会开启|会关闭")) return "capability";
             return "general";
         }
 
