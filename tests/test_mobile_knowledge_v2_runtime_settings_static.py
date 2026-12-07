@@ -45,6 +45,9 @@ def test_mobile_runtime_settings_require_confirmation_and_show_safety_semantics(
     assert '<option value="shadow">' not in h
     assert 'mode="production",enabled=true' in s
     assert "Number.isFinite(threshold)" in s
+    assert 'value="0.68"' in h
+    assert 'x.min_confidence??.68' in s
+    assert "DefaultMinConfidence = 0.68" in read(ROOT/"src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
     assert "Shadow 只计算 V2 结果" not in s
     assert "confirm(" in s
 
