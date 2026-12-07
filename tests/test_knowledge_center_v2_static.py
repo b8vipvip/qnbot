@@ -569,7 +569,7 @@ def test_legacy_knowledge_navigation_names_remain_supported_after_tab_consolidat
     assert 'case "知识质量反馈":' in ui
     assert 'case "AI 修订候选":' in ui
     assert 'case "知识治理中心":' in ui
-    assert 'default: return "知识记录";' in records
+    assert 'default: return "文本知识";' in records
 
 
 def test_each_list_owns_search_without_a_global_header_refresh():
