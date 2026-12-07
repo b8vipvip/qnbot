@@ -959,9 +959,13 @@ def test_conflicting_knowledge_is_not_equivalent_by_text_similarity_alone():
     assert "SameAnswerNumbers(left, right)" in equivalent
     assert "NumericTokens(left).SequenceEqual(NumericTokens(right), StringComparer.Ordinal)" in equivalent
     assert "if (exactQuestion) return true;" in index
+    exact_question = index.split("private static bool ExactQuestionMatches(", 1)[1].split("private static", 1)[0]
+    assert "HasExplicitSemanticFrame(left)" in exact_question
+    assert "HasExplicitSemanticFrame(right)" in exact_question
     assert "allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasConflict(best, x))" in public
     assert "if (!AnswersEquivalent(best.Record.Answer, candidate.Record.Answer)) return false;" in public
-    assert "query.ContextDependent || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason)" in public
+    assert "HasSafeResolvedScopeForSimilarDirect(query)" in public
+    assert "private static bool HasSafeResolvedScopeForSimilarDirect" in public
 
 def test_zero_confidence_and_authority_are_never_promoted_by_normalization_or_exact_match():
     models = read("src/Bot/Knowledge/KnowledgeEngineV2.Models.cs")
