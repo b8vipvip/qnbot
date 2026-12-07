@@ -15,7 +15,7 @@ def test_mobile_exposes_native_knowledge_v2_editor():
     assert 'id="knowledgeV2Dialog"' in h
     for field in ("knowledgeV2Type","knowledgeV2Intent","knowledgeV2Subject","knowledgeV2Predicate","knowledgeV2Entities","knowledgeV2Aliases","knowledgeV2Conditions","knowledgeV2Exclusions","knowledgeV2RequiredContext","knowledgeV2ProductIds","knowledgeV2Risk"):
         assert f'id="{field}"' in h
-    assert 'src="/static/bot-web-v2.js?v=17"' in h
+    assert 'src="/static/bot-web-v2.js?v=18"' in h
     assert 'const url="/api/bot-web/knowledge-v2/page?offset=0&limit="+pageSize' in s
     assert "const first=await api(url)" in s
     assert "async function loadMoreKnowledgeV2()" in s
