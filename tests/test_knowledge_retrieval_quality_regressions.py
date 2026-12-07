@@ -200,7 +200,9 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert 'return "delivery_status"' in semantics
     assert 'return "validity_period"' in semantics
     assert '多长时间|多长' in semantics
-    assert '支持吗|是否支持|能用吗|可以用吗|可用吗|能不能用|能否使用|兼容吗|适配吗' in semantics
+    assert '支持吗|是否支持|能用吗|可以用吗|可用吗|能不能用' in semantics
+    assert '能否使用|能使用吗|可以使用吗|可使用吗' in semantics
+    assert '兼容吗|适配吗' in semantics
     assert '流程|步骤|注意什么|需要注意|注意事项|怎么用|咋用|如何使用' in semantics
     assert '豪华(?:VIP|会员)|超级(?:VIP|会员)|哪种会员|哪类会员' in semantics
     assert '有货吗|还有货吗|有库存吗|库存还有|今天有货|现在有货' in semantics
