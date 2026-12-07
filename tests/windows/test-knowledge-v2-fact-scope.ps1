@@ -213,6 +213,8 @@ Assert-Equal ($contextMethod.Invoke($null, @('电视支持K歌吗'))) $false 'co
 Assert-Equal ($contextMethod.Invoke($null, @('这个商品是用于电视端的吗'))) $true 'generic product plus target device requires prior product scope'
 Assert-Equal ($contextMethod.Invoke($null, @('该商品是否适用于汽车'))) $true 'generic demonstrative product requires prior product scope'
 Assert-Equal ($contextMethod.Invoke($null, @('这个会员多少钱'))) $true 'generic member noun does not resolve demonstrative subject'
+Assert-Equal ($contextMethod.Invoke($null, @('K歌用'))) $true 'elliptical K-song usage fragment requires product context'
+Assert-Equal ($contextMethod.Invoke($null, @('手机用'))) $true 'elliptical device usage fragment requires product context'
 Assert-Equal ($contextMethod.Invoke($null, @('这种会员服务能使用吗'))) $true 'demonstrative membership service requires resolved context'
 Assert-Equal ($contextMethod.Invoke($null, @('这款支持手机吗'))) $true 'capability target is not the discussed product'
 Assert-Equal ($contextMethod.Invoke($null, @('这个TCL电视支持手机吗'))) $false 'explicit concrete product subject is standalone'
