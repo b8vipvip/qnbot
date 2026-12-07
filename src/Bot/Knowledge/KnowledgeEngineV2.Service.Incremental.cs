@@ -299,8 +299,8 @@ namespace Bot.Knowledge
             if (snapshot == null || record == null || !record.Enabled) return;
             if (IsUnscopedProductRecord(record)) AddUnscopedProductRecord(snapshot, id);
             IndexAtomicFacts(snapshot, record, id, true);
-            AddIncremental(snapshot, IntentIndexMask, record.Intent, id);
-            AddIncremental(snapshot, PredicateIndexMask, record.Predicate, id);
+            AddIncremental(snapshot, IntentIndexMask, RecordIntentForMatching(record), id);
+            AddIncremental(snapshot, PredicateIndexMask, RecordPredicateForMatching(record), id);
             foreach (var entity in RecordEntities(record))
                 AddIncremental(snapshot, EntityIndexMask, KnowledgeEngineV2Semantics.Compact(entity), id);
             foreach (var alias in (record.Aliases ?? new List<string>()).Concat(new[] { record.Title }))
@@ -321,8 +321,8 @@ namespace Bot.Knowledge
                 var atoms = IndexableAtomicFacts(record);
                 foreach (var key in atoms.Keys) Remove(snapshot, AtomicFactOwnersIndexMask, key, id);
             }
-            Remove(snapshot, IntentIndexMask, record.Intent, id);
-            Remove(snapshot, PredicateIndexMask, record.Predicate, id);
+            Remove(snapshot, IntentIndexMask, RecordIntentForMatching(record), id);
+            Remove(snapshot, PredicateIndexMask, RecordPredicateForMatching(record), id);
             foreach (var entity in RecordEntities(record))
                 Remove(snapshot, EntityIndexMask, KnowledgeEngineV2Semantics.Compact(entity), id);
             foreach (var alias in (record.Aliases ?? new List<string>()).Concat(new[] { record.Title }))
