@@ -93,6 +93,10 @@ class KnowledgeV2OperationInput(BaseModel):
     question: str = ""
     history: list[dict[str, Any]] = []
     use_ai: bool = True
+    event_scene: str = ""
+    order_id: str = ""
+    amount: str = ""
+    product: str = ""
     learn_knowledge: bool = False
 
 class KnowledgeV2SmartImportInput(BaseModel):
@@ -1996,8 +2000,12 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
         if len(value)>1000:
             raise HTTPException(status_code=400,detail="操作参数过长")
     if action=="reception_test":
-        if not 1<=len(payload.question.strip())<=3000:
-            raise HTTPException(status_code=400,detail="模拟问题不能为空且不能超过3000字")
+        if len(payload.question.strip())>3000 or (not payload.event_scene and not payload.question.strip()):
+            raise HTTPException(status_code=400,detail="普通模拟问题不能为空且不能超过3000字")
+        if payload.event_scene not in ("","模拟下单","模拟付款","模拟发货"):
+            raise HTTPException(status_code=400,detail="模拟事件类型无效")
+        if any(len(value)>300 for value in (payload.order_id,payload.amount,payload.product)):
+            raise HTTPException(status_code=400,detail="模拟订单或商品素材过长")
         if len(payload.history)>12:
             raise HTTPException(status_code=400,detail="模拟对话历史最多保留12条")
         for turn in payload.history:
