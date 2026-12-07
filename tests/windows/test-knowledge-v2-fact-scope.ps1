@@ -136,7 +136,15 @@ $semanticCases = @(
     @{ Question = '这是酷狗电视端VIP吗？'; Intent = 'capability'; Predicate = 'membership_type' },
     @{ Question = '投影仪可以使用吗？'; Intent = 'capability'; Predicate = 'device_support' },
     @{ Question = '提交之后需要拍什么照片？'; Intent = 'requirements'; Predicate = 'requirements' },
-    @{ Question = '退款失败怎么办？'; Intent = 'after_sale'; Predicate = 'refund_policy' }
+    @{ Question = '退款失败怎么办？'; Intent = 'after_sale'; Predicate = 'refund_policy' },
+    @{ Question = '在吗？'; Intent = 'greeting'; Predicate = 'greeting' },
+    @{ Question = '酷狗账号是手机号吗？'; Intent = 'account_binding'; Predicate = 'account_binding' },
+    @{ Question = '该商品是否适用于汽车？'; Intent = 'capability'; Predicate = 'device_support' },
+    @{ Question = '商品是否有电视版本？'; Intent = 'capability'; Predicate = 'device_support' },
+    @{ Question = '电脑端如何刷新当前页面？'; Intent = 'how_to'; Predicate = 'procedure' },
+    @{ Question = '电视主界面找不到音乐入口怎么办？'; Intent = 'troubleshoot'; Predicate = 'troubleshooting' },
+    @{ Question = '发送表情后客服无法识别怎么办？'; Intent = 'troubleshoot'; Predicate = 'troubleshooting' },
+    @{ Question = '人工代充需要提供哪些信息？'; Intent = 'requirements'; Predicate = 'requirements' }
 )
 foreach ($case in $semanticCases) {
     Assert-Equal ($intentMethod.Invoke($null, @($case.Question))) $case.Intent ($case.Question + ' intent')
