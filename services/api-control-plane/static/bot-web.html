@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f5f7fb">
   <title>千牛 AI Bot</title>
-  <link rel="stylesheet" href="/static/bot-web-v2.css?v=3">
+  <link rel="stylesheet" href="/static/bot-web-v2.css?v=4">
 </head>
 <body>
 <div id="loginView" class="login-shell hidden">
@@ -93,19 +93,23 @@
       <section id="knowledgeReceptionView" class="knowledge-reception-view" hidden>
         <section class="panel reception-test-panel">
           <div class="panel-head">
-            <div><h3>模拟接待测试</h3><small>在所选 Windows 客户端上运行 Knowledge V2 只读沙盒，检查命中知识与安全判断</small></div>
+            <div><h3>模拟接待测试</h3><small>模拟 Windows 接待规则与 AI 回退，多轮测试不会发送真实消息或操作订单</small></div>
             <button id="refreshReceptionTestDevices" type="button">刷新设备</button>
           </div>
           <div class="reception-test-fields">
             <label>执行设备<select id="receptionTestDevice"><option value="">正在读取在线设备…</option></select></label>
-            <label>模拟买家问题<textarea id="receptionTestQuestion" rows="3" maxlength="2000" placeholder="例如：多少钱？支持哪些规格？发货后多久能到账？"></textarea></label>
+            <label>模拟买家问题<textarea id="receptionTestQuestion" rows="3" maxlength="3000" placeholder="例如：多少钱？支持哪些规格？发货后多久能到账？"></textarea></label>
+          </div>
+          <div class="reception-test-options">
+            <label class="reception-test-ai-toggle"><input id="receptionTestEnableAi" type="checkbox" checked> 未直答时调用 AI（消耗额度）</label>
+            <button id="receptionTestNewSession" type="button">新会话</button>
           </div>
           <div class="knowledge-toolbar reception-test-actions">
-            <button id="receptionTestRunBtn" class="primary" type="button" disabled>开始模拟测试</button>
+            <button id="receptionTestRunBtn" class="primary" type="button" disabled>发送模拟消息</button>
             <span id="receptionTestStatus" class="hint" aria-live="polite">请选择在线 Windows 设备。</span>
           </div>
           <div id="receptionTestResult" class="knowledge-list"><div class="empty">输入一个买家问题后开始测试</div></div>
-          <p class="hint reception-test-safety">安全说明：测试只调用 Knowledge V2 沙盒，不发送千牛消息、不修改订单、不新增或修改知识，也不会写入真实买家的会话记忆。当前展示本地知识命中与拒绝原因，不调用 AI。</p>
+          <p class="hint reception-test-safety">安全说明：复用 Windows 模拟接待规则与 Knowledge V2 沙盒；不会发送千牛消息、修改订单或写入知识。勾选 AI 回退会调用当前店铺已配置的 AI 接口并消耗额度。</p>
         </section>
       </section>
     </section>
@@ -238,7 +242,7 @@
 </dialog>
 <div id="toast" class="toast hidden"></div>
 <script src="/static/bot-web-v2.js?v=18"></script>
-<script src="/static/bot-web-v2-operations.js?v=3"></script>
+<script src="/static/bot-web-v2-operations.js?v=4"></script>
 <script src="/static/bot-web-bot-enabled.js?v=5"></script>
 </body>
 </html>
