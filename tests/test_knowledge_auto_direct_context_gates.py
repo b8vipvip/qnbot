@@ -85,4 +85,5 @@ def test_safety_checks_use_the_current_buyer_turn_not_context_expansion():
     assert "var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);" in reason
     assert "GetBuyerAuthoredMessage(query, message)" in service
     assert "GetBuyerAuthoredMessage(query, query.Original)" in service
+    assert "KnowledgeEngineV2Semantics.IsHighRisk(GetBuyerAuthoredMessage(parent, parent.Original))" in service
     assert "KnowledgeEngineV2Semantics.IsHighRisk(\n                    GetBuyerAuthoredMessage(query, message))" in service

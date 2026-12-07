@@ -809,7 +809,7 @@ namespace Bot.Knowledge
             var empty = new List<KnowledgeV2Query>();
             if (parent == null || parent.ProductEvidenceConflict || parent.ContextDependent
                 || !string.IsNullOrWhiteSpace(parent.VerifiedCommerceScope)
-                || KnowledgeEngineV2Semantics.IsHighRisk(parent.Original)) return empty;
+                || KnowledgeEngineV2Semantics.IsHighRisk(GetBuyerAuthoredMessage(parent, parent.Original))) return empty;
             var ids = (parent.Entities ?? new List<string>()).Where(KnowledgeEngineV2Semantics.IsProductEntity)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (ids.Count < 2 || ids.Count > 3) return empty;
