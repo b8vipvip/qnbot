@@ -304,6 +304,14 @@ def test_stale_windows_v2_sync_returns_newer_web_revision_without_overwrite(tmp_
 
 
 @pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
+def test_v2_runtime_settings_default_confidence_matches_windows(tmp_path):
+    module = _load_v2_cas_module(tmp_path)
+    payload = module.KnowledgeV2RuntimeSettingsInput(enabled=True)
+    assert payload.direct_threshold == 0.82
+    assert payload.min_confidence == 0.68
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="server dependencies are not installed")
 @pytest.mark.parametrize(
     "field,value",
     [
@@ -434,7 +442,7 @@ def test_v2_runtime_settings_reject_non_finite_thresholds_without_queueing(tmp_p
         "enabled": True,
         "mode": "production",
         "direct_threshold": 0.82,
-        "min_confidence": 0.72,
+        "min_confidence": 0.68,
     }
     values[field] = value
     payload = module.KnowledgeV2RuntimeSettingsInput(**values)
