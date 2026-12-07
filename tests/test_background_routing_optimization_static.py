@@ -11,7 +11,8 @@ def read(path: str) -> str:
 def test_knowledge_optimization_uses_smaller_batches_and_long_background_timeout():
     assert not (ROOT / "src/Bot/Knowledge/KnowledgeOptimizationService.cs").exists()
     source = read("src/Bot/Knowledge/KnowledgeEngineV2RevisionService.cs")
-    assert "OperationLocks.GetOrAdd(shop.ShopKey" in source
+    assert "using (OperationLocks.Enter(shop.ShopKey))" in source
+    assert "new ShopKeyLockRegistry()" in source
     assert "token.ThrowIfCancellationRequested();" in source
     assert "FindPendingByProposal" in source
     assert "TrySaveEditorRecord(seller, record, currentFingerprint," in source

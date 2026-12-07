@@ -57,28 +57,44 @@ def test_cloud_sync_rejects_nickname_fallback_shop_identity_before_state_creatio
     assert "Nickname fallback ShopKeys" in queue
 
 
-def test_knowledge_v2_sqlite_connections_are_closed_only_after_operation_leases_end():
+def test_sqlite_helper_reaps_idle_connections_for_every_shop_scoped_service():
     helper = read("src/BotLib/Db/Sqlite/SQLiteHelper.cs")
     repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
-    get_connection = helper.split("private SQLiteConnection GetConnection()", 1)[1].split(
-        "public bool IsConnectionOpen", 1
-    )[0]
     close = helper.split("public bool TryCloseIdleConnection(TimeSpan idle)", 1)[1].split(
-        "public void SaveOneRecord", 1
+        "private static int SweepIdleConnections", 1
     )[0]
-    sweep = repository.split("private static int CloseIdleDatabaseConnections(TimeSpan idle)", 1)[1].split(
-        "private static RepositoryState GetState", 1
+    sweep = helper.split("private static int SweepIdleConnections", 1)[1].split(
+        "internal static int SweepIdleConnectionsForTesting", 1
     )[0]
-    assert "Monitor.Enter(_synObj)" in get_connection
-    assert "Interlocked.Exchange(ref _lastConnectionAccessUtcTicks" in get_connection
-    assert "lock (_synObj)" in close
+    assert "ConcurrentDictionary<long, WeakReference<SQLiteHelper>> LiveHelpers" in helper
+    assert "new Timer(" in helper and "TimeSpan.FromMinutes(10)" in helper
+    assert "LiveHelpers[helperId] = new WeakReference<SQLiteHelper>(this)" in helper
+    assert "Monitor.TryEnter(_synObj)" in close
     assert "connection.Close();" in close
     assert "_conn = null;" in close
-    assert "connection.Dispose();" not in close
-    assert "Monitor.TryEnter(state.Sync)" in sweep
-    assert "state.Db.TryCloseIdleConnection(idle)" in sweep
-    assert "TimeSpan.FromMinutes(10)" in repository
-    assert "GetDatabaseConnectionCacheMetrics" in repository
+    assert "LiveHelpers.ToArray()" in sweep
+    assert "helper.TryCloseIdleConnection(idle)" in sweep
+    assert "TryGetTarget(out helper)" in sweep
+    assert "SweepIdleConnectionsForTesting" in helper
+    assert "GetConnectionCacheMetrics" in helper
+    assert "CloseIdleDatabaseConnectionsForTesting" in repository
+
+
+def test_per_shop_lock_registries_release_entries_after_the_last_operation_lease():
+    registry = read("src/Bot/ShopScope/ShopScopedSettingsStore.cs")
+    revision = read("src/Bot/Knowledge/KnowledgeEngineV2RevisionService.cs")
+    settings = registry.split("internal sealed class ShopKeyLockRegistry", 1)[1]
+    assert "ConcurrentDictionary<string, Entry>" in settings
+    assert "Interlocked.Increment(ref entry.RefCount)" in settings
+    assert "Monitor.Enter(entry.SyncRoot)" in settings
+    assert "Monitor.Exit(entry.SyncRoot)" in settings
+    assert "Interlocked.Decrement(ref entry.RefCount)" in settings
+    assert "ICollection<KeyValuePair<string, Entry>>" in settings
+    assert "using (Locks.Enter(_shop.ShopKey))" in registry
+    assert "OperationLocks.Enter(shop.ShopKey)" in revision
+    assert "OperationLocks.GetOrAdd" not in revision
+
+
 
 
 def test_knowledge_v2_cloud_baselines_have_a_global_lru_budget_and_safe_oversize_fallback():

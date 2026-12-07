@@ -89,7 +89,8 @@ def test_revision_components_compile_and_bootstrap_for_wpf_projects():
 
 def test_revision_generation_is_shop_serialized_cancellable_and_not_capped_to_first_120():
     service = read("src/Bot/Knowledge/KnowledgeEngineV2RevisionService.cs")
-    assert "OperationLocks.GetOrAdd(shop.ShopKey" in service
+    assert "OperationLocks.Enter(shop.ShopKey)" in service
+    assert "new ShopKeyLockRegistry()" in service
     assert "token.ThrowIfCancellationRequested();" in service
     assert ".Take(120)" not in service
     assert "OriginalFingerprint = KnowledgeEngineV2Repository.EditorRecordFingerprint(record)" in service
