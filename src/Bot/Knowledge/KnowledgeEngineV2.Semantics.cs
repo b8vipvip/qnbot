@@ -40,7 +40,7 @@ namespace Bot.Knowledge
             @"兑换码在哪里|兑换码怎么查看|兑换码如何查看|兑换码",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex ValidityPeriodQuestion = new Regex(
-            @"有效期|使用期限|会员时间|会员时长|使用时长|能用多久|用多久|几个月|几天|多久到期|到期时间|月卡|年卡",
+            @"有效期|使用期限|会员时间|会员时长|使用时长|能用多久|用多久|几个月|几天|多久到期|到期时间|到期后|过期后|永久有效|永久使用|长期有效|月卡|年卡",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex RenewalPolicyQuestion = new Regex(
             @"自动续费|自动扣费|续费|续订",
@@ -51,6 +51,9 @@ namespace Bot.Knowledge
         private static readonly Regex DeliveryMethodQuestion = new Regex(
             @"发货方式|什么方式发货|怎么发货|如何发货|通过什么方式发货",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex DeviceSupportQuestion = new Regex(
+            @"(?:电视|tv|大屏|车机|手机|电脑|平板|设备).{0,12}(?:支持|可以|能用|能不能|能否|可不可以|兼容|适配|适用|使用吗)|(?:支持|兼容|适配|适用).{0,8}(?:电视|tv|大屏|车机|手机|电脑|平板|设备)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex RequirementQuestion = new Regex(
             @"二维码|拍哪个|拍什么|发哪个|上传什么|提供什么|需要什么|截图|哪张图|哪个页面|什么页面|需要拍.*页面|拍.*页面|提供.*照片|需要.*照片|拍.*截图|需要.*截图|资料|条件",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -58,7 +61,7 @@ namespace Bot.Knowledge
             @"流程|步骤|注意什么|需要注意|注意事项|怎么用|咋用|如何使用|怎么操作|如何操作|使用方法|操作方法|恢复出厂设置|拍了之后|拍完之后|提交之后|上传之后",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex MembershipTypeQuestion = new Regex(
-            @"豪华(?:VIP|会员)|超级(?:VIP|会员)|哪种会员|哪类会员|什么类型的会员|会员类型|会员是.{0,8}(?:VIP|会员)",
+            @"豪华(?:VIP|会员)|超级(?:VIP|会员)|大屏VIP|哪种会员|哪类会员|什么类型的会员|会员类型|会员是.{0,8}(?:VIP|会员)|会员.{0,8}(?:电视端|电视版|TV版|大屏|手机端|手机会员)|电视端会员|电视版会员|手机端会员",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex StockQuestion = new Regex(
             @"有货吗|还有货吗|有库存吗|库存还有|今天有货|现在有货|能买到吗",
@@ -437,6 +440,8 @@ namespace Bot.Knowledge
             if (ValidityPeriodQuestion.IsMatch(value) || DurationQuestion.IsMatch(value)
                 || TimeQuestion.IsMatch(value)) return "time";
             if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
+            if (DeliveryMethodQuestion.IsMatch(value)) return "how_to";
+            if (DeviceSupportQuestion.IsMatch(value)) return "capability";
             if (CustomerServiceContactQuestion.IsMatch(value)) return "how_to";
             if (ProcedureQuestion.IsMatch(value)) return "how_to";
             if (RequirementQuestion.IsMatch(value)
@@ -460,6 +465,7 @@ namespace Bot.Knowledge
             if (AccountOwnershipQuestion.IsMatch(value)) return "account_binding";
             if (PriceValidityQuestion.IsMatch(value)) return "price_validity";
             if (MembershipTypeQuestion.IsMatch(value)) return "membership_type";
+            if (DeviceSupportQuestion.IsMatch(value)) return "device_support";
             if (StockQuestion.IsMatch(value)) return "inventory_status";
             if (PurchaseCapabilityQuestion.IsMatch(value)) return "purchase_channel";
             if (CustomerServiceContactQuestion.IsMatch(value)) return "customer_service_contact";
@@ -477,13 +483,13 @@ namespace Bot.Knowledge
             if (Regex.IsMatch(value, @"退款|退货|赔偿|售后")) return "refund_policy";
             if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
             if (PurchaseQuestion.IsMatch(value)) return "purchase_channel";
-            if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价")) return "price";
+            if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价|月费|按月计费")) return "price";
             if (Regex.IsMatch(value, @"登录|绑定|账号")) return "account_binding";
             if (Regex.IsMatch(value, @"是什么会员|什么会员|是不是.*会员|会员吗|电视会员|tv会员")) return "membership_type";
             // Device-specific support takes precedence over generic feature support.
             if (Regex.IsMatch(value, @"电视|tv|大屏|车机|手机|电脑|平板|设备")
                 && Regex.IsMatch(value, @"支持|可以|能用|能不能|能否|可不可以|兼容|适配")) return "device_support";
-            if (Regex.IsMatch(value, @"k歌|听歌|功能|权益|会影响|是否影响|支持吗|是否支持|能用吗|可以用吗|可用吗|能不能用|能否使用|兼容吗|适配吗|有没有这个功能")) return "feature_support";
+            if (Regex.IsMatch(value, @"k歌|听歌|功能|权益|会影响|是否影响|支持吗|是否支持|能用吗|可以用吗|可用吗|能不能用|能否使用|能使用吗|可以使用吗|可使用吗|兼容吗|适配吗|有没有这个功能")) return "feature_support";
             if (RequirementQuestion.IsMatch(value)
                 || Regex.IsMatch(value, @"需要什么|提供什么|要什么|资料|条件|截图|需要什么型号|什么型号|型号要求")) return "requirements";
             if (NextStepQuestion.IsMatch(value)
