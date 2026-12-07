@@ -52,7 +52,7 @@ namespace Bot.Knowledge
             @"发货方式|什么方式发货|怎么发货|如何发货|通过什么方式发货",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex DeviceSupportQuestion = new Regex(
-            @"(?:电视|tv|大屏|车机|手机|电脑|平板|设备).{0,12}(?:支持|可以|能用|能不能|能否|可不可以|兼容|适配|适用|使用吗)|(?:支持|兼容|适配|适用).{0,8}(?:电视|tv|大屏|车机|手机|电脑|平板|设备)",
+            @"(?:电视|tv|大屏|车机|手机|电脑|平板|设备|投影仪|投影|投屏|投播).{0,12}(?:支持|可以|能用|能不能|能否|可不可以|兼容|适配|适用|使用吗)|(?:支持|兼容|适配|适用).{0,8}(?:电视|tv|大屏|车机|手机|电脑|平板|设备|投影仪|投影|投屏|投播)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex RequirementQuestion = new Regex(
             @"二维码|拍哪个|拍什么|发哪个|上传什么|提供什么|需要什么|截图|哪张图|哪个页面|什么页面|需要拍.*页面|拍.*页面|提供.*照片|需要.*照片|拍.*截图|需要.*截图|资料|条件",
@@ -61,7 +61,7 @@ namespace Bot.Knowledge
             @"流程|步骤|注意什么|需要注意|注意事项|怎么用|咋用|如何使用|怎么操作|如何操作|使用方法|操作方法|恢复出厂设置|拍了之后|拍完之后|提交之后|上传之后",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex MembershipTypeQuestion = new Regex(
-            @"豪华(?:VIP|会员)|超级(?:VIP|会员)|大屏VIP|哪种会员|哪类会员|什么类型的会员|会员类型|会员是.{0,8}(?:VIP|会员)|会员.{0,8}(?:电视端|电视版|TV版|大屏|手机端|手机会员)|电视端会员|电视版会员|手机端会员",
+            @"豪华(?:VIP|会员)|超级(?:VIP|会员)|大屏VIP|电视端VIP|电视版VIP|TV版VIP|酷狗电视端VIP|哪种会员|哪类会员|什么类型的会员|会员类型|会员是.{0,8}(?:VIP|会员)|会员.{0,8}(?:电视端|电视版|TV版|大屏|手机端|手机会员)|电视端会员|电视版会员|手机端会员",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex StockQuestion = new Regex(
             @"有货吗|还有货吗|有库存吗|库存还有|今天有货|现在有货|能买到吗",
@@ -443,9 +443,9 @@ namespace Bot.Knowledge
             if (DeliveryMethodQuestion.IsMatch(value)) return "how_to";
             if (DeviceSupportQuestion.IsMatch(value)) return "capability";
             if (CustomerServiceContactQuestion.IsMatch(value)) return "how_to";
-            if (ProcedureQuestion.IsMatch(value)) return "how_to";
             if (RequirementQuestion.IsMatch(value)
                 || Regex.IsMatch(value, @"要什么|什么型号|型号要求|拍摄什么|需要提供|要提供")) return "requirements";
+            if (ProcedureQuestion.IsMatch(value)) return "how_to";
             if (NextStepQuestion.IsMatch(value)
                 || Regex.IsMatch(value, @"怎么|如何|步骤|操作|登录|绑定|充值方法|怎么充|咋用|激活|开通|在哪里|在哪|哪个")) return "how_to";
             if (Regex.IsMatch(value, @"会员类型|是什么会员|什么会员|会员权益|权益|功能|k歌|听歌")) return "capability";
@@ -459,8 +459,9 @@ namespace Bot.Knowledge
             var value = Compact(text);
             if (value.Length == 0) return "general";
 
-            // Keep semantic predicates independent from broad intent labels.
-            // "没显示发货" is a delivery-state issue; "自动续费" is not activation.
+            // Resolve specific business predicates before broad procedure/troubleshooting
+            // labels. Refund duration remains a time question, while "退货流程" is
+            // refund_policy rather than a generic procedure.
             if (RedemptionCodeQuestion.IsMatch(value)) return "redemption_code";
             if (AccountOwnershipQuestion.IsMatch(value)) return "account_binding";
             if (PriceValidityQuestion.IsMatch(value)) return "price_validity";
@@ -470,26 +471,22 @@ namespace Bot.Knowledge
             if (PurchaseCapabilityQuestion.IsMatch(value)) return "purchase_channel";
             if (CustomerServiceContactQuestion.IsMatch(value)) return "customer_service_contact";
             if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
-            if (ProcedureQuestion.IsMatch(value)) return "procedure";
-            if (RequirementQuestion.IsMatch(value)) return "requirements";
             if (DeliveryMethodQuestion.IsMatch(value)) return "delivery_method";
             if (DisplayTroubleshootingQuestion.IsMatch(value))
                 return DeliveryQuestion.IsMatch(value) ? "delivery_status" : "troubleshooting";
             if (RenewalPolicyQuestion.IsMatch(value)) return "renewal_policy";
             if (ValidityPeriodQuestion.IsMatch(value)) return "validity_period";
-            if (TroubleshootingQuestion.IsMatch(value))
-                return DeliveryQuestion.IsMatch(value) ? "delivery_status" : "troubleshooting";
             if (DurationQuestion.IsMatch(value) || TimeQuestion.IsMatch(value)) return "time";
             if (DeliveryQuestion.IsMatch(value)) return "delivery_status";
-            if (Regex.IsMatch(value, @"退款|退货|赔偿|售后")) return "refund_policy";
-            if (PaymentMethodQuestion.IsMatch(value)) return "payment_method";
+            if (Regex.IsMatch(value, @"退款|退货|赔偿|售后|投诉")) return "refund_policy";
+            if (TroubleshootingQuestion.IsMatch(value)) return "troubleshooting";
+            if (RequirementQuestion.IsMatch(value)) return "requirements";
+            if (ProcedureQuestion.IsMatch(value)) return "procedure";
             if (PurchaseQuestion.IsMatch(value)) return "purchase_channel";
             if (Regex.IsMatch(value, @"多少钱|价格|费用|收费|金额|标价|月费|按月计费")) return "price";
             if (Regex.IsMatch(value, @"登录|绑定|账号")) return "account_binding";
             if (Regex.IsMatch(value, @"是什么会员|什么会员|是不是.*会员|会员吗|电视会员|tv会员")) return "membership_type";
             // Device-specific support takes precedence over generic feature support.
-            if (Regex.IsMatch(value, @"电视|tv|大屏|车机|手机|电脑|平板|设备")
-                && Regex.IsMatch(value, @"支持|可以|能用|能不能|能否|可不可以|兼容|适配")) return "device_support";
             if (Regex.IsMatch(value, @"k歌|听歌|功能|权益|会影响|是否影响|支持吗|是否支持|能用吗|可以用吗|可用吗|能不能用|能否使用|能使用吗|可以使用吗|可使用吗|兼容吗|适配吗|有没有这个功能")) return "feature_support";
             if (RequirementQuestion.IsMatch(value)
                 || Regex.IsMatch(value, @"需要什么|提供什么|要什么|资料|条件|截图|需要什么型号|什么型号|型号要求")) return "requirements";
