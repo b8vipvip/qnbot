@@ -789,7 +789,7 @@ namespace Bot.Knowledge
             // product being discussed. Only a concrete subject before that predicate
             // can make a demonstrative self-contained.
             var boundary = Regex.Match(compact,
-                @"支持|兼容|适配|能用|能不能|能否|可不可以|可以",
+                @"支持|兼容|适配|用于|适用于|能用|能不能|能否|可不可以|可以",
                 RegexOptions.IgnoreCase);
             var subjectText = boundary.Success ? compact.Substring(0, boundary.Index) : compact;
             return HasExplicitConcreteSubject(subjectText);
