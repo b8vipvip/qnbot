@@ -417,8 +417,10 @@ def test_short_standalone_faqs_use_one_semantic_frame_for_all_intents():
     ]
     assert "HasExplicitSemanticFrame(message)" in contextual
     assert "HasImplicitContextDependency(message, memory, observationTime)" in semantics
-    assert "private static bool HasImplicitContextDependency" in contextual
-    assert "memory.ProductReferenceOverflow || memory.ObjectReferenceOverflow" in contextual
+    implicit_context = semantics.split("private static bool HasImplicitContextDependency", 1)[1].split(
+        "public static bool IsContextDependent", 1
+    )[0]
+    assert "memory.ProductReferenceOverflow || memory.ObjectReferenceOverflow" in implicit_context
     assert "return !HasExplicitSemanticFrame(message);" in contextual
     assert "IsStandaloneGenericPriceQuestion" not in semantics
     assert "HasExplicitConcreteSubject(subjectText)" in contextual
