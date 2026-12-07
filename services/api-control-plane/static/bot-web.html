@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f5f7fb">
   <title>千牛 AI Bot</title>
-  <link rel="stylesheet" href="/static/bot-web-v2.css?v=2">
+  <link rel="stylesheet" href="/static/bot-web-v2.css?v=3">
 </head>
 <body>
 <div id="loginView" class="login-shell hidden">
@@ -59,27 +59,63 @@
       </div>
     </section>
 
-    <section id="page-knowledge" class="page">
-      <div class="knowledge-head">
-        <div><h2>云同步知识库</h2><p id="knowledgeSyncHint">等待 Windows Bot 同步</p></div>
+    <section id="page-knowledge" class="page knowledge-page">
+      <div class="knowledge-head knowledge-page-head">
+        <div><h2>知识中心</h2><p id="knowledgeSyncHint">等待 Windows Bot 同步</p></div>
       </div>
-      <div class="knowledge-toolbar knowledge-import-toolbar"><button id="knowledgeExportBtn">导出 JSON</button><button id="knowledgeMergeImportBtn">合并导入</button><button id="knowledgeAppendImportBtn">追加导入</button><button id="knowledgeReplaceImportBtn" class="danger">替换导入</button><button id="knowledgeBackupsBtn">版本备份</button><input id="knowledgeImportFile" class="hidden" type="file" accept=".json,application/json"></div>
-      <section class="panel"><div class="panel-head"><div><h3>知识库</h3><small>原生结构化知识 · 与 Windows V2 引擎双向同步</small></div><button id="addKnowledgeV2Btn" class="primary">新增 V2 知识</button></div><div class="knowledge-toolbar"><input id="knowledgeV2Search" placeholder="搜索标题、答案、意图、主体或实体"><button id="refreshKnowledgeV2Btn">刷新 V2</button></div><div class="knowledge-toolbar"><textarea id="knowledgeV2SmartImportText" rows="3" maxlength="20000" placeholder="粘贴商品说明、售前售后规则、发货说明等资料，AI 将在 Windows Bot 使用当前本店 AI 接口整理成原生 V2 结构"></textarea><button id="knowledgeV2SmartImportBtn" class="primary">AI 智能导入</button></div><div id="knowledgeV2SmartImportHint" class="hint"></div>
-      <div class="knowledge-toolbar"><strong>V2 运行策略</strong><button id="refreshKnowledgeV2SettingsBtn">读取 Windows 设置</button></div>
+      <div class="knowledge-main-tabs" role="tablist" aria-label="知识中心功能">
+        <button id="knowledgeManageViewTab" class="active" type="button" role="tab" aria-selected="true">知识管理</button>
+        <button id="knowledgeReceptionViewTab" type="button" role="tab" aria-selected="false">模拟接待测试</button>
+      </div>
+      <div id="knowledgeManageView">
+        <div class="knowledge-subtabs" role="tablist" aria-label="知识类型">
+          <button id="knowledgeTextTab" class="active" type="button" role="tab" aria-selected="true">文本知识</button>
+          <button id="knowledgeImageTab" type="button" role="tab" aria-selected="false">图片知识</button>
+        </div>
+        <div id="knowledgeTextWorkspace">
+          <div class="knowledge-toolbar knowledge-import-toolbar" hidden><button id="knowledgeExportBtn">导出 JSON</button><button id="knowledgeMergeImportBtn">合并导入</button><button id="knowledgeAppendImportBtn">追加导入</button><button id="knowledgeReplaceImportBtn" class="danger">替换导入</button><button id="knowledgeBackupsBtn">版本备份</button><input id="knowledgeImportFile" class="hidden" type="file" accept=".json,application/json"></div>
+          <section class="panel knowledge-panel" id="knowledgeTextPanel"><div class="panel-head"><div><h3>文本知识</h3><small>文本知识 · 与 Windows 客户端同店铺双向同步</small></div><button id="addKnowledgeV2Btn" class="primary">新增文本知识</button></div><div class="knowledge-toolbar"><input id="knowledgeV2Search" placeholder="搜索标题、答案、意图、主体或实体"><button id="refreshKnowledgeV2Btn">刷新</button></div><div id="knowledgeV2SmartImportTools" hidden><div class="knowledge-toolbar"><textarea id="knowledgeV2SmartImportText" rows="3" maxlength="20000" placeholder="粘贴商品说明、售前售后规则、发货说明等资料，AI 将在 Windows Bot 使用当前本店 AI 接口整理成原生 V2 结构"></textarea><button id="knowledgeV2SmartImportBtn" class="primary">AI 智能导入</button></div><div id="knowledgeV2SmartImportHint" class="hint"></div>
+      </div><div id="knowledgeV2AdvancedSettings" hidden><div class="knowledge-toolbar"><strong>V2 运行策略</strong><button id="refreshKnowledgeV2SettingsBtn">读取 Windows 设置</button></div>
       <div class="knowledge-toolbar"><label class="remember"><input id="knowledgeV2RuntimeEnabled" type="checkbox" checked disabled>Knowledge V2 始终启用</label><label>模式<select id="knowledgeV2RuntimeMode" disabled><option value="production">Production（允许安全直答）</option></select></label></div>
       <div class="knowledge-toolbar"><label>本地直答阈值<input id="knowledgeV2DirectThreshold" type="number" min="0.70" max="0.96" step="0.01" value="0.82"></label><label>最低可信度<input id="knowledgeV2MinConfidence" type="number" min="0.50" max="0.95" step="0.01" value="0.72"></label><button id="saveKnowledgeV2SettingsBtn" class="primary">保存运行策略</button></div>
-      <div id="knowledgeV2SettingsHint" class="hint">设置保存在当前 Windows 店铺作用域；Production 仍受冲突、高风险、上下文和发送安全门控限制。</div><div class="knowledge-toolbar"><strong>运行策略审计</strong><button id="refreshKnowledgeV2SettingsAuditBtn">刷新审计</button></div><div id="knowledgeV2SettingsAudit" class="knowledge-list"><div class="empty">暂无运行策略操作记录</div></div><div id="knowledgeV2Meta" class="knowledge-meta">等待 V2 同步</div><div class="knowledge-toolbar"><button id="knowledgeV2SelectAll" type="button">全选当前</button><button id="knowledgeV2SelectNone" type="button">取消全选</button><button id="knowledgeV2BulkDisable" type="button">停用所选</button><button id="knowledgeV2BulkEnable" type="button">启用所选</button><button id="knowledgeV2BulkDelete" type="button" class="danger">删除所选</button><span id="knowledgeV2SelectedCount" class="hint">已选 0 条</span></div><div id="knowledgeV2List" class="knowledge-list"><div class="empty">暂无 V2 结构化知识</div></div></section>
-      <section class="panel" id="knowledgeV2Operations"><div class="panel-head"><div><h3>历史扫描、修订与冲突管理</h3><small>在指定的 Windows Bot 执行；历史断点只保存在原设备</small></div><button id="v2OpsRefresh" type="button">刷新任务与设备</button></div>
+      <div id="knowledgeV2SettingsHint" class="hint">设置保存在当前 Windows 店铺作用域；Production 仍受冲突、高风险、上下文和发送安全门控限制。</div><div class="knowledge-toolbar"><strong>运行策略审计</strong><button id="refreshKnowledgeV2SettingsAuditBtn">刷新审计</button></div><div id="knowledgeV2SettingsAudit" class="knowledge-list"><div class="empty">暂无运行策略操作记录</div></div></div><div id="knowledgeV2Meta" class="knowledge-meta">等待 V2 同步</div><div class="knowledge-toolbar"><button id="knowledgeV2SelectAll" type="button">全选当前</button><button id="knowledgeV2SelectNone" type="button">取消全选</button><button id="knowledgeV2BulkDisable" type="button">停用所选</button><button id="knowledgeV2BulkEnable" type="button">启用所选</button><button id="knowledgeV2BulkDelete" type="button" class="danger">删除所选</button><span id="knowledgeV2SelectedCount" class="hint">已选 0 条</span></div><div id="knowledgeV2List" class="knowledge-list"><div class="empty">暂无文本知识</div></div></section>
+        </div>
+        <div id="knowledgeImageWorkspace" hidden>
+          <section class="panel knowledge-panel" id="knowledgeImagePanel"><div class="panel-head"><div><h3>图片知识</h3><small>上传图片后自动调用服务端 OCR，编辑识别结果和图片说明</small></div><button id="addImageKnowledgeBtn" class="primary">新增图片知识</button></div><div id="imageKnowledgeScopeNotice" class="hint"></div><div id="imageKnowledgeList" class="knowledge-list"><div class="empty">暂无图片知识</div></div></section>
+        </div>
+        <section class="panel legacy-knowledge-operations" id="knowledgeV2Operations" hidden><div class="panel-head"><div><h3>历史扫描、修订与冲突管理</h3><small>在指定的 Windows Bot 执行；历史断点只保存在原设备</small></div><button id="v2OpsRefresh" type="button">刷新任务与设备</button></div>
       <div class="knowledge-toolbar"><label>执行设备<select id="v2OpsDevice"><option value="">请选择 Windows 设备</option></select></label></div>
       <div class="knowledge-toolbar"><label>联系人上限<input id="v2OpsMaxContacts" type="number" min="1" max="5000" value="5000"></label><label class="remember"><input id="v2OpsLearnKnowledge" type="checkbox" checked>扫描后自动学习真人问答</label><button id="v2OpsHistoryStatus" type="button">读取历史断点</button><button id="v2OpsHistoryScan" type="button">扫描历史消息</button><button id="v2OpsHistoryResume" type="button" disabled>继续扫描</button></div>
       <div class="knowledge-toolbar"><button id="v2OpsRevisionGenerate" type="button">生成修订候选</button><button id="v2OpsRevisionList" type="button">查看修订候选</button><button id="v2OpsConflictList" type="button">检查事实冲突</button><button id="v2OpsRollbackList" type="button">查看可回滚修订</button></div>
       <div class="knowledge-toolbar"><button id="v2OpsCancel" type="button" disabled>取消当前任务</button><button id="v2OpsAbandon" type="button" disabled>放弃失联任务</button></div>
       <div id="v2OpsFeedbackProof" class="hint">等待双设备反馈同步核验</div><div id="v2OpsRevisionProof" class="hint">等待双设备修订历史核验</div><button id="v2OpsExportProof" type="button" disabled>导出修订同步凭证</button><div id="v2OpsStatus" class="hint" aria-live="polite">请选择设备。</div><div id="v2OpsTaskList" class="knowledge-list"></div><div id="v2OpsResult" class="knowledge-list"></div></section>
-       <section class="panel"><div class="panel-head"><div><h3>图片知识</h3><small>上传图片后自动调用服务端 OCR，编辑识别结果和图片说明</small></div><button id="addImageKnowledgeBtn" class="primary">新增图片知识</button></div><div id="imageKnowledgeScopeNotice" class="hint"></div><div id="imageKnowledgeList" class="knowledge-list"><div class="empty">暂无图片知识</div></div></section>
+      </div>
+      <section id="knowledgeReceptionView" class="knowledge-reception-view" hidden>
+        <section class="panel reception-test-panel">
+          <div class="panel-head">
+            <div><h3>模拟接待测试</h3><small>在所选 Windows 客户端上运行 Knowledge V2 只读沙盒，检查命中知识与安全判断</small></div>
+            <button id="refreshReceptionTestDevices" type="button">刷新设备</button>
+          </div>
+          <div class="reception-test-fields">
+            <label>执行设备<select id="receptionTestDevice"><option value="">正在读取在线设备…</option></select></label>
+            <label>模拟买家问题<textarea id="receptionTestQuestion" rows="3" maxlength="2000" placeholder="例如：多少钱？支持哪些规格？发货后多久能到账？"></textarea></label>
+          </div>
+          <div class="knowledge-toolbar reception-test-actions">
+            <button id="receptionTestRunBtn" class="primary" type="button" disabled>开始模拟测试</button>
+            <span id="receptionTestStatus" class="hint" aria-live="polite">请选择在线 Windows 设备。</span>
+          </div>
+          <div id="receptionTestResult" class="knowledge-list"><div class="empty">输入一个买家问题后开始测试</div></div>
+          <p class="hint reception-test-safety">安全说明：测试只调用 Knowledge V2 沙盒，不发送千牛消息、不修改订单、不新增或修改知识，也不会写入真实买家的会话记忆。当前展示本地知识命中与拒绝原因，不调用 AI。</p>
+        </section>
+      </section>
     </section>
 
-    <section id="page-settings" class="page">
-      <section class="panel settings-panel">
+    <section id="page-settings" class="page settings-page">
+      <div class="settings-page-head"><div><h2>设置</h2><p>按功能分组管理当前店铺和 Windows 客户端，敏感凭据仍保存在本机。</p></div></div>
+      <div class="settings-groups">
+<details class="settings-group" open>
+<summary><span class="settings-group-copy"><strong>远程控制</strong><small>Bot 总开关、自动回复、消息同步与手机人工回复</small></span><span class="settings-chevron" aria-hidden="true">⌄</span></summary>
+<section class="panel settings-panel">
         <h3>远程控制</h3>
         <label class="switch-row"><span><strong>启用 Bot</strong><small id="botEnabledHint">控制当前店铺的 Bot 总开关；关闭后 Bot 不再参与消息处理。</small></span><input id="botEnabled" type="checkbox"></label>
         <label class="switch-row"><span><strong>智能自动回复</strong><small>关闭后不再进入智能回复流程，但仍保留 Bot 其他功能。</small></span><input id="autoReplyEnabled" type="checkbox"></label>
@@ -89,14 +125,20 @@
         <label class="field-row"><span>消息保留</span><select id="retentionDays"><option value="1">1 天</option><option value="3">3 天</option><option value="7">7 天</option><option value="14">14 天</option><option value="30">30 天</option></select></label>
         <button id="saveSettingsBtn" class="primary wide" type="button">保存并下发到 Windows Bot</button><div id="settingsHint" class="hint"></div>
       </section>
-      <section class="panel settings-panel">
+</details>
+<details class="settings-group">
+<summary><span class="settings-group-copy"><strong>AI 模型设置</strong><small>模型、视觉、超时、重试与系统提示词</small></span><span class="settings-chevron" aria-hidden="true">⌄</span></summary>
+<section class="panel settings-panel">
         <div class="panel-head"><h3>AI 模型设置</h3><span class="pill gray">安全白名单</span></div>
         <p class="hint">这里只同步模型、视觉、超时、重试和系统提示词。BaseUrl 与 API Key 始终只保存在 Windows 本机，Web 不读取也不能修改。</p>
         <div id="aiEndpointList"><div class="empty">等待 Windows Bot 首次同步 AI 模型设置</div></div>
         <button id="saveAiModelSettingsBtn" class="primary wide" type="button" disabled>保存 AI 模型设置</button>
         <div id="aiModelSettingsHint" class="hint"></div>
       </section>
-      <section class="panel settings-panel"><div class="panel-head"><h3>消息通知与企业微信</h3><span id="wecomStatusBadge" class="pill gray">未配置</span></div>
+</details>
+<details class="settings-group">
+<summary><span class="settings-group-copy"><strong>消息通知与企业微信</strong><small>通知开关、企业微信应用和回调配置</small></span><span class="settings-chevron" aria-hidden="true">⌄</span></summary>
+<section class="panel settings-panel"><div class="panel-head"><h3>消息通知与企业微信</h3><span id="wecomStatusBadge" class="pill gray">未配置</span></div>
 <p class="hint">配置仅属于当前 Bot 客户端。Secret、回调 Token 和 EncodingAESKey 加密保存，页面只显示是否已配置，不回显原值。</p>
 <label class="switch-row"><span><strong>启用企业微信通知</strong><small>转人工等通知通过当前客户端自己的企业微信应用发送。</small></span><input id="wecomEnabled" type="checkbox"></label>
 <label>CorpID<input id="wecomCorpId" maxlength="128"></label><label>AgentId<input id="wecomAgentId" maxlength="32"></label>
@@ -109,23 +151,38 @@
 <label>EncodingAESKey<input id="wecomCallbackAesKey" type="password" maxlength="128" placeholder="留空保持原 AES Key"></label>
 <label>回调地址<input id="wecomCallbackUrl" readonly></label>
 <button id="saveWecomBtn" class="primary wide" type="button">保存企业微信配置</button><div id="wecomHint" class="hint"></div></section>
+</details>
+<details class="settings-group">
+<summary><span class="settings-group-copy"><strong>账号与授权</strong><small>当前 Windows 客户端的店铺绑定与授权状态</small></span><span class="settings-chevron" aria-hidden="true">⌄</span></summary>
 <section class="panel settings-panel"><div class="panel-head"><h3>账号与授权</h3><span id="authorizationBadge" class="pill gray">等待 Windows</span></div>
 <p class="hint">只展示当前 Bot 客户端绑定店铺的客服账号、令牌绑定状态和可控范围。客户端令牌、Cookie、密码及其他凭据不会在手机端回显。</p>
 <dl id="authorizationInfo" class="info-list"></dl></section>
+</details>
+<details class="settings-group">
+<summary><span class="settings-group-copy"><strong>日志与诊断</strong><small>查看脱敏状态并运行安全诊断</small></span><span class="settings-chevron" aria-hidden="true">⌄</span></summary>
 <section class="panel settings-panel"><div class="panel-head"><h3>日志与诊断</h3><span id="diagnosticsBadge" class="pill gray">安全摘要</span></div>
 <p class="hint">仅展示当前客户端的脱敏运行摘要，不上传原始日志、聊天正文、API Key、Cookie、验证码、密码或 Authorization。</p>
 <dl id="diagnosticsInfo" class="info-list"></dl><button id="runDiagnosticsBtn" class="wide" type="button">运行安全诊断</button><div id="diagnosticsHint" class="hint"></div></section>
+</details>
+<details class="settings-group">
+<summary><span class="settings-group-copy"><strong>更新管理</strong><small>检查正式版、校验并安全安装更新</small></span><span class="settings-chevron" aria-hidden="true">⌄</span></summary>
 <section class="panel settings-panel"><div class="panel-head"><h3>更新管理</h3><span id="updateBadge" class="pill gray">等待状态</span></div>
 <p class="hint">复用现有正式版 updater、SHA-256 校验、watchdog 与失败恢复机制。远程安装需要再次明确确认。</p>
 <dl id="updateInfo" class="info-list"></dl><div class="knowledge-toolbar"><button id="checkUpdateBtn" type="button">检查更新</button><button id="installUpdateBtn" class="danger" type="button">远程安装正式版</button></div><div id="updateHint" class="hint"></div></section>
+</details>
+<details class="settings-group">
+<summary><span class="settings-group-copy"><strong>当前客户端信息</strong><small>客户端版本与设备信息</small></span><span class="settings-chevron" aria-hidden="true">⌄</span></summary>
 <section class="panel"><h3>当前客户端信息</h3><dl id="clientInfo" class="info-list"></dl></section>
+</details>
+
+      </div>
     </section>
   </main>
 
   <nav class="bottom-nav">
     <button data-page="status" class="active"><span>●</span>状态</button>
     <button data-page="messages"><span>▤</span>消息</button>
-    <button data-page="knowledge"><span>◆</span>知识库</button>
+    <button data-page="knowledge"><span>◆</span>知识中心</button>
     <button data-page="settings"><span>⚙</span>设置</button>
   </nav>
 </div>
@@ -138,7 +195,7 @@
 <dialog id="knowledgeV2Dialog" class="knowledge-dialog">
   <form method="dialog" id="knowledgeV2Form">
     <input id="knowledgeV2Id" type="hidden">
-    <div class="dialog-head"><h3 id="knowledgeV2DialogTitle">新增 V2 知识</h3><button value="cancel" class="close-button">×</button></div>
+    <div class="dialog-head"><h3 id="knowledgeV2DialogTitle">新增文本知识</h3><button value="cancel" class="close-button">×</button></div>
     <label>标题 / 用户问题<textarea id="knowledgeV2Title" rows="2" maxlength="1000" required></textarea></label>
     <label>标准答案<textarea id="knowledgeV2Answer" rows="6" maxlength="10000" required></textarea></label>
     <label>短答案<textarea id="knowledgeV2ShortAnswer" rows="2" maxlength="2000"></textarea></label>
@@ -159,7 +216,7 @@
 </dialog>
 
 <dialog id="knowledgeBackupsDialog" class="knowledge-dialog">
-  <div class="dialog-head"><h3>知识库版本备份</h3><button id="closeKnowledgeBackupsBtn" class="close-button" type="button">×</button></div>
+  <div class="dialog-head"><h3>文本知识版本备份</h3><button id="closeKnowledgeBackupsBtn" class="close-button" type="button">×</button></div>
   <p class="hint">服务端保留最近 30 个版本。恢复会覆盖当前云端知识，当前版本会先自动备份，并等待 Windows Bot 云同步应用。</p>
   <div id="knowledgeBackupsList" class="knowledge-list"><div class="empty">正在加载备份</div></div>
 </dialog>
@@ -181,7 +238,7 @@
 </dialog>
 <div id="toast" class="toast hidden"></div>
 <script src="/static/bot-web-v2.js?v=17"></script>
-<script src="/static/bot-web-v2-operations.js?v=2"></script>
+<script src="/static/bot-web-v2-operations.js?v=3"></script>
 <script src="/static/bot-web-bot-enabled.js?v=5"></script>
 </body>
 </html>
