@@ -513,7 +513,7 @@ namespace Bot.ChromeNs
                     if (upserts.Count >= 5 || pendingImageBytes >= 8L * 1024L * 1024L) break;
                     try
                     {
-                        // Legacy rows may predate rule validation; isolate them so one row cannot poison a batch.
+                        // Legacy rows may predate rule validation; skip only this row so the remaining batch can sync.
                         var hitInfo = pending.HitInfo ?? string.Empty;
                         if (!string.IsNullOrWhiteSpace(hitInfo))
                         {
