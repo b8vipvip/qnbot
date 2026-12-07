@@ -11,11 +11,16 @@ def test_windows_knowledge_center_names_match_the_new_information_architecture()
     window = read("src/Bot/Knowledge/KnowledgeCenterWindow.cs")
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
+    legacy_options = read("src/Bot/Options/CtlRobotOptions.xaml.cs")
+    settings_options = read("src/Bot/Options/WndOption.xaml.cs")
     assert 'Title = "智能知识中心";' in window
     assert 'Nav("知识管理"' in ui
     assert 'new KnowledgeV2HubTab("知识", "文本知识"' in ui
     assert 'default: return "文本知识";' in records
     assert 'SelectNav("知识")' in ui
+    assert 'Header = "智能知识中心"' in legacy_options
+    assert "打开智能知识中心" in legacy_options
+    assert 'AddFeaturePage("回复与通知", "智能知识中心"' in settings_options
 
 
 def test_web_knowledge_center_contains_management_and_reception_test_workspaces():
