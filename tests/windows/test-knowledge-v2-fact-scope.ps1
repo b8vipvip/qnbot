@@ -452,6 +452,30 @@ Assert-Equal ($recalled.Count -le 96) $true 'exact match overflow bounded'
 $ambiguous = $queryType.GetProperty('RecallBudgetAmbiguous', [Reflection.BindingFlags]'Instance,Public,NonPublic')
 Assert-Equal ($ambiguous.GetValue($exactQuery, $null)) $true 'exact overflow cannot hide conflict'
 
+# A popular exact alias with identical approved answers is not ambiguous merely
+# because it exceeds the recall budget.
+$exactSameRecords = [Activator]::CreateInstance($listType)
+for ($i = 0; $i -lt 120; $i++) {
+    $entry = [Activator]::CreateInstance($recordType)
+    $entry.Id = 'same-answer-' + $i.ToString('D3')
+    $entry.Title = '手机操作说明'
+    $entry.Answer = '支持'
+    $entry.Intent = $exactQuery.Intent
+    $entry.Predicate = $exactQuery.Predicate
+    $entry.Enabled = $true
+    $entry.Status = 'active'
+    $entry.Type = 'business_fact'
+    $entry.SourceType = 'manual_reviewed_direct'
+    $entry.Confidence = 1
+    $entry.Authority = 1
+    $exactSameRecords.Add($entry)
+}
+$exactSameSnapshot = $buildSnapshot.Invoke($null, [object[]]@('exact-same-overflow', $exactSameRecords))
+$exactSameQuery = $parse.Invoke($null, [object[]]@('手机操作说明', $null))
+$exactSameRecalled = $recall.Invoke($null, [object[]]@($exactSameSnapshot, $exactSameQuery))
+Assert-Equal ($exactSameRecalled.Count -le 96) $true 'same-answer exact overflow bounded'
+Assert-Equal ($ambiguous.GetValue($exactSameQuery, $null)) $false 'same-answer exact overflow remains safe'
+
 # Independent changes relative to the same cloud baseline must converge without
 # keeping an arbitrary contradictory production answer.
 $cloudType = $assembly.GetType('Bot.Knowledge.KnowledgeV2CloudSyncService', $true)
