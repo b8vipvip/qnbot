@@ -225,7 +225,7 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     # the suffix inside DisplayTroubleshootingQuestion.
     assert intent.index("if (DisplayTroubleshootingQuestion.IsMatch(value))") < intent.index('@"退款|退货|售后|赔偿|投诉"')
     assert intent.index("TimeQuestion.IsMatch(value)") < intent.index('@"退款|退货|售后|赔偿|投诉"')
-    assert intent.index('@"退款|退货|售后|赔偿|投诉"') < intent.index("\\n            if (TroubleshootingQuestion.IsMatch(value))")
+    assert intent.index('@"退款|退货|售后|赔偿|投诉"') < intent.index('if (TroubleshootingQuestion.IsMatch(value)) return "troubleshoot";')
     predicate = semantics.split("public static string DetectPredicate", 1)[1]
     assert predicate.index("PaymentMethodQuestion.IsMatch(value)") < predicate.index("ProcedureQuestion.IsMatch(value)")
 
