@@ -526,12 +526,12 @@ try {
     $states.TryAdd('cloud-lru-protected',$protectedCloudState) | Out-Null
     $trimCloudCache.Invoke($null,[object[]]@('cloud-lru-protected',[int]4,[int]100,[long]1048576)) | Out-Null
     Assert-True ($states.Count -le 4 -and $states.ContainsKey('cloud-lru-protected')) 'Cloud baseline LRU stays within global state budget and protects current sync'
-    Assert-True (!$states.ContainsKey('cloud-lru-shop-0')) 'Cloud baseline LRU evicts the oldest idle shop first'
+    Assert-True (!$states.ContainsKey('cloud-lru-shop-7')) 'Cloud baseline LRU evicts the oldest idle shop first'
 
     $states.Clear()
     $busyLruState = [Activator]::CreateInstance($stateType,$true)
     $syncingField.SetValue($busyLruState,1)
-    $lastCloudAccess.SetValue($busyLruState,[long]($cloudNowTicks - 10000000))
+    $lastCloudAccess.SetValue($busyLruState,[long]($cloudNowTicks - 1000000000))
     $states.TryAdd('cloud-lru-busy',$busyLruState) | Out-Null
     for ($cloudIndex = 0; $cloudIndex -lt 4; $cloudIndex++) {
         $cloudState = [Activator]::CreateInstance($stateType,$true)

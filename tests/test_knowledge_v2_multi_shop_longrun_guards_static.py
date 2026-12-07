@@ -113,3 +113,19 @@ def test_knowledge_v2_cloud_baselines_have_a_global_lru_budget_and_safe_oversize
     assert "TrimStateCache(shop.ShopKey)" in cloud
     assert "TrimStateCache(null)" in cloud
     assert "GetKnowledgeV2CloudSyncCacheMetrics" in cloud
+
+
+def test_knowledge_v2_cloud_sync_bounds_concurrent_full_snapshot_materialization():
+    cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    acquire = cloud.split("private static bool TryAcquireState", 1)[1].split(
+        "private static void EvictStateForShop", 1
+    )[0]
+    release = cloud.split("private static void ReleaseStateAfterSync", 1)[1].split(
+        "private static void TryRemoveEvictedState", 1
+    )[0]
+    assert "MaxConcurrentCloudSyncs = 2" in cloud
+    assert "new SemaphoreSlim(MaxConcurrentCloudSyncs, MaxConcurrentCloudSyncs)" in cloud
+    assert "CloudSyncSlots.Wait(0)" in acquire
+    assert "CloudSyncSlots.Release();" in acquire
+    assert "CloudSyncSlots.Release();" in release
+    assert "TrimStateCache(shop.ShopKey);" in cloud

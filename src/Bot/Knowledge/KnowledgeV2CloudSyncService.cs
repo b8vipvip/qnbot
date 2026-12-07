@@ -127,6 +127,9 @@ namespace Bot.Knowledge
         }
         private static readonly ShopScopedPathProvider Paths = new ShopScopedPathProvider();
         private static readonly ShopProfileStore Profiles = new ShopProfileStore(Paths);
+        private const int MaxConcurrentCloudSyncs = 2;
+        private static readonly SemaphoreSlim CloudSyncSlots =
+            new SemaphoreSlim(MaxConcurrentCloudSyncs, MaxConcurrentCloudSyncs);
         private static readonly ConcurrentDictionary<string, State> States = new ConcurrentDictionary<string, State>(StringComparer.Ordinal);
         private static Timer _timer;
         private static Timer _cacheTrimTimer;
@@ -202,6 +205,7 @@ namespace Bot.Knowledge
                 return;
             }
             var state=States.GetOrAdd(shop.ShopKey,_=>LoadState(shop));
+            TrimStateCache(shop.ShopKey);
             if(!TryAcquireState(shop.ShopKey,state)) return;
             TrimStateCache(shop.ShopKey);
             lock(state.SyncRoot)
@@ -241,6 +245,7 @@ namespace Bot.Knowledge
                 throw new InvalidOperationException("当前店铺缺少稳定卖家身份，已阻止 Knowledge V2 云同步；请先确认千牛 TargetId。");
             SetEnabledForShop(shop, true, false);
             var state = States.GetOrAdd(shop.ShopKey, _ => LoadState(shop));
+            TrimStateCache(shop.ShopKey);
             var acquired = false;
             for (var i = 0; i < 80; i++)
             {
@@ -295,10 +300,19 @@ namespace Bot.Knowledge
         private static bool TryAcquireState(string shopKey, State state)
         {
             if (state == null || Volatile.Read(ref state.EvictWhenIdle) != 0) return false;
-            if (Interlocked.CompareExchange(ref state.Syncing, 1, 0) != 0) return false;
+            // Bound concurrent full-snapshot materialization. Oversized shops can fall
+            // back to full reads, so limiting active syncs also bounds transient memory.
+            if (!CloudSyncSlots.Wait(0)) return false;
+            if (Volatile.Read(ref state.EvictWhenIdle) != 0
+                || Interlocked.CompareExchange(ref state.Syncing, 1, 0) != 0)
+            {
+                CloudSyncSlots.Release();
+                return false;
+            }
             if (Volatile.Read(ref state.EvictWhenIdle) != 0)
             {
                 Interlocked.Exchange(ref state.Syncing, 0);
+                CloudSyncSlots.Release();
                 TryRemoveEvictedState(shopKey,state);
                 return false;
             }
@@ -325,6 +339,7 @@ namespace Bot.Knowledge
         {
             if (state == null) return;
             Interlocked.Exchange(ref state.Syncing, 0);
+            CloudSyncSlots.Release();
             TouchState(state);
             TryRemoveEvictedState(shopKey,state);
             TrimStateCache(null);
