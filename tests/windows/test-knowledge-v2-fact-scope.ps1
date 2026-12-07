@@ -298,6 +298,17 @@ Assert-Equal ($safeUnscoped.Invoke($null,@($unscopedQuery,'多少钱',$unscopedR
 $unscopedQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
 Assert-Equal ($safeUnscoped.Invoke($null,@($unscopedQuery,'多少钱',$unscopedRecord))) $true 'inherited TV entity scopes the price answer'
 $safeDirect = $service.GetMethod('IsSafeStandaloneLocalDirect', $flags)
+$implicitResolvedContext = $service.GetMethod('HasImplicitResolvedContextDependency', $flags)
+$expandedShortQuery = [Activator]::CreateInstance($queryType, $true)
+$expandedShortQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678','电视')
+Assert-Equal ($implicitResolvedContext.Invoke($null,@('多少钱',$expandedShortQuery))) $true 'expanded retrieval scope marks original short price question contextual'
+$genericOnlyQuery = [Activator]::CreateInstance($queryType, $true)
+$genericOnlyQuery.Entities = [System.Collections.Generic.List[string]]@('会员')
+Assert-Equal ($implicitResolvedContext.Invoke($null,@('多少钱',$genericOnlyQuery))) $false 'generic noun alone does not invent inherited product context'
+$explicitSubjectQuery = [Activator]::CreateInstance($queryType, $true)
+$explicitSubjectQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
+Assert-Equal ($implicitResolvedContext.Invoke($null,@('电视多少钱',$explicitSubjectQuery))) $false 'explicit buyer subject remains standalone'
+Assert-Equal ($implicitResolvedContext.Invoke($null,@('在吗',$expandedShortQuery))) $false 'greeting never becomes a contextual product question'
 $scopedRecord = [Activator]::CreateInstance($recordType)
 $scopedRecord.Id = 'scoped-price'
 $scopedRecord.Title = '会员价格说明'
