@@ -440,6 +440,8 @@ def test_short_standalone_faqs_use_one_semantic_frame_for_all_intents():
     assert "return !HasExplicitSemanticFrame(message);" in contextual
     assert "IsStandaloneGenericPriceQuestion" not in semantics
     assert "HasExplicitConcreteSubject(subjectText)" in contextual
+    assert "用于|适用于" in contextual
+    assert "该商品|此商品|该产品|此产品|该会员|此会员|该套餐|此套餐|该设备|此设备" in semantics
     assert "ExtractProductIds(message).Count > 0" in contextual
     assert "boundary = Regex.Match(compact" in contextual
     assert "public static bool IsContextDependent(string message, bool" not in semantics
