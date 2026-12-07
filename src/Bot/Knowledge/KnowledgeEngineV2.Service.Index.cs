@@ -1095,8 +1095,13 @@ namespace Bot.Knowledge
         /// </summary>
         private static bool IsMeaningfulConflictPair(KnowledgeV2Record left, KnowledgeV2Record right)
         {
-            if (left == null || right == null
-                || !KnowledgeEngineV2Semantics.ProductScopesOverlap(left, right)) return false;
+            if (left == null || right == null) return false;
+            // Exact identical non-empty answers cannot be a contradictory pair. Check
+            // this before ProductScopesOverlap, which normalizes product IDs; dense
+            // same-answer buckets otherwise repeat that work for every retained/pruned pair.
+            if (!string.IsNullOrWhiteSpace(left.Answer)
+                && string.Equals(left.Answer, right.Answer, StringComparison.Ordinal)) return false;
+            if (!KnowledgeEngineV2Semantics.ProductScopesOverlap(left, right)) return false;
             var exactQuestion = (left.Aliases ?? new List<string>()).Concat(new[] { left.Title })
                 .Any(a => (right.Aliases ?? new List<string>()).Concat(new[] { right.Title })
                     .Any(b => ExactQuestionMatches(a, b)));
