@@ -89,6 +89,51 @@ namespace Bot.ChromeNs
         private static readonly TimeSpan TimelineSweepInterval = TimeSpan.FromMinutes(10);
         private static long _lastTimelineSweepUtcTicks;
 
+        internal static void GetTimelineCacheMetrics(
+            out int stateCount, out int turnCount, out long estimatedBytes, out int activeWindowStateCount)
+        {
+            var now = DateTime.UtcNow;
+            var snapshot = States.ToArray();
+            stateCount = snapshot.Length;
+            turnCount = 0;
+            estimatedBytes = snapshot.Length * 512L;
+            activeWindowStateCount = 0;
+            foreach (var pair in snapshot)
+            {
+                var state = pair.Value;
+                if (state == null) continue;
+                lock (state.Sync)
+                {
+                    if (now - state.LastTouchedUtc < TimelineContextWindow)
+                        activeWindowStateCount++;
+                    turnCount += state.Turns.Count;
+                    foreach (var turn in state.Turns)
+                    {
+                        if (turn == null) continue;
+                        estimatedBytes += 128L
+                            + Encoding.UTF8.GetByteCount(turn.Role ?? string.Empty)
+                            + Encoding.UTF8.GetByteCount(turn.Text ?? string.Empty)
+                            + Encoding.UTF8.GetByteCount(turn.MessageKey ?? string.Empty);
+                        if (turn.NativeAliases != null)
+                            foreach (var alias in turn.NativeAliases)
+                                estimatedBytes += Encoding.UTF8.GetByteCount(alias ?? string.Empty);
+                    }
+                    estimatedBytes += state.WithdrawnAnswers.Count * 96L;
+                    if (state.PendingPreset != null)
+                        estimatedBytes += 256L
+                            + Encoding.UTF8.GetByteCount(state.PendingPreset.QuestionKey ?? string.Empty)
+                            + Encoding.UTF8.GetByteCount(state.PendingPreset.Reply ?? string.Empty);
+                }
+            }
+        }
+
+        internal static int SweepInactiveTimelinesForTesting()
+        {
+            Interlocked.Exchange(ref _lastTimelineSweepUtcTicks, 0);
+            SweepInactiveTimelinesIfDue();
+            return States.Count;
+        }
+
         internal static int CachedTimelineCount { get { return States.Count; } }
 
         /// <summary>
