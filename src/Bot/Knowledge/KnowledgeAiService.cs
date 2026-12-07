@@ -117,6 +117,9 @@ namespace Bot.Knowledge
             "每批最多生成40条记录。只输出严格JSON，不要输出解释、Markdown代码围栏或额外说明。" +
             "根对象必须包含 records 数组；每条记录使用 title,type,intent,subject,predicate,entities,aliases,answer,short_answer,conditions,exclusions,required_context,product_ids,risk_level,confidence,authority,status,source_evidence_ids。" +
             "source_evidence_ids只能复制输入资料中明确给出的source_evidence_id令牌，不能编造、改写或借用其他问答的令牌；没有明确来源令牌时必须输出空数组。" +
+            "intent 应从 purchase/price/capability/how_to/troubleshoot/requirements/account_binding/payment_method/after_sale/time/greeting/general 中选择；predicate 应使用具体稳定关系，如 purchase_channel/price/device_support/account_binding/activation_method/renewal_policy/validity_period/delivery_status/order_status/refund_policy/payment_method/requirements/troubleshooting/feature_support/membership_type/time。" +
+            "只有确实无法识别买家意图或业务关系时才使用 general，不能把普通问答默认标成 general/general。" +
+            "aliases 至少生成3-6条自然买家问法，覆盖口语表达、不同语序和常见改写；entities 应提取具体商品、设备、平台、功能和操作对象。" +
             "禁止输出 faqs/category/question/keywords 等旧版字段；不确定的事实不要猜测，缺失字段用空字符串或空数组。";
 
         public bool SupportsDirectVideo
