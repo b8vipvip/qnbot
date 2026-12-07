@@ -9,6 +9,9 @@
     [string]$MetricsPath = ''
 )
 $ErrorActionPreference = 'Stop'
+function Assert-True([bool]$Condition, [string]$Message) {
+    if (-not $Condition) { throw $Message }
+}
 $BotAssembly = (Resolve-Path -LiteralPath $BotAssembly).Path
 $bin = Split-Path $BotAssembly
 $env:PATH = "$bin;$(Join-Path (Get-Location) 'src\Bin');$env:PATH"
