@@ -1133,8 +1133,8 @@ namespace Bot.Knowledge
 
             var queryIntent = KnowledgeEngineV2Semantics.NormalizeIntent(query.Intent);
             var queryPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(query.Predicate);
-            var recordIntent = KnowledgeEngineV2Semantics.NormalizeIntent(record.Intent);
-            var recordPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(record.Predicate);
+            var recordIntent = RecordIntentForMatching(record);
+            var recordPredicate = RecordPredicateForMatching(record);
             if (queryIntent == "general" || queryPredicate == "general"
                 || !string.Equals(queryIntent, recordIntent, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(queryPredicate, recordPredicate, StringComparison.OrdinalIgnoreCase))
