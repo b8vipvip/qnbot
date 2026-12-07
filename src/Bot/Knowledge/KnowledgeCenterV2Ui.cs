@@ -310,7 +310,7 @@ namespace Bot.Knowledge
                 Nav("总览", () => new KnowledgeV2OverviewPage(_seller, _shopKey)),
                 Nav("知识管理", () => new KnowledgeV2SectionHubPage(new[]
                 {
-                    new KnowledgeV2HubTab("文本知识", "文本知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySourceSearch)),
+                    new KnowledgeV2HubTab("知识", "文本知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySourceSearch)),
                     new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences))
                 })),
                 Nav("接待中心", () => new KnowledgeV2SectionHubPage(new[]
@@ -429,8 +429,8 @@ namespace Bot.Knowledge
         {
             imageKnowledgeId = (imageKnowledgeId ?? string.Empty).Trim();
             if (imageKnowledgeId.Length == 0) return;
-            SelectNav("文本知识");
-            var page = GetHubPage<KnowledgeV2RecordsPage>("文本知识");
+            SelectNav("知识");
+            var page = GetHubPage<KnowledgeV2RecordsPage>("知识");
             if (page == null) return;
             page.PrepareForEvidenceSearch();
             var hub = _content.Content as KnowledgeV2SectionHubPage;
@@ -439,8 +439,8 @@ namespace Bot.Knowledge
 
         internal void OpenKnowledgeRecordById(string recordId)
         {
-            SelectNav("文本知识");
-            var page = GetHubPage<KnowledgeV2RecordsPage>("文本知识");
+            SelectNav("知识");
+            var page = GetHubPage<KnowledgeV2RecordsPage>("知识");
             if (page != null) page.OpenRecordById(recordId);
         }
 

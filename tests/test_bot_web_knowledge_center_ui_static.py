@@ -13,9 +13,9 @@ def test_windows_knowledge_center_names_match_the_new_information_architecture()
     records = read("src/Bot/Knowledge/KnowledgeCenterV2RecordsPage.cs")
     assert 'Title = "智能知识中心";' in window
     assert 'Nav("知识管理"' in ui
-    assert 'new KnowledgeV2HubTab("文本知识", "文本知识"' in ui
+    assert 'new KnowledgeV2HubTab("知识", "文本知识"' in ui
     assert 'default: return "文本知识";' in records
-    assert 'SelectNav("文本知识")' in ui
+    assert 'SelectNav("知识")' in ui
 
 
 def test_web_knowledge_center_contains_management_and_reception_test_workspaces():
