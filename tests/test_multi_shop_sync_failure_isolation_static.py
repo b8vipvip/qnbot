@@ -22,16 +22,19 @@ def test_knowledge_v2_cloud_sync_isolates_profile_failures_per_shop():
 def test_v2_knowledge_and_store_rule_sync_isolate_each_shop_failure():
     knowledge = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     rules = read("src/Bot/Knowledge/StoreRuleCloudSyncService.cs")
-    for source, message in (
-        (knowledge, "Knowledge V2 云同步跳过异常店铺并继续"),
-        (rules, "店铺规则云同步跳过异常店铺并继续"),
-    ):
-        queue_all = source.split("private static void QueueAll()", 1)[1].split(
-            "private static void Queue(ShopContext shop)" if source is knowledge else "private static void QueueSync(ShopContext shop)", 1
-        )[0]
-        assert "var profileList = (profiles ?? new List<ShopProfile>()).Where(x => x != null).ToList();" in queue_all
-    assert "for (var profileOffset = 0; profileOffset < profileList.Count; profileOffset++)" in queue_all
-        assert "var profile = profileList[(startIndex + profileOffset) % profileList.Count];" in queue_all
+    cases = (
+        (knowledge, "Knowledge V2 云同步跳过异常店铺并继续", True),
+        (rules, "店铺规则云同步跳过异常店铺并继续", False),
+    )
+    for source, message, rotates in cases:
+        queue_marker = "private static void Queue(ShopContext shop)" if rotates else "private static void QueueSync(ShopContext shop)"
+        queue_all = source.split("private static void QueueAll()", 1)[1].split(queue_marker, 1)[0]
+        if rotates:
+            assert "var profileList = (profiles ?? new List<ShopProfile>()).Where(x => x != null).ToList();" in queue_all
+            assert "for (var profileOffset = 0; profileOffset < profileList.Count; profileOffset++)" in queue_all
+            assert "var profile = profileList[(startIndex + profileOffset) % profileList.Count];" in queue_all
+        else:
+            assert "foreach (var profile in profiles ?? new List<ShopProfile>())" in queue_all
         assert "profile.ToContext()" in queue_all
         assert "catch (Exception ex)" in queue_all
         assert message in queue_all
