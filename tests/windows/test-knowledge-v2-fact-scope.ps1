@@ -136,7 +136,8 @@ $semanticCases = @(
     @{ Question = '兑换成功后还需要做什么？'; Intent = 'how_to'; Predicate = 'activation_method' },
     @{ Question = '免密直充会开启或关闭自动续费吗？'; Intent = 'capability'; Predicate = 'renewal_policy' },
     @{ Question = '会员时间显示延迟会影响使用吗？'; Intent = 'troubleshoot'; Predicate = 'troubleshooting' },
-    @{ Question = '该会员商品是按月计费吗，月费是多少？'; Intent = 'price'; Predicate = 'price' },
+    @{ Question = '该会员商品是按月计费吗，月费是多少？'; Intent = 'price'; Predicate = 'price'; ContextDependent = $true },
+    @{ Question = '会员商品是按月计费吗，月费是多少？'; Intent = 'price'; Predicate = 'price'; ContextDependent = $false },
     @{ Question = '商品或服务是永久有效的吗？'; Intent = 'time'; Predicate = 'validity_period' },
     @{ Question = '今天有货吗？'; Intent = 'capability'; Predicate = 'inventory_status' },
     @{ Question = '这个商品是通过什么方式发货的？'; Intent = 'how_to'; Predicate = 'delivery_method' },
@@ -170,7 +171,8 @@ foreach ($case in $semanticCases) {
     Assert-Equal ($intentMethod.Invoke($null, @($case.Question))) $case.Intent ($case.Question + ' intent')
     Assert-Equal ($predicateMethod.Invoke($null, @($case.Question))) $case.Predicate ($case.Question + ' predicate')
     Assert-Equal ($frameMethod.Invoke($null, @($case.Question))) $true ($case.Question + ' has explicit semantic frame')
-    Assert-Equal ($contextMethod.Invoke($null, @($case.Question))) $false ($case.Question + ' standalone context')
+    $expectedContext = if ($case.ContainsKey('ContextDependent')) { [bool]$case.ContextDependent } else { $false }
+    Assert-Equal ($contextMethod.Invoke($null, @($case.Question))) $expectedContext ($case.Question + ' context dependency')
 }
 # Imported/legacy records frequently persisted general semantic fields. Matching
 # must infer the same complete frame from their actual title, not require a preset.
