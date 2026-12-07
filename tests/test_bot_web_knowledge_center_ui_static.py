@@ -38,6 +38,10 @@ def test_web_knowledge_center_contains_management_and_reception_test_workspaces(
     assert 'id="receptionTestResult"' in page
     assert 'id="receptionTestEnableAi"' in page
     assert 'id="receptionTestNewSession"' in page
+    assert 'id="receptionTestEvent"' in page
+    assert 'id="receptionTestOrderId"' in page
+    assert 'id="receptionTestAmount"' in page
+    assert 'id="receptionTestProduct"' in page
     assert 'maxlength="3000"' in page
 
 
@@ -61,7 +65,7 @@ def test_web_reception_test_uses_the_shop_registered_online_windows_sandbox():
     assert '"reception_test"' in server
     assert 'question: str = ""' in server
     assert 'if action=="reception_test":' in server
-    assert 'if not 1<=len(payload.question.strip())<=3000:' in server
+    assert 'if len(payload.question.strip())>3000 or (not payload.event_scene and not payload.question.strip()):' in server
     assert 'last_seen < datetime.now(timezone.utc)-timedelta(seconds=90)' in server
     assert 'case "reception_test":' in client
     sandbox = read("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")
@@ -74,7 +78,9 @@ def test_web_reception_test_uses_the_shop_registered_online_windows_sandbox():
     assert 'history: list[dict[str, Any]] = []' in server
     assert "use_ai: bool = True" in server
     assert 'if (!sandbox && message.Length > 0)' in engine
-    assert 'startV2Operation("reception_test",{question,history,use_ai:useAi},false,device)' in ui
+    assert 'startV2Operation("reception_test",{question,event_scene:eventScene,order_id,amount,product,history,use_ai:useAi},false,device)' in ui
+    assert 'Preview(eventScene, scenes, question' in sandbox
+    assert '["is_event"] = isOrder' in sandbox
     assert "loadReceptionTestDevices" in ui
     assert "receptionTestHistory" in ui
     assert 'use_ai:useAi' in ui
