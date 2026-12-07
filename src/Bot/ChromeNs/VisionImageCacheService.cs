@@ -1305,6 +1305,55 @@ namespace Bot.ChromeNs
             }
         }
 
+        private static void TrimGlobalSourceAttachments(
+            IList<Tuple<FileInfo,string>> allFiles, int maxFiles, long maxBytes, DateTime retentionCutoffUtc)
+        {
+            var globalBytes = 0L;
+            var globalCount = 0;
+            foreach (var item in (allFiles ?? new List<Tuple<FileInfo,string>>())
+                .Where(x => x != null && x.Item1 != null)
+                .OrderByDescending(x => x.Item1.LastWriteTimeUtc))
+            {
+                var file = item.Item1;
+                if (globalCount < Math.Max(0, maxFiles)
+                    && globalBytes + file.Length <= Math.Max(0L, maxBytes))
+                {
+                    globalCount++;
+                    globalBytes += file.Length;
+                    continue;
+                }
+                try
+                {
+                    if (!TryDeleteExpiredSourceAttachment(file, item.Item2, retentionCutoffUtc))
+                    {
+                        // Evidence still referenced by a live/retained observation is
+                        // never discarded merely to satisfy a soft storage target.
+                        globalCount++;
+                        globalBytes += file.Length;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("全局原始图片附件容量回收失败: " + ex.GetType().Name, 5);
+                    globalCount++;
+                    globalBytes += file.Length;
+                }
+            }
+        }
+
+        internal static void TrimGlobalSourceAttachmentsForTesting(
+            string[] paths, string shopKey, int maxFiles, long maxBytes, DateTime retentionCutoffUtc)
+        {
+            var files = new List<Tuple<FileInfo,string>>();
+            foreach (var path in paths ?? new string[0])
+            {
+                if (string.IsNullOrWhiteSpace(path)) continue;
+                var file = new FileInfo(path);
+                if (file.Exists) files.Add(Tuple.Create(file, shopKey));
+            }
+            TrimGlobalSourceAttachments(files, maxFiles, maxBytes, retentionCutoffUtc);
+        }
+
         private static bool TryDeleteExpiredSourceAttachment(
             FileInfo file, string shopKey, DateTime retentionCutoffUtc)
         {
@@ -1359,36 +1408,9 @@ namespace Bot.ChromeNs
                     }
                 }
 
-                long globalBytes = 0;
-                var globalCount = 0;
                 var globalCutoff = DateTime.UtcNow.AddDays(-SourceAttachmentRetentionDays);
-                foreach (var item in allFiles.OrderByDescending(x => x.Item1.LastWriteTimeUtc))
-                {
-                    var file = item.Item1;
-                    if (globalCount < MaxGlobalSourceAttachmentFiles
-                        && globalBytes + file.Length <= MaxGlobalSourceAttachmentBytes)
-                    {
-                        globalCount++;
-                        globalBytes += file.Length;
-                        continue;
-                    }
-                    try
-                    {
-                        if (!TryDeleteExpiredSourceAttachment(file, item.Item2, globalCutoff))
-                        {
-                            // Global caps are best-effort when all remaining bytes are
-                            // still referenced by active learning/evidence records.
-                            globalCount++;
-                            globalBytes += file.Length;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.ErrorWithMaxCount("全局原始图片附件容量回收失败: " + ex.GetType().Name, 5);
-                        globalCount++;
-                        globalBytes += file.Length;
-                    }
-                }
+                TrimGlobalSourceAttachments(allFiles, MaxGlobalSourceAttachmentFiles,
+                    MaxGlobalSourceAttachmentBytes, globalCutoff);
                 }
             }
             catch (Exception ex)
