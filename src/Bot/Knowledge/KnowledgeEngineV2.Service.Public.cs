@@ -1051,13 +1051,14 @@ namespace Bot.Knowledge
 
             var buyerMessage = string.IsNullOrWhiteSpace(query.UserOriginal)
                 ? message : query.UserOriginal;
-            if (query.ContextDependent) return false;
             if (!string.IsNullOrWhiteSpace(query.WorkingMemoryReason)
                 && !HasResolvedContextScope(query))
                 return false;
 
             // A follow-up may use the previous turn only when its own semantic
             // frame is explicit and the resolved product/object scope is unique.
+            // Do not reject query.ContextDependent unconditionally here: ParseWithObservationTime
+            // keeps that flag even after Working Memory has resolved the reference.
             var dependsOnConversation = KnowledgeEngineV2Semantics.IsContextDependent(buyerMessage);
             if (dependsOnConversation)
             {
