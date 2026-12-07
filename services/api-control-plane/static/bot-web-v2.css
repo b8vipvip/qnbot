@@ -117,3 +117,16 @@
   #receptionTestNewSession{min-height:42px;padding:8px 10px}
   .reception-test-panel #receptionTestResult{max-height:52dvh}
 }
+
+
+.reception-test-order-settings{margin:10px 0 12px;padding:10px 12px;border:1px solid #e6ebf2;border-radius:12px;background:#fbfcfe}
+.reception-test-order-settings>summary{cursor:pointer;color:#475467;font-size:13px;font-weight:600;list-style:none}
+.reception-test-order-settings>summary::-webkit-details-marker{display:none}
+.reception-test-order-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.reception-test-order-fields label{display:flex;flex-direction:column;gap:6px;min-width:0;color:#475467;font-size:12px;font-weight:600}
+.reception-test-order-fields input{width:100%;min-width:0;box-sizing:border-box}
+@media (max-width: 720px){
+  .reception-test-order-settings{padding:10px}
+  .reception-test-order-fields{grid-template-columns:minmax(0,1fr);gap:8px}
+  .reception-test-order-fields input{min-height:42px}
+}
