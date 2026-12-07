@@ -609,11 +609,16 @@ namespace Bot.Knowledge
             // after buyer-text memory was hydrated. Re-filter facts against the final
             // query scope before retrieval so the old product cannot leak into evidence.
             RestrictQueryContextFactsToCurrentScope(query);
+            // Preserve the buyer-authored text for safety checks even when retrieval
+            // used a context-expanded query. A short subjectless question can inherit
+            // scope only when this query actually contains a recent, non-generic entity
+            // that was absent from the buyer's own message.
+            query.UserOriginal = buyerAuthoredMessage ?? string.Empty;
+            query.ContextDependent = query.ContextDependent
+                || KnowledgeEngineV2Semantics.IsContextDependent(buyerAuthoredMessage)
+                || HasImplicitResolvedContextDependency(buyerAuthoredMessage, query);
             decision.Query = query;
-            // Report dependency of the buyer's original turn, not merely the
-            // already-expanded retrieval text. Query.ContextDependent remains the
-            // unresolved-state guard used by the direct-answer policy.
-            decision.ContextDependent = KnowledgeEngineV2Semantics.IsContextDependent(buyerAuthoredMessage);
+            decision.ContextDependent = query.ContextDependent;
             decision.WorkingMemoryReason = query.WorkingMemoryReason ?? string.Empty;
             decision.ParseMs = parseSw.ElapsedMilliseconds;
             if (query.ProductEvidenceConflict || query.ObjectEvidenceConflict)
@@ -1118,6 +1123,34 @@ namespace Bot.Knowledge
                 KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(original), StringComparer.OrdinalIgnoreCase);
             return (query.ObjectReferences ?? new List<string>())
                 .Any(x => !string.IsNullOrWhiteSpace(x) && !originalObjects.Contains(x));
+        }
+
+        private static bool HasImplicitResolvedContextDependency(
+            string buyerMessage, KnowledgeV2Query query)
+        {
+            if (query == null) return false;
+            var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);
+            if (compact.Length == 0 || compact.Length > 8
+                || !KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerMessage)
+                || KnowledgeEngineV2Semantics.HasExplicitConcreteSubject(buyerMessage)
+                || KnowledgeEngineV2Semantics.ExtractProductIds(buyerMessage).Count > 0
+                || KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(buyerMessage).Count > 0)
+                return false;
+            if (string.Equals(KnowledgeEngineV2Semantics.DetectIntent(buyerMessage), "greeting", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var originalEntities = new HashSet<string>(
+                KnowledgeEngineV2Semantics.ExtractEntities(buyerMessage), StringComparer.OrdinalIgnoreCase);
+            var inheritedEntity = (query.Entities ?? new List<string>()).Any(x =>
+                !originalEntities.Contains(x)
+                && (KnowledgeEngineV2Semantics.IsProductEntity(x)
+                    || !KnowledgeEngineV2Semantics.IsGenericReferenceSubject(x)));
+            var originalObjects = new HashSet<string>(
+                KnowledgeEngineV2Semantics.ExtractNamedObjectReferences(buyerMessage), StringComparer.OrdinalIgnoreCase);
+            var inheritedObject = (query.ObjectReferences ?? new List<string>()).Any(x =>
+                !originalObjects.Contains(x) && !string.IsNullOrWhiteSpace(x));
+            return inheritedEntity || inheritedObject
+                || !string.IsNullOrWhiteSpace(query.WorkingMemoryReason);
         }
 
         internal static bool IsSafeUnscopedSemanticAnswer(
