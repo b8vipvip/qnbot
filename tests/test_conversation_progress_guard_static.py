@@ -83,7 +83,7 @@ def test_independent_semantic_faq_is_not_shadowed_by_historical_recharge_flow():
         guard.index("public static bool RequiresContextualHandling"):
         guard.index("public static void AddValidationIssues")
     ]
-    assert "KnowledgeV2Semantics.HasExplicitSemanticFrame(question)" in helper
+    assert "KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(question)" in helper
     assert "CommerceReplyAuthorityService.IsOrderDependentQuestion(question)" in helper
     assert 'R("screenshotTargetQuestion").IsMatch(question)' in helper
     assert "IsIndependentSemanticQuestion(state.CurrentQuestion)" in gate

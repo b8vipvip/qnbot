@@ -203,7 +203,7 @@ namespace Bot.ChromeNs
         private static bool IsIndependentSemanticQuestion(string question)
         {
             if (string.IsNullOrWhiteSpace(question)
-                || !KnowledgeV2Semantics.HasExplicitSemanticFrame(question)
+                || !KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(question)
                 || CommerceReplyAuthorityService.IsOrderDependentQuestion(question))
                 return false;
 
