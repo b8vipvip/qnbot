@@ -109,7 +109,7 @@ class KnowledgeV2RuntimeSettingsInput(BaseModel):
     enabled: bool
     mode: str = "production"
     direct_threshold: float = 0.82
-    min_confidence: float = 0.72
+    min_confidence: float = 0.68
 
 def install(control_plane, console_module=bot_web_console):
     global _cp
