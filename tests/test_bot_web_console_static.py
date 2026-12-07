@@ -307,3 +307,26 @@ def test_bot_web_sync_outbox_has_a_process_wide_multi_shop_memory_budget():
     assert "pending_message_total_count" in sync
     assert "pending_message_total_bytes" in sync
     assert "if (EnqueueMessage(" in sync
+
+
+def test_bot_web_signature_cache_is_globally_bounded_and_mirror_scan_is_streamed():
+    sync = read(WINDOWS)
+    context = read(ROOT / "src" / "Bot" / "ChromeNs" / "ConversationContextStore.cs")
+    capture = sync.split("private static void CaptureRecentConversations", 1)[1].split(
+        "private static string CaptureTurn", 1
+    )[0]
+    signature_cache = sync.split("private static void RecordCapturedMessageSignature", 1)[1].split(
+        "private static long PendingMessageSizeBytes", 1
+    )[0]
+    iterator = context.split(
+        "internal static IEnumerable<ConversationMirrorSnapshot> EnumerateMirrorConversationSnapshots", 1
+    )[1].split("public static List<ConversationMirrorSnapshot> GetMirrorConversationSnapshots", 1)[0]
+    assert "EnumerateMirrorConversationSnapshots(" in capture
+    assert "GetMirrorConversationSnapshots(" not in capture
+    assert "signaturesToPrune" in capture
+    assert "yield return snapshot" in iterator
+    assert "MaxCapturedMessageSignaturesAcrossShops = 250000" in sync
+    assert "CapturedSignatureOrder.Enqueue" in signature_cache
+    assert "state.PendingMessages.ContainsKey(entry.MessageKey)" in signature_cache
+    assert "RemoveCapturedMessageSignature(state, entry.MessageKey)" in signature_cache
+    assert "captured_message_signature_count" in sync

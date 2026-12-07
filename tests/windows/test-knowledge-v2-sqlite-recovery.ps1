@@ -549,6 +549,61 @@ try {
     Assert-True (!$states.ContainsKey('cloud-lru-busy')) 'Cloud LRU releases deferred state after sync lease ends'
     $states.Clear()
 
+    # Bot Web signature memory has one process-wide LRU budget across shops.
+    # An unacknowledged message keeps its signature until the exact message is sent.
+    $botWebType = $bot.GetType('Bot.ChromeNs.BotWebConsoleSyncService',$true)
+    $webFlags = [Reflection.BindingFlags]'Public,NonPublic,Static'
+    $webStates = $botWebType.GetField('States',$webFlags).GetValue($null)
+    $webStateType = $webStates.GetType().GetGenericArguments()[1]
+    $signatureCountField = $botWebType.GetField('_capturedMessageSignatureCount',$webFlags)
+    $signatureOrder = $botWebType.GetField('CapturedSignatureOrder',$webFlags).GetValue($null)
+    $recordSignature = $botWebType.GetMethod('RecordCapturedMessageSignature',$webFlags)
+    $trimSignatures = $botWebType.GetMethod('TrimCapturedMessageSignaturesForTesting',$webFlags)
+    $webStateFlags = [Reflection.BindingFlags]'Public,NonPublic,Instance'
+    $capturedField = $webStateType.GetField('CapturedMessageSignatures',$webStateFlags)
+    $pendingField = $webStateType.GetField('PendingMessages',$webStateFlags)
+    $webMessageType = $botWebType.GetNestedType('WebMessage',$webFlags)
+    Assert-True ($null -ne $recordSignature -and $null -ne $trimSignatures) 'Bot Web global signature budget helpers are available'
+    $webStates.Clear()
+    $signatureOrder.Clear()
+    $signatureCountField.SetValue($null,[int]0)
+    $protectedWebState = [Activator]::CreateInstance($webStateType,$true)
+    $protectedCaptured = $capturedField.GetValue($protectedWebState)
+    $protectedPending = $pendingField.GetValue($protectedWebState)
+    $protectedMessage = [Activator]::CreateInstance($webMessageType,$true)
+    $protectedMessage.MessageKey = 'shop-0-key-0'
+    $protectedPending.TryAdd('shop-0-key-0',$protectedMessage) | Out-Null
+    $webStates.TryAdd('signature-shop-0',$protectedWebState) | Out-Null
+    $recordArgs = [object[]]::new(4)
+    $recordArgs[0] = $protectedWebState
+    $recordArgs[1] = 'signature-shop-0'
+    $recordArgs[2] = 'shop-0-key-0'
+    $recordArgs[3] = 'sig-0-0'
+    $recordSignature.Invoke($null,$recordArgs) | Out-Null
+    for ($shopIndex = 0; $shopIndex -lt 3; $shopIndex++) {
+        $webState = if ($shopIndex -eq 0) { $protectedWebState } else { [Activator]::CreateInstance($webStateType,$true) }
+        $shopKey = 'signature-shop-' + $shopIndex
+        if ($shopIndex -gt 0) { $webStates.TryAdd($shopKey,$webState) | Out-Null }
+        for ($messageIndex = 0; $messageIndex -lt 3; $messageIndex++) {
+            if ($shopIndex -eq 0 -and $messageIndex -eq 0) { continue }
+            $recordArgs = [object[]]::new(4)
+            $recordArgs[0] = $webState
+            $recordArgs[1] = $shopKey
+            $recordArgs[2] = 'shop-' + $shopIndex + '-key-' + $messageIndex
+            $recordArgs[3] = 'sig-' + $shopIndex + '-' + $messageIndex
+            $recordSignature.Invoke($null,$recordArgs) | Out-Null
+        }
+    }
+    Assert-True ([int]$signatureCountField.GetValue($null) -eq 9) 'Bot Web signature count aggregates all shops'
+    $trimArgs = [object[]]::new(1)
+    $trimArgs[0] = [int]5
+    $trimSignatures.Invoke($null,$trimArgs) | Out-Null
+    Assert-True ([int]$signatureCountField.GetValue($null) -eq 5) 'Bot Web signature LRU trims to the requested global budget'
+    Assert-True ($protectedCaptured.ContainsKey('shop-0-key-0') -and $protectedPending.ContainsKey('shop-0-key-0')) 'Bot Web never evicts a signature whose message is still pending acknowledgement'
+    $webStates.Clear()
+    $signatureOrder.Clear()
+    $signatureCountField.SetValue($null,[int]0)
+
     $cache = $service.GetField('Snapshots',$flags).GetValue($null)
     $trimCache = $service.GetMethod('TrimSnapshotCacheCore',$flags)
     $lastAccess = $snapshotType.GetField('LastAccessUtcTicks')
