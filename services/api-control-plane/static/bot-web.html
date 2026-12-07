@@ -93,13 +93,19 @@
       <section id="knowledgeReceptionView" class="knowledge-reception-view" hidden>
         <section class="panel reception-test-panel">
           <div class="panel-head">
-            <div><h3>模拟接待测试</h3><small>模拟 Windows 接待规则与 AI 回退，多轮测试不会发送真实消息或操作订单</small></div>
+            <div><h3>模拟接待测试</h3><small>模拟 Windows 接待规则、下单/付款/发货事件与 AI 回退，不会操作真实订单</small></div>
             <button id="refreshReceptionTestDevices" type="button">刷新设备</button>
           </div>
           <div class="reception-test-fields">
             <label>执行设备<select id="receptionTestDevice"><option value="">正在读取在线设备…</option></select></label>
             <label>模拟买家问题<textarea id="receptionTestQuestion" rows="3" maxlength="3000" placeholder="例如：多少钱？支持哪些规格？发货后多久能到账？"></textarea></label>
+            <label>模拟事件<select id="receptionTestEvent"><option value="">普通买家咨询</option><option value="模拟下单">模拟下单</option><option value="模拟付款">模拟付款</option><option value="模拟发货">模拟发货</option></select></label>
           </div>
+          <details class="reception-test-order-settings"><summary>模拟订单与商品素材（仅用于沙盒）</summary><div class="reception-test-order-fields">
+            <label>模拟订单号<input id="receptionTestOrderId" type="text" maxlength="300" value="SIM-ORDER-001"></label>
+            <label>金额<input id="receptionTestAmount" type="text" maxlength="300" value="9.80"></label>
+            <label>商品<input id="receptionTestProduct" type="text" maxlength="300" value="模拟商品（未读取真实素材）"></label>
+          </div></details>
           <div class="reception-test-options">
             <label class="reception-test-ai-toggle"><input id="receptionTestEnableAi" type="checkbox" checked> 未直答时调用 AI（消耗额度）</label>
             <button id="receptionTestNewSession" type="button">新会话</button>
@@ -109,7 +115,7 @@
             <span id="receptionTestStatus" class="hint" aria-live="polite">请选择在线 Windows 设备。</span>
           </div>
           <div id="receptionTestResult" class="knowledge-list"><div class="empty">输入一个买家问题后开始测试</div></div>
-          <p class="hint reception-test-safety">安全说明：复用 Windows 模拟接待规则与 Knowledge V2 沙盒；不会发送千牛消息、修改订单或写入知识。勾选 AI 回退会调用当前店铺已配置的 AI 接口并消耗额度。</p>
+          <p class="hint reception-test-safety">安全说明：复用 Windows 模拟接待规则与 Knowledge V2 沙盒；下单/付款/发货仅生成模拟结果，不会发送千牛消息、修改真实订单或写入知识。勾选 AI 回退会调用当前店铺已配置的 AI 接口并消耗额度。</p>
         </section>
       </section>
     </section>
