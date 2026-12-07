@@ -1616,8 +1616,13 @@ namespace Bot.ChromeNs
                         }
                     }
                     var useAi = payload.Value<bool?>("use_ai") != false;
+                    var firstInquiryUsed = payload.Value<bool?>("first_inquiry_used") == true;
+                    var orderDedupKeys = (payload["order_dedup_keys"] as JArray ?? new JArray())
+                        .Values<string>().Where(x => !string.IsNullOrWhiteSpace(x) && x.Length <= 400)
+                        .Take(50).ToList();
                     return await KnowledgeV2SandboxConversation.RunWebSandboxAsync(
-                        seller, state.Shop.ShopKey, question, eventScene, orderId, amount, product, useAi, history, token);
+                        seller, state.Shop.ShopKey, question, eventScene, orderId, amount, product,
+                        useAi, firstInquiryUsed, orderDedupKeys, history, token);
                 case "history_status":
                     var latest = BuyerHistoryScanCheckpointStore.Latest(seller, payload.Value<bool?>("learn_knowledge"));
                     return new JObject { ["checkpoint"] = latest == null ? JValue.CreateNull() : JToken.FromObject(latest),
