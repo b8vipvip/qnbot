@@ -40,6 +40,22 @@ def test_finish_reason_detection_requires_real_finish_value():
     assert guard._has_finish_reason(json.dumps({"choices": [{"delta": {"content": "继续"}}]})) is False
 
 
+def test_chat2api_streaming_gets_browser_bridge_budget_without_slowing_normal_providers():
+    chat_provider = {"name": "chat2api", "base_url": "https://chat2api.mv3.cn"}
+    normal_provider = {"name": "normal-relay", "base_url": "https://relay.example.test/v1"}
+
+    assert guard._is_chat2api_provider(chat_provider) is True
+    assert guard._is_chat2api_provider(normal_provider) is False
+    assert guard._streaming_budget_cap([(chat_provider, "model", "chat")]) >= 90
+    assert guard._streaming_budget_cap([(normal_provider, "model", "chat")]) == guard.runtime_routing_guard.RUNTIME_TOTAL_BUDGET_SECONDS
+    assert guard._stream_timeouts_for_provider(chat_provider)[0] >= 60
+    assert guard._stream_timeouts_for_provider(chat_provider)[1] >= 35
+    assert guard._stream_timeouts_for_provider(normal_provider) == (
+        guard.STREAM_FIRST_EVENT_TIMEOUT_SECONDS,
+        guard.STREAM_IDLE_TIMEOUT_SECONDS,
+    )
+
+
 def test_synthetic_chunk_is_valid_openai_sse_data():
     chunk = guard._synthetic_chunk("fallback-model", "完整答案").decode("utf-8")
     assert chunk.startswith("data: ")
@@ -79,6 +95,20 @@ def test_streaming_source_commits_only_after_real_text_and_blocks_partial_eof():
     assert "if remaining >= 5:" in source
     assert '"text/event-stream"' in source
     assert '"X-Accel-Buffering": "no"' in source
+
+
+def test_buyer_streaming_client_passes_generation_budget_to_control_plane():
+    source = (REPO_ROOT / "src" / "Bot" / "ChromeNs" / "BuyerStreamingReplyPipeline.cs").read_text(encoding="utf-8")
+    method = source.split("private static async Task<StreamResult> StreamOneAsync", 1)[1]
+    assert '["timeout_seconds"] = BuyerStreamingReplyPipeline.TotalAiBudgetSeconds' in method
+
+
+def test_streaming_waits_are_capped_by_remaining_total_budget():
+    source = Path(guard.__file__).read_text(encoding="utf-8")
+    assert "total_budget = min(requested_budget, _streaming_budget_cap(routes))" in source
+    assert "if remaining <= 0:" in source
+    assert "max(1.0, remaining)" in source
+    assert "_stream_timeouts_for_provider(provider)" in source
 
 
 def test_bootstrap_installs_streaming_guard_and_ci_packages_module():
