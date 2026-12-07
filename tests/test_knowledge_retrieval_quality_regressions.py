@@ -201,6 +201,13 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert 'return "validity_period"' in semantics
     assert '多长时间|多长' in semantics
     assert '支持吗|是否支持|能用吗|可以用吗|可用吗|能不能用|能否使用|兼容吗|适配吗' in semantics
+    assert '流程|步骤|注意什么|需要注意|注意事项|怎么用|咋用|如何使用' in semantics
+    assert '豪华(?:VIP|会员)|超级(?:VIP|会员)|哪种会员|哪类会员' in semantics
+    assert '有货吗|还有货吗|有库存吗|库存还有|今天有货|现在有货' in semantics
+    assert '能买吗|可以买吗|可不可以买|能不能买|能下单吗|可以下单吗' in semantics
+    assert '什么页面|哪一个页面|哪个页面|需要拍.*页面|拍.*页面' in semantics
+    assert 'PriceValidityQuestion' in semantics
+    assert 'DeliveryMethodQuestion' in semantics
 
 
 def test_legacy_invalid_image_hit_info_cannot_poison_cloud_sync_batch():
@@ -231,6 +238,8 @@ def test_legacy_general_metadata_is_inferred_for_full_and_incremental_retrieval(
     assert "KnowledgeEngineV2Semantics.DetectIntent" in index
     assert "KnowledgeEngineV2Semantics.DetectPredicate" in index
     assert "KnowledgeEngineV2Semantics.ExtractEntities(RecordSemanticText(record))" in index
+    assert ".Concat(new[] { record.Answer })" in index
+    assert "InferRecordSemanticValue(record.Title, record.Aliases, record.Answer" in index
     assert "RecordIntentForMatching(record)" in incremental
     assert "RecordPredicateForMatching(record)" in incremental
     assert "RecordIntentForMatching(record)" in public
