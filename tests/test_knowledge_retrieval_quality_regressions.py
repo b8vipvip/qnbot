@@ -209,7 +209,8 @@ def test_semantic_classifier_covers_natural_buyer_phrasing():
     assert '哪种会员|哪类会员' in semantics
     assert '有货吗|还有货吗|有库存吗|库存还有|今天有货|现在有货' in semantics
     assert '能买吗|可以买吗|可不可以买|能不能买|能下单吗|可以下单吗' in semantics
-    assert '什么页面|哪一个页面|哪个页面|需要拍.*页面|拍.*页面' in semantics
+    assert '二维码|拍哪个|拍什么|发哪个|上传什么|提供什么|需要什么' in semantics
+    assert '哪个页面|什么页面|需要拍.*页面|拍.*页面' in semantics
     assert 'PriceValidityQuestion' in semantics
     assert 'DeliveryMethodQuestion' in semantics
     assert 'DeviceSupportQuestion' in semantics
