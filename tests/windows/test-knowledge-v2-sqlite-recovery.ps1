@@ -1607,8 +1607,8 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     $maxShopBuildMs = ($shopMetrics | Measure-Object -Property build_ms -Maximum).Maximum
     Write-Host ("Multi-shop startup passed: shops={0}; records={1}; wall_ms={2:N1}; max_shop_build_ms={3:N1}; peak_aggregate_working_set_bytes={4}; peak_aggregate_private_bytes={5}; peak_cpu_utilization_percent={6:N1}; aggregate_cpu_ms={7:N1}" -f $shopCount,($shopCount*$shopCorpusSize),$multiShopTimer.Elapsed.TotalMilliseconds,$maxShopBuildMs,$peakAggregateWorkingSet,$peakAggregatePrivate,$peakCpuPercent,$aggregateCpuMs)
 } finally {
-    # SQLiteHelper caches its connection for the lifetime of the process;
-    # leave any locked temp files to runner teardown, never touch live shop data.
+    # SQLiteHelper reaps idle native handles process-wide. This root is isolated
+    # test data, so remove only this test-owned directory and never live shop data.
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }
 # Expected abnormal child exits are consumed by assertions above; do not leak
