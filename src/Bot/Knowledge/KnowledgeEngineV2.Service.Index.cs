@@ -1052,18 +1052,24 @@ namespace Bot.Knowledge
                 }
                 if (possibleConflicts.Count == 0) continue;
 
-                // Keep the expensive relevance scoring bounded even for a very broad
-                // entity bucket. If the potentially conflicting set is pathological,
-                // fail closed instead of silently accepting an incomplete scan.
-                if (++scoredPrunedCount > 2048) return true;
-                if (!IsQueryRelevantConflictRecord(seller, pruned, query, 0.74)) continue;
-
+                // Cheaply discard broad lexical buckets that do not contain a
+                // genuine fact/question conflict before spending the relevance budget.
+                var hasMeaningfulPair = false;
                 foreach (var retainedId in possibleConflicts)
                 {
                     if (!retainedMatches.Contains(retainedId)) continue;
                     if (IsMeaningfulConflictPair(snapshot.Records[retainedId], pruned))
-                        return true;
+                    {
+                        hasMeaningfulPair = true;
+                        break;
+                    }
                 }
+                if (!hasMeaningfulPair) continue;
+
+                // Bound full relevance scoring only for actual conflict-shaped pairs.
+                if (++scoredPrunedCount > 2048) return true;
+                if (!IsQueryRelevantConflictRecord(seller, pruned, query, 0.74)) continue;
+                return true;
             }
             return false;
         }

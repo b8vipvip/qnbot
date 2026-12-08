@@ -941,6 +941,7 @@ def test_exact_aliases_survive_broad_recall_budget_for_conflict_detection():
     )[0]
     assert "IsQueryRelevantConflictRecord(seller, snapshot.Records[id], query, 0.78)" in relevant
     assert "IsQueryRelevantConflictRecord(seller, pruned, query, 0.74)" in relevant
+    assert relevant.index("IsMeaningfulConflictPair(") < relevant.index("IsQueryRelevantConflictRecord(seller, pruned, query, 0.74)")
     assert "TextSimilarity(query.Original, alias) >= 0.90" not in recall
 
 
