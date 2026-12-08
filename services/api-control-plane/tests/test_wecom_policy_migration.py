@@ -14,8 +14,8 @@ def test_wecom_page_hides_old_policy_and_shows_windows_migration_notice():
     result = wecom_policy_migration.transform_wecom_html(source)
     assert ".panel:has(#policyText)" in result
     assert 'id="handoffPolicyMigrationNotice"' in result
-    assert "功能设置 → 消息通知 → 转人工通知 → 通知策略" in result
-    assert "AI 转人工策略已迁移到 Windows Bot" in result
+    assert "功能设置 → 消息通知 → 自动答复风险提醒 → 自动处理策略" in result
+    assert "AI 风险自动处理策略已迁移到 Windows Bot" in result
     assert "首次启动会自动读取一次旧服务端规则" in result
 
 

@@ -10,8 +10,8 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MIGRATION_MESSAGE = (
-    "AI 转人工策略已迁移到 Windows Bot："
-    "功能设置 → 消息通知 → 转人工通知 → 通知策略。"
+    "AI 风险自动处理策略已迁移到 Windows Bot："
+    "功能设置 → 消息通知 → 自动答复风险提醒 → 自动处理策略。"
 )
 
 
@@ -43,20 +43,20 @@ def deprecated_policy_state() -> Dict[str, Any]:
 def transform_wecom_html(html: str) -> str:
     html = html or ""
     hidden_css = (
-        "\n/* AI handoff policy moved to Windows Bot. Keep hidden DOM nodes so the"
+        "\n/* AI risk auto-reply policy moved to Windows Bot. Keep hidden DOM nodes so the"
         " legacy page script cannot fail while deployments transition. */\n"
         ".panel:has(#policyText),.metric:has(#mRules){display:none!important}\n"
     )
-    if "</style>" in html and "AI handoff policy moved to Windows Bot" not in html:
+    if "</style>" in html and "AI risk auto-reply policy moved to Windows Bot" not in html:
         html = html.replace("</style>", hidden_css + "</style>", 1)
 
     html = html.replace(
-        "管理应用消息、加密回调、人工回复权限和 AI 转人工策略。",
-        "管理应用消息、加密回调和人工回复权限。AI 转人工策略已迁移到 Windows Bot。",
+        "管理应用消息、加密回调和自动答复风险提醒策略。",
+        "管理应用消息、加密回调和自动答复风险提醒策略。AI 风险自动处理策略已迁移到 Windows Bot。",
     )
     html = html.replace(
-        "企业微信敏感字段使用 Fernet 加密。转人工策略由 AI 编译为本地规则，买家消息判断不会逐条调用 AI。",
-        "企业微信敏感字段使用 Fernet 加密。AI 转人工策略已迁移到 Windows Bot 本机管理。",
+        "企业微信敏感字段使用 Fernet 加密。风险关键词策略由 AI 编译为本地自动处理规则，买家消息判断不会为每条消息额外调用AI。",
+        "企业微信敏感字段使用 Fernet 加密。AI 风险自动处理策略已迁移到 Windows Bot 本机管理。",
     )
 
     marker = "id=\"handoffPolicyMigrationNotice\""
@@ -65,12 +65,12 @@ def transform_wecom_html(html: str) -> str:
     <section class="panel" id="handoffPolicyMigrationNotice">
       <div class="panel-head">
         <div>
-          <h2>AI 转人工策略已迁移</h2>
-          <p>企业微信服务端不再编辑、编译或执行 AI 转人工规则，只保留旧规则的受令牌保护只读迁移接口。</p>
+          <h2>AI 风险自动处理策略已迁移</h2>
+          <p>企业微信服务端不再编辑、编译或执行 AI 风险自动处理规则，只保留旧规则的受令牌保护只读迁移接口。</p>
         </div>
       </div>
       <div class="policy-help">
-        请在 Windows Bot 中打开：<strong>功能设置 → 消息通知 → 转人工通知 → 通知策略</strong>。<br>
+        请在 Windows Bot 中打开：<strong>功能设置 → 消息通知 → 自动答复风险提醒 → 自动处理策略</strong>。<br>
         新版 Windows Bot 首次启动会自动读取一次旧服务端规则并保存为本机 JSON，之后不再轮询。<br>
         本机策略支持导入、导出、覆盖、合并、追加、勾选删除和清空。
       </div>
