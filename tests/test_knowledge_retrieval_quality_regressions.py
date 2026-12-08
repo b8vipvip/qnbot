@@ -1145,3 +1145,15 @@ def test_handoff_messages_are_not_saved_as_semantic_continuation_anchors():
     )[0]
     assert "人工" in helper and "转人工" in helper and "投诉" in helper
     assert "在吗" in helper and "好的" in helper
+
+def test_context_expansion_does_not_leak_into_exact_authority_or_numeric_gates():
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    assert "GetBuyerAuthoredQuestion(query, query.Original)" in public
+    assert "ExactQuestionMatches(alias, GetBuyerAuthoredQuestion(query, query.Original))" in public
+    assert "ExactQuestionMatches(alias, query.IndependentQuestion)" in public
+    assert "GetBuyerAuthoredQuestion(query, query.Original)" in index
+    assert "query.ContextDependent && HasResolvedContextScope(query)" in index
+    assert "NumericTokens(query.Original)" not in index.split(
+        "private static bool HasCompatibleQuestionNumbers", 1
+    )[1].split("private static double EntitySimilarity", 1)[0]
