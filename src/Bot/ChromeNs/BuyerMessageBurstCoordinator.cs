@@ -1525,6 +1525,17 @@ namespace Bot.ChromeNs
             var text = NormalizeSemanticText(item.DisplayText);
             if (string.IsNullOrWhiteSpace(text) || text.Length > 240) return;
             var key = Key(item.ShopKey, item.SellerNick, item.BuyerNick);
+            // Handoff/control utterances are not unresolved business-question anchors.
+            // Otherwise a later standalone question such as "多少钱" can inherit
+            // "人工" as its main question and lose its exact Knowledge V2 alias.
+            if (IsNonContextualControlMessage(text))
+            {
+                RecentBuyerText removed;
+                _recentBuyerTexts.TryRemove(key, out removed);
+                Log.Info("买家人工/控制消息不作为语义续问锚点: seller=" + item.SellerNick
+                    + ", buyer=" + item.BuyerNick);
+                return;
+            }
             var receivedAt = item.ReceivedAt == default(DateTime) ? DateTime.Now : item.ReceivedAt;
             SweepRecentBuyerTextsIfDue();
             var dependent = LooksLikeSemanticContinuation(text);
@@ -1587,6 +1598,17 @@ namespace Bot.ChromeNs
                 ((ICollection<KeyValuePair<string, RecentBuyerText>>)_recentBuyerTexts)
                     .Remove(pair);
             }
+        }
+
+        private static bool IsNonContextualControlMessage(string value)
+        {
+            var compact = Regex.Replace(
+                NormalizeSemanticText(value).ToLowerInvariant(),
+                @"[\\s，。！？!?、；;：:…~～.\\-—_]+",
+                string.Empty);
+            return Regex.IsMatch(compact,
+                @"^(?:人工|客服|转人工|找人工|找客服|人工客服|联系客服|联系人工|联系人工客服|我要人工|请转人工|转接人工|人工服务|投诉|我要投诉|差评|举报)$",
+                RegexOptions.IgnoreCase);
         }
 
         private static bool LooksLikeSemanticContinuation(string value)
