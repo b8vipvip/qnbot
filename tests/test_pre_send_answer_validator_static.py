@@ -58,3 +58,12 @@ def test_trusted_exact_local_knowledge_does_not_trigger_extra_ai_call():
 def test_build_targets_include_validator():
     targets = read("src/Directory.Build.targets")
     assert "PreSendAnswerValidator.cs" in targets
+
+def test_price_faq_safe_fallback_uses_the_approved_direct_shop_reply():
+    code = read("src/Bot/ChromeNs/ReplyDeduplicationService.cs")
+    start = code.index("private static string BuildSafeFallback(string question)")
+    end = code.index("private static bool ContainsAny", start)
+    fallback = code[start:end]
+    assert 'if (ContainsAny(compact, "多少钱", "价格", "价钱", "费用", "收费"))' in fallback
+    assert "点击下单后可以查看对应规格的有效期和价格说明，请按需选择。" in fallback
+    assert "目前无法仅凭当前消息确认具体价格" not in fallback
