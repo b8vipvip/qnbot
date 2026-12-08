@@ -26,11 +26,12 @@ def test_streaming_pipeline_runs_v2_before_ai_and_manual_rules_precede_v2_retrie
     runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
     pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
 
-    manual = runtime.index("BotFeatureStore.EvaluateAutoReplyRule(currentQuestion)")
+    manual = runtime.index("BotFeatureStore.EvaluateAutoReplyRule(originalBuyerMessage)")
     resolve = runtime.index("KnowledgeEngineV2Service.Resolve(")
     v2 = pipeline.index("KnowledgeEngineV2RuntimeBridge.TryHandleWithContextAsync(qn, lease)")
     ai = pipeline.index("StreamingBuyerAnswerService.GetAnswerAsync(")
     assert manual < resolve
+    assert "ReceptionFlowPolicy.TryChooseSilence" in runtime and "originalBuyerMessage, out silentReason" in runtime
     assert v2 < ai
     assert "StorePromptProfileService.BuildPromptAddon()" in pipeline
     assert "ConversationSessionLearningService.BuildReplyStylePromptAddon(seller)" in pipeline
