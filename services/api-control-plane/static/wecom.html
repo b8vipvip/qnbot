@@ -43,10 +43,10 @@
   <aside>
     <div class="brand"><div class="mark">Q</div><div><strong>千牛 AI</strong><span>API 控制台</span></div></div>
     <nav><a class="nav" href="/">返回控制面总览</a><a class="nav active" href="/static/wecom.html">企业微信</a></nav>
-    <div class="foot">企业微信敏感字段使用 Fernet 加密。转人工策略由 AI 编译为本地规则，买家消息判断不会逐条调用 AI。</div>
+    <div class="foot">企业微信敏感字段使用 Fernet 加密。风险关键词策略由 AI 编译为本地自动处理规则，买家消息判断不会为每条消息额外调用AI。</div>
   </aside>
   <main>
-    <header class="top"><div><h1>企业微信</h1><p class="sub">管理应用消息、加密回调、人工回复权限和 AI 转人工策略。</p></div><div class="pill">控制面在线</div></header>
+    <header class="top"><div><h1>企业微信</h1><p class="sub">管理应用消息、加密回调与自动答复风险提醒策略。</p></div><div class="pill">控制面在线</div></header>
     <div class="metrics">
       <div class="metric"><small>功能开关</small><strong id="mEnabled">读取中</strong></div>
       <div class="metric"><small>应用消息</small><strong id="mOutbound">读取中</strong></div>
@@ -56,7 +56,7 @@
 
     <form id="form">
       <section class="panel">
-        <div class="panel-head"><div><h2>自建应用</h2><p>Secret 留空表示保留原值。保存后的 Secret 不会从接口返回。</p></div><label class="switch"><input id="enabled" type="checkbox">启用企业微信转人工</label></div>
+        <div class="panel-head"><div><h2>自建应用</h2><p>Secret 留空表示保留原值。保存后的 Secret 不会从接口返回。</p></div><label class="switch"><input id="enabled" type="checkbox">启用企业微信风险提醒</label></div>
         <div class="grid">
           <label>企业 CorpID<input id="corpId" autocomplete="off" placeholder="wwxxxxxxxxxxxxxxxx"></label>
           <label>应用 AgentId<input id="agentId" inputmode="numeric" autocomplete="off" placeholder="1000002"></label>
@@ -81,7 +81,7 @@
 
     <section class="panel">
       <div class="panel-head">
-        <div><h2>AI 转人工策略</h2><p>用自然语言说明哪些场景转人工、哪些只需人工确认、哪些属于正常业务例外。AI 会统一整理同义词、风险语境、例外和安全回复。</p></div>
+        <div><h2>AI 风险自动处理策略</h2><p>用自然语言说明哪些场景需要AI重点处理、哪些需要隐私保护、哪些属于正常业务例外。AI 会统一整理同义词、风险语境、例外和安全回复；发布后不要求逐条人工审批。</p></div>
         <span id="policyRevision" class="hint"></span>
       </div>
       <div class="policy-help">
@@ -89,7 +89,7 @@
         <strong>发布保护：</strong>AI 生成后必须先通过账号安全、正常代充和售后等自动测试，再由管理员点击“保存并发布”。高级设置中的结构化 JSON 也可手动修改，发布时服务端会再次规范化并执行安全测试。
       </div>
       <label>自然语言业务策略
-        <textarea id="policyText" class="policy-editor" maxlength="12000" placeholder="例如：退款、投诉和账号安全问题转人工；给朋友或其他账号充值属于正常购买，可以自动回复……"></textarea>
+        <textarea id="policyText" class="policy-editor" maxlength="12000" placeholder="例如：退款、投诉和账号安全问题由AI自动安全处理；无法核实时说明并询问必要信息；给朋友或其他账号充值属于正常购买，可以自动回复……"></textarea>
         <span class="hint">可直接粘贴店铺售后规则、风险边界和允许自动回复的例外，不需要拆成关键词表。</span>
       </label>
       <div class="actions">
@@ -101,8 +101,8 @@
       </div>
 
       <div class="preview-grid">
-        <div class="preview-card"><h3>必须转人工</h3><div id="manualCount" class="preview-count">0</div><div id="manualSummary" class="chip-list"><span class="empty">尚未生成</span></div></div>
-        <div class="preview-card"><h3>人工确认</h3><div id="confirmCount" class="preview-count">0</div><div id="confirmSummary" class="chip-list"><span class="empty">尚未生成</span></div></div>
+        <div class="preview-card"><h3>AI重点自动处理</h3><div id="manualCount" class="preview-count">0</div><div id="manualSummary" class="chip-list"><span class="empty">尚未生成</span></div></div>
+        <div class="preview-card"><h3>敏感信息保护</h3><div id="confirmCount" class="preview-count">0</div><div id="confirmSummary" class="chip-list"><span class="empty">尚未生成</span></div></div>
         <div class="preview-card"><h3>可自动处理的例外</h3><div id="safeCount" class="preview-count">0</div><div id="safeSummary" class="chip-list"><span class="empty">尚未生成</span></div></div>
       </div>
 
@@ -115,7 +115,7 @@
         <summary>高级设置 / 查看并手动修改结构化规则</summary>
         <div class="advanced-editor">
           <p class="advanced-note">这里显示当前已发布规则或最近一次 AI 生成结果。可直接修改 JSON 数组；也兼容 <code>{"rules":[...]}</code> 对象。修改后必须点击“应用手动修改”，再点击页面上方“保存并发布”。服务端发布时仍会执行字段规范化、去重和必要安全测试。</p>
-          <textarea id="advancedRules" spellcheck="false" aria-label="结构化转人工规则 JSON">[]</textarea>
+          <textarea id="advancedRules" spellcheck="false" aria-label="结构化风险自动处理规则 JSON">[]</textarea>
           <div class="advanced-actions">
             <span id="advancedStatus" class="hint">尚未读取规则。</span>
             <button id="formatRules" class="ghost" type="button">格式化 JSON</button>
@@ -233,7 +233,7 @@ function renderSummary(summary={}){
 }
 
 function labelResult(value){
-  return ({manual:'强制转人工',confirm:'人工确认',handoff:'转人工',safe:'不转人工',safe_reply:'安全自动回复',none:'继续普通AI回复'})[value]||value||'未知';
+  return ({manual:'AI重点自动处理',confirm:'敏感信息保护',handoff:'自动安全处理',safe:'可自动处理',safe_reply:'安全自动回复',none:'继续普通AI回复'})[value]||value||'未知';
 }
 
 function renderValidation(validation){
@@ -433,7 +433,7 @@ $('publishPolicy').onclick=async()=>{
   try{
     const saved=await api('/api/admin/wecom/handoff-policy/publish',{method:'PUT',body:JSON.stringify({policy_text:policyText,rules:policyDraft.rules,summary:policyDraft.summary,tests:policyDraft.tests||[]})});
     renderPolicyState(saved);
-    notify('AI 转人工策略已发布；在线 Bot 将在约1分钟内同步');
+    notify('AI风险自动处理策略已发布；在线 Bot 将在约1分钟内同步');
   }catch(error){setPolicyStatus('发布失败，当前线上规则未改变','warn');notify(error.message,true)}finally{$('compilePolicy').disabled=false;$('applyRules').disabled=false}
 };
 

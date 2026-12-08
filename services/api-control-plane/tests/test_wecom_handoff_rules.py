@@ -107,7 +107,7 @@ def sample_ai_payload():
                 "risk_terms": [],
                 "exceptions": [],
                 "safe_reply": "",
-                "note": "退款问题必须转人工",
+                "note": "退款问题由AI自动安全处理",
                 "sort_order": 10,
             },
             {
@@ -118,7 +118,7 @@ def sample_ai_payload():
                 "risk_terms": [],
                 "exceptions": [],
                 "safe_reply": "",
-                "note": "投诉问题必须转人工",
+                "note": "投诉问题由AI自动安全处理",
                 "sort_order": 20,
             },
             {
@@ -129,12 +129,12 @@ def sample_ai_payload():
                 "risk_terms": ["密码", "验证码", "登录", "找回"],
                 "exceptions": ["另一个账号", "其他账号", "给朋友", "代充", "充值"],
                 "safe_reply": "可以的，可以给朋友或其他账号充值。",
-                "note": "账号安全转人工，正常代充不转人工",
+                "note": "账号安全由AI自动保护隐私，正常代充自动处理",
                 "sort_order": 30,
             },
         ],
         "tests": [
-            {"message": "我要退款", "expected": "handoff", "reason": "售后风险"},
+            {"message": "我要退款", "expected": "auto", "reason": "售后风险自动处理"},
             {"message": "另一个账号可以充值吗", "expected": "safe", "reason": "正常购买"},
         ],
     }
@@ -148,7 +148,7 @@ def test_ai_payload_normalization_and_safety_validation():
     assert account["risk_terms"] == "密码|验证码|登录|找回"
     assert "另一个账号" in account["exceptions"]
 
-    policy = "退款和投诉必须转人工。账号密码、验证码和登录安全问题转人工。给朋友或其他账号充值属于正常购买。"
+    policy = "退款和投诉由AI自动安全处理，无法核实时询问必要信息。账号密码、验证码和登录安全问题由AI自动保护隐私并说明平台安全流程。给朋友或其他账号充值属于正常购买。"
     validation = wecom_handoff_policy.validate_policy(policy, normalized["rules"], normalized["tests"])
     assert validation["ok"] is True
     assert all(item["passed"] for item in validation["tests"] if item["required"])
@@ -174,7 +174,7 @@ def test_compile_policy_uses_control_plane_ai_dispatch(monkeypatch, tmp_path: Pa
 
     monkeypatch.setitem(sys.modules, "app", SimpleNamespace(dispatch_chat=fake_dispatch))
     result = wecom_handoff_policy.compile_policy_with_ai(
-        "退款投诉转人工；账号安全转人工；给朋友或其他账号充值不转人工。",
+        "退款投诉和账号安全由AI自动安全处理；给朋友或其他账号充值属于正常购买。",
         tmp_path / "compile.db",
     )
 
@@ -202,7 +202,7 @@ def test_publish_and_restore_previous_policy(tmp_path: Path):
     ]
 
     published = wecom_handoff_policy.publish_policy_state(
-        "特殊售后必须转人工。",
+        "特殊售后由AI自动安全处理；缺少证据时说明无法确认。",
         custom_rules,
         path=db_path,
     )
@@ -218,7 +218,7 @@ def test_publish_and_restore_previous_policy(tmp_path: Path):
 def test_publish_rejects_failed_required_safety_case(tmp_path: Path):
     try:
         wecom_handoff_policy.publish_policy_state(
-            "退款问题必须转人工。",
+            "退款问题由AI自动安全处理；无法核实时询问必要信息。",
             [
                 {
                     "enabled": True,
@@ -249,7 +249,7 @@ def test_legacy_admin_page_remains_visible_but_policy_engine_is_migrated_out_of_
     bootstrap = (root / "bootstrap.py").read_text(encoding="utf-8")
     dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
 
-    assert "AI 转人工策略" in page
+    assert "AI 风险自动处理策略" in page
     assert "AI 分析并生成规则" in page
     assert "保存并发布" in page
     assert "恢复上一个版本" in page

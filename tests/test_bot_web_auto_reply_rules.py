@@ -395,10 +395,10 @@ def test_windows_sync_only_mutates_whitelisted_non_secret_rule_fields():
 
 def test_mobile_ui_exposes_safe_order_rules_without_secret_inputs():
     text = WEB_JS_PATH.read_text(encoding="utf-8")
-    assert "强制转人工关键词" in text
-    assert "仅人工确认关键词" in text
+    assert "AI重点自动处理关键词" in text
+    assert "敏感信息保护关键词" in text
     assert "启用工作时间判断" in text
-    assert "下班回复方式" in text
+    assert "AI 智能自动答复" in text
     assert "买家下单后自动发送" in text
     assert "启用下单后自动回复" in text
     assert "固定预设 / HTTP 失败兜底文本" in text

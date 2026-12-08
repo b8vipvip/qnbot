@@ -503,8 +503,8 @@ namespace Bot.ChromeNs
             {
                 FirstInquiryFixedReplyService.ReleaseReservation(
                     item.SellerNick, item.BuyerNick,
-                    "命中人工确认/转接规则，首条咨询固定回复让位于显式规则", item.ShopKey, onlyUnclaimed: true);
-                Log.Info("买家消息命中显式人工规则，跳过首条咨询和本地短消息回复，交由统一规则/转接链路处理: seller="
+                    "命中风险关键词自动处理规则，首条咨询固定回复让位于统一自动答复链路", item.ShopKey, onlyUnclaimed: true);
+                Log.Info("买家消息命中风险关键词自动处理规则，跳过首条咨询和本地短消息回复，交由Knowledge V2/AI自动答复链路处理: seller="
                     + item.SellerNick + ", buyer=" + item.BuyerNick);
             }
 

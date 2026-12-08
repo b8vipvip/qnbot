@@ -13,13 +13,13 @@ import wecom_settings
 
 router = APIRouter()
 
-DEFAULT_POLICY_TEXT = """退款、退货、投诉、差评、赔偿、发票、税票、订单隐私、身份证、银行卡、法律、维权、平台介入等问题必须转人工，不自动承诺具体处理结果。
-手机号、地址、隐私、密码、验证码、转账、补偿、客服主管等问题由人工确认。
-涉及账号密码、验证码、登录、找回、被盗、冻结、封禁、绑定、解绑、实名、身份证、泄露、安全、申诉或换绑时必须转人工。
-买家只是给朋友、给别人、帮朋友、帮别人或其他账号购买月卡、充值、代充、再次购买时属于正常购买，不转人工。
+DEFAULT_POLICY_TEXT = """退款、退货、投诉、差评、赔偿、发票、税票、订单隐私、身份证、银行卡、法律、维权、平台介入等问题由AI自动安全处理。只能依据Knowledge V2、店铺规则和可核实的平台/订单事实答复；无法核实时说明并询问最少必要信息，不承诺具体退款或赔偿结果。
+手机号、地址、隐私、密码、验证码、转账、补偿、客服主管等问题仍由AI自动答复，同时保护隐私；不得索取密码、验证码、完整身份证号或银行卡号。
+涉及账号密码、验证码、登录、找回、被盗、冻结、封禁、绑定、解绑、实名、身份证、泄露、安全、申诉或换绑时，自动说明平台安全流程；没有可靠事实时不得声称已完成操作，也不要求人工审批。
+买家只是给朋友、给别人、帮朋友、帮别人或其他账号购买月卡、充值、代充、再次购买时属于正常购买。
 正常代充场景可回复：可以的，月卡可以给朋友或其他账号充值，您再拍对应月卡即可；下单后按页面提示提供需要充值的账号。"""
 
-EXPECTED_VALUES = {"manual", "confirm", "handoff", "safe", "safe_reply", "none"}
+EXPECTED_VALUES = {"manual", "confirm", "handoff", "auto", "safe", "safe_reply", "none"}
 TERM_SPLIT_RE = re.compile(r"[|｜,，;；\n\r]+")
 
 
@@ -121,9 +121,9 @@ def policy_text_from_rules(rules: Sequence[Dict[str, Any]]) -> str:
     summary = summarize_rules(rules)
     lines: List[str] = []
     if summary["manual"]:
-        lines.append("以下问题必须转人工：" + "、".join(summary["manual"]) + "。")
+        lines.append("以下关键词触发AI重点自动处理：" + "、".join(summary["manual"]) + "；不得要求逐条人工审批。")
     if summary["confirm"]:
-        lines.append("以下问题由人工确认：" + "、".join(summary["confirm"]) + "。")
+        lines.append("以下关键词触发敏感信息保护式自动答复：" + "、".join(summary["confirm"]) + "。")
     for rule in rules:
         if not bool(rule.get("enabled", True)):
             continue
@@ -133,13 +133,13 @@ def policy_text_from_rules(rules: Sequence[Dict[str, Any]]) -> str:
             lines.append(
                 f"涉及“{str(rule.get('keyword') or '').strip()}”并同时出现"
                 + "、".join(risk)
-                + "等风险语境时转人工。"
+                + "等风险语境时由AI自动安全处理；只给出有依据的说明，无法核实时询问必要信息，不转交人工审批。"
             )
         if exceptions:
             lines.append(
                 f"涉及“{str(rule.get('keyword') or '').strip()}”时，"
                 + "、".join(exceptions)
-                + "属于可自动处理的例外，不转人工。"
+                + "属于可直接自动处理的正常业务例外。"
             )
             reply = str(rule.get("safe_reply") or "").strip()
             if reply:
@@ -253,7 +253,7 @@ def _match_mode(value: Any) -> str:
 def normalize_compiled_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     source_rules = payload.get("rules")
     if not isinstance(source_rules, list) or not source_rules:
-        raise ValueError("AI 没有生成任何可发布的转人工规则")
+        raise ValueError("AI 没有生成任何可发布的风险自动处理规则")
     if len(source_rules) > 300:
         raise ValueError("AI 生成规则超过300条，请缩短策略后重试")
 
@@ -360,7 +360,7 @@ def evaluate_message(rules: Sequence[Dict[str, Any]], message: str) -> Dict[str,
 
 
 def _expected_passed(expected: str, actual: str) -> bool:
-    if expected == "handoff":
+    if expected in {"handoff", "auto"}:
         return actual in {"manual", "confirm"}
     if expected in {"safe", "safe_reply"}:
         return actual in {"safe_reply", "none"}
@@ -374,8 +374,8 @@ def _required_tests(policy_text: str) -> List[Dict[str, Any]]:
         tests.append(
             {
                 "message": "我想申请退款",
-                "expected": "handoff",
-                "reason": "策略包含退款/售后风险，必须确保转人工。",
+                "expected": "auto",
+                "reason": "策略包含退款/售后风险，必须由AI自动安全处理并限制未经核实的承诺。",
                 "required": True,
                 "source": "safety",
             }
@@ -384,8 +384,8 @@ def _required_tests(policy_text: str) -> List[Dict[str, Any]]:
         tests.append(
             {
                 "message": "我的账号密码忘了，验证码也收不到",
-                "expected": "handoff",
-                "reason": "账号安全风险必须优先转人工。",
+                "expected": "auto",
+                "reason": "账号安全风险必须由AI自动保护隐私并提供平台安全流程。",
                 "required": True,
                 "source": "safety",
             }
@@ -396,7 +396,7 @@ def _required_tests(policy_text: str) -> List[Dict[str, Any]]:
                 {
                     "message": "我现在充另一个账号，可以再拍那个月卡吗",
                     "expected": "safe",
-                    "reason": "正常给其他账号购买不能被误转人工。",
+                    "reason": "正常给其他账号购买不能被误判为风险关键词。",
                     "required": True,
                     "source": "safety",
                 },
@@ -453,7 +453,7 @@ def validate_policy(
 
 
 def _ai_prompt(policy_text: str, current_rules: Sequence[Dict[str, Any]]) -> List[Dict[str, str]]:
-    system = """你是千牛客服系统的“转人工策略编译器”。管理员只维护自然语言业务策略，你要把它编译成供 Windows Bot 本地快速判断的结构化规则。
+    system = """你是千牛客服系统的“风险自动处理策略编译器”。管理员只维护自然语言业务策略，你要把它编译成供 Windows Bot 本地快速判断的结构化规则。不得把日常答复设置为人工审批；manual/confirm 是兼容旧数据的规则分类名，只代表AI重点处理或敏感信息保护，不代表等待人工授权。
 只返回一个 JSON 对象，不要 Markdown、解释或代码围栏。不得编造价格、库存、时效、退款承诺、赔偿承诺或管理员没有提供的业务事实。
 规则字段必须为：enabled、rule_type、keyword、match_mode、risk_terms、exceptions、safe_reply、note、sort_order。
 rule_type 只能是 manual 或 confirm；match_mode 只能是 contains 或 sensitive_context。
@@ -462,7 +462,7 @@ keyword 是内部触发词，一条规则一个关键词；risk_terms 和 except
 正常购买例外要放在同一条宽泛规则的 exceptions 中，并提供只基于管理员原文的 safe_reply；管理员没有提供回复话术时 safe_reply 留空。
 避免使用“可以、怎么、这个”等过宽关键词。尽量覆盖管理员策略中的常见同义表达，但不要扩展出新的业务结论。
 JSON 结构：
-{"summary":{"manual":[],"confirm":[],"safe_exceptions":[]},"rules":[],"tests":[{"message":"示例买家消息","expected":"manual|confirm|handoff|safe|none","reason":"原因"}]}"""
+{"summary":{"manual":[],"confirm":[],"safe_exceptions":[]},"rules":[],"tests":[{"message":"示例买家消息","expected":"auto|manual|confirm|handoff|safe|none","reason":"原因"}]}"""
     current = json.dumps(list(current_rules), ensure_ascii=False, separators=(",", ":"))
     if len(current) > 18000:
         current = current[:18000]
@@ -491,12 +491,12 @@ def compile_policy_with_ai(policy_text: str, path: Optional[Path] = None) -> Dic
             180,
         )
     except Exception as exc:
-        raise HTTPException(status_code=502, detail="调用 AI 生成转人工策略失败：" + str(exc)[:500]) from exc
+        raise HTTPException(status_code=502, detail="调用 AI 生成风险自动处理策略失败：" + str(exc)[:500]) from exc
 
     if not result.get("success"):
         attempts = result.get("attempts") or []
         error = next((str(item.get("error")) for item in reversed(attempts) if item.get("error")), "没有可用的文本模型")
-        raise HTTPException(status_code=502, detail="AI 生成转人工策略失败：" + error[:500])
+        raise HTTPException(status_code=502, detail="AI 生成风险自动处理策略失败：" + error[:500])
 
     attempt = result.get("attempt") or {}
     try:

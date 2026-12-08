@@ -7,12 +7,13 @@ def read(path):
     return (ROOT / path).read_text(encoding="utf-8-sig")
 
 
-def test_validator_has_pass_regenerate_manual_actions():
+def test_validator_has_pass_regenerate_safe_fallback_actions():
     code = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
     assert "AnswerValidationAction" in code
     assert "Pass" in code
     assert "Regenerate" in code
-    assert "Manual" in code
+    assert "SafeFallback" in code
+    assert "AnswerValidationAction.Manual" not in code
     assert "BuildRegenerationInstruction" in code
     assert "secondAttempt" in code
 
@@ -32,17 +33,14 @@ def test_validator_checks_unsupported_claims_and_question_coverage():
     assert "语言模型" in code
 
 
-def test_dedup_pipeline_validates_before_real_send_and_repairs_once():
+def test_dedup_pipeline_uses_automatic_safe_fallback_after_validation():
     code = read("src/Bot/ChromeNs/ReplyDeduplicationService.cs")
-    first_validate = code.index("PreSendAnswerValidator.Validate(")
-    repair = code.index("RegenerateInvalidAnswer(", first_validate)
-    second_validate = code.index("PreSendAnswerValidator.Validate(", repair)
-    marker = code.index("BotOutboundMessageFormatter.EnsureAiMarker(candidateAnswer)", second_validate)
-    assert first_validate < repair < second_validate < marker
-    assert 'validationSource = "AI校验重答"' in code
-    assert "BuildBlockedResult" in code
-    assert "修正后的答案仍未通过发送前校验" in code
-    assert "发送前校验重答失败" in code
+    assert "PreSendAnswerValidator.Validate(" in code
+    assert "AnswerValidationAction.SafeFallback" in code
+    assert "TryBuildSafeFallback" in code
+    assert "自动安全兜底" in code
+    assert "发送前校验要求人工确认" not in code
+    assert "建议转人工进一步核查" not in code
 
 
 def test_trusted_exact_local_knowledge_does_not_trigger_extra_ai_call():

@@ -161,7 +161,7 @@ namespace Bot.ChromeNs
             var policyQuestion = string.IsNullOrWhiteSpace(burst.ModelQuestion)
                 ? burst.CombinedQuestion
                 : burst.ModelQuestion;
-            var manualRuleReply = false;
+            var autoRuleReply = false;
             VisionRequestResult result;
             try
             {
@@ -178,7 +178,7 @@ namespace Bot.ChromeNs
                 var manualDecision = BotFeatureStore.EvaluateAutoReplyRule(policyQuestion);
                 if (manualDecision != null && manualDecision.Matched)
                 {
-                    manualRuleReply = true;
+                    autoRuleReply = true;
                     var manualAnswer = await StreamingBuyerAnswerService.GetAnswerAsync(
                         burst.SellerNick, burst.BuyerNick, policyQuestion,
                         lifecycleLease.CancellationToken, null, burst.ShopKey, null);
@@ -453,8 +453,8 @@ namespace Bot.ChromeNs
 
             var source = workflowDecision != null && workflowDecision.RequiresSend
                 ? "Reception Agent"
-                : (manualRuleReply
-                ? "转人工回复"
+                : (autoRuleReply
+                ? "自动规则回复"
                 : (!string.IsNullOrWhiteSpace(result.MatchedVisualKnowledgeId)
                 ? "视觉知识"
                 : (deduplication.Regenerated && !string.IsNullOrWhiteSpace(deduplication.Source)

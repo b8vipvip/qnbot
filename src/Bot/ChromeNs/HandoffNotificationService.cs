@@ -134,11 +134,11 @@ namespace Bot.ChromeNs
                         decision,
                         false);
                     notificationSucceeded = HasSuccessfulChannel(result);
-                    Log.Info("本店转人工通知结果：" + result);
+                    Log.Info("本店自动答复风险提醒结果：" + result);
                 }
                 catch (Exception ex)
                 {
-                    Log.Info("本店转人工通知异常：" + ex.Message);
+                    Log.Info("本店自动答复风险提醒异常：" + ex.Message);
                 }
                 finally
                 {
@@ -253,13 +253,15 @@ namespace Bot.ChromeNs
             AutoReplyRuleDecision decision)
         {
             var shop = ShopSettingsScope.Current;
-            return "【千牛Bot转人工提醒】"
+            return (decision.AllowAutoReply ? "【千牛Bot自动答复风险提醒】" : "【千牛Bot显式接待流程提醒】")
                 + "\n店铺：" + (shop == null ? "未知" : Safe(shop.DisplayName ?? shop.ShopKey, 100))
                 + "\nShopKey：" + (shop == null ? "legacy" : shop.ShopKey)
                 + "\n时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
                 + "\n客服：" + Safe(seller, 80)
                 + "\n买家：" + Safe(buyer, 80)
-                + "\n状态：" + (decision.IsOffHours ? "人工客服下班" : "人工客服工作时间")
+                + "\n自动答复状态：" + (decision.AllowAutoReply
+                    ? "AI自动答复继续执行；本提醒不阻断发送，也不要求人工审批"
+                    : "当前由显式接待流程接管，不属于逐条答案审批")
                 + "\n原因：" + Safe(decision.Reason, 200)
                 + "\n买家消息：\n" + SafeBuyerMessage(question, 1200);
         }

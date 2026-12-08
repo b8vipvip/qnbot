@@ -308,14 +308,14 @@ namespace Bot.ChromeNs
             }
             else
             {
-                reply = "充值进度查询暂时失败，正在转人工客服处理。";
+                reply = "充值进度暂时查询失败，目前无法确认状态；请稍后重试，系统不会重复提交。";
                 notifyHuman = true;
                 category = "query_error";
             }
 
             if (string.IsNullOrWhiteSpace(reply))
             {
-                reply = "暂未查询到明确的充值进度，请稍后再试或联系人工客服。";
+                reply = "暂未查询到明确的充值进度，请稍后再试，或在订单/充值页面查看最新状态。";
             }
 
             var answer = BotOutboundMessageFormatter.EnsureAiMarker(

@@ -48,16 +48,16 @@
     panel.innerHTML = `
       <h3>自动回复规则</h3>
       <p class="rule-sync-meta">仅同步非敏感规则字段。Webhook、邮箱密码、下单接口地址与 Token 等仍只保存在 Windows 本机。</p>
-      <label class="switch-row"><span><strong>启用转人工规则</strong><small>命中下方关键词时按 Windows 现有规则阻止自动答复或转人工。</small></span><input id="${IDS.enabled}" type="checkbox"></label>
-      <label class="rule-field"><span>强制转人工关键词</span><textarea id="${IDS.manual}" maxlength="2000" placeholder="退款,投诉,差评"></textarea><small>逗号或现有 Windows 支持的分隔方式保持不变。</small></label>
-      <label class="rule-field"><span>仅人工确认关键词</span><textarea id="${IDS.confirm}" maxlength="2000" placeholder="手机号,地址,验证码"></textarea><small>涉及隐私、支付或需要人工确认的关键词。</small></label>
-      <h4 class="rule-subtitle">人工客服工作时间与下班回复</h4>
-      <label class="switch-row"><span><strong>启用工作时间判断</strong><small>支持跨夜，例如 18:00–09:00。</small></span><input id="${IDS.workEnabled}" type="checkbox"></label>
+      <label class="switch-row"><span><strong>启用风险关键词自动处理</strong><small>命中下方关键词后由Knowledge V2和AI自动答复；敏感信息关键词触发隐私保护，不等待人工审批。</small></span><input id="${IDS.enabled}" type="checkbox"></label>
+      <label class="rule-field"><span>AI重点自动处理关键词</span><textarea id="${IDS.manual}" maxlength="2000" placeholder="退款,投诉,差评"></textarea><small>命中后继续常规Knowledge V2检索和AI答复，不阻断自动发送。</small></label>
+      <label class="rule-field"><span>敏感信息保护关键词</span><textarea id="${IDS.confirm}" maxlength="2000" placeholder="手机号,地址,验证码"></textarea><small>自动保护隐私、限制未经核实的事实承诺，不要求人工确认。</small></label>
+      <h4 class="rule-subtitle">自动答复时段与固定兜底</h4>
+      <label class="switch-row"><span><strong>启用时段策略（不关闭自动答复）</strong><small>支持跨夜，例如 18:00–09:00。</small></span><input id="${IDS.workEnabled}" type="checkbox"></label>
       <div class="rule-times">
         <label class="rule-field"><span>上班时间</span><input id="${IDS.start}" type="time" step="60"></label>
         <label class="rule-field"><span>下班时间</span><input id="${IDS.end}" type="time" step="60"></label>
       </div>
-      <label class="rule-field"><span>下班回复方式</span><select id="${IDS.mode}"><option value="AI告知下班时间">AI 告知下班时间</option><option value="固定预设答案">固定预设答案</option></select></label>
+      <label class="rule-field"><span>非工作时段答复方式</span><select id="${IDS.mode}"><option value="AI告知下班时间">AI 智能自动答复</option><option value="固定预设答案">固定预设答案</option></select></label>
       <label id="offHoursFixedTextRow" class="rule-field"><span>下班固定回复</span><textarea id="${IDS.fixed}" maxlength="3000" placeholder="请输入下班后的固定回复"></textarea><small>仅在选择“固定预设答案”时使用。</small></label>
 
       <h4 class="rule-subtitle">买家下单后自动发送</h4>

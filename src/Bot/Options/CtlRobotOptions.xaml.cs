@@ -533,11 +533,11 @@ namespace Bot.Options
         {
             var cfg = BotFeatureStore.GetAutoReplyRules();
             var sp = new StackPanel { Margin = new Thickness(8) };
-            _rulesEnabled = new CheckBox { Content = "启用转人工规则", IsChecked = cfg.Enabled, Margin = new Thickness(0, 0, 0, 8), FontWeight = FontWeights.SemiBold };
+            _rulesEnabled = new CheckBox { Content = "启用风险关键词自动处理", IsChecked = cfg.Enabled, Margin = new Thickness(0, 0, 0, 8), FontWeight = FontWeights.SemiBold };
             sp.Children.Add(_rulesEnabled);
-            _manualKeywords = AddLabeledText(sp, "强制转人工关键词", cfg.ManualKeywords, 78, "例：退款、投诉、差评、赔偿、发票、订单隐私。", true);
-            _noAutoKeywords = AddLabeledText(sp, "仅人工确认关键词", cfg.NoAutoReplyKeywords, 68, "例：银行卡、身份证、手机号、地址、法律、维权。", true);
-            _handoffText = AddLabeledText(sp, "工作时间转人工话术", cfg.HandoffText, 62, "人工在线时命中规则：Bot 不自动发送，只在面板提示并通知人工。", true);
+            _manualKeywords = AddLabeledText(sp, "AI优先自动处理关键词", cfg.ManualKeywords, 78, "例：退款、投诉、差评、赔偿、发票、订单隐私；命中后仍由Knowledge V2和AI自动答复。", true);
+            _noAutoKeywords = AddLabeledText(sp, "敏感信息保护关键词", cfg.NoAutoReplyKeywords, 68, "例：银行卡、身份证、手机号、地址、密码、验证码；自动保护隐私并安全答复，不等待人工审批。", true);
+            _handoffText = AddLabeledText(sp, "AI自动答复备用话术", cfg.HandoffText, 62, "AI接口暂不可用时自动发送的安全兜底话术，不要求人工确认。", true);
             _knowledgeDirectReplyDelaySeconds = AddLabeledText(
                 sp,
                 "文本知识直答延迟(秒)",
@@ -620,8 +620,8 @@ namespace Bot.Options
             var cfg = BotFeatureStore.GetAutoReplyRules();
             var sp = new StackPanel { Margin = new Thickness(8) };
 
-            sp.Children.Add(SectionTitle("人工客服工作时间与下班回复"));
-            _workHoursEnabled = new CheckBox { Content = "启用人工客服上下班时间判断", IsChecked = cfg.EnableWorkHours, Margin = new Thickness(0, 0, 0, 8) };
+            sp.Children.Add(SectionTitle("自动答复时段与兜底方式"));
+            _workHoursEnabled = new CheckBox { Content = "启用时段策略（不关闭自动答复）", IsChecked = cfg.EnableWorkHours, Margin = new Thickness(0, 0, 0, 8) };
             sp.Children.Add(_workHoursEnabled);
             var workRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
             workRow.Children.Add(new TextBlock { Text = "上班时间", Width = 90, VerticalAlignment = VerticalAlignment.Center });
@@ -636,17 +636,21 @@ namespace Bot.Options
             var modeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
             modeRow.Children.Add(new TextBlock { Text = "下班回复方式", Width = 90, VerticalAlignment = VerticalAlignment.Center });
             _offHoursMode = new ComboBox { Width = 190, Height = 26 };
-            _offHoursMode.Items.Add("AI告知下班时间");
+            _offHoursMode.Items.Add("AI智能自动答复");
             _offHoursMode.Items.Add("固定预设答案");
-            _offHoursMode.SelectedItem = string.IsNullOrWhiteSpace(cfg.OffHoursReplyMode) ? "AI告知下班时间" : cfg.OffHoursReplyMode;
+            _offHoursMode.SelectedItem = string.IsNullOrWhiteSpace(cfg.OffHoursReplyMode)
+                || cfg.OffHoursReplyMode == "AI告知下班时间"
+                || cfg.OffHoursReplyMode == "AI智能自动答复"
+                ? "AI智能自动答复"
+                : "固定预设答案";
             modeRow.Children.Add(_offHoursMode);
             sp.Children.Add(modeRow);
-            _offHoursFixedText = AddLabeledText(sp, "下班固定话术", cfg.OffHoursFixedText, 68, "可使用 {工作时间} 占位符。AI模式调用失败时也使用这段话兜底。", true);
+            _offHoursFixedText = AddLabeledText(sp, "非工作时段固定答复", cfg.OffHoursFixedText, 68, "可使用 {工作时间} 占位符；选择固定模式后自动发送，不等待人工处理。", true);
 
-            sp.Children.Add(SectionTitle("转人工通知"));
-            _notificationEnabled = new CheckBox { Content = "命中转人工规则时发送通知", IsChecked = cfg.EnableHandoffNotification, Margin = new Thickness(0, 0, 0, 8), FontWeight = FontWeights.SemiBold };
+            sp.Children.Add(SectionTitle("自动答复风险提醒（可选）"));
+            _notificationEnabled = new CheckBox { Content = "命中风险关键词时发送提醒（不阻断自动答复）", IsChecked = cfg.EnableHandoffNotification, Margin = new Thickness(0, 0, 0, 8), FontWeight = FontWeights.SemiBold };
             sp.Children.Add(_notificationEnabled);
-            _notificationCooldown = AddLabeledText(sp, "通知去重分钟", cfg.NotificationCooldownMinutes.ToString(), 28, "同一客服、买家和问题在此时间内只通知一次。", false);
+            _notificationCooldown = AddLabeledText(sp, "提醒去重分钟", cfg.NotificationCooldownMinutes.ToString(), 28, "同一客服、买家和问题在此时间内只提醒一次；买家答复不等待人工操作。", false);
             _notifyWeChat = AddChannel(sp, "微信", cfg.NotifyWeChat, "企业微信群机器人 Webhook", cfg.WeChatWebhook, out _weChatWebhook);
             _notifyQQ = AddChannel(sp, "QQ", cfg.NotifyQQ, "QQ机器人 Webhook（需兼容 JSON message/content 字段）", cfg.QQWebhook, out _qqWebhook);
             _notifyFeishu = AddChannel(sp, "飞书", cfg.NotifyFeishu, "飞书群机器人 Webhook", cfg.FeishuWebhook, out _feishuWebhook);
@@ -749,7 +753,9 @@ namespace Bot.Options
                 EnableWorkHours = _workHoursEnabled != null && (_workHoursEnabled.IsChecked ?? false),
                 WorkStartTime = _workStartTime == null ? "09:00" : _workStartTime.Text,
                 WorkEndTime = _workEndTime == null ? "18:00" : _workEndTime.Text,
-                OffHoursReplyMode = _offHoursMode == null || _offHoursMode.SelectedItem == null ? "AI告知下班时间" : _offHoursMode.SelectedItem.ToString(),
+                OffHoursReplyMode = _offHoursMode == null || _offHoursMode.SelectedItem == null
+                    ? "AI告知下班时间"
+                    : (_offHoursMode.SelectedItem.ToString() == "固定预设答案" ? "固定预设答案" : "AI告知下班时间"),
                 OffHoursFixedText = _offHoursFixedText == null ? string.Empty : _offHoursFixedText.Text,
                 EnableHandoffNotification = _notificationEnabled != null && (_notificationEnabled.IsChecked ?? false),
                 NotificationCooldownMinutes = Math.Max(1, Math.Min(1440, cooldown)),
@@ -1377,12 +1383,12 @@ namespace Bot.ChromeNs
                 Enabled = true,
                 ManualKeywords = "退款,退货,投诉,差评,赔偿,发票,税票,订单隐私,身份证,银行卡,法律,维权,平台介入",
                 NoAutoReplyKeywords = "手机号,地址,隐私,密码,账号,验证码,转账,补偿,客服主管",
-                HandoffText = "亲，这个问题需要人工客服核实，我已为您转人工处理。",
+                HandoffText = "我先根据目前能核实的信息帮您核对；如果需要补充商品规格或订单页面提示，我会继续向您确认。",
                 EnableWorkHours = true,
                 WorkStartTime = "09:00",
                 WorkEndTime = "18:00",
                 OffHoursReplyMode = "AI告知下班时间",
-                OffHoursFixedText = "亲，人工客服当前已下班，工作时间为每天 {工作时间}。您的问题已记录，请在上班时间联系或等待人工处理。",
+                OffHoursFixedText = "我先帮您核对当前问题；涉及订单状态或售后进度，请以平台页面显示为准，您也可以把页面提示发我继续确认。",
                 EnableHandoffNotification = false,
                 NotificationCooldownMinutes = 10,
                 SmtpPort = 465,
@@ -1571,10 +1577,10 @@ namespace Bot.ChromeNs
                 NewCompliance("平台授权", "确认千牛/淘宝平台规则、服务市场规则、插件分发方式和账号授权边界", "未开始", "避免绕过平台限制或被认定为违规插件"),
                 NewCompliance("商家授权", "客户首次使用前签署授权与免责声明，明确由商家控制自动回复开关", "未开始", "保存授权记录和版本号"),
                 NewCompliance("隐私合规", "隐私政策说明采集哪些聊天内容、用途、保存期限、第三方API传输", "未开始", "最小化采集，默认不保存敏感字段"),
-                NewCompliance("个人信息", "对手机号、地址、身份证、订单隐私等敏感内容配置转人工或脱敏", "未开始", "不要把不必要的个人信息发送给模型"),
+                NewCompliance("个人信息", "对手机号、地址、身份证、订单隐私等敏感内容自动脱敏并按平台安全流程答复", "已内置", "不要求人工逐条审批；不要把不必要的个人信息发送给模型"),
                 NewCompliance("第三方API", "与模型/中转站供应商确认数据使用、日志保留、跨境传输、API Key安全", "未开始", "优先支持客户自填API Key"),
                 NewCompliance("AI透明度", "在使用说明中告知系统会生成AI建议，自动回复由商家自行开启", "未开始", "必要时在店铺客服话术中说明"),
-                NewCompliance("转人工规则", "退款、投诉、差评、赔偿、发票、法律维权等高风险问题默认不自动发送", "已内置", "可在自动回复规则中调整"),
+                NewCompliance("自动风险处理", "退款、投诉、差评、赔偿、发票、法律维权等问题由AI自动安全答复，缺少证据时说明无法核实", "已内置", "不要求人工逐条审批，不承诺未经核实的结果"),
                 NewCompliance("内容安全", "禁用虚假承诺、绝对化用语、诱导交易、违法违规内容", "未开始", "配置禁用词和审核规则"),
                 NewCompliance("订单售后", "订单状态、退款金额、赔偿承诺、物流异常等必须以平台后台为准", "未开始", "AI不能编造订单事实"),
                 NewCompliance("日志留存", "保留必要运行日志、错误日志和授权日志，同时避免长期保存完整聊天隐私", "未开始", "设置留存周期和脱敏策略"),
@@ -1627,37 +1633,50 @@ namespace Bot.ChromeNs
             {
                 decision.Matched = true;
                 decision.HitKeyword = hit;
-                decision.Reason = "命中强制转人工关键词：" + hit;
+                decision.Reason = "命中AI优先自动处理关键词：" + hit;
             }
             else if (ContainsAny(question, cfg.NoAutoReplyKeywords, out hit))
             {
                 decision.Matched = true;
                 decision.HitKeyword = hit;
-                decision.Reason = "命中仅人工确认关键词：" + hit;
+                decision.Reason = "命中敏感信息保护关键词：" + hit;
             }
             if (!decision.Matched) return decision;
 
             decision.WorkHoursText = GetWorkHoursText(cfg);
-            decision.IsOffHours = cfg.EnableWorkHours && !IsHumanServiceOnline(cfg, DateTime.Now);
+            decision.IsOffHours = !IsHumanServiceOnline(cfg, DateTime.Now);
+            decision.AllowAutoReply = true;
+
+            var defaults = AutoReplyRuleConfig.Default();
+            var safeFallback = string.IsNullOrWhiteSpace(cfg.HandoffText)
+                ? defaults.HandoffText
+                : cfg.HandoffText.Trim();
+            if (ContainsAny(safeFallback, "转人工", "等待人工", "人工客服处理", "人工确认", "联系人工"))
+                safeFallback = defaults.HandoffText;
+            decision.ReplyText = safeFallback;
+
             if (!decision.IsOffHours)
             {
-                decision.AllowAutoReply = false;
-                decision.ReplyText = string.IsNullOrWhiteSpace(cfg.HandoffText)
-                    ? AutoReplyRuleConfig.Default().HandoffText
-                    : cfg.HandoffText.Trim();
+                decision.UseAiReply = true;
+                decision.Reason += "；由Knowledge V2与AI自动答复，不等待人工审批";
                 return decision;
             }
 
-            decision.AllowAutoReply = true;
-            decision.UseAiReply = string.Equals(
-                cfg.OffHoursReplyMode,
-                "AI告知下班时间",
-                StringComparison.Ordinal);
+            var mode = (cfg.OffHoursReplyMode ?? string.Empty).Trim();
+            decision.UseAiReply = mode == "AI智能自动答复" || mode == "AI告知下班时间";
+            if (decision.UseAiReply)
+            {
+                decision.Reason += "；非工作时段仍由AI自动答复";
+                return decision;
+            }
+
             var fixedText = string.IsNullOrWhiteSpace(cfg.OffHoursFixedText)
-                ? AutoReplyRuleConfig.Default().OffHoursFixedText
+                ? defaults.OffHoursFixedText
                 : cfg.OffHoursFixedText.Trim();
+            if (ContainsAny(fixedText, "转人工", "等待人工", "人工客服处理", "人工确认", "联系人工"))
+                fixedText = defaults.OffHoursFixedText;
             decision.ReplyText = fixedText.Replace("{工作时间}", decision.WorkHoursText);
-            decision.Reason += "；当前为人工客服下班时间";
+            decision.Reason += "；使用自动固定答复";
             return decision;
         }
 
@@ -1702,7 +1721,7 @@ namespace Bot.ChromeNs
             if (policy.MaxAnswerLength > 0) sb.AppendLine("- 回复长度不超过 " + policy.MaxAnswerLength + " 个中文字符左右。");
             if (!string.IsNullOrWhiteSpace(policy.RequiredPrefix)) sb.AppendLine("- 必要时使用固定前缀：" + policy.RequiredPrefix);
             if (!string.IsNullOrWhiteSpace(policy.BannedWords)) sb.AppendLine("- 不要使用这些词：" + policy.BannedWords);
-            sb.AppendLine("- 价格、库存、物流、订单、退款、赔偿等以平台页面和人工确认为准，不要编造。");
+            sb.AppendLine("- 价格、库存、物流、订单、退款、赔偿等只依据Knowledge V2和可核实的平台数据回答；无法核实时明确说明并询问最少必要信息，不等待人工审批，也不要编造。");
             return sb.ToString();
         }
 

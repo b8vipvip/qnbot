@@ -94,7 +94,7 @@ def default_handoff_rules() -> List[Dict[str, Any]]:
                 "risk_terms": "",
                 "exceptions": "",
                 "safe_reply": "",
-                "note": "命中后转人工，不自动回答具体结论。",
+                "note": "命中后由AI自动答复；缺少订单/平台事实时说明无法核实，不承诺具体结果。",
                 "sort_order": order,
             }
         )
@@ -109,7 +109,7 @@ def default_handoff_rules() -> List[Dict[str, Any]]:
                 "risk_terms": "",
                 "exceptions": "",
                 "safe_reply": "",
-                "note": "命中后仅由人工确认。",
+                "note": "命中后由AI自动安全答复；自动保护敏感信息，不索取密码或验证码。",
                 "sort_order": order,
             }
         )

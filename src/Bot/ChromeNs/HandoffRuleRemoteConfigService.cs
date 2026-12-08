@@ -81,7 +81,7 @@ namespace Bot.ChromeNs
             if (Interlocked.Exchange(ref _initialized, 1) != 0) return;
             HandoffPolicyUiBridge.Initialize();
             BulkListManagementUi.Initialize();
-            Log.Info("本机AI转人工通知策略已启动：策略按 ShopKey 独立保存，不再访问服务端规则接口。");
+            Log.Info("本机AI自动答复风险策略已启动：策略按 ShopKey 独立保存，不再访问服务端规则接口。");
         }
 
         public static string GetPath()
@@ -147,7 +147,7 @@ namespace Bot.ChromeNs
                 state.Loaded = true;
             }
             SyncKeywordsToLocalConfig(normalized);
-            Log.Info("本店AI转人工通知策略已保存: enabled=" + normalized.Count(x => x.Enabled)
+            Log.Info("本店AI自动答复风险策略已保存: enabled=" + normalized.Count(x => x.Enabled)
                 + ", total=" + normalized.Count + ", file=" + path);
         }
 
@@ -190,7 +190,7 @@ namespace Bot.ChromeNs
                 return true;
             }
             UpdateReason(decision, rule);
-            detail = contextual ? "本店策略敏感语境未充分确认，保持人工确认" : "本店策略包含规则命中";
+            detail = contextual ? "本店策略敏感语境成立，继续AI自动答复并保留事实边界" : "本店策略包含规则命中";
             return false;
         }
 
@@ -269,7 +269,7 @@ namespace Bot.ChromeNs
                     RuleType = "manual",
                     Keyword = keyword,
                     MatchMode = "contains",
-                    Note = "命中后转人工，不自动回答具体结论。",
+                    Note = "命中后由AI自动答复；缺少订单/平台事实时说明无法核实，不承诺具体结果。",
                     SortOrder = order
                 });
                 order += 10;
@@ -282,7 +282,7 @@ namespace Bot.ChromeNs
                     RuleType = "confirm",
                     Keyword = keyword,
                     MatchMode = "contains",
-                    Note = "命中后仅由人工确认。",
+                    Note = "命中后由AI自动安全答复；自动保护敏感信息，不索取密码或验证码。",
                     SortOrder = order
                 });
                 order += 10;
@@ -349,12 +349,12 @@ namespace Bot.ChromeNs
                 cfg.ManualKeywords = manual;
                 cfg.NoAutoReplyKeywords = confirm;
                 BotFeatureStore.SaveAutoReplyRules(cfg);
-                Log.Info("本店AI转人工通知关键词已同步：强制=" + Split(manual).Count()
-                    + "，人工确认=" + Split(confirm).Count());
+                Log.Info("本店AI自动处理关键词已同步：重点处理=" + Split(manual).Count()
+                    + "，敏感保护=" + Split(confirm).Count());
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("同步本店AI转人工通知关键词失败：" + Safe(ex.Message), 10);
+                Log.ErrorWithMaxCount("同步本店AI自动处理关键词失败：" + Safe(ex.Message), 10);
             }
         }
 
@@ -372,8 +372,8 @@ namespace Bot.ChromeNs
         {
             decision.HitKeyword = string.IsNullOrWhiteSpace(rule.Keyword) ? decision.HitKeyword : rule.Keyword.Trim();
             decision.Reason = string.Equals(rule.RuleType, "manual", StringComparison.OrdinalIgnoreCase)
-                ? "命中强制转人工关键词：" + decision.HitKeyword
-                : "命中仅人工确认关键词：" + decision.HitKeyword;
+                ? "命中AI重点自动处理关键词：" + decision.HitKeyword
+                : "命中敏感信息保护关键词：" + decision.HitKeyword;
         }
 
         private static bool ContainsAny(string text, string values, out string hit)

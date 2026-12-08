@@ -96,42 +96,73 @@ namespace Bot.ChromeNs
                     seller, buyer, question, candidateAnswer, false, approvedV2ContextEvidence);
                 ReplyQualityMetricsService.RecordValidation(
                     validation.Action, validation.Issues, false);
-                if (validation.Action == AnswerValidationAction.Manual)
-                    return BuildBlockedResult("发送前校验要求人工确认：" + validation.Reason);
-                if (validation.Action == AnswerValidationAction.Regenerate)
+                if (validation.Action == AnswerValidationAction.SafeFallback)
+                {
+                    string fallbackReason;
+                    var fallback = TryBuildSafeFallback(
+                        seller, buyer, question, approvedV2ContextEvidence, cancellationToken, out fallbackReason);
+                    if (string.IsNullOrWhiteSpace(fallback))
+                    {
+                        ReplyQualityMetricsService.RecordRepair(false);
+                        return BuildBlockedResult("自动安全兜底未通过事实校验，未发送未经核实的内容：" + fallbackReason);
+                    }
+                    candidateAnswer = fallback;
+                    validationRegenerated = true;
+                    validationSource = "自动安全兜底";
+                    ReplyQualityMetricsService.RecordRepair(true);
+                    KnowledgeLearningService.RegisterAnswerSource(
+                        seller, buyer, question, candidateAnswer, validationSource);
+                }
+                else if (validation.Action == AnswerValidationAction.Regenerate)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var repaired = RegenerateInvalidAnswer(
                         seller, buyer, question, candidateAnswer, validation,
                         approvedV2ContextEvidence, cancellationToken);
                     repaired = BotFeatureStore.ApplyOutputPolicy(repaired);
+                    var usedSafeFallback = false;
                     if (string.IsNullOrWhiteSpace(repaired)
                         || repaired.StartsWith("错误：", StringComparison.Ordinal))
                     {
-                        ReplyQualityMetricsService.RecordRepair(false);
-                        return BuildBlockedResult("发送前校验重答失败，已阻止自动发送");
+                        string fallbackReason;
+                        repaired = TryBuildSafeFallback(
+                            seller, buyer, question, approvedV2ContextEvidence, cancellationToken, out fallbackReason);
+                        usedSafeFallback = !string.IsNullOrWhiteSpace(repaired);
+                        if (!usedSafeFallback)
+                        {
+                            ReplyQualityMetricsService.RecordRepair(false);
+                            return BuildBlockedResult("AI自动重答失败且安全兜底未通过事实校验：" + fallbackReason);
+                        }
                     }
-
-                    var secondValidation = PreSendAnswerValidator.Validate(
-                        seller, buyer, question, repaired, true, approvedV2ContextEvidence);
-                    ReplyQualityMetricsService.RecordValidation(
-                        secondValidation.Action, secondValidation.Issues, true);
-                    if (secondValidation.Action != AnswerValidationAction.Pass)
+                    else
                     {
-                        ReplyQualityMetricsService.RecordRepair(false);
-                        return BuildBlockedResult("修正后的答案仍未通过发送前校验：" + secondValidation.Reason);
+                        var secondValidation = PreSendAnswerValidator.Validate(
+                            seller, buyer, question, repaired, true, approvedV2ContextEvidence);
+                        ReplyQualityMetricsService.RecordValidation(
+                            secondValidation.Action, secondValidation.Issues, true);
+                        if (secondValidation.Action != AnswerValidationAction.Pass)
+                        {
+                            string fallbackReason;
+                            repaired = TryBuildSafeFallback(
+                                seller, buyer, question, approvedV2ContextEvidence, cancellationToken, out fallbackReason);
+                            usedSafeFallback = !string.IsNullOrWhiteSpace(repaired);
+                            if (!usedSafeFallback)
+                            {
+                                ReplyQualityMetricsService.RecordRepair(false);
+                                return BuildBlockedResult("AI自动重答仍不安全，且安全兜底未通过事实校验：" + fallbackReason);
+                            }
+                        }
                     }
 
                     ReplyQualityMetricsService.RecordRepair(true);
                     candidateAnswer = repaired;
                     validationRegenerated = true;
-                    validationSource = "AI校验重答";
+                    validationSource = usedSafeFallback ? "自动安全兜底" : "AI校验重答";
                     KnowledgeLearningService.RegisterAnswerSource(
                         seller, buyer, question, candidateAnswer, validationSource);
-                    Log.Info("本店发送前答案校验已完成一次安全重答: seller="
-                        + seller + ", buyer=" + buyer);
-                }
-            }
+                    Log.Info("本店发送前答案校验已完成自动修复/安全兜底: seller="
+                        + seller + ", buyer=" + buyer + ", source=" + validationSource);
+                }            }
 
             var result = new ReplyDeduplicationResult
             {
@@ -160,20 +191,29 @@ namespace Bot.ChromeNs
 
             regenerated = BotFeatureStore.ApplyOutputPolicy(regenerated);
             if (string.IsNullOrWhiteSpace(regenerated) || SameAnswer(previousAnswer, regenerated))
-                regenerated = "如果前面的步骤都试过仍无效，建议转人工进一步核查。";
+                regenerated = BuildSafeFallback(question);
 
             var duplicateValidation = PreSendAnswerValidator.Validate(
                 seller, buyer, question, regenerated, true, approvedV2ContextEvidence);
             ReplyQualityMetricsService.RecordValidation(
                 duplicateValidation.Action, duplicateValidation.Issues, true);
             if (duplicateValidation.Action != AnswerValidationAction.Pass)
-                return BuildBlockedResult("重复答案重答未通过发送前校验：" + duplicateValidation.Reason);
+            {
+                string fallbackReason;
+                var fallback = TryBuildSafeFallback(
+                    seller, buyer, question, approvedV2ContextEvidence, cancellationToken, out fallbackReason);
+                if (string.IsNullOrWhiteSpace(fallback))
+                    return BuildBlockedResult("重复答案自动安全兜底未通过事实校验：" + fallbackReason);
+                regenerated = fallback;
+                result.Source = "自动安全兜底（重复回复保护）";
+            }
 
             result.Answer = BotOutboundMessageFormatter.EnsureAiMarker(regenerated);
             result.PreviousAnswer = previousAnswer;
-            result.Source = result.Regenerated
-                ? "AI校验重答+重复兜底"
-                : "AI重答（Knowledge V2上下文约束）";
+            if (string.IsNullOrWhiteSpace(result.Source))
+                result.Source = result.Regenerated
+                    ? "AI校验重答+重复兜底"
+                    : "AI重答（Knowledge V2上下文约束）";
             result.Regenerated = true;
             KnowledgeLearningService.RegisterAnswerSource(
                 seller, buyer, question,
@@ -358,7 +398,7 @@ namespace Bot.ChromeNs
                     new JObject
                     {
                         ["role"] = "system",
-                        ["content"] = "你是电商客服续答助手。候选答案与上一轮客服回复完全相同，禁止再次原样回复，也不要只做同义改写。必须结合买家当前新消息推进对话：买家表示已解决时简短确认；表示没解决、否定或追问时，承认前一步未解决，并给出事实范围内的下一步；没有新步骤时建议转人工核查。只回复一句，最多60字，不得编造价格、库存、到账状态、时效或售后承诺。"
+                        ["content"] = "你是电商客服续答助手。候选答案与上一轮客服回复完全相同，禁止再次原样回复，也不要只做同义改写。必须结合买家当前新消息推进对话：买家表示已解决时简短确认；表示没解决、否定或追问时，承认前一步未解决，并给出事实范围内的下一步；没有新步骤时说明目前无法核实并询问最少必要信息。只回复一句，最多60字，不得编造价格、库存、到账状态、时效或售后承诺，不得要求人工审批。"
                     },
                     new JObject
                     {
@@ -392,11 +432,39 @@ namespace Bot.ChromeNs
         {
             return new ReplyDeduplicationResult
             {
-                Answer = "错误：" + (reason ?? "发送前校验未通过"),
+                Answer = "错误：" + (reason ?? "自动安全校验未通过"),
                 PreviousAnswer = string.Empty,
                 Source = "发送前校验",
                 Regenerated = false
             };
+        }
+
+        private static string TryBuildSafeFallback(
+            string seller,
+            string buyer,
+            string question,
+            string approvedV2ContextEvidence,
+            CancellationToken cancellationToken,
+            out string reason)
+        {
+            reason = string.Empty;
+            var candidates = new[]
+            {
+                BuildSafeFallback(question),
+                "我暂时无法确认具体情况，请提供商品链接、规格或订单页面当前提示，我会根据能核实的信息继续帮您确认。请不要发送密码、验证码或完整证件信息。"
+            };
+            foreach (var candidate in candidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var safeCandidate = BotFeatureStore.ApplyOutputPolicy(candidate);
+                if (string.IsNullOrWhiteSpace(safeCandidate)) continue;
+                var validation = PreSendAnswerValidator.Validate(
+                    seller, buyer, question, safeCandidate, false, approvedV2ContextEvidence);
+                ReplyQualityMetricsService.RecordValidation(validation.Action, validation.Issues, false);
+                if (validation.Action == AnswerValidationAction.Pass) return safeCandidate;
+                reason = validation.Reason;
+            }
+            return string.Empty;
         }
 
         private static string BuildSafeFallback(string question)
@@ -404,11 +472,23 @@ namespace Bot.ChromeNs
             var compact = Canonical(question);
             if (ContainsAny(compact, "好了", "可以了", "解决了", "能用了", "正常了"))
                 return "好的，能正常使用就行，有其他问题再告诉我。";
+            if (ContainsAny(compact, "多少钱", "价格", "价钱", "费用", "收费"))
+                return "目前无法仅凭当前消息确认具体价格，您发一下商品链接或规格，我帮您核对页面显示。";
+            if (ContainsAny(compact, "退款", "退货", "投诉", "差评", "赔偿", "售后", "维权"))
+                return "我会按平台售后规则帮您核对，具体退款、退货或赔偿结果以订单页面审核状态为准；您可以发一下订单页面当前提示，敏感信息可以遮挡。";
+            if (ContainsAny(compact, "密码", "验证码", "银行卡", "身份证", "手机号", "地址", "隐私", "账号被盗", "冻结", "封禁", "解绑", "换绑", "找回"))
+                return "为保护账号和个人信息，请不要发送密码、验证码、完整身份证号或银行卡号；您可以描述当前页面提示，我会根据平台安全流程告诉您下一步。";
+            if (ContainsAny(compact, "多久", "什么时候", "几天", "时间", "时效", "物流", "发货", "到账", "进度"))
+                return "我暂时无法核实实时进度，具体时间和状态以订单页面显示为准；请发一下页面当前提示，我帮您继续核对。";
+            if (ContainsAny(compact, "支持", "能不能", "可以吗", "能用吗", "兼容", "设备", "型号"))
+                return "我先帮您核对具体型号，您把商品规格和设备型号发我，我再确认是否支持。";
+            if (ContainsAny(compact, "怎么", "如何", "步骤", "操作", "设置", "安装"))
+                return "请把当前所在页面或看到的提示发我，我会根据实际界面一步一步告诉您怎么操作。";
             if (ContainsAny(compact, "没有", "没到", "不行", "不可以", "不能", "还是", "没解决"))
-                return "明白，刚才的方法还没解决，我换个方向继续帮您排查。";
+                return "明白，刚才的方法还没解决；请把最新页面提示或报错发我，我继续帮您排查下一步。";
             if (ContainsAny(compact, "怎么回事", "为什么", "怎么了"))
-                return "这说明刚才的处理还没生效，我继续帮您核查下一步。";
-            return "明白，我换个思路继续帮您处理，避免重复前面的步骤。";
+                return "我先帮您排查，请把当前页面提示或报错发我，我会继续核对下一步。";
+            return "我暂时无法确认具体情况，请发一下商品链接、规格或订单页面当前提示，我会根据可核实的信息继续帮您确认；请不要发送密码、验证码或完整证件信息。";
         }
 
         private static bool ContainsAny(string value, params string[] cues)

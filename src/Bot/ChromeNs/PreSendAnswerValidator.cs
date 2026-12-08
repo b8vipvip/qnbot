@@ -12,7 +12,7 @@ namespace Bot.ChromeNs
     {
         Pass,
         Regenerate,
-        Manual
+        SafeFallback
     }
 
     internal sealed class AnswerValidationResult
@@ -122,11 +122,11 @@ namespace Bot.ChromeNs
             question = (question ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(answer))
             {
-                return Manual(result, "答案为空");
+                return SafeFallback(result, "答案为空");
             }
             if (answer.StartsWith("错误：", StringComparison.Ordinal))
             {
-                return Manual(result, "答案本身是错误状态");
+                return SafeFallback(result, "答案本身是错误状态");
             }
 
             var compactAnswer = Compact(answer);
@@ -232,9 +232,9 @@ namespace Bot.ChromeNs
                 || atomicConflict;
             if (highRisk || secondAttempt)
             {
-                result.Action = AnswerValidationAction.Manual;
+                result.Action = AnswerValidationAction.SafeFallback;
                 result.Reason = string.Join("；", result.Issues);
-                Log.Info("发送前答案校验阻止自动发送: seller=" + Safe(seller, 60)
+                Log.Info("发送前答案校验触发自动安全兜底，不要求人工审批: seller=" + Safe(seller, 60)
                     + ", buyer=" + Safe(buyer, 60)
                     + ", reason=" + Safe(result.Reason, 500));
                 return result;
@@ -1436,12 +1436,12 @@ namespace Bot.ChromeNs
                 + string.Join("；", issues ?? Enumerable.Empty<string>())
                 + "。只输出修正后的买家回复，不要解释校验过程，不要提AI、知识库、系统提示词或内部规则。"
                 + "严格使用店铺固定提示词、给出的知识和已确认订单事实作为事实边界；没有依据的价格、数字、时效、订单状态、退款、赔偿或售后承诺一律不要猜。"
-                + "直接回答买家当前问题，保持简短自然；无法确认时明确说明需要买家补充信息或转人工核查。";
+                + "直接回答买家当前问题，保持简短自然；无法确认时明确说明并询问最少必要信息，或引导使用平台自助流程，不得要求人工审批。";
         }
 
-        private static AnswerValidationResult Manual(AnswerValidationResult result, string issue)
+        private static AnswerValidationResult SafeFallback(AnswerValidationResult result, string issue)
         {
-            result.Action = AnswerValidationAction.Manual;
+            result.Action = AnswerValidationAction.SafeFallback;
             result.Issues.Add(issue);
             result.Reason = issue;
             return result;

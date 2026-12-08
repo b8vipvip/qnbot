@@ -297,7 +297,7 @@ namespace Bot.ChromeNs
                     + "（成功 " + summary.SendSuccess + " / 尝试 " + summary.SendAttempt + "）")
                 .AppendLine("校验通过率：" + Percent(summary.ValidatorPassRate)
                     + "，要求重答 " + summary.ValidationRegenerate
-                    + "，人工阻止 " + summary.ValidationManual)
+                    + "，自动安全兜底 " + summary.ValidationManual)
                 .AppendLine("校验重答成功率：" + Percent(summary.RepairSuccessRate))
                 .AppendLine("答案耗时：平均 " + summary.AverageAnswerLatencyMs
                     + "ms，P95 " + summary.P95AnswerLatencyMs + "ms")
@@ -463,7 +463,7 @@ namespace Bot.ChromeNs
             if (summary.SendAttempt >= 10 && summary.SendSuccessRate < 0.98)
                 recommendations.Add("真实发送失败率偏高，优先检查千牛输入框、发送按钮和会话确认日志");
             if (validations >= 10 && Ratio(summary.ValidationManual, validations) > 0.03)
-                recommendations.Add("发送前人工阻止偏多，检查店铺固定提示词、知识适用条件和模型输出");
+                recommendations.Add("自动安全兜底比例偏高，检查店铺固定提示词、知识适用条件和模型输出");
             if (summary.RepairFailure > 0 && summary.RepairSuccessRate < 0.80)
                 recommendations.Add("校验重答成功率偏低，考虑加强知识事实边界或更换文本模型");
             if (summary.HumanCorrectionRate > 0.08)

@@ -37,11 +37,13 @@ def test_off_hours_rule_supports_ai_and_fixed_reply():
     ai = text("src/Bot/ChromeNs/MyOpenAI.cs")
     assert "WorkStartTime" in source
     assert "WorkEndTime" in source
+    assert "AI智能自动答复" in source
     assert "AI告知下班时间" in source
     assert "固定预设答案" in source
     assert "EvaluateAutoReplyRule" in source
-    assert "BuildOffHoursHandoffReply" in ai
-    assert "AllowAutoReply" in ai
+    assert "AutonomousReplyGuard" in ai
+    assert "BuildOffHoursHandoffReply" not in ai
+    assert "命中人工确认规则，未自动回复" not in ai
 
 
 def test_handoff_notifications_cover_requested_channels():

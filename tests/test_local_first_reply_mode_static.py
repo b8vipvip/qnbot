@@ -91,7 +91,9 @@ def test_handoff_and_fixed_rules_still_run_before_local_knowledge():
     manual = pipeline.index("BotFeatureStore.EvaluateAutoReplyRule(question)")
     plan = pipeline.index("SmartReplyRouterService.BuildPlanAsync(seller, buyer, question, token)")
     assert manual < plan
-    assert "命中人工确认规则，未自动回复" in pipeline
+    assert "命中人工确认规则，未自动回复" not in pipeline
+    assert "命中风险关键词自动处理规则" in pipeline
+    assert "manualDecision.UseAiReply" in pipeline
 
 
 def test_local_first_session_learning_waits_five_minutes_and_uses_full_transcript():

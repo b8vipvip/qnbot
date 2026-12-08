@@ -53,7 +53,7 @@ DEFAULT_RULE_SETTINGS: Dict[str, Any] = {
     "work_start_time": "09:00",
     "work_end_time": "18:00",
     "off_hours_reply_mode": "AI告知下班时间",
-    "off_hours_fixed_text": "亲，人工客服当前已下班，工作时间为每天 {工作时间}。您的问题已记录，请在上班时间联系或等待人工处理。",
+    "off_hours_fixed_text": "我先帮您核对当前问题；涉及订单状态或售后进度，请以平台页面显示为准，您也可以把页面提示发我继续确认。",
     # These defaults are only placeholders before the Windows client adopts its real
     # local values. Existing rows are upgraded by field adoption, never by overwriting
     # the client with these values. The timeout placeholder matches the current Windows

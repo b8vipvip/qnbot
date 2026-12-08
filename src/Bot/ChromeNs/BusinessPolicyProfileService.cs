@@ -173,7 +173,7 @@ namespace Bot.ChromeNs
 
                 if (strong.IsMatch(text))
                 {
-                    detail = "客户端JSON强风险语境成立，继续人工确认";
+                    detail = "客户端JSON强风险语境成立，保留AI自动答复并限制未经核实的业务承诺";
                     return false;
                 }
                 if (allowAi.IsMatch(text))

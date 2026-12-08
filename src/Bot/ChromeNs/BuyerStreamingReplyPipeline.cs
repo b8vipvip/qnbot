@@ -1047,60 +1047,17 @@ namespace Bot.ChromeNs
             if (manualDecision.Matched)
             {
                 HandoffNotificationService.QueueNotify(seller, buyer, question, manualDecision);
-                if (!manualDecision.AllowAutoReply)
-                {
-                    return "错误：命中人工确认规则，未自动回复。" + manualDecision.ReplyText + " 原因：" + manualDecision.Reason;
-                }
                 if (!manualDecision.UseAiReply)
                 {
                     var fixedReply = BotFeatureStore.ApplyOutputPolicy(manualDecision.ReplyText);
-                    KnowledgeLearningService.RegisterAnswerSource(seller, buyer, question, fixedReply, "转人工回复");
+                    KnowledgeLearningService.RegisterAnswerSource(seller, buyer, question, fixedReply, "自动规则固定答复");
                     MessageProcessingTraceService.RecordKnowledgeDecision(
-                        seller, buyer, "命中固定自动回复规则", manualDecision.Reason, 0);
+                        seller, buyer, "命中自动规则固定答复", manualDecision.Reason, 0);
                     return fixedReply;
                 }
 
                 MessageProcessingTraceService.RecordAiFallbackStarted(
-                    seller, buyer, "命中规则但配置为AI生成；reason=" + manualDecision.Reason);
-                var handoffMessages = new JArray
-                {
-                    Message("system", "你是电商店铺的下班转人工助手。当前人工客服已下班。只能礼貌告知人工客服不在线、工作时间，以及问题已记录或建议买家在上班时间联系；不得回答退款、投诉、赔偿、隐私、订单核验等具体高风险结论。回复一句到两句，禁止编造。" + ReplyTranscriptSanitizer.PromptGuard),
-                    Message("user", "人工客服工作时间：" + manualDecision.WorkHoursText
-                        + "\n触发原因：" + manualDecision.Reason
-                        + "\n买家问题：" + question)
-                };
-                var handoffPermit = ShopScopedReplyCircuitBreaker.TryEnter(shopKey);
-                if (!handoffPermit.Allowed)
-                    return BotFeatureStore.ApplyOutputPolicy(manualDecision.ReplyText);
-
-                string handoff = string.Empty;
-                try
-                {
-                    handoff = await StreamMessagesAsync(handoffMessages, token, partial);
-                    if (string.IsNullOrWhiteSpace(handoff) || handoff.StartsWith("错误：", StringComparison.Ordinal))
-                        ShopScopedReplyCircuitBreaker.RecordFailure(handoffPermit);
-                    else
-                        ShopScopedReplyCircuitBreaker.RecordSuccess(handoffPermit);
-                }
-                catch (OperationCanceledException)
-                {
-                    ShopScopedReplyCircuitBreaker.ReleaseProbe(handoffPermit);
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    ShopScopedReplyCircuitBreaker.RecordFailure(handoffPermit);
-                    Log.Info("下班转人工AI生成失败，使用固定兜底话术：" + ex.GetType().Name);
-                }
-                if (!string.IsNullOrWhiteSpace(handoff)
-                    && !handoff.StartsWith("错误：", StringComparison.Ordinal))
-                {
-                    handoff = BotFeatureStore.ApplyOutputPolicy(handoff);
-                    KnowledgeLearningService.RegisterAnswerSource(seller, buyer, question, handoff, "转人工回复");
-                    if (onAiGenerated != null) onAiGenerated();
-                    return handoff;
-                }
-                return BotFeatureStore.ApplyOutputPolicy(manualDecision.ReplyText);
+                    seller, buyer, "命中风险关键词自动处理规则，继续Knowledge V2与常规AI答复；不等待人工审批。");
             }
 
             var routeStarted = Stopwatch.StartNew();
@@ -1130,7 +1087,11 @@ namespace Bot.ChromeNs
                     if (onOfflineFallbackUsed != null) onOfflineFallbackUsed();
                     return offline;
                 }
-                return "错误：没有可用的AI接口；Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库离线兜底。";
+                var ruleFallback = TryResolveAutoRuleFallback(
+                    seller, buyer, question, manualDecision, "no_enabled_ai_endpoint");
+                return string.IsNullOrWhiteSpace(ruleFallback)
+                    ? "错误：没有可用的AI接口；Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库离线兜底。"
+                    : ruleFallback;
             }
 
             MessageProcessingTraceService.RecordAiFallbackStarted(
@@ -1201,7 +1162,11 @@ namespace Bot.ChromeNs
                     if (onOfflineFallbackUsed != null) onOfflineFallbackUsed();
                     return offline;
                 }
-                return "错误：当前店铺AI上游处于熔断保护期，Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库离线兜底并建议转人工。";
+                var ruleFallback = TryResolveAutoRuleFallback(
+                    seller, buyer, question, manualDecision, "shop_ai_circuit_open");
+                return string.IsNullOrWhiteSpace(ruleFallback)
+                    ? "错误：当前店铺AI上游处于熔断保护期，Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库离线兜底。"
+                    : ruleFallback;
             }
 
             string answer = string.Empty;
@@ -1233,7 +1198,11 @@ namespace Bot.ChromeNs
                     if (onOfflineFallbackUsed != null) onOfflineFallbackUsed();
                     return offline;
                 }
-                return "错误：所有AI接口均未返回有效答案；Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库兜底。";
+                var ruleFallback = TryResolveAutoRuleFallback(
+                    seller, buyer, question, manualDecision, "ai_upstream_exhausted");
+                return string.IsNullOrWhiteSpace(ruleFallback)
+                    ? "错误：所有AI接口均未返回有效答案；Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库兜底。"
+                    : ruleFallback;
             }
             answer = ReplyTranscriptSanitizer.Sanitize(answer);
             answer = BotFeatureStore.ApplyOutputPolicy(answer);
@@ -1248,6 +1217,26 @@ namespace Bot.ChromeNs
             KnowledgeLearningService.RegisterAnswerSource(seller, buyer, question, answer, source);
             if (onAiGenerated != null) onAiGenerated();
             return answer;
+        }
+
+        private static string TryResolveAutoRuleFallback(
+            string seller,
+            string buyer,
+            string question,
+            AutoReplyRuleDecision decision,
+            string reason)
+        {
+            if (decision == null || !decision.Matched || !decision.UseAiReply
+                || string.IsNullOrWhiteSpace(decision.ReplyText)) return string.Empty;
+            var fallback = BotFeatureStore.ApplyOutputPolicy(decision.ReplyText);
+            if (string.IsNullOrWhiteSpace(fallback) || fallback.StartsWith("错误：", StringComparison.Ordinal)
+                || ConversationContextStore.IsWithdrawnAnswer(seller, buyer, fallback))
+                return string.Empty;
+            KnowledgeLearningService.RegisterAnswerSource(
+                seller, buyer, question, fallback, "自动规则安全兜底");
+            MessageProcessingTraceService.RecordKnowledgeDecision(
+                seller, buyer, "AI上游不可用，使用自动规则安全兜底", reason, 0);
+            return fallback;
         }
 
         internal static bool IsV2OfflineFallbackCurrent(

@@ -186,7 +186,7 @@ namespace Bot.ChromeNs
                 handoffRuleReason = manualDecision == null ? string.Empty : (manualDecision.Reason ?? string.Empty);
                 if (handoffRuleHit)
                 {
-                    Log.Info("Knowledge V2让出当前消息：handoffRuleHit=true，交由独立转人工策略处理: buyer="
+                    Log.Info("Knowledge V2让出当前消息：handoffRuleHit=true，交由独立自动风险处理策略处理: buyer="
                         + burst.BuyerNick + ", keyword=" + (manualDecision.HitKeyword ?? string.Empty)
                         + ", reason=" + handoffRuleReason);
                     return KnowledgeV2RuntimeResult.Continue();
@@ -194,7 +194,7 @@ namespace Bot.ChromeNs
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("无法确认接待静默/人工规则状态，Knowledge V2拒绝抢先直答: " + ex.Message, 10);
+                Log.ErrorWithMaxCount("无法确认接待静默/自动答复规则状态，Knowledge V2拒绝抢先直答: " + ex.Message, 10);
                 return KnowledgeV2RuntimeResult.Continue();
             }
 

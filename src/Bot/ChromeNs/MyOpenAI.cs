@@ -43,7 +43,7 @@ namespace Bot.ChromeNs
         {
             get
             {
-                return "你是淘宝店铺客服助手。只回复买家当前问题，语气像真人客服，简短自然。不要编造库存、价格、物流、订单状态。遇到退款、投诉、差评、赔偿、订单隐私等高风险问题时，建议转人工客服确认。";
+                return "你是淘宝店铺客服助手。只回复买家当前问题，语气像真人客服，简短自然。基于Knowledge V2、店铺规则和可核实的平台事实自动答复；不要编造库存、价格、物流、订单状态、退款或赔偿结果。缺少事实时，明确说明暂时无法核实，并询问买家补充最少必要信息或引导查看平台页面，不要要求人工审批。";
             }
         }
 
@@ -74,8 +74,16 @@ namespace Bot.ChromeNs
         private static string BuildSystemPrompt(string prompt)
         {
             var basePrompt = string.IsNullOrWhiteSpace(prompt) ? DefaultSystemPrompt : prompt.Trim();
-            if (basePrompt.Contains("固定回复规则")) return basePrompt + TimelineGuard + HumanConversationGuard;
-            return basePrompt + ReplyStyleGuard + TimelineGuard + HumanConversationGuard;
+            if (basePrompt.Contains("固定回复规则")) return basePrompt + TimelineGuard + HumanConversationGuard + AutonomousReplyGuard;
+            return basePrompt + ReplyStyleGuard + TimelineGuard + HumanConversationGuard + AutonomousReplyGuard;
+        }
+
+        private static string AutonomousReplyGuard
+        {
+            get
+            {
+                return "\n\n无人值守自动答复规则：正常咨询、退款/售后咨询、投诉、差评、发票、账号安全和订单问题均由系统自动理解并答复，不得要求人工逐条审批或等待人工授权。只能依据Knowledge V2、店铺已配置规则及可核实的平台/订单事实回答；无法核实的价格、库存、订单状态、物流时效、退款或赔偿结果，必须明确说明目前无法确认，并询问最少必要信息或说明平台自助查询步骤。不得编造已退款、已到账、已发货、已完成等状态，不得承诺未经授权的交易操作；不得索取或复述密码、验证码、完整身份证号或银行卡号。上游不可用时使用安全兜底，不把问题转交人工审批。";
+            }
         }
 
         private static bool EnsureConfig()
@@ -683,42 +691,6 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static string BuildOffHoursHandoffReply(
-            string seller,
-            string buyer,
-            string question,
-            AutoReplyRuleDecision decision)
-        {
-            var fallback = BotFeatureStore.ApplyOutputPolicy(decision.ReplyText);
-            try
-            {
-                if (!EnsureConfig()) return fallback;
-                var messages = new JArray
-                {
-                    CreateMessage("system",
-                        "你是电商店铺的下班转人工助手。当前人工客服已下班。你只能礼貌告知人工客服不在线、工作时间，以及问题已记录或建议买家在上班时间联系；不得回答退款、投诉、赔偿、隐私、订单核验等具体高风险结论。回复一句到两句，禁止编造。"),
-                    CreateMessage("user",
-                        "人工客服工作时间：" + decision.WorkHoursText
-                        + "\n触发原因：" + decision.Reason
-                        + "\n买家问题：" + question)
-                };
-                foreach (var endpoint in AiEndpointStore.GetEnabledEndpoints())
-                {
-                    var result = CallChatCompletions(endpoint, messages);
-                    BotRuntimeStats.RecordAiCall(endpoint, result.InputTokens, result.OutputTokens, result.Success, result.LatencyMs, result.Success ? "下班转人工回复成功" : result.Error);
-                    if (result.Success && !string.IsNullOrWhiteSpace(result.Answer))
-                    {
-                        return BotFeatureStore.ApplyOutputPolicy(result.Answer);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Info("生成下班转人工回复失败，使用固定兜底话术：" + ex.Message);
-            }
-            return fallback;
-        }
-
         public static string GetAnswer(string seller, string buyer, string question)
         {
             return GetAnswer(seller, buyer, question, false);
@@ -730,6 +702,7 @@ namespace Bot.ChromeNs
             string question,
             bool deferLearningUntilDelivered)
         {
+            AutoReplyRuleDecision matchedRuleDecision = null;
             try
             {
                 string presetReply;
@@ -751,20 +724,17 @@ namespace Bot.ChromeNs
                     return ReceptionFlowPolicy.SilentMarker + silenceReason;
 
                 var manualDecision = BotFeatureStore.EvaluateAutoReplyRule(question);
+                matchedRuleDecision = manualDecision;
                 if (manualDecision.Matched)
                 {
                     HandoffNotificationService.QueueNotify(seller, buyer, question, manualDecision);
-                    if (!manualDecision.AllowAutoReply)
+                    if (!manualDecision.UseAiReply)
                     {
-                        return "错误：命中人工确认规则，未自动回复。" + manualDecision.ReplyText + " 原因：" + manualDecision.Reason;
+                        var fixedReply = BotFeatureStore.ApplyOutputPolicy(manualDecision.ReplyText);
+                        KnowledgeLearningService.RegisterAnswerSource(seller, buyer, question, fixedReply, "自动规则固定答复");
+                        return fixedReply;
                     }
-
-                    var offHoursAnswer = manualDecision.UseAiReply
-                        ? BuildOffHoursHandoffReply(seller, buyer, question, manualDecision)
-                        : BotFeatureStore.ApplyOutputPolicy(manualDecision.ReplyText);
-                    var offHoursSource = "转人工回复";
-                    KnowledgeLearningService.RegisterAnswerSource(seller, buyer, question, offHoursAnswer, offHoursSource);
-                    return offHoursAnswer;
+                    Log.Info("买家消息命中风险关键词自动处理规则，继续Knowledge V2与AI自动答复，不等待人工审批。buyer=" + buyer);
                 }
 
                 var v2Decision = KnowledgeEngineV2Service.Resolve(seller, buyer, question);
@@ -781,10 +751,19 @@ namespace Bot.ChromeNs
 
                 if (!EnsureConfig())
                 {
-                    return "错误：AI配置不完整，请检查 API接口 列表中的 BaseUrl / ApiKey / Model。";
+                    var ruleFallback = GetAutoRuleFallback(matchedRuleDecision);
+                    return string.IsNullOrWhiteSpace(ruleFallback)
+                        ? "错误：AI配置不完整，请检查 API接口 列表中的 BaseUrl / ApiKey / Model。"
+                        : ruleFallback;
                 }
                 var endpoints = AiEndpointStore.GetEnabledEndpoints();
-                if (endpoints.Count < 1) return "错误：没有可用的AI接口，请在设置-API接口中启用至少一个接口。";
+                if (endpoints.Count < 1)
+                {
+                    var ruleFallback = GetAutoRuleFallback(matchedRuleDecision);
+                    return string.IsNullOrWhiteSpace(ruleFallback)
+                        ? "错误：没有可用的AI接口，请在设置-API接口中启用至少一个接口。"
+                        : ruleFallback;
+                }
 
                 var turns = ConversationContextStore.GetRecentTurns(seller, buyer, question, 18);
                 var contextForKnowledge = new StringBuilder(question);
@@ -833,13 +812,29 @@ namespace Bot.ChromeNs
                     Log.Error("AI接口调用失败：" + err);
                 }
 
-                return "错误：AI接口调用失败，未自动回复。" + string.Join("；", errors);
+                var fallback = GetAutoRuleFallback(matchedRuleDecision);
+                return string.IsNullOrWhiteSpace(fallback)
+                    ? "错误：AI接口调用失败，未自动回复。" + string.Join("；", errors)
+                    : fallback;
             }
             catch (Exception ex)
             {
                 Log.Exception(ex);
-                return "错误：AI接口调用失败，未自动回复。" + SafeError(ex.Message);
+                var fallback = GetAutoRuleFallback(matchedRuleDecision);
+                return string.IsNullOrWhiteSpace(fallback)
+                    ? "错误：AI接口调用失败，未自动回复。" + SafeError(ex.Message)
+                    : fallback;
             }
+        }
+
+        private static string GetAutoRuleFallback(AutoReplyRuleDecision decision)
+        {
+            if (decision == null || !decision.Matched || !decision.UseAiReply
+                || string.IsNullOrWhiteSpace(decision.ReplyText)) return string.Empty;
+            var fallback = BotFeatureStore.ApplyOutputPolicy(decision.ReplyText);
+            return string.IsNullOrWhiteSpace(fallback) || fallback.StartsWith("错误：", StringComparison.Ordinal)
+                ? string.Empty
+                : fallback;
         }
 
         public class ApiCallResult
