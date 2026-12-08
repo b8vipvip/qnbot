@@ -159,8 +159,9 @@ namespace Bot.ChromeNs
             if (!KnowledgeEngineV2Service.IsEnabled(burst.SellerNick))
                 return KnowledgeV2RuntimeResult.Continue();
 
-            // Explicit silence and manual/handoff rules own the turn before Knowledge V2.
-            // The normal answer service evaluates them again and performs the configured action.
+            // Contextual ModelQuestion is for semantic retrieval/AI only. Turn-control
+            // rules must inspect the current buyer-authored burst, never a prior anchor
+            // embedded in the contextual prompt.
             var currentQuestion = string.IsNullOrWhiteSpace(burst.ModelQuestion)
                 ? burst.CombinedQuestion
                 : burst.ModelQuestion;
@@ -173,14 +174,14 @@ namespace Bot.ChromeNs
             {
                 string silentReason;
                 if (ReceptionFlowPolicy.TryChooseSilence(
-                    burst.SellerNick, burst.BuyerNick, currentQuestion, out silentReason))
+                    burst.SellerNick, burst.BuyerNick, originalBuyerMessage, out silentReason))
                 {
                     Log.Info("Knowledge V2让出当前消息：命中接待静默/等待策略，交由统一规则链路处理: buyer="
                         + burst.BuyerNick + ", reason=" + silentReason);
                     return KnowledgeV2RuntimeResult.Continue();
                 }
 
-                var manualDecision = BotFeatureStore.EvaluateAutoReplyRule(currentQuestion);
+                var manualDecision = BotFeatureStore.EvaluateAutoReplyRule(originalBuyerMessage);
                 handoffRuleEvaluated = true;
                 handoffRuleHit = manualDecision != null && manualDecision.Matched;
                 handoffRuleReason = manualDecision == null ? string.Empty : (manualDecision.Reason ?? string.Empty);
