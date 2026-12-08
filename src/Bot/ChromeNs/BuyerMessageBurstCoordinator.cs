@@ -1604,7 +1604,7 @@ namespace Bot.ChromeNs
         {
             var compact = Regex.Replace(
                 NormalizeSemanticText(value).ToLowerInvariant(),
-                @"[\\s，。！？!?、；;：:…~～.\\-—_]+",
+                @"[\s，。！？!?、；;：:…~～.\-—_]+",
                 string.Empty);
             return Regex.IsMatch(compact,
                 @"^(?:人工|客服|转人工|找人工|找客服|人工客服|联系客服|联系人工|联系人工客服|我要人工|请转人工|转接人工|人工服务|投诉|我要投诉|差评|举报)$",
