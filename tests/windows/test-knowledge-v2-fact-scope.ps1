@@ -546,7 +546,7 @@ $buildMs = $timer.ElapsedMilliseconds
 $latencies = @()
 for ($i = 0; $i -lt 30; $i++) {
     $timer.Restart()
-    $recalled = $recall.Invoke($null, [object[]]@('', '', $snapshot, $largeQuery))
+    $recalled = $recall.Invoke($null, [object[]]@('', $snapshot, $largeQuery))
     $latencies += $timer.Elapsed.TotalMilliseconds
     Assert-Equal ($recalled.Contains(5000)) $true 'large corpus applicable product retained'
     Assert-Equal ($recalled.Count -le 96) $true 'large corpus bounded ranking'
