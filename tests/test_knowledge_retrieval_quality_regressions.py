@@ -1139,6 +1139,14 @@ def test_handoff_messages_are_not_saved_as_semantic_continuation_anchors():
     )[0]
     assert "IsNonContextualAnchorMessage(text)" in remember
     assert "_recentBuyerTexts.TryRemove(key, out removed)" in remember
+    assert remember.index("IsNonContextualAnchorMessage(text)") < remember.index("text.Length > 240")
+    assert "text.Length > 240" in remember
+
+    attach = coordinator.split("private void AttachSemanticContinuation", 1)[1].split(
+        "private void RememberRecentBuyerText", 1
+    )[0]
+    assert "IsNonContextualAnchorMessage(item.DisplayText)" in attach
+    assert attach.index("IsNonContextualAnchorMessage(item.DisplayText)") < attach.index("LooksLikeSemanticContinuation")
 
     helper = coordinator.split("private static bool IsNonContextualAnchorMessage", 1)[1].split(
         "private static bool LooksLikeSemanticContinuation", 1
@@ -1147,6 +1155,8 @@ def test_handoff_messages_are_not_saved_as_semantic_continuation_anchors():
     assert "在吗" in helper and "好的" in helper
     for phrase in ["我要转人工", "帮我转人工", "请帮我转人工", "我想找客服", "找人工客服"]:
         assert phrase in helper
+    assert "command = Regex.Match(compact" in helper
+    assert "text.Length > 240" in remember
 
 def test_context_expansion_does_not_leak_into_exact_authority_or_numeric_gates():
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
