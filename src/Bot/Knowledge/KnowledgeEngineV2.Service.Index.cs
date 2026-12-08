@@ -819,12 +819,26 @@ namespace Bot.Knowledge
             // predicate, entity, exact, and n-gram postings. This prevents a
             // common title bucket from forcing a full-corpus wrong-product scan.
             var productScope = BuildProductScopeCandidates(snapshot, query);
-            HashSet<int> exact;
-            if (snapshot.Exact.TryGetValue(query.Normalized, out exact))
+            var exact = new HashSet<int>();
+            HashSet<int> indexedExact;
+            if (snapshot.Exact.TryGetValue(query.Normalized, out indexedExact))
+                exact.UnionWith(IntersectCandidates(indexedExact, productScope));
+
+            // Context expansion is useful for applicability, but it must not erase
+            // an exact alias from the buyer's actual message. For explicit-intent
+            // questions (e.g. "多少钱"), retain that buyer-authored exact bucket too.
+            var buyerOriginal = (query.UserOriginal ?? string.Empty).Trim();
+            if (buyerOriginal.Length > 0
+                && buyerOriginal.IndexOfAny(new[] { '\\r', '\\n' }) < 0
+                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal))
             {
-                exact = IntersectCandidates(exact, productScope);
-                result.UnionWith(exact);
+                var buyerExactKey = KnowledgeEngineV2Semantics.Compact(buyerOriginal);
+                if (buyerExactKey.Length >= 2
+                    && !string.Equals(buyerExactKey, query.Normalized, StringComparison.Ordinal)
+                    && snapshot.Exact.TryGetValue(buyerExactKey, out indexedExact))
+                    exact.UnionWith(IntersectCandidates(indexedExact, productScope));
             }
+            result.UnionWith(exact);
             var hasResolvedContext = HasResolvedContextScope(query);
             // Do not load the corpus-wide "general" buckets for an unresolved
             // contextual fragment. Keep useful typed intent/predicate candidates
@@ -905,7 +919,15 @@ namespace Bot.Knowledge
                 selected.UnionWith(ordered.Take(Math.Max(0, 96 - exactIds.Count)));
                 var overflow = ordered.Skip(Math.Max(0, 96 - exactIds.Count));
                 if (!query.RecallBudgetAmbiguous)
-                    query.RecallBudgetAmbiguous = HasPrunedMeaningfulConflict(snapshot, selected, overflow);
+                {
+                    // When an exact buyer-authored question exists, only omitted
+                    // records that conflict with that exact answer can make this
+                    // question ambiguous. Unrelated conflicts elsewhere in the broad
+                    // intent/predicate bucket must not suppress an exact FAQ.
+                    var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;
+                    query.RecallBudgetAmbiguous = HasPrunedMeaningfulConflict(
+                        snapshot, conflictAnchors, overflow);
+                }
                 return selected;
             }
             return result;
@@ -988,10 +1010,20 @@ namespace Bot.Knowledge
             {
                 return null;
             }
+            // Score explicit buyer wording independently from any context prompt
+            // prepended for AI/model understanding. This preserves exact aliases on
+            // short but meaningful questions such as "多少钱" without discarding
+            // the resolved conversation scope used by applicability checks.
+            var buyerOriginal = (query.UserOriginal ?? string.Empty).Trim();
+            var aliasQuestion = buyerOriginal.Length > 0
+                && buyerOriginal.IndexOfAny(new[] { '\\r', '\\n' }) < 0
+                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
+                    ? buyerOriginal
+                    : query.Original;
             var alias = (record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
                 .Where(x => !string.IsNullOrWhiteSpace(x))
-                .Select(x => SameAnswerNumbers(query.Original, x)
-                    ? KnowledgeEngineV2Semantics.TextSimilarity(query.Original, x) : 0)
+                .Select(x => SameAnswerNumbers(aliasQuestion, x)
+                    ? KnowledgeEngineV2Semantics.TextSimilarity(aliasQuestion, x) : 0)
                 .DefaultIfEmpty(0).Max();
             var semanticPredicate = RecordPredicateForMatching(record);
             var semanticIntent = RecordIntentForMatching(record);
