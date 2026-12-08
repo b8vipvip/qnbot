@@ -26,7 +26,7 @@ def test_v2_query_does_not_periodically_rebuild_full_index():
     assert 'ExpiresAt' not in public.split('private sealed class Snapshot', 1)[1].split('}', 1)[0]
     assert 'Snapshots.TryGetValue(shop.ShopKey' in index
     assert 'DateTime.Now.AddMinutes(10)' not in index
-    assert 'Recall(snapshot, query)' in public
+    assert 'Recall(seller, snapshot, query)' in public
 
 
 def test_buyer_runtime_builds_a_cold_v2_snapshot_instead_of_skipping_retrieval():
@@ -1165,7 +1165,7 @@ def test_cold_index_build_reuses_normalized_aliases_and_avoids_redundant_scope_a
     assert "entityKeys.Clear();" in collect
     assert "entityKeys.Contains(aliasKey)" in collect
     assert "entity-only alias" in collect
-    recall = index.split("private static HashSet<int> Recall(Snapshot snapshot, KnowledgeV2Query query)", 1)[1].split(
+    recall = index.split("private static HashSet<int> Recall(string seller, Snapshot snapshot, KnowledgeV2Query query)", 1)[1].split(
         "private static bool HasPrunedMeaningfulConflict", 1
     )[0]
     assert "var hasResolvedContext = HasResolvedContextScope(query);" in recall

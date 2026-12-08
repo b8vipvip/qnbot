@@ -940,7 +940,7 @@ def test_exact_aliases_survive_broad_recall_budget_for_conflict_detection():
         "private static void AddConflictIndexEntry", 1
     )[0]
     assert "Score(seller, snapshot.Records[id], query)" in relevant
-    assert "retainedMatch.AliasScore < 0.30" in relevant
+    assert "match.AliasScore < 0.30" in relevant
     assert "prunedMatch.AliasScore < 0.30" in relevant
     assert "TextSimilarity(query.Original, alias) >= 0.90" not in recall
 

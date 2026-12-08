@@ -1102,9 +1102,10 @@ def test_manual_reply_optimization_distinguishes_empty_bot_history_from_storage_
     assert "Normalize(StripAi(x.Answer))" in bridge
     assert "return true; // Unknown history is not proof that this was a human-authored reply." in bridge
     assert "catch { return true; }" in bridge
+    marker_start = window.index("private static bool HasAiMarker(", bridge_start)
     marker = window[
-        window.index("private static bool HasAiMarker("):
-        window.index("private static string Normalize(", window.index("private static bool HasAiMarker("))
+        marker_start:
+        window.index("private static string Normalize(", marker_start)
     ]
     assert 'EndsWith("[A]"' in marker
     assert "BotOutboundMessageFormatter.StripAiMarker(value)" in marker
