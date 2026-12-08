@@ -43,4 +43,28 @@ def test_formatter_and_guard_understand_configured_suffix():
     guard = read("src/Bot/ChromeNs/BuyerReplyOutputGuard.cs")
     assert 'var suffix = BotMessageSuffixService.GetCurrentSuffix();' in formatter
     assert 'var configuredSuffix = BotMessageSuffixService.GetCurrentSuffix();' in formatter
-    assert 'var configuredSuffix = BotMessageSuffixService.GetCurrentSuffix();' in guard
+    assert 'BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(value)' in guard
+
+
+def test_bot_echo_recognition_uses_the_exact_configured_suffix_not_legacy_ai_spellings():
+    suffix = read("src/Bot/ChromeNs/ReplyModeService.cs")
+    runtime = read("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    manual_visual = read("src/Bot/ChromeNs/ManualVisualReplyLearningService.cs")
+    learning = read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
+    assert "HasConfiguredSuffix(string value, string configuredSuffix)" in suffix
+    assert "IsBotAuthoredEcho(string value, string configuredSuffix)" in suffix
+    assert "return HasConfiguredSuffix(value, configuredSuffix)" in suffix
+    assert "|| HasQianniuTransportEchoMarker(value)" in suffix
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(value)" in runtime
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(text)" in manual_visual
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(answer)" in learning
+    assert "EndsWith(\\"【AI】\\"" not in runtime
+    assert "EndsWith(\\"［AI］\\"" not in runtime
+
+
+def test_custom_suffix_is_checked_before_optional_qianniu_transport_echo_marker():
+    suffix = read("src/Bot/ChromeNs/ReplyModeService.cs")
+    assert "if (value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return true;" in suffix
+    assert "value = value.Substring(0, value.Length - 3).TrimEnd();" in suffix
+    assert "return value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase);" in suffix
+    assert "return StripConfiguredSuffixAndTransportMarker(value, GetCurrentSuffix());" in suffix

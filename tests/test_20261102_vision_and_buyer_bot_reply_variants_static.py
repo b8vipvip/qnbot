@@ -15,9 +15,9 @@ def test_scan_pairs_only_transport_verified_bot_echoes():
     assert 'turn.Item1 != "seller"' in scan
     assert "if (!IsBotMarkedSellerReply(raw))" in scan
     marker = scan.split("private static bool IsBotMarkedSellerReply", 1)[1].split("private static bool IsUsefulPair", 1)[0]
-    assert r"\[\s*A\s*\]" in marker
-    assert r"\[\s*AI\s*\]" in marker
-    assert "RegexOptions.IgnoreCase" in marker
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(value)" in marker
+    assert "using (ShopSettingsScope.Enter(shop))" in scan
+    assert "StripConfiguredSuffixAndTransportMarker(value)" in scan
     assert 'TimeSpan.FromMinutes(30)' in scan
     assert "pendingBuyerKey = null;" in scan
     assert "botReply" in scan

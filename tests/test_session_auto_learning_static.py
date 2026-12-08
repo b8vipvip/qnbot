@@ -384,8 +384,9 @@ def test_bot_echo_attribution_uses_native_marker_and_time_not_text_alone():
         service.index("private static bool IsBotTurn"):
         service.index("private static List<Suggestion> ParseSuggestions")
     ]
-    assert 'value.EndsWith("[A]"' in classifier
-    assert 'value.EndsWith("[AI]"' in classifier
+    assert "HasBotEchoMarker(text)" in classifier
+    marker = service[service.index("private static bool HasBotEchoMarker("):service.index("private static double ParseConfidence")]
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(value)" in marker
     assert "AnswerReadyAtTicks" in classifier
     assert "TimeSpan.FromMinutes(30).Ticks" in classifier
 
@@ -1107,8 +1108,7 @@ def test_manual_reply_optimization_distinguishes_empty_bot_history_from_storage_
         marker_start:
         window.index("private static string Normalize(", marker_start)
     ]
-    assert 'EndsWith("[A]"' in marker
-    assert "BotOutboundMessageFormatter.StripAiMarker(value)" in marker
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(value)" in marker
 
 
 def test_incomplete_bot_echo_history_never_promotes_unknown_seller_turns_to_human_evidence():

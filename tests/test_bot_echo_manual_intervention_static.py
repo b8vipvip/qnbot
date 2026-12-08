@@ -24,14 +24,16 @@ def test_explicit_bot_echo_is_checked_before_human_observation():
     assert "ShopSettingsScope.Enter(shop)" in source
 
 
-def test_bot_marker_fallback_accepts_supported_bracket_styles_only_at_message_end():
+def test_bot_marker_fallback_uses_the_current_shop_suffix_and_qianniu_transport_marker():
     source = text("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    suffix = text("src/Bot/ChromeNs/ReplyModeService.cs")
 
-    assert 'EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)' in source
-    assert 'EndsWith("【AI】", StringComparison.OrdinalIgnoreCase)' in source
-    assert 'EndsWith("［AI］", StringComparison.OrdinalIgnoreCase)' in source
-    assert "char.IsWhiteSpace" in source
-    assert "compact.EndsWith" in source
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(value)" in source
+    assert "HasConfiguredSuffix(value, GetCurrentSuffix())" in suffix
+    assert "value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)" in suffix
+    assert "HasQianniuTransportEchoMarker(value)" in suffix
+    assert "【AI】" not in source
+    assert "［AI］" not in source
 
 
 def test_seller_echo_checks_original_text_and_summary_before_human_observation():

@@ -42,7 +42,7 @@ def test_visual_knowledge_is_persistent_human_confirmed_and_conservative():
     assert "BuyerQuietMinutes = 5" in service
     assert "SellerQuietSeconds = 30" in service
     assert "IsBotReply" in service
-    assert 'EndsWith("[AI]"' in service
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(value)" in service
     assert "ContainsHighRisk" in service
     assert "MatchThreshold = 0.74" in service
     assert 'SourceType = "视觉人工学习"' in service
