@@ -1102,7 +1102,7 @@ def test_safe_direct_matching_uses_current_buyer_text_and_human_confirmed_proven
         service.index("private static bool IsSafeStandaloneLocalDirect"):
         service.index("private static bool HasResolvedContextScope")
     ]
-    assert "GetBuyerAuthoredMessage(query, message)" in direct
+    assert "GetBuyerAuthoredQuestion(query, message)" in direct
     assert "var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);" in direct
     assert "IsSafeUnscopedSemanticAnswer(query, buyerMessage, record)" in direct
 
@@ -1119,7 +1119,7 @@ def test_context_expansion_preserves_the_exact_alias_from_the_current_buyer_mess
     recall = index.split("private static HashSet<int> Recall", 1)[1].split(
         "private static bool HasPrunedMeaningfulConflict", 1
     )[0]
-    assert "query.UserOriginal" in recall
+    assert "GetBuyerAuthoredQuestion(query, query.Original)" in recall
     assert "HasExplicitSemanticFrame(buyerOriginal)" in recall
     assert "snapshot.Exact.TryGetValue(buyerExactKey, out indexedExact)" in recall
     assert "var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;" in recall
