@@ -738,6 +738,8 @@ $longHandoff = '我对处理结果很不满意，麻烦帮我转接人工客服�
 Assert-Equal ($longHandoff.Length -gt 240) $true 'long handoff fixture exceeds anchor length cap'
 Assert-Equal ($isControlAnchor.Invoke($null, @($longHandoff))) $true 'long natural handoff request is not a non-contextual anchor'
 Assert-Equal ($isControlAnchor.Invoke($null, @('我想知道怎么转人工，具体入口在哪里？'))) $false 'handoff how-to question remains a normal question'
+Assert-Equal ($isControlAnchor.Invoke($null, @('我知道你们处理很差，麻烦帮我转人工，请尽快联系我。'))) $true 'unrelated earlier wording does not hide an explicit handoff command'
+Assert-Equal ($isControlAnchor.Invoke($null, @('我需要人工客服'))) $true 'direct request for a human agent is not a semantic anchor'
 Assert-Equal ($isControlAnchor.Invoke($null, @('转人工服务收费吗？'))) $false 'handoff service price question remains a normal question'
 Assert-Equal ($isControlAnchor.Invoke($null, @('多少钱'))) $false 'standalone price intent is not a non-contextual anchor'
 Assert-Equal ($isControlAnchor.Invoke($null, @('在吗'))) $true 'greeting is not a semantic continuation anchor'
