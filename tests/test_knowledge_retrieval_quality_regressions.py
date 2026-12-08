@@ -1136,10 +1136,11 @@ def test_handoff_messages_are_not_saved_as_semantic_continuation_anchors():
     remember = coordinator.split("private void RememberRecentBuyerText", 1)[1].split(
         "private void SweepRecentBuyerTextsIfDue", 1
     )[0]
-    assert "IsNonContextualControlMessage(text)" in remember
+    assert "IsNonContextualAnchorMessage(text)" in remember
     assert "_recentBuyerTexts.TryRemove(key, out removed)" in remember
 
-    helper = coordinator.split("private static bool IsNonContextualControlMessage", 1)[1].split(
+    helper = coordinator.split("private static bool IsNonContextualAnchorMessage", 1)[1].split(
         "private static bool LooksLikeSemanticContinuation", 1
     )[0]
     assert "人工" in helper and "转人工" in helper and "投诉" in helper
+    assert "在吗" in helper and "好的" in helper
