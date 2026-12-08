@@ -827,7 +827,7 @@ namespace Bot.Knowledge
             // Context expansion is useful for applicability, but it must not erase
             // an exact alias from the buyer's actual message. For explicit-intent
             // questions (e.g. "多少钱"), retain that buyer-authored exact bucket too.
-            var buyerOriginal = (query.UserOriginal ?? string.Empty).Trim();
+            var buyerOriginal = GetBuyerAuthoredQuestion(query, query.Original).Trim();
             if (buyerOriginal.Length > 0
                 && buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
                 && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal))
@@ -1014,7 +1014,7 @@ namespace Bot.Knowledge
             // prepended for AI/model understanding. This preserves exact aliases on
             // short but meaningful questions such as "多少钱" without discarding
             // the resolved conversation scope used by applicability checks.
-            var buyerOriginal = (query.UserOriginal ?? string.Empty).Trim();
+            var buyerOriginal = GetBuyerAuthoredQuestion(query, query.Original).Trim();
             var aliasQuestion = buyerOriginal.Length > 0
                 && buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
                 && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
@@ -1211,7 +1211,13 @@ namespace Bot.Knowledge
             var verifiedProducts = new HashSet<string>((query.Entities ?? new List<string>())
                 .Where(x => x.StartsWith("product:", StringComparison.OrdinalIgnoreCase))
                 .Select(x => x.Substring(8)).Where(bound.Contains), StringComparer.OrdinalIgnoreCase);
-            var numbers = NumericTokens(query.Original).Where(x => !verifiedProducts.Contains(x)).ToList();
+            // A self-contained buyer turn must not inherit numeric tokens from a
+            // stale contextual prompt. A genuinely contextual follow-up may retain
+            // numbers only after its product/object scope has been resolved.
+            var numericQuestion = query.ContextDependent && HasResolvedContextScope(query)
+                ? query.Original
+                : GetBuyerAuthoredQuestion(query, query.Original);
+            var numbers = NumericTokens(numericQuestion).Where(x => !verifiedProducts.Contains(x)).ToList();
             return (record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
                 .Any(alias => !string.IsNullOrWhiteSpace(alias) && numbers.SequenceEqual(
                     NumericTokens(alias).Where(x => !verifiedProducts.Contains(x)), StringComparer.Ordinal));
