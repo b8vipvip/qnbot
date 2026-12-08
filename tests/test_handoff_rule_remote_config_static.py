@@ -75,7 +75,7 @@ def test_wecom_page_policy_is_retired_and_migrated_to_shop_scoped_windows_client
     assert "AI 风险自动处理策略" in page
     assert ".panel:has(#policyText)" in migration
     assert "handoffPolicyMigrationNotice" in migration
-    assert "功能设置 → 消息通知 → 转人工通知 → 通知策略" in migration
+    assert "功能设置 → 消息通知 → 自动答复风险提醒 → 自动处理策略" in migration
     assert 'path == "/api/runtime/v1/handoff/rules" and method == "GET"' in migration
     assert "return await call_next(request)" in migration
     assert "status_code=410" in migration
