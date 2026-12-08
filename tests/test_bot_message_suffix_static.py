@@ -60,8 +60,8 @@ def test_bot_echo_recognition_uses_the_exact_configured_suffix_not_legacy_ai_spe
     assert "BotMessageSuffixService.IsBotAuthoredEcho(value)" in runtime
     assert "BotMessageSuffixService.IsBotAuthoredEcho(text)" in manual_visual
     assert "BotMessageSuffixService.IsBotAuthoredEcho(answer)" in learning
-    assert "EndsWith(\\"【AI】\\"" not in runtime
-    assert "EndsWith(\\"［AI］\\"" not in runtime
+    assert 'EndsWith("【AI】"' not in runtime
+    assert 'EndsWith("［AI］"' not in runtime
 
 
 def test_custom_suffix_is_checked_before_optional_qianniu_transport_echo_marker():
