@@ -41,7 +41,7 @@ def test_conflict_resolution_keeps_nonconflicting_neighbors_and_numeric_question
     assert "if (!SameAnswerNumbers(left.Title, right.Title)) return false;" in index
     assert "HasCompatibleQuestionNumbers(match.Record, query)" in public
     assert "SameAnswerNumbers(aliasQuestion, x)" in index
-    assert "ExactQuestionMatches(a, query.Original)" in public
+    assert "ExactQuestionMatches(a, GetBuyerAuthoredQuestion(query, query.Original))" in public
 
 def test_working_memory_resets_on_standalone_or_expired_turn_and_never_shares_empty_buyer():
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
