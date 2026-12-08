@@ -1088,7 +1088,7 @@ namespace Bot.ChromeNs
                     return offline;
                 }
                 var ruleFallback = TryResolveAutoRuleFallback(
-                    seller, buyer, question, manualDecision, "no_enabled_ai_endpoint");
+                    seller, buyer, question, shopKey, manualDecision, "no_enabled_ai_endpoint");
                 return string.IsNullOrWhiteSpace(ruleFallback)
                     ? "错误：没有可用的AI接口；Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库离线兜底。"
                     : ruleFallback;
@@ -1163,7 +1163,7 @@ namespace Bot.ChromeNs
                     return offline;
                 }
                 var ruleFallback = TryResolveAutoRuleFallback(
-                    seller, buyer, question, manualDecision, "shop_ai_circuit_open");
+                    seller, buyer, question, shopKey, manualDecision, "shop_ai_circuit_open");
                 return string.IsNullOrWhiteSpace(ruleFallback)
                     ? "错误：当前店铺AI上游处于熔断保护期，Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库离线兜底。"
                     : ruleFallback;
@@ -1199,7 +1199,7 @@ namespace Bot.ChromeNs
                     return offline;
                 }
                 var ruleFallback = TryResolveAutoRuleFallback(
-                    seller, buyer, question, manualDecision, "ai_upstream_exhausted");
+                    seller, buyer, question, shopKey, manualDecision, "ai_upstream_exhausted");
                 return string.IsNullOrWhiteSpace(ruleFallback)
                     ? "错误：所有AI接口均未返回有效答案；Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库兜底。"
                     : ruleFallback;
@@ -1223,6 +1223,7 @@ namespace Bot.ChromeNs
             string seller,
             string buyer,
             string question,
+            string shopKey,
             AutoReplyRuleDecision decision,
             string reason)
         {
@@ -1231,9 +1232,7 @@ namespace Bot.ChromeNs
             // The shared fallback builder validates every candidate against the
             // current ShopKey and authoritative facts before it can be returned.
             var fallback = ReplyDeduplicationService.TryBuildSafeFallbackForUpstreamFailure(
-                seller, buyer, question, ShopSettingsScope.Current == null
-                    ? string.Empty
-                    : ShopSettingsScope.Current.ShopKey);
+                seller, buyer, question, shopKey);
             if (string.IsNullOrWhiteSpace(fallback)
                 || ConversationContextStore.IsWithdrawnAnswer(seller, buyer, fallback))
                 return string.Empty;
