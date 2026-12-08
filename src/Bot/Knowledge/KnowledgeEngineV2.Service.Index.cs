@@ -1000,20 +1000,20 @@ namespace Bot.Knowledge
             if (snapshot == null || snapshot.Records == null || query == null
                 || retainedIds == null || prunedIds == null) return false;
 
-            var retainedMatches = new Dictionary<int, KnowledgeV2Match>();
+            var retainedMatches = new HashSet<int>();
             foreach (var id in retainedIds
                 .Where(i => i >= 0 && i < snapshot.Records.Count)
                 .Where(i => KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i]))
                 .Distinct())
             {
                 if (!IsQueryRelevantConflictRecord(seller, snapshot.Records[id], query, 0.78)) continue;
-                retainedMatches[id] = match;
+                retainedMatches.Add(id);
             }
             if (retainedMatches.Count == 0) return false;
 
             var byFactKey = new Dictionary<string, List<int>>(StringComparer.Ordinal);
             var byQuestion = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-            foreach (var id in retainedMatches.Keys)
+            foreach (var id in retainedMatches)
             {
                 var record = snapshot.Records[id];
                 var factKey = KnowledgeEngineV2Semantics.FactKey(record);
@@ -1060,8 +1060,7 @@ namespace Bot.Knowledge
 
                 foreach (var retainedId in possibleConflicts)
                 {
-                    KnowledgeV2Match retainedMatch;
-                    if (!retainedMatches.TryGetValue(retainedId, out retainedMatch)) continue;
+                    if (!retainedMatches.Contains(retainedId)) continue;
                     if (IsMeaningfulConflictPair(snapshot.Records[retainedId], pruned))
                         return true;
                 }
@@ -1193,7 +1192,7 @@ namespace Bot.Knowledge
             var entity = EntitySimilarity(query.Entities, semanticEntities);
             var feedbackAdjustment = string.IsNullOrWhiteSpace(seller)
                 ? 0.0
-                : KnowledgeV2FeedbackService.GetQualityAdjustment(seller, record.Id, record.Answer);
+                : KnowledgeEngineV2FeedbackService.GetQualityAdjustment(seller, record.Id, record.Answer);
             var confidence = Clamp(record.Confidence * 0.72 + record.Authority * 0.28 + feedbackAdjustment);
             var score = Clamp(predicate * 0.34 + entity * 0.25 + intent * 0.17 + alias * 0.16 + confidence * 0.08);
             if (alias >= 0.98) score = Math.Max(score, 0.97);
