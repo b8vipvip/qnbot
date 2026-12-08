@@ -658,12 +658,12 @@ $buyerPriceRecords.Add($buyerPriceRecord)
 $unrelatedConflictA = [Activator]::CreateInstance($recordType)
 $unrelatedConflictB = [Activator]::CreateInstance($recordType)
 foreach ($branch in @($unrelatedConflictA,$unrelatedConflictB)) {
-    $branch.Title = '其他商品价格是多少？'
+    $branch.Title = '其他商品多少钱'
     $branch.Subject = '其他商品'
     $branch.Intent = 'price'
     $branch.Predicate = 'price'
     $branch.Entities = [System.Collections.Generic.List[string]]@('其他商品')
-    $branch.Aliases = [System.Collections.Generic.List[string]]@('其他商品价格是多少？')
+    $branch.Aliases = [System.Collections.Generic.List[string]]@('其他商品多少钱')
     $branch.Enabled = $true
     $branch.Status = 'active'
     $branch.Type = 'business_fact'
@@ -681,7 +681,7 @@ $buyerPriceRecords.Add($unrelatedConflictA)
 for ($i = 0; $i -lt 117; $i++) {
     $entry = [Activator]::CreateInstance($recordType)
     $entry.Id = 'm-unrelated-' + $i.ToString('D3')
-    $entry.Title = '其他商品说明' + $i.ToString('D3')
+    $entry.Title = '其他商品说明多少钱版本' + $i.ToString('D3')
     $entry.Subject = '其他商品' + $i.ToString('D3')
     $entry.Answer = '说明' + $i.ToString('D3')
     $entry.ShortAnswer = $entry.Answer
