@@ -397,7 +397,7 @@ def test_mobile_ui_exposes_safe_order_rules_without_secret_inputs():
     text = WEB_JS_PATH.read_text(encoding="utf-8")
     assert "AI重点自动处理关键词" in text
     assert "敏感信息保护关键词" in text
-    assert "启用工作时间判断" in text
+    assert "启用时段策略（不关闭自动答复）" in text
     assert "AI 智能自动答复" in text
     assert "买家下单后自动发送" in text
     assert "启用下单后自动回复" in text

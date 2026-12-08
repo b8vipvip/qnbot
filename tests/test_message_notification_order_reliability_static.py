@@ -112,7 +112,7 @@ def test_settings_have_separate_notification_tab_and_order_section():
     assert "买家下单后自动发送" in rules
     assert "人工客服工作时间与下班回复" not in rules
     assert "转人工通知" not in rules
-    assert "人工客服工作时间与下班回复" in notifications
+    assert "自动答复时段与兜底方式" in notifications
     assert "转人工通知" in notifications
     assert "调用HTTP接口" in rules
     assert "OrderPlacedReplyText" in source

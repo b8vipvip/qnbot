@@ -72,7 +72,7 @@ def test_wecom_page_policy_is_retired_and_migrated_to_shop_scoped_windows_client
     dockerfile = read("services/api-control-plane/Dockerfile")
     client_migration = read("src/Bot/ChromeNs/HandoffPolicyLegacyMigrationService.cs")
 
-    assert "AI 转人工策略" in page
+    assert "AI 风险自动处理策略" in page
     assert ".panel:has(#policyText)" in migration
     assert "handoffPolicyMigrationNotice" in migration
     assert "功能设置 → 消息通知 → 转人工通知 → 通知策略" in migration
