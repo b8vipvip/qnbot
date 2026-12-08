@@ -1007,7 +1007,7 @@ namespace Bot.Knowledge
                 .Distinct())
             {
                 var match = Score(seller, snapshot.Records[id], query);
-                if (match == null || match.Score < 0.78 || match.AliasScore < 0.30) continue;
+                if (!IsQueryRelevantConflictMatch(match, query, 0.78)) continue;
                 retainedMatches[id] = match;
             }
             if (retainedMatches.Count == 0) return false;
@@ -1058,8 +1058,7 @@ namespace Bot.Knowledge
                 // fail closed instead of silently accepting an incomplete scan.
                 if (++scoredPrunedCount > 2048) return true;
                 var prunedMatch = Score(seller, pruned, query);
-                if (prunedMatch == null || prunedMatch.Score < 0.74 || prunedMatch.AliasScore < 0.30)
-                    continue;
+                if (!IsQueryRelevantConflictMatch(prunedMatch, query, 0.74)) continue;
 
                 foreach (var retainedId in possibleConflicts)
                 {
@@ -1152,19 +1151,35 @@ namespace Bot.Knowledge
             return score;
         }
 
-        private static bool HasConflict(KnowledgeV2Match best, KnowledgeV2Match second)
+        private static bool IsQueryRelevantConflictMatch(
+            KnowledgeV2Match match, KnowledgeV2Query query, double minimumScore)
+        {
+            if (match == null || query == null || match.Record == null || match.Score < minimumScore)
+                return false;
+            if (match.AliasScore >= 0.30) return true;
+
+            // A short elliptical follow-up may have little lexical overlap with the
+            // stored question even though V2 resolved its intent/predicate/entities
+            // from the same buyer's live context. Preserve conflict protection there.
+            return query.ContextDependent
+                && match.IntentScore >= 0.99
+                && match.PredicateScore >= 0.99
+                && match.EntityScore >= 0.66;
+        }
+
+        private static bool HasConflict(KnowledgeV2Match best, KnowledgeV2Match second, KnowledgeV2Query query)
         {
             if (best == null || second == null || best.Record == null || second.Record == null) return false;
-            if (best.Score < 0.78 || second.Score < 0.74
-                || best.AliasScore < 0.30 || second.AliasScore < 0.30) return false;
+            if (!IsQueryRelevantConflictMatch(best, query, 0.78)
+                || !IsQueryRelevantConflictMatch(second, query, 0.74)) return false;
             return IsMeaningfulConflictPair(best.Record, second.Record);
         }
 
         private static bool HasApplicableScopedConflict(KnowledgeV2Match best, KnowledgeV2Match other, KnowledgeV2Query query)
         {
             if (best == null || other == null || best.Record == null || other.Record == null
-                || query == null || best.Score < 0.78 || other.Score < 0.74
-                || best.AliasScore < 0.30 || other.AliasScore < 0.30
+                || query == null || !IsQueryRelevantConflictMatch(best, query, 0.78)
+                || !IsQueryRelevantConflictMatch(other, query, 0.74)
                 || !KnowledgeEngineV2Semantics.ProductScopesOverlap(best.Record, other.Record))
                 return false;
             var left = best.Record;

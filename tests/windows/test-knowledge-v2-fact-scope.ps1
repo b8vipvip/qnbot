@@ -860,6 +860,22 @@ $relevantArgs[3] = $onePruned
 $relevantArgs[4] = $tvQuestion
 Assert-Equal ($relevantConflict.Invoke($null, $relevantArgs)) $true 'directly relevant conflicting TV-support facts remain blocked'
 
+$relevanceMethod = $service.GetMethod('IsQueryRelevantConflictMatch', $flags)
+$contextQuery = $parse.Invoke($null, @('这个呢', $null))
+$contextQuery.ContextDependent = $true
+$contextQuery.Intent = 'capability'
+$contextQuery.Predicate = 'device_support'
+$contextQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
+$contextMatch = [Activator]::CreateInstance($matchType)
+$contextMatch.Score = 0.90
+$contextMatch.AliasScore = 0.10
+$contextMatch.IntentScore = 1.0
+$contextMatch.PredicateScore = 1.0
+$contextMatch.EntityScore = 1.0
+Assert-Equal ($relevanceMethod.Invoke($null, @($contextMatch, $contextQuery, 0.78))) $true 'contextual follow-up preserves conflict gate when semantic scope matches'
+$contextQuery.ContextDependent = $false
+Assert-Equal ($relevanceMethod.Invoke($null, @($contextMatch, $contextQuery, 0.78))) $false 'unrelated short alias does not block a standalone question'
+
 $conversationStateService = $assembly.GetType('Bot.ChromeNs.ConversationStateService', $true)
 $resolveBuyerGoal = $conversationStateService.GetMethod('ResolveBuyerGoal', $flags)
 Assert-Equal ($resolveBuyerGoal.Invoke($null, @('支持电视么', '点击下单后可以查看对应规格的有效期和价格说明，请按需选择。'))) '确认是否支持' 'explicit TV-support question overrides prior price answer topic'

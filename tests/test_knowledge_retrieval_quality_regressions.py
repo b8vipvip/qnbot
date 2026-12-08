@@ -940,8 +940,8 @@ def test_exact_aliases_survive_broad_recall_budget_for_conflict_detection():
         "private static void AddConflictIndexEntry", 1
     )[0]
     assert "Score(seller, snapshot.Records[id], query)" in relevant
-    assert "match.AliasScore < 0.30" in relevant
-    assert "prunedMatch.AliasScore < 0.30" in relevant
+    assert "IsQueryRelevantConflictMatch(match, query, 0.78)" in relevant
+    assert "IsQueryRelevantConflictMatch(prunedMatch, query, 0.74)" in relevant
     assert "TextSimilarity(query.Original, alias) >= 0.90" not in recall
 
 
@@ -1179,3 +1179,16 @@ def test_context_expansion_does_not_leak_into_exact_authority_or_numeric_gates()
     assert "NumericTokens(query.Original)" not in index.split(
         "private static bool HasCompatibleQuestionNumbers", 1
     )[1].split("private static double EntitySimilarity", 1)[0]
+
+
+def test_v2_conflict_relevance_preserves_contextual_followup_safety():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    helper = index.split("private static bool IsQueryRelevantConflictMatch", 1)[1].split(
+        "private static bool HasConflict", 1
+    )[0]
+    assert "query.ContextDependent" in helper
+    assert "match.IntentScore >= 0.99" in helper
+    assert "match.PredicateScore >= 0.99" in helper
+    assert "match.EntityScore >= 0.66" in helper
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    assert "HasConflict(best, x, query)" in public
