@@ -202,7 +202,7 @@ def test_all_generated_bot_text_replies_get_idempotent_ai_marker():
     assert "value.EndsWith(AiMarker, StringComparison.OrdinalIgnoreCase)" in formatter
     assert "BotOutboundMessageFormatter.StripAiMarker(value)" in formatter
     assert qn.count("ReplyDeduplicationService.EnsureDistinct(") >= 2
-    assert "BotOutboundMessageFormatter.EnsureAiMarker(" in order
+    assert "BotMessageSuffixService.Apply(plan.Seller, outboundText)" in order
     assert "BotOutboundMessageFormatter.EnsureAiMarker(" in flow_test
 
 
