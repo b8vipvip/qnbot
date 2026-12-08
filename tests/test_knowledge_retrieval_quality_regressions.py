@@ -779,7 +779,7 @@ def test_v2_runtime_yields_to_silence_and_manual_rules_before_local_knowledge():
 
     resolve = method.index("KnowledgeEngineV2Service.Resolve(")
     assert method.index("ReceptionFlowPolicy.TryChooseSilence") < resolve
-    assert method.index("BotFeatureStore.EvaluateAutoReplyRule(currentQuestion)") < resolve
+    assert method.index("BotFeatureStore.EvaluateAutoReplyRule(originalBuyerMessage)") < resolve
     assert "return KnowledgeV2RuntimeResult.Continue();" in method
 
 
@@ -1145,6 +1145,8 @@ def test_handoff_messages_are_not_saved_as_semantic_continuation_anchors():
     )[0]
     assert "人工" in helper and "转人工" in helper and "投诉" in helper
     assert "在吗" in helper and "好的" in helper
+    for phrase in ["我要转人工", "帮我转人工", "请帮我转人工", "我想找客服", "找人工客服"]:
+        assert phrase in helper
 
 def test_context_expansion_does_not_leak_into_exact_authority_or_numeric_gates():
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
