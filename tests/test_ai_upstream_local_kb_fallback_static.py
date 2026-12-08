@@ -164,3 +164,20 @@ def test_v2_offline_fallback_revalidates_after_delay_and_inside_send_guard():
     assert 'approvedDecision, "final_send_recheck", false' in source
     assert "if (!recordProvenance) return answer" in source
     assert "KnowledgeEngineV2Repository.LoadCommittedRecord(seller, latestMatch.Record.Id)" in source
+
+def test_ai_upstream_outage_has_shop_scoped_validated_generic_safe_fallback():
+    client = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    dedup = read("src/Bot/ChromeNs/ReplyDeduplicationService.cs")
+    assert "TryBuildSafeFallbackForUpstreamFailure(" in client
+    assert "shopKey, manualDecision, \"ai_upstream_exhausted\"" in client
+    assert "shopKey, manualDecision, \"no_enabled_ai_endpoint\"" in client
+    assert "shopKey, manualDecision, \"shop_ai_circuit_open\"" in client
+    helper = dedup[
+        dedup.index("internal static string TryBuildSafeFallbackForUpstreamFailure"):
+        dedup.index("private static string TryBuildSafeFallback(")
+    ]
+    assert "ResolveRuntimeByShopKey(shopKey)" in helper
+    assert "shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal" in helper
+    assert "shop.SellerNick" in helper
+    assert "ShopSettingsScope.Enter(shop)" in helper
+    assert "TryBuildSafeFallback(" in helper
