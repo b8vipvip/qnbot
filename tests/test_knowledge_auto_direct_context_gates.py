@@ -79,7 +79,7 @@ def test_safety_checks_use_the_current_buyer_turn_not_context_expansion():
         service.index("private static string GetDirectReplySafetyGateReason"):
         service.index("private static bool IsSafeCuratedImageFollowUp")
     ]
-    assert "GetBuyerAuthoredMessage(query, message)" in direct
+    assert "GetBuyerAuthoredQuestion(query, message)" in direct
     assert "GetBuyerAuthoredMessage(query, message)" in reason
     assert "var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);" in direct
     assert "var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);" in reason
