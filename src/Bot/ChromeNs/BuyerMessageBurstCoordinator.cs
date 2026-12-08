@@ -1618,18 +1618,18 @@ namespace Bot.ChromeNs
                 @"[\s，。！？!?、；;：:…~～.\-—_]+",
                 string.Empty);
             if (Regex.IsMatch(compact,
-                @"^(?:人工|客服|转人工|找人工|找客服|找人工客服|我想找人工|我想找客服|人工客服|联系客服|联系人工|联系人工客服|联系一下客服|我要人工|我要转人工|帮我转人工|请帮我转人工|请转人工|请转接人工|麻烦转人工|转接人工|转接客服|人工服务|投诉|我要投诉|差评|举报|在吗|你好|您好|哈喽|有人吗|客服在吗|亲在吗|人工在吗|好|好的|嗯|哦|谢谢|知道了|明白了|收到|ok)$",
+                @"^(?:人工|客服|转人工|找人工|找客服|找人工客服|我想找人工|我想找客服|我需要人工客服|我要人工客服|我想要人工客服|真人客服|人工介入|人工客服介入|人工客服处理|人工客服|联系客服|联系人工|联系人工客服|联系一下客服|我要人工|我要转人工|帮我转人工|请帮我转人工|请转人工|请转接人工|麻烦转人工|转接人工|转接客服|人工服务|投诉|我要投诉|差评|举报|在吗|你好|您好|哈喽|有人吗|客服在吗|亲在吗|人工在吗|好|好的|嗯|哦|谢谢|知道了|明白了|收到|ok)$",
                 RegexOptions.IgnoreCase))
                 return true;
 
             // Recognize natural command variants even when the buyer adds a reason
             // or complaint. Avoid classifying explicit how-to questions as a handoff.
             var command = Regex.Match(compact,
-                @"(?:请帮我|麻烦帮我|帮我|帮忙|请|麻烦|我要|我想|我需要|给我|能不能帮我|可以帮我)(?:.{0,12}?)(?:转接|转|联系|找|接通|安排|叫)(?:一下)?(?:人工客服|人工|客服)");
+                @"(?:请帮我|麻烦帮我|帮我|帮忙|请|麻烦|我要|我想|我需要|给我|能不能帮我|可以帮我)(?:.{0,12}?)(?:转接|转|联系|找|接通|安排|叫|让)(?:一下)?(?:人工客服|人工|客服)");
             if (!command.Success) return false;
-            var beforeAndCommand = compact.Substring(0, command.Index + command.Length);
+            var commandText = command.Value;
             var afterCommand = compact.Substring(command.Index + command.Length);
-            if (Regex.IsMatch(beforeAndCommand,
+            if (Regex.IsMatch(commandText,
                 @"(知道|了解|咨询|怎么|如何|流程|教程|方法|入口|设置|条件|要求|步骤|是什么意思)"))
                 return false;
             if (Regex.IsMatch(afterCommand,
