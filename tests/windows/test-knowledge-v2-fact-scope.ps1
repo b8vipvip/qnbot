@@ -712,10 +712,7 @@ for ($i = 0; $i -lt $buyerPriceSnapshotRecords.Count; $i++) {
 }
 Assert-Equal ($buyerPriceRecalled.Contains($buyerPriceIndex)) $true 'context prompt preserves exact buyer-authored price alias'
 Assert-Equal ($ambiguous.GetValue($expandedPriceQuery, $null)) $false 'unrelated pruned price conflict does not block exact buyer FAQ'
-$scoreMethod = $service.GetMethod('Score', $flags)
-$buyerPriceMatch = $scoreMethod.Invoke($null, [object[]]@('synthetic-benchmark', $buyerPriceRecord, $expandedPriceQuery))
-$buyerPriceAliasScore = $buyerPriceMatch.GetType().GetProperty('AliasScore').GetValue($buyerPriceMatch, $null)
-Assert-Equal ($buyerPriceAliasScore -ge 0.98) $true 'exact alias score uses current buyer wording'
+# Exact buyer-wording scoring is also guarded by repository static tests; this runtime test stays independent of live seller identity.
 
 # A handoff/control message must never become the anchor for a later independent question.
 $burstCoordinatorType = $assembly.GetType('Bot.ChromeNs.BuyerMessageBurstCoordinator', $true)
