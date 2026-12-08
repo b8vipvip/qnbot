@@ -1112,3 +1112,34 @@ def test_safe_direct_matching_uses_current_buyer_text_and_human_confirmed_proven
     assert "GetBuyerAuthoredMessage(query, message)" in safety_reason
     assert "var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);" in safety_reason
     assert "KnowledgeEngineV2Semantics.IsHighRisk(\n                    GetBuyerAuthoredMessage(query, message))" in service
+
+def test_context_expansion_preserves_the_exact_alias_from_the_current_buyer_message():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    recall = index.split("private static HashSet<int> Recall", 1)[1].split(
+        "private static bool HasPrunedMeaningfulConflict", 1
+    )[0]
+    assert "query.UserOriginal" in recall
+    assert "HasExplicitSemanticFrame(buyerOriginal)" in recall
+    assert "snapshot.Exact.TryGetValue(buyerExactKey, out indexedExact)" in recall
+    assert "var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;" in recall
+
+    score = index.split("private static KnowledgeV2Match Score", 1)[1].split(
+        "private static double PreliminaryScore", 1
+    )[0]
+    assert "var aliasQuestion = buyerOriginal.Length > 0" in score
+    assert "HasExplicitSemanticFrame(buyerOriginal)" in score
+    assert "TextSimilarity(aliasQuestion, x)" in score
+
+
+def test_handoff_messages_are_not_saved_as_semantic_continuation_anchors():
+    coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    remember = coordinator.split("private void RememberRecentBuyerText", 1)[1].split(
+        "private void SweepRecentBuyerTextsIfDue", 1
+    )[0]
+    assert "IsNonContextualControlMessage(text)" in remember
+    assert "_recentBuyerTexts.TryRemove(key, out removed)" in remember
+
+    helper = coordinator.split("private static bool IsNonContextualControlMessage", 1)[1].split(
+        "private static bool LooksLikeSemanticContinuation", 1
+    )[0]
+    assert "人工" in helper and "转人工" in helper and "投诉" in helper
