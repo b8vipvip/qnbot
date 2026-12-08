@@ -439,6 +439,35 @@ namespace Bot.ChromeNs
             };
         }
 
+        internal static string TryBuildSafeFallbackForUpstreamFailure(
+            string seller, string buyer, string question, string shopKey)
+        {
+            if (string.IsNullOrWhiteSpace(shopKey)) return string.Empty;
+            try
+            {
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                if (shop == null || !shop.HasStableSellerId
+                    || !string.Equals(shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal)
+                    || !string.Equals(shop.SellerNick, (seller ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
+                    return string.Empty;
+
+                using (ShopSettingsScope.Enter(shop))
+                {
+                    string reason;
+                    var answer = TryBuildSafeFallback(
+                        seller, buyer, question, string.Empty, CancellationToken.None, out reason);
+                    if (string.IsNullOrWhiteSpace(answer))
+                        Log.Info("AI上游不可用，通用安全兜底未通过事实校验：" + Safe(reason, 240));
+                    return answer ?? string.Empty;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Info("AI上游不可用，通用安全兜底失败：" + ex.GetType().Name);
+                return string.Empty;
+            }
+        }
+
         private static string TryBuildSafeFallback(
             string seller,
             string buyer,
