@@ -457,7 +457,7 @@ namespace Bot.ChromeNs
                     var answer = TryBuildSafeFallback(
                         seller, buyer, question, string.Empty, CancellationToken.None, out reason);
                     if (string.IsNullOrWhiteSpace(answer))
-                        Log.Info("AI上游不可用，通用安全兜底未通过事实校验：" + Safe(reason, 240));
+                        Log.Info("AI上游不可用，通用安全兜底未通过事实校验：" + (reason ?? string.Empty).Substring(0, Math.Min(240, (reason ?? string.Empty).Length)));
                     return answer ?? string.Empty;
                 }
             }
