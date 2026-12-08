@@ -556,10 +556,10 @@ try {
     $scopeRecords.Add($scopeGeneric)
     $scopeRecords.Add($scopeWrong)
     $scopeSnapshot = $build.Invoke($null, [object[]]@('scope-test', $scopeRecords))
-    $scopeMatches = $recall.Invoke($null, [object[]]@($scopeSnapshot, $query))
+    $scopeMatches = $recall.Invoke($null, [object[]]@('', $scopeSnapshot, $query))
     Assert-True ($scopeMatches.Count -eq 2 -and $scopeMatches.Contains(0) -and $scopeMatches.Contains(1) -and !$scopeMatches.Contains(2)) 'Single-product recall keeps matching and unscoped generic knowledge but excludes wrong products'
     $genericQuery = $parse.Invoke($null, [object[]]@('商品操作说明', $null))
-    $genericMatches = $recall.Invoke($null, [object[]]@($scopeSnapshot, $genericQuery))
+    $genericMatches = $recall.Invoke($null, [object[]]@('', $scopeSnapshot, $genericQuery))
     Assert-True ($genericMatches.Count -eq 3) 'Queries without product scope retain the full lexical candidate set'
     $readback = Open-Db $DbPath
     $base = [GC]::GetTotalMemory($true)
@@ -591,7 +591,7 @@ try {
         $buildLatencies.Add($timer.Elapsed.TotalMilliseconds)
 
         $timer.Restart()
-        $matches = $recall.Invoke($null, [object[]]@($snapshot, $query))
+        $matches = $recall.Invoke($null, [object[]]@('', $snapshot, $query))
         $recallLatencies.Add($timer.Elapsed.TotalMilliseconds)
         Assert-True ($target -ge 0 -and $matches.Contains($target)) 'Persisted applicable product must be retrieved'
         $roundTotalMs = $readLatencies[$round] + $convertLatencies[$round] + $buildLatencies[$round] + $recallLatencies[$round]
@@ -1583,7 +1583,7 @@ Write-Host 'Windows SQLite commit-boundary crash recovery passed.'
     $maxP95 = 0.0
     while ($soak.Elapsed.TotalSeconds -lt $SoakSeconds) {
         $timer.Restart()
-        $matches = $recall.Invoke($null, [object[]]@($soakState.Snapshot, $query))
+        $matches = $recall.Invoke($null, [object[]]@('', $soakState.Snapshot, $query))
         Assert-True ($matches.Contains($soakState.Target)) 'Soak lost applicable product'
         $window.Add($timer.Elapsed.TotalMilliseconds)
         $count++
