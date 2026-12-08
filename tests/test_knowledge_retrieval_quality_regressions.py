@@ -1156,6 +1156,7 @@ def test_handoff_messages_are_not_saved_as_semantic_continuation_anchors():
     for phrase in ["我要转人工", "帮我转人工", "请帮我转人工", "我想找客服", "找人工客服"]:
         assert phrase in helper
     assert "command = Regex.Match(compact" in helper
+    assert "var commandText = command.Value;" in helper
     assert "text.Length > 240" in remember
 
 def test_context_expansion_does_not_leak_into_exact_authority_or_numeric_gates():
