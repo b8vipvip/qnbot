@@ -546,7 +546,7 @@ $buildMs = $timer.ElapsedMilliseconds
 $latencies = @()
 for ($i = 0; $i -lt 30; $i++) {
     $timer.Restart()
-    $recalled = $recall.Invoke($null, [object[]]@('', $snapshot, $largeQuery))
+    $recalled = $recall.Invoke($null, [object[]]@('', '', $snapshot, $largeQuery))
     $latencies += $timer.Elapsed.TotalMilliseconds
     Assert-Equal ($recalled.Contains(5000)) $true 'large corpus applicable product retained'
     Assert-Equal ($recalled.Count -le 96) $true 'large corpus bounded ranking'
@@ -591,7 +591,7 @@ for ($i = 0; $i -lt 120; $i++) {
     $exactRecords.Add($entry)
 }
 $exactSnapshot = $buildSnapshot.Invoke($null, [object[]]@('exact-overflow', $exactRecords))
-$recalled = $recall.Invoke($null, [object[]]@($exactSnapshot, $exactQuery))
+$recalled = $recall.Invoke($null, [object[]]@('', $exactSnapshot, $exactQuery))
 Assert-Equal ($recalled.Count -le 96) $true 'exact match overflow bounded'
 $ambiguous = $queryType.GetProperty('RecallBudgetAmbiguous', [Reflection.BindingFlags]'Instance,Public,NonPublic')
 Assert-Equal ($ambiguous.GetValue($exactQuery, $null)) $true 'exact overflow cannot hide conflict'
@@ -616,7 +616,7 @@ for ($i = 0; $i -lt 120; $i++) {
 }
 $exactSameSnapshot = $buildSnapshot.Invoke($null, [object[]]@('exact-same-overflow', $exactSameRecords))
 $exactSameQuery = $parse.Invoke($null, [object[]]@('手机操作说明', $null))
-$exactSameRecalled = $recall.Invoke($null, [object[]]@($exactSameSnapshot, $exactSameQuery))
+$exactSameRecalled = $recall.Invoke($null, [object[]]@('', $exactSameSnapshot, $exactSameQuery))
 Assert-Equal ($exactSameRecalled.Count -le 96) $true 'same-answer exact overflow bounded'
 Assert-Equal ($ambiguous.GetValue($exactSameQuery, $null)) $false 'same-answer exact overflow remains safe'
 
@@ -643,7 +643,7 @@ for ($i = 0; $i -lt 120; $i++) {
 }
 $genericAliasSnapshot = $buildSnapshot.Invoke($null, [object[]]@('generic-alias-overflow', $genericAliasRecords))
 $genericAliasQuery = $parse.Invoke($null, [object[]]@('电视', $null))
-$genericAliasRecalled = $recall.Invoke($null, [object[]]@($genericAliasSnapshot, $genericAliasQuery))
+$genericAliasRecalled = $recall.Invoke($null, [object[]]@('', $genericAliasSnapshot, $genericAliasQuery))
 Assert-Equal ($genericAliasRecalled.Count -le 96) $true 'generic alias overflow bounded'
 Assert-Equal ($ambiguous.GetValue($genericAliasQuery, $null)) $false 'generic entity alias overflow does not invent conflict'
 
@@ -717,7 +717,7 @@ $expandedPriceQuery.UserOriginal = '多少钱'
 $expandedPriceQuery.ContextDependent = $false
 $expandedPriceQuery.Entities = [System.Collections.Generic.List[string]]::new()
 $buyerPriceSnapshot = $buildSnapshot.Invoke($null, [object[]]@('buyer-price-exact-alias', $buyerPriceRecords))
-$buyerPriceRecalled = $recall.Invoke($null, [object[]]@($buyerPriceSnapshot, $expandedPriceQuery))
+$buyerPriceRecalled = $recall.Invoke($null, [object[]]@('', $buyerPriceSnapshot, $expandedPriceQuery))
 $buyerPriceSnapshotRecords = $buyerPriceSnapshot.GetType().GetField('Records', [Reflection.BindingFlags]'Instance,Public,NonPublic').GetValue($buyerPriceSnapshot)
 $buyerPriceIndex = -1
 for ($i = 0; $i -lt $buyerPriceSnapshotRecords.Count; $i++) {
