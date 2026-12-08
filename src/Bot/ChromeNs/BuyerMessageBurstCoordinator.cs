@@ -1528,7 +1528,7 @@ namespace Bot.ChromeNs
             // Handoff/control utterances are not unresolved business-question anchors.
             // Otherwise a later standalone question such as "多少钱" can inherit
             // "人工" as its main question and lose its exact Knowledge V2 alias.
-            if (IsNonContextualControlMessage(text))
+            if (IsNonContextualAnchorMessage(text))
             {
                 RecentBuyerText removed;
                 _recentBuyerTexts.TryRemove(key, out removed);
@@ -1600,14 +1600,14 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static bool IsNonContextualControlMessage(string value)
+        private static bool IsNonContextualAnchorMessage(string value)
         {
             var compact = Regex.Replace(
                 NormalizeSemanticText(value).ToLowerInvariant(),
                 @"[\s，。！？!?、；;：:…~～.\-—_]+",
                 string.Empty);
             return Regex.IsMatch(compact,
-                @"^(?:人工|客服|转人工|找人工|找客服|人工客服|联系客服|联系人工|联系人工客服|我要人工|请转人工|转接人工|人工服务|投诉|我要投诉|差评|举报)$",
+                @"^(?:人工|客服|转人工|找人工|找客服|人工客服|联系客服|联系人工|联系人工客服|我要人工|请转人工|转接人工|人工服务|投诉|我要投诉|差评|举报|在吗|你好|您好|哈喽|有人吗|客服在吗|亲在吗|人工在吗|好|好的|嗯|哦|谢谢|知道了|明白了|收到|ok)$",
                 RegexOptions.IgnoreCase);
         }
 
