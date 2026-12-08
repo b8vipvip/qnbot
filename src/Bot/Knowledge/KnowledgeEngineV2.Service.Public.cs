@@ -670,7 +670,7 @@ namespace Bot.Knowledge
                     && string.Equals((x.Record.SourceType ?? "").Trim(),
                         "manual_reviewed_direct", StringComparison.OrdinalIgnoreCase)
                     && (x.Record.Aliases ?? new List<string>()).Concat(new[] { x.Record.Title })
-                        .Any(a => ExactQuestionMatches(a, query.Original)))
+                        .Any(a => ExactQuestionMatches(a, GetBuyerAuthoredQuestion(query, query.Original))))
                 .ToList();
             var manualExactConflict = manualExactMatches.Count > 1;
             var manualExact = manualExactConflict ? null : manualExactMatches.FirstOrDefault();
@@ -847,7 +847,8 @@ namespace Bot.Knowledge
                 && KnowledgeEngineV2Semantics.NormalizeProductIds(record.ProductIds)
                     .Contains(query.IndependentProductId.Substring("product:".Length), StringComparer.OrdinalIgnoreCase)
                 && (record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
-                    .Any(alias => ExactQuestionMatches(alias, query.IndependentQuestion) || ExactQuestionMatches(alias, query.Original));
+                    .Any(alias => ExactQuestionMatches(alias, query.IndependentQuestion)
+                        || ExactQuestionMatches(alias, GetBuyerAuthoredQuestion(query, query.Original)));
         }
 
         private static bool TryResolveIndependentProductContext(string seller, Snapshot snapshot,
@@ -924,7 +925,7 @@ namespace Bot.Knowledge
             // production fallback bypass the stronger human-evidence retrieval gate.
             var exactAlias = (match.Record.Aliases ?? new List<string>())
                 .Concat(new[] { match.Record.Title })
-                .Any(alias => ExactQuestionMatches(alias, query.Original));
+                .Any(alias => ExactQuestionMatches(alias, GetBuyerAuthoredQuestion(query, query.Original)));
             return exactAlias || IsIndependentExactMatch(match.Record, query)
                 || IsStrongAutoPublishedHumanEvidenceSimilarMatch(match, query);
         }
@@ -998,6 +999,13 @@ namespace Bot.Knowledge
             return query == null || string.IsNullOrWhiteSpace(query.UserOriginal)
                 ? (fallback ?? string.Empty)
                 : query.UserOriginal;
+        }
+
+        private static string GetBuyerAuthoredQuestion(KnowledgeV2Query query, string fallback)
+        {
+            if (query != null && !string.IsNullOrWhiteSpace(query.IndependentQuestion))
+                return query.IndependentQuestion;
+            return GetBuyerAuthoredMessage(query, fallback);
         }
 
         private static bool HasSafeResolvedScopeForSimilarDirect(KnowledgeV2Query query)
@@ -1098,7 +1106,7 @@ namespace Bot.Knowledge
             if (query == null || record == null
                 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(record))
                 return false;
-            var buyerMessage = GetBuyerAuthoredMessage(query, message);
+            var buyerMessage = GetBuyerAuthoredQuestion(query, message);
             var compact = KnowledgeEngineV2Semantics.Compact(buyerMessage);
             if (string.IsNullOrWhiteSpace(compact)) return false;
 
