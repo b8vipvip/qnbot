@@ -931,9 +931,17 @@ def test_exact_aliases_survive_broad_recall_budget_for_conflict_detection():
     assert "HasPrunedMeaningfulConflict(" in recall
     assert "applicableExact.Skip(96)" in recall
     assert "var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;" in recall
-    assert "snapshot, conflictAnchors, overflow" in recall
+    assert "seller, snapshot, conflictAnchors, overflow, query" in recall
+    assert "HasPrunedQueryRelevantConflict(" in recall
     assert "private static bool HasPrunedMeaningfulConflict" in index
+    assert "private static bool HasPrunedQueryRelevantConflict" in index
     assert "IsMeaningfulConflictPair(snapshot.Records[retainedId], pruned)" in index
+    relevant = index.split("private static bool HasPrunedQueryRelevantConflict", 1)[1].split(
+        "private static void AddConflictIndexEntry", 1
+    )[0]
+    assert "Score(seller, snapshot.Records[id], query)" in relevant
+    assert "retainedMatch.AliasScore < 0.30" in relevant
+    assert "prunedMatch.AliasScore < 0.30" in relevant
     assert "TextSimilarity(query.Original, alias) >= 0.90" not in recall
 
 
@@ -1123,6 +1131,7 @@ def test_context_expansion_preserves_the_exact_alias_from_the_current_buyer_mess
     assert "HasExplicitSemanticFrame(buyerOriginal)" in recall
     assert "snapshot.Exact.TryGetValue(buyerExactKey, out indexedExact)" in recall
     assert "var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;" in recall
+    assert "seller, snapshot, conflictAnchors, overflow, query" in recall
 
     score = index.split("private static KnowledgeV2Match Score", 1)[1].split(
         "private static double PreliminaryScore", 1

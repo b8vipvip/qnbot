@@ -546,7 +546,7 @@ $buildMs = $timer.ElapsedMilliseconds
 $latencies = @()
 for ($i = 0; $i -lt 30; $i++) {
     $timer.Restart()
-    $recalled = $recall.Invoke($null, [object[]]@($snapshot, $largeQuery))
+    $recalled = $recall.Invoke($null, [object[]]@('', $snapshot, $largeQuery))
     $latencies += $timer.Elapsed.TotalMilliseconds
     Assert-Equal ($recalled.Contains(5000)) $true 'large corpus applicable product retained'
     Assert-Equal ($recalled.Count -le 96) $true 'large corpus bounded ranking'
@@ -734,7 +734,7 @@ Assert-Equal ($isControlAnchor.Invoke($null, @('人工'))) $true 'handoff comman
 foreach ($handoffText in @('我要转人工','帮我转人工','请帮我转人工','我想找客服','找人工客服','转接客服')) {
     Assert-Equal ($isControlAnchor.Invoke($null, @($handoffText))) $true ($handoffText + ' is not a semantic continuation anchor')
 }
-$longHandoff = '我对处理结果很不满意，麻烦帮我转接人工客服处理。' + ('请尽快联系我。' * 30)
+$longHandoff = '我对处理结果很不满意，麻烦帮我转接人工客服处理。' + ('请尽快联系我。' * 40)
 Assert-Equal ($longHandoff.Length -gt 240) $true 'long handoff fixture exceeds anchor length cap'
 Assert-Equal ($isControlAnchor.Invoke($null, @($longHandoff))) $true 'long natural handoff request is not a non-contextual anchor'
 Assert-Equal ($isControlAnchor.Invoke($null, @('我想知道怎么转人工，具体入口在哪里？'))) $false 'handoff how-to question remains a normal question'
@@ -807,6 +807,59 @@ function New-CloudRecord([string]$answer) {
     $r.Confidence = 1
     return $r
 }
+$relevantConflict = $service.GetMethod('HasPrunedQueryRelevantConflict', $flags)
+$tvQuestion = $parse.Invoke($null, @('支持电视么', $null))
+function Set-TvSupportRecord($record, [string]$id, [string]$title, [string]$answer) {
+    $record.Id = $id
+    $record.Title = $title
+    $record.Answer = $answer
+    $record.ShortAnswer = $answer
+    $record.Intent = 'capability'
+    $record.Predicate = 'device_support'
+    $record.Subject = '电视'
+    $record.Entities = [System.Collections.Generic.List[string]]@('电视')
+    $record.Aliases = [System.Collections.Generic.List[string]]@($title)
+    $record.ProductIds = [System.Collections.Generic.List[string]]::new()
+    $record.Conditions = [System.Collections.Generic.List[string]]::new()
+    $record.Exclusions = [System.Collections.Generic.List[string]]::new()
+    $record.RequiredContext = [System.Collections.Generic.List[string]]::new()
+}
+$unrelatedRecords = [Activator]::CreateInstance($listType)
+$unrelatedLeft = New-CloudRecord '可以绑定手机号。'
+Set-TvSupportRecord $unrelatedLeft 'tv-binding-left' '电视端酷狗会员账号如何绑定手机号？' '可以绑定手机号。'
+$unrelatedRight = New-CloudRecord '不能绑定手机号。'
+Set-TvSupportRecord $unrelatedRight 'tv-binding-right' '电视端酷狗会员账号如何绑定手机号？' '不能绑定手机号。'
+$unrelatedRecords.Add($unrelatedLeft)
+$unrelatedRecords.Add($unrelatedRight)
+$unrelatedSnapshot = $buildSnapshot.Invoke($null, [object[]]@('tv-recall-unrelated', $unrelatedRecords))
+$oneRetained = [System.Collections.Generic.List[int]]::new()
+$oneRetained.Add(0)
+$onePruned = [System.Collections.Generic.List[int]]::new()
+$onePruned.Add(1)
+$unrelatedArgs = [object[]]::new(5)
+$unrelatedArgs[0] = ''
+$unrelatedArgs[1] = $unrelatedSnapshot
+$unrelatedArgs[2] = $oneRetained
+$unrelatedArgs[3] = $onePruned
+$unrelatedArgs[4] = $tvQuestion
+Assert-Equal ($relevantConflict.Invoke($null, $unrelatedArgs)) $false 'unrelated TV account-binding conflict does not block TV-support question'
+
+$relevantRecords = [Activator]::CreateInstance($listType)
+$relevantLeft = New-CloudRecord '支持电视端酷狗音乐会员。'
+Set-TvSupportRecord $relevantLeft 'tv-support-left' '支持电视端酷狗音乐会员吗？' '支持电视端酷狗音乐会员。'
+$relevantRight = New-CloudRecord '不支持电视端酷狗音乐会员。'
+Set-TvSupportRecord $relevantRight 'tv-support-right' '支持电视端酷狗音乐会员吗？' '不支持电视端酷狗音乐会员。'
+$relevantRecords.Add($relevantLeft)
+$relevantRecords.Add($relevantRight)
+$relevantSnapshot = $buildSnapshot.Invoke($null, [object[]]@('tv-recall-relevant', $relevantRecords))
+$relevantArgs = [object[]]::new(5)
+$relevantArgs[0] = ''
+$relevantArgs[1] = $relevantSnapshot
+$relevantArgs[2] = $oneRetained
+$relevantArgs[3] = $onePruned
+$relevantArgs[4] = $tvQuestion
+Assert-Equal ($relevantConflict.Invoke($null, $relevantArgs)) $true 'directly relevant conflicting TV-support facts remain blocked'
+
 $baseRecord = New-CloudRecord '旧答案'
 $baselineEntryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2CloudSyncService+BaselineEntry', $true)
 $genericDictionaryType = [type]::GetType('System.Collections.Generic.Dictionary' + [char]96 + '2')

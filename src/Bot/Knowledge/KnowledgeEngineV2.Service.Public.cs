@@ -645,7 +645,7 @@ namespace Bot.Knowledge
                 return decision;
             }
             var recallSw = Stopwatch.StartNew();
-            var candidates = Recall(snapshot, query);
+            var candidates = Recall(seller, snapshot, query);
             decision.CandidateCount = candidates.Count;
             decision.RecallBudgetAmbiguous = query.RecallBudgetAmbiguous;
             decision.HasConflict = query.RecallBudgetAmbiguous;
@@ -859,7 +859,7 @@ namespace Bot.Knowledge
             var matches = new List<KnowledgeV2Match>();
             foreach (var query in queries)
             {
-                var candidates = Recall(snapshot, query);
+                var candidates = Recall(seller, snapshot, query);
                 decision.CandidateCount += candidates.Count;
                 if (query.RecallBudgetAmbiguous)
                 {

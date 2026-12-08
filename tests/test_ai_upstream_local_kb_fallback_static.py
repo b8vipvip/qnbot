@@ -78,10 +78,19 @@ def test_streaming_reply_retries_only_transient_provider_failures_within_generat
         source.index("private static async Task<string> StreamMessagesAsync"):
         source.index("private static async Task<StreamResult> StreamOneAsync")
     ]
-    assert "for (var attempt = 0; attempt < 2; attempt++)" in stream
+    assert "for (var attempt = 0; attempt < 3; attempt++)" in stream
     assert "IsRetryableStreamError(error)" in stream
     assert "IsRetryableStreamError(fallbackError)" in stream
-    assert "Task.Delay(TimeSpan.FromMilliseconds(450), token)" in stream
+    assert "IsWorkerUnavailableError(error)" in stream
+    assert "IsWorkerUnavailableError(fallbackError)" in stream
+    assert "var delayMs = attempt == 0 ? 450 : 8000;" in stream
+    assert "Task.Delay(TimeSpan.FromMilliseconds(delayMs), token)" in stream
+    worker_error = source[
+        source.index("private static bool IsWorkerUnavailableError"):
+        source.index("private static bool IsRetryableStreamError")
+    ]
+    assert "no eligible worker" in worker_error
+    assert "no chrome extension is online" in worker_error
     assert "token.ThrowIfCancellationRequested();" in stream
 
 

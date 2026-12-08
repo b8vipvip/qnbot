@@ -978,7 +978,26 @@ namespace Bot.ChromeNs
         private static bool MatchesRecentBotAnswer(
             string shopKey, string seller, string buyer, IEnumerable<string> variants)
         {
-            var values = new HashSet<string>(variants.Select(Normalize).Where(x => x.Length > 0), StringComparer.Ordinal);
+            var sourceVariants = (variants ?? Enumerable.Empty<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            // The delivery watchdog is the single authority for Bot authorship.
+            // Confirm the echo here as well as in the session bridge so event-order
+            // races cannot promote our own fallback into a "manual" seller reply.
+            foreach (var variant in sourceVariants)
+            {
+                if (SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, variant, shopKey))
+                    return true;
+                var canonical = BotOutboundMessageFormatter.EnsureAiMarker(StripAi(variant));
+                if (!string.Equals(canonical, variant, StringComparison.Ordinal)
+                    && SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, canonical, shopKey))
+                    return true;
+            }
+
+            var values = new HashSet<string>(
+                sourceVariants.Select(x => Normalize(StripAi(x))).Where(x => x.Length > 0),
+                StringComparer.Ordinal);
             try
             {
                 List<BotConversationHistoryEntity> recent;
@@ -992,14 +1011,17 @@ namespace Bot.ChromeNs
         private static bool HasAiMarker(string value)
         {
             value = (value ?? string.Empty).Trim();
-            return value.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)
+            return value.EndsWith("[A]", StringComparison.OrdinalIgnoreCase)
+                || value.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)
                 || value.EndsWith("【AI】", StringComparison.OrdinalIgnoreCase)
-                || value.EndsWith("［AI］", StringComparison.OrdinalIgnoreCase);
+                || value.EndsWith("［AI］", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(BotOutboundMessageFormatter.StripAiMarker(value), value, StringComparison.Ordinal);
         }
 
         private static string StripAi(string value)
         {
-            return Regex.Replace((value ?? string.Empty).Trim(), @"\s*(?:\[AI\]|【AI】|［AI］)\s*$", string.Empty, RegexOptions.IgnoreCase).Trim();
+            var stripped = BotOutboundMessageFormatter.StripAiMarker(value);
+            return Regex.Replace(stripped, @"\s*\[A\]\s*$", string.Empty, RegexOptions.IgnoreCase).Trim();
         }
 
         private static string Normalize(string value)

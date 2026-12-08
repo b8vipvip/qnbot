@@ -1096,9 +1096,18 @@ def test_manual_reply_optimization_distinguishes_empty_bot_history_from_storage_
     assert "return true;" in load
     assert "return false;" in load
     assert "where (ShopKey is null or ShopKey = '') and Seller = ? and Buyer = ?" in load
+    assert "SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, variant, shopKey)" in bridge
+    assert "BotOutboundMessageFormatter.EnsureAiMarker(StripAi(variant))" in bridge
     assert "BotConversationHistoryStore.TryLoadRecent(shopKey, seller, buyer, 30, out recent)" in bridge
+    assert "Normalize(StripAi(x.Answer))" in bridge
     assert "return true; // Unknown history is not proof that this was a human-authored reply." in bridge
     assert "catch { return true; }" in bridge
+    marker = window[
+        window.index("private static bool HasAiMarker("):
+        window.index("private static string Normalize(", window.index("private static bool HasAiMarker("))
+    ]
+    assert 'EndsWith("[A]"' in marker
+    assert "BotOutboundMessageFormatter.StripAiMarker(value)" in marker
 
 
 def test_incomplete_bot_echo_history_never_promotes_unknown_seller_turns_to_human_evidence():

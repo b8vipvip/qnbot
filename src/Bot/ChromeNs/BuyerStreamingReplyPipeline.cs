@@ -1353,10 +1353,28 @@ namespace Bot.ChromeNs
             }
         }
 
+        private static bool IsWorkerUnavailableError(string error)
+        {
+            error = (error ?? string.Empty).ToLowerInvariant();
+            return error.Contains("no eligible worker")
+                || error.Contains("no chrome extension is online")
+                || error.Contains("no chrome extension online")
+                || error.Contains("no worker is online")
+                || error.Contains("no available worker")
+                || error.Contains("worker unavailable")
+                || error.Contains("worker not available")
+                || error.Contains("worker capacity")
+                || error.Contains("worker is disabled")
+                || error.Contains("没有可用worker")
+                || error.Contains("没有可用 worker")
+                || error.Contains("没有可用的工作设备");
+        }
+
         private static bool IsRetryableStreamError(string error)
         {
             error = (error ?? string.Empty).ToLowerInvariant();
-            return error.Contains("http 408") || error.Contains("http 425")
+            return IsWorkerUnavailableError(error)
+                || error.Contains("http 408") || error.Contains("http 425")
                 || error.Contains("http 429") || error.Contains("http 500")
                 || error.Contains("http 502") || error.Contains("http 503")
                 || error.Contains("http 504") || error.Contains("timeout")
@@ -1377,7 +1395,7 @@ namespace Bot.ChromeNs
             {
                 if (endpoint == null) continue;
                 token.ThrowIfCancellationRequested();
-                for (var attempt = 0; attempt < 2; attempt++)
+                for (var attempt = 0; attempt < 3; attempt++)
                 {
                     var result = await StreamOneAsync(endpoint, messages, token, partial);
                     BotRuntimeStats.RecordAiCall(
@@ -1398,11 +1416,14 @@ namespace Bot.ChromeNs
                     }
 
                     var error = result.Error ?? "未知流式错误";
-                    if (attempt == 0 && IsRetryableStreamError(error))
+                    if (attempt < 2 && IsRetryableStreamError(error)
+                        && (attempt == 0 || IsWorkerUnavailableError(error)))
                     {
-                        Log.Info("Smart Reply上游瞬时错误，进行一次有界重试: endpoint="
-                            + (endpoint.Name ?? "接口") + ", error=" + error);
-                        await Task.Delay(TimeSpan.FromMilliseconds(450), token).ConfigureAwait(false);
+                        var delayMs = attempt == 0 ? 450 : 8000;
+                        Log.Info("Smart Reply上游瞬时错误，进行有界恢复重试: endpoint="
+                            + (endpoint.Name ?? "接口") + ", attempt=" + (attempt + 2) + "/3"
+                            + ", delayMs=" + delayMs + ", error=" + error);
+                        await Task.Delay(TimeSpan.FromMilliseconds(delayMs), token).ConfigureAwait(false);
                         continue;
                     }
                     errors.Add((endpoint.Name ?? "接口") + "：" + error);
@@ -1414,7 +1435,7 @@ namespace Bot.ChromeNs
             try
             {
                 StructuredChatResult fallback = null;
-                for (var attempt = 0; attempt < 2; attempt++)
+                for (var attempt = 0; attempt < 3; attempt++)
                 {
                     // The linked generation token remains the real deadline. Passing the same total
                     // budget here prevents CallStructuredChat from creating a shorter second window;
@@ -1436,10 +1457,14 @@ namespace Bot.ChromeNs
                         break;
                     }
                     var fallbackError = fallback == null ? "非流式兜底无结果" : fallback.Error;
-                    if (attempt == 0 && IsRetryableStreamError(fallbackError))
+                    if (attempt < 2 && IsRetryableStreamError(fallbackError)
+                        && (attempt == 0 || IsWorkerUnavailableError(fallbackError)))
                     {
                         errors.Add("非流式兜底：" + fallbackError);
-                        await Task.Delay(TimeSpan.FromMilliseconds(450), token).ConfigureAwait(false);
+                        var delayMs = attempt == 0 ? 450 : 8000;
+                        Log.Info("非流式兜底检测到上游容量暂不可用，等待后再次尝试: attempt="
+                            + (attempt + 2) + "/3, delayMs=" + delayMs + ", error=" + fallbackError);
+                        await Task.Delay(TimeSpan.FromMilliseconds(delayMs), token).ConfigureAwait(false);
                         continue;
                     }
                     if (!string.IsNullOrWhiteSpace(fallbackError)) errors.Add(fallbackError);

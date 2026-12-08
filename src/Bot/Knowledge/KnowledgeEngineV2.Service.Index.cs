@@ -812,7 +812,7 @@ namespace Bot.Knowledge
                 if (scope.Contains(id) && ids.Contains(id)) target.Add(id);
         }
 
-        private static HashSet<int> Recall(Snapshot snapshot, KnowledgeV2Query query)
+        private static HashSet<int> Recall(string seller, Snapshot snapshot, KnowledgeV2Query query)
         {
             var result = new HashSet<int>();
             // Strong product scope is applied before touching broad intent,
@@ -925,8 +925,8 @@ namespace Bot.Knowledge
                     // question ambiguous. Unrelated conflicts elsewhere in the broad
                     // intent/predicate bucket must not suppress an exact FAQ.
                     var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;
-                    query.RecallBudgetAmbiguous = HasPrunedMeaningfulConflict(
-                        snapshot, conflictAnchors, overflow);
+                    query.RecallBudgetAmbiguous = HasPrunedQueryRelevantConflict(
+                        seller, snapshot, conflictAnchors, overflow, query);
                 }
                 return selected;
             }
@@ -985,6 +985,89 @@ namespace Bot.Knowledge
                 foreach (var retainedId in possibleConflicts)
                     if (IsMeaningfulConflictPair(snapshot.Records[retainedId], pruned))
                         return true;
+            }
+            return false;
+        }
+
+        // Broad intent/predicate/entity buckets contain many records that merely share
+        // a device or category. Only let an omitted record block direct reply when
+        // both sides independently score as real matches for this buyer's wording.
+        // Exact-alias overflow continues to use HasPrunedMeaningfulConflict above.
+        private static bool HasPrunedQueryRelevantConflict(
+            string seller, Snapshot snapshot, IEnumerable<int> retainedIds,
+            IEnumerable<int> prunedIds, KnowledgeV2Query query)
+        {
+            if (snapshot == null || snapshot.Records == null || query == null
+                || retainedIds == null || prunedIds == null) return false;
+
+            var retainedMatches = new Dictionary<int, KnowledgeV2Match>();
+            foreach (var id in retainedIds
+                .Where(i => i >= 0 && i < snapshot.Records.Count)
+                .Where(i => KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i]))
+                .Distinct())
+            {
+                var match = Score(seller, snapshot.Records[id], query);
+                if (match == null || match.Score < 0.78 || match.AliasScore < 0.30) continue;
+                retainedMatches[id] = match;
+            }
+            if (retainedMatches.Count == 0) return false;
+
+            var byFactKey = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            var byQuestion = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            foreach (var id in retainedMatches.Keys)
+            {
+                var record = snapshot.Records[id];
+                var factKey = KnowledgeEngineV2Semantics.FactKey(record);
+                if (!string.IsNullOrWhiteSpace(factKey))
+                    AddConflictIndexEntry(byFactKey, factKey, id);
+                foreach (var question in (record.Aliases ?? new List<string>())
+                    .Concat(new[] { record.Title })
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Select(KnowledgeEngineV2Semantics.Compact)
+                    .Where(x => x.Length > 0)
+                    .Distinct(StringComparer.Ordinal))
+                    AddConflictIndexEntry(byQuestion, question, id);
+            }
+
+            var scoredPrunedCount = 0;
+            foreach (var prunedId in prunedIds)
+            {
+                if (prunedId < 0 || prunedId >= snapshot.Records.Count) continue;
+                var pruned = snapshot.Records[prunedId];
+                if (!KnowledgeV2AuthorityPolicy.IsProductionApproved(pruned)) continue;
+
+                var possibleConflicts = new HashSet<int>();
+                List<int> matches;
+                var factKey = KnowledgeEngineV2Semantics.FactKey(pruned);
+                if (!string.IsNullOrWhiteSpace(factKey) && byFactKey.TryGetValue(factKey, out matches))
+                    possibleConflicts.UnionWith(matches);
+                foreach (var question in (pruned.Aliases ?? new List<string>())
+                    .Concat(new[] { pruned.Title })
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Select(KnowledgeEngineV2Semantics.Compact)
+                    .Where(x => x.Length > 0)
+                    .Distinct(StringComparer.Ordinal))
+                {
+                    if (byQuestion.TryGetValue(question, out matches))
+                        possibleConflicts.UnionWith(matches);
+                }
+                if (possibleConflicts.Count == 0) continue;
+
+                // Keep the expensive relevance scoring bounded even for a very broad
+                // entity bucket. If the potentially conflicting set is pathological,
+                // fail closed instead of silently accepting an incomplete scan.
+                if (++scoredPrunedCount > 2048) return true;
+                var prunedMatch = Score(seller, pruned, query);
+                if (prunedMatch == null || prunedMatch.Score < 0.74 || prunedMatch.AliasScore < 0.30)
+                    continue;
+
+                foreach (var retainedId in possibleConflicts)
+                {
+                    KnowledgeV2Match retainedMatch;
+                    if (!retainedMatches.TryGetValue(retainedId, out retainedMatch)) continue;
+                    if (IsMeaningfulConflictPair(snapshot.Records[retainedId], pruned))
+                        return true;
+                }
             }
             return false;
         }
@@ -1072,7 +1155,8 @@ namespace Bot.Knowledge
         private static bool HasConflict(KnowledgeV2Match best, KnowledgeV2Match second)
         {
             if (best == null || second == null || best.Record == null || second.Record == null) return false;
-            if (best.Score < 0.78 || second.Score < 0.74) return false;
+            if (best.Score < 0.78 || second.Score < 0.74
+                || best.AliasScore < 0.30 || second.AliasScore < 0.30) return false;
             return IsMeaningfulConflictPair(best.Record, second.Record);
         }
 
@@ -1080,6 +1164,7 @@ namespace Bot.Knowledge
         {
             if (best == null || other == null || best.Record == null || other.Record == null
                 || query == null || best.Score < 0.78 || other.Score < 0.74
+                || best.AliasScore < 0.30 || other.AliasScore < 0.30
                 || !KnowledgeEngineV2Semantics.ProductScopesOverlap(best.Record, other.Record))
                 return false;
             var left = best.Record;
