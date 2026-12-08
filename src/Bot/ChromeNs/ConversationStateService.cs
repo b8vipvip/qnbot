@@ -89,7 +89,7 @@ namespace Bot.ChromeNs
             state.CurrentTopic = FindCurrentTopic(ordered, currentQuestion);
             state.Entities = ExtractKnownEntities(seller, contextText);
             state.CurrentEntity = ResolvePrimaryEntity(state.Entities, ordered, currentQuestion);
-            state.BuyerGoal = DetectIntent((currentQuestion ?? string.Empty) + " " + state.CurrentTopic);
+            state.BuyerGoal = ResolveBuyerGoal(currentQuestion, state.CurrentTopic);
 
             var compactCurrent = Compact(currentQuestion);
             if (!string.IsNullOrWhiteSpace(state.PendingQuestion)
@@ -108,6 +108,18 @@ namespace Bot.ChromeNs
             CommerceContextService.EnrichState(
                 state, seller, buyer, currentQuestion, ordered);
             return state;
+        }
+
+        private static string ResolveBuyerGoal(string currentQuestion, string currentTopic)
+        {
+            var current = (currentQuestion ?? string.Empty).Trim();
+            // A complete new question starts a new intent even when the previous
+            // topic is still present in conversation history. Only fragments such
+            // as "这个呢" inherit the previous topic's intent.
+            var intentSource = KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(current)
+                ? current
+                : current + " " + (currentTopic ?? string.Empty);
+            return DetectIntent(intentSource);
         }
 
         public static string BuildPromptAddon(ConversationStateSnapshot state)

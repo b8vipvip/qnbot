@@ -860,6 +860,12 @@ $relevantArgs[3] = $onePruned
 $relevantArgs[4] = $tvQuestion
 Assert-Equal ($relevantConflict.Invoke($null, $relevantArgs)) $true 'directly relevant conflicting TV-support facts remain blocked'
 
+$conversationStateService = $assembly.GetType('Bot.ChromeNs.ConversationStateService', $true)
+$resolveBuyerGoal = $conversationStateService.GetMethod('ResolveBuyerGoal', $flags)
+Assert-Equal ($resolveBuyerGoal.Invoke($null, @('支持电视么', '多少钱'))) '确认是否支持' 'explicit TV-support question overrides prior price topic'
+Assert-Equal ($resolveBuyerGoal.Invoke($null, @('多少钱', '支持电视么'))) '询问价格' 'explicit price question overrides prior TV-support topic'
+Assert-Equal ($resolveBuyerGoal.Invoke($null, @('这个呢', '多少钱'))) '询问价格' 'elliptical follow-up inherits prior price intent'
+
 $baseRecord = New-CloudRecord '旧答案'
 $baselineEntryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2CloudSyncService+BaselineEntry', $true)
 $genericDictionaryType = [type]::GetType('System.Collections.Generic.Dictionary' + [char]96 + '2')

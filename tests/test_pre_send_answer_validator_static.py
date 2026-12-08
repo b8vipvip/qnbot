@@ -67,3 +67,13 @@ def test_price_faq_safe_fallback_uses_the_approved_direct_shop_reply():
     assert 'if (ContainsAny(compact, "多少钱", "价格", "价钱", "费用", "收费"))' in fallback
     assert "点击下单后可以查看对应规格的有效期和价格说明，请按需选择。" in fallback
     assert "目前无法仅凭当前消息确认具体价格" not in fallback
+
+
+def test_explicit_current_question_intent_overrides_previous_conversation_topic():
+    code = read("src/Bot/ChromeNs/ConversationStateService.cs")
+    assert "state.BuyerGoal = ResolveBuyerGoal(currentQuestion, state.CurrentTopic);" in code
+    start = code.index("private static string ResolveBuyerGoal")
+    end = code.index("public static string BuildPromptAddon", start)
+    resolver = code[start:end]
+    assert "KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(current)" in resolver
+    assert "return DetectIntent(intentSource);" in resolver
