@@ -169,7 +169,8 @@ namespace Bot.ChromeNs
         private static string FindCurrentTopic(IList<ConversationContextTurn> turns, string currentQuestion)
         {
             var current = (currentQuestion ?? string.Empty).Trim();
-            if (IsStandaloneTopicText(current)) return current;
+            if (IsStandaloneTopicText(current)
+                || KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(current)) return current;
             if (turns == null) return current;
 
             for (var i = turns.Count - 1; i >= 0; i--)

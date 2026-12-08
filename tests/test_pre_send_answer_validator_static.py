@@ -77,3 +77,9 @@ def test_explicit_current_question_intent_overrides_previous_conversation_topic(
     resolver = code[start:end]
     assert "KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(current)" in resolver
     assert "return DetectIntent(intentSource);" in resolver
+
+
+def test_explicit_current_question_also_replaces_previous_conversation_topic():
+    code = read("src/Bot/ChromeNs/ConversationStateService.cs")
+    assert "KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(current)" in code
+    assert "if (IsStandaloneTopicText(current)" in code

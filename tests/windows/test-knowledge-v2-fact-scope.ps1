@@ -865,6 +865,17 @@ $resolveBuyerGoal = $conversationStateService.GetMethod('ResolveBuyerGoal', $fla
 Assert-Equal ($resolveBuyerGoal.Invoke($null, @('支持电视么', '多少钱'))) '确认是否支持' 'explicit TV-support question overrides prior price topic'
 Assert-Equal ($resolveBuyerGoal.Invoke($null, @('多少钱', '支持电视么'))) '询问价格' 'explicit price question overrides prior TV-support topic'
 Assert-Equal ($resolveBuyerGoal.Invoke($null, @('这个呢', '多少钱'))) '询问价格' 'elliptical follow-up inherits prior price intent'
+$contextTurnType = $assembly.GetType('Bot.ChromeNs.ConversationContextTurn', $true)
+$contextTurnListType = [System.Collections.Generic.List[$contextTurnType]]
+$priorPriceTurns = [Activator]::CreateInstance($contextTurnListType)
+$priorPriceTurn = [Activator]::CreateInstance($contextTurnType)
+$priorPriceTurn.Role = 'user'
+$priorPriceTurn.Text = '多少钱'
+$priorPriceTurn.Timestamp = [DateTime]::UtcNow.AddMinutes(-1)
+$priorPriceTurns.Add($priorPriceTurn)
+$findCurrentTopic = $conversationStateService.GetMethod('FindCurrentTopic', $flags)
+Assert-Equal ($findCurrentTopic.Invoke($null, [object[]]@($priorPriceTurns, '支持电视么'))) '支持电视么' 'explicit current question replaces previous topic'
+Assert-Equal ($findCurrentTopic.Invoke($null, [object[]]@($priorPriceTurns, '这个呢'))) '多少钱' 'elliptical follow-up retains previous topic'
 
 $baseRecord = New-CloudRecord '旧答案'
 $baselineEntryType = $assembly.GetType('Bot.Knowledge.KnowledgeV2CloudSyncService+BaselineEntry', $true)
