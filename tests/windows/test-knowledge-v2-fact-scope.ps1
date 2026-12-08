@@ -719,9 +719,11 @@ Assert-Equal ($buyerPriceAliasScore -ge 0.98) $true 'exact alias score uses curr
 
 # A handoff/control message must never become the anchor for a later independent question.
 $burstCoordinatorType = $assembly.GetType('Bot.ChromeNs.BuyerMessageBurstCoordinator', $true)
-$isControlAnchor = $burstCoordinatorType.GetMethod('IsNonContextualControlMessage', $flags)
+$isControlAnchor = $burstCoordinatorType.GetMethod('IsNonContextualAnchorMessage', $flags)
 Assert-Equal ($isControlAnchor.Invoke($null, @('人工'))) $true 'handoff command is not a semantic continuation anchor'
-Assert-Equal ($isControlAnchor.Invoke($null, @('多少钱'))) $false 'standalone price intent is not a handoff command'
+Assert-Equal ($isControlAnchor.Invoke($null, @('多少钱'))) $false 'standalone price intent is not a non-contextual anchor'
+Assert-Equal ($isControlAnchor.Invoke($null, @('在吗'))) $true 'greeting is not a semantic continuation anchor'
+Assert-Equal ($isControlAnchor.Invoke($null, @('好的'))) $true 'acknowledgement is not a semantic continuation anchor'
 Assert-Equal ($isControlAnchor.Invoke($null, @('会员价格是多少'))) $false 'business question remains eligible as a semantic anchor'
 
 # Independent changes relative to the same cloud baseline must converge without
