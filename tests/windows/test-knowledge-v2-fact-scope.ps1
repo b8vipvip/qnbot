@@ -369,11 +369,24 @@ $historyPriceRecord.Enabled = $true
 $historyPriceRecord.Authority = 0.90
 $historyPriceRecord.Confidence = 0.926
 $historyPriceQuery = [Activator]::CreateInstance($queryType, $true)
-$historyPriceQuery.Original = '历史订单退款话题；买家当前追问：多少钱'
+$historyPriceQuery.Original = '历史订单退款话题包含3个月；买家当前追问：多少钱'
 $historyPriceQuery.UserOriginal = '多少钱'
 $historyPriceQuery.Intent = 'price'
 $historyPriceQuery.Predicate = 'price'
-Assert-Equal ($safeDirect.Invoke($null,@($historyPriceQuery,'历史订单退款话题；买家当前追问：多少钱',$historyPriceRecord))) $true 'standalone price question ignores stale order topic'
+$compatibleNumbers = $service.GetMethod('HasCompatibleQuestionNumbers', $flags)
+Assert-Equal ($compatibleNumbers.Invoke($null,@($historyPriceRecord,$historyPriceQuery))) $true 'standalone buyer price question ignores stale context numbers'
+$historyPriceMatch = [Activator]::CreateInstance($matchType, $true)
+$historyPriceMatch.Record = $historyPriceRecord
+$eligibleProduction = $service.GetMethod('IsEligibleProductionMatch', $flags)
+Assert-Equal ($eligibleProduction.Invoke($null,@($historyPriceMatch,$historyPriceQuery))) $true 'history-scanned exact price FAQ survives production eligibility'
+Assert-Equal ($safeDirect.Invoke($null,@($historyPriceQuery,'历史订单退款话题包含3个月；买家当前追问：多少钱',$historyPriceRecord))) $true 'standalone price question ignores stale order topic'
+$historyPriceQuery.ContextDependent = $true
+$historyPriceQuery.Entities = [System.Collections.Generic.List[string]]@('product:12345678')
+$historyPriceQuery.Original = '主问题：商品ID:12345678 3个月有效期；后续片段：多少钱'
+Assert-Equal ($compatibleNumbers.Invoke($null,@($historyPriceRecord,$historyPriceQuery))) $false 'resolved contextual plan number remains a meaningful scope constraint'
+$historyPriceQuery.ContextDependent = $false
+$historyPriceQuery.Entities.Clear()
+$historyPriceQuery.Original = '历史订单退款话题包含3个月；买家当前追问：多少钱'
 $historyPriceQuery.UserOriginal = '我想申请退款'
 Assert-Equal ($safeDirect.Invoke($null,@($historyPriceQuery,'我想申请退款',$historyPriceRecord))) $false 'current buyer refund request still cannot inherit a price FAQ'
 
