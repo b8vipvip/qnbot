@@ -829,7 +829,7 @@ namespace Bot.Knowledge
             // questions (e.g. "多少钱"), retain that buyer-authored exact bucket too.
             var buyerOriginal = (query.UserOriginal ?? string.Empty).Trim();
             if (buyerOriginal.Length > 0
-                && buyerOriginal.IndexOfAny(new[] { '\\r', '\\n' }) < 0
+                && buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
                 && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal))
             {
                 var buyerExactKey = KnowledgeEngineV2Semantics.Compact(buyerOriginal);
@@ -1016,7 +1016,7 @@ namespace Bot.Knowledge
             // the resolved conversation scope used by applicability checks.
             var buyerOriginal = (query.UserOriginal ?? string.Empty).Trim();
             var aliasQuestion = buyerOriginal.Length > 0
-                && buyerOriginal.IndexOfAny(new[] { '\\r', '\\n' }) < 0
+                && buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
                 && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
                     ? buyerOriginal
                     : query.Original;
