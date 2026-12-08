@@ -731,6 +731,9 @@ Assert-Equal ($ambiguous.GetValue($expandedPriceQuery, $null)) $false 'unrelated
 $burstCoordinatorType = $assembly.GetType('Bot.ChromeNs.BuyerMessageBurstCoordinator', $true)
 $isControlAnchor = $burstCoordinatorType.GetMethod('IsNonContextualAnchorMessage', $flags)
 Assert-Equal ($isControlAnchor.Invoke($null, @('人工'))) $true 'handoff command is not a semantic continuation anchor'
+foreach ($handoffText in @('我要转人工','帮我转人工','请帮我转人工','我想找客服','找人工客服','转接客服')) {
+    Assert-Equal ($isControlAnchor.Invoke($null, @($handoffText))) $true ($handoffText + ' is not a semantic continuation anchor')
+}
 Assert-Equal ($isControlAnchor.Invoke($null, @('多少钱'))) $false 'standalone price intent is not a non-contextual anchor'
 Assert-Equal ($isControlAnchor.Invoke($null, @('在吗'))) $true 'greeting is not a semantic continuation anchor'
 Assert-Equal ($isControlAnchor.Invoke($null, @('好的'))) $true 'acknowledgement is not a semantic continuation anchor'
