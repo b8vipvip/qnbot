@@ -100,5 +100,5 @@ def test_manual_reviewed_answer_supports_safe_semantic_paraphrases():
     assert "match.EntityScore >= 0.66 || subjectSimilarity >= 0.82" in helper
     assert "HasSafeResolvedScopeForSimilarDirect(query)" in helper
     assert "private static bool HasSafeResolvedScopeForSimilarDirect" in service
-    assert "allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasConflict(best, x))" in service
+    assert "allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasConflict(best, x, query))" in service
 

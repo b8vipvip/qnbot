@@ -971,7 +971,7 @@ def test_conflicting_knowledge_is_not_equivalent_by_text_similarity_alone():
     exact_question = index.split("private static bool ExactQuestionMatches(", 1)[1].split("private static", 1)[0]
     assert "HasExplicitSemanticFrame(left)" in exact_question
     assert "HasExplicitSemanticFrame(right)" in exact_question
-    assert "allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasConflict(best, x))" in public
+    assert "allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasConflict(best, x, query))" in public
     assert "if (!AnswersEquivalent(best.Record.Answer, candidate.Record.Answer)) return false;" in public
     assert "HasSafeResolvedScopeForSimilarDirect(query)" in public
     assert "private static bool HasSafeResolvedScopeForSimilarDirect" in public

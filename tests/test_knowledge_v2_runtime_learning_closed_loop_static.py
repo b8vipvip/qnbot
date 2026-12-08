@@ -126,7 +126,7 @@ def test_duplicate_manual_exact_aliases_fail_closed():
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     assert "var manualExactMatches = allProductionMatches" in public
     assert "var manualExactConflict = manualExactMatches.Count > 1;" in public
-    assert "allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasConflict(best, x))" in public
+    assert "allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasConflict(best, x, query))" in public
 
 
 def test_durable_manual_save_warms_a_cold_snapshot_before_next_buyer_question():

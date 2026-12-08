@@ -174,7 +174,7 @@ def test_shadow_mode_previews_do_not_relax_production_sending():
     assert "sourceObservedAt, originalBuyerMessage" in engine
     assert "return ResolveInternal(seller, buyer, message, true, string.Empty, string.Empty, false);" in engine
     assert "if (!decision.Enabled)" in engine
-    assert "allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasConflict(best, x))" in engine
+    assert "allProductionMatches.Any(x => !ReferenceEquals(x, best) && HasConflict(best, x, query))" in engine
     assert "&& !highRisk" in engine
     assert "&& standaloneSafe" in engine
     assert "best.Score >= threshold" in engine
