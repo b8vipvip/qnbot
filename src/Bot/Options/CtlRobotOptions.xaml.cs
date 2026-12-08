@@ -1651,7 +1651,8 @@ namespace Bot.ChromeNs
             var safeFallback = string.IsNullOrWhiteSpace(cfg.HandoffText)
                 ? defaults.HandoffText
                 : cfg.HandoffText.Trim();
-            if (ContainsAny(safeFallback, "转人工", "等待人工", "人工客服处理", "人工确认", "联系人工"))
+            string blockedFallbackKeyword;
+            if (ContainsAny(safeFallback, "转人工,等待人工,人工客服处理,人工确认,联系人工", out blockedFallbackKeyword))
                 safeFallback = defaults.HandoffText;
             decision.ReplyText = safeFallback;
 
@@ -1673,7 +1674,7 @@ namespace Bot.ChromeNs
             var fixedText = string.IsNullOrWhiteSpace(cfg.OffHoursFixedText)
                 ? defaults.OffHoursFixedText
                 : cfg.OffHoursFixedText.Trim();
-            if (ContainsAny(fixedText, "转人工", "等待人工", "人工客服处理", "人工确认", "联系人工"))
+            if (ContainsAny(fixedText, "转人工,等待人工,人工客服处理,人工确认,联系人工", out blockedFallbackKeyword))
                 fixedText = defaults.OffHoursFixedText;
             decision.ReplyText = fixedText.Replace("{工作时间}", decision.WorkHoursText);
             decision.Reason += "；使用自动固定答复";
