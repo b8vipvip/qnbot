@@ -1226,16 +1226,23 @@ namespace Bot.ChromeNs
             AutoReplyRuleDecision decision,
             string reason)
         {
-            if (decision == null || !decision.Matched || !decision.UseAiReply
-                || string.IsNullOrWhiteSpace(decision.ReplyText)) return string.Empty;
-            var fallback = BotFeatureStore.ApplyOutputPolicy(decision.ReplyText);
-            if (string.IsNullOrWhiteSpace(fallback) || fallback.StartsWith("错误：", StringComparison.Ordinal)
+            // A matched risk rule may select the AI path, but an upstream outage
+            // must not leave an ordinary buyer question with a raw provider error.
+            // The shared fallback builder validates every candidate against the
+            // current ShopKey and authoritative facts before it can be returned.
+            var fallback = ReplyDeduplicationService.TryBuildSafeFallbackForUpstreamFailure(
+                seller, buyer, question, ShopSettingsScope.Current == null
+                    ? string.Empty
+                    : ShopSettingsScope.Current.ShopKey);
+            if (string.IsNullOrWhiteSpace(fallback)
                 || ConversationContextStore.IsWithdrawnAnswer(seller, buyer, fallback))
                 return string.Empty;
+
             KnowledgeLearningService.RegisterAnswerSource(
-                seller, buyer, question, fallback, "自动规则安全兜底");
+                seller, buyer, question, fallback, "AI上游不可用-自动安全兜底");
             MessageProcessingTraceService.RecordKnowledgeDecision(
-                seller, buyer, "AI上游不可用，使用自动规则安全兜底", reason, 0);
+                seller, buyer, "AI上游不可用，使用事实校验后的通用安全兜底",
+                (decision != null && decision.Matched ? decision.Reason + "；" : string.Empty) + reason, 0);
             return fallback;
         }
 
