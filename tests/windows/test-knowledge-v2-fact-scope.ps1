@@ -867,6 +867,7 @@ $contextQuery.Intent = 'capability'
 $contextQuery.Predicate = 'device_support'
 $contextQuery.Entities = [System.Collections.Generic.List[string]]@('电视')
 $contextMatch = [Activator]::CreateInstance($matchType)
+$contextMatch.Record = $relevantLeft
 $contextMatch.Score = 0.90
 $contextMatch.AliasScore = 0.10
 $contextMatch.IntentScore = 1.0
