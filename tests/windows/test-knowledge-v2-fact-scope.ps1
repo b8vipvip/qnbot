@@ -634,6 +634,96 @@ $genericAliasRecalled = $recall.Invoke($null, [object[]]@($genericAliasSnapshot,
 Assert-Equal ($genericAliasRecalled.Count -le 96) $true 'generic alias overflow bounded'
 Assert-Equal ($ambiguous.GetValue($genericAliasQuery, $null)) $false 'generic entity alias overflow does not invent conflict'
 
+# A context-expanded model prompt must not hide an exact alias in the actual buyer text.
+# Unrelated conflicts in the broad price bucket must not block this exact FAQ.
+$buyerPriceRecords = [Activator]::CreateInstance($listType)
+$buyerPriceRecord = [Activator]::CreateInstance($recordType)
+$buyerPriceRecord.Id = 'buyer-price-exact'
+$buyerPriceRecord.Title = '这个会员多少钱？'
+$buyerPriceRecord.Subject = '会员'
+$buyerPriceRecord.Answer = '点击下单后可以查看对应规格的有效期和价格说明，请按需选择。'
+$buyerPriceRecord.ShortAnswer = $buyerPriceRecord.Answer
+$buyerPriceRecord.Intent = 'price'
+$buyerPriceRecord.Predicate = 'price'
+$buyerPriceRecord.Entities = [System.Collections.Generic.List[string]]@('会员')
+$buyerPriceRecord.Aliases = [System.Collections.Generic.List[string]]@('这个会员多少钱？','多少钱')
+$buyerPriceRecord.Enabled = $true
+$buyerPriceRecord.Status = 'active'
+$buyerPriceRecord.Type = 'presale'
+$buyerPriceRecord.SourceType = 'manual_reviewed_direct'
+$buyerPriceRecord.Authority = 0.99
+$buyerPriceRecord.Confidence = 0.99
+$buyerPriceRecords.Add($buyerPriceRecord)
+
+$unrelatedConflictA = [Activator]::CreateInstance($recordType)
+$unrelatedConflictB = [Activator]::CreateInstance($recordType)
+foreach ($branch in @($unrelatedConflictA,$unrelatedConflictB)) {
+    $branch.Title = '其他商品价格是多少？'
+    $branch.Subject = '其他商品'
+    $branch.Intent = 'price'
+    $branch.Predicate = 'price'
+    $branch.Entities = [System.Collections.Generic.List[string]]@('其他商品')
+    $branch.Aliases = [System.Collections.Generic.List[string]]@('其他商品价格是多少？')
+    $branch.Enabled = $true
+    $branch.Status = 'active'
+    $branch.Type = 'business_fact'
+    $branch.SourceType = 'manual_reviewed_direct'
+    $branch.Authority = 1
+    $branch.Confidence = 1
+}
+$unrelatedConflictA.Id = 'a-unrelated-conflict'
+$unrelatedConflictA.Answer = '其他商品价格为10元。'
+$unrelatedConflictB.Id = 'z-unrelated-conflict'
+$unrelatedConflictB.Answer = '其他商品价格为20元。'
+$unrelatedConflictA.ShortAnswer = $unrelatedConflictA.Answer
+$unrelatedConflictB.ShortAnswer = $unrelatedConflictB.Answer
+$buyerPriceRecords.Add($unrelatedConflictA)
+for ($i = 0; $i -lt 117; $i++) {
+    $entry = [Activator]::CreateInstance($recordType)
+    $entry.Id = 'm-unrelated-' + $i.ToString('D3')
+    $entry.Title = '其他商品说明' + $i.ToString('D3')
+    $entry.Subject = '其他商品' + $i.ToString('D3')
+    $entry.Answer = '说明' + $i.ToString('D3')
+    $entry.ShortAnswer = $entry.Answer
+    $entry.Intent = 'price'
+    $entry.Predicate = 'price'
+    $entry.Entities = [System.Collections.Generic.List[string]]@($entry.Subject)
+    $entry.Enabled = $true
+    $entry.Status = 'active'
+    $entry.Type = 'business_fact'
+    $entry.SourceType = 'manual_reviewed_direct'
+    $entry.Authority = 1
+    $entry.Confidence = 1
+    $buyerPriceRecords.Add($entry)
+}
+$buyerPriceRecords.Add($unrelatedConflictB)
+$expandedPriceQuery = $parse.Invoke($null, [object[]]@('【买家当前消息是对上一条未解决问题的省略补充或催问】主问题：人工 后续片段：多少钱', $null))
+$expandedPriceQuery.Intent = 'price'
+$expandedPriceQuery.Predicate = 'price'
+$expandedPriceQuery.UserOriginal = '多少钱'
+$expandedPriceQuery.ContextDependent = $false
+$expandedPriceQuery.Entities = [System.Collections.Generic.List[string]]::new()
+$buyerPriceSnapshot = $buildSnapshot.Invoke($null, [object[]]@('buyer-price-exact-alias', $buyerPriceRecords))
+$buyerPriceRecalled = $recall.Invoke($null, [object[]]@($buyerPriceSnapshot, $expandedPriceQuery))
+$buyerPriceSnapshotRecords = $buyerPriceSnapshot.GetType().GetProperty('Records', [Reflection.BindingFlags]'Instance,Public,NonPublic').GetValue($buyerPriceSnapshot, $null)
+$buyerPriceIndex = -1
+for ($i = 0; $i -lt $buyerPriceSnapshotRecords.Count; $i++) {
+    if ($buyerPriceSnapshotRecords[$i].Id -eq 'buyer-price-exact') { $buyerPriceIndex = $i; break }
+}
+Assert-Equal ($buyerPriceRecalled.Contains($buyerPriceIndex)) $true 'context prompt preserves exact buyer-authored price alias'
+Assert-Equal ($ambiguous.GetValue($expandedPriceQuery, $null)) $false 'unrelated pruned price conflict does not block exact buyer FAQ'
+$scoreMethod = $service.GetMethod('Score', $flags)
+$buyerPriceMatch = $scoreMethod.Invoke($null, [object[]]@('synthetic-benchmark', $buyerPriceRecord, $expandedPriceQuery))
+$buyerPriceAliasScore = $buyerPriceMatch.GetType().GetProperty('AliasScore').GetValue($buyerPriceMatch, $null)
+Assert-Equal ($buyerPriceAliasScore -ge 0.98) $true 'exact alias score uses current buyer wording'
+
+# A handoff/control message must never become the anchor for a later independent question.
+$burstCoordinatorType = $assembly.GetType('Bot.ChromeNs.BuyerMessageBurstCoordinator', $true)
+$isControlAnchor = $burstCoordinatorType.GetMethod('IsNonContextualControlMessage', $flags)
+Assert-Equal ($isControlAnchor.Invoke($null, @('人工'))) $true 'handoff command is not a semantic continuation anchor'
+Assert-Equal ($isControlAnchor.Invoke($null, @('多少钱'))) $false 'standalone price intent is not a handoff command'
+Assert-Equal ($isControlAnchor.Invoke($null, @('会员价格是多少'))) $false 'business question remains eligible as a semantic anchor'
+
 # Independent changes relative to the same cloud baseline must converge without
 # keeping an arbitrary contradictory production answer.
 $cloudType = $assembly.GetType('Bot.Knowledge.KnowledgeV2CloudSyncService', $true)
