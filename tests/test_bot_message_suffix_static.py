@@ -44,6 +44,8 @@ def test_formatter_and_guard_understand_configured_suffix():
     assert 'var suffix = BotMessageSuffixService.GetCurrentSuffix();' in formatter
     assert 'var configuredSuffix = BotMessageSuffixService.GetCurrentSuffix();' in formatter
     assert 'BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(value)' in guard
+    workflow = read(".github/workflows/windows-build.yml")
+    assert ".\\tests\\windows\\test-bot-message-suffix.ps1" in workflow
 
 
 def test_bot_echo_recognition_uses_the_exact_configured_suffix_not_legacy_ai_spellings():
