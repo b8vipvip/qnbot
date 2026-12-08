@@ -4081,8 +4081,8 @@ namespace Bot.ChromeNs
         private static bool IsBotTurn(ConversationContextTurn turn, List<BotConversationHistoryEntity> cards)
         {
             var text = (turn == null ? string.Empty : turn.Text ?? string.Empty).Trim();
-            // Qianniu's outbound echo marker is [A]; older payloads also used [AI].
-            // A Bot turn must be identified explicitly, not by text equality alone.
+            // Bot authorship uses this shop's configured suffix plus Qianniu's
+            // independent transport-only [A] echo marker.
             if (HasBotEchoMarker(text)) return true;
 
             var normalized = Normalize(StripAi(text));
@@ -4105,9 +4105,7 @@ namespace Bot.ChromeNs
 
         private static bool HasBotEchoMarker(string value)
         {
-            value = (value ?? string.Empty).TrimEnd();
-            return value.EndsWith("[A]", StringComparison.OrdinalIgnoreCase)
-                || value.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase);
+            return BotMessageSuffixService.IsBotAuthoredEcho(value);
         }
 
         private static double ParseConfidence(JToken token)
@@ -5246,15 +5244,7 @@ namespace Bot.ChromeNs
         private static string Normalize(string value) { return Regex.Replace((value ?? string.Empty).Trim().ToLowerInvariant(), @"[\s\p{P}\p{S}]+", string.Empty); }
         private static string StripAi(string value)
         {
-            value = (value ?? string.Empty).Trim();
-            while (value.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)
-                || value.EndsWith("[A]", StringComparison.OrdinalIgnoreCase))
-            {
-                value = value.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)
-                    ? value.Substring(0, value.Length - 4).TrimEnd()
-                    : value.Substring(0, value.Length - 3).TrimEnd();
-            }
-            return value;
+            return BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(value);
         }
         private static string Key(string shopKey, string seller, string buyer)
         {

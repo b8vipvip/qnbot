@@ -109,7 +109,7 @@ if ($Mode -eq 'startup') {
     $parseMs = $timer.Elapsed.TotalMilliseconds
 
     $timer.Restart()
-    $matches = $recallSnapshot.Invoke($null, [object[]]@($snapshot, $query))
+    $matches = $recallSnapshot.Invoke($null, [object[]]@('', $snapshot, $query))
     $recallMs = $timer.Elapsed.TotalMilliseconds
     $ambiguousProperty = $query.GetType().GetProperty('RecallBudgetAmbiguous', [Reflection.BindingFlags]'Instance,Public,NonPublic')
     Assert-True (-not [bool]$ambiguousProperty.GetValue($query, $null)) "Shop $ShopKey identical-answer overflow must not invent a conflict"

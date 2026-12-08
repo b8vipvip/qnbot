@@ -190,8 +190,7 @@ namespace Bot.Knowledge
             if (text.Length == 0) return;
 
             // An unmarked late echo is not proof of human approval either.
-            if (text.EndsWith("[A]", StringComparison.OrdinalIgnoreCase)
-                || text.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)) return;
+            if (BotMessageSuffixService.IsBotAuthoredEcho(text)) return;
             var age = messageTime - pending.SentAt;
             if (age > TimeSpan.FromMinutes(3))
             {

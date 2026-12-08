@@ -832,15 +832,12 @@ namespace Bot.ChromeNs
 
         private static bool HasAiMarker(string value)
         {
-            value = (value ?? string.Empty).Trim();
-            return value.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)
-                || value.EndsWith("【AI】", StringComparison.OrdinalIgnoreCase)
-                || value.EndsWith("［AI］", StringComparison.OrdinalIgnoreCase);
+            return BotMessageSuffixService.IsBotAuthoredEcho(value);
         }
 
         private static string StripAi(string value)
         {
-            return Regex.Replace((value ?? string.Empty).Trim(), @"\s*(?:\[AI\]|【AI】|［AI］)\s*$", string.Empty, RegexOptions.IgnoreCase).Trim();
+            return BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(value);
         }
 
         private static string Redact(string value)
@@ -1010,18 +1007,12 @@ namespace Bot.ChromeNs
 
         private static bool HasAiMarker(string value)
         {
-            value = (value ?? string.Empty).Trim();
-            return value.EndsWith("[A]", StringComparison.OrdinalIgnoreCase)
-                || value.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)
-                || value.EndsWith("【AI】", StringComparison.OrdinalIgnoreCase)
-                || value.EndsWith("［AI］", StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(BotOutboundMessageFormatter.StripAiMarker(value), value, StringComparison.Ordinal);
+            return BotMessageSuffixService.IsBotAuthoredEcho(value);
         }
 
         private static string StripAi(string value)
         {
-            var stripped = BotOutboundMessageFormatter.StripAiMarker(value);
-            return Regex.Replace(stripped, @"\s*\[A\]\s*$", string.Empty, RegexOptions.IgnoreCase).Trim();
+            return BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(value);
         }
 
         private static string Normalize(string value)

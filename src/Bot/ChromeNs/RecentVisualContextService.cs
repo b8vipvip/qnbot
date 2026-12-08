@@ -475,10 +475,7 @@ namespace Bot.ChromeNs
 
         private static bool IsBotMarked(string text)
         {
-            var compact = Regex.Replace((text ?? string.Empty), @"\s+", string.Empty);
-            return compact.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)
-                || compact.EndsWith("【AI】", StringComparison.OrdinalIgnoreCase)
-                || compact.EndsWith("［AI］", StringComparison.OrdinalIgnoreCase);
+            return BotMessageSuffixService.IsBotAuthoredEcho(text);
         }
 
         private static List<VisualKnowledgeObservationEntity> LoadRecent(

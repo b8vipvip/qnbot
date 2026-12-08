@@ -1616,9 +1616,8 @@ namespace Bot.ChromeNs
                         && (resolution.Source.IndexOf("固定预设", StringComparison.Ordinal) >= 0
                             || resolution.Source.IndexOf("接口失败兜底", StringComparison.Ordinal) >= 0);
                     var rawReply = resolution.Reply ?? string.Empty;
-                    var answer = preserveTemplateLayout
-                        ? (Regex.IsMatch(rawReply, @"(?:\[AI\]|【AI】|［AI］)\s*$", RegexOptions.IgnoreCase) ? rawReply : rawReply + " [AI]")
-                        : BotOutboundMessageFormatter.EnsureAiMarker(BotFeatureStore.ApplyOutputPolicy(rawReply));
+                    var outboundText = preserveTemplateLayout ? rawReply : BotFeatureStore.ApplyOutputPolicy(rawReply);
+                    var answer = BotMessageSuffixService.Apply(plan.Seller, outboundText);
 
                     var autoSend = Params.Robot.GetIsAutoReply();
                     KnowledgeLearningService.RegisterAnswerSource(

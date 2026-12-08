@@ -717,6 +717,8 @@ namespace Bot.Knowledge
                 || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal))
                 throw new InvalidOperationException("历史聊天扫描无法解析精确 ShopKey，已阻止写入。");
 
+            using (ShopSettingsScope.Enter(shop))
+            {
             options = options ?? new ChatHistoryScanOptions();
             ValidateOptions(options);
 
@@ -904,6 +906,7 @@ namespace Bot.Knowledge
                 ImportResult = importResult,
                 Diagnostics = diagnostics.ToString().Trim()
             };
+            }
         }
 
         private static void ValidateOptions(ChatHistoryScanOptions options)
@@ -1768,14 +1771,7 @@ namespace Bot.Knowledge
 
         private static string StripBotMarker(string value)
         {
-            value = (value ?? string.Empty).Trim();
-            var markers = new[] { "[AI]", "[A]", "【AI】", "［AI］" };
-            foreach (var marker in markers)
-            {
-                if (value.EndsWith(marker, StringComparison.OrdinalIgnoreCase))
-                    return value.Substring(0, value.Length - marker.Length).TrimEnd();
-            }
-            return value;
+            return BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(value);
         }
 
         private static string BuildTranscript(
@@ -1785,7 +1781,7 @@ namespace Bot.Knowledge
         {
             sourceEvidenceByToken = new Dictionary<string, KnowledgeV2ImportEvidence>(StringComparer.Ordinal);
             var sb = new StringBuilder();
-            sb.AppendLine("以下资料来自同一店铺的历史客服聊天。只使用未标记为Bot的真人客服回复作为知识事实；[A]/[AI]自动回复不能作为答案证据。只生成可复用、客服已经明确回答且不依赖某个具体订单/买家身份的知识库问答。");
+            sb.AppendLine("以下资料来自同一店铺的历史客服聊天。只使用未标记为Bot的真人客服回复作为知识事实；当前店铺配置的Bot消息后缀及千牛传输回显不能作为真人答案证据。只生成可复用、客服已经明确回答且不依赖某个具体订单/买家身份的知识库问答。");
             sb.AppendLine("忽略退款成功卡片、系统通知、寒暄、纯表情、未回答问题和一次性订单状态；账号、手机号、订单号等必须泛化为字段说明，不得保留个人数据。");
             sb.AppendLine("每条历史问答都带有不含原始消息ID的source_evidence_id令牌。生成知识时必须只复制真正支撑该知识的令牌；无法确认来源时不提供令牌，该知识不得自动发布。");
             sb.AppendLine("当买家只回复数字、账号、型号等短内容时，必须结合同一块中的客服前置提问理解含义。");
@@ -1944,10 +1940,7 @@ namespace Bot.Knowledge
 
         private static bool IsBotMarkedSellerReply(string value)
         {
-            return Regex.IsMatch(
-                (value ?? string.Empty).Trim(),
-                @"(?:\[\s*A\s*\]|\[\s*AI\s*\]|【\s*AI\s*】|［\s*AI\s*］)\s*$",
-                RegexOptions.IgnoreCase);
+            return BotMessageSuffixService.IsBotAuthoredEcho(value);
         }
 
         private static bool IsUsefulPair(string question, string answer)

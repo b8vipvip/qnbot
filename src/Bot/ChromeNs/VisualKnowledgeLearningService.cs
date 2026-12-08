@@ -1490,7 +1490,7 @@ namespace Bot.ChromeNs
         private static string NormalizeTags(string value) { return string.Join(",", SplitTags(value).Take(20)); }
         private static string MergeTags(string a, string b) { return string.Join(",", SplitTags(a).Union(SplitTags(b)).Take(20)); }
         private static string PreferLonger(string a, string b) { a = a ?? string.Empty; b = b ?? string.Empty; return b.Length > a.Length ? b : a; }
-        private static bool IsBotReply(string value) { return (value ?? string.Empty).Trim().EndsWith("[AI]", StringComparison.OrdinalIgnoreCase); }
+        private static bool IsBotReply(string value) { return BotMessageSuffixService.IsBotAuthoredEcho(value); }
 
         private static bool ContainsHighRisk(string value)
         {
@@ -1534,7 +1534,7 @@ namespace Bot.ChromeNs
         }
 
         private static DateTime FromTicks(long ticks) { try { return ticks > 0 ? new DateTime(ticks) : DateTime.MinValue; } catch { return DateTime.MinValue; } }
-        private static string StripAi(string value) { value = (value ?? string.Empty).Trim(); while (value.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)) value = value.Substring(0, value.Length - 4).TrimEnd(); return value; }
+        private static string StripAi(string value) { return BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(value); }
         private static string Normalize(string value) { return Regex.Replace((value ?? string.Empty).Trim().ToLowerInvariant(), @"[\s\p{P}\p{S}]+", string.Empty); }
         private static string Clean(string value, int max) { value = (value ?? string.Empty).Trim(); return max > 0 && value.Length > max ? value.Substring(0, max).Trim() : value; }
         private static string Short(string value, int max) { value = (value ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim(); return value.Length > max ? value.Substring(0, max) + "..." : value; }
