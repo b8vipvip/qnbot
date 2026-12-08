@@ -1006,8 +1006,7 @@ namespace Bot.Knowledge
                 .Where(i => KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot.Records[i]))
                 .Distinct())
             {
-                var match = Score(seller, snapshot.Records[id], query);
-                if (!IsQueryRelevantConflictMatch(match, query, 0.78)) continue;
+                if (!IsQueryRelevantConflictRecord(seller, snapshot.Records[id], query, 0.78)) continue;
                 retainedMatches[id] = match;
             }
             if (retainedMatches.Count == 0) return false;
@@ -1057,8 +1056,7 @@ namespace Bot.Knowledge
                 // entity bucket. If the potentially conflicting set is pathological,
                 // fail closed instead of silently accepting an incomplete scan.
                 if (++scoredPrunedCount > 2048) return true;
-                var prunedMatch = Score(seller, pruned, query);
-                if (!IsQueryRelevantConflictMatch(prunedMatch, query, 0.74)) continue;
+                if (!IsQueryRelevantConflictRecord(seller, pruned, query, 0.74)) continue;
 
                 foreach (var retainedId in possibleConflicts)
                 {
@@ -1151,20 +1149,66 @@ namespace Bot.Knowledge
             return score;
         }
 
+        private static bool IsQueryRelevantConflictScore(
+            double score, double aliasScore, double intentScore, double predicateScore,
+            double entityScore, KnowledgeV2Query query, double minimumScore)
+        {
+            if (query == null || score < minimumScore) return false;
+            if (aliasScore >= 0.30) return true;
+            return query.ContextDependent
+                && intentScore >= 0.99
+                && predicateScore >= 0.99
+                && entityScore >= 0.66;
+        }
+
+        private static bool IsQueryRelevantConflictRecord(
+            string seller, KnowledgeV2Record record, KnowledgeV2Query query, double minimumScore)
+        {
+            if (record == null || query == null) return false;
+            if (!string.IsNullOrWhiteSpace(seller)
+                && ShopReceptionPolicy.IsQuarantined(seller, record.Id, record.Title, record.Answer))
+                return false;
+            string applicabilityReason;
+            if (!KnowledgeEngineV2Semantics.IsApplicable(record, query, out applicabilityReason))
+                return false;
+
+            var buyerOriginal = GetBuyerAuthoredQuestion(query, query.Original).Trim();
+            var aliasQuestion = buyerOriginal.Length > 0
+                && buyerOriginal.IndexOfAny(new[] { '\r', '\n' }) < 0
+                && KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(buyerOriginal)
+                    ? buyerOriginal
+                    : query.Original;
+            var alias = (record.Aliases ?? new List<string>()).Concat(new[] { record.Title })
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => SameAnswerNumbers(aliasQuestion, x)
+                    ? KnowledgeEngineV2Semantics.TextSimilarity(aliasQuestion, x) : 0)
+                .DefaultIfEmpty(0).Max();
+            var semanticPredicate = RecordPredicateForMatching(record);
+            var semanticIntent = RecordIntentForMatching(record);
+            var semanticEntities = RecordEntities(record).ToList();
+            var predicate = string.Equals(query.Predicate, semanticPredicate, StringComparison.OrdinalIgnoreCase) ? 1.0
+                : (query.Predicate == "general" || semanticPredicate == "general" ? 0.30 : 0.0);
+            var intent = string.Equals(query.Intent, semanticIntent, StringComparison.OrdinalIgnoreCase) ? 1.0
+                : (query.Intent == "general" || semanticIntent == "general" ? 0.35 : 0.0);
+            var entity = EntitySimilarity(query.Entities, semanticEntities);
+            var feedbackAdjustment = string.IsNullOrWhiteSpace(seller)
+                ? 0.0
+                : KnowledgeV2FeedbackService.GetQualityAdjustment(seller, record.Id, record.Answer);
+            var confidence = Clamp(record.Confidence * 0.72 + record.Authority * 0.28 + feedbackAdjustment);
+            var score = Clamp(predicate * 0.34 + entity * 0.25 + intent * 0.17 + alias * 0.16 + confidence * 0.08);
+            if (alias >= 0.98) score = Math.Max(score, 0.97);
+            else if (predicate >= 0.99 && entity >= 0.66 && intent >= 0.99)
+                score = Math.Max(score, 0.89);
+            return IsQueryRelevantConflictScore(
+                score, alias, intent, predicate, entity, query, minimumScore);
+        }
+
         private static bool IsQueryRelevantConflictMatch(
             KnowledgeV2Match match, KnowledgeV2Query query, double minimumScore)
         {
-            if (match == null || query == null || match.Record == null || match.Score < minimumScore)
-                return false;
-            if (match.AliasScore >= 0.30) return true;
-
-            // A short elliptical follow-up may have little lexical overlap with the
-            // stored question even though V2 resolved its intent/predicate/entities
-            // from the same buyer's live context. Preserve conflict protection there.
-            return query.ContextDependent
-                && match.IntentScore >= 0.99
-                && match.PredicateScore >= 0.99
-                && match.EntityScore >= 0.66;
+            if (match == null || match.Record == null) return false;
+            return IsQueryRelevantConflictScore(match.Score, match.AliasScore,
+                match.IntentScore, match.PredicateScore, match.EntityScore, query, minimumScore);
         }
 
         private static bool HasConflict(KnowledgeV2Match best, KnowledgeV2Match second, KnowledgeV2Query query)
