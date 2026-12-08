@@ -930,7 +930,8 @@ def test_exact_aliases_survive_broad_recall_budget_for_conflict_detection():
     assert "selected.UnionWith(ordered.Take(Math.Max(0, 96 - exactIds.Count)))" in recall
     assert "HasPrunedMeaningfulConflict(" in recall
     assert "applicableExact.Skip(96)" in recall
-    assert "snapshot, selected, overflow" in recall
+    assert "var conflictAnchors = exactIds.Count > 0 ? exactIds : selected;" in recall
+    assert "snapshot, conflictAnchors, overflow" in recall
     assert "private static bool HasPrunedMeaningfulConflict" in index
     assert "IsMeaningfulConflictPair(snapshot.Records[retainedId], pruned)" in index
     assert "TextSimilarity(query.Original, alias) >= 0.90" not in recall
@@ -1029,7 +1030,7 @@ def test_product_scoped_recall_prunes_common_postings_and_preserves_unscoped_kno
     assert "BuildProductScopeCandidates(snapshot, query)" in index
     assert "AddFromIndexScoped(snapshot.Predicate" in index
     assert "AddFromIndexScoped(snapshot.Intent" in index
-    assert "IntersectCandidates(exact, productScope)" in index
+    assert "IntersectCandidates(indexedExact, productScope)" in index
     assert "productScope.Count <= ids.Count ? productScope : ids" in index
     assert "snapshot.UnscopedProductRecords" in index
     assert "UnscopedProductRecords = source.UnscopedProductRecords" in incremental
