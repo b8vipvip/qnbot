@@ -1484,7 +1484,15 @@ namespace Bot.ChromeNs
 
         private void AttachSemanticContinuation(BuyerMessageBurstItem item)
         {
-            if (item == null || !LooksLikeSemanticContinuation(item.DisplayText)) return;
+            if (item == null) return;
+            // Control/handoff messages must never inherit an older unresolved question,
+            // even if a future continuation classifier starts recognizing similar wording.
+            if (IsNonContextualAnchorMessage(item.DisplayText))
+            {
+                item.SemanticContinuationContext = null;
+                return;
+            }
+            if (!LooksLikeSemanticContinuation(item.DisplayText)) return;
             var key = Key(item.ShopKey, item.SellerNick, item.BuyerNick);
             RecentBuyerText previous;
             if (!_recentBuyerTexts.TryGetValue(key, out previous) || previous == null) return;
@@ -1523,17 +1531,20 @@ namespace Bot.ChromeNs
         {
             if (item == null) return;
             var text = NormalizeSemanticText(item.DisplayText);
-            if (string.IsNullOrWhiteSpace(text) || text.Length > 240) return;
+            if (string.IsNullOrWhiteSpace(text)) return;
             var key = Key(item.ShopKey, item.SellerNick, item.BuyerNick);
-            // Handoff/control utterances are not unresolved business-question anchors.
-            // Otherwise a later standalone question such as "多少钱" can inherit
-            // "人工" as its main question and lose its exact Knowledge V2 alias.
-            if (IsNonContextualAnchorMessage(text))
+            // Control/handoff messages and overlong messages cannot be safe anchors.
+            // Clear the prior anchor instead of leaving it available to contaminate
+            // a later short question after a new, unindexable buyer turn.
+            var nonContextualAnchor = IsNonContextualAnchorMessage(text);
+            if (nonContextualAnchor || text.Length > 240)
             {
                 RecentBuyerText removed;
                 _recentBuyerTexts.TryRemove(key, out removed);
-                Log.Info("买家人工/控制消息不作为语义续问锚点: seller=" + item.SellerNick
-                    + ", buyer=" + item.BuyerNick);
+                Log.Info("买家控制/超长消息不作为语义续问锚点: seller=" + item.SellerNick
+                    + ", buyer=" + item.BuyerNick
+                    + ", control=" + nonContextualAnchor
+                    + ", length=" + text.Length);
                 return;
             }
             var receivedAt = item.ReceivedAt == default(DateTime) ? DateTime.Now : item.ReceivedAt;
@@ -1606,9 +1617,25 @@ namespace Bot.ChromeNs
                 NormalizeSemanticText(value).ToLowerInvariant(),
                 @"[\s，。！？!?、；;：:…~～.\-—_]+",
                 string.Empty);
-            return Regex.IsMatch(compact,
+            if (Regex.IsMatch(compact,
                 @"^(?:人工|客服|转人工|找人工|找客服|找人工客服|我想找人工|我想找客服|人工客服|联系客服|联系人工|联系人工客服|联系一下客服|我要人工|我要转人工|帮我转人工|请帮我转人工|请转人工|请转接人工|麻烦转人工|转接人工|转接客服|人工服务|投诉|我要投诉|差评|举报|在吗|你好|您好|哈喽|有人吗|客服在吗|亲在吗|人工在吗|好|好的|嗯|哦|谢谢|知道了|明白了|收到|ok)$",
-                RegexOptions.IgnoreCase);
+                RegexOptions.IgnoreCase))
+                return true;
+
+            // Recognize natural command variants even when the buyer adds a reason
+            // or complaint. Avoid classifying explicit how-to questions as a handoff.
+            var command = Regex.Match(compact,
+                @"(?:请帮我|麻烦帮我|帮我|帮忙|请|麻烦|我要|我想|我需要|给我|能不能帮我|可以帮我)(?:.{0,12}?)(?:转接|转|联系|找|接通|安排|叫)(?:一下)?(?:人工客服|人工|客服)");
+            if (!command.Success) return false;
+            var beforeAndCommand = compact.Substring(0, command.Index + command.Length);
+            var afterCommand = compact.Substring(command.Index + command.Length);
+            if (Regex.IsMatch(beforeAndCommand,
+                @"(知道|了解|咨询|怎么|如何|流程|教程|方法|入口|设置|条件|要求|步骤|是什么意思)"))
+                return false;
+            if (Regex.IsMatch(afterCommand,
+                @"^(?:的)?(?:流程|教程|方法|步骤|入口|设置|条件|要求|是什么意思|怎么操作|怎么转)"))
+                return false;
+            return true;
         }
 
         private static bool LooksLikeSemanticContinuation(string value)
