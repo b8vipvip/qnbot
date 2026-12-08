@@ -267,11 +267,7 @@ namespace Bot.ChromeNs
             string seller, string buyer, string answer, DateTime answerAt,
             string shopKey, IList<BotConversationHistoryEntity> botCards)
         {
-            var compact = Regex.Replace(answer ?? string.Empty, @"\s+", string.Empty);
-            if (compact.EndsWith("[A]", StringComparison.OrdinalIgnoreCase)
-                || compact.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)
-                || compact.EndsWith("【AI】", StringComparison.OrdinalIgnoreCase)
-                || compact.EndsWith("［AI］", StringComparison.OrdinalIgnoreCase)) return true;
+            if (BotMessageSuffixService.IsBotAuthoredEcho(answer)) return true;
             try
             {
                 if (SendDeliveryWatchdog.IsKnownBotAnswer(seller, buyer, answer, shopKey))
@@ -296,21 +292,7 @@ namespace Bot.ChromeNs
 
         private static string NormalizeBotAnswer(string value)
         {
-            value = (value ?? string.Empty).Trim();
-            try
-            {
-                var suffix = BotMessageSuffixService.GetCurrentSuffix();
-                if (!string.IsNullOrWhiteSpace(suffix)
-                    && value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                    value = value.Substring(0, value.Length - suffix.Length).TrimEnd();
-            }
-            catch { }
-            foreach (var marker in new[] { "[A]", "[AI]", "【AI】", "［AI］" })
-            {
-                if (value.EndsWith(marker, StringComparison.OrdinalIgnoreCase))
-                    value = value.Substring(0, value.Length - marker.Length).TrimEnd();
-            }
-            return Normalize(value);
+            return Normalize(BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(value));
         }
 
         private static bool TryResolveManualEvidenceMessageIds(
@@ -605,9 +587,7 @@ namespace Bot.ChromeNs
 
         private static string StripBotMarker(string value)
         {
-            value = (value ?? string.Empty).Trim();
-            value = Regex.Replace(value, @"\s*[\[【［]AI[\]】］]\s*$", string.Empty, RegexOptions.IgnoreCase);
-            return value.Trim();
+            return BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(value);
         }
 
         private static string Short(string value, int max)

@@ -544,7 +544,7 @@ namespace Bot.ChromeNs
                             seller,
                             buyer,
                             botAuthoredText,
-                            "通过卖家消息多字段中的[AI]署名确认这是Bot回显",
+                            "通过当前店铺配置的Bot消息后缀或千牛传输回显标记确认这是Bot消息",
                             shopKey);
                         Log.Info("卖家消息多字段命中Bot署名，未判定人工回复: seller=" + seller
                             + ", buyer=" + buyer
@@ -723,12 +723,7 @@ namespace Bot.ChromeNs
 
         private static bool IsExplicitBotAuthoredReply(string value)
         {
-            var compact = new string((value ?? string.Empty)
-                .Where(ch => !char.IsWhiteSpace(ch))
-                .ToArray());
-            return compact.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)
-                || compact.EndsWith("【AI】", StringComparison.OrdinalIgnoreCase)
-                || compact.EndsWith("［AI］", StringComparison.OrdinalIgnoreCase);
+            return BotMessageSuffixService.IsBotAuthoredEcho(value);
         }
 
         private static string Short(string value, int max)

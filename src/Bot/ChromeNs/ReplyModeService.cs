@@ -163,6 +163,66 @@ namespace Bot.ChromeNs
             return suffix;
         }
 
+        public static bool HasConfiguredSuffix(string value)
+        {
+            return HasConfiguredSuffix(value, GetCurrentSuffix());
+        }
+
+        public static bool HasConfiguredSuffix(string value, string configuredSuffix)
+        {
+            var suffix = Normalize(configuredSuffix);
+            if (suffix.Length == 0) return false;
+            value = (value ?? string.Empty).TrimEnd();
+            if (value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return true;
+            if (HasQianniuTransportEchoMarker(value))
+            {
+                value = value.Substring(0, value.Length - 3).TrimEnd();
+                return value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase);
+            }
+            return false;
+        }
+
+        public static bool HasQianniuTransportEchoMarker(string value)
+        {
+            return (value ?? string.Empty).TrimEnd()
+                .EndsWith("[A]", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool IsBotAuthoredEcho(string value)
+        {
+            return IsBotAuthoredEcho(value, GetCurrentSuffix());
+        }
+
+        public static bool IsBotAuthoredEcho(string value, string configuredSuffix)
+        {
+            // The configured suffix is the only configurable Bot marker. [A] is
+            // retained separately because Qianniu can add it as transport metadata.
+            return HasConfiguredSuffix(value, configuredSuffix)
+                || HasQianniuTransportEchoMarker(value);
+        }
+
+        public static string StripConfiguredSuffixAndTransportMarker(string value)
+        {
+            return StripConfiguredSuffixAndTransportMarker(value, GetCurrentSuffix());
+        }
+
+        public static string StripConfiguredSuffixAndTransportMarker(string value, string configuredSuffix)
+        {
+            value = (value ?? string.Empty).TrimEnd();
+            var suffix = Normalize(configuredSuffix);
+            if (suffix.Length > 0 && value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                value = value.Substring(0, value.Length - suffix.Length).TrimEnd();
+            else if (HasQianniuTransportEchoMarker(value))
+            {
+                value = value.Substring(0, value.Length - 3).TrimEnd();
+                if (suffix.Length > 0 && value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                    value = value.Substring(0, value.Length - suffix.Length).TrimEnd();
+            }
+            if (HasQianniuTransportEchoMarker(value))
+                value = value.Substring(0, value.Length - 3).TrimEnd();
+            return value.Trim();
+        }
+
         private static string GetSuffix(ShopScopedSettingsStore store)
         {
             string value;

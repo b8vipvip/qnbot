@@ -430,11 +430,7 @@ namespace Bot.ChromeNs
         private static bool IsBotReply(
             string seller, string buyer, string text, string shopKey, DateTime replyAt)
         {
-            var compact = Regex.Replace(text ?? string.Empty, @"\s+", string.Empty);
-            if (compact.EndsWith("[A]", StringComparison.OrdinalIgnoreCase)
-                || compact.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase)
-                || compact.EndsWith("【AI】", StringComparison.OrdinalIgnoreCase)
-                || compact.EndsWith("［AI］", StringComparison.OrdinalIgnoreCase)) return true;
+            if (BotMessageSuffixService.IsBotAuthoredEcho(text)) return true;
             try
             {
                 if (SendDeliveryWatchdog.IsKnownBotAnswer(seller, buyer, text, shopKey))
@@ -469,21 +465,7 @@ namespace Bot.ChromeNs
 
         private static string NormalizeBotAnswer(string value)
         {
-            value = (value ?? string.Empty).Trim();
-            try
-            {
-                var suffix = BotMessageSuffixService.GetCurrentSuffix();
-                if (!string.IsNullOrWhiteSpace(suffix)
-                    && value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                    value = value.Substring(0, value.Length - suffix.Length).TrimEnd();
-            }
-            catch { }
-            foreach (var marker in new[] { "[A]", "[AI]", "【AI】", "［AI］" })
-            {
-                if (value.EndsWith(marker, StringComparison.OrdinalIgnoreCase))
-                    value = value.Substring(0, value.Length - marker.Length).TrimEnd();
-            }
-            return Normalize(value);
+            return Normalize(BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(value));
         }
 
         private static double Similarity(
@@ -604,8 +586,7 @@ namespace Bot.ChromeNs
         {
             value = (value ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
             value = Regex.Replace(value, @"\s+", " ");
-            while (value.EndsWith("[AI]", StringComparison.OrdinalIgnoreCase))
-                value = value.Substring(0, value.Length - 4).TrimEnd();
+            value = BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(value);
             return value.Length <= max ? value : value.Substring(0, max).Trim();
         }
 
