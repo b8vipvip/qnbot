@@ -866,7 +866,7 @@ Assert-Equal ($resolveBuyerGoal.Invoke($null, @('支持电视么', '多少钱'))
 Assert-Equal ($resolveBuyerGoal.Invoke($null, @('多少钱', '支持电视么'))) '询问价格' 'explicit price question overrides prior TV-support topic'
 Assert-Equal ($resolveBuyerGoal.Invoke($null, @('这个呢', '多少钱'))) '询问价格' 'elliptical follow-up inherits prior price intent'
 $contextTurnType = $assembly.GetType('Bot.ChromeNs.ConversationContextTurn', $true)
-$contextTurnListType = [System.Collections.Generic.List[$contextTurnType]]
+$contextTurnListType = [System.Collections.Generic.List``1].MakeGenericType($contextTurnType)
 $priorPriceTurns = [Activator]::CreateInstance($contextTurnListType)
 $priorPriceTurn = [Activator]::CreateInstance($contextTurnType)
 $priorPriceTurn.Role = 'user'
