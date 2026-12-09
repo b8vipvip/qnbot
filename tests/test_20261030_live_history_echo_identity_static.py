@@ -193,5 +193,9 @@ def test_transport_client_id_alone_is_never_used_as_native_message_identity():
     assert "message.mcode != null && !string.IsNullOrWhiteSpace(message.mcode.messageId)" in build
     assert "!string.IsNullOrWhiteSpace(message.mcode.clientId) ||" not in build
     assert "message.ext.ww_msgid != 0" in build
+    assert "HasPreciseNativeTimestamp(message)" in build
+    assert 'return "unverified:" + Guid.NewGuid().ToString("N");' in build
+    assert "observedAt.Ticks.ToString(CultureInfo.InvariantCulture)" in build
+    assert "private static bool HasPreciseNativeTimestamp(QNChatMessage message)" in safety
     assert "clientId alone may identify a transport client" in aliases
     assert "if (messageId.Length > 0)" in aliases
