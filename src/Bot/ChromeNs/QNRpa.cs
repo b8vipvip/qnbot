@@ -183,7 +183,7 @@ namespace Bot.ChromeNs
             catch { return 0; }
         }
 
-        private void PersistOwnedDraft()
+        private bool PersistOwnedDraft()
         {
             var shopKey = ResolveShopKey();
             var seller = SellerNick;
@@ -1677,23 +1677,23 @@ namespace Bot.ChromeNs
                 var after = await ProbeInputboxEmptyAsync("残留草稿清理后确认", CdpQuickProbeTimeoutMs).ConfigureAwait(false);
                 if (!after.Completed || !after.IsEmpty)
                 {
-                    SetSendFailure("残留草稿清理", "清空后CDP未确认输入框为空，保留草稿所有权并禁止盲目追加写入");
+                    SetSendFailure("残留草稿清理", "清空后CDP未确认输入框为空，禁止盲目追加写入；保留草稿所有权");
                     return false;
                 }
 
-                var uiEmpty = await RunUiActionAsync(() =>
+                var uiEmpty = await RunUiMutationAsync(() =>
                 {
                     string latest;
                     return TryGetEditorText(out latest)
                         && string.IsNullOrWhiteSpace(NormalizeEditorText(latest));
-                }, "残留草稿清理后UIA回读", UiActionTimeoutMs).ConfigureAwait(false);
+                }, "残留草稿清理后UIA回读", false).ConfigureAwait(false);
                 if (!uiEmpty)
                 {
                     SetSendFailure("残留草稿清理", "清空后UIA未确认输入框为空，保留草稿所有权并禁止追加写入");
                     return false;
                 }
                 ForgetOwnedDraft();
-                Log.Info("同一买家的Bot历史残留草稿已由UIA与CDP双重回读确认为空，可继续写入新任务: buyer=" + buyer);
+                Log.Info("同一买家的Bot历史残留草稿已清空并二次确认为空（UIA与CDP双重回读），可继续写入新任务: buyer=" + buyer);
                 return true;
             }
             catch (Exception ex)
@@ -1769,6 +1769,8 @@ namespace Bot.ChromeNs
                     }
                 }
 
+                // The previous RunCdpActionAsync-only write path could race with a delayed UIA cleanup.
+                // Keep the CDP insertion inside the same mutation lease as clear/recovery.
                 Log.Info("准备通过CDP写入输入框（与发送/清理共用UI修改租约）: buyer=" + buyer);
                 if (!await RunUiMutationAsync(() =>
                 {
