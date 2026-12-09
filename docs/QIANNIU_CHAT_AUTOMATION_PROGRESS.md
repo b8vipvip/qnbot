@@ -410,3 +410,10 @@ Historical pre-merge implementation snapshot. Its former branch status is supers
 - 云反馈同步按页读取待发送事件与对应 ack；local event digest 使用 SHA-256 增量计算，保持原始规范化顺序和 digest 格式，不再创建完整 180 天列表和拼接字符串。
 - 云反馈响应和备份恢复只查询本批次涉及的事件 ID，不再为最多 200 条云端事件加载整张本地反馈表。
 - 保留完整备份导出语义；只有用户明确导出完整反馈历史时才返回完整事件集合。
+
+## 2026-12-09：最终回复相关性门禁的自定义后缀作用域
+
+- `ParallelReplyRelevanceGate` 过去用硬编码 `EndsWith("[A]")` 过滤Bot回显，不能识别各店铺独立配置的消息后缀。
+- 现在按当前 ShopSettingsScope 或显式 ShopKey 读取该店铺的配置后缀，并同时识别千牛传输标记；店铺作用域无法确认时按安全策略阻止发送。
+- 该修复防止配置了自定义后缀的Bot历史消息被当作人工回复，进而误抑制已经成功生成的AI答案。
+- 新增静态回归，覆盖精确ShopKey、scope和禁止硬编码旧后缀。

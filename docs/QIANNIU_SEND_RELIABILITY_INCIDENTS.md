@@ -109,3 +109,9 @@
 - Agent bridge 先前在 alias observation 的 ShopSettingsScope 结束后，才调用 BotMessageSuffixService.IsBotAuthoredEcho；在多店铺异步回调中可能退回默认后缀，导致配置后缀的 Bot echo 被误记为人工回复。
 - 修复：显式后缀 fallback 重新进入本次事件解析出的精确 ShopContext；不改变 markerless delivery ledger 的物理发送确认要求。
 - 增加静态回归，确保 suffix fallback 位于 exact ShopContext scope 内。
+
+## 2026-12-09：最终相关性门禁误识别自定义后缀Bot回显
+
+- 风险：Agent timeline 已按精确 ShopContext 识别自定义后缀，但最后发送前的 `ParallelReplyRelevanceGate` 仍以硬编码 `[A]` 判断历史 assistant 消息；多店铺或自定义后缀场景可能把Bot回显当作人工回复。
+- 修复：最终门禁通过精确 ShopKey 读取配置后缀，并调用 `BotMessageSuffixService.IsBotAuthoredEcho(text, configuredSuffix)`；保留千牛 `[A]` 传输标记兼容。
+- 当 ShopKey / ShopContext 不匹配或无法恢复配置时，门禁失败关闭，不猜测使用其他店铺的后缀。

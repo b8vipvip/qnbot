@@ -70,3 +70,18 @@ def test_custom_suffix_is_checked_before_optional_qianniu_transport_echo_marker(
     assert "value = value.Substring(0, value.Length - 3).TrimEnd();" in suffix
     assert "return value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase);" in suffix
     assert "return StripConfiguredSuffixAndTransportMarker(value, GetCurrentSuffix());" in suffix
+
+def test_final_relevance_gate_uses_the_exact_shop_configured_bot_suffix():
+    source = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    gate_start = source.index("internal static class ParallelReplyRelevanceGate")
+    gate_end = source.index("internal static class ShopScopedReplyCircuitBreaker", gate_start)
+    gate = source[gate_start:gate_end]
+    resolver_start = gate.index("private static string GetConfiguredSuffixForGate")
+    resolver_end = gate.index("public static bool ShouldSend", resolver_start)
+    resolver = gate[resolver_start:resolver_end]
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey.Trim())" in resolver
+    assert "ShopSettingsScope.Enter(shop)" in resolver
+    assert "BotMessageSuffixService.GetCurrentSuffix()" in resolver
+    assert "BotMessageSuffixService.GetSuffix(seller)" in resolver
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix)" in gate
+    assert 'EndsWith("[A]"' not in gate

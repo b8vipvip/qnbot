@@ -773,11 +773,38 @@ namespace Bot.ChromeNs
                 .Contains(value, StringComparer.OrdinalIgnoreCase);
         }
 
+        private static string GetConfiguredSuffixForGate(string seller, string shopKey)
+        {
+            var current = ShopSettingsScope.Current;
+            if (current != null)
+            {
+                if ((!string.IsNullOrWhiteSpace(shopKey)
+                        && !string.Equals(current.ShopKey, shopKey.Trim(), StringComparison.Ordinal))
+                    || !DirectOrderIdentityResolver.IdentityEquals(current.SellerNick, seller))
+                    throw new InvalidOperationException("回复相关性校验的当前店铺作用域与目标ShopKey不匹配。");
+                return BotMessageSuffixService.GetCurrentSuffix();
+            }
+
+            if (!string.IsNullOrWhiteSpace(shopKey))
+            {
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey.Trim());
+                if (shop == null || !shop.HasStableSellerId
+                    || !string.Equals(shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal)
+                    || !DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller))
+                    throw new InvalidOperationException("回复相关性校验无法恢复精确店铺后缀配置。");
+                using (ShopSettingsScope.Enter(shop))
+                    return BotMessageSuffixService.GetCurrentSuffix();
+            }
+
+            return BotMessageSuffixService.GetSuffix(seller);
+        }
+
         public static bool ShouldSend(string seller, string buyer, string originalQuestion, DateTime dispatchedAt, out string reason, bool trustedReviewedImageAnswer = false, string shopKey = null)
         {
             reason = string.Empty;
             try
             {
+                var configuredSuffix = GetConfiguredSuffixForGate(seller, shopKey);
                 var recent = ConversationContextStore.GetRecentTurns(seller, buyer, string.Empty, 24, shopKey);
                 // Use the typed BuyerSessionAgent event stream, not every unmarked seller
                 // bubble: Qianniu's automatic shop greetings can lack [A], and must not
@@ -792,6 +819,8 @@ namespace Bot.ChromeNs
                         && x.SourceTimestamp > dispatchedAt.AddMilliseconds(120));
                 if (newerHuman)
                 {
+                    // Evaluate Bot-authored timeline echoes using the exact shop-configured
+                    // suffix (plus Qianniu's transport marker); do not hard-code the legacy [A].
                     // A short greeting is not an answer to a screenshot. Only an
                     // already-reviewed OCR+Knowledge V2 answer can continue; any
                     // substantive human reply retains the no-duplicate safeguard.
@@ -800,7 +829,7 @@ namespace Bot.ChromeNs
                         && x.Timestamp != DateTime.MinValue
                         && x.Timestamp > dispatchedAt.AddMilliseconds(120)
                         && !string.IsNullOrWhiteSpace(x.Text)
-                        && !x.Text.TrimEnd().EndsWith("[A]", StringComparison.OrdinalIgnoreCase))
+                        && !BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix))
                         .ToList();
                     if (trustedReviewedImageAnswer && humanEchoes.Count > 0
                         && humanEchoes.All(x => IsGreetingOnly(x.Text)))
