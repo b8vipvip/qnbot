@@ -377,6 +377,15 @@ namespace Bot.ChromeNs
             var key = shop.ShopKey + "|" + seller + "|" + buyer;
             if (string.IsNullOrWhiteSpace(turnKey))
                 turnKey = ResponseProgressTracker.ResolveCurrentTraceTurnKey(seller, buyer, shop.ShopKey);
+            else
+            {
+                var expectedTurnPrefix = shop.ShopKey + "#" + seller + "#" + buyer + "#turn:";
+                if (!turnKey.StartsWith(expectedTurnPrefix, StringComparison.Ordinal))
+                {
+                    Log.ErrorWithMaxCount("消息处理追踪拒绝与当前店铺/买家不匹配的turn身份。", 20);
+                    return;
+                }
+            }
             var activeKey = string.IsNullOrWhiteSpace(turnKey)
                 ? key
                 : key + "|turn:" + turnKey;
@@ -420,8 +429,11 @@ namespace Bot.ChromeNs
                 if (!state.Pending.TryDequeue(out ignored)) break;
             }
 
-            if (terminal)
+            if (terminal && !hasTurnScope)
             {
+                // Conversation-level observations retain their legacy close behavior.
+                // Turn-scoped traces remain addressable for delayed send echoes and
+                // late-answer diagnostics; CleanupActive reclaims them after 10 minutes.
                 ActiveTrace ignored;
                 Active.TryRemove(activeKey, out ignored);
             }
