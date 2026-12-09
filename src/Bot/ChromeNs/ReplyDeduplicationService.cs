@@ -92,8 +92,12 @@ namespace Bot.ChromeNs
             if (!string.IsNullOrWhiteSpace(candidateAnswer)
                 && !candidateAnswer.StartsWith("错误：", StringComparison.Ordinal))
             {
+                var originalCandidateAnswer = candidateAnswer;
                 var validation = PreSendAnswerValidator.Validate(
                     seller, buyer, question, candidateAnswer, false, approvedV2ContextEvidence);
+                if (validation.Action != AnswerValidationAction.Pass)
+                    MessageProcessingTraceService.RecordAnswerValidation(
+                        seller, buyer, question, candidateAnswer, "repairing", validation.Reason);
                 ReplyQualityMetricsService.RecordValidation(
                     validation.Action, validation.Issues, false);
                 if (validation.Action == AnswerValidationAction.SafeFallback)
@@ -104,6 +108,9 @@ namespace Bot.ChromeNs
                     if (string.IsNullOrWhiteSpace(fallback))
                     {
                         ReplyQualityMetricsService.RecordRepair(false);
+                        MessageProcessingTraceService.RecordAnswerValidation(
+                            seller, buyer, question, originalCandidateAnswer, "rejected",
+                            "原答案未通过事实校验：" + validation.Reason + "；安全兜底失败：" + fallbackReason);
                         return BuildBlockedResult("自动安全兜底未通过事实校验，未发送未经核实的内容：" + fallbackReason);
                     }
                     candidateAnswer = fallback;
@@ -131,6 +138,9 @@ namespace Bot.ChromeNs
                         if (!usedSafeFallback)
                         {
                             ReplyQualityMetricsService.RecordRepair(false);
+                            MessageProcessingTraceService.RecordAnswerValidation(
+                                seller, buyer, question, originalCandidateAnswer, "rejected",
+                                "原答案未通过事实校验：" + validation.Reason + "；AI重答与安全兜底失败：" + fallbackReason);
                             return BuildBlockedResult("AI自动重答失败且安全兜底未通过事实校验：" + fallbackReason);
                         }
                     }
@@ -142,6 +152,8 @@ namespace Bot.ChromeNs
                             secondValidation.Action, secondValidation.Issues, true);
                         if (secondValidation.Action != AnswerValidationAction.Pass)
                         {
+                            MessageProcessingTraceService.RecordAnswerValidation(
+                                seller, buyer, question, repaired, "repairing", secondValidation.Reason);
                             string fallbackReason;
                             repaired = TryBuildSafeFallback(
                                 seller, buyer, question, approvedV2ContextEvidence, cancellationToken, out fallbackReason);
@@ -149,6 +161,9 @@ namespace Bot.ChromeNs
                             if (!usedSafeFallback)
                             {
                                 ReplyQualityMetricsService.RecordRepair(false);
+                                MessageProcessingTraceService.RecordAnswerValidation(
+                                    seller, buyer, question, repaired, "rejected",
+                                    "AI重答未通过事实校验：" + secondValidation.Reason + "；安全兜底失败：" + fallbackReason);
                                 return BuildBlockedResult("AI自动重答仍不安全，且安全兜底未通过事实校验：" + fallbackReason);
                             }
                         }
@@ -162,7 +177,12 @@ namespace Bot.ChromeNs
                         seller, buyer, question, candidateAnswer, validationSource);
                     Log.Info("本店发送前答案校验已完成自动修复/安全兜底: seller="
                         + seller + ", buyer=" + buyer + ", source=" + validationSource);
-                }            }
+                }
+                if (validationRegenerated)
+                    MessageProcessingTraceService.RecordAnswerValidation(
+                        seller, buyer, question, originalCandidateAnswer, "repaired",
+                        "修复来源=" + validationSource + "；修复后答案=" + candidateAnswer);
+            }
 
             var result = new ReplyDeduplicationResult
             {
