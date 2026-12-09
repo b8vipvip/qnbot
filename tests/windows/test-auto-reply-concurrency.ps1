@@ -181,11 +181,7 @@ try {
 }
 catch {
     $exception = $_.Exception
-    while ($exception -and $exception.InnerException -and (
-        $exception -is [System.Reflection.TargetInvocationException]
-        -or $exception -is [System.Management.Automation.MethodInvocationException]
-        -or $exception -is [System.Management.Automation.RuntimeException]
-    )) {
+    while ($null -ne $exception.InnerException -and ($exception -is [System.Reflection.TargetInvocationException] -or $exception -is [System.Management.Automation.MethodInvocationException] -or $exception -is [System.Management.Automation.RuntimeException])) {
         $exception = $exception.InnerException
     }
     if ($exception -is [System.AggregateException]) {
