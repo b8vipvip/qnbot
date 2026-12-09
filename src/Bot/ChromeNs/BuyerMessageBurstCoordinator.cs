@@ -569,16 +569,16 @@ namespace Bot.ChromeNs
                     // invitation to try a different answer for this same turn.
                     if (firstOutcome == CanonicalPreMergeOutcome.Suppressed) return firstOutcome;
 
-                    // An indeterminate physical send or human takeover must stop this turn.
-                    // Only a verified pre-send ShopKey/session rejection can fall through to
-                    // the normal image/text route; never let an image exception bypass this gate.
+                    // An indeterminate physical send or substantive human takeover must stop this turn.
+                    // A greeting-only human echo skips the duplicate fixed greeting and returns Continue,
+                    // allowing the actual buyer question to reach Knowledge V2 / AI.
                     var humanTakeoverCancelled = firstOutcome == CanonicalPreMergeOutcome.Cancelled
                         && qn.Rpa != null
                         && qn.Rpa.LastSendWasCancelled
                         && firstFailureReason.IndexOf("人工接管", StringComparison.OrdinalIgnoreCase) >= 0;
                     if (humanTakeoverCancelled)
                     {
-                        Log.Info("首条咨询固定回复被人工接管取消，停止本轮自动回复，不继续调用视觉/文本AI: seller="
+                        Log.Info("首条咨询固定回复被实质人工回复接管，停止本轮自动回复，避免重复回答: seller="
                             + item.SellerNick + ", buyer=" + item.BuyerNick);
                         return firstOutcome;
                     }
@@ -691,6 +691,7 @@ namespace Bot.ChromeNs
             var sendSucceeded = false;
             var physicalSendAttempted = false;
             var policySuppressed = false;
+            var skipFirstInquiryGreeting = false;
             var sendFailureReason = string.Empty;
             var ctl = ResponseProgressTracker.BeginAnswer(
                 item.SellerNick, item.BuyerNick, item.DisplayText, detectedAt, item.ShopKey);
@@ -752,6 +753,15 @@ namespace Bot.ChromeNs
                         Log.Info(source + "发送前接待规则已阻止回复: " + currentPolicyReason);
                         return false;
                     }
+                    if (string.Equals(source, "首条咨询固定回复", StringComparison.Ordinal)
+                        && ParallelReplyRelevanceGate.HasOnlyGreetingHumanReplies(
+                            item.SellerNick, item.BuyerNick, detectedAt, item.ShopKey))
+                    {
+                        skipFirstInquiryGreeting = true;
+                        Log.Info(source + "检测到人工已发送接待语，跳过重复固定问候并继续实际问题处理: seller="
+                            + item.SellerNick + ", buyer=" + item.BuyerNick);
+                        return false;
+                    }
                     string relevanceReason;
                     var shouldSend = ParallelReplyRelevanceGate.ShouldSend(
                         item.SellerNick,
@@ -777,6 +787,18 @@ namespace Bot.ChromeNs
                     : qn.Rpa == null
                         ? "发送器不可用，未能确认实际送达状态"
                         : qn.Rpa.GetSendFailureReason();
+                if (!ok && skipFirstInquiryGreeting)
+                {
+                    sendCancelled = true;
+                    sendFailureReason = "人工已发送接待语，跳过重复首条问候，继续处理当前实际问题";
+                    if (ctl != null) ctl.SetSendResult(false, "未发送：" + sendFailureReason);
+                    MessageProcessingTraceService.RecordAnswerSuppressed(
+                        item.SellerNick, item.BuyerNick, item.DisplayText, answer,
+                        sendFailureReason, item.ShopKey);
+                    Log.Info(source + sendFailureReason + ": seller="
+                        + item.SellerNick + ", buyer=" + item.BuyerNick);
+                    return CanonicalPreMergeOutcome.Continue;
+                }
                 if (!ok && policySuppressed)
                 {
                     sendCancelled = true;
@@ -828,7 +850,11 @@ namespace Bot.ChromeNs
             {
                 if (sendCancelled)
                     ResponseProgressTracker.Cancel(
-                        item.SellerNick, item.BuyerNick, "固定回复发送前会话门禁取消", item.ShopKey);
+                        item.SellerNick, item.BuyerNick,
+                        skipFirstInquiryGreeting
+                            ? "人工已发送接待语，跳过重复首问问候，继续实际问题处理"
+                            : "固定回复发送前会话门禁取消",
+                        item.ShopKey);
                 else if (sendSucceeded)
                     ResponseProgressTracker.Complete(item.SellerNick, item.BuyerNick, item.ShopKey);
                 else
