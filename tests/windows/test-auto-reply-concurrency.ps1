@@ -82,7 +82,7 @@ public static class QnBotBuyerConcurrencyProbe
             var humanAt = DateTime.Now;
             var human = record.Invoke(agent, new object[] {
                 seller, buyer, humanEventKind, "runtime-human-reply-" + buyerIndex,
-                2L, humanAt, humanAt, "runtime_manual_takeover", true, shopKey
+                2L, humanAt, humanAt, "runtime_manual_takeover", true, shopKey, null
             });
             if (!BoolProperty(human, "Accepted") || BoolProperty(human, "CancelledCurrentGeneration")
                 || TokenProperty(firstObservation).IsCancellationRequested
@@ -130,7 +130,7 @@ public static class QnBotBuyerConcurrencyProbe
         var withdrawalAt = DateTime.Now.AddSeconds(1);
         var withdrawal = record.Invoke(agent, new object[] {
             seller, targetBuyer, withdrawalEventKind, "runtime-withdrawal-0",
-            (long)(turns + 2), withdrawalAt, withdrawalAt, "runtime_withdrawal", true, shopKey
+            (long)(turns + 2), withdrawalAt, withdrawalAt, "runtime_withdrawal", true, shopKey, null
         });
         if (!BoolProperty(withdrawal, "Accepted") || !BoolProperty(withdrawal, "CancelledCurrentGeneration")
             || !TokenProperty(target).IsCancellationRequested
