@@ -57,3 +57,18 @@ def test_product_links_use_local_presets_and_platform_tips_skip():
 def test_new_context_source_is_included_for_wpf_temp_builds():
     targets = read('src/Directory.Build.targets')
     assert 'ConversationContextStore.cs' in targets
+
+def test_seller_withdrawal_never_marks_an_arbitrary_old_or_untimestamped_reply():
+    store = read('src/Bot/ChromeNs/ConversationContextStore.cs')
+    method = store.split(
+        "private static void MarkLastSellerTurnWithdrawn"
+    )[1].split("private static bool IsSellerWithdrawal")[0]
+    assert "withdrawalTime == DateTime.MinValue" in method
+    assert "SellerWithdrawalCorrelationWindow" in method
+    assert "withdrawalTime.Subtract(SellerWithdrawalCorrelationWindow)" in method
+    assert "ResolveTurnTimeForWithdrawal(t)" in method
+    assert "turnTime != DateTime.MinValue" in method
+    assert "turnTime >= earliest" in method
+    assert "turnTime <= latest" in method
+    assert "withdrawalTime.AddSeconds(3)" in method
+    assert "未自动归因到历史回复" in method

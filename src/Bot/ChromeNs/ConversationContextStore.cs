@@ -85,6 +85,9 @@ namespace Bot.ChromeNs
         // timelines; the on-disk chat/Bot history and Knowledge V2 are untouched.
         private const int SoftTimelineStateLimit = 256;
         private static readonly TimeSpan TimelineContextWindow = TimeSpan.FromHours(72);
+        // A generic withdrawal notice carries no original message ID. Only correlate
+        // it to a nearby, timestamped seller turn; never withdraw an arbitrary old reply.
+        private static readonly TimeSpan SellerWithdrawalCorrelationWindow = TimeSpan.FromMinutes(5);
         private static readonly TimeSpan TimelineMaxIdle = TimeSpan.FromDays(8);
         private static readonly TimeSpan TimelineSweepInterval = TimeSpan.FromMinutes(10);
         private static long _lastTimelineSweepUtcTicks;
@@ -1024,18 +1027,49 @@ namespace Bot.ChromeNs
             else turn.SeenLive = true;
         }
 
+        private static DateTime ResolveTurnTimeForWithdrawal(ConversationContextTurn turn)
+        {
+            if (turn == null) return DateTime.MinValue;
+            if (turn.Timestamp != DateTime.MinValue) return turn.Timestamp;
+            var ticks = turn.PreciseTimeTicks;
+            return ticks > DateTime.MinValue.Ticks && ticks <= DateTime.MaxValue.Ticks
+                ? new DateTime(ticks) : DateTime.MinValue;
+        }
+
         private static void MarkLastSellerTurnWithdrawn(TimelineState state, DateTime withdrawalTime)
         {
             lock (state.Sync)
             {
+                // A withdrawal notice without a trustworthy source timestamp cannot
+                // safely identify which seller bubble was withdrawn. Do not fall back
+                // to "the latest message in memory": it may be hours/days old.
+                if (withdrawalTime == DateTime.MinValue)
+                {
+                    Log.Info("卖家撤回通知缺少可靠时间戳，未自动归因到历史回复。");
+                    return;
+                }
+
+                var earliest = withdrawalTime <= DateTime.MinValue.Add(SellerWithdrawalCorrelationWindow)
+                    ? DateTime.MinValue : withdrawalTime.Subtract(SellerWithdrawalCorrelationWindow);
+                var latest = withdrawalTime >= DateTime.MaxValue.AddSeconds(-3)
+                    ? DateTime.MaxValue : withdrawalTime.AddSeconds(3);
                 var candidate = state.Turns
                     .Where(t => t != null && t.Role == "assistant" && !t.Withdrawn)
-                    .Where(t => withdrawalTime == DateTime.MinValue
-                        || t.Timestamp == DateTime.MinValue
-                        || t.Timestamp <= withdrawalTime.AddSeconds(3))
-                    .OrderByDescending(t => t.Timestamp)
+                    .Where(t =>
+                    {
+                        var turnTime = ResolveTurnTimeForWithdrawal(t);
+                        return turnTime != DateTime.MinValue
+                            && turnTime >= earliest
+                            && turnTime <= latest;
+                    })
+                    .OrderByDescending(ResolveTurnTimeForWithdrawal)
                     .FirstOrDefault();
-                if (candidate == null) return;
+                if (candidate == null)
+                {
+                    Log.Info("卖家撤回通知未找到五分钟内可核实的客服消息，未撤销旧回复。");
+                    return;
+                }
+
                 candidate.Withdrawn = true;
                 var normalized = NormalizeText(candidate.Text);
                 if (!string.IsNullOrWhiteSpace(normalized)) state.WithdrawnAnswers[normalized] = DateTime.Now;
