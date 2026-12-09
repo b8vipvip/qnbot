@@ -16,6 +16,7 @@ def test_seller_echo_enters_canonical_mirror_before_agent_event():
     )[1].split("var result = Agent.RecordEvent(", 1)[0]
     assert "ConversationContextStore.RecordObservedSellerMessage(" in segment
     assert "seller, buyer, message, text, shopKey" in segment
+    assert "out canonicalMessageKey" in segment
     assert "ResolveRuntimeByShopKey(shopKey)" in store
     assert "RefreshRemoteHistory" not in segment
 
@@ -33,7 +34,7 @@ def test_seller_echo_is_strictly_shop_scoped_and_id_deduplicated():
     assert "if (shop == null) return false;" in segment
     assert "ShopSettingsScope.Enter(shop)" in segment
     assert "RecordObservedSellerMessage(" in segment
-    assert "seller, buyer, message, text, shopKey, out canonicalMessageKey" in segment
+    assert "seller, buyer, message, messageText, shopKey, out ignoredCanonicalMessageKey" in segment
     assert "RequestMirrorRemoteRefresh" not in segment
     record = store.split("private static string RecordMessage(", 1)[1].split(
         "private static void MarkLastSellerTurnWithdrawn(", 1

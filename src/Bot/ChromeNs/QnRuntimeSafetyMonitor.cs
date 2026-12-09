@@ -564,7 +564,6 @@ namespace Bot.ChromeNs
                     // BuyerSessionAgentRuntimeBridge, which shares canonical seller-message
                     // identity with the Bot mirror. This monitor remains a delivery verifier;
                     // observing the same human message here would create a second trace row.
-                        + ", buyer=" + buyer + ", reply=" + Short(text, 120));
                 }
                 }
             }

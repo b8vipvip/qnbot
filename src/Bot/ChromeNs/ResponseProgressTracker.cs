@@ -331,10 +331,17 @@ namespace Bot.ChromeNs
                         else
                             ui.LastTraceStatus = "success";
                     }
-                    else
+                    else if (isFirstInquiryPrelude)
                     {
                         ui.TerminalRecorded = true;
-                        if (isFirstInquiryPrelude) shouldRecordDelivery = false;
+                        shouldRecordDelivery = false;
+                    }
+                    else
+                    {
+                        // A late positive echo may still reconcile a previously timed-out
+                        // normal delivery. Only the first terminal result wins.
+                        ui.LastTraceStatus = "success";
+                        ui.TerminalRecorded = true;
                     }
                     ui.ExpiresAt = DateTime.Now.AddMinutes(10);
                 }
@@ -396,10 +403,16 @@ namespace Bot.ChromeNs
                         keepTraceOpen = true;
                         ui.LastTraceStatus = "failed";
                     }
-                    else
+                    else if (isFirstInquiryPrelude)
                     {
                         ui.TerminalRecorded = true;
-                        if (isFirstInquiryPrelude) shouldRecordDelivery = false;
+                        shouldRecordDelivery = false;
+                    }
+                    else
+                    {
+                        // Keep a normal failed delivery reconcilable if a delayed seller
+                        // echo proves that the physical send actually succeeded.
+                        ui.LastTraceStatus = "failed";
                     }
                     ui.ExpiresAt = DateTime.Now.AddMinutes(10);
                 }
