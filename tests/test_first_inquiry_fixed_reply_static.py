@@ -391,3 +391,46 @@ def test_shadowed_first_inquiry_releases_only_unclaimed_reservation():
     priority_rules = canonical[start:end]
     assert priority_rules.count("onlyUnclaimed: true") == 6
     assert legacy.count("onlyUnclaimed: true") >= 3
+
+
+
+def test_first_inquiry_prelude_keeps_one_progress_trace_until_substantive_answer_finishes():
+    coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
+    trace = read("src/Bot/ChromeNs/MessageProcessingTraceService.cs")
+
+    scoped = coordinator[
+        coordinator.index("private static async Task<CanonicalPreMergeOutcome> HandleScopedAsync"):
+        coordinator.index("private static bool HasNewerSubstantiveConversationTurn")
+    ]
+    first = scoped[
+        scoped.index('var firstOutcome = await SendFixedAsync('):
+        scoped.index("var isImageQuestion", scoped.index('var firstOutcome = await SendFixedAsync('))
+    ]
+    assert "deferProgressTerminal: true" in first
+    assert "firstOutcome == CanonicalPreMergeOutcome.Continue" in first
+    assert "ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(" in first
+    assert "ResponseProgressTracker.CancelTurn(" in first
+    assert "ResponseProgressTracker.FailTurn(" in first
+
+    send = coordinator[
+        coordinator.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):
+        coordinator.index("private static bool TryResolveOffHours")
+    ]
+    assert "bool deferProgressTerminal = false" in send
+    assert "if (!deferProgressTerminal)" in send
+    assert "SuppressDeliveryExpectationKeepTurn(" in send
+
+    assert "public static void CancelTurn(" in progress
+    assert "public static void FailTurn(" in progress
+    assert "TurnKey = turnKey" in progress
+    assert "Entries.ContainsKey(ui.TurnKey)" in progress
+    assert "terminal: !keepTraceOpen" in progress
+    assert "bool terminal = true" in trace
+    started = progress[
+        progress.index("private static DateTime MarkAnswerStarted("):
+        progress.index("private static CtlConversation SetExactQuestionByTurn")
+    ]
+    assert "entry.AnswerReadyAt != DateTime.MinValue" in started
+    assert "entry.AnswerReadyAt = DateTime.MinValue" in started
+    assert "entry.Answer = string.Empty" in started

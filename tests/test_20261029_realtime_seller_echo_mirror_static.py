@@ -25,12 +25,15 @@ def test_seller_echo_is_strictly_shop_scoped_and_id_deduplicated():
     segment = store.split(
         "internal static bool RecordObservedSellerMessage(", 1
     )[1].split("public static bool IsPlatformSystemTip(", 1)[0]
+    assert "out string canonicalMessageKey" in segment
+    assert "canonicalMessageKey = RecordMessage(state, seller, buyer, message, messageText, false);" in segment
     assert "DirectOrderIdentityResolver.IdentityEquals(from, seller)" in segment
     assert "string.Equals(to, buyer, StringComparison.Ordinal)" in segment
     assert "var shop = ResolveShop(seller, shopKey);" in segment
     assert "if (shop == null) return false;" in segment
     assert "ShopSettingsScope.Enter(shop)" in segment
-    assert "RecordMessage(state, seller, buyer, message, messageText, false);" in segment
+    assert "RecordObservedSellerMessage(" in segment
+    assert "seller, buyer, message, text, shopKey, out canonicalMessageKey" in segment
     assert "RequestMirrorRemoteRefresh" not in segment
     record = store.split("private static string RecordMessage(", 1)[1].split(
         "private static void MarkLastSellerTurnWithdrawn(", 1

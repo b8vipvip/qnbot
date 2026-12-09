@@ -560,12 +560,10 @@ namespace Bot.ChromeNs
                         continue;
                     }
 
-                    // Product decision: a human reply no longer takes ownership away from the Bot.
-                    // Keep the Bot generation/send path alive and record the human answer so the
-                    // learning pipeline can compare both answers and decide whether knowledge needs
-                    // reinforcement, correction or no change.
-                    ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);
-                    Log.Info("人工客服回复已记录为对比学习证据，Bot任务继续: seller=" + seller
+                    // Human-reply progress/trace observation is owned by
+                    // BuyerSessionAgentRuntimeBridge, which shares canonical seller-message
+                    // identity with the Bot mirror. This monitor remains a delivery verifier;
+                    // observing the same human message here would create a second trace row.
                         + ", buyer=" + buyer + ", reply=" + Short(text, 120));
                 }
                 }

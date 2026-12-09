@@ -402,13 +402,17 @@ namespace Bot.ChromeNs
                 // immediately, including first-contact and fixed order segments.
                 // Historical refresh is a fallback, not the only writer. Keep the
                 // original message id so duplicate events/history cannot double-add.
+                string canonicalMessageKey;
                 ConversationContextStore.RecordObservedSellerMessage(
-                    seller, buyer, message, text, shopKey);
+                    seller, buyer, message, text, shopKey, out canonicalMessageKey);
+                var eventMessageKey = string.IsNullOrWhiteSpace(canonicalMessageKey)
+                    ? key
+                    : canonicalMessageKey;
                 var result = Agent.RecordEvent(
                     seller,
                     buyer,
                     botEcho ? BuyerSessionEventKind.SellerBotEcho : BuyerSessionEventKind.SellerHumanReply,
-                    key,
+                    eventMessageKey,
                     sort,
                     sourceTime,
                     now,
@@ -416,11 +420,24 @@ namespace Bot.ChromeNs
                     false,
                     shopKey);
 
-                if (!botEcho)
+                if (!botEcho && result.Accepted && !result.Duplicate && !result.StaleAgainstLatestBuyer)
                 {
+                    // This is the single canonical human-reply observer. The runtime
+                    // safety monitor sees the same raw payload and must not emit a second
+                    // progress/trace observation for this seller message.
+                    ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);
                     Log.Info("BuyerSessionAgent记录人工客服回复作为学习证据，未取消Bot generation: seller="
-                        + seller + ", buyer=" + buyer + ", stale=" + result.StaleAgainstLatestBuyer
-                        + ", sort=" + sort);
+                        + seller + ", buyer=" + buyer + ", stale=false, sort=" + sort);
+                }
+                else if (!botEcho && result.Duplicate)
+                {
+                    Log.Info("重复人工客服回显已按规范消息身份去重: seller=" + seller
+                        + ", buyer=" + buyer + ", sort=" + sort);
+                }
+                else if (!botEcho && result.StaleAgainstLatestBuyer)
+                {
+                    Log.Info("延迟到达人工客服回复仅保留历史学习证据，不刷新当前回复进度: seller="
+                        + seller + ", buyer=" + buyer + ", sort=" + sort);
                 }
                 return;
             }

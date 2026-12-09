@@ -230,6 +230,20 @@ namespace Bot.ChromeNs
             string messageText,
             string shopKey = null)
         {
+            string ignoredCanonicalMessageKey;
+            return RecordObservedSellerMessage(
+                seller, buyer, message, messageText, shopKey, out ignoredCanonicalMessageKey);
+        }
+
+        internal static bool RecordObservedSellerMessage(
+            string seller,
+            string buyer,
+            QNChatMessage message,
+            string messageText,
+            string shopKey,
+            out string canonicalMessageKey)
+        {
+            canonicalMessageKey = string.Empty;
             if (message == null) return false;
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
@@ -279,8 +293,8 @@ namespace Bot.ChromeNs
                 var canonicalBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, buyer);
                 if (!string.IsNullOrWhiteSpace(canonicalBuyer)) buyer = canonicalBuyer;
                 var state = GetState(seller, buyer);
-                RecordMessage(state, seller, buyer, message, messageText, false);
-                return true;
+                canonicalMessageKey = RecordMessage(state, seller, buyer, message, messageText, false);
+                return !string.IsNullOrWhiteSpace(canonicalMessageKey);
             }
             catch (Exception ex)
             {
@@ -899,17 +913,26 @@ namespace Bot.ChromeNs
                     ? new List<ConversationContextTurn>()
                     : state.Turns.Where(t => t != null && t.Role == role
                         && t.PreciseTimeTicks == preciseTime
-                        && (fromHistory ? t.SeenLive && !t.SeenHistory
-                                        : t.SeenHistory && !t.SeenLive)
+                        && (
+                            (fromHistory ? t.SeenLive && !t.SeenHistory
+                                          : t.SeenHistory && !t.SeenLive)
+                            // Seller echoes can be replayed inside a later live snapshot or
+                            // repeated history page with a different native alias. Same-feed
+                            // merging is permitted only with exact high-resolution identity.
+                            || (role == "assistant" && (fromHistory ? t.SeenHistory : t.SeenLive))
+                        )
                         && string.Equals(NormalizeText(t.Text), normalizedText, StringComparison.Ordinal))
                         .ToList();
                 if (precisePeers.Count == 1)
                 {
-
+                    var repeatedSellerEcho = role == "assistant"
+                        && (fromHistory ? precisePeers[0].SeenHistory : precisePeers[0].SeenLive);
                     MergeObservedIdentity(precisePeers[0], aliases, preciseTime, timestamp, fromHistory);
                     precisePeers[0].HasImage = precisePeers[0].HasImage || IsImageMessage(message, cleanText);
                     Log.Info("千牛镜像原始时间戳归并回显: origin="
-                        + (fromHistory ? "history" : "live") + ", role=" + role
+                        + (repeatedSellerEcho ? "same-feed-seller-echo-replay"
+                            : (fromHistory ? "history" : "live"))
+                        + ", role=" + role
                         + ", idHash=" + StableHash(messageKey).ToString(CultureInfo.InvariantCulture));
                     return precisePeers[0].MessageKey ?? string.Empty;
                 }

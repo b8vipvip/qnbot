@@ -75,11 +75,14 @@ def test_same_buyer_lane_keeps_one_queue_owner_but_does_not_block_new_turns_on_s
 
 def test_human_seller_reply_is_observed_without_invalidating_bot_generation():
     monitor = read("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    bridge = read("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
     agent = read("src/Bot/ChromeNs/BuyerSessionAgent.cs")
     progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
     learning = read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
 
-    assert "ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);" in monitor
+    assert "ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);" in bridge
+    assert "result.Accepted && !result.Duplicate && !result.StaleAgainstLatestBuyer" in bridge
+    assert "ResponseProgressTracker.MarkManualIntervention" not in monitor
     assert "qn.CancelActiveBuyerGeneration" not in monitor
     assert "kind != BuyerSessionEventKind.SellerHumanReply" in agent
     assert "人工客服回复但不取消Bot任务" in progress
@@ -111,6 +114,8 @@ def test_buyer_session_runtime_bridge_uses_send_ledger_as_only_echo_authorship_s
     assert "IsRecentBotEcho" not in bridge
     assert "qn.Rpa == null || string.IsNullOrWhiteSpace(qn.Rpa.LastSetPlainText)" not in bridge
     assert "SellerBotEcho" in bridge and "SellerHumanReply" in bridge
+    assert "eventMessageKey" in bridge
+    assert "RecordObservedSellerMessage(" in bridge
     assert "KnownBotAnswers" in watchdog
     assert "ConfirmDelivery" in watchdog
     assert "IsKnownBotAnswer" in watchdog

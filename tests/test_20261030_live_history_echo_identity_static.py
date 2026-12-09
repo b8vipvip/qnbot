@@ -20,6 +20,8 @@ def test_live_seller_and_remote_history_share_one_canonical_timeline():
     assert "HasSharedNativeAlias(t.NativeAliases, aliases)" in record
     assert "t.PreciseTimeTicks == preciseTime" in record
     assert "precisePeers.Count == 1" in record
+    assert 'role == "assistant"' in record
+    assert "fromHistory ? t.SeenHistory : t.SeenLive" in record
     assert "peers.Count == 1 && opposite.Count == 1" in record
     assert "MergeObservedIdentity(exact, aliases, preciseTime, timestamp, fromHistory)" in record
     assert "MergeObservedIdentity(opposite[0], aliases, preciseTime, timestamp, fromHistory)" in record
@@ -74,7 +76,10 @@ def test_true_same_text_double_sends_are_not_collapsed_by_text_alone():
     assert "SeenLive = !fromHistory" in record
     assert "SeenHistory = fromHistory" in record
     assert "state.Turns.Add(new ConversationContextTurn" in record
-    # Same-feed text equality must not be used as an independent dedup reason.
+    # Same-feed seller echoes merge only when the high-resolution native timestamp
+    # also matches. Text equality alone must never collapse two sends.
+    assert 'role == "assistant"' in record
+    assert "t.PreciseTimeTicks == preciseTime" in record
     assert "state.Turns.Any(t => NormalizeText(t.Text) == normalizedText)" not in record
 
 
@@ -154,3 +159,21 @@ def test_shop_scoped_timeline_and_vision_require_matching_native_seller_target_i
         ]
         assert "DirectOrderIdentityResolver.IsMessageFromShop(message, shop)" in seller
         assert "fromIsSeller == toIsSeller ? string.Empty : loginNick" in seller
+
+
+
+def test_same_feed_seller_echo_replay_returns_the_existing_canonical_message_key():
+    store = read("src/Bot/ChromeNs/ConversationContextStore.cs")
+    bridge = read("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
+    record = store.split("private static string RecordMessage(", 1)[1].split(
+        "private static string[] GetNativeMessageAliases", 1
+    )[0]
+    seller_echo = store.split(
+        "internal static bool RecordObservedSellerMessage(", 1
+    )[1].split("public static bool IsPlatformSystemTip", 1)[0]
+
+    assert 'role == "assistant"' in record
+    assert "t.PreciseTimeTicks == preciseTime" in record
+    assert "canonicalMessageKey = RecordMessage(state, seller, buyer, message, messageText, false);" in seller_echo
+    assert "out canonicalMessageKey" in bridge
+    assert "eventMessageKey = string.IsNullOrWhiteSpace(canonicalMessageKey)" in bridge

@@ -213,7 +213,9 @@ namespace Bot.ChromeNs
             string seller,
             string buyer,
             bool success,
-            string detail)
+            string detail,
+            bool terminal = true,
+            string shopKey = null)
         {
             Record(
                 seller,
@@ -224,7 +226,8 @@ namespace Bot.ChromeNs
                 detail,
                 0,
                 false,
-                true);
+                terminal,
+                shopKey);
         }
 
         public static void RecordManualObservation(string seller, string buyer, string detail)

@@ -33,8 +33,12 @@ namespace Bot.ChromeNs
 
         private sealed class DeliveryUiEntry
         {
+            public readonly object Sync = new object();
             public CtlConversation Control;
             public string Source = string.Empty;
+            public string TurnKey = string.Empty;
+            public string LastTraceStatus = string.Empty;
+            public bool TerminalRecorded;
             public DateTime ExpiresAt;
         }
 
@@ -253,6 +257,7 @@ namespace Bot.ChromeNs
                 {
                     Control = control,
                     Source = source ?? string.Empty,
+                    TurnKey = turnKey,
                     ExpiresAt = DateTime.Now.AddMinutes(3)
                 };
             }
@@ -297,13 +302,43 @@ namespace Bot.ChromeNs
         private static void MarkDeliveryConfirmedCore(
             string seller, string buyer, string answer, string detail, string shopKey)
         {
+            var deliveryKey = DeliveryKey(seller, buyer, answer, shopKey);
             DeliveryUiEntry ui;
-            if (DeliveryUi.TryRemove(DeliveryKey(seller, buyer, answer, shopKey), out ui)
-                && ui != null)
+            var hasUi = DeliveryUi.TryGetValue(deliveryKey, out ui) && ui != null;
+            var keepTraceOpen = false;
+            var shouldRecordDelivery = true;
+            if (hasUi)
             {
-                // A fixed first-inquiry reservation is committed only after the send layer
-                // or watchdog has independent delivery evidence. This also covers a late echo
-                // after SendTextWithRetryAsync returned an indeterminate result.
+                lock (ui.Sync)
+                {
+                    var isFirstInquiryPrelude = string.Equals(
+                        ui.Source, "首条咨询固定回复", StringComparison.Ordinal);
+                    var turnStillActive = isFirstInquiryPrelude
+                        && !string.IsNullOrWhiteSpace(ui.TurnKey)
+                        && Entries.ContainsKey(ui.TurnKey);
+                    if (ui.TerminalRecorded)
+                    {
+                        shouldRecordDelivery = false;
+                    }
+                    else if (isFirstInquiryPrelude && turnStillActive)
+                    {
+                        // The greeting is a prelude, not the terminal answer for this buyer
+                        // message. Keep its identity briefly so the second raw-event observer
+                        // cannot close the same trace or append a duplicate delivery event.
+                        keepTraceOpen = true;
+                        if (string.Equals(ui.LastTraceStatus, "success", StringComparison.Ordinal))
+                            shouldRecordDelivery = false;
+                        else
+                            ui.LastTraceStatus = "success";
+                    }
+                    else
+                    {
+                        ui.TerminalRecorded = true;
+                        if (isFirstInquiryPrelude) shouldRecordDelivery = false;
+                    }
+                    ui.ExpiresAt = DateTime.Now.AddMinutes(10);
+                }
+
                 if (string.Equals(ui.Source, "首条咨询固定回复", StringComparison.Ordinal))
                     FirstInquiryFixedReplyService.MarkDelivered(seller, buyer, shopKey);
                 if (ui.Control != null)
@@ -312,7 +347,9 @@ namespace Bot.ChromeNs
             }
             BotConnectionDiagnostics.RecordSendAttempt(true,
                 string.IsNullOrWhiteSpace(detail) ? "卖家消息回显确认真实发送" : detail);
-            MessageProcessingTraceService.RecordDelivery(seller, buyer, true, detail);
+            if (shouldRecordDelivery)
+                MessageProcessingTraceService.RecordDelivery(
+                    seller, buyer, true, detail, terminal: !keepTraceOpen, shopKey: shopKey);
             Log.Info("本店回复卡片已按卖家回显恢复为发送成功: seller=" + seller
                 + ", buyer=" + buyer + ", detail=" + (detail ?? string.Empty));
         }
@@ -334,17 +371,80 @@ namespace Bot.ChromeNs
         private static void MarkDeliveryTimedOutCore(
             string seller, string buyer, string answer, string detail, string shopKey)
         {
+            var deliveryKey = DeliveryKey(seller, buyer, answer, shopKey);
             DeliveryUiEntry ui;
-            if (DeliveryUi.TryRemove(DeliveryKey(seller, buyer, answer, shopKey), out ui)
-                && ui != null && ui.Control != null)
-                ui.Control.SetSendResult(false, "发送失败：" + (detail ?? string.Empty));
-            MessageProcessingTraceService.RecordDelivery(seller, buyer, false, detail);
+            var hasUi = DeliveryUi.TryGetValue(deliveryKey, out ui) && ui != null;
+            var keepTraceOpen = false;
+            var shouldRecordDelivery = true;
+            if (hasUi)
+            {
+                lock (ui.Sync)
+                {
+                    var isFirstInquiryPrelude = string.Equals(
+                        ui.Source, "首条咨询固定回复", StringComparison.Ordinal);
+                    var turnStillActive = isFirstInquiryPrelude
+                        && !string.IsNullOrWhiteSpace(ui.TurnKey)
+                        && Entries.ContainsKey(ui.TurnKey);
+                    if (ui.TerminalRecorded
+                        || string.Equals(ui.LastTraceStatus, "success", StringComparison.Ordinal)
+                        || string.Equals(ui.LastTraceStatus, "failed", StringComparison.Ordinal))
+                    {
+                        shouldRecordDelivery = false;
+                    }
+                    else if (isFirstInquiryPrelude && turnStillActive)
+                    {
+                        keepTraceOpen = true;
+                        ui.LastTraceStatus = "failed";
+                    }
+                    else
+                    {
+                        ui.TerminalRecorded = true;
+                        if (isFirstInquiryPrelude) shouldRecordDelivery = false;
+                    }
+                    ui.ExpiresAt = DateTime.Now.AddMinutes(10);
+                }
+                if (ui.Control != null)
+                    ui.Control.SetSendResult(false, "发送失败：" + (detail ?? string.Empty));
+            }
+            if (shouldRecordDelivery)
+                MessageProcessingTraceService.RecordDelivery(
+                    seller, buyer, false, detail, terminal: !keepTraceOpen, shopKey: shopKey);
         }
 
         /// <summary>
         /// A human seller reply is observation/learning evidence only. Every active turn keeps its
         /// own card and Bot generation; no turn is removed or cancelled here.
         /// </summary>
+        public static void SuppressDeliveryExpectationKeepTurn(
+            string seller, string buyer, DateTime detectedAt, string detail, string shopKey = null)
+        {
+            var turnKey = TurnKey(seller, buyer, NormalizeDetectedAt(detectedAt), shopKey);
+            Entry entry;
+            if (!Entries.TryGetValue(turnKey, out entry) || entry == null) return;
+            string answer;
+            lock (entry.Sync)
+            {
+                answer = entry.Answer ?? string.Empty;
+                entry.AnswerReadyAt = DateTime.MinValue;
+                entry.Answer = string.Empty;
+            }
+            if (string.IsNullOrWhiteSpace(answer)) return;
+
+            DeliveryUiEntry ignored;
+            DeliveryUi.TryRemove(DeliveryKey(seller, buyer, answer, shopKey), out ignored);
+            try
+            {
+                SendDeliveryWatchdog.CancelPending(
+                    seller, buyer, answer,
+                    string.IsNullOrWhiteSpace(detail) ? "前置问候已跳过，后续主答复继续同一消息" : detail,
+                    shopKey);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("清理被跳过的前置固定回复回显检查点失败: " + ex.GetType().Name, 10);
+            }
+        }
+
         public static void MarkManualIntervention(
             string seller, string buyer, string sellerReply, string shopKey = null)
         {
@@ -401,6 +501,41 @@ namespace Bot.ChromeNs
         public static void Cancel(string seller, string buyer, string detail, string shopKey = null)
         {
             var turnKey = ResolveTerminalTurnKey(seller, buyer, shopKey);
+            Entry entry;
+            if (!TryRemoveTurn(turnKey, out entry) || entry == null) return;
+            CancelUnstartedDeliveryExpectation(
+                seller, buyer, entry, detail ?? "回复任务已取消，物理发送尚未开始", shopKey);
+            MessageProcessingTraceService.RecordCancelled(seller, buyer, detail);
+            lock (entry.Sync)
+            {
+                if (entry.Control != null)
+                    entry.Control.SetStatus(string.IsNullOrWhiteSpace(detail) ? "回复任务已取消" : detail, false);
+            }
+        }
+
+        public static void FailTurn(
+            string seller, string buyer, DateTime detectedAt, string detail, string shopKey = null)
+        {
+            var turnKey = TurnKey(seller, buyer, NormalizeDetectedAt(detectedAt), shopKey);
+            Entry entry;
+            if (!TryRemoveTurn(turnKey, out entry) || entry == null) return;
+            CancelUnstartedDeliveryExpectation(
+                seller, buyer, entry, "回复任务失败，物理发送尚未开始", shopKey);
+            MessageProcessingTraceService.RecordFailure(seller, buyer, detail);
+            lock (entry.Sync)
+            {
+                if (entry.Control != null)
+                {
+                    entry.Control.SetAnswer(detail ?? string.Empty, "系统", DateTime.Now);
+                    entry.Control.SetSkipped(detail);
+                }
+            }
+        }
+
+        public static void CancelTurn(
+            string seller, string buyer, DateTime detectedAt, string detail, string shopKey = null)
+        {
+            var turnKey = TurnKey(seller, buyer, NormalizeDetectedAt(detectedAt), shopKey);
             Entry entry;
             if (!TryRemoveTurn(turnKey, out entry) || entry == null) return;
             CancelUnstartedDeliveryExpectation(
@@ -549,8 +684,19 @@ namespace Bot.ChromeNs
             if (!Entries.TryGetValue(turnKey, out entry) || entry == null) return startedAt;
             lock (entry.Sync)
             {
-                if (entry.AnswerStartedAt == DateTime.MinValue)
-                    entry.AnswerStartedAt = startedAt == DateTime.MinValue ? DateTime.Now : startedAt;
+                var effectiveStartedAt = startedAt == DateTime.MinValue ? DateTime.Now : startedAt;
+                if (entry.AnswerReadyAt != DateTime.MinValue)
+                {
+                    // Reuse the same buyer turn and progress card, but start a new answer phase
+                    // after the first-inquiry prelude has been sent.
+                    entry.AnswerStartedAt = effectiveStartedAt;
+                    entry.AnswerReadyAt = DateTime.MinValue;
+                    entry.Answer = string.Empty;
+                }
+                else if (entry.AnswerStartedAt == DateTime.MinValue)
+                {
+                    entry.AnswerStartedAt = effectiveStartedAt;
+                }
                 return entry.AnswerStartedAt;
             }
         }

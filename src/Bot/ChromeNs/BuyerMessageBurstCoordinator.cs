@@ -537,10 +537,20 @@ namespace Bot.ChromeNs
                     firstReply,
                     "首条咨询固定回复",
                     cancellationToken,
-                    FirstInquiryFixedReplyService.GetDelaySeconds(item.SellerNick, item.ShopKey)).ConfigureAwait(false);
+                    FirstInquiryFixedReplyService.GetDelaySeconds(item.SellerNick, item.ShopKey),
+                    deferProgressTerminal: true).ConfigureAwait(false);
                 if (firstOutcome == CanonicalPreMergeOutcome.Consumed)
                 {
                     FirstInquiryFixedReplyService.MarkDelivered(item.SellerNick, item.BuyerNick, item.ShopKey);
+                }
+                else if (firstOutcome == CanonicalPreMergeOutcome.Continue)
+                {
+                    FirstInquiryFixedReplyService.ReleaseReservation(
+                        item.SellerNick, item.BuyerNick,
+                        "人工已发送接待语，跳过Bot固定问候并继续实际问题", item.ShopKey);
+                    Log.Info("首条咨询固定问候已跳过，保留同一买家消息进度并继续实际问题处理: seller="
+                        + item.SellerNick + ", buyer=" + item.BuyerNick);
+                    return firstOutcome;
                 }
                 else
                 {
@@ -567,7 +577,16 @@ namespace Bot.ChromeNs
 
                     // Policy suppression is intentional consumption, never delivery or an
                     // invitation to try a different answer for this same turn.
-                    if (firstOutcome == CanonicalPreMergeOutcome.Suppressed) return firstOutcome;
+                    if (firstOutcome == CanonicalPreMergeOutcome.Suppressed)
+                    {
+                        ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(
+                            item.SellerNick, item.BuyerNick, item.ReceivedAt,
+                            "首条咨询固定回复被接待规则阻止", item.ShopKey);
+                        ResponseProgressTracker.CancelTurn(
+                            item.SellerNick, item.BuyerNick, item.ReceivedAt,
+                            "首条咨询固定回复被接待规则阻止", item.ShopKey);
+                        return firstOutcome;
+                    }
 
                     // An indeterminate physical send or substantive human takeover must stop this turn.
                     // A greeting-only human echo skips the duplicate fixed greeting and returns Continue,
@@ -580,6 +599,12 @@ namespace Bot.ChromeNs
                     {
                         Log.Info("首条咨询固定回复被实质人工回复接管，停止本轮自动回复，不继续调用视觉/文本AI，避免重复回答: seller="
                             + item.SellerNick + ", buyer=" + item.BuyerNick);
+                        ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(
+                            item.SellerNick, item.BuyerNick, item.ReceivedAt,
+                            firstFailureReason, item.ShopKey);
+                        ResponseProgressTracker.CancelTurn(
+                            item.SellerNick, item.BuyerNick, item.ReceivedAt,
+                            firstFailureReason, item.ShopKey);
                         return firstOutcome;
                     }
 
@@ -588,8 +613,29 @@ namespace Bot.ChromeNs
                                 "发送ShopKey作用域确认", StringComparison.OrdinalIgnoreCase) >= 0
                             || firstFailureReason.IndexOf(
                                 "会话确认", StringComparison.OrdinalIgnoreCase) >= 0);
-                    if (!failedBeforeSend) return firstOutcome;
+                    if (!failedBeforeSend)
+                    {
+                        if (firstOutcome == CanonicalPreMergeOutcome.Cancelled)
+                        {
+                            ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(
+                                item.SellerNick, item.BuyerNick, item.ReceivedAt,
+                                firstFailureReason, item.ShopKey);
+                            ResponseProgressTracker.CancelTurn(
+                                item.SellerNick, item.BuyerNick, item.ReceivedAt,
+                                firstFailureReason, item.ShopKey);
+                        }
+                        else
+                        {
+                            ResponseProgressTracker.FailTurn(
+                                item.SellerNick, item.BuyerNick, item.ReceivedAt,
+                                "首条咨询固定回复发送未确认：" + firstFailureReason, item.ShopKey);
+                        }
+                        return firstOutcome;
+                    }
 
+                    ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(
+                        item.SellerNick, item.BuyerNick, item.ReceivedAt,
+                        firstFailureReason, item.ShopKey);
                     var isImageQuestion = string.Equals(question, "[图片]", StringComparison.Ordinal);
                     Log.Info("首条咨询固定回复在物理发送前被店铺/会话门禁拒绝，已释放首条资格并继续当前消息的后续视觉理解/AI: seller="
                         + item.SellerNick + ", buyer=" + item.BuyerNick
@@ -674,7 +720,8 @@ namespace Bot.ChromeNs
             string answer,
             string source,
             CancellationToken cancellationToken,
-            int delaySeconds = 0)
+            int delaySeconds = 0,
+            bool deferProgressTerminal = false)
         {
             answer = BotOutboundMessageFormatter.EnsureAiMarker((answer ?? string.Empty).Trim());
             if (string.IsNullOrWhiteSpace(answer)) return CanonicalPreMergeOutcome.Failed;
@@ -795,6 +842,8 @@ namespace Bot.ChromeNs
                     MessageProcessingTraceService.RecordAnswerSuppressed(
                         item.SellerNick, item.BuyerNick, item.DisplayText, answer,
                         sendFailureReason, item.ShopKey);
+                    ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(
+                        item.SellerNick, item.BuyerNick, detectedAt, sendFailureReason, item.ShopKey);
                     Log.Info(source + sendFailureReason + ": seller="
                         + item.SellerNick + ", buyer=" + item.BuyerNick);
                     return CanonicalPreMergeOutcome.Continue;
@@ -848,21 +897,24 @@ namespace Bot.ChromeNs
             }
             finally
             {
-                if (sendCancelled)
-                    ResponseProgressTracker.Cancel(
-                        item.SellerNick, item.BuyerNick,
-                        skipFirstInquiryGreeting
-                            ? "人工已发送接待语，跳过重复首问问候，继续实际问题处理"
-                            : "固定回复发送前会话门禁取消",
-                        item.ShopKey);
-                else if (sendSucceeded)
-                    ResponseProgressTracker.Complete(item.SellerNick, item.BuyerNick, item.ShopKey);
-                else
-                    ResponseProgressTracker.Fail(
-                        item.SellerNick, item.BuyerNick,
-                        source + "答案已生成，但实际发送未确认：" + (string.IsNullOrWhiteSpace(sendFailureReason)
-                            ? "发送失败或发送结果不确定"
-                            : sendFailureReason), item.ShopKey);
+                if (!deferProgressTerminal)
+                {
+                    if (sendCancelled)
+                        ResponseProgressTracker.Cancel(
+                            item.SellerNick, item.BuyerNick,
+                            skipFirstInquiryGreeting
+                                ? "人工已发送接待语，跳过重复首问问候，继续实际问题处理"
+                                : "固定回复发送前会话门禁取消",
+                            item.ShopKey);
+                    else if (sendSucceeded)
+                        ResponseProgressTracker.Complete(item.SellerNick, item.BuyerNick, item.ShopKey);
+                    else
+                        ResponseProgressTracker.Fail(
+                            item.SellerNick, item.BuyerNick,
+                            source + "答案已生成，但实际发送未确认：" + (string.IsNullOrWhiteSpace(sendFailureReason)
+                                ? "发送失败或发送结果不确定"
+                                : sendFailureReason), item.ShopKey);
+                }
             }
         }
 
