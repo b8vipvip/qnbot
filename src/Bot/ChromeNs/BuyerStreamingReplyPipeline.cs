@@ -1286,22 +1286,55 @@ namespace Bot.ChromeNs
             AutoReplyRuleDecision decision,
             string reason)
         {
-            // A matched risk rule may select the AI path, but an upstream outage
-            // must not leave an ordinary buyer question with a raw provider error.
-            // The shared fallback builder validates every candidate against the
-            // current ShopKey and authoritative facts before it can be returned.
-            var fallback = ReplyDeduplicationService.TryBuildSafeFallbackForUpstreamFailure(
-                seller, buyer, question, shopKey);
-            if (string.IsNullOrWhiteSpace(fallback)
-                || ConversationContextStore.IsWithdrawnAnswer(seller, buyer, fallback))
-                return string.Empty;
+            if (string.IsNullOrWhiteSpace(shopKey)) return string.Empty;
+            try
+            {
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                if (shop == null || !shop.HasStableSellerId
+                    || !string.Equals(shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal)
+                    || !string.Equals(shop.SellerNick, (seller ?? string.Empty).Trim(), StringComparison.Ordinal))
+                    return string.Empty;
 
-            KnowledgeLearningService.RegisterAnswerSource(
-                seller, buyer, question, fallback, "AI上游不可用-自动安全兜底");
-            MessageProcessingTraceService.RecordKnowledgeDecision(
-                seller, buyer, "AI上游不可用，使用事实校验后的通用安全兜底",
-                (decision != null && decision.Matched ? decision.Reason + "；" : string.Empty) + reason, 0, shopKey);
-            return fallback;
+                using (ShopSettingsScope.Enter(shop))
+                {
+                    var cfg = BotFeatureStore.GetAutoReplyRules() ?? AutoReplyRuleConfig.Default();
+                    var fallback = ReplyTranscriptSanitizer.Sanitize(
+                        cfg.AiUnavailableFallbackText ?? string.Empty);
+                    fallback = BotFeatureStore.ApplyOutputPolicy(fallback);
+                    fallback = (fallback ?? string.Empty).Trim();
+
+                    // An explicitly empty setting disables the automatic outage reply.
+                    // Never substitute a second hard-coded generic message here.
+                    if (string.IsNullOrWhiteSpace(fallback)
+                        || fallback.StartsWith("错误：", StringComparison.Ordinal)
+                        || fallback.IndexOf(BotOutboundMessageFormatter.StreamAbortMarker, StringComparison.Ordinal) >= 0)
+                    {
+                        MessageProcessingTraceService.RecordKnowledgeDecision(
+                            seller, buyer, "AI不可用且当前店铺未配置可发送的兜底话术",
+                            (decision != null && decision.Matched ? decision.Reason + "；" : string.Empty) + reason,
+                            0, shopKey);
+                        return string.Empty;
+                    }
+
+                    if (ConversationContextStore.IsWithdrawnAnswer(seller, buyer, fallback))
+                        return string.Empty;
+
+                    // Keep the configured Bot answer in the source ledger so it cannot
+                    // later be mistaken for a human correction during Knowledge V2 learning.
+                    KnowledgeLearningService.RegisterAnswerSource(
+                        seller, buyer, question, fallback, "AI上游不可用-店铺配置兜底话术");
+                    MessageProcessingTraceService.RecordKnowledgeDecision(
+                        seller, buyer, "AI上游不可用，使用当前ShopKey配置的兜底话术",
+                        (decision != null && decision.Matched ? decision.Reason + "；" : string.Empty) + reason,
+                        0, shopKey);
+                    return fallback;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Info("读取当前店铺AI不可用兜底话术失败，已阻止跨店或未配置回复：" + ex.GetType().Name);
+                return string.Empty;
+            }
         }
 
         internal static bool IsV2OfflineFallbackCurrent(

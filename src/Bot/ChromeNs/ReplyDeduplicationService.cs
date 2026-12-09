@@ -459,35 +459,6 @@ namespace Bot.ChromeNs
             };
         }
 
-        internal static string TryBuildSafeFallbackForUpstreamFailure(
-            string seller, string buyer, string question, string shopKey)
-        {
-            if (string.IsNullOrWhiteSpace(shopKey)) return string.Empty;
-            try
-            {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
-                if (shop == null || !shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal)
-                    || !string.Equals(shop.SellerNick, (seller ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
-                    return string.Empty;
-
-                using (ShopSettingsScope.Enter(shop))
-                {
-                    string reason;
-                    var answer = TryBuildSafeFallback(
-                        seller, buyer, question, string.Empty, CancellationToken.None, out reason);
-                    if (string.IsNullOrWhiteSpace(answer))
-                        Log.Info("AI上游不可用，通用安全兜底未通过事实校验：" + (reason ?? string.Empty).Substring(0, Math.Min(240, (reason ?? string.Empty).Length)));
-                    return answer ?? string.Empty;
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Info("AI上游不可用，通用安全兜底失败：" + ex.GetType().Name);
-                return string.Empty;
-            }
-        }
-
         private static string TryBuildSafeFallback(
             string seller,
             string buyer,
@@ -497,11 +468,7 @@ namespace Bot.ChromeNs
             out string reason)
         {
             reason = string.Empty;
-            var candidates = new[]
-            {
-                BuildSafeFallback(question),
-                "我暂时无法确认具体情况，请提供商品链接、规格或订单页面当前提示，我会根据能核实的信息继续帮您确认。请不要发送密码、验证码或完整证件信息。"
-            };
+            var candidates = new[] { BuildSafeFallback(question) };
             foreach (var candidate in candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -537,7 +504,9 @@ namespace Bot.ChromeNs
                 return "明白，刚才的方法还没解决；请把最新页面提示或报错发我，我继续帮您排查下一步。";
             if (ContainsAny(compact, "怎么回事", "为什么", "怎么了"))
                 return "我先帮您排查，请把当前页面提示或报错发我，我会继续核对下一步。";
-            return "我暂时无法确认具体情况，请发一下商品链接、规格或订单页面当前提示，我会根据可核实的信息继续帮您确认；请不要发送密码、验证码或完整证件信息。";
+            // No generic system-owned customer-facing fallback. The AI-outage path
+            // uses AutoReplyRuleConfig.AiUnavailableFallbackText instead.
+            return string.Empty;
         }
 
         private static bool ContainsAny(string value, params string[] cues)

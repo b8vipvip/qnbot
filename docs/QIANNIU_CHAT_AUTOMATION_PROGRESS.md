@@ -440,3 +440,12 @@ Historical pre-merge implementation snapshot. Its former branch status is supers
 - 新增静态回归覆盖知识保存、答案纠错和历史来源指纹。
 
 - 来源指纹修复同时将配置后缀读取移出历史候选扫描循环，避免每条历史记录重复读取店铺设置文件。
+
+
+## 2026-12-09 AI 不可用兜底话术改为店铺配置
+
+- 新增独立的 `AutoReplyRuleConfig.AiUnavailableFallbackText`，在 Windows 客户端「设置 → 回复与通知 → 自动回复规则」编辑并按当前 ShopKey 保存。
+- 新店/旧配置缺少字段时默认：`暂时无法获取AI回复，当前由人工进行回复`；显式清空表示禁用 AI 不可用时的自动兜底发送，不会再退回另一条系统硬编码通用话术。
+- AI 上游无可用回复、无启用接口或店铺熔断时，先尝试重新验证已批准的 Knowledge V2 离线直答；只有 V2 无可用答案时，才使用当前 ShopKey 配置的兜底话术。
+- 原 `HandoffText` 保留给「转人工策略」使用，不再与 AI 不可用兜底混用。答案校验/去重仅保留有明确问题意图的安全回复；未知问题不再套用系统内置的“暂时无法确认具体情况”通用文案。
+- 本记录描述源码修改；精确 SHA API CI、Windows x64 构建和真实千牛运行验收以本轮后续结果为准。

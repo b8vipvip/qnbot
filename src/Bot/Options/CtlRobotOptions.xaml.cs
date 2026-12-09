@@ -386,6 +386,7 @@ namespace Bot.Options
         private TextBox _manualKeywords;
         private TextBox _noAutoKeywords;
         private TextBox _handoffText;
+        private TextBox _aiUnavailableFallbackText;
         private CheckBox _rulesEnabled;
         private CheckBox _workHoursEnabled;
         private TextBox _workStartTime;
@@ -537,7 +538,14 @@ namespace Bot.Options
             sp.Children.Add(_rulesEnabled);
             _manualKeywords = AddLabeledText(sp, "AI优先自动处理关键词", cfg.ManualKeywords, 78, "例：退款、投诉、差评、赔偿、发票、订单隐私；命中后仍由Knowledge V2和AI自动答复。", true);
             _noAutoKeywords = AddLabeledText(sp, "敏感信息保护关键词", cfg.NoAutoReplyKeywords, 68, "例：银行卡、身份证、手机号、地址、密码、验证码；自动保护隐私并安全答复，不等待人工审批。", true);
-            _handoffText = AddLabeledText(sp, "AI自动答复备用话术", cfg.HandoffText, 62, "AI接口暂不可用时自动发送的安全兜底话术，不要求人工确认。", true);
+            _handoffText = AddLabeledText(sp, "转人工提示话术", cfg.HandoffText, 62, "触发转人工策略时使用；AI接口不可用时的兜底回复请在下方单独配置。", true);
+            _aiUnavailableFallbackText = AddLabeledText(
+                sp,
+                "AI不可用兜底话术",
+                cfg.AiUnavailableFallbackText,
+                62,
+                "仅在AI接口未返回有效答案、且Knowledge V2没有可直接使用的已批准答案时发送。留空则不发送兜底话术。",
+                true);
             _knowledgeDirectReplyDelaySeconds = AddLabeledText(
                 sp,
                 "文本知识直答延迟(秒)",
@@ -750,6 +758,9 @@ namespace Bot.Options
                 ManualKeywords = _manualKeywords == null ? string.Empty : _manualKeywords.Text,
                 NoAutoReplyKeywords = _noAutoKeywords == null ? string.Empty : _noAutoKeywords.Text,
                 HandoffText = _handoffText == null ? string.Empty : _handoffText.Text,
+                AiUnavailableFallbackText = _aiUnavailableFallbackText == null
+                    ? AutoReplyRuleConfig.DefaultAiUnavailableFallbackText
+                    : _aiUnavailableFallbackText.Text,
                 EnableWorkHours = _workHoursEnabled != null && (_workHoursEnabled.IsChecked ?? false),
                 WorkStartTime = _workStartTime == null ? "09:00" : _workStartTime.Text,
                 WorkEndTime = _workEndTime == null ? "18:00" : _workEndTime.Text,
@@ -1335,6 +1346,7 @@ namespace Bot.ChromeNs
         public string ManualKeywords { get; set; }
         public string NoAutoReplyKeywords { get; set; }
         public string HandoffText { get; set; }
+        public string AiUnavailableFallbackText { get; set; }
         public bool EnableWorkHours { get; set; }
         public string WorkStartTime { get; set; }
         public string WorkEndTime { get; set; }
@@ -1367,11 +1379,15 @@ namespace Bot.ChromeNs
         public int KnowledgeDirectReplyDelaySeconds { get; set; }
         public int OrderPlacedReplyDelaySeconds { get; set; }
 
+        public const string DefaultAiUnavailableFallbackText = "暂时无法获取AI回复，当前由人工进行回复";
+
         public AutoReplyRuleConfig()
         {
             // Constructor defaults preserve new delay semantics when older JSON files
             // omit the properties: local knowledge direct answers wait 3s; order replies
             // remain immediate until the shop owner explicitly configures a delay.
+            // Older per-shop JSON files also inherit the new AI-unavailable reply text.
+            AiUnavailableFallbackText = DefaultAiUnavailableFallbackText;
             KnowledgeDirectReplyDelaySeconds = 3;
             OrderPlacedReplyDelaySeconds = 0;
         }
@@ -1384,6 +1400,7 @@ namespace Bot.ChromeNs
                 ManualKeywords = "退款,退货,投诉,差评,赔偿,发票,税票,订单隐私,身份证,银行卡,法律,维权,平台介入",
                 NoAutoReplyKeywords = "手机号,地址,隐私,密码,账号安全,账号被盗,账号冻结,账号封禁,账号找回,验证码,转账,补偿,客服主管",
                 HandoffText = "我先根据目前能核实的信息帮您核对；如果需要补充商品规格或订单页面提示，我会继续向您确认。",
+                AiUnavailableFallbackText = DefaultAiUnavailableFallbackText,
                 EnableWorkHours = true,
                 WorkStartTime = "09:00",
                 WorkEndTime = "18:00",
@@ -1513,6 +1530,8 @@ namespace Bot.ChromeNs
         public static AutoReplyRuleConfig GetAutoReplyRules()
         {
             var cfg = Read(RuleKey, AutoReplyRuleConfig.Default()) ?? AutoReplyRuleConfig.Default();
+            if (cfg.AiUnavailableFallbackText == null)
+                cfg.AiUnavailableFallbackText = AutoReplyRuleConfig.DefaultAiUnavailableFallbackText;
             if (string.IsNullOrWhiteSpace(cfg.WorkStartTime) && string.IsNullOrWhiteSpace(cfg.WorkEndTime))
             {
                 cfg.EnableWorkHours = true;

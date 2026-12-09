@@ -255,3 +255,12 @@ Optional existing samplers:
 - FeedbackService 的近期历史、180 天聚合、云同步 digest 和云端 ID 对账已改为 SQL keyset pages / incremental SHA-256 / batch ID lookup。
 - 反馈聚合缓存仍限制 32 店、1 分钟 TTL；反馈 Pending 限制 2,048 条；人工比较去重限制 8,192 条。
 - 完整反馈备份导出保留全量语义，不把运维导出误改成只导出最近页。
+
+
+## 2026-12-09 — Shop-scoped AI-unavailable fallback
+
+- Added a dedicated `AiUnavailableFallbackText` field to the per-ShopKey `AutoReplyRuleConfig`, editable under Windows Settings → Reply & Notifications → Auto Reply Rules.
+- New and legacy configurations default to `暂时无法获取AI回复，当前由人工进行回复`. An explicitly empty value disables the automatic outage message; the runtime does not substitute another hard-coded generic response.
+- On missing/failed AI endpoints or an open shop circuit, a currently approved Knowledge V2 offline direct answer is revalidated first. Only when that answer is unavailable does the pipeline use the current ShopKey's configured fallback.
+- The existing `HandoffText` remains a transfer-policy field and is not reused for AI outage handling. Unknown-question answer-validation fallback no longer embeds the generic “暂时无法确认具体情况” message; topic-specific validated fallback answers remain.
+- Source changes still require exact-SHA API CI and Windows x64 validation before release.

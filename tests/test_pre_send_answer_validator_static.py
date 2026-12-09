@@ -83,3 +83,15 @@ def test_explicit_current_question_also_replaces_previous_conversation_topic():
     code = read("src/Bot/ChromeNs/ConversationStateService.cs")
     assert "KnowledgeEngineV2Semantics.HasExplicitSemanticFrame(current)" in code
     assert "if (IsStandaloneTopicText(current)" in code
+
+
+
+def test_generic_ai_unavailable_message_is_not_hardcoded_in_answer_validation_fallback():
+    code = read("src/Bot/ChromeNs/ReplyDeduplicationService.cs")
+    assert "我暂时无法确认具体情况" not in code
+    assert "我暂时无法确认具体情况，请提供商品链接" not in code
+    start = code.index("private static string BuildSafeFallback(string question)")
+    end = code.index("private static bool ContainsAny", start)
+    fallback = code[start:end]
+    assert "return string.Empty;" in fallback
+    assert "点击下单后可以查看对应规格的有效期和价格说明，请按需选择。" in fallback

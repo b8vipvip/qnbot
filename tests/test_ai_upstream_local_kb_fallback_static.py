@@ -174,19 +174,39 @@ def test_v2_offline_fallback_revalidates_after_delay_and_inside_send_guard():
     assert "if (!recordProvenance) return answer" in source
     assert "KnowledgeEngineV2Repository.LoadCommittedRecord(seller, latestMatch.Record.Id)" in source
 
-def test_ai_upstream_outage_has_shop_scoped_validated_generic_safe_fallback():
+def test_ai_upstream_outage_uses_shop_scoped_configured_fallback_text():
     client = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    settings = read("src/Bot/Options/CtlRobotOptions.xaml.cs")
     dedup = read("src/Bot/ChromeNs/ReplyDeduplicationService.cs")
-    assert "TryBuildSafeFallbackForUpstreamFailure(" in client
-    assert "shopKey, manualDecision, \"ai_upstream_exhausted\"" in client
-    assert "shopKey, manualDecision, \"no_enabled_ai_endpoint\"" in client
-    assert "shopKey, manualDecision, \"shop_ai_circuit_open\"" in client
-    helper = dedup[
-        dedup.index("internal static string TryBuildSafeFallbackForUpstreamFailure"):
-        dedup.index("private static string TryBuildSafeFallback(")
+    helper = client[
+        client.index("private static string TryResolveAutoRuleFallback"):
+        client.index("internal static bool IsV2OfflineFallbackCurrent")
     ]
-    assert "ResolveRuntimeByShopKey(shopKey)" in helper
+    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in helper
     assert "shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal" in helper
     assert "shop.SellerNick" in helper
     assert "ShopSettingsScope.Enter(shop)" in helper
-    assert "TryBuildSafeFallback(" in helper
+    assert "BotFeatureStore.GetAutoReplyRules()" in helper
+    assert "cfg.AiUnavailableFallbackText" in helper
+    assert "ReplyTranscriptSanitizer.Sanitize" in helper
+    assert "BotFeatureStore.ApplyOutputPolicy" in helper
+    assert "RegisterAnswerSource(" in helper
+    assert "AI上游不可用，使用当前ShopKey配置的兜底话术" in helper
+    assert "TryBuildSafeFallbackForUpstreamFailure" not in client
+    assert "TryBuildSafeFallbackForUpstreamFailure" not in dedup
+
+    assert "public string AiUnavailableFallbackText { get; set; }" in settings
+    assert 'DefaultAiUnavailableFallbackText = "暂时无法获取AI回复，当前由人工进行回复"' in settings
+    assert "AiUnavailableFallbackText = DefaultAiUnavailableFallbackText" in settings
+    assert '"AI不可用兜底话术"' in settings
+    assert "AiUnavailableFallbackText = _aiUnavailableFallbackText" in settings
+    assert "if (cfg.AiUnavailableFallbackText == null)" in settings
+
+    # An approved, revalidated Knowledge V2 answer must still win over the outage text.
+    for reason in ("no_enabled_ai_endpoint", "shop_ai_circuit_open", "ai_upstream_exhausted"):
+        reason_pos = client.index('"' + reason + '"')
+        v2_pos = client.rfind("TryResolveV2OfflineFallback(", 0, reason_pos)
+        configured_pos = client.find("var ruleFallback = TryResolveAutoRuleFallback(", reason_pos)
+        assert v2_pos >= 0
+        assert configured_pos > reason_pos
+
