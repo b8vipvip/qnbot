@@ -30,7 +30,8 @@ def test_manual_reply_comparison_learning_is_shop_scoped_and_blocks_current_bot_
     rpa = text("src/Bot/ChromeNs/QNRpa.cs")
     service = text("src/Bot/ChromeNs/KnowledgeLearningService.cs")
     assert "TryBlockForManualReply" in rpa
-    assert "当前Bot发送已阻止并进入对比学习" in service
+    assert "检测到本店客服人工接管，已阻止当前Bot发送" in service
+    assert "MessageProcessingTraceService.RecordManualObservation" not in service
     assert "ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho)" in service
     assert "return true;" in service
     assert "QueueManualAnswerComparison" in service
