@@ -16,6 +16,7 @@ using Bot.Automation;
 using BotLib.Db.Sqlite;
 using System.Security.Cryptography;
 using System.Text;
+using System.Linq;
 
 namespace Bot.ChromeNs
 {
@@ -150,7 +151,7 @@ namespace Bot.ChromeNs
             try
             {
                 var desk = ResolveSellerDesk();
-                var hwnd = desk == null || desk.Hwnd == null ? 0 : desk.Hwnd.Handle.ToInt64();
+                var hwnd = desk == null || desk.Hwnd == null ? 0 : desk.Hwnd.Handle;
                 var automationId = _messageInputTextArea == null
                     ? ChatInputAutomationId
                     : (_messageInputTextArea.AutomationId ?? ChatInputAutomationId);
