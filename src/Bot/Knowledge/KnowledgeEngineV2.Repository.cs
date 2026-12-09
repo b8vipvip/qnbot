@@ -1100,9 +1100,8 @@ namespace Bot.Knowledge
             savedKnowledgeId = string.Empty;
             result = string.Empty;
             question = (question ?? string.Empty).Trim();
-            answer = (answer ?? string.Empty).Trim();
-            if (answer.EndsWith("[A]", StringComparison.OrdinalIgnoreCase))
-                answer = answer.Substring(0, answer.Length - 3).TrimEnd();
+            answer = BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(
+                answer, BotMessageSuffixService.GetSuffix(seller));
             if (question.Length < 5 || question.Length > 500 || answer.Length < 2 || answer.Length > 4000)
             {
                 result = "问题或答案长度不合法，未写入知识。";
@@ -2825,8 +2824,8 @@ namespace Bot.Knowledge
                 result = "知识ID、原始答案或修改答案为空，未修改知识。";
                 return false;
             }
-            if (correctedAnswer.EndsWith("[A]", StringComparison.OrdinalIgnoreCase))
-                correctedAnswer = correctedAnswer.Substring(0, correctedAnswer.Length - 3).TrimEnd();
+            correctedAnswer = BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(
+                correctedAnswer, BotMessageSuffixService.GetSuffix(seller));
             if (correctedAnswer.Length == 0)
             {
                 result = "修改答案为空，未修改知识。";

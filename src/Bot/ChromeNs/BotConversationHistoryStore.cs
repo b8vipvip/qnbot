@@ -141,8 +141,8 @@ namespace Bot.ChromeNs
                     ShopKey = shopKey,
                     Seller = seller,
                     Buyer = buyer,
-                    QuestionKey = NormalizeSourceValue(question),
-                    AnswerKey = NormalizeSourceValue(answer),
+                    QuestionKey = NormalizeSourceValue(seller, question),
+                    AnswerKey = NormalizeSourceValue(seller, answer),
                     AnswerSource = source,
                     UpdatedAtTicks = DateTime.Now.Ticks
                 };
@@ -180,7 +180,7 @@ namespace Bot.ChromeNs
                             "where ShopKey = ? and Seller = ? and Buyer = ? and QuestionKey = ? and AnswerKey = ? "
                             + "order by UpdatedAtTicks desc limit 1",
                             shopKey, seller, buyer,
-                            NormalizeSourceValue(question), NormalizeSourceValue(answer))
+                            NormalizeSourceValue(seller, question), NormalizeSourceValue(seller, answer))
                             ?? new List<object>())
                             .OfType<BotReplySourceStampEntity>()
                             .FirstOrDefault();
@@ -262,7 +262,7 @@ namespace Bot.ChromeNs
                 FlushNow();
                 var echoId = BuildBotEchoEntityId(shopKey, seller, buyer, messageKey, sentAt, answer);
                 var candidates = LoadRecent(shopKey, seller, buyer, 200);
-                var answerKey = NormalizeSourceValue(answer);
+                var answerKey = NormalizeSourceValue(seller, answer);
                 var targetTicks = sentAt.Ticks;
 
                 // Re-rendering the same Qianniu echo must resolve to the original
@@ -299,7 +299,7 @@ namespace Bot.ChromeNs
                     var eligible = candidates
                         .Where(x => x != null
                             && !x.EntityId.StartsWith("bot-echo-", StringComparison.Ordinal)
-                            && NormalizeSourceValue(x.Answer) == answerKey)
+                            && NormalizeSourceValue(seller, x.Answer) == answerKey)
                         .Select(x => new
                         {
                             Row = x,
@@ -395,7 +395,7 @@ namespace Bot.ChromeNs
                 + ((messageKey ?? string.Empty).Trim().Length > 0
                     ? (messageKey ?? string.Empty).Trim()
                     : (sentAt == DateTime.MinValue ? 0 : sentAt.Ticks).ToString())
-                + "\n" + NormalizeSourceValue(answer);
+                + "\n" + NormalizeSourceValue(seller, answer);
             return "bot-echo-" + Sha256(identity);
         }
 
@@ -407,7 +407,7 @@ namespace Bot.ChromeNs
                 + ((messageKey ?? string.Empty).Trim().Length > 0
                     ? (messageKey ?? string.Empty).Trim()
                     : (sentAt == DateTime.MinValue ? 0 : sentAt.Ticks).ToString())
-                + "\n" + NormalizeSourceValue(answer);
+                + "\n" + NormalizeSourceValue(seller, answer);
             return "bot-echo-" + Sha256(identity);
         }
 
@@ -550,15 +550,14 @@ namespace Bot.ChromeNs
             return Sha256((shopKey ?? string.Empty).Trim() + "\n"
                 + (seller ?? string.Empty).Trim() + "\n"
                 + (buyer ?? string.Empty).Trim() + "\n"
-                + NormalizeSourceValue(question) + "\n"
-                + NormalizeSourceValue(answer));
+                + NormalizeSourceValue(seller, question) + "\n"
+                + NormalizeSourceValue(seller, answer));
         }
 
-        private static string NormalizeSourceValue(string value)
+        private static string NormalizeSourceValue(string seller, string value)
         {
-            value = (value ?? string.Empty).Trim();
-            if (value.EndsWith("[A]", StringComparison.OrdinalIgnoreCase))
-                value = value.Substring(0, value.Length - 3).TrimEnd();
+            value = BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(
+                value, BotMessageSuffixService.GetSuffix(seller));
             return System.Text.RegularExpressions.Regex.Replace(value.ToLowerInvariant(), @"\s+", string.Empty);
         }
 

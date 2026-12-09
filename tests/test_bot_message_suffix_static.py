@@ -115,3 +115,23 @@ def test_preset_answer_validation_strips_the_current_shop_suffix():
     assert "ShopSettingsScope.Enter(shop)" in find
     assert "NormalizeReply(answer)" in source
     assert "BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(answer)" in normalize
+
+def test_knowledge_writes_and_bot_echo_source_stamps_strip_the_configured_shop_suffix():
+    repository = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+    reviewed = repository.split(
+        "public static bool TrySaveReviewedDirectAnswer(string seller, string question,", 1
+    )[1].split("public static bool TryApplyCommerceScenarioScope", 1)[0]
+    correction = repository.split(
+        "public static bool TryCorrectBotAnswer(", 1
+    )[1].split("public static bool TryApplyVerifiedSessionCorrection", 1)[0]
+    strip = "BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker("
+    assert strip in reviewed and "BotMessageSuffixService.GetSuffix(seller)" in reviewed
+    assert strip in correction and "BotMessageSuffixService.GetSuffix(seller)" in correction
+    assert 'EndsWith("[A]"' not in reviewed
+    assert 'EndsWith("[A]"' not in correction
+
+    history = read("src/Bot/ChromeNs/BotConversationHistoryStore.cs")
+    assert "NormalizeSourceValue(string seller, string value)" in history
+    assert strip in history and "BotMessageSuffixService.GetSuffix(seller)" in history
+    assert "NormalizeSourceValue(seller, answer)" in history
+    assert 'EndsWith("[A]"' not in history
