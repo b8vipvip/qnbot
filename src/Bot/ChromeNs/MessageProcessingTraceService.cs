@@ -70,17 +70,17 @@ namespace Bot.ChromeNs
         }
 
         public static void RecordQuestion(
-            string seller, string buyer, string question, string shopKey = null)
+            string seller, string buyer, string question, string shopKey = null, string turnKey = null)
         {
             Record(seller, buyer, "message_received", "processing", "已识别买家消息",
-                question, 0, true, false, shopKey);
+                question, 0, true, false, shopKey, turnKey);
         }
 
         public static void RecordGenerationStarted(
-            string seller, string buyer, string question, long queueMs, string shopKey = null)
+            string seller, string buyer, string question, long queueMs, string shopKey = null, string turnKey = null)
         {
             Record(seller, buyer, "answer_generation_started", "processing", "开始获取答案",
-                question, queueMs, false, false, shopKey);
+                question, queueMs, false, false, shopKey, turnKey);
         }
 
         public static void RecordKnowledgeDecision(
@@ -127,7 +127,8 @@ namespace Bot.ChromeNs
             string answer,
             string source,
             long responseMs,
-            string shopKey = null)
+            string shopKey = null,
+            string turnKey = null)
         {
             var failed = string.IsNullOrWhiteSpace(answer)
                 || answer.StartsWith("错误：", StringComparison.Ordinal);
@@ -143,7 +144,8 @@ namespace Bot.ChromeNs
                 responseMs,
                 false,
                 failed,
-                shopKey);
+                shopKey,
+                turnKey);
         }
 
         public static void RecordAnswerGenerated(
@@ -225,7 +227,8 @@ namespace Bot.ChromeNs
             bool success,
             string detail,
             bool terminal = true,
-            string shopKey = null)
+            string shopKey = null,
+            string turnKey = null)
         {
             Record(
                 seller,
@@ -237,7 +240,8 @@ namespace Bot.ChromeNs
                 0,
                 false,
                 terminal,
-                shopKey);
+                shopKey,
+                turnKey);
         }
 
         public static void RecordManualObservation(
@@ -294,7 +298,7 @@ namespace Bot.ChromeNs
         }
 
         public static void RecordCancelled(
-            string seller, string buyer, string detail, string shopKey = null)
+            string seller, string buyer, string detail, string shopKey = null, string turnKey = null)
         {
             Record(
                 seller,
@@ -306,11 +310,12 @@ namespace Bot.ChromeNs
                 0,
                 false,
                 true,
-                shopKey);
+                shopKey,
+                turnKey);
         }
 
         public static void RecordFailure(
-            string seller, string buyer, string detail, string shopKey = null)
+            string seller, string buyer, string detail, string shopKey = null, string turnKey = null)
         {
             Record(
                 seller,
@@ -322,7 +327,8 @@ namespace Bot.ChromeNs
                 0,
                 false,
                 true,
-                shopKey);
+                shopKey,
+                turnKey);
         }
 
         private static void Record(
@@ -335,7 +341,8 @@ namespace Bot.ChromeNs
             long durationMs,
             bool startOrRefresh,
             bool terminal,
-            string shopKey = null)
+            string shopKey = null,
+            string turnKey = null)
         {
             seller = Safe(seller, 160);
             buyer = Safe(buyer, 160);
@@ -368,30 +375,28 @@ namespace Bot.ChromeNs
             if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
 
             var key = shop.ShopKey + "|" + seller + "|" + buyer;
+            if (string.IsNullOrWhiteSpace(turnKey))
+                turnKey = ResponseProgressTracker.ResolveCurrentTraceTurnKey(seller, buyer, shop.ShopKey);
+            var activeKey = string.IsNullOrWhiteSpace(turnKey)
+                ? key
+                : key + "|turn:" + turnKey;
+            var hasTurnScope = !string.IsNullOrWhiteSpace(turnKey);
             var now = DateTime.Now;
-            ActiveTrace context;
-            if (startOrRefresh)
-            {
-                context = Active.AddOrUpdate(
-                    key,
-                    _ => new ActiveTrace { TraceId = Guid.NewGuid().ToString("N"), LastAt = now },
-                    (_, existing) =>
-                    {
-                        if (existing == null || now - existing.LastAt > TimeSpan.FromSeconds(5))
-                            return new ActiveTrace { TraceId = Guid.NewGuid().ToString("N"), LastAt = now };
-                        existing.LastAt = now;
-                        return existing;
-                    });
-            }
-            else if (!Active.TryGetValue(key, out context) || context == null)
-            {
-                context = new ActiveTrace { TraceId = Guid.NewGuid().ToString("N"), LastAt = now };
-                Active[key] = context;
-            }
-            else
-            {
-                context.LastAt = now;
-            }
+            // A buyer can have several independent generations in flight. A terminal
+            // event for one generation must close only that generation's trace, never
+            // the conversation-wide pointer used by a newer question.
+            var context = Active.AddOrUpdate(
+                activeKey,
+                _ => new ActiveTrace { TraceId = Guid.NewGuid().ToString("N"), LastAt = now },
+                (_, existing) =>
+                {
+                    if (existing == null
+                        || (!hasTurnScope && startOrRefresh && now - existing.LastAt > TimeSpan.FromSeconds(5)))
+                        return new ActiveTrace { TraceId = Guid.NewGuid().ToString("N"), LastAt = now };
+                    // Replace immutable snapshots so CleanupActive can remove only the
+                    // exact stale value it inspected, not a concurrently refreshed trace.
+                    return new ActiveTrace { TraceId = existing.TraceId, LastAt = now };
+                });
 
             var state = States.GetOrAdd(shop.ShopKey, _ => new ShopTraceState { Shop = shop });
             state.Shop = shop;
@@ -418,7 +423,7 @@ namespace Bot.ChromeNs
             if (terminal)
             {
                 ActiveTrace ignored;
-                Active.TryRemove(key, out ignored);
+                Active.TryRemove(activeKey, out ignored);
             }
         }
 
@@ -438,8 +443,7 @@ namespace Bot.ChromeNs
             foreach (var pair in Active)
             {
                 if (pair.Value != null && pair.Value.LastAt >= threshold) continue;
-                ActiveTrace ignored;
-                Active.TryRemove(pair.Key, out ignored);
+                ((ICollection<KeyValuePair<string, ActiveTrace>>)Active).Remove(pair);
             }
         }
 
