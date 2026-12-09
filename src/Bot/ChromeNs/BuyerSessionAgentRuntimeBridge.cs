@@ -49,6 +49,7 @@ namespace Bot.ChromeNs
         private static Timer _timer;
         private static Thread _deadlineWatchdogThread;
         private static int _started;
+        private static long _lastMemoryMaintenanceUtcTicks;
 
         private static BuyerSessionAgent Agent
         {
@@ -198,6 +199,26 @@ namespace Bot.ChromeNs
                 var watched = pair.Value;
                 if (watched != null && now - watched.LastSeenUtc <= TimeSpan.FromHours(6)) continue;
                 RemoveExact(WatchedSessions, pair);
+            }
+
+            // A quiet shop can stop producing events after a large burst of buyers.
+            // Keep the bounded caches bounded even when no later ingress arrives to
+            // trigger their normal opportunistic cleanup paths.
+            var lastMaintenance = Interlocked.Read(ref _lastMemoryMaintenanceUtcTicks);
+            if (now.Ticks - lastMaintenance >= TimeSpan.FromMinutes(5).Ticks
+                && Interlocked.CompareExchange(
+                    ref _lastMemoryMaintenanceUtcTicks, now.Ticks, lastMaintenance) == lastMaintenance)
+            {
+                try
+                {
+                    Agent.Prune(TimeSpan.FromMinutes(30));
+                    ConversationContextStore.SweepInactiveTimelines();
+                    ResponseProgressTracker.CleanupForMaintenance();
+                }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("买家会话与进度缓存定期回收失败: " + ex.GetType().Name, 20);
+                }
             }
         }
 
