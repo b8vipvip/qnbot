@@ -95,10 +95,12 @@ namespace Bot.ChromeNs
                 : string.Empty;
         }
 
-        private static string DeliveryKey(string seller, string buyer, string answer, string shopKey = null)
+        private static string DeliveryKey(
+            string seller, string buyer, string answer, string shopKey = null, string turnKey = null)
         {
-            return Key(seller, buyer, shopKey) + "#"
+            var key = Key(seller, buyer, shopKey) + "#"
                 + Regex.Replace((answer ?? string.Empty).Trim(), @"\s+", string.Empty);
+            return string.IsNullOrWhiteSpace(turnKey) ? key : key + "#turn:" + turnKey;
         }
 
         public static CtlConversation ObserveQuestion(
@@ -268,13 +270,17 @@ namespace Bot.ChromeNs
             {
                 control.SetAnswer(answer, source, answerReadyAt);
                 control.SetSendPending("答案已生成，准备发送...");
-                DeliveryUi[DeliveryKey(seller, buyer, answer, shopKey)] = new DeliveryUiEntry
+                var deliveryUi = new DeliveryUiEntry
                 {
                     Control = control,
                     Source = source ?? string.Empty,
                     TurnKey = turnKey,
                     ExpiresAt = DateTime.Now.AddMinutes(3)
                 };
+                // Keep an exact per-turn entry and a compatibility alias for older
+                // marker-only echoes that do not carry a source timestamp.
+                DeliveryUi[DeliveryKey(seller, buyer, answer, shopKey, turnKey)] = deliveryUi;
+                DeliveryUi[DeliveryKey(seller, buyer, answer, shopKey)] = deliveryUi;
             }
             var responseMs = Math.Max(0, (long)(answerReadyAt - detected).TotalMilliseconds);
             MessageProcessingTraceService.RecordAnswerReady(
@@ -300,7 +306,9 @@ namespace Bot.ChromeNs
             return control;
         }
 
-        public static void MarkDeliveryConfirmed(string seller, string buyer, string answer, string detail, string shopKey = null)
+        public static void MarkDeliveryConfirmed(
+            string seller, string buyer, string answer, string detail, string shopKey = null,
+            DateTime detectedAt = default(DateTime))
         {
             if (!string.IsNullOrWhiteSpace(shopKey))
             {
@@ -308,16 +316,19 @@ namespace Bot.ChromeNs
                 try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
                 catch { return; }
                 using (ShopSettingsScope.Enter(shop))
-                    MarkDeliveryConfirmedCore(seller, buyer, answer, detail, shopKey);
+                    MarkDeliveryConfirmedCore(seller, buyer, answer, detail, shopKey, detectedAt);
                 return;
             }
-            MarkDeliveryConfirmedCore(seller, buyer, answer, detail, shopKey);
+            MarkDeliveryConfirmedCore(seller, buyer, answer, detail, shopKey, detectedAt);
         }
 
         private static void MarkDeliveryConfirmedCore(
-            string seller, string buyer, string answer, string detail, string shopKey)
+            string seller, string buyer, string answer, string detail, string shopKey, DateTime detectedAt)
         {
-            var deliveryKey = DeliveryKey(seller, buyer, answer, shopKey);
+            var traceTurnKey = detectedAt == DateTime.MinValue
+                ? string.Empty
+                : GetTraceTurnKey(seller, buyer, detectedAt, shopKey);
+            var deliveryKey = DeliveryKey(seller, buyer, answer, shopKey, traceTurnKey);
             DeliveryUiEntry ui;
             var hasUi = DeliveryUi.TryGetValue(deliveryKey, out ui) && ui != null;
             var keepTraceOpen = false;
@@ -372,12 +383,14 @@ namespace Bot.ChromeNs
             if (shouldRecordDelivery)
                 MessageProcessingTraceService.RecordDelivery(
                     seller, buyer, true, detail, terminal: !keepTraceOpen, shopKey: shopKey,
-                    turnKey: hasUi ? ui.TurnKey : string.Empty);
+                    turnKey: hasUi ? ui.TurnKey : traceTurnKey);
             Log.Info("本店回复卡片已按卖家回显恢复为发送成功: seller=" + seller
                 + ", buyer=" + buyer + ", detail=" + (detail ?? string.Empty));
         }
 
-        public static void MarkDeliveryTimedOut(string seller, string buyer, string answer, string detail, string shopKey = null)
+        public static void MarkDeliveryTimedOut(
+            string seller, string buyer, string answer, string detail, string shopKey = null,
+            DateTime detectedAt = default(DateTime))
         {
             if (!string.IsNullOrWhiteSpace(shopKey))
             {
@@ -385,16 +398,19 @@ namespace Bot.ChromeNs
                 try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
                 catch { return; }
                 using (ShopSettingsScope.Enter(shop))
-                    MarkDeliveryTimedOutCore(seller, buyer, answer, detail, shopKey);
+                    MarkDeliveryTimedOutCore(seller, buyer, answer, detail, shopKey, detectedAt);
                 return;
             }
-            MarkDeliveryTimedOutCore(seller, buyer, answer, detail, shopKey);
+            MarkDeliveryTimedOutCore(seller, buyer, answer, detail, shopKey, detectedAt);
         }
 
         private static void MarkDeliveryTimedOutCore(
-            string seller, string buyer, string answer, string detail, string shopKey)
+            string seller, string buyer, string answer, string detail, string shopKey, DateTime detectedAt)
         {
-            var deliveryKey = DeliveryKey(seller, buyer, answer, shopKey);
+            var traceTurnKey = detectedAt == DateTime.MinValue
+                ? string.Empty
+                : GetTraceTurnKey(seller, buyer, detectedAt, shopKey);
+            var deliveryKey = DeliveryKey(seller, buyer, answer, shopKey, traceTurnKey);
             DeliveryUiEntry ui;
             var hasUi = DeliveryUi.TryGetValue(deliveryKey, out ui) && ui != null;
             var keepTraceOpen = false;
@@ -438,7 +454,7 @@ namespace Bot.ChromeNs
             if (shouldRecordDelivery)
                 MessageProcessingTraceService.RecordDelivery(
                     seller, buyer, false, detail, terminal: !keepTraceOpen, shopKey: shopKey,
-                    turnKey: hasUi ? ui.TurnKey : string.Empty);
+                    turnKey: hasUi ? ui.TurnKey : traceTurnKey);
         }
 
         /// <summary>
@@ -460,8 +476,14 @@ namespace Bot.ChromeNs
             }
             if (string.IsNullOrWhiteSpace(answer)) return;
 
+            var exactDeliveryKey = DeliveryKey(seller, buyer, answer, shopKey, turnKey);
             DeliveryUiEntry ignored;
-            DeliveryUi.TryRemove(DeliveryKey(seller, buyer, answer, shopKey), out ignored);
+            if (DeliveryUi.TryRemove(exactDeliveryKey, out ignored) && ignored != null)
+            {
+                ((ICollection<KeyValuePair<string, DeliveryUiEntry>>)DeliveryUi).Remove(
+                    new KeyValuePair<string, DeliveryUiEntry>(
+                        DeliveryKey(seller, buyer, answer, shopKey), ignored));
+            }
             try
             {
                 SendDeliveryWatchdog.CancelPending(
@@ -837,8 +859,7 @@ namespace Bot.ChromeNs
             foreach (var pair in DeliveryUi)
             {
                 if (pair.Value != null && pair.Value.ExpiresAt >= now) continue;
-                DeliveryUiEntry ignored;
-                DeliveryUi.TryRemove(pair.Key, out ignored);
+                ((ICollection<KeyValuePair<string, DeliveryUiEntry>>)DeliveryUi).Remove(pair);
             }
         }
 
