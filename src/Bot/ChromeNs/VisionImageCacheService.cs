@@ -416,7 +416,15 @@ namespace Bot.ChromeNs
                 {
                 // Use the withdrawal event's own timestamp, not processing time: delayed or
                 // replayed notices must never mark an image that arrived after the notice.
-                var noticeAt = GetObservedAt(notice);
+                DateTime noticeAt;
+                if (!IncomingMessageSafety.TryGetMessageTime(notice, out noticeAt))
+                {
+                    // A withdrawal notice without its own trustworthy source timestamp
+                    // cannot be attributed to the latest cached image by processing time.
+                    // Fail closed rather than revoking unrelated historical evidence.
+                    Log.ErrorWithMaxCount("买家图片撤回通知缺少可信原始时间戳，拒绝猜测关联图片。", 20);
+                    return;
+                }
                 var cutoff = noticeAt.AddMinutes(-5);
                 var candidate = Records.Values
                     .Where(x => x != null && string.Equals(x.ShopKey, shop.ShopKey, StringComparison.Ordinal))
