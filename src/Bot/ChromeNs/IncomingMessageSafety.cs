@@ -401,7 +401,7 @@ namespace Bot.ChromeNs
         public static string BuildMessageKey(QNChatMessage message, string messageText)
         {
             if (message == null) return string.Empty;
-            if (message.mcode != null && (!string.IsNullOrWhiteSpace(message.mcode.clientId) || !string.IsNullOrWhiteSpace(message.mcode.messageId)))
+            if (message.mcode != null && !string.IsNullOrWhiteSpace(message.mcode.messageId))
             {
                 return "mcode:" + (message.mcode.clientId ?? string.Empty) + ":" + (message.mcode.messageId ?? string.Empty);
             }
