@@ -106,7 +106,7 @@ def test_recovered_order_handoff_keeps_claim_after_durable_order_ledger_owns_it(
     assert "accepted = true;" in order
     assert handoff.index("ResponseProgressTracker.ObserveNewBuyerTurn") < handoff.index("accepted = true;")
     assert handoff.index("accepted = true;") < handoff.index("return ProcessOrderPlacedReplyAsync(orderPlan);")
-    assert "if (!accepted)" in method
+    assert "if (!accepted && businessClaimed)" in method
 
 
 def test_long_order_reply_task_does_not_hold_shared_inbound_receive_gate():
