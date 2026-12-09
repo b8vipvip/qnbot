@@ -145,7 +145,7 @@ namespace Bot.ChromeNs
 
             PromoteCurrentTurn(conversationKey, entry, seller, buyer);
             if (firstObservation)
-                MessageProcessingTraceService.RecordQuestion(seller, buyer, entry.Question);
+                MessageProcessingTraceService.RecordQuestion(seller, buyer, entry.Question, shopKey);
             return entry.Control;
         }
 
@@ -191,7 +191,7 @@ namespace Bot.ChromeNs
             if (control != null) control.SetProcessing("正在获取答案...");
             var queueMs = Math.Max(0, (long)(startedAt - detected).TotalMilliseconds);
             MessageProcessingTraceService.RecordGenerationStarted(
-                seller, buyer, combinedQuestion, queueMs);
+                seller, buyer, combinedQuestion, queueMs, shopKey);
             Log.Info("本店回复进度进入答案生成: seller=" + seller + ", buyer=" + buyer
                 + ", turn=" + turnKey + ", queueMs=" + queueMs);
             return control;
@@ -263,7 +263,7 @@ namespace Bot.ChromeNs
             }
             var responseMs = Math.Max(0, (long)(answerReadyAt - detected).TotalMilliseconds);
             MessageProcessingTraceService.RecordAnswerReady(
-                seller, buyer, question, answer, source, responseMs);
+                seller, buyer, question, answer, source, responseMs, shopKey);
             Log.Info("本店回复进度答案就绪: seller=" + seller + ", buyer=" + buyer
                 + ", turn=" + turnKey
                 + ", responseMs=" + responseMs
@@ -468,7 +468,7 @@ namespace Bot.ChromeNs
                     observationDetail = "观察到客服简短接待语；未将其当作完整人工答案";
             }
             catch { /* Trace the original seller text if greeting classification is unavailable. */ }
-            MessageProcessingTraceService.RecordManualObservation(seller, buyer, observationDetail);
+            MessageProcessingTraceService.RecordManualObservation(seller, buyer, observationDetail, shopKey);
             var conversationKey = Key(seller, buyer, shopKey);
             foreach (var entry in Entries.Values
                 .Where(x => x != null
@@ -480,9 +480,9 @@ namespace Bot.ChromeNs
                 {
                     if (entry.Control == null) continue;
                     if (entry.AnswerReadyAt == DateTime.MinValue)
-                        entry.Control.SetProcessing("已观察到人工客服回复；Bot继续获取答案，稍后自动对比学习");
+                        entry.Control.SetProcessing("已观察到人工客服回复；Bot继续完成答案生成，发送前复核是否需要避免重复");
                     else
-                        entry.Control.SetStatus("已观察到人工客服回复；Bot仍按原任务发送，并自动对比人工答案学习", false);
+                        entry.Control.SetStatus("已观察到人工客服回复；Bot已完成生成，发送前复核人工答复，避免重复发送", false);
                 }
             }
             Log.Info("已观察到人工客服回复但不取消Bot任务: seller=" + seller + ", buyer=" + buyer
@@ -507,7 +507,7 @@ namespace Bot.ChromeNs
             if (!TryRemoveTurn(turnKey, out entry) || entry == null) return;
             CancelUnstartedDeliveryExpectation(
                 seller, buyer, entry, "回复任务失败，物理发送尚未开始", shopKey);
-            MessageProcessingTraceService.RecordFailure(seller, buyer, detail);
+            MessageProcessingTraceService.RecordFailure(seller, buyer, detail, shopKey);
             lock (entry.Sync)
             {
                 if (entry.Control != null)
@@ -525,7 +525,7 @@ namespace Bot.ChromeNs
             if (!TryRemoveTurn(turnKey, out entry) || entry == null) return;
             CancelUnstartedDeliveryExpectation(
                 seller, buyer, entry, detail ?? "回复任务已取消，物理发送尚未开始", shopKey);
-            MessageProcessingTraceService.RecordCancelled(seller, buyer, detail);
+            MessageProcessingTraceService.RecordCancelled(seller, buyer, detail, shopKey);
             lock (entry.Sync)
             {
                 if (entry.Control != null)

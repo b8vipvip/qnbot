@@ -9,24 +9,29 @@ def read(path: str) -> str:
 
 def test_greeting_only_human_reply_skips_duplicate_first_greeting_and_continues_question():
     burst = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
-    handle = burst[
-        burst.index("private static async Task<CanonicalPreMergeOutcome> HandleScopedAsync"):
-        burst.index("private static bool HasNewerSubstantiveConversationTurn")
-    ]
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
     send = burst[burst.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):]
-    assert '"首条咨询固定回复"' in handle
+    gate = pipeline[
+        pipeline.index("public static bool ShouldSend("):
+        pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
+    ]
+    assert '"首条咨询固定回复"' in burst
     assert "HasOnlyGreetingHumanReplies" in send
     assert "skipFirstInquiryGreeting = true" in send
     assert "return CanonicalPreMergeOutcome.Continue;" in send
-    assert "实质人工回复接管" in burst
+    assert "人工仅发送接待语，不视为已回答当前问题，允许继续自动答复" in gate
+    assert "humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text))" in gate
 
 
 def test_greeting_only_human_echo_does_not_block_normal_text_ai_answer():
     source = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
-    gate = source[source.index("internal static class ParallelReplyRelevanceGate"):]
+    gate = source[
+        source.index("internal static class ParallelReplyRelevanceGate"):
+        source.index("internal static class ShopScopedReplyCircuitBreaker")
+    ]
     assert '"欢迎您光临本店"' in gate
-    greetingSet = gate[gate.index("GreetingOnlyMessages"):gate.index("internal static bool IsGreetingOnly")]
-    assert '"收到"' not in greetingSet and '"稍等"' not in greetingSet
+    greeting_set = gate[gate.index("GreetingOnlyMessages"):gate.index("internal static bool IsGreetingOnly")]
+    assert '"收到"' not in greeting_set and '"稍等"' not in greeting_set
     assert "internal static bool HasOnlyGreetingHumanReplies(" in gate
     assert "humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text))" in gate
     assert "人工仅发送接待语，不视为已回答当前问题，允许继续自动答复" in gate

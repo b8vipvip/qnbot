@@ -46,18 +46,11 @@ def test_qianniu_helper_pid_is_only_trusted_under_exact_verified_seller_root():
 def test_safe_uia_main_action_runs_before_legacy_physical_coordinate_fallback():
     native = _native()
     qnrpa = _qnrpa()
-
-    # AccessDenied from FlaUI Mouse.Click must not be required before trying the proven UIA
-    # left/main action. The native pipeline invokes the safe child before entering the legacy
-    # physical-coordinate path.
     hwnd = native.index("TryPostSafeMainSendMouseMessage")
     safe_uia = native.index("TryInvokeCachedSendButtonNow", hwnd)
-    legacy_uia = native.index("TrySendTextViaUiaAsync(\n                buyer, text, sendStart, manualTakeoverCheck, preSendGuard)", safe_uia)
+    legacy_uia = native.index("TrySendTextViaUiaAsync(", safe_uia)
     assert hwnd < safe_uia < legacy_uia
     assert "发送按钮左侧UIA安全调用（原生前置）" in native
-
-    # Preserve the split-button safety invariant: never restore direct Invoke on the cached whole
-    # send button. Only the previously verified left/main child is allowed to invoke.
     assert "_sendMessageButton.AsButton().Invoke()" not in qnrpa
     assert "TryInvokeSafeMainSendCandidate" in qnrpa
     assert "almostWholeSplit" in qnrpa

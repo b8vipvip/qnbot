@@ -856,12 +856,111 @@ namespace Bot.ChromeNs
             return value.Length > 0 && GreetingOnlyMessages.Contains(value);
         }
 
+        private static string GetConfiguredSuffixForGate(string seller, string shopKey)
+        {
+            var current = ShopSettingsScope.Current;
+            if (current != null)
+            {
+                if ((!string.IsNullOrWhiteSpace(shopKey)
+                        && !string.Equals(current.ShopKey, shopKey.Trim(), StringComparison.Ordinal))
+                    || !DirectOrderIdentityResolver.IdentityEquals(current.SellerNick, seller))
+                    throw new InvalidOperationException("回复相关性校验的当前店铺作用域与目标ShopKey不匹配。");
+                return BotMessageSuffixService.GetCurrentSuffix();
+            }
+
+            if (!string.IsNullOrWhiteSpace(shopKey))
+            {
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey.Trim());
+                if (shop == null || !shop.HasStableSellerId
+                    || !string.Equals(shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal)
+                    || !DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller))
+                    throw new InvalidOperationException("回复相关性校验无法恢复精确店铺后缀配置。");
+                using (ShopSettingsScope.Enter(shop))
+                    return BotMessageSuffixService.GetCurrentSuffix();
+            }
+
+            return BotMessageSuffixService.GetSuffix(seller);
+        }
+
+        internal static bool HasOnlyGreetingHumanReplies(
+            string seller, string buyer, DateTime dispatchedAt, string shopKey)
+        {
+            try
+            {
+                var configuredSuffix = GetConfiguredSuffixForGate(seller, shopKey);
+                var recent = ConversationContextStore.GetRecentTurns(
+                    seller, buyer, string.Empty, 24, shopKey);
+                var snapshot = new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey);
+                var newerHuman = snapshot != null
+                    && (string.IsNullOrWhiteSpace(shopKey)
+                        || string.Equals(snapshot.ShopKey, shopKey, StringComparison.Ordinal))
+                    && snapshot.RecentEvents != null
+                    && snapshot.RecentEvents.Any(x => x != null
+                        && x.Kind == BuyerSessionEventKind.SellerHumanReply
+                        && !x.StaleAgainstLatestBuyer
+                        && x.SourceTimestamp != DateTime.MinValue
+                        && x.SourceTimestamp > dispatchedAt.AddMilliseconds(120));
+                if (!newerHuman) return false;
+
+                var humanEchoes = recent.Where(x => x != null
+                    && x.Role == "assistant"
+                    && !x.Withdrawn
+                    && x.Timestamp != DateTime.MinValue
+                    && x.Timestamp > dispatchedAt.AddMilliseconds(120)
+                    && !string.IsNullOrWhiteSpace(x.Text)
+                    && !BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix))
+                    .ToList();
+                return humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static bool ShouldSend(string seller, string buyer, string originalQuestion, DateTime dispatchedAt, out string reason, bool trustedReviewedImageAnswer = false, string shopKey = null)
         {
             reason = string.Empty;
             try
             {
+                var configuredSuffix = GetConfiguredSuffixForGate(seller, shopKey);
                 var recent = ConversationContextStore.GetRecentTurns(seller, buyer, string.Empty, 24, shopKey);
+                // Do not cancel the AI generation when a seller message arrives. At the final
+                // physical-send boundary, suppress only a substantive human reply that belongs
+                // to this buyer turn. Source timestamps + typed events exclude delayed old echoes.
+                var snapshot = new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey);
+                var newerHuman = snapshot != null
+                    && (string.IsNullOrWhiteSpace(shopKey)
+                        || string.Equals(snapshot.ShopKey, shopKey, StringComparison.Ordinal))
+                    && snapshot.RecentEvents != null
+                    && snapshot.RecentEvents.Any(x => x != null
+                        && x.Kind == BuyerSessionEventKind.SellerHumanReply
+                        && !x.StaleAgainstLatestBuyer
+                        && x.SourceTimestamp != DateTime.MinValue
+                        && x.SourceTimestamp > dispatchedAt.AddMilliseconds(120));
+                if (newerHuman)
+                {
+                    var humanEchoes = recent.Where(x => x != null
+                        && x.Role == "assistant"
+                        && !x.Withdrawn
+                        && x.Timestamp != DateTime.MinValue
+                        && x.Timestamp > dispatchedAt.AddMilliseconds(120)
+                        && !string.IsNullOrWhiteSpace(x.Text)
+                        && !BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix))
+                        .ToList();
+                    if (humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text)))
+                    {
+                        reason = trustedReviewedImageAnswer
+                            ? "人工仅发送接待语，不视为已回答当前问题，允许已审核OCR知识继续回复"
+                            : "人工仅发送接待语，不视为已回答当前问题，允许继续自动答复";
+                    }
+                    else
+                    {
+                        reason = "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复";
+                        return false;
+                    }
+                }
+
                 var newerBuyer = recent
                     .Where(x => x != null
                         && x.Role == "user"
@@ -880,13 +979,14 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
-                reason = "买家有后续消息，但未明确否定前一问题，允许作为补充答案发送";
+                if (string.IsNullOrWhiteSpace(reason))
+                    reason = "买家有后续消息，但未明确否定前一问题，允许作为补充答案发送";
                 return true;
             }
             catch (Exception)
             {
-                reason = "发送前无法确认买家最新消息状态，已阻止可能过期的自动回复";
-                Log.ErrorWithMaxCount("自动回复最后买家消息相关性校验失败；因无法确认最新买家消息状态而安全抑制发送。", 20);
+                reason = "发送前无法确认会话相关性或人工接管状态，已阻止自动回复";
+                Log.ErrorWithMaxCount("自动回复最后相关性校验失败；因无法确认最新会话状态而安全抑制发送。", 20);
                 return false;
             }
         }
@@ -1086,7 +1186,7 @@ namespace Bot.ChromeNs
                 KnowledgeLearningService.RegisterAnswerSource(seller, buyer, question, presetReply,
                     BotReplyPresetService.ResolveSourceLabel(seller, presetReply, shopKey));
                 MessageProcessingTraceService.RecordKnowledgeDecision(
-                    seller, buyer, "命中本地预设回复", "来源=商品链接/预设回复", 0);
+                    seller, buyer, "命中本地预设回复", "来源=商品链接/预设回复", 0, shopKey);
                 return presetReply;
             }
 
@@ -1101,12 +1201,12 @@ namespace Bot.ChromeNs
                     var fixedReply = BotFeatureStore.ApplyOutputPolicy(manualDecision.ReplyText);
                     KnowledgeLearningService.RegisterAnswerSource(seller, buyer, question, fixedReply, "自动规则固定答复");
                     MessageProcessingTraceService.RecordKnowledgeDecision(
-                        seller, buyer, "命中自动规则固定答复", manualDecision.Reason, 0);
+                        seller, buyer, "命中自动规则固定答复", manualDecision.Reason, 0, shopKey);
                     return fixedReply;
                 }
 
                 MessageProcessingTraceService.RecordAiFallbackStarted(
-                    seller, buyer, "命中风险关键词自动处理规则，继续Knowledge V2与常规AI答复；不等待人工审批。");
+                    seller, buyer, "命中风险关键词自动处理规则，继续Knowledge V2与常规AI答复；不等待人工审批。", shopKey);
             }
 
             var routeStarted = Stopwatch.StartNew();
@@ -1124,7 +1224,7 @@ namespace Bot.ChromeNs
                     + "；candidates=" + (plan.Candidates == null ? 0 : plan.Candidates.Count)
                     + "；contextDependency=" + plan.ContextDependencyScore.ToString("0.00")
                     + "；reason=" + plan.Reason,
-                routeStarted.ElapsedMilliseconds);
+                routeStarted.ElapsedMilliseconds, shopKey);
 
             var endpoints = AiEndpointStore.GetEnabledEndpoints();
             if (endpoints == null || endpoints.Count < 1)
@@ -1149,7 +1249,7 @@ namespace Bot.ChromeNs
                 "replyMode=" + ReplyModeService.GetDisplayName(replyMode)
                     + "；route=" + plan.Route
                     + "；reason=" + plan.Reason
-                    + "；总预算=" + BuyerStreamingReplyPipeline.TotalAiBudgetSeconds + "秒");
+                    + "；总预算=" + BuyerStreamingReplyPipeline.TotalAiBudgetSeconds + "秒", shopKey);
 
             var primary = endpoints.First();
             var configuredPrompt = string.IsNullOrWhiteSpace(primary.SystemPrompt)
@@ -1290,7 +1390,7 @@ namespace Bot.ChromeNs
                 seller, buyer, question, fallback, "AI上游不可用-自动安全兜底");
             MessageProcessingTraceService.RecordKnowledgeDecision(
                 seller, buyer, "AI上游不可用，使用事实校验后的通用安全兜底",
-                (decision != null && decision.Matched ? decision.Reason + "；" : string.Empty) + reason, 0);
+                (decision != null && decision.Matched ? decision.Reason + "；" : string.Empty) + reason, 0, shopKey);
             return fallback;
         }
 
@@ -1386,7 +1486,7 @@ namespace Bot.ChromeNs
                         seller, buyer, "AI上游不可用，使用已复核的Knowledge V2答案",
                         "source=KnowledgeV2; reason=" + (reason ?? string.Empty)
                             + "; knowledgeId=" + latestMatch.Record.Id,
-                        latest.TotalMs);
+                        latest.TotalMs, shopKey);
                     Log.Info("Knowledge V2 AI故障兜底成功: seller=" + seller
                         + ", buyer=" + buyer + ", reason=" + (reason ?? string.Empty)
                         + ", knowledgeId=" + latestMatch.Record.Id);

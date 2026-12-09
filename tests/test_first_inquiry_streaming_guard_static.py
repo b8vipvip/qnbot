@@ -121,16 +121,29 @@ def test_indeterminate_first_greeting_keeps_reservation_and_never_falls_through_
 
 
 def test_manual_takeover_of_first_greeting_stops_the_entire_automatic_turn_including_images():
-    canonical = canonical_block()
-    first = canonical.split("var firstReserved =", 1)[1].split(
-        "private static bool HasNewerSubstantiveConversationTurn", 1
-    )[0]
-    takeover = first.index("var humanTakeoverCancelled =")
-    stop = first.index("if (humanTakeoverCancelled)", takeover)
-    return_turn = first.index("return firstOutcome;", stop)
-    failed_before_send = first.index("var failedBeforeSend =", return_turn)
-    assert takeover < stop < return_turn < failed_before_send
-    assert "不继续调用视觉/文本AI" in first[stop:failed_before_send]
+    agent = read("src/Bot/ChromeNs/BuyerSessionAgent.cs")
+    bridge = read("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    burst = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    record = agent[
+        agent.index("public BuyerSessionEventResult RecordEvent"):
+        agent.index("public void Cancel(", agent.index("public BuyerSessionEventResult RecordEvent"))
+    ]
+    gate = pipeline[
+        pipeline.index("public static bool ShouldSend("):
+        pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
+    ]
+    send = burst[
+        burst.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):
+        burst.index("private static bool TryResolveOffHours")
+    ]
+    assert "kind != BuyerSessionEventKind.SellerHumanReply" in record
+    assert "ResponseProgressTracker.MarkManualIntervention" in bridge
+    assert "HasOnlyGreetingHumanReplies" in send
+    assert "skipFirstInquiryGreeting = true" in send
+    assert "SellerHumanReply" in gate
+    assert "return false;" in gate
+    assert "不继续调用视觉/文本AI" not in burst
 
 
 def test_late_delivery_confirmation_commits_first_inquiry_dedupe_after_indeterminate_send():

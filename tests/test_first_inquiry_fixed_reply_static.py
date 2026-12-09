@@ -172,7 +172,6 @@ def test_qnrpa_no_longer_requires_global_desk_and_send_path_is_nonblocking_main_
     ctor = source[source.index("public QNRpa(QN qn)"):source.index("private bool IsSendButtonName")]
     assert "Application.Attach(Desk.Inst.ProcessId)" not in ctor
     assert "EnsureSellerDeskBinding(false)" in ctor
-
     assert ".GetAwaiter().GetResult()" not in source
     assert "ProbeInputboxEmptyAsync" in source
     assert "Task.WhenAny" in source
@@ -184,16 +183,13 @@ def test_qnrpa_no_longer_requires_global_desk_and_send_path_is_nonblocking_main_
     assert "CDP写入由UIA严格确认" in cdp
     assert "进入UIA定位发送主按钮动作" in cdp
     assert "检测到本次Bot草稿仍在输入框，重试直接复用且不再次追加" in cdp
-    nonempty = cdp.index("if (!before.IsEmpty)")
-    insert = cdp.index("准备通过CDP写入输入框")
-    assert nonempty < insert
+    assert cdp.index("if (!before.IsEmpty)") < cdp.index("准备通过CDP写入输入框")
 
     assert "TryPressEnterTextSendAsync" not in source
     assert "TryFocusEditorForEnterFast" not in source
     assert "PressEnter()" not in source
     assert "keybd_event(0x0D" not in source
     assert "Enter主发送开始" not in source
-
     button = source[source.index("private async Task<bool> TrySendTextViaUiaAsync"):source.index("public async Task SendImageAsync")]
     assert "TryInvokeCachedSendButtonNow" in source
     assert "_sendMessageButton.AsButton().Invoke()" not in source
@@ -220,9 +216,11 @@ def test_qnrpa_no_longer_requires_global_desk_and_send_path_is_nonblocking_main_
     open_send = source[source.index("private async Task<bool> OpenAndSendText"):]
     assert "HasExpectedDraftFastAsync" in open_send
     assert "TrySendTextNativeFirstAsync" in open_send
-    assert "TrySendTextViaUiaAsync(\n                buyer, text, sendStart, manualTakeoverCheck, preSendGuard)" in native
+    assert "Action manualReplyObserver = () =>" in open_send
+    assert "TrySendTextNativeFirstAsync(buyer, text, sendStart, shopKey, manualReplyObserver, preSendGuard)" in open_send
     assert "SetPlainText(text)" not in open_send
     assert "method=CDP页面按钮+HWND安全消息+UIA安全回退" in open_send
+    assert "preSendGuard" in native
 
 
 def test_order_system_event_uses_order_pipeline_not_a_separate_first_inquiry_bridge():
@@ -242,12 +240,11 @@ def test_delayed_exact_seller_echo_cancels_retry_and_false_failure():
     source = read("src/Bot/ChromeNs/QN.cs")
     retry = source[source.index("public async Task<bool> SendTextWithRetryAsync"):source.index("private async Task<bool> EnsureActiveBuyerForSendAsync")]
     assert "WaitForSellerEchoGraceAsync" in retry
-    assert "HasRecentSellerEcho(buyer, text, sendStartedAt)" in retry
+    assert "HasRecentBotEcho(buyer, text, sendStartedAt)" in retry
     assert "按真实送达处理并取消重试" in retry
     assert "按真实送达处理并取消重复发送" in retry
     assert "最终失败判定前收到延迟卖家回显，改判真实送达" in retry
-    assert retry.index("HasRecentSellerEcho(buyer, text, sendStartedAt)") < retry.index("ok = await SendTextAsync(buyer, text, preSendGuard);", retry.index("for (var i = 0"))
-
+    assert retry.index("HasRecentBotEcho(buyer, text, sendStartedAt)") < retry.index("ok = await SendTextAsync(buyer, text, preSendGuard)", retry.index("for (var i = 0"))
 
 
 def test_first_inquiry_settings_never_fall_back_to_global_for_unresolved_nonempty_seller():
@@ -335,7 +332,7 @@ def test_retry_rechecks_delayed_seller_echo_after_buyer_activation():
     source = (Path(__file__).resolve().parents[1] / "src/Bot/ChromeNs/QN.cs").read_text(encoding="utf-8-sig")
     retry = source.split("for (var i = 0; !ok && i < retry; i++)", 1)[1].split("if (!ok && await WaitForSellerEchoGraceAsync(buyer, text, sendStartedAt, 1400", 1)[0]
     activate = retry.index("await EnsureActiveBuyerForSendAsync")
-    final_echo = retry.index("HasRecentSellerEcho(buyer, text, sendStartedAt)", activate)
+    final_echo = retry.index("HasRecentBotEcho(buyer, text, sendStartedAt)", activate)
     guard = retry.index('IsPreSendGuardSatisfied(preSendGuard, "重试发送")', final_echo)
     send = retry.index("ok = await SendTextAsync", guard)
     assert activate < final_echo < guard < send
@@ -419,6 +416,8 @@ def test_first_inquiry_prelude_keeps_one_progress_trace_until_substantive_answer
     ]
     assert "bool deferProgressTerminal = false" in send
     assert "if (!deferProgressTerminal)" in send
+    assert "skipFirstInquiryGreeting" in send
+    assert "HasOnlyGreetingHumanReplies" in send
     assert "SuppressDeliveryExpectationKeepTurn(" in send
 
     assert "public static void CancelTurn(" in progress
@@ -427,10 +426,7 @@ def test_first_inquiry_prelude_keeps_one_progress_trace_until_substantive_answer
     assert "Entries.ContainsKey(ui.TurnKey)" in progress
     assert "terminal: !keepTraceOpen" in progress
     assert "bool terminal = true" in trace
-    started = progress[
-        progress.index("private static DateTime MarkAnswerStarted("):
-        progress.index("private static CtlConversation SetExactQuestionByTurn")
-    ]
-    assert "entry.AnswerReadyAt != DateTime.MinValue" in started
-    assert "entry.AnswerReadyAt = DateTime.MinValue" in started
-    assert "entry.Answer = string.Empty" in started
+    assert "RecordQuestion(seller, buyer, entry.Question, shopKey)" in progress
+    assert "RecordAnswerReady(seller, buyer, question, answer, source, responseMs, shopKey)" in progress
+    assert "string detail, string shopKey = null" in trace
+

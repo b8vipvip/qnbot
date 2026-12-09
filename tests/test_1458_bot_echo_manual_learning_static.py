@@ -12,23 +12,21 @@ def _text(path: Path) -> str:
 
 def test_known_bot_seller_echo_is_rejected_before_manual_learning_side_effects():
     source = _text(KNOWLEDGE)
-    method_start = source.index("public static bool TryBlockForManualReply(")
-    method_end = source.index("public static bool TryTakeSendBlock(", method_start)
-    method = source[method_start:method_end]
+    start = source.index("public static void ObserveManualReplyForLearning(")
+    end = source.index("public static bool TryTakeSendBlock(", start)
+    method = source[start:end]
 
-    guard = "IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards)"
-    manual_source = 'RegisterAnswerSource(seller, buyer, question, manualAnswer, "人工回复")'
-    comparison = "QueueManualAnswerComparison("
+    bot_guard = method.index("IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards)")
+    manual_answer = method.index("var manualAnswer = sellerEcho;")
+    register = method.index('RegisterAnswerSource(seller, buyer, question, manualAnswer, "人工回复")')
+    compare = method.index("QueueManualAnswerComparison(")
 
     assert "BotConversationHistoryStore.TryLoadRangeComplete(" in method
-    assert "if (!BotConversationHistoryStore.TryLoadRangeComplete(" in method
-    assert guard in method
     assert "ShopSettingsScope.Enter(shop)" in method
-    assert manual_source in method
-    assert comparison in method
-    assert method.index(guard) < method.index(manual_source)
-    assert method.index(guard) < method.index(comparison)
-    assert "manualAnswer = sellerEcho;" in method
+    assert "SendDeliveryWatchdog.IsKnownBotAnswer(seller, buyer, answer, shopKey)" in source
+    assert bot_guard < manual_answer < register < compare
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(answer)" in source
+    assert "ManualBypass.TryRemove(sendKey, out bypassUntil)" in method
 
 
 def test_manual_learning_reuses_delivery_watchdog_bot_echo_authority():
@@ -63,45 +61,42 @@ def test_bot_echo_identity_canonicalizes_qianniu_transport_suffix_once():
 
 def test_real_human_reply_path_remains_available_after_bot_echo_guard():
     source = _text(KNOWLEDGE)
-    method_start = source.index("public static bool TryBlockForManualReply(")
-    method_end = source.index("public static bool TryTakeSendBlock(", method_start)
-    method = source[method_start:method_end]
+    start = source.index("public static void ObserveManualReplyForLearning(")
+    end = source.index("public static bool TryTakeSendBlock(", start)
+    method = source[start:end]
+    bridge = _text(ROOT / "src" / "Bot" / "ChromeNs" / "BuyerSessionAgentRuntimeBridge.cs")
 
-    guard_end = method.index("manualAnswer = sellerEcho;")
+    guard_end = method.index("var manualAnswer = sellerEcho;")
     human_tail = method[guard_end:]
     assert 'RegisterAnswerSource(seller, buyer, question, manualAnswer, "人工回复")' in human_tail
     assert "TryResolveManualEvidenceMessageIds(" in human_tail
     assert "QueueManualAnswerComparison(" in human_tail
     assert "buyerMessageId, humanMessageId" in human_tail
-    assert "检测到本店客服人工接管，已阻止当前Bot发送" in human_tail
-    assert "BotActivityCoordinator.MarkHumanInteraction(" in human_tail
-    assert "SendDeliveryWatchdog.MarkManualTakeover(seller, buyer, candidateAnswer, shopKey);" in human_tail
-    assert human_tail.index("BotActivityCoordinator.MarkHumanInteraction(") < human_tail.index(
-        "SendDeliveryWatchdog.MarkManualTakeover(")
-    assert "out bool bypassed" in method
-    assert "bypassed = true;" in method
-    assert "return true;" in human_tail
+    assert "SendDeliveryWatchdog.MarkManualTakeover" not in method
+    assert "BotActivityCoordinator.MarkHumanInteraction" not in method
+    assert "BotActivityCoordinator.MarkHumanInteraction(" in bridge
+    assert "ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);" in bridge
+
 
 def test_same_human_answer_as_bot_candidate_still_blocks_duplicate_send_after_bot_echo_guard():
-    source = _text(KNOWLEDGE)
-    method = source[
-        source.index("public static bool TryBlockForManualReply("):
-        source.index("public static bool TryTakeSendBlock(")
+    learning = _text(KNOWLEDGE)
+    method = learning[
+        learning.index("public static void ObserveManualReplyForLearning("):
+        learning.index("public static bool TryTakeSendBlock(")
+    ]
+    pipeline = _text(ROOT / "src" / "Bot" / "ChromeNs" / "BuyerStreamingReplyPipeline.cs")
+    gate = pipeline[
+        pipeline.index("public static bool ShouldSend("):
+        pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
     ]
 
-    bot_guard = method.index("IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards)")
-    same_answer = method.index("var sameAsCandidate =")
-    manual_mark = method.index("SendDeliveryWatchdog.MarkManualTakeover(seller, buyer, candidateAnswer, shopKey);")
-    manual_register = method.index('RegisterAnswerSource(seller, buyer, question, manualAnswer, "人工回复")')
-    block = method.index("return true;", same_answer)
-
-    assert bot_guard < same_answer < manual_mark < manual_register < block
-    assert "catch (Exception learningError)" in method
-    assert "if (!ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho))" in method
+    assert "var sameAsCandidate =" in method
     assert "if (!sameAsCandidate)" in method
-    assert "TryResolveManualEvidenceMessageIds(" in method
     assert "QueueManualAnswerComparison(" in method
-    assert "if (!sameAsCandidate)" in method
+    assert 'RegisterAnswerSource(seller, buyer, question, manualAnswer, "人工回复")' in method
+    assert "SellerHumanReply" in gate
+    assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" in gate
+    assert "return false;" in gate
 
 
 def test_manual_learning_uses_one_reliable_bot_history_snapshot_for_all_seller_turns():
@@ -122,22 +117,22 @@ def test_manual_learning_uses_one_reliable_bot_history_snapshot_for_all_seller_t
     assert "return true;" in bot_classifier
 
 
-def test_ambiguous_seller_echo_blocks_send_without_becoming_human_learning_evidence():
+def test_ambiguous_seller_echo_is_not_promoted_to_human_learning_evidence():
     learning = _text(KNOWLEDGE)
-    rpa = _text(ROOT / "src" / "Bot" / "ChromeNs" / "QNRpa.cs")
+    qn = _text(ROOT / "src" / "Bot" / "ChromeNs" / "QN.cs")
     method = learning[
-        learning.index("public static bool TryBlockForManualReply("):
+        learning.index("public static void ObserveManualReplyForLearning("):
         learning.index("public static bool TryTakeSendBlock(")
     ]
-    unavailable = method[
-        method.index("if (!BotConversationHistoryStore.TryLoadRangeComplete("):
-        method.index("if (IsBotAnswer(seller, buyer, sellerEcho")
+    echo_lookup = qn[
+        qn.index("internal bool TryGetRecentSellerEchoForLearning"):
+        qn.index("private bool IsBuyerMessage", qn.index("internal bool TryGetRecentSellerEchoForLearning"))
     ]
-    catch_block = method[method.index("catch (Exception ex)", method.index("ambiguousSellerEcho = true;")):]
 
-    assert "ambiguousSellerEcho = true;" in method
-    assert "return true;" in unavailable
-    assert "manualAnswer = sellerEcho;" in method
-    assert method.index("if (IsBotAnswer(seller, buyer, sellerEcho") < method.index("manualAnswer = sellerEcho;")
-    assert "return ambiguousSellerEcho;" in catch_block
-    assert "来源无法确认" in rpa
+    assert "sellerEchoSortValue <= 0" in method
+    assert "latestBuyerSnapshot.LastBuyerEventSortValue > sellerEchoSortValue" in method
+    assert "仅跳过人工学习，不阻止Bot自动发送" in method
+    assert "OrderByDescending(x => x.SortValue)" in echo_lookup
+    assert "latestUnknown.ReceivedAt >= latestKnown.ReceivedAt" in echo_lookup
+    assert "SendDeliveryWatchdog.MarkManualTakeover" not in method
+

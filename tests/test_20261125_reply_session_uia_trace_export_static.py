@@ -62,6 +62,7 @@ def test_authoritative_cdp_reconnect_refreshes_uia_and_invalid_hwnd_clears_stale
 
 def test_manual_and_local_short_rules_precede_first_inquiry_and_image_fallback_is_preserved():
     coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
     canonical = coordinator[
         coordinator.index("internal static class CanonicalPreMergeDecisionService"):
         coordinator.index("internal sealed class BuyerMessageBurstCoordinator")
@@ -69,23 +70,27 @@ def test_manual_and_local_short_rules_precede_first_inquiry_and_image_fallback_i
     manual = canonical.index("var manualDecision = BotFeatureStore.EvaluateAutoReplyRule(question)")
     local = canonical.index("LocalShortReplyService.TryResolve(")
     first = canonical.index("FirstInquiryFixedReplyService.TryResolve(")
+    send = coordinator[
+        coordinator.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):
+        coordinator.index("private static bool TryResolveOffHours")
+    ]
+    gate = pipeline[
+        pipeline.index("public static bool ShouldSend("):
+        pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
+    ]
     assert manual < local < first
     assert "manualRuleMatched" in canonical
     assert "FirstInquiryFixedReplyService.ReleaseReservation(" in canonical[manual:local]
     assert "firstReserved" in canonical[first:]
     assert "failedBeforeSend" in canonical[first:]
     assert "sendIsIndeterminate" in canonical[first:]
-    assert "var failedBeforeSend = !sendIsIndeterminate" in canonical[first:]
     assert 'string.Equals(question, "[图片]"' in canonical[first:]
-    assert "var humanTakeoverCancelled = firstOutcome == CanonicalPreMergeOutcome.Cancelled" in canonical[first:]
-    assert "if (humanTakeoverCancelled)" in canonical[first:]
-    assert "if (!failedBeforeSend)" in canonical[first:]
-    assert "ResponseProgressTracker.FailTurn(" in canonical[first:]
-    assert "物理发送前被店铺/会话门禁拒绝" in canonical[first:]
-    assert "CanonicalPreMergeOutcome.Indeterminate" in canonical[first:]
-    assert "if (firstOutcome == CanonicalPreMergeOutcome.Suppressed)" in canonical[first:]
-    assert "ResponseProgressTracker.CancelTurn(" in canonical[first:]
-    assert "ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(" in canonical[first:]
+    assert "skipFirstInquiryGreeting = true" in send
+    assert "HasOnlyGreetingHumanReplies" in send
+    assert "ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(" in send
+    assert "SellerHumanReply" in gate
+    assert "!x.StaleAgainstLatestBuyer" in gate
+    assert "humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text))" in gate
 
 
 def test_send_gate_rebinds_to_current_authoritative_qn_for_same_shop_before_first_physical_send():

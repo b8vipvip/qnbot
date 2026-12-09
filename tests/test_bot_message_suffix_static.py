@@ -35,7 +35,7 @@ def test_final_send_path_applies_suffix_before_echo_tracking_and_retry():
     gate_pos = block.index("await _sendGate.WaitAsync(cancellationToken)")
     send_pos = block.index("var ok = await SendTextAsync(buyer, text, preSendGuard)")
     assert apply_pos < gate_pos < send_pos
-    assert 'HasRecentSellerEcho(buyer, text, sendStartedAt)' in block
+    assert "HasRecentBotEcho(buyer, text, sendStartedAt)" in block
 
 
 def test_formatter_and_guard_understand_configured_suffix():
@@ -77,7 +77,7 @@ def test_final_relevance_gate_uses_the_exact_shop_configured_bot_suffix():
     gate_end = source.index("internal static class ShopScopedReplyCircuitBreaker", gate_start)
     gate = source[gate_start:gate_end]
     resolver_start = gate.index("private static string GetConfiguredSuffixForGate")
-    resolver_end = gate.index("public static bool ShouldSend", resolver_start)
+    resolver_end = gate.index("internal static bool HasOnlyGreetingHumanReplies", resolver_start)
     resolver = gate[resolver_start:resolver_end]
     assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey.Trim())" in resolver
     assert "ShopSettingsScope.Enter(shop)" in resolver
@@ -85,6 +85,7 @@ def test_final_relevance_gate_uses_the_exact_shop_configured_bot_suffix():
     assert "BotMessageSuffixService.GetSuffix(seller)" in resolver
     assert "BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix)" in gate
     assert 'EndsWith("[A]"' not in gate
+
 
 def test_remaining_reply_gates_use_the_exact_shop_suffix_not_legacy_a_only():
     burst = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")

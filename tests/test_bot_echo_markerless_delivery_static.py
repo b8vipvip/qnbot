@@ -40,12 +40,13 @@ def test_human_observation_still_requires_bot_delivery_checks_to_fail_first():
 
     confirm = monitor.index("TryConfirmBotDelivery(seller, buyer, texts, shopKey)")
     marker = monitor.index("texts.FirstOrDefault(IsExplicitBotAuthoredReply)", confirm)
-    bridge_confirm = bridge.index("SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey)")
     suffix = bridge.index("BotMessageSuffixService.IsBotAuthoredEcho(text)")
+    bridge_confirm = bridge.index("if (botEcho) SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);")
+    activity = bridge.index("BotActivityCoordinator.MarkHumanInteraction(")
     manual = bridge.index("ResponseProgressTracker.MarkManualIntervention")
 
     assert confirm < marker
-    assert bridge_confirm < suffix < manual
+    assert suffix < bridge_confirm < activity < manual
     assert "ResponseProgressTracker.MarkManualIntervention" not in monitor
     assert "CancelActiveBuyerGeneration" not in monitor
     assert "未取消Bot generation" in bridge

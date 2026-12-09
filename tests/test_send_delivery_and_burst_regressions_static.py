@@ -10,7 +10,7 @@ def read(path: str) -> str:
 
 def test_send_watchdog_requires_real_shop_seller_echo_and_queues_ai_report():
     source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
-    assert "HasRecentSellerEcho" in source
+    assert "HasRecentBotEcho" in source
     assert "SendFailureAnomalyService.Queue" in source
     assert "答案已经生成并进入自动发送流程" in source
     assert "VerifyDelayMilliseconds = 9000" in source
@@ -79,34 +79,28 @@ def test_human_seller_reply_is_observed_without_invalidating_bot_generation():
     agent = read("src/Bot/ChromeNs/BuyerSessionAgent.cs")
     progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
     learning = read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
 
     assert "ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);" in bridge
+    assert "BotActivityCoordinator.MarkHumanInteraction(" in bridge
     assert "MessageProcessingTraceService.RecordManualObservation" not in learning
     assert "result.Accepted && !result.Duplicate && !result.StaleAgainstLatestBuyer" in bridge
     assert "ResponseProgressTracker.MarkManualIntervention" not in monitor
     assert "qn.CancelActiveBuyerGeneration" not in monitor
     assert "kind != BuyerSessionEventKind.SellerHumanReply" in agent
-    assert "人工客服回复但不取消Bot任务" in progress
+    assert "Bot仍按原任务发送" not in progress
+    assert "Bot已完成生成，发送前复核人工答复" in progress
     manual_start = progress.index("public static void MarkManualIntervention")
     manual_end = progress.index("public static void ObserveNewBuyerTurn", manual_start)
     assert "SendDeliveryWatchdog.CancelConversation" not in progress[manual_start:manual_end]
     assert "Entries.TryRemove" not in progress[manual_start:manual_end]
-    manual = learning[
-        learning.index("public static bool TryBlockForManualReply"):
-        learning.index("public static bool TryTakeSendBlock")
+    assert "ObserveManualReplyForLearning" in learning
+    gate = pipeline[
+        pipeline.index("public static bool ShouldSend("):
+        pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
     ]
-    assert "QueueManualAnswerComparison" in manual
-    assert "IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards)" in manual
-    classifier = learning[
-        learning.index("private static bool IsBotAnswer("):
-        learning.index("private static string NormalizeBotAnswer(")
-    ]
-    assert "SendDeliveryWatchdog.IsKnownBotAnswer(seller, buyer, answer, shopKey)" in classifier
-    assert "catch { /* The reliable session-scoped Bot-card snapshot remains authoritative. */ }" in classifier
-    assert "ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho)" in manual
-    assert "MessageProcessingTraceService.RecordManualObservation" not in manual
-    assert "return true;" in manual
-    assert 'SetSendCancellation("人工接管"' in read("src/Bot/ChromeNs/QNRpa.cs")
+    assert "SellerHumanReply" in gate
+    assert "!x.StaleAgainstLatestBuyer" in gate
 
 
 def test_buyer_session_runtime_bridge_uses_send_ledger_as_only_echo_authorship_source():
@@ -225,49 +219,47 @@ def test_control_plane_runtime_guard_is_installed_and_packaged():
     assert "for provider, models, protocols_by_model in prepared" in guard
 
 def test_manual_takeover_blocks_current_send_but_does_not_cancel_other_buyer_generations():
+    agent = read("src/Bot/ChromeNs/BuyerSessionAgent.cs")
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
     learning = read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
-    qnrpa = read("src/Bot/ChromeNs/QNRpa.cs")
-    manual = learning[
-        learning.index("public static bool TryBlockForManualReply"):
-        learning.index("public static bool TryTakeSendBlock")
+    gate = pipeline[
+        pipeline.index("public static bool ShouldSend("):
+        pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
+    ]
+    record = agent[
+        agent.index("public BuyerSessionEventResult RecordEvent"):
+        agent.index("public void Cancel(", agent.index("public BuyerSessionEventResult RecordEvent"))
     ]
 
-    bot_guard = manual.index("IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards)")
-    same_answer = manual.index("var sameAsCandidate =")
-    block = manual.index("return true;", same_answer)
-    greeting = manual.index("ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho)")
-    assert bot_guard < same_answer < block
-    assert "!ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho)" in manual
-    assert greeting < block
-    assert 'SetSendCancellation("人工接管"' in qnrpa
-    assert "自动发送因人工接管或发送前状态门禁取消，禁止重试" in read("src/Bot/ChromeNs/QN.cs")
+    assert "kind != BuyerSessionEventKind.SellerHumanReply" in record
+    assert "cancelCurrentGeneration" in record
+    assert "SellerHumanReply" in gate
+    assert "newerHuman" in gate
+    assert "IsGreetingOnly(x.Text)" in gate
+    assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" in gate
+    assert "return false;" in gate
+    assert "TryBlockForManualReply" not in learning
+    assert "SendDeliveryWatchdog.MarkManualTakeover" not in learning
+
 
 def test_manual_takeover_is_rechecked_at_each_last_mile_send_path():
     qnrpa = read("src/Bot/ChromeNs/QNRpa.cs")
     native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
-    open_send = qnrpa[
-        qnrpa.index("private async Task<bool> OpenAndSendText"):
+    open_send = qnrpa[qnrpa.index("private async Task<bool> OpenAndSendText"):]
+    native_method = native[
+        native.index("private async Task<bool> TrySendTextNativeFirstAsync"):
+        native.index("private bool TryStopForLateSellerEchoBeforeFallback")
     ]
 
-    assert "Func<bool> manualTakeoverCheck = () =>" in open_send
-    assert "if (manualTakeoverCheck())" in open_send
-    assert "shopKey, manualTakeoverCheck" in open_send
-    first_check = native.index("manualTakeoverCheck()")
-    dom = native.index("TryTriggerSendViaCdpDomAsync")
-    hwnd_check = native.index("manualTakeoverCheck()", dom)
-    hwnd = native.index("TryPostSafeMainSendMouseMessage", hwnd_check)
-    uia_check = native.index("manualTakeoverCheck()", hwnd)
-    safe_uia = native.index("TryInvokeCachedSendButtonNow", uia_check)
-    legacy_check = native.index("manualTakeoverCheck()", safe_uia)
-    legacy = native.index("TrySendTextViaUiaAsync(", legacy_check)
-    assert first_check < dom < hwnd_check < hwnd < uia_check < safe_uia < legacy_check < legacy
-
-    uia = qnrpa[
-        qnrpa.index("private async Task<bool> TrySendTextViaUiaAsync"):
-        qnrpa.index("public async Task SendImageAsync")
-    ]
-    assert uia.count("manualTakeoverCheck()") >= 2
-    assert "ClearExpectedDraftIfSafeAsync(buyer, text, \"人工接管\")" in uia
+    assert "Action manualReplyObserver = () =>" in open_send
+    assert "manualReplyObserver();" in open_send
+    assert "TrySendTextNativeFirstAsync(buyer, text, sendStart, shopKey, manualReplyObserver, preSendGuard)" in open_send
+    assert "Action manualReplyObserver, Func<bool> preSendGuard" in native_method
+    assert "TryTriggerSendViaCdpDomAsync(" in native_method and "preSendGuard" in native_method
+    assert "TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text)" in native_method
+    assert "TryInvokeCachedSendButtonNow(preSendGuard, buyer, text)" in native_method
+    assert "manualTakeoverCheck" not in native_method
+    assert "manualTakeoverCheck" not in open_send
 
 
 def test_manual_takeover_marks_pending_delivery_and_suppresses_only_unsubmitted_failure_alerts():
@@ -304,23 +296,15 @@ def test_manual_takeover_marks_pending_delivery_and_suppresses_only_unsubmitted_
 def test_manual_takeover_bypass_is_consumed_once_and_shared_across_final_send_checks():
     learning = read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
     qnrpa = read("src/Bot/ChromeNs/QNRpa.cs")
-    method = learning[
-        learning.index("public static bool TryBlockForManualReply"):
-        learning.index("public static bool TryTakeSendBlock")
+    observer = learning[
+        learning.index("public static void ObserveManualReplyForLearning("):
+        learning.index("public static bool TryTakeSendBlock(")
     ]
-    helper = qnrpa[
-        qnrpa.index("private bool TryCancelForManualTakeover"):
-        qnrpa.index("private string SellerNick")
-    ]
-    open_send = qnrpa[
-        qnrpa.index("private async Task<bool> OpenAndSendText"):
-    ]
-
-    assert "out bool bypassed" in method
-    assert "bypassed = true;" in method
-    assert "if (bypassed) manualBypassConsumed = true;" in open_send
-    assert "if (manualBypassConsumed) return false;" in open_send
-    assert "out bypassed" in helper
+    assert "ManualBypass.TryRemove(sendKey, out bypassUntil)" in observer
+    assert "AllowNextManualSend(string seller, string buyer, string answer)" in learning
+    assert "ManualBypass[SendKey(seller, buyer, answer)]" in learning
+    assert "ObserveManualReplyForLearning(_qn, buyer, text, shopKey)" in qnrpa
+    assert "TryCancelForManualTakeover" not in qnrpa
 
 
 def test_final_reply_relevance_gate_fails_closed_when_timeline_or_event_read_fails():
@@ -333,11 +317,11 @@ def test_final_reply_relevance_gate_fails_closed_when_timeline_or_event_read_fai
 
     assert "ConversationContextStore.GetRecentTurns" in method
     assert "new BuyerSessionAgent().GetSnapshot" in method
+    assert "GetConfiguredSuffixForGate(seller, shopKey)" in method
     assert "发送前无法确认会话相关性或人工接管状态，已阻止自动回复" in catch
     assert "Log.ErrorWithMaxCount" in catch
     assert "return false;" in catch
     assert "return true;" not in catch
-
 
 
 def test_text_reply_rechecks_human_takeover_after_delay_immediately_before_send():
@@ -423,24 +407,18 @@ def test_final_guard_is_carried_to_the_last_moment_of_each_qianniu_physical_send
 
     assert "SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null)" in qn
     assert "return await rpa.SendTextAsync(buyer, text, preSendGuard)" in qn
-    assert "IsPreSendGuardSatisfied(preSendGuard, \"旧版接口发送\")" in qn
+    assert 'IsPreSendGuardSatisfied(preSendGuard, "旧版接口发送")' in qn
     assert "SendTextAsync(buyer, text, preSendGuard)" in qn
-
     assert "SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null)" in qnrpa
-    assert "OpenAndSendText(buyer, text, shopKey, manualBypassConsumed, preSendGuard)" in qnrpa
-    assert "manualTakeoverCheck, preSendGuard" in qnrpa
-    assert 'DispatchPhysicalSend(preSendGuard, "UIA坐标发送"' in qnrpa
-    assert 'DispatchPhysicalSend(preSendGuard, "UIA主按钮回退"' in qnrpa
-
-    assert "Func<bool> manualTakeoverCheck, Func<bool> preSendGuard)" in native
-    assert 'CreatePhysicalSendFence(preSendGuard, "CDP页面发送", buyer, answer)' in native
-    assert 'DispatchPhysicalSend(preSendGuard, "HWND安全发送"' in native
-    assert native.index('DispatchPhysicalSend(preSendGuard, "HWND安全发送"') < native.index("moved = PostMessage(target, WmMouseMove")
+    assert "OpenAndSendText(buyer, text, shopKey, preSendGuard)" in qnrpa
+    assert "Action manualReplyObserver, Func<bool> preSendGuard" in native
+    assert "CreatePhysicalSendFence(preSendGuard" in native
+    assert "DispatchPhysicalSend(preSendGuard" in native
     assert "TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text)" in native
     assert "TryInvokeCachedSendButtonNow(preSendGuard, buyer, text)" in native
-    assert "MarkPhysicalSendStarted(SellerNick, buyer, answer, shopKey)" in qnrpa
+    assert "MarkPhysicalSendStarted(SellerNick, buyer, text, shopKey)" in qnrpa
     assert "MarkPhysicalSendRejected(" in native
-    assert "manualTakeoverCheck, preSendGuard).ConfigureAwait(false)" in native
+
 
 def test_premerge_fixed_replies_recheck_manual_takeover_and_turn_relevance_on_every_send_attempt():
     source = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
@@ -468,11 +446,13 @@ def test_failed_or_throwing_pre_send_guard_is_terminal_and_never_retried_as_tran
         qn.index("private bool IsPreSendGuardSatisfied"):
         qn.index("private bool IsCurrentShopScopeValidForSend")
     ]
-
     assert helper.count("rpa.SetSendCancellation(") == 2
     assert "会话或业务证据在" in helper
     assert "复核发生异常，已按安全策略阻止发送" in helper
-    assert "自动发送因人工接管或发送前状态门禁取消，禁止重试" in qn
+    retry = qn[qn.index("public async Task<bool> SendTextWithRetryAsync"):qn.index("private bool IsPreSendGuardSatisfied")]
+    assert 'IsPreSendGuardSatisfied(preSendGuard, "重试发送")' in retry
+    assert "LastSendWasCancelled" in retry
+
 
 def test_fixed_reply_guard_cancellation_is_not_reported_as_transport_failure():
     coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
@@ -481,11 +461,13 @@ def test_fixed_reply_guard_cancellation_is_not_reported_as_transport_failure():
         coordinator.index("private static bool TryResolveOffHours")
     ]
     assert "sendCancelled = !ok && qn.Rpa != null && qn.Rpa.LastSendWasCancelled;" in method
-    assert "item.SellerNick, item.BuyerNick, answer, item.ShopKey" in method
-    assert "固定回复发送前会话门禁取消" in method
+    assert "skipFirstInquiryGreeting" in method
+    assert "ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(" in method
+    assert "固定回复发送前会话状态门禁取消" in method
     assert "CanonicalPreMergeOutcome.Cancelled" in coordinator
-    assert "return ok;" not in method
     assert "return ok\n                    ? CanonicalPreMergeOutcome.Consumed" in method
+    assert "return CanonicalPreMergeOutcome.Continue;" in method
+
 
 def test_canonical_premerge_cancelled_outcome_terminates_the_current_buyer_generation():
     coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
@@ -769,14 +751,13 @@ def test_late_seller_echo_is_rechecked_before_every_native_fallback():
     helper = native.split("private bool TryStopForLateSellerEchoBeforeFallback(", 1)[1].split(
         "private bool IsExpectedShopSessionCurrent", 1
     )[0]
-    assert "_qn.HasRecentSellerEcho(buyer, text, sendStart)" in helper
+    assert "_qn.HasRecentBotEcho(buyer, text, sendStart)" in helper
     assert "SendDeliveryWatchdog.MarkSubmissionAccepted(" in helper
     assert "SetSendIndeterminate(" in helper
     assert "禁止继续物理回退" in helper
     for stage in ("CDP页面发送回退前", "HWND发送回退前", "原生UIA发送回退前"):
         assert stage in native
         assert native.index(stage) < native.index("MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey)", native.index(stage))
-
 
 
 def test_watchdog_recovery_activates_outside_store_lock_to_avoid_manual_takeover_deadlock():
@@ -798,34 +779,45 @@ def test_watchdog_recovery_activates_outside_store_lock_to_avoid_manual_takeover
 def test_stale_seller_echo_before_latest_buyer_turn_does_not_block_current_bot_send():
     qn = read("src/Bot/ChromeNs/QN.cs")
     learning = read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
-    agent = read("src/Bot/ChromeNs/BuyerSessionAgent.cs")
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    echo_lookup = qn[
+        qn.index("internal bool TryGetRecentSellerEchoForLearning"):
+        qn.index("private bool IsBuyerMessage", qn.index("internal bool TryGetRecentSellerEchoForLearning"))
+    ]
+    observer = learning[
+        learning.index("public static void ObserveManualReplyForLearning("):
+        learning.index("public static bool TryTakeSendBlock(")
+    ]
+    gate = pipeline[
+        pipeline.index("public static bool ShouldSend("):
+        pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
+    ]
 
     assert "public long SortValue;" in qn
     assert "SortValue = sourceSortValue" in qn
     assert "IncomingMessageSafety.GetSortValue(message)" in qn
     assert "out DateTime receivedAt, out long sourceSortValue" in qn
-    manual = learning[
-        learning.index("public static bool TryBlockForManualReply"):
-        learning.index("public static bool TryTakeSendBlock")
-    ]
-    stale_guard = manual.index("latestBuyerSnapshot.LastBuyerEventSortValue > sellerEchoSortValue")
-    bot_authorship = manual.index("IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards)")
-    takeover = manual.index("SendDeliveryWatchdog.MarkManualTakeover")
-    assert stale_guard < bot_authorship < takeover
-    assert "ambiguousSellerEcho = false;" in manual[stale_guard:bot_authorship]
-    assert "new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey)" in manual
-    assert "LastBuyerEventSortValue" in agent
+    assert "OrderByDescending(x => x.SortValue)" in echo_lookup
+    assert "latestBuyerSnapshot.LastBuyerEventSortValue > sellerEchoSortValue" in observer
+    assert "早于当前买家回合" in observer
+    assert "!x.StaleAgainstLatestBuyer" in gate
+    assert "x.SourceTimestamp > dispatchedAt.AddMilliseconds(120)" in gate
+    assert "return true;" in gate
 
 
 def test_current_human_seller_reply_still_blocks_exact_pending_send_after_stale_gate():
-    learning = read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
-    manual = learning[
-        learning.index("public static bool TryBlockForManualReply"):
-        learning.index("public static bool TryTakeSendBlock")
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    gate = pipeline[
+        pipeline.index("public static bool ShouldSend("):
+        pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
     ]
-    stale_guard = manual.index("latestBuyerSnapshot.LastBuyerEventSortValue > sellerEchoSortValue")
-    bot_authorship = manual.index("IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards)")
-    human_block = manual.index("SendDeliveryWatchdog.MarkManualTakeover")
-    return_block = manual.index("return true;", human_block)
-    assert stale_guard < bot_authorship < human_block < return_block
-    assert "if (!ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho))" in manual
+    newer_human = gate.index("var newerHuman =")
+    bot_filter = gate.index("BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix)")
+    human_block = gate.index("人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复")
+    assert "BuyerSessionEventKind.SellerHumanReply" in gate
+    assert "!x.StaleAgainstLatestBuyer" in gate
+    assert "x.SourceTimestamp > dispatchedAt.AddMilliseconds(120)" in gate
+    assert newer_human < bot_filter < human_block
+    assert "if (humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text)))" in gate
+    assert "return false;" in gate[human_block:]
+

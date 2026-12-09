@@ -12,17 +12,16 @@ def test_explicit_bot_echo_is_checked_before_human_observation():
     monitor = text("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
     bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
 
-    marker_check = monitor.index("texts.FirstOrDefault(IsExplicitBotAuthoredReply)")
-    delivery = bridge.index("SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey)")
     suffix = bridge.index("BotMessageSuffixService.IsBotAuthoredEcho(text)")
+    delivery = bridge.index("if (botEcho) SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);")
+    activity = bridge.index("BotActivityCoordinator.MarkHumanInteraction(")
     mark_manual = bridge.index("ResponseProgressTracker.MarkManualIntervention")
 
-    assert marker_check >= 0
-    assert delivery < suffix < mark_manual
+    assert "texts.FirstOrDefault(IsExplicitBotAuthoredReply)" in monitor
+    assert suffix < delivery < activity < mark_manual
     assert "ResponseProgressTracker.MarkManualIntervention" not in monitor
     assert "CancelActiveBuyerGeneration" not in monitor
     assert "ResponseProgressTracker.MarkDeliveryConfirmed" in monitor
-    assert "卖家消息多字段命中Bot署名，未判定人工回复" in monitor
     assert "BuyerSessionAgent记录人工客服回复作为学习证据" in bridge
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in monitor
     assert "var shopKey = shop.ShopKey;" in monitor
@@ -48,12 +47,12 @@ def test_seller_echo_checks_original_text_and_summary_before_human_observation()
     extract = monitor.index("ExtractMessageTextCandidates(message)")
     delivery = monitor.index("TryConfirmBotDelivery(seller, buyer, texts, shopKey)")
     marker = monitor.index("texts.FirstOrDefault(IsExplicitBotAuthoredReply)")
-    bridge_delivery = bridge.index("SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey)")
     suffix = bridge.index("BotMessageSuffixService.IsBotAuthoredEcho(text)")
+    bridge_delivery = bridge.index("if (botEcho) SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);")
     observe = bridge.index("ResponseProgressTracker.MarkManualIntervention")
 
     assert extract < delivery < marker
-    assert bridge_delivery < suffix < observe
+    assert suffix < bridge_delivery < observe
     assert "ResponseProgressTracker.MarkManualIntervention" not in monitor
     assert "message.originalData.text" in monitor
     assert "message.summary" in monitor

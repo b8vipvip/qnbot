@@ -1087,9 +1087,28 @@ namespace Bot.ChromeNs
             {
                 // Preserve the strict buyer identity used by the learning path; never
                 // turn a fuzzy alias or a different shop's echo into human evidence.
-                var echo = _recentSellerEchoes.LastOrDefault(x => x.ReceivedAt >= cutoff
-                    && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
-                    && string.Equals(x.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal));
+                var candidates = _recentSellerEchoes
+                    .Where(x => x.ReceivedAt >= cutoff
+                        && string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                        && string.Equals(x.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal))
+                    .ToList();
+                if (candidates.Count == 0) return false;
+
+                // Source ordering is authoritative. A delayed old echo must not hide a
+                // newer human answer merely because it arrived later in the observer.
+                var latestKnown = candidates
+                    .Where(x => x.SortValue > 0)
+                    .OrderByDescending(x => x.SortValue)
+                    .ThenByDescending(x => x.ReceivedAt)
+                    .FirstOrDefault();
+                var latestUnknown = candidates
+                    .Where(x => x.SortValue <= 0)
+                    .OrderByDescending(x => x.ReceivedAt)
+                    .FirstOrDefault();
+                var echo = latestUnknown != null
+                    && (latestKnown == null || latestUnknown.ReceivedAt >= latestKnown.ReceivedAt)
+                    ? latestUnknown
+                    : latestKnown;
                 if (echo == null) return false;
                 text = echo.Text;
                 receivedAt = echo.ReceivedAt;

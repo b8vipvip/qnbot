@@ -11,14 +11,20 @@ def source(name):
 def test_seller_echo_enters_canonical_mirror_before_agent_event():
     bridge = source("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
     store = source("src/Bot/ChromeNs/ConversationContextStore.cs")
-    segment = bridge.split(
-        "var botEcho = SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);", 1
-    )[1].split("var result = Agent.RecordEvent(", 1)[0]
-    assert "ConversationContextStore.RecordObservedSellerMessage(" in segment
-    assert "seller, buyer, message, text, shopKey" in segment
-    assert "out canonicalMessageKey" in segment
+    classify = bridge[
+        bridge.index("bool botEcho;"):
+        bridge.index("var result = Agent.RecordEvent(", bridge.index("bool botEcho;"))
+    ]
+    assert "using (ShopSettingsScope.Enter(shop))" in classify
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(text)" in classify
+    assert "if (botEcho) SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);" in classify
+    mirror = bridge.index("ConversationContextStore.RecordObservedSellerMessage(")
+    event = bridge.index("var result = Agent.RecordEvent(", mirror)
+    assert mirror < event
+    assert "seller, buyer, message, text, shopKey" in bridge
+    assert "out canonicalMessageKey" in bridge
     assert "ResolveRuntimeByShopKey(shopKey)" in store
-    assert "RefreshRemoteHistory" not in segment
+    assert "RefreshRemoteHistory" not in classify
 
 
 def test_seller_echo_is_strictly_shop_scoped_and_id_deduplicated():

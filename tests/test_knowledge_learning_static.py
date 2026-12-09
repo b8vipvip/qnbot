@@ -26,19 +26,28 @@ def test_local_first_and_source_labels():
     assert "KnowledgeEngineV2Service.Resolve(" in runtime
     assert "TryFindLocalAnswer" not in source
 
-def test_manual_reply_comparison_learning_is_shop_scoped_and_blocks_current_bot_send():
-    rpa = text("src/Bot/ChromeNs/QNRpa.cs")
+def test_manual_reply_comparison_learning_is_shop_scoped_and_final_send_guard_prevents_duplicates():
+    bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
     service = text("src/Bot/ChromeNs/KnowledgeLearningService.cs")
-    assert "TryBlockForManualReply" in rpa
-    assert "检测到本店客服人工接管，已阻止当前Bot发送" in service
-    assert "MessageProcessingTraceService.RecordManualObservation" not in service
-    assert "ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho)" in service
-    assert "return true;" in service
-    assert "QueueManualAnswerComparison" in service
-    assert "CompareManualAnswerAsync" in service
-    assert "AllowNextManualSend" in service
-    assert "ScopeKey()" in service
-    assert "ShopSettingsScope.Enter(shop)" in service
+    pipeline = text("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    observer = service[
+        service.index("public static void ObserveManualReplyForLearning("):
+        service.index("public static bool TryTakeSendBlock(")
+    ]
+    gate = pipeline[
+        pipeline.index("public static bool ShouldSend("):
+        pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
+    ]
+    assert "ObserveManualReplyForLearning" in text("src/Bot/ChromeNs/QNRpa.cs")
+    assert "TryBlockForManualReply" not in service
+    assert "IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards)" in observer
+    assert "ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho)" in observer
+    assert "QueueManualAnswerComparison" in observer
+    assert "ManualBypass.TryRemove(sendKey, out bypassUntil)" in observer
+    assert "ShopSettingsScope.Enter(shop)" in observer
+    assert "SellerHumanReply" in gate
+    assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" in gate
+    assert "BotActivityCoordinator.MarkHumanInteraction(" in bridge
 
 
 def test_learning_dedup_sensitive_redaction_and_per_shop_save_lock():
@@ -83,16 +92,21 @@ def test_manual_reply_progress_trace_is_written_by_the_canonical_message_observe
     service = text("src/Bot/ChromeNs/KnowledgeLearningService.cs")
     progress = text("src/Bot/ChromeNs/ResponseProgressTracker.cs")
     bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
+    trace = text("src/Bot/ChromeNs/MessageProcessingTraceService.cs")
 
-    manual = service[
-        service.index("public static bool TryBlockForManualReply("):
-        service.index("public static bool TryTakeSendBlock(", service.index("public static bool TryBlockForManualReply("))
+    observer = service[
+        service.index("public static void ObserveManualReplyForLearning("):
+        service.index("public static bool TryTakeSendBlock(")
     ]
     observation = progress[
         progress.index("public static void MarkManualIntervention("):
         progress.index("public static void ObserveNewBuyerTurn(", progress.index("public static void MarkManualIntervention("))
     ]
-    assert "MessageProcessingTraceService.RecordManualObservation" not in manual
+    assert "MessageProcessingTraceService.RecordManualObservation" not in observer
     assert "ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);" in bridge
-    assert "MessageProcessingTraceService.RecordManualObservation(seller, buyer, observationDetail);" in observation
-    assert "ParallelReplyRelevanceGate.IsGreetingOnly(observationDetail)" in observation
+    assert "BotActivityCoordinator.MarkHumanInteraction(" in bridge
+    assert "MessageProcessingTraceService.RecordManualObservation(seller, buyer, observationDetail, shopKey);" in observation
+    assert "string detail, string shopKey = null" in trace
+    assert "MessageProcessingTraceService.RecordFailure(seller, buyer, detail, shopKey);" in progress
+    assert "MessageProcessingTraceService.RecordCancelled(seller, buyer, detail, shopKey);" in progress
+

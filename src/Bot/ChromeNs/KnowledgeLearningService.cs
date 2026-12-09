@@ -207,10 +207,9 @@ namespace Bot.ChromeNs
                     var sameAsCandidate = string.Equals(
                         Normalize(sellerEcho), Normalize(candidateAnswer), StringComparison.Ordinal);
 
-                    // Keep the shop-scoped activity fence for irreversible order actions and
-                    // auto-delivery. Ordinary text replies do not consult this fence.
-                    BotActivityCoordinator.MarkHumanInteraction(
-                        seller, "检测到客服已发送人工回复", shopKey);
+                    // The canonical BuyerSessionAgent ingress records the human-activity
+                    // fence immediately. Do not refresh it here: this observer may run later
+                    // during a Bot send and must not extend an old interaction's protection.
                     try
                     {
                         RegisterAnswerSource(seller, buyer, question, manualAnswer, "人工回复");

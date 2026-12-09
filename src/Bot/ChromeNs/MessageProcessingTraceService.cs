@@ -69,14 +69,18 @@ namespace Bot.ChromeNs
             return new object();
         }
 
-        public static void RecordQuestion(string seller, string buyer, string question)
+        public static void RecordQuestion(
+            string seller, string buyer, string question, string shopKey = null)
         {
-            Record(seller, buyer, "message_received", "processing", "已识别买家消息", question, 0, true, false);
+            Record(seller, buyer, "message_received", "processing", "已识别买家消息",
+                question, 0, true, false, shopKey);
         }
 
-        public static void RecordGenerationStarted(string seller, string buyer, string question, long queueMs)
+        public static void RecordGenerationStarted(
+            string seller, string buyer, string question, long queueMs, string shopKey = null)
         {
-            Record(seller, buyer, "answer_generation_started", "processing", "开始获取答案", question, queueMs, false, false);
+            Record(seller, buyer, "answer_generation_started", "processing", "开始获取答案",
+                question, queueMs, false, false, shopKey);
         }
 
         public static void RecordKnowledgeDecision(
@@ -84,7 +88,8 @@ namespace Bot.ChromeNs
             string buyer,
             string summary,
             string detail,
-            long durationMs)
+            long durationMs,
+            string shopKey = null)
         {
             Record(
                 seller,
@@ -95,10 +100,12 @@ namespace Bot.ChromeNs
                 detail,
                 durationMs,
                 false,
-                false);
+                false,
+                shopKey);
         }
 
-        public static void RecordAiFallbackStarted(string seller, string buyer, string detail)
+        public static void RecordAiFallbackStarted(
+            string seller, string buyer, string detail, string shopKey = null)
         {
             Record(
                 seller,
@@ -109,7 +116,8 @@ namespace Bot.ChromeNs
                 detail,
                 0,
                 false,
-                false);
+                false,
+                shopKey);
         }
 
         public static void RecordAnswerReady(
@@ -118,7 +126,8 @@ namespace Bot.ChromeNs
             string question,
             string answer,
             string source,
-            long responseMs)
+            long responseMs,
+            string shopKey = null)
         {
             var failed = string.IsNullOrWhiteSpace(answer)
                 || answer.StartsWith("错误：", StringComparison.Ordinal);
@@ -133,7 +142,8 @@ namespace Bot.ChromeNs
                 detail,
                 responseMs,
                 false,
-                failed);
+                failed,
+                shopKey);
         }
 
         public static void RecordAnswerGenerated(
@@ -230,7 +240,8 @@ namespace Bot.ChromeNs
                 shopKey);
         }
 
-        public static void RecordManualObservation(string seller, string buyer, string detail)
+        public static void RecordManualObservation(
+            string seller, string buyer, string detail, string shopKey = null)
         {
             Record(
                 seller,
@@ -241,14 +252,16 @@ namespace Bot.ChromeNs
                 detail,
                 0,
                 false,
-                false);
+                false,
+                shopKey);
         }
 
         // Compatibility name retained for existing callers. Human replies are observations and
         // learning evidence now; they are not terminal cancellation events.
-        public static void RecordManualIntervention(string seller, string buyer, string detail)
+        public static void RecordManualIntervention(
+            string seller, string buyer, string detail, string shopKey = null)
         {
-            RecordManualObservation(seller, buyer, detail);
+            RecordManualObservation(seller, buyer, detail, shopKey);
         }
 
         public static void RecordLearningComparison(
@@ -280,7 +293,8 @@ namespace Bot.ChromeNs
                 shopKey);
         }
 
-        public static void RecordCancelled(string seller, string buyer, string detail)
+        public static void RecordCancelled(
+            string seller, string buyer, string detail, string shopKey = null)
         {
             Record(
                 seller,
@@ -291,10 +305,12 @@ namespace Bot.ChromeNs
                 detail,
                 0,
                 false,
-                true);
+                true,
+                shopKey);
         }
 
-        public static void RecordFailure(string seller, string buyer, string detail)
+        public static void RecordFailure(
+            string seller, string buyer, string detail, string shopKey = null)
         {
             Record(
                 seller,
@@ -305,7 +321,8 @@ namespace Bot.ChromeNs
                 detail,
                 0,
                 false,
-                true);
+                true,
+                shopKey);
         }
 
         private static void Record(

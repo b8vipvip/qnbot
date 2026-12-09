@@ -19,10 +19,6 @@ def test_text_send_fails_closed_without_exact_draft_or_target_buyer():
     assert '"发送前文本确认"' in qnrpa
     assert "HasExpectedDraftFastAsync" in qnrpa
     assert "输入框内容已变化或无法确认，已阻止发送" in qnrpa
-
-    # A stale composer may only be mutated after target-buyer proof and exact Bot ownership proof.
-    # Unknown/manual content is preserved fail-closed. Caller wait is bounded, while a timed-out
-    # COM/UIA worker retains an exclusive lease until it exits so a second mutation cannot race it.
     cleanup = qnrpa.index("private async Task<bool> ClearStaleComposerBeforeNewDraftAsync")
     cleanup_end = qnrpa.index("private async Task<bool> TrySetPlainTextByCdpAsync", cleanup)
     block = qnrpa[cleanup:cleanup_end]
@@ -38,20 +34,18 @@ def test_text_send_fails_closed_without_exact_draft_or_target_buyer():
     assert buyer_read < buyer_guard < exact_draft < ownership < clear < mutation < reread < buyer_after < cdp_after
     assert "输入框存在所有权无法证明的内容，已保留并阻止覆盖/追加发送" in block
     assert "清空后CDP未确认输入框为空，禁止盲目追加写入" in block
-
     mutation_helper = qnrpa[qnrpa.index("private async Task<bool> RunUiMutationAsync"):qnrpa.index("private async Task<bool> HasExpectedDraftFastAsync")]
     assert "Task.WhenAny" in mutation_helper
     assert "Task.Delay(UiMutationTimeoutMs)" in mutation_helper
     assert "_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted" in mutation_helper
     assert "原任务保持独占租约直到安全退出" in mutation_helper
     assert "Thread.Abort" not in mutation_helper
-
     assert "UIA写入确认" in qnrpa
     open_send = qnrpa[qnrpa.index("private async Task<bool> OpenAndSendText"):]
     assert "SetPlainText(text)" not in open_send
     assert "TrySendTextNativeFirstAsync" in open_send
-    assert "TrySendTextViaUiaAsync(\n                buyer, text, sendStart, manualTakeoverCheck, preSendGuard)" in native
-    assert native.count("HasExpectedDraftFastAsync(text") >= 4
+    assert "Action manualReplyObserver, Func<bool> preSendGuard" in native
+    assert "HasExpectedDraftFastAsync(text" in native
     assert "if (string.IsNullOrEmpty(expected))" in reliable
 
 

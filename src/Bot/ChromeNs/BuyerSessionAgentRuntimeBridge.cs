@@ -421,6 +421,8 @@ namespace Bot.ChromeNs
                     // This is the single canonical human-reply observer. The runtime
                     // safety monitor sees the same raw payload and must not emit a second
                     // progress/trace observation for this seller message.
+                    BotActivityCoordinator.MarkHumanInteraction(
+                        seller, "检测到本店客服人工回复", shopKey);
                     ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);
                     Log.Info("BuyerSessionAgent记录人工客服回复作为学习证据，未取消Bot generation: seller="
                         + seller + ", buyer=" + buyer + ", stale=false, sort=" + sort);
