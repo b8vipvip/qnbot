@@ -135,3 +135,13 @@ def test_knowledge_writes_and_bot_echo_source_stamps_strip_the_configured_shop_s
     assert strip in history and "BotMessageSuffixService.GetSuffix(seller)" in history
     assert "NormalizeSourceValue(seller, answer)" in history
     assert 'EndsWith("[A]"' not in history
+
+def test_bot_echo_history_normalization_resolves_suffix_once_outside_candidate_scan():
+    source = read("src/Bot/ChromeNs/BotConversationHistoryStore.cs")
+    echo = source.split("public static string RecordBotEcho(", 1)[1].split(
+        "public static string BuildBotEchoEntityId(", 1
+    )[0]
+    assert "var configuredSuffix = BotMessageSuffixService.GetSuffix(seller);" in echo
+    assert "NormalizeSourceValue(x.Answer, configuredSuffix)" in echo
+    assert "NormalizeSourceValue(seller, x.Answer)" not in echo
+    assert "BuildLegacyBotEchoEntityId(" in echo and "configuredSuffix" in echo

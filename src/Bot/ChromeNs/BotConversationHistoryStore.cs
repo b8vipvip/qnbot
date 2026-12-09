@@ -134,15 +134,16 @@ namespace Bot.ChromeNs
                 EnsureSchema();
                 var shopKey = ResolveShopKey(seller);
                 if (shopKey.Length == 0) return;
+                var configuredSuffix = BotMessageSuffixService.GetSuffix(seller);
                 BackfillLegacyShopRows(shopKey, seller);
                 var row = new BotReplySourceStampEntity
                 {
-                    StampId = BuildSourceStampId(shopKey, seller, buyer, question, answer),
+                    StampId = BuildSourceStampId(shopKey, seller, buyer, question, answer, configuredSuffix),
                     ShopKey = shopKey,
                     Seller = seller,
                     Buyer = buyer,
-                    QuestionKey = NormalizeSourceValue(seller, question),
-                    AnswerKey = NormalizeSourceValue(seller, answer),
+                    QuestionKey = NormalizeSourceValue(question, configuredSuffix),
+                    AnswerKey = NormalizeSourceValue(answer, configuredSuffix),
                     AnswerSource = source,
                     UpdatedAtTicks = DateTime.Now.Ticks
                 };
@@ -165,8 +166,9 @@ namespace Bot.ChromeNs
                 EnsureSchema();
                 var shopKey = ResolveShopKey(seller);
                 if (shopKey.Length == 0) return string.Empty;
+                var configuredSuffix = BotMessageSuffixService.GetSuffix(seller);
                 BackfillLegacyShopRows(shopKey, seller);
-                var id = BuildSourceStampId(shopKey, seller, buyer, question, answer);
+                var id = BuildSourceStampId(shopKey, seller, buyer, question, answer, configuredSuffix);
                 BotReplySourceStampEntity row;
                 lock (DbSync)
                 {
@@ -180,7 +182,7 @@ namespace Bot.ChromeNs
                             "where ShopKey = ? and Seller = ? and Buyer = ? and QuestionKey = ? and AnswerKey = ? "
                             + "order by UpdatedAtTicks desc limit 1",
                             shopKey, seller, buyer,
-                            NormalizeSourceValue(seller, question), NormalizeSourceValue(seller, answer))
+                            NormalizeSourceValue(question, configuredSuffix), NormalizeSourceValue(answer, configuredSuffix))
                             ?? new List<object>())
                             .OfType<BotReplySourceStampEntity>()
                             .FirstOrDefault();
@@ -260,16 +262,17 @@ namespace Bot.ChromeNs
             try
             {
                 FlushNow();
-                var echoId = BuildBotEchoEntityId(shopKey, seller, buyer, messageKey, sentAt, answer);
+                var configuredSuffix = BotMessageSuffixService.GetSuffix(seller);
+                var echoId = BuildBotEchoEntityId(shopKey, seller, buyer, messageKey, sentAt, answer, configuredSuffix);
                 var candidates = LoadRecent(shopKey, seller, buyer, 200);
-                var answerKey = NormalizeSourceValue(seller, answer);
+                var answerKey = NormalizeSourceValue(answer, configuredSuffix);
                 var targetTicks = sentAt.Ticks;
 
                 // Re-rendering the same Qianniu echo must resolve to the original
                 // record even when that record has already been marked as sent.
                 BotReplyEchoLinkEntity existingLink;
                 var legacyEchoId = BuildLegacyBotEchoEntityId(
-                    seller, buyer, messageKey, sentAt, answer);
+                    seller, buyer, messageKey, sentAt, answer, configuredSuffix);
                 lock (DbSync)
                 {
                     existingLink = DbHelper.Db.ReadOneRecord<BotReplyEchoLinkEntity>(
@@ -299,7 +302,7 @@ namespace Bot.ChromeNs
                     var eligible = candidates
                         .Where(x => x != null
                             && !x.EntityId.StartsWith("bot-echo-", StringComparison.Ordinal)
-                            && NormalizeSourceValue(seller, x.Answer) == answerKey)
+                            && NormalizeSourceValue(x.Answer, configuredSuffix) == answerKey)
                         .Select(x => new
                         {
                             Row = x,
@@ -383,11 +386,13 @@ namespace Bot.ChromeNs
         public static string BuildBotEchoEntityId(
             string seller, string buyer, string messageKey, DateTime sentAt, string answer)
         {
-            return BuildBotEchoEntityId(ResolveShopKey(seller), seller, buyer, messageKey, sentAt, answer);
+            return BuildBotEchoEntityId(ResolveShopKey(seller), seller, buyer, messageKey, sentAt, answer,
+                BotMessageSuffixService.GetSuffix(seller));
         }
 
         private static string BuildBotEchoEntityId(
-            string shopKey, string seller, string buyer, string messageKey, DateTime sentAt, string answer)
+            string shopKey, string seller, string buyer, string messageKey, DateTime sentAt, string answer,
+            string configuredSuffix)
         {
             var identity = (shopKey ?? string.Empty).Trim() + "\n"
                 + (seller ?? string.Empty).Trim() + "\n"
@@ -395,19 +400,20 @@ namespace Bot.ChromeNs
                 + ((messageKey ?? string.Empty).Trim().Length > 0
                     ? (messageKey ?? string.Empty).Trim()
                     : (sentAt == DateTime.MinValue ? 0 : sentAt.Ticks).ToString())
-                + "\n" + NormalizeSourceValue(seller, answer);
+                + "\n" + NormalizeSourceValue(answer, configuredSuffix);
             return "bot-echo-" + Sha256(identity);
         }
 
         private static string BuildLegacyBotEchoEntityId(
-            string seller, string buyer, string messageKey, DateTime sentAt, string answer)
+            string seller, string buyer, string messageKey, DateTime sentAt, string answer,
+            string configuredSuffix)
         {
             var identity = (seller ?? string.Empty).Trim() + "\n"
                 + (buyer ?? string.Empty).Trim() + "\n"
                 + ((messageKey ?? string.Empty).Trim().Length > 0
                     ? (messageKey ?? string.Empty).Trim()
                     : (sentAt == DateTime.MinValue ? 0 : sentAt.Ticks).ToString())
-                + "\n" + NormalizeSourceValue(seller, answer);
+                + "\n" + NormalizeSourceValue(answer, configuredSuffix);
             return "bot-echo-" + Sha256(identity);
         }
 
@@ -545,19 +551,19 @@ namespace Bot.ChromeNs
         }
 
         private static string BuildSourceStampId(
-            string shopKey, string seller, string buyer, string question, string answer)
+            string shopKey, string seller, string buyer, string question, string answer,
+            string configuredSuffix)
         {
             return Sha256((shopKey ?? string.Empty).Trim() + "\n"
                 + (seller ?? string.Empty).Trim() + "\n"
                 + (buyer ?? string.Empty).Trim() + "\n"
-                + NormalizeSourceValue(seller, question) + "\n"
-                + NormalizeSourceValue(seller, answer));
+                + NormalizeSourceValue(question, configuredSuffix) + "\n"
+                + NormalizeSourceValue(answer, configuredSuffix));
         }
 
-        private static string NormalizeSourceValue(string seller, string value)
+        private static string NormalizeSourceValue(string value, string configuredSuffix)
         {
-            value = BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(
-                value, BotMessageSuffixService.GetSuffix(seller));
+            value = BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(value, configuredSuffix);
             return System.Text.RegularExpressions.Regex.Replace(value.ToLowerInvariant(), @"\s+", string.Empty);
         }
 
