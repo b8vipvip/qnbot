@@ -82,7 +82,8 @@ def test_failed_seller_echo_recording_releases_transport_claim_for_history_repla
 
     assert "_incomingMessageDeduplicator.TryAccept(messageKey)" in seller
     assert "ConversationContextStore.RefreshAndRecord(message, messageText);" in seller
-    assert "RecordSellerEcho(message.toid.nick, messageText);" in seller
+    assert "RecordSellerEcho(" in seller
+    assert "IncomingMessageSafety.GetSortValue(message)" in seller
     assert "_incomingMessageDeduplicator.TryRelease(messageKey);" in seller
     assert "catch (Exception ex)" in seller
 

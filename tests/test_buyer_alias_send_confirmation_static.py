@@ -91,9 +91,12 @@ def test_learning_and_order_focus_read_scoped_echo_history_instead_of_old_privat
     learning = read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
     focus = read("src/Bot/ChromeNs/NewOrderAttentionQueue.cs")
     assert "LastSellerEchoTimeForShop(snapshot.ShopKey)" in focus
-    assert "TryGetRecentSellerEchoForLearning(shopKey, buyer, questionTime" in learning
+    assert "TryGetRecentSellerEchoForLearning(" in learning
+    assert "out sellerEchoSortValue" in learning
     assert 'GetField("_lastSellerEcho' not in learning
     method = source.split("internal bool TryGetRecentSellerEchoForLearning", 1)[1].split("private bool IsBuyerMessage", 1)[0]
     assert "string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)" in method
     assert 'string.Equals(x.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal)' in method
     assert "LastOrDefault" in method
+    assert "out long sourceSortValue" in source
+    assert "sourceSortValue = echo.SortValue" in method
