@@ -28,7 +28,7 @@ def test_active_manual_takeover_does_not_cancel_configured_order_rule():
     assert "ShouldSuppressOrderPresetBeforeSend" not in process
     assert "订单自动回复规则强制执行" in process
 
-def test_manual_intervention_is_observed_and_substantive_human_answer_blocks_final_bot_send():
+def test_manual_intervention_is_observed_without_blocking_automatic_reply():
     bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
     learning = text("src/Bot/ChromeNs/KnowledgeLearningService.cs")
     pipeline = text("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
@@ -41,7 +41,7 @@ def test_manual_intervention_is_observed_and_substantive_human_answer_blocks_fin
     assert "ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);" in bridge
     assert "ObserveManualReplyForLearning" in text("src/Bot/ChromeNs/QNRpa.cs")
     assert "TryBlockForManualReply" not in learning
-    assert "SellerHumanReply" in gate
-    assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" in gate
+    assert "SellerHumanReply" not in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
     assert "KnowledgeLearningService.AllowNextManualSend(plan.Seller, plan.Buyer, text)" in order
 
