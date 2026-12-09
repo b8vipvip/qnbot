@@ -432,11 +432,42 @@ namespace Bot.ChromeNs
                     + SellerNick + ", timeoutMs=" + UiMutationTimeoutMs);
                 worker.ContinueWith(completed =>
                 {
+                    var released = false;
                     lock (_uiMutationLock)
                     {
-                        if (ReferenceEquals(_activeUiMutationTask, worker)) _activeUiMutationTask = null;
+                        if (ReferenceEquals(_activeUiMutationTask, worker))
+                        {
+                            _activeUiMutationTask = null;
+                            released = true;
+                        }
                     }
                     Log.Info(stage + "超时后的UI草稿修改任务已退出，可接受后续草稿任务: seller=" + SellerNick);
+                    if (released)
+                    {
+                        // Re-enter through the owner-checked cleanup path after the timed-out
+                        // COM/UIA call has really exited. Never leave a stale Bot draft merely
+                        // because the original caller stopped awaiting the task.
+                        Task.Run(async () =>
+                        {
+                            try
+                            {
+                                var buyer = _lastOwnedDraftBuyer;
+                                var expected = _lastOwnedDraftText;
+                                if (!string.IsNullOrWhiteSpace(buyer)
+                                    && !string.IsNullOrWhiteSpace(expected)
+                                    && HasOwnedRecentDraft(expected))
+                                {
+                                    await ClearExpectedDraftIfSafeAsync(
+                                        buyer, expected, "UIA超时后租约释放恢复").ConfigureAwait(false);
+                                }
+                            }
+                            catch (Exception recoveryError)
+                            {
+                                Log.ErrorWithMaxCount("UIA超时后草稿恢复任务失败: "
+                                    + recoveryError.GetType().Name, 10);
+                            }
+                        });
+                    }
                 }, TaskScheduler.Default);
                 return false;
             }
@@ -962,6 +993,15 @@ namespace Bot.ChromeNs
         {
             try
             {
+                lock (_uiMutationLock)
+                {
+                    if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted)
+                    {
+                        SetSendCancellation(stage,
+                            "输入框仍由草稿写入/清理租约占用，禁止并发物理发送");
+                        return null;
+                    }
+                }
                 var shopKey = ResolveShopKeyForDeliveryWatchdog();
                 var fence = KnowledgeEngineV2Repository.CreateSendDispatchFence(
                     shopKey,
@@ -1274,7 +1314,32 @@ namespace Bot.ChromeNs
                     Log.Info("发送失败草稿未清理：精确内容/控件所有权不再可证或有界UIA租约繁忙；"
                         + "已释放发送任务等待且不会盲目删除人工输入。buyer=" + buyer
                         + ", reason=" + reason);
+                    return;
                 }
+
+                // A destructive key sequence is not proof that the composer is empty.
+                // Re-read through UIA and then CDP before releasing ownership or recording
+                // cleanup success. If either probe is inconclusive, retain the owner marker
+                // so the timeout/recovery path can retry without touching unknown text.
+                var uiReadBack = await RunUiActionAsync(() =>
+                {
+                    string actual;
+                    return TryGetEditorText(out actual)
+                        && string.IsNullOrWhiteSpace(NormalizeEditorText(actual));
+                }, "发送失败草稿清理后UIA回读", UiActionTimeoutMs).ConfigureAwait(false);
+                var cdpReadBack = await ProbeInputboxEmptyAsync(
+                    "发送失败草稿清理后CDP回读", CdpQuickProbeTimeoutMs).ConfigureAwait(false);
+                if (!uiReadBack || !cdpReadBack.Completed || !cdpReadBack.IsEmpty)
+                {
+                    Log.ErrorWithMaxCount("发送失败草稿清理未通过真实回读验证，保留草稿所有权并进入后续恢复；"
+                        + "uiEmpty=" + uiReadBack + ", cdpCompleted=" + cdpReadBack.Completed
+                        + ", cdpEmpty=" + cdpReadBack.IsEmpty + ", buyer=" + buyer, 20);
+                    return;
+                }
+
+                ForgetOwnedDraft();
+                Log.Info("发送失败草稿清理已由UIA与CDP双重回读确认输入框为空: buyer="
+                    + buyer + ", reason=" + reason);
             }
             catch (Exception ex)
             {
