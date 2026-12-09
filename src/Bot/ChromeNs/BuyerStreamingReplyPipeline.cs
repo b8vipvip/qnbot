@@ -888,8 +888,7 @@ namespace Bot.ChromeNs
             try
             {
                 var configuredSuffix = GetConfiguredSuffixForGate(seller, shopKey);
-                var recent = ConversationContextStore.GetRecentTurns(
-                    seller, buyer, string.Empty, 24, shopKey);
+                var recent = ConversationContextStore.GetRecentTurns(seller, buyer, string.Empty, 24, shopKey);
                 var snapshot = new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey);
                 var newerHuman = snapshot != null
                     && (string.IsNullOrWhiteSpace(shopKey)
