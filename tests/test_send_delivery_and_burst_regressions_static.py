@@ -89,7 +89,8 @@ def test_human_seller_reply_is_observed_without_invalidating_bot_generation():
     assert "qn.CancelActiveBuyerGeneration" not in monitor
     assert "kind != BuyerSessionEventKind.SellerHumanReply" in agent
     assert "Bot仍按原任务发送" not in progress
-    assert "Bot已完成生成，发送前复核人工答复" in progress
+    assert "不阻止Bot本轮自动答复" in progress
+    assert "不阻止Bot继续完成本轮自动答复" in progress
     manual_start = progress.index("public static void MarkManualIntervention")
     manual_end = progress.index("public static void ObserveNewBuyerTurn", manual_start)
     assert "SendDeliveryWatchdog.CancelConversation" not in progress[manual_start:manual_end]
