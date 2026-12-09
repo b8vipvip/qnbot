@@ -1007,9 +1007,22 @@ namespace Bot.ChromeNs
                 report.RetryCount = session.RetryCount;
                 var corpusComplete = corpusAnalysis != null && corpusAnalysis.Complete;
                 var styleAfter = Clean(Convert.ToString(analysis["reply_style_profile"]), 800);
+                int humanSellerTurnCount;
+                List<Suggestion> suggestions;
+                // The earlier analysis scope has ended. Re-enter the exact ShopKey scope
+                // before classifying seller turns or stripping this shop's configured Bot
+                // suffix from generated suggestions; never fall back to the default [AI].
+                using (ShopSettingsScope.Enter(shop))
+                {
+                    humanSellerTurnCount = CountHumanSellerTurns(turns, cards);
+                    suggestions = DeduplicateSuggestions(ParseSuggestions(analysis["suggestions"] as JArray))
+                        .Take(MaxSuggestionsPerSession)
+                        .ToList();
+                }
+
                 if (EnableAutomaticWrites
                     && corpusComplete
-                    && CountHumanSellerTurns(turns, cards) >= 2
+                    && humanSellerTurnCount >= 2
                     && !string.IsNullOrWhiteSpace(styleAfter))
                 {
                     using (ShopSettingsScope.Enter(shop))
@@ -1019,10 +1032,6 @@ namespace Bot.ChromeNs
                 {
                     styleAfter = styleBefore;
                 }
-
-                var suggestions = DeduplicateSuggestions(ParseSuggestions(analysis["suggestions"] as JArray))
-                    .Take(MaxSuggestionsPerSession)
-                    .ToList();
                 var applied = 0;
                 var skipped = 0;
                 var corpusApplied = 0;

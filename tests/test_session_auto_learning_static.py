@@ -1190,3 +1190,16 @@ def test_active_shop_acceptance_snapshot_is_atomic_hmac_aliased_and_focus_proven
     assert "owner_mapping_missing_or_ambiguous" in diagnostic
     assert "Active shop focus proof" in diagnostic
     assert "ActiveShopRef = $activeShopRef" in diagnostic
+
+
+def test_post_analysis_uses_exact_shop_scope_for_configured_bot_suffix():
+    service = read("src/Bot/ChromeNs/ConversationSessionLearningService.cs")
+    start = service.index("var styleAfter = Clean(Convert.ToString(analysis[\"reply_style_profile\"]), 800);")
+    end = service.index("var applied = 0;", start)
+    block = service[start:end]
+    scope_start = block.index("using (ShopSettingsScope.Enter(shop))")
+    scope_end = block.index("\n                }", scope_start)
+    assert scope_start < block.index("humanSellerTurnCount = CountHumanSellerTurns(turns, cards);") < scope_end
+    assert scope_start < block.index("ParseSuggestions(analysis[\"suggestions\"] as JArray)") < scope_end
+    assert "humanSellerTurnCount >= 2" in block
+    assert "CountHumanSellerTurns(turns, cards) >= 2" not in block
