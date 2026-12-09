@@ -92,11 +92,12 @@ def test_buyer_business_dedupe_is_claimed_only_after_role_classification():
     method = s[s.index("private Task ProcessIncomingMessageAsync"):s.index("private async Task ProcessBuyerBurstAsync")]
     seller_pos = method.index("if (IsSellerMessage(message))")
     buyer_pos = method.index("if (!IsBuyerMessage(message))")
-    handled_pos = method.index("_handledBuyerMessageDeduplicator.TryAccept(messageKey)")
+    ingress_identity = method.index("ConversationContextStore.RefreshAndRecordForIngress(")
+    handled_pos = method.index("_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey)")
     transport_pos = method.index("_incomingMessageDeduplicator.TryAccept(messageKey)")
-    assert seller_pos < transport_pos < buyer_pos < handled_pos
+    assert seller_pos < transport_pos < buyer_pos < ingress_identity < handled_pos
     assert method.count("_incomingMessageDeduplicator.TryAccept(messageKey)") == 1
-    assert "This is the authoritative business claim" in method
+    assert "canonicalMessageKey = ConversationContextStore.RefreshAndRecordForIngress" in method
 
 
 def test_legacy_text_path_cannot_complete_an_ai_error():

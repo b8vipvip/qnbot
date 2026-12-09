@@ -29,8 +29,9 @@ def test_live_seller_and_remote_history_share_one_canonical_timeline():
 
 def test_live_and_history_messages_resolve_buyer_aliases_within_shop_scope():
     store = read("src/Bot/ChromeNs/ConversationContextStore.cs")
-    live = store.split("public static void RefreshAndRecord(", 1)[1].split(
-        "/// <summary>", 1
+    qn = read("src/Bot/ChromeNs/QN.cs")
+    live = qn.split("private Task ProcessIncomingMessageAsync(", 1)[1].split(
+        "private async Task ProcessBuyerBurstAsync", 1
     )[0]
     seller_echo = store.split("internal static bool RecordObservedSellerMessage(", 1)[1].split(
         "public static bool IsPlatformSystemTip(", 1
@@ -40,8 +41,10 @@ def test_live_and_history_messages_resolve_buyer_aliases_within_shop_scope():
     )[0]
 
     # Live events establish the alias before selecting the canonical timeline key.
-    assert "BuyerIdentityAliasService.ObserveMessage(seller, message);" in live
-    assert "BuyerIdentityAliasService.ResolveInternalNick(seller, buyer)" in live
+    assert "BuyerIdentityAliasService.ObserveMessage(_seller == null ? string.Empty : _seller.Nick, message);" in live
+    assert "ConversationContextStore.RefreshAndRecordForIngress(" in live
+    assert "out businessMessageKey, out canonicalBuyer" in live
+    assert "BuyerIdentityAliasService.ResolveInternalNick(seller, buyer)" in store
 
     # Seller echoes remain bound to the exact shop and seller, while accepting only
     # a buyer alias already observed by the shop-scoped identity service.

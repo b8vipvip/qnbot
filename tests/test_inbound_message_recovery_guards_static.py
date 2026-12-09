@@ -43,8 +43,8 @@ def test_live_ingress_releases_only_a_failed_synchronous_business_claim():
         source.index("private async Task ProcessBuyerBurstAsync")
     ]
 
-    assert "_handledBuyerMessageDeduplicator.TryAccept(messageKey)" in method
-    business = method[method.index("if (!_handledBuyerMessageDeduplicator.TryAccept(messageKey))"):]
+    assert "_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey)" in method
+    business = method[method.index("if (!_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey))"):]
     assert "try" in business
     assert "_handledBuyerMessageDeduplicator.TryRelease(messageKey);" in business
     assert "throw;" in business
@@ -60,8 +60,9 @@ def test_recovered_buyer_replay_uses_exact_shop_scope_and_refreshes_timeline():
 
     assert "ShopContextLocator.ResolveRuntimeBySeller(this)" in method
     assert "using (ShopSettingsScope.Enter(shop))" in method
-    assert "ConversationContextStore.RefreshAndRecord(message, messageText, shopKey);" in method
-    assert method.index("ConversationContextStore.RefreshAndRecord") < method.index("OrderPlacedAutoReplyService.TryCreatePlan")
+    assert "ConversationContextStore.RefreshAndRecordForIngress(" in method
+    assert "message, messageText, shopKey, true" in method
+    assert method.index("ConversationContextStore.RefreshAndRecordForIngress") < method.index("OrderPlacedAutoReplyService.TryCreatePlan")
     assert "var accepted = false;" in method
     assert "if (!accepted)" in method
     assert "_handledBuyerMessageDeduplicator.TryRelease(messageKey);" in method

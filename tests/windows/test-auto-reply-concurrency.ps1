@@ -176,7 +176,22 @@ Add-Type -TypeDefinition $helperSource -ReferencedAssemblies @(
 )
 $humanEventKind = [Enum]::Parse($eventKindType, 'SellerHumanReply')
 $withdrawalEventKind = [Enum]::Parse($eventKindType, 'BuyerWithdrawal')
-$accepted = [QnBotBuyerConcurrencyProbe]::Run($agent, $seller, $shopKey, $humanEventKind, $withdrawalEventKind, 8, 12)
+try {
+    $accepted = [QnBotBuyerConcurrencyProbe]::Run($agent, $seller, $shopKey, $humanEventKind, $withdrawalEventKind, 8, 12)
+}
+catch {
+    $exception = $_.Exception
+    while ($exception -is [System.Reflection.TargetInvocationException] -and $exception.InnerException) {
+        $exception = $exception.InnerException
+    }
+    if ($exception -is [System.AggregateException]) {
+        $details = ($exception.Flatten().InnerExceptions | ForEach-Object {
+            $_.GetType().FullName + ": " + $_.Message + [Environment]::NewLine + $_.StackTrace
+        }) -join ([Environment]::NewLine + "---" + [Environment]::NewLine)
+        throw ("Buyer concurrency probe failed with inner exceptions:" + [Environment]::NewLine + $details)
+    }
+    throw
+}
 if ($accepted -ne 96) { throw ("Expected 96 independent buyer turns, got " + $accepted) }
 
 $coordinator = $bot.GetType('Bot.ChromeNs.BotActivityCoordinator', $true)

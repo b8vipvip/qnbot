@@ -31,12 +31,13 @@ def test_mirror_uses_real_buyer_and_seller_chat_events_and_remote_history():
 
     seller_marker = """if (IsSellerMessage(message))
             {"""
-    buyer_marker = """if (!_handledBuyerMessageDeduplicator.TryAccept(messageKey))
-            {"""
+    buyer_marker = """if (!_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey))
+                {"""
 
     assert seller_marker in qn
     assert buyer_marker in qn
-    assert qn.count("ConversationContextStore.RefreshAndRecord(message, messageText);") >= 2
+    assert "ConversationContextStore.RefreshAndRecordForIngress(" in qn
+    assert "ConversationContextStore.RefreshAndRecord(message, messageText);" in qn
 
     assert "GetMirrorTurns(" in context
     assert "Math.Min(100, maxTurns)" in context
