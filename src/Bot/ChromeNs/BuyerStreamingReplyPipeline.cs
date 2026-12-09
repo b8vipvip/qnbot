@@ -387,7 +387,8 @@ namespace Bot.ChromeNs
                 if (deduplication.Regenerated)
                 {
                     offlineFallbackUsed = false;
-                    aiUnavailableFallbackUsed = false;
+                    // A safe, topic-specific replacement is still an outage fallback;
+                    // keep the cooldown marker until the final send result is known.
                     if (workflowDecision == null) requiresFinalFactValidation = true;
                 }
             }

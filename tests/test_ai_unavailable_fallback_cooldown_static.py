@@ -51,7 +51,6 @@ def test_cooldown_is_per_shop_buyer_durable_and_committed_only_after_delivery_or
     assert 'AiUnavailableFallbackThrottleService.TryReserveForShopKey(' in pipeline
     assert 'AiUnavailableFallbackThrottleService.Complete(' in pipeline
     assert 'sendOk, sendIndeterminate' in pipeline
-    assert 'aiUnavailableFallbackUsed = false;' in pipeline
     assert 'AiUnavailableFallbackThrottleService.TryReserveForShopKey(' in vision
     assert 'AiUnavailableFallbackThrottleService.Complete(' in vision
 

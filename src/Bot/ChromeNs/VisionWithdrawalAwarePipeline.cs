@@ -405,7 +405,6 @@ namespace Bot.ChromeNs
                     + burst.SellerNick + ", buyer=" + burst.BuyerNick);
             }
             var answer = deduplication.Answer;
-            if (deduplication.Regenerated) aiUnavailableFallbackUsed = false;
             if (string.IsNullOrWhiteSpace(answer)
                 || answer.StartsWith("错误：", StringComparison.Ordinal))
             {
