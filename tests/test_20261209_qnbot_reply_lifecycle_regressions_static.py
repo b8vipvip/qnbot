@@ -19,8 +19,9 @@ def test_greeting_only_human_reply_skips_duplicate_first_greeting_and_continues_
     assert "HasOnlyGreetingHumanReplies" in send
     assert "skipFirstInquiryGreeting = true" in send
     assert "return CanonicalPreMergeOutcome.Continue;" in send
-    assert "人工仅发送接待语，不视为已回答当前问题，允许继续自动答复" in gate
-    assert "humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text))" in gate
+    assert "SellerHumanReply" not in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "人工客服回复仅作为上下文参考" in pipeline
 
 
 def test_greeting_only_human_echo_does_not_block_normal_text_ai_answer():
@@ -33,9 +34,16 @@ def test_greeting_only_human_echo_does_not_block_normal_text_ai_answer():
     greeting_set = gate[gate.index("GreetingOnlyMessages"):gate.index("internal static bool IsGreetingOnly")]
     assert '"收到"' not in greeting_set and '"稍等"' not in greeting_set
     assert "internal static bool HasOnlyGreetingHumanReplies(" in gate
-    assert "humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text))" in gate
-    assert "人工仅发送接待语，不视为已回答当前问题，允许继续自动答复" in gate
-    assert "trustedReviewedImageAnswer && humanEchoes.Count > 0" not in gate
+    greeting_helper = gate[
+        gate.index("internal static bool HasOnlyGreetingHumanReplies("):
+        gate.index("public static bool ShouldSend(")
+    ]
+    send_gate = gate[gate.index("public static bool ShouldSend("):]
+    assert "humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text))" in greeting_helper
+    assert "SellerHumanReply" in greeting_helper
+    assert "SellerHumanReply" not in send_gate
+    assert "humanEchoes" not in send_gate
+    assert "SupersedeRegex.IsMatch(latest)" in send_gate
 
 
 def test_ai_candidate_is_traced_before_validation_and_late_results_are_observed():
