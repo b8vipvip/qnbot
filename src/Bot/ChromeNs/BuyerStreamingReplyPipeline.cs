@@ -567,9 +567,9 @@ namespace Bot.ChromeNs
                 return;
             }
 
-            // Human seller replies are observational and intentionally do not cancel the
-            // generation. Re-read takeover/timeline evidence after any configured delay
-            // and immediately before entering the irreversible send path.
+            // Human seller replies are learning/context evidence only and never block
+            // this Bot answer. Recheck newer buyer corrections/withdrawals and turn validity
+            // after any configured delay immediately before the irreversible send path.
             string finalRelevanceReason;
             if (!ParallelReplyRelevanceGate.ShouldSend(
                 burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, detectedAt,
