@@ -20,14 +20,6 @@ namespace Bot.ChromeNs
     /// </summary>
     internal static class BuyerSessionAgentRuntimeBridge
     {
-        private sealed class WatchedSession
-        {
-            public string ShopKey { get; set; }
-            public string Seller { get; set; }
-            public string Buyer { get; set; }
-            public DateTime LastSeenUtc { get; set; }
-        }
-
         private sealed class WatchedGeneration
         {
             public string ShopKey { get; set; }
@@ -41,8 +33,6 @@ namespace Bot.ChromeNs
             new Lazy<BuyerSessionAgent>(() => new BuyerSessionAgent());
         private static readonly ConditionalWeakTable<QN, object> Attached = new ConditionalWeakTable<QN, object>();
         private static readonly object AttachSync = new object();
-        private static readonly ConcurrentDictionary<string, WatchedSession> WatchedSessions =
-            new ConcurrentDictionary<string, WatchedSession>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, WatchedGeneration> WatchedGenerations =
             new ConcurrentDictionary<string, WatchedGeneration>(StringComparer.Ordinal);
         private const int DeadlineWatchdogSleepMilliseconds = 250;
@@ -86,7 +76,6 @@ namespace Bot.ChromeNs
             if (acceptedAtUtc == default(DateTime)) acceptedAtUtc = DateTime.UtcNow;
             if (acceptedAtUtc.Kind != DateTimeKind.Utc) acceptedAtUtc = acceptedAtUtc.ToUniversalTime();
 
-            WatchSession(shopKey, seller, buyer);
             var watchKey = BuildGenerationWatchKey(shopKey, seller, buyer, generation);
             WatchedGenerations.AddOrUpdate(
                 watchKey,
@@ -194,13 +183,6 @@ namespace Bot.ChromeNs
                     100);
             }
 
-            foreach (var pair in WatchedSessions.ToArray())
-            {
-                var watched = pair.Value;
-                if (watched != null && now - watched.LastSeenUtc <= TimeSpan.FromHours(6)) continue;
-                RemoveExact(WatchedSessions, pair);
-            }
-
             // A quiet shop can stop producing events after a large burst of buyers.
             // Keep the bounded caches bounded even when no later ingress arrives to
             // trigger their normal opportunistic cleanup paths.
@@ -227,27 +209,6 @@ namespace Bot.ChromeNs
             KeyValuePair<string, TValue> snapshot)
         {
             return ((ICollection<KeyValuePair<string, TValue>>)dictionary).Remove(snapshot);
-        }
-
-        private static void WatchSession(string shopKey, string seller, string buyer)
-        {
-            shopKey = Normalize(shopKey);
-            seller = Normalize(seller);
-            buyer = Normalize(buyer);
-            if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0
-                || string.Equals(seller, buyer, StringComparison.Ordinal)) return;
-            var key = shopKey + "#" + seller + "#" + buyer;
-            var now = DateTime.UtcNow;
-            WatchedSessions.AddOrUpdate(
-                key,
-                _ => new WatchedSession { ShopKey = shopKey, Seller = seller, Buyer = buyer, LastSeenUtc = now },
-                (_, existing) => new WatchedSession
-                {
-                    ShopKey = shopKey,
-                    Seller = seller,
-                    Buyer = buyer,
-                    LastSeenUtc = now
-                });
         }
 
         private static string BuildGenerationWatchKey(string shopKey, string seller, string buyer, long generation)
@@ -298,7 +259,6 @@ namespace Bot.ChromeNs
                                 Log.ErrorWithMaxCount("BuyerSessionAgent后台通知缺少唯一ShopKey，已跳过以避免跨店状态污染。", 20);
                                 return;
                             }
-                            WatchSession(shopKey, e.Seller.Nick, e.Buyer.Nick);
                             var now = DateTime.Now;
                             Agent.RecordEvent(
                                 e.Seller.Nick,
@@ -388,7 +348,6 @@ namespace Bot.ChromeNs
                 if (!string.IsNullOrWhiteSpace(canonicalBuyer)) buyer = canonicalBuyer;
             }
             if (buyer.Length == 0 || DirectOrderIdentityResolver.IdentityEquals(buyer, seller)) return;
-            WatchSession(shopKey, seller, buyer);
 
             var display = IncomingMessageSafety.GetDisplayText(message, text);
             var key = IncomingMessageSafety.BuildMessageKey(message, text);
