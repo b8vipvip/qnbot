@@ -572,6 +572,12 @@ namespace Bot.ChromeNs
             aiAnswer = StripAi(Clean(aiAnswer, 2400));
             if (string.IsNullOrWhiteSpace(aiAnswer) || aiAnswer.StartsWith("错误：", StringComparison.Ordinal)) return;
             ShowCompareOnlyAnswer(seller, buyer, question, aiAnswer, shopKey);
+            MessageProcessingTraceService.RecordLearningComparison(
+                seller, buyer, "generated_only",
+                "后台AI对照答案已生成（仅用于学习，不可发送）：问题=" + Redact(question)
+                    + "；AI对照答案=" + Redact(aiAnswer)
+                    + "；人工实际回复=" + Redact(humanAnswer),
+                false, shopKey);
 
             var entity = new AiOptimizationRecordEntity
             {
