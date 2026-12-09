@@ -410,7 +410,7 @@ namespace Bot.ChromeNs
                 return "ww:" + message.ext.ww_msgid;
             }
 
-            DateTime observedAt;
+            var observedAt = DateTime.MinValue;
             var hasPreciseTimestamp = HasPreciseNativeTimestamp(message)
                 && TryGetMessageTime(message, out observedAt)
                 && observedAt != DateTime.MinValue;
