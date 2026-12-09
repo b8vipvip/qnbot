@@ -665,6 +665,10 @@ namespace Bot.Knowledge
                 foreach (var ordinal in ordinals)
                 {
                     var record = snapshot.Records[ordinal];
+                    var queryPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(query.Predicate);
+                    if (!string.Equals(queryPredicate, "general", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(RecordPredicateForMatching(record), queryPredicate, StringComparison.OrdinalIgnoreCase))
+                        continue;
                     // Duplicate aliases can share an atom bucket. The bounded
                     // check still fails closed on a genuinely dense conflict set.
                     if (--budget < 0) return true;
@@ -739,6 +743,11 @@ namespace Bot.Knowledge
         private static string RecordPredicateForMatching(KnowledgeV2Record record)
         {
             if (record == null) return "general";
+            var titlePredicate = KnowledgeEngineV2Semantics.DetectPredicate(record.Title);
+            // Reclassify legacy edition questions even when an older import stored them
+            // as device_support; compatibility facts remain in their own scope.
+            if (string.Equals(titlePredicate, "product_variant", StringComparison.OrdinalIgnoreCase))
+                return titlePredicate;
             var stored = KnowledgeEngineV2Semantics.NormalizePredicate(record.Predicate);
             if (!string.Equals(stored, "general", StringComparison.OrdinalIgnoreCase)) return stored;
             return InferRecordSemanticValue(record.Title, record.Aliases, record.Answer, KnowledgeEngineV2Semantics.DetectPredicate);
@@ -1230,7 +1239,12 @@ namespace Bot.Knowledge
 
         private static bool HasConflict(KnowledgeV2Match best, KnowledgeV2Match second, KnowledgeV2Query query)
         {
-            if (best == null || second == null || best.Record == null || second.Record == null) return false;
+            if (best == null || second == null || best.Record == null || second.Record == null || query == null) return false;
+            var queryPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(query.Predicate);
+            if (!string.Equals(queryPredicate, "general", StringComparison.OrdinalIgnoreCase)
+                && (!string.Equals(RecordPredicateForMatching(best.Record), queryPredicate, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(RecordPredicateForMatching(second.Record), queryPredicate, StringComparison.OrdinalIgnoreCase)))
+                return false;
             if (!IsQueryRelevantConflictMatch(best, query, 0.78)
                 || !IsQueryRelevantConflictMatch(second, query, 0.74)) return false;
             return IsMeaningfulConflictPair(best.Record, second.Record);
@@ -1238,8 +1252,14 @@ namespace Bot.Knowledge
 
         private static bool HasApplicableScopedConflict(KnowledgeV2Match best, KnowledgeV2Match other, KnowledgeV2Query query)
         {
-            if (best == null || other == null || best.Record == null || other.Record == null
-                || query == null || !IsQueryRelevantConflictMatch(best, query, 0.78)
+            if (best == null || other == null || best.Record == null || other.Record == null || query == null)
+                return false;
+            var queryPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(query.Predicate);
+            if (!string.Equals(queryPredicate, "general", StringComparison.OrdinalIgnoreCase)
+                && (!string.Equals(RecordPredicateForMatching(best.Record), queryPredicate, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(RecordPredicateForMatching(other.Record), queryPredicate, StringComparison.OrdinalIgnoreCase)))
+                return false;
+            if (!IsQueryRelevantConflictMatch(best, query, 0.78)
                 || !IsQueryRelevantConflictMatch(other, query, 0.74)
                 || !KnowledgeEngineV2Semantics.ProductScopesOverlap(best.Record, other.Record))
                 return false;
@@ -1289,6 +1309,9 @@ namespace Bot.Knowledge
         private static bool IsMeaningfulConflictPair(KnowledgeV2Record left, KnowledgeV2Record right)
         {
             if (left == null || right == null) return false;
+            var leftPredicate = RecordPredicateForMatching(left);
+            var rightPredicate = RecordPredicateForMatching(right);
+            if (!string.Equals(leftPredicate, rightPredicate, StringComparison.OrdinalIgnoreCase)) return false;
             // Exact identical non-empty answers cannot be a contradictory pair. Check
             // this before ProductScopesOverlap, which normalizes product IDs; dense
             // same-answer buckets otherwise repeat that work for every retained/pruned pair.
