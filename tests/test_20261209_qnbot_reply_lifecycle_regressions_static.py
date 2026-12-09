@@ -1,0 +1,71 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8-sig")
+
+
+def test_greeting_only_human_reply_skips_duplicate_first_greeting_and_continues_question():
+    burst = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    send = burst[
+        burst.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):
+        burst.index("private static bool HasNewerSubstantiveConversationTurn")
+    ]
+    assert 'source, "首条咨询固定回复"' in send
+    assert "HasOnlyGreetingHumanReplies" in send
+    assert "skipFirstInquiryGreeting = true" in send
+    assert "return CanonicalPreMergeOutcome.Continue;" in send
+    assert "实质人工回复接管" in burst
+
+
+def test_greeting_only_human_echo_does_not_block_normal_text_ai_answer():
+    source = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    gate = source[source.index("internal static class ParallelReplyRelevanceGate"):]
+    assert '"欢迎您光临本店"' in gate
+    assert "internal static bool HasOnlyGreetingHumanReplies(" in gate
+    assert "humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text))" in gate
+    assert "人工仅发送接待语，不视为已回答当前问题，允许继续自动答复" in gate
+    assert "trustedReviewedImageAnswer && humanEchoes.Count > 0" not in gate
+
+
+def test_ai_candidate_is_traced_before_validation_and_late_results_are_observed():
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    body = pipeline[
+        pipeline.index("private static async Task ProcessTextBurstStreamingAsync"):
+        pipeline.index("private static bool IsLocalKnowledgeDirectAnswerSource")
+    ]
+    assert body.index("RecordAnswerGenerated") < body.index("ReplyDeduplicationService.EnsureDistinct")
+    assert "RecordLateAnswerDiscarded" in body
+    assert "RecordAnswerSuppressed" in body
+    assert "lateResultObserver(t.Result)" in pipeline
+    assert "Action<T> lateResultObserver = null" in pipeline
+
+
+def test_rejected_ai_draft_and_compare_only_answer_have_distinct_trace_stages():
+    trace = read("src/Bot/ChromeNs/MessageProcessingTraceService.cs")
+    dedup = read("src/Bot/ChromeNs/ReplyDeduplicationService.cs")
+    ui = read("src/Bot/Knowledge/KnowledgeCenterWindow.cs")
+    assert '"answer_generated"' in trace
+    assert '"answer_validation"' in trace
+    assert '"answer_suppressed"' in trace
+    assert '"answer_late_discarded"' in trace
+    assert "RecordAnswerValidation(" in dedup
+    assert "generated_only" in ui
+    assert "后台AI对照答案已生成（仅用于学习，不可发送）" in ui
+
+
+def test_tv_product_variant_is_separate_from_device_compatibility_conflicts():
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    assert "private static readonly Regex ProductVariantQuestion" in semantics
+    assert 'if (ProductVariantQuestion.IsMatch(value)) return "product_variant";' in semantics
+    assert 'if (DeviceSupportQuestion.IsMatch(value) || DeviceVersionQuestion.IsMatch(value)) return "device_support";' in semantics
+    predicate = index[index.index("private static string RecordPredicateForMatching"):index.index("private static IEnumerable<string> RecordEntities")]
+    assert 'string.Equals(titlePredicate, "product_variant", StringComparison.OrdinalIgnoreCase)' in predicate
+    pair = index[index.index("private static bool IsMeaningfulConflictPair"):index.index("internal static bool AnswerFactsCompatible")]
+    assert "RecordPredicateForMatching(left)" in pair
+    assert "RecordPredicateForMatching(right)" in pair
+    assert "RecordPredicateForMatching(best.Record)" in index
+    assert "RecordPredicateForMatching(other.Record)" in index
