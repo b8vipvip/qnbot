@@ -90,7 +90,7 @@ def test_echo_source_identity_stays_stable_after_reconciliation():
     assert "SeenLive = source.SeenLive" in store
     assert "SeenHistory = source.SeenHistory" in store
     assert "turn.Timestamp, turn.MessageKey" in mirror
-    assert "BuildBotEchoEntityId(shopKey, seller, buyer, messageKey, sentAt, answer)" in history
+    assert "BuildBotEchoEntityId(shopKey, seller, buyer, messageKey, sentAt, answer, configuredSuffix)" in history
     assert "BuildLegacyBotEchoEntityId" in history
 
 

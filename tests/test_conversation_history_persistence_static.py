@@ -99,8 +99,8 @@ def test_bot_conversation_history_and_source_echoes_are_shop_scoped():
 
 def test_bot_echo_and_source_stamp_ids_include_shop_key():
     history = read("src/Bot/ChromeNs/BotConversationHistoryStore.cs")
-    assert "BuildSourceStampId(shopKey, seller, buyer, question, answer)" in history
-    assert "BuildBotEchoEntityId(shopKey, seller, buyer, messageKey, sentAt, answer)" in history
+    assert "BuildSourceStampId(shopKey, seller, buyer, question, answer, configuredSuffix)" in history
+    assert "BuildBotEchoEntityId(shopKey, seller, buyer, messageKey, sentAt, answer, configuredSuffix)" in history
     assert "ShopKey = shopKey" in history
     assert "where ShopKey = ? and Seller = ? and Buyer = ?" in history
     assert "LoadRecentBySeller(\n            string shopKey, string seller" in history

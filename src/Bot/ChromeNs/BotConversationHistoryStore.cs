@@ -119,7 +119,7 @@ namespace Bot.ChromeNs
 
         /// <summary>
         /// Persist the source label before sending so a later/restarted message echo can
-        /// still recover the generation route. Keys normalize the transport-only [A] suffix.
+        /// still recover the generation route. Keys normalize the shop suffix and Qianniu transport marker.
         /// </summary>
         public static void SaveAnswerSourceStamp(
             string seller, string buyer, string question, string answer, string source)

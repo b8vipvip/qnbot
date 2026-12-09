@@ -131,7 +131,7 @@ def test_knowledge_writes_and_bot_echo_source_stamps_strip_the_configured_shop_s
     assert 'EndsWith("[A]"' not in correction
 
     history = read("src/Bot/ChromeNs/BotConversationHistoryStore.cs")
-    assert "NormalizeSourceValue(string seller, string value)" in history
+    assert "NormalizeSourceValue(string value, string configuredSuffix)" in history
     assert strip in history and "BotMessageSuffixService.GetSuffix(seller)" in history
     assert "NormalizeSourceValue(answer, configuredSuffix)" in history
     assert 'EndsWith("[A]"' not in history
