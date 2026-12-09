@@ -158,3 +158,16 @@ def test_ai_generated_and_late_answer_events_keep_their_originating_trace_turn()
     assert "var expectedTurnPrefix = shop.ShopKey + \"#\" + seller + \"#\" + buyer + \"#turn:\";" in trace
     assert "if (terminal && !hasTurnScope)" in trace
     assert "GetTraceTurnKey(string seller, string buyer, DateTime detectedAt" in progress
+
+
+def test_delivery_echo_uses_exact_turn_checkpoint_when_source_timestamp_is_available():
+    progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
+    watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    assert "DeliveryUi[DeliveryKey(seller, buyer, answer, shopKey, turnKey)] = deliveryUi;" in progress
+    assert "DeliveryUi[DeliveryKey(seller, buyer, answer, shopKey)] = deliveryUi;" in progress
+    assert "GetTraceTurnKey(seller, buyer, detectedAt, shopKey)" in progress
+    assert "DeliveryKey(seller, buyer, answer, shopKey, traceTurnKey)" in progress
+    assert "turnKey: hasUi ? ui.TurnKey : traceTurnKey" in progress
+    assert "pending.DetectedAt);" in watchdog
+    assert "removed.DetectedAt);" in watchdog
+    assert "((ICollection<KeyValuePair<string, DeliveryUiEntry>>)DeliveryUi).Remove(pair)" in progress
