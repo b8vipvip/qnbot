@@ -200,7 +200,18 @@ namespace Bot.ChromeNs
                     // after they begin. Race the whole answer task only against the canonical generation
                     // budget. Provider/control-plane timeouts remain upstream concerns and must not be
                     // pre-empted by a second shorter Windows timer.
-                    answer = await AwaitWithCancellationAsync(answerTask, generationCts.Token);
+                    answer = await AwaitWithCancellationAsync(answerTask, generationCts.Token, lateAnswer =>
+                    {
+                        var late = ReplyTranscriptSanitizer.Sanitize(lateAnswer);
+                        if (string.IsNullOrWhiteSpace(late)
+                            || late.StartsWith("错误：", StringComparison.Ordinal)
+                            || late.StartsWith(ReceptionFlowPolicy.SilentMarker, StringComparison.Ordinal))
+                            return;
+                        MessageProcessingTraceService.RecordLateAnswerDiscarded(
+                            burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, late,
+                            "当前generation已取消/失效后上游AI才返回；迟到结果禁止发送",
+                            burst.ShopKey);
+                    });
                 }
             }
             catch (OperationCanceledException)
@@ -243,10 +254,29 @@ namespace Bot.ChromeNs
                 generationCts.Dispose();
             }
 
+            var traceAnswer = ReplyTranscriptSanitizer.Sanitize(answer);
+            var traceableAnswer = !string.IsNullOrWhiteSpace(traceAnswer)
+                && !traceAnswer.StartsWith("错误：", StringComparison.Ordinal)
+                && !traceAnswer.StartsWith(ReceptionFlowPolicy.SilentMarker, StringComparison.Ordinal);
+            if (traceableAnswer)
+            {
+                var traceSource = workflowDecision != null && workflowDecision.RequiresSend
+                    ? "Reception Agent"
+                    : offlineFallbackUsed ? "Knowledge V2故障兜底" : "AI自动答复";
+                MessageProcessingTraceService.RecordAnswerGenerated(
+                    burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, traceAnswer,
+                    traceSource, Math.Max(0, (long)(DateTime.Now - aiStartedAt).TotalMilliseconds),
+                    burst.ShopKey);
+            }
+
             if (!lease.IsCurrent)
             {
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
                 const string stale = "当前回复任务已被显式失效，AI结果已丢弃";
+                if (traceableAnswer)
+                    MessageProcessingTraceService.RecordAnswerSuppressed(
+                        burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, traceAnswer,
+                        stale, burst.ShopKey);
                 if (conversationCtl != null)
                 {
                     conversationCtl.SetProcessing(stale);
@@ -323,6 +353,9 @@ namespace Bot.ChromeNs
             {
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
                 const string cancelledDuringValidation = "generation在发送前答案校验/去重期间已失效";
+                MessageProcessingTraceService.RecordAnswerSuppressed(
+                    burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, answer,
+                    cancelledDuringValidation, burst.ShopKey);
                 if (conversationCtl != null) conversationCtl.SetStatus(cancelledDuringValidation, false);
                 ResponseProgressTracker.Cancel(
                     burst.SellerNick, burst.BuyerNick, cancelledDuringValidation, burst.ShopKey);
@@ -344,6 +377,9 @@ namespace Bot.ChromeNs
             {
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
                 const string unstable = "发送前任务发生显式失效，答案已取消";
+                MessageProcessingTraceService.RecordAnswerSuppressed(
+                    burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, answer,
+                    unstable, burst.ShopKey);
                 if (conversationCtl != null) conversationCtl.SetStatus(unstable, false);
                 ResponseProgressTracker.Cancel(burst.SellerNick, burst.BuyerNick, unstable, burst.ShopKey);
                 return;
@@ -356,6 +392,9 @@ namespace Bot.ChromeNs
             {
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
                 var suppressed = "并发旧答案已抑制：" + relevanceReason;
+                MessageProcessingTraceService.RecordAnswerSuppressed(
+                    burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, answer,
+                    suppressed, burst.ShopKey);
                 lease.MarkCompleted("streaming_relevance_suppressed");
                 if (conversationCtl != null) conversationCtl.SetStatus(suppressed, false);
                 ResponseProgressTracker.Cancel(burst.SellerNick, burst.BuyerNick, suppressed, burst.ShopKey);
@@ -373,6 +412,9 @@ namespace Bot.ChromeNs
             {
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
                 lease.MarkCompleted("reception_business_guard_suppressed");
+                MessageProcessingTraceService.RecordAnswerSuppressed(
+                    burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, answer,
+                    businessBlock, burst.ShopKey);
                 if (conversationCtl != null) conversationCtl.SetSkipped(businessBlock);
                 ResponseProgressTracker.Complete(burst.SellerNick, burst.BuyerNick, burst.ShopKey);
                 return;
@@ -382,6 +424,9 @@ namespace Bot.ChromeNs
             {
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
                 const string invalidAtReady = "generation在答案发布前已终止，迟到答案已丢弃";
+                MessageProcessingTraceService.RecordAnswerSuppressed(
+                    burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, answer,
+                    invalidAtReady, burst.ShopKey);
                 if (conversationCtl != null) conversationCtl.SetStatus(invalidAtReady, false);
                 ResponseProgressTracker.Cancel(burst.SellerNick, burst.BuyerNick, invalidAtReady, burst.ShopKey);
                 return;
@@ -666,7 +711,8 @@ namespace Bot.ChromeNs
             return string.Equals(source, "Knowledge V2 AI故障兜底", StringComparison.Ordinal);
         }
 
-        private static async Task<T> AwaitWithCancellationAsync<T>(Task<T> task, CancellationToken token)
+        private static async Task<T> AwaitWithCancellationAsync<T>(
+            Task<T> task, CancellationToken token, Action<T> lateResultObserver = null)
         {
             if (task == null) throw new ArgumentNullException("task");
             if (task.IsCompleted) return await task.ConfigureAwait(false);
@@ -685,7 +731,13 @@ namespace Bot.ChromeNs
                     {
                         try
                         {
+                            if (t.Status == TaskStatus.RanToCompletion && lateResultObserver != null)
+                                lateResultObserver(t.Result);
                             var observed = t.Exception;
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.ErrorWithMaxCount("AI任务取消后迟到结果追踪失败: " + ex.Message, 10);
                         }
                         finally
                         {
@@ -766,11 +818,22 @@ namespace Bot.ChromeNs
             @"(?:^|\s)(?:不是|不对|说错了|我说的是|改一下|改成|算了|不用了|不用|取消|撤回|别回|不要回复|前面错了)(?:$|[，。！？\s])",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        private static readonly System.Collections.Generic.HashSet<string> GreetingOnlyMessages =
+            new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "在的", "在的亲", "在的亲亲", "您好", "你好", "亲", "在吗", "收到", "稍等",
+                "欢迎", "欢迎您", "欢迎光临", "欢迎光临本店", "欢迎您光临", "欢迎您光临本店",
+                "欢迎来到本店", "欢迎进店", "欢迎光临我们店", "欢迎光临我们店铺",
+                "亲欢迎光临本店"
+            };
+
         internal static bool IsGreetingOnly(string message)
         {
-            var value = (message ?? string.Empty).Trim().Trim('。', '，', ',', '！', '!', '～', '~', ' ');
-            return new[] { "在的", "在的亲", "在的亲亲", "您好", "你好", "亲", "在吗", "收到", "稍等", "在的，亲", "在的亲！" }
-                .Contains(value, StringComparer.OrdinalIgnoreCase);
+            var value = Regex.Replace(
+                (message ?? string.Empty).Trim().ToLowerInvariant(),
+                @"[\s，。！？、；：,.!?:;~～]+",
+                string.Empty);
+            return value.Length > 0 && GreetingOnlyMessages.Contains(value);
         }
 
         private static string GetConfiguredSuffixForGate(string seller, string shopKey)
@@ -797,6 +860,39 @@ namespace Bot.ChromeNs
             }
 
             return BotMessageSuffixService.GetSuffix(seller);
+        }
+
+        internal static bool HasOnlyGreetingHumanReplies(
+            string seller, string buyer, DateTime dispatchedAt, string shopKey)
+        {
+            try
+            {
+                var configuredSuffix = GetConfiguredSuffixForGate(seller, shopKey);
+                var recent = ConversationContextStore.GetRecentTurns(
+                    seller, buyer, string.Empty, 24, shopKey);
+                var snapshot = new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey);
+                var newerHuman = snapshot != null
+                    && snapshot.RecentEvents != null
+                    && snapshot.RecentEvents.Any(x => x != null
+                        && x.Kind == BuyerSessionEventKind.SellerHumanReply
+                        && x.SourceTimestamp != DateTime.MinValue
+                        && x.SourceTimestamp > dispatchedAt.AddMilliseconds(120));
+                if (!newerHuman) return false;
+
+                var humanEchoes = recent.Where(x => x != null
+                    && x.Role == "assistant"
+                    && !x.Withdrawn
+                    && x.Timestamp != DateTime.MinValue
+                    && x.Timestamp > dispatchedAt.AddMilliseconds(120)
+                    && !string.IsNullOrWhiteSpace(x.Text)
+                    && !BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix))
+                    .ToList();
+                return humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text));
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public static bool ShouldSend(string seller, string buyer, string originalQuestion, DateTime dispatchedAt, out string reason, bool trustedReviewedImageAnswer = false, string shopKey = null)
@@ -831,10 +927,11 @@ namespace Bot.ChromeNs
                         && !string.IsNullOrWhiteSpace(x.Text)
                         && !BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix))
                         .ToList();
-                    if (trustedReviewedImageAnswer && humanEchoes.Count > 0
-                        && humanEchoes.All(x => IsGreetingOnly(x.Text)))
+                    if (humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text)))
                     {
-                        reason = "人工仅发送简短接待语，允许已审核OCR知识回答图片问题";
+                        reason = trustedReviewedImageAnswer
+                            ? "人工仅发送接待语，不视为已回答当前问题，允许已审核OCR知识继续回复"
+                            : "人工仅发送接待语，不视为已回答当前问题，允许继续自动答复";
                     }
                     else
                     {
