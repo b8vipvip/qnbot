@@ -145,3 +145,16 @@ def test_message_processing_trace_ids_are_isolated_by_buyer_turn_and_terminal_cl
     assert "RecordAnswerReady(" in progress and "answer, source, responseMs, shopKey, turnKey" in progress
     assert "turnKey: hasUi ? ui.TurnKey : string.Empty" in progress
     assert "detail, shopKey, entry.TurnKey" in progress
+
+
+def test_ai_generated_and_late_answer_events_keep_their_originating_trace_turn():
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    trace = read("src/Bot/ChromeNs/MessageProcessingTraceService.cs")
+    progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
+    assert "GetTraceTurnKey(burst.SellerNick, burst.BuyerNick, detectedAt, burst.ShopKey)" in pipeline
+    assert "burst.ShopKey,\n                    ResponseProgressTracker.GetTraceTurnKey(" in pipeline
+    assert "string turnKey = null" in trace[trace.index("public static void RecordAnswerGenerated"):trace.index("public static void RecordAnswerValidation")]
+    assert "string turnKey = null" in trace[trace.index("public static void RecordLateAnswerDiscarded"):trace.index("public static void RecordDelivery")]
+    assert "var expectedTurnPrefix = shop.ShopKey + \"#\" + seller + \"#\" + buyer + \"#turn:\";" in trace
+    assert "if (terminal && !hasTurnScope)" in trace
+    assert "GetTraceTurnKey(string seller, string buyer, DateTime detectedAt" in progress
