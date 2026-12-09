@@ -180,3 +180,18 @@ def test_same_feed_seller_echo_replay_returns_the_existing_canonical_message_key
     assert "canonicalMessageKey = RecordMessage(state, seller, buyer, message, messageText, false);" in seller_echo
     assert "out canonicalMessageKey" in bridge
     assert "eventMessageKey = string.IsNullOrWhiteSpace(canonicalMessageKey)" in bridge
+
+
+def test_transport_client_id_alone_is_never_used_as_native_message_identity():
+    safety = read("src/Bot/ChromeNs/IncomingMessageSafety.cs")
+    build = safety.split("public static string BuildMessageKey(", 1)[1].split(
+        "public static long GetSortValue(", 1
+    )[0]
+    aliases = read("src/Bot/ChromeNs/ConversationContextStore.cs").split(
+        "private static string[] GetNativeMessageAliases(", 1
+    )[1].split("private static long GetPreciseNativeTimeTicks(", 1)[0]
+    assert "message.mcode != null && !string.IsNullOrWhiteSpace(message.mcode.messageId)" in build
+    assert "!string.IsNullOrWhiteSpace(message.mcode.clientId) ||" not in build
+    assert "message.ext.ww_msgid != 0" in build
+    assert "clientId alone may identify a transport client" in aliases
+    assert "if (messageId.Length > 0)" in aliases
