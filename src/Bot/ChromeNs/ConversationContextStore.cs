@@ -1487,6 +1487,8 @@ namespace Bot.ChromeNs
             return state;
         }
 
+        internal static void SweepInactiveTimelines() { SweepInactiveTimelinesIfDue(); }
+
         private static void SweepInactiveTimelinesIfDue()
         {
             var now = DateTime.UtcNow;
