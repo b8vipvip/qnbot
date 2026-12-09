@@ -389,6 +389,12 @@ namespace Bot.ChromeNs
             buyer = (buyer ?? string.Empty).Trim();
             humanAnswer = StripAi(Clean(humanAnswer, 2200));
             if (seller.Length == 0 || buyer.Length == 0 || humanAnswer.Length == 0) return;
+            if (IsNonSubstantiveManualReply(humanAnswer))
+            {
+                Log.Info("人工接待语/等待语不启动AI对照学习，避免将问候误关联到后续买家问题: seller="
+                    + seller + ", buyer=" + buyer);
+                return;
+            }
 
             shopKey = (shopKey ?? string.Empty).Trim();
             try
@@ -667,10 +673,14 @@ namespace Bot.ChromeNs
 
         private static string BuildRecentBuyerQuestion(List<ConversationContextTurn> turns, List<BotConversationHistoryEntity> cards, DateTime manualAt)
         {
-            var buyerTurns = (turns ?? new List<ConversationContextTurn>())
+            var rawBuyerTurns = (turns ?? new List<ConversationContextTurn>())
                 .Where(x => x != null && x.Role == "user" && !x.Withdrawn && !string.IsNullOrWhiteSpace(x.Text))
                 .Where(x => x.Timestamp == DateTime.MinValue || x.Timestamp <= manualAt.AddSeconds(1))
                 .Where(x => !IsPlatformNoise(x.Text)).OrderBy(x => x.Timestamp).ToList();
+            var buyerTurns = rawBuyerTurns.Where(x => !IsLinkOnlyBuyerMessage(x.Text)).ToList();
+            // If the only buyer input before this human event was a product URL,
+            // do not fall back to an older Bot card and misattribute its question.
+            if (rawBuyerTurns.Count > 0 && buyerTurns.Count == 0) return string.Empty;
             if (buyerTurns.Count > 0)
             {
                 var last = buyerTurns[buyerTurns.Count - 1];
@@ -697,6 +707,27 @@ namespace Bot.ChromeNs
                 sb.Append('[').Append(time).Append(' ').Append(role).Append("] ").AppendLine(Redact(Clean(turn.Text, 1400)));
             }
             return sb.Length == 0 ? "（未读取到更早聊天记录）" : sb.ToString().Trim();
+        }
+
+        private static bool IsNonSubstantiveManualReply(string answer)
+        {
+            var value = Normalize(StripAi(answer));
+            return new[]
+            {
+                "欢迎", "欢迎您", "欢迎光临", "欢迎光临本店", "欢迎您光临", "欢迎您光临本店",
+                "欢迎来到本店", "欢迎进店", "在的", "在的亲", "在的亲亲", "您好", "你好",
+                "亲", "在吗", "收到", "稍等"
+            }.Contains(value, StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static bool IsLinkOnlyBuyerMessage(string value)
+        {
+            var text = (value ?? string.Empty).Trim();
+            Uri uri;
+            return text.Length > 0
+                && Uri.TryCreate(text, UriKind.Absolute, out uri)
+                && (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase));
         }
 
         private static bool IsBotTurn(ConversationContextTurn turn, List<BotConversationHistoryEntity> cards)

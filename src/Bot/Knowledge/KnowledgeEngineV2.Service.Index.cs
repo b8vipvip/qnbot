@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Text.RegularExpressions;
 
@@ -12,6 +13,16 @@ namespace Bot.Knowledge
 {
     internal static partial class KnowledgeEngineV2Service
     {
+        private sealed class RecordPredicateCacheEntry
+        {
+            public string Value;
+        }
+
+        // Published snapshot records are immutable; weak keys let replaced/evicted
+        // records release their inferred predicate without a corpus-sized side cache.
+        private static readonly ConditionalWeakTable<KnowledgeV2Record, RecordPredicateCacheEntry>
+            RecordPredicateCache = new ConditionalWeakTable<KnowledgeV2Record, RecordPredicateCacheEntry>();
+
         private static Snapshot GetSnapshot(string seller)
         {
             var shop = ResolveShopRequired(seller);
@@ -743,14 +754,28 @@ namespace Bot.Knowledge
         private static string RecordPredicateForMatching(KnowledgeV2Record record)
         {
             if (record == null) return "general";
-            var titlePredicate = KnowledgeEngineV2Semantics.DetectPredicate(record.Title);
-            // Reclassify legacy edition questions even when an older import stored them
-            // as device_support; compatibility facts remain in their own scope.
-            if (string.Equals(titlePredicate, "product_variant", StringComparison.OrdinalIgnoreCase))
-                return titlePredicate;
+            return RecordPredicateCache.GetValue(record, ComputeRecordPredicateForMatching).Value;
+        }
+
+        private static RecordPredicateCacheEntry ComputeRecordPredicateForMatching(KnowledgeV2Record record)
+        {
             var stored = KnowledgeEngineV2Semantics.NormalizePredicate(record.Predicate);
-            if (!string.Equals(stored, "general", StringComparison.OrdinalIgnoreCase)) return stored;
-            return InferRecordSemanticValue(record.Title, record.Aliases, record.Answer, KnowledgeEngineV2Semantics.DetectPredicate);
+            if (!string.Equals(stored, "general", StringComparison.OrdinalIgnoreCase))
+            {
+                // Legacy edition questions were sometimes stored as device_support.
+                // Reclassify only that narrow case; all other explicit predicates take
+                // the O(1) stored-value path without running semantic regexes.
+                if (string.Equals(stored, "device_support", StringComparison.OrdinalIgnoreCase)
+                    && KnowledgeEngineV2Semantics.IsProductVariantQuestion(record.Title))
+                    stored = "product_variant";
+                return new RecordPredicateCacheEntry { Value = stored };
+            }
+
+            return new RecordPredicateCacheEntry
+            {
+                Value = InferRecordSemanticValue(
+                    record.Title, record.Aliases, record.Answer, KnowledgeEngineV2Semantics.DetectPredicate)
+            };
         }
 
         private static IEnumerable<string> RecordEntities(KnowledgeV2Record record)

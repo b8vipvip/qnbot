@@ -355,6 +355,15 @@ def test_validation_rejects_bad_time_empty_fixed_reply_and_out_of_range_delays(t
     assert accepted["desired"]["order_placed_reply_delay_seconds"] == 12
 
 
+def test_generic_account_word_is_not_a_sensitive_keyword_by_default():
+    api = MODULE_PATH.read_text(encoding="utf-8-sig")
+    windows = (ROOT / "src" / "Bot" / "Options" / "CtlRobotOptions.xaml.cs").read_text(encoding="utf-8-sig")
+    assert '"manual_confirm_keywords": "手机号,地址,隐私,密码,账号安全,账号被盗,账号冻结,账号封禁,账号找回,验证码,转账,补偿,客服主管"' in api
+    assert 'NoAutoReplyKeywords = "手机号,地址,隐私,密码,账号安全,账号被盗,账号冻结,账号封禁,账号找回,验证码,转账,补偿,客服主管"' in windows
+    assert "GetEffectiveSensitiveKeywords(question, cfg.NoAutoReplyKeywords)" in windows
+    assert "账号安全,账户安全,账号被盗,账户被盗" in windows
+
+
 def test_windows_sync_only_mutates_whitelisted_non_secret_rule_fields():
     text = WINDOWS_SYNC_PATH.read_text(encoding="utf-8-sig")
     props = WINDOWS_PROPS_PATH.read_text(encoding="utf-8-sig")

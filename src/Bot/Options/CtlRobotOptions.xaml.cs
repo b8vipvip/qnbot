@@ -1382,7 +1382,7 @@ namespace Bot.ChromeNs
             {
                 Enabled = true,
                 ManualKeywords = "退款,退货,投诉,差评,赔偿,发票,税票,订单隐私,身份证,银行卡,法律,维权,平台介入",
-                NoAutoReplyKeywords = "手机号,地址,隐私,密码,账号,验证码,转账,补偿,客服主管",
+                NoAutoReplyKeywords = "手机号,地址,隐私,密码,账号安全,账号被盗,账号冻结,账号封禁,账号找回,验证码,转账,补偿,客服主管",
                 HandoffText = "我先根据目前能核实的信息帮您核对；如果需要补充商品规格或订单页面提示，我会继续向您确认。",
                 EnableWorkHours = true,
                 WorkStartTime = "09:00",
@@ -1622,6 +1622,26 @@ namespace Bot.ChromeNs
             return false;
         }
 
+        private const string AccountSecurityContextKeywords =
+            "账号安全,账户安全,账号被盗,账户被盗,盗号,账号找回,账户找回,找回账号,找回账户,"
+            + "账号冻结,账户冻结,账号封禁,账户封禁,账号被封,账户被封,账号异常,账户异常,"
+            + "账号密码,账户密码,账号注销,账户注销,账号解绑,账户解绑,账号换绑,账户换绑,"
+            + "异常登录,异地登录,登录异常,密码,验证码,动态码,短信码,支付密码,实名,身份证,银行卡,申诉";
+
+        internal static string GetEffectiveSensitiveKeywords(string question, string configured)
+        {
+            string securityContext;
+            if (ContainsAny(question, AccountSecurityContextKeywords, out securityContext))
+                return configured ?? string.Empty;
+
+            // Existing shops may still have the legacy generic keyword persisted.
+            // Ignore only the standalone account noun for routine order/login/binding
+            // questions; all other configured sensitive keywords remain effective.
+            return string.Join(",", SplitWords(configured).Where(x =>
+                !string.Equals(x, "账号", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(x, "账户", StringComparison.OrdinalIgnoreCase)));
+        }
+
         public static AutoReplyRuleDecision EvaluateAutoReplyRule(string question)
         {
             var decision = new AutoReplyRuleDecision();
@@ -1635,7 +1655,7 @@ namespace Bot.ChromeNs
                 decision.HitKeyword = hit;
                 decision.Reason = "命中AI优先自动处理关键词：" + hit;
             }
-            else if (ContainsAny(question, cfg.NoAutoReplyKeywords, out hit))
+            else if (ContainsAny(question, GetEffectiveSensitiveKeywords(question, cfg.NoAutoReplyKeywords), out hit))
             {
                 decision.Matched = true;
                 decision.HitKeyword = hit;

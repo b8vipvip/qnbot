@@ -59,6 +59,36 @@ def test_rejected_ai_draft_and_compare_only_answer_have_distinct_trace_stages():
     assert "后台AI对照答案已生成（仅用于学习，不可发送）" in ui
 
 
+def test_manual_reply_comparison_ignores_greetings_and_url_only_buyer_turns():
+    source = read("src/Bot/Knowledge/KnowledgeCenterWindow.cs")
+    service = source[
+        source.index("internal static class AiManualReplyOptimizationService"):
+        source.index("internal static class ManualReplyAiComparisonBridge")
+    ]
+    start = service[
+        service.index("public static void StartForManualReply"):
+        service.index("private static string BuildManualTurnKey")
+    ]
+    recent = service[
+        service.index("private static string BuildRecentBuyerQuestion"):
+        service.index("private static string BuildTranscriptBeforeHuman")
+    ]
+    assert "IsNonSubstantiveManualReply(humanAnswer)" in start
+    assert "IsLinkOnlyBuyerMessage(x.Text)" in recent
+    assert "rawBuyerTurns.Count > 0 && buyerTurns.Count == 0" in recent
+    assert "private static bool IsNonSubstantiveManualReply" in service
+    assert "欢迎您光临本店" in service
+    assert "Uri.TryCreate(text, UriKind.Absolute, out uri)" in service
+
+
+def test_generic_account_word_does_not_force_the_v2_risk_handoff_for_routine_account_questions():
+    source = read("src/Bot/Options/CtlRobotOptions.xaml.cs")
+    assert "GetEffectiveSensitiveKeywords(question, cfg.NoAutoReplyKeywords)" in source
+    assert "AccountSecurityContextKeywords" in source
+    assert 'string.Equals(x, "账号", StringComparison.OrdinalIgnoreCase)' in source
+    assert 'string.Equals(x, "账户", StringComparison.OrdinalIgnoreCase)' in source
+
+
 def test_tv_product_variant_is_separate_from_device_compatibility_conflicts():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")

@@ -48,7 +48,7 @@ RULE_KEYS = BASE_RULE_KEYS + ORDER_RULE_KEYS + tuple(
 DEFAULT_RULE_SETTINGS: Dict[str, Any] = {
     "auto_reply_rules_enabled": True,
     "manual_handoff_keywords": "退款,退货,投诉,差评,赔偿,发票,税票,订单隐私,身份证,银行卡,法律,维权,平台介入",
-    "manual_confirm_keywords": "手机号,地址,隐私,密码,账号,验证码,转账,补偿,客服主管",
+    "manual_confirm_keywords": "手机号,地址,隐私,密码,账号安全,账号被盗,账号冻结,账号封禁,账号找回,验证码,转账,补偿,客服主管",
     "work_hours_enabled": True,
     "work_start_time": "09:00",
     "work_end_time": "18:00",

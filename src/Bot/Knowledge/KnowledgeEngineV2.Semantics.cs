@@ -469,6 +469,28 @@ namespace Bot.Knowledge
             return "general";
         }
 
+        internal static bool IsProductVariantQuestion(string text)
+        {
+            var value = Compact(text);
+            return HasProductVariantToken(value) && ProductVariantQuestion.IsMatch(value);
+        }
+
+        private static bool HasProductVariantToken(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            return value.IndexOf("电视端", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("电视版", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("tv版", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("大屏版", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("手机端", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("手机版", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("电脑端", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("pc版", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("车机端", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("车载版", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("平板端", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         public static string DetectPredicate(string text)
         {
             var value = Compact(text);
@@ -483,7 +505,7 @@ namespace Bot.Knowledge
             if (PriceValidityQuestion.IsMatch(value)) return "price_validity";
             if (MembershipTypeQuestion.IsMatch(value)) return "membership_type";
             if (DownloadQuotaQuestion.IsMatch(value)) return "usage_quota";
-            if (ProductVariantQuestion.IsMatch(value)) return "product_variant";
+            if (HasProductVariantToken(value) && ProductVariantQuestion.IsMatch(value)) return "product_variant";
             if (DeviceSupportQuestion.IsMatch(value) || DeviceVersionQuestion.IsMatch(value)) return "device_support";
             if (StockQuestion.IsMatch(value)) return "inventory_status";
             if (PurchaseCapabilityQuestion.IsMatch(value)) return "purchase_channel";

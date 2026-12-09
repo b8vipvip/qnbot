@@ -1072,6 +1072,19 @@ def test_numeric_condition_and_claim_relation_guards():
     assert "NormalizeNumericClaim" in validator
 
 
+def test_legacy_product_variant_predicate_is_cached_and_regex_is_lexically_gated():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
+    assert "ConditionalWeakTable<KnowledgeV2Record, RecordPredicateCacheEntry>" in index
+    assert "RecordPredicateCache.GetValue(record, ComputeRecordPredicateForMatching).Value" in index
+    compute = index.split("private static RecordPredicateCacheEntry ComputeRecordPredicateForMatching", 1)[1].split(
+        "private static IEnumerable<string> RecordEntities", 1
+    )[0]
+    assert 'string.Equals(stored, "device_support"' in compute
+    assert "IsProductVariantQuestion(record.Title)" in compute
+    assert "HasProductVariantToken(value) && ProductVariantQuestion.IsMatch(value)" in semantics
+
+
 def test_conflict_detection_short_circuits_identical_answers_before_product_scope_normalization():
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     pair = index.split("private static bool IsMeaningfulConflictPair", 1)[1].split(
