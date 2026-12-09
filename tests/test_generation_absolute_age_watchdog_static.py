@@ -51,12 +51,12 @@ def test_generation_watchdog_covers_all_non_terminal_states_and_drops_terminal_w
 def test_generation_watchdog_is_not_triggered_by_human_reply():
     source = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
 
-    assert "WatchSession(shopKey, seller, buyer);" in source
+    assert "BuyerSessionEventKind.SellerHumanReply" in source
     assert "SellerHumanReply" in source
     assert "false, shopKey);" in source
 
 
-def test_generation_watchdog_removes_only_exact_watch_snapshots_and_ids_survive_session_pruning():
+def test_generation_watchdog_removes_exact_generation_snapshots_and_prunes_idle_session_state():
     agent = text("src/Bot/ChromeNs/BuyerSessionAgent.cs")
     source = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
 
@@ -66,11 +66,13 @@ def test_generation_watchdog_removes_only_exact_watch_snapshots_and_ids_survive_
     assert "private static bool RemoveExact<TValue>" in source
     assert "((ICollection<KeyValuePair<string, TValue>>)dictionary).Remove(snapshot)" in source
     assert "RemoveExact(WatchedGenerations, pair)" in source
-    assert "RemoveExact(WatchedSessions, pair)" in source
     assert "return new WatchedGeneration" in source
-    assert "(_, existing) => new WatchedSession" in source
+    assert "WatchedSessions" not in source
+    assert "WatchedSession" not in source
+    assert "Agent.Prune(TimeSpan.FromMinutes(30))" in source
+    assert "ConversationContextStore.SweepInactiveTimelines()" in source
+    assert "ResponseProgressTracker.CleanupForMaintenance()" in source
     assert "WatchedGenerations.TryRemove(pair.Key" not in source
-    assert "WatchedSessions.TryRemove(pair.Key" not in source
 
 
 
