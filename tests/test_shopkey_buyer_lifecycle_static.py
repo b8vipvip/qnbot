@@ -179,7 +179,8 @@ def test_buyer_session_generations_and_deadline_watchers_include_shopkey():
     assert '"unresolved:" + Guid.NewGuid().ToString("N")' in agent
     assert "RegisterAcceptedGeneration(\n                shopKey," in agent
     assert "BuildGenerationWatchKey(shopKey, seller, buyer, generation)" in bridge
-    assert "WatchSession(shopKey, seller, buyer)" in bridge
+    assert "Agent.Prune(TimeSpan.FromMinutes(30))" in bridge
+    assert "WatchedSessions" not in bridge
     assert "watched.ShopKey" in bridge
     assert "Agent.RecordEvent" in bridge
 
