@@ -80,6 +80,16 @@ namespace Bot.ChromeNs
             return Key(seller, buyer, shopKey) + "#turn:" + detectedAt.Ticks;
         }
 
+        internal static string ResolveCurrentTraceTurnKey(string seller, string buyer, string shopKey = null)
+        {
+            var operationKey = OperationTurnKey.Value;
+            var expectedPrefix = Key(seller, buyer, shopKey) + "#turn:";
+            return !string.IsNullOrWhiteSpace(operationKey)
+                && operationKey.StartsWith(expectedPrefix, StringComparison.Ordinal)
+                ? operationKey
+                : string.Empty;
+        }
+
         private static string DeliveryKey(string seller, string buyer, string answer, string shopKey = null)
         {
             return Key(seller, buyer, shopKey) + "#"
@@ -145,7 +155,7 @@ namespace Bot.ChromeNs
 
             PromoteCurrentTurn(conversationKey, entry, seller, buyer);
             if (firstObservation)
-                MessageProcessingTraceService.RecordQuestion(seller, buyer, entry.Question, shopKey);
+                MessageProcessingTraceService.RecordQuestion(seller, buyer, entry.Question, shopKey, turnKey);
             return entry.Control;
         }
 
@@ -191,7 +201,7 @@ namespace Bot.ChromeNs
             if (control != null) control.SetProcessing("正在获取答案...");
             var queueMs = Math.Max(0, (long)(startedAt - detected).TotalMilliseconds);
             MessageProcessingTraceService.RecordGenerationStarted(
-                seller, buyer, combinedQuestion, queueMs, shopKey);
+                seller, buyer, combinedQuestion, queueMs, shopKey, turnKey);
             Log.Info("本店回复进度进入答案生成: seller=" + seller + ", buyer=" + buyer
                 + ", turn=" + turnKey + ", queueMs=" + queueMs);
             return control;
@@ -263,7 +273,7 @@ namespace Bot.ChromeNs
             }
             var responseMs = Math.Max(0, (long)(answerReadyAt - detected).TotalMilliseconds);
             MessageProcessingTraceService.RecordAnswerReady(
-                seller, buyer, question, answer, source, responseMs, shopKey);
+                seller, buyer, question, answer, source, responseMs, shopKey, turnKey);
             Log.Info("本店回复进度答案就绪: seller=" + seller + ", buyer=" + buyer
                 + ", turn=" + turnKey
                 + ", responseMs=" + responseMs
@@ -356,7 +366,8 @@ namespace Bot.ChromeNs
                 string.IsNullOrWhiteSpace(detail) ? "卖家消息回显确认真实发送" : detail);
             if (shouldRecordDelivery)
                 MessageProcessingTraceService.RecordDelivery(
-                    seller, buyer, true, detail, terminal: !keepTraceOpen, shopKey: shopKey);
+                    seller, buyer, true, detail, terminal: !keepTraceOpen, shopKey: shopKey,
+                    turnKey: hasUi ? ui.TurnKey : string.Empty);
             Log.Info("本店回复卡片已按卖家回显恢复为发送成功: seller=" + seller
                 + ", buyer=" + buyer + ", detail=" + (detail ?? string.Empty));
         }
@@ -421,7 +432,8 @@ namespace Bot.ChromeNs
             }
             if (shouldRecordDelivery)
                 MessageProcessingTraceService.RecordDelivery(
-                    seller, buyer, false, detail, terminal: !keepTraceOpen, shopKey: shopKey);
+                    seller, buyer, false, detail, terminal: !keepTraceOpen, shopKey: shopKey,
+                    turnKey: hasUi ? ui.TurnKey : string.Empty);
         }
 
         /// <summary>
@@ -507,7 +519,7 @@ namespace Bot.ChromeNs
             if (!TryRemoveTurn(turnKey, out entry) || entry == null) return;
             CancelUnstartedDeliveryExpectation(
                 seller, buyer, entry, "回复任务失败，物理发送尚未开始", shopKey);
-            MessageProcessingTraceService.RecordFailure(seller, buyer, detail, shopKey);
+            MessageProcessingTraceService.RecordFailure(seller, buyer, detail, shopKey, entry.TurnKey);
             lock (entry.Sync)
             {
                 if (entry.Control != null)
@@ -525,7 +537,7 @@ namespace Bot.ChromeNs
             if (!TryRemoveTurn(turnKey, out entry) || entry == null) return;
             CancelUnstartedDeliveryExpectation(
                 seller, buyer, entry, detail ?? "回复任务已取消，物理发送尚未开始", shopKey);
-            MessageProcessingTraceService.RecordCancelled(seller, buyer, detail, shopKey);
+            MessageProcessingTraceService.RecordCancelled(seller, buyer, detail, shopKey, entry.TurnKey);
             lock (entry.Sync)
             {
                 if (entry.Control != null)
@@ -541,7 +553,7 @@ namespace Bot.ChromeNs
             if (!TryRemoveTurn(turnKey, out entry) || entry == null) return;
             CancelUnstartedDeliveryExpectation(
                 seller, buyer, entry, "回复任务失败，物理发送尚未开始", shopKey);
-            MessageProcessingTraceService.RecordFailure(seller, buyer, detail);
+            MessageProcessingTraceService.RecordFailure(seller, buyer, detail, shopKey, entry.TurnKey);
             lock (entry.Sync)
             {
                 if (entry.Control != null)
@@ -560,7 +572,7 @@ namespace Bot.ChromeNs
             if (!TryRemoveTurn(turnKey, out entry) || entry == null) return;
             CancelUnstartedDeliveryExpectation(
                 seller, buyer, entry, detail ?? "回复任务已取消，物理发送尚未开始", shopKey);
-            MessageProcessingTraceService.RecordCancelled(seller, buyer, detail);
+            MessageProcessingTraceService.RecordCancelled(seller, buyer, detail, shopKey, entry.TurnKey);
             lock (entry.Sync)
             {
                 if (entry.Control != null)
