@@ -409,6 +409,16 @@ namespace Bot.ChromeNs
             {
                 return "ww:" + message.ext.ww_msgid;
             }
+            var nativeFileId = message.originalData == null
+                ? string.Empty
+                : (message.originalData.fileId ?? string.Empty).Trim();
+            if (nativeFileId.Length > 0)
+            {
+                return "file:" + (message.cid == null ? string.Empty : message.cid.ccode)
+                    + ":" + (message.fromid == null ? string.Empty : message.fromid.nick)
+                    + ":" + (message.toid == null ? string.Empty : message.toid.nick)
+                    + ":" + nativeFileId;
+            }
 
             var observedAt = DateTime.MinValue;
             var hasPreciseTimestamp = HasPreciseNativeTimestamp(message)
@@ -429,6 +439,8 @@ namespace Bot.ChromeNs
                 message.fromid == null ? string.Empty : message.fromid.nick,
                 message.toid == null ? string.Empty : message.toid.nick,
                 observedAt.Ticks.ToString(CultureInfo.InvariantCulture),
+                message.sortTimeMicrosecond ?? string.Empty,
+                message.sendTime ?? string.Empty,
                 message.templateId.ToString(CultureInfo.InvariantCulture),
                 messageText ?? string.Empty,
                 message.originalData == null ? string.Empty : (message.originalData.fileId ?? string.Empty)
