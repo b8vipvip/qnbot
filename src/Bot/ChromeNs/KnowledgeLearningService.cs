@@ -47,6 +47,8 @@ namespace Bot.ChromeNs
             new ConcurrentDictionary<string, DateTime>();
         private static readonly ConcurrentDictionary<string, DateTime> ManualComparisons =
             new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
+        private const int ManualComparisonDedupMinutes = 10;
+        private const int MaxManualComparisons = 8192;
 
         public static void RegisterAnswerSource(
             string seller,
@@ -389,10 +391,9 @@ namespace Bot.ChromeNs
 
             var comparisonKey = shopKey + "|" + SendKey(seller, buyer,
                 buyerMessageId + "|" + humanMessageId + "|" + question + "|" + botAnswer + "|" + manualAnswer);
-            DateTime existing;
-            if (ManualComparisons.TryGetValue(comparisonKey, out existing)
-                && existing >= DateTime.Now.AddMinutes(-10)) return;
-            ManualComparisons[comparisonKey] = DateTime.Now;
+            var comparisonNow = DateTime.Now;
+            CleanupManualComparisons(comparisonNow);
+            if (!TryClaimManualComparison(comparisonKey, comparisonNow)) return;
 
             Task.Run(async () =>
             {
@@ -796,6 +797,41 @@ namespace Bot.ChromeNs
             return ScopeKey() + "|" + Normalize(seller) + "|" + Normalize(buyer) + "|" + Normalize(answer);
         }
 
+        private static bool TryClaimManualComparison(string key, DateTime now)
+        {
+            var cutoff = now.AddMinutes(-ManualComparisonDedupMinutes);
+            while (true)
+            {
+                DateTime existing;
+                if (ManualComparisons.TryGetValue(key, out existing))
+                {
+                    if (existing >= cutoff) return false;
+                    if (ManualComparisons.TryUpdate(key, now, existing)) return true;
+                    continue;
+                }
+                if (ManualComparisons.TryAdd(key, now)) return true;
+            }
+        }
+
+        private static void CleanupManualComparisons(DateTime now)
+        {
+            var cutoff = now.AddMinutes(-ManualComparisonDedupMinutes);
+            foreach (var pair in ManualComparisons.ToArray())
+            {
+                if (pair.Value >= cutoff) continue;
+                ((ICollection<KeyValuePair<string, DateTime>>)ManualComparisons).Remove(pair);
+            }
+
+            var count = ManualComparisons.Count;
+            if (count <= MaxManualComparisons) return;
+            foreach (var pair in ManualComparisons.ToArray()
+                .OrderBy(x => x.Value)
+                .Take(count - MaxManualComparisons))
+            {
+                ((ICollection<KeyValuePair<string, DateTime>>)ManualComparisons).Remove(pair);
+            }
+        }
+
         private static void Cleanup()
         {
             var now = DateTime.Now;
@@ -814,11 +850,7 @@ namespace Bot.ChromeNs
                 DateTime ignored;
                 ManualBypass.TryRemove(key, out ignored);
             }
-            foreach (var key in ManualComparisons.Where(x => x.Value < now.AddHours(-2)).Select(x => x.Key).ToList())
-            {
-                DateTime ignored;
-                ManualComparisons.TryRemove(key, out ignored);
-            }
+            CleanupManualComparisons(now);
         }
 
     }

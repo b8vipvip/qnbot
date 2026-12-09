@@ -68,6 +68,9 @@ namespace Bot.Knowledge
             public int WorkingMemoryEntryCount;
             public int CloudSyncStateCount;
             public int CloudSyncBaselineRecordCount;
+            public int FeedbackStoreCount;
+            public int FeedbackAggregateCacheCount;
+            public int FeedbackPendingReplyCount;
             public long EstimatedSnapshotBytes;
             public long EstimatedWorkingMemoryBytes;
             public long EstimatedSettingsBytes;
@@ -88,6 +91,9 @@ namespace Bot.Knowledge
             long cloudSyncBaselineBytes;
             KnowledgeV2CloudSyncService.GetKnowledgeV2CloudSyncCacheMetrics(
                 out cloudSyncStates, out cloudSyncBaselineRecords, out cloudSyncBaselineBytes);
+            int feedbackStores, feedbackAggregateCaches, feedbackPendingReplies;
+            KnowledgeEngineV2FeedbackService.GetCacheMetrics(
+                out feedbackStores, out feedbackAggregateCaches, out feedbackPendingReplies);
             using (var process = Process.GetCurrentProcess())
             {
                 process.Refresh();
@@ -100,6 +106,9 @@ namespace Bot.Knowledge
                     EstimatedSettingsBytes = settingsBytes,
                     CloudSyncStateCount = cloudSyncStates,
                     CloudSyncBaselineRecordCount = cloudSyncBaselineRecords,
+                    FeedbackStoreCount = feedbackStores,
+                    FeedbackAggregateCacheCount = feedbackAggregateCaches,
+                    FeedbackPendingReplyCount = feedbackPendingReplies,
                     EstimatedCloudSyncBaselineBytes = cloudSyncBaselineBytes,
                     EstimatedTotalCacheBytes = snapshotBytes + workingBytes + settingsBytes + cloudSyncBaselineBytes,
                     ProcessPrivateBytes = process.PrivateMemorySize64,
@@ -148,6 +157,9 @@ namespace Bot.Knowledge
                 + ", estimatedSettingsBytes=" + metrics.EstimatedSettingsBytes
                 + ", cloudSyncStates=" + metrics.CloudSyncStateCount
                 + ", cloudSyncBaselineRecords=" + metrics.CloudSyncBaselineRecordCount
+                + ", feedbackStores=" + metrics.FeedbackStoreCount
+                + ", feedbackAggregateCaches=" + metrics.FeedbackAggregateCacheCount
+                + ", feedbackPendingReplies=" + metrics.FeedbackPendingReplyCount
                 + ", estimatedCloudSyncBaselineBytes=" + metrics.EstimatedCloudSyncBaselineBytes
                 + ", estimatedTotalCacheBytes=" + metrics.EstimatedTotalCacheBytes
                 + ", processPrivateBytes=" + metrics.ProcessPrivateBytes

@@ -106,8 +106,13 @@ namespace Bot.Knowledge
         {
             public ConcurrentDictionary<string, Aggregate> ByKnowledgeId;
             public DateTime ExpiresUtc;
+            public long LastAccessUtcTicks;
         }
 
+        private const int MaxAggregateCacheShops = 32;
+        private const int MaxPendingFeedbackReplies = 2048;
+        private static Timer _runtimeCacheTimer;
+        private static int _runtimeCacheTimerStarted;
         private static readonly IShopScopedPathProvider Paths = new ShopScopedPathProvider();
         private static readonly ConcurrentDictionary<string, StoreState> Stores =
             new ConcurrentDictionary<string, StoreState>(StringComparer.Ordinal);
@@ -120,6 +125,26 @@ namespace Bot.Knowledge
         public static void Warm(string seller)
         {
             GetAggregates(seller);
+        }
+
+        internal static void GetCacheMetrics(out int storeCount, out int aggregateCacheCount, out int pendingReplyCount)
+        {
+            storeCount = Stores.Count;
+            aggregateCacheCount = AggregateCaches.Count;
+            pendingReplyCount = Pending.Count;
+        }
+
+        private static void EnsureRuntimeCacheTimer()
+        {
+            if (Interlocked.CompareExchange(ref _runtimeCacheTimerStarted, 1, 0) != 0) return;
+            _runtimeCacheTimer = new Timer(_ =>
+            {
+                try { TrimRuntimeCaches(DateTime.UtcNow, MaxAggregateCacheShops); }
+                catch (Exception ex)
+                {
+                    BotLib.Log.ErrorWithMaxCount("Knowledge V2反馈缓存回收失败: " + ex.GetType().Name, 10);
+                }
+            }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         }
 
         public static void RecordDirectSend(string seller, string buyer, string knowledgeId,
@@ -372,8 +397,13 @@ namespace Bot.Knowledge
             {
                 state.Db.SaveOneRecord(row);
                 AggregateCache cached;
-                if (AggregateCaches.TryGetValue(shop.ShopKey, out cached) && cached != null && cached.ByKnowledgeId != null)
+                if (AggregateCaches.TryGetValue(shop.ShopKey, out cached)
+                    && cached != null && cached.ByKnowledgeId != null
+                    && cached.ExpiresUtc > DateTime.UtcNow)
+                {
                     ApplyEventToAggregate(cached.ByKnowledgeId, row);
+                    TouchAggregateCache(cached);
+                }
             }
 
             if (Interlocked.Increment(ref _cleanupCounter) % 200 == 0)
@@ -395,18 +425,25 @@ namespace Bot.Knowledge
 
         private static ConcurrentDictionary<string, Aggregate> GetAggregates(string seller)
         {
+            EnsureRuntimeCacheTimer();
             var shop = ResolveShopRequired(seller);
             AggregateCache cached;
             if (AggregateCaches.TryGetValue(shop.ShopKey, out cached)
                 && cached != null && cached.ByKnowledgeId != null && cached.ExpiresUtc > DateTime.UtcNow)
+            {
+                TouchAggregateCache(cached);
                 return cached.ByKnowledgeId;
+            }
 
             var state = GetState(shop);
             lock (state.Sync)
             {
                 if (AggregateCaches.TryGetValue(shop.ShopKey, out cached)
                     && cached != null && cached.ByKnowledgeId != null && cached.ExpiresUtc > DateTime.UtcNow)
+                {
+                    TouchAggregateCache(cached);
                     return cached.ByKnowledgeId;
+                }
                 var rows = state.Db.ReadRecords<KnowledgeV2FeedbackEventRow>(null);
                 var result = new ConcurrentDictionary<string, Aggregate>(StringComparer.Ordinal);
                 var cutoff = DateTime.UtcNow.AddDays(-180).Ticks;
@@ -415,10 +452,93 @@ namespace Bot.Knowledge
                     ApplyEventToAggregate(result, row);
                 // Expiration must work even on idle stores with no 200-event
                 // cleanup cycle; align reliability scoring with the Web 180-day window.
-                var next = new AggregateCache { ByKnowledgeId = result, ExpiresUtc = DateTime.UtcNow.AddMinutes(1) };
+                var nowUtc = DateTime.UtcNow;
+                var next = new AggregateCache
+                {
+                    ByKnowledgeId = result,
+                    ExpiresUtc = nowUtc.AddMinutes(1),
+                    LastAccessUtcTicks = nowUtc.Ticks
+                };
                 AggregateCaches[shop.ShopKey] = next;
                 return next.ByKnowledgeId;
             }
+        }
+
+        private static void TouchAggregateCache(AggregateCache cache)
+        {
+            if (cache != null)
+                Interlocked.Exchange(ref cache.LastAccessUtcTicks, DateTime.UtcNow.Ticks);
+        }
+
+        private static long AggregateCacheLastAccessUtcTicks(AggregateCache cache)
+        {
+            return cache == null ? 0L : Interlocked.Read(ref cache.LastAccessUtcTicks);
+        }
+
+        private static int TrimRuntimeCaches(DateTime nowUtc, int maxAggregateCacheShops)
+        {
+            if (nowUtc == DateTime.MinValue) nowUtc = DateTime.UtcNow;
+            if (maxAggregateCacheShops < 1) maxAggregateCacheShops = 1;
+            var removed = 0;
+
+            // A TTL is not reclamation by itself. Remove expired entries and then
+            // enforce a process-wide LRU bound across shops. Compare-and-remove keeps
+            // a concurrently rebuilt cache from being deleted by an older snapshot.
+            foreach (var pair in AggregateCaches.ToArray())
+            {
+                if (pair.Value != null && pair.Value.ExpiresUtc > nowUtc) continue;
+                if (((ICollection<KeyValuePair<string, AggregateCache>>)AggregateCaches).Remove(pair))
+                    removed++;
+            }
+
+            var liveCaches = AggregateCaches.ToArray();
+            var remaining = liveCaches.Length;
+            foreach (var pair in liveCaches.OrderBy(x => AggregateCacheLastAccessUtcTicks(x.Value))
+                .ThenBy(x => x.Key, StringComparer.Ordinal))
+            {
+                if (remaining <= maxAggregateCacheShops) break;
+                if (((ICollection<KeyValuePair<string, AggregateCache>>)AggregateCaches).Remove(pair))
+                {
+                    remaining--;
+                    removed++;
+                }
+            }
+
+            removed += TrimPendingReplies(DateTime.Now, MaxPendingFeedbackReplies, true);
+            return removed;
+        }
+
+        internal static int TrimRuntimeCachesForTesting(int maxAggregateCacheShops, DateTime nowUtc)
+        {
+            return TrimRuntimeCaches(nowUtc, maxAggregateCacheShops);
+        }
+
+        private static int TrimPendingReplies(DateTime now, int maxEntries, bool force)
+        {
+            if (maxEntries < 1) maxEntries = 1;
+            var entries = Pending.ToArray();
+            if (!force && entries.Length < 200) return 0;
+            var removed = 0;
+            var cutoff = now.AddMinutes(-5);
+            foreach (var pair in entries)
+            {
+                if (pair.Value != null && pair.Value.SentAt >= cutoff) continue;
+                if (((ICollection<KeyValuePair<string, PendingReply>>)Pending).Remove(pair))
+                    removed++;
+            }
+
+            var count = Pending.Count;
+            if (count > maxEntries)
+            {
+                foreach (var pair in Pending.ToArray()
+                    .OrderBy(x => x.Value == null ? DateTime.MinValue : x.Value.SentAt)
+                    .Take(count - maxEntries))
+                {
+                    if (((ICollection<KeyValuePair<string, PendingReply>>)Pending).Remove(pair))
+                        removed++;
+                }
+            }
+            return removed;
         }
 
         private static string AnswerVersion(string answer)
@@ -467,6 +587,7 @@ namespace Bot.Knowledge
 
         private static StoreState GetState(ShopContext shop)
         {
+            EnsureRuntimeCacheTimer();
             return Stores.GetOrAdd(shop.ShopKey, _ =>
             {
                 var root = Paths.GetKnowledgeRoot(shop);
@@ -747,10 +868,7 @@ namespace Bot.Knowledge
 
         private static void CleanupPending()
         {
-            if (Pending.Count < 200) return;
-            var cutoff = DateTime.Now.AddMinutes(-5);
-            foreach (var pair in Pending.Where(x => x.Value == null || x.Value.SentAt < cutoff).Take(100).ToList())
-                ((ICollection<KeyValuePair<string, PendingReply>>)Pending).Remove(pair);
+            TrimPendingReplies(DateTime.Now, MaxPendingFeedbackReplies, false);
         }
 
         private static bool IsPositiveAcknowledgement(string value)

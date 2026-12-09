@@ -1030,6 +1030,17 @@ namespace Bot.ChromeNs
             return true;
         }
 
+        // Started is only the durable reservation claim. A markerless seller echo
+        // cannot confirm delivery until the physical-send fence has actually been crossed.
+        // Explicit configured suffix / Qianniu transport markers are handled separately
+        // by the message observers and must not terminalize an undispatched reservation.
+        private static bool CanConfirmPendingEcho(PendingDelivery pending)
+        {
+            return pending != null
+                && Interlocked.CompareExchange(ref pending.Started, 0, 0) != 0
+                && Interlocked.CompareExchange(ref pending.PhysicalAttemptStarted, 0, 0) != 0;
+        }
+
         public static bool ConfirmDelivery(string seller, string buyer, string answer, string shopKey = null)
         {
             EnsureRecovered();
@@ -1040,7 +1051,7 @@ namespace Bot.ChromeNs
             var matched = Pending
                 .Where(pair => pair.Value != null
                     && string.Equals(pair.Value.ShopKey, shopKey, StringComparison.Ordinal)
-                    && pair.Value.Started != 0
+                    && CanConfirmPendingEcho(pair.Value)
                     && string.Equals(pair.Value.Seller, (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && string.Equals(pair.Value.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && Normalize(pair.Value.Answer) == normalized)
@@ -1057,6 +1068,7 @@ namespace Bot.ChromeNs
                 {
                     PendingDelivery current;
                     if (pending.Terminal != 0
+                        || !CanConfirmPendingEcho(pending)
                         || !Pending.TryGetValue(pair.Key, out current)
                         || !ReferenceEquals(current, pending)) continue;
                     if (!Pending.TryRemove(pair.Key, out removed) || !ReferenceEquals(removed, pending)) continue;
