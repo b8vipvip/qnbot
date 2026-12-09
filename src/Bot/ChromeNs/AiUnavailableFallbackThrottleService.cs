@@ -1,3 +1,4 @@
+using BotLib;
 using Bot.ShopScope;
 using Newtonsoft.Json;
 using System;
