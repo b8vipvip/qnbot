@@ -707,3 +707,18 @@ def test_image_restore_and_save_compare_and_swap_preserve_evidence_revocation_st
     assert "expected.EvidenceRevocationPending == current.EvidenceRevocationPending" in entry_state
     assert "expected.DependentKnowledgeRevoked == current.DependentKnowledgeRevoked" in tomb_state
     assert "expected.IdentityRetiredOnly == current.IdentityRetiredOnly" in tomb_state
+
+
+def test_cloud_image_sync_rejects_missing_revision_before_touching_local_state():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    upsert = service.split("private static void ApplyCloudUpsert", 1)[1].split(
+        "private static void ApplyCloudDelete", 1
+    )[0]
+    delete = service.split("private static void ApplyCloudDelete", 1)[1].split(
+        "private static VisualImageKnowledgeSyncState SelectSyncState", 1
+    )[0]
+    assert "if (revision <= 0)" in upsert
+    assert "if (revision <= 0)" in delete
+    assert upsert.index("if (revision <= 0)") < upsert.index("ReconcileDeletedImageByHash")
+    assert delete.index("if (revision <= 0)") < delete.index("lock (Sync)")
+    assert "return incoming <= 0 || (current > 0 && current >= incoming);" in service
