@@ -7,22 +7,23 @@ def read(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8-sig")
 
 
-def test_greeting_only_human_reply_skips_duplicate_first_greeting_and_continues_question():
-    burst = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
-    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
-    send = burst[burst.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):]
-    gate = pipeline[
-        pipeline.index("public static bool ShouldSend("):
-        pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
+def test_human_reply_never_skips_first_inquiry_bot_reply():
+    source = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    fixed = source[
+        source.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):
+        source.index("private static bool TryResolveOffHours")
     ]
-    assert '"首条咨询固定回复"' in burst
-    assert "HasOnlyGreetingHumanReplies" in send
-    assert "skipFirstInquiryGreeting = true" in send
-    assert "return CanonicalPreMergeOutcome.Continue;" in send
+    gate_source = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    gate = gate_source[
+        gate_source.index("public static bool ShouldSend"):
+        gate_source.index("internal static class ShopScopedReplyCircuitBreaker")
+    ]
+    assert "HasOnlyGreetingHumanReplies" not in fixed
+    assert "skipFirstInquiryGreeting" not in fixed
+    assert "ParallelReplyRelevanceGate.ShouldSend" in fixed
+    assert "qn.SendTextWithRetryAsync" in fixed
     assert "SellerHumanReply" not in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
-    assert "人工客服回复仅作为上下文参考" in pipeline
-
+    assert 'x.Role == "user"' in gate
 
 def test_greeting_only_human_echo_does_not_block_normal_text_ai_answer():
     source = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")

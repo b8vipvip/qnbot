@@ -718,7 +718,6 @@ namespace Bot.ChromeNs
             var sendSucceeded = false;
             var physicalSendAttempted = false;
             var policySuppressed = false;
-            var skipFirstInquiryGreeting = false;
             var sendFailureReason = string.Empty;
             var ctl = ResponseProgressTracker.BeginAnswer(
                 item.SellerNick, item.BuyerNick, item.DisplayText, detectedAt, item.ShopKey);
@@ -780,15 +779,7 @@ namespace Bot.ChromeNs
                         Log.Info(source + "发送前接待规则已阻止回复: " + currentPolicyReason);
                         return false;
                     }
-                    if (string.Equals(source, "首条咨询固定回复", StringComparison.Ordinal)
-                        && ParallelReplyRelevanceGate.HasOnlyGreetingHumanReplies(
-                            item.SellerNick, item.BuyerNick, detectedAt, item.ShopKey))
-                    {
-                        skipFirstInquiryGreeting = true;
-                        Log.Info(source + "检测到人工已发送接待语，跳过重复固定问候并继续实际问题处理: seller="
-                            + item.SellerNick + ", buyer=" + item.BuyerNick);
-                        return false;
-                    }
+                    // Human seller replies are observational only; they never suppress a Bot send.
                     string relevanceReason;
                     var shouldSend = ParallelReplyRelevanceGate.ShouldSend(
                         item.SellerNick,
@@ -820,21 +811,7 @@ namespace Bot.ChromeNs
                     if (ctl != null) ctl.SetSendResult(false, "未发送：接待规则已阻止回复");
                     return CanonicalPreMergeOutcome.Suppressed;
                 }
-                if (!ok && skipFirstInquiryGreeting)
-                {
-                    sendCancelled = true;
-                    sendFailureReason = "人工已发送接待语，跳过重复首条问候，继续实际问题处理";
-                    if (ctl != null) ctl.SetSendResult(false, "未发送：" + sendFailureReason);
-                    MessageProcessingTraceService.RecordAnswerSuppressed(
-                        item.SellerNick, item.BuyerNick, item.DisplayText, answer,
-                        sendFailureReason, item.ShopKey);
-                    ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(
-                        item.SellerNick, item.BuyerNick, detectedAt, sendFailureReason, item.ShopKey);
-                    Log.Info(source + sendFailureReason + ": seller="
-                        + item.SellerNick + ", buyer=" + item.BuyerNick);
-                    return CanonicalPreMergeOutcome.Continue;
-                }
-                if (ok)
+                 if (ok)
                     ReplyDeduplicationService.RememberDelivered(
                         item.SellerNick, item.BuyerNick, answer, item.ShopKey);
                 if (ctl != null)

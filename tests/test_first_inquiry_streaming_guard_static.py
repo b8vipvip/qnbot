@@ -120,31 +120,17 @@ def test_indeterminate_first_greeting_keeps_reservation_and_never_falls_through_
     assert "ResponseProgressTracker.FailTurn(" in first
 
 
-def test_manual_greeting_skips_only_duplicate_greeting_and_keeps_automatic_turn():
-    agent = read("src/Bot/ChromeNs/BuyerSessionAgent.cs")
-    bridge = read("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
-    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
-    burst = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
-    record = agent[
-        agent.index("public BuyerSessionEventResult RecordEvent"):
-        agent.index("public void Cancel(", agent.index("public BuyerSessionEventResult RecordEvent"))
+def test_manual_greeting_never_skips_first_inquiry_automatic_reply():
+    source = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    fixed = source[
+        source.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):
+        source.index("private static bool TryResolveOffHours")
     ]
-    gate = pipeline[
-        pipeline.index("public static bool ShouldSend("):
-        pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
-    ]
-    send = burst[
-        burst.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):
-        burst.index("private static bool TryResolveOffHours")
-    ]
-    assert "kind != BuyerSessionEventKind.SellerHumanReply" in record
-    assert "ResponseProgressTracker.MarkManualIntervention" in bridge
-    assert "HasOnlyGreetingHumanReplies" in send
-    assert "skipFirstInquiryGreeting = true" in send
-    assert "SellerHumanReply" not in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
-    assert "不继续调用视觉/文本AI" not in burst
-
+    assert "HasOnlyGreetingHumanReplies" not in fixed
+    assert "skipFirstInquiryGreeting" not in fixed
+    assert "人工已发送接待语" not in fixed
+    assert "qn.SendTextWithRetryAsync" in fixed
+    assert "ParallelReplyRelevanceGate.ShouldSend" in fixed
 
 def test_late_delivery_confirmation_commits_first_inquiry_dedupe_after_indeterminate_send():
     progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")

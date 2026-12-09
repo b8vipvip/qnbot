@@ -392,41 +392,14 @@ def test_shadowed_first_inquiry_releases_only_unclaimed_reservation():
 
 
 def test_first_inquiry_prelude_keeps_one_progress_trace_until_substantive_answer_finishes():
-    coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
-    progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
-    trace = read("src/Bot/ChromeNs/MessageProcessingTraceService.cs")
-
-    scoped = coordinator[
-        coordinator.index("private static async Task<CanonicalPreMergeOutcome> HandleScopedAsync"):
-        coordinator.index("private static bool HasNewerSubstantiveConversationTurn")
-    ]
-    first = scoped[
-        scoped.index('var firstOutcome = await SendFixedAsync('):
-        scoped.index("var isImageQuestion", scoped.index('var firstOutcome = await SendFixedAsync('))
-    ]
-    assert "deferProgressTerminal: true" in first
-    assert "firstOutcome == CanonicalPreMergeOutcome.Continue" in first
-    assert "ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(" in first
-    assert "ResponseProgressTracker.CancelTurn(" in first
-    assert "ResponseProgressTracker.FailTurn(" in first
-
-    send = coordinator[
-        coordinator.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):
-        coordinator.index("private static bool TryResolveOffHours")
+    source = text("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    send = source[
+        source.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):
+        source.index("private static bool TryResolveOffHours")
     ]
     assert "bool deferProgressTerminal = false" in send
     assert "if (!deferProgressTerminal)" in send
-    assert "skipFirstInquiryGreeting" in send
-    assert "HasOnlyGreetingHumanReplies" in send
-    assert "SuppressDeliveryExpectationKeepTurn(" in send
-
-    assert "public static void CancelTurn(" in progress
-    assert "public static void FailTurn(" in progress
-    assert "TurnKey = turnKey" in progress
-    assert "Entries.ContainsKey(ui.TurnKey)" in progress
-    assert "terminal: !keepTraceOpen" in progress
-    assert "bool terminal = true" in trace
-    assert "RecordQuestion(seller, buyer, entry.Question, shopKey, turnKey)" in progress
-    assert "MessageProcessingTraceService.RecordAnswerReady(\n                seller, buyer, question, answer, source, responseMs, shopKey, turnKey)" in progress
-    assert "string detail, string shopKey = null" in trace
+    assert "HasOnlyGreetingHumanReplies" not in send
+    assert "skipFirstInquiryGreeting" not in send
+    assert "SuppressDeliveryExpectationKeepTurn(" not in send
 

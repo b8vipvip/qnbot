@@ -71,21 +71,16 @@ def test_custom_suffix_is_checked_before_optional_qianniu_transport_echo_marker(
     assert "return value.EndsWith(suffix, StringComparison.OrdinalIgnoreCase);" in suffix
     assert "return StripConfiguredSuffixAndTransportMarker(value, GetCurrentSuffix());" in suffix
 
-def test_final_relevance_gate_uses_the_exact_shop_configured_bot_suffix():
+def test_final_relevance_gate_is_independent_of_human_reply_suffix():
     source = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
     gate_start = source.index("internal static class ParallelReplyRelevanceGate")
     gate_end = source.index("internal static class ShopScopedReplyCircuitBreaker", gate_start)
     gate = source[gate_start:gate_end]
-    resolver_start = gate.index("private static string GetConfiguredSuffixForGate")
-    resolver_end = gate.index("internal static bool HasOnlyGreetingHumanReplies", resolver_start)
-    resolver = gate[resolver_start:resolver_end]
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey.Trim())" in resolver
-    assert "ShopSettingsScope.Enter(shop)" in resolver
-    assert "BotMessageSuffixService.GetCurrentSuffix()" in resolver
-    assert "BotMessageSuffixService.GetSuffix(seller)" in resolver
-    assert "BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix)" in gate
-    assert 'EndsWith("[A]"' not in gate
-
+    assert "HasOnlyGreetingHumanReplies" not in gate
+    assert "GetConfiguredSuffixForGate" not in gate
+    assert "SellerHumanReply" not in gate
+    assert 'x.Role == "user"' in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
 
 def test_remaining_reply_gates_use_the_exact_shop_suffix_not_legacy_a_only():
     burst = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")

@@ -860,67 +860,6 @@ namespace Bot.ChromeNs
             return value.Length > 0 && GreetingOnlyMessages.Contains(value);
         }
 
-        private static string GetConfiguredSuffixForGate(string seller, string shopKey)
-        {
-            var current = ShopSettingsScope.Current;
-            if (current != null)
-            {
-                if ((!string.IsNullOrWhiteSpace(shopKey)
-                        && !string.Equals(current.ShopKey, shopKey.Trim(), StringComparison.Ordinal))
-                    || !DirectOrderIdentityResolver.IdentityEquals(current.SellerNick, seller))
-                    throw new InvalidOperationException("回复相关性校验的当前店铺作用域与目标ShopKey不匹配。");
-                return BotMessageSuffixService.GetCurrentSuffix();
-            }
-
-            if (!string.IsNullOrWhiteSpace(shopKey))
-            {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey.Trim());
-                if (shop == null || !shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal)
-                    || !DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller))
-                    throw new InvalidOperationException("回复相关性校验无法恢复精确店铺后缀配置。");
-                using (ShopSettingsScope.Enter(shop))
-                    return BotMessageSuffixService.GetCurrentSuffix();
-            }
-
-            return BotMessageSuffixService.GetSuffix(seller);
-        }
-
-        internal static bool HasOnlyGreetingHumanReplies(
-            string seller, string buyer, DateTime dispatchedAt, string shopKey)
-        {
-            try
-            {
-                var configuredSuffix = GetConfiguredSuffixForGate(seller, shopKey);
-                var recent = ConversationContextStore.GetRecentTurns(seller, buyer, string.Empty, 24, shopKey);
-                var snapshot = new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey);
-                var newerHuman = snapshot != null
-                    && (string.IsNullOrWhiteSpace(shopKey)
-                        || string.Equals(snapshot.ShopKey, shopKey, StringComparison.Ordinal))
-                    && snapshot.RecentEvents != null
-                    && snapshot.RecentEvents.Any(x => x != null
-                        && x.Kind == BuyerSessionEventKind.SellerHumanReply
-                        && !x.StaleAgainstLatestBuyer
-                        && x.SourceTimestamp != DateTime.MinValue
-                        && x.SourceTimestamp > dispatchedAt.AddMilliseconds(120));
-                if (!newerHuman) return false;
-
-                var humanEchoes = recent.Where(x => x != null
-                    && x.Role == "assistant"
-                    && !x.Withdrawn
-                    && x.Timestamp != DateTime.MinValue
-                    && x.Timestamp > dispatchedAt.AddMilliseconds(120)
-                    && !string.IsNullOrWhiteSpace(x.Text)
-                    && !BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix))
-                    .ToList();
-                return humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text));
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
         public static bool ShouldSend(string seller, string buyer, string originalQuestion, DateTime dispatchedAt, out string reason, bool trustedReviewedImageAnswer = false, string shopKey = null)
         {
             reason = string.Empty;

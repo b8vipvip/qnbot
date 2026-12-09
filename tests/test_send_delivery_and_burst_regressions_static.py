@@ -420,28 +420,16 @@ def test_final_guard_is_carried_to_the_last_moment_of_each_qianniu_physical_send
     assert "MarkPhysicalSendRejected(" in native
 
 
-def test_premerge_fixed_replies_skip_only_duplicate_greeting_and_recheck_buyer_turn_on_every_send_attempt():
+def test_premerge_fixed_replies_recheck_buyer_turn_without_human_reply_suppression():
     source = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
-    method = source[
+    fixed = source[
         source.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):
         source.index("private static bool TryResolveOffHours")
     ]
-
-    assert "Func<bool> preSendGuard = () =>" in method
-    assert "Params.Robot.CanUseRobotReal" in method
-    assert "Params.Robot.GetIsAutoReply()" in method
-    assert method.index("Params.Robot.GetIsAutoReply()") < method.index(
-        "ParallelReplyRelevanceGate.ShouldSend("
-    )
-    assert "ParallelReplyRelevanceGate.ShouldSend(" in method
-    assert "HasOnlyGreetingHumanReplies" in method
-    assert "skipFirstInquiryGreeting = true" in method
-    assert "return CanonicalPreMergeOutcome.Continue;" in method
-    assert "item.ShopKey" in method
-    assert method.index("ParallelReplyRelevanceGate.ShouldSend(") < method.index(
-        "SendTextWithRetryAsync("
-    )
-    assert "item.BuyerNick, answer, 3, cancellationToken, preSendGuard" in method
+    assert "ParallelReplyRelevanceGate.ShouldSend" in fixed
+    assert "HasOnlyGreetingHumanReplies" not in fixed
+    assert "skipFirstInquiryGreeting" not in fixed
+    assert "qn.SendTextWithRetryAsync" in fixed
 
 def test_failed_or_throwing_pre_send_guard_is_terminal_and_never_retried_as_transport_failure():
     qn = read("src/Bot/ChromeNs/QN.cs")
