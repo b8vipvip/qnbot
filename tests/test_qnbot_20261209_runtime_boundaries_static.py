@@ -38,7 +38,10 @@ def test_feedback_cache_has_periodic_ttl_and_global_lru_reclamation():
     assert "LastAccessUtcTicks" in trim
     assert "ICollection<KeyValuePair<string, AggregateCache>>" in trim
     assert "TrimPendingReplies(DateTime.Now, MaxPendingFeedbackReplies, true)" in trim
-    assert "ICollection<KeyValuePair<string, PendingReply>>" in trim
+    pending_trim = source.split("private static int TrimPendingReplies", 1)[1].split(
+        "private static void CleanupPending", 1
+    )[0]
+    assert "ICollection<KeyValuePair<string, PendingReply>>" in pending_trim
     assert "GetCacheMetrics" in source
 
 
