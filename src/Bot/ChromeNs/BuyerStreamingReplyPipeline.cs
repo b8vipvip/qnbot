@@ -165,8 +165,9 @@ namespace Bot.ChromeNs
             var generationCts = CancellationTokenSource.CreateLinkedTokenSource(lease.CancellationToken);
             generationCts.CancelAfter(TimeSpan.FromSeconds(TotalAiBudgetSeconds));
 
-            string answer;
+            string answer = string.Empty;
             var offlineFallbackUsed = false;
+            var aiUnavailableFallbackUsed = false;
             var requiresFinalFactValidation = false;
             try
             {
@@ -195,6 +196,7 @@ namespace Bot.ChromeNs
                         knowledgeV2Result == null ? null : knowledgeV2Result.ContextPromptAddon,
                         knowledgeV2Result == null ? null : knowledgeV2Result.OfflineFallbackDecision,
                         () => offlineFallbackUsed = true,
+                        () => aiUnavailableFallbackUsed = true,
                         () => requiresFinalFactValidation = true);
                     // Legacy synchronous fallbacks may run inside Task.Run and cannot always be force-stopped
                     // after they begin. Race the whole answer task only against the canonical generation
@@ -219,18 +221,36 @@ namespace Bot.ChromeNs
             catch (OperationCanceledException)
             {
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
-                if (lease.IsCurrent)
+                // Only the local 120-second budget may fall back. Explicit generation
+                // cancellation or a newer buyer turn must never produce a late message.
+                if (lease.IsCurrent && !lease.CancellationToken.IsCancellationRequested)
                 {
-                    var timeout = "错误：AI接口在" + TotalAiBudgetSeconds + "秒总超时预算内未返回有效答案。";
-                    if (conversationCtl != null)
+                    var timeoutQuestion = string.IsNullOrWhiteSpace(burst.ModelQuestion)
+                        ? burst.CombinedQuestion
+                        : burst.ModelQuestion;
+                    answer = StreamingBuyerAnswerService.TryResolveAiUnavailableFallback(
+                        burst.SellerNick, burst.BuyerNick, timeoutQuestion, burst.ShopKey,
+                        knowledgeV2Result == null ? null : knowledgeV2Result.OfflineFallbackDecision,
+                        "ai_total_budget_exhausted",
+                        () => offlineFallbackUsed = true,
+                        () => aiUnavailableFallbackUsed = true);
+                    if (string.IsNullOrWhiteSpace(answer))
                     {
-                        conversationCtl.SetProcessing("AI总超时预算已耗尽");
-                        conversationCtl.SetStatus(timeout, false);
+                        var timeout = "错误：AI接口在" + TotalAiBudgetSeconds + "秒总超时预算内未返回有效答案。";
+                        if (conversationCtl != null)
+                        {
+                            conversationCtl.SetProcessing("AI总超时预算已耗尽");
+                            conversationCtl.SetStatus(timeout, false);
+                        }
+                        lease.MarkFailed("streaming_ai_budget_exhausted");
+                        ResponseProgressTracker.Fail(burst.SellerNick, burst.BuyerNick, timeout, burst.ShopKey);
+                        Log.Info("文本AI流总预算超时且无合格兜底: buyer=" + burst.BuyerNick
+                            + ", budgetSeconds=" + TotalAiBudgetSeconds);
+                        return;
                     }
-                    lease.MarkFailed("streaming_ai_budget_exhausted");
-                    ResponseProgressTracker.Fail(burst.SellerNick, burst.BuyerNick, timeout, burst.ShopKey);
-                    Log.Info("文本AI流总预算超时: buyer=" + burst.BuyerNick
-                        + ", budgetSeconds=" + TotalAiBudgetSeconds);
+                    if (conversationCtl != null) conversationCtl.SetProcessing("AI总超时，已切换到当前店铺安全兜底回复");
+                    Log.Info("文本AI流总预算超时，已选择经过条件校验的兜底回复: buyer=" + burst.BuyerNick
+                        + ", source=" + (offlineFallbackUsed ? "KnowledgeV2" : "configured_ai_unavailable"));
                 }
                 else
                 {
@@ -242,14 +262,29 @@ namespace Bot.ChromeNs
                     }
                     ResponseProgressTracker.Cancel(burst.SellerNick, burst.BuyerNick, cancelled, burst.ShopKey);
                     Log.Info("文本AI流已取消: buyer=" + burst.BuyerNick + ", hardInvalidated=True");
+                    return;
                 }
-                return;
             }
             catch (Exception ex)
             {
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
-                answer = "错误：流式AI调用失败：" + ex.Message;
-                Log.Info("流式AI调用失败: buyer=" + burst.BuyerNick + ", error=" + ex.Message);
+                if (lease.IsCurrent && !lease.CancellationToken.IsCancellationRequested)
+                {
+                    var failedQuestion = string.IsNullOrWhiteSpace(burst.ModelQuestion)
+                        ? burst.CombinedQuestion
+                        : burst.ModelQuestion;
+                    answer = StreamingBuyerAnswerService.TryResolveAiUnavailableFallback(
+                        burst.SellerNick, burst.BuyerNick, failedQuestion, burst.ShopKey,
+                        knowledgeV2Result == null ? null : knowledgeV2Result.OfflineFallbackDecision,
+                        "ai_pipeline_exception",
+                        () => offlineFallbackUsed = true,
+                        () => aiUnavailableFallbackUsed = true);
+                }
+                if (string.IsNullOrWhiteSpace(answer))
+                    answer = "错误：流式AI调用失败：" + ex.Message;
+                else
+                    Log.Info("流式AI调用异常，已选择经过条件校验的兜底回复: buyer=" + burst.BuyerNick
+                        + ", errorType=" + ex.GetType().Name);
             }
             finally
             {
@@ -264,7 +299,9 @@ namespace Bot.ChromeNs
             {
                 var traceSource = workflowDecision != null && workflowDecision.RequiresSend
                     ? "Reception Agent"
-                    : offlineFallbackUsed ? "Knowledge V2故障兜底" : "AI自动答复";
+                    : offlineFallbackUsed ? "Knowledge V2故障兜底"
+                    : aiUnavailableFallbackUsed ? "AI不可用店铺配置兜底"
+                    : "AI自动答复";
                 MessageProcessingTraceService.RecordAnswerGenerated(
                     burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, traceAnswer,
                     traceSource, Math.Max(0, (long)(DateTime.Now - aiStartedAt).TotalMilliseconds),
@@ -350,6 +387,7 @@ namespace Bot.ChromeNs
                 if (deduplication.Regenerated)
                 {
                     offlineFallbackUsed = false;
+                    aiUnavailableFallbackUsed = false;
                     if (workflowDecision == null) requiresFinalFactValidation = true;
                 }
             }
@@ -460,6 +498,7 @@ namespace Bot.ChromeNs
             var answerSource = workflowDecision != null && workflowDecision.RequiresSend
                 ? "Reception Agent"
                 : offlineFallbackUsed ? "Knowledge V2 AI故障兜底"
+                : aiUnavailableFallbackUsed ? "AI不可用-店铺配置兜底"
                 : KnowledgeLearningService.ResolveAnswerSource(
                     burst.SellerNick,
                     burst.BuyerNick,
@@ -606,6 +645,33 @@ namespace Bot.ChromeNs
                 return;
             }
 
+            AiUnavailableFallbackThrottleService.Reservation aiUnavailableFallbackReservation = null;
+            if (aiUnavailableFallbackUsed)
+            {
+                TimeSpan fallbackRemaining = TimeSpan.Zero;
+                string fallbackThrottleReason = "shop_scope_unavailable";
+                if (!AiUnavailableFallbackThrottleService.TryReserveForShopKey(
+                    burst.ShopKey, burst.SellerNick, burst.BuyerNick,
+                    out aiUnavailableFallbackReservation, out fallbackRemaining, out fallbackThrottleReason))
+                {
+                    var suppression = string.Equals(fallbackThrottleReason, "cooldown", StringComparison.Ordinal)
+                        ? "AI不可用兜底间隔尚未结束，剩余约" + Math.Ceiling(fallbackRemaining.TotalSeconds) + "秒，已抑制重复发送"
+                        : "AI不可用兜底发送状态无法安全确认，已抑制本次发送（" + fallbackThrottleReason + "）";
+                    ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
+                    MessageProcessingTraceService.RecordAnswerSuppressed(
+                        burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, answer,
+                        suppression, burst.ShopKey);
+                    lease.MarkCompleted("streaming_ai_unavailable_fallback_cooldown_suppressed");
+                    if (conversationCtl != null) conversationCtl.SetSkipped(suppression);
+                    ResponseProgressTracker.Complete(burst.SellerNick, burst.BuyerNick, burst.ShopKey);
+                    Log.Info("AI不可用兜底发送被间隔/持久化门禁抑制: buyerRef="
+                        + MyWebSocketServer.DiagnosticRef("buyer", burst.BuyerNick)
+                        + ", reason=" + fallbackThrottleReason
+                        + ", remainingSeconds=" + Math.Ceiling(fallbackRemaining.TotalSeconds));
+                    return;
+                }
+            }
+
             Func<bool> preSendGuard = () =>
             {
                 if (!lease.IsCurrent || lease.CancellationToken.IsCancellationRequested)
@@ -676,6 +742,9 @@ namespace Bot.ChromeNs
             }
             catch (OperationCanceledException)
             {
+                AiUnavailableFallbackThrottleService.Complete(
+                    aiUnavailableFallbackReservation, false,
+                    qn.Rpa != null && qn.Rpa.LastSendWasIndeterminate);
                 ReceptionWorkflowRuntimeService.CompleteDecision(workflowDecision, false);
                 const string cancelledDuringSend = "未发送：generation在等待发送资源/会话确认期间已失效";
                 if (conversationCtl != null) conversationCtl.SetSendResult(false, cancelledDuringSend);
@@ -684,6 +753,24 @@ namespace Bot.ChromeNs
                     + burst.BuyerNick);
                 return;
             }
+            catch (Exception ex)
+            {
+                AiUnavailableFallbackThrottleService.Complete(
+                    aiUnavailableFallbackReservation, false,
+                    qn.Rpa != null && qn.Rpa.LastSendWasIndeterminate);
+                ReceptionWorkflowRuntimeService.CompleteDecision(workflowDecision, false);
+                var sendException = "发送异常，未能确认实际送达状态：" + CompactPreview(ex.Message, 180);
+                lease.MarkFailed("streaming_send_exception");
+                if (conversationCtl != null) conversationCtl.SetSendResult(false, sendException);
+                ResponseProgressTracker.Fail(
+                    burst.SellerNick, burst.BuyerNick, sendException, burst.ShopKey);
+                Log.ErrorWithMaxCount("Smart Reply文本发送异常: buyer=" + burst.BuyerNick
+                    + ", error=" + CompactPreview(ex.Message, 180), 10);
+                return;
+            }
+            var sendIndeterminate = !sendOk && qn.Rpa != null && qn.Rpa.LastSendWasIndeterminate;
+            AiUnavailableFallbackThrottleService.Complete(
+                aiUnavailableFallbackReservation, sendOk, sendIndeterminate);
             var sendCancelled = !sendOk && qn.Rpa != null && qn.Rpa.LastSendWasCancelled;
             var sendFailureReason = qn.Rpa == null
                 ? "发送器不可用，未能确认实际送达状态"
@@ -1074,6 +1161,7 @@ namespace Bot.ChromeNs
             string knowledgeV2ContextAddon = null,
             KnowledgeV2Decision offlineFallbackDecision = null,
             Action onOfflineFallbackUsed = null,
+            Action onAiUnavailableFallbackUsed = null,
             Action onAiGenerated = null)
         {
             token.ThrowIfCancellationRequested();
@@ -1147,7 +1235,7 @@ namespace Bot.ChromeNs
                     return offline;
                 }
                 var ruleFallback = TryResolveAutoRuleFallback(
-                    seller, buyer, question, shopKey, manualDecision, "no_enabled_ai_endpoint");
+                    seller, buyer, question, shopKey, manualDecision, "no_enabled_ai_endpoint", onAiUnavailableFallbackUsed);
                 return string.IsNullOrWhiteSpace(ruleFallback)
                     ? "错误：没有可用的AI接口；Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库离线兜底。"
                     : ruleFallback;
@@ -1222,7 +1310,7 @@ namespace Bot.ChromeNs
                     return offline;
                 }
                 var ruleFallback = TryResolveAutoRuleFallback(
-                    seller, buyer, question, shopKey, manualDecision, "shop_ai_circuit_open");
+                    seller, buyer, question, shopKey, manualDecision, "shop_ai_circuit_open", onAiUnavailableFallbackUsed);
                 return string.IsNullOrWhiteSpace(ruleFallback)
                     ? "错误：当前店铺AI上游处于熔断保护期，Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库离线兜底。"
                     : ruleFallback;
@@ -1258,7 +1346,7 @@ namespace Bot.ChromeNs
                     return offline;
                 }
                 var ruleFallback = TryResolveAutoRuleFallback(
-                    seller, buyer, question, shopKey, manualDecision, "ai_upstream_exhausted");
+                    seller, buyer, question, shopKey, manualDecision, "ai_upstream_exhausted", onAiUnavailableFallbackUsed);
                 return string.IsNullOrWhiteSpace(ruleFallback)
                     ? "错误：所有AI接口均未返回有效答案；Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库兜底。"
                     : ruleFallback;
@@ -1278,15 +1366,81 @@ namespace Bot.ChromeNs
             return answer;
         }
 
+        internal static string TryResolveAiUnavailableFallback(
+            string seller,
+            string buyer,
+            string question,
+            string shopKey,
+            KnowledgeV2Decision approvedDecision,
+            string reason,
+            Action onOfflineFallbackUsed,
+            Action onAiUnavailableFallbackUsed)
+        {
+            var offline = TryResolveV2OfflineFallback(
+                seller, buyer, question, shopKey, approvedDecision, reason);
+            if (!string.IsNullOrWhiteSpace(offline))
+            {
+                if (onOfflineFallbackUsed != null) onOfflineFallbackUsed();
+                return offline;
+            }
+            return TryResolveAutoRuleFallback(
+                seller, buyer, question, shopKey, null, reason, onAiUnavailableFallbackUsed);
+        }
+
+        private static readonly HashSet<string> NonSubstantiveAiUnavailableFallbackMessages =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "好", "好的", "好哒", "好的呢", "好哦", "好吧", "行", "行的", "行呢", "行吧",
+                "可以", "可以的", "没问题", "嗯", "嗯嗯", "嗯呢", "哦", "哦哦",
+                "收到", "收到啦", "知道了", "明白", "明白了", "谢谢", "谢谢啦",
+                "感谢", "辛苦了", "哈哈", "哈哈哈", "ok", "okay", "okk"
+            };
+
+        private static readonly string[] AiUnavailableFallbackInquiryCues =
+        {
+            "?", "？", "吗", "么", "呢", "怎么", "如何", "为什么", "什么", "多少", "多少钱",
+            "多久", "什么时候", "哪里", "哪儿", "哪个", "哪种", "能不能", "可不可以", "是否",
+            "是不是", "有没有", "支持", "电视端", "能用", "可以用", "怎么办", "怎么弄", "怎么操作",
+            "请问", "想问", "问下", "问一下", "咨询", "麻烦", "帮我", "帮忙", "打不开", "进不去",
+            "登录", "登陆", "报错", "异常", "失败", "不行", "不能", "不支持", "没法", "退款",
+            "退货", "售后", "投诉", "订单", "物流", "发货", "到账", "进度", "安装", "设置",
+            "价格", "费用", "设备", "型号", "会员", "绑定", "充值", "购买", "下单", "怎么拍",
+            "怎么买", "怎么购买", "想买", "想要", "我要"
+        };
+
+        private static bool IsEligibleForAiUnavailableFallback(
+            string question,
+            AutoReplyRuleDecision decision)
+        {
+            question = (question ?? string.Empty).Trim();
+            if (question.Length == 0
+                || ParallelReplyRelevanceGate.IsGreetingOnly(question)
+                || Regex.IsMatch(question, @"^[\s\p{P}\p{S}\d]+$"))
+                return false;
+
+            var compact = Regex.Replace(
+                question.ToLowerInvariant(), @"[\s\p{P}\p{S}]+", string.Empty);
+            if (compact.Length < 2
+                || NonSubstantiveAiUnavailableFallbackMessages.Contains(compact))
+                return false;
+
+            if (AiUnavailableFallbackInquiryCues.Any(cue =>
+                question.IndexOf(cue, StringComparison.OrdinalIgnoreCase) >= 0))
+                return true;
+
+            return decision != null && decision.Matched;
+        }
+
         private static string TryResolveAutoRuleFallback(
             string seller,
             string buyer,
             string question,
             string shopKey,
             AutoReplyRuleDecision decision,
-            string reason)
+            string reason,
+            Action onAiUnavailableFallbackUsed)
         {
-            if (string.IsNullOrWhiteSpace(shopKey)) return string.Empty;
+            if (string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(buyer)) return string.Empty;
             try
             {
                 var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
@@ -1297,6 +1451,21 @@ namespace Bot.ChromeNs
 
                 using (ShopSettingsScope.Enter(shop))
                 {
+                    // Re-read this exact ShopKey's current rules. A configured manual
+                    // fixed reply must never be replaced by the generic outage message.
+                    var scopedDecision = BotFeatureStore.EvaluateAutoReplyRule(question);
+                    if (scopedDecision != null) decision = scopedDecision;
+                    if (decision != null && decision.Matched && !decision.UseAiReply)
+                        return string.Empty;
+                    if (!IsEligibleForAiUnavailableFallback(question, decision))
+                    {
+                        MessageProcessingTraceService.RecordKnowledgeDecision(
+                            seller, buyer, "AI不可用，但当前消息不是需要兜底答复的有效咨询，已跳过",
+                            (decision != null && decision.Matched ? decision.Reason + "；" : string.Empty) + reason,
+                            0, shopKey);
+                        return string.Empty;
+                    }
+
                     var cfg = BotFeatureStore.GetAutoReplyRules() ?? AutoReplyRuleConfig.Default();
                     var fallback = ReplyTranscriptSanitizer.Sanitize(
                         cfg.AiUnavailableFallbackText ?? string.Empty);
@@ -1327,6 +1496,7 @@ namespace Bot.ChromeNs
                         seller, buyer, "AI上游不可用，使用当前ShopKey配置的兜底话术",
                         (decision != null && decision.Matched ? decision.Reason + "；" : string.Empty) + reason,
                         0, shopKey);
+                    if (onAiUnavailableFallbackUsed != null) onAiUnavailableFallbackUsed();
                     return fallback;
                 }
             }

@@ -1,0 +1,379 @@
+using Bot.ShopScope;
+using Newtonsoft.Json;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Bot.ChromeNs
+{
+    /// <summary>
+    /// Durable, cross-process cooldown for the configured AI-unavailable customer reply.
+    /// State is isolated by ShopKey and a one-way hash of seller/buyer identity; it does
+    /// not throttle normal AI answers, approved V2 offline answers, or other buyers.
+    /// </summary>
+    internal static class AiUnavailableFallbackThrottleService
+    {
+        private const int SchemaVersion = 1;
+        private const int MaxEntries = 8192;
+        private static readonly TimeSpan Retention = TimeSpan.FromDays(2);
+        private static readonly ShopScopedPathProvider Paths = new ShopScopedPathProvider();
+
+        internal sealed class Reservation
+        {
+            internal string Path;
+            internal string BuyerKey;
+            internal string ReservationId;
+        }
+
+        private sealed class StateDocument
+        {
+            public int Schema { get; set; }
+            public string ShopKey { get; set; }
+            public long UpdatedAtUtcTicks { get; set; }
+            public Dictionary<string, StateEntry> Entries { get; set; }
+        }
+
+        private sealed class StateEntry
+        {
+            public long LastSentUtcTicks { get; set; }
+            public string ReservationId { get; set; }
+            public long ReservationExpiresUtcTicks { get; set; }
+        }
+
+        internal static bool TryReserveForShopKey(
+            string shopKey,
+            string seller,
+            string buyer,
+            out Reservation reservation,
+            out TimeSpan remaining,
+            out string reason)
+        {
+            reservation = null;
+            remaining = TimeSpan.Zero;
+            reason = string.Empty;
+            ShopContext shop = null;
+            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
+            catch { shop = null; }
+            if (shop == null)
+            {
+                reason = "shop_scope_unavailable";
+                return false;
+            }
+
+            var cooldownMinutes = AutoReplyRuleConfig.DefaultAiUnavailableFallbackCooldownMinutes;
+            try
+            {
+                using (ShopSettingsScope.Enter(shop, false))
+                {
+                    var cfg = BotFeatureStore.GetAutoReplyRules();
+                    if (cfg != null) cooldownMinutes = cfg.AiUnavailableFallbackCooldownMinutes;
+                }
+            }
+            catch
+            {
+                reason = "shop_settings_unavailable";
+                return false;
+            }
+
+            return TryReserve(
+                shop, seller, buyer, cooldownMinutes,
+                out reservation, out remaining, out reason);
+        }
+
+        internal static bool TryReserve(
+            ShopContext shop,
+            string seller,
+            string buyer,
+            int cooldownMinutes,
+            out Reservation reservation,
+            out TimeSpan remaining,
+            out string reason)
+        {
+            reservation = null;
+            remaining = TimeSpan.Zero;
+            reason = string.Empty;
+            cooldownMinutes = Math.Max(0, Math.Min(1440, cooldownMinutes));
+            seller = (seller ?? string.Empty).Trim();
+            buyer = (buyer ?? string.Empty).Trim();
+
+            if (shop == null || !shop.HasStableSellerId
+                || string.IsNullOrWhiteSpace(shop.ShopKey)
+                || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
+                || buyer.Length == 0)
+            {
+                reason = "identity_unavailable";
+                return false;
+            }
+
+            var buyerKey = Hash(NormalizeIdentity(seller) + "\n" + NormalizeIdentity(buyer));
+            if (buyerKey.Length == 0)
+            {
+                reason = "identity_hash_failed";
+                return false;
+            }
+
+            var path = Path.Combine(Paths.GetStateRoot(shop), "ai-unavailable-fallback-cooldowns.json");
+            try
+            {
+                using (var lease = CrossProcessAtomicStateFile.Acquire(
+                    path, "AiUnavailableFallbackCooldown", 5000))
+                {
+                    if (!lease.Acquired)
+                    {
+                        reason = "state_lock_unavailable";
+                        return false;
+                    }
+
+                    StateDocument state;
+                    if (!TryLoad(path, shop.ShopKey, out state))
+                    {
+                        reason = "state_unavailable";
+                        return false;
+                    }
+
+                    var now = DateTime.UtcNow.Ticks;
+                    Prune(state, now);
+                    StateEntry entry;
+                    var hasEntry = state.Entries.TryGetValue(buyerKey, out entry);
+                    if (hasEntry)
+                    {
+                        if (!string.IsNullOrWhiteSpace(entry.ReservationId)
+                            && entry.ReservationExpiresUtcTicks > now)
+                        {
+                            remaining = TimeSpan.FromTicks(entry.ReservationExpiresUtcTicks - now);
+                            reason = "pending_send";
+                            return false;
+                        }
+
+                        entry.ReservationId = string.Empty;
+                        entry.ReservationExpiresUtcTicks = 0;
+                        if (cooldownMinutes > 0 && entry.LastSentUtcTicks > 0)
+                        {
+                            var allowedAt = entry.LastSentUtcTicks
+                                + TimeSpan.FromMinutes(cooldownMinutes).Ticks;
+                            if (now < allowedAt)
+                            {
+                                remaining = TimeSpan.FromTicks(allowedAt - now);
+                                reason = "cooldown";
+                                return false;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        if (state.Entries.Count >= MaxEntries)
+                            TrimForCapacity(state);
+                        if (state.Entries.Count >= MaxEntries)
+                        {
+                            reason = "state_capacity";
+                            return false;
+                        }
+                        entry = new StateEntry();
+                        state.Entries[buyerKey] = entry;
+                    }
+
+                    var reservationId = Guid.NewGuid().ToString("N");
+                    entry.ReservationId = reservationId;
+                    // If the process exits after the physical send but before commit, keep
+                    // the pending lease slightly longer than the configured cooldown.
+                    entry.ReservationExpiresUtcTicks = now
+                        + TimeSpan.FromMinutes(Math.Max(2, cooldownMinutes + 2)).Ticks;
+
+                    string saveError;
+                    if (!TrySave(path, shop.ShopKey, state, out saveError))
+                    {
+                        reason = "state_write_failed";
+                        Log.ErrorWithMaxCount("AI不可用兜底冷却状态保存失败，已阻止发送: " + saveError, 10);
+                        return false;
+                    }
+
+                    reservation = new Reservation
+                    {
+                        Path = path,
+                        BuyerKey = buyerKey,
+                        ReservationId = reservationId
+                    };
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                reason = "state_exception";
+                Log.ErrorWithMaxCount("AI不可用兜底冷却状态异常，已阻止发送: " + ex.GetType().Name, 10);
+                return false;
+            }
+        }
+
+        internal static void Complete(Reservation reservation, bool delivered, bool indeterminate)
+        {
+            if (reservation == null || string.IsNullOrWhiteSpace(reservation.Path)
+                || string.IsNullOrWhiteSpace(reservation.BuyerKey)
+                || string.IsNullOrWhiteSpace(reservation.ReservationId))
+                return;
+
+            try
+            {
+                using (var lease = CrossProcessAtomicStateFile.Acquire(
+                    reservation.Path, "AiUnavailableFallbackCooldown", 5000))
+                {
+                    if (!lease.Acquired)
+                    {
+                        Log.ErrorWithMaxCount("AI不可用兜底冷却提交锁不可用；保留发送租约直到自动过期。", 10);
+                        return;
+                    }
+
+                    StateDocument state;
+                    if (!TryLoad(reservation.Path, null, out state))
+                    {
+                        Log.ErrorWithMaxCount("AI不可用兜底冷却提交读取失败；保留发送租约直到自动过期。", 10);
+                        return;
+                    }
+
+                    StateEntry entry;
+                    if (!state.Entries.TryGetValue(reservation.BuyerKey, out entry)
+                        || !string.Equals(entry.ReservationId, reservation.ReservationId, StringComparison.Ordinal))
+                        return;
+
+                    entry.ReservationId = string.Empty;
+                    entry.ReservationExpiresUtcTicks = 0;
+                    if (delivered || indeterminate)
+                        entry.LastSentUtcTicks = DateTime.UtcNow.Ticks;
+                    else if (entry.LastSentUtcTicks <= 0)
+                        state.Entries.Remove(reservation.BuyerKey);
+
+                    string saveError;
+                    if (!TrySave(reservation.Path, null, state, out saveError))
+                        Log.ErrorWithMaxCount("AI不可用兜底冷却提交失败；保留原子状态文件中的发送租约: " + saveError, 10);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("AI不可用兜底冷却提交异常: " + ex.GetType().Name, 10);
+            }
+        }
+
+        private static bool TryLoad(string path, string expectedShopKey, out StateDocument state)
+        {
+            state = NewDocument(expectedShopKey);
+            if (!File.Exists(path)) return true;
+
+            string readError;
+            var json = CrossProcessAtomicStateFile.ReadAllTextShared(path, 2, 25, out readError);
+            if (!string.IsNullOrWhiteSpace(readError) || string.IsNullOrWhiteSpace(json))
+                return false;
+
+            try
+            {
+                var loaded = JsonConvert.DeserializeObject<StateDocument>(json);
+                if (loaded == null || loaded.Schema != SchemaVersion
+                    || loaded.Entries == null
+                    || (!string.IsNullOrWhiteSpace(expectedShopKey)
+                        && !string.Equals(loaded.ShopKey, expectedShopKey, StringComparison.Ordinal)))
+                    return false;
+                loaded.Entries = new Dictionary<string, StateEntry>(
+                    loaded.Entries.Where(x => x.Key != null && x.Value != null)
+                        .ToDictionary(x => x.Key, x => x.Value),
+                    StringComparer.Ordinal);
+                state = loaded;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool TrySave(
+            string path,
+            string shopKey,
+            StateDocument state,
+            out string error)
+        {
+            if (state == null)
+            {
+                error = "state_missing";
+                return false;
+            }
+            state.Schema = SchemaVersion;
+            if (!string.IsNullOrWhiteSpace(shopKey)) state.ShopKey = shopKey;
+            state.UpdatedAtUtcTicks = DateTime.UtcNow.Ticks;
+            state.Entries = state.Entries ?? new Dictionary<string, StateEntry>(StringComparer.Ordinal);
+            return CrossProcessAtomicStateFile.WriteAllTextAtomic(
+                path, JsonConvert.SerializeObject(state, Formatting.None), 3, 50, out error, path + ".bak");
+        }
+
+        private static StateDocument NewDocument(string shopKey)
+        {
+            return new StateDocument
+            {
+                Schema = SchemaVersion,
+                ShopKey = shopKey ?? string.Empty,
+                UpdatedAtUtcTicks = DateTime.UtcNow.Ticks,
+                Entries = new Dictionary<string, StateEntry>(StringComparer.Ordinal)
+            };
+        }
+
+        private static void Prune(StateDocument state, long nowUtcTicks)
+        {
+            if (state == null || state.Entries == null) return;
+            var retentionTicks = Retention.Ticks;
+            foreach (var pair in state.Entries.ToArray())
+            {
+                var entry = pair.Value;
+                if (entry == null)
+                {
+                    state.Entries.Remove(pair.Key);
+                    continue;
+                }
+                if (entry.ReservationExpiresUtcTicks <= nowUtcTicks)
+                {
+                    entry.ReservationId = string.Empty;
+                    entry.ReservationExpiresUtcTicks = 0;
+                }
+                if (string.IsNullOrWhiteSpace(entry.ReservationId)
+                    && (entry.LastSentUtcTicks <= 0
+                        || nowUtcTicks - entry.LastSentUtcTicks > retentionTicks))
+                    state.Entries.Remove(pair.Key);
+            }
+        }
+
+        private static void TrimForCapacity(StateDocument state)
+        {
+            if (state == null || state.Entries == null || state.Entries.Count < MaxEntries) return;
+            var removeCount = state.Entries.Count - MaxEntries + 1;
+            var removable = state.Entries
+                .Where(x => x.Value == null || string.IsNullOrWhiteSpace(x.Value.ReservationId))
+                .OrderBy(x => x.Value == null ? 0 : x.Value.LastSentUtcTicks)
+                .Take(removeCount)
+                .Select(x => x.Key)
+                .ToList();
+            foreach (var key in removable) state.Entries.Remove(key);
+        }
+
+        private static string NormalizeIdentity(string value)
+        {
+            return new string((value ?? string.Empty).Trim().ToUpperInvariant()
+                .Where(ch => !char.IsWhiteSpace(ch)).ToArray());
+        }
+
+        private static string Hash(string value)
+        {
+            try
+            {
+                using (var sha = SHA256.Create())
+                {
+                    return BitConverter.ToString(
+                        sha.ComputeHash(Encoding.UTF8.GetBytes(value ?? string.Empty)))
+                        .Replace("-", string.Empty).ToLowerInvariant();
+                }
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+    }
+}

@@ -162,6 +162,7 @@ namespace Bot.ChromeNs
                 ? burst.CombinedQuestion
                 : burst.ModelQuestion;
             var autoRuleReply = false;
+            var aiUnavailableFallbackUsed = false;
             VisionRequestResult result;
             try
             {
@@ -181,7 +182,8 @@ namespace Bot.ChromeNs
                     autoRuleReply = true;
                     var manualAnswer = await StreamingBuyerAnswerService.GetAnswerAsync(
                         burst.SellerNick, burst.BuyerNick, policyQuestion,
-                        lifecycleLease.CancellationToken, null, burst.ShopKey, null);
+                        lifecycleLease.CancellationToken, null, burst.ShopKey, null,
+                        null, null, () => aiUnavailableFallbackUsed = true);
                     if (!string.IsNullOrWhiteSpace(manualAnswer)
                         && manualAnswer.StartsWith(ReceptionFlowPolicy.SilentMarker, StringComparison.Ordinal))
                     {
@@ -222,12 +224,33 @@ namespace Bot.ChromeNs
             }
             catch (Exception ex)
             {
-                var failure = "错误：图片消息接待规则检查失败，已阻止自动发送：" + ex.Message;
-                lifecycleLease.MarkFailed("vision_precheck_failed");
-                if (ctl != null) ctl.SetStatus(failure, false);
-                ResponseProgressTracker.Fail(burst.SellerNick, burst.BuyerNick, failure, burst.ShopKey);
-                Log.ErrorWithMaxCount(failure, 10);
-                return;
+                var fallback = lifecycleLease.IsCurrent && !lifecycleLease.CancellationToken.IsCancellationRequested
+                    ? StreamingBuyerAnswerService.TryResolveAiUnavailableFallback(
+                        burst.SellerNick, burst.BuyerNick, policyQuestion, burst.ShopKey,
+                        null, "vision_ai_pipeline_exception", null,
+                        () => aiUnavailableFallbackUsed = true)
+                    : string.Empty;
+                if (!string.IsNullOrWhiteSpace(fallback))
+                {
+                    result = new VisionRequestResult
+                    {
+                        Success = true,
+                        Answer = fallback,
+                        EndpointName = "configured-ai-unavailable-fallback",
+                        VisionModel = "configured-fallback"
+                    };
+                    Log.Info("视觉AI管线异常，已选择经过条件校验的店铺兜底话术: buyer="
+                        + burst.BuyerNick + ", errorType=" + ex.GetType().Name);
+                }
+                else
+                {
+                    var failure = "错误：图片消息接待规则检查失败，已阻止自动发送：" + ex.Message;
+                    lifecycleLease.MarkFailed("vision_precheck_failed");
+                    if (ctl != null) ctl.SetStatus(failure, false);
+                    ResponseProgressTracker.Fail(burst.SellerNick, burst.BuyerNick, failure, burst.ShopKey);
+                    Log.ErrorWithMaxCount(failure, 10);
+                    return;
+                }
             }
             ApplyOcrTextToQuestionCard(ctl, burst.CombinedQuestion, result, detectedAt);
             var withdrawn = VisionImageCacheService.IsWithdrawn(
@@ -348,6 +371,7 @@ namespace Bot.ChromeNs
             {
                 // A published workflow owns this reply; do not carry an unrelated
                 // conditional-advice idempotency key onto its different response text.
+                aiUnavailableFallbackUsed = false;
                 result.ConditionalAdviceKey = string.Empty;
                 result.ConditionalAdviceOrderId = string.Empty;
                 result.ConditionalAdviceImageMessageKey = string.Empty;
@@ -381,6 +405,7 @@ namespace Bot.ChromeNs
                     + burst.SellerNick + ", buyer=" + burst.BuyerNick);
             }
             var answer = deduplication.Answer;
+            if (deduplication.Regenerated) aiUnavailableFallbackUsed = false;
             if (string.IsNullOrWhiteSpace(answer)
                 || answer.StartsWith("错误：", StringComparison.Ordinal))
             {
@@ -547,6 +572,33 @@ namespace Bot.ChromeNs
                 }
             }
 
+            AiUnavailableFallbackThrottleService.Reservation aiUnavailableFallbackReservation = null;
+            if (aiUnavailableFallbackUsed)
+            {
+                TimeSpan fallbackRemaining = TimeSpan.Zero;
+                string fallbackThrottleReason = "shop_scope_unavailable";
+                if (!AiUnavailableFallbackThrottleService.TryReserveForShopKey(
+                    burst.ShopKey, burst.SellerNick, burst.BuyerNick,
+                    out aiUnavailableFallbackReservation, out fallbackRemaining, out fallbackThrottleReason))
+                {
+                    if (conditionalAdviceReserved)
+                        ConditionalBusinessAdviceService.CompleteDelivery(
+                            burst.ShopKey, burst.SellerNick, burst.BuyerNick,
+                            result.ConditionalAdviceOrderId, result.ConditionalAdviceKey, false, true);
+                    ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
+                    var suppression = string.Equals(fallbackThrottleReason, "cooldown", StringComparison.Ordinal)
+                        ? "AI不可用兜底间隔尚未结束，剩余约" + Math.Ceiling(fallbackRemaining.TotalSeconds) + "秒，已抑制重复发送"
+                        : "AI不可用兜底发送状态无法安全确认，已抑制本次发送（" + fallbackThrottleReason + "）";
+                    lifecycleLease.MarkCompleted("vision_ai_unavailable_fallback_cooldown_suppressed");
+                    if (ctl != null) ctl.SetSkipped(suppression);
+                    ResponseProgressTracker.Complete(burst.SellerNick, burst.BuyerNick, burst.ShopKey);
+                    Log.Info("视觉AI不可用兜底发送被间隔/持久化门禁抑制: buyerRef="
+                        + MyWebSocketServer.DiagnosticRef("buyer", burst.BuyerNick)
+                        + ", reason=" + fallbackThrottleReason);
+                    return;
+                }
+            }
+
             // Once any attempt passes the final guard, a later cancellation cannot
             // prove that an earlier attempt was not delivered.
             var conditionalAdviceSendMayHaveStarted = false;
@@ -616,6 +668,9 @@ namespace Bot.ChromeNs
             }
             catch (OperationCanceledException)
             {
+                AiUnavailableFallbackThrottleService.Complete(
+                    aiUnavailableFallbackReservation, false,
+                    qn.Rpa != null && qn.Rpa.LastSendWasIndeterminate);
                 if (conditionalAdviceReserved)
                     ConditionalBusinessAdviceService.CompleteDelivery(
                         burst.ShopKey, burst.SellerNick, burst.BuyerNick,
@@ -628,6 +683,29 @@ namespace Bot.ChromeNs
                     "图片撤回保护视觉发送期间generation已失效", burst.ShopKey);
                 return;
             }
+            catch (Exception ex)
+            {
+                AiUnavailableFallbackThrottleService.Complete(
+                    aiUnavailableFallbackReservation, false,
+                    qn.Rpa != null && qn.Rpa.LastSendWasIndeterminate);
+                if (conditionalAdviceReserved)
+                    ConditionalBusinessAdviceService.CompleteDelivery(
+                        burst.ShopKey, burst.SellerNick, burst.BuyerNick,
+                        result.ConditionalAdviceOrderId, result.ConditionalAdviceKey,
+                        false, !conditionalAdviceSendMayHaveStarted);
+                ReceptionWorkflowRuntimeService.CompleteDecision(workflowDecision, false);
+                if (lifecycleLease.IsCurrent) lifecycleLease.MarkFailed("vision_send_exception");
+                var failure = "图片回复发送异常，未能确认实际送达状态：" + ex.Message;
+                if (ctl != null) ctl.SetSendResult(false, failure);
+                ResponseProgressTracker.Fail(
+                    burst.SellerNick, burst.BuyerNick, failure, burst.ShopKey);
+                Log.ErrorWithMaxCount("视觉回复发送异常: buyer=" + burst.BuyerNick
+                    + ", errorType=" + ex.GetType().Name, 10);
+                return;
+            }
+            var sendIndeterminate = !sendOk && qn.Rpa != null && qn.Rpa.LastSendWasIndeterminate;
+            AiUnavailableFallbackThrottleService.Complete(
+                aiUnavailableFallbackReservation, sendOk, sendIndeterminate);
             var sendCancelled = !sendOk && qn.Rpa != null && qn.Rpa.LastSendWasCancelled;
             if (sendCancelled)
             {

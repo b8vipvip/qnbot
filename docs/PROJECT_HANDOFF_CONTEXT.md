@@ -264,3 +264,13 @@ Optional existing samplers:
 - On missing/failed AI endpoints or an open shop circuit, a currently approved Knowledge V2 offline direct answer is revalidated first. Only when that answer is unavailable does the pipeline use the current ShopKey's configured fallback.
 - The existing `HandoffText` remains a transfer-policy field and is not reused for AI outage handling. Unknown-question answer-validation fallback no longer embeds the generic “暂时无法确认具体情况” message; topic-specific validated fallback answers remain.
 - Source changes still require exact-SHA API CI and Windows x64 validation before release.
+
+
+## 2026-12-09 — AI 不可用兜底间隔与触发条件收敛
+
+- 在「设置 → 回复与通知 → 自动回复规则」新增「AI不可用兜底发送间隔(分钟)」，默认 5 分钟，0 表示关闭间隔限制，范围 0–1440 分钟。
+- 冷却按 ShopKey + 买家身份隔离；只限制店铺配置的 AI 不可用兜底话术，不限制正常 AI 回复、已批准 Knowledge V2 离线直答、转人工固定答复、下单回复或其他买家。
+- 文本与图片视觉接待路径共享同一冷却状态。状态写入店铺 state 目录，使用跨进程互斥与原子文件更新；并发发送先取得 reservation，只有发送确认成功或结果不确定时才提交最后发送时间，明确未发送/取消时释放 reservation。进程崩溃留下的 reservation 有过期时间。
+- 兜底触发增加有效咨询判断：排除问候、纯确认/感谢、纯标点/数字/表情等非实质消息；保留问句、常见咨询意图和已命中且允许 AI 处理的风险关键词。空白兜底话术仍表示禁用。
+- AI 总预算超时与未预期的 AI 管线异常也进入同一受控兜底判定；买家新消息导致的 generation 取消仍立即退出，不发送迟到兜底。
+- 本轮加入静态回归保护；仍需 Windows x64 CI 和真实千牛买家链路验收。

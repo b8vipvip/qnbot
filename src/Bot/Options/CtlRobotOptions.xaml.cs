@@ -387,6 +387,7 @@ namespace Bot.Options
         private TextBox _noAutoKeywords;
         private TextBox _handoffText;
         private TextBox _aiUnavailableFallbackText;
+        private TextBox _aiUnavailableFallbackCooldownMinutes;
         private CheckBox _rulesEnabled;
         private CheckBox _workHoursEnabled;
         private TextBox _workStartTime;
@@ -546,6 +547,13 @@ namespace Bot.Options
                 62,
                 "仅在AI接口未返回有效答案、且Knowledge V2没有可直接使用的已批准答案时发送。留空则不发送兜底话术。",
                 true);
+            _aiUnavailableFallbackCooldownMinutes = AddLabeledText(
+                sp,
+                "AI不可用兜底发送间隔(分钟)",
+                cfg.AiUnavailableFallbackCooldownMinutes.ToString(),
+                30,
+                "仅限制同一店铺、同一买家的AI不可用兜底话术；其他买家互不影响。默认5分钟，0表示不限制发送间隔。",
+                false);
             _knowledgeDirectReplyDelaySeconds = AddLabeledText(
                 sp,
                 "文本知识直答延迟(秒)",
@@ -752,6 +760,9 @@ namespace Bot.Options
             if (!int.TryParse(_knowledgeDirectReplyDelaySeconds == null ? "3" : _knowledgeDirectReplyDelaySeconds.Text, out knowledgeDirectDelay)) knowledgeDirectDelay = 3;
             int orderReplyDelay;
             if (!int.TryParse(_orderPlacedReplyDelaySeconds == null ? "0" : _orderPlacedReplyDelaySeconds.Text, out orderReplyDelay)) orderReplyDelay = 0;
+            int aiUnavailableFallbackCooldown;
+            if (!int.TryParse(_aiUnavailableFallbackCooldownMinutes == null ? "5" : _aiUnavailableFallbackCooldownMinutes.Text, out aiUnavailableFallbackCooldown))
+                aiUnavailableFallbackCooldown = 5;
             return new AutoReplyRuleConfig
             {
                 Enabled = _rulesEnabled == null || (_rulesEnabled.IsChecked ?? true),
@@ -761,6 +772,7 @@ namespace Bot.Options
                 AiUnavailableFallbackText = _aiUnavailableFallbackText == null
                     ? AutoReplyRuleConfig.DefaultAiUnavailableFallbackText
                     : _aiUnavailableFallbackText.Text,
+                AiUnavailableFallbackCooldownMinutes = Math.Max(0, Math.Min(1440, aiUnavailableFallbackCooldown)),
                 EnableWorkHours = _workHoursEnabled != null && (_workHoursEnabled.IsChecked ?? false),
                 WorkStartTime = _workStartTime == null ? "09:00" : _workStartTime.Text,
                 WorkEndTime = _workEndTime == null ? "18:00" : _workEndTime.Text,
@@ -1347,6 +1359,7 @@ namespace Bot.ChromeNs
         public string NoAutoReplyKeywords { get; set; }
         public string HandoffText { get; set; }
         public string AiUnavailableFallbackText { get; set; }
+        public int AiUnavailableFallbackCooldownMinutes { get; set; }
         public bool EnableWorkHours { get; set; }
         public string WorkStartTime { get; set; }
         public string WorkEndTime { get; set; }
@@ -1380,6 +1393,7 @@ namespace Bot.ChromeNs
         public int OrderPlacedReplyDelaySeconds { get; set; }
 
         public const string DefaultAiUnavailableFallbackText = "暂时无法获取AI回复，当前由人工进行回复";
+        public const int DefaultAiUnavailableFallbackCooldownMinutes = 5;
 
         public AutoReplyRuleConfig()
         {
@@ -1388,6 +1402,7 @@ namespace Bot.ChromeNs
             // remain immediate until the shop owner explicitly configures a delay.
             // Older per-shop JSON files also inherit the new AI-unavailable reply text.
             AiUnavailableFallbackText = DefaultAiUnavailableFallbackText;
+            AiUnavailableFallbackCooldownMinutes = DefaultAiUnavailableFallbackCooldownMinutes;
             KnowledgeDirectReplyDelaySeconds = 3;
             OrderPlacedReplyDelaySeconds = 0;
         }
@@ -1401,6 +1416,7 @@ namespace Bot.ChromeNs
                 NoAutoReplyKeywords = "手机号,地址,隐私,密码,账号安全,账号被盗,账号冻结,账号封禁,账号找回,验证码,转账,补偿,客服主管",
                 HandoffText = "我先根据目前能核实的信息帮您核对；如果需要补充商品规格或订单页面提示，我会继续向您确认。",
                 AiUnavailableFallbackText = DefaultAiUnavailableFallbackText,
+                AiUnavailableFallbackCooldownMinutes = DefaultAiUnavailableFallbackCooldownMinutes,
                 EnableWorkHours = true,
                 WorkStartTime = "09:00",
                 WorkEndTime = "18:00",
@@ -1548,6 +1564,7 @@ namespace Bot.ChromeNs
             if (cfg.OrderPlacedDedupHours <= 0) cfg.OrderPlacedDedupHours = 72;
             cfg.KnowledgeDirectReplyDelaySeconds = Math.Max(0, Math.Min(300, cfg.KnowledgeDirectReplyDelaySeconds));
             cfg.OrderPlacedReplyDelaySeconds = Math.Max(0, Math.Min(300, cfg.OrderPlacedReplyDelaySeconds));
+            cfg.AiUnavailableFallbackCooldownMinutes = Math.Max(0, Math.Min(1440, cfg.AiUnavailableFallbackCooldownMinutes));
             return cfg;
         }
 

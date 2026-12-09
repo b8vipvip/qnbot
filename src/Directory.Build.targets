@@ -157,6 +157,9 @@
   <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)\ChromeNs\BuyerStreamingReplyPipeline.cs')">
     <Compile Include="$(MSBuildProjectDirectory)\ChromeNs\BuyerStreamingReplyPipeline.cs" />
   </ItemGroup>
+  <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)\ChromeNs\AiUnavailableFallbackThrottleService.cs')">
+    <Compile Include="$(MSBuildProjectDirectory)\ChromeNs\AiUnavailableFallbackThrottleService.cs" />
+  </ItemGroup>
   <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)\ChromeNs\BuyerReplyOutputGuard.cs')">
     <Compile Include="$(MSBuildProjectDirectory)\ChromeNs\BuyerReplyOutputGuard.cs" />
   </ItemGroup>
