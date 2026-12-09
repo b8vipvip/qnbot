@@ -641,7 +641,7 @@ namespace Bot.ChromeNs
                         && x.Timestamp != DateTime.MinValue
                         && x.Timestamp > cutoff
                         && !string.IsNullOrWhiteSpace(x.Text)
-                        && !x.Text.TrimEnd().EndsWith("[A]", StringComparison.OrdinalIgnoreCase)
+                        && !BotMessageSuffixService.IsBotAuthoredEcho(x.Text)
                         && !IsNonSubstantiveSellerGreeting(x.Text));
                     if (newerSeller)
                     {

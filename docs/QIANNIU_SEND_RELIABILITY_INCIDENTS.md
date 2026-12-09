@@ -115,3 +115,9 @@
 - 风险：Agent timeline 已按精确 ShopContext 识别自定义后缀，但最后发送前的 `ParallelReplyRelevanceGate` 仍以硬编码 `[A]` 判断历史 assistant 消息；多店铺或自定义后缀场景可能把Bot回显当作人工回复。
 - 修复：最终门禁通过精确 ShopKey 读取配置后缀，并调用 `BotMessageSuffixService.IsBotAuthoredEcho(text, configuredSuffix)`；保留千牛 `[A]` 传输标记兼容。
 - 当 ShopKey / ShopContext 不匹配或无法恢复配置时，门禁失败关闭，不猜测使用其他店铺的后缀。
+
+## 2026-12-09：剩余自定义后缀误判点
+
+- 商品链接预设发送前的“客服后续回复”检测仍只排除 `[A]`；自定义后缀的Bot回显会被当作人工回复并抑制旧预设。已改为在精确ShopKey作用域内调用统一Bot回显识别器。
+- Knowledge V2反馈观察器的撤回消息关联也仍依赖 `[A]`；已改为读取事件店铺当前后缀，保留独立千牛传输标记。
+- 预设来源校验只移除 `[A]`，会使自定义后缀后的预设答案无法命中原始话术；已改为按精确店铺作用域移除配置后缀。

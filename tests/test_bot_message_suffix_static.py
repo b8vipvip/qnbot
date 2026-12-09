@@ -85,3 +85,33 @@ def test_final_relevance_gate_uses_the_exact_shop_configured_bot_suffix():
     assert "BotMessageSuffixService.GetSuffix(seller)" in resolver
     assert "BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix)" in gate
     assert 'EndsWith("[A]"' not in gate
+
+def test_remaining_reply_gates_use_the_exact_shop_suffix_not_legacy_a_only():
+    burst = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    section = burst.split("private static bool HasNewerSubstantiveConversationTurn", 1)[1].split(
+        "private static bool IsNonSubstantiveSellerGreeting", 1
+    )[0]
+    assert "using (ShopSettingsScope.Enter(shop, false))" in section
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(x.Text)" in section
+    assert 'EndsWith("[A]"' not in section
+
+    feedback = read("src/Bot/ChromeNs/KnowledgeEngineV2FeedbackBridge.cs")
+    withdrawal = feedback.split("if (isWithdrawal)", 1)[1].split(
+        "if (ConversationContextStore.IsPlatformSystemTip", 1
+    )[0]
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(text)" in withdrawal
+    assert 'EndsWith("[A]"' not in withdrawal
+
+
+def test_preset_answer_validation_strips_the_current_shop_suffix():
+    source = read("src/Bot/ChromeNs/BotReplyPresetService.cs")
+    find = source.split("public static bool TryFindPreset", 1)[1].split(
+        "private static bool TryFindPresetInCurrentShop", 1
+    )[0]
+    normalize = source.split("public static string NormalizeReply", 1)[1].split(
+        "private static ShopScopedSettingsStore CreateStore", 1
+    )[0]
+    assert "ShopContextLocator.ResolveCurrentOrBySellerNick(seller)" in find
+    assert "ShopSettingsScope.Enter(shop)" in find
+    assert "NormalizeReply(answer)" in source
+    assert "BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(answer)" in normalize

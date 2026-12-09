@@ -200,6 +200,33 @@ namespace Bot.ChromeNs
         public static bool TryFindPreset(string seller, string answer, out BotReplyPreset preset)
         {
             preset = null;
+            seller = (seller ?? string.Empty).Trim();
+            if (seller.Length == 0) return false;
+
+            var current = ShopSettingsScope.Current;
+            if (current != null)
+            {
+                if (!DirectOrderIdentityResolver.IdentityEquals(current.SellerNick, seller)) return false;
+                return TryFindPresetInCurrentShop(seller, answer, out preset);
+            }
+
+            try
+            {
+                var shop = ShopContextLocator.ResolveCurrentOrBySellerNick(seller);
+                if (shop == null || !DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller))
+                    return false;
+                using (ShopSettingsScope.Enter(shop))
+                    return TryFindPresetInCurrentShop(seller, answer, out preset);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool TryFindPresetInCurrentShop(string seller, string answer, out BotReplyPreset preset)
+        {
+            preset = null;
             var normalized = NormalizeReply(answer);
             if (normalized.Length == 0) return false;
             preset = GetPresets(seller).FirstOrDefault(x =>
@@ -245,10 +272,7 @@ namespace Bot.ChromeNs
 
         public static string NormalizeReply(string answer)
         {
-            var text = (answer ?? string.Empty).Trim();
-            if (text.EndsWith("[A]", StringComparison.OrdinalIgnoreCase))
-                text = text.Substring(0, text.Length - 3).TrimEnd();
-            return text;
+            return BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(answer);
         }
 
         private static ShopScopedSettingsStore CreateStore(string seller)

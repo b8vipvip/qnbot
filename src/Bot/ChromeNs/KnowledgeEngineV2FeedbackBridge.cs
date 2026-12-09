@@ -171,7 +171,7 @@ namespace Bot.ChromeNs
                     // Generic withdrawal tips lack the original outgoing message ID.
                     // Do not attribute them to the last answer as verified quality evidence.
                     // Retain the observer API for explicitly correlated withdrawal sources.
-                    if (isSeller && text.EndsWith("[A]", StringComparison.OrdinalIgnoreCase))
+                    if (isSeller && BotMessageSuffixService.IsBotAuthoredEcho(text))
                         KnowledgeEngineV2FeedbackService.ObserveWithdrawal(seller, buyer, text, messageTime);
                     return;
                 }

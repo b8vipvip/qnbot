@@ -417,3 +417,10 @@ Historical pre-merge implementation snapshot. Its former branch status is supers
 - 现在按当前 ShopSettingsScope 或显式 ShopKey 读取该店铺的配置后缀，并同时识别千牛传输标记；店铺作用域无法确认时按安全策略阻止发送。
 - 该修复防止配置了自定义后缀的Bot历史消息被当作人工回复，进而误抑制已经成功生成的AI答案。
 - 新增静态回归，覆盖精确ShopKey、scope和禁止硬编码旧后缀。
+
+## 2026-12-09：补齐剩余自定义后缀识别与预设答案校验
+
+- 商品链接预设的发送前会话检查此前仍以 `[A]` 排除Bot回显；现改为在精确ShopSettingsScope内使用当前店铺配置后缀。
+- Knowledge V2反馈观察器的撤回归因不再硬编码 `[A]`，改用当前事件ShopContext的配置后缀和千牛传输标记。
+- 预设答案匹配与来源校验现在按卖家解析精确店铺作用域，再剥离该店铺配置后缀；避免自定义后缀使已知预设答案匹配失败。
+- 新增静态回归覆盖这三条链路。
