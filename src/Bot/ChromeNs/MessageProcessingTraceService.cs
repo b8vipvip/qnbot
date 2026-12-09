@@ -361,22 +361,36 @@ namespace Bot.ChromeNs
                     var normalizedShopKey = shopKey.Trim();
                     if (currentShop != null
                         && !string.Equals(currentShop.ShopKey, normalizedShopKey, StringComparison.Ordinal))
+                    {
+                        Log.ErrorWithMaxCount("消息处理追踪因异步ShopKey作用域不匹配而拒绝写入: current="
+                            + MyWebSocketServer.DiagnosticRef("shop", currentShop.ShopKey)
+                            + ", requested=" + MyWebSocketServer.DiagnosticRef("shop", normalizedShopKey), 20);
                         return;
+                    }
                     shop = currentShop ?? ShopContextLocator.ResolveRuntimeByShopKey(normalizedShopKey);
                     if (shop == null
                         || !string.Equals(shop.ShopKey, normalizedShopKey, StringComparison.Ordinal))
+                    {
+                        Log.ErrorWithMaxCount("消息处理追踪无法解析精确ShopKey，拒绝写入: "
+                            + MyWebSocketServer.DiagnosticRef("shop", normalizedShopKey), 20);
                         return;
+                    }
                 }
                 else
                 {
                     shop = currentShop ?? ShopContextLocator.ResolveRuntimeBySellerNick(seller);
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                Log.ErrorWithMaxCount("消息处理追踪店铺上下文解析失败: " + ex.GetType().Name, 20);
                 return;
             }
-            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey))
+            {
+                Log.ErrorWithMaxCount("消息处理追踪缺少稳定店铺身份，事件未入队。", 20);
+                return;
+            }
 
             var key = shop.ShopKey + "|" + seller + "|" + buyer;
             if (string.IsNullOrWhiteSpace(turnKey))
