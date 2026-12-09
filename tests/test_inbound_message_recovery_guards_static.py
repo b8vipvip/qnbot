@@ -44,11 +44,13 @@ def test_live_ingress_releases_only_a_failed_synchronous_business_claim():
     ]
 
     assert "_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey)" in method
-    business = method[method.index("if (!_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey))"):]
-    assert "try" in business
-    assert "_handledBuyerMessageDeduplicator.TryRelease(messageKey);" in business
+    claim = method.index("_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey)")
+    business = method[method.index("string businessMessageKey = string.Empty;"): ]
+    assert business.index("try") < claim
+    assert "if (businessClaimed)" in business
+    assert "_handledBuyerMessageDeduplicator.TryRelease(businessMessageKey);" in business
     assert "throw;" in business
-    assert business.index("_handledBuyerMessageDeduplicator.TryRelease(messageKey);") < business.index("throw;")
+    assert business.index("_handledBuyerMessageDeduplicator.TryRelease(businessMessageKey);") < business.index("throw;")
 
 
 def test_recovered_buyer_replay_uses_exact_shop_scope_and_refreshes_timeline():
@@ -64,8 +66,8 @@ def test_recovered_buyer_replay_uses_exact_shop_scope_and_refreshes_timeline():
     assert "message, messageText, shopKey, true" in method
     assert method.index("ConversationContextStore.RefreshAndRecordForIngress") < method.index("OrderPlacedAutoReplyService.TryCreatePlan")
     assert "var accepted = false;" in method
-    assert "if (!accepted)" in method
-    assert "_handledBuyerMessageDeduplicator.TryRelease(messageKey);" in method
+    assert "if (!accepted && businessClaimed)" in method
+    assert "_handledBuyerMessageDeduplicator.TryRelease(businessMessageKey);" in method
     assert "return ProcessOrderPlacedReplyAsync(orderPlan);" in method
     assert "_buyerMessageBurstCoordinator.Enqueue(new BuyerMessageBurstItem" in method
 

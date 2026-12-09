@@ -59,7 +59,7 @@ def test_bypass_recovery_cannot_requeue_a_message_already_handled_by_authority()
     assert "_handledBuyerMessageDeduplicator" in qn
     assert "_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey)" in qn
     assert "_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey)" in recovery
-    assert "后台补偿跳过已由权威业务链处理的买家消息" in recovery
+    assert "后台补偿跳过已由本店其他入站路径处理的买家消息" in recovery
     handled = qn.index("_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey)")
     order_route = qn.index("OrderPlacedAutoReplyService.TryCreatePlan(", handled)
     assert handled < order_route
