@@ -78,7 +78,7 @@ def test_real_human_reply_path_remains_available_after_bot_echo_guard():
     assert "ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);" in bridge
 
 
-def test_same_human_answer_as_bot_candidate_still_blocks_duplicate_send_after_bot_echo_guard():
+def test_same_human_answer_as_bot_candidate_is_learned_without_blocking_auto_send():
     learning = _text(KNOWLEDGE)
     method = learning[
         learning.index("public static void ObserveManualReplyForLearning("):
@@ -94,9 +94,9 @@ def test_same_human_answer_as_bot_candidate_still_blocks_duplicate_send_after_bo
     assert "if (!sameAsCandidate)" in method
     assert "QueueManualAnswerComparison(" in method
     assert 'RegisterAnswerSource(seller, buyer, question, manualAnswer, "人工回复")' in method
-    assert "SellerHumanReply" in gate
-    assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" in gate
-    assert "return false;" in gate
+    assert "SellerHumanReply" not in gate
+    assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" not in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
 
 
 def test_manual_learning_uses_one_reliable_bot_history_snapshot_for_all_seller_turns():
