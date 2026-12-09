@@ -210,7 +210,9 @@ namespace Bot.ChromeNs
                         MessageProcessingTraceService.RecordLateAnswerDiscarded(
                             burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, late,
                             "当前generation已取消/失效后上游AI才返回；迟到结果禁止发送",
-                            burst.ShopKey);
+                            burst.ShopKey,
+                            ResponseProgressTracker.GetTraceTurnKey(
+                                burst.SellerNick, burst.BuyerNick, detectedAt, burst.ShopKey));
                     });
                 }
             }
@@ -266,7 +268,9 @@ namespace Bot.ChromeNs
                 MessageProcessingTraceService.RecordAnswerGenerated(
                     burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, traceAnswer,
                     traceSource, Math.Max(0, (long)(DateTime.Now - aiStartedAt).TotalMilliseconds),
-                    burst.ShopKey);
+                    burst.ShopKey,
+                    ResponseProgressTracker.GetTraceTurnKey(
+                        burst.SellerNick, burst.BuyerNick, detectedAt, burst.ShopKey));
             }
 
             if (!lease.IsCurrent)
