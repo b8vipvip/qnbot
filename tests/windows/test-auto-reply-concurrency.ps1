@@ -181,15 +181,21 @@ try {
 }
 catch {
     $exception = $_.Exception
-    while ($exception -is [System.Reflection.TargetInvocationException] -and $exception.InnerException) {
+    while ($exception -and $exception.InnerException -and (
+        $exception -is [System.Reflection.TargetInvocationException]
+        -or $exception -is [System.Management.Automation.MethodInvocationException]
+        -or $exception -is [System.Management.Automation.RuntimeException]
+    )) {
         $exception = $exception.InnerException
     }
     if ($exception -is [System.AggregateException]) {
         $details = ($exception.Flatten().InnerExceptions | ForEach-Object {
             $_.GetType().FullName + ": " + $_.Message + [Environment]::NewLine + $_.StackTrace
         }) -join ([Environment]::NewLine + "---" + [Environment]::NewLine)
-        throw ("Buyer concurrency probe failed with inner exceptions:" + [Environment]::NewLine + $details)
+        Write-Error ("Buyer concurrency probe failed with inner exceptions:" + [Environment]::NewLine + $details) -ErrorAction Continue
+        throw $exception
     }
+    Write-Error ($exception.ToString()) -ErrorAction Continue
     throw
 }
 if ($accepted -ne 96) { throw ("Expected 96 independent buyer turns, got " + $accepted) }
