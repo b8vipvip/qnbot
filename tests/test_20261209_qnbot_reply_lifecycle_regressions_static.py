@@ -140,6 +140,8 @@ def test_message_processing_trace_ids_are_isolated_by_buyer_turn_and_terminal_cl
     assert "Active.TryRemove(activeKey, out ignored)" in trace
     assert "((ICollection<KeyValuePair<string, ActiveTrace>>)Active).Remove(pair)" in trace
     assert "ResolveCurrentTraceTurnKey(seller, buyer, shop.ShopKey)" in trace
+    assert "消息处理追踪因异步ShopKey作用域不匹配而拒绝写入" in trace
+    assert "消息处理追踪无法解析精确ShopKey，拒绝写入" in trace
     assert "RecordQuestion(seller, buyer, entry.Question, shopKey, turnKey)" in progress
     assert "RecordGenerationStarted(" in progress and "combinedQuestion, queueMs, shopKey, turnKey" in progress
     assert "RecordAnswerReady(" in progress and "answer, source, responseMs, shopKey, turnKey" in progress
