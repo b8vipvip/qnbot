@@ -151,7 +151,7 @@ namespace Bot.ChromeNs
                 + "；候选答案=" + Safe(answer, 1050)
                 + "；状态=尚未通过最终事实校验、相关性门禁和发送确认";
             Record(seller, buyer, "answer_generated", "generated",
-                "AI候选答案已生成，等待发送前校验", detail, responseMs, false, false, shopKey);
+                "回复候选答案已生成，等待发送前校验", detail, responseMs, false, false, shopKey);
         }
 
         public static void RecordAnswerValidation(
@@ -256,16 +256,24 @@ namespace Bot.ChromeNs
             bool terminalForComparison,
             string shopKey = null)
         {
+            var normalizedStatus = string.IsNullOrWhiteSpace(status) ? "processing" : status.Trim();
+            var summary = string.Equals(normalizedStatus, "generated_only", StringComparison.OrdinalIgnoreCase)
+                ? "后台AI对照答案已生成，仅用于学习，不可发送"
+                : string.Equals(normalizedStatus, "completed", StringComparison.OrdinalIgnoreCase)
+                    ? "后台AI对照分析完成"
+                    : string.Equals(normalizedStatus, "failed", StringComparison.OrdinalIgnoreCase)
+                        ? "后台AI对照任务失败"
+                        : "Bot答案与人工答案对比学习";
             Record(
                 seller,
                 buyer,
                 "knowledge_learning_compare",
-                string.IsNullOrWhiteSpace(status) ? "processing" : status,
-                "Bot答案与人工答案对比学习",
+                normalizedStatus,
+                summary,
                 detail,
                 0,
                 false,
-                false,
+                terminalForComparison,
                 shopKey);
         }
 

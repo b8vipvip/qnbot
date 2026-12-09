@@ -79,6 +79,20 @@ def test_manual_reply_comparison_ignores_greetings_and_url_only_buyer_turns():
     assert "private static bool IsNonSubstantiveManualReply" in service
     assert "欢迎您光临本店" in service
     assert "Uri.TryCreate(text, UriKind.Absolute, out uri)" in service
+    assert 'seller, buyer, "failed"' in service
+    assert 'seller, buyer, "completed"' in service
+    assert "Regex.Replace(\n                Normalize(StripAi(answer))" in service
+
+
+def test_generated_candidate_is_logged_when_final_validation_or_deduplication_blocks_it():
+    source = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    invalid = source[
+        source.index('const string invalidAfterValidation ='):
+        source.index("if (!await lease.ConfirmStableAsync", source.index('const string invalidAfterValidation ='))
+    ]
+    assert "RecordAnswerSuppressed(" in invalid
+    assert "streaming_pre_send_validation_exception" in source
+    assert "RecordAnswerSuppressed(" in source[source.index("catch (Exception ex)", source.index("var deduplication")):]
 
 
 def test_generic_account_word_does_not_force_the_v2_risk_handoff_for_routine_account_questions():
@@ -93,10 +107,11 @@ def test_tv_product_variant_is_separate_from_device_compatibility_conflicts():
     semantics = read("src/Bot/Knowledge/KnowledgeEngineV2.Semantics.cs")
     index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
     assert "private static readonly Regex ProductVariantQuestion" in semantics
-    assert 'if (ProductVariantQuestion.IsMatch(value)) return "product_variant";' in semantics
+    assert 'HasProductVariantToken(value) && ProductVariantQuestion.IsMatch(value)' in semantics
     assert 'if (DeviceSupportQuestion.IsMatch(value) || DeviceVersionQuestion.IsMatch(value)) return "device_support";' in semantics
-    predicate = index[index.index("private static string RecordPredicateForMatching"):index.index("private static IEnumerable<string> RecordEntities")]
-    assert 'string.Equals(titlePredicate, "product_variant", StringComparison.OrdinalIgnoreCase)' in predicate
+    predicate = index[index.index("private static RecordPredicateCacheEntry ComputeRecordPredicateForMatching"):index.index("private static IEnumerable<string> RecordEntities")]
+    assert 'string.Equals(stored, "device_support", StringComparison.OrdinalIgnoreCase)' in predicate
+    assert "IsProductVariantQuestion(record.Title)" in predicate
     pair = index[index.index("private static bool IsMeaningfulConflictPair"):index.index("internal static bool AnswerFactsCompatible")]
     assert "RecordPredicateForMatching(left)" in pair
     assert "RecordPredicateForMatching(right)" in pair

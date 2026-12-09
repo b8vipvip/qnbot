@@ -574,9 +574,32 @@ namespace Bot.ChromeNs
 
             var shadowQuestion = question
                 + "\n\n【后台AI对比任务：客服已经人工接管。请忽略聊天记录中刚刚出现的客服人工回复，只根据它之前的买家消息、店铺知识和规则独立回答原问题。不要提到本说明。】";
-            var aiAnswer = await Task.Run(() => MyOpenAI.GetAnswer(seller, buyer, shadowQuestion, true)).ConfigureAwait(false);
-            aiAnswer = StripAi(Clean(aiAnswer, 2400));
-            if (string.IsNullOrWhiteSpace(aiAnswer) || aiAnswer.StartsWith("错误：", StringComparison.Ordinal)) return;
+            string rawAiAnswer;
+            try
+            {
+                rawAiAnswer = await Task.Run(
+                    () => MyOpenAI.GetAnswer(seller, buyer, shadowQuestion, true)).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                MessageProcessingTraceService.RecordLearningComparison(
+                    seller, buyer, "failed",
+                    "后台AI对照请求异常：问题=" + Redact(question)
+                        + "；错误=" + Redact(Clean(ex.Message, 600)),
+                    true, shopKey);
+                throw;
+            }
+            var aiAnswer = StripAi(Clean(rawAiAnswer, 2400));
+            if (string.IsNullOrWhiteSpace(aiAnswer) || aiAnswer.StartsWith("错误：", StringComparison.Ordinal))
+            {
+                var failure = string.IsNullOrWhiteSpace(aiAnswer) ? "上游AI未返回有效内容" : aiAnswer;
+                MessageProcessingTraceService.RecordLearningComparison(
+                    seller, buyer, "failed",
+                    "后台AI对照未生成有效答案：问题=" + Redact(question)
+                        + "；失败原因=" + Redact(failure),
+                    true, shopKey);
+                return;
+            }
             ShowCompareOnlyAnswer(seller, buyer, question, aiAnswer, shopKey);
             MessageProcessingTraceService.RecordLearningComparison(
                 seller, buyer, "generated_only",
@@ -661,13 +684,25 @@ namespace Bot.ChromeNs
                 entity.AppliedCount = applied; entity.SkippedCount = skipped; entity.Status = "分析完成";
                 entity.Error = string.Empty; entity.UpdatedAtTicks = DateTime.Now.Ticks;
                 Save(entity); Cleanup(); NotifyChanged();
+                MessageProcessingTraceService.RecordLearningComparison(
+                    seller, buyer, "completed",
+                    "后台AI对照分析完成：问题=" + Redact(question)
+                        + "；准确度=" + entity.AccuracyScore.ToString("0")
+                        + "；知识新增/更新=" + applied + "；跳过=" + skipped,
+                    true, shopKey);
                 Log.Info("人工接管AI即时优化完成: seller=" + seller + ", buyer=" + buyer
                     + ", accuracy=" + entity.AccuracyScore.ToString("0") + ", applied=" + applied + ", skipped=" + skipped);
             }
             catch (Exception ex)
             {
                 entity.Status = "分析失败"; entity.Error = Clean(ex.Message, 1600); entity.UpdatedAtTicks = DateTime.Now.Ticks;
-                Save(entity); NotifyChanged(); throw;
+                Save(entity); NotifyChanged();
+                MessageProcessingTraceService.RecordLearningComparison(
+                    seller, buyer, "failed",
+                    "后台AI对照分析失败：问题=" + Redact(question)
+                        + "；错误=" + Redact(Clean(ex.Message, 600)),
+                    true, shopKey);
+                throw;
             }
         }
 
@@ -711,7 +746,8 @@ namespace Bot.ChromeNs
 
         private static bool IsNonSubstantiveManualReply(string answer)
         {
-            var value = Normalize(StripAi(answer));
+            var value = Regex.Replace(
+                Normalize(StripAi(answer)), @"[，。！？、；：,.!?:;~～]+", string.Empty);
             return new[]
             {
                 "欢迎", "欢迎您", "欢迎光临", "欢迎光临本店", "欢迎您光临", "欢迎您光临本店",

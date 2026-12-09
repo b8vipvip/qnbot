@@ -361,12 +361,32 @@ namespace Bot.ChromeNs
                     burst.SellerNick, burst.BuyerNick, cancelledDuringValidation, burst.ShopKey);
                 return;
             }
+            catch (Exception ex)
+            {
+                ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
+                var validationFailure = "发送前答案校验/去重异常，已阻止自动发送：" + CompactPreview(ex.Message, 180);
+                if (traceableAnswer)
+                    MessageProcessingTraceService.RecordAnswerSuppressed(
+                        burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, traceAnswer,
+                        validationFailure, burst.ShopKey);
+                lease.MarkFailed("streaming_pre_send_validation_exception");
+                if (conversationCtl != null) conversationCtl.SetStatus(validationFailure, false);
+                ResponseProgressTracker.Fail(
+                    burst.SellerNick, burst.BuyerNick, validationFailure, burst.ShopKey);
+                Log.ErrorWithMaxCount("发送前答案校验/去重异常: buyer=" + burst.BuyerNick
+                    + ", error=" + CompactPreview(ex.Message, 180), 10);
+                return;
+            }
 
             if (string.IsNullOrWhiteSpace(answer)
                 || answer.StartsWith("错误：", StringComparison.Ordinal))
             {
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
                 const string invalidAfterValidation = "发送前答案校验未通过，已阻止自动发送";
+                if (traceableAnswer)
+                    MessageProcessingTraceService.RecordAnswerSuppressed(
+                        burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, traceAnswer,
+                        invalidAfterValidation, burst.ShopKey);
                 lease.MarkFailed("streaming_pre_send_validation_failed");
                 if (conversationCtl != null) conversationCtl.SetStatus(invalidAfterValidation, false);
                 ResponseProgressTracker.Fail(burst.SellerNick, burst.BuyerNick, invalidAfterValidation, burst.ShopKey);
