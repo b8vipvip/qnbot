@@ -63,5 +63,7 @@ def test_no_multimodal_endpoint_can_use_ocr_text_only_with_strict_guards():
     assert "MyOpenAI.CallStructuredChat(" in vision
     assert 'EndpointName = "ocr-text-ai-fallback"' in vision
     assert "trustedReviewedImageAnswer = false" in gate
-    assert "humanEchoes.All(x => IsGreetingOnly(x.Text))" in gate
+    assert "HasOnlyGreetingHumanReplies" not in gate
+    assert "SellerHumanReply" not in gate
     assert "out humanReason, trustedOcrKnowledge" in send
+

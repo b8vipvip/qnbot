@@ -868,8 +868,7 @@ namespace Bot.ChromeNs
                 // Human seller replies are observational context only. They must never
                 // suppress an automatic answer or invalidate an in-flight generation.
                 // Only a newer buyer correction/withdrawal may supersede this turn.
-                var recent = ConversationContextStore.GetRecentTurns(
-                    seller, buyer, string.Empty, 24, shopKey);
+                var recent = ConversationContextStore.GetRecentTurns(seller, buyer, string.Empty, 24, shopKey);
                 var newerBuyer = recent
                     .Where(x => x != null
                         && x.Role == "user"

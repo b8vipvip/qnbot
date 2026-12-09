@@ -392,7 +392,7 @@ def test_shadowed_first_inquiry_releases_only_unclaimed_reservation():
 
 
 def test_first_inquiry_prelude_keeps_one_progress_trace_until_substantive_answer_finishes():
-    source = text("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    source = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
     send = source[
         source.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):
         source.index("private static bool TryResolveOffHours")
