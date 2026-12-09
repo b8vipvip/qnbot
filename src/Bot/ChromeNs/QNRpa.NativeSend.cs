@@ -89,7 +89,7 @@ namespace Bot.ChromeNs
         /// </summary>
         private async Task<bool> TrySendTextNativeFirstAsync(
             string buyer, string text, DateTime sendStart, string shopKey,
-            Func<bool> manualTakeoverCheck, Func<bool> preSendGuard)
+            Action manualReplyObserver, Func<bool> preSendGuard)
         {
             if (!await HasExpectedDraftFastAsync(text, 1000).ConfigureAwait(false))
             {
@@ -98,11 +98,7 @@ namespace Bot.ChromeNs
             }
 
             if (await StopIfPlatformSendBlockedAsync(buyer, text, "发送前", shopKey).ConfigureAwait(false)) return false;
-            if (manualTakeoverCheck != null && manualTakeoverCheck())
-            {
-                await ClearExpectedDraftIfSafeAsync(buyer, text, "人工接管").ConfigureAwait(false);
-                return false;
-            }
+            if (manualReplyObserver != null) manualReplyObserver();
 
             // The CDP DOM path is a real send action, not a harmless probe. Validate the
             // authenticated ShopKey before capturing the physical client, then keep this
@@ -168,11 +164,7 @@ namespace Bot.ChromeNs
                 SetSendFailure("HWND发送前店铺身份确认", "当前CDP登录身份已变化，已阻止发送回退");
                 return false;
             }
-            if (manualTakeoverCheck != null && manualTakeoverCheck())
-            {
-                await ClearExpectedDraftIfSafeAsync(buyer, text, "人工接管").ConfigureAwait(false);
-                return false;
-            }
+            if (manualReplyObserver != null) manualReplyObserver();
             var hwndPosted = await RunUiActionAsync(
                 () => TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text),
                 "发送按钮HWND安全消息",
@@ -215,11 +207,7 @@ namespace Bot.ChromeNs
                 SetSendFailure("UIA发送前店铺身份确认", "当前CDP登录身份已变化，已阻止发送回退");
                 return false;
             }
-            if (manualTakeoverCheck != null && manualTakeoverCheck())
-            {
-                await ClearExpectedDraftIfSafeAsync(buyer, text, "人工接管").ConfigureAwait(false);
-                return false;
-            }
+            if (manualReplyObserver != null) manualReplyObserver();
             var safeUiaInvoked = await RunUiActionAsync(
                 () => TryInvokeCachedSendButtonNow(preSendGuard, buyer, text),
                 "发送按钮左侧UIA安全调用（原生前置）",
@@ -262,13 +250,9 @@ namespace Bot.ChromeNs
                 SetSendFailure("兼容发送前店铺身份确认", "当前CDP登录身份已变化，已阻止发送回退");
                 return false;
             }
-            if (manualTakeoverCheck != null && manualTakeoverCheck())
-            {
-                await ClearExpectedDraftIfSafeAsync(buyer, text, "人工接管").ConfigureAwait(false);
-                return false;
-            }
+            if (manualReplyObserver != null) manualReplyObserver();
             var uiResult = await TrySendTextViaUiaAsync(
-                buyer, text, sendStart, manualTakeoverCheck, preSendGuard).ConfigureAwait(false);
+                buyer, text, sendStart, manualReplyObserver, preSendGuard).ConfigureAwait(false);
             if (uiResult) return true;
             if (await StopIfPlatformSendBlockedAsync(buyer, text, "UIA发送后", shopKey).ConfigureAwait(false)) return false;
 

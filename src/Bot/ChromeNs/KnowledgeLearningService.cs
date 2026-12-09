@@ -111,19 +111,13 @@ namespace Bot.ChromeNs
         /// It blocks this exact pending Bot send at the last-mile UI boundary, without cancelling
         /// unrelated buyer generations, and records the human answer for asynchronous comparison.
         /// </summary>
-        public static bool TryBlockForManualReply(
+        public static void ObserveManualReplyForLearning(
             QN qn,
             string buyer,
             string candidateAnswer,
-            out string question,
-            out string manualAnswer,
-            string shopKey,
-            out bool bypassed)
+            string shopKey)
         {
-            question = string.Empty;
-            manualAnswer = string.Empty;
-            bypassed = false;
-            if (qn == null || qn.Seller == null) return false;
+            if (qn == null || qn.Seller == null) return;
             var seller = qn.Seller.Nick ?? string.Empty;
             string resolvedShopKey;
             ShopContext shop;
@@ -131,94 +125,92 @@ namespace Bot.ChromeNs
             {
                 resolvedShopKey = ShopContextLocator.ResolveRuntimeBySeller(qn).ShopKey;
                 shopKey = string.IsNullOrWhiteSpace(shopKey) ? resolvedShopKey : shopKey.Trim();
-                if (!string.Equals(shopKey, resolvedShopKey, StringComparison.Ordinal)) return false;
+                if (!string.Equals(shopKey, resolvedShopKey, StringComparison.Ordinal)) return;
                 if (qn.CDP != null && (qn.CDP.IsInvalidated || qn.CDP.IsShopIdentityRetired
-                    || !string.Equals(qn.CDP.ShopKey, shopKey, StringComparison.Ordinal))) return false;
+                    || !string.Equals(qn.CDP.ShopKey, shopKey, StringComparison.Ordinal))) return;
                 shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
             }
-            catch { return false; }
+            catch { return; }
+
             using (ShopSettingsScope.Enter(shop))
             {
-            DateTime bypassUntil;
-            var sendKey = SendKey(seller, buyer, candidateAnswer);
-            if (ManualBypass.TryRemove(sendKey, out bypassUntil) && bypassUntil >= DateTime.Now)
-            {
-                bypassed = true;
-                return false;
-            }
-
-            DateTime questionTime;
-            if (!ConversationContextStore.TryGetLatestBuyerQuestion(seller, buyer, out question, out questionTime)) return false;
-            var ambiguousSellerEcho = false;
-            try
-            {
-                string echoText;
-                DateTime echoTime;
-                long sellerEchoSortValue;
-                if (!qn.TryGetRecentSellerEchoForLearning(
-                    shopKey, buyer, questionTime, out echoText, out echoTime, out sellerEchoSortValue)) return false;
-                if (string.IsNullOrWhiteSpace(echoText)) return false;
-
-                // A delayed seller echo can arrive after a new buyer turn even though its
-                // native source message belongs to the previous turn. Compare source sort
-                // values from the shared BuyerSessionAgent before treating it as takeover.
-                ambiguousSellerEcho = true;
-                var latestBuyerSnapshot = new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey);
-                if (sellerEchoSortValue > 0
-                    && latestBuyerSnapshot != null
-                    && string.Equals(latestBuyerSnapshot.ShopKey, shopKey, StringComparison.Ordinal)
-                    && latestBuyerSnapshot.LastBuyerEventSortValue > sellerEchoSortValue)
+                DateTime bypassUntil;
+                var sendKey = SendKey(seller, buyer, candidateAnswer);
+                if (ManualBypass.TryRemove(sendKey, out bypassUntil) && bypassUntil >= DateTime.Now)
                 {
-                    ambiguousSellerEcho = false;
-                    Log.Info("检测到早于当前买家回合的客服旧回显，仅作为历史学习证据，不阻止当前Bot发送: seller="
-                        + seller + ", buyer=" + buyer
-                        + ", sellerSort=" + sellerEchoSortValue
-                        + ", latestBuyerSort=" + latestBuyerSnapshot.LastBuyerEventSortValue);
-                    return false;
-                }
-                if (sellerEchoSortValue <= 0
-                    || latestBuyerSnapshot == null
-                    || !string.Equals(latestBuyerSnapshot.ShopKey, shopKey, StringComparison.Ordinal)
-                    || latestBuyerSnapshot.LastBuyerEventSortValue <= 0)
-                {
-                    Log.Info("无法核验卖家回显与最新买家消息的原始顺序，按来源不明保护并停止当前Bot发送: seller="
-                        + seller + ", buyer=" + buyer);
-                    return true;
+                    Log.Info("本次发送已显式登记为Bot业务消息，跳过人工回显学习探测: seller=" + seller
+                        + ", buyer=" + buyer);
+                    return;
                 }
 
-                var sellerEcho = echoText.Trim();
-                // Seller echoes include both human messages and Bot messages. Read the
-                // exact ShopKey/session Bot-card range before treating an unmarked echo
-                // as human evidence; an unavailable/truncated index is not proof of a human.
-                List<BotConversationHistoryEntity> botCards;
-                if (!BotConversationHistoryStore.TryLoadRangeComplete(
-                    shopKey, seller, buyer, questionTime.AddMinutes(-1), echoTime.AddMinutes(1), out botCards))
-                {
-                    Log.Info("Bot回显历史不可可靠读取，按来源不明保护并停止当前Bot发送: seller="
-                        + seller + ", buyer=" + buyer);
-                    return true;
-                }
-                if (IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards))
-                {
-                    ambiguousSellerEcho = false;
-                    Log.Info("学习层忽略已确认Bot卖家回显，不作为人工纠正: seller="
-                        + seller + ", buyer=" + buyer);
-                    return false;
-                }
+                DateTime questionTime;
+                string question;
+                if (!ConversationContextStore.TryGetLatestBuyerQuestion(
+                    seller, buyer, out question, out questionTime)) return;
 
-                manualAnswer = sellerEcho;
-                var sameAsCandidate = string.Equals(
-                    Normalize(sellerEcho), Normalize(candidateAnswer), StringComparison.Ordinal);
-                if (!ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho))
+                try
                 {
-                    // Publish a shop-scoped human-interaction version before best-effort
-                    // learning or delivery-watchdog persistence. Irreversible order actions
-                    // must observe this takeover even if the chat composer is already clear.
+                    string echoText;
+                    DateTime echoTime;
+                    long sellerEchoSortValue;
+                    if (!qn.TryGetRecentSellerEchoForLearning(
+                        shopKey, buyer, questionTime,
+                        out echoText, out echoTime, out sellerEchoSortValue)) return;
+                    if (string.IsNullOrWhiteSpace(echoText)) return;
+
+                    // A delayed seller echo from an earlier buyer turn is historical learning
+                    // evidence only. Missing sort evidence also skips learning, never Bot sending.
+                    var latestBuyerSnapshot = new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey);
+                    if (sellerEchoSortValue > 0
+                        && latestBuyerSnapshot != null
+                        && string.Equals(latestBuyerSnapshot.ShopKey, shopKey, StringComparison.Ordinal)
+                        && latestBuyerSnapshot.LastBuyerEventSortValue > sellerEchoSortValue)
+                    {
+                        Log.Info("检测到早于当前买家回合的客服旧回显，仅保留历史观察，不影响Bot自动回复: seller="
+                            + seller + ", buyer=" + buyer);
+                        return;
+                    }
+                    if (sellerEchoSortValue <= 0
+                        || latestBuyerSnapshot == null
+                        || !string.Equals(latestBuyerSnapshot.ShopKey, shopKey, StringComparison.Ordinal)
+                        || latestBuyerSnapshot.LastBuyerEventSortValue <= 0)
+                    {
+                        Log.Info("无法核验卖家回显与当前买家回合的原始顺序，仅跳过人工学习，不阻止Bot自动发送: seller="
+                            + seller + ", buyer=" + buyer);
+                        return;
+                    }
+
+                    var sellerEcho = echoText.Trim();
+                    List<BotConversationHistoryEntity> botCards;
+                    if (!BotConversationHistoryStore.TryLoadRangeComplete(
+                        shopKey, seller, buyer, questionTime.AddMinutes(-1), echoTime.AddMinutes(1), out botCards))
+                    {
+                        Log.Info("Bot回显历史不可完整读取，仅跳过人工学习，不阻止Bot自动发送: seller="
+                            + seller + ", buyer=" + buyer);
+                        return;
+                    }
+                    if (IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards))
+                    {
+                        Log.Info("学习层忽略已确认Bot卖家回显，不作为人工纠正: seller="
+                            + seller + ", buyer=" + buyer);
+                        return;
+                    }
+
+                    var manualAnswer = sellerEcho;
+                    if (ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho))
+                    {
+                        Log.Info("检测到本店人工接待语，仅保留会话观察，不影响Bot自动回复: seller="
+                            + seller + ", buyer=" + buyer);
+                        return;
+                    }
+
+                    var sameAsCandidate = string.Equals(
+                        Normalize(sellerEcho), Normalize(candidateAnswer), StringComparison.Ordinal);
+
+                    // Keep the shop-scoped activity fence for irreversible order actions and
+                    // auto-delivery. Ordinary text replies do not consult this fence.
                     BotActivityCoordinator.MarkHumanInteraction(
                         seller, "检测到客服已发送人工回复", shopKey);
-                    // Safety decision must not depend on best-effort learning persistence.
-                    // Mark the pending send as superseded before recording any comparison data.
-                    SendDeliveryWatchdog.MarkManualTakeover(seller, buyer, candidateAnswer, shopKey);
                     try
                     {
                         RegisterAnswerSource(seller, buyer, question, manualAnswer, "人工回复");
@@ -236,37 +228,23 @@ namespace Bot.ChromeNs
                             }
                             else
                             {
-                                // Do not auto-publish a correction from a reflected text
-                                // echo alone. The full idle-session learner can still
-                                // recover it later from the complete history with IDs.
-                                Log.Info("人工接管已生效，但未找到唯一的原始买家/人工消息ID；即时自动学习已跳过，等待完整会话学习: seller="
+                                Log.Info("人工回复已观察，但缺少唯一原始买家/人工消息ID；即时AI对照学习跳过，等待完整会话学习: seller="
                                     + seller + ", buyer=" + buyer);
                             }
                         }
-                        // BuyerSessionAgentRuntimeBridge already records this seller message
-                        // once using its canonical native message identity. Keep learning and
-                        // send blocking here, but do not append a second progress-trace event.
                     }
                     catch (Exception learningError)
                     {
-                        Log.Info("人工接管已生效，但人工答案学习记录失败: " + learningError.Message);
+                        Log.Info("人工回复学习记录失败，不影响Bot自动发送: " + learningError.Message);
                     }
-                    Log.Info("检测到本店客服人工接管，已阻止当前Bot发送: seller="
-                        + seller + ", buyer=" + buyer + ", sameAsCandidate=" + sameAsCandidate);
-                    return true;
-                }
 
-                // The canonical seller-message observer has already recorded this short
-                // greeting. Keep it non-blocking here and let the main send gate decide.
-                Log.Info("检测到本店简短接待语，不作为人工接管: seller=" + seller + ", buyer=" + buyer);
-                return false;
-            }
-            catch (Exception ex)
-            {
-                Log.Info("检测本店客服回显来源失败：" + ex.Message
-                    + (ambiguousSellerEcho ? "；来源不明，停止当前Bot发送" : "；未观察到有效卖家回显"));
-                return ambiguousSellerEcho;
-            }
+                    Log.Info("检测到本店客服人工回复，已作为学习证据记录；不取消、不阻塞Bot自动回复: seller="
+                        + seller + ", buyer=" + buyer + ", sameAsCandidate=" + sameAsCandidate);
+                }
+                catch (Exception ex)
+                {
+                    Log.Info("检测人工客服回显/学习失败，不影响Bot自动发送: " + ex.Message);
+                }
             }
         }
 

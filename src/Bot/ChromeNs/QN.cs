@@ -397,7 +397,7 @@ namespace Bot.ChromeNs
                 var ok = await SendTextAsync(buyer, text, preSendGuard);
                 if (!ok && rpa.LastSendWasCancelled)
                 {
-                    Log.Info("自动发送因人工接管或发送前状态门禁取消，禁止重试: buyer=" + buyer
+                    Log.Info("自动发送因发送前会话状态门禁取消，禁止重试: buyer=" + buyer
                         + ", reason=" + rpa.GetSendFailureReason());
                     return false;
                 }
@@ -476,7 +476,7 @@ namespace Bot.ChromeNs
                     ok = await SendTextAsync(buyer, text, preSendGuard);
                     if (!ok && rpa.LastSendWasCancelled)
                     {
-                        Log.Info("自动发送重试期间人工接管或发送前状态门禁取消，立即停止后续重试: buyer=" + buyer
+                        Log.Info("自动发送重试期间发送前会话状态门禁取消，立即停止后续重试: buyer=" + buyer
                             + ", reason=" + rpa.GetSendFailureReason());
                         return false;
                     }
@@ -1569,7 +1569,7 @@ namespace Bot.ChromeNs
             {
                 conversationCtl.SetSendResult(sendOk, sendOk
                     ? "已发送（合并本轮买家消息）"
-                    : sendCancelled ? "未发送：人工接管或发送前会话门禁已取消"
+                    : sendCancelled ? "未发送：发送前会话状态门禁已取消"
                     : "发送失败：" + sendFailureReason);
             }
             Log.Info("文本真实流程完成: buyer=" + burst.BuyerNick + ", success=" + sendOk
@@ -1799,7 +1799,7 @@ namespace Bot.ChromeNs
             }
             if (ctl != null) ctl.SetSendResult(sendOk, sendOk
                 ? "已发送（合并图片与本轮消息）"
-                : sendCancelled ? "未发送：人工接管或发送前会话门禁已取消"
+                : sendCancelled ? "未发送：发送前会话状态门禁已取消"
                 : "识别完成，但目标买家会话未确认，未发送。原因：" + sendFailureReason);
             Log.Info("视觉真实流程完成: buyer=" + burst.BuyerNick + ", success=" + sendOk
                 + ", cancelled=" + sendCancelled

@@ -572,7 +572,7 @@ namespace Bot.ChromeNs
                 out finalRelevanceReason, false, burst.ShopKey))
             {
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
-                var finalSuppression = "发送前检测到人工接管或买家问题已变化，已阻止旧回复：" + finalRelevanceReason;
+                var finalSuppression = "发送前检测到买家问题已变化，已阻止旧回复：" + finalRelevanceReason;
                 lease.MarkCompleted("streaming_final_relevance_suppressed");
                 if (conversationCtl != null) conversationCtl.SetSendResult(false, finalSuppression);
                 ResponseProgressTracker.Cancel(
@@ -689,7 +689,7 @@ namespace Bot.ChromeNs
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
                 lease.MarkCompleted("streaming_send_cancelled");
                 if (conversationCtl != null)
-                    conversationCtl.SetSendResult(false, "未发送：人工接管或发送前会话门禁已取消旧回复");
+                    conversationCtl.SetSendResult(false, "未发送：发送前会话状态门禁已取消旧回复");
                 ResponseProgressTracker.Cancel(
                     burst.SellerNick, burst.BuyerNick, "Smart Reply发送前会话门禁取消", burst.ShopKey);
                 return;
@@ -856,109 +856,12 @@ namespace Bot.ChromeNs
             return value.Length > 0 && GreetingOnlyMessages.Contains(value);
         }
 
-        private static string GetConfiguredSuffixForGate(string seller, string shopKey)
-        {
-            var current = ShopSettingsScope.Current;
-            if (current != null)
-            {
-                if ((!string.IsNullOrWhiteSpace(shopKey)
-                        && !string.Equals(current.ShopKey, shopKey.Trim(), StringComparison.Ordinal))
-                    || !DirectOrderIdentityResolver.IdentityEquals(current.SellerNick, seller))
-                    throw new InvalidOperationException("回复相关性校验的当前店铺作用域与目标ShopKey不匹配。");
-                return BotMessageSuffixService.GetCurrentSuffix();
-            }
-
-            if (!string.IsNullOrWhiteSpace(shopKey))
-            {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey.Trim());
-                if (shop == null || !shop.HasStableSellerId
-                    || !string.Equals(shop.ShopKey, shopKey.Trim(), StringComparison.Ordinal)
-                    || !DirectOrderIdentityResolver.IdentityEquals(shop.SellerNick, seller))
-                    throw new InvalidOperationException("回复相关性校验无法恢复精确店铺后缀配置。");
-                using (ShopSettingsScope.Enter(shop))
-                    return BotMessageSuffixService.GetCurrentSuffix();
-            }
-
-            return BotMessageSuffixService.GetSuffix(seller);
-        }
-
-        internal static bool HasOnlyGreetingHumanReplies(
-            string seller, string buyer, DateTime dispatchedAt, string shopKey)
-        {
-            try
-            {
-                var configuredSuffix = GetConfiguredSuffixForGate(seller, shopKey);
-                var recent = ConversationContextStore.GetRecentTurns(
-                    seller, buyer, string.Empty, 24, shopKey);
-                var snapshot = new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey);
-                var newerHuman = snapshot != null
-                    && snapshot.RecentEvents != null
-                    && snapshot.RecentEvents.Any(x => x != null
-                        && x.Kind == BuyerSessionEventKind.SellerHumanReply
-                        && x.SourceTimestamp != DateTime.MinValue
-                        && x.SourceTimestamp > dispatchedAt.AddMilliseconds(120));
-                if (!newerHuman) return false;
-
-                var humanEchoes = recent.Where(x => x != null
-                    && x.Role == "assistant"
-                    && !x.Withdrawn
-                    && x.Timestamp != DateTime.MinValue
-                    && x.Timestamp > dispatchedAt.AddMilliseconds(120)
-                    && !string.IsNullOrWhiteSpace(x.Text)
-                    && !BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix))
-                    .ToList();
-                return humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text));
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
         public static bool ShouldSend(string seller, string buyer, string originalQuestion, DateTime dispatchedAt, out string reason, bool trustedReviewedImageAnswer = false, string shopKey = null)
         {
             reason = string.Empty;
             try
             {
-                var configuredSuffix = GetConfiguredSuffixForGate(seller, shopKey);
                 var recent = ConversationContextStore.GetRecentTurns(seller, buyer, string.Empty, 24, shopKey);
-                // Use the typed BuyerSessionAgent event stream, not every unmarked seller
-                // bubble: Qianniu's automatic shop greetings can lack [A], and must not
-                // be mistaken for an intentional human takeover.
-                // Order-ledger-authorized contractual messages use a separate sender.
-                var snapshot = new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey);
-                var newerHuman = snapshot != null
-                    && snapshot.RecentEvents != null
-                    && snapshot.RecentEvents.Any(x => x != null
-                        && x.Kind == BuyerSessionEventKind.SellerHumanReply
-                        && x.SourceTimestamp != DateTime.MinValue
-                        && x.SourceTimestamp > dispatchedAt.AddMilliseconds(120));
-                if (newerHuman)
-                {
-                    // Evaluate Bot-authored timeline echoes using the exact shop-configured
-                    // suffix (plus Qianniu's transport marker); do not hard-code the legacy [A].
-                    // A short greeting is not an answer to a screenshot. Only an
-                    // already-reviewed OCR+Knowledge V2 answer can continue; any
-                    // substantive human reply retains the no-duplicate safeguard.
-                    var humanEchoes = recent.Where(x => x != null
-                        && x.Role == "assistant"
-                        && x.Timestamp != DateTime.MinValue
-                        && x.Timestamp > dispatchedAt.AddMilliseconds(120)
-                        && !string.IsNullOrWhiteSpace(x.Text)
-                        && !BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix))
-                        .ToList();
-                    if (humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text)))
-                    {
-                        reason = trustedReviewedImageAnswer
-                            ? "人工仅发送接待语，不视为已回答当前问题，允许已审核OCR知识继续回复"
-                            : "人工仅发送接待语，不视为已回答当前问题，允许继续自动答复";
-                    }
-                    else
-                    {
-                        reason = "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复";
-                        return false;
-                    }
-                }
                 var newerBuyer = recent
                     .Where(x => x != null
                         && x.Role == "user"
@@ -969,25 +872,25 @@ namespace Bot.ChromeNs
                     .OrderBy(x => x.Timestamp)
                     .ToList();
                 if (newerBuyer.Count == 0) return true;
+
                 var latest = newerBuyer[newerBuyer.Count - 1].Text ?? string.Empty;
                 if (SupersedeRegex.IsMatch(latest))
                 {
                     reason = "买家后续消息明确纠正/取消了前一问题";
                     return false;
                 }
+
                 reason = "买家有后续消息，但未明确否定前一问题，允许作为补充答案发送";
                 return true;
             }
             catch (Exception)
             {
-                // This gate protects against a newer buyer correction and a real
-                // human takeover. If the timeline/event ledger cannot be read, sending
-                // anyway would turn an evidence failure into a duplicate or stale reply.
-                reason = "发送前无法确认会话相关性或人工接管状态，已阻止自动回复";
-                Log.ErrorWithMaxCount("自动回复最后相关性校验失败；因无法确认最新会话状态而安全抑制发送。", 20);
+                reason = "发送前无法确认买家最新消息状态，已阻止可能过期的自动回复";
+                Log.ErrorWithMaxCount("自动回复最后买家消息相关性校验失败；因无法确认最新买家消息状态而安全抑制发送。", 20);
                 return false;
             }
         }
+
     }
 
     internal static class ShopScopedReplyCircuitBreaker

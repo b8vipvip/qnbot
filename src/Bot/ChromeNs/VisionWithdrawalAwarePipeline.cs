@@ -493,7 +493,7 @@ namespace Bot.ChromeNs
             if (!lifecycleLease.IsCurrent)
             {
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
-                if (ctl != null) ctl.SetSendResult(false, "未发送：最新买家消息或人工回复已接管");
+                if (ctl != null) ctl.SetSendResult(false, "未发送：最新买家消息已使回复任务失效");
                 return;
             }
             if (workflowDecision != null && workflowDecision.RequiresSend
@@ -640,7 +640,7 @@ namespace Bot.ChromeNs
                 if (lifecycleLease.IsCurrent)
                     lifecycleLease.MarkCompleted("vision_send_cancelled");
                 if (ctl != null)
-                    ctl.SetSendResult(false, "未发送：人工接管或发送前会话门禁已取消旧图片回复");
+                    ctl.SetSendResult(false, "未发送：发送前会话状态门禁已取消旧图片回复");
                 ResponseProgressTracker.Cancel(
                     burst.SellerNick, burst.BuyerNick, "视觉回复发送前会话门禁取消", burst.ShopKey);
                 return;
@@ -780,7 +780,7 @@ namespace Bot.ChromeNs
                 lifecycleLease.MarkFailed("vision_cache_miss_fallback_failed");
             if (ctl != null) ctl.SetSendResult(sent, sent
                 ? "已发送：图片未完整缓存，需要买家重发"
-                : sendCancelled ? "未发送：人工接管或发送前会话门禁已取消" : "发送失败");
+                : sendCancelled ? "未发送：发送前会话状态门禁已取消" : "发送失败");
             if (sendCancelled)
                 ResponseProgressTracker.Cancel(
                     burst.SellerNick, burst.BuyerNick, "图片缓存兜底发送前会话门禁取消", burst.ShopKey);

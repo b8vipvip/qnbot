@@ -730,7 +730,7 @@ namespace Bot.ChromeNs
 
         private async Task<bool> TrySendTextViaUiaAsync(
             string buyer, string text, DateTime sendStart,
-            Func<bool> manualTakeoverCheck, Func<bool> preSendGuard)
+            Action manualReplyObserver, Func<bool> preSendGuard)
         {
             try
             {
@@ -752,11 +752,7 @@ namespace Bot.ChromeNs
 
                 Log.Info("UIA定位完成，开始点击发送主按钮左侧区域: seller=" + SellerNick
                     + ", buyer=" + buyer);
-                if (manualTakeoverCheck != null && manualTakeoverCheck())
-                {
-                    await ClearExpectedDraftIfSafeAsync(buyer, text, "人工接管").ConfigureAwait(false);
-                    return false;
-                }
+                if (manualReplyObserver != null) manualReplyObserver();
                 var clicked = await RunUiActionAsync(
                     () => TryClickCachedSendButtonNow(preSendGuard, buyer, text),
                     "发送主按钮坐标点击",
@@ -789,11 +785,7 @@ namespace Bot.ChromeNs
                         buyer, text, sendStart, "坐标点击异常后确认", 1800).ConfigureAwait(false);
                 }
 
-                if (manualTakeoverCheck != null && manualTakeoverCheck())
-                {
-                    await ClearExpectedDraftIfSafeAsync(buyer, text, "人工接管").ConfigureAwait(false);
-                    return false;
-                }
+                if (manualReplyObserver != null) manualReplyObserver();
                 var invoked = await RunUiActionAsync(
                     () => TryInvokeCachedSendButtonNow(preSendGuard, buyer, text),
                     "发送按钮左侧UIA安全调用",
@@ -1038,23 +1030,7 @@ namespace Bot.ChromeNs
                 return false;
             }
             await Task.Delay(180).ConfigureAwait(false);
-            bool manualBypassConsumed;
-            if (TryCancelForManualTakeover(buyer, text, shopKey, out manualBypassConsumed)) return false;
-            return await OpenAndSendText(buyer, text, shopKey, manualBypassConsumed, preSendGuard).ConfigureAwait(false);
-        }
-
-        private bool TryCancelForManualTakeover(
-            string buyer, string text, string shopKey, out bool bypassed)
-        {
-            string manualQuestion;
-            string manualAnswer;
-            if (!KnowledgeLearningService.TryBlockForManualReply(
-                _qn, buyer, text, out manualQuestion, out manualAnswer, shopKey, out bypassed))
-                return false;
-            SetSendCancellation("人工接管", string.IsNullOrWhiteSpace(manualAnswer)
-                ? "检测到客服消息但来源无法确认，为避免覆盖人工回复已停止本次Bot发送"
-                : "检测到客服已人工回复，本次Bot发送已停止");
-            return true;
+            return await OpenAndSendText(buyer, text, shopKey, preSendGuard).ConfigureAwait(false);
         }
 
         private string SellerNick
@@ -1569,25 +1545,19 @@ namespace Bot.ChromeNs
         }
 
         private async Task<bool> OpenAndSendText(
-            string buyer, string text, string shopKey, bool manualBypassConsumed, Func<bool> preSendGuard)
+            string buyer, string text, string shopKey, Func<bool> preSendGuard)
         {
             var sendResult = false;
             ResetSendFailure();
             var attemptStartedAt = GetOrCreateAttemptStartedAt(shopKey, buyer, text);
-            Func<bool> manualTakeoverCheck = () =>
-            {
-                if (manualBypassConsumed) return false;
-                bool bypassed;
-                if (TryCancelForManualTakeover(buyer, text, shopKey, out bypassed)) return true;
-                if (bypassed) manualBypassConsumed = true;
-                return false;
-            };
+            Action manualReplyObserver = () =>
+                KnowledgeLearningService.ObserveManualReplyForLearning(_qn, buyer, text, shopKey);
             try
             {
                 Log.Info("自动发送开始: buyer=" + buyer + ", current=" + (_qn.Buyer == null ? "" : _qn.Buyer.Nick));
 
                 if (!VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "写入前答案时效检查")) return false;
-                if (manualTakeoverCheck()) return false;
+                if (manualReplyObserver != null) manualReplyObserver();
                 if (!await VerifyShopIdentityBeforeSendAsync(shopKey).ConfigureAwait(false))
                 {
                     SetSendFailure("店铺身份确认", "当前千牛CDP登录身份已变化或无法验证，已阻止写入和发送");
@@ -1689,7 +1659,7 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
-                if (manualTakeoverCheck())
+                if (manualReplyObserver())
                 {
                     await ClearExpectedDraftIfSafeAsync(buyer, text, "人工接管").ConfigureAwait(false);
                     return false;
@@ -1704,7 +1674,7 @@ namespace Bot.ChromeNs
                 }
                 var sendStart = DateTime.Now;
                 sendResult = await TrySendTextNativeFirstAsync(
-                    buyer, text, sendStart, shopKey, manualTakeoverCheck, preSendGuard).ConfigureAwait(false);
+                    buyer, text, sendStart, shopKey, manualReplyObserver, preSendGuard).ConfigureAwait(false);
                 if (!sendResult && string.IsNullOrWhiteSpace(LastSendFailureReason))
                 {
                     SetSendFailure("发送确认", "发送主按钮动作后未确认消息真实回显");
