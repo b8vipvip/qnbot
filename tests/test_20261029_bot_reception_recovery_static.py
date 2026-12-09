@@ -62,10 +62,9 @@ def test_human_reply_does_not_supersede_normal_ai_output_but_new_buyer_correctio
     ]
     assert 'x.Role == "user"' in gate
     assert "SupersedeRegex.IsMatch(latest)" in gate
-    assert "BuyerSessionEventKind.SellerHumanReply" in gate
-    assert "!x.StaleAgainstLatestBuyer" in gate
-    assert "BotMessageSuffixService.IsBotAuthoredEcho" in gate
-    assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" in gate
+    assert "BuyerSessionEventKind.SellerHumanReply" not in gate
+    assert "BotMessageSuffixService.IsBotAuthoredEcho" not in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
 
 def test_workflow_prompt_requires_visual_evidence_and_store_link_grounding():
     source = load("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
@@ -73,3 +72,5 @@ def test_workflow_prompt_requires_visual_evidence_and_store_link_grounding():
     assert "不能因为商品名称含会员就回答" in source
     assert "已确认设备型号一致的教程链接" in source
     assert "不能编造教程链接" in source
+    assert "人工客服回复仅作为上下文参考" in source
+    assert "不得仅因检测到人工回复而取消或抑制Bot本轮自动答复" in source
