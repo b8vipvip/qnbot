@@ -1659,11 +1659,7 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
-                if (manualReplyObserver())
-                {
-                    await ClearExpectedDraftIfSafeAsync(buyer, text, "人工接管").ConfigureAwait(false);
-                    return false;
-                }
+                if (manualReplyObserver != null) manualReplyObserver();
                 var watchdogId = SendDeliveryWatchdog.EnsurePending(
                     SellerNick, buyer, text, shopKey);
                 if (string.IsNullOrWhiteSpace(watchdogId))
