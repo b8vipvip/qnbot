@@ -873,6 +873,8 @@ namespace Bot.ChromeNs
                 throw new InvalidOperationException("云端图片知识MIME与文件内容不匹配。");
 
             var revision = data.Value<long?>("revision") ?? 0;
+            if (revision <= 0)
+                throw new InvalidOperationException("云端图片知识缺少有效revision，拒绝应用可能覆盖本地墓碑的快照。");
             var cloudUpdatedAt = ParseUtcTicks((string)data["updated_at"]);
             var imageName = Clean((string)data["image_name"], 180);
             if (imageName.Length == 0) imageName = "图片-" + sha.Substring(0, 12) + ExtensionForMime(mime);
@@ -965,6 +967,8 @@ namespace Bot.ChromeNs
             var id = Clean((string)data["id"], 80);
             if (id.Length == 0) return;
             var revision = data.Value<long?>("revision") ?? 0;
+            if (revision <= 0)
+                throw new InvalidOperationException("云端图片知识删除缺少有效revision，拒绝应用不确定的删除/恢复顺序。");
             var deletedAt = ParseUtcTicks((string)data["deleted_at"]);
             VisualImageKnowledgeEntry old;
             lock (Sync)
@@ -1019,7 +1023,7 @@ namespace Bot.ChromeNs
 
         internal static bool IsStaleCloudImageRevision(long current, long incoming)
         {
-            return current > 0 && current >= incoming;
+            return incoming <= 0 || (current > 0 && current >= incoming);
         }
 
         private static VisualImageKnowledgeSyncState SelectSyncState(string shopKey, string seller)
