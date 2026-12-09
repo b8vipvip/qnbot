@@ -65,7 +65,10 @@ namespace Bot.ChromeNs
                     if (message.fromid == null || !EquivalentSellerNick(message.fromid.nick, seller)) continue;
                     var sort = IncomingMessageSafety.GetSortValue(message);
                     if (sort > 0 && sort < threshold) continue;
-                    var actual = NormalizeDeliveryText(ExtractDeliveryText(message));
+                    var rawText = ExtractDeliveryText(message);
+                    if (!BotMessageSuffixService.IsBotAuthoredEcho(rawText)) continue;
+                    var actual = NormalizeDeliveryText(
+                        BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(rawText));
                     if (actual.Length > 0 && string.Equals(actual, expectedText, StringComparison.Ordinal))
                         return RemoteSellerEchoVerification.Delivered;
                 }

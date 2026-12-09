@@ -489,7 +489,7 @@ namespace Bot.ChromeNs
             {
                 try
                 {
-                    if (_qn != null && _qn.HasRecentSellerEcho(buyer, text, sendStart))
+                    if (_qn != null && _qn.HasRecentBotEcho(buyer, text, sendStart))
                     {
                         BotConnectionDiagnostics.RecordSendAttempt(true, method + "，卖家消息已回显");
                         Log.Info(method + "发送确认成功：已收到卖家消息回显。buyer=" + buyer);

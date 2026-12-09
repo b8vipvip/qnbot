@@ -243,7 +243,7 @@ namespace Bot.ChromeNs
             {
                 try
                 {
-                    if (_qn != null && _qn.HasRecentSellerEcho(buyer, text, sendStart))
+                    if (_qn != null && _qn.HasRecentBotEcho(buyer, text, sendStart))
                     {
                         var echoEvidence = method + "卖家消息已回显";
                         SendDeliveryWatchdog.MarkSubmissionAccepted(

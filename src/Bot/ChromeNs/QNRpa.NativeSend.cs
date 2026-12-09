@@ -278,7 +278,7 @@ namespace Bot.ChromeNs
             accepted = false;
             try
             {
-                if (_qn == null || !_qn.HasRecentSellerEcho(buyer, text, sendStart))
+                if (_qn == null || !_qn.HasRecentBotEcho(buyer, text, sendStart))
                     return false;
                 var evidence = (stage ?? "发送") + "检测到本次精确卖家回显";
                 SendDeliveryWatchdog.MarkSubmissionAccepted(

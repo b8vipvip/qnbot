@@ -385,19 +385,15 @@ namespace Bot.ChromeNs
                     return;
                 }
 
-                // SendDeliveryWatchdog is the single outbound-authorship authority. Do not infer
-                // Bot-vs-human from QNRpa.LastSetPlainText here: segmented sends and delayed/replayed
-                // seller echoes can arrive after that mutable field already points at another segment.
-                // The delivery ledger knows the exact seller+buyer+answer that the Bot submitted and
-                // keeps a short known-answer record after confirmation for duplicate/recovered echoes.
-                var botEcho = SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);
-                if (!botEcho)
-                {
-                    // The alias-observation scope above has ended. Read the configured suffix
-                    // only inside this exact ShopContext; never fall back to another shop/default.
-                    using (ShopSettingsScope.Enter(shop))
-                        botEcho = BotMessageSuffixService.IsBotAuthoredEcho(text);
-                }
+                // A pending physical-send reservation is not proof that a seller message was
+                // authored by the Bot: a human can reply while the Bot draft/send is pending.
+                // Classify authorship from the exact ShopKey-configured suffix / Qianniu marker
+                // first; only a marked Bot echo may confirm the delivery watchdog.
+                bool botEcho;
+                using (ShopSettingsScope.Enter(shop))
+                    botEcho = BotMessageSuffixService.IsBotAuthoredEcho(text);
+                if (botEcho)
+                    SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);
                 // A successful transport echo must be represented in the UI timeline
                 // immediately, including first-contact and fixed order segments.
                 // Historical refresh is a fallback, not the only writer. Keep the

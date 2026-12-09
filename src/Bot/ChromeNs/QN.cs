@@ -435,7 +435,7 @@ namespace Bot.ChromeNs
 
                     // Seller echo is the source of truth. It can arrive after UIA timed out but
                     // before this retry window ends; sending again would create a duplicate.
-                    if (HasRecentSellerEcho(buyer, text, sendStartedAt))
+                    if (HasRecentBotEcho(buyer, text, sendStartedAt))
                     {
                         rpa.ResetSendFailure();
                         ok = true;
@@ -464,7 +464,7 @@ namespace Bot.ChromeNs
                     }
                     // Shop authority and buyer activation can take several seconds.
                     // An echo arriving during those awaits still confirms the first send.
-                    if (HasRecentSellerEcho(buyer, text, sendStartedAt))
+                    if (HasRecentBotEcho(buyer, text, sendStartedAt))
                     {
                         rpa.ResetSendFailure();
                         ok = true;
@@ -653,10 +653,10 @@ namespace Bot.ChromeNs
             while (DateTime.Now <= deadline)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (HasRecentSellerEcho(buyer, text, since)) return true;
+                if (HasRecentBotEcho(buyer, text, since)) return true;
                 await Task.Delay(120, cancellationToken);
             }
-            return HasRecentSellerEcho(buyer, text, since);
+            return HasRecentBotEcho(buyer, text, since);
         }
 
         private bool IsCurrentShopScopeValidForSend(out string reason)
@@ -945,6 +945,74 @@ namespace Bot.ChromeNs
                 });
             }
             Log.Info("已记录卖家消息回显: buyer=" + buyerNick + ", text=" + text);
+        }
+
+        public bool HasRecentBotEcho(string buyerNick, string text, DateTime since)
+        {
+            buyerNick = (buyerNick ?? string.Empty).Trim();
+            text = NormalizeMessageText(text);
+            if (string.IsNullOrWhiteSpace(buyerNick) || string.IsNullOrWhiteSpace(text)) return false;
+
+            var scopedShop = ShopSettingsScope.Current;
+            var client = CDP;
+            var shopKey = scopedShop == null
+                ? (client == null ? string.Empty : (client.ShopKey ?? string.Empty).Trim())
+                : (scopedShop.ShopKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0) return false;
+
+            var owner = FindAuthoritativeShopSendOwner(shopKey);
+            if (owner != null && !ReferenceEquals(owner, this)
+                && owner.HasRecentBotEchoLocal(buyerNick, text, since, shopKey))
+                return true;
+
+            return HasRecentBotEchoLocal(buyerNick, text, since, shopKey);
+        }
+
+        private bool HasRecentBotEchoLocal(
+            string buyerNick, string text, DateTime since, string expectedShopKey)
+        {
+            expectedShopKey = (expectedShopKey ?? string.Empty).Trim();
+            if (expectedShopKey.Length == 0) return false;
+            var cutoff = since.AddMilliseconds(-500);
+            var now = DateTime.Now;
+            if (cutoff < now - SellerEchoRetention) cutoff = now - SellerEchoRetention;
+            var sellerNick = Seller == null ? string.Empty : (Seller.Nick ?? string.Empty).Trim();
+            List<SellerEchoEntry> candidates;
+            lock (_sellerEchoLock)
+            {
+                candidates = _recentSellerEchoes
+                    .Where(echo => echo.ReceivedAt >= cutoff
+                        && string.Equals(echo.ShopKey, expectedShopKey, StringComparison.Ordinal)
+                        && BuyerIdentityAliasService.AreEquivalent(sellerNick, echo.Buyer, buyerNick))
+                    .OrderByDescending(echo => echo.ReceivedAt)
+                    .Take(20)
+                    .ToList();
+            }
+            if (candidates.Count == 0) return false;
+
+            ShopContext shop = ShopSettingsScope.Current;
+            if (shop == null || !string.Equals(shop.ShopKey, expectedShopKey, StringComparison.Ordinal))
+            {
+                try { shop = ShopContextLocator.ResolveRuntimeByShopKey(expectedShopKey); }
+                catch { shop = null; }
+            }
+            if (shop == null
+                || !string.Equals((shop.SellerNick ?? string.Empty).Trim(), sellerNick, StringComparison.Ordinal))
+                return false;
+
+            using (ShopSettingsScope.Enter(shop))
+            {
+                var expected = NormalizeMessageText(BotOutboundMessageFormatter.StripAiMarker(
+                    BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(text)));
+                foreach (var echo in candidates)
+                {
+                    if (!BotMessageSuffixService.IsBotAuthoredEcho(echo.Text)) continue;
+                    var actual = NormalizeMessageText(BotOutboundMessageFormatter.StripAiMarker(
+                        BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(echo.Text)));
+                    if (string.Equals(actual, expected, StringComparison.Ordinal)) return true;
+                }
+            }
+            return false;
         }
 
         public bool HasRecentSellerEcho(string buyerNick, string text, DateTime since)

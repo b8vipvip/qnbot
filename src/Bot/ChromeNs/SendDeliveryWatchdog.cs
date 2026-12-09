@@ -871,7 +871,7 @@ namespace Bot.ChromeNs
                     {
                         var qn = FindQn(pending.Shop, pending.Seller);
                         delivered = qn != null
-                            && qn.HasRecentSellerEcho(pending.Buyer, pending.Answer, pending.WatchStartedAt);
+                            && qn.HasRecentBotEcho(pending.Buyer, pending.Answer, pending.WatchStartedAt);
                     }
                     catch (Exception ex)
                     {

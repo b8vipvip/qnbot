@@ -1459,9 +1459,9 @@ namespace Bot.ChromeNs
                 ? plan.TriggerTime.AddSeconds(-5)
                 : plan.EventTime.AddSeconds(-20);
 
-            if (HasRecentSellerEcho(plan.Buyer, expected, since))
+            if (HasRecentBotEcho(plan.Buyer, expected, since))
             {
-                Log.Info("下单固定预设分段已由人工/现有卖家实时回显精确满足，跳过本段但继续后续分段: seller="
+                Log.Info("下单固定预设分段已由Bot标记回显精确满足，跳过本段但继续后续分段: seller="
                     + plan.Seller + ", buyer=" + plan.Buyer + ", orderId=" + plan.OrderId);
                 return true;
             }
