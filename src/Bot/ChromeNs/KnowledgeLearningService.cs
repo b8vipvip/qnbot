@@ -107,9 +107,10 @@ namespace Bot.ChromeNs
         }
 
         /// <summary>
-        /// Detects a substantive human seller reply newer than the current buyer question.
-        /// It blocks this exact pending Bot send at the last-mile UI boundary, without cancelling
-        /// unrelated buyer generations, and records the human answer for asynchronous comparison.
+        /// Observes a substantive human seller reply newer than the current buyer question.
+        /// This is learning-only evidence: it must never cancel, defer, or block a Bot text send.
+        /// Human-activity protection remains available to separate focus and irreversible
+        /// order/auto-delivery workflows; ordinary buyer auto-replies do not consult that fence.
         /// </summary>
         public static void ObserveManualReplyForLearning(
             QN qn,

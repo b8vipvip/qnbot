@@ -760,8 +760,10 @@ namespace Bot.ChromeNs
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 // Seller-human replies are observational and do not cancel the buyer generation.
-                // Fixed pre-merge replies therefore need the same last-mile relevance/takeover
+                // Fixed pre-merge replies therefore need the same last-mile buyer-turn relevance
                 // gate as streamed text replies, including every physical retry inside QN.
+                // A seller-human reply is not a cancellation signal; only a newer buyer correction,
+                // Bot-off switch, or current shop policy can reject this pending text send.
                 Func<bool> preSendGuard = () =>
                 {
                     if (!Params.Robot.CanUseRobotReal || !Params.Robot.GetIsAutoReply())

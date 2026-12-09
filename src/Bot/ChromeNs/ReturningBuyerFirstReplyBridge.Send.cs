@@ -42,7 +42,7 @@ namespace Bot.ChromeNs
                     if (!ParallelReplyRelevanceGate.ShouldSend(
                         seller, buyer, question, detectedAt, out initialRelevanceReason, false, shop.ShopKey))
                     {
-                        Log.Info("回访首答发送前已存在更新消息或人工接管，阻止旧固定回复: reason=" + initialRelevanceReason);
+                        Log.Info("回访首答发送前检测到买家后续纠正/撤回，阻止过期固定回复: reason=" + initialRelevanceReason);
                         Release(key);
                         return;
                     }
