@@ -527,9 +527,9 @@ namespace Bot.ChromeNs
                 {
                     if (entry.Control == null) continue;
                     if (entry.AnswerReadyAt == DateTime.MinValue)
-                        entry.Control.SetProcessing("已观察到人工客服回复；Bot继续完成答案生成，发送前复核是否需要避免重复");
+                        entry.Control.SetProcessing("已观察到人工客服回复；不阻止Bot继续完成本轮自动答复");
                     else
-                        entry.Control.SetStatus("已观察到人工客服回复；Bot已完成生成，发送前复核人工答复，避免重复发送", false);
+                        entry.Control.SetStatus("已观察到人工客服回复；不阻止Bot本轮自动答复，继续执行发送前事实与买家问题校验", false);
                 }
             }
             Log.Info("已观察到人工客服回复但不取消Bot任务: seller=" + seller + ", buyer=" + buyer
