@@ -10,20 +10,13 @@ def read(path: str) -> str:
 def test_text_send_routes_through_native_first_pipeline_before_legacy_uia():
     qnrpa = read("src/Bot/ChromeNs/QNRpa.cs")
     native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
-
-    assert "sendResult = await TrySendTextNativeFirstAsync(" in qnrpa
-    assert "buyer, text, sendStart, shopKey, manualTakeoverCheck, preSendGuard" in qnrpa
-    assert "sendResult = await TrySendTextViaUiaAsync(buyer, text, sendStart)" not in qnrpa
-    assert "TryTriggerSendViaCdpDomAsync" in native
-    assert "TryPostSafeMainSendMouseMessage" in native
-    assert "TrySendTextViaUiaAsync(" in native
-    assert "buyer, text, sendStart, manualTakeoverCheck" in native
-
-    dom = native.index("TryTriggerSendViaCdpDomAsync")
-    hwnd = native.index("TryPostSafeMainSendMouseMessage", dom)
-    uia = native.index("TrySendTextViaUiaAsync(", hwnd)
-    assert dom < hwnd < uia
-
+    assert "TrySendTextNativeFirstAsync" in qnrpa
+    assert "Action manualReplyObserver" in qnrpa
+    assert "Action manualReplyObserver" in native
+    assert "manualTakeoverCheck" not in qnrpa
+    assert "manualTakeoverCheck" not in native
+    assert "TryCancelForManualTakeover" not in qnrpa
+    assert "TrySendTextViaUiaAsync" in native
 
 def test_native_send_never_guesses_undocumented_imsdk_send_api_or_uses_enter():
     native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")

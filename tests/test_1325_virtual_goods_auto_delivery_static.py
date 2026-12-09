@@ -1002,25 +1002,16 @@ def test_auto_delivery_fences_manual_intervention_before_irreversible_confirmati
 
 
 def test_auto_delivery_rechecks_human_composer_and_manual_reply_before_confirmation():
-    runtime = text("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
-    learn = text("src/Bot/ChromeNs/KnowledgeLearningService.cs")
-    execute = runtime[
-        runtime.index("internal async Task<AutoDeliveryAttemptResult> TryExecuteVirtualGoodsAutoDeliveryAsync"):
-        runtime.index("private bool IsAutoDeliverySourceSessionCurrent")
+    source = text("src/Bot/ChromeNs/KnowledgeLearningService.cs")
+    observer = source[
+        source.index("public static void ObserveManualReplyForLearning("):
+        source.index("public static bool TryTakeSendBlock")
     ]
-    manual = learn[
-        learn.index("public static bool TryBlockForManualReply("):
-        learn.index("public static bool TryTakeSendBlock(")
-    ]
-    before = execute.index("var preConfirmInput = await TryGetInputboxEmptyAsync()")
-    persist = execute.index("AutoDeliveryCoordinator.TryPersistConfirmationIntent(", before)
-    final_input = execute.index("var finalConfirmInput = await TryGetInputboxEmptyAsync()", persist)
-    renew = execute.index("AutoDeliveryCoordinator.RenewWorkerClaim(", final_input)
-    click = execute.index('ReadModalStateAsync(sourceClient, "confirm")', renew)
-    assert before < persist < final_input < renew < click
-    assert "检测到客服已发送人工回复" in manual
-    assert manual.index("BotActivityCoordinator.MarkHumanInteraction(") < manual.index(
-        "SendDeliveryWatchdog.MarkManualTakeover("
-    )
-    assert "确认意图已持久化，但检测到客服输入内容" in execute
-    assert "最终复核期间发生人工操作" in execute
+    delivery = text("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
+    assert "BotActivityCoordinator.MarkHumanInteraction" in observer
+    assert "SendDeliveryWatchdog.MarkManualTakeover" not in observer
+    assert "TryBlockForManualReply" not in source
+    assert "确认发货前检测到客服输入内容" in delivery
+    assert "自动发货前检测到客服输入内容" in delivery
+    assert "BotActivityCoordinator.MarkHumanInteraction" in delivery
+

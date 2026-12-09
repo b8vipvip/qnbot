@@ -54,18 +54,17 @@ def test_reception_can_wait_without_upstream_call_or_error():
     assert 'instruction.IndexOf("手机号", StringComparison.Ordinal) >= 0' in source
 
 
-def test_human_reply_supersedes_old_normal_ai_output_but_not_order_ledger():
+def test_human_reply_does_not_supersede_normal_ai_output_but_new_buyer_correction_does():
     source = load("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
-    assert "var snapshot = new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey);" in source
-    assert "x.Kind == BuyerSessionEventKind.SellerHumanReply" in source
-    assert "x.SourceTimestamp > dispatchedAt.AddMilliseconds(120)" in source
-    assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" in source
-    assert "humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text))" in source
-    assert "trustedReviewedImageAnswer && humanEchoes.Count > 0" not in source
-    assert "人工仅发送接待语，不视为已回答当前问题，允许继续自动答复" in source
-    assert "if (!ParallelReplyRelevanceGate.ShouldSend(" in source
-    assert 'lease.MarkCompleted("streaming_relevance_suppressed");' in source
-
+    gate = source[
+        source.index("public static bool ShouldSend"):
+        source.index("internal static class ShopScopedReplyCircuitBreaker")
+    ]
+    assert 'x.Role == "user"' in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "SellerHumanReply" not in gate
+    assert "人工回复" not in gate
+    assert "BotMessageSuffixService" not in gate
 
 def test_workflow_prompt_requires_visual_evidence_and_store_link_grounding():
     source = load("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
