@@ -426,7 +426,7 @@ def test_first_inquiry_prelude_keeps_one_progress_trace_until_substantive_answer
     assert "Entries.ContainsKey(ui.TurnKey)" in progress
     assert "terminal: !keepTraceOpen" in progress
     assert "bool terminal = true" in trace
-    assert "RecordQuestion(seller, buyer, entry.Question, shopKey)" in progress
-    assert "MessageProcessingTraceService.RecordAnswerReady(\n                seller, buyer, question, answer, source, responseMs, shopKey)" in progress
+    assert "RecordQuestion(seller, buyer, entry.Question, shopKey, turnKey)" in progress
+    assert "MessageProcessingTraceService.RecordAnswerReady(\n                seller, buyer, question, answer, source, responseMs, shopKey, turnKey)" in progress
     assert "string detail, string shopKey = null" in trace
 
