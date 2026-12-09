@@ -45,8 +45,8 @@ def test_manual_reply_comparison_learning_is_shop_scoped_and_final_send_guard_pr
     assert "QueueManualAnswerComparison" in observer
     assert "ManualBypass.TryRemove(sendKey, out bypassUntil)" in observer
     assert "ShopSettingsScope.Enter(shop)" in observer
-    assert "SellerHumanReply" in gate
-    assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" in gate
+    assert "SellerHumanReply" not in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
     assert "BotActivityCoordinator.MarkHumanInteraction(" in bridge
 
 
