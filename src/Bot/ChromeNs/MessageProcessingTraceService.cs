@@ -136,6 +136,79 @@ namespace Bot.ChromeNs
                 failed);
         }
 
+        public static void RecordAnswerGenerated(
+            string seller,
+            string buyer,
+            string question,
+            string answer,
+            string source,
+            long responseMs,
+            string shopKey = null)
+        {
+            if (string.IsNullOrWhiteSpace(answer)) return;
+            var detail = "问题=" + Safe(question, 300)
+                + "；来源=" + Safe(source, 120)
+                + "；候选答案=" + Safe(answer, 1050)
+                + "；状态=尚未通过最终事实校验、相关性门禁和发送确认";
+            Record(seller, buyer, "answer_generated", "generated",
+                "AI候选答案已生成，等待发送前校验", detail, responseMs, false, false, shopKey);
+        }
+
+        public static void RecordAnswerValidation(
+            string seller,
+            string buyer,
+            string question,
+            string answer,
+            string status,
+            string reason,
+            string shopKey = null)
+        {
+            var normalizedStatus = string.IsNullOrWhiteSpace(status) ? "rejected" : status.Trim();
+            var summary = string.Equals(normalizedStatus, "repairing", StringComparison.OrdinalIgnoreCase)
+                ? "候选答案未通过事实校验，正在尝试自动修复"
+                : string.Equals(normalizedStatus, "repaired", StringComparison.OrdinalIgnoreCase)
+                    ? "候选答案已通过重答或安全兜底修复"
+                    : "候选答案未通过事实校验，未发送";
+            var detail = "问题=" + Safe(question, 260)
+                + "；原因=" + Safe(reason, 420)
+                + "；候选答案=" + Safe(answer, 1000);
+            Record(seller, buyer, "answer_validation", normalizedStatus,
+                summary, detail, 0, false, false, shopKey);
+        }
+
+        public static void RecordAnswerSuppressed(
+            string seller,
+            string buyer,
+            string question,
+            string answer,
+            string reason,
+            string shopKey = null)
+        {
+            if (string.IsNullOrWhiteSpace(answer)) return;
+            var detail = "问题=" + Safe(question, 260)
+                + "；原因=" + Safe(reason, 420)
+                + "；候选答案=" + Safe(answer, 1000);
+            Record(seller, buyer, "answer_suppressed", "suppressed",
+                "候选答案已生成但未发送", detail, 0, false, false, shopKey);
+        }
+
+        public static void RecordLateAnswerDiscarded(
+            string seller,
+            string buyer,
+            string question,
+            string answer,
+            string reason,
+            string shopKey = null)
+        {
+            if (string.IsNullOrWhiteSpace(answer)) return;
+            var detail = "问题=" + Safe(question, 260)
+                + "；原因=" + Safe(reason, 420)
+                + "；迟到候选答案=" + Safe(answer, 1000);
+            Record(seller, buyer, "answer_late_discarded", "stale",
+                "AI任务取消后仍返回结果，迟到答案未进入发送流程",
+                detail, 0, false, false, shopKey);
+        }
+
         public static void RecordDelivery(
             string seller,
             string buyer,
@@ -180,7 +253,8 @@ namespace Bot.ChromeNs
             string buyer,
             string status,
             string detail,
-            bool terminalForComparison)
+            bool terminalForComparison,
+            string shopKey = null)
         {
             Record(
                 seller,
@@ -191,7 +265,8 @@ namespace Bot.ChromeNs
                 detail,
                 0,
                 false,
-                false);
+                false,
+                shopKey);
         }
 
         public static void RecordCancelled(string seller, string buyer, string detail)
@@ -231,7 +306,8 @@ namespace Bot.ChromeNs
             string detail,
             long durationMs,
             bool startOrRefresh,
-            bool terminal)
+            bool terminal,
+            string shopKey = null)
         {
             seller = Safe(seller, 160);
             buyer = Safe(buyer, 160);
@@ -240,7 +316,22 @@ namespace Bot.ChromeNs
             ShopContext shop;
             try
             {
-                shop = ShopSettingsScope.Current ?? ShopContextLocator.ResolveRuntimeBySellerNick(seller);
+                var currentShop = ShopSettingsScope.Current;
+                if (!string.IsNullOrWhiteSpace(shopKey))
+                {
+                    var normalizedShopKey = shopKey.Trim();
+                    if (currentShop != null
+                        && !string.Equals(currentShop.ShopKey, normalizedShopKey, StringComparison.Ordinal))
+                        return;
+                    shop = currentShop ?? ShopContextLocator.ResolveRuntimeByShopKey(normalizedShopKey);
+                    if (shop == null
+                        || !string.Equals(shop.ShopKey, normalizedShopKey, StringComparison.Ordinal))
+                        return;
+                }
+                else
+                {
+                    shop = currentShop ?? ShopContextLocator.ResolveRuntimeBySellerNick(seller);
+                }
             }
             catch
             {
