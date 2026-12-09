@@ -60,6 +60,9 @@ namespace Bot.Knowledge
         private static readonly Regex DeviceVersionQuestion = new Regex(
             @"(?:电视|tv|大屏|车载|汽车|投影仪).{0,8}(?:版本|版|端)|(?:版本|版|端).{0,8}(?:电视|tv|大屏|车载|汽车|投影仪)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex ProductVariantQuestion = new Regex(
+            @"(?:(?:这是|这个是|这款是|该商品是|该产品是|商品是|产品是|属于|是否为|是不是)(?:电视端|电视版|tv版|大屏版|手机端|手机版|电脑端|pc版|车机端|车载版|平板端)(?:的吗|吗|呢)?|(?:电视端|电视版|tv版|大屏版|手机端|手机版|电脑端|pc版|车机端|车载版|平板端)(?:的)?(?:吗|呢|版本吗))",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex RequirementQuestion = new Regex(
             @"二维码|拍哪个|拍什么|发哪个|上传什么|提供什么|需要什么|需要提供哪些|需要提供什么|提供哪些|提供什么信息|需要哪些信息|要提供哪些信息|截图|哪张图|哪个页面|什么页面|需要拍.*页面|拍.*页面|提供.*照片|需要.*照片|拍.*截图|需要.*截图|资料|条件",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -480,7 +483,8 @@ namespace Bot.Knowledge
             if (PriceValidityQuestion.IsMatch(value)) return "price_validity";
             if (MembershipTypeQuestion.IsMatch(value)) return "membership_type";
             if (DownloadQuotaQuestion.IsMatch(value)) return "usage_quota";
-            if (DeviceVersionQuestion.IsMatch(value) || DeviceSupportQuestion.IsMatch(value)) return "device_support";
+            if (ProductVariantQuestion.IsMatch(value)) return "product_variant";
+            if (DeviceSupportQuestion.IsMatch(value) || DeviceVersionQuestion.IsMatch(value)) return "device_support";
             if (StockQuestion.IsMatch(value)) return "inventory_status";
             if (PurchaseCapabilityQuestion.IsMatch(value)) return "purchase_channel";
             if (CustomerServiceContactQuestion.IsMatch(value)) return "customer_service_contact";
