@@ -158,6 +158,10 @@ def test_ai_generated_and_late_answer_events_keep_their_originating_trace_turn()
     assert "string turnKey = null" in trace[trace.index("public static void RecordLateAnswerDiscarded"):trace.index("public static void RecordDelivery")]
     assert "var expectedTurnPrefix = shop.ShopKey + \"#\" + seller + \"#\" + buyer + \"#turn:\";" in trace
     assert "if (terminal && !hasTurnScope)" in trace
+    assert "private const int MaxActiveTraces = 50000;" in trace
+    assert "public bool Terminal;" in trace
+    assert ".Where(x => x.Value != null && x.Value.Terminal)" in trace
+    assert "等待其生命周期完成" in trace
     assert "GetTraceTurnKey(string seller, string buyer, DateTime detectedAt" in progress
 
 
