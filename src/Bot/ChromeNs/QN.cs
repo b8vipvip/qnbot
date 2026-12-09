@@ -80,6 +80,7 @@ namespace Bot.ChromeNs
             public string Buyer;
             public string Text;
             public DateTime ReceivedAt;
+            public long SortValue;
         }
         private const int MaxRecentSellerEchoes = 512;
         private static readonly TimeSpan SellerEchoRetention = TimeSpan.FromMinutes(20);
@@ -916,7 +917,7 @@ namespace Bot.ChromeNs
             return (value ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty).Trim();
         }
 
-        private void RecordSellerEcho(string buyerNick, string text)
+        private void RecordSellerEcho(string buyerNick, string text, long sourceSortValue)
         {
             buyerNick = (buyerNick ?? string.Empty).Trim();
             text = NormalizeMessageText(text);
@@ -939,7 +940,8 @@ namespace Bot.ChromeNs
                     ShopKey = shopKey,
                     Buyer = buyerNick,
                     Text = text,
-                    ReceivedAt = now
+                    ReceivedAt = now,
+                    SortValue = sourceSortValue
                 });
             }
             Log.Info("已记录卖家消息回显: buyer=" + buyerNick + ", text=" + text);
@@ -1001,10 +1003,11 @@ namespace Bot.ChromeNs
         }
 
         internal bool TryGetRecentSellerEchoForLearning(string shopKey, string buyer, DateTime since,
-            out string text, out DateTime receivedAt)
+            out string text, out DateTime receivedAt, out long sourceSortValue)
         {
             text = string.Empty;
             receivedAt = DateTime.MinValue;
+            sourceSortValue = 0;
             var client = CDP;
             if (client == null || client.IsInvalidated || client.IsShopIdentityRetired
                 || string.IsNullOrWhiteSpace(shopKey)
@@ -1022,6 +1025,7 @@ namespace Bot.ChromeNs
                 if (echo == null) return false;
                 text = echo.Text;
                 receivedAt = echo.ReceivedAt;
+                sourceSortValue = echo.SortValue;
                 return true;
             }
         }
@@ -1221,7 +1225,10 @@ namespace Bot.ChromeNs
                 try
                 {
                     ConversationContextStore.RefreshAndRecord(message, messageText);
-                    RecordSellerEcho(message.toid.nick, messageText);
+                    RecordSellerEcho(
+                        message.toid.nick,
+                        messageText,
+                        IncomingMessageSafety.GetSortValue(message));
                     return Task.CompletedTask;
                 }
                 catch (Exception ex)

@@ -792,3 +792,40 @@ def test_watchdog_recovery_activates_outside_store_lock_to_avoid_manual_takeover
     assert "if (Activate(recovery.Item1, recovery.Item2)) continue;" in recovery
     assert recovery.index("lock (StoreSync)") < recovery.index("// Activate outside StoreSync")
     assert "lock (pending.Sync)" in watchdog[watchdog.index("private static bool Activate"):watchdog.index("public static bool ConfirmDelivery")]
+
+
+
+def test_stale_seller_echo_before_latest_buyer_turn_does_not_block_current_bot_send():
+    qn = read("src/Bot/ChromeNs/QN.cs")
+    learning = read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
+    agent = read("src/Bot/ChromeNs/BuyerSessionAgent.cs")
+
+    assert "public long SortValue;" in qn
+    assert "SortValue = sourceSortValue" in qn
+    assert "IncomingMessageSafety.GetSortValue(message)" in qn
+    assert "out DateTime receivedAt, out long sourceSortValue" in qn
+    manual = learning[
+        learning.index("public static bool TryBlockForManualReply"):
+        learning.index("public static bool TryTakeSendBlock")
+    ]
+    stale_guard = manual.index("latestBuyerSnapshot.LastBuyerEventSortValue > sellerEchoSortValue")
+    bot_authorship = manual.index("IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards)")
+    takeover = manual.index("SendDeliveryWatchdog.MarkManualTakeover")
+    assert stale_guard < bot_authorship < takeover
+    assert "ambiguousSellerEcho = false;" in manual[stale_guard:bot_authorship]
+    assert "new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey)" in manual
+    assert "LastBuyerEventSortValue" in agent
+
+
+def test_current_human_seller_reply_still_blocks_exact_pending_send_after_stale_gate():
+    learning = read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
+    manual = learning[
+        learning.index("public static bool TryBlockForManualReply"):
+        learning.index("public static bool TryTakeSendBlock")
+    ]
+    stale_guard = manual.index("latestBuyerSnapshot.LastBuyerEventSortValue > sellerEchoSortValue")
+    bot_authorship = manual.index("IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards)")
+    human_block = manual.index("SendDeliveryWatchdog.MarkManualTakeover")
+    return_block = manual.index("return true;", human_block)
+    assert stale_guard < bot_authorship < human_block < return_block
+    assert "if (!ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho))" in manual

@@ -154,12 +154,38 @@ namespace Bot.ChromeNs
             {
                 string echoText;
                 DateTime echoTime;
-                if (!qn.TryGetRecentSellerEchoForLearning(shopKey, buyer, questionTime, out echoText, out echoTime)) return false;
+                long sellerEchoSortValue;
+                if (!qn.TryGetRecentSellerEchoForLearning(
+                    shopKey, buyer, questionTime, out echoText, out echoTime, out sellerEchoSortValue)) return false;
                 if (string.IsNullOrWhiteSpace(echoText)) return false;
 
-                // Once a recent seller echo is observed, uncertainty must block this
-                // exact pending Bot send. It must not be promoted to human evidence.
+                // A delayed seller echo can arrive after a new buyer turn even though its
+                // native source message belongs to the previous turn. Compare source sort
+                // values from the shared BuyerSessionAgent before treating it as takeover.
                 ambiguousSellerEcho = true;
+                var latestBuyerSnapshot = new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey);
+                if (sellerEchoSortValue > 0
+                    && latestBuyerSnapshot != null
+                    && string.Equals(latestBuyerSnapshot.ShopKey, shopKey, StringComparison.Ordinal)
+                    && latestBuyerSnapshot.LastBuyerEventSortValue > sellerEchoSortValue)
+                {
+                    ambiguousSellerEcho = false;
+                    Log.Info("检测到早于当前买家回合的客服旧回显，仅作为历史学习证据，不阻止当前Bot发送: seller="
+                        + seller + ", buyer=" + buyer
+                        + ", sellerSort=" + sellerEchoSortValue
+                        + ", latestBuyerSort=" + latestBuyerSnapshot.LastBuyerEventSortValue);
+                    return false;
+                }
+                if (sellerEchoSortValue <= 0
+                    || latestBuyerSnapshot == null
+                    || !string.Equals(latestBuyerSnapshot.ShopKey, shopKey, StringComparison.Ordinal)
+                    || latestBuyerSnapshot.LastBuyerEventSortValue <= 0)
+                {
+                    Log.Info("无法核验卖家回显与最新买家消息的原始顺序，按来源不明保护并停止当前Bot发送: seller="
+                        + seller + ", buyer=" + buyer);
+                    return true;
+                }
+
                 var sellerEcho = echoText.Trim();
                 // Seller echoes include both human messages and Bot messages. Read the
                 // exact ShopKey/session Bot-card range before treating an unmarked echo
