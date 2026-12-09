@@ -130,3 +130,18 @@ def test_tv_product_variant_is_separate_from_device_compatibility_conflicts():
     assert "RecordPredicateForMatching(right)" in pair
     assert "RecordPredicateForMatching(best.Record)" in index
     assert "RecordPredicateForMatching(other.Record)" in index
+
+
+def test_message_processing_trace_ids_are_isolated_by_buyer_turn_and_terminal_cleanup_is_exact():
+    trace = read("src/Bot/ChromeNs/MessageProcessingTraceService.cs")
+    progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
+    assert "var activeKey = string.IsNullOrWhiteSpace(turnKey)" in trace
+    assert 'key + "|turn:" + turnKey' in trace
+    assert "Active.TryRemove(activeKey, out ignored)" in trace
+    assert "((ICollection<KeyValuePair<string, ActiveTrace>>)Active).Remove(pair)" in trace
+    assert "ResolveCurrentTraceTurnKey(seller, buyer, shop.ShopKey)" in trace
+    assert "RecordQuestion(seller, buyer, entry.Question, shopKey, turnKey)" in progress
+    assert "RecordGenerationStarted(" in progress and "combinedQuestion, queueMs, shopKey, turnKey" in progress
+    assert "RecordAnswerReady(" in progress and "answer, source, responseMs, shopKey, turnKey" in progress
+    assert "turnKey: hasUi ? ui.TurnKey : string.Empty" in progress
+    assert "detail, shopKey, entry.TurnKey" in progress
