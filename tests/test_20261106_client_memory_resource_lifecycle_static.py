@@ -252,3 +252,15 @@ def test_auto_delivery_diagnostics_require_durable_resolution_timestamp():
     assert "record.ResolvedAt = DateTime.Now" in ledger
     assert "[DateTime]::TryParse([string]$_.ResolvedAt" in script
     assert "'intent_persisted','migrated_pending_intent'" in script
+
+
+def test_buyer_session_and_progress_caches_are_reclaimed_during_quiet_periods():
+    bridge = source("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
+    timeline = source("src/Bot/ChromeNs/ConversationContextStore.cs")
+    progress = source("src/Bot/ChromeNs/ResponseProgressTracker.cs")
+    assert "TimeSpan.FromMinutes(5).Ticks" in bridge
+    assert "Agent.Prune(TimeSpan.FromMinutes(30))" in bridge
+    assert "ConversationContextStore.SweepInactiveTimelines()" in bridge
+    assert "ResponseProgressTracker.CleanupForMaintenance()" in bridge
+    assert "internal static void SweepInactiveTimelines()" in timeline
+    assert "internal static void CleanupForMaintenance()" in progress
