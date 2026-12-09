@@ -828,7 +828,7 @@ namespace Bot.ChromeNs
                 + "不能因为商品名称含会员就回答‘包含会员’，也不能把识别到电视品牌当作已经完成账号绑定。"
                 + "无法读到可靠的图像证据时不得猜测已绑定或支持充值，应要求清晰的指定页面或保持人工核验。"
                 + "有设备专属绑定教程时只能从本店知识库中选取与已确认设备型号一致的教程链接；不能编造教程链接。"
-                + "人工客服已经回应或完成当前步骤时不抢答。仅在证据足以推进到下一步骤时回复，不重复上一条指令。\n";
+                + "人工客服回复仅作为上下文参考，不得仅因检测到人工回复而取消或抑制Bot本轮自动答复；仍需针对当前买家消息判断待回答内容，并依据可核实证据正常回复，避免机械重复人工原句。\n";
         }
     }
 
@@ -923,44 +923,11 @@ namespace Bot.ChromeNs
             reason = string.Empty;
             try
             {
-                var configuredSuffix = GetConfiguredSuffixForGate(seller, shopKey);
-                var recent = ConversationContextStore.GetRecentTurns(seller, buyer, string.Empty, 24, shopKey);
-                // Do not cancel the AI generation when a seller message arrives. At the final
-                // physical-send boundary, suppress only a substantive human reply that belongs
-                // to this buyer turn. Source timestamps + typed events exclude delayed old echoes.
-                var snapshot = new BuyerSessionAgent().GetSnapshot(seller, buyer, shopKey);
-                var newerHuman = snapshot != null
-                    && (string.IsNullOrWhiteSpace(shopKey)
-                        || string.Equals(snapshot.ShopKey, shopKey, StringComparison.Ordinal))
-                    && snapshot.RecentEvents != null
-                    && snapshot.RecentEvents.Any(x => x != null
-                        && x.Kind == BuyerSessionEventKind.SellerHumanReply
-                        && !x.StaleAgainstLatestBuyer
-                        && x.SourceTimestamp != DateTime.MinValue
-                        && x.SourceTimestamp > dispatchedAt.AddMilliseconds(120));
-                if (newerHuman)
-                {
-                    var humanEchoes = recent.Where(x => x != null
-                        && x.Role == "assistant"
-                        && !x.Withdrawn
-                        && x.Timestamp != DateTime.MinValue
-                        && x.Timestamp > dispatchedAt.AddMilliseconds(120)
-                        && !string.IsNullOrWhiteSpace(x.Text)
-                        && !BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix))
-                        .ToList();
-                    if (humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text)))
-                    {
-                        reason = trustedReviewedImageAnswer
-                            ? "人工仅发送接待语，不视为已回答当前问题，允许已审核OCR知识继续回复"
-                            : "人工仅发送接待语，不视为已回答当前问题，允许继续自动答复";
-                    }
-                    else
-                    {
-                        reason = "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复";
-                        return false;
-                    }
-                }
-
+                // Human seller replies are observational context only. They must never
+                // suppress an automatic answer or invalidate an in-flight generation.
+                // Only a newer buyer correction/withdrawal may supersede this turn.
+                var recent = ConversationContextStore.GetRecentTurns(
+                    seller, buyer, string.Empty, 24, shopKey);
                 var newerBuyer = recent
                     .Where(x => x != null
                         && x.Role == "user"
@@ -970,7 +937,11 @@ namespace Bot.ChromeNs
                         && !string.IsNullOrWhiteSpace(x.Text))
                     .OrderBy(x => x.Timestamp)
                     .ToList();
-                if (newerBuyer.Count == 0) return true;
+                if (newerBuyer.Count == 0)
+                {
+                    reason = "没有更新的买家消息，允许当前自动答复发送";
+                    return true;
+                }
 
                 var latest = newerBuyer[newerBuyer.Count - 1].Text ?? string.Empty;
                 if (SupersedeRegex.IsMatch(latest))
@@ -979,18 +950,16 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
-                if (string.IsNullOrWhiteSpace(reason))
-                    reason = "买家有后续消息，但未明确否定前一问题，允许作为补充答案发送";
+                reason = "买家有后续消息，但未明确否定前一问题，允许作为补充答案发送";
                 return true;
             }
             catch (Exception)
             {
-                reason = "发送前无法确认会话相关性或人工接管状态，已阻止自动回复";
-                Log.ErrorWithMaxCount("自动回复最后相关性校验失败；因无法确认最新会话状态而安全抑制发送。", 20);
+                reason = "发送前无法确认买家最新消息状态，已阻止可能过期的自动回复";
+                Log.ErrorWithMaxCount("自动回复最后买家消息相关性校验失败；因无法确认买家最新消息状态而安全抑制发送。", 20);
                 return false;
             }
         }
-
     }
 
     internal static class ShopScopedReplyCircuitBreaker
