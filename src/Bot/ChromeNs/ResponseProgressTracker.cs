@@ -825,6 +825,12 @@ namespace Bot.ChromeNs
             }
         }
 
+        internal static void CleanupForMaintenance()
+        {
+            CleanupEntries();
+            CleanupDeliveryUi();
+        }
+
         private static DateTime NormalizeDetectedAt(DateTime value)
         {
             return value == DateTime.MinValue ? DateTime.Now : value;
