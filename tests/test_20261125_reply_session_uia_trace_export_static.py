@@ -88,9 +88,8 @@ def test_manual_and_local_short_rules_precede_first_inquiry_and_image_fallback_i
     assert "skipFirstInquiryGreeting = true" in send
     assert "HasOnlyGreetingHumanReplies" in send
     assert "ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(" in send
-    assert "SellerHumanReply" in gate
-    assert "!x.StaleAgainstLatestBuyer" in gate
-    assert "humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text))" in gate
+    assert "SellerHumanReply" not in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
 
 
 def test_send_gate_rebinds_to_current_authoritative_qn_for_same_shop_before_first_physical_send():
