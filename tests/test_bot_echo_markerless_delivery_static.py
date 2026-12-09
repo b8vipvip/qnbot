@@ -36,14 +36,19 @@ def test_rpa_registers_pending_delivery_before_real_send_action():
 
 def test_human_observation_still_requires_bot_delivery_checks_to_fail_first():
     monitor = text("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
 
     confirm = monitor.index("TryConfirmBotDelivery(seller, buyer, texts, shopKey)")
     marker = monitor.index("texts.FirstOrDefault(IsExplicitBotAuthoredReply)", confirm)
-    manual = monitor.index("ResponseProgressTracker.MarkManualIntervention", marker)
+    bridge_confirm = bridge.index("SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey)")
+    suffix = bridge.index("BotMessageSuffixService.IsBotAuthoredEcho(text)")
+    manual = bridge.index("ResponseProgressTracker.MarkManualIntervention")
 
-    assert confirm < marker < manual
+    assert confirm < marker
+    assert bridge_confirm < suffix < manual
+    assert "ResponseProgressTracker.MarkManualIntervention" not in monitor
     assert "CancelActiveBuyerGeneration" not in monitor
-    assert "Bot任务继续" in monitor
+    assert "未取消Bot generation" in bridge
 
 
 def test_first_inquiry_and_segmented_order_replies_share_the_reliable_send_path():

@@ -116,7 +116,8 @@ def test_indeterminate_first_greeting_keeps_reservation_and_never_falls_through_
     assert "var sendIsIndeterminate = firstOutcome == CanonicalPreMergeOutcome.Indeterminate;" in first
     assert "if (sendIsIndeterminate)" in first
     assert "保留首条资格占位等待回显核验" in first
-    assert "if (!failedBeforeSend) return firstOutcome;" in first
+    assert "if (!failedBeforeSend)" in first
+    assert "ResponseProgressTracker.FailTurn(" in first
 
 
 def test_manual_takeover_of_first_greeting_stops_the_entire_automatic_turn_including_images():

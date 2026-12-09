@@ -79,10 +79,13 @@ def test_manual_and_local_short_rules_precede_first_inquiry_and_image_fallback_i
     assert 'string.Equals(question, "[图片]"' in canonical[first:]
     assert "var humanTakeoverCancelled = firstOutcome == CanonicalPreMergeOutcome.Cancelled" in canonical[first:]
     assert "if (humanTakeoverCancelled)" in canonical[first:]
-    assert "if (!failedBeforeSend) return firstOutcome;" in canonical[first:]
+    assert "if (!failedBeforeSend)" in canonical[first:]
+    assert "ResponseProgressTracker.FailTurn(" in canonical[first:]
     assert "物理发送前被店铺/会话门禁拒绝" in canonical[first:]
     assert "CanonicalPreMergeOutcome.Indeterminate" in canonical[first:]
-    assert "if (firstOutcome == CanonicalPreMergeOutcome.Suppressed) return firstOutcome;" in canonical[first:]
+    assert "if (firstOutcome == CanonicalPreMergeOutcome.Suppressed)" in canonical[first:]
+    assert "ResponseProgressTracker.CancelTurn(" in canonical[first:]
+    assert "ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(" in canonical[first:]
 
 
 def test_send_gate_rebinds_to_current_authoritative_qn_for_same_shop_before_first_physical_send():
@@ -129,8 +132,10 @@ def test_policy_suppression_does_not_mark_first_reply_delivered_or_fall_through_
     assert first.index("firstOutcome == CanonicalPreMergeOutcome.Consumed") < first.index(
         "FirstInquiryFixedReplyService.MarkDelivered"
     ) < first.index("FirstInquiryFixedReplyService.ReleaseReservation") < first.index(
-        "if (firstOutcome == CanonicalPreMergeOutcome.Suppressed) return firstOutcome;"
+        "if (firstOutcome == CanonicalPreMergeOutcome.Suppressed)"
     )
+    assert "ResponseProgressTracker.CancelTurn(" in first
+    assert "ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(" in first
     send = source.split("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync", 1)[1].split(
         "private static bool TryResolveOffHours", 1
     )[0]

@@ -41,18 +41,21 @@ def test_order_auto_reply_is_classified_before_first_inquiry_and_vision_pipeline
 
 
 def test_stale_manual_reply_is_detected_before_nonblocking_learning_observation():
-    source = read("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    monitor = read("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    bridge = read("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
 
-    assert "LatestBuyerSourceSort" in source
-    assert "var incomingBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, from);" in source
-    assert "RecordBuyerSourceSort(seller, incomingBuyer, message, shopKey);" in source
-    assert "if (fromIsSeller == toIsSeller) continue;" in source
-    assert "IsSellerReplyOlderThanLatestBuyerTurn(seller, buyer, message, shopKey)" in source
-    assert "return buyerSort > sellerSort;" in source
-    guard_index = source.index("if (IsSellerReplyOlderThanLatestBuyerTurn")
-    observe_index = source.index("ResponseProgressTracker.MarkManualIntervention", guard_index)
+    assert "LatestBuyerSourceSort" in monitor
+    assert "var incomingBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, from);" in monitor
+    assert "RecordBuyerSourceSort(seller, incomingBuyer, message, shopKey);" in monitor
+    assert "if (fromIsSeller == toIsSeller) continue;" in monitor
+    assert "IsSellerReplyOlderThanLatestBuyerTurn(seller, buyer, message, shopKey)" in monitor
+    assert "return buyerSort > sellerSort;" in monitor
+    assert "result.Accepted && !result.Duplicate && !result.StaleAgainstLatestBuyer" in bridge
+    guard_index = bridge.index("result.StaleAgainstLatestBuyer")
+    observe_index = bridge.index("ResponseProgressTracker.MarkManualIntervention")
     assert guard_index < observe_index
-    assert "CancelActiveBuyerGeneration" not in source
+    assert "ResponseProgressTracker.MarkManualIntervention" not in monitor
+    assert "CancelActiveBuyerGeneration" not in monitor
 
 
 def test_system_tips_do_not_advance_manual_takeover_buyer_ordering():

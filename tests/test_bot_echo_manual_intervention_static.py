@@ -9,19 +9,24 @@ def text(path):
 
 
 def test_explicit_bot_echo_is_checked_before_human_observation():
-    source = text("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    monitor = text("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
 
-    marker_check = source.index("texts.FirstOrDefault(IsExplicitBotAuthoredReply)")
-    mark_manual = source.index("ResponseProgressTracker.MarkManualIntervention")
+    marker_check = monitor.index("texts.FirstOrDefault(IsExplicitBotAuthoredReply)")
+    delivery = bridge.index("SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey)")
+    suffix = bridge.index("BotMessageSuffixService.IsBotAuthoredEcho(text)")
+    mark_manual = bridge.index("ResponseProgressTracker.MarkManualIntervention")
 
-    assert marker_check < mark_manual
-    assert "CancelActiveBuyerGeneration" not in source
-    assert "ResponseProgressTracker.MarkDeliveryConfirmed" in source
-    assert "卖家消息多字段命中Bot署名，未判定人工回复" in source
-    assert "人工客服回复已记录为对比学习证据，Bot任务继续" in source
-    assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in source
-    assert "var shopKey = shop.ShopKey;" in source
-    assert "ShopSettingsScope.Enter(shop)" in source
+    assert marker_check >= 0
+    assert delivery < suffix < mark_manual
+    assert "ResponseProgressTracker.MarkManualIntervention" not in monitor
+    assert "CancelActiveBuyerGeneration" not in monitor
+    assert "ResponseProgressTracker.MarkDeliveryConfirmed" in monitor
+    assert "卖家消息多字段命中Bot署名，未判定人工回复" in monitor
+    assert "BuyerSessionAgent记录人工客服回复作为学习证据" in bridge
+    assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in monitor
+    assert "var shopKey = shop.ShopKey;" in monitor
+    assert "ShopSettingsScope.Enter(shop)" in monitor
 
 
 def test_bot_marker_fallback_uses_the_current_shop_suffix_and_qianniu_transport_marker():
@@ -37,18 +42,23 @@ def test_bot_marker_fallback_uses_the_current_shop_suffix_and_qianniu_transport_
 
 
 def test_seller_echo_checks_original_text_and_summary_before_human_observation():
-    source = text("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    monitor = text("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
 
-    extract = source.index("ExtractMessageTextCandidates(message)")
-    delivery = source.index("TryConfirmBotDelivery(seller, buyer, texts, shopKey)")
-    marker = source.index("texts.FirstOrDefault(IsExplicitBotAuthoredReply)")
-    observe = source.index("ResponseProgressTracker.MarkManualIntervention")
+    extract = monitor.index("ExtractMessageTextCandidates(message)")
+    delivery = monitor.index("TryConfirmBotDelivery(seller, buyer, texts, shopKey)")
+    marker = monitor.index("texts.FirstOrDefault(IsExplicitBotAuthoredReply)")
+    bridge_delivery = bridge.index("SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey)")
+    suffix = bridge.index("BotMessageSuffixService.IsBotAuthoredEcho(text)")
+    observe = bridge.index("ResponseProgressTracker.MarkManualIntervention")
 
-    assert extract < delivery < marker < observe
-    assert "message.originalData.text" in source
-    assert "message.summary" in source
-    assert "Distinct(StringComparer.Ordinal)" in source
-    assert "foreach (var candidate in texts)" in source
+    assert extract < delivery < marker
+    assert bridge_delivery < suffix < observe
+    assert "ResponseProgressTracker.MarkManualIntervention" not in monitor
+    assert "message.originalData.text" in monitor
+    assert "message.summary" in monitor
+    assert "Distinct(StringComparer.Ordinal)" in monitor
+    assert "foreach (var candidate in texts)" in monitor
 
 
 def test_runtime_monitor_rejects_foreign_seller_target_before_alias_or_manual_reply_learning():
