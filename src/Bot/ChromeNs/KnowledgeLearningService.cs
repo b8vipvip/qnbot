@@ -217,12 +217,9 @@ namespace Bot.ChromeNs
                                     + seller + ", buyer=" + buyer);
                             }
                         }
-                        MessageProcessingTraceService.RecordManualObservation(
-                            seller,
-                            buyer,
-                            sameAsCandidate
-                                ? "人工客服已发送与Bot候选相同的答案；已阻止Bot重复发送"
-                                : "人工答案=" + Short(manualAnswer, 500) + "；当前Bot发送已阻止并进入对比学习");
+                        // BuyerSessionAgentRuntimeBridge already records this seller message
+                        // once using its canonical native message identity. Keep learning and
+                        // send blocking here, but do not append a second progress-trace event.
                     }
                     catch (Exception learningError)
                     {
@@ -233,10 +230,8 @@ namespace Bot.ChromeNs
                     return true;
                 }
 
-                // A short automatic greeting (e.g. “在的”) is not a full takeover.
-                // The main send gate still decides whether the reviewed answer may continue.
-                MessageProcessingTraceService.RecordManualObservation(
-                    seller, buyer, "观察到客服简短接待语；未将其当作完整人工答案");
+                // The canonical seller-message observer has already recorded this short
+                // greeting. Keep it non-blocking here and let the main send gate decide.
                 Log.Info("检测到本店简短接待语，不作为人工接管: seller=" + seller + ", buyer=" + buyer);
                 return false;
             }

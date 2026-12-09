@@ -81,6 +81,7 @@ def test_human_seller_reply_is_observed_without_invalidating_bot_generation():
     learning = read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
 
     assert "ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);" in bridge
+    assert "MessageProcessingTraceService.RecordManualObservation" not in learning
     assert "result.Accepted && !result.Duplicate && !result.StaleAgainstLatestBuyer" in bridge
     assert "ResponseProgressTracker.MarkManualIntervention" not in monitor
     assert "qn.CancelActiveBuyerGeneration" not in monitor
@@ -103,6 +104,7 @@ def test_human_seller_reply_is_observed_without_invalidating_bot_generation():
     assert "SendDeliveryWatchdog.IsKnownBotAnswer(seller, buyer, answer, shopKey)" in classifier
     assert "catch { /* The reliable session-scoped Bot-card snapshot remains authoritative. */ }" in classifier
     assert "ParallelReplyRelevanceGate.IsGreetingOnly(sellerEcho)" in manual
+    assert "MessageProcessingTraceService.RecordManualObservation" not in manual
     assert "return true;" in manual
     assert 'SetSendCancellation("人工接管"' in read("src/Bot/ChromeNs/QNRpa.cs")
 

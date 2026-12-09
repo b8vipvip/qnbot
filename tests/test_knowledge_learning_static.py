@@ -75,3 +75,23 @@ def test_unavailable_session_history_refresh_is_retried():
     assert "historyErrorCode != \"missing_conversation_code\"" in section
     assert "session.HistoryRetryCount < 3" in section
     assert 'report.Error = "history_coverage_incomplete:" + historyErrorCode;' in section
+
+
+
+def test_manual_reply_progress_trace_is_written_by_the_canonical_message_observer_only():
+    service = text("src/Bot/ChromeNs/KnowledgeLearningService.cs")
+    progress = text("src/Bot/ChromeNs/ResponseProgressTracker.cs")
+    bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
+
+    manual = service[
+        service.index("public static bool TryBlockForManualReply("):
+        service.index("public static bool TryTakeSendBlock(", service.index("public static bool TryBlockForManualReply("))
+    ]
+    observation = progress[
+        progress.index("public static void MarkManualIntervention("):
+        progress.index("public static void ObserveNewBuyerTurn(", progress.index("public static void MarkManualIntervention("))
+    ]
+    assert "MessageProcessingTraceService.RecordManualObservation" not in manual
+    assert "ResponseProgressTracker.MarkManualIntervention(seller, buyer, text, shopKey);" in bridge
+    assert "MessageProcessingTraceService.RecordManualObservation(seller, buyer, observationDetail);" in observation
+    assert "ParallelReplyRelevanceGate.IsGreetingOnly(observationDetail)" in observation

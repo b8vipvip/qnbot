@@ -461,7 +461,14 @@ namespace Bot.ChromeNs
         public static void MarkManualIntervention(
             string seller, string buyer, string sellerReply, string shopKey = null)
         {
-            MessageProcessingTraceService.RecordManualObservation(seller, buyer, sellerReply);
+            var observationDetail = sellerReply ?? string.Empty;
+            try
+            {
+                if (ParallelReplyRelevanceGate.IsGreetingOnly(observationDetail))
+                    observationDetail = "观察到客服简短接待语；未将其当作完整人工答案";
+            }
+            catch { /* Trace the original seller text if greeting classification is unavailable. */ }
+            MessageProcessingTraceService.RecordManualObservation(seller, buyer, observationDetail);
             var conversationKey = Key(seller, buyer, shopKey);
             foreach (var entry in Entries.Values
                 .Where(x => x != null
