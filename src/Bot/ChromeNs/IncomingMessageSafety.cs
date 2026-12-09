@@ -409,17 +409,46 @@ namespace Bot.ChromeNs
             {
                 return "ww:" + message.ext.ww_msgid;
             }
-            return string.Join("|", new[]
+
+            DateTime observedAt;
+            var hasPreciseTimestamp = HasPreciseNativeTimestamp(message)
+                && TryGetMessageTime(message, out observedAt)
+                && observedAt != DateTime.MinValue;
+            if (!hasPreciseTimestamp)
+            {
+                // Text + seller/buyer + a missing or second-resolution timestamp is
+                // not a unique message identity: two legitimate identical questions
+                // can arrive in the same second (or with no source time at all).
+                // Prefer a possible replay over silently merging a real buyer turn.
+                return "unverified:" + Guid.NewGuid().ToString("N");
+            }
+
+            return "fallback:" + string.Join("|", new[]
             {
                 message.cid == null ? string.Empty : message.cid.ccode,
                 message.fromid == null ? string.Empty : message.fromid.nick,
                 message.toid == null ? string.Empty : message.toid.nick,
-                message.sendTime ?? string.Empty,
-                message.sortTimeMicrosecond ?? string.Empty,
+                observedAt.Ticks.ToString(CultureInfo.InvariantCulture),
                 message.templateId.ToString(CultureInfo.InvariantCulture),
                 messageText ?? string.Empty,
                 message.originalData == null ? string.Empty : (message.originalData.fileId ?? string.Empty)
             });
+        }
+
+        private static bool HasPreciseNativeTimestamp(QNChatMessage message)
+        {
+            if (message == null) return false;
+            foreach (var raw in new[] { message.sortTimeMicrosecond, message.sendTime })
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                var value = raw.Trim();
+                long numeric;
+                if (long.TryParse(value, out numeric) && numeric >= 1000000000000L)
+                    return true;
+                if (value.IndexOf('.') >= 0 && value.IndexOf(':') >= 0)
+                    return true;
+            }
+            return false;
         }
 
         public static long GetSortValue(QNChatMessage message)
