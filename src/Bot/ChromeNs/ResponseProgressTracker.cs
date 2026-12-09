@@ -858,8 +858,20 @@ namespace Bot.ChromeNs
             var now = DateTime.Now;
             foreach (var pair in DeliveryUi)
             {
-                if (pair.Value != null && pair.Value.ExpiresAt >= now) continue;
-                ((ICollection<KeyValuePair<string, DeliveryUiEntry>>)DeliveryUi).Remove(pair);
+                var entry = pair.Value;
+                if (entry == null)
+                {
+                    ((ICollection<KeyValuePair<string, DeliveryUiEntry>>)DeliveryUi).Remove(pair);
+                    continue;
+                }
+                // Expiry can be extended by a delayed positive echo. Hold the same entry
+                // lock used by the echo path so cleanup cannot remove a freshly refreshed
+                // checkpoint based on an earlier ExpiresAt read.
+                lock (entry.Sync)
+                {
+                    if (entry.ExpiresAt >= now) continue;
+                    ((ICollection<KeyValuePair<string, DeliveryUiEntry>>)DeliveryUi).Remove(pair);
+                }
             }
         }
 
