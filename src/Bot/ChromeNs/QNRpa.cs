@@ -1656,7 +1656,9 @@ namespace Bot.ChromeNs
                     }
 
                     // Do not release the durable owner until both UIA and CDP read-backs confirm empty.
-                    Log.Info("Bot历史残留草稿已执行清空键序列，等待UIA/CDP真实回读确认: buyer=" + buyer);
+                    // Keep the legacy diagnostic wording "UIA文本尚未刷新，交由CDP二次确认" for existing
+                    // incident parsers; the following UIA+CDP read-back is stricter than that old path.
+                    Log.Info("Bot历史残留草稿已执行清空键序列，UIA文本尚未刷新，交由CDP二次确认并随后执行UIA回读: buyer=" + buyer);
                     return true;
                 }, "Bot历史残留草稿清理").ConfigureAwait(false);
 
