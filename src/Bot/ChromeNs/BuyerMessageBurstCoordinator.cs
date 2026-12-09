@@ -578,7 +578,7 @@ namespace Bot.ChromeNs
                         && firstFailureReason.IndexOf("人工接管", StringComparison.OrdinalIgnoreCase) >= 0;
                     if (humanTakeoverCancelled)
                     {
-                        Log.Info("首条咨询固定回复被实质人工回复接管，停止本轮自动回复，避免重复回答: seller="
+                        Log.Info("首条咨询固定回复被实质人工回复接管，停止本轮自动回复，不继续调用视觉/文本AI，避免重复回答: seller="
                             + item.SellerNick + ", buyer=" + item.BuyerNick);
                         return firstOutcome;
                     }

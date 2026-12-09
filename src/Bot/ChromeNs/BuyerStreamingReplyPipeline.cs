@@ -821,7 +821,7 @@ namespace Bot.ChromeNs
         private static readonly System.Collections.Generic.HashSet<string> GreetingOnlyMessages =
             new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                "在的", "在的亲", "在的亲亲", "您好", "你好", "亲", "在吗", "收到", "稍等",
+                "在的", "在的亲", "在的亲亲", "您好", "你好", "亲", "在吗",
                 "欢迎", "欢迎您", "欢迎光临", "欢迎光临本店", "欢迎您光临", "欢迎您光临本店",
                 "欢迎来到本店", "欢迎进店", "欢迎光临我们店", "欢迎光临我们店铺",
                 "亲欢迎光临本店"

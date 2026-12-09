@@ -105,7 +105,8 @@ def test_total_ai_budget_stops_waiting_for_non_cooperative_provider_calls():
     source = text("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
 
     assert "var answerTask = StreamingBuyerAnswerService.GetAnswerAsync(" in source
-    assert "answer = await AwaitWithCancellationAsync(answerTask, generationCts.Token);" in source
+    assert "answer = await AwaitWithCancellationAsync(answerTask, generationCts.Token, lateAnswer =>" in source
+    assert "RecordLateAnswerDiscarded(" in source
     assert "private static async Task<T> AwaitWithCancellationAsync<T>" in source
     assert "var cancelled = Task.Delay(Timeout.Infinite, token);" in source
     assert "var completed = await Task.WhenAny(task, cancelled).ConfigureAwait(false);" in source

@@ -165,6 +165,8 @@ $semanticCases = @(
     @{ Question = '电视端酷狗会员是否等同于影视会员？'; Intent = 'capability'; Predicate = 'membership_type' },
     @{ Question = '电视端和手机端会员如何计算？'; Intent = 'capability'; Predicate = 'membership_type' },
     @{ Question = '酷狗会员每月可以下载多少首歌曲？'; Intent = 'capability'; Predicate = 'usage_quota' },
+    @{ Question = '这是电视端的吗？'; Intent = 'capability'; Predicate = 'product_variant' },
+    @{ Question = '这个商品是电视端的吗？'; Intent = 'capability'; Predicate = 'product_variant' },
     @{ Question = '这个TCL电视是用于电视端的吗？'; Intent = 'capability'; Predicate = 'device_support' },
     @{ Question = '店里有没有音乐会员？'; Intent = 'capability'; Predicate = 'inventory_status' }
 )
@@ -191,6 +193,7 @@ $legacySemanticCases = @(
     @{ Title = '电视端酷狗会员是否等同于影视会员？'; Intent = 'capability'; Predicate = 'membership_type'; Answer = '不是，电视端音乐会员和影视会员是不同的服务。' },
     @{ Title = '电视端和手机端会员如何计算？'; Intent = 'capability'; Predicate = 'membership_type'; Answer = '电视端与手机端的会员权益按各自服务规则计算。' },
     @{ Title = '酷狗会员每月可以下载多少首歌曲？'; Intent = 'capability'; Predicate = 'usage_quota'; Answer = '每月可下载300首歌曲。' },
+    @{ Title = '这是电视端的吗？'; Intent = 'capability'; Predicate = 'product_variant'; Answer = '这是电视端使用的会员商品。' },
     @{ Title = '这个商品是用于电视端的吗？'; Intent = 'capability'; Predicate = 'device_support'; Answer = '这是电视端使用的会员商品。' },
     @{ Title = '店里有没有音乐会员？'; Intent = 'capability'; Predicate = 'inventory_status'; Answer = '有音乐会员商品，具体以当前商品列表为准。' }
 )
