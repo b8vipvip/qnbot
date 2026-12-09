@@ -260,10 +260,11 @@ def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():
     assert "AnswerKey(seller, buyer, answer, shopKey)" in watchdog
     assert "SendDeliveryWatchdog.ExpectDelivery(" in progress
     assert "answerReadyAt, shopKey: shopKey" in progress
+    assert "DeliveryKey(seller, buyer, answer, shopKey, turnKey)" in progress
     assert "DeliveryKey(seller, buyer, answer, shopKey)" in progress
     assert "ShopSettingsScope.Enter(shop)" in progress
-    assert "MarkDeliveryConfirmedCore(seller, buyer, answer, detail, shopKey)" in progress
-    assert "MarkDeliveryTimedOutCore(seller, buyer, answer, detail, shopKey)" in progress
+    assert "MarkDeliveryConfirmedCore(seller, buyer, answer, detail, shopKey, detectedAt)" in progress
+    assert "MarkDeliveryTimedOutCore(seller, buyer, answer, detail, shopKey, detectedAt)" in progress
     assert "ResolveOperationOrDetectedTurnKey(seller, buyer, detected, shopKey)" in progress
     assert "string.Equals(operationKey, detectedTurnKey, StringComparison.Ordinal)" in progress
     assert "ResolveShopKeyForDeliveryWatchdog()" in send_guard
