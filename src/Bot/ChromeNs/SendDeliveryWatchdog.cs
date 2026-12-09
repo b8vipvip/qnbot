@@ -975,7 +975,8 @@ namespace Bot.ChromeNs
                             pending.Buyer,
                             pending.Answer,
                             "千牛已接收发送提交；实时卖家回显缺失，未据此判失败",
-                            pending.Shop.ShopKey);
+                            pending.Shop.ShopKey,
+                            pending.DetectedAt);
                         Log.Info("[本店发送回显缺失但提交已确认] shop=" + pending.Shop.ShopKey
                             + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                             + ", watchdogId=" + pending.Id + ", submissionAcceptedAt="
@@ -1005,7 +1006,8 @@ namespace Bot.ChromeNs
                             + "也没有取得输入框稳定清空等千牛提交证据。"
                             + "可能是输入框/发送按钮操作未真正送达、回显事件缺失，或发送结果无法证明。";
                         ResponseProgressTracker.MarkDeliveryTimedOut(
-                            pending.Seller, pending.Buyer, pending.Answer, reason, pending.Shop.ShopKey);
+                            pending.Seller, pending.Buyer, pending.Answer, reason, pending.Shop.ShopKey,
+                            pending.DetectedAt);
                         Log.Error("[本店发送异常] shop=" + pending.Shop.ShopKey
                             + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                             + ", watchdogId=" + pending.Id + ", reason=" + reason);
@@ -1021,7 +1023,8 @@ namespace Bot.ChromeNs
                         Math.Max(0, (long)(DateTime.Now - pending.DetectedAt).TotalMilliseconds));
                     ResponseProgressTracker.MarkDeliveryConfirmed(
                         pending.Seller, pending.Buyer, pending.Answer, "延迟回显确认已发送",
-                        pending.Shop.ShopKey);
+                        pending.Shop.ShopKey,
+                        pending.DetectedAt);
                     Log.Info("本店发送回显监控确认成功: shop=" + pending.Shop.ShopKey
                         + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
                         + ", watchdogId=" + pending.Id);
@@ -1083,7 +1086,8 @@ namespace Bot.ChromeNs
                 ResponseProgressTracker.MarkDeliveryConfirmed(
                     removed.Seller, removed.Buyer, removed.Answer,
                     "已通过卖家消息回显确认真实发送",
-                    removed.ShopKey);
+                    removed.ShopKey,
+                    removed.DetectedAt);
             }
             if (confirmed)
             {
