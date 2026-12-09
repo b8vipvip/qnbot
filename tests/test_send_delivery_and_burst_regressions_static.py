@@ -100,7 +100,7 @@ def test_human_seller_reply_is_observed_without_invalidating_bot_generation():
         pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
     ]
     assert "SellerHumanReply" not in gate
-    assert "!x.StaleAgainstLatestBuyer" in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
 
 
 def test_buyer_session_runtime_bridge_uses_send_ledger_as_only_echo_authorship_source():
