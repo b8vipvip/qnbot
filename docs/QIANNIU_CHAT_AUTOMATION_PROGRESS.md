@@ -402,3 +402,11 @@ Historical pre-merge implementation snapshot. Its former branch status is supers
 - 诊断：Knowledge V2 运行缓存指标新增 feedback store / aggregate / pending 计数。
 - 回归：新增 markerless reservation-vs-physical-dispatch 静态和 Windows 运行测试；新增反馈缓存 TTL/LRU/pending 清理运行测试；新增人工学习并发去重与容量静态检查。
 - 验收边界：必须以本次提交精确 SHA 的 API CI、Windows PowerShell 5.1 Static Gate、Windows x64 build 为准；不执行真实千牛发送或生产部署。
+
+## 2026-12-09：补齐 Agent 后缀作用域与反馈事件分页读取
+
+- Agent timeline 的显式 Bot 后缀 fallback 现在重新进入事件解析出的精确 ShopContext；避免异步回调退出 alias scope 后读取默认后缀，造成多店铺误分类。
+- 反馈最近事件 UI 查询改为 SQL LIMIT；180 天聚合使用 512 条 keyset 分页，避免整表物化。
+- 云反馈同步按页读取待发送事件与对应 ack；local event digest 使用 SHA-256 增量计算，保持原始规范化顺序和 digest 格式，不再创建完整 180 天列表和拼接字符串。
+- 云反馈响应和备份恢复只查询本批次涉及的事件 ID，不再为最多 200 条云端事件加载整张本地反馈表。
+- 保留完整备份导出语义；只有用户明确导出完整反馈历史时才返回完整事件集合。

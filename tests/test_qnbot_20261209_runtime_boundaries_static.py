@@ -72,3 +72,26 @@ def test_feedback_cache_counts_are_included_in_knowledge_v2_runtime_diagnostics(
     assert "FeedbackAggregateCacheCount" in index
     assert "FeedbackPendingReplyCount" in index
     assert "KnowledgeEngineV2FeedbackService.GetCacheMetrics(" in index
+
+def test_agent_timeline_suffix_fallback_reenters_exact_shop_scope():
+    bridge = read("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
+    start = bridge.index("var botEcho = SendDeliveryWatchdog.ConfirmDelivery")
+    end = bridge.index("ConversationContextStore.RecordObservedSellerMessage", start)
+    block = bridge[start:end]
+    assert "if (!botEcho)" in block
+    assert "using (ShopSettingsScope.Enter(shop))" in block
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(text)" in block
+
+
+def test_feedback_history_and_cloud_sync_do_not_materialize_full_event_tables():
+    source = read("src/Bot/Knowledge/KnowledgeEngineV2FeedbackService.cs")
+    sections = [
+        ["public static List<KnowledgeV2FeedbackEventRow> GetRecentEvents", "private static void AppendEvent"],
+        ["private static ConcurrentDictionary<string, Aggregate> GetAggregates", "private static void TouchAggregateCache"],
+        ["internal static JObject BuildCloudFeedbackRequest", "internal static bool ApplyCloudFeedbackResponse"],
+        ["internal static bool ApplyCloudFeedbackResponse", "internal static List<KnowledgeV2FeedbackEventRow> ExportEvents"],
+        ["internal static int MergeBackupEvents", "private static HashSet<string> ReadAckIdsByIds"],
+    ]
+    for start, end in sections:
+        section = source.split(start, 1)[1].split(end, 1)[0]
+        assert "ReadRecords<KnowledgeV2FeedbackEventRow>" not in section

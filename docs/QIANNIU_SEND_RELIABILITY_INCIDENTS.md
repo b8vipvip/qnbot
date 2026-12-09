@@ -103,3 +103,9 @@
 - `BuyerSessionAgentRuntimeBridge` 在 delivery ledger 不匹配时仍使用当前店铺配置的显式 Bot 后缀 / 千牛传输标记，避免将明确 Bot echo 误记为人工回复。
 - Windows runtime regression 覆盖 reservation-only、physical-started、reservation-cleared 三种状态。
 - 不改变真实发送动作、不增加自动重试、不绕过 generation / CDP / UIA 安全门。
+
+## 2026-12-09：Agent timeline 配置后缀作用域遗漏
+
+- Agent bridge 先前在 alias observation 的 ShopSettingsScope 结束后，才调用 BotMessageSuffixService.IsBotAuthoredEcho；在多店铺异步回调中可能退回默认后缀，导致配置后缀的 Bot echo 被误记为人工回复。
+- 修复：显式后缀 fallback 重新进入本次事件解析出的精确 ShopContext；不改变 markerless delivery ledger 的物理发送确认要求。
+- 增加静态回归，确保 suffix fallback 位于 exact ShopContext scope 内。

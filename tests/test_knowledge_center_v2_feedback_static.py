@@ -130,7 +130,7 @@ def test_feedback_cache_build_and_event_write_share_repository_lock():
     append = source.split("private static void AppendEvent(", 1)[1].split("private static ConcurrentDictionary<string, Aggregate> GetAggregates", 1)[0]
     assert append.index("lock (state.Sync)") < append.index("state.Db.SaveOneRecord(row)") < append.index("ApplyEventToAggregate(cached.ByKnowledgeId, row)")
     load = source.split("private static ConcurrentDictionary<string, Aggregate> GetAggregates", 1)[1].split("private static void ApplyEventToAggregate", 1)[0]
-    assert load.index("lock (state.Sync)") < load.index("state.Db.ReadRecords") < load.index("AggregateCaches[shop.ShopKey] = next")
+    assert load.index("lock (state.Sync)") < load.index("state.Db.Select") < load.index("while (page.Count > 0)") < load.index("AggregateCaches[shop.ShopKey] = next")
     ui = read("src/Bot/Knowledge/KnowledgeCenterV2QualityUi.cs")
     assert "ShopContextLocator.ResolveRuntimeByShopKey(_shopKey)" in ui
     assert "InShop(() => KnowledgeEngineV2FeedbackService.GetQualityItems" in ui
@@ -154,7 +154,8 @@ def test_feedback_sync_commits_cursor_and_ack_with_event_rows():
     feedback = read("src/Bot/Knowledge/KnowledgeEngineV2FeedbackService.cs")
     cloud = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     assert "FeedbackAckKey(scope, epoch, x.Id)" in feedback
-    assert "Take(200)" in feedback
+    assert "outgoing.Count < 200" in feedback
+    assert "FeedbackAggregateReadPageSize" in feedback
     assert "SetEquals(acks.Values<string>())" in feedback
     assert "writes.Add(new KnowledgeV2FeedbackCursorRow" in feedback
     assert "state.Db.SaveRecordsInTransaction(writes)" in feedback
@@ -166,7 +167,7 @@ def test_feedback_sync_commits_cursor_and_ack_with_event_rows():
 def test_feedback_cache_expires_and_backup_restore_checks_event_identity():
     feedback = read("src/Bot/Knowledge/KnowledgeEngineV2FeedbackService.cs")
     assert "cached.ExpiresUtc > DateTime.UtcNow" in feedback
-    assert "FeedbackUtcTicks(x) >= cutoff" in feedback
+    assert "FeedbackUtcTicks(x) >= utcCutoff" in feedback
     assert "if (!negative || pending.NegativeBuyerReaction) return;" in feedback
     assert "FeedbackUtcTicks(old) != FeedbackUtcTicks(row)" in feedback
     assert 'old.Evidence == "cloud_synced_statistic"' in feedback
@@ -200,3 +201,34 @@ def test_feedback_client_resubmits_local_events_after_server_history_rollback():
     assert 'response["resubmit_local_events"]' in apply
     assert "delete from KnowledgeV2FeedbackAckRow where substr(Id,1,?) = ?" in apply
     assert "resubmitLocalEvents && !resetRequired" in apply
+
+def test_feedback_event_history_and_sync_reads_are_page_bounded():
+    feedback = read("src/Bot/Knowledge/KnowledgeEngineV2FeedbackService.cs")
+    recent = feedback.split("public static List<KnowledgeV2FeedbackEventRow> GetRecentEvents", 1)[1].split(
+        "private static void AppendEvent", 1
+    )[0]
+    aggregate = feedback.split("private static ConcurrentDictionary<string, Aggregate> GetAggregates", 1)[1].split(
+        "private static void TouchAggregateCache", 1
+    )[0]
+    cloud_request = feedback.split("internal static JObject BuildCloudFeedbackRequest", 1)[1].split(
+        "internal static bool ApplyCloudFeedbackResponse", 1
+    )[0]
+    cloud_apply = feedback.split("internal static bool ApplyCloudFeedbackResponse", 1)[1].split(
+        "internal static List<KnowledgeV2FeedbackEventRow> ExportEvents", 1
+    )[0]
+    backup_restore = feedback.split("internal static int MergeBackupEvents", 1)[1].split(
+        "private static HashSet<string> ReadAckIdsByIds", 1
+    )[0]
+    assert "order by CreatedAtTicks desc, Id desc limit ?" in recent
+    assert "ReadRecords" not in recent
+    assert "FeedbackAggregateReadPageSize = 512" in feedback
+    assert "while (page.Count > 0)" in aggregate
+    assert "state.Db.ReadRecords" not in aggregate
+    assert "ReadAckIdsByIds(state.Db, ackKeys)" in cloud_request
+    assert "AppendFeedbackDigestLine(sha, canonical, ref first)" in cloud_request
+    assert "state.Db.ReadRecords" not in cloud_request
+    assert "ReadExistingEventsByIds(state.Db, incoming.Select(x => x.Id))" in cloud_apply
+    assert "state.Db.ReadRecords" not in cloud_apply
+    assert "ReadExistingEventsByIds(state.Db, incoming.Select(x => x.Id))" in backup_restore
+    assert "state.Db.ReadRecords" not in backup_restore
+    assert "const int batchSize = 400" in feedback

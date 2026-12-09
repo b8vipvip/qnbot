@@ -248,3 +248,10 @@ Optional existing samplers:
 - Knowledge V2 反馈聚合缓存有 1 分钟 TTL、32 店全局 LRU 与定时物理回收；Pending feedback correlation 有 5 分钟 TTL 和 2,048 条硬上限。
 - 人工答案比较去重为原子领取，10 分钟去重窗口，最大 8,192 条；避免高并发重复学习任务与长期残留。
 - 上述修改仍需精确 SHA CI + Windows x64 通过后才视为代码验收；不代表真实千牛发送或生产部署已执行。
+
+## 2026-12-09 续审：多店铺后缀作用域与反馈历史内存边界
+
+- Agent timeline 在 delivery ledger 不匹配时检查配置后缀，必须使用本次事件的 ShopContext；不允许退出 scope 后读默认配置。
+- FeedbackService 的近期历史、180 天聚合、云同步 digest 和云端 ID 对账已改为 SQL keyset pages / incremental SHA-256 / batch ID lookup。
+- 反馈聚合缓存仍限制 32 店、1 分钟 TTL；反馈 Pending 限制 2,048 条；人工比较去重限制 8,192 条。
+- 完整反馈备份导出保留全量语义，不把运维导出误改成只导出最近页。
