@@ -521,22 +521,39 @@ namespace Bot.ChromeNs
                 return Task.CompletedTask;
             }
             var messageKey = IncomingMessageSafety.BuildMessageKey(message, messageText);
-            var detectedAt = DateTime.Now;
-            if (!_handledBuyerMessageDeduplicator.TryAccept(messageKey))
-            {
-                Log.Info("后台补偿跳过已由权威业务链处理的买家消息: seller=" + sellerNick
-                    + ", buyer=" + buyerNick + ", key=" + messageKey);
-                return Task.CompletedTask;
-            }
+            DateTime detectedAt;
+            if (!IncomingMessageSafety.TryGetMessageTime(message, out detectedAt)
+                || detectedAt == DateTime.MinValue)
+                detectedAt = DateTime.Now;
 
             var accepted = false;
+            var businessClaimed = false;
+            var businessMessageKey = string.Empty;
             try
             {
                 using (ShopSettingsScope.Enter(shop))
                 {
-                    // Match live ingress: record the exact buyer message under its ShopKey
-                    // before order routing, safety classification, or reply generation.
-                    ConversationContextStore.RefreshAndRecord(message, messageText, shopKey);
+                    // Recovery input is an observation from GetRemoteHisMsg, not a new live
+                    // transport event. Mark it as history so it reconciles with the original
+                    // CDP copy and produces the same canonical timeline/business identity.
+                    string canonicalBuyer;
+                    var canonicalMessageKey = ConversationContextStore.RefreshAndRecordForIngress(
+                        message, messageText, shopKey, true,
+                        out businessMessageKey, out canonicalBuyer);
+                    if (!string.IsNullOrWhiteSpace(canonicalMessageKey))
+                        businessMessageKey = canonicalMessageKey;
+                    if (!string.IsNullOrWhiteSpace(canonicalBuyer)) buyerNick = canonicalBuyer;
+                    if (string.IsNullOrWhiteSpace(businessMessageKey))
+                        businessMessageKey = shopKey + "|" + messageKey;
+
+                    if (!_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey))
+                    {
+                        accepted = true;
+                        Log.Info("后台补偿跳过已由本店其他入站路径处理的买家消息: seller=" + sellerNick
+                            + ", buyer=" + buyerNick + ", key=" + businessMessageKey);
+                        return Task.CompletedTask;
+                    }
+                    businessClaimed = true;
                     MarkBuyerMessageObserved(sellerNick, buyerNick);
 
                     OrderPlacedReplyPlan orderPlan;
@@ -557,8 +574,6 @@ namespace Bot.ChromeNs
                         }
                         if (orderPlan.IsBuyerFollowUp)
                             ResponseProgressTracker.ObserveNewBuyerTurn(sellerNick, buyerNick, shopKey);
-                        // ProcessOrderPlacedReplyAsync re-enters and retains this exact ShopKey scope
-                        // for its asynchronous durable action/confirmation lifecycle.
                         accepted = true;
                         return ProcessOrderPlacedReplyAsync(orderPlan);
                     }
@@ -594,14 +609,14 @@ namespace Bot.ChromeNs
                     }
                     Log.Info("后台补偿买家消息已进入权威回复队列: seller=" + sellerNick + ", buyer=" + buyerNick
                         + ", detectedAt=" + detectedAt.ToString("HH:mm:ss.fff") + ", question=" + displayQuestion
-                        + ", key=" + messageKey);
+                        + ", key=" + businessMessageKey);
 
                     _buyerMessageBurstCoordinator.Enqueue(new BuyerMessageBurstItem
                     {
                         ShopKey = shopKey,
                         SellerNick = sellerNick,
                         BuyerNick = buyerNick,
-                        MessageKey = messageKey,
+                        MessageKey = businessMessageKey,
                         DisplayText = displayQuestion,
                         Message = message,
                         SafetyDecision = decision,
@@ -615,8 +630,8 @@ namespace Bot.ChromeNs
             }
             catch
             {
-                if (!accepted)
-                    _handledBuyerMessageDeduplicator.TryRelease(messageKey);
+                if (!accepted && businessClaimed)
+                    _handledBuyerMessageDeduplicator.TryRelease(businessMessageKey);
                 throw;
             }
         }

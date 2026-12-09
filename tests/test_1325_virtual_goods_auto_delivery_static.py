@@ -1003,12 +1003,15 @@ def test_auto_delivery_fences_manual_intervention_before_irreversible_confirmati
 
 def test_auto_delivery_rechecks_human_composer_and_manual_reply_before_confirmation():
     source = text("src/Bot/ChromeNs/KnowledgeLearningService.cs")
+    bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
     observer = source[
         source.index("public static void ObserveManualReplyForLearning("):
         source.index("public static bool TryTakeSendBlock")
     ]
     delivery = text("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
-    assert "BotActivityCoordinator.MarkHumanInteraction" in observer
+    assert "BotActivityCoordinator.MarkHumanInteraction" in bridge
+    assert "ResponseProgressTracker.MarkManualIntervention" in bridge
+    assert "BotActivityCoordinator.MarkHumanInteraction" not in observer
     assert "SendDeliveryWatchdog.MarkManualTakeover" not in observer
     assert "TryBlockForManualReply" not in source
     assert "确认发货前检测到客服输入内容" in delivery

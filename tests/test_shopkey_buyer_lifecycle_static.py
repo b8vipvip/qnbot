@@ -271,7 +271,7 @@ def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():
     assert "EnsurePending(" in rpa and "shopKey" in rpa
     assert "CancelPending(" in rpa and "shopKey" in rpa
     assert "if (shopKey.Length == 0)" in rpa
-    assert "OpenAndSendText(buyer, text, shopKey, manualBypassConsumed, preSendGuard)" in rpa
+    assert "OpenAndSendText(buyer, text, shopKey, preSendGuard)" in rpa
     assert "client.IsShopIdentityRetired" in send_guard
     assert "client.ShopKey" in send_guard
     assert "server.IsAuthoritativeShopSession(expectedShopKey, client.SessionId)" in send_guard
@@ -280,7 +280,7 @@ def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():
     assert "ResolveRuntimeBySellerIdentity(current.Result)" in send_guard
     assert "TrySendTextNativeFirstAsync(" in native_send
     assert "string buyer, string text, DateTime sendStart, string shopKey," in native_send
-    assert "Func<bool> manualTakeoverCheck, Func<bool> preSendGuard)" in native_send
+    assert "Action manualReplyObserver, Func<bool> preSendGuard" in native_send
     assert "WaitForTextSubmissionAcceptedAsync(" in send_guard
     assert "string method, int timeoutMs, string shopKey" in send_guard
     assert "ArmLateServiceAttitudeContinuationWatch(buyer, text, method, shopKey)" in send_guard

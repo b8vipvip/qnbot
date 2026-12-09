@@ -414,7 +414,8 @@ namespace Bot.ChromeNs
                     now,
                     source + (botEcho ? ":bot_echo" : ":human_reply"),
                     false,
-                    shopKey);
+                    shopKey,
+                    display);
 
                 if (!botEcho && result.Accepted && !result.Duplicate && !result.StaleAgainstLatestBuyer)
                 {
@@ -444,12 +445,14 @@ namespace Bot.ChromeNs
             if (OrderCardParser.TryParse(message, text, seller, buyer, "BuyerSessionAgent:" + source, out order))
             {
                 Agent.RecordEvent(seller, buyer, MapOrderKind(order.EventType), key, sort,
-                    order.EventTime, now, source + ":order:" + order.EventType, false, shopKey);
+                    order.EventTime, now, source + ":order:" + order.EventType, false, shopKey, display);
                 return;
             }
 
             var kind = ClassifyBuyerEvent(message, text, display);
-            Agent.RecordEvent(seller, buyer, kind, key, sort, sourceTime, now, source + ":raw_buyer_event", false, shopKey);
+            Agent.RecordEvent(
+                seller, buyer, kind, key, sort, sourceTime, now,
+                source + ":raw_buyer_event", false, shopKey, display);
         }
 
         private static bool IsCurrentSellerIdentity(QN qn, QNChatMessage message, bool sellerMessage)

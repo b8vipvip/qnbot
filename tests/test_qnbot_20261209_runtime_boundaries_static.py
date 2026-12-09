@@ -80,7 +80,7 @@ def test_agent_timeline_suffix_fallback_reenters_exact_shop_scope():
     block = bridge[start:end]
     assert "using (ShopSettingsScope.Enter(shop))" in block
     assert "BotMessageSuffixService.IsBotAuthoredEcho(text)" in block
-    assert "if (botEcho) SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);" in block
+    assert "if (botEcho)\n                    SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);" in block
 
 
 def test_feedback_history_and_cloud_sync_do_not_materialize_full_event_tables():

@@ -17,7 +17,7 @@ def test_seller_echo_enters_canonical_mirror_before_agent_event():
     ]
     assert "using (ShopSettingsScope.Enter(shop))" in classify
     assert "BotMessageSuffixService.IsBotAuthoredEcho(text)" in classify
-    assert "if (botEcho) SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);" in classify
+    assert "if (botEcho)\n                    SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);" in classify
     mirror = bridge.index("ConversationContextStore.RecordObservedSellerMessage(")
     event = bridge.index("var result = Agent.RecordEvent(", mirror)
     assert mirror < event

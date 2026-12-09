@@ -107,8 +107,11 @@ namespace Bot.ChromeNs
         // This is the single side-effect claim for buyer messages. Duplicate CDP pages are forwarded
         // into the authoritative QN instance, and only the path that reaches this ledger first may
         // enqueue/order-route the buyer event. Background recovery consults the same ledger.
-        private readonly IncomingMessageDeduplicator _handledBuyerMessageDeduplicator =
-            new IncomingMessageDeduplicator(4000);
+        // Shared across all QN wrappers in this process. The canonical timeline key includes
+        // ShopKey and survives live/history transport ID changes, so two wrappers cannot
+        // independently route the same buyer message into duplicate order/reply workflows.
+        private static readonly IncomingMessageDeduplicator _handledBuyerMessageDeduplicator =
+            new IncomingMessageDeduplicator(40000);
         private readonly DateTime _messageSafetyStartedAt = DateTime.Now;
         private readonly VisionRequestService _visionRequestService = new VisionRequestService();
         private readonly BuyerMessageBurstCoordinator _buyerMessageBurstCoordinator;
@@ -1331,7 +1334,10 @@ namespace Bot.ChromeNs
 
             var sellerNick = message.toid.nick;
             var buyerNick = message.fromid.nick;
-            var detectedAt = DateTime.Now;
+            DateTime detectedAt;
+            if (!IncomingMessageSafety.TryGetMessageTime(message, out detectedAt)
+                || detectedAt == DateTime.MinValue)
+                detectedAt = DateTime.Now;
             string shopKey;
             try
             {
@@ -1344,17 +1350,33 @@ namespace Bot.ChromeNs
                 return Task.CompletedTask;
             }
 
-            // This is the authoritative business claim. It is shared with background recovery,
-            // but it is not treated as proof of successful ingress until a route accepts the event.
-            if (!_handledBuyerMessageDeduplicator.TryAccept(messageKey))
-            {
-                Log.Info("已实际处理的买家消息不再重复入队: key=" + messageKey);
-                return Task.CompletedTask;
-            }
-
+            string businessMessageKey = string.Empty;
+            var businessClaimed = false;
             try
             {
-                ConversationContextStore.RefreshAndRecord(message, messageText);
+                // Resolve the canonical timeline identity before claiming business work.
+                // Live and recovered copies may expose different native IDs; the timeline
+                // reconciles their shared aliases/source time and returns one stable key.
+                string canonicalBuyer;
+                var canonicalMessageKey = ConversationContextStore.RefreshAndRecordForIngress(
+                    message, messageText, shopKey, false,
+                    out businessMessageKey, out canonicalBuyer);
+                if (!string.IsNullOrWhiteSpace(canonicalMessageKey))
+                    businessMessageKey = canonicalMessageKey;
+                if (!string.IsNullOrWhiteSpace(canonicalBuyer)) buyerNick = canonicalBuyer;
+                if (string.IsNullOrWhiteSpace(businessMessageKey))
+                    businessMessageKey = shopKey + "|" + messageKey;
+
+                // Static per-process ledger prevents two QN wrappers for the same ShopKey
+                // from independently routing the same physical buyer message.
+                if (!_handledBuyerMessageDeduplicator.TryAccept(businessMessageKey))
+                {
+                    Log.Info("已由本店其他入站路径处理的买家消息不再重复入队: shopRef="
+                        + MyWebSocketServer.DiagnosticRef("shop", shopKey)
+                        + ", key=" + businessMessageKey);
+                    return Task.CompletedTask;
+                }
+                businessClaimed = true;
                 MarkBuyerMessageObserved(sellerNick, buyerNick);
 
                 OrderPlacedReplyPlan orderPlan;
@@ -1370,7 +1392,6 @@ namespace Bot.ChromeNs
                 {
                     if (orderPlan != null && orderPlan.IsBuyerFollowUp)
                         ResponseProgressTracker.ObserveNewBuyerTurn(sellerNick, buyerNick, shopKey);
-                    // ProcessOrderPlacedReplyAsync owns its durable action/confirmation ledger.
                     return orderPlan == null
                         ? Task.CompletedTask
                         : ProcessOrderPlacedReplyAsync(orderPlan);
@@ -1417,7 +1438,7 @@ namespace Bot.ChromeNs
                     ShopKey = shopKey,
                     SellerNick = sellerNick,
                     BuyerNick = buyerNick,
-                    MessageKey = messageKey,
+                    MessageKey = businessMessageKey,
                     DisplayText = displayQuestion,
                     Message = message,
                     SafetyDecision = decision,
@@ -1429,9 +1450,9 @@ namespace Bot.ChromeNs
             }
             catch (Exception ex)
             {
-                // Release only synchronous pre-acceptance failures. If an order Task was
-                // returned, its durable action ledger owns retries and no claim is reopened.
-                _handledBuyerMessageDeduplicator.TryRelease(messageKey);
+                // Release only this exact canonical claim if synchronous ingress failed.
+                if (businessClaimed)
+                    _handledBuyerMessageDeduplicator.TryRelease(businessMessageKey);
                 Log.ErrorWithMaxCount("买家消息同步入站处理异常，已释放去重占位以便后台补偿重试: " + ex.Message, 20);
                 throw;
             }

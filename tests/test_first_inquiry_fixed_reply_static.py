@@ -217,7 +217,7 @@ def test_qnrpa_no_longer_requires_global_desk_and_send_path_is_nonblocking_main_
     assert "HasExpectedDraftFastAsync" in open_send
     assert "TrySendTextNativeFirstAsync" in open_send
     assert "Action manualReplyObserver = () =>" in open_send
-    assert "TrySendTextNativeFirstAsync(buyer, text, sendStart, shopKey, manualReplyObserver, preSendGuard)" in open_send
+    assert "sendResult = await TrySendTextNativeFirstAsync(\n                    buyer, text, sendStart, shopKey, manualReplyObserver, preSendGuard)" in open_send
     assert "SetPlainText(text)" not in open_send
     assert "method=CDP页面按钮+HWND安全消息+UIA安全回退" in open_send
     assert "preSendGuard" in native
@@ -427,6 +427,6 @@ def test_first_inquiry_prelude_keeps_one_progress_trace_until_substantive_answer
     assert "terminal: !keepTraceOpen" in progress
     assert "bool terminal = true" in trace
     assert "RecordQuestion(seller, buyer, entry.Question, shopKey)" in progress
-    assert "RecordAnswerReady(seller, buyer, question, answer, source, responseMs, shopKey)" in progress
+    assert "MessageProcessingTraceService.RecordAnswerReady(\n                seller, buyer, question, answer, source, responseMs, shopKey)" in progress
     assert "string detail, string shopKey = null" in trace
 

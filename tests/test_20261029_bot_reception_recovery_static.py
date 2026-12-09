@@ -62,9 +62,10 @@ def test_human_reply_does_not_supersede_normal_ai_output_but_new_buyer_correctio
     ]
     assert 'x.Role == "user"' in gate
     assert "SupersedeRegex.IsMatch(latest)" in gate
-    assert "SellerHumanReply" not in gate
-    assert "人工回复" not in gate
-    assert "BotMessageSuffixService" not in gate
+    assert "BuyerSessionEventKind.SellerHumanReply" in gate
+    assert "!x.StaleAgainstLatestBuyer" in gate
+    assert "BotMessageSuffixService.IsBotAuthoredEcho" in gate
+    assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" in gate
 
 def test_workflow_prompt_requires_visual_evidence_and_store_link_grounding():
     source = load("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")

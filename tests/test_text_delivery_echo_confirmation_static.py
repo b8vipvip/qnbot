@@ -15,7 +15,7 @@ def test_text_send_success_requires_seller_echo():
     end = source.index("private bool TryClickCachedSendButtonNow", start)
     block = source[start:end]
 
-    assert "HasRecentSellerEcho(buyer, text, sendStart)" in block
+    assert "HasRecentBotEcho(buyer, text, sendStart)" in block
     assert "卖家消息已回显" in block
     assert "draftClearedObserved = true" in block
     assert "继续等待同买家同文本卖家回显" in block

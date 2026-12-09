@@ -31,7 +31,7 @@ def test_native_send_accepts_verified_submission_instead_of_echo_only_retry():
     success = platform.index("发送提交确认成功", watchdog_mark)
     assert first_empty < stable_empty < buyer_check < watchdog_mark < success
     assert "VerifyCurrentBuyerWithoutNavigationAsync" in platform
-    echo = platform.split("if (_qn != null && _qn.HasRecentSellerEcho", 1)[1].split(
+    echo = platform.split("if (_qn != null && _qn.HasRecentBotEcho", 1)[1].split(
         "var remaining =", 1
     )[0]
     assert "SendDeliveryWatchdog.MarkSubmissionAccepted(" in echo
@@ -89,7 +89,7 @@ def test_delivery_watchdog_keeps_echo_as_best_proof_but_never_false_fails_verifi
     assert "SubmissionEvidence" in watchdog
     assert "Interlocked.Exchange(ref pending.SubmissionAcceptedTicks" in watchdog
     assert "Interlocked.Read(ref pending.SubmissionAcceptedTicks)" in watchdog
-    assert "HasRecentSellerEcho" in watchdog
+    assert "HasRecentBotEcho" in watchdog
     assert "已通过卖家消息回显确认真实发送" in watchdog
     accepted = watchdog.index("if (!delivered && submissionTicks > 0)")
     success = watchdog.index("[本店发送回显缺失但提交已确认]", accepted)

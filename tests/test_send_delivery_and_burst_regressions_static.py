@@ -253,7 +253,7 @@ def test_manual_takeover_is_rechecked_at_each_last_mile_send_path():
 
     assert "Action manualReplyObserver = () =>" in open_send
     assert "manualReplyObserver();" in open_send
-    assert "TrySendTextNativeFirstAsync(buyer, text, sendStart, shopKey, manualReplyObserver, preSendGuard)" in open_send
+    assert "sendResult = await TrySendTextNativeFirstAsync(\n                    buyer, text, sendStart, shopKey, manualReplyObserver, preSendGuard)" in open_send
     assert "Action manualReplyObserver, Func<bool> preSendGuard" in native_method
     assert "TryTriggerSendViaCdpDomAsync(" in native_method and "preSendGuard" in native_method
     assert "TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text)" in native_method
@@ -416,7 +416,7 @@ def test_final_guard_is_carried_to_the_last_moment_of_each_qianniu_physical_send
     assert "DispatchPhysicalSend(preSendGuard" in native
     assert "TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text)" in native
     assert "TryInvokeCachedSendButtonNow(preSendGuard, buyer, text)" in native
-    assert "MarkPhysicalSendStarted(SellerNick, buyer, text, shopKey)" in qnrpa
+    assert "MarkPhysicalSendStarted(SellerNick, buyer, answer, shopKey)" in qnrpa
     assert "MarkPhysicalSendRejected(" in native
 
 
@@ -821,3 +821,53 @@ def test_current_human_seller_reply_still_blocks_exact_pending_send_after_stale_
     assert "if (humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text)))" in gate
     assert "return false;" in gate[human_block:]
 
+
+
+
+def test_live_and_recovered_buyer_ingress_share_one_shop_scoped_canonical_identity():
+    context = read("src/Bot/ChromeNs/ConversationContextStore.cs")
+    qn = read("src/Bot/ChromeNs/QN.cs")
+    recovery = read("src/Bot/ChromeNs/QN.MessageRecovery.cs")
+    agent = read("src/Bot/ChromeNs/BuyerSessionAgent.cs")
+    bridge = read("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
+    tracker = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
+
+    helper = context[
+        context.index("internal static string RefreshAndRecordForIngress"):
+        context.index("internal static bool RecordObservedSellerMessage")
+    ]
+    assert "RecordMessage(state, seller, buyer, message, messageText, fromHistory)" in helper
+    assert "canonicalMessageKey = RecordMessage" in helper
+    assert "if (!fromHistory && !string.IsNullOrWhiteSpace(ccode))" in helper
+
+    live = qn[qn.index("var sellerNick = message.toid.nick;"):
+              qn.index("private async Task ProcessBuyerBurstAsync")]
+    recovered = recovery[
+        recovery.index("var messageKey = IncomingMessageSafety.BuildMessageKey(message, messageText);"):
+        recovery.index("private static bool IsPotentialRecoveredOrderCard")
+    ]
+    assert "RefreshAndRecordForIngress(" in live and "shopKey, false" in live
+    assert "RefreshAndRecordForIngress(" in recovered and "shopKey, true" in recovered
+    assert "MessageKey = businessMessageKey" in live
+    assert "MessageKey = businessMessageKey" in recovered
+    assert "private static readonly IncomingMessageDeduplicator _handledBuyerMessageDeduplicator" in qn
+    assert "new IncomingMessageDeduplicator(40000)" in qn
+    assert "TryGetMessageTime(message, out detectedAt)" in live
+    assert "TryGetMessageTime(message, out detectedAt)" in recovered
+    assert "RecordQuestion(seller, buyer, entry.Question, shopKey);" in tracker
+
+    assert "string contentFingerprint = null" in agent
+    assert '":sort-content:"' in agent
+    assert "false,\n                    shopKey,\n                    display);" in bridge
+    assert 'source + ":raw_buyer_event", false, shopKey, display' in bridge
+
+
+def test_recovered_timeline_copy_is_not_misclassified_as_a_new_live_message():
+    context = read("src/Bot/ChromeNs/ConversationContextStore.cs")
+    helper = context[
+        context.index("internal static string RefreshAndRecordForIngress"):
+        context.index("internal static bool RecordObservedSellerMessage")
+    ]
+    assert "RecordMessage(state, seller, buyer, message, messageText, fromHistory)" in helper
+    assert "recovered item already came from remote history" in helper
+    assert "if (!fromHistory && !string.IsNullOrWhiteSpace(ccode))" in helper

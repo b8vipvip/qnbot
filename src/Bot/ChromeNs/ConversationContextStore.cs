@@ -150,10 +150,32 @@ namespace Bot.ChromeNs
 
         public static void RefreshAndRecord(QNChatMessage message, string messageText, string shopKey = null)
         {
-            if (message == null) return;
+            string ignoredMessageKey;
+            string ignoredBuyer;
+            RefreshAndRecordForIngress(message, messageText, shopKey, false,
+                out ignoredMessageKey, out ignoredBuyer);
+        }
+
+        /// <summary>
+        /// Records a buyer message and returns the timeline's canonical cross-transport
+        /// identity. Recovery messages must be marked as history, not live: this lets a
+        /// delayed GetRemoteHisMsg copy merge with its earlier CDP event before the
+        /// business-ingress dedupe ledger decides whether to enqueue it again.
+        /// </summary>
+        internal static string RefreshAndRecordForIngress(
+            QNChatMessage message,
+            string messageText,
+            string shopKey,
+            bool fromHistory,
+            out string canonicalMessageKey,
+            out string canonicalBuyer)
+        {
+            canonicalMessageKey = string.Empty;
+            canonicalBuyer = string.Empty;
+            if (message == null) return string.Empty;
             var seller = GetSellerNick(message, shopKey);
             var buyer = GetBuyerNick(message, seller);
-            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(buyer)) return;
+            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(buyer)) return string.Empty;
 
             var currentScope = ShopSettingsScope.Current;
             ShopContext shop;
@@ -164,17 +186,14 @@ namespace Bot.ChromeNs
             catch (AmbiguousShopIdentityException ex)
             {
                 Log.ErrorWithMaxCount("会话时间线因卖家身份歧义而跳过写入: " + ex.Message, 10);
-                return;
+                return string.Empty;
             }
             if (currentScope != null
                 && (shop == null
                     || !string.Equals(currentScope.ShopKey, shop.ShopKey, StringComparison.Ordinal)))
             {
-                // A stale frame must never be recorded under an unrelated ambient
-                // ShopSettingsScope. In particular, do not fall through to the
-                // synthetic unresolved:<guid> timeline key.
                 Log.ErrorWithMaxCount("会话时间线拒绝与当前ShopKey作用域不匹配的消息。", 10);
-                return;
+                return string.Empty;
             }
 
             IDisposable scope = null;
@@ -182,17 +201,17 @@ namespace Bot.ChromeNs
             {
                 if (shop != null && currentScope == null)
                     scope = ShopSettingsScope.Enter(shop);
-                // Live messages can carry the buyer's internal nick while the UI
-                // and the current conversation expose its display nick (or vice versa).
-                // Learn the alias inside the exact ShopKey scope before choosing the
-                // canonical timeline key, otherwise the same buyer gets split timelines.
                 BuyerIdentityAliasService.ObserveMessage(seller, message);
-                var canonicalBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, buyer);
-                if (!string.IsNullOrWhiteSpace(canonicalBuyer)) buyer = canonicalBuyer;
+                var resolvedBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, buyer);
+                if (!string.IsNullOrWhiteSpace(resolvedBuyer)) buyer = resolvedBuyer;
+                canonicalBuyer = buyer;
                 var state = GetState(seller, buyer);
-                RecordMessage(state, seller, buyer, message, messageText, false);
+                canonicalMessageKey = RecordMessage(state, seller, buyer, message, messageText, fromHistory);
+
+                // A recovered item already came from remote history. Do not launch another
+                // history fetch from inside the recovery loop; normal live ingress owns refresh.
                 var ccode = message.cid == null ? string.Empty : (message.cid.ccode ?? string.Empty).Trim();
-                if (!string.IsNullOrWhiteSpace(ccode))
+                if (!fromHistory && !string.IsNullOrWhiteSpace(ccode))
                 {
                     Task.Run(() =>
                     {
@@ -208,6 +227,7 @@ namespace Bot.ChromeNs
                         }
                     });
                 }
+                return canonicalMessageKey ?? string.Empty;
             }
             finally
             {

@@ -252,7 +252,8 @@ namespace Bot.ChromeNs
             DateTime observedAt,
             string reason,
             bool cancelCurrentGeneration,
-            string shopKey = null)
+            string shopKey = null,
+            string contentFingerprint = null)
         {
             shopKey = ResolveShopKey(sellerNick, shopKey);
             var key = BuildKey(sellerNick, buyerNick, shopKey);
@@ -276,7 +277,8 @@ namespace Bot.ChromeNs
                 state.BuyerNick = Normalize(buyerNick);
                 state.LastObservedAt = observedAt;
 
-                var dedupeKey = BuildEventDedupeKey(kind, messageKey, sortValue, sourceTimestamp);
+                var dedupeKey = BuildEventDedupeKey(
+                    kind, messageKey, sortValue, sourceTimestamp, contentFingerprint);
                 if (!string.IsNullOrWhiteSpace(dedupeKey) && state.RecentEventKeySet.Contains(dedupeKey))
                 {
                     result.Duplicate = true;
@@ -759,8 +761,25 @@ namespace Bot.ChromeNs
             BuyerSessionEventKind kind,
             string messageKey,
             long sortValue,
-            DateTime sourceTimestamp)
+            DateTime sourceTimestamp,
+            string contentFingerprint)
         {
+            // Different Qianniu transports can expose mcode vs ww_msgid for the same
+            // physical message. Source order plus normalized content is the cross-ID
+            // alias; keep native messageKey as fallback when no trustworthy sort exists.
+            var content = System.Text.RegularExpressions.Regex.Replace(
+                (contentFingerprint ?? string.Empty).Trim(),
+                @"\s+",
+                " ").ToLowerInvariant();
+            if (sortValue > 0 && content.Length > 0)
+            {
+                unchecked
+                {
+                    var hash = 23;
+                    for (var i = 0; i < content.Length; i++) hash = hash * 31 + content[i];
+                    return ((int)kind) + ":sort-content:" + sortValue + ":" + hash.ToString("X8");
+                }
+            }
             if (!string.IsNullOrWhiteSpace(messageKey)) return ((int)kind) + ":" + messageKey;
             if (sortValue > 0) return ((int)kind) + ":sort:" + sortValue;
             if (sourceTimestamp != default(DateTime)) return ((int)kind) + ":time:" + sourceTimestamp.Ticks;

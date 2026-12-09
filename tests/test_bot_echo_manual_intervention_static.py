@@ -13,7 +13,7 @@ def test_explicit_bot_echo_is_checked_before_human_observation():
     bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
 
     suffix = bridge.index("BotMessageSuffixService.IsBotAuthoredEcho(text)")
-    delivery = bridge.index("if (botEcho) SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);")
+    delivery = bridge.index("if (botEcho)\n                    SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);")
     activity = bridge.index("BotActivityCoordinator.MarkHumanInteraction(")
     mark_manual = bridge.index("ResponseProgressTracker.MarkManualIntervention")
 
@@ -48,7 +48,7 @@ def test_seller_echo_checks_original_text_and_summary_before_human_observation()
     delivery = monitor.index("TryConfirmBotDelivery(seller, buyer, texts, shopKey)")
     marker = monitor.index("texts.FirstOrDefault(IsExplicitBotAuthoredReply)")
     suffix = bridge.index("BotMessageSuffixService.IsBotAuthoredEcho(text)")
-    bridge_delivery = bridge.index("if (botEcho) SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);")
+    bridge_delivery = bridge.index("if (botEcho)\n                    SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);")
     observe = bridge.index("ResponseProgressTracker.MarkManualIntervention")
 
     assert extract < delivery < marker

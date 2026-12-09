@@ -97,6 +97,8 @@ def test_learning_and_order_focus_read_scoped_echo_history_instead_of_old_privat
     method = source.split("internal bool TryGetRecentSellerEchoForLearning", 1)[1].split("private bool IsBuyerMessage", 1)[0]
     assert "string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)" in method
     assert 'string.Equals(x.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal)' in method
-    assert "LastOrDefault" in method
+    assert "OrderByDescending(x => x.SortValue)" in method
+    assert "ThenByDescending(x => x.ReceivedAt)" in method
+    assert "latestUnknown.ReceivedAt >= latestKnown.ReceivedAt" in method
     assert "out long sourceSortValue" in source
     assert "sourceSortValue = echo.SortValue" in method
