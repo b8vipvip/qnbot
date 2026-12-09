@@ -191,7 +191,7 @@ namespace Bot.ChromeNs
             var content = (_lastOwnedDraftText ?? string.Empty).Trim();
             var inputIdentity = ResolveDraftInputIdentity();
             if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0
-                || content.Length == 0 || inputIdentity.Length == 0) return;
+                || content.Length == 0 || inputIdentity.Length == 0) return false;
             try
             {
                 EnsureDraftOwnershipStore();
@@ -212,10 +212,12 @@ namespace Bot.ChromeNs
                     DbHelper.Db.SaveRecordsInTransaction(new System.Collections.Generic.List<object> { row });
                 Log.Info("Bot草稿所有权已持久化: shop=" + shopKey + ", seller=" + seller
                     + ", buyer=" + buyer + ", generation=" + row.Generation);
+                return true;
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("Bot草稿所有权持久化失败，禁止将该草稿视为可恢复Bot草稿: " + ex.Message, 10);
+                Log.ErrorWithMaxCount("Bot草稿所有权持久化失败，禁止发送未持久化所有权的草稿: " + ex.Message, 10);
+                return false;
             }
         }
 
@@ -293,7 +295,7 @@ namespace Bot.ChromeNs
                 && (DateTime.Now - LatestSetTextTime).TotalSeconds <= 20;
         }
 
-        private void RememberOwnedDraft(string buyer, string text)
+        private bool RememberOwnedDraft(string buyer, string text)
         {
             buyer = BuyerIdentityAliasService.ResolveInternalNick(SellerNick, buyer);
             text = (text ?? string.Empty).Trim();
@@ -303,7 +305,12 @@ namespace Bot.ChromeNs
             _lastOwnedDraftAt = text.Length == 0 ? DateTime.MinValue : DateTime.Now;
             LastSetPlainText = text;
             LatestSetTextTime = _lastOwnedDraftAt;
-            if (text.Length > 0) PersistOwnedDraft();
+            if (text.Length > 0 && !PersistOwnedDraft())
+            {
+                SetSendCancellation("草稿所有权检查点", "Bot草稿所有权无法持久化，已阻止发送以避免重启后留下无法识别的输入");
+                return false;
+            }
+            return true;
         }
 
         private void ForgetOwnedDraft()
@@ -1596,7 +1603,7 @@ namespace Bot.ChromeNs
                     && HasOwnedRecentDraft(expected)
                     && EditorMatchesExpectedText(observedText, expected))
                 {
-                    RememberOwnedDraft(buyer, expected);
+                    if (!RememberOwnedDraft(buyer, expected)) return false;
                     Log.Info("输入框已存在本次任务精确草稿，已接管且不会重复写入: buyer=" + buyer);
                     return true;
                 }
@@ -1728,7 +1735,7 @@ namespace Bot.ChromeNs
                         UiActionTimeoutMs).ConfigureAwait(false);
                     if (exactExisting)
                     {
-                        RememberOwnedDraft(buyer, text);
+                        if (!RememberOwnedDraft(buyer, text)) return false;
                         Log.Info("输入框已存在与本次答案完全一致的草稿，直接接管发送且不追加: buyer=" + buyer);
                         return true;
                     }
@@ -1752,7 +1759,7 @@ namespace Bot.ChromeNs
                             UiActionTimeoutMs).ConfigureAwait(false);
                         if (exactAfterClear)
                         {
-                            RememberOwnedDraft(buyer, text);
+                            if (!RememberOwnedDraft(buyer, text)) return false;
                             Log.Info("清理残留草稿期间同任务草稿已写入，直接接管发送且不追加: buyer=" + buyer);
                             return true;
                         }
@@ -1766,11 +1773,9 @@ namespace Bot.ChromeNs
                 if (!await RunUiMutationAsync(() =>
                 {
                     _qn.InsertText2Inputbox(buyer, text);
-                    return true;
+                    return RememberOwnedDraft(buyer, text);
                 }, "CDP写入输入框").ConfigureAwait(false))
                     return false;
-
-                RememberOwnedDraft(buyer, text);
 
                 await Task.Delay(260).ConfigureAwait(false);
                 var after = await ProbeInputboxEmptyAsync("写入后输入框检查", CdpQuickProbeTimeoutMs).ConfigureAwait(false);

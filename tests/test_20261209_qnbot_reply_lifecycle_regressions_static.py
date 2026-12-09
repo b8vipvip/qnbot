@@ -192,3 +192,23 @@ def test_composer_write_send_and_cleanup_share_the_same_ui_mutation_exclusion():
     assert "lock (_uiMutationLock)" in dispatch
     assert "_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted" in dispatch
     assert "输入框仍有写入/清理任务持有UI修改租约" in dispatch
+
+
+def test_unpersisted_draft_owner_checkpoint_fails_closed_before_dispatch():
+    source = read("src/Bot/ChromeNs/QNRpa.cs")
+    persist = source[
+        source.index("private bool PersistOwnedDraft()"):
+        source.index("private bool TryRestoreOwnedDraft")
+    ]
+    remember = source[
+        source.index("private bool RememberOwnedDraft"):
+        source.index("private void ForgetOwnedDraft")
+    ]
+    write = source[
+        source.index("private async Task<bool> TrySetPlainTextByCdpAsync"):
+        source.index("private async Task<bool> OpenAndSendText")
+    ]
+    assert "return false;" in persist
+    assert "if (text.Length > 0 && !PersistOwnedDraft())" in remember
+    assert "SetSendCancellation(\"草稿所有权检查点\"" in remember
+    assert "return RememberOwnedDraft(buyer, text);" in write
