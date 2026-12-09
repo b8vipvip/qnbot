@@ -107,6 +107,6 @@ def test_manual_reply_progress_trace_is_written_by_the_canonical_message_observe
     assert "BotActivityCoordinator.MarkHumanInteraction(" in bridge
     assert "MessageProcessingTraceService.RecordManualObservation(seller, buyer, observationDetail, shopKey);" in observation
     assert "string detail, string shopKey = null" in trace
-    assert "MessageProcessingTraceService.RecordFailure(seller, buyer, detail, shopKey);" in progress
-    assert "MessageProcessingTraceService.RecordCancelled(seller, buyer, detail, shopKey);" in progress
+    assert "MessageProcessingTraceService.RecordFailure(seller, buyer, detail, shopKey, entry.TurnKey);" in progress
+    assert "MessageProcessingTraceService.RecordCancelled(seller, buyer, detail, shopKey, entry.TurnKey);" in progress
 
