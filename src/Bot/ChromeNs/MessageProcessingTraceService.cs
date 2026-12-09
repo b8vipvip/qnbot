@@ -155,7 +155,8 @@ namespace Bot.ChromeNs
             string answer,
             string source,
             long responseMs,
-            string shopKey = null)
+            string shopKey = null,
+            string turnKey = null)
         {
             if (string.IsNullOrWhiteSpace(answer)) return;
             var detail = "问题=" + Safe(question, 300)
@@ -163,7 +164,7 @@ namespace Bot.ChromeNs
                 + "；候选答案=" + Safe(answer, 1050)
                 + "；状态=尚未通过最终事实校验、相关性门禁和发送确认";
             Record(seller, buyer, "answer_generated", "generated",
-                "回复候选答案已生成，等待发送前校验", detail, responseMs, false, false, shopKey);
+                "回复候选答案已生成，等待发送前校验", detail, responseMs, false, false, shopKey, turnKey);
         }
 
         public static void RecordAnswerValidation(
@@ -210,7 +211,8 @@ namespace Bot.ChromeNs
             string question,
             string answer,
             string reason,
-            string shopKey = null)
+            string shopKey = null,
+            string turnKey = null)
         {
             if (string.IsNullOrWhiteSpace(answer)) return;
             var detail = "问题=" + Safe(question, 260)
@@ -218,7 +220,7 @@ namespace Bot.ChromeNs
                 + "；迟到候选答案=" + Safe(answer, 1000);
             Record(seller, buyer, "answer_late_discarded", "stale",
                 "AI任务取消后仍返回结果，迟到答案未进入发送流程",
-                detail, 0, false, false, shopKey);
+                detail, 0, false, false, shopKey, turnKey);
         }
 
         public static void RecordDelivery(
