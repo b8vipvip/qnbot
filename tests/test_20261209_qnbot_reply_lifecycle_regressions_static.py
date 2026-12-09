@@ -175,3 +175,20 @@ def test_delivery_echo_uses_exact_turn_checkpoint_when_source_timestamp_is_avail
     cleanup = progress[progress.index("private static void CleanupDeliveryUi()"):progress.index("internal static void CleanupForMaintenance()")]
     assert "lock (entry.Sync)" in cleanup
     assert "if (entry.ExpiresAt >= now) continue;" in cleanup
+
+
+def test_composer_write_send_and_cleanup_share_the_same_ui_mutation_exclusion():
+    source = read("src/Bot/ChromeNs/QNRpa.cs")
+    write = source[
+        source.index("private async Task<bool> TrySetPlainTextByCdpAsync"):
+        source.index("private async Task<bool> OpenAndSendText")
+    ]
+    dispatch = source[
+        source.index("private bool DispatchPhysicalSend("):
+        source.index("private bool IsPreSendGuardSatisfied")
+    ]
+    assert "_qn.InsertText2Inputbox(buyer, text)" in write
+    assert "RunUiMutationAsync(() =>" in write
+    assert "lock (_uiMutationLock)" in dispatch
+    assert "_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted" in dispatch
+    assert "输入框仍有写入/清理任务持有UI修改租约" in dispatch

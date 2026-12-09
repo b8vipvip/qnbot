@@ -46,6 +46,16 @@ namespace Bot.ChromeNs
             get { return AgentHolder.Value; }
         }
 
+        internal static long GetCurrentGeneration(string shopKey, string seller, string buyer)
+        {
+            try
+            {
+                var snapshot = Agent.GetSnapshot(seller, buyer, shopKey);
+                return snapshot == null ? 0 : snapshot.Generation;
+            }
+            catch { return 0; }
+        }
+
         public static void EnsureStarted()
         {
             if (Interlocked.Exchange(ref _started, 1) != 0) return;

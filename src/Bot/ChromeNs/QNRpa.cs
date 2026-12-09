@@ -13,9 +13,26 @@ using System.Windows.Media.Imaging;
 using Bot.Automation.ChatDeskNs;
 using System.Windows;
 using Bot.Automation;
+using BotLib.Db.Sqlite;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Bot.ChromeNs
 {
+    internal sealed class BotDraftOwnershipRow
+    {
+        [PrimaryKey] public string Id { get; set; }
+        public string ShopKey { get; set; }
+        public string Seller { get; set; }
+        public string SellerRef { get; set; }
+        public string Buyer { get; set; }
+        public long Generation { get; set; }
+        public string ContentHash { get; set; }
+        public string InputIdentity { get; set; }
+        public string Content { get; set; }
+        public long UpdatedAtTicks { get; set; }
+    }
+
     public partial class QNRpa
     {
         private const int CdpQuickProbeTimeoutMs = 900;
@@ -49,6 +66,8 @@ namespace Bot.ChromeNs
             new ConcurrentDictionary<string, Task<bool>>(StringComparer.Ordinal);
         private static readonly object ActivePhysicalSendActionsSync = new object();
         private static readonly TimeSpan OwnedDraftRetention = TimeSpan.FromMinutes(30);
+        private static readonly object DraftOwnershipStoreSync = new object();
+        private static int _draftOwnershipStoreReady;
 
         // A timed-out UI mutation must never be followed by a second concurrent mutation.
         // Keep the original worker leased until it actually exits; retries fail fast meanwhile.
@@ -116,9 +135,155 @@ namespace Bot.ChromeNs
             return TryGetEditorText(out text) && string.IsNullOrWhiteSpace(text);
         }
 
+
+        private static string ComputeDraftContentHash(string content)
+        {
+            using (var sha = SHA256.Create())
+            {
+                var bytes = sha.ComputeHash(Encoding.UTF8.GetBytes(content ?? string.Empty));
+                return BitConverter.ToString(bytes).Replace("-", string.Empty).ToLowerInvariant();
+            }
+        }
+
+        private string ResolveDraftInputIdentity()
+        {
+            try
+            {
+                var desk = ResolveSellerDesk();
+                var hwnd = desk == null || desk.Hwnd == null ? 0 : desk.Hwnd.Handle.ToInt64();
+                var automationId = _messageInputTextArea == null
+                    ? ChatInputAutomationId
+                    : (_messageInputTextArea.AutomationId ?? ChatInputAutomationId);
+                return hwnd.ToString("X") + "|" + automationId;
+            }
+            catch { return string.Empty; }
+        }
+
+        private static void EnsureDraftOwnershipStore()
+        {
+            if (System.Threading.Volatile.Read(ref _draftOwnershipStoreReady) != 0) return;
+            lock (DraftOwnershipStoreSync)
+            {
+                if (_draftOwnershipStoreReady != 0) return;
+                DbHelper.Db.Execute("create table if not exists BotDraftOwnershipRow (Id text primary key not null,ShopKey text,Seller text,SellerRef text,Buyer text,Generation integer not null default 0,ContentHash text,InputIdentity text,Content text,UpdatedAtTicks integer not null default 0)");
+                DbHelper.Db.Execute("create index if not exists IX_BotDraftOwnership_Scope on BotDraftOwnershipRow(ShopKey,Seller,Buyer,UpdatedAtTicks)");
+                _draftOwnershipStoreReady = 1;
+            }
+        }
+
+        private static string BuildDraftOwnershipId(string shopKey, string seller, string buyer, string inputIdentity)
+        {
+            return ComputeDraftContentHash((shopKey ?? string.Empty) + "|" + (seller ?? string.Empty)
+                + "|" + (buyer ?? string.Empty) + "|" + (inputIdentity ?? string.Empty));
+        }
+
+        private long GetCurrentDraftGeneration(string shopKey, string buyer)
+        {
+            try { return BuyerSessionAgentRuntimeBridge.GetCurrentGeneration(shopKey, SellerNick, buyer); }
+            catch { return 0; }
+        }
+
+        private void PersistOwnedDraft()
+        {
+            var shopKey = ResolveShopKey();
+            var seller = SellerNick;
+            var buyer = BuyerIdentityAliasService.ResolveInternalNick(seller, _lastOwnedDraftBuyer);
+            var content = (_lastOwnedDraftText ?? string.Empty).Trim();
+            var inputIdentity = ResolveDraftInputIdentity();
+            if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0
+                || content.Length == 0 || inputIdentity.Length == 0) return;
+            try
+            {
+                EnsureDraftOwnershipStore();
+                var row = new BotDraftOwnershipRow
+                {
+                    Id = BuildDraftOwnershipId(shopKey, seller, buyer, inputIdentity),
+                    ShopKey = shopKey,
+                    Seller = seller,
+                    SellerRef = _qn == null || _qn.Seller == null ? string.Empty : (_qn.Seller.TargetId ?? string.Empty),
+                    Buyer = buyer,
+                    Generation = GetCurrentDraftGeneration(shopKey, buyer),
+                    ContentHash = ComputeDraftContentHash(content),
+                    InputIdentity = inputIdentity,
+                    Content = content,
+                    UpdatedAtTicks = DateTime.Now.Ticks
+                };
+                lock (DraftOwnershipStoreSync)
+                    DbHelper.Db.SaveRecordsInTransaction(new System.Collections.Generic.List<object> { row });
+                Log.Info("Bot草稿所有权已持久化: shop=" + shopKey + ", seller=" + seller
+                    + ", buyer=" + buyer + ", generation=" + row.Generation);
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("Bot草稿所有权持久化失败，禁止将该草稿视为可恢复Bot草稿: " + ex.Message, 10);
+            }
+        }
+
+        private bool TryRestoreOwnedDraft(string buyer)
+        {
+            try
+            {
+                var shopKey = ResolveShopKey();
+                var seller = SellerNick;
+                var canonicalBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, buyer);
+                var inputIdentity = ResolveDraftInputIdentity();
+                if (shopKey.Length == 0 || seller.Length == 0 || canonicalBuyer.Length == 0
+                    || inputIdentity.Length == 0) return false;
+                EnsureDraftOwnershipStore();
+                var id = BuildDraftOwnershipId(shopKey, seller, canonicalBuyer, inputIdentity);
+                var rows = DbHelper.Db.Select(typeof(BotDraftOwnershipRow),
+                    "where Id = ? and ShopKey = ? and Seller = ? and Buyer = ? limit 1",
+                    id, shopKey, seller, canonicalBuyer) as System.Collections.Generic.List<object>;
+                var row = rows == null ? null : rows.OfType<BotDraftOwnershipRow>().FirstOrDefault();
+                if (row == null || string.IsNullOrWhiteSpace(row.Content)
+                    || !string.Equals(row.InputIdentity, inputIdentity, StringComparison.Ordinal)
+                    || !string.Equals(row.ContentHash, ComputeDraftContentHash(row.Content), StringComparison.Ordinal)
+                    || DateTime.Now.Ticks - row.UpdatedAtTicks > OwnedDraftRetention.Ticks)
+                    return false;
+                var sellerRef = _qn == null || _qn.Seller == null ? string.Empty : (_qn.Seller.TargetId ?? string.Empty);
+                if (!string.Equals(row.SellerRef ?? string.Empty, sellerRef, StringComparison.Ordinal)) return false;
+                _lastOwnedDraftShopKey = row.ShopKey;
+                _lastOwnedDraftBuyer = row.Buyer;
+                _lastOwnedDraftText = row.Content;
+                _lastOwnedDraftAt = new DateTime(row.UpdatedAtTicks);
+                LastSetPlainText = row.Content;
+                LatestSetTextTime = _lastOwnedDraftAt;
+                Log.Info("已从持久化记录恢复Bot草稿所有权: shop=" + shopKey + ", buyer=" + canonicalBuyer
+                    + ", generation=" + row.Generation);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("恢复Bot草稿所有权失败: " + ex.Message, 10);
+                return false;
+            }
+        }
+
+        private void DeletePersistedOwnedDraft()
+        {
+            try
+            {
+                var shopKey = ResolveShopKey();
+                var seller = SellerNick;
+                var buyer = BuyerIdentityAliasService.ResolveInternalNick(seller, _lastOwnedDraftBuyer);
+                var inputIdentity = ResolveDraftInputIdentity();
+                if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0 || inputIdentity.Length == 0) return;
+                EnsureDraftOwnershipStore();
+                var id = BuildDraftOwnershipId(shopKey, seller, buyer, inputIdentity);
+                lock (DraftOwnershipStoreSync)
+                    DbHelper.Db.Execute("delete from BotDraftOwnershipRow where Id = ? and ContentHash = ?",
+                        id, ComputeDraftContentHash(_lastOwnedDraftText));
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("注销Bot草稿持久化所有权失败: " + ex.Message, 10);
+            }
+        }
+
         private bool HasOwnedRecentDraft(string text)
         {
             text = (text ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(_lastOwnedDraftText)) TryRestoreOwnedDraft(_qn == null || _qn.Buyer == null ? _lastOwnedDraftBuyer : _qn.Buyer.Nick);
             var currentShopKey = ResolveShopKey();
             return currentShopKey.Length > 0
                 && string.Equals(_lastOwnedDraftShopKey, currentShopKey, StringComparison.Ordinal)
@@ -138,10 +303,12 @@ namespace Bot.ChromeNs
             _lastOwnedDraftAt = text.Length == 0 ? DateTime.MinValue : DateTime.Now;
             LastSetPlainText = text;
             LatestSetTextTime = _lastOwnedDraftAt;
+            if (text.Length > 0) PersistOwnedDraft();
         }
 
         private void ForgetOwnedDraft()
         {
+            DeletePersistedOwnedDraft();
             _lastOwnedDraftShopKey = string.Empty;
             _lastOwnedDraftBuyer = string.Empty;
             _lastOwnedDraftText = string.Empty;
@@ -154,6 +321,7 @@ namespace Bot.ChromeNs
         {
             buyer = BuyerIdentityAliasService.ResolveInternalNick(SellerNick, buyer);
             var currentShopKey = ResolveShopKey();
+            if (string.IsNullOrWhiteSpace(_lastOwnedDraftText)) TryRestoreOwnedDraft(buyer);
             var ownedBuyer = BuyerIdentityAliasService.ResolveInternalNick(SellerNick, _lastOwnedDraftBuyer);
             var ownedText = (_lastOwnedDraftText ?? string.Empty).Trim();
             if (currentShopKey.Length == 0
@@ -452,6 +620,9 @@ namespace Bot.ChromeNs
                             try
                             {
                                 var buyer = _lastOwnedDraftBuyer;
+                                if (string.IsNullOrWhiteSpace(buyer) && _qn != null && _qn.Buyer != null)
+                                    buyer = _qn.Buyer.Nick;
+                                if (string.IsNullOrWhiteSpace(_lastOwnedDraftText)) TryRestoreOwnedDraft(buyer);
                                 var expected = _lastOwnedDraftText;
                                 if (!string.IsNullOrWhiteSpace(buyer)
                                     && !string.IsNullOrWhiteSpace(expected)
@@ -1032,7 +1203,16 @@ namespace Bot.ChromeNs
             if (fence == null) return false;
             try
             {
-                if (fence(dispatch)) return true;
+                lock (_uiMutationLock)
+                {
+                    if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted)
+                    {
+                        SetSendCancellation(stage, "输入框仍有写入/清理任务持有UI修改租约，已阻止发送按钮与草稿操作交错");
+                        Log.Info("物理发送因UI修改租约占用而停止: seller=" + SellerNick + ", stage=" + stage);
+                        return false;
+                    }
+                    if (fence(dispatch)) return true;
+                }
             }
             catch (Exception ex)
             {
@@ -1465,17 +1645,11 @@ namespace Bot.ChromeNs
                     if (TryGetEditorText(out afterClear)
                         && string.IsNullOrWhiteSpace(NormalizeEditorText(afterClear)))
                     {
-                        ForgetOwnedDraft();
                         return true;
                     }
 
-                    // FlaUI's Text property can lag behind the native editor after Ctrl+A/Backspace.
-                    // Do not convert that stale cache into a false cleanup failure here. The caller
-                    // performs an authoritative CDP empty-composer probe before any new text may be
-                    // written, so returning from the mutation only means the guarded destructive
-                    // keystroke was executed against the exact owned draft.
-                    Log.Info("Bot历史残留草稿已执行清空键序列，UIA文本尚未刷新，交由CDP二次确认: buyer=" + buyer);
-                    ForgetOwnedDraft();
+                    // Do not release the durable owner until both UIA and CDP read-backs confirm empty.
+                    Log.Info("Bot历史残留草稿已执行清空键序列，等待UIA/CDP真实回读确认: buyer=" + buyer);
                     return true;
                 }, "Bot历史残留草稿清理").ConfigureAwait(false);
 
@@ -1496,11 +1670,23 @@ namespace Bot.ChromeNs
                 var after = await ProbeInputboxEmptyAsync("残留草稿清理后确认", CdpQuickProbeTimeoutMs).ConfigureAwait(false);
                 if (!after.Completed || !after.IsEmpty)
                 {
-                    SetSendFailure("残留草稿清理", "清空后CDP未确认输入框为空，禁止盲目追加写入");
+                    SetSendFailure("残留草稿清理", "清空后CDP未确认输入框为空，保留草稿所有权并禁止盲目追加写入");
                     return false;
                 }
 
-                Log.Info("同一买家的Bot历史残留草稿已清空并二次确认为空，可继续写入新任务: buyer=" + buyer);
+                var uiEmpty = await RunUiActionAsync(() =>
+                {
+                    string latest;
+                    return TryGetEditorText(out latest)
+                        && string.IsNullOrWhiteSpace(NormalizeEditorText(latest));
+                }, "残留草稿清理后UIA回读", UiActionTimeoutMs).ConfigureAwait(false);
+                if (!uiEmpty)
+                {
+                    SetSendFailure("残留草稿清理", "清空后UIA未确认输入框为空，保留草稿所有权并禁止追加写入");
+                    return false;
+                }
+                ForgetOwnedDraft();
+                Log.Info("同一买家的Bot历史残留草稿已由UIA与CDP双重回读确认为空，可继续写入新任务: buyer=" + buyer);
                 return true;
             }
             catch (Exception ex)
@@ -1576,8 +1762,12 @@ namespace Bot.ChromeNs
                     }
                 }
 
-                Log.Info("准备通过CDP写入输入框: buyer=" + buyer);
-                if (!await RunCdpActionAsync(() => _qn.InsertText2Inputbox(buyer, text), "CDP写入输入框", CdpActionTimeoutMs).ConfigureAwait(false))
+                Log.Info("准备通过CDP写入输入框（与发送/清理共用UI修改租约）: buyer=" + buyer);
+                if (!await RunUiMutationAsync(() =>
+                {
+                    _qn.InsertText2Inputbox(buyer, text);
+                    return true;
+                }, "CDP写入输入框").ConfigureAwait(false))
                     return false;
 
                 RememberOwnedDraft(buyer, text);
