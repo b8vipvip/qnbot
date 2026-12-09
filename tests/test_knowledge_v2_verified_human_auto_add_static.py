@@ -863,3 +863,19 @@ def test_withdrawn_image_evidence_cannot_publish_or_reactivate_knowledge_v2():
     assert "expectedImageSha256 = null" in repository
     assert "observation.OcrImageSha256, expectedImageSha256" in visual
     assert "VisualKnowledgeLearningService.BuildImageMessageEvidenceReference(shopKey, value)" in session
+
+
+def test_image_withdrawal_requires_its_own_trusted_source_timestamp():
+    vision = read("src/Bot/ChromeNs/VisionImageCacheService.cs")
+    safety = read("src/Bot/ChromeNs/IncomingMessageSafety.cs")
+    method = vision.split("public static void MarkLatestBuyerImageWithdrawn", 1)[1].split(
+        "public static async Task<VisionImageResult> ResolveAsync", 1
+    )[0]
+    timestamp = safety.split("internal static bool TryGetMessageTime", 1)[1].split(
+        "private static bool TryParseTimeValue", 1
+    )[0]
+    assert "IncomingMessageSafety.TryGetMessageTime(notice, out noticeAt)" in method
+    assert "if (!IncomingMessageSafety.TryGetMessageTime(notice, out noticeAt))" in method
+    assert "GetObservedAt(notice)" not in method
+    assert "拒绝猜测关联图片" in method
+    assert "return TryParseTimeValue(message.sortTimeMicrosecond, out localTime);" in timestamp
