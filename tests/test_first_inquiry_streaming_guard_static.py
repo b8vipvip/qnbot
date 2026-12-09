@@ -120,7 +120,7 @@ def test_indeterminate_first_greeting_keeps_reservation_and_never_falls_through_
     assert "ResponseProgressTracker.FailTurn(" in first
 
 
-def test_manual_takeover_of_first_greeting_stops_the_entire_automatic_turn_including_images():
+def test_manual_greeting_skips_only_duplicate_greeting_and_keeps_automatic_turn():
     agent = read("src/Bot/ChromeNs/BuyerSessionAgent.cs")
     bridge = read("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
     pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
@@ -141,8 +141,8 @@ def test_manual_takeover_of_first_greeting_stops_the_entire_automatic_turn_inclu
     assert "ResponseProgressTracker.MarkManualIntervention" in bridge
     assert "HasOnlyGreetingHumanReplies" in send
     assert "skipFirstInquiryGreeting = true" in send
-    assert "SellerHumanReply" in gate
-    assert "return false;" in gate
+    assert "SellerHumanReply" not in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
     assert "不继续调用视觉/文本AI" not in burst
 
 
