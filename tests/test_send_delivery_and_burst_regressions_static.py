@@ -452,13 +452,12 @@ def test_fixed_reply_guard_cancellation_is_not_reported_as_transport_failure():
         coordinator.index("private static bool TryResolveOffHours")
     ]
     assert "sendCancelled = !ok && qn.Rpa != null && qn.Rpa.LastSendWasCancelled;" in method
-    assert "skipFirstInquiryGreeting" in method
-    assert "ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(" in method
+    assert "skipFirstInquiryGreeting" not in method
+    assert "HasOnlyGreetingHumanReplies" not in method
+    assert "ResponseProgressTracker.SuppressDeliveryExpectationKeepTurn(" not in method
     assert "固定回复发送前会话状态门禁取消" in method
     assert "CanonicalPreMergeOutcome.Cancelled" in coordinator
     assert "return ok\n                    ? CanonicalPreMergeOutcome.Consumed" in method
-    assert "return CanonicalPreMergeOutcome.Continue;" in method
-
 
 def test_canonical_premerge_cancelled_outcome_terminates_the_current_buyer_generation():
     coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")

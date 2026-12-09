@@ -31,21 +31,14 @@ def test_greeting_only_human_echo_does_not_block_normal_text_ai_answer():
         source.index("internal static class ParallelReplyRelevanceGate"):
         source.index("internal static class ShopScopedReplyCircuitBreaker")
     ]
-    assert '"欢迎您光临本店"' in gate
     greeting_set = gate[gate.index("GreetingOnlyMessages"):gate.index("internal static bool IsGreetingOnly")]
     assert '"收到"' not in greeting_set and '"稍等"' not in greeting_set
-    assert "internal static bool HasOnlyGreetingHumanReplies(" in gate
-    greeting_helper = gate[
-        gate.index("internal static bool HasOnlyGreetingHumanReplies("):
-        gate.index("public static bool ShouldSend(")
-    ]
+    assert "HasOnlyGreetingHumanReplies" not in gate
+    assert "humanEchoes" not in gate
+    assert "SellerHumanReply" not in gate
     send_gate = gate[gate.index("public static bool ShouldSend("):]
-    assert "humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text))" in greeting_helper
-    assert "SellerHumanReply" in greeting_helper
-    assert "SellerHumanReply" not in send_gate
-    assert "humanEchoes" not in send_gate
+    assert 'x.Role == "user"' in send_gate
     assert "SupersedeRegex.IsMatch(latest)" in send_gate
-
 
 def test_ai_candidate_is_traced_before_validation_and_late_results_are_observed():
     pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
