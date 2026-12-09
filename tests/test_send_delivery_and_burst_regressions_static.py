@@ -853,7 +853,7 @@ def test_live_and_recovered_buyer_ingress_share_one_shop_scoped_canonical_identi
     assert "new IncomingMessageDeduplicator(40000)" in qn
     assert "TryGetMessageTime(message, out detectedAt)" in live
     assert "TryGetMessageTime(message, out detectedAt)" in recovered
-    assert "RecordQuestion(seller, buyer, entry.Question, shopKey);" in tracker
+    assert "RecordQuestion(seller, buyer, entry.Question, shopKey, turnKey);" in tracker
 
     assert "string contentFingerprint = null" in agent
     assert '":sort-content:"' in agent
