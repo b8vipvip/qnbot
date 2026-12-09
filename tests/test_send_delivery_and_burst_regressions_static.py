@@ -99,7 +99,7 @@ def test_human_seller_reply_is_observed_without_invalidating_bot_generation():
         pipeline.index("public static bool ShouldSend("):
         pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
     ]
-    assert "SellerHumanReply" in gate
+    assert "SellerHumanReply" not in gate
     assert "!x.StaleAgainstLatestBuyer" in gate
 
 
@@ -218,7 +218,7 @@ def test_control_plane_runtime_guard_is_installed_and_packaged():
     assert "Interleave providers, models and protocols" in guard
     assert "for provider, models, protocols_by_model in prepared" in guard
 
-def test_manual_takeover_blocks_current_send_but_does_not_cancel_other_buyer_generations():
+def test_manual_reply_is_observed_without_blocking_auto_send_or_other_buyer_generations():
     agent = read("src/Bot/ChromeNs/BuyerSessionAgent.cs")
     pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
     learning = read("src/Bot/ChromeNs/KnowledgeLearningService.cs")
@@ -233,11 +233,10 @@ def test_manual_takeover_blocks_current_send_but_does_not_cancel_other_buyer_gen
 
     assert "kind != BuyerSessionEventKind.SellerHumanReply" in record
     assert "cancelCurrentGeneration" in record
-    assert "SellerHumanReply" in gate
-    assert "newerHuman" in gate
-    assert "IsGreetingOnly(x.Text)" in gate
-    assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" in gate
-    assert "return false;" in gate
+    assert "SellerHumanReply" not in gate
+    assert "newerHuman" not in gate
+    assert "humanEchoes" not in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
     assert "TryBlockForManualReply" not in learning
     assert "SendDeliveryWatchdog.MarkManualTakeover" not in learning
 
@@ -316,15 +315,15 @@ def test_final_reply_relevance_gate_fails_closed_when_timeline_or_event_read_fai
     catch = method[method.index("catch (Exception)"):]
 
     assert "ConversationContextStore.GetRecentTurns" in method
-    assert "new BuyerSessionAgent().GetSnapshot" in method
-    assert "GetConfiguredSuffixForGate(seller, shopKey)" in method
-    assert "发送前无法确认会话相关性或人工接管状态，已阻止自动回复" in catch
+    assert "new BuyerSessionAgent().GetSnapshot" not in method
+    assert "GetConfiguredSuffixForGate(seller, shopKey)" not in method
+    assert "发送前无法确认买家最新消息状态，已阻止可能过期的自动回复" in catch
     assert "Log.ErrorWithMaxCount" in catch
     assert "return false;" in catch
     assert "return true;" not in catch
 
 
-def test_text_reply_rechecks_human_takeover_after_delay_immediately_before_send():
+def test_text_reply_rechecks_buyer_turn_supersession_after_delay_immediately_before_send():
     pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
     start = pipeline.index("private static async Task ProcessTextBurstStreamingAsync")
     end = pipeline.index("private static bool IsLocalKnowledgeDirectAnswerSource", start)
@@ -337,7 +336,7 @@ def test_text_reply_rechecks_human_takeover_after_delay_immediately_before_send(
     assert "streaming_final_relevance_suppressed" in method
 
 
-def test_vision_reply_rechecks_human_takeover_and_records_send_terminal_state():
+def test_vision_reply_rechecks_buyer_turn_supersession_and_records_send_terminal_state():
     qn = read("src/Bot/ChromeNs/QN.cs")
     start = qn.index("private async Task ProcessVisionBurstAsync")
     end = qn.index("private void AddSkippedConversation", start)
@@ -420,7 +419,7 @@ def test_final_guard_is_carried_to_the_last_moment_of_each_qianniu_physical_send
     assert "MarkPhysicalSendRejected(" in native
 
 
-def test_premerge_fixed_replies_recheck_manual_takeover_and_turn_relevance_on_every_send_attempt():
+def test_premerge_fixed_replies_skip_only_duplicate_greeting_and_recheck_buyer_turn_on_every_send_attempt():
     source = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
     method = source[
         source.index("private static async Task<CanonicalPreMergeOutcome> SendFixedAsync"):
@@ -434,6 +433,9 @@ def test_premerge_fixed_replies_recheck_manual_takeover_and_turn_relevance_on_ev
         "ParallelReplyRelevanceGate.ShouldSend("
     )
     assert "ParallelReplyRelevanceGate.ShouldSend(" in method
+    assert "HasOnlyGreetingHumanReplies" in method
+    assert "skipFirstInquiryGreeting = true" in method
+    assert "return CanonicalPreMergeOutcome.Continue;" in method
     assert "item.ShopKey" in method
     assert method.index("ParallelReplyRelevanceGate.ShouldSend(") < method.index(
         "SendTextWithRetryAsync("
@@ -800,26 +802,23 @@ def test_stale_seller_echo_before_latest_buyer_turn_does_not_block_current_bot_s
     assert "OrderByDescending(x => x.SortValue)" in echo_lookup
     assert "latestBuyerSnapshot.LastBuyerEventSortValue > sellerEchoSortValue" in observer
     assert "早于当前买家回合" in observer
-    assert "!x.StaleAgainstLatestBuyer" in gate
-    assert "x.SourceTimestamp > dispatchedAt.AddMilliseconds(120)" in gate
+    assert "SellerHumanReply" not in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
     assert "return true;" in gate
 
 
-def test_current_human_seller_reply_still_blocks_exact_pending_send_after_stale_gate():
+def test_current_human_seller_reply_is_observed_but_does_not_block_exact_pending_send():
     pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
     gate = pipeline[
         pipeline.index("public static bool ShouldSend("):
         pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
     ]
-    newer_human = gate.index("var newerHuman =")
-    bot_filter = gate.index("BotMessageSuffixService.IsBotAuthoredEcho(x.Text, configuredSuffix)")
-    human_block = gate.index("人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复")
-    assert "BuyerSessionEventKind.SellerHumanReply" in gate
-    assert "!x.StaleAgainstLatestBuyer" in gate
-    assert "x.SourceTimestamp > dispatchedAt.AddMilliseconds(120)" in gate
-    assert newer_human < bot_filter < human_block
-    assert "if (humanEchoes.Count > 0 && humanEchoes.All(x => IsGreetingOnly(x.Text)))" in gate
-    assert "return false;" in gate[human_block:]
+    assert "BuyerSessionEventKind.SellerHumanReply" not in gate
+    assert "newerHuman" not in gate
+    assert "humanEchoes" not in gate
+    assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" not in gate
+    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "return true;" in gate
 
 
 
