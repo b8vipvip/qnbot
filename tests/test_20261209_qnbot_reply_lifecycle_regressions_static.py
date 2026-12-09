@@ -176,3 +176,6 @@ def test_delivery_echo_uses_exact_turn_checkpoint_when_source_timestamp_is_avail
     assert "pending.DetectedAt);" in watchdog
     assert "removed.DetectedAt);" in watchdog
     assert "((ICollection<KeyValuePair<string, DeliveryUiEntry>>)DeliveryUi).Remove(pair)" in progress
+    cleanup = progress[progress.index("private static void CleanupDeliveryUi()"):progress.index("internal static void CleanupForMaintenance()")]
+    assert "lock (entry.Sync)" in cleanup
+    assert "if (entry.ExpiresAt >= now) continue;" in cleanup
