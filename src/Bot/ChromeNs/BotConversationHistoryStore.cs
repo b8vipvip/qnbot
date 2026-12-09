@@ -258,11 +258,11 @@ namespace Bot.ChromeNs
             if (sentAt == DateTime.MinValue) sentAt = DateTime.Now;
             var shopKey = ResolveShopKey(seller);
             if (shopKey.Length == 0) return string.Empty;
+            var configuredSuffix = BotMessageSuffixService.GetSuffix(seller);
 
             try
             {
                 FlushNow();
-                var configuredSuffix = BotMessageSuffixService.GetSuffix(seller);
                 var echoId = BuildBotEchoEntityId(shopKey, seller, buyer, messageKey, sentAt, answer, configuredSuffix);
                 var candidates = LoadRecent(shopKey, seller, buyer, 200);
                 var answerKey = NormalizeSourceValue(answer, configuredSuffix);
@@ -379,7 +379,7 @@ namespace Bot.ChromeNs
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("记录Bot消息来源回显失败：" + ex.Message, 10);
-                return BuildBotEchoEntityId(shopKey, seller, buyer, messageKey, sentAt, answer);
+                return BuildBotEchoEntityId(shopKey, seller, buyer, messageKey, sentAt, answer, configuredSuffix);
             }
         }
 
