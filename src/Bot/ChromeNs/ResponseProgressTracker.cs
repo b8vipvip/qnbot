@@ -80,6 +80,11 @@ namespace Bot.ChromeNs
             return Key(seller, buyer, shopKey) + "#turn:" + detectedAt.Ticks;
         }
 
+        internal static string GetTraceTurnKey(string seller, string buyer, DateTime detectedAt, string shopKey = null)
+        {
+            return TurnKey(seller, buyer, NormalizeDetectedAt(detectedAt), shopKey);
+        }
+
         internal static string ResolveCurrentTraceTurnKey(string seller, string buyer, string shopKey = null)
         {
             var operationKey = OperationTurnKey.Value;
