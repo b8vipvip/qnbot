@@ -111,6 +111,7 @@ namespace Bot.Knowledge
 
         private const int MaxAggregateCacheShops = 32;
         private const int MaxPendingFeedbackReplies = 2048;
+        private const int FeedbackAggregateReadPageSize = 512;
         private static Timer _runtimeCacheTimer;
         private static int _runtimeCacheTimerStarted;
         private static readonly IShopScopedPathProvider Paths = new ShopScopedPathProvider();
@@ -365,13 +366,18 @@ namespace Bot.Knowledge
         public static List<KnowledgeV2FeedbackEventRow> GetRecentEvents(string seller, string knowledgeId, int maxCount)
         {
             var state = GetState(ResolveShopRequired(seller));
-            List<KnowledgeV2FeedbackEventRow> rows;
-            lock (state.Sync) rows = state.Db.ReadRecords<KnowledgeV2FeedbackEventRow>(null);
             knowledgeId = Clean(knowledgeId);
-            return rows.Where(x => x != null && (knowledgeId.Length == 0 || x.KnowledgeId == knowledgeId))
-                .OrderByDescending(x => x.CreatedAtTicks)
-                .Take(Math.Max(1, Math.Min(100, maxCount <= 0 ? 20 : maxCount)))
-                .ToList();
+            var limit = Math.Max(1, Math.Min(100, maxCount <= 0 ? 20 : maxCount));
+            lock (state.Sync)
+            {
+                if (knowledgeId.Length == 0)
+                    return state.Db.Select(typeof(KnowledgeV2FeedbackEventRow),
+                        "order by CreatedAtTicks desc, Id desc limit ?", limit)
+                        .OfType<KnowledgeV2FeedbackEventRow>().ToList();
+                return state.Db.Select(typeof(KnowledgeV2FeedbackEventRow),
+                    "where KnowledgeId = ? order by CreatedAtTicks desc, Id desc limit ?",
+                    knowledgeId, limit).OfType<KnowledgeV2FeedbackEventRow>().ToList();
+            }
         }
 
         private static void AppendEvent(string seller, string buyer, string knowledgeId,
@@ -444,14 +450,37 @@ namespace Bot.Knowledge
                     TouchAggregateCache(cached);
                     return cached.ByKnowledgeId;
                 }
-                var rows = state.Db.ReadRecords<KnowledgeV2FeedbackEventRow>(null);
+
                 var result = new ConcurrentDictionary<string, Aggregate>(StringComparer.Ordinal);
-                var cutoff = DateTime.UtcNow.AddDays(-180).Ticks;
-                foreach (var row in rows.Where(x => x != null && !string.IsNullOrWhiteSpace(x.KnowledgeId)
-                    && FeedbackUtcTicks(x) >= cutoff))
-                    ApplyEventToAggregate(result, row);
-                // Expiration must work even on idle stores with no 200-event
-                // cleanup cycle; align reliability scoring with the Web 180-day window.
+                var nowLocal = DateTime.Now;
+                var localCutoff = nowLocal.AddDays(-180).Ticks;
+                var utcCutoff = nowLocal.ToUniversalTime().AddDays(-180).Ticks;
+                var page = state.Db.Select(typeof(KnowledgeV2FeedbackEventRow),
+                    "where (CreatedAtTicks >= ? or (CreatedAtTicks <= 0 and CloudUtcTicks >= ?)) "
+                    + "order by CreatedAtTicks desc, Id desc limit ?",
+                    localCutoff, utcCutoff, FeedbackAggregateReadPageSize)
+                    .OfType<KnowledgeV2FeedbackEventRow>().ToList();
+
+                // Aggregate in bounded pages while holding the same repository lock used by
+                // AppendEvent. This preserves a consistent view without materializing 180 days
+                // of raw feedback rows into one large List.
+                while (page.Count > 0)
+                {
+                    foreach (var x in page.Where(x => x != null && !string.IsNullOrWhiteSpace(x.KnowledgeId)
+                        && FeedbackUtcTicks(x) >= utcCutoff))
+                        ApplyEventToAggregate(result, x);
+
+                    if (page.Count < FeedbackAggregateReadPageSize) break;
+                    var last = page[page.Count - 1];
+                    page = state.Db.Select(typeof(KnowledgeV2FeedbackEventRow),
+                        "where (CreatedAtTicks >= ? or (CreatedAtTicks <= 0 and CloudUtcTicks >= ?)) "
+                        + "and (CreatedAtTicks < ? or (CreatedAtTicks = ? and Id < ?)) "
+                        + "order by CreatedAtTicks desc, Id desc limit ?",
+                        localCutoff, utcCutoff, last.CreatedAtTicks, last.CreatedAtTicks,
+                        last.Id ?? string.Empty, FeedbackAggregateReadPageSize)
+                        .OfType<KnowledgeV2FeedbackEventRow>().ToList();
+                }
+
                 var nowUtc = DateTime.UtcNow;
                 var next = new AggregateCache
                 {
@@ -667,33 +696,86 @@ namespace Bot.Knowledge
             {
                 var cursor = state.Db.ReadOneRecord<KnowledgeV2FeedbackCursorRow>(x => x.Id == scope);
                 var epoch = cursor == null ? string.Empty : cursor.Epoch ?? string.Empty;
-                var acks = new HashSet<string>(state.Db.ReadRecords<KnowledgeV2FeedbackAckRow>(null).Select(x => x.Id), StringComparer.Ordinal);
-                var cutoff = DateTime.Now.AddDays(-180).Ticks;
-                var local = state.Db.ReadRecords<KnowledgeV2FeedbackEventRow>(null);
-                var outgoing = local
-                    .Where(x => x != null && x.CreatedAtTicks >= cutoff
-                        && !acks.Contains(FeedbackAckKey(scope, epoch, x.Id)))
-                    .OrderBy(x => x.CreatedAtTicks).ThenBy(x => x.Id, StringComparer.Ordinal).Take(200)
-                    .Select(x => new JObject
-                    {
-                        ["Id"] = x.Id, ["KnowledgeId"] = x.KnowledgeId,
-                        ["EventType"] = x.EventType, ["UtcTicks"] = FeedbackUtcTicks(x)
-                    }).ToList();
-                var utcCutoff = DateTime.UtcNow.AddDays(-180).Ticks;
-                var retained = local.Where(x => x != null && FeedbackUtcTicks(x) >= utcCutoff)
-                    .OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
-                var canonical = retained.Select(x => string.Join("\n", new[]
+                var nowLocal = DateTime.Now;
+                var localCutoff = nowLocal.AddDays(-180).Ticks;
+                var utcCutoff = nowLocal.ToUniversalTime().AddDays(-180).Ticks;
+                var outgoing = new JArray();
+
+                var page = state.Db.Select(typeof(KnowledgeV2FeedbackEventRow),
+                    "where CreatedAtTicks >= ? order by CreatedAtTicks asc, Id asc limit ?",
+                    localCutoff, FeedbackAggregateReadPageSize)
+                    .OfType<KnowledgeV2FeedbackEventRow>().ToList();
+                while (page.Count > 0 && outgoing.Count < 200)
                 {
-                    x.Id, Convert.ToBase64String(Encoding.UTF8.GetBytes(x.KnowledgeId ?? string.Empty)),
-                    x.EventType, FeedbackUtcTicks(x).ToString(System.Globalization.CultureInfo.InvariantCulture)
-                }));
+                    var ackKeys = page.Select(x => FeedbackAckKey(scope, epoch, x.Id)).ToList();
+                    var acknowledged = ReadAckIdsByIds(state.Db, ackKeys);
+                    foreach (var x in page)
+                    {
+                        var ackKey = FeedbackAckKey(scope, epoch, x.Id);
+                        if (acknowledged.Contains(ackKey)) continue;
+                        outgoing.Add(new JObject
+                        {
+                            ["Id"] = x.Id, ["KnowledgeId"] = x.KnowledgeId,
+                            ["EventType"] = x.EventType, ["UtcTicks"] = FeedbackUtcTicks(x)
+                        });
+                        if (outgoing.Count >= 200) break;
+                    }
+
+                    if (outgoing.Count >= 200 || page.Count < FeedbackAggregateReadPageSize) break;
+                    var last = page[page.Count - 1];
+                    page = state.Db.Select(typeof(KnowledgeV2FeedbackEventRow),
+                        "where CreatedAtTicks >= ? and (CreatedAtTicks > ? or (CreatedAtTicks = ? and Id > ?)) "
+                        + "order by CreatedAtTicks asc, Id asc limit ?",
+                        localCutoff, last.CreatedAtTicks, last.CreatedAtTicks,
+                        last.Id ?? string.Empty, FeedbackAggregateReadPageSize)
+                        .OfType<KnowledgeV2FeedbackEventRow>().ToList();
+                }
+
+                // Preserve the canonical Id order and digest bytes while streaming through SHA-256.
+                long retainedCount = 0;
                 string digest;
                 using (var sha = SHA256.Create())
-                    digest = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(string.Join("\n", canonical))))
-                        .Replace("-", string.Empty).ToLowerInvariant();
-                return new JObject { ["epoch"] = epoch, ["cursor"] = Math.Max(0L, cursor == null ? 0L : cursor.Cursor),
-                    ["events"] = new JArray(outgoing), ["local_event_count"] = retained.Count,
-                    ["local_event_digest"] = digest };
+                {
+                    var first = true;
+                    var digestPage = state.Db.Select(typeof(KnowledgeV2FeedbackEventRow),
+                        "where (CreatedAtTicks >= ? or (CreatedAtTicks <= 0 and CloudUtcTicks >= ?)) "
+                        + "order by Id asc limit ?",
+                        localCutoff, utcCutoff, FeedbackAggregateReadPageSize)
+                        .OfType<KnowledgeV2FeedbackEventRow>().ToList();
+                    while (digestPage.Count > 0)
+                    {
+                        foreach (var x in digestPage)
+                        {
+                            if (x == null || FeedbackUtcTicks(x) < utcCutoff) continue;
+                            retainedCount++;
+                            var canonical = string.Join("\n", new[]
+                            {
+                                x.Id, Convert.ToBase64String(Encoding.UTF8.GetBytes(x.KnowledgeId ?? string.Empty)),
+                                x.EventType, FeedbackUtcTicks(x).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            });
+                            AppendFeedbackDigestLine(sha, canonical, ref first);
+                        }
+
+                        if (digestPage.Count < FeedbackAggregateReadPageSize) break;
+                        var lastId = digestPage[digestPage.Count - 1].Id ?? string.Empty;
+                        digestPage = state.Db.Select(typeof(KnowledgeV2FeedbackEventRow),
+                            "where (CreatedAtTicks >= ? or (CreatedAtTicks <= 0 and CloudUtcTicks >= ?)) "
+                            + "and Id > ? order by Id asc limit ?",
+                            localCutoff, utcCutoff, lastId, FeedbackAggregateReadPageSize)
+                            .OfType<KnowledgeV2FeedbackEventRow>().ToList();
+                    }
+                    sha.TransformFinalBlock(new byte[0], 0, 0);
+                    digest = BitConverter.ToString(sha.Hash).Replace("-", string.Empty).ToLowerInvariant();
+                }
+
+                return new JObject
+                {
+                    ["epoch"] = epoch,
+                    ["cursor"] = Math.Max(0L, cursor == null ? 0L : cursor.Cursor),
+                    ["events"] = outgoing,
+                    ["local_event_count"] = retainedCount,
+                    ["local_event_digest"] = digest
+                };
             }
         }
 
@@ -762,7 +844,7 @@ namespace Bot.Knowledge
                         "delete from KnowledgeV2FeedbackAckRow where substr(Id,1,?) = ?",
                         ackPrefix.Length, ackPrefix);
                 }
-                var existing = state.Db.ReadRecords<KnowledgeV2FeedbackEventRow>(null).ToDictionary(x => x.Id, StringComparer.Ordinal);
+                var existing = ReadExistingEventsByIds(state.Db, incoming.Select(x => x.Id));
                 var writes = new List<object>();
                 foreach (var row in incoming)
                 {
@@ -828,8 +910,7 @@ namespace Bot.Knowledge
             var state = GetState(shop);
             lock (state.Sync)
             {
-                var existing = state.Db.ReadRecords<KnowledgeV2FeedbackEventRow>(null)
-                    .Where(x => x != null).ToDictionary(x => x.Id, StringComparer.Ordinal);
+                var existing = ReadExistingEventsByIds(state.Db, incoming.Select(x => x.Id));
                 var cutoff = DateTime.UtcNow.AddDays(-180).Ticks;
                 var additions = new List<object>();
                 foreach (var row in incoming.Where(x => FeedbackUtcTicks(x) >= cutoff))
@@ -856,6 +937,57 @@ namespace Bot.Knowledge
                 }
                 return additions.Count;
             }
+        }
+
+        private static HashSet<string> ReadAckIdsByIds(SQLiteHelper db, IEnumerable<string> ids)
+        {
+            var result = new HashSet<string>(StringComparer.Ordinal);
+            var values = (ids ?? Enumerable.Empty<string>())
+                .Select(Clean).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            const int batchSize = 400;
+            for (var offset = 0; offset < values.Count; offset += batchSize)
+            {
+                var batch = values.Skip(offset).Take(batchSize).ToList();
+                var query = "where Id in (" + string.Join(",", Enumerable.Repeat("?", batch.Count)) + ")";
+                foreach (var row in db.Select(typeof(KnowledgeV2FeedbackAckRow), query, batch.Cast<object>().ToArray())
+                    .OfType<KnowledgeV2FeedbackAckRow>())
+                {
+                    if (row != null && !string.IsNullOrWhiteSpace(row.Id)) result.Add(row.Id);
+                }
+            }
+            return result;
+        }
+
+        private static Dictionary<string, KnowledgeV2FeedbackEventRow> ReadExistingEventsByIds(
+            SQLiteHelper db, IEnumerable<string> ids)
+        {
+            var result = new Dictionary<string, KnowledgeV2FeedbackEventRow>(StringComparer.Ordinal);
+            var values = (ids ?? Enumerable.Empty<string>())
+                .Select(Clean).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            const int batchSize = 400;
+            for (var offset = 0; offset < values.Count; offset += batchSize)
+            {
+                var batch = values.Skip(offset).Take(batchSize).ToList();
+                var query = "where Id in (" + string.Join(",", Enumerable.Repeat("?", batch.Count)) + ")";
+                foreach (var row in db.Select(typeof(KnowledgeV2FeedbackEventRow), query, batch.Cast<object>().ToArray())
+                    .OfType<KnowledgeV2FeedbackEventRow>())
+                {
+                    if (row != null && !string.IsNullOrWhiteSpace(row.Id)) result[row.Id] = row;
+                }
+            }
+            return result;
+        }
+
+        private static void AppendFeedbackDigestLine(SHA256 sha, string line, ref bool first)
+        {
+            if (!first)
+            {
+                var separator = new byte[] { 10 };
+                sha.TransformBlock(separator, 0, separator.Length, separator, 0);
+            }
+            var bytes = Encoding.UTF8.GetBytes(line ?? string.Empty);
+            if (bytes.Length > 0) sha.TransformBlock(bytes, 0, bytes.Length, bytes, 0);
+            first = false;
         }
 
         private static bool RemovePending(PendingReply pending)

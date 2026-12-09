@@ -392,7 +392,12 @@ namespace Bot.ChromeNs
                 // keeps a short known-answer record after confirmation for duplicate/recovered echoes.
                 var botEcho = SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);
                 if (!botEcho)
-                    botEcho = BotMessageSuffixService.IsBotAuthoredEcho(text);
+                {
+                    // The alias-observation scope above has ended. Read the configured suffix
+                    // only inside this exact ShopContext; never fall back to another shop/default.
+                    using (ShopSettingsScope.Enter(shop))
+                        botEcho = BotMessageSuffixService.IsBotAuthoredEcho(text);
+                }
                 // A successful transport echo must be represented in the UI timeline
                 // immediately, including first-contact and fixed order segments.
                 // Historical refresh is a fallback, not the only writer. Keep the
