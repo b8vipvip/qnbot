@@ -90,3 +90,16 @@
 当前没有证据支持再次重写发送按钮策略。最近几轮的主要风险集中在**发送资格生命周期、会话确认总预算、CDP 串行排队和重复提交防护**，这些已进入 `bot-v1.1.1213`。
 
 下一步必须以 `1.1.1213` 新日志复核；没有新证据时，不应回退到历史坐标点击、盲目 UIA retry 或扩大 timeout。
+
+## 2026-12-09：待发送 reservation 被误认作真实 seller echo 的竞态
+
+### 风险窗口
+
+发送路径先持久化 `EnsurePending` reservation，再越过物理发送 fence。旧 `ConfirmDelivery` 只要求 `Started != 0`，因此在物理发送尚未开始时，如果人工客服发送了与 Bot 候选完全相同的文字，seller echo 可能被当作 Bot delivery，继而使当前 Bot send 失去人工接管阻断信号。
+
+### 修复与回归
+
+- markerless echo 必须同时满足 `Started != 0` 与 `PhysicalAttemptStarted != 0`；在 pending 同步锁内再次验证，避免物理尝试被拒绝/重置后仍误确认。
+- `BuyerSessionAgentRuntimeBridge` 在 delivery ledger 不匹配时仍使用当前店铺配置的显式 Bot 后缀 / 千牛传输标记，避免将明确 Bot echo 误记为人工回复。
+- Windows runtime regression 覆盖 reservation-only、physical-started、reservation-cleared 三种状态。
+- 不改变真实发送动作、不增加自动重试、不绕过 generation / CDP / UIA 安全门。

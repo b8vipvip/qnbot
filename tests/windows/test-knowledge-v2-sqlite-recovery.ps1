@@ -641,6 +641,59 @@ try {
     $inactiveField.SetValue($nextSnapshot,[int]1024)
     Assert-True ($compactCheck.Invoke($null,[object[]]@($nextSnapshot))) 'Cached inactive threshold triggers compaction without full scan'
     Assert-True (!$compactCheck.Invoke($null,[object[]]@($snapshot))) 'Previous snapshot inactive counter is independent'
+    # A durable reservation is not proof that a physical send has started.
+    $watchdogType = $bot.GetType('Bot.ChromeNs.SendDeliveryWatchdog', $true)
+    $watchdogFlags = [Reflection.BindingFlags]'Public,NonPublic,Static'
+    $pendingType = $watchdogType.GetNestedType('PendingDelivery',[Reflection.BindingFlags]'NonPublic')
+    $canConfirmPendingEcho = $watchdogType.GetMethod('CanConfirmPendingEcho',$watchdogFlags)
+    $pendingStarted = $pendingType.GetField('Started',[Reflection.BindingFlags]'Public,NonPublic,Instance')
+    $physicalAttemptStarted = $pendingType.GetField('PhysicalAttemptStarted',[Reflection.BindingFlags]'Public,NonPublic,Instance')
+    $pendingEcho = [Activator]::CreateInstance($pendingType,$true)
+    $pendingStarted.SetValue($pendingEcho,[int]1)
+    $physicalAttemptStarted.SetValue($pendingEcho,[int]0)
+    Assert-True (-not [bool]$canConfirmPendingEcho.Invoke($null,[object[]]@($pendingEcho))) 'A reserved but undispatched answer cannot confirm a markerless seller echo'
+    $physicalAttemptStarted.SetValue($pendingEcho,[int]1)
+    Assert-True ([bool]$canConfirmPendingEcho.Invoke($null,[object[]]@($pendingEcho))) 'A seller echo may confirm only after the physical-send fence starts'
+    $pendingStarted.SetValue($pendingEcho,[int]0)
+    Assert-True (-not [bool]$canConfirmPendingEcho.Invoke($null,[object[]]@($pendingEcho))) 'Physical-attempt bit without an active reservation cannot confirm an echo'
+
+    # Feedback cache TTLs must remove expired objects and enforce a global shop LRU.
+    $feedbackType = $bot.GetType('Bot.Knowledge.KnowledgeEngineV2FeedbackService', $true)
+    $feedbackFlags = [Reflection.BindingFlags]'Public,NonPublic,Static'
+    $aggregateCaches = $feedbackType.GetField('AggregateCaches',$feedbackFlags).GetValue($null)
+    $pendingReplies = $feedbackType.GetField('Pending',$feedbackFlags).GetValue($null)
+    $aggregateCacheType = $feedbackType.GetNestedType('AggregateCache',[Reflection.BindingFlags]'NonPublic')
+    $cacheExpiry = $aggregateCacheType.GetField('ExpiresUtc',[Reflection.BindingFlags]'Public,NonPublic,Instance')
+    $cacheLastAccess = $aggregateCacheType.GetField('LastAccessUtcTicks',[Reflection.BindingFlags]'Public,NonPublic,Instance')
+    $aggregateCaches.Clear()
+    $cacheNow = [DateTime]::UtcNow
+    $expiredCache = [Activator]::CreateInstance($aggregateCacheType,$true)
+    $cacheExpiry.SetValue($expiredCache,$cacheNow.AddMinutes(-1))
+    $cacheLastAccess.SetValue($expiredCache,[long]($cacheNow.Ticks - 300000000))
+    $olderCache = [Activator]::CreateInstance($aggregateCacheType,$true)
+    $cacheExpiry.SetValue($olderCache,$cacheNow.AddMinutes(1))
+    $cacheLastAccess.SetValue($olderCache,[long]($cacheNow.Ticks - 200000000))
+    $newerCache = [Activator]::CreateInstance($aggregateCacheType,$true)
+    $cacheExpiry.SetValue($newerCache,$cacheNow.AddMinutes(1))
+    $cacheLastAccess.SetValue($newerCache,[long]$cacheNow.Ticks)
+    $aggregateCaches.TryAdd('feedback-expired-test',$expiredCache) | Out-Null
+    $aggregateCaches.TryAdd('feedback-old-test',$olderCache) | Out-Null
+    $aggregateCaches.TryAdd('feedback-new-test',$newerCache) | Out-Null
+    $pendingType = $feedbackType.GetNestedType('PendingReply',[Reflection.BindingFlags]'NonPublic')
+    $pendingSentAt = $pendingType.GetField('SentAt',[Reflection.BindingFlags]'Public,NonPublic,Instance')
+    $pendingReplies.Clear()
+    $expiredPending = [Activator]::CreateInstance($pendingType,$true)
+    $pendingSentAt.SetValue($expiredPending,[DateTime]::Now.AddMinutes(-10))
+    $pendingReplies.TryAdd('feedback-expired-pending-test',$expiredPending) | Out-Null
+    $trimFeedbackCaches = $feedbackType.GetMethod('TrimRuntimeCachesForTesting',$feedbackFlags)
+    $trimFeedbackCaches.Invoke($null,[object[]]@([int]1,[DateTime]::UtcNow)) | Out-Null
+    Assert-True (!$aggregateCaches.ContainsKey('feedback-expired-test')) 'Expired feedback aggregate cache is physically removed'
+    Assert-True (!$aggregateCaches.ContainsKey('feedback-old-test')) 'Global feedback aggregate LRU removes the oldest idle shop'
+    Assert-True ($aggregateCaches.ContainsKey('feedback-new-test') -and $aggregateCaches.Count -eq 1) 'Feedback aggregate cache preserves the most recently accessed shop within the global budget'
+    Assert-True (!$pendingReplies.ContainsKey('feedback-expired-pending-test')) 'Expired buyer feedback correlation is reclaimed even when the cache is below the old 200-entry cleanup threshold'
+    $aggregateCaches.Clear()
+    $pendingReplies.Clear()
+
     # Exercise the real cache eviction policy without requiring multiple shops
     # or mutating the SQLite corpus. Older readers retain the original object.
     $cloudFlags = [Reflection.BindingFlags]'Public,NonPublic,Static'

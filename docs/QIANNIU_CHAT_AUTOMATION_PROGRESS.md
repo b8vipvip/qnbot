@@ -393,3 +393,12 @@ Historical pre-merge implementation snapshot. Its former branch status is supers
 - 修复：后处理阶段重新进入本次会话解析出的精确 ShopContext，再统计人工回复和清理 AI 建议中的 Bot 后缀；不会按卖家昵称重新猜测店铺。
 - 回归：新增静态检查，确保两项后处理都位于精确 ShopKey 作用域内，并且人工回复计数使用作用域内结果。
 - 验收边界：源码与回归测试已提交；CI 和 Windows x64 构建必须以本次提交的精确 SHA 为准，不能沿用此前 SHA 的通过结果。
+
+## 2026-12-09：真实发送确认竞态与 Knowledge V2 反馈缓存回收
+
+- 发送确认修复：`SendDeliveryWatchdog.ConfirmDelivery` 不再把 `Started`（持久化预占）当作物理发送证据；markerless seller echo 必须同时满足 `Started` 与 `PhysicalAttemptStarted`，并在 pending 锁内二次校验。已配置的 Bot 后缀 / 千牛传输标记仍作为独立的明确来源证据，由 Agent timeline fallback 识别，不会把未发送预占终结为成功。
+- 人工学习去重：将人工答案比较的原子领取改为 TryAdd/TryUpdate，去重保留期从无必要的 2 小时收敛为 10 分钟，并将该缓存限制为 8,192 条。
+- Knowledge V2 反馈缓存：增加每分钟后台清理，聚合缓存 TTL 到期后实际移除；跨店聚合缓存最多 32 个，按 LastAccess LRU 淘汰；买家反馈关联最多保留 2,048 条，并按 5 分钟 TTL 回收。
+- 诊断：Knowledge V2 运行缓存指标新增 feedback store / aggregate / pending 计数。
+- 回归：新增 markerless reservation-vs-physical-dispatch 静态和 Windows 运行测试；新增反馈缓存 TTL/LRU/pending 清理运行测试；新增人工学习并发去重与容量静态检查。
+- 验收边界：必须以本次提交精确 SHA 的 API CI、Windows PowerShell 5.1 Static Gate、Windows x64 build 为准；不执行真实千牛发送或生产部署。
