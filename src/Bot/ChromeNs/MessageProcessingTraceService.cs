@@ -44,6 +44,7 @@ namespace Bot.ChromeNs
         {
             public string TraceId;
             public DateTime LastAt;
+            public bool Terminal;
         }
 
         private sealed class ShopTraceState
@@ -58,6 +59,7 @@ namespace Bot.ChromeNs
             new ConcurrentDictionary<string, ShopTraceState>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, ActiveTrace> Active =
             new ConcurrentDictionary<string, ActiveTrace>(StringComparer.Ordinal);
+        private const int MaxActiveTraces = 50000;
         private static Timer _timer;
         private static int _initialized;
 
@@ -398,15 +400,30 @@ namespace Bot.ChromeNs
             // the conversation-wide pointer used by a newer question.
             var context = Active.AddOrUpdate(
                 activeKey,
-                _ => new ActiveTrace { TraceId = Guid.NewGuid().ToString("N"), LastAt = now },
+                _ => new ActiveTrace
+                {
+                    TraceId = Guid.NewGuid().ToString("N"),
+                    LastAt = now,
+                    Terminal = terminal
+                },
                 (_, existing) =>
                 {
                     if (existing == null
                         || (!hasTurnScope && startOrRefresh && now - existing.LastAt > TimeSpan.FromSeconds(5)))
-                        return new ActiveTrace { TraceId = Guid.NewGuid().ToString("N"), LastAt = now };
+                        return new ActiveTrace
+                        {
+                            TraceId = Guid.NewGuid().ToString("N"),
+                            LastAt = now,
+                            Terminal = terminal
+                        };
                     // Replace immutable snapshots so CleanupActive can remove only the
                     // exact stale value it inspected, not a concurrently refreshed trace.
-                    return new ActiveTrace { TraceId = existing.TraceId, LastAt = now };
+                    return new ActiveTrace
+                    {
+                        TraceId = existing.TraceId,
+                        LastAt = now,
+                        Terminal = existing.Terminal || terminal
+                    };
                 });
 
             var state = States.GetOrAdd(shop.ShopKey, _ => new ShopTraceState { Shop = shop });
@@ -454,11 +471,27 @@ namespace Bot.ChromeNs
         private static void CleanupActive()
         {
             var threshold = DateTime.Now.AddMinutes(-10);
-            foreach (var pair in Active)
+            foreach (var pair in Active.ToArray())
             {
                 if (pair.Value != null && pair.Value.LastAt >= threshold) continue;
                 ((ICollection<KeyValuePair<string, ActiveTrace>>)Active).Remove(pair);
             }
+
+            // Turn-scoped traces are retained briefly after terminal events so delayed
+            // echoes can reconcile. Bound that retention without evicting live generations.
+            var excess = Active.Count - MaxActiveTraces;
+            if (excess <= 0) return;
+            foreach (var pair in Active.ToArray()
+                .Where(x => x.Value != null && x.Value.Terminal)
+                .OrderBy(x => x.Value.LastAt))
+            {
+                if (excess <= 0) break;
+                if (((ICollection<KeyValuePair<string, ActiveTrace>>)Active).Remove(pair))
+                    excess--;
+            }
+            if (excess > 0)
+                Log.ErrorWithMaxCount("消息处理追踪活动turn数量超过安全缓存上限；保留未终态turn，等待其生命周期完成: active="
+                    + Active.Count + ", limit=" + MaxActiveTraces, 10);
         }
 
         private static void QueueSync(ShopTraceState state)
