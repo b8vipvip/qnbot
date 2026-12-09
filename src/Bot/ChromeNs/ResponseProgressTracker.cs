@@ -82,13 +82,21 @@ namespace Bot.ChromeNs
 
         internal static string GetTraceTurnKey(string seller, string buyer, DateTime detectedAt, string shopKey = null)
         {
-            return TurnKey(seller, buyer, NormalizeDetectedAt(detectedAt), shopKey);
+            var detected = NormalizeDetectedAt(detectedAt);
+            var exactShopKey = (shopKey ?? string.Empty).Trim();
+            if (exactShopKey.Length > 0)
+                return exactShopKey + "#" + (seller ?? string.Empty).Trim()
+                    + "#" + (buyer ?? string.Empty).Trim() + "#turn:" + detected.Ticks;
+            return TurnKey(seller, buyer, detected, shopKey);
         }
 
         internal static string ResolveCurrentTraceTurnKey(string seller, string buyer, string shopKey = null)
         {
             var operationKey = OperationTurnKey.Value;
-            var expectedPrefix = Key(seller, buyer, shopKey) + "#turn:";
+            var exactShopKey = (shopKey ?? string.Empty).Trim();
+            if (exactShopKey.Length == 0) return string.Empty;
+            var expectedPrefix = exactShopKey + "#" + (seller ?? string.Empty).Trim()
+                + "#" + (buyer ?? string.Empty).Trim() + "#turn:";
             return !string.IsNullOrWhiteSpace(operationKey)
                 && operationKey.StartsWith(expectedPrefix, StringComparison.Ordinal)
                 ? operationKey
