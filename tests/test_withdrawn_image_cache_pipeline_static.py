@@ -274,7 +274,10 @@ def test_delayed_withdrawal_notice_cannot_mark_an_image_that_arrived_after_the_n
         cache.index("public static async Task<VisionImageResult> ResolveAsync")
     ]
 
-    assert "var noticeAt = GetObservedAt(notice);" in method
+    assert "IncomingMessageSafety.TryGetMessageTime(notice, out noticeAt)" in method
+    assert "if (!IncomingMessageSafety.TryGetMessageTime(notice, out noticeAt))" in method
+    assert "GetObservedAt(notice)" not in method
+    assert "拒绝猜测关联图片" in method
     assert "var cutoff = noticeAt.AddMinutes(-5);" in method
     assert "x.ObservedAt <= noticeAt.AddSeconds(2)" in method
     assert "SameConversation(seller, buyer, x.SellerNick, x.BuyerNick)" in method
