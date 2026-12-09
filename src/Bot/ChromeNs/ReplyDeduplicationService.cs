@@ -244,6 +244,39 @@ namespace Bot.ChromeNs
             return result;
         }
 
+        internal static ReplyDeduplicationResult ValidateConfiguredOutageFallback(
+            string seller, string buyer, string question, string answer, string shopKey,
+            CancellationToken token, string approvedEvidence)
+        {
+            token.ThrowIfCancellationRequested();
+            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            if (shop == null || !shop.HasStableSellerId
+                || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal))
+                return BuildBlockedResult("无法确认兜底所属店铺");
+            using (ShopSettingsScope.Enter(shop, false))
+            {
+                string safeText, reason;
+                if (!StreamingBuyerAnswerService.IsConfiguredOutageFallbackCurrent(seller, buyer, question, shopKey, answer)
+                    || !BuyerReplyOutputGuard.TryNormalizeForBuyer(answer, out safeText, out reason))
+                    return BuildBlockedResult("兜底话术已变更或输出安全校验失败");
+                var validation = PreSendAnswerValidator.Validate(
+                    seller, buyer, question, safeText, true, approvedEvidence, null, true);
+                ReplyQualityMetricsService.RecordValidation(validation.Action, validation.Issues, true);
+                if (validation.Action != AnswerValidationAction.Pass)
+                    return BuildBlockedResult("店铺兜底话术事实校验未通过：" + validation.Reason);
+                // The durable cooldown, not the normal 30-minute duplicate rewriter,
+                // is the sole repetition policy for the exact configured notice.
+                return new ReplyDeduplicationResult
+                {
+                    Answer = BotOutboundMessageFormatter.EnsureAiMarker(safeText),
+                    Source = "AI不可用-店铺配置兜底",
+                    PreviousAnswer = string.Empty,
+                    Regenerated = false
+                };
+            }
+        }
+
         internal static ReplyDeduplicationResult EnsureWorkflowReplyDistinct(
             string seller,
             string buyer,

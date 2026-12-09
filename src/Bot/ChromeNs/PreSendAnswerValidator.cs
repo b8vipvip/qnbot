@@ -115,7 +115,8 @@ namespace Bot.ChromeNs
             string answer,
             bool secondAttempt,
             string approvedV2ContextEvidence = null,
-            KnowledgeV2Decision decision = null)
+            KnowledgeV2Decision decision = null,
+            bool configuredOutageNotice = false)
         {
             var result = new AnswerValidationResult();
             answer = BotOutboundMessageFormatter.StripAiMarker(answer);
@@ -153,12 +154,13 @@ namespace Bot.ChromeNs
                 result.Issues.Add("答案过长，不符合即时客服回复习惯");
             }
 
-            if (IsTooGeneric(question, answer))
+            if (!configuredOutageNotice && IsTooGeneric(question, answer))
             {
                 result.Issues.Add("回复过于笼统，没有实际回答买家当前问题");
             }
 
-            AddIntentCoverageIssue(question, answer, state, result.Issues);
+            if (!configuredOutageNotice)
+                AddIntentCoverageIssue(question, answer, state, result.Issues);
             var recentTurns = ConversationContextStore.GetRecentTurns(seller, buyer, question, 16);
             ConversationProgressGuardService.AddValidationIssues(
                 question, answer, state, recentTurns, result.Issues);

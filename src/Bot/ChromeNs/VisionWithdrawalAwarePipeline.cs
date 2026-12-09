@@ -183,7 +183,7 @@ namespace Bot.ChromeNs
                     var manualAnswer = await StreamingBuyerAnswerService.GetAnswerAsync(
                         burst.SellerNick, burst.BuyerNick, policyQuestion,
                         lifecycleLease.CancellationToken, null, burst.ShopKey, null,
-                        null, null, () => aiUnavailableFallbackUsed = true);
+                        null, null, () => aiUnavailableFallbackUsed = true, null, burst.CombinedQuestion);
                     if (!string.IsNullOrWhiteSpace(manualAnswer)
                         && manualAnswer.StartsWith(ReceptionFlowPolicy.SilentMarker, StringComparison.Ordinal))
                     {
@@ -224,33 +224,12 @@ namespace Bot.ChromeNs
             }
             catch (Exception ex)
             {
-                var fallback = lifecycleLease.IsCurrent && !lifecycleLease.CancellationToken.IsCancellationRequested
-                    ? StreamingBuyerAnswerService.TryResolveAiUnavailableFallback(
-                        burst.SellerNick, burst.BuyerNick, policyQuestion, burst.ShopKey,
-                        null, "vision_ai_pipeline_exception", null,
-                        () => aiUnavailableFallbackUsed = true)
-                    : string.Empty;
-                if (!string.IsNullOrWhiteSpace(fallback))
-                {
-                    result = new VisionRequestResult
-                    {
-                        Success = true,
-                        Answer = fallback,
-                        EndpointName = "configured-ai-unavailable-fallback",
-                        VisionModel = "configured-fallback"
-                    };
-                    Log.Info("视觉AI管线异常，已选择经过条件校验的店铺兜底话术: buyer="
-                        + burst.BuyerNick + ", errorType=" + ex.GetType().Name);
-                }
-                else
-                {
-                    var failure = "错误：图片消息接待规则检查失败，已阻止自动发送：" + ex.Message;
-                    lifecycleLease.MarkFailed("vision_precheck_failed");
-                    if (ctl != null) ctl.SetStatus(failure, false);
-                    ResponseProgressTracker.Fail(burst.SellerNick, burst.BuyerNick, failure, burst.ShopKey);
-                    Log.ErrorWithMaxCount(failure, 10);
-                    return;
-                }
+                var failure = "错误：图片消息接待规则检查失败，已阻止自动发送：" + ex.Message;
+                lifecycleLease.MarkFailed("vision_precheck_failed");
+                if (ctl != null) ctl.SetStatus(failure, false);
+                ResponseProgressTracker.Fail(burst.SellerNick, burst.BuyerNick, failure, burst.ShopKey);
+                Log.ErrorWithMaxCount(failure, 10);
+                return;
             }
             ApplyOcrTextToQuestionCard(ctl, burst.CombinedQuestion, result, detectedAt);
             var withdrawn = VisionImageCacheService.IsWithdrawn(
@@ -304,7 +283,20 @@ namespace Bot.ChromeNs
                     }
                 }
 
-                if (workflowDecision == null)
+                if (workflowDecision == null && result.AiUpstreamUnavailable
+                    && !withdrawn && lifecycleLease.IsCurrent && !lifecycleLease.CancellationToken.IsCancellationRequested)
+                {
+                    var notice = StreamingBuyerAnswerService.TryResolveAiUnavailableFallback(
+                        burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, burst.ShopKey,
+                        null, "vision_ai_upstream_unavailable", null, () => aiUnavailableFallbackUsed = true);
+                    if (!string.IsNullOrWhiteSpace(notice))
+                    {
+                        result.Answer = notice;
+                        result.Success = true;
+                        result.EndpointName = "configured-ai-unavailable-fallback";
+                    }
+                }
+                if (workflowDecision == null && !aiUnavailableFallbackUsed)
                 {
                     var note = withdrawn && cacheComplete
                         ? "图片已撤回；后台识别未取得可用结果，但完整本地缓存仍保留供后续重试。"
@@ -391,6 +383,10 @@ namespace Bot.ChromeNs
                 ? ReplyDeduplicationService.EnsureWorkflowReplyDistinct(
                     burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion,
                     result.Answer, burst.ShopKey, lifecycleLease.CancellationToken)
+                : aiUnavailableFallbackUsed
+                    ? ReplyDeduplicationService.ValidateConfiguredOutageFallback(
+                        burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, result.Answer,
+                        burst.ShopKey, lifecycleLease.CancellationToken, result.ApprovedV2KnowledgeEvidence)
                 : (trustedOcrKnowledge
                     ? ReplyDeduplicationService.EnsureDistinct(
                         burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion,
@@ -477,6 +473,7 @@ namespace Bot.ChromeNs
 
             var source = workflowDecision != null && workflowDecision.RequiresSend
                 ? "Reception Agent"
+                : aiUnavailableFallbackUsed ? "AI不可用-店铺配置兜底"
                 : (autoRuleReply
                 ? "自动规则回复"
                 : (!string.IsNullOrWhiteSpace(result.MatchedVisualKnowledgeId)
@@ -648,9 +645,14 @@ namespace Bot.ChromeNs
                         + latestRelevanceReason);
                     return false;
                 }
+                if (aiUnavailableFallbackUsed
+                    && (!StreamingBuyerAnswerService.IsConfiguredOutageFallbackCurrent(
+                        burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, burst.ShopKey, answer)
+                        || !AiUnavailableFallbackThrottleService.Renew(aiUnavailableFallbackReservation)))
+                    return false;
                 if (!VisionRequestService.CanSendCurrentAnswer(
                     burst, result, answer, workflowDecision != null && workflowDecision.RequiresSend,
-                    trustedOcrKnowledge))
+                    trustedOcrKnowledge, aiUnavailableFallbackUsed))
                     return false;
                 var workflowCurrent = workflowDecision == null || !workflowDecision.RequiresSend
                     || ReceptionWorkflowRuntimeService.IsDecisionCurrent(workflowDecision);

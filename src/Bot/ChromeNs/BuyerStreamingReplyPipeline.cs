@@ -197,7 +197,7 @@ namespace Bot.ChromeNs
                         knowledgeV2Result == null ? null : knowledgeV2Result.OfflineFallbackDecision,
                         () => offlineFallbackUsed = true,
                         () => aiUnavailableFallbackUsed = true,
-                        () => requiresFinalFactValidation = true);
+                        () => requiresFinalFactValidation = true, burst.CombinedQuestion);
                     // Legacy synchronous fallbacks may run inside Task.Run and cannot always be force-stopped
                     // after they begin. Race the whole answer task only against the canonical generation
                     // budget. Provider/control-plane timeouts remain upstream concerns and must not be
@@ -223,11 +223,10 @@ namespace Bot.ChromeNs
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
                 // Only the local 120-second budget may fall back. Explicit generation
                 // cancellation or a newer buyer turn must never produce a late message.
-                if (lease.IsCurrent && !lease.CancellationToken.IsCancellationRequested)
+                if (lease.IsCurrent && !lease.CancellationToken.IsCancellationRequested
+                    && generationCts.IsCancellationRequested)
                 {
-                    var timeoutQuestion = string.IsNullOrWhiteSpace(burst.ModelQuestion)
-                        ? burst.CombinedQuestion
-                        : burst.ModelQuestion;
+                    var timeoutQuestion = burst.CombinedQuestion;
                     answer = StreamingBuyerAnswerService.TryResolveAiUnavailableFallback(
                         burst.SellerNick, burst.BuyerNick, timeoutQuestion, burst.ShopKey,
                         knowledgeV2Result == null ? null : knowledgeV2Result.OfflineFallbackDecision,
@@ -268,23 +267,11 @@ namespace Bot.ChromeNs
             catch (Exception ex)
             {
                 ReceptionWorkflowRuntimeService.CancelDecision(workflowDecision);
-                if (lease.IsCurrent && !lease.CancellationToken.IsCancellationRequested)
-                {
-                    var failedQuestion = string.IsNullOrWhiteSpace(burst.ModelQuestion)
-                        ? burst.CombinedQuestion
-                        : burst.ModelQuestion;
-                    answer = StreamingBuyerAnswerService.TryResolveAiUnavailableFallback(
-                        burst.SellerNick, burst.BuyerNick, failedQuestion, burst.ShopKey,
-                        knowledgeV2Result == null ? null : knowledgeV2Result.OfflineFallbackDecision,
-                        "ai_pipeline_exception",
-                        () => offlineFallbackUsed = true,
-                        () => aiUnavailableFallbackUsed = true);
-                }
-                if (string.IsNullOrWhiteSpace(answer))
-                    answer = "错误：流式AI调用失败：" + ex.Message;
-                else
-                    Log.Info("流式AI调用异常，已选择经过条件校验的兜底回复: buyer=" + burst.BuyerNick
-                        + ", errorType=" + ex.GetType().Name);
+                offlineFallbackUsed = false;
+                aiUnavailableFallbackUsed = false;
+                answer = "错误：流式AI调用失败：" + ex.Message;
+                Log.Info("文本接待管线异常（非已确认的AI上游故障），不触发店铺兜底: buyer="
+                    + burst.BuyerNick + ", errorType=" + ex.GetType().Name);
             }
             finally
             {
@@ -379,6 +366,11 @@ namespace Bot.ChromeNs
                     ? ReplyDeduplicationService.EnsureWorkflowReplyDistinct(
                         burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion,
                         answer, burst.ShopKey, lease.CancellationToken)
+                    : aiUnavailableFallbackUsed
+                        ? ReplyDeduplicationService.ValidateConfiguredOutageFallback(
+                            burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, answer,
+                            burst.ShopKey, lease.CancellationToken,
+                            knowledgeV2Result == null ? string.Empty : knowledgeV2Result.ContextPromptAddon)
                     : ReplyDeduplicationService.EnsureDistinct(
                         burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion,
                         answer, lease.CancellationToken, false,
@@ -677,6 +669,11 @@ namespace Bot.ChromeNs
             {
                 if (!lease.IsCurrent || lease.CancellationToken.IsCancellationRequested)
                     return false;
+                if (aiUnavailableFallbackUsed
+                    && (!StreamingBuyerAnswerService.IsConfiguredOutageFallbackCurrent(
+                        burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, burst.ShopKey, answer)
+                        || !AiUnavailableFallbackThrottleService.Renew(aiUnavailableFallbackReservation)))
+                    return false;
                 string latestRelevanceReason;
                 if (!ParallelReplyRelevanceGate.ShouldSend(
                     burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, detectedAt,
@@ -702,6 +699,14 @@ namespace Bot.ChromeNs
                     {
                         Log.Info("文本回复最终业务门禁阻止发送: " + latestBusinessBlock);
                         return false;
+                    }
+                    if (aiUnavailableFallbackUsed)
+                    {
+                        var noticeValidation = PreSendAnswerValidator.Validate(
+                            burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, answer, true,
+                            knowledgeV2Result == null ? null : knowledgeV2Result.ContextPromptAddon,
+                            knowledgeV2Result == null ? null : knowledgeV2Result.ContextDecision, true);
+                        if (noticeValidation.Action != AnswerValidationAction.Pass) return false;
                     }
                     if (requiresFinalFactValidation)
                     {
@@ -1163,7 +1168,8 @@ namespace Bot.ChromeNs
             KnowledgeV2Decision offlineFallbackDecision = null,
             Action onOfflineFallbackUsed = null,
             Action onAiUnavailableFallbackUsed = null,
-            Action onAiGenerated = null)
+            Action onAiGenerated = null,
+            string fallbackQuestion = null)
         {
             token.ThrowIfCancellationRequested();
 
@@ -1236,7 +1242,7 @@ namespace Bot.ChromeNs
                     return offline;
                 }
                 var ruleFallback = TryResolveAutoRuleFallback(
-                    seller, buyer, question, shopKey, manualDecision, "no_enabled_ai_endpoint", onAiUnavailableFallbackUsed);
+                    seller, buyer, fallbackQuestion ?? question, shopKey, manualDecision, "no_enabled_ai_endpoint", onAiUnavailableFallbackUsed);
                 return string.IsNullOrWhiteSpace(ruleFallback)
                     ? "错误：没有可用的AI接口；Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库离线兜底。"
                     : ruleFallback;
@@ -1311,7 +1317,7 @@ namespace Bot.ChromeNs
                     return offline;
                 }
                 var ruleFallback = TryResolveAutoRuleFallback(
-                    seller, buyer, question, shopKey, manualDecision, "shop_ai_circuit_open", onAiUnavailableFallbackUsed);
+                    seller, buyer, fallbackQuestion ?? question, shopKey, manualDecision, "shop_ai_circuit_open", onAiUnavailableFallbackUsed);
                 return string.IsNullOrWhiteSpace(ruleFallback)
                     ? "错误：当前店铺AI上游处于熔断保护期，Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库离线兜底。"
                     : ruleFallback;
@@ -1347,7 +1353,7 @@ namespace Bot.ChromeNs
                     return offline;
                 }
                 var ruleFallback = TryResolveAutoRuleFallback(
-                    seller, buyer, question, shopKey, manualDecision, "ai_upstream_exhausted", onAiUnavailableFallbackUsed);
+                    seller, buyer, fallbackQuestion ?? question, shopKey, manualDecision, "ai_upstream_exhausted", onAiUnavailableFallbackUsed);
                 return string.IsNullOrWhiteSpace(ruleFallback)
                     ? "错误：所有AI接口均未返回有效答案；Knowledge V2 未提供通过实时复核的批准答案，已阻止旧知识库兜底。"
                     : ruleFallback;
@@ -1394,12 +1400,16 @@ namespace Bot.ChromeNs
                 "好", "好的", "好哒", "好的呢", "好哦", "好吧", "行", "行的", "行呢", "行吧",
                 "可以", "可以的", "没问题", "嗯", "嗯嗯", "嗯呢", "哦", "哦哦",
                 "收到", "收到啦", "知道了", "明白", "明白了", "谢谢", "谢谢啦",
-                "感谢", "辛苦了", "哈哈", "哈哈哈", "ok", "okay", "okk"
+                "感谢", "辛苦了", "哈哈", "哈哈哈", "ok", "okay", "okk",
+                "好了", "可以了", "解决了", "能用了", "正常了", "已经好了", "已经解决了",
+                "已下单", "已经下单了", "下单了", "已付款", "已经付款了", "付款了",
+                "收到货了", "已经到账了", "到账了", "不用了", "不需要了", "再见",
+                "谢谢你", "谢谢您", "好的谢谢", "收到谢谢", "明白了谢谢", "没事了"
             };
 
         private static readonly string[] AiUnavailableFallbackInquiryCues =
         {
-            "?", "？", "吗", "么", "呢", "怎么", "如何", "为什么", "什么", "多少", "多少钱",
+            "?", "？", "吗", "么", "怎么", "如何", "为什么", "什么", "多少", "多少钱",
             "多久", "什么时候", "哪里", "哪儿", "哪个", "哪种", "能不能", "可不可以", "是否",
             "是不是", "有没有", "支持", "电视端", "能用", "可以用", "怎么办", "怎么弄", "怎么操作",
             "请问", "想问", "问下", "问一下", "咨询", "麻烦", "帮我", "帮忙", "打不开", "进不去",
@@ -1413,7 +1423,13 @@ namespace Bot.ChromeNs
             string question,
             AutoReplyRuleDecision decision)
         {
+            // CombinedQuestion is the buyer's text, unlike ModelQuestion which
+            // contains instructional headers and reconstructed historical questions.
+            // Evaluate separate messages independently so "好的\n谢谢" is not a new inquiry.
             question = (question ?? string.Empty).Trim();
+            if (question.IndexOf('\n') >= 0)
+                return question.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Any(line => IsEligibleForAiUnavailableFallback(line, BotFeatureStore.EvaluateAutoReplyRule(line)));
             if (question.Length == 0
                 || ParallelReplyRelevanceGate.IsGreetingOnly(question)
                 || Regex.IsMatch(question, @"^[\s\p{P}\p{S}\d]+$"))
@@ -1422,7 +1438,8 @@ namespace Bot.ChromeNs
             var compact = Regex.Replace(
                 question.ToLowerInvariant(), @"[\s\p{P}\p{S}]+", string.Empty);
             if (compact.Length < 2
-                || NonSubstantiveAiUnavailableFallbackMessages.Contains(compact))
+                || NonSubstantiveAiUnavailableFallbackMessages.Contains(compact)
+                || Regex.IsMatch(compact, @"^(?:(?:好[的呀哦呢吧]?|嗯+|哦+|收到[啦了]?|谢谢[你您啦]?|明白[了]?|知道了|辛苦了|ok|okay))+$", RegexOptions.IgnoreCase))
                 return false;
 
             if (AiUnavailableFallbackInquiryCues.Any(cue =>
@@ -1439,7 +1456,8 @@ namespace Bot.ChromeNs
             string shopKey,
             AutoReplyRuleDecision decision,
             string reason,
-            Action onAiUnavailableFallbackUsed)
+            Action onAiUnavailableFallbackUsed,
+            bool recordProvenance = true)
         {
             if (string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(buyer)) return string.Empty;
             try
@@ -1454,8 +1472,12 @@ namespace Bot.ChromeNs
                 {
                     // Re-read this exact ShopKey's current rules. A configured manual
                     // fixed reply must never be replaced by the generic outage message.
-                    var scopedDecision = BotFeatureStore.EvaluateAutoReplyRule(question);
-                    if (scopedDecision != null) decision = scopedDecision;
+                    // Only the current buyer text may select a rule; discard a decision
+                    // derived from model-only prompt metadata.
+                    decision = BotFeatureStore.EvaluateAutoReplyRule(question);
+                    string silentReason;
+                    if (ReceptionFlowPolicy.TryChooseSilence(seller, buyer, question, out silentReason))
+                        return string.Empty;
                     if (decision != null && decision.Matched && !decision.UseAiReply)
                         return string.Empty;
                     if (!IsEligibleForAiUnavailableFallback(question, decision))
@@ -1489,6 +1511,7 @@ namespace Bot.ChromeNs
                     if (ConversationContextStore.IsWithdrawnAnswer(seller, buyer, fallback))
                         return string.Empty;
 
+                    if (!recordProvenance) return fallback;
                     // Keep the configured Bot answer in the source ledger so it cannot
                     // later be mistaken for a human correction during Knowledge V2 learning.
                     KnowledgeLearningService.RegisterAnswerSource(
@@ -1506,6 +1529,16 @@ namespace Bot.ChromeNs
                 Log.Info("读取当前店铺AI不可用兜底话术失败，已阻止跨店或未配置回复：" + ex.GetType().Name);
                 return string.Empty;
             }
+        }
+
+        internal static bool IsConfiguredOutageFallbackCurrent(
+            string seller, string buyer, string question, string shopKey, string expectedAnswer)
+        {
+            var latest = TryResolveAutoRuleFallback(seller, buyer, question, shopKey,
+                null, "final_send_recheck", null, false);
+            return !string.IsNullOrWhiteSpace(latest)
+                && string.Equals(BotOutboundMessageFormatter.StripAiMarker(latest),
+                    BotOutboundMessageFormatter.StripAiMarker(expectedAnswer), StringComparison.Ordinal);
         }
 
         internal static bool IsV2OfflineFallbackCurrent(

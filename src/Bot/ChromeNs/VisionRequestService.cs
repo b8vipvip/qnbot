@@ -20,6 +20,7 @@ namespace Bot.ChromeNs
     internal sealed class VisionRequestResult
     {
         public bool Success { get; set; }
+        public bool AiUpstreamUnavailable { get; set; }
         public string Answer { get; set; }
         public string Error { get; set; }
         public string EndpointName { get; set; }
@@ -114,7 +115,7 @@ namespace Bot.ChromeNs
                 }
                 Log.Info("[VisionRoute] route=no_multimodal_endpoint; local_ocr_direct=false"
                     + ";ocr_text_ai_fallback=false");
-                return Fail("未配置可用的视觉模型，OCR知识未安全命中且OCR文字AI兜底不可用");
+                return Fail("未配置可用的视觉模型，OCR知识未安全命中且OCR文字AI兜底不可用", true);
             }
             Log.Info("[VisionRoute] route=multimodal_ai; candidateEndpoints=" + endpoints.Count);
 
@@ -287,7 +288,7 @@ namespace Bot.ChromeNs
                 }
                 catch (TaskCanceledException)
                 {
-                    last = Fail("视觉 API 超时");
+                    last = Fail("视觉 API 超时", true);
                     last.EndpointName = endpoint.Name;
                     last.VisionModel = endpoint.VisionModel;
                 }
@@ -575,9 +576,10 @@ namespace Bot.ChromeNs
                 {
                     var response = await http.PostAsync(BuildChatUrl(endpoint.BaseUrl), content, token);
                     var body = await response.Content.ReadAsStringAsync();
-                    if (!response.IsSuccessStatusCode) return Fail("HTTP " + (int)response.StatusCode + " " + Classify(response.StatusCode) + "：" + SafeText(body));
+                    if (!response.IsSuccessStatusCode) return Fail("HTTP " + (int)response.StatusCode + " " + Classify(response.StatusCode) + "：" + SafeText(body),
+                            response.StatusCode == HttpStatusCode.Unauthorized || (int)response.StatusCode == 429 || (int)response.StatusCode >= 500);
                     var raw = ExtractAnswer(body).Trim();
-                    if (string.IsNullOrWhiteSpace(raw)) return Fail("返回内容为空");
+                    if (string.IsNullOrWhiteSpace(raw)) return Fail("返回内容为空", true);
                     return ParseVisionResult(raw);
                 }
             }
@@ -585,7 +587,7 @@ namespace Bot.ChromeNs
 
         internal static bool CanSendCurrentAnswer(
             BuyerMessageBurst burst, VisionRequestResult result, string answer,
-            bool workflowReply, bool trustedOcrKnowledge)
+            bool workflowReply, bool trustedOcrKnowledge, bool configuredOutageNotice = false)
         {
             try
             {
@@ -643,7 +645,7 @@ namespace Bot.ChromeNs
                     // Do not add them to price, order-status or promise authority.
                     var validation = PreSendAnswerValidator.Validate(
                         burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion,
-                        answer, true, result.ApprovedV2KnowledgeEvidence, result.ContextKnowledgeDecision);
+                        answer, true, result.ApprovedV2KnowledgeEvidence, result.ContextKnowledgeDecision, configuredOutageNotice);
                     return validation.Action == AnswerValidationAction.Pass
                         && KnowledgeEngineV2RuntimeBridge.IsContextKnowledgeCurrent(burst.SellerNick, burst.ShopKey, context);
                 }
@@ -775,9 +777,9 @@ namespace Bot.ChromeNs
             return text.Length > 300 ? text.Substring(0, 300) + "..." : text;
         }
 
-        private static VisionRequestResult Fail(string error)
+        private static VisionRequestResult Fail(string error, bool aiUpstreamUnavailable = false)
         {
-            return new VisionRequestResult { Success = false, Error = error };
+            return new VisionRequestResult { Success = false, Error = error, AiUpstreamUnavailable = aiUpstreamUnavailable };
         }
     }
 }

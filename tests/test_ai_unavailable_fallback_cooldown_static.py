@@ -55,10 +55,10 @@ def test_cooldown_is_per_shop_buyer_durable_and_committed_only_after_delivery_or
     assert 'AiUnavailableFallbackThrottleService.Complete(' in vision
 
 
-def test_ai_budget_timeout_and_pipeline_exceptions_use_fallback_but_explicit_cancellation_does_not():
+def test_ai_budget_timeout_uses_fallback_but_local_exceptions_and_explicit_cancellation_do_not():
     source = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
     assert '"ai_total_budget_exhausted"' in source
-    assert '"ai_pipeline_exception"' in source
+    assert '"ai_pipeline_exception"' not in source
     timeout = source[
         source.index('catch (OperationCanceledException)', source.index('var answerTask = StreamingBuyerAnswerService.GetAnswerAsync')):
         source.index('catch (Exception ex)', source.index('var answerTask = StreamingBuyerAnswerService.GetAnswerAsync'))
@@ -67,4 +67,36 @@ def test_ai_budget_timeout_and_pipeline_exceptions_use_fallback_but_explicit_can
     assert 'TryResolveAiUnavailableFallback(' in timeout
     assert '当前回复任务已被显式失效，答案不会发送' in timeout
     vision = read("src/Bot/ChromeNs/VisionWithdrawalAwarePipeline.cs")
-    assert '"vision_ai_pipeline_exception"' in vision
+    assert '"vision_ai_pipeline_exception"' not in vision
+    assert '"vision_ai_upstream_unavailable"' in vision
+    assert 'result.AiUpstreamUnavailable' in vision
+    assert 'generationCts.IsCancellationRequested' in timeout
+
+
+def test_configured_notice_uses_raw_buyer_messages_and_never_enters_duplicate_rewriter():
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    vision = read("src/Bot/ChromeNs/VisionWithdrawalAwarePipeline.cs")
+    dedup = read("src/Bot/ChromeNs/ReplyDeduplicationService.cs")
+    validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
+    assert 'fallbackQuestion ?? question' in pipeline
+    assert '() => requiresFinalFactValidation = true, burst.CombinedQuestion' in pipeline
+    assert 'var timeoutQuestion = burst.CombinedQuestion' in pipeline
+    assert 'ValidateConfiguredOutageFallback(' in pipeline and 'ValidateConfiguredOutageFallback(' in vision
+    method = dedup[dedup.index('internal static ReplyDeduplicationResult ValidateConfiguredOutageFallback'):dedup.index('internal static ReplyDeduplicationResult EnsureWorkflowReplyDistinct')]
+    assert 'PreSendAnswerValidator.Validate(' in method
+    assert 'TryGetLastDelivered(' not in method and 'Regenerate(' not in method
+    assert 'if (!configuredOutageNotice && IsTooGeneric' in validator
+    assert 'HasTransactionalPromise(answer)' in validator
+    assert 'HasUnverifiedProductConclusion(scopedQuestion' in validator
+
+
+def test_cooldown_reservation_rechecked_at_send_and_active_stamps_not_evicted():
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    vision = read("src/Bot/ChromeNs/VisionWithdrawalAwarePipeline.cs")
+    service = read("src/Bot/ChromeNs/AiUnavailableFallbackThrottleService.cs")
+    assert 'TrimForCapacity' not in service
+    assert 'entry.ReservationExpiresUtcTicks <= now' in service
+    for source in (pipeline, vision):
+        guard = source[source.index('Func<bool> preSendGuard = () =>'):source.index('bool sendOk;', source.index('Func<bool> preSendGuard = () =>'))]
+        assert 'IsConfiguredOutageFallbackCurrent(' in guard
+        assert 'AiUnavailableFallbackThrottleService.Renew(' in guard

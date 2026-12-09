@@ -27,6 +27,8 @@ namespace Bot.ChromeNs
             internal string Path;
             internal string BuyerKey;
             internal string ReservationId;
+            internal string ShopKey;
+            internal int CooldownMinutes;
         }
 
         private sealed class StateDocument
@@ -58,7 +60,7 @@ namespace Bot.ChromeNs
             ShopContext shop = null;
             try { shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey); }
             catch { shop = null; }
-            if (shop == null)
+            if (shop == null || !string.Equals(shop.ShopKey, (shopKey ?? string.Empty).Trim(), StringComparison.Ordinal))
             {
                 reason = "shop_scope_unavailable";
                 return false;
@@ -165,8 +167,8 @@ namespace Bot.ChromeNs
                     }
                     else
                     {
-                        if (state.Entries.Count >= MaxEntries)
-                            TrimForCapacity(state);
+                        // Prune already removes expired entries. Never evict a recent
+                        // delivered stamp just to make capacity for a new buyer.
                         if (state.Entries.Count >= MaxEntries)
                         {
                             reason = "state_capacity";
@@ -195,7 +197,9 @@ namespace Bot.ChromeNs
                     {
                         Path = path,
                         BuyerKey = buyerKey,
-                        ReservationId = reservationId
+                        ReservationId = reservationId,
+                        ShopKey = shop.ShopKey,
+                        CooldownMinutes = cooldownMinutes
                     };
                     return true;
                 }
@@ -204,6 +208,35 @@ namespace Bot.ChromeNs
             {
                 reason = "state_exception";
                 Log.ErrorWithMaxCount("AI不可用兜底冷却状态异常，已阻止发送: " + ex.GetType().Name, 10);
+                return false;
+            }
+        }
+
+        internal static bool Renew(Reservation reservation)
+        {
+            if (reservation == null) return false;
+            try
+            {
+                using (var lease = CrossProcessAtomicStateFile.Acquire(
+                    reservation.Path, "AiUnavailableFallbackCooldown", 5000))
+                {
+                    StateDocument state;
+                    StateEntry entry;
+                    var now = DateTime.UtcNow.Ticks;
+                    if (!lease.Acquired || !TryLoad(reservation.Path, reservation.ShopKey, out state)
+                        || !state.Entries.TryGetValue(reservation.BuyerKey, out entry)
+                        || !string.Equals(entry.ReservationId, reservation.ReservationId, StringComparison.Ordinal)
+                        || entry.ReservationExpiresUtcTicks <= now)
+                        return false;
+                    entry.ReservationExpiresUtcTicks = now
+                        + TimeSpan.FromMinutes(Math.Max(2, reservation.CooldownMinutes + 2)).Ticks;
+                    string error;
+                    return TrySave(reservation.Path, reservation.ShopKey, state, out error);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("AI不可用兜底发送前租约复核失败: " + ex.GetType().Name, 10);
                 return false;
             }
         }
@@ -227,7 +260,7 @@ namespace Bot.ChromeNs
                     }
 
                     StateDocument state;
-                    if (!TryLoad(reservation.Path, null, out state))
+                    if (!TryLoad(reservation.Path, reservation.ShopKey, out state))
                     {
                         Log.ErrorWithMaxCount("AI不可用兜底冷却提交读取失败；保留发送租约直到自动过期。", 10);
                         return;
@@ -246,7 +279,7 @@ namespace Bot.ChromeNs
                         state.Entries.Remove(reservation.BuyerKey);
 
                     string saveError;
-                    if (!TrySave(reservation.Path, null, state, out saveError))
+                    if (!TrySave(reservation.Path, reservation.ShopKey, state, out saveError))
                         Log.ErrorWithMaxCount("AI不可用兜底冷却提交失败；保留原子状态文件中的发送租约: " + saveError, 10);
                 }
             }
@@ -339,19 +372,6 @@ namespace Bot.ChromeNs
                         || nowUtcTicks - entry.LastSentUtcTicks > retentionTicks))
                     state.Entries.Remove(pair.Key);
             }
-        }
-
-        private static void TrimForCapacity(StateDocument state)
-        {
-            if (state == null || state.Entries == null || state.Entries.Count < MaxEntries) return;
-            var removeCount = state.Entries.Count - MaxEntries + 1;
-            var removable = state.Entries
-                .Where(x => x.Value == null || string.IsNullOrWhiteSpace(x.Value.ReservationId))
-                .OrderBy(x => x.Value == null ? 0 : x.Value.LastSentUtcTicks)
-                .Take(removeCount)
-                .Select(x => x.Key)
-                .ToList();
-            foreach (var key in removable) state.Entries.Remove(key);
         }
 
         private static string NormalizeIdentity(string value)
