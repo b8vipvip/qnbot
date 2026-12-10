@@ -863,6 +863,10 @@ namespace Bot.ChromeNs
                     var rejected = string.Join(";", rawCandidates.Take(8).Where(x => x != null)
                         .Select(x => SafeContext(x.Record == null ? string.Empty : x.Record.Id, 40)
                             + ":score=" + x.Score.ToString("0.00")
+                            + ":alias=" + x.AliasScore.ToString("0.00")
+                            + ":intent=" + x.IntentScore.ToString("0.00")
+                            + ":predicate=" + x.PredicateScore.ToString("0.00")
+                            + ":entity=" + x.EntityScore.ToString("0.00")
                             + ":confidence=" + x.ConfidenceScore.ToString("0.00")
                             + ":reason=" + ContextMatchRejectionReason(x, decision)));
                     Log.Info("Knowledge V2候选上下文未通过AI上下文过滤；为避免把低可信或不适用知识作为事实，本轮未注入候选: sourceCandidates="
