@@ -490,7 +490,7 @@ def test_auto_delivery_queue_retains_read_only_barrier_until_ledger_resolution_i
     ]
 
     assert "public static bool MarkResolved(" in resolve
-    assert "if (!lease.Acquired || !ReloadStateForMutationLocked()) return false;" in resolve
+    assert "if (lease == null || !lease.Acquired || !ReloadStateForMutationLocked()) return false;" in resolve
     assert "if (records.Count == 0) return false;" in resolve
     assert "if (!SaveLocked())" in resolve
     assert "return true;" in resolve
