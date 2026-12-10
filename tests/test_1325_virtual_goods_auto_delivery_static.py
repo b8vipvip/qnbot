@@ -1049,3 +1049,9 @@ def test_confirmation_ledger_retries_initialization_after_transient_mutex_conten
     assert "_initialized = true;" not in lock_failure
     assert initialize.index("return;", initialize.index("if (lease == null || !lease.Acquired)")) < initialize.index("_initialized = true;")
     assert "_failClosed = false;" in initialize[initialize.index("else", initialize.index("if (lease == null || !lease.Acquired)")):]
+
+
+def test_confirmation_ledger_treats_null_lock_leases_as_transient_contention():
+    ledger = text("src/Bot/ChromeNs/AutoDeliveryConfirmationLedger.cs")
+    assert ledger.count("using (var lease = CrossProcessAtomicStateFile.Acquire(") == 5
+    assert ledger.count("if (lease == null || !lease.Acquired") == 5

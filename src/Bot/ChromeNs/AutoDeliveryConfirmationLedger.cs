@@ -123,7 +123,7 @@ namespace Bot.ChromeNs
                 var path = StatePath();
                 using (var lease = CrossProcessAtomicStateFile.Acquire(path, "AutoDeliveryConfirmationLedger", 3000))
                 {
-                    if (!lease.Acquired || !ReloadStateForMutationLocked()) return false;
+                    if (lease == null || !lease.Acquired || !ReloadStateForMutationLocked()) return false;
                     CleanupLocked(DateTime.Now);
                     return !_failClosed && !IsAtCapacityLocked();
                 }
@@ -182,7 +182,7 @@ namespace Bot.ChromeNs
                 var path = StatePath();
                 using (var lease = CrossProcessAtomicStateFile.Acquire(path, "AutoDeliveryConfirmationLedger", 3000))
                 {
-                    if (!lease.Acquired || !ReloadStateForMutationLocked()) return false;
+                    if (lease == null || !lease.Acquired || !ReloadStateForMutationLocked()) return false;
                     CleanupLocked(DateTime.Now);
                     hasIntent = _state.Records.Any(x => x != null
                         && (string.Equals(x.Key, key, StringComparison.Ordinal)
@@ -212,7 +212,7 @@ namespace Bot.ChromeNs
                 var path = StatePath();
                 using (var lease = CrossProcessAtomicStateFile.Acquire(path, "AutoDeliveryConfirmationLedger", 3000))
                 {
-                    if (!lease.Acquired)
+                    if (lease == null || !lease.Acquired)
                     {
                         Log.ErrorWithMaxCount("获取自动发货确认意图跨进程锁失败；禁止执行确认发货。", 10);
                         return false;
@@ -261,7 +261,7 @@ namespace Bot.ChromeNs
                 {
                     // A missing/unreadable ledger is not proof that the at-most-once
                     // barrier was durably resolved. Keep the queue's read-only task.
-                    if (!lease.Acquired || !ReloadStateForMutationLocked()) return false;
+                    if (lease == null || !lease.Acquired || !ReloadStateForMutationLocked()) return false;
                     var legacyKey = BuildLegacyKey(seller, orderId);
                     var records = _state.Records.Where(x => x != null
                         && (string.Equals(x.Key, key, StringComparison.Ordinal)
