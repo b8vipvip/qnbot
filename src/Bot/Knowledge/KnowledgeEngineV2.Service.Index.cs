@@ -632,7 +632,8 @@ namespace Bot.Knowledge
         // Check the full applicable atom bucket, not just ranked/visible matches.
         // A conflict or an exhausted bucket is not a safe auto-send decision.
         private static bool HasApplicableAtomicConflict(Snapshot snapshot, KnowledgeV2Query query,
-            string answer, KnowledgeV2Record selected, string seller)
+            string answer, KnowledgeV2Record selected, string seller,
+            string approvedV2ContextEvidence = null)
         {
             if (snapshot == null || query == null || string.IsNullOrWhiteSpace(answer)) return false;
             if (query.ProductEvidenceConflict || query.ObjectEvidenceConflict) return true;
@@ -695,13 +696,19 @@ namespace Bot.Knowledge
                         continue;
                     if (!string.IsNullOrWhiteSpace(seller)
                         && ShopReceptionPolicy.IsQuarantined(seller, record.Id, record.Title, record.Answer)) continue;
+                    if (!string.IsNullOrWhiteSpace(approvedV2ContextEvidence)
+                        && PreSendAnswerValidator.IsConditionallyResolvedCapabilityConflict(
+                            question, answer, approvedV2ContextEvidence, record))
+                        continue;
                     return true;
                 }
             }
             return false;
         }
 
-        internal static bool HasCurrentAtomicAnswerConflict(string seller, string question, string answer, KnowledgeV2Decision decision)
+        internal static bool HasCurrentAtomicAnswerConflict(
+            string seller, string question, string answer, KnowledgeV2Decision decision,
+            string approvedV2ContextEvidence = null)
         {
             if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(answer)) return false;
             var query = decision != null && decision.Query != null
@@ -709,7 +716,8 @@ namespace Bot.Knowledge
             var snapshot = GetSnapshot(seller);
             if (decision != null && !string.IsNullOrWhiteSpace(decision.SnapshotGeneration)
                 && decision.SnapshotGeneration != snapshot.Generation) return true;
-            return HasApplicableAtomicConflict(snapshot, query, answer, null, seller);
+            return HasApplicableAtomicConflict(
+                snapshot, query, answer, null, seller, approvedV2ContextEvidence);
         }
 
         private static string RecordSemanticText(KnowledgeV2Record record)
