@@ -410,7 +410,7 @@ namespace Bot.ChromeNs
                 FirstInquiryFixedReplyService.ReleaseReservation(
                     item.SellerNick, item.BuyerNick,
                     "命中风险关键词自动处理规则，首条咨询固定回复让位于统一自动答复链路", item.ShopKey, onlyUnclaimed: true);
-                Log.Info("固定规则前置命中风险关键词自动处理规则，跳过本地短消息和首条咨询回复，交由Knowledge V2/AI自动答复链路处理: seller="
+                Log.Info("固定规则前置命中风险关键词自动处理规则，跳过短语直答和首条咨询回复，交由Knowledge V2/AI自动答复链路处理: seller="
                     + item.SellerNick + ", buyer=" + item.BuyerNick);
                 return true;
             }
@@ -1338,7 +1338,7 @@ namespace Bot.ChromeNs
                     // Non-fatal marker write; the rule's stable ID also prevents
                     // repeated additions if the marker write is interrupted.
                     try { File.WriteAllText(markerPath, "1", Encoding.UTF8); }
-                    catch (Exception ex) { Log.Info("短消息问候迁移标记写入失败：" + ex.Message); }
+                    catch (Exception ex) { Log.Info("短语直答问候迁移标记写入失败：" + ex.Message); }
                 }
                 Cache[path] = new CacheState { LastWriteTicks = ticks, Entries = Clone(entries) };
                 return Clone(entries);
@@ -1392,7 +1392,7 @@ namespace Bot.ChromeNs
                     if (seen.TryGetValue(normalized, out owner))
                     {
                         if (failOnDuplicate)
-                            throw new InvalidOperationException("短消息触发词重复：“" + phrase + "”同时存在于“" + owner + "”等规则中。请保留一处。 ");
+                            throw new InvalidOperationException("短语直答触发词重复：“" + phrase + "”同时存在于“" + owner + "”等规则中。请保留一处。 ");
                         continue;
                     }
                     seen[normalized] = string.IsNullOrWhiteSpace(raw.Category) ? "未分类" : raw.Category.Trim();
@@ -1479,7 +1479,7 @@ namespace Bot.Knowledge
 
             var intro = new TextBlock
             {
-                Text = "管理无需调用 AI 的简短确认、感谢和收尾回复。仅做完整短语精确匹配；例如“好的”会命中，“好的怎么充值”不会命中。规则按当前店铺独立保存，与商品链接固定话术及知识库答案分开。",
+                Text = "管理无需调用 AI 的短语直答，例如简短确认、感谢和收尾回复。仅做完整短语精确匹配；例如“好的”会命中，“好的怎么充值”不会命中。规则按当前店铺独立保存，与商品链接固定话术及知识库答案分开。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = new SolidColorBrush(Color.FromRgb(91, 102, 121)),
                 Margin = new Thickness(0, 0, 0, 10)
