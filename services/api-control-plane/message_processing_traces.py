@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import csv
 import io
+import json
+import zipfile
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -449,4 +451,319 @@ def admin_message_processing_conversation_export(
         content="\ufeff" + output.getvalue(),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="' + filename + '"'},
+    )
+
+
+_MAX_BATCH_EXPORT_PACKAGES = 500
+_MAX_BATCH_EXPORT_EVENTS = 20_000
+
+
+def _trace_package_filename_component(value: Any) -> str:
+    text = str(value or "unknown").strip()
+    normalized = "".join(
+        character if character.isalnum() or character in "._-" else "_"
+        for character in text
+    )
+    return normalized.strip("._-")[:48] or "unknown"
+
+
+@router.get("/api/admin/message-processing-conversations/export-package")
+def admin_message_processing_conversation_package_export(
+    mode: str = Query("time", min_length=4, max_length=5),
+    window: str = Query("1d", max_length=8),
+    limit: int = Query(100, ge=1, le=_MAX_BATCH_EXPORT_PACKAGES),
+    client_id: int = Query(0, ge=0),
+    shop_key: str = Query("", max_length=160),
+    seller: str = Query("", max_length=160),
+    buyer: str = Query("", max_length=160),
+    status: str = Query("", max_length=40),
+    trace_id: str = Query("", max_length=80),
+    _: str = Depends(_require_admin),
+) -> Response:
+    """Export multiple buyer/day conversations as a bounded ZIP package.
+
+    Time mode selects conversations with at least one event in the requested
+    recent window, then includes the complete Beijing calendar day for each
+    selected buyer. Count mode selects the newest N buyer/day conversations,
+    ordered the same way as the admin list (latest event id descending).
+    """
+    if mode not in {"time", "count"}:
+        raise HTTPException(status_code=400, detail="导出方式仅支持 time 或 count")
+
+    recent_since = _window_threshold(window) if mode == "time" else None
+    where, values = _trace_filters(
+        client_id,
+        shop_key,
+        seller,
+        buyer,
+        status,
+        trace_id,
+        recent_since=recent_since,
+    )
+    day_expr = _beijing_day_expr("t")
+    where.append(day_expr + " IS NOT NULL")
+    filtered_where = " WHERE " + " AND ".join(where)
+    selected_limit = _MAX_BATCH_EXPORT_PACKAGES + 1 if mode == "time" else limit
+
+    selected_sql = f"""
+        SELECT
+            t.client_id,
+            t.shop_key,
+            t.seller,
+            t.buyer,
+            {day_expr} AS conversation_date,
+            MAX(t.id) AS latest_id
+        FROM bot_message_processing_traces t
+        {filtered_where}
+        GROUP BY t.client_id, t.shop_key, t.seller, t.buyer, conversation_date
+        ORDER BY latest_id DESC
+        LIMIT ?
+    """
+    with _cp.db() as conn:
+        selected_groups = [
+            dict(row)
+            for row in conn.execute(
+                selected_sql, tuple(values + [selected_limit])
+            ).fetchall()
+        ]
+        if len(selected_groups) > _MAX_BATCH_EXPORT_PACKAGES:
+            raise HTTPException(
+                status_code=413,
+                detail="匹配的会话记录超过 500 条，请缩小时间范围或改用按条数导出",
+            )
+
+        conn.execute(
+            """
+            CREATE TEMP TABLE trace_export_groups (
+                group_order INTEGER PRIMARY KEY,
+                client_id INTEGER NOT NULL,
+                shop_key TEXT NOT NULL,
+                seller TEXT NOT NULL,
+                buyer TEXT NOT NULL,
+                conversation_date TEXT NOT NULL,
+                latest_id INTEGER NOT NULL
+            )
+            """
+        )
+        conn.executemany(
+            """
+            INSERT INTO trace_export_groups(
+                group_order,client_id,shop_key,seller,buyer,conversation_date,latest_id
+            ) VALUES(?,?,?,?,?,?,?)
+            """,
+            [
+                (
+                    index,
+                    int(group["client_id"]),
+                    str(group["shop_key"] or ""),
+                    str(group["seller"] or ""),
+                    str(group["buyer"] or ""),
+                    str(group["conversation_date"]),
+                    int(group["latest_id"]),
+                )
+                for index, group in enumerate(selected_groups, start=1)
+            ],
+        )
+
+        matching_events = f"""
+            FROM trace_export_groups g
+            JOIN bot_message_processing_traces t
+              ON t.client_id=g.client_id
+             AND t.shop_key=g.shop_key
+             AND t.seller=g.seller
+             AND t.buyer=g.buyer
+             AND {day_expr}=g.conversation_date
+        """
+        event_count_row = conn.execute(
+            "SELECT COUNT(*) AS event_count " + matching_events
+        ).fetchone()
+        total_event_count = int(event_count_row["event_count"] if event_count_row else 0)
+        if total_event_count > _MAX_BATCH_EXPORT_EVENTS:
+            raise HTTPException(
+                status_code=413,
+                detail="批量导出的处理事件超过 20000 条，请缩小时间范围或减少导出条数",
+            )
+
+        event_rows = conn.execute(
+            """
+            SELECT
+                t.*,
+                c.name AS client_name,
+                g.conversation_date AS export_conversation_date,
+                g.group_order AS export_group_order
+            """
+            + matching_events
+            + """
+            JOIN client_tokens c ON c.id=t.client_id
+            ORDER BY g.group_order ASC, datetime(t.occurred_at) ASC, t.id ASC
+            """
+        ).fetchall()
+
+    packages_by_order: Dict[int, Dict[str, Any]] = {}
+    for index, group in enumerate(selected_groups, start=1):
+        packages_by_order[index] = {
+            "group": group,
+            "events": [],
+        }
+
+    for row in event_rows:
+        event = dict(row)
+        group_order = int(event.pop("export_group_order"))
+        event.pop("export_conversation_date", None)
+        event["occurred_at_beijing"] = _beijing_time(
+            event.get("occurred_at") or event.get("created_at") or ""
+        )
+        package = packages_by_order.get(group_order)
+        if package is not None:
+            package["events"].append(event)
+
+    archive_buffer = io.BytesIO()
+    index_output = io.StringIO()
+    index_writer = csv.writer(index_output, lineterminator="\n")
+    index_writer.writerow(
+        [
+            "序号",
+            "北京时间日期",
+            "客户端ID",
+            "客户端名称",
+            "ShopKey",
+            "客服",
+            "买家",
+            "链路数",
+            "事件数",
+            "成功数",
+            "失败数",
+            "记录文件",
+        ]
+    )
+
+    manifest_packages: List[Dict[str, Any]] = []
+    package_count = 0
+    exported_event_count = 0
+    with zipfile.ZipFile(
+        archive_buffer, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6
+    ) as archive:
+        for index, package_data in packages_by_order.items():
+            group = package_data["group"]
+            events = package_data["events"]
+            if not events:
+                continue
+
+            latest_event = max(events, key=lambda item: int(item.get("id") or 0))
+            trace_count = len({str(event.get("trace_id") or "") for event in events})
+            success_count = sum(1 for event in events if event.get("status") == "success")
+            failed_count = sum(1 for event in events if event.get("status") == "failed")
+            client_name = str(events[0].get("client_name") or "")
+            conversation_date = str(group["conversation_date"])
+            client_component = _trace_package_filename_component(
+                "client-" + str(group["client_id"])
+            )
+            buyer_component = _trace_package_filename_component(group.get("buyer"))
+            package_file = (
+                f"conversations/{index:04d}_{conversation_date}_"
+                f"{client_component}_{buyer_component}.json"
+            )
+            conversation = {
+                "client_id": int(group["client_id"]),
+                "client_name": client_name,
+                "shop_key": str(group["shop_key"] or ""),
+                "seller": str(group["seller"] or ""),
+                "buyer": str(group["buyer"] or ""),
+                "conversation_date": conversation_date,
+            }
+            summary = {
+                "event_count": len(events),
+                "trace_count": trace_count,
+                "success_count": success_count,
+                "failed_count": failed_count,
+                "first_at": events[0].get("occurred_at") or events[0].get("created_at") or "",
+                "last_at": events[-1].get("occurred_at") or events[-1].get("created_at") or "",
+                "latest_status": latest_event.get("status") or "",
+                "latest_stage": latest_event.get("stage") or "",
+                "latest_summary": latest_event.get("summary") or "",
+            }
+            package_document = {
+                "schema_version": 1,
+                "conversation": conversation,
+                "summary": summary,
+                "events": events,
+            }
+            archive.writestr(
+                package_file,
+                json.dumps(package_document, ensure_ascii=False, indent=2),
+            )
+            index_writer.writerow(
+                [
+                    index,
+                    conversation_date,
+                    conversation["client_id"],
+                    client_name,
+                    conversation["shop_key"],
+                    conversation["seller"],
+                    conversation["buyer"],
+                    trace_count,
+                    len(events),
+                    success_count,
+                    failed_count,
+                    package_file,
+                ]
+            )
+            manifest_packages.append(
+                {
+                    "file": package_file,
+                    "conversation": conversation,
+                    "summary": summary,
+                }
+            )
+            package_count += 1
+            exported_event_count += len(events)
+
+        generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        manifest = {
+            "schema_version": 1,
+            "generated_at_utc": generated_at,
+            "generated_at_beijing": _beijing_time(generated_at),
+            "selection": {
+                "mode": mode,
+                "window": window if mode == "time" else None,
+                "conversation_limit": limit if mode == "count" else None,
+                "conversation_definition": "同一客户端、ShopKey、客服、买家和北京时间日期",
+                "time_mode_behavior": "命中时间范围的会话会导出该买家当天的完整处理事件",
+            },
+            "filters": {
+                "client_id": client_id,
+                "shop_key": shop_key,
+                "seller": seller,
+                "buyer": buyer,
+                "status": status,
+                "trace_id": trace_id,
+            },
+            "package_count": package_count,
+            "event_count": exported_event_count,
+            "packages": manifest_packages,
+        }
+        archive.writestr(
+            "manifest.json",
+            json.dumps(manifest, ensure_ascii=False, indent=2),
+        )
+        archive.writestr("index.csv", "\ufeff" + index_output.getvalue())
+        archive.writestr(
+            "README.txt",
+            "千牛 AI 消息处理记录包\n"
+            "manifest.json：导出条件、统计信息和文件索引。\n"
+            "index.csv：每个买家/日期会话包的摘要。\n"
+            "conversations/*.json：每个会话当天的完整处理事件，含 UTC 原始时间和北京时间。\n"
+            "会话按客户端、ShopKey、客服、买家和北京时间日期隔离。\n",
+        )
+
+    filename_suffix = f"time-{window}" if mode == "time" else f"count-{limit}"
+    filename = f"message-processing-packages-{filename_suffix}.zip"
+    return Response(
+        content=archive_buffer.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Export-Package-Count": str(package_count),
+            "X-Export-Event-Count": str(exported_event_count),
+        },
     )

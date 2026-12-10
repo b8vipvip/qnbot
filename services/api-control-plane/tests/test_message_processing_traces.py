@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import contextlib
+import io
+import json
 import sqlite3
+import zipfile
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, HTTPException
@@ -124,6 +127,8 @@ def test_runtime_batch_can_be_queried_grouped_and_exported_by_authenticated_admi
 
         unauthenticated = client.get("/api/admin/message-processing-traces")
         assert unauthenticated.status_code == 401
+        unauthenticated_package = client.get("/api/admin/message-processing-conversations/export-package")
+        assert unauthenticated_package.status_code == 401
 
         queried = client.get(
             "/api/admin/message-processing-traces",
@@ -204,6 +209,63 @@ def test_runtime_batch_can_be_queried_grouped_and_exported_by_authenticated_admi
         assert "buyer-b" not in single_export.text
         assert "trace-1" in single_export.text
         assert "trace-old" not in single_export.text
+
+        time_package_export = client.get(
+            "/api/admin/message-processing-conversations/export-package",
+            headers={"X-Test-Admin": "yes"},
+            params={"mode": "time", "window": "2h"},
+        )
+        assert time_package_export.status_code == 200
+        assert time_package_export.headers["content-type"].startswith("application/zip")
+        assert time_package_export.headers["X-Export-Package-Count"] == "1"
+        with zipfile.ZipFile(io.BytesIO(time_package_export.content)) as archive:
+            manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+            assert manifest["selection"]["mode"] == "time"
+            assert manifest["package_count"] == 1
+            assert manifest["event_count"] == 3
+            assert "index.csv" in archive.namelist()
+            package_path = manifest["packages"][0]["file"]
+            package = json.loads(archive.read(package_path).decode("utf-8"))
+            assert package["conversation"]["buyer"] == "buyer-a"
+            assert package["summary"]["event_count"] == 3
+            assert len(package["events"]) == 3
+            assert package["events"][0]["occurred_at_beijing"]
+
+        count_package_export = client.get(
+            "/api/admin/message-processing-conversations/export-package",
+            headers={"X-Test-Admin": "yes"},
+            params={"mode": "count", "limit": 2},
+        )
+        assert count_package_export.status_code == 200
+        assert count_package_export.headers["X-Export-Package-Count"] == "2"
+        with zipfile.ZipFile(io.BytesIO(count_package_export.content)) as archive:
+            manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+            assert manifest["selection"]["mode"] == "count"
+            assert manifest["selection"]["conversation_limit"] == 2
+            assert manifest["package_count"] == 2
+            assert manifest["event_count"] == 4
+            exported_buyers = {
+                item["conversation"]["buyer"] for item in manifest["packages"]
+            }
+            assert exported_buyers == {"buyer-a", "buyer-b"}
+
+        count_one_export = client.get(
+            "/api/admin/message-processing-conversations/export-package",
+            headers={"X-Test-Admin": "yes"},
+            params={"mode": "count", "limit": 1},
+        )
+        assert count_one_export.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(count_one_export.content)) as archive:
+            manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+            assert manifest["package_count"] == 1
+            assert manifest["packages"][0]["conversation"]["buyer"] == "buyer-b"
+
+        invalid_export_mode = client.get(
+            "/api/admin/message-processing-conversations/export-package",
+            headers={"X-Test-Admin": "yes"},
+            params={"mode": "other"},
+        )
+        assert invalid_export_mode.status_code == 400
 
         invalid_date = client.get(
             "/api/admin/message-processing-conversations/export",

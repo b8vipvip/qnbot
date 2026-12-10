@@ -1,4 +1,4 @@
-titles["message-traces"]=["消息处理日志","按北京时间日期把同一买家的全部 Bot 处理事件合并为一条记录，可查看完整链路并按时间范围导出。"];
+titles["message-traces"]=["消息处理日志","按北京时间日期查看买家完整处理链路，支持单条导出、按时间范围或会话条数批量导出消息记录包。"];
 
 const previousRefreshCurrent=refreshCurrent;
 refreshCurrent=async function(){
@@ -51,7 +51,7 @@ function traceQuery(){
 }
 
 function ensureTraceExportControls(){
-  if($("traceExportWindow"))return;
+  if($("traceExportWindow")&&$("traceExportMode")&&$("traceExportCount"))return;
   const table=$("messageTraceTable");
   const panel=table&&table.closest?table.closest(".panel"):null;
   const actions=panel&&panel.querySelector?panel.querySelector(".actions"):null;
@@ -60,8 +60,19 @@ function ensureTraceExportControls(){
   wrap.style.display="inline-flex";
   wrap.style.gap="8px";
   wrap.style.alignItems="center";
-  wrap.innerHTML=`<span class="hint">导出最近</span><select id="traceExportWindow" style="width:auto"><option value="2h">2小时</option><option value="6h">6小时</option><option value="1d" selected>1天</option><option value="3d">3天</option><option value="7d">7天</option><option value="14d">14天</option></select><button class="secondary" type="button" onclick="exportMessageConversations()">导出所有买家</button>`;
+  wrap.style.flexWrap="wrap";
+  wrap.innerHTML='<span class="hint">批量导出</span><select id="traceExportMode" style="width:auto" onchange="syncTraceExportMode()"><option value="time">按时间范围</option><option value="count">按会话条数</option></select><select id="traceExportWindow" style="width:auto"><option value="2h">2小时</option><option value="6h">6小时</option><option value="1d" selected>1天</option><option value="3d">3天</option><option value="7d">7天</option><option value="14d">14天</option></select><input id="traceExportCount" type="number" min="1" max="500" value="100" aria-label="导出会话条数" title="按最近更新的会话记录条数导出，最多500条" style="display:none;width:84px"><button class="primary" type="button" onclick="exportMessageConversationPackages()">导出消息记录包</button><button class="secondary" type="button" onclick="exportMessageConversations()">导出所有买家 CSV</button>';
   actions.appendChild(wrap);
+  syncTraceExportMode();
+}
+
+function syncTraceExportMode(){
+  const mode=$("traceExportMode");
+  const isCount=mode&&mode.value==="count";
+  const windowEl=$("traceExportWindow");
+  const countEl=$("traceExportCount");
+  if(windowEl)windowEl.style.display=isCount?"none":"";
+  if(countEl)countEl.style.display=isCount?"":"none";
 }
 
 async function loadMessageTraces(){
@@ -166,6 +177,52 @@ function exportMessageConversations(){
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
+}
+
+async function exportMessageConversationPackages(){
+  const modeEl=$("traceExportMode");
+  const mode=modeEl?String(modeEl.value||"time"):"time";
+  const query=new URLSearchParams();
+  query.set("mode",mode);
+  if(mode==="count"){
+    const countEl=$("traceExportCount");
+    const count=countEl?Number.parseInt(String(countEl.value||""),10):100;
+    if(!Number.isInteger(count)||count<1||count>500){
+      toast("导出条数必须是 1 到 500 之间的整数");
+      return;
+    }
+    query.set("limit",String(count));
+  }else{
+    const windowEl=$("traceExportWindow");
+    query.set("window",windowEl?String(windowEl.value||"1d"):"1d");
+  }
+  [["client_id","traceClientId"],["shop_key","traceShopKey"],["seller","traceSeller"],["buyer","traceBuyer"],["status","traceStatus"],["trace_id","traceId"]].forEach(([key,id])=>{
+    const el=$(id);const value=el?String(el.value||"").trim():"";
+    if(value)query.set(key,value);
+  });
+  try{
+    const response=await fetch("/api/admin/message-processing-conversations/export-package?"+query.toString(),{credentials:"same-origin"});
+    if(!response.ok){
+      let message="批量导出失败（HTTP "+response.status+"）";
+      try{const payload=await response.json();if(payload&&payload.detail)message=String(payload.detail)}catch(_){}
+      throw new Error(message);
+    }
+    const blob=await response.blob();
+    if(!blob.size)throw new Error("服务端返回了空的消息记录包");
+    const objectUrl=URL.createObjectURL(blob);
+    const anchor=document.createElement("a");
+    anchor.href=objectUrl;
+    anchor.download="message-processing-packages.zip";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);
+    const packages=response.headers.get("X-Export-Package-Count")||"?";
+    const events=response.headers.get("X-Export-Event-Count")||"?";
+    toast("消息记录包已生成："+packages+" 条会话，"+events+" 个处理事件");
+  }catch(err){
+    toast(err&&err.message?err.message:"批量导出失败");
+  }
 }
 
 function filterTrace(traceId){

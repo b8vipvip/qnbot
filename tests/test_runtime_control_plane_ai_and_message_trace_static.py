@@ -87,10 +87,14 @@ def test_trace_console_is_visible_and_beijing_time_aware():
     assert 'data-page="message-traces"' in html
     assert 'id="page-message-traces"' in html
     assert 'id="messageTraceTable"' in html
-    assert '/static/message-traces.js?v=3' in html
+    assert '/static/message-traces.js?v=4' in html
     assert '/api/admin/message-processing-conversations?' in js
     assert '/api/admin/message-processing-conversations/detail?' in js
     assert '/api/admin/message-processing-conversations/export?' in js
+    assert '/api/admin/message-processing-conversations/export-package?' in js
+    assert 'exportMessageConversationPackages' in js
+    assert 'traceExportMode' in js
+    assert 'traceExportCount' in js
     assert 'viewMessageConversation' in js
     assert 'exportMessageConversation' in js
     assert 'dialog.style.width="min(1320px,96vw)"' in js
