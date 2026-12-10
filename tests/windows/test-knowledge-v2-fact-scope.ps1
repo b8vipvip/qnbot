@@ -1647,9 +1647,9 @@ $procedureEvidence = @(
 ) -join [char]10
 $procedureApproved = $approvedFactsMethod.Invoke($null,@($procedureEvidence))
 Assert-Equal ($directConclusion.Invoke($null,@('下单后可以查看有效期',$null,'购买后如何查看有效期',$procedureApproved,$procedureEvidence,'下单后可以查看有效期'))) $true 'procedure synonym preserves the same ordered steps'
-Assert-Equal ($directConclusion.Invoke($null,@('付款后自动开通会员',$null,'购买后如何查看有效期',$procedureApproved,$procedureEvidence,'付款后自动开通会员'))) $false 'a supported purchase/view workflow cannot authorize pay/activation'
+Assert-Equal ($directConclusion.Invoke($null,@('付款后会开通会员',$null,'购买后如何查看有效期',$procedureApproved,$procedureEvidence,'付款后自动开通会员'))) $false 'a supported purchase/view workflow cannot authorize an unsupported pay/activation claim'
 Assert-Equal ($derived.Invoke($null,@('购买后如何查看有效期？','下单后可以查看有效期',$procedureEvidence,''))) $false 'supported procedure paraphrase passes the final derived-claim gate'
-Assert-Equal ($derived.Invoke($null,@('购买后如何查看有效期？','付款后自动开通会员',$procedureEvidence,''))) $true 'unsupported procedure outcome remains blocked'
+Assert-Equal ($derived.Invoke($null,@('购买后如何查看有效期？','付款后会开通会员',$procedureEvidence,''))) $true 'unsupported procedure outcome remains blocked'
 
 
 
