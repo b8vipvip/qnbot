@@ -772,8 +772,15 @@ namespace Bot.ChromeNs
                         && ExplicitProducts(block.Answer).Count == 0
                         && FactClauses(block.Answer).Any(approved =>
                         {
-                            var polarity = ProductAssertionPolarities(approved).Distinct().ToList();
-                            return polarity.Count == 1 && polarity[0] == directions[0]
+                            var evidencePredicate = KnowledgeEngineV2Semantics.NormalizePredicate(block.Predicate);
+                            if (evidencePredicate == "general")
+                            {
+                                var evidenceQuery = KnowledgeEngineV2Semantics.Parse(block.Question, null);
+                                evidencePredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                                    evidenceQuery == null ? string.Empty : evidenceQuery.Predicate);
+                            }
+                            var evidencePolarity = CapabilityEvidencePolarity(approved, evidencePredicate);
+                            return evidencePolarity == directions[0]
                                 && NamedObjectScopeCompatible(clause, approved, question,
                                     NamedObjects(block.Answer).Count == 0 ? block.Question : string.Empty)
                                 && CapabilityFeaturesMatch(objectFeatures, approved, block.Question)
@@ -786,11 +793,18 @@ namespace Bot.ChromeNs
                         block.Products.Contains(id, StringComparer.OrdinalIgnoreCase)
                         && FactClauses(block.Answer).Any(approved =>
                         {
-                            var polarity = ProductAssertionPolarities(approved).Distinct().ToList();
+                            var evidencePredicate = KnowledgeEngineV2Semantics.NormalizePredicate(block.Predicate);
+                            if (evidencePredicate == "general")
+                            {
+                                var evidenceQuery = KnowledgeEngineV2Semantics.Parse(block.Question, null);
+                                evidencePredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                                    evidenceQuery == null ? string.Empty : evidenceQuery.Predicate);
+                            }
+                            var evidencePolarity = CapabilityEvidencePolarity(approved, evidencePredicate);
                             var scopedQuestion = QuestionForProduct(question, id);
                             var scopedFeatures = features.Count > 0 ? features : CapabilityFeatures(scopedQuestion);
                             return ClauseOwnsProduct(block, approved, id)
-                                && polarity.Count == 1 && polarity[0] == directions[0]
+                                && evidencePolarity == directions[0]
                                 && NamedObjectScopeCompatible(clause, approved, scopedQuestion,
                                     NamedObjects(block.Answer).Count == 0 ? block.Question : string.Empty)
                                 && CapabilityFeaturesMatch(scopedFeatures, approved, block.Question)
