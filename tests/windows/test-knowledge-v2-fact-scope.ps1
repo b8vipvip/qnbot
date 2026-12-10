@@ -1145,7 +1145,7 @@ Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格
 Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$null,'',$null))) $true 'final AI claim checks complete applicable atom bucket'
 $atomRight.ProductIds = [System.Collections.Generic.List[string]]@('87654321')
 $atomSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('atomic-test-shop',$atomRecords))
-Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$atomLeft,''))) $false 'foreign product not a runtime atomic conflict'
+Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$atomLeft,'',$null))) $false 'foreign product not a runtime atomic conflict'
 $genericRecords = [Activator]::CreateInstance($listType)
 $genericA = New-CloudRecord '价格10元'
 $genericA.Id = 'generic-a'
@@ -1162,11 +1162,11 @@ $genericRecords.Add($genericB)
 $genericRecords.Add($genericC)
 $genericQuery = $parse.Invoke($null,@('礼品包装收费多少',$null))
 $genericSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('generic-shop',$genericRecords))
-Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,''))) $true 'unbound verified alias catches contradiction'
-Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$null,''))) $true 'unbound AI claim checks all matching topic records'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,'',$null))) $true 'unbound verified alias catches contradiction'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$null,'',$null))) $true 'unbound AI claim checks all matching topic records'
 $genericRecords.Remove($genericB) | Out-Null
 $genericSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('generic-shop',$genericRecords))
-Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,''))) $false 'unrelated unbound service price must not conflict'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,'',$null))) $false 'unrelated unbound service price must not conflict'
 $bound = New-CloudRecord '价格20元'
 $bound.Id = 'bound-service'
 $bound.Title = '商品ID:12345678 礼品包装收费多少'
@@ -1174,12 +1174,12 @@ $bound.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
 $genericRecords.Add($bound)
 $crossQuery = $parse.Invoke($null,@('商品ID:12345678 礼品包装收费多少',$null))
 $genericSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('generic-shop',$genericRecords))
-Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$crossQuery,'价格10元',$genericA,''))) $true 'general selected answer checks applicable product-specific atom'
-Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$crossQuery,'价格20元',$bound,''))) $true 'product selected answer checks general atom'
-Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$crossQuery,'价格20元',$null,''))) $true 'generated product answer checks generic atom'
-Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,''))) $false 'unknown product does not borrow product-specific conflict'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$crossQuery,'价格10元',$genericA,'',$null))) $true 'general selected answer checks applicable product-specific atom'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$crossQuery,'价格20元',$bound,'',$null))) $true 'product selected answer checks general atom'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$crossQuery,'价格20元',$null,'',$null))) $true 'generated product answer checks generic atom'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$genericQuery,'价格10元',$genericA,'',$null))) $false 'unknown product does not borrow product-specific conflict'
 $otherProduct = $parse.Invoke($null,@('商品ID:87654321 礼品包装收费多少',$null))
-Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$otherProduct,'价格10元',$genericA,''))) $false 'unrelated product is isolated'
+Assert-Equal ($runtimeConflict.Invoke($null,@($genericSnapshot,$otherProduct,'价格10元',$genericA,'',$null))) $false 'unrelated product is isolated'
 $crossReviews = $govern.Invoke($null,@(,$genericRecords))
 Assert-Equal (@($crossReviews | Where-Object { $_.FactKey -like 'atomic-scope-review:*' }).Count -gt 0) $true 'cross-scope price contradiction requires review'
 $buildConflictPreview = $service.GetMethod('BuildAtomicConflictPreview',$flags)
