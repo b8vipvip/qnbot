@@ -212,10 +212,11 @@ namespace Bot.ChromeNs
                 scopedQuestion, answer, approvedV2ContextEvidence);
             var atomicConflict = !conditionalCapabilityResolved
                 && KnowledgeEngineV2Service.HasCurrentAtomicAnswerConflict(seller, scopedQuestion, answer, decision);
-            var unresolvedKnowledgeConflict = !conditionalCapabilityResolved
-                && (HasKnowledgeContradiction(answer, approvedV2ContextEvidence)
-                    || HasContradictoryScopedEvidence(scopedQuestion, answer, approvedV2ContextEvidence)
-                    || atomicConflict);
+            var unresolvedKnowledgeConflict =
+                HasKnowledgeContradiction(answer, approvedV2ContextEvidence)
+                || HasContradictoryScopedEvidence(
+                    scopedQuestion, answer, approvedV2ContextEvidence, conditionalCapabilityResolved)
+                || atomicConflict;
             if (unresolvedKnowledgeConflict)
             {
                 result.Issues.Add("生成答案与高可信知识或事实约束的支持/不支持结论相反");
@@ -916,7 +917,9 @@ namespace Bot.ChromeNs
         // Supporting evidence is not sufficient when another applicable record
         // explicitly contradicts the same claim. Compare only the same product,
         // model, feature, numerical kind and qualifiers; do not pool all answers.
-        internal static bool HasContradictoryScopedEvidence(string question, string answer, string evidence)
+        internal static bool HasContradictoryScopedEvidence(
+            string question, string answer, string evidence,
+            bool allowConditionallyQualifiedCapabilityConflict = false)
         {
             var blocks = ApprovedFacts(evidence);
             if (blocks.Count == 0) return false;
@@ -944,7 +947,16 @@ namespace Bot.ChromeNs
                         if (directions.Count == 1 && actual.Count == 1
                             && directions[0] != actual[0]
                             && features.Count > 0 && CapabilityFeaturesMatch(features, candidate, fact.Question))
-                            return true;
+                        {
+                            var claimPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                                KnowledgeEngineV2Semantics.Parse(claim, null).Predicate);
+                            var isCapabilityConflict = claimPredicate == "device_support"
+                                || claimPredicate == "feature_support"
+                                || claimPredicate == "product_variant"
+                                || claimPredicate == "membership_type";
+                            if (!(allowConditionallyQualifiedCapabilityConflict && isCapabilityConflict))
+                                return true;
+                        }
                         foreach (Match number in ConcreteNumberRegex.Matches(claim))
                         foreach (Match other in ConcreteNumberRegex.Matches(candidate))
                         {
