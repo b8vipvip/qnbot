@@ -1205,3 +1205,47 @@ def test_v2_conflict_relevance_preserves_contextual_followup_safety():
     assert "entityScore >= 0.66" in helper
     public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
     assert "HasConflict(best, x, query)" in public
+
+
+
+def test_conflicted_approved_knowledge_is_contextualized_without_becoming_direct_reply_authority():
+    runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+    build = runtime.split("private static string BuildContextPromptAddon", 1)[1].split(
+        "private static List<KnowledgeV2Match> GetContextMatches", 1
+    )[0]
+    assert "decision.Query.ProductEvidenceConflict || decision.Query.ObjectEvidenceConflict" in build
+    assert "decision.HasConflict || KnowledgeEngineV2Service.HasContextConflict(matches)" in build
+    assert "【本轮知识候选存在生产事实冲突】" in build
+    assert "不得按最高分、最新记录或单条答案自行选边" in build
+    assert "若冲突仍覆盖同一对象和同一条件" in build
+    assert "if (KnowledgeEngineV2Service.HasContextConflict(matches)) return string.Empty;" not in build
+
+    matches = runtime.split("private static List<KnowledgeV2Match> GetContextMatches", 1)[1].split(
+        "private static string SafeContext", 1
+    )[0]
+    assert ".Take(8)" in matches
+
+    current = runtime.split("internal static bool IsContextKnowledgeCurrent", 1)[1].split(
+        "private static ", 1
+    )[0]
+    assert "if (matches.Count == 0) return false;" in current
+    assert "HasContextConflict(matches)" not in current
+
+
+def test_exact_knowledge_decision_flows_into_initial_and_repair_validation():
+    dedup = read("src/Bot/ChromeNs/ReplyDeduplicationService.cs")
+    ensure = dedup.split("public static ReplyDeduplicationResult EnsureDistinct(", 1)[1].split(
+        "internal static ReplyDeduplicationResult ValidateConfiguredOutageFallback", 1
+    )[0]
+    assert "KnowledgeV2Decision decision = null" in ensure
+    assert "candidateAnswer, false, approvedV2ContextEvidence, decision" in ensure
+    assert "repaired, true, approvedV2ContextEvidence, decision" in ensure
+    assert "regenerated, true, approvedV2ContextEvidence, decision" in ensure
+    assert "cancellationToken, decision, out fallbackReason" in ensure
+
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    call = pipeline.split(": ReplyDeduplicationService.EnsureDistinct(", 1)[1].split(
+        "answer = deduplication.Answer", 1
+    )[0]
+    assert "knowledgeV2Result == null ? null : knowledgeV2Result.ContextDecision" in call
+
