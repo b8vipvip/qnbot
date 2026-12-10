@@ -1266,3 +1266,26 @@ def test_exact_knowledge_decision_flows_into_initial_and_repair_validation():
     )[0]
     assert "knowledgeV2Result == null ? null : knowledgeV2Result.ContextDecision" in call
 
+
+
+
+def test_v2_context_builder_reports_why_all_ranked_candidates_were_filtered():
+    bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+    build = bridge[
+        bridge.index("internal static string BuildContextPromptAddon"):
+        bridge.index("private static System.Collections.Generic.List<KnowledgeV2Match> GetContextMatches")
+    ]
+    assert "rawCandidates" in build
+    assert "ContextMatchRejectionReason(x, decision)" in build
+    assert "confidence=" in build
+    assert "为避免把低可信或不适用知识作为事实" in build
+    reasons = bridge[
+        bridge.index("private static string ContextMatchRejectionReason"):
+        bridge.index("private static System.Collections.Generic.List<KnowledgeV2Match> GetContextMatches")
+    ]
+    for reason in [
+        "recall_budget_ambiguous", "product_scope_conflict", "object_scope_conflict",
+        "not_production_approved", "high_risk_record", "typed_evidence_requirement_unmet",
+        "confidence_below_0.68", "insufficient_semantic_relevance_components"
+    ]:
+        assert reason in reasons
