@@ -1382,6 +1382,10 @@ namespace Bot.ChromeNs
             return text;
         }
 
+        // Semantic paraphrase is a whitelist, not a similarity escape hatch:
+        // capability, account prerequisites, payment channels, inventory state,
+        // and ordered procedures each have their own typed proof. Numeric, live
+        // transaction, refund, and other unsupported predicates remain exact/strict.
         private static bool HasSemanticConclusionEvidence(
             string claim, string candidate, ApprovedFact fact, string question,
             string scopeClaim = null)
