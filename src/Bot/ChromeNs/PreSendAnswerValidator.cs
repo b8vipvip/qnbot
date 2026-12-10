@@ -1652,7 +1652,7 @@ namespace Bot.ChromeNs
                     var applicablePositiveClaim = positiveClaims.FirstOrDefault(claim =>
                     {
                         var features = CapabilityFeatures(claim);
-                        return NamedObjectScopeCompatible(claim, candidate, question,
+                        return NamedObjectScopeCompatible(answer, candidate, question,
                                 NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)
                             && (features.Count == 0 || CapabilityFeaturesMatch(features, candidate, fact.Question));
                     });
