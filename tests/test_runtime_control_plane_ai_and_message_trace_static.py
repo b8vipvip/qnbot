@@ -95,6 +95,10 @@ def test_trace_console_is_visible_and_beijing_time_aware():
     assert 'exportMessageConversationPackages' in js
     assert 'traceExportMode' in js
     assert 'traceExportCount' in js
+    assert 'traceExportAllCsvButton' in js
+    assert 'csvButton.style.display=isCount?"none":""' in js
+    assert 'Number(String(countEl.value||"").trim())' in js
+    assert 'Content-Disposition' in js
     assert 'viewMessageConversation' in js
     assert 'exportMessageConversation' in js
     assert 'dialog.style.width="min(1320px,96vw)"' in js
