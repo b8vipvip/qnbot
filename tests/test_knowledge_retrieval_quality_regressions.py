@@ -315,7 +315,8 @@ def test_ai_context_can_use_safe_semantic_v2_candidates_without_weakening_local_
     runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
 
     assert "internal List<KnowledgeV2Match> ContextMatches" in models
-    assert "decision.ContextMatches = rankedMatches" in public
+    assert "var aiContextCandidates = rankedMatches" in public
+    assert "decision.ContextMatches = primaryContext.Concat(relatedPrerequisites)" in public
     assert "IsEligibleAiContextMatch(x, query)" in public
     assert "IsApprovedProductionMatch(match)" in public
     assert "HasCompatibleQuestionNumbers(match.Record, query)" in public
