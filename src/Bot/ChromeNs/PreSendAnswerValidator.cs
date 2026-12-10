@@ -1516,6 +1516,10 @@ namespace Bot.ChromeNs
                     }
                     if (!string.Equals(factPredicate, prerequisitePredicate, StringComparison.OrdinalIgnoreCase))
                         continue;
+                    if (conflictingFact.Products.Count == 0 && fact.Products.Count > 0) continue;
+                    if (conflictingFact.Products.Count > 0 && fact.Products.Count > 0
+                        && !conflictingFact.Products.Any(id => fact.Products.Contains(id, StringComparer.OrdinalIgnoreCase)))
+                        continue;
                     if (!ConclusionEvidenceClauses(fact.Answer).Any(candidate =>
                         HasSemanticConclusionEvidence(prerequisite, candidate, fact, question)))
                         continue;
@@ -1595,8 +1599,8 @@ namespace Bot.ChromeNs
                 if (!string.Equals(factPredicate, queryPredicate, StringComparison.OrdinalIgnoreCase))
                     continue;
                 if (requestedProducts.Count == 0 && fact.Products.Count > 0) continue;
-                if (requestedProducts.Count > 0
-                    && !requestedProducts.All(id => fact.Products.Contains(id, StringComparer.OrdinalIgnoreCase)))
+                if (requestedProducts.Count > 0 && fact.Products.Count > 0
+                    && !fact.Products.Any(id => requestedProducts.Contains(id, StringComparer.OrdinalIgnoreCase)))
                     continue;
 
                 foreach (var candidate in ConclusionEvidenceClauses(fact.Answer))
