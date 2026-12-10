@@ -968,7 +968,7 @@ namespace Bot.ChromeNs
                                         && match.EntityScore >= 0.50)
                                     || (match.IntentScore >= 0.99
                                         && match.PredicateScore >= 0.50
-                                        && match.EntityScore >= 0.50)))))
+                                        && match.EntityScore >= 0.50)))))))
                 .OrderByDescending(match => match.Score)
                 .ThenByDescending(match => match.ConfidenceScore)
                 .Take(8)
