@@ -847,14 +847,20 @@ namespace Bot.ChromeNs
 
         internal static string BuildContextPromptAddon(KnowledgeV2Decision decision)
         {
-            if (decision == null || decision.HasConflict || decision.RecallBudgetAmbiguous || decision.Query == null
+            if (decision == null || decision.RecallBudgetAmbiguous || decision.Query == null
+                || decision.Query.ProductEvidenceConflict || decision.Query.ObjectEvidenceConflict
                 || KnowledgeEngineV2Semantics.IsHighRisk(decision.Query.UserOriginal ?? decision.Query.Original)
                 || KnowledgeEngineV2Semantics.IsHighRisk(decision.Query.Original))
                 return string.Empty;
 
             var matches = GetContextMatches(decision);
             if (matches.Count == 0) return string.Empty;
-            if (KnowledgeEngineV2Service.HasContextConflict(matches)) return string.Empty;
+            // A production-fact conflict must not erase every useful approved fact
+            // from the AI path. Keep independently scoped candidates, label the
+            // conflict explicitly, and let the final fact validator decide whether
+            // a conditional answer reconciles them. Product/object ambiguity and an
+            // incomplete recall budget still fail closed above.
+            var hasConflict = decision.HasConflict || KnowledgeEngineV2Service.HasContextConflict(matches);
 
             var sb = new StringBuilder();
             sb.Append("\n\n【Knowledge Center V2已批准知识：仅作为上下文证据】\n")
@@ -869,6 +875,9 @@ namespace Bot.ChromeNs
                 .Append("商品范围、数字、型号、必要上下文或排除条件不匹配时，必须忽略该记录；多个结论冲突时不得自行选择。")
                 .Append("候选知识只用于 AI 生成参考，绝不代表本地直答授权；没有足够证据时应询问一个关键问题或转人工，不得编造店铺事实。\n")
                 .Append("多商品证据必须逐商品分别陈述，每个事实标注其明确商品ID；不得交换价格、条件或功能结论。\n");
+            if (hasConflict)
+                sb.Append("【本轮知识候选存在生产事实冲突】\\n")
+                    .Append("不得按最高分、最新记录或单条答案自行选边。必须比较各记录的商品、型号、设备/应用类型、账号体系、前提和排除条件；只有条件能明确区分时才可给出条件式答案。若冲突仍覆盖同一对象和同一条件，必须向买家询问一个最关键的澄清问题，不得直接断言支持或不支持。\\n");
             if (!string.IsNullOrWhiteSpace(decision.Query.ConditionEvidence))
                 sb.Append("【买家在本会话中明确陈述的对象事实，仅用于指代和条件理解，不代表平台/商家已核验状态】\n")
                     .Append(SafeContext(decision.Query.ConditionEvidence, 1200)).Append("\n");
@@ -947,7 +956,7 @@ namespace Bot.ChromeNs
                                 && match.EntityScore >= 0.50))))
                 .OrderByDescending(match => match.Score)
                 .ThenByDescending(match => match.ConfidenceScore)
-                .Take(3)
+                .Take(8)
                 .ToList();
             return matches;
         }
@@ -970,7 +979,10 @@ namespace Bot.ChromeNs
                 || !KnowledgeEngineV2Service.IsEnabled(seller))
                 return false;
             var matches = GetContextMatches(result.ContextDecision);
-            if (matches.Count == 0 || KnowledgeEngineV2Service.HasContextConflict(matches)) return false;
+            // Conflicting approved records may be used as explicitly labelled AI
+            // context. Their authority/fingerprint must still be rechecked; conflict
+            // alone does not mean the records became stale.
+            if (matches.Count == 0) return false;
             foreach (var match in matches)
             {
                 var record = match.Record;
