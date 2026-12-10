@@ -51,13 +51,14 @@ def test_defaults_cover_common_acknowledgement_thanks_wait_solved_and_closing_ph
     assert '"好的，有需要再联系我们。"' in service
 
 
-def test_knowledge_center_gets_editable_short_message_management_page():
+def test_knowledge_center_gets_phrase_direct_answer_manager_under_knowledge_management():
     service = read("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
+    nav = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
 
-    assert 'Header = "短消息回复"' in service
-    assert '"问答管理"' in service
-    assert "managerIndex + 1" in service
     assert "LocalShortReplyManagerControl" in service
+    assert 'new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller))' in nav
+    assert 'new KnowledgeV2HubTab("内置固定话术", "内置固定话术", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey, true))' in nav
+    assert "legacy tab injection into" in service
     assert '"新增"' in service
     assert '"编辑所选"' in service
     assert '"启用/停用所选"' in service
@@ -81,7 +82,7 @@ def test_canonical_short_reply_precedes_normal_merge_and_preserves_handoff_prior
     local_block = canonical[local:local_end]
     assert handoff_check >= 0
     assert handoff_check < local < local_end < first
-    assert '"本地短消息回复"' in local_block
+    assert '"短语直答"' in local_block
     assert outcome in local_block
     assert "aiCalled=false" in local_block
 
@@ -107,20 +108,23 @@ def test_new_buyer_message_enters_one_premerge_queue_before_merge():
     )[0]
     assert "state.PendingRules.Count == 0" in premerge
     assert "state.Items.Count == 0" in premerge
-    assert "state.InFlightDispatches.Count == 0" in premerge
+    assert "state.InFlightDispatches.Count == 0" not in premerge
+    assert "allowLocalShortReply = pendingRulesCount == 0 && mergeItemsCount == 0;" in premerge
+    assert '", inFlightDispatches="' in premerge
     assert "state.PendingRules.Count > 0" in pending
     assert "state.Items.Count > 0" in pending
     assert "state.InFlightDispatches.Count > 0" in pending
 
 
-def test_management_page_registration_is_explicit_and_idempotent():
+def test_phrase_manager_uses_v2_knowledge_center_navigation_without_legacy_tab_injection():
     coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
     service = read("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
+    nav = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
 
     assert "Bot.Knowledge.LocalShortReplyUi.Initialize();" in coordinator
-    assert "Interlocked.Exchange(ref _initialized, 1)" in service
-    assert "EventManager.RegisterClassHandler(" in service
-    assert "ConditionalWeakTable<KnowledgeCenterWindow, object>" in service
+    assert "Compatibility shim for older runtime callers" in service
+    assert "legacy tab injection into" in service
+    assert 'new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller))' in nav
 
 def test_legacy_deterministic_fallback_uses_same_manual_short_first_inquiry_priority():
     service = read("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
