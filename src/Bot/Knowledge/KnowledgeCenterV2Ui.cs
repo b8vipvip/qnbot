@@ -193,6 +193,11 @@ namespace Bot.Knowledge
                         return;
                     }
 
+                    if (route.Kind == BotReplySourceRouting.RouteKind.LocalShortReply)
+                    {
+                        shell.OpenLocalShortReplyManager();
+                        return;
+                    }
                     if (route.Kind == BotReplySourceRouting.RouteKind.Preset)
                     {
                         if (shell.OpenPresetById(route.TargetId)) return;
@@ -311,7 +316,9 @@ namespace Bot.Knowledge
                 Nav("知识管理", () => new KnowledgeV2SectionHubPage(new[]
                 {
                     new KnowledgeV2HubTab("知识", "文本知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySourceSearch)),
-                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences))
+                    new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences)),
+                    new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller)),
+                    new KnowledgeV2HubTab("内置固定话术", "内置固定话术", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey, true))
                 })),
                 Nav("接待中心", () => new KnowledgeV2SectionHubPage(new[]
                 {
@@ -324,8 +331,7 @@ namespace Bot.Knowledge
                 {
                     new KnowledgeV2HubTab("Bot回复管理", "Bot 回复溯源", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey)),
                     new KnowledgeV2HubTab("历史聊天整理", "历史聊天学习", () => new KnowledgeV2ChatHistoryPage(_owner, _seller)),
-                    new KnowledgeV2HubTab("买家消息管理", "买家消息记录", () => new BuyerMessageManagementPage(_owner, _seller)),
-                    new KnowledgeV2HubTab("短消息回复", "短消息固定回复", () => new LocalShortReplyManagerControl(_seller))
+                    new KnowledgeV2HubTab("买家消息管理", "买家消息记录", () => new BuyerMessageManagementPage(_owner, _seller))
                 })),
                 Nav("更多工具", () => new KnowledgeV2SectionHubPage(new[]
                 {
@@ -419,9 +425,14 @@ namespace Bot.Knowledge
 
         internal bool OpenPresetById(string presetId)
         {
-            SelectNav("Bot回复管理");
-            var page = GetHubPage<KnowledgeV2BotReplyManagementPage>("Bot回复管理");
+            SelectNav("内置固定话术");
+            var page = GetHubPage<KnowledgeV2BotReplyManagementPage>("内置固定话术");
             return page != null && page.OpenPresetById(presetId);
+        }
+
+        internal void OpenLocalShortReplyManager()
+        {
+            SelectNav("短语直答");
         }
 
 
@@ -453,8 +464,8 @@ namespace Bot.Knowledge
 
         internal void OpenPresetManager(string reply)
         {
-            SelectNav("Bot回复管理");
-            var page = GetHubPage<KnowledgeV2BotReplyManagementPage>("Bot回复管理");
+            SelectNav("内置固定话术");
+            var page = GetHubPage<KnowledgeV2BotReplyManagementPage>("内置固定话术");
             if (page != null) page.OpenPresetSearch(reply);
         }
 
@@ -491,7 +502,8 @@ namespace Bot.Knowledge
                 case "历史聊天整理": return "历史聊天学习";
                 case "买家消息管理": return "买家消息记录";
                 case "Bot回复管理": return "Bot 回复溯源";
-                case "短消息回复": return "短消息固定回复";
+                case "短语直答": case "短消息回复": return "短语直答";
+                case "内置固定话术": return "内置固定话术";
                 case "优化记录": return "AI 优化记录";
                 case "设置": return "高级设置";
                 default: return name;
@@ -530,7 +542,8 @@ namespace Bot.Knowledge
                 case "图片知识": return "图片知识";
                 case "接待规则": case "Reception Agent 接待流程": case "接待决策": case "测试台": return "接待中心";
                 case "学习": case "冲突": case "知识冲突检查": case "知识质量": case "知识质量反馈": case "修订候选": case "AI 修订候选": case "知识治理": case "知识治理中心": case "质量与治理": case "优化记录": case "AI 优化记录": return "质量与治理";
-                case "Bot回复管理": case "历史聊天整理": case "买家消息管理": case "短消息回复": return "回复与来源";
+                case "Bot回复管理": case "历史聊天整理": case "买家消息管理": return "回复与来源";
+                case "短语直答": case "短消息回复": case "内置固定话术": return "知识管理";
                 case "导入导出": case "设置": return "更多工具";
                 default: return name;
             }
@@ -1288,7 +1301,7 @@ namespace Bot.Knowledge
     /// </summary>
     internal static class BotReplySourceRouting
     {
-        internal enum RouteKind { SourceRecord, Preset, KnowledgeRecord, AutoReplyRule }
+        internal enum RouteKind { SourceRecord, Preset, KnowledgeRecord, AutoReplyRule, LocalShortReply }
 
         internal sealed class Route
         {
@@ -1323,7 +1336,7 @@ namespace Bot.Knowledge
                         return new Route
                         {
                             Kind = RouteKind.Preset, TargetId = id,
-                            Path = "回复与来源 → Bot 回复溯源 → 内置固定话术 → " + id,
+                            Path = "知识管理 → 内置固定话术 → " + id,
                             Evidence = "发送时保存的话术ID；如该条目之后已删除，管理页会明确提示。"
                         };
                 }
@@ -1344,8 +1357,15 @@ namespace Bot.Knowledge
                     };
             }
 
-            if (source == "首条咨询固定回复" || source == "下班自动回复"
-                || source == "本地短消息回复")
+            if (source == "短语直答" || source == "本地短消息回复")
+                return new Route
+                {
+                    Kind = RouteKind.LocalShortReply, TargetId = string.Empty,
+                    Path = "知识管理 → 短语直答",
+                    Evidence = "来自当前店铺启用的精确短语直答规则；编辑只影响后续消息。"
+                };
+
+            if (source == "首条咨询固定回复" || source == "下班自动回复")
                 return new Route
                 {
                     Kind = RouteKind.AutoReplyRule, TargetId = string.Empty,
