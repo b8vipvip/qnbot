@@ -37,7 +37,7 @@ namespace Bot.Knowledge
             @"在吗|有人吗|你好|您好|哈喽",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex AccountOwnershipQuestion = new Regex(
-            @"用你们的号还是我的|自己的号|我的号|你们的号|用谁的账号|账号归属|酷狗账号是手机号|账号是不是手机号|账号是否是手机号|账号是手机号",
+            @"用你们的号还是我的|自己的号|我的号|你们的号|用谁的账号|账号归属|酷狗账号是手机号|账号是不是手机号|账号是否是手机号|账号是手机号|登录或绑定|绑定或登录|登录自己的|绑定自己的|登录本人|绑定本人|登录您自己的|绑定您自己的|用自己的账号|使用自己的账号|用本人账号|使用本人账号",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex RedemptionCodeQuestion = new Regex(
             @"兑换码在哪里|兑换码怎么查看|兑换码如何查看|兑换码",
