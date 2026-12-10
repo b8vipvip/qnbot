@@ -1502,6 +1502,9 @@ $unverifiedProduct = $validator.GetMethod('HasUnverifiedProductConclusion', $fla
 Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence))) $false 'productless capability is supported by matching unscoped V2 evidence'
 Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence,''))) $false 'semantic capability and account prerequisite paraphrases are accepted'
 Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence))) $true 'supported prerequisite resolves only a narrower capability conflict'
+$conciseYesEvidence = [regex]::Replace($capabilityEvidence,'(?ms)^V2知识3：.*?(?=^V2知识\d+：|\z)','')
+Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$conciseYesEvidence))) $false 'concise approved yes answer still proves the capability predicate'
+Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$conciseYesEvidence,''))) $false 'concise capability evidence supports semantic paraphrase'
 Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,'支持电视使用',$capabilityEvidence))) $false 'unconditional capability cannot borrow a narrower prerequisite'
 $withoutAccountBinding = [regex]::Replace($capabilityEvidence,'(?ms)^V2知识4：.*?(?=^V2知识\d+：|\z)','')
 Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$withoutAccountBinding,''))) $true 'unsupported account prerequisite remains blocked'
