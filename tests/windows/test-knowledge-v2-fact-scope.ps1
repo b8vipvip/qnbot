@@ -1504,6 +1504,23 @@ Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapability
 $naturalCapabilityParaphrase = '电视上可以播放，电视端需能登录或绑定自己的酷狗音乐账号。'
 Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$naturalCapabilityParaphrase,$capabilityEvidence,''))) $false 'natural language capability paraphrase uses the same semantic evidence'
 Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence))) $true 'supported prerequisite resolves only a narrower capability conflict'
+$scopedConflict = $validator.GetMethod('HasContradictoryScopedEvidence', $flags)
+Assert-Equal ($scopedConflict.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence,$true))) $false 'resolved capability conflict is skipped without suppressing other conflict classes'
+$statusConflictEvidence = @(
+    '【Knowledge Center V2已批准知识：仅作为上下文证据】',
+    'V2知识1：',
+    '问题：会员是否已开通？',
+    '答案：会员未开通。',
+    'Subject：会员；Intent：status；Predicate：membership_status',
+    'Entities：会员、账号',
+    'Aliases：会员开通状态',
+    '商品ID：',
+    '适用条件：',
+    '必要上下文：',
+    '排除条件：',
+    ''
+) -join [char]10
+Assert-Equal ($scopedConflict.Invoke($null,@('会员是否已开通？','会员已经开通。',$statusConflictEvidence,$true))) $true 'conditional capability exception does not bypass contradictory membership status'
 $conciseYesEvidence = [regex]::Replace($capabilityEvidence,'(?ms)^V2知识3：.*?(?=^V2知识\d+：|\z)','')
 Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$conciseYesEvidence))) $false 'concise approved yes answer still proves the capability predicate'
 Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$conciseYesEvidence,''))) $false 'concise capability evidence supports semantic paraphrase'
