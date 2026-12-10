@@ -1464,7 +1464,7 @@ namespace Bot.ChromeNs
                 + @"(?:登录|登陆|绑定|授权|安装|下载|升级|更新|开启|启用|连接|联网|网络|版本|账号|权限|客户端|应用|软件)");
         }
 
-        private static bool HasNarrowerScopeQualifier(string evidenceText, string requestedText)
+        private static string GetNarrowerScopeQualifier(string evidenceText, string requestedText)
         {
             var evidence = KnowledgeEngineV2Semantics.Compact(evidenceText);
             var requested = KnowledgeEngineV2Semantics.Compact(requestedText);
@@ -1474,11 +1474,33 @@ namespace Bot.ChromeNs
                 "移动端", "电视端", "手机端", "安卓端", "Android", "iOS", "Windows",
                 "macOS", "会员版", "家庭版", "标准版", "专业版", "旗舰版", "试用版"
             };
-            return qualifiers.Any(term =>
+            return qualifiers.FirstOrDefault(term =>
             {
                 var normalized = KnowledgeEngineV2Semantics.Compact(term);
                 return evidence.Contains(normalized) && !requested.Contains(normalized);
-            });
+            }) ?? string.Empty;
+        }
+
+        private static bool HasNarrowerScopeQualifier(string evidenceText, string requestedText)
+        {
+            return !string.IsNullOrWhiteSpace(GetNarrowerScopeQualifier(evidenceText, requestedText));
+        }
+
+        private static bool IsPrerequisiteCompatibleWithNarrowScope(
+            string qualifier, List<string> prerequisites)
+        {
+            var text = string.Join(" ", prerequisites ?? new List<string>());
+            var normalized = KnowledgeEngineV2Semantics.Compact(qualifier);
+            if (new[] { "自带", "内置", "预装", "第三方", "外接", "网页版", "桌面版" }
+                .Any(x => normalized == KnowledgeEngineV2Semantics.Compact(x)))
+                return Regex.IsMatch(text, @"登录|登陆|绑定|授权|安装|下载|开启|启用|连接");
+            if (new[] { "会员版", "家庭版", "标准版", "专业版", "旗舰版", "试用版" }
+                .Any(x => normalized == KnowledgeEngineV2Semantics.Compact(x)))
+                return Regex.IsMatch(text, @"会员|权益|套餐|订阅|开通|付费|购买");
+            if (new[] { "投屏", "移动端", "电视端", "手机端", "安卓端", "Android", "iOS", "Windows", "macOS" }
+                .Any(x => normalized == KnowledgeEngineV2Semantics.Compact(x)))
+                return Regex.IsMatch(text, @"版本|安装|下载|升级|更新|开启|启用|连接|联网|网络");
+            return false;
         }
 
         private static List<string> FactEntityKeys(ApprovedFact fact)
@@ -1614,7 +1636,10 @@ namespace Bot.ChromeNs
                             && (features.Count == 0 || CapabilityFeaturesMatch(features, candidate, fact.Question));
                     });
                     if (applicablePositiveClaim == null) continue;
-                    if (!HasNarrowerScopeQualifier(fact.Answer + " " + fact.Conditions, question + " " + answer)
+                    var narrowQualifier = GetNarrowerScopeQualifier(
+                        fact.Answer + " " + fact.Conditions, question + " " + answer);
+                    if (string.IsNullOrWhiteSpace(narrowQualifier)
+                        || !IsPrerequisiteCompatibleWithNarrowScope(narrowQualifier, prerequisites)
                         || !HasRelatedPrerequisiteEvidence(prerequisites, fact, facts, question))
                         return false;
                     hasNarrowConflict = true;
