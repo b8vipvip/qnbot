@@ -328,7 +328,7 @@ def test_verified_draft_cleanup_requires_durable_recovery_checkpoint_before_rele
     assert "persisted.CleanupVerifiedAtTicks > 0" in persist
     cleanup = rpa[rpa.index("private async Task ClearExpectedDraftIfSafeAsync"):rpa.index("private async Task<string> ReadCurrentBuyerForDraftCleanupAsync")]
     assert cleanup.index('if (!PersistDraftRecovery(recovery, "cleanup_verified"') < cleanup.index("ForgetOwnedDraft();")
-    stale = rpa[rpa.index("private async Task<bool> ClearStaleOwnedDraftBeforeWriting"):rpa.index("private async Task<bool> OpenAndSendText")]
+    stale = rpa[rpa.index("private async Task<bool> ClearStaleComposerBeforeNewDraftAsync"):rpa.index("private async Task<bool> OpenAndSendText")]
     assert "BuildDraftRecovery(persistedOwner)" in stale
     assert "SameDraftOwner(persistedOwner, recovery)" in stale
     assert "PersistDraftRecovery(recovery, \"cleanup_verified\"" in stale
