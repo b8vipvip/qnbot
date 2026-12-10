@@ -589,7 +589,8 @@ namespace Bot.ChromeNs
                     var response = await http.PostAsync(BuildChatUrl(endpoint.BaseUrl), content, token);
                     var body = await response.Content.ReadAsStringAsync();
                     if (!response.IsSuccessStatusCode) return Fail("HTTP " + (int)response.StatusCode + " " + Classify(response.StatusCode) + "：" + SafeText(body),
-                            response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.RequestTimeout
+                            response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden
+                                || response.StatusCode == HttpStatusCode.NotFound || response.StatusCode == HttpStatusCode.RequestTimeout
                                 || (int)response.StatusCode == 429 || (int)response.StatusCode >= 500);
                     var raw = ExtractAnswer(body).Trim();
                     if (string.IsNullOrWhiteSpace(raw)) return Fail("返回内容为空", true);
@@ -769,13 +770,16 @@ namespace Bot.ChromeNs
         private static bool IsRetryable(string error)
         {
             error = error ?? string.Empty;
-            return error.Contains("408") || error.Contains("429") || error.Contains("上游服务异常") || error.Contains("超时") || error.Contains("下载失败");
+            return error.Contains("鉴权失败") || error.Contains("权限拒绝") || error.Contains("模型或路径不存在")
+                || error.Contains("408") || error.Contains("429") || error.Contains("上游服务异常")
+                || error.Contains("超时") || error.Contains("下载失败");
         }
 
         private static string Classify(HttpStatusCode code)
         {
             var value = (int)code;
             if (value == 401) return "鉴权失败";
+            if (value == 403) return "上游权限拒绝";
             if (value == 404) return "模型或路径不存在";
             if (value == 400) return "请求格式错误或模型不支持图片";
             if (value == 413) return "请求过大";

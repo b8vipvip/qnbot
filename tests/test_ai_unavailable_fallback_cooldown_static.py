@@ -128,3 +128,13 @@ def test_all_http_5xx_vision_provider_failures_are_retryable_across_endpoints():
     classify = source[source.index("private static string Classify"):source.index("private static string SafeText")]
     assert 'error.Contains("上游服务异常")' in retry
     assert "value >= 500 && value <= 599" in classify
+
+
+def test_vision_auth_permission_and_missing_model_errors_try_other_configured_endpoints():
+    source = read("src/Bot/ChromeNs/VisionRequestService.cs")
+    call = source[source.index("private async Task<VisionRequestResult> CallVisionAsync"):source.index("internal static bool CanSendCurrentAnswer")]
+    retry = source[source.index("private static bool IsRetryable"):source.index("private static string Classify")]
+    assert "HttpStatusCode.Forbidden" in call and "HttpStatusCode.NotFound" in call
+    assert 'error.Contains("鉴权失败")' in retry
+    assert 'error.Contains("权限拒绝")' in retry
+    assert 'error.Contains("模型或路径不存在")' in retry
