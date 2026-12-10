@@ -1210,7 +1210,7 @@ def test_v2_conflict_relevance_preserves_contextual_followup_safety():
 
 def test_conflicted_approved_knowledge_is_contextualized_without_becoming_direct_reply_authority():
     runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
-    build = runtime.split("private static string BuildContextPromptAddon", 1)[1].split(
+    build = runtime.split("internal static string BuildContextPromptAddon", 1)[1].split(
         "private static List<KnowledgeV2Match> GetContextMatches", 1
     )[0]
     assert "decision.Query.ProductEvidenceConflict || decision.Query.ObjectEvidenceConflict" in build
