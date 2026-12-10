@@ -349,7 +349,7 @@ namespace Bot.ChromeNs
                             row.OwnerId, row.ContentHash, row.Generation, row.OwnerUpdatedAtTicks);
                 }
                 var result = coordinator.RecoverLatestAfterVerifiedDraftCleanup(row.ShopKey, row.Seller, row.Buyer,
-                    row.Generation, row.CleanupVerifiedAtTicks);
+                    row.Generation, row.OwnerUpdatedAtTicks, row.CleanupVerifiedAtTicks);
                 if (result == "generation_active" || result == "recovery_store_unavailable" || result == "recovery_dispatched")
                     PersistDraftRecovery(row, "recovery_waiting", result, 15, false, result == "recovery_dispatched");
                 else

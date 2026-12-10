@@ -1108,7 +1108,7 @@ namespace Bot.ChromeNs
             catch (Exception ex) { Log.ErrorWithMaxCount("买家Generation持久化终态失败：" + ex.GetType().Name, 20); }
         }
 
-        internal string RecoverLatestAfterVerifiedDraftCleanup(string shopKey, string seller, string buyer, long draftGeneration, long cleanupVerifiedAtTicks)
+        internal string RecoverLatestAfterVerifiedDraftCleanup(string shopKey, string seller, string buyer, long draftGeneration, long draftOwnerUpdatedAtTicks, long cleanupVerifiedAtTicks)
         {
             // Serialise replay claims with real inbound acceptance, but never take a lane lock
             // under the SQLite checkpoint lock (terminal transitions may hold a lane lock).
@@ -1120,8 +1120,9 @@ namespace Bot.ChromeNs
                     var row = LoadGenerationRecovery(shopKey, seller, buyer);
                     if (row == null) return "missing_generation_checkpoint";
                     if (draftGeneration <= 0) return "cleanup_no_reply_generation";
-                    if (cleanupVerifiedAtTicks <= 0 || row.AcceptedAtTicks <= 0)
-                        return "missing_cleanup_or_acceptance_checkpoint";
+                    if (draftOwnerUpdatedAtTicks <= 0 || cleanupVerifiedAtTicks <= 0 || row.AcceptedAtTicks <= 0
+                        || draftOwnerUpdatedAtTicks > cleanupVerifiedAtTicks)
+                        return "missing_draft_cleanup_or_acceptance_checkpoint";
                     if (row.AcceptedAtTicks > cleanupVerifiedAtTicks)
                         return "generation_arrived_after_cleanup";
                     if (row.State == "completed" || row.State == "cancelled") return "generation_" + row.State;
@@ -1146,7 +1147,7 @@ namespace Bot.ChromeNs
                     if (row.State != "failed" && row.State != "processing" && row.State != "recovery_claimed")
                         return "generation_not_replayable";
                     bool physicalEvidence;
-                    if (!SendDeliveryWatchdog.TryGetPhysicalEvidenceSince(shopKey, seller, buyer, row.ReceivedAtTicks, out physicalEvidence))
+                    if (!SendDeliveryWatchdog.TryGetPhysicalEvidenceSince(shopKey, seller, buyer, draftOwnerUpdatedAtTicks, out physicalEvidence))
                         return "recovery_store_unavailable";
                     if (physicalEvidence) return "delivery_evidence_or_unknown";
                     if (row.Attempts >= 3)

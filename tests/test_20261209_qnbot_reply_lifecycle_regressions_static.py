@@ -244,9 +244,12 @@ def test_recovery_reenters_complete_latest_burst_only_without_physical_delivery_
     assert "CheckpointDispatched(burst)" in coordinator
     assert "row.ProcessEpoch != GenerationRecoveryEpoch" in recover
     assert "snapshot.Generation != row.Generation" in recover
+    assert "draftOwnerUpdatedAtTicks > cleanupVerifiedAtTicks" in recover
     assert "row.AcceptedAtTicks > cleanupVerifiedAtTicks" in recover
+    assert "TryGetPhysicalEvidenceSince(shopKey, seller, buyer, draftOwnerUpdatedAtTicks, out physicalEvidence)" in recover
     assert 'row.State == "completed" || row.State == "cancelled"' in recover
     assert "TryGetPhysicalEvidenceSince" in recover
+    assert "row.OwnerUpdatedAtTicks, row.CleanupVerifiedAtTicks" in read("src/Bot/ChromeNs/QNRpa.cs")
     assert "PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0" in watchdog
     assert recover.index("TryGetPhysicalEvidenceSince") < recover.index("_sessionAgent.ObserveBuyerMessage")
     assert recover.index('row.State = "recovery_claimed"') < recover.index("_sessionAgent.ObserveBuyerMessage")
