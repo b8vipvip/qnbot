@@ -861,6 +861,18 @@ namespace Bot.ChromeNs
             // a conditional answer reconciles them. Product/object ambiguity and an
             // incomplete recall budget still fail closed above.
             var hasConflict = decision.HasConflict || KnowledgeEngineV2Service.HasContextConflict(matches);
+            if (hasConflict)
+            {
+                var conflictCandidates = string.Join(";", matches.Select(match =>
+                    SafeContext(match.Record.Id, 48) + ":"
+                    + SafeContext(match.SemanticPredicate ?? match.Record.Predicate, 40) + ":"
+                    + match.Score.ToString("0.00") + ":"
+                    + SafeContext(string.Join(",", match.Record.ProductIds ?? new System.Collections.Generic.List<string>()), 120)));
+                Log.Info("Knowledge V2存在生产事实冲突，已保留候选供AI进行条件判断而非直接选边: seller="
+                    + SafeContext(decision.Query.Seller, 60)
+                    + ", predicate=" + SafeContext(decision.Query.Predicate, 60)
+                    + ", candidates=" + conflictCandidates);
+            }
 
             var sb = new StringBuilder();
             sb.Append("\n\n【Knowledge Center V2已批准知识：仅作为上下文证据】\n")
