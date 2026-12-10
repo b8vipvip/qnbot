@@ -369,8 +369,39 @@ namespace Bot.ChromeNs
                     PersistDraftRecovery(row, "recovery_waiting", result, 15, false, result == "recovery_dispatched");
                 else
                 {
-                    PersistDraftRecovery(row, result, result, 0);
-                    Log.Info("草稿恢复监控终态: buyer=" + row.Buyer + ", generation=" + row.Generation + ", state=" + result);
+                    var terminalPersisted = PersistDraftRecovery(row, result, result, 0);
+                    if (!terminalPersisted)
+                    {
+                        BotDraftRecoveryRow latest = null;
+                        try
+                        {
+                            lock (DraftOwnershipStoreSync) latest = ReadDraftRecovery(row.Id);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.ErrorWithMaxCount("草稿恢复终态回读失败：" + ex.GetType().Name, 10);
+                        }
+
+                        if (latest != null && latest.NextAttemptAtTicks <= 0)
+                        {
+                            Log.Info("草稿恢复监控终态已由并发任务持久化: buyer=" + row.Buyer
+                                + ", generation=" + row.Generation + ", state=" + latest.State);
+                        }
+                        else
+                        {
+                            var retryScheduled = PersistDraftRecovery(row, "recovery_waiting",
+                                "恢复结果=" + result + "；终态持久化未确认，等待重试", 15,
+                                false, false, true);
+                            Log.ErrorWithMaxCount("草稿恢复终态写入/回读未确认，保留恢复监控: buyer="
+                                + row.Buyer + ", generation=" + row.Generation
+                                + ", result=" + result + ", retryScheduled=" + retryScheduled, 20);
+                        }
+                    }
+                    else
+                    {
+                        Log.Info("草稿恢复监控终态: buyer=" + row.Buyer
+                            + ", generation=" + row.Generation + ", state=" + result);
+                    }
                 }
                 return;
             }

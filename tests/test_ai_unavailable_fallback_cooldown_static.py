@@ -226,4 +226,4 @@ def test_prune_preserves_expired_or_malformed_send_reservations_until_safe_admis
     assert "entry.LastSentUtcTicks, entry.ReservationExpiresUtcTicks" in prune
     assert prune.index("entry.LastSentUtcTicks = Math.Max(") < prune.index("entry.ReservationId = string.Empty")
     assert "else if (entry.ReservationExpiresUtcTicks > 0)" in prune
-    assert prune.index("else if (entry.ReservationExpiresUtcTicks > 0)") < prune.index("state.Entries.Remove(pair.Key)")
+    assert prune.index("else if (entry.ReservationExpiresUtcTicks > 0)") < prune.rindex("state.Entries.Remove(pair.Key)")

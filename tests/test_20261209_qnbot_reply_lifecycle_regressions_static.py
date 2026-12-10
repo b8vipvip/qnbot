@@ -382,3 +382,20 @@ def test_legacy_physical_send_rows_with_unknown_start_time_fail_closed_during_dr
     migration = watchdog[watchdog.index("private static void EnsureStoreInitialized"):watchdog.index("private static DateTime SafeTicks")]
     assert "Existing rows with Started=1 predate the physical-attempt field" in migration
     assert "add column PhysicalAttemptStarted integer not null default 1" in migration
+
+
+def test_draft_recovery_terminal_is_reported_only_after_durable_persistence():
+    rpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    resume = rpa[
+        rpa.index("internal async Task ResumePersistedDraftAsync"):
+        rpa.index("private static string BuildDraftOwnershipId")
+    ]
+    terminal_start = resume.index("var terminalPersisted = PersistDraftRecovery(row, result, result, 0);")
+    terminal_end = resume.index("\n                return;", terminal_start)
+    terminal = resume[terminal_start:terminal_end]
+    assert "if (!terminalPersisted)" in terminal
+    assert "latest = ReadDraftRecovery(row.Id)" in terminal
+    assert "latest.NextAttemptAtTicks <= 0" in terminal
+    assert "PersistDraftRecovery(row, \"recovery_waiting\"" in terminal
+    assert terminal.index("if (!terminalPersisted)") < terminal.index('Log.Info("草稿恢复监控终态:')
+    assert "retryScheduled=" in terminal
