@@ -1036,7 +1036,7 @@ def test_legacy_confirmation_intent_migration_fails_closed_on_malformed_queue_ro
 
 
 def test_confirmation_ledger_retries_initialization_after_transient_mutex_contention():
-    ledger = read("src/Bot/ChromeNs/AutoDeliveryConfirmationLedger.cs")
+    ledger = text("src/Bot/ChromeNs/AutoDeliveryConfirmationLedger.cs")
     initialize = ledger[
         ledger.index("public static void Initialize()"):
         ledger.index("public static bool IsOperational()")
