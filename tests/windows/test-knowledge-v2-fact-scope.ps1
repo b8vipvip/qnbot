@@ -1503,7 +1503,7 @@ Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,$conditional
 $approvedFactsMethod = $validator.GetMethod('ApprovedFacts', $flags)
 $approvedFacts = $approvedFactsMethod.Invoke($null,@($capabilityEvidence))
 $directConclusion = $validator.GetMethod('HasDirectConclusionEvidence', $flags)
-$semanticType = $assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Semantics')
+$semanticType = $validator.Assembly.GetType('Bot.Knowledge.KnowledgeEngineV2Semantics')
 $parseMethod = $semanticType.GetMethods($flags) | Where-Object { $_.Name -eq 'Parse' -and $_.GetParameters().Count -eq 2 } | Select-Object -First 1
 $prerequisiteClaim = '电视端需能登录或绑定自己的酷狗音乐账号'
 $parsedPrerequisite = $parseMethod.Invoke($null,@($prerequisiteClaim,$null))
