@@ -47,7 +47,8 @@ namespace Bot.ChromeNs
             string candidateAnswer,
             CancellationToken cancellationToken,
             bool preserveTrustedAnswer,
-            string approvedV2ContextEvidence = null)
+            string approvedV2ContextEvidence = null,
+            KnowledgeV2Decision decision = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!string.IsNullOrWhiteSpace(seller))
@@ -68,7 +69,7 @@ namespace Bot.ChromeNs
                     using (ShopSettingsScope.Enter(resolvedShop))
                     {
                         return EnsureDistinct(seller, buyer, question, candidateAnswer,
-                            cancellationToken, preserveTrustedAnswer, approvedV2ContextEvidence);
+                            cancellationToken, preserveTrustedAnswer, approvedV2ContextEvidence, decision);
                     }
                 }
             }
@@ -94,7 +95,7 @@ namespace Bot.ChromeNs
             {
                 var originalCandidateAnswer = candidateAnswer;
                 var validation = PreSendAnswerValidator.Validate(
-                    seller, buyer, question, candidateAnswer, false, approvedV2ContextEvidence);
+                    seller, buyer, question, candidateAnswer, false, approvedV2ContextEvidence, decision);
                 if (validation.Action != AnswerValidationAction.Pass)
                     MessageProcessingTraceService.RecordAnswerValidation(
                         seller, buyer, question, candidateAnswer, "repairing", validation.Reason);
@@ -104,7 +105,7 @@ namespace Bot.ChromeNs
                 {
                     string fallbackReason;
                     var fallback = TryBuildSafeFallback(
-                        seller, buyer, question, approvedV2ContextEvidence, cancellationToken, out fallbackReason);
+                        seller, buyer, question, approvedV2ContextEvidence, cancellationToken, decision, out fallbackReason);
                     if (string.IsNullOrWhiteSpace(fallback))
                     {
                         ReplyQualityMetricsService.RecordRepair(false);
@@ -133,7 +134,7 @@ namespace Bot.ChromeNs
                     {
                         string fallbackReason;
                         repaired = TryBuildSafeFallback(
-                            seller, buyer, question, approvedV2ContextEvidence, cancellationToken, out fallbackReason);
+                            seller, buyer, question, approvedV2ContextEvidence, cancellationToken, decision, out fallbackReason);
                         usedSafeFallback = !string.IsNullOrWhiteSpace(repaired);
                         if (!usedSafeFallback)
                         {
@@ -147,7 +148,7 @@ namespace Bot.ChromeNs
                     else
                     {
                         var secondValidation = PreSendAnswerValidator.Validate(
-                            seller, buyer, question, repaired, true, approvedV2ContextEvidence);
+                            seller, buyer, question, repaired, true, approvedV2ContextEvidence, decision);
                         ReplyQualityMetricsService.RecordValidation(
                             secondValidation.Action, secondValidation.Issues, true);
                         if (secondValidation.Action != AnswerValidationAction.Pass)
@@ -156,7 +157,7 @@ namespace Bot.ChromeNs
                                 seller, buyer, question, repaired, "repairing", secondValidation.Reason);
                             string fallbackReason;
                             repaired = TryBuildSafeFallback(
-                                seller, buyer, question, approvedV2ContextEvidence, cancellationToken, out fallbackReason);
+                                seller, buyer, question, approvedV2ContextEvidence, cancellationToken, decision, out fallbackReason);
                             usedSafeFallback = !string.IsNullOrWhiteSpace(repaired);
                             if (!usedSafeFallback)
                             {
@@ -214,14 +215,14 @@ namespace Bot.ChromeNs
                 regenerated = BuildSafeFallback(question);
 
             var duplicateValidation = PreSendAnswerValidator.Validate(
-                seller, buyer, question, regenerated, true, approvedV2ContextEvidence);
+                seller, buyer, question, regenerated, true, approvedV2ContextEvidence, decision);
             ReplyQualityMetricsService.RecordValidation(
                 duplicateValidation.Action, duplicateValidation.Issues, true);
             if (duplicateValidation.Action != AnswerValidationAction.Pass)
             {
                 string fallbackReason;
                 var fallback = TryBuildSafeFallback(
-                    seller, buyer, question, approvedV2ContextEvidence, cancellationToken, out fallbackReason);
+                    seller, buyer, question, approvedV2ContextEvidence, cancellationToken, decision, out fallbackReason);
                 if (string.IsNullOrWhiteSpace(fallback))
                     return BuildBlockedResult("重复答案自动安全兜底未通过事实校验：" + fallbackReason);
                 regenerated = fallback;
@@ -503,6 +504,7 @@ namespace Bot.ChromeNs
             string question,
             string approvedV2ContextEvidence,
             CancellationToken cancellationToken,
+            KnowledgeV2Decision decision,
             out string reason)
         {
             reason = string.Empty;
@@ -513,7 +515,7 @@ namespace Bot.ChromeNs
                 var safeCandidate = BotFeatureStore.ApplyOutputPolicy(candidate);
                 if (string.IsNullOrWhiteSpace(safeCandidate)) continue;
                 var validation = PreSendAnswerValidator.Validate(
-                    seller, buyer, question, safeCandidate, false, approvedV2ContextEvidence);
+                    seller, buyer, question, safeCandidate, false, approvedV2ContextEvidence, decision);
                 ReplyQualityMetricsService.RecordValidation(validation.Action, validation.Issues, false);
                 if (validation.Action == AnswerValidationAction.Pass) return safeCandidate;
                 reason = validation.Reason;
