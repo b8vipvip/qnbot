@@ -273,3 +273,61 @@ def test_runtime_batch_can_be_queried_grouped_and_exported_by_authenticated_admi
             params={"conversation_date": "2026-13-99"},
         )
         assert invalid_date.status_code == 400
+
+
+def test_batch_export_uses_one_wal_snapshot_during_concurrent_ingest(tmp_path, monkeypatch):
+    cp = FakeControlPlane(tmp_path / "trace-export-snapshot.db")
+    with cp.db() as conn:
+        assert conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        conn.executescript(
+            "CREATE TABLE client_tokens(id INTEGER PRIMARY KEY, name TEXT NOT NULL);"
+            "INSERT INTO client_tokens VALUES(1, 'fixture');"
+        )
+    monkeypatch.setattr(message_processing_traces, "_cp", cp)
+    message_processing_traces.init_db()
+    insert = (
+        "INSERT INTO bot_message_processing_traces "
+        "(client_id, shop_key, seller, buyer, event_id, trace_id, occurred_at, created_at) "
+        "VALUES (1, 'shop', 'seller', 'buyer', ?, 'trace', "
+        "'2026-12-05T08:00:00+00:00', '2026-12-05T08:00:00+00:00')"
+    )
+    original_db = cp.db
+    with original_db() as conn:
+        conn.execute(insert, ("before-snapshot",))
+    concurrent_insert = False
+
+    class ConcurrentIngestConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            nonlocal concurrent_insert
+            if "CREATE TEMP TABLE trace_export_groups" in sql and not concurrent_insert:
+                with original_db() as writer:
+                    writer.execute(insert, ("after-snapshot",))
+                concurrent_insert = True
+            return super().execute(sql, parameters)
+
+    @contextlib.contextmanager
+    def export_db():
+        conn = sqlite3.connect(cp.path, factory=ConcurrentIngestConnection)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
+
+    monkeypatch.setattr(cp, "db", export_db)
+
+    def export_event_ids():
+        response = message_processing_traces.admin_message_processing_conversation_package_export(
+            mode="count", window="1d", limit=1, client_id=1, shop_key="shop",
+            seller="seller", buyer="buyer", status="", trace_id="", _="admin",
+        )
+        with zipfile.ZipFile(io.BytesIO(response.body)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            events = json.loads(archive.read(manifest["packages"][0]["file"]))["events"]
+            assert manifest["event_count"] == len(events)
+            return [event["event_id"] for event in events]
+
+    assert export_event_ids() == ["before-snapshot"]
+    assert concurrent_insert
+    assert export_event_ids() == ["before-snapshot", "after-snapshot"]

@@ -520,6 +520,8 @@ def admin_message_processing_conversation_package_export(
         LIMIT ?
     """
     with _cp.db() as conn:
+        # Keep selection, event count, and export rows on one WAL snapshot.
+        conn.execute("BEGIN")
         selected_groups = [
             dict(row)
             for row in conn.execute(
