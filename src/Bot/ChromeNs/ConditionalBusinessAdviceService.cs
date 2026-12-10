@@ -836,7 +836,7 @@ namespace Bot.ChromeNs
             using (var lease = CrossProcessAtomicStateFile.Acquire(path, "conditional-business-advice", 5000))
             lock (LedgerSync)
             {
-                if (!lease.Acquired)
+                if (lease == null || !lease.Acquired)
                 {
                     reason = "条件性建议幂等账本锁不可用，已拒绝发送";
                     return false;
@@ -943,7 +943,7 @@ namespace Bot.ChromeNs
             using (var lease = CrossProcessAtomicStateFile.Acquire(path, "conditional-business-advice", 5000))
             lock (LedgerSync)
             {
-                if (!lease.Acquired) throw new IOException("条件性建议账本锁不可用");
+                if (lease == null || !lease.Acquired) throw new IOException("条件性建议账本锁不可用");
                 string error;
                 var state = LoadLedger(path, out error);
                 if (state == null) throw new IOException("条件性建议账本不可读取：" + error);
@@ -1049,7 +1049,7 @@ namespace Bot.ChromeNs
             using (var lease = CrossProcessAtomicStateFile.Acquire(path, "conditional-business-advice", 5000))
             lock (LedgerSync)
             {
-                if (!lease.Acquired)
+                if (lease == null || !lease.Acquired)
                 {
                     reason = "条件性建议账本锁不可用";
                     return false;
@@ -1168,7 +1168,7 @@ namespace Bot.ChromeNs
             using (var lease = CrossProcessAtomicStateFile.Acquire(path, "conditional-business-advice", 5000))
             lock (LedgerSync)
             {
-                if (lease.Acquired)
+                if (lease != null && lease.Acquired)
                 {
                     string error;
                     var state = LoadLedger(path, out error);
@@ -1511,7 +1511,7 @@ namespace Bot.ChromeNs
                 using (var lease = CrossProcessAtomicStateFile.Acquire(path, "conditional-business-advice", 5000))
                 lock (LedgerSync)
                 {
-                    if (!lease.Acquired) return;
+                    if (lease == null || !lease.Acquired) return;
                     string error;
                     var state = LoadLedger(path, out error);
                     if (state == null) return;

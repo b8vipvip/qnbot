@@ -181,7 +181,7 @@ namespace Bot.ChromeNs
                 var path = GetActionStatePath();
                 using (var lease = CrossProcessAtomicStateFile.Acquire(path, "OrderReplyActionState", 3000))
                 {
-                    if (!lease.Acquired)
+                    if (lease == null || !lease.Acquired)
                     {
                         Log.ErrorWithMaxCount("订单自动回复恢复扫描无法取得跨进程动作锁；发送路径继续fail-closed。", 10);
                         return;
@@ -683,7 +683,7 @@ namespace Bot.ChromeNs
                 var path = GetActionStatePath();
                 using (var lease = CrossProcessAtomicStateFile.Acquire(path, "OrderReplyActionState", 3000))
                 {
-                    if (!lease.Acquired)
+                    if (lease == null || !lease.Acquired)
                     {
                         reason = "action_state_lock_timeout";
                         Log.ErrorWithMaxCount("订单自动回复已阻止：无法取得跨进程动作状态锁，避免多实例重复发送。", 20);
@@ -840,7 +840,7 @@ namespace Bot.ChromeNs
                 var path = GetActionStatePath();
                 using (var lease = CrossProcessAtomicStateFile.Acquire(path, "OrderReplyActionState", 3000))
                 {
-                    if (!lease.Acquired)
+                    if (lease == null || !lease.Acquired)
                     {
                         Log.ErrorWithMaxCount("记录订单发送不确定状态时跨进程锁超时；保留既有durable in-flight窗口以防重复。", 20);
                         return;
@@ -896,7 +896,7 @@ namespace Bot.ChromeNs
                 var path = GetActionStatePath();
                 using (var lease = CrossProcessAtomicStateFile.Acquire(path, "OrderReplyActionState", 3000))
                 {
-                    if (!lease.Acquired)
+                    if (lease == null || !lease.Acquired)
                     {
                         Log.ErrorWithMaxCount("完成订单动作时跨进程锁超时；发送结果无法可靠落盘，后续必须按不确定状态处理。", 20);
                         return false;
@@ -966,7 +966,7 @@ namespace Bot.ChromeNs
                 var path = GetActionStatePath();
                 using (var lease = CrossProcessAtomicStateFile.Acquire(path, "OrderReplyActionState", 3000))
                 {
-                    if (!lease.Acquired)
+                    if (lease == null || !lease.Acquired)
                     {
                         Log.ErrorWithMaxCount("记录精确订单号时跨进程动作状态锁超时，本次仅跳过持久化观察。 orderId=" + orderId, 10);
                         return;

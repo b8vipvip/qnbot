@@ -184,3 +184,9 @@ def test_order_reply_delivery_uncertain_barriers_do_not_expire_after_review_wind
     assert "DeliveryUncertain && SameAction(x, plan)" in begin
     assert 'reason = "action_delivery_uncertain"' in begin
     assert "A 30-day review window is a notification/triage SLA" in begin
+
+
+def test_order_reply_action_ledger_fails_closed_on_null_lock_leases():
+    source = read("src/Bot/ChromeNs/OrderPlacedAutoReplyService.cs")
+    assert source.count('using (var lease = CrossProcessAtomicStateFile.Acquire(path, "OrderReplyActionState", 3000))') == 5
+    assert source.count("if (lease == null || !lease.Acquired)") == 5

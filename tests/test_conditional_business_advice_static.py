@@ -541,3 +541,10 @@ def test_rejected_conditional_advice_audit_keeps_the_first_eligible_knowledge_ca
     assert "if (consideredKnowledgeId.Length == 0) consideredKnowledgeId = record.Id;" in method
     assert "consideredKnowledgeId, evidence.ItemId, evidence.SkuText, evidence.ImageOcrText" in method
 
+
+
+def test_conditional_advice_ledger_fails_closed_on_null_cross_process_lock_leases():
+    source = read("src/Bot/ChromeNs/ConditionalBusinessAdviceService.cs")
+    assert source.count('CrossProcessAtomicStateFile.Acquire(path, "conditional-business-advice", 5000)') == 5
+    assert source.count("if (lease == null || !lease.Acquired)") == 4
+    assert "if (lease != null && lease.Acquired)" in source

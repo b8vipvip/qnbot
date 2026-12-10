@@ -171,7 +171,7 @@ namespace Bot.ChromeNs
             using (var ledgerLease = CrossProcessAtomicStateFile.Acquire(GetPath(), "order-guidance-ledger", 5000))
             lock (Sync)
             {
-                if (!ledgerLease.Acquired)
+                if (ledgerLease == null || !ledgerLease.Acquired)
                 {
                     Log.ErrorWithMaxCount("订单账本跨进程锁不可用，未写入未确认订单事实", 10);
                     return;
@@ -226,7 +226,7 @@ namespace Bot.ChromeNs
             using (var ledgerLease = CrossProcessAtomicStateFile.Acquire(GetPath(), "order-guidance-ledger", 5000))
             lock (Sync)
             {
-                if (!ledgerLease.Acquired)
+                if (ledgerLease == null || !ledgerLease.Acquired)
                     throw new IOException("订单账本跨进程锁不可用；禁止将读取失败视为没有订单");
                 _state = null;
                 if (!EnsureLoaded())
@@ -259,7 +259,7 @@ namespace Bot.ChromeNs
             using (var ledgerLease = CrossProcessAtomicStateFile.Acquire(GetPath(), "order-guidance-ledger", 5000))
             lock (Sync)
             {
-                if (!ledgerLease.Acquired) return false;
+                if (ledgerLease == null || !ledgerLease.Acquired) return false;
                 _state = null;
                 if (!EnsureLoaded()) return false;
                 CleanupInternal();
@@ -296,7 +296,7 @@ namespace Bot.ChromeNs
             using (var ledgerLease = CrossProcessAtomicStateFile.Acquire(GetPath(), "order-guidance-ledger", 5000))
             lock (Sync)
             {
-                if (!ledgerLease.Acquired)
+                if (ledgerLease == null || !ledgerLease.Acquired)
                 {
                     reason = "订单账本跨进程锁不可用，已阻止自动补发";
                     return false;
@@ -351,7 +351,7 @@ namespace Bot.ChromeNs
             using (var ledgerLease = CrossProcessAtomicStateFile.Acquire(GetPath(), "order-guidance-ledger", 5000))
             lock (Sync)
             {
-                if (!ledgerLease.Acquired)
+                if (ledgerLease == null || !ledgerLease.Acquired)
                 {
                     reason = "订单账本跨进程锁不可用，已阻止发送";
                     return true;
@@ -447,7 +447,7 @@ namespace Bot.ChromeNs
             using (var ledgerLease = CrossProcessAtomicStateFile.Acquire(GetPath(), "order-guidance-ledger", 5000))
             lock (Sync)
             {
-                if (!ledgerLease.Acquired)
+                if (ledgerLease == null || !ledgerLease.Acquired)
                 {
                     Log.ErrorWithMaxCount("订单发送完成后获取跨进程账本锁失败；不能确认去重状态已持久化", 10);
                     return;
