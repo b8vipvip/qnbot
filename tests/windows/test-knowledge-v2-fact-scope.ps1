@@ -1524,6 +1524,7 @@ Write-Host ("DEBUG namedScope=" + $namedScopeCheck.Invoke($null,@($conditionalCa
 Write-Host ("DEBUG semantic=" + $semanticCheck.Invoke($null,@($prerequisiteClaim,$accountCandidate,$approvedFacts[3],$capabilityQuestion,$conditionalCapabilityAnswer)))
 Assert-Equal ($directConclusion.Invoke($null,@('支持电视使用',$null,$capabilityQuestion,$approvedFacts,$capabilityEvidence,$conditionalCapabilityAnswer))) $true 'direct capability conclusion is supported by unscoped TV evidence'
 Assert-Equal ($directConclusion.Invoke($null,@('电视端需能登录或绑定自己的酷狗音乐账号',$null,$capabilityQuestion,$approvedFacts,$capabilityEvidence,$conditionalCapabilityAnswer))) $true 'account login or binding prerequisite is supported by matching account evidence'
+Assert-Equal ($semanticCheck.Invoke($null,@('登录后查看会员状态','电视端需要登录或绑定您自己的酷狗音乐账号。',$approvedFacts[3],$capabilityQuestion,'登录后查看会员状态'))) $false 'verified login prerequisite cannot authorize an additional unsupported view action'
 Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence,''))) $false 'semantic capability and account prerequisite paraphrases are accepted'
 $naturalCapabilityParaphrase = '电视上可以播放，电视端需能登录或绑定自己的酷狗音乐账号。'
 Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$naturalCapabilityParaphrase,$capabilityEvidence,''))) $false 'natural language capability paraphrase uses the same semantic evidence'
