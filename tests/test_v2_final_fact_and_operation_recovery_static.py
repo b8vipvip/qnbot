@@ -903,7 +903,7 @@ def test_pre_send_validation_uses_structured_predicates_for_semantic_paraphrases
     assert "unresolvedKnowledgeConflict" in validation
     assert "|| unresolvedKnowledgeConflict;" in validation
     assert "HasUnverifiedProductConclusion" in validator
-    assert "可以.{0,8}(?:使用|用|播放|运行)" in validator
+    assert "可以(?!不).{0,8}(?:使用|用|播放|运行)" in validator
     assert "IsExplicitPrerequisiteClause" in validator
     assert "HasNarrowerScopeQualifier" in validator
     assert "HasRelatedPrerequisiteEvidence" in validator
