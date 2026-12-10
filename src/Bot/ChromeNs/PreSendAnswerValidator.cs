@@ -1386,6 +1386,15 @@ namespace Bot.ChromeNs
             var claimQuery = KnowledgeEngineV2Semantics.Parse(claim, null);
             var claimPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
                 claimQuery == null ? string.Empty : claimQuery.Predicate);
+            var questionQuery = KnowledgeEngineV2Semantics.Parse(question, null);
+            var questionPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                questionQuery == null ? string.Empty : questionQuery.Predicate);
+            // The answer clause may be a natural-language assertion rather than a
+            // question-shaped phrase (e.g. "目前有现货" or "可以使用微信付款").
+            // Use the buyer's explicit predicate only when the clause itself is
+            // untyped; semantic tokens below must still independently match.
+            if (claimPredicate == "general" && questionPredicate != "general")
+                claimPredicate = questionPredicate;
             var factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(fact.Predicate);
             if (factPredicate == "general")
             {
@@ -1442,18 +1451,32 @@ namespace Bot.ChromeNs
                 return CapabilityFeaturesMatch(features, candidate, fact.Question);
             }
 
+            if (claimPredicate == "payment_method")
+                return HasMatchingPaymentMethodEvidence(claim, candidate);
+
+            if (claimPredicate == "inventory_status")
+                return HasMatchingInventoryEvidence(claim, candidate);
+
             if (claimPredicate == "account_binding" || claimPredicate == "requirements"
                 || claimPredicate == "activation_method" || claimPredicate == "procedure")
             {
-                var requestedActions = AccountAccessActions(claim);
-                var evidenceActions = AccountAccessActions(candidate);
-                if (requestedActions.Count == 0 || evidenceActions.Count == 0
-                    || !HasPositiveAccountAccessEvidence(candidate)) return false;
-                var isAlternative = Regex.IsMatch(claim, @"或|或者");
-                return isAlternative
-                    ? requestedActions.Intersect(evidenceActions, StringComparer.OrdinalIgnoreCase).Any()
-                    : requestedActions.All(x => evidenceActions.Contains(x, StringComparer.OrdinalIgnoreCase));
+                var requestedAccountActions = AccountAccessActions(claim);
+                if (requestedAccountActions.Count > 0)
+                {
+                    var evidenceActions = AccountAccessActions(candidate);
+                    if (evidenceActions.Count == 0 || !HasPositiveAccountAccessEvidence(candidate))
+                        return false;
+                    var isAlternative = Regex.IsMatch(claim, @"或|或者");
+                    return isAlternative
+                        ? requestedAccountActions.Intersect(evidenceActions, StringComparer.OrdinalIgnoreCase).Any()
+                        : requestedAccountActions.All(x => evidenceActions.Contains(x, StringComparer.OrdinalIgnoreCase));
+                }
+                return HasMatchingProcedureEvidence(claim, candidate);
             }
+
+            if (claimPredicate == "purchase_channel" || claimPredicate == "customer_service_contact"
+                || claimPredicate == "validity_period" || claimPredicate == "price_validity")
+                return HasMatchingProcedureEvidence(claim, candidate);
 
             return false;
         }
@@ -1494,6 +1517,118 @@ namespace Bot.ChromeNs
             return Regex.IsMatch(text ?? string.Empty,
                 @"(?:能|可以|可|支持|需|需要|必须|先|选择|安装|开启|启用|连接|登录|绑定).{0,18}(?:登录|登陆|绑定|授权|安装|下载|升级|更新|开启|启用|连接|联网|账号|权限)"
                 + @"|(?:登录|登陆|绑定|授权).{0,18}(?:账号|本人|自己|酷狗|应用|软件)");
+        }
+
+        private static List<string> ExtractPaymentChannels(string text)
+        {
+            var channels = new List<string>();
+            text = text ?? string.Empty;
+            if (Regex.IsMatch(text, @"微信|WeChat", RegexOptions.IgnoreCase)) channels.Add("wechat");
+            if (Regex.IsMatch(text, @"支付宝|Alipay", RegexOptions.IgnoreCase)) channels.Add("alipay");
+            if (Regex.IsMatch(text, @"云闪付|银联", RegexOptions.IgnoreCase)) channels.Add("unionpay");
+            if (Regex.IsMatch(text, @"银行卡", RegexOptions.IgnoreCase)) channels.Add("bank_card");
+            if (Regex.IsMatch(text, @"信用卡", RegexOptions.IgnoreCase)) channels.Add("credit_card");
+            if (Regex.IsMatch(text, @"花呗", RegexOptions.IgnoreCase)) channels.Add("huabei");
+            if (Regex.IsMatch(text, @"PayPal", RegexOptions.IgnoreCase)) channels.Add("paypal");
+            return channels.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static bool HasMatchingPaymentMethodEvidence(string claim, string candidate)
+        {
+            var requested = ExtractPaymentChannels(claim);
+            var supported = ExtractPaymentChannels(candidate);
+            if (requested.Count == 0 || supported.Count == 0) return false;
+            var claimPolarity = DetectPolarity(claim);
+            var evidencePolarity = DetectPolarity(candidate);
+            if (claimPolarity == 0 || evidencePolarity == 0 || claimPolarity != evidencePolarity)
+                return false;
+            return Regex.IsMatch(claim ?? string.Empty, @"或|或者")
+                ? requested.Intersect(supported, StringComparer.OrdinalIgnoreCase).Any()
+                : requested.All(x => supported.Contains(x, StringComparer.OrdinalIgnoreCase));
+        }
+
+        private static int InventoryEvidencePolarity(string text)
+        {
+            text = text ?? string.Empty;
+            var negative = Regex.IsMatch(text,
+                @"无货|没货|缺货|售罄|库存不足|没有库存|暂无库存|暂时无货");
+            var positive = Regex.IsMatch(text,
+                @"有货|现货|库存充足|有库存");
+            if (negative == positive) return 0;
+            return negative ? -1 : 1;
+        }
+
+        private static bool HasMatchingInventoryEvidence(string claim, string candidate)
+        {
+            var claimState = InventoryEvidencePolarity(claim);
+            var evidenceState = InventoryEvidencePolarity(candidate);
+            return claimState != 0 && claimState == evidenceState;
+        }
+
+        private static List<string> ProcedureActions(string text)
+        {
+            text = text ?? string.Empty;
+            var matches = new List<Tuple<int, string>>();
+            var patterns = new[]
+            {
+                Tuple.Create("order", @"购买|下单|拍下|提交订单"),
+                Tuple.Create("pay", @"付款|支付"),
+                Tuple.Create("view", @"查看|查询"),
+                Tuple.Create("get", @"获取|领取|收到"),
+                Tuple.Create("redeem", @"兑换"),
+                Tuple.Create("activate", @"激活|开通"),
+                Tuple.Create("apply", @"申请|提交(?!订单)"),
+                Tuple.Create("select", @"选择|选取"),
+                Tuple.Create("topup", @"充值"),
+                Tuple.Create("contact", @"(?:联系|咨询|找).{0,4}(?:客服|卖家|商家)|(?:客服|卖家|商家).{0,4}(?:联系|咨询)"),
+                Tuple.Create("login", @"登录|登陆"),
+                Tuple.Create("bind", @"绑定"),
+                Tuple.Create("authorize", @"授权"),
+                Tuple.Create("install_update", @"安装|下载|升级|更新"),
+                Tuple.Create("enable", @"开启|启用"),
+                Tuple.Create("connect", @"连接|联网")
+            };
+            foreach (var pattern in patterns)
+            foreach (Match match in Regex.Matches(text, pattern.Item2, RegexOptions.IgnoreCase))
+                matches.Add(Tuple.Create(match.Index, pattern.Item1));
+            return matches.OrderBy(x => x.Item1)
+                .Select(x => x.Item2)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private static bool HasNegativeProcedureAction(string text)
+        {
+            return Regex.IsMatch(text ?? string.Empty,
+                @"(?:不支持|不需要|无需|不用|免登录|不能|无法|不可|禁止|未能|尚未|没有).{0,12}"
+                + @"(?:购买|下单|拍下|付款|支付|查看|查询|获取|领取|收到|兑换|激活|开通|申请|提交|选择|充值|联系|咨询|找|登录|登陆|绑定|授权|安装|下载|升级|更新|开启|启用|连接|联网)"
+                + @"|(?:购买|下单|拍下|付款|支付|查看|查询|获取|领取|收到|兑换|激活|开通|申请|提交|选择|充值|联系|咨询|登录|登陆|绑定|授权|安装|下载|升级|更新|开启|启用|连接|联网).{0,12}"
+                + @"(?:不支持|不能|无法|不可|禁止|未能|尚未|没有)",
+                RegexOptions.IgnoreCase);
+        }
+
+        private static bool IsOrderedSubsequence(List<string> requested, List<string> supported)
+        {
+            if (requested == null || requested.Count == 0 || supported == null || supported.Count == 0)
+                return false;
+            var index = 0;
+            for (var i = 0; i < supported.Count && index < requested.Count; i++)
+                if (string.Equals(requested[index], supported[i], StringComparison.OrdinalIgnoreCase))
+                    index++;
+            return index == requested.Count;
+        }
+
+        private static bool HasMatchingProcedureEvidence(string claim, string candidate)
+        {
+            if (HasNegativeProcedureAction(candidate)) return false;
+            var requested = ProcedureActions(claim);
+            var supported = ProcedureActions(candidate);
+            if (requested.Count == 0 || supported.Count == 0) return false;
+            if (Regex.IsMatch(claim ?? string.Empty, @"或|或者"))
+                return requested.Intersect(supported, StringComparer.OrdinalIgnoreCase).Any();
+            // Ordered steps matter: evidence for "pay then view" cannot authorize
+            // a different workflow such as "view then pay" or "pay then activate".
+            return IsOrderedSubsequence(requested, supported);
         }
 
         private static bool IsExplicitPrerequisiteClause(string clause)
