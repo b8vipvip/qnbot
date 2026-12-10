@@ -1220,7 +1220,7 @@ def test_conflicted_approved_knowledge_is_contextualized_without_becoming_direct
     assert "若冲突仍覆盖同一对象和同一条件" in build
     assert "if (KnowledgeEngineV2Service.HasContextConflict(matches)) return string.Empty;" not in build
 
-    matches = runtime.split("private static List<KnowledgeV2Match> GetContextMatches", 1)[1].split(
+    matches = runtime.split("private static System.Collections.Generic.List<KnowledgeV2Match> GetContextMatches", 1)[1].split(
         "private static string SafeContext", 1
     )[0]
     assert ".Take(8)" in matches
