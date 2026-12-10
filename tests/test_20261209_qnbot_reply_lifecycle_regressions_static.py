@@ -292,7 +292,7 @@ def test_stale_draft_monitor_cannot_reopen_terminal_delivery_or_reuse_previous_p
     assert "row.NextAttemptAtTicks <= 0" in resume
     assert "ReferenceEquals(owner, _reusableDraftCheckpoint)" in rpa
     assert "_reusableDraftCheckpoint = row;" in rpa
-    checkpoint = coordinator[coordinator.index("private static void CheckpointDispatched"):coordinator.index("internal static void CheckpointGenerationTerminal")]
+    checkpoint = coordinator[coordinator.index("private static bool CheckpointDispatched"):coordinator.index("internal static void CheckpointGenerationTerminal")]
     assert 'row.State != "accepted" && row.State != "processing"' in checkpoint
 
 
@@ -341,3 +341,18 @@ def test_verified_draft_cleanup_requires_durable_recovery_checkpoint_before_rele
     assert "PersistDraftRecovery(recovery, \"cleanup_verified\"" in stale
     assert stale.index("PersistDraftRecovery(recovery, \"cleanup_verified\"") < stale.index("ForgetOwnedDraft();")
     assert "cleanupCheckpointPersisted" in stale
+
+
+def test_generation_batch_must_be_durably_checkpointed_before_ai_dispatch():
+    coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    save = coordinator[coordinator.index("private static bool SaveGenerationRecovery"):coordinator.index("private static void CheckpointAccepted")]
+    assert "for (var attempt = 0; attempt < 3; attempt++)" in save
+    assert "SaveRecordsInTransaction" in save
+    assert "DbHelper.Db.Select(typeof(BuyerGenerationRecoveryRow)" in save
+    assert "persisted.UpdatedAtTicks == row.UpdatedAtTicks" in save
+    dispatched = coordinator[coordinator.index("private static bool CheckpointDispatched"):coordinator.index("internal static void CheckpointGenerationTerminal")]
+    assert "dispatch_checkpoint_recovered_from_complete_batch" in dispatched
+    assert "return SaveGenerationRecovery(row);" in dispatched
+    run = coordinator[coordinator.index("private async Task RunAsync"):coordinator.index("private async Task ProcessPreMergeAsync")]
+    assert run.index("if (!CheckpointDispatched(burst))") < run.index("StartOwnedDispatch(key, state, burst, lease)")
+    assert 'lease.MarkFailed("generation_checkpoint_unavailable")' in run

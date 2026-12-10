@@ -1043,10 +1043,45 @@ namespace Bot.ChromeNs
                 .OfType<BuyerGenerationRecoveryRow>().FirstOrDefault();
         }
 
-        private static void SaveGenerationRecovery(BuyerGenerationRecoveryRow row)
+        private static bool SaveGenerationRecovery(BuyerGenerationRecoveryRow row)
         {
-            row.UpdatedAtTicks = DateTime.UtcNow.Ticks;
-            DbHelper.Db.SaveRecordsInTransaction(new List<object> { row });
+            if (row == null || string.IsNullOrWhiteSpace(row.Id)) return false;
+            Exception lastError = null;
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                row.UpdatedAtTicks = DateTime.UtcNow.Ticks;
+                try
+                {
+                    DbHelper.Db.SaveRecordsInTransaction(new List<object> { row });
+                    var persisted = (DbHelper.Db.Select(typeof(BuyerGenerationRecoveryRow),
+                        "where Id=? limit 1", row.Id) ?? new List<object>())
+                        .OfType<BuyerGenerationRecoveryRow>().FirstOrDefault();
+                    if (persisted != null
+                        && persisted.UpdatedAtTicks == row.UpdatedAtTicks
+                        && persisted.Generation == row.Generation
+                        && persisted.ProcessEpoch == row.ProcessEpoch
+                        && persisted.State == row.State
+                        && persisted.MessageKey == row.MessageKey
+                        && persisted.ItemsJson == row.ItemsJson
+                        && persisted.ReceivedAtTicks == row.ReceivedAtTicks
+                        && persisted.AcceptedAtTicks == row.AcceptedAtTicks
+                        && persisted.Attempts == row.Attempts
+                        && persisted.Reason == row.Reason
+                        && persisted.ShopKey == row.ShopKey
+                        && persisted.Seller == row.Seller
+                        && persisted.Buyer == row.Buyer)
+                        return true;
+                    lastError = new InvalidOperationException("generation_checkpoint_readback_mismatch");
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                }
+                if (attempt < 2) System.Threading.Thread.Sleep(40 * (attempt + 1));
+            }
+            Log.ErrorWithMaxCount("买家Generation检查点保存/回读失败：" 
+                + (lastError == null ? "unknown" : lastError.GetType().Name), 20);
+            return false;
         }
 
         private static void CheckpointAccepted(BuyerMessageBurstItem item)
@@ -1064,29 +1099,54 @@ namespace Bot.ChromeNs
                     MessageKey = item.MessageKey, ReceivedAtTicks = item.ReceivedAt.Ticks,
                     AcceptedAtTicks = DateTime.Now.Ticks, State = "accepted", Reason = string.Empty
                 };
-                SaveGenerationRecovery(row);
+                if (!SaveGenerationRecovery(row))
+                    Log.ErrorWithMaxCount("买家消息已进入队列，但入口Generation检查点未能确认持久化；派发前将再次补齐完整批次。", 20);
                 }
             }
             catch (Exception ex) { Log.ErrorWithMaxCount("买家恢复入口检查点失败：" + ex.GetType().Name, 20); }
         }
 
-        private static void CheckpointDispatched(BuyerMessageBurst burst)
+        private static bool CheckpointDispatched(BuyerMessageBurst burst)
         {
+            if (burst == null || burst.Items == null || burst.Items.Count == 0) return false;
             try
             {
                 lock (GenerationRecoverySync)
                 {
                     var row = LoadGenerationRecovery(burst.ShopKey, burst.SellerNick, burst.BuyerNick);
-                    if (row == null || row.ProcessEpoch != GenerationRecoveryEpoch || row.Generation != burst.SessionGeneration) return;
+                    if (row == null)
+                    {
+                        var latest = burst.Items.OrderByDescending(x => x.SortValue).First();
+                        row = new BuyerGenerationRecoveryRow
+                        {
+                            Id = Key(burst.ShopKey, burst.SellerNick, burst.BuyerNick),
+                            ShopKey = burst.ShopKey,
+                            Seller = burst.SellerNick,
+                            Buyer = burst.BuyerNick,
+                            Generation = burst.SessionGeneration,
+                            ProcessEpoch = GenerationRecoveryEpoch,
+                            MessageKey = latest.MessageKey,
+                            ReceivedAtTicks = burst.Items.Min(x => x.ReceivedAt).Ticks,
+                            AcceptedAtTicks = DateTime.Now.Ticks,
+                            State = "accepted",
+                            Reason = "dispatch_checkpoint_recovered_from_complete_batch"
+                        };
+                    }
+                    if (row.ProcessEpoch != GenerationRecoveryEpoch || row.Generation != burst.SessionGeneration)
+                        return false;
                     // A delayed dispatch checkpoint must not reopen a terminal generation.
-                    if (row.State != "accepted" && row.State != "processing") return;
+                    if (row.State != "accepted" && row.State != "processing") return false;
                     row.State = "processing";
                     row.ItemsJson = JsonConvert.SerializeObject(burst.Items, RecoveryJsonSettings);
                     row.ReceivedAtTicks = burst.Items.Min(x => x.ReceivedAt).Ticks;
-                    SaveGenerationRecovery(row);
+                    return SaveGenerationRecovery(row);
                 }
             }
-            catch (Exception ex) { Log.ErrorWithMaxCount("买家回复完整批次恢复检查点失败：" + ex.GetType().Name, 20); }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("买家回复完整批次恢复检查点失败：" + ex.GetType().Name, 20);
+                return false;
+            }
         }
 
         internal static void CheckpointGenerationTerminal(string shopKey, string seller, string buyer,
@@ -1172,7 +1232,7 @@ namespace Bot.ChromeNs
                     {
                         row.State = "recovery_exhausted";
                         row.Reason = "draft_cleanup_recovery_limit";
-                        SaveGenerationRecovery(row);
+                        if (!SaveGenerationRecovery(row)) return "recovery_store_unavailable";
                         return "recovery_exhausted";
                     }
                     var items = JsonConvert.DeserializeObject<List<BuyerMessageBurstItem>>(row.ItemsJson, RecoveryJsonSettings);
@@ -1189,7 +1249,7 @@ namespace Bot.ChromeNs
                         row.Attempts++;
                         row.State = "recovery_claimed";
                         row.MessageKey = "draft-recovery|" + row.Id + "|" + row.Attempts;
-                        SaveGenerationRecovery(row);
+                        if (!SaveGenerationRecovery(row)) return "recovery_store_unavailable";
                     }
                     var recoveryEventKey = row.MessageKey;
                     var observed = _sessionAgent.ObserveBuyerMessage(seller, buyer,
@@ -1209,7 +1269,7 @@ namespace Bot.ChromeNs
                     row.ProcessEpoch = GenerationRecoveryEpoch;
                     row.State = "processing";
                     row.ItemsJson = JsonConvert.SerializeObject(items, RecoveryJsonSettings);
-                    SaveGenerationRecovery(row);
+                    if (!SaveGenerationRecovery(row)) return "recovery_store_unavailable";
                     var burst = new BuyerMessageBurst(seller, buyer, items, 0);
                     var lease = new BuyerMessageBurstLease(burst, () =>
                     {
@@ -1395,9 +1455,17 @@ namespace Bot.ChromeNs
                         + ", queueMs=" + Math.Max(0, (long)(dispatchStartedAt - dispatchDetectedAt).TotalMilliseconds)
                         + ", itemCount=" + burst.Items.Count
                         + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", burst.ShopKey));
+                    if (!lease.IsCurrent) continue;
                     lease.MarkProcessing("single_owner_dispatch");
                     lease.MarkGenerating("reply_generation_started");
-                    CheckpointDispatched(burst);
+                    if (!CheckpointDispatched(burst))
+                    {
+                        lease.MarkFailed("generation_checkpoint_unavailable");
+                        Log.ErrorWithMaxCount("买家回复完整批次恢复检查点未能持久化，已阻止生成/发送未登记任务: seller="
+                            + burst.SellerNick + ", buyer=" + burst.BuyerNick
+                            + ", generation=" + burst.SessionGeneration, 20);
+                        continue;
+                    }
                     StartOwnedDispatch(key, state, burst, lease);
                 }
             }
