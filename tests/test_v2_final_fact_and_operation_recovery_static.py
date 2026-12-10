@@ -295,6 +295,7 @@ def test_generated_causal_and_status_conclusions_need_direct_scoped_evidence():
     assert "nonKnowledgeEvidence.Replace(fact.Answer, string.Empty)" in val
     assert "IsNonAssertiveFactClause(clause)" in val
     assert "FactAssertionClauses(answer)" in val
+    assert "FactAssertionClauses(answer).Any(IsNonAssertiveFactClause)" in val
     assert "发送前语义事实校验主张拆分" in val
     assert '.Replace("就已", "已")' in val
     pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")

@@ -931,7 +931,7 @@ namespace Bot.ChromeNs
                 && !ConcreteNumberRegex.IsMatch(answer ?? string.Empty)
                 && !ConcreteStatusClaims.Any(x => text.Contains(Compact(x)))
                 && !HasTransactionalPromise(answer)
-                && Regex.IsMatch(text, @"请问|请提供|请补充|需要确认|需要核实|无法确认|不能确认|人工|进一步核查|具体哪款");
+                && FactAssertionClauses(answer).Any(IsNonAssertiveFactClause);
         }
 
         internal static bool HasTransactionalPromise(string answer)

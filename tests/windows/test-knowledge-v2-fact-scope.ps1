@@ -1536,6 +1536,12 @@ Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$verifiedCapabilityWit
 $clarificationFallback = '我先帮您核对具体型号，您把商品规格和设备型号发我，我再确认是否支持。'
 Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,$clarificationFallback,$capabilityEvidence))) $false 'safe clarification fallback is not a positive capability claim'
 Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$clarificationFallback,$capabilityEvidence,''))) $false 'safe clarification fallback is not a derived business conclusion'
+$decisionType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Decision')
+$conflictDecision = [Activator]::CreateInstance($decisionType, $true)
+$conflictDecision.HasConflict = $true
+$allowsUnresolved = $validator.GetMethod('AllowsUnresolvedKnowledgeReply', $flags)
+Assert-Equal ($allowsUnresolved.Invoke($null,@($conflictDecision,$verificationOnlyBinding))) $true 'verification-only answer is allowed through unresolved-conflict clarification gate'
+Assert-Equal ($allowsUnresolved.Invoke($null,@($conflictDecision,$verifiedCapabilityWithClarification))) $false 'unresolved conflict still blocks a positive capability assertion'
 Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence))) $true 'supported prerequisite resolves only a narrower capability conflict'
 $scopedConflict = $validator.GetMethod('HasContradictoryScopedEvidence', $flags)
 Assert-Equal ($scopedConflict.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence,$true))) $false 'resolved capability conflict is skipped without suppressing other conflict classes'
