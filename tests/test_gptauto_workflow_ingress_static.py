@@ -547,4 +547,4 @@ def test_release_waits_for_newer_master_windows_gate_even_when_older_source_api_
     assert 'if [[ "$newer_gate_result" -eq 1 ]]; then' in completed
     assert "Exact-SHA API CI passed" in completed
     assert "waiting before publishing" in completed
-    assert 'echo "superseded=false" >> "$GITHUB_OUTPUT"' in completed
+    assert 'echo "superseded=false" >> "$GITHUB_OUTPUT"' in gate

@@ -277,7 +277,7 @@ def test_unknown_matching_manual_text_is_never_adopted_and_timeout_callback_cann
 def test_stale_draft_monitor_cannot_reopen_terminal_delivery_or_reuse_previous_process_owner():
     rpa = read("src/Bot/ChromeNs/QNRpa.cs")
     coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
-    persist = rpa[rpa.index("private static void PersistDraftRecovery"):rpa.index("internal static void InitializeDraftRecoveryMonitor")]
+    persist = rpa[rpa.index("private static bool PersistDraftRecovery"):rpa.index("internal static void InitializeDraftRecoveryMonitor")]
     assert 'current.NextAttemptAtTicks <= 0 && state != "delivered"' in persist
     assert "requireSnapshot && (current.UpdatedAtTicks != row.UpdatedAtTicks" in persist
     resume = rpa[rpa.index("internal async Task ResumePersistedDraftAsync"):rpa.index("private static string BuildDraftOwnershipId")]

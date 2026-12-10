@@ -1990,7 +1990,7 @@ namespace Bot.ChromeNs
                     SetSendFailure("残留草稿清理", "输入框虽已清空，但草稿恢复检查点未能持久化；保留所有权并阻止新答案覆盖");
                     return false;
                 }
-                Log.Info("同一买家的Bot历史残留草稿已清空、恢复检查点持久化并二次确认为空（UIA与CDP双重回读），可继续写入新任务: buyer=" + buyer);
+                Log.Info("同一买家的Bot历史残留草稿已清空并二次确认为空（UIA与CDP双重回读），恢复检查点已持久化，可继续写入新任务: buyer=" + buyer);
                 return true;
             }
             catch (Exception ex)

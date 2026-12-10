@@ -148,6 +148,7 @@ def test_empty_or_malformed_vision_provider_responses_fail_over_and_trigger_outa
     assert 'return Fail("返回内容为空", true);' in source
     assert 'error.Contains("返回内容为空")' in retry
     assert 'Fail("视觉 API 异常：" + SafeText(ex.Message), providerCallInProgress)' in execute
-    assert execute.index("providerCallInProgress = true;") < execute.index("var result = await CallVisionAsync")
-    assert execute.index("providerCallInProgress = false;") > execute.index("var result = await CallVisionAsync")
+    call = execute.index("var result = await CallVisionAsync")
+    assert execute.rindex("providerCallInProgress = true;", 0, call) < call
+    assert execute.index("providerCallInProgress = false;", call) > call
     assert "providerCallInProgress" in execute[execute.index("catch (Exception ex)"):]
