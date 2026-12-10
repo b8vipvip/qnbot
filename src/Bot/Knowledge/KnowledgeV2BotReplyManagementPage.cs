@@ -19,6 +19,7 @@ namespace Bot.Knowledge
         private readonly Window _owner;
         private readonly string _seller;
         private readonly string _shopKey;
+        private readonly bool _presetManagerOnly;
         private readonly TabControl _tabs = new TabControl();
         private readonly ObservableCollection<BotReplySourceRow> _sourceView = new ObservableCollection<BotReplySourceRow>();
         private readonly ObservableCollection<BotReplyPreset> _presetView = new ObservableCollection<BotReplyPreset>();
@@ -48,11 +49,13 @@ namespace Bot.Knowledge
         private DataGrid _kbGrid;
         private TextBlock _kbStatus;
 
-        public KnowledgeV2BotReplyManagementPage(Window owner, string seller, string shopKey = "")
+        public KnowledgeV2BotReplyManagementPage(
+            Window owner, string seller, string shopKey = "", bool presetManagerOnly = false)
         {
             _owner = owner;
             _seller = (seller ?? string.Empty).Trim();
             _shopKey = (shopKey ?? string.Empty).Trim();
+            _presetManagerOnly = presetManagerOnly;
             Build();
             KnowledgeV2PageLifecycle.LoadOnce(this, RefreshView);
         }
@@ -60,13 +63,13 @@ namespace Bot.Knowledge
         public void ApplyGlobalSearch(string text)
         {
             _globalSearch = (text ?? string.Empty).Trim();
-            FilterSources();
+            if (!_presetManagerOnly) FilterSources();
             FilterPresets();
         }
 
         public void RefreshView()
         {
-            RefreshSources();
+            if (!_presetManagerOnly) RefreshSources();
             RefreshPresets();
         }
 
@@ -81,7 +84,8 @@ namespace Bot.Knowledge
 
         public bool OpenPresetById(string presetId)
         {
-            _tabs.SelectedIndex = 1;
+            if (!_presetManagerOnly) return false;
+            _tabs.SelectedIndex = 0;
             presetId = (presetId ?? string.Empty).Trim();
             if (presetId.Length == 0) return false;
             _pinnedPresetId = presetId;
@@ -111,16 +115,18 @@ namespace Bot.Knowledge
 
         public void OpenPresetSearch(string answer)
         {
-            _tabs.SelectedIndex = 1;
+            if (!_presetManagerOnly) return;
+            _tabs.SelectedIndex = 0;
             _presetSearch.Text = answer ?? string.Empty;
             FilterPresets();
         }
 
         public void OpenKnowledgeSearch(string question, string answer)
         {
+            if (_presetManagerOnly) return;
             _kbQuestion.Text = question ?? string.Empty;
             _kbReply.Text = answer ?? string.Empty;
-            _tabs.SelectedIndex = 2;
+            _tabs.SelectedIndex = 1;
             SearchKnowledge();
         }
 
@@ -131,8 +137,10 @@ namespace Bot.Knowledge
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             var intro = new TextBlock
             {
-                Text = "查看已发送 Bot 回复来自哪条知识或固定话术。选中已发送回复后，可点击“修改回复并设为直答”；"
-                    + "若要修改 Knowledge V2 标准答案，请使用“用该回复检索知识”定位原知识。历史已发送内容不会被覆盖或重新发送。",
+                Text = _presetManagerOnly
+                    ? "管理当前店铺的内置固定话术，包括商品链接通用话术和指定商品话术。修改、启停或删除只影响后续新消息，不会改写历史回复。"
+                    : "查看已发送 Bot 回复来自哪条知识或固定规则。选中已发送回复后，可点击“修改回复并设为直答”；"
+                        + "若要修改 Knowledge V2 标准答案，请使用“用该回复检索知识”定位原知识。历史已发送内容不会被覆盖或重新发送。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(4, 2, 4, 10)
@@ -141,9 +149,15 @@ namespace Bot.Knowledge
             root.Children.Add(intro);
 
             _tabs.Margin = new Thickness(0, 0, 0, 0);
-            _tabs.Items.Add(new TabItem { Header = "已发送回复来源", Content = BuildSourceTab() });
-            _tabs.Items.Add(new TabItem { Header = "内置固定话术", Content = BuildPresetTab() });
-            _tabs.Items.Add(new TabItem { Header = "用Bot回复检索知识", Content = BuildKnowledgeSearchTab() });
+            if (_presetManagerOnly)
+            {
+                _tabs.Items.Add(new TabItem { Header = "内置固定话术", Content = BuildPresetTab() });
+            }
+            else
+            {
+                _tabs.Items.Add(new TabItem { Header = "已发送回复来源", Content = BuildSourceTab() });
+                _tabs.Items.Add(new TabItem { Header = "用Bot回复检索知识", Content = BuildKnowledgeSearchTab() });
+            }
             Grid.SetRow(_tabs, 1);
             root.Children.Add(_tabs);
             Content = root;
