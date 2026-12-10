@@ -1230,6 +1230,22 @@ def test_conflicted_approved_knowledge_is_contextualized_without_becoming_direct
     )[0]
     assert "if (matches.Count == 0) return false;" in current
     assert "HasContextConflict(matches)" not in current
+    assert "KnowledgeEngineV2Service.IsRelatedPrerequisiteContextMatch(match, decision.Query)" in matches
+
+    public = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Public.cs")
+    selection = public.split("var aiContextCandidates = rankedMatches", 1)[1].split(
+        "var allProductionMatches", 1
+    )[0]
+    assert "var relatedPrerequisites" in selection
+    assert ".Take(2)" in selection
+    assert "Math.Max(0, 8 - relatedPrerequisites.Count)" in selection
+    related = public.split("internal static bool IsRelatedPrerequisiteContextMatch", 1)[1].split(
+        "internal static bool IsEligibleAiContextMatch", 1
+    )[0]
+    assert "device_support" in related and "feature_support" in related
+    assert "account_binding" in related and "requirements" in related
+    assert "sharedDeviceScope" in related
+    assert "recordEntities.Any" in related
 
 
 def test_exact_knowledge_decision_flows_into_initial_and_repair_validation():
