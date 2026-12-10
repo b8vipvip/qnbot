@@ -62,3 +62,17 @@ def test_handoff_docs_track_current_runtime_contract_instead_of_2026_08_pending_
     release_baseline = handoff.split("## 3. Current release baseline", 1)[1]
     assert f"Latest stable release：`{current_release.group(1)}`" in release_baseline
     assert "真实千牛订单、双设备和多店 A→B→A 属于环境验收" in handoff
+
+
+
+def test_current_handoff_release_baseline_uses_tag_only_and_preserves_environment_boundary():
+    handoff = read("docs/PROJECT_HANDOFF_CONTEXT.md")
+    progress = read("docs/QIANNIU_CHAT_AUTOMATION_PROGRESS.md")
+    assert "GitHub Release tag `bot-v1.1.6657`" in handoff
+    assert "GitHub Release tag `bot-v1.1.6657`" in progress
+    assert "真实千牛订单、双设备和多店 A→B→A 属于环境验收" in handoff
+    assert "当前没有开放 PR" in handoff
+    assert "当前没有开放 Issue" in handoff
+    for document in (handoff, progress):
+        assert "https://" not in document.lower()
+        assert "http://" not in document.lower()
