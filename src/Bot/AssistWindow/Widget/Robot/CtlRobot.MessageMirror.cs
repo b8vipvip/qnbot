@@ -832,7 +832,7 @@ namespace Bot.AssistWindow.Widget.Robot
                     shopKey, seller, sourceRecordId, edited))
                 {
                     MessageBox.Show(Window.GetWindow(this),
-                        "来源文本未能保存到持久化记录。请打开知识中心 V2 → Bot回复管理重试。",
+                        "来源文本未能保存到持久化记录。请打开知识中心 V2 → 回复与来源 → Bot 回复溯源重试。",
                         "来源管理", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
