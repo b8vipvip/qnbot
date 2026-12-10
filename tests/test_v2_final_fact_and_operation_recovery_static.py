@@ -913,6 +913,11 @@ def test_pre_send_validation_uses_structured_predicates_for_semantic_paraphrases
     assert "allowConditionallyQualifiedCapabilityConflict" in scoped
     assert "ConcreteNumberRegex.Matches(claim)" in scoped
     assert "OppositeStateClaim(claim)" in scoped
+    assert "IsConditionallyResolvedCapabilityConflict" in validator
+    assert "approvedV2ContextEvidence" in validator
+    atomic = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    assert "approvedV2ContextEvidence = null" in atomic
+    assert "PreSendAnswerValidator.IsConditionallyResolvedCapabilityConflict" in atomic
     conditional = validator.split("internal static bool HasConditionallyQualifiedCapabilityAnswer", 1)[1].split(
         "private static bool HasDirectConclusionEvidence", 1
     )[0]
