@@ -292,12 +292,17 @@ namespace Bot.ChromeNs
         private static bool TryLoad(string path, string expectedShopKey, out StateDocument state)
         {
             state = NewDocument(expectedShopKey);
-            if (!File.Exists(path))
+            bool stateExists, markerExists, backupExists;
+            if (!TryGetFilePresence(path, out stateExists)
+                || !TryGetFilePresence(path + ".initialized", out markerExists)
+                || !TryGetFilePresence(path + ".bak", out backupExists))
+                return false;
+            if (!stateExists)
             {
                 // A missing file is only a first-run state when neither the durable marker
                 // nor an atomic-write backup exists. Losing the main file must never reset
                 // a buyer's cooldown after a previously committed fallback.
-                if (File.Exists(path + ".initialized") || File.Exists(path + ".bak")) return false;
+                if (markerExists || backupExists) return false;
                 return true;
             }
 
@@ -325,6 +330,26 @@ namespace Bot.ChromeNs
             }
             catch
             {
+                return false;
+            }
+        }
+
+        // File.Exists can report access/I/O errors as absence on some runtimes.
+        // Distinguish explicit not-found from an unreadable cooldown state file.
+        private static bool TryGetFilePresence(string path, out bool exists)
+        {
+            exists = false;
+            try
+            {
+                File.GetAttributes(path);
+                exists = true;
+                return true;
+            }
+            catch (FileNotFoundException) { return true; }
+            catch (DirectoryNotFoundException) { return true; }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("检查AI不可用兜底冷却状态文件失败，按状态不可用处理：" + ex.GetType().Name, 10);
                 return false;
             }
         }

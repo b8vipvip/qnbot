@@ -184,3 +184,17 @@ def test_ocr_text_fallback_does_not_swallow_explicit_cancellation():
     fallback = source[source.index("private async Task<VisionRequestResult> TryOcrTextAiFallbackAsync"):source.index("private static string BuildScopedTimelineText")]
     assert "catch (OperationCanceledException) { throw; }" in fallback
     assert "catch (OperationCanceledException) { return null; }" not in fallback
+
+
+def test_cooldown_file_presence_errors_fail_closed_instead_of_becoming_first_run():
+    service = read("src/Bot/ChromeNs/AiUnavailableFallbackThrottleService.cs")
+    load = service[service.index("private static bool TryLoad"):service.index("private static bool TrySave")]
+    presence = service[service.index("private static bool TryGetFilePresence"):service.index("private static bool TrySave")]
+    assert "TryGetFilePresence(path, out stateExists)" in load
+    assert 'TryGetFilePresence(path + ".initialized", out markerExists)' in load
+    assert 'TryGetFilePresence(path + ".bak", out backupExists)' in load
+    assert "catch (FileNotFoundException)" in presence
+    assert "catch (DirectoryNotFoundException)" in presence
+    assert "catch (Exception ex)" in presence
+    assert "return false;" in presence
+    assert 'File.Exists(path + ".initialized")' not in load
