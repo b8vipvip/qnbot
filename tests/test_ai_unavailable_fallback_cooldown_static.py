@@ -111,3 +111,12 @@ def test_vision_outage_classification_distinguishes_local_timeout_and_preserves_
     assert 'Fail(providerCallInProgress ? "视觉 API 超时" : "视觉图片准备或OCR超时", providerCallInProgress)' in execute
     assert "providerCallInProgress && ex is HttpRequestException" in execute
     assert '视觉结构化语义修复失败，保留首次有效回答' in execute
+
+
+def test_vision_http_408_is_classified_as_retryable_upstream_unavailability():
+    source = read("src/Bot/ChromeNs/VisionRequestService.cs")
+    call = source[source.index("private async Task<VisionRequestResult> CallVisionAsync"):source.index("internal static bool CanSendCurrentAnswer")]
+    assert "HttpStatusCode.RequestTimeout" in call
+    assert "if (value == 408) return \"上游请求超时\";" in source
+    retry = source[source.index("private static bool IsRetryable"):source.index("private static string Classify")]
+    assert 'error.Contains("408")' in retry
