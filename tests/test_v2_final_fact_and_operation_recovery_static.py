@@ -907,6 +907,12 @@ def test_pre_send_validation_uses_structured_predicates_for_semantic_paraphrases
     assert "IsExplicitPrerequisiteClause" in validator
     assert "HasNarrowerScopeQualifier" in validator
     assert "HasRelatedPrerequisiteEvidence" in validator
+    scoped = validator.split("internal static bool HasContradictoryScopedEvidence", 1)[1].split(
+        "private static bool ", 1
+    )[0]
+    assert "allowConditionallyQualifiedCapabilityConflict" in scoped
+    assert "ConcreteNumberRegex.Matches(claim)" in scoped
+    assert "OppositeStateClaim(claim)" in scoped
     conditional = validator.split("internal static bool HasConditionallyQualifiedCapabilityAnswer", 1)[1].split(
         "private static bool HasDirectConclusionEvidence", 1
     )[0]
