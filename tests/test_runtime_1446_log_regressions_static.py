@@ -35,10 +35,12 @@ def test_one_buyer_queue_owner_tracks_parallel_dispatched_generations_without_he
     assert "state.Retired" in source
 
 
-def test_local_short_rule_does_not_consume_ack_while_an_older_generation_is_still_in_flight():
+def test_local_short_rule_allows_standalone_ack_while_an_older_generation_is_in_flight():
     source = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
     premerge = source[source.index("private async Task ProcessPreMergeAsync"):source.index("private bool HasPendingBuyerMessages")]
-    assert "state.InFlightDispatches.Count == 0" in premerge
+    assert "state.InFlightDispatches.Count == 0" not in premerge
+    assert "allowLocalShortReply = pendingRulesCount == 0 && mergeItemsCount == 0;" in premerge
+    assert '", inFlightDispatches="' in premerge
 
 
 def test_cancelled_non_cooperative_provider_task_loses_owner_immediately():
