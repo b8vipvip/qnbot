@@ -1467,6 +1467,58 @@ namespace Bot.ChromeNs
             });
         }
 
+        private static List<string> FactEntityKeys(ApprovedFact fact)
+        {
+            if (fact == null) return new List<string>();
+            return (fact.Entities ?? new List<string>())
+                .Concat(KnowledgeEngineV2Semantics.ExtractEntities(
+                    (fact.Subject ?? string.Empty) + " " + fact.Question + " " + fact.Answer + " "
+                    + string.Join(" ", fact.Aliases ?? new List<string>())))
+                .Select(KnowledgeEngineV2Semantics.Compact)
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static bool HasRelatedPrerequisiteEvidence(
+            List<string> prerequisites, ApprovedFact conflictingFact,
+            List<ApprovedFact> approved, string question)
+        {
+            var conflictingEntities = FactEntityKeys(conflictingFact);
+            if (conflictingEntities.Count == 0) return false;
+            foreach (var prerequisite in prerequisites ?? new List<string>())
+            {
+                var prerequisiteQuery = KnowledgeEngineV2Semantics.Parse(prerequisite, null);
+                var prerequisitePredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                    prerequisiteQuery == null ? string.Empty : prerequisiteQuery.Predicate);
+                if (prerequisitePredicate == "general") continue;
+                foreach (var fact in approved ?? new List<ApprovedFact>())
+                {
+                    var factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(fact.Predicate);
+                    if (factPredicate == "general")
+                    {
+                        var factQuery = KnowledgeEngineV2Semantics.Parse(fact.Question, null);
+                        factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                            factQuery == null ? string.Empty : factQuery.Predicate);
+                    }
+                    if (!string.Equals(factPredicate, prerequisitePredicate, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (!ConclusionEvidenceClauses(fact.Answer).Any(candidate =>
+                        HasSemanticConclusionEvidence(prerequisite, candidate, fact, question)))
+                        continue;
+                    var prerequisiteEntities = FactEntityKeys(fact);
+                    var shared = conflictingEntities.Where(left => prerequisiteEntities.Any(right =>
+                        right.IndexOf(left, StringComparison.OrdinalIgnoreCase) >= 0
+                        || left.IndexOf(right, StringComparison.OrdinalIgnoreCase) >= 0))
+                        .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    // A prerequisite must concern the same device/application/account
+                    // scope as the narrower negative fact, not merely share a generic
+                    // word such as "support" or "use".
+                    if (shared.Count >= 2) return true;
+                }
+            }
+            return false;
+        }
+
         internal static bool HasConditionallyQualifiedCapabilityAnswer(
             string question, string answer, string evidence)
         {
@@ -1544,7 +1596,8 @@ namespace Bot.ChromeNs
                             && (features.Count == 0 || CapabilityFeaturesMatch(features, candidate, fact.Question));
                     });
                     if (applicablePositiveClaim == null) continue;
-                    if (!HasNarrowerScopeQualifier(fact.Answer + " " + fact.Conditions, question + " " + answer))
+                    if (!HasNarrowerScopeQualifier(fact.Answer + " " + fact.Conditions, question + " " + answer)
+                        || !HasRelatedPrerequisiteEvidence(prerequisites, fact, facts, question))
                         return false;
                     hasNarrowConflict = true;
                 }
