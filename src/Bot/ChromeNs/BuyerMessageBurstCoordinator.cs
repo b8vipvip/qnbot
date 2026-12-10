@@ -507,7 +507,7 @@ namespace Bot.ChromeNs
                 FirstInquiryFixedReplyService.ReleaseReservation(
                     item.SellerNick, item.BuyerNick,
                     "命中风险关键词自动处理规则，首条咨询固定回复让位于统一自动答复链路", item.ShopKey, onlyUnclaimed: true);
-                Log.Info("买家消息命中风险关键词自动处理规则，跳过首条咨询和本地短消息回复，交由Knowledge V2/AI自动答复链路处理: seller="
+                Log.Info("买家消息命中风险关键词自动处理规则，跳过首条咨询和短语直答，交由Knowledge V2/AI自动答复链路处理: seller="
                     + item.SellerNick + ", buyer=" + item.BuyerNick);
             }
 
@@ -519,10 +519,10 @@ namespace Bot.ChromeNs
                     item.SellerNick, question, out localAnswer, out matchedPhrase))
                 {
                     FirstInquiryFixedReplyService.ReleaseReservation(
-                        item.SellerNick, item.BuyerNick, "本地短消息规则优先", item.ShopKey, onlyUnclaimed: true);
+                        item.SellerNick, item.BuyerNick, "短语直答规则优先", item.ShopKey, onlyUnclaimed: true);
                     var localOutcome = await SendFixedAsync(
-                        qn, item, localAnswer, "本地短消息回复", cancellationToken).ConfigureAwait(false);
-                    Log.Info("本地短消息精确命中: seller=" + item.SellerNick
+                        qn, item, localAnswer, "短语直答", cancellationToken).ConfigureAwait(false);
+                    Log.Info("短语直答精确命中: seller=" + item.SellerNick
                         + ", buyer=" + item.BuyerNick + ", phrase=" + matchedPhrase
                         + ", outcome=" + localOutcome + ", aiCalled=false");
                     return localOutcome;
@@ -1592,11 +1592,17 @@ namespace Bot.ChromeNs
             var token = _sessionAgent.GetCancellationToken(
                 item.SellerNick, item.BuyerNick, item.SessionGeneration, item.ShopKey);
             bool allowLocalShortReply;
+            int pendingRulesCount;
+            int mergeItemsCount;
+            int inFlightDispatchesCount;
             lock (state.Sync)
             {
-                allowLocalShortReply = state.PendingRules.Count == 0
-                    && state.Items.Count == 0
-                    && state.InFlightDispatches.Count == 0;
+                pendingRulesCount = state.PendingRules.Count;
+                mergeItemsCount = state.Items.Count;
+                inFlightDispatchesCount = state.InFlightDispatches.Count;
+                // Only another message still waiting in this burst may suppress phrase direct reply.
+                // An older generation already dispatched to AI must not block an independent "谢谢".
+                allowLocalShortReply = pendingRulesCount == 0 && mergeItemsCount == 0;
             }
 
             var preMergeStartedAt = DateTime.Now;
@@ -1606,6 +1612,9 @@ namespace Bot.ChromeNs
                 + ", generation=" + item.SessionGeneration
                 + ", queueMs=" + preMergeQueueMs
                 + ", allowLocalShortReply=" + allowLocalShortReply
+                + ", pendingRules=" + pendingRulesCount
+                + ", mergeItems=" + mergeItemsCount
+                + ", inFlightDispatches=" + inFlightDispatchesCount
                 + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", item.ShopKey));
 
             CanonicalPreMergeOutcome outcome;
