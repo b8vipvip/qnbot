@@ -210,8 +210,8 @@ namespace Bot.ChromeNs
             // claim to cover. An unqualified opposite fact still fails closed.
             var conditionalCapabilityResolved = HasConditionallyQualifiedCapabilityAnswer(
                 scopedQuestion, answer, approvedV2ContextEvidence);
-            var atomicConflict = !conditionalCapabilityResolved
-                && KnowledgeEngineV2Service.HasCurrentAtomicAnswerConflict(seller, scopedQuestion, answer, decision);
+            var atomicConflict = KnowledgeEngineV2Service.HasCurrentAtomicAnswerConflict(
+                seller, scopedQuestion, answer, decision, approvedV2ContextEvidence);
             var unresolvedKnowledgeConflict =
                 HasKnowledgeContradiction(answer, approvedV2ContextEvidence)
                 || HasContradictoryScopedEvidence(
