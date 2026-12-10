@@ -1658,6 +1658,7 @@ Assert-Equal ($derivedRegex.IsMatch('订单已退款')) $true 'noun-first order 
 Assert-Equal ($derivedRegex.IsMatch('设备不兼容')) $true 'noun-first compatibility claim detected'
 Assert-Equal ($derivedRegex.IsMatch('如果付款成功就会开通会员')) $true 'conditional future outcome detected'
 Assert-Equal ($derivedRegex.IsMatch('可能已经绑定账号')) $true 'hedged state inference detected'
+Assert-Equal ($derivedRegex.IsMatch('下单后可以查看')) $true 'procedure conclusion is subject to evidence validation'
 Assert-Equal ($standaloneStateRegex.IsMatch('不支持')) $true 'standalone compatibility assertion detected'
 Assert-Equal ($standaloneStateRegex.IsMatch('会员开通了')) $true 'subject-first implicit activation assertion detected'
 Assert-Equal ($standaloneStateRegex.IsMatch('会员开通教程')) $false 'procedure title is not treated as a current state assertion'
