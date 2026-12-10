@@ -257,6 +257,8 @@ def test_recovery_reenters_complete_latest_burst_only_without_physical_delivery_
     assert "snapshotOwnsRecoveryEvent" in recover
     assert "snapshot.LastMessageKey, row.MessageKey" in recover
     assert "duplicateSnapshot.LastMessageKey, recoveryEventKey" in recover
+    assert '(row.State == "recovery_claimed" || row.State == "processing")' in recover
+    assert "row.Attempts >= 3 && needsNewRecoveryAttempt" in recover
     assert "Guid.NewGuid().ToString(\"N\")" not in recover
     assert "new BuyerMessageBurst(seller, buyer, items, 0)" in recover
     assert "DispatchOwnedAsync(burst, lease)" in recover

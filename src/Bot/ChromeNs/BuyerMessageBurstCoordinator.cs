@@ -1130,7 +1130,7 @@ namespace Bot.ChromeNs
                     if (row.ReceivedAtTicks <= 0 || DateTime.Now.Ticks - row.ReceivedAtTicks > TimeSpan.FromMinutes(30).Ticks)
                         return "generation_expired";
                     var snapshot = _sessionAgent.GetSnapshot(seller, buyer, shopKey);
-                    var recoveryEventKeyOwned = row.State == "recovery_claimed"
+                    var recoveryEventKeyOwned = (row.State == "recovery_claimed" || row.State == "processing")
                         && (row.MessageKey ?? string.Empty).StartsWith("draft-recovery|", StringComparison.Ordinal);
                     var snapshotOwnsRecoveryEvent = recoveryEventKeyOwned
                         && snapshot != null && snapshot.Generation > 0
@@ -1165,7 +1165,10 @@ namespace Bot.ChromeNs
                     if (!SendDeliveryWatchdog.TryGetPhysicalEvidenceSince(shopKey, seller, buyer, draftOwnerUpdatedAtTicks, out physicalEvidence))
                         return "recovery_store_unavailable";
                     if (physicalEvidence) return "delivery_evidence_or_unknown";
-                    if (row.Attempts >= 3)
+                    var retryPreviouslyFailedRecoveryEvent = snapshotOwnsRecoveryEvent
+                        && snapshot.State == BuyerSessionAgentState.Failed;
+                    var needsNewRecoveryAttempt = !recoveryEventKeyOwned || retryPreviouslyFailedRecoveryEvent;
+                    if (row.Attempts >= 3 && needsNewRecoveryAttempt)
                     {
                         row.State = "recovery_exhausted";
                         row.Reason = "draft_cleanup_recovery_limit";
@@ -1181,9 +1184,7 @@ namespace Bot.ChromeNs
                         || (x.VisionDecision.Kind == VisionDecisionKind.Vision && x.Message == null)))
                         return "invalid_dispatched_batch";
                     var latest = items.OrderByDescending(x => x.SessionGeneration).First();
-                    var retryPreviouslyFailedRecoveryEvent = snapshotOwnsRecoveryEvent
-                        && snapshot.State == BuyerSessionAgentState.Failed;
-                    if (!recoveryEventKeyOwned || retryPreviouslyFailedRecoveryEvent)
+                    if (needsNewRecoveryAttempt)
                     {
                         row.Attempts++;
                         row.State = "recovery_claimed";
