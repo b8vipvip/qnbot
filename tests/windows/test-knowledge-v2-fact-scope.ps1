@@ -1634,11 +1634,11 @@ Assert-Equal ($directConclusion.Invoke($null,@('目前缺货',$null,'现在有�
 $procedureEvidence = @(
     '【Knowledge Center V2已批准知识：仅作为上下文证据】',
     'V2知识1：',
-    '问题：购买后如何查看？',
-    '答案：购买后可以在订单页面查看。',
-    'Subject：订单；Intent：how_to；Predicate：procedure',
-    'Entities：订单',
-    'Aliases：购买后如何查看、订单页面查看',
+    '问题：购买后如何查看有效期？',
+    '答案：购买后可以在订单页面查看有效期。',
+    'Subject：订单/有效期；Intent：how_to；Predicate：validity_period',
+    'Entities：订单、有效期',
+    'Aliases：购买后如何查看有效期、订单页面查看有效期',
     '商品ID：',
     '适用条件：',
     '必要上下文：',
@@ -1646,8 +1646,10 @@ $procedureEvidence = @(
     ''
 ) -join [char]10
 $procedureApproved = $approvedFactsMethod.Invoke($null,@($procedureEvidence))
-Assert-Equal ($directConclusion.Invoke($null,@('下单后可以查看',$null,'购买后如何查看',$procedureApproved,$procedureEvidence,'下单后可以查看'))) $true 'procedure synonym preserves the same ordered steps'
-Assert-Equal ($directConclusion.Invoke($null,@('付款后自动开通',$null,'购买后如何查看',$procedureApproved,$procedureEvidence,'付款后自动开通'))) $false 'a supported purchase/view workflow cannot authorize pay/activation'
+Assert-Equal ($directConclusion.Invoke($null,@('下单后可以查看有效期',$null,'购买后如何查看有效期',$procedureApproved,$procedureEvidence,'下单后可以查看有效期'))) $true 'procedure synonym preserves the same ordered steps'
+Assert-Equal ($directConclusion.Invoke($null,@('付款后自动开通会员',$null,'购买后如何查看有效期',$procedureApproved,$procedureEvidence,'付款后自动开通会员'))) $false 'a supported purchase/view workflow cannot authorize pay/activation'
+Assert-Equal ($derived.Invoke($null,@('购买后如何查看有效期？','下单后可以查看有效期',$procedureEvidence,''))) $false 'supported procedure paraphrase passes the final derived-claim gate'
+Assert-Equal ($derived.Invoke($null,@('购买后如何查看有效期？','付款后自动开通会员',$procedureEvidence,''))) $true 'unsupported procedure outcome remains blocked'
 
 
 
@@ -1658,7 +1660,8 @@ Assert-Equal ($derivedRegex.IsMatch('订单已退款')) $true 'noun-first order 
 Assert-Equal ($derivedRegex.IsMatch('设备不兼容')) $true 'noun-first compatibility claim detected'
 Assert-Equal ($derivedRegex.IsMatch('如果付款成功就会开通会员')) $true 'conditional future outcome detected'
 Assert-Equal ($derivedRegex.IsMatch('可能已经绑定账号')) $true 'hedged state inference detected'
-Assert-Equal ($derivedRegex.IsMatch('下单后可以查看')) $true 'procedure conclusion is subject to evidence validation'
+Assert-Equal ($derivedRegex.IsMatch('下单后可以查看有效期')) $true 'procedure conclusion with a business object is subject to evidence validation'
+Assert-Equal ($derivedRegex.IsMatch('可以查看')) $false 'generic conversational wording without a business object is not overblocked'
 Assert-Equal ($standaloneStateRegex.IsMatch('不支持')) $true 'standalone compatibility assertion detected'
 Assert-Equal ($standaloneStateRegex.IsMatch('会员开通了')) $true 'subject-first implicit activation assertion detected'
 Assert-Equal ($standaloneStateRegex.IsMatch('会员开通教程')) $false 'procedure title is not treated as a current state assertion'
