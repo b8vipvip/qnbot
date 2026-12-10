@@ -1269,16 +1269,23 @@ def test_exact_knowledge_decision_flows_into_initial_and_repair_validation():
 
 
 
-def test_v2_context_builder_reports_why_all_ranked_candidates_were_filtered():
+def test_v2_context_builder_reports_why_ranked_candidates_were_filtered():
     bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
     build = bridge[
         bridge.index("internal static string BuildContextPromptAddon"):
         bridge.index("private static System.Collections.Generic.List<KnowledgeV2Match> GetContextMatches")
     ]
     assert "rawCandidates" in build
-    assert "ContextMatchRejectionReason(x, decision)" in build
-    assert "confidence=" in build
-    assert "为避免把低可信或不适用知识作为事实" in build
+    assert "LogContextMatchDiagnostics(decision, rawCandidates, matches)" in build
+    diagnostics = bridge[
+        bridge.index("private static void LogContextMatchDiagnostics"):
+        bridge.index("private static string ContextMatchRejectionReason")
+    ]
+    assert "ContextMatchRejectionReason(match, decision)" in diagnostics
+    assert "confidence=" in diagnostics
+    assert "sourceCandidates=" in diagnostics and "selected=" in diagnostics and "filtered=" in diagnostics
+    assert "top_8_rank_limit" in diagnostics
+    assert "为避免把低可信或不适用知识作为事实" in diagnostics
     reasons = bridge[
         bridge.index("private static string ContextMatchRejectionReason"):
         bridge.index("private static System.Collections.Generic.List<KnowledgeV2Match> GetContextMatches")

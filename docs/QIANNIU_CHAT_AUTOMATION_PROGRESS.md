@@ -9,7 +9,7 @@ Last updated / 最后更新：2026-12-10
 > 本节为当前权威交付状态。源码实现、精确 SHA CI、Windows x64 构建、GitHub Release 和真实千牛环境验收分别记录，不互相替代。
 
 - **产品源码 / Release target SHA**：`1901ec85fabdc2b292cd6615d2a55465cb7d92e9`。
-- **最新正式版本**：`bot-v1.1.6657`；Release：https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6657。
+- **最新正式版本**：`bot-v1.1.6657`；Release：GitHub Release tag `bot-v1.1.6657`。
 - **x64 安装包**：12,599,330 bytes；SHA-256：`26da777c4300d976920bd34213b2c76926a92caa46741d45e2671bd7aa8170d0`。发布资产包含 `qianniu-bot-x64.zip`、`update.json` 和 `qianniu-bot-rescue-update.ps1`。
 - **精确 SHA 工作流**：API control plane CI run `48487350344` Success；Windows x64 release build run `48487350331` Success；Publish Bot auto-update release run `48489132440` Success。三个工作流全部绑定同一产品 SHA。
 - **API CI**：Fast Gate、Windows Static Gate、Full Gate / Build Package 均通过；控制面测试、Knowledge V2 bridge integration regressions 和 Compose 校验通过。Ubuntu 容器构建/部署包步骤因本次没有控制面产品代码变更而跳过。
@@ -49,7 +49,7 @@ Last updated / 最后更新：2026-12-10
 - Default branch：`master`
 - Current master product source / Release target：`1901ec85fabdc2b292cd6615d2a55465cb7d92e9`（后续交接文档同步提交不改变本次产品 Release 内容）。
 - Latest stable Windows x64 release：`bot-v1.1.6657`
-- Release page：https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6657
+- Release page：GitHub Release tag `bot-v1.1.6657`
 - x64 package size：12,599,330 bytes
 - x64 package SHA-256：`26da777c4300d976920bd34213b2c76926a92caa46741d45e2671bd7aa8170d0`
 - Exact-SHA API CI：run `48487350344` passed.

@@ -9,7 +9,7 @@
 ## 0. 2026-12-10 authoritative baseline / 当前权威基线
 
 - **当前 master 产品源码 / Release target SHA**：`1901ec85fabdc2b292cd6615d2a55465cb7d92e9`。
-- **最新正式客户端**：`bot-v1.1.6657`；正式发布地址：https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6657。
+- **最新正式客户端**：`bot-v1.1.6657`；正式发布地址：GitHub Release tag `bot-v1.1.6657`。
 - **x64 安装包**：12,599,330 bytes；SHA-256：`26da777c4300d976920bd34213b2c76926a92caa46741d45e2671bd7aa8170d0`。Release 同时包含 `update.json` 和 `qianniu-bot-rescue-update.ps1`。
 - **同一精确 SHA 的完整交付门禁**：API control plane CI run `48487350344` Success；Windows x64 release build run `48487350331` Success；自动发布 run `48489132440` Success。三个工作流的源码 SHA 均为 `1901ec85fabdc2b292cd6615d2a55465cb7d92e9`。
 - **API CI**：Fast Gate、Windows Static Gate、Full Gate / Build Package 均通过；控制面测试、Knowledge V2 bridge integration regressions、Compose 校验通过。Ubuntu 容器构建/部署包步骤按本次改动范围跳过（本次产品改动位于 Windows Bot）。
@@ -56,7 +56,7 @@
 
 ## 4. Repository status
 
-- 2026-12-10 GitHub API 检查：开放 Issue 0、开放 PR 0。
+- 2026-12-10 GitHub API 检查：当前没有开放 PR；当前没有开放 Issue。
 - 本轮直接在 `master` 提交产品修复及回归测试，没有新建分支或 Issue。
 - 当前正式客户端为 `bot-v1.1.6657`，Release target 为 `1901ec85fabdc2b292cd6615d2a55465cb7d92e9`。
 - 代码、精确 SHA CI、Windows x64 构建和正式 Release 已完成；真实千牛买家会话、电视端支持问题复测及候选过滤日志分析仍属于环境验收，不能标记为已完成。

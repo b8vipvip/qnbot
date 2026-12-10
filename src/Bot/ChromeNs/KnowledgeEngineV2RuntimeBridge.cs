@@ -861,8 +861,11 @@ namespace Bot.ChromeNs
                 }
                 else
                 {
-                    if (decision.Query.ProductEvidenceConflict) suppressionReasons.Add("product_scope_conflict");
-                    if (decision.Query.ObjectEvidenceConflict) suppressionReasons.Add("object_scope_conflict");
+                    if (decision.Query.ProductEvidenceConflict || decision.Query.ObjectEvidenceConflict)
+                    {
+                        if (decision.Query.ProductEvidenceConflict) suppressionReasons.Add("product_scope_conflict");
+                        if (decision.Query.ObjectEvidenceConflict) suppressionReasons.Add("object_scope_conflict");
+                    }
                     if (KnowledgeEngineV2Semantics.IsHighRisk(
                         decision.Query.UserOriginal ?? decision.Query.Original)
                         || KnowledgeEngineV2Semantics.IsHighRisk(decision.Query.Original))
@@ -1008,7 +1011,7 @@ namespace Bot.ChromeNs
             }
 
             var query = decision == null ? null : decision.Query;
-            Log.Info("Knowledge V2 AI上下文候选过滤诊断: sourceCandidates=" + source.Count
+            Log.Info("Knowledge V2 AI上下文候选过滤诊断（为避免把低可信或不适用知识作为事实，只注入已入选候选）: sourceCandidates=" + source.Count
                 + ", selected=" + selected.Count
                 + ", filtered=" + Math.Max(0, source.Count - selected.Count)
                 + ", truncated=" + (source.Count > 12).ToString().ToLowerInvariant()
