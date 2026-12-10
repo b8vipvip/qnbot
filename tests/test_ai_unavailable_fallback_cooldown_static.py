@@ -109,7 +109,8 @@ def test_vision_outage_classification_distinguishes_local_timeout_and_preserves_
     assert execute.index("LocalOcrService.TryRecognizeAsync") < execute.index("providerCallInProgress = true;")
     assert 'if (cancellationToken.IsCancellationRequested) throw;' in execute
     assert 'Fail(providerCallInProgress ? "视觉 API 超时" : "视觉图片准备或OCR超时", providerCallInProgress)' in execute
-    assert "providerCallInProgress && ex is HttpRequestException" in execute
+    assert 'Fail("视觉 API 异常：" + SafeText(ex.Message), providerCallInProgress)' in execute
+    assert "providerCallInProgress && ex is HttpRequestException" not in execute
     assert '视觉结构化语义修复失败，保留首次有效回答' in execute
 
 
@@ -138,3 +139,15 @@ def test_vision_auth_permission_and_missing_model_errors_try_other_configured_en
     assert 'error.Contains("鉴权失败")' in retry
     assert 'error.Contains("权限拒绝")' in retry
     assert 'error.Contains("模型或路径不存在")' in retry
+
+
+def test_empty_or_malformed_vision_provider_responses_fail_over_and_trigger_outage_classification():
+    source = read("src/Bot/ChromeNs/VisionRequestService.cs")
+    execute = source[source.index("public async Task<VisionRequestResult> ExecuteAsync"):source.index("private async Task<VisionRequestResult> TryOcrTextAiFallbackAsync")]
+    retry = source[source.index("private static bool IsRetryable"):source.index("private static string Classify")]
+    assert 'return Fail("返回内容为空", true);' in source
+    assert 'error.Contains("返回内容为空")' in retry
+    assert 'Fail("视觉 API 异常：" + SafeText(ex.Message), providerCallInProgress)' in execute
+    assert execute.index("providerCallInProgress = true;") < execute.index("var result = await CallVisionAsync")
+    assert execute.index("providerCallInProgress = false;") > execute.index("var result = await CallVisionAsync")
+    assert "providerCallInProgress" in execute[execute.index("catch (Exception ex)"):]

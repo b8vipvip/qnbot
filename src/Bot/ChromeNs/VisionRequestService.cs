@@ -305,8 +305,11 @@ namespace Bot.ChromeNs
                 }
                 catch (Exception ex)
                 {
-                    last = Fail("视觉 API 异常：" + SafeText(ex.Message),
-                        providerCallInProgress && ex is HttpRequestException);
+                    // Any exception thrown while the provider call is in flight is an upstream
+                    // transport/protocol failure (including malformed JSON and I/O errors).
+                    // Local OCR/image preparation exceptions occur before this flag is set and
+                    // must not be mislabeled as provider outages.
+                    last = Fail("视觉 API 异常：" + SafeText(ex.Message), providerCallInProgress);
                     last.EndpointName = endpoint.Name;
                     last.VisionModel = endpoint.VisionModel;
                 }
@@ -771,8 +774,8 @@ namespace Bot.ChromeNs
         {
             error = error ?? string.Empty;
             return error.Contains("鉴权失败") || error.Contains("权限拒绝") || error.Contains("模型或路径不存在")
-                || error.Contains("408") || error.Contains("429") || error.Contains("上游服务异常")
-                || error.Contains("超时") || error.Contains("下载失败");
+                || error.Contains("返回内容为空") || error.Contains("408") || error.Contains("429")
+                || error.Contains("上游服务异常") || error.Contains("超时") || error.Contains("下载失败");
         }
 
         private static string Classify(HttpStatusCode code)
