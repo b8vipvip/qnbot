@@ -837,7 +837,18 @@ namespace Bot.ChromeNs
                     foreach (var item in Regex.Split(feature, @"以及|并且|和|与|、"))
                     {
                         var normalized = KnowledgeEngineV2Semantics.Compact(item);
-                        if (normalized == "tv" || normalized == "电视机") normalized = "电视";
+                        normalized = Regex.Replace(normalized, @"(?:使用|播放|运行|用)$", "");
+                        normalized = Regex.Replace(normalized, @"^(?:在|于|通过)", "");
+                        if (normalized == "tv" || normalized == "电视机" || normalized == "电视端" || normalized == "电视上")
+                            normalized = "电视";
+                        else if (normalized == "手机端" || normalized == "手机上")
+                            normalized = "手机";
+                        else if (normalized == "平板端" || normalized == "平板上")
+                            normalized = "平板";
+                        else if (normalized == "电脑端" || normalized == "电脑上")
+                            normalized = "电脑";
+                        else if (normalized == "车机端" || normalized == "车机上")
+                            normalized = "车机";
                         if (normalized.Length > 0) features.Add(normalized);
                     }
                 }
