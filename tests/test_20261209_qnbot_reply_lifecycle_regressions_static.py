@@ -317,3 +317,20 @@ def test_physical_delivery_evidence_uses_physical_attempt_timestamp_not_inbound_
     rpa = read("src/Bot/ChromeNs/QNRpa.cs")
     restore = rpa[rpa.index("private bool TryRestoreOwnedDraft"):rpa.index("private void DeletePersistedOwnedDraft")]
     assert "row.UpdatedAtTicks, out physicalEvidence" in restore
+
+
+def test_verified_draft_cleanup_requires_durable_recovery_checkpoint_before_releasing_owner():
+    rpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    persist = rpa[rpa.index("private static bool PersistDraftRecovery"):rpa.index("internal static void InitializeDraftRecoveryMonitor")]
+    assert "var persisted = ReadDraftRecovery(current.Id)" in persist
+    assert "persisted.UpdatedAtTicks == current.UpdatedAtTicks" in persist
+    assert "persisted.NextAttemptAtTicks == current.NextAttemptAtTicks" in persist
+    assert "persisted.CleanupVerifiedAtTicks > 0" in persist
+    cleanup = rpa[rpa.index("private async Task ClearExpectedDraftIfSafeAsync"):rpa.index("private async Task<string> ReadCurrentBuyerForDraftCleanupAsync")]
+    assert cleanup.index('if (!PersistDraftRecovery(recovery, "cleanup_verified"') < cleanup.index("ForgetOwnedDraft();")
+    stale = rpa[rpa.index("private async Task<bool> ClearStaleOwnedDraftBeforeWriting"):rpa.index("private async Task<bool> OpenAndSendText")]
+    assert "BuildDraftRecovery(persistedOwner)" in stale
+    assert "SameDraftOwner(persistedOwner, recovery)" in stale
+    assert "PersistDraftRecovery(recovery, \"cleanup_verified\"" in stale
+    assert stale.index("PersistDraftRecovery(recovery, \"cleanup_verified\"") < stale.index("ForgetOwnedDraft();")
+    assert "cleanupCheckpointPersisted" in stale

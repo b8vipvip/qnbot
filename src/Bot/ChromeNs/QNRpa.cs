@@ -239,19 +239,20 @@ namespace Bot.ChromeNs
             };
         }
 
-        private static void PersistDraftRecovery(BotDraftRecoveryRow row, string state, string error,
+        private static bool PersistDraftRecovery(BotDraftRecoveryRow row, string state, string error,
             int retrySeconds, bool cleanupAttempt = false, bool recoveryAttempt = false, bool requireSnapshot = false)
         {
+            if (row == null || string.IsNullOrWhiteSpace(row.Id)) return false;
             lock (DraftOwnershipStoreSync)
             {
                 var current = ReadDraftRecovery(row.Id);
-                if (current == null) return;
+                if (current == null) return false;
                 // A sweep can carry a stale snapshot while the authoritative sender finishes.
                 // Never reopen a terminal obligation; only confirmed delivery may supersede it.
-                if (current.NextAttemptAtTicks <= 0 && state != "delivered") return;
+                if (current.NextAttemptAtTicks <= 0 && state != "delivered") return false;
                 if (requireSnapshot && (current.UpdatedAtTicks != row.UpdatedAtTicks
                     || current.NextAttemptAtTicks != row.NextAttemptAtTicks
-                    || !string.Equals(current.State, row.State, StringComparison.Ordinal))) return;
+                    || !string.Equals(current.State, row.State, StringComparison.Ordinal))) return false;
                 current.State = state;
                 if (state == "cleanup_verified" && current.CleanupVerifiedAtTicks <= 0)
                     current.CleanupVerifiedAtTicks = DateTime.Now.Ticks;
@@ -261,6 +262,15 @@ namespace Bot.ChromeNs
                 current.UpdatedAtTicks = DateTime.Now.Ticks;
                 current.NextAttemptAtTicks = retrySeconds > 0 ? DateTime.Now.AddSeconds(retrySeconds).Ticks : 0;
                 DbHelper.Db.SaveRecordsInTransaction(new System.Collections.Generic.List<object> { current });
+                // A verified empty composer is not enough to release ownership: the recovery
+                // checkpoint must also be visible after the durable write, otherwise a restart
+                // could lose the obligation to resume the latest buyer generation.
+                var persisted = ReadDraftRecovery(current.Id);
+                return persisted != null
+                    && string.Equals(persisted.State, state, StringComparison.Ordinal)
+                    && persisted.UpdatedAtTicks == current.UpdatedAtTicks
+                    && persisted.NextAttemptAtTicks == current.NextAttemptAtTicks
+                    && (state != "cleanup_verified" || persisted.CleanupVerifiedAtTicks > 0);
             }
         }
 
@@ -1764,7 +1774,11 @@ namespace Bot.ChromeNs
                         if (!SameDraftOwner(ReadDraftOwner(owner.Id), recovery)) return;
                         // Persist the recovery obligation before releasing ownership. A crash
                         // after the verified clear can therefore resume the latest generation.
-                        PersistDraftRecovery(recovery, "cleanup_verified", string.Empty, 1);
+                        if (!PersistDraftRecovery(recovery, "cleanup_verified", string.Empty, 1))
+                        {
+                            Log.ErrorWithMaxCount("输入框已清空，但cleanup_verified检查点未能持久化；保留草稿所有权并交由恢复监控重试。", 10);
+                            return;
+                        }
                         ForgetOwnedDraft();
                     }
                 }
@@ -1941,18 +1955,42 @@ namespace Bot.ChromeNs
                     SetSendFailure("残留草稿清理", "清空后UIA未确认输入框为空，保留草稿所有权并禁止追加写入");
                     return false;
                 }
+                var cleanupCheckpointPersisted = false;
                 lock (_uiMutationLock)
                 {
                     if (!ReferenceEquals(_ownedDraftCheckpoint, clearingOwner)
+                        || clearingOwner == null
                         || (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted)) return false;
-                    if (clearingOwner != null)
+                    lock (DraftOwnershipStoreSync)
                     {
-                        var recovery = ReadDraftRecovery(RecoveryId(clearingOwner));
-                        if (recovery != null) PersistDraftRecovery(recovery, "cleanup_verified", string.Empty, 1);
+                        var persistedOwner = ReadDraftOwner(clearingOwner.Id);
+                        if (persistedOwner == null
+                            || persistedOwner.UpdatedAtTicks != clearingOwner.UpdatedAtTicks
+                            || persistedOwner.Generation != clearingOwner.Generation
+                            || !string.Equals(persistedOwner.ContentHash, clearingOwner.ContentHash, StringComparison.Ordinal)
+                            || !string.Equals(persistedOwner.InputIdentity, clearingOwner.InputIdentity, StringComparison.Ordinal))
+                            return false;
+                        var recovery = ReadDraftRecovery(RecoveryId(persistedOwner));
+                        if (recovery == null)
+                        {
+                            recovery = BuildDraftRecovery(persistedOwner);
+                            DbHelper.Db.SaveRecordsInTransaction(new System.Collections.Generic.List<object> { recovery });
+                            recovery = ReadDraftRecovery(RecoveryId(persistedOwner));
+                        }
+                        if (recovery != null && SameDraftOwner(persistedOwner, recovery)
+                            && PersistDraftRecovery(recovery, "cleanup_verified", string.Empty, 1))
+                        {
+                            ForgetOwnedDraft();
+                            cleanupCheckpointPersisted = true;
+                        }
                     }
-                    ForgetOwnedDraft();
                 }
-                Log.Info("同一买家的Bot历史残留草稿已清空并二次确认为空（UIA与CDP双重回读），可继续写入新任务: buyer=" + buyer);
+                if (!cleanupCheckpointPersisted)
+                {
+                    SetSendFailure("残留草稿清理", "输入框虽已清空，但草稿恢复检查点未能持久化；保留所有权并阻止新答案覆盖");
+                    return false;
+                }
+                Log.Info("同一买家的Bot历史残留草稿已清空、恢复检查点持久化并二次确认为空（UIA与CDP双重回读），可继续写入新任务: buyer=" + buyer);
                 return true;
             }
             catch (Exception ex)
