@@ -227,3 +227,14 @@ def test_prune_preserves_expired_or_malformed_send_reservations_until_safe_admis
     assert prune.index("entry.LastSentUtcTicks = Math.Max(") < prune.index("entry.ReservationId = string.Empty")
     assert "else if (entry.ReservationExpiresUtcTicks > 0)" in prune
     assert prune.index("else if (entry.ReservationExpiresUtcTicks > 0)") < prune.rindex("state.Entries.Remove(pair.Key)")
+
+
+def test_cooldown_lease_operations_fail_closed_when_lock_acquisition_returns_null():
+    service = read("src/Bot/ChromeNs/AiUnavailableFallbackThrottleService.cs")
+    assert service.count("using (var lease = CrossProcessAtomicStateFile.Acquire(") == 3
+    assert service.count("if (lease == null || !lease.Acquired") == 3
+    renew = service[service.index("internal static bool Renew"):service.index("internal static void Complete")]
+    complete = service[service.index("internal static void Complete"):service.index("private static bool TryLoad")]
+    assert "lease == null || !lease.Acquired" in renew
+    assert "lease == null || !lease.Acquired" in complete
+    assert "保留发送租约直到自动过期" in complete

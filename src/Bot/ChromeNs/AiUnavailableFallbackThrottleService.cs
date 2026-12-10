@@ -124,7 +124,7 @@ namespace Bot.ChromeNs
                 using (var lease = CrossProcessAtomicStateFile.Acquire(
                     path, "AiUnavailableFallbackCooldown", 5000))
                 {
-                    if (!lease.Acquired)
+                    if (lease == null || !lease.Acquired)
                     {
                         reason = "state_lock_unavailable";
                         return false;
@@ -246,7 +246,7 @@ namespace Bot.ChromeNs
                     StateDocument state;
                     StateEntry entry;
                     var now = DateTime.UtcNow.Ticks;
-                    if (!lease.Acquired || !TryLoad(reservation.Path, reservation.ShopKey, out state)
+                    if (lease == null || !lease.Acquired || !TryLoad(reservation.Path, reservation.ShopKey, out state)
                         || !state.Entries.TryGetValue(reservation.BuyerKey, out entry)
                         || !string.Equals(entry.ReservationId, reservation.ReservationId, StringComparison.Ordinal)
                         || entry.ReservationExpiresUtcTicks <= now)
@@ -276,7 +276,7 @@ namespace Bot.ChromeNs
                 using (var lease = CrossProcessAtomicStateFile.Acquire(
                     reservation.Path, "AiUnavailableFallbackCooldown", 5000))
                 {
-                    if (!lease.Acquired)
+                    if (lease == null || !lease.Acquired)
                     {
                         Log.ErrorWithMaxCount("AI不可用兜底冷却提交锁不可用；保留发送租约直到自动过期。", 10);
                         return;
