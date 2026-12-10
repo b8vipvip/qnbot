@@ -904,6 +904,7 @@ def test_pre_send_validation_uses_structured_predicates_for_semantic_paraphrases
     assert "HasUnverifiedProductConclusion" in validator
     assert "IsExplicitPrerequisiteClause" in validator
     assert "HasNarrowerScopeQualifier" in validator
+    assert "HasRelatedPrerequisiteEvidence" in validator
 
 
 def test_conditionally_qualified_capability_does_not_bypass_unqualified_opposite_facts():
