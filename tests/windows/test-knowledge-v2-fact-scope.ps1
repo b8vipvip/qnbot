@@ -1141,8 +1141,8 @@ $atomRight.ProductIds = [System.Collections.Generic.List[string]]@('12345678')
 $runtimeConflict = $service.GetMethod('HasApplicableAtomicConflict',$flags)
 $atomSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('atomic-test-shop',$atomRecords))
 $atomicQuery = $parse.Invoke($null,@('商品ID:12345678 价格多少',$null))
-Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$atomLeft,''))) $true 'full snapshot conflict blocks selected record despite unrelated title'
-Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$null,''))) $true 'final AI claim checks complete applicable atom bucket'
+Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$atomLeft,'',$null))) $true 'full snapshot conflict blocks selected record despite unrelated title'
+Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$null,'',$null))) $true 'final AI claim checks complete applicable atom bucket'
 $atomRight.ProductIds = [System.Collections.Generic.List[string]]@('87654321')
 $atomSnapshot = $service.GetMethod('BuildSnapshot',$flags).Invoke($null,@('atomic-test-shop',$atomRecords))
 Assert-Equal ($runtimeConflict.Invoke($null,@($atomSnapshot,$atomicQuery,'价格10元',$atomLeft,''))) $false 'foreign product not a runtime atomic conflict'
