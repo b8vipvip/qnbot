@@ -87,7 +87,7 @@ def test_trace_console_is_visible_and_beijing_time_aware():
     assert 'data-page="message-traces"' in html
     assert 'id="page-message-traces"' in html
     assert 'id="messageTraceTable"' in html
-    assert '/static/message-traces.js?v=4' in html
+    assert '/static/message-traces.js?v=5' in html
     assert '/api/admin/message-processing-conversations?' in js
     assert '/api/admin/message-processing-conversations/detail?' in js
     assert '/api/admin/message-processing-conversations/export?' in js
