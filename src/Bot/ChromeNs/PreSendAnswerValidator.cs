@@ -1670,71 +1670,31 @@ namespace Bot.ChromeNs
         internal static bool IsConditionallyResolvedCapabilityConflict(
             string question, string answer, string evidence, KnowledgeV2Record conflictingRecord)
         {
-            if (conflictingRecord == null
-                || !HasConditionallyQualifiedCapabilityAnswer(question, answer, evidence))
-                return false;
-            var query = KnowledgeEngineV2Semantics.Parse(question, null);
-            var queryPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
-                query == null ? string.Empty : query.Predicate);
-            var factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(conflictingRecord.Predicate);
-            if (factPredicate == "general")
-            {
-                var factQuery = KnowledgeEngineV2Semantics.Parse(conflictingRecord.Title, null);
-                factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
-                    factQuery == null ? string.Empty : factQuery.Predicate);
-            }
-            if (!string.Equals(queryPredicate, factPredicate, StringComparison.OrdinalIgnoreCase))
-                return false;
-
-            var fact = new ApprovedFact
-            {
-                Products = (conflictingRecord.ProductIds ?? new List<string>())
-                    .Select(id => KnowledgeEngineV2Semantics.IsProductEntity(id) ? id : "product:" + id)
-                    .Where(id => Regex.IsMatch(id, @"^product:\d{8,20}$", RegexOptions.IgnoreCase))
-                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-                Entities = conflictingRecord.Entities ?? new List<string>(),
-                Aliases = conflictingRecord.Aliases ?? new List<string>(),
-                Question = conflictingRecord.Title,
-                Answer = conflictingRecord.Answer,
-                Conditions = string.Join(" ", conflictingRecord.Conditions ?? new List<string>())
-                    + " " + string.Join(" ", conflictingRecord.RequiredContext ?? new List<string>())
-                    + " " + string.Join(" ", conflictingRecord.Exclusions ?? new List<string>()),
-                Subject = conflictingRecord.Subject,
-                Intent = conflictingRecord.Intent,
-                Predicate = conflictingRecord.Predicate
-            };
-            var requestedProducts = RequestedProducts(question, evidence);
-            if (requestedProducts.Count == 0 && fact.Products.Count > 0) return false;
-            if (requestedProducts.Count > 0 && fact.Products.Count > 0
-                && !fact.Products.Any(id => requestedProducts.Contains(id, StringComparer.OrdinalIgnoreCase)))
-                return false;
-
-            var positiveClaims = FactClauses(answer)
-                .Where(clause => ProductAssertionPolarities(clause).Distinct().Count() == 1
-                    && ProductAssertionPolarities(clause).FirstOrDefault() > 0)
-                .ToList();
-            var prerequisites = FactClauses(answer).Where(IsExplicitPrerequisiteClause).ToList();
-            if (positiveClaims.Count == 0 || prerequisites.Count == 0) return false;
-            var approved = ApprovedFacts(evidence);
-
-            foreach (var candidate in ConclusionEvidenceClauses(fact.Answer))
-            {
-                if (CapabilityEvidencePolarity(candidate, factPredicate) >= 0) continue;
-                var applicableClaim = positiveClaims.FirstOrDefault(claim =>
-                {
-                    var features = CapabilityFeatures(claim);
-                    return NamedObjectScopeCompatible(claim, candidate, question,
-                            NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)
-                        && (features.Count == 0 || CapabilityFeaturesMatch(features, candidate, fact.Question));
-                });
-                if (applicableClaim == null) continue;
-                var narrowQualifier = GetNarrowerScopeQualifier(
-                    fact.Answer + " " + fact.Conditions, question + " " + answer);
-                return !string.IsNullOrWhiteSpace(narrowQualifier)
-                    && IsPrerequisiteCompatibleWithNarrowScope(narrowQualifier, prerequisites)
-                    && HasRelatedPrerequisiteEvidence(prerequisites, fact, approved, question);
-            }
-            return false;
+            if (conflictingRecord == null) return false;
+            Func<string, string> clean = value => (value ?? string.Empty)
+                .Replace("\r", " ").Replace("\n", " ").Trim();
+            Func<List<string>, string> join = values => string.Join("、",
+                (values ?? new List<string>()).Select(clean).Where(value => value.Length > 0));
+            var extendedEvidence = new StringBuilder();
+            if (!string.IsNullOrWhiteSpace(evidence))
+                extendedEvidence.AppendLine(evidence.TrimEnd());
+            // The atomic index can find a relevant conflicting record outside the
+            // top-ranked AI context window. Add that exact approved record to the
+            // same semantic validator input so it cannot be silently ignored.
+            extendedEvidence.AppendLine("V2知识999999：");
+            extendedEvidence.Append("问题：").AppendLine(clean(conflictingRecord.Title));
+            extendedEvidence.Append("答案：").AppendLine(clean(conflictingRecord.Answer));
+            extendedEvidence.Append("Subject：").Append(clean(conflictingRecord.Subject))
+                .Append("；Intent：").Append(clean(conflictingRecord.Intent))
+                .Append("；Predicate：").AppendLine(clean(conflictingRecord.Predicate));
+            extendedEvidence.Append("Entities：").AppendLine(join(conflictingRecord.Entities));
+            extendedEvidence.Append("Aliases：").AppendLine(join(conflictingRecord.Aliases));
+            extendedEvidence.Append("商品ID：").AppendLine(join(conflictingRecord.ProductIds));
+            extendedEvidence.Append("适用条件：").AppendLine(join(conflictingRecord.Conditions));
+            extendedEvidence.Append("必要上下文：").AppendLine(join(conflictingRecord.RequiredContext));
+            extendedEvidence.Append("排除条件：").AppendLine(join(conflictingRecord.Exclusions));
+            return HasConditionallyQualifiedCapabilityAnswer(
+                question, answer, extendedEvidence.ToString());
         }
 
         private static bool HasDirectConclusionEvidence(
