@@ -139,7 +139,7 @@ namespace Bot.Knowledge
             {
                 Text = _presetManagerOnly
                     ? "管理当前店铺的内置固定话术，包括商品链接通用话术和指定商品话术。修改、启停或删除只影响后续新消息，不会改写历史回复。"
-                    : "查看已发送 Bot 回复来自哪条知识或固定规则。选中已发送回复后，可点击“修改回复并设为直答”；"
+                    : "查看已发送 Bot 回复来自哪条知识或固定话术。选中已发送回复后，可点击“修改回复并设为直答”；"
                         + "若要修改 Knowledge V2 标准答案，请使用“用该回复检索知识”定位原知识。历史已发送内容不会被覆盖或重新发送。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.DimGray,
