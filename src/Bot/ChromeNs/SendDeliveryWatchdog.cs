@@ -1104,7 +1104,7 @@ namespace Bot.ChromeNs
                 && expiresAt >= DateTime.Now;
         }
 
-        internal static bool TryGetPhysicalEvidenceSince(string shopKey, string seller, string buyer, long detectedAtTicks, out bool physicalEvidence)
+        internal static bool TryGetPhysicalEvidenceSince(string shopKey, string seller, string buyer, long physicalAttemptSinceTicks, out bool physicalEvidence)
         {
             physicalEvidence = true;
             try
@@ -1112,8 +1112,8 @@ namespace Bot.ChromeNs
                 EnsureStoreInitialized();
                 lock (StoreSync)
                     physicalEvidence = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
-                        "where ShopKey=? and Seller=? and Buyer=? and DetectedAtTicks>=? and (PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0) limit 1",
-                        shopKey, seller, buyer, detectedAtTicks) ?? new List<object>())
+                        "where ShopKey=? and Seller=? and Buyer=? and WatchStartedAtTicks>=? and (PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0) limit 1",
+                        shopKey, seller, buyer, physicalAttemptSinceTicks) ?? new List<object>())
                         .OfType<SendDeliveryWatchdogPendingRow>().Any();
                 return true;
             }

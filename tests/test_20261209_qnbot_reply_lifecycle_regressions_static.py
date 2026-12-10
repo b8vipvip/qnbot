@@ -302,3 +302,15 @@ def test_delivered_or_physically_attempted_draft_is_never_re_adopted_after_resta
     assert 'committed.State == "delivered"' in send
     assert "ForgetOwnedDraft();" in send
     assert "维持发送成功" in send
+
+
+def test_physical_delivery_evidence_uses_physical_attempt_timestamp_not_inbound_message_timestamp():
+    watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    method = watchdog[watchdog.index("internal static bool TryGetPhysicalEvidenceSince"):watchdog.index("public static bool IsKnownBotAnswer")]
+    assert "physicalAttemptSinceTicks" in method
+    assert "WatchStartedAtTicks>=?" in method
+    assert "DetectedAtTicks>=?" not in method
+    assert "PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0" in method
+    rpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    restore = rpa[rpa.index("private bool TryRestoreOwnedDraft"):rpa.index("private void DeletePersistedOwnedDraft")]
+    assert "row.UpdatedAtTicks, out physicalEvidence" in restore
