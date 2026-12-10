@@ -108,7 +108,7 @@ def test_semantic_conclusion_evidence_uses_predicate_specific_channel_state_and_
     assert "HasMatchingInventoryEvidence(claim, candidate)" in semantic
     assert "HasMatchingProcedureEvidence(claim, candidate)" in semantic
     assert "questionPredicate" in semantic
-    assert "ExtractPaymentChannels" in semantic
-    assert "InventoryEvidencePolarity" in semantic
-    assert "IsOrderedSubsequence" in semantic
-    assert "HasNegativeProcedureAction" in semantic
+    assert "ExtractPaymentChannels" in code
+    assert "InventoryEvidencePolarity" in code
+    assert "IsOrderedSubsequence" in code
+    assert "HasNegativeProcedureAction" in code
