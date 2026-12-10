@@ -88,7 +88,9 @@ def test_old_echo_text_similarity_cannot_forge_preset_navigation():
 def test_bot_reply_source_paths_match_knowledge_center_work_hubs():
     ui = src("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     assert 'Path = "回复与来源 → Bot 回复溯源"' in ui
-    assert 'Path = "回复与来源 → Bot 回复溯源 → 内置固定话术 → " + id' in ui
+    assert 'Path = "知识管理 → 内置固定话术 → " + id' in ui
+    assert 'Path = "知识管理 → 短语直答"' in ui
+    assert 'RouteKind.LocalShortReply' in ui
     assert 'Path = "智能知识中心 → 知识管理 → 文本知识 → " + id' in ui
     assert 'Path = "设置 → 回复与通知 → 自动回复规则"' in ui
 
