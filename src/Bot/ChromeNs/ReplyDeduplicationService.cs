@@ -361,12 +361,17 @@ namespace Bot.ChromeNs
                 return true;
             }
 
+            // ConversationContextStore uses Role="assistant" for both human seller
+            // replies and Bot echoes. Only a configured Bot suffix / transport marker or
+            // the send ledger can establish that this turn was actually Bot-delivered.
             var latest = ConversationContextStore
                 .GetRecentTurns(seller, buyer, string.Empty, 12)
                 .Where(x => x != null
                     && x.Role == "assistant"
                     && !x.Withdrawn
-                    && !string.IsNullOrWhiteSpace(x.Text))
+                    && !string.IsNullOrWhiteSpace(x.Text)
+                    && (BotMessageSuffixService.IsBotAuthoredEcho(x.Text)
+                        || SendDeliveryWatchdog.IsKnownBotAnswer(seller, buyer, x.Text)))
                 .OrderByDescending(x => x.Timestamp)
                 .FirstOrDefault();
             if (latest == null) return false;

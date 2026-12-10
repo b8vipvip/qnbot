@@ -1033,3 +1033,19 @@ def test_legacy_confirmation_intent_migration_fails_closed_on_malformed_queue_ro
     assert "_failClosed = true;" in migration
     assert "禁止初始化空确认账本" in migration
     assert "禁止丢弃该防重屏障" in migration
+
+
+def test_confirmation_ledger_retries_initialization_after_transient_mutex_contention():
+    ledger = read("src/Bot/ChromeNs/AutoDeliveryConfirmationLedger.cs")
+    initialize = ledger[
+        ledger.index("public static void Initialize()"):
+        ledger.index("public static bool IsOperational()")
+    ]
+    lock_failure = initialize[
+        initialize.index("if (lease == null || !lease.Acquired)"):
+        initialize.index("else", initialize.index("if (lease == null || !lease.Acquired)"))
+    ]
+    assert "return;" in lock_failure
+    assert "_initialized = true;" not in lock_failure
+    assert initialize.index("return;", initialize.index("if (lease == null || !lease.Acquired)")) < initialize.index("_initialized = true;")
+    assert "_failClosed = false;" in initialize[initialize.index("else", initialize.index("if (lease == null || !lease.Acquired)")):]

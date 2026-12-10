@@ -76,3 +76,20 @@ def test_new_services_are_included_in_windows_and_wpf_temp_builds():
     assert "BuyerMessageBurstCoordinator.cs" in text
     assert '<Compile Include="$(MSBuildProjectDirectory)\\ChromeNs\\ReplyDeduplicationService.cs" />' in text
     assert '<Compile Include="$(MSBuildProjectDirectory)\\ChromeNs\\BuyerMessageBurstCoordinator.cs" />' in text
+
+
+def test_duplicate_guard_history_fallback_uses_only_verified_bot_seller_turns():
+    context = read("src/Bot/ChromeNs/ConversationContextStore.cs")
+    record = context[
+        context.index("private static string RecordMessage"):
+        context.index("private static bool IsImageMessage")
+    ]
+    dedup = read("src/Bot/ChromeNs/ReplyDeduplicationService.cs")
+    lookup = dedup[
+        dedup.index("public static bool TryGetLastDelivered"):
+        dedup.index("private static string RegenerateInvalidAnswer")
+    ]
+    # The shared timeline labels both human and Bot seller messages as assistant.
+    assert 'role = "assistant"' in record
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(x.Text)" in lookup
+    assert "SendDeliveryWatchdog.IsKnownBotAnswer(seller, buyer, x.Text)" in lookup

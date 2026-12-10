@@ -57,14 +57,18 @@ namespace Bot.ChromeNs
                 var path = StatePath();
                 using (var lease = CrossProcessAtomicStateFile.Acquire(path, "AutoDeliveryConfirmationLedger", 3000))
                 {
-                    if (!lease.Acquired)
+                    if (lease == null || !lease.Acquired)
                     {
                         _state = new LedgerState();
                         _failClosed = true;
-                        Log.ErrorWithMaxCount("获取自动发货长期确认账本跨进程锁失败；本次运行禁止新的自动确认。", 10);
+                        Log.ErrorWithMaxCount("获取自动发货长期确认账本跨进程锁失败；本次运行暂时禁止新的自动确认，后续调用将重试初始化。", 10);
+                        // Do not mark initialization complete for transient lock contention.
+                        // A later operation must be allowed to reload the durable ledger.
+                        return;
                     }
                     else
                     {
+                        _failClosed = false;
                         bool ledgerExists;
                         bool markerExists;
                         if (!TryGetFilePresence(path, out ledgerExists)
