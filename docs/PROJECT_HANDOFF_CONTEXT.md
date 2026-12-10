@@ -53,6 +53,7 @@
 - 后续 master 上的源码修复必须通过精确 SHA CI/Windows build；Release target 之前的客户端不会自动包含后续提交。
 - 12-06 的性能数据是历史 benchmark；本次 x64 workflow 重新通过 50,001 条 SQLite / 180 秒压力测试，未在本交接中引用新的性能数值。
 - 生产安装仍需要管理员/用户明确操作；CI 和 GitHub Release 不得替代用户确认安装或服务器部署。
+
 ## 4. Repository status
 
 - 2026-12-10 GitHub API 检查：开放 Issue 0、开放 PR 0。
