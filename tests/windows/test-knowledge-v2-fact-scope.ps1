@@ -1521,6 +1521,33 @@ $statusConflictEvidence = @(
     ''
 ) -join [char]10
 Assert-Equal ($scopedConflict.Invoke($null,@('会员是否已开通？','会员已经开通。',$statusConflictEvidence,$true))) $true 'conditional capability exception does not bypass contradictory membership status'
+$conditionalAtomic = $validator.GetMethod('IsConditionallyResolvedCapabilityConflict', $flags)
+$atomicConflictRecord = [Activator]::CreateInstance($recordType)
+$atomicConflictRecord.Title = '这款设备可以连接电视使用酷狗音乐吗？'
+$atomicConflictRecord.Answer = '亲，电视自带的酷狗目前不支持。'
+$atomicConflictRecord.Subject = '酷狗音乐/电视/会员'
+$atomicConflictRecord.Intent = 'capability'
+$atomicConflictRecord.Predicate = 'device_support'
+$atomicConflictRecord.Entities = [System.Collections.Generic.List[string]]@('电视','酷狗音乐','会员')
+$atomicConflictRecord.Aliases = [System.Collections.Generic.List[string]]@('电视自带的酷狗')
+$atomicConflictRecord.ProductIds = [System.Collections.Generic.List[string]]@()
+$atomicConflictRecord.Conditions = [System.Collections.Generic.List[string]]@()
+$atomicConflictRecord.RequiredContext = [System.Collections.Generic.List[string]]@()
+$atomicConflictRecord.Exclusions = [System.Collections.Generic.List[string]]@()
+Assert-Equal ($conditionalAtomic.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence,$atomicConflictRecord))) $true 'specific narrower atomic capability conflict is resolved by matching prerequisite evidence'
+$unqualifiedAtomicRecord = [Activator]::CreateInstance($recordType)
+$unqualifiedAtomicRecord.Title = '电视端是否支持酷狗音乐？'
+$unqualifiedAtomicRecord.Answer = '电视端目前不支持。'
+$unqualifiedAtomicRecord.Subject = '酷狗音乐/电视'
+$unqualifiedAtomicRecord.Intent = 'capability'
+$unqualifiedAtomicRecord.Predicate = 'device_support'
+$unqualifiedAtomicRecord.Entities = [System.Collections.Generic.List[string]]@('电视','酷狗音乐')
+$unqualifiedAtomicRecord.Aliases = [System.Collections.Generic.List[string]]@()
+$unqualifiedAtomicRecord.ProductIds = [System.Collections.Generic.List[string]]@()
+$unqualifiedAtomicRecord.Conditions = [System.Collections.Generic.List[string]]@()
+$unqualifiedAtomicRecord.RequiredContext = [System.Collections.Generic.List[string]]@()
+$unqualifiedAtomicRecord.Exclusions = [System.Collections.Generic.List[string]]@()
+Assert-Equal ($conditionalAtomic.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence,$unqualifiedAtomicRecord))) $false 'unqualified atomic conflict cannot be bypassed'
 $conciseYesEvidence = [regex]::Replace($capabilityEvidence,'(?ms)^V2知识3：.*?(?=^V2知识\d+：|\z)','')
 Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$conciseYesEvidence))) $false 'concise approved yes answer still proves the capability predicate'
 Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$conciseYesEvidence,''))) $false 'concise capability evidence supports semantic paraphrase'
