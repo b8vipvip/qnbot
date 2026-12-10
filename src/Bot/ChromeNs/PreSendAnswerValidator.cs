@@ -202,9 +202,21 @@ namespace Bot.ChromeNs
             if (HasUnverifiedProductConclusion(scopedQuestion, answer, approvedV2ContextEvidence))
                 result.Issues.Add("商品支持/不支持结论缺少明确适用的Knowledge V2证据");
 
-            var atomicConflict = KnowledgeEngineV2Service.HasCurrentAtomicAnswerConflict(seller, scopedQuestion, answer, decision);
-            if (HasKnowledgeContradiction(answer, approvedV2ContextEvidence)
-                || HasContradictoryScopedEvidence(scopedQuestion, answer, approvedV2ContextEvidence) || atomicConflict)
+            // A capability answer may be conditionally correct when an approved
+            // prerequisite narrows it to a supported app/account/device path. Only
+            // resolve a conflict when both the positive capability and every stated
+            // prerequisite have matching approved evidence, and every opposite fact
+            // is explicitly scoped to a narrower variant that the answer does not
+            // claim to cover. An unqualified opposite fact still fails closed.
+            var conditionalCapabilityResolved = HasConditionallyQualifiedCapabilityAnswer(
+                scopedQuestion, answer, approvedV2ContextEvidence);
+            var atomicConflict = !conditionalCapabilityResolved
+                && KnowledgeEngineV2Service.HasCurrentAtomicAnswerConflict(seller, scopedQuestion, answer, decision);
+            var unresolvedKnowledgeConflict = !conditionalCapabilityResolved
+                && (HasKnowledgeContradiction(answer, approvedV2ContextEvidence)
+                    || HasContradictoryScopedEvidence(scopedQuestion, answer, approvedV2ContextEvidence)
+                    || atomicConflict);
+            if (unresolvedKnowledgeConflict)
             {
                 result.Issues.Add("生成答案与高可信知识或事实约束的支持/不支持结论相反");
             }
@@ -229,9 +241,7 @@ namespace Bot.ChromeNs
             var highRisk = unsupportedAbsolute.Count > 0
                 || unsupportedStatus.Count > 0
                 || unsupportedRisk || unauthorizedTransaction
-                || HasKnowledgeContradiction(answer, approvedV2ContextEvidence)
-                || HasContradictoryScopedEvidence(scopedQuestion, answer, approvedV2ContextEvidence)
-                || atomicConflict;
+                || unresolvedKnowledgeConflict;
             if (highRisk || secondAttempt)
             {
                 result.Action = AnswerValidationAction.SafeFallback;
@@ -494,9 +504,14 @@ namespace Bot.ChromeNs
         private sealed class ApprovedFact
         {
             public List<string> Products;
+            public List<string> Entities;
+            public List<string> Aliases;
             public string Question;
             public string Answer;
             public string Conditions;
+            public string Subject;
+            public string Intent;
+            public string Predicate;
         }
 
         private static List<ApprovedFact> ApprovedFacts(string evidence)
@@ -507,11 +522,20 @@ namespace Bot.ChromeNs
                 {
                     var body = x.Groups["body"].Value;
                     Func<string, string> field = label => Regex.Match(body, @"(?m)^" + label + @"：([^\r\n]*)").Groups[1].Value;
+                    var semantic = Regex.Match(body,
+                        @"(?m)^Subject：(?<subject>[^；\r\n]*)(?:；Intent：(?<intent>[^；\r\n]*))?(?:；Predicate：(?<predicate>[^\r\n]*))");
                     return new ApprovedFact
                     {
                         Question = field("问题"),
                         Answer = field("答案"),
-                        Conditions = field("适用条件") + " " + field("必要上下文"),
+                        Conditions = field("适用条件") + " " + field("必要上下文") + " " + field("排除条件"),
+                        Subject = semantic.Success ? semantic.Groups["subject"].Value : field("Subject"),
+                        Intent = semantic.Success ? semantic.Groups["intent"].Value : field("Intent"),
+                        Predicate = semantic.Success ? semantic.Groups["predicate"].Value : field("Predicate"),
+                        Entities = field("Entities").Split(new[] { '；', ';', '、', ',', '，', '/' }, StringSplitOptions.RemoveEmptyEntries)
+                            .Select(value => value.Trim()).Where(value => value.Length > 0).ToList(),
+                        Aliases = field("Aliases").Split(new[] { '；', ';', '、', ',', '，' }, StringSplitOptions.RemoveEmptyEntries)
+                            .Select(value => value.Trim()).Where(value => value.Length > 0).ToList(),
                         Products = field("商品ID").Split(new[] { '；', ';', '、', ',', '，' }, StringSplitOptions.RemoveEmptyEntries)
                             .Select(id => id.Trim()).Select(id => KnowledgeEngineV2Semantics.IsProductEntity(id) ? id : "product:" + id)
                             .Where(id => Regex.IsMatch(id, @"^product:\d{8,20}$", RegexOptions.IgnoreCase))
@@ -725,7 +749,8 @@ namespace Bot.ChromeNs
             var requested = RequestedProducts(question, evidence);
             var mentioned = ExplicitProducts(answer);
             if (requested.Count == 0 && mentioned.Count == 0
-                && NamedObjects(question).Count == 0 && NamedObjects(answer).Count == 0) return false;
+                && NamedObjects(question).Count == 0 && NamedObjects(answer).Count == 0
+                && !ProductAssertionPolarities(answer).Any()) return false;
             var blocks = ApprovedFacts(evidence);
             foreach (var clause in FactClauses(answer))
             {
@@ -1315,6 +1340,218 @@ namespace Bot.ChromeNs
             return text;
         }
 
+        private static bool HasSemanticConclusionEvidence(
+            string claim, string candidate, ApprovedFact fact, string question)
+        {
+            if (fact == null || string.IsNullOrWhiteSpace(candidate)) return false;
+            var claimQuery = KnowledgeEngineV2Semantics.Parse(claim, null);
+            var claimPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                claimQuery == null ? string.Empty : claimQuery.Predicate);
+            var factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(fact.Predicate);
+            if (factPredicate == "general")
+            {
+                var factQuery = KnowledgeEngineV2Semantics.Parse(fact.Question, null);
+                factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                    factQuery == null ? string.Empty : factQuery.Predicate);
+            }
+            if (claimPredicate == "general" || factPredicate == "general"
+                || !string.Equals(claimPredicate, factPredicate, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (!NamedObjectScopeCompatible(claim, candidate, question,
+                NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)
+                || !QualifiersCompatible(claim, candidate + "；" + fact.Conditions, question))
+                return false;
+
+            var requestedEntities = KnowledgeEngineV2Semantics.ExtractEntities(claim)
+                .Where(x => !KnowledgeEngineV2Semantics.IsProductEntity(x))
+                .Select(KnowledgeEngineV2Semantics.Compact)
+                .Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var declaredEntities = (fact.Entities ?? new List<string>())
+                .Concat(KnowledgeEngineV2Semantics.ExtractEntities(
+                    (fact.Subject ?? string.Empty) + " " + fact.Question + " " + candidate + " "
+                    + string.Join(" ", fact.Aliases ?? new List<string>())))
+                .Select(KnowledgeEngineV2Semantics.Compact)
+                .Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (requestedEntities.Any(requested => !declaredEntities.Any(declared =>
+                declared.IndexOf(requested, StringComparison.OrdinalIgnoreCase) >= 0
+                || requested.IndexOf(declared, StringComparison.OrdinalIgnoreCase) >= 0)))
+                return false;
+
+            if (claimPredicate == "device_support" || claimPredicate == "feature_support"
+                || claimPredicate == "product_variant" || claimPredicate == "membership_type")
+            {
+                var requestedDirections = ProductAssertionPolarities(claim).Distinct().ToList();
+                var evidenceDirection = CapabilityEvidencePolarity(candidate, factPredicate);
+                if (requestedDirections.Count != 1 || evidenceDirection == 0
+                    || requestedDirections[0] != evidenceDirection) return false;
+                var features = CapabilityFeatures(claim);
+                return CapabilityFeaturesMatch(features, candidate, fact.Question);
+            }
+
+            if (claimPredicate == "account_binding" || claimPredicate == "requirements"
+                || claimPredicate == "activation_method")
+            {
+                var requestedActions = AccountAccessActions(claim);
+                var evidenceActions = AccountAccessActions(candidate);
+                if (requestedActions.Count == 0 || evidenceActions.Count == 0
+                    || !HasPositiveAccountAccessEvidence(candidate)) return false;
+                var isAlternative = Regex.IsMatch(claim, @"或|或者");
+                return isAlternative
+                    ? requestedActions.Intersect(evidenceActions, StringComparer.OrdinalIgnoreCase).Any()
+                    : requestedActions.All(x => evidenceActions.Contains(x, StringComparer.OrdinalIgnoreCase));
+            }
+
+            return false;
+        }
+
+        private static int CapabilityEvidencePolarity(string text, string predicate)
+        {
+            var directions = ProductAssertionPolarities(text).Distinct().ToList();
+            if (directions.Count == 1) return directions[0];
+            if (directions.Count > 1) return 0;
+            if (predicate != "device_support" && predicate != "feature_support"
+                && predicate != "product_variant" && predicate != "membership_type") return 0;
+            var compact = KnowledgeEngineV2Semantics.Compact(text);
+            if (Regex.IsMatch(compact, @"^(?:亲|您好|嗯|是的|当然)?(?:可以|可以的|没问题|支持使用)$"))
+                return 1;
+            if (Regex.IsMatch(compact, @"^(?:亲|您好|嗯)?(?:不可以|不支持|不能|无法|不兼容)$"))
+                return -1;
+            return 0;
+        }
+
+        private static List<string> AccountAccessActions(string text)
+        {
+            var actions = new List<string>();
+            if (Regex.IsMatch(text ?? string.Empty, @"登录|登陆")) actions.Add("login");
+            if (Regex.IsMatch(text ?? string.Empty, @"绑定")) actions.Add("bind");
+            if (Regex.IsMatch(text ?? string.Empty, @"授权")) actions.Add("authorize");
+            if (Regex.IsMatch(text ?? string.Empty, @"安装|下载|升级|更新")) actions.Add("install_or_update");
+            if (Regex.IsMatch(text ?? string.Empty, @"开启|打开|启用")) actions.Add("enable");
+            if (Regex.IsMatch(text ?? string.Empty, @"连接|联网|网络")) actions.Add("connect");
+            return actions.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static bool HasPositiveAccountAccessEvidence(string text)
+        {
+            if (Regex.IsMatch(text ?? string.Empty,
+                @"(?:不支持|不能|无法|不可|禁止).{0,12}(?:登录|登陆|绑定|授权|安装|下载|升级|更新|开启|启用|连接|联网)"
+                + @"|(?:登录|登陆|绑定|授权|安装|下载|升级|更新|开启|启用|连接|联网).{0,12}(?:不支持|不能|无法|不可|禁止)"))
+                return false;
+            return Regex.IsMatch(text ?? string.Empty,
+                @"(?:能|可以|可|支持|需|需要|必须|先|选择|安装|开启|启用|连接|登录|绑定).{0,18}(?:登录|登陆|绑定|授权|安装|下载|升级|更新|开启|启用|连接|联网|账号|权限)"
+                + @"|(?:登录|登陆|绑定|授权).{0,18}(?:账号|本人|自己|酷狗|应用|软件)");
+        }
+
+        private static bool IsExplicitPrerequisiteClause(string clause)
+        {
+            return Regex.IsMatch(clause ?? string.Empty,
+                @"(?:需|需要|必须|前提(?:是|为)?|条件(?:是|为)?|只有|仅当|如果|若|当).{0,48}"
+                + @"(?:登录|登陆|绑定|授权|安装|下载|升级|更新|开启|启用|连接|联网|网络|版本|账号|权限|客户端|应用|软件)");
+        }
+
+        private static bool HasNarrowerScopeQualifier(string evidenceText, string requestedText)
+        {
+            var evidence = KnowledgeEngineV2Semantics.Compact(evidenceText);
+            var requested = KnowledgeEngineV2Semantics.Compact(requestedText);
+            var qualifiers = new[]
+            {
+                "自带", "内置", "预装", "第三方", "外接", "投屏", "网页版", "桌面版",
+                "移动端", "电视端", "手机端", "安卓端", "Android", "iOS", "Windows",
+                "macOS", "会员版", "家庭版", "标准版", "专业版", "旗舰版", "试用版"
+            };
+            return qualifiers.Any(term =>
+            {
+                var normalized = KnowledgeEngineV2Semantics.Compact(term);
+                return evidence.Contains(normalized) && !requested.Contains(normalized);
+            });
+        }
+
+        internal static bool HasConditionallyQualifiedCapabilityAnswer(
+            string question, string answer, string evidence)
+        {
+            if (string.IsNullOrWhiteSpace(answer) || string.IsNullOrWhiteSpace(evidence)) return false;
+            var query = KnowledgeEngineV2Semantics.Parse(question, null);
+            var queryPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                query == null ? string.Empty : query.Predicate);
+            if (queryPredicate != "device_support" && queryPredicate != "feature_support"
+                && queryPredicate != "product_variant" && queryPredicate != "membership_type")
+                return false;
+
+            var facts = ApprovedFacts(evidence);
+            if (facts.Count == 0) return false;
+            var requestedProducts = RequestedProducts(question, evidence);
+            var positiveClaims = FactClauses(answer)
+                .Where(clause => ProductAssertionPolarities(clause).Distinct().Count() == 1
+                    && ProductAssertionPolarities(clause).FirstOrDefault() > 0)
+                .ToList();
+            var prerequisites = FactClauses(answer).Where(IsExplicitPrerequisiteClause).ToList();
+            if (positiveClaims.Count == 0 || prerequisites.Count == 0) return false;
+
+            foreach (var claim in positiveClaims)
+            {
+                var ids = ExplicitProducts(claim);
+                if (ids.Count == 0) ids = requestedProducts;
+                if (ids.Count > 1)
+                {
+                    if (!ids.All(id => HasDirectConclusionEvidence(claim, id, question, facts, string.Empty)))
+                        return false;
+                }
+                else if (!HasDirectConclusionEvidence(
+                    claim, ids.Count == 1 ? ids[0] : null, question, facts, string.Empty))
+                    return false;
+            }
+
+            foreach (var prerequisite in prerequisites)
+            {
+                var ids = ExplicitProducts(prerequisite);
+                if (ids.Count == 0) ids = requestedProducts;
+                if (ids.Count > 1)
+                {
+                    if (!ids.All(id => HasDirectConclusionEvidence(prerequisite, id, question, facts, string.Empty)))
+                        return false;
+                }
+                else if (!HasDirectConclusionEvidence(
+                    prerequisite, ids.Count == 1 ? ids[0] : null, question, facts, string.Empty))
+                    return false;
+            }
+
+            var hasNarrowConflict = false;
+            foreach (var fact in facts)
+            {
+                var factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(fact.Predicate);
+                if (factPredicate == "general")
+                {
+                    var factQuery = KnowledgeEngineV2Semantics.Parse(fact.Question, null);
+                    factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                        factQuery == null ? string.Empty : factQuery.Predicate);
+                }
+                if (!string.Equals(factPredicate, queryPredicate, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (requestedProducts.Count == 0 && fact.Products.Count > 0) continue;
+                if (requestedProducts.Count > 0
+                    && !requestedProducts.All(id => fact.Products.Contains(id, StringComparer.OrdinalIgnoreCase)))
+                    continue;
+
+                foreach (var candidate in ConclusionEvidenceClauses(fact.Answer))
+                {
+                    if (CapabilityEvidencePolarity(candidate, factPredicate) >= 0) continue;
+                    var applicablePositiveClaim = positiveClaims.FirstOrDefault(claim =>
+                    {
+                        var features = CapabilityFeatures(claim);
+                        return NamedObjectScopeCompatible(claim, candidate, question,
+                                NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)
+                            && (features.Count == 0 || CapabilityFeaturesMatch(features, candidate, fact.Question));
+                    });
+                    if (applicablePositiveClaim == null) continue;
+                    if (!HasNarrowerScopeQualifier(fact.Answer + " " + fact.Conditions, question + " " + answer))
+                        return false;
+                    hasNarrowConflict = true;
+                }
+            }
+            return hasNarrowConflict;
+        }
+
         private static bool HasDirectConclusionEvidence(
             string claim, string productId, string question,
             List<ApprovedFact> approved, string authoritativeEvidence)
@@ -1330,7 +1567,8 @@ namespace Bot.ChromeNs
                     foreach (var candidate in ConclusionEvidenceClauses(fact.Answer))
                     {
                         if (!ClauseOwnsProduct(fact, candidate, productId)) continue;
-                        if (!ContainsNormalizedConclusion(candidate, normalizedClaim)) continue;
+                        if (!ContainsNormalizedConclusion(candidate, normalizedClaim)
+                            && !HasSemanticConclusionEvidence(claim, candidate, fact, scopedQuestion)) continue;
                         if (!NamedObjectScopeCompatible(claim, candidate, scopedQuestion,
                             NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)) continue;
                         if (!QualifiersCompatible(claim, candidate + "；" + fact.Conditions, scopedQuestion)) continue;
@@ -1348,7 +1586,8 @@ namespace Bot.ChromeNs
                 if (fact.Products.Count > 0) continue;
                 foreach (var candidate in ConclusionEvidenceClauses(fact.Answer))
                 {
-                    if (!ContainsNormalizedConclusion(candidate, normalizedClaim)) continue;
+                    if (!ContainsNormalizedConclusion(candidate, normalizedClaim)
+                        && !HasSemanticConclusionEvidence(claim, candidate, fact, question)) continue;
                     if (!NamedObjectScopeCompatible(claim, candidate, question,
                         NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)) continue;
                     if (!QualifiersCompatible(claim, candidate + "；" + fact.Conditions, question)) continue;
