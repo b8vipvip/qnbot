@@ -1467,9 +1467,25 @@ namespace Bot.ChromeNs
                     if (evidenceActions.Count == 0 || !HasPositiveAccountAccessEvidence(candidate))
                         return false;
                     var isAlternative = Regex.IsMatch(claim, @"或|或者");
-                    return isAlternative
+                    var accountMatched = isAlternative
                         ? requestedAccountActions.Intersect(evidenceActions, StringComparer.OrdinalIgnoreCase).Any()
                         : requestedAccountActions.All(x => evidenceActions.Contains(x, StringComparer.OrdinalIgnoreCase));
+                    if (!accountMatched) return false;
+                    // Do not let a supported login prerequisite authorize a second,
+                    // unrelated step in the same clause (for example "login then view
+                    // the membership status"). Every additional action must also exist
+                    // in the approved evidence and retain its order.
+                    var accountActionSet = new HashSet<string>(
+                        new[] { "login", "bind", "authorize", "install_update", "enable", "connect" },
+                        StringComparer.OrdinalIgnoreCase);
+                    var allRequestedActions = ProcedureActions(claim);
+                    var allEvidenceActions = ProcedureActions(candidate);
+                    var otherRequestedActions = allRequestedActions
+                        .Where(x => !accountActionSet.Contains(x)).ToList();
+                    var otherEvidenceActions = allEvidenceActions
+                        .Where(x => !accountActionSet.Contains(x)).ToList();
+                    return otherRequestedActions.Count == 0
+                        || IsOrderedSubsequence(otherRequestedActions, otherEvidenceActions);
                 }
                 return HasMatchingProcedureEvidence(claim, candidate);
             }
