@@ -433,10 +433,29 @@ namespace Bot.ChromeNs
                     state.Entries.Remove(pair.Key);
                     continue;
                 }
-                if (entry.ReservationExpiresUtcTicks <= nowUtcTicks)
+                if (!string.IsNullOrWhiteSpace(entry.ReservationId))
                 {
-                    entry.ReservationId = string.Empty;
-                    entry.ReservationExpiresUtcTicks = 0;
+                    if (entry.ReservationExpiresUtcTicks <= 0)
+                    {
+                        // Preserve malformed reservations so TryReserve can fail closed.
+                        continue;
+                    }
+                    if (entry.ReservationExpiresUtcTicks <= nowUtcTicks)
+                    {
+                        // Pruning runs before admission. An expired reservation may represent
+                        // a UI send whose process crashed before Complete() committed its result.
+                        // Convert it to a conservative cooldown stamp before clearing the lease.
+                        entry.LastSentUtcTicks = Math.Max(
+                            entry.LastSentUtcTicks, entry.ReservationExpiresUtcTicks);
+                        entry.ReservationId = string.Empty;
+                        entry.ReservationExpiresUtcTicks = 0;
+                    }
+                }
+                else if (entry.ReservationExpiresUtcTicks > 0)
+                {
+                    // An expiry without its reservation token is an inconsistent state.
+                    // Keep it so TryReserve rejects it instead of treating it as a fresh buyer.
+                    continue;
                 }
                 if (string.IsNullOrWhiteSpace(entry.ReservationId)
                     && (entry.LastSentUtcTicks <= 0

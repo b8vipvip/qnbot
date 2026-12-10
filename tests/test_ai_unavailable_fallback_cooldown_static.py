@@ -215,3 +215,15 @@ def test_expired_fallback_reservation_is_treated_as_indeterminate_delivery():
     assert "entry.LastSentUtcTicks, entry.ReservationExpiresUtcTicks" in reserve
     assert reserve.index("entry.LastSentUtcTicks = Math.Max(") < reserve.index("entry.ReservationId = string.Empty")
     assert "TimeSpan.FromMinutes(cooldownMinutes).Ticks" in reserve
+
+
+def test_prune_preserves_expired_or_malformed_send_reservations_until_safe_admission_check():
+    service = read("src/Bot/ChromeNs/AiUnavailableFallbackThrottleService.cs")
+    prune = service[service.index("private static void Prune"):service.index("private static string NormalizeIdentity")]
+    assert "if (!string.IsNullOrWhiteSpace(entry.ReservationId))" in prune
+    assert "if (entry.ReservationExpiresUtcTicks <= 0)" in prune
+    assert "entry.LastSentUtcTicks = Math.Max(" in prune
+    assert "entry.LastSentUtcTicks, entry.ReservationExpiresUtcTicks" in prune
+    assert prune.index("entry.LastSentUtcTicks = Math.Max(") < prune.index("entry.ReservationId = string.Empty")
+    assert "else if (entry.ReservationExpiresUtcTicks > 0)" in prune
+    assert prune.index("else if (entry.ReservationExpiresUtcTicks > 0)") < prune.index("state.Entries.Remove(pair.Key)")
