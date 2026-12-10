@@ -60,6 +60,7 @@
 - 本轮直接在 `master` 提交产品修复及回归测试，没有新建分支或 Issue。
 - 当前正式客户端为 `bot-v1.1.6657`，Release target 为 `1901ec85fabdc2b292cd6615d2a55465cb7d92e9`。
 - 代码、精确 SHA CI、Windows x64 构建和正式 Release 已完成；真实千牛买家会话、电视端支持问题复测及候选过滤日志分析仍属于环境验收，不能标记为已完成。
+- 真实千牛订单、双设备和多店 A→B→A 属于环境验收，必须使用独立真实运行证据确认，不以 CI 结果替代。
 
 ## 4.1 Historical branch and closed-PR audit — 2026-12-06
 
