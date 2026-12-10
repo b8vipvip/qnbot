@@ -597,8 +597,16 @@ namespace Bot.ChromeNs
                 var path = GetPath();
                 using (var lease = AcquireStateMutex(path))
                 {
-                    if (lease.Acquired) ReloadAndMergeFromDisk(path);
-                    else EnsureLoaded();
+                    if (!lease.Acquired)
+                    {
+                        // This is a cache-enrichment helper, not an authority to fall back
+                        // to potentially stale process-local order state. A different Bot
+                        // process may have committed a newer snapshot while this lock was
+                        // unavailable; return the caller's canonical snapshot unchanged.
+                        Log.ErrorWithMaxCount("刷新规范订单快照时跨进程状态锁不可用；跳过本地缓存合并，保留规范快照。", 10);
+                        return snapshot;
+                    }
+                    ReloadAndMergeFromDisk(path);
                     var key = BuildKey(snapshot);
                     var existing = _state.Events.FirstOrDefault(x => x != null && string.Equals(x.Key, key, StringComparison.Ordinal));
                     if (existing == null || existing.Snapshot == null) return snapshot;
