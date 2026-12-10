@@ -1500,6 +1500,11 @@ $capabilityEvidence = @(
 ) -join [char]10
 $unverifiedProduct = $validator.GetMethod('HasUnverifiedProductConclusion', $flags)
 Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence))) $false 'productless capability is supported by matching unscoped V2 evidence'
+$approvedFactsMethod = $validator.GetMethod('ApprovedFacts', $flags)
+$approvedFacts = $approvedFactsMethod.Invoke($null,@($capabilityEvidence))
+$directConclusion = $validator.GetMethod('HasDirectConclusionEvidence', $flags)
+Assert-Equal ($directConclusion.Invoke($null,@('支持电视使用',$null,$capabilityQuestion,$approvedFacts,$capabilityEvidence,$conditionalCapabilityAnswer))) $true 'direct capability conclusion is supported by unscoped TV evidence'
+Assert-Equal ($directConclusion.Invoke($null,@('电视端需能登录或绑定自己的酷狗音乐账号',$null,$capabilityQuestion,$approvedFacts,$capabilityEvidence,$conditionalCapabilityAnswer))) $true 'account login or binding prerequisite is supported by matching account evidence'
 Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence,''))) $false 'semantic capability and account prerequisite paraphrases are accepted'
 $naturalCapabilityParaphrase = '电视上可以播放，电视端需能登录或绑定自己的酷狗音乐账号。'
 Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$naturalCapabilityParaphrase,$capabilityEvidence,''))) $false 'natural language capability paraphrase uses the same semantic evidence'
