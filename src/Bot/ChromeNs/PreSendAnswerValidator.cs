@@ -62,6 +62,9 @@ namespace Bot.ChromeNs
         // A fluent process/cause sentence (for example, "place an order, then view
         // the validity period") is still a business assertion and must be grounded
         // by the same predicate, object scope, and ordered actions in approved evidence.
+        // Operational verbs are matched only when followed by a concrete business
+        // object (order, account, validity period, product, etc.); generic "可以查看"
+        // wording alone is not promoted into a factual business claim.
         private static readonly Regex DerivedStateClaim = new Regex(
             @"(?:(?:已(?:经)?|未|尚未|还没|没有|无法|不能|不可以|可以|可正常|正常|异常|免费|收费|有货|现货|缺货|售罄|不支持|支持|不兼容|兼容|不可用|可用|不通用|通用|无需|不需要|成功|失败|会|将|即将|就会|就能|就可|就|可能|也许|疑似|大概|估计|应该|即可|能够|能|可).{0,10}(?:完成|付款|支付|退款|退货|发货|配送|到账|激活|开通|绑定|登录|解封|审核|充值|取消|关闭|授权|验证|同步|生效|过期|失效|使用|运行|访问|查看(?=.{0,8}(?:订单|会员|账号|有效期|兑换码|商品|套餐|规格|发货|物流|优惠|权益|页面|链接))|查询(?=.{0,8}(?:订单|会员|账号|有效期|兑换码|商品|套餐|规格|发货|物流|优惠|权益|页面|链接))|获取(?=.{0,8}(?:订单|会员|账号|有效期|兑换码|商品|套餐|规格|权益|链接|卡密))|领取(?=.{0,8}(?:优惠券|会员|权益|兑换码|卡密|商品))|兑换(?=.{0,8}(?:码|券|会员|权益))|选择(?=.{0,8}(?:商品|套餐|规格|型号|账号|会员))|联系(?=.{0,8}(?:客服|卖家|商家|人工))|补偿|赔偿|库存|会员|账号|订单|功能|服务|型号|规格|手机|电脑|电视|设备|微信|支付宝|应用|软件|物流|商品|权益|资格|状态|接口|网络|安卓|鸿蒙|Android|iOS|iPad|iPhone|Windows|macOS|Linux|HarmonyOS))"
             + @"|(?:(?:会员|账号|账户|订单|付款|支付|退款|商品|设备|服务|功能|型号|规格|库存|物流|权益|资格|状态|授权|链接|应用|软件|手机|电脑|电视|套餐|商品|会员卡|优惠|活动).{0,6}(?:已(?:经)?|未|尚未|还没|没有|无法|不能|不可以|不支持|支持|不兼容|兼容|不可用|可用|不通用|通用|正常|异常|免费|收费|有货|缺货|成功|失败|会|将|即将|就会|就能|就可|就|可能|也许|疑似|大概|估计|应该|即可|可以|能够|能|可).{0,8}(?:完成|付款|支付|退款|退货|发货|配送|到账|激活|开通|绑定|登录|解封|审核|充值|取消|关闭|授权|验证|同步|生效|过期|失效|使用|运行|访问|查看|查询|获取|领取|兑换|选择|联系|补偿|赔偿)?)",
