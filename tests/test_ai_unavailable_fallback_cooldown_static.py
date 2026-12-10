@@ -158,7 +158,10 @@ def test_cooldown_state_loss_cannot_be_misread_as_a_first_run():
     service = read("src/Bot/ChromeNs/AiUnavailableFallbackThrottleService.cs")
     load = service[service.index("private static bool TryLoad"):service.index("private static bool TrySave")]
     save = service[service.index("private static bool TrySave"):service.index("private static StateDocument NewDocument")]
-    assert 'File.Exists(path + ".initialized") || File.Exists(path + ".bak")' in load
+    assert "TryGetFilePresence(path, out stateExists)" in load
+    assert 'TryGetFilePresence(path + ".initialized", out markerExists)' in load
+    assert 'TryGetFilePresence(path + ".bak", out backupExists)' in load
+    assert "if (markerExists || backupExists) return false;" in load
     assert "EnsureStateMarker(path, out markerError)" in load
     assert "EnsureStateMarker(path, out error)" in save
     assert 'marker, "schema=" + SchemaVersion' in service
@@ -198,3 +201,17 @@ def test_cooldown_file_presence_errors_fail_closed_instead_of_becoming_first_run
     assert "catch (Exception ex)" in presence
     assert "return false;" in presence
     assert 'File.Exists(path + ".initialized")' not in load
+
+
+def test_expired_fallback_reservation_is_treated_as_indeterminate_delivery():
+    service = read("src/Bot/ChromeNs/AiUnavailableFallbackThrottleService.cs")
+    reserve = service[
+        service.index("var hasEntry = state.Entries.TryGetValue"):
+        service.index("var reservationId = Guid.NewGuid()")
+    ]
+    assert "entry.ReservationExpiresUtcTicks <= 0" in reserve
+    assert 'reason = "reservation_state_invalid"' in reserve
+    assert "entry.LastSentUtcTicks = Math.Max(" in reserve
+    assert "entry.LastSentUtcTicks, entry.ReservationExpiresUtcTicks" in reserve
+    assert reserve.index("entry.LastSentUtcTicks = Math.Max(") < reserve.index("entry.ReservationId = string.Empty")
+    assert "TimeSpan.FromMinutes(cooldownMinutes).Ticks" in reserve

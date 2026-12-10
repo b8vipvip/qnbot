@@ -143,11 +143,34 @@ namespace Bot.ChromeNs
                     var hasEntry = state.Entries.TryGetValue(buyerKey, out entry);
                     if (hasEntry)
                     {
-                        if (!string.IsNullOrWhiteSpace(entry.ReservationId)
-                            && entry.ReservationExpiresUtcTicks > now)
+                        var hasReservation = !string.IsNullOrWhiteSpace(entry.ReservationId);
+                        if (hasReservation)
                         {
-                            remaining = TimeSpan.FromTicks(entry.ReservationExpiresUtcTicks - now);
-                            reason = "pending_send";
+                            if (entry.ReservationExpiresUtcTicks <= 0)
+                            {
+                                reason = "reservation_state_invalid";
+                                return false;
+                            }
+                            if (entry.ReservationExpiresUtcTicks > now)
+                            {
+                                remaining = TimeSpan.FromTicks(entry.ReservationExpiresUtcTicks - now);
+                                reason = "pending_send";
+                                return false;
+                            }
+
+                            // An expired reservation has an unknown physical outcome: the
+                            // process may have stopped after the UI accepted the message but
+                            // before Complete() persisted delivery. Treat the end of the last
+                            // send lease as a conservative delivery timestamp before allowing
+                            // another fallback. This prevents a restart from bypassing cooldown.
+                            entry.LastSentUtcTicks = Math.Max(
+                                entry.LastSentUtcTicks, entry.ReservationExpiresUtcTicks);
+                        }
+                        else if (entry.ReservationExpiresUtcTicks > 0)
+                        {
+                            // A half-written/corrupt reservation must never be interpreted as
+                            // a clean slot that is safe to send through.
+                            reason = "reservation_state_invalid";
                             return false;
                         }
 
