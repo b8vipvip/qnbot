@@ -120,3 +120,11 @@ def test_vision_http_408_is_classified_as_retryable_upstream_unavailability():
     assert "if (value == 408) return \"上游请求超时\";" in source
     retry = source[source.index("private static bool IsRetryable"):source.index("private static string Classify")]
     assert 'error.Contains("408")' in retry
+
+
+def test_all_http_5xx_vision_provider_failures_are_retryable_across_endpoints():
+    source = read("src/Bot/ChromeNs/VisionRequestService.cs")
+    retry = source[source.index("private static bool IsRetryable"):source.index("private static string Classify")]
+    classify = source[source.index("private static string Classify"):source.index("private static string SafeText")]
+    assert 'error.Contains("上游服务异常")' in retry
+    assert "value >= 500 && value <= 599" in classify

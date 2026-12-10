@@ -769,7 +769,7 @@ namespace Bot.ChromeNs
         private static bool IsRetryable(string error)
         {
             error = error ?? string.Empty;
-            return error.Contains("408") || error.Contains("429") || error.Contains("500") || error.Contains("502") || error.Contains("503") || error.Contains("504") || error.Contains("超时") || error.Contains("下载失败");
+            return error.Contains("408") || error.Contains("429") || error.Contains("上游服务异常") || error.Contains("超时") || error.Contains("下载失败");
         }
 
         private static string Classify(HttpStatusCode code)
@@ -781,7 +781,7 @@ namespace Bot.ChromeNs
             if (value == 413) return "请求过大";
             if (value == 408) return "上游请求超时";
             if (value == 429) return "限流";
-            if (value >= 500 && value <= 504) return "上游服务异常";
+            if (value >= 500 && value <= 599) return "上游服务异常";
             return "视觉请求失败";
         }
 
