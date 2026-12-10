@@ -51,7 +51,7 @@ def test_sandbox_is_read_only_without_outbound_order_or_ai_learning():
 
 def test_all_scenario_inputs_use_configured_policies_and_are_labeled_preview():
     simulator = source("src/Bot/Knowledge/KnowledgeV2SandboxConversation.cs")
-    for scene in ("首条咨询", "商品链接", "本地短消息", "特定固定规则",
+    for scene in ("首条咨询", "商品链接", "短语直答", "特定固定规则",
                   "下班回复", "模拟下单", "模拟付款", "普通咨询 / 知识V2"):
         assert scene in simulator
     assert "FirstInquiryFixedReplyService.Load(_seller)" in simulator
