@@ -212,23 +212,31 @@ jobs:
             echo "Exact-SHA API control plane CI: run=$run_id sha=$SOURCE_SHA status=$status conclusion=$conclusion"
 
             if [[ "$status" == "completed" ]]; then
-              if [[ "$conclusion" == "success" ]]; then
-                echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
-                echo "superseded=false" >> "$GITHUB_OUTPUT"
-                echo "API control plane CI passed for exact source SHA $SOURCE_SHA (run $run_id)." >> "$GITHUB_STEP_SUMMARY"
-                exit 0
-              fi
-
+              # Always check the current master before publishing an older verified
+              # Windows artifact, even when this older SHA's own API CI succeeded.
+              # Otherwise an older release can win the race while a newer master
+              # Windows gate is still running, leaving the latest fixes unreleased.
               if check_newer_master_gates; then
                 exit 0
               else
                 newer_gate_result=$?
                 if [[ "$newer_gate_result" -eq 2 ]]; then exit 1; fi
                 if [[ "$newer_gate_result" -eq 1 ]]; then
-                  echo "Older release SHA $SOURCE_SHA API CI finished with $conclusion, but newer master gates are still pending; waiting rather than failing this superseded candidate."
+                  if [[ "$conclusion" == "success" ]]; then
+                    echo "Exact-SHA API CI passed for $SOURCE_SHA, but newer master gates are still pending; waiting before publishing."
+                  else
+                    echo "Older release SHA $SOURCE_SHA API CI finished with $conclusion, but newer master gates are still pending; waiting rather than failing this superseded candidate."
+                  fi
                   sleep 10
                   continue
                 fi
+              fi
+
+              if [[ "$conclusion" == "success" ]]; then
+                echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+                echo "superseded=false" >> "$GITHUB_OUTPUT"
+                echo "API control plane CI passed for exact source SHA $SOURCE_SHA (run $run_id)." >> "$GITHUB_STEP_SUMMARY"
+                exit 0
               fi
 
               echo "::error::API control plane CI for exact release SHA $SOURCE_SHA finished with $conclusion (run $run_id), and no newer master SHA can supersede it."

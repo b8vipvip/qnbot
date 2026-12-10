@@ -534,3 +534,17 @@ def test_release_workflow_retries_transient_github_api_reads_without_weakening_e
     assert '[[ "$head_sha" == "$SOURCE_SHA" ]]' in release
     assert '[[ "$conclusion" == "success" ]]' in gate
     assert "check_newer_master_gates()" in gate
+
+
+def test_release_waits_for_newer_master_windows_gate_even_when_older_source_api_ci_passes():
+    release = read(".github/workflows/publish-bot-auto-update-release.yml")
+    gate = release[
+        release.index("- name: Require exact-SHA API control plane CI"):
+        release.index("- name: Download complete x64 artifact")
+    ]
+    completed = gate[gate.index('if [[ "$status" == "completed" ]]'):gate.index("sleep 10", gate.index('if [[ "$status" == "completed" ]]')) + len("sleep 10")]
+    assert completed.index("if check_newer_master_gates; then") < completed.index('if [[ "$conclusion" == "success" ]]; then')
+    assert 'if [[ "$newer_gate_result" -eq 1 ]]; then' in completed
+    assert "Exact-SHA API CI passed" in completed
+    assert "waiting before publishing" in completed
+    assert 'echo "superseded=false" >> "$GITHUB_OUTPUT"' in completed
