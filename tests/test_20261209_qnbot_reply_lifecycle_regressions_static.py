@@ -372,3 +372,13 @@ def test_bot_owned_composer_text_requires_same_buyer_recovery_and_no_physical_se
     async_check = rpa[rpa.index("internal async Task<bool> IsKnownBotOwnedDraftAsync"):rpa.index("private async Task<CdpInputboxProbe> ProbeInputboxEmptyAsync")]
     assert "ReadCurrentBuyerNickAsync()" in async_check
     assert "IsOwnedDraftForBuyer(buyer, current)" in async_check
+
+
+def test_legacy_physical_send_rows_with_unknown_start_time_fail_closed_during_draft_recovery():
+    watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    method = watchdog[watchdog.index("internal static bool TryGetPhysicalEvidenceSince"):watchdog.index("public static bool IsKnownBotAnswer")]
+    assert "(WatchStartedAtTicks>=? or WatchStartedAtTicks<=0)" in method
+    assert "PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0" in method
+    migration = watchdog[watchdog.index("private static void EnsureStoreInitialized"):watchdog.index("private static DateTime SafeTicks")]
+    assert "Existing rows with Started=1 predate the physical-attempt field" in migration
+    assert "add column PhysicalAttemptStarted integer not null default 1" in migration

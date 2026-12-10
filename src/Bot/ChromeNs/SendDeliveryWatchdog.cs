@@ -1112,7 +1112,7 @@ namespace Bot.ChromeNs
                 EnsureStoreInitialized();
                 lock (StoreSync)
                     physicalEvidence = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
-                        "where ShopKey=? and Seller=? and Buyer=? and WatchStartedAtTicks>=? and (PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0) limit 1",
+                        "where ShopKey=? and Seller=? and Buyer=? and (WatchStartedAtTicks>=? or WatchStartedAtTicks<=0) and (PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0) limit 1",
                         shopKey, seller, buyer, physicalAttemptSinceTicks) ?? new List<object>())
                         .OfType<SendDeliveryWatchdogPendingRow>().Any();
                 return true;
