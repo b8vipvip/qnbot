@@ -374,7 +374,8 @@ namespace Bot.ChromeNs
                     : ReplyDeduplicationService.EnsureDistinct(
                         burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion,
                         answer, lease.CancellationToken, false,
-                        knowledgeV2Result == null ? string.Empty : knowledgeV2Result.ContextPromptAddon);
+                        knowledgeV2Result == null ? string.Empty : knowledgeV2Result.ContextPromptAddon,
+                        knowledgeV2Result == null ? null : knowledgeV2Result.ContextDecision);
                 answer = deduplication.Answer;
                 if (deduplication.Regenerated)
                 {
