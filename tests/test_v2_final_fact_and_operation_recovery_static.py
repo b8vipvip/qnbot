@@ -293,7 +293,9 @@ def test_generated_causal_and_status_conclusions_need_direct_scoped_evidence():
     assert "QualifiersCompatible(claim, candidate + " in val
     assert "productIds.All(id => HasDirectConclusionEvidence(" in val
     assert "nonKnowledgeEvidence.Replace(fact.Answer, string.Empty)" in val
-    assert "NonAssertiveConclusion.IsMatch(clause)" in val
+    assert "IsNonAssertiveFactClause(clause)" in val
+    assert "FactAssertionClauses(answer)" in val
+    assert "发送前语义事实校验主张拆分" in val
     assert '.Replace("就已", "已")' in val
     pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
     guard = pipeline[pipeline.index("Func<bool> preSendGuard = () =>"):
@@ -976,3 +978,21 @@ def test_ai_context_filter_diagnostics_cover_partial_rejections_and_global_suppr
     assert "top_8_rank_limit" in diagnostics
     assert "Knowledge V2 AI上下文候选过滤诊断" in diagnostics
     assert 'return "eligible_but_not_selected"' in bridge
+
+
+
+def test_verification_questions_are_not_counted_as_affirmative_capability_or_status_claims():
+    validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
+    product = validator[
+        validator.index("internal static bool HasUnverifiedProductConclusion"):
+        validator.index("private static List<string> CapabilityFeatures")
+    ]
+    polarity = validator[
+        validator.index("private static IEnumerable<int> ProductAssertionPolarities"):
+        validator.index("internal static bool AllowsUnresolvedKnowledgeReply")
+    ]
+    assert "FactAssertionClauses(answer)" in product
+    assert "FactAssertionClauses(answer)" in polarity
+    assert "IsNonAssertiveFactClause(raw)" in polarity
+    assert "具体|目前|暂时|当前|仍|还|进一步" in validator
+    assert "是否|能否|可否|有没有|是不是|能不能|可不可以" in validator

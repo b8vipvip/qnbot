@@ -169,3 +169,17 @@ def test_direct_order_raw_reservation_cleanup_does_not_remove_a_renewed_key():
     assert "ICollection<KeyValuePair<string, DateTime>>" in cleanup
     assert "exactReservations.Remove(pair);" in cleanup
     assert "RawReservations.TryRemove(pair.Key" not in cleanup
+
+
+
+def test_transfer_strategy_exposes_editable_ai_reply_safety_rules_with_non_overridable_hard_guards():
+    source = read("src/Bot/Options/CtlRobotOptions.xaml.cs")
+    rules = between(source, "private UIElement BuildRulesTab()", "private UIElement BuildNotificationTab()")
+    assert "AI回复安全规则" in rules
+    assert "恢复默认安全规则" in rules
+    assert "AiReplySafetyRulesText" in rules
+    assert "DefaultAiReplySafetyRulesText" in rules
+    assert "最终事实校验、敏感信息保护及未授权交易限制仍由系统独立执行" in rules
+    prompt = between(source, "public static string BuildPromptAddon", "public static string ApplyOutputPolicy")
+    assert "店铺可编辑的AI回复安全规则" in prompt
+    assert "系统硬性安全边界" in prompt

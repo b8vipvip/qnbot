@@ -404,7 +404,8 @@ namespace Bot.ChromeNs
                     new JObject
                     {
                         ["role"] = "system",
-                        ["content"] = "你是电商客服答案修正器。" + validation.RegenerationInstruction
+                        ["content"] = "你是电商客服答案修正器。" + BotFeatureStore.BuildPromptAddon(question)
+                            + validation.RegenerationInstruction
                     },
                     new JObject
                     {

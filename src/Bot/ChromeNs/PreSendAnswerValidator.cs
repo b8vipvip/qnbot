@@ -81,7 +81,8 @@ namespace Bot.ChromeNs
             @"(?:由此可见|这说明|这意味着|也就是说|可以判断|足以证明|原因在于|原因是|是因为|是由于|既然如此|因此|所以|故而|因而|从而|进而|以致|导致|造成|使得|源于|归因于|引起|促成|缘于|才会|于是|可见|说明|意味着|代表|证明|既然|因为|由于|那么|则)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex NonAssertiveConclusion = new Regex(
-            @"^(?:请问|请确认|需要确认|需要核实|无法确认|目前无法确认|暂时无法确认|不确定|是否|能否|可否|请提供|请补充)"
+            @"^(?:(?:具体|目前|暂时|当前|仍|还|进一步|我|我们|这边|建议|最好|请先|请|先|再|需要|需|要)+)(?:进一步|先行|先|再)?(?:确认|核实|查看|了解|判断|询问|提供|补充|看)"
+            + @"|^(?:请问|请确认|需要确认|需要核实|无法确认|目前无法确认|暂时无法确认|不确定|是否|能否|可否|请提供|请补充)"
             + @"|(?:吗|么|？|\?)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -242,6 +243,13 @@ namespace Bot.ChromeNs
                     + ", buyer=" + Safe(buyer, 60));
                 return result;
             }
+
+            var assertedClaims = string.Join(" | ", FactAssertionClauses(answer)
+                .Where(x => !IsNonAssertiveFactClause(x)).Take(4).Select(x => Safe(x, 100)));
+            var clarificationClauses = string.Join(" | ", FactAssertionClauses(answer)
+                .Where(IsNonAssertiveFactClause).Take(4).Select(x => Safe(x, 100)));
+            Log.Info("发送前语义事实校验主张拆分: asserted=" + Safe(assertedClaims, 360)
+                + ", clarification=" + Safe(clarificationClauses, 240));
 
             var highRisk = unsupportedAbsolute.Count > 0
                 || unsupportedStatus.Count > 0
@@ -571,6 +579,32 @@ namespace Bot.ChromeNs
                 .Where(x => !string.IsNullOrWhiteSpace(x));
         }
 
+        // Split independent assertions from contrastive clauses and embedded
+        // questions. "支持电视使用，具体需确认是否支持绑定" contains one
+        // affirmative capability claim and one verification request, not two
+        // positive capability claims.
+        private static IEnumerable<string> FactAssertionClauses(string text)
+        {
+            foreach (var raw in FactClauses(text))
+            {
+                foreach (var part in Regex.Split(raw,
+                    @"(?:不过|然而|可是|并且|而且|以及|同时|另外|此外|(?<!不)但|且)|(?=(?:是否|能否|可否|有没有|是不是|能不能|可不可以))"))
+                {
+                    var clause = (part ?? string.Empty).Trim();
+                    if (clause.Length > 0) yield return clause;
+                }
+            }
+        }
+
+        private static bool IsNonAssertiveFactClause(string value)
+        {
+            var clause = (value ?? string.Empty).Trim();
+            if (clause.Length == 0 || NonAssertiveConclusion.IsMatch(clause)) return true;
+            var compact = Compact(clause);
+            return Regex.IsMatch(compact, @"^(?:是否|能否|可否|有没有|是不是|能不能|可不可以)")
+                || Regex.IsMatch(compact, @"^(?:具体|目前|暂时|当前)?(?:要看|需要看|需看|取决于)");
+        }
+
         // Explicit product ownership in each clause overrides a record's
         // broad product list. Unlabelled clauses inside a mixed record cannot
         // be copied to every product merely because the record is bound to them.
@@ -757,7 +791,7 @@ namespace Bot.ChromeNs
                 && NamedObjects(question).Count == 0 && NamedObjects(answer).Count == 0
                 && !ProductAssertionPolarities(answer).Any()) return false;
             var blocks = ApprovedFacts(evidence);
-            foreach (var clause in FactClauses(answer))
+            foreach (var clause in FactAssertionClauses(answer))
             {
                 var directions = ProductAssertionPolarities(clause).Distinct().ToList();
                 if (directions.Count == 0) continue;
@@ -872,19 +906,12 @@ namespace Bot.ChromeNs
 
         private static IEnumerable<int> ProductAssertionPolarities(string answer)
         {
-            // Split before removing punctuation: uncertainty about one product
-            // must not authorize an unsupported statement about another.
-            foreach (var raw in Regex.Split(answer ?? string.Empty, @"[，,。；;！？!?\r\n]+"))
+            // Only affirmative clauses are polarity claims. Verification requests
+            // such as "具体需确认是否支持绑定" are not positive support evidence.
+            foreach (var raw in FactAssertionClauses(answer))
             {
                 var clause = Compact(raw);
-                if (clause.Length == 0) continue;
-                if (Regex.IsMatch(clause, @"^(请问|麻烦确认|需要确认|需要核实|请提供|请补充|暂不确定|目前无法确认|无法确认|不能确认|不确定是否|暂时无法确认)")
-                    && !Regex.IsMatch(clause, @"但|不过|然而|并且|同时"))
-                    continue;
-                // Uncertainty which follows an explicitly named product.
-                if (Regex.IsMatch(clause, @"(无法确认|不能确认|暂不确定|不确定是否).{0,12}(支持|兼容|能用|可用)")
-                    && !Regex.IsMatch(clause, @"但|不过|然而|并且|同时"))
-                    continue;
+                if (clause.Length == 0 || IsNonAssertiveFactClause(raw)) continue;
                 foreach (Match m in Regex.Matches(clause,
                     @"(?<negative>不支持|不兼容|不适配|不适用|不能使用|不可以使用|不可以用|不能用|不可用|不通用|无法使用|无法在.{0,8}(?:使用|用|播放|运行)|不能在.{0,8}(?:使用|用|播放|运行)|不可以在.{0,8}(?:使用|用|播放|运行))"
                     + @"|(?<positive>(?<!不一定)(?<!未必)(?<!不见得)(?:支持|兼容|能用|可用|通用|可以使用|能够使用|可以用|适用于|适配|可以(?!不).{0,8}(?:使用|用|播放|运行)|能够(?!不).{0,8}(?:使用|用|播放|运行)|能(?!不).{0,8}(?:使用|用|播放|运行)))"))
@@ -1268,12 +1295,12 @@ namespace Bot.ChromeNs
                 }
                 independent.Add(sentence);
             }
-            foreach (var raw in independent.SelectMany(FactClauses))
+            foreach (var raw in independent.SelectMany(FactAssertionClauses))
             {
                 var clause = raw.Trim();
                 if (clause.Length == 0
                     || (!DerivedStateClaim.IsMatch(clause) && !StandaloneBusinessStateClaim.IsMatch(clause))) continue;
-                if (NonAssertiveConclusion.IsMatch(clause)) continue;
+                if (IsNonAssertiveFactClause(clause)) continue;
 
                 var conclusions = ExtractConclusionClauses(clause);
                 foreach (var conclusion in conclusions)

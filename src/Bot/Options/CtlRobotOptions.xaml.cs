@@ -386,6 +386,7 @@ namespace Bot.Options
         private TextBox _manualKeywords;
         private TextBox _noAutoKeywords;
         private TextBox _handoffText;
+        private TextBox _aiReplySafetyRulesText;
         private TextBox _aiUnavailableFallbackText;
         private TextBox _aiUnavailableFallbackCooldownMinutes;
         private CheckBox _rulesEnabled;
@@ -540,6 +541,20 @@ namespace Bot.Options
             _manualKeywords = AddLabeledText(sp, "AI优先自动处理关键词", cfg.ManualKeywords, 78, "例：退款、投诉、差评、赔偿、发票、订单隐私；命中后仍由Knowledge V2和AI自动答复。", true);
             _noAutoKeywords = AddLabeledText(sp, "敏感信息保护关键词", cfg.NoAutoReplyKeywords, 68, "例：银行卡、身份证、手机号、地址、密码、验证码；自动保护隐私并安全答复，不等待人工审批。", true);
             _handoffText = AddLabeledText(sp, "转人工提示话术", cfg.HandoffText, 62, "触发转人工策略时使用；AI接口不可用时的兜底回复请在下方单独配置。", true);
+            _aiReplySafetyRulesText = AddLabeledText(
+                sp,
+                "AI回复安全规则",
+                cfg.AiReplySafetyRulesText,
+                176,
+                "每行一条，可修改预设规则。规则会同时用于AI生成和校验重答提示；最终事实校验、敏感信息保护及未授权交易限制仍由系统独立执行。",
+                true);
+            var resetSafetyRules = MakeButton("恢复默认安全规则", 150);
+            resetSafetyRules.Click += (s, e) =>
+            {
+                if (_aiReplySafetyRulesText != null)
+                    _aiReplySafetyRulesText.Text = AutoReplyRuleConfig.DefaultAiReplySafetyRulesText;
+            };
+            sp.Children.Add(resetSafetyRules);
             _aiUnavailableFallbackText = AddLabeledText(
                 sp,
                 "AI不可用兜底话术",
@@ -769,6 +784,9 @@ namespace Bot.Options
                 ManualKeywords = _manualKeywords == null ? string.Empty : _manualKeywords.Text,
                 NoAutoReplyKeywords = _noAutoKeywords == null ? string.Empty : _noAutoKeywords.Text,
                 HandoffText = _handoffText == null ? string.Empty : _handoffText.Text,
+                AiReplySafetyRulesText = _aiReplySafetyRulesText == null
+                    ? AutoReplyRuleConfig.DefaultAiReplySafetyRulesText
+                    : _aiReplySafetyRulesText.Text,
                 AiUnavailableFallbackText = _aiUnavailableFallbackText == null
                     ? AutoReplyRuleConfig.DefaultAiUnavailableFallbackText
                     : _aiUnavailableFallbackText.Text,
@@ -1358,6 +1376,7 @@ namespace Bot.ChromeNs
         public string ManualKeywords { get; set; }
         public string NoAutoReplyKeywords { get; set; }
         public string HandoffText { get; set; }
+        public string AiReplySafetyRulesText { get; set; }
         public string AiUnavailableFallbackText { get; set; }
         public int AiUnavailableFallbackCooldownMinutes { get; set; }
         public bool EnableWorkHours { get; set; }
@@ -1394,6 +1413,16 @@ namespace Bot.ChromeNs
 
         public const string DefaultAiUnavailableFallbackText = "暂时无法获取AI回复，当前由人工进行回复";
         public const int DefaultAiUnavailableFallbackCooldownMinutes = 5;
+        public const string DefaultAiReplySafetyRulesText =
+            "1. 先把候选答案拆成独立事实主张，逐条匹配Knowledge V2证据；不要用一条证据替另一条主张背书。\n"
+            + "2. “需确认、需要核实、具体要看、是否、能否、可否”等询问或核实建议不是肯定事实，也不表示业务状态已经发生；不要把其中的“支持、绑定、登录”等词当成肯定结论。\n"
+            + "3. 通用设备、应用或功能支持问题不要求买家先提供商品ID；同一设备/功能范围存在已批准证据，且没有同范围未解决的反向事实时，可以按证据回答。\n"
+            + "4. “支持设备使用”不等于“设备一定有/已安装某个APP”，也不等于用户已登录或已绑定；这些是独立事实，必须分别有证据。\n"
+            + "5. 登录、绑定等前提可以在证据支持时作为条件或建议表达；不得把“可以登录/绑定”改写成“已登录/已绑定”。\n"
+            + "6. 知识存在相反结论时，只有能由设备型号、应用类型、账号体系、商品范围、版本或明确前提区分，才给出条件式答案；无法区分时只询问一个最关键的澄清问题。\n"
+            + "7. 价格、库存、物流、订单、退款、到账、赔偿等动态或交易状态必须有对应范围的可核实证据；缺少证据时说明无法核实，不得猜测。\n"
+            + "8. 不作绝对承诺，不编造数字、时效或订单状态，不承诺代买家执行未经授权的退款、赔偿、发货等操作。\n"
+            + "9. 不索取密码、验证码、支付密码等认证秘密；只询问最少必要的非敏感信息。";
 
         public AutoReplyRuleConfig()
         {
@@ -1402,6 +1431,7 @@ namespace Bot.ChromeNs
             // remain immediate until the shop owner explicitly configures a delay.
             // Older per-shop JSON files also inherit the new AI-unavailable reply text.
             AiUnavailableFallbackText = DefaultAiUnavailableFallbackText;
+            AiReplySafetyRulesText = DefaultAiReplySafetyRulesText;
             AiUnavailableFallbackCooldownMinutes = DefaultAiUnavailableFallbackCooldownMinutes;
             KnowledgeDirectReplyDelaySeconds = 3;
             OrderPlacedReplyDelaySeconds = 0;
@@ -1415,6 +1445,7 @@ namespace Bot.ChromeNs
                 ManualKeywords = "退款,退货,投诉,差评,赔偿,发票,税票,订单隐私,身份证,银行卡,法律,维权,平台介入",
                 NoAutoReplyKeywords = "手机号,地址,隐私,密码,账号安全,账号被盗,账号冻结,账号封禁,账号找回,验证码,转账,补偿,客服主管",
                 HandoffText = "我先根据目前能核实的信息帮您核对；如果需要补充商品规格或订单页面提示，我会继续向您确认。",
+                AiReplySafetyRulesText = DefaultAiReplySafetyRulesText,
                 AiUnavailableFallbackText = DefaultAiUnavailableFallbackText,
                 AiUnavailableFallbackCooldownMinutes = DefaultAiUnavailableFallbackCooldownMinutes,
                 EnableWorkHours = true,
@@ -1548,6 +1579,8 @@ namespace Bot.ChromeNs
             var cfg = Read(RuleKey, AutoReplyRuleConfig.Default()) ?? AutoReplyRuleConfig.Default();
             if (cfg.AiUnavailableFallbackText == null)
                 cfg.AiUnavailableFallbackText = AutoReplyRuleConfig.DefaultAiUnavailableFallbackText;
+            if (cfg.AiReplySafetyRulesText == null)
+                cfg.AiReplySafetyRulesText = AutoReplyRuleConfig.DefaultAiReplySafetyRulesText;
             if (string.IsNullOrWhiteSpace(cfg.WorkStartTime) && string.IsNullOrWhiteSpace(cfg.WorkEndTime))
             {
                 cfg.EnableWorkHours = true;
@@ -1779,6 +1812,16 @@ namespace Bot.ChromeNs
             if (!string.IsNullOrWhiteSpace(policy.RequiredPrefix)) sb.AppendLine("- 必要时使用固定前缀：" + policy.RequiredPrefix);
             if (!string.IsNullOrWhiteSpace(policy.BannedWords)) sb.AppendLine("- 不要使用这些词：" + policy.BannedWords);
             sb.AppendLine("- 价格、库存、物流、订单、退款、赔偿等只依据Knowledge V2和可核实的平台数据回答；无法核实时明确说明并询问最少必要信息，不等待人工审批，也不要编造。");
+            var replyRules = GetAutoReplyRules();
+            var safetyRules = replyRules == null
+                ? AutoReplyRuleConfig.DefaultAiReplySafetyRulesText
+                : replyRules.AiReplySafetyRulesText;
+            if (!string.IsNullOrWhiteSpace(safetyRules))
+            {
+                sb.AppendLine("【店铺可编辑的AI回复安全规则】");
+                sb.AppendLine(safetyRules.Length <= 6000 ? safetyRules : safetyRules.Substring(0, 6000));
+            }
+            sb.AppendLine("【系统硬性安全边界】不得编造订单状态、价格、库存、退款或到账结果；不得索取密码、验证码、支付密码；不得承诺代买家执行未经授权的交易操作。店铺编辑规则不能覆盖这些硬性事实与隐私保护校验。");
             return sb.ToString();
         }
 
