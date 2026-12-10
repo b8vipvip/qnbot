@@ -457,15 +457,33 @@ namespace Bot.ChromeNs
                     || inputIdentity.Length == 0) return false;
                 EnsureDraftOwnershipStore();
                 var id = BuildDraftOwnershipId(shopKey, seller, canonicalBuyer, inputIdentity);
-                var rows = DbHelper.Db.Select(typeof(BotDraftOwnershipRow),
-                    "where Id = ? and ShopKey = ? and Seller = ? and Buyer = ? limit 1",
-                    id, shopKey, seller, canonicalBuyer) as System.Collections.Generic.List<object>;
-                var row = rows == null ? null : rows.OfType<BotDraftOwnershipRow>().FirstOrDefault();
+                BotDraftOwnershipRow row;
+                BotDraftRecoveryRow recovery;
+                lock (DraftOwnershipStoreSync)
+                {
+                    var rows = DbHelper.Db.Select(typeof(BotDraftOwnershipRow),
+                        "where Id = ? and ShopKey = ? and Seller = ? and Buyer = ? limit 1",
+                        id, shopKey, seller, canonicalBuyer) as System.Collections.Generic.List<object>;
+                    row = rows == null ? null : rows.OfType<BotDraftOwnershipRow>().FirstOrDefault();
+                    recovery = row == null ? null : ReadDraftRecovery(RecoveryId(row));
+                }
                 if (row == null || string.IsNullOrWhiteSpace(row.Content)
                     || !string.Equals(row.InputIdentity, inputIdentity, StringComparison.Ordinal)
                     || !string.Equals(row.ContentHash, ComputeDraftContentHash(row.Content), StringComparison.Ordinal)
-                    || DateTime.Now.Ticks - row.UpdatedAtTicks > OwnedDraftRetention.Ticks)
+                    || DateTime.Now.Ticks - row.UpdatedAtTicks > OwnedDraftRetention.Ticks
+                    || !SameDraftOwner(row, recovery)
+                    || recovery.NextAttemptAtTicks <= 0
+                    || (recovery.State != "draft_written" && recovery.State != "cleanup_pending"
+                        && recovery.State != "cleanup_failed"))
                     return false;
+                bool physicalEvidence;
+                if (!SendDeliveryWatchdog.TryGetPhysicalEvidenceSince(
+                    shopKey, seller, canonicalBuyer, row.UpdatedAtTicks, out physicalEvidence)
+                    || physicalEvidence)
+                {
+                    Log.Info("草稿所有权恢复发现已有物理发送证据或无法读取证据，拒绝重新认领: buyer=" + canonicalBuyer);
+                    return false;
+                }
                 var sellerRef = _qn == null || _qn.Seller == null ? string.Empty : (_qn.Seller.TargetId ?? string.Empty);
                 if (!string.Equals(row.SellerRef ?? string.Empty, sellerRef, StringComparison.Ordinal)) return false;
                 _ownedDraftCheckpoint = row;
@@ -2166,8 +2184,26 @@ namespace Bot.ChromeNs
                     CompleteAttemptLease(shopKey, buyer, text);
                     if (_ownedDraftCheckpoint != null)
                     {
-                        var recovery = ReadDraftRecovery(RecoveryId(_ownedDraftCheckpoint));
-                        if (recovery != null) PersistDraftRecovery(recovery, "delivered", string.Empty, 0);
+                        try
+                        {
+                            var recovery = ReadDraftRecovery(RecoveryId(_ownedDraftCheckpoint));
+                            if (recovery != null)
+                            {
+                                PersistDraftRecovery(recovery, "delivered", string.Empty, 0);
+                                var committed = ReadDraftRecovery(recovery.Id);
+                                if (committed != null && committed.State == "delivered")
+                                    ForgetOwnedDraft();
+                                else
+                                    Log.ErrorWithMaxCount("Bot发送已确认，但草稿交付终态未能持久化；保留所有权供后续物理证据复核。", 10);
+                            }
+                        }
+                        catch (Exception recoveryError)
+                        {
+                            // A durable recovery bookkeeping failure must never turn a confirmed
+                            // physical delivery into a reported send failure or a duplicate retry.
+                            Log.ErrorWithMaxCount("Bot发送已确认，但草稿交付检查点更新失败；保留所有权并维持发送成功: "
+                                + recoveryError.GetType().Name, 10);
+                        }
                     }
                 }
                 else

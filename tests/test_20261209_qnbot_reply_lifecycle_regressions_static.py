@@ -284,3 +284,19 @@ def test_stale_draft_monitor_cannot_reopen_terminal_delivery_or_reuse_previous_p
     assert "_reusableDraftCheckpoint = row;" in rpa
     checkpoint = coordinator[coordinator.index("private static void CheckpointDispatched"):coordinator.index("internal static void CheckpointGenerationTerminal")]
     assert 'row.State != "accepted" && row.State != "processing"' in checkpoint
+
+
+def test_delivered_or_physically_attempted_draft_is_never_re_adopted_after_restart():
+    rpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    restore = rpa[rpa.index("private bool TryRestoreOwnedDraft"):rpa.index("private void DeletePersistedOwnedDraft")]
+    assert "ReadDraftRecovery(RecoveryId(row))" in restore
+    assert "SameDraftOwner(row, recovery)" in restore
+    assert 'recovery.State != "draft_written" && recovery.State != "cleanup_pending"' in restore
+    assert 'recovery.State != "cleanup_failed"' in restore
+    assert "TryGetPhysicalEvidenceSince(" in restore
+    assert "|| physicalEvidence" in restore
+    send = rpa[rpa.index("if (sendResult)", rpa.index("private async Task<bool> OpenAndSendText")):rpa.index("else", rpa.index("if (sendResult)", rpa.index("private async Task<bool> OpenAndSendText")))]
+    assert 'PersistDraftRecovery(recovery, "delivered"' in send
+    assert 'committed.State == "delivered"' in send
+    assert "ForgetOwnedDraft();" in send
+    assert "维持发送成功" in send
