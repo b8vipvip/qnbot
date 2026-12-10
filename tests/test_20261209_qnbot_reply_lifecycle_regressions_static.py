@@ -253,6 +253,11 @@ def test_recovery_reenters_complete_latest_burst_only_without_physical_delivery_
     assert "PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0" in watchdog
     assert recover.index("TryGetPhysicalEvidenceSince") < recover.index("_sessionAgent.ObserveBuyerMessage")
     assert recover.index('row.State = "recovery_claimed"') < recover.index("_sessionAgent.ObserveBuyerMessage")
+    assert 'row.MessageKey = "draft-recovery|" + row.Id + "|" + row.Attempts' in recover
+    assert "snapshotOwnsRecoveryEvent" in recover
+    assert "snapshot.LastMessageKey, row.MessageKey" in recover
+    assert "duplicateSnapshot.LastMessageKey, recoveryEventKey" in recover
+    assert "Guid.NewGuid().ToString(\"N\")" not in recover
     assert "new BuyerMessageBurst(seller, buyer, items, 0)" in recover
     assert "DispatchOwnedAsync(burst, lease)" in recover
     assert "current.Generation == burst.SessionGeneration" in recover

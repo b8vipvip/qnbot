@@ -1130,16 +1130,32 @@ namespace Bot.ChromeNs
                     if (row.ReceivedAtTicks <= 0 || DateTime.Now.Ticks - row.ReceivedAtTicks > TimeSpan.FromMinutes(30).Ticks)
                         return "generation_expired";
                     var snapshot = _sessionAgent.GetSnapshot(seller, buyer, shopKey);
+                    var recoveryEventKeyOwned = row.State == "recovery_claimed"
+                        && (row.MessageKey ?? string.Empty).StartsWith("draft-recovery|", StringComparison.Ordinal);
+                    var snapshotOwnsRecoveryEvent = recoveryEventKeyOwned
+                        && snapshot != null && snapshot.Generation > 0
+                        && string.Equals(snapshot.LastMessageKey, row.MessageKey, StringComparison.Ordinal);
                     if (snapshot != null && snapshot.Generation > 0)
                     {
-                        // Never compare process-local generation counters across a restart.
-                        if (row.ProcessEpoch != GenerationRecoveryEpoch || snapshot.Generation != row.Generation)
+                        // A crash can occur after the deterministic recovery event is accepted
+                        // in memory but before its new Generation is committed to SQLite. In
+                        // that one exact case, LastMessageKey proves the snapshot belongs to
+                        // this recovery claim; never mistake it for an unrelated newer buyer turn.
+                        if ((row.ProcessEpoch != GenerationRecoveryEpoch || snapshot.Generation != row.Generation)
+                            && !snapshotOwnsRecoveryEvent)
                             return "generation_replaced";
                         if (snapshot.State == BuyerSessionAgentState.Completed || snapshot.State == BuyerSessionAgentState.Cancelled)
                             return "generation_" + snapshot.State.ToString().ToLowerInvariant();
-                        if (snapshot.State != BuyerSessionAgentState.Failed) return "generation_active";
+                        if (snapshotOwnsRecoveryEvent)
+                        {
+                            if (snapshot.State != BuyerSessionAgentState.Observed
+                                && snapshot.State != BuyerSessionAgentState.Failed)
+                                return "generation_active";
+                        }
+                        else if (snapshot.State != BuyerSessionAgentState.Failed) return "generation_active";
                     }
-                    else if (row.ProcessEpoch == GenerationRecoveryEpoch && row.State != "failed")
+                    else if (row.ProcessEpoch == GenerationRecoveryEpoch
+                        && row.State != "failed" && row.State != "recovery_claimed")
                         return "generation_active";
                     // Only replay a previously dispatched complete batch. A pre-merge task may have
                     // executed business side effects that cannot safely be reconstructed here.
@@ -1166,13 +1182,28 @@ namespace Bot.ChromeNs
                         || (x.VisionDecision.Kind == VisionDecisionKind.Vision && x.Message == null)))
                         return "invalid_dispatched_batch";
                     var latest = items.OrderByDescending(x => x.SessionGeneration).First();
-                    row.Attempts++;
-                    row.State = "recovery_claimed";
-                    SaveGenerationRecovery(row);
+                    var retryPreviouslyFailedRecoveryEvent = snapshotOwnsRecoveryEvent
+                        && snapshot.State == BuyerSessionAgentState.Failed;
+                    if (!recoveryEventKeyOwned || retryPreviouslyFailedRecoveryEvent)
+                    {
+                        row.Attempts++;
+                        row.State = "recovery_claimed";
+                        row.MessageKey = "draft-recovery|" + row.Id + "|" + row.Attempts;
+                        SaveGenerationRecovery(row);
+                    }
+                    var recoveryEventKey = row.MessageKey;
                     var observed = _sessionAgent.ObserveBuyerMessage(seller, buyer,
-                        "draft-recovery|" + row.MessageKey + "|" + Guid.NewGuid().ToString("N"),
-                        latest.SortValue, latest.ReceivedAt, shopKey);
-                    if (observed.Duplicate || observed.Generation <= 0) return "generation_active";
+                        recoveryEventKey, latest.SortValue, latest.ReceivedAt, shopKey);
+                    if (observed.Duplicate)
+                    {
+                        var duplicateSnapshot = _sessionAgent.GetSnapshot(seller, buyer, shopKey);
+                        if (duplicateSnapshot == null
+                            || duplicateSnapshot.State != BuyerSessionAgentState.Observed
+                            || duplicateSnapshot.Generation != observed.Generation
+                            || !string.Equals(duplicateSnapshot.LastMessageKey, recoveryEventKey, StringComparison.Ordinal))
+                            return "generation_active";
+                    }
+                    if (observed.Generation <= 0) return "generation_active";
                     foreach (var item in items) item.SessionGeneration = observed.Generation;
                     row.Generation = observed.Generation;
                     row.ProcessEpoch = GenerationRecoveryEpoch;
