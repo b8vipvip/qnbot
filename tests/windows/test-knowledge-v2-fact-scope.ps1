@@ -1446,6 +1446,73 @@ Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'商品ID:12345678 会
 Assert-Equal ($derived.Invoke($null,@($twoProductQuestion,'商品ID:12345678 商品ID:87654321 会员已开通',$twoProductActivation,''))) $true 'multiple explicit IDs require collective scope'
 
 
+# Capability paraphrases and supported prerequisites are validated by structured
+# Intent/Predicate/Entities, not exact answer-string equality. A narrower negative
+# fact (for example a built-in app variant) can coexist with a separately supported
+# conditional path; an unqualified negative fact still blocks.
+$conditionalCapability = $validator.GetMethod('HasConditionallyQualifiedCapabilityAnswer', $flags)
+$capabilityQuestion = '支持电视使用么？'
+$conditionalCapabilityAnswer = '支持电视使用，电视端需能登录或绑定自己的酷狗音乐账号。'
+$capabilityEvidence = @(
+    '【Knowledge Center V2已批准知识：仅作为上下文证据】',
+    '结构化解析：subject=电视；intent=capability；predicate=device_support；entities=电视',
+    'V2知识1：',
+    '问题：酷狗音乐的电视能用么',
+    '答案：可以的',
+    'Subject：酷狗音乐/电视；Intent：capability；Predicate：device_support',
+    'Entities：酷狗音乐、电视',
+    'Aliases：酷狗音乐的电视能用么、电视端',
+    '商品ID：',
+    '适用条件：',
+    '必要上下文：',
+    '排除条件：',
+    'V2知识2：',
+    '问题：这款设备可以连接电视使用酷狗音乐吗？',
+    '答案：亲，电视自带的酷狗目前不支持，具体请发电视上酷狗会员开通界面照片确认。',
+    'Subject：酷狗音乐/电视/会员；Intent：capability；Predicate：device_support',
+    'Entities：电视、酷狗音乐、会员',
+    'Aliases：这款设备可以连接电视使用酷狗音乐吗？、电视、酷狗音乐',
+    '商品ID：',
+    '适用条件：',
+    '必要上下文：',
+    '排除条件：',
+    'V2知识3：',
+    '问题：这个大屏VIP电视可以用吗？',
+    '答案：亲，可以的，电视端支持使用。',
+    'Subject：电视；Intent：capability；Predicate：device_support',
+    'Entities：大屏、电视、酷狗音乐',
+    'Aliases：大屏VIP电视、电视端支持使用',
+    '商品ID：',
+    '适用条件：',
+    '必要上下文：',
+    '排除条件：',
+    'V2知识4：',
+    '问题：电视端能否登录或绑定自己的酷狗账号？',
+    '答案：可以先确认电视当前音乐软件是否支持绑定您自己的酷狗账号。请打开账号登录、账号绑定或会员开通页面；能选择酷狗账号并绑定本人账号时可继续确认，若显示QQ音乐等其他账号体系则不支持。',
+    'Subject：酷狗音乐/电视/账号；Intent：how_to；Predicate：account_binding',
+    'Entities：电视、酷狗音乐、账号、软件、会员',
+    'Aliases：电视端能否登录或绑定自己的酷狗账号、能登录吗、能绑定吗、酷狗账号',
+    '商品ID：',
+    '适用条件：',
+    '必要上下文：',
+    '排除条件：',
+    ''
+) -join [char]10
+$unverifiedProduct = $validator.GetMethod('HasUnverifiedProductConclusion', $flags)
+Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence))) $false 'productless capability is supported by matching unscoped V2 evidence'
+Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence,''))) $false 'semantic capability and account prerequisite paraphrases are accepted'
+Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence))) $true 'supported prerequisite resolves only a narrower capability conflict'
+Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,'支持电视使用',$capabilityEvidence))) $false 'unconditional capability cannot borrow a narrower prerequisite'
+$withoutAccountBinding = [regex]::Replace($capabilityEvidence,'(?ms)^V2知识4：.*?(?=^V2知识\d+：|\z)','')
+Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$withoutAccountBinding,''))) $true 'unsupported account prerequisite remains blocked'
+Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$withoutAccountBinding))) $false 'unverified prerequisite cannot resolve conflict'
+$unqualifiedNegative = $capabilityEvidence.Replace('电视自带的酷狗目前不支持','电视端目前不支持')
+Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$unqualifiedNegative))) $false 'unqualified opposite capability fact still fails closed'
+$productScopedOnly = $capabilityEvidence.Replace('商品ID：','商品ID：12345678')
+Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$productScopedOnly))) $false 'unscoped question cannot borrow product-scoped capability evidence'
+Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,'支持电视使用',''))) $true 'missing productless capability evidence is no longer silently accepted'
+
+
 $derivedRegex = $validator.GetField('DerivedStateClaim', $flags).GetValue($null)
 $standaloneStateRegex = $validator.GetField('StandaloneBusinessStateClaim', $flags).GetValue($null)
 Assert-Equal ($derivedRegex.IsMatch('会员已开通')) $true 'noun-first membership activation claim detected'
