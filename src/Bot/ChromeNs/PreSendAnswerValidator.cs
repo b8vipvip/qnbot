@@ -782,7 +782,7 @@ namespace Bot.ChromeNs
                             }
                             var evidencePolarity = CapabilityEvidencePolarity(approved, evidencePredicate);
                             return evidencePolarity == directions[0]
-                                && NamedObjectScopeCompatible(clause, approved, question,
+                                && NamedObjectScopeCompatible(answer, approved, question,
                                     NamedObjects(block.Answer).Count == 0 ? block.Question : string.Empty)
                                 && CapabilityFeaturesMatch(objectFeatures, approved, block.Question)
                                 && QualifiersCompatible(clause, approved + "；" + block.Conditions, question);
@@ -806,7 +806,7 @@ namespace Bot.ChromeNs
                             var scopedFeatures = features.Count > 0 ? features : CapabilityFeatures(scopedQuestion);
                             return ClauseOwnsProduct(block, approved, id)
                                 && evidencePolarity == directions[0]
-                                && NamedObjectScopeCompatible(clause, approved, scopedQuestion,
+                                && NamedObjectScopeCompatible(answer, approved, scopedQuestion,
                                     NamedObjects(block.Answer).Count == 0 ? block.Question : string.Empty)
                                 && CapabilityFeaturesMatch(scopedFeatures, approved, block.Question)
                                 && QualifiersCompatible(clause, approved + "；" + block.Conditions, scopedQuestion);
@@ -1280,17 +1280,17 @@ namespace Bot.ChromeNs
                         // Even a collective word such as "都" must be backed by
                         // an independent fact for every requested product.
                         if (!productIds.All(id => HasDirectConclusionEvidence(
-                            claim, id, question, approved, authoritativeEvidence)))
+                            claim, id, question, approved, authoritativeEvidence, answer)))
                             return true;
                     }
                     else if (productIds.Count == 1)
                     {
                         if (!HasDirectConclusionEvidence(
-                            claim, productIds[0], question, approved, authoritativeEvidence))
+                            claim, productIds[0], question, approved, authoritativeEvidence, answer))
                             return true;
                     }
                     else if (!HasDirectConclusionEvidence(
-                        claim, null, question, approved, authoritativeEvidence))
+                        claim, null, question, approved, authoritativeEvidence, answer))
                         return true;
                 }
             }
@@ -1368,7 +1368,8 @@ namespace Bot.ChromeNs
         }
 
         private static bool HasSemanticConclusionEvidence(
-            string claim, string candidate, ApprovedFact fact, string question)
+            string claim, string candidate, ApprovedFact fact, string question,
+            string scopeClaim = null)
         {
             if (fact == null || string.IsNullOrWhiteSpace(candidate)) return false;
             var claimQuery = KnowledgeEngineV2Semantics.Parse(claim, null);
@@ -1385,7 +1386,8 @@ namespace Bot.ChromeNs
                 || !string.Equals(claimPredicate, factPredicate, StringComparison.OrdinalIgnoreCase))
                 return false;
 
-            if (!NamedObjectScopeCompatible(claim, candidate, question,
+            var objectScopeClaim = string.IsNullOrWhiteSpace(scopeClaim) ? claim : scopeClaim;
+            if (!NamedObjectScopeCompatible(objectScopeClaim, candidate, question,
                 NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)
                 || !QualifiersCompatible(claim, candidate + "；" + fact.Conditions, question))
                 return false;
@@ -1605,11 +1607,11 @@ namespace Bot.ChromeNs
                 if (ids.Count == 0) ids = requestedProducts;
                 if (ids.Count > 1)
                 {
-                    if (!ids.All(id => HasDirectConclusionEvidence(claim, id, question, facts, string.Empty)))
+                    if (!ids.All(id => HasDirectConclusionEvidence(claim, id, question, facts, string.Empty, answer)))
                         return false;
                 }
                 else if (!HasDirectConclusionEvidence(
-                    claim, ids.Count == 1 ? ids[0] : null, question, facts, string.Empty))
+                    claim, ids.Count == 1 ? ids[0] : null, question, facts, string.Empty, answer))
                     return false;
             }
 
@@ -1619,11 +1621,11 @@ namespace Bot.ChromeNs
                 if (ids.Count == 0) ids = requestedProducts;
                 if (ids.Count > 1)
                 {
-                    if (!ids.All(id => HasDirectConclusionEvidence(prerequisite, id, question, facts, string.Empty)))
+                    if (!ids.All(id => HasDirectConclusionEvidence(prerequisite, id, question, facts, string.Empty, answer)))
                         return false;
                 }
                 else if (!HasDirectConclusionEvidence(
-                    prerequisite, ids.Count == 1 ? ids[0] : null, question, facts, string.Empty))
+                    prerequisite, ids.Count == 1 ? ids[0] : null, question, facts, string.Empty, answer))
                     return false;
             }
 
@@ -1699,8 +1701,10 @@ namespace Bot.ChromeNs
 
         private static bool HasDirectConclusionEvidence(
             string claim, string productId, string question,
-            List<ApprovedFact> approved, string authoritativeEvidence)
+            List<ApprovedFact> approved, string authoritativeEvidence,
+            string scopeClaim = null)
         {
+            var objectScopeClaim = string.IsNullOrWhiteSpace(scopeClaim) ? claim : scopeClaim;
             var normalizedClaim = KnowledgeEngineV2Semantics.Compact(NormalizeDerivedConclusion(claim));
             if (normalizedClaim.Length == 0) return false;
             var scopedQuestion = productId == null ? question : QuestionForProduct(question, productId);
@@ -1713,8 +1717,8 @@ namespace Bot.ChromeNs
                     {
                         if (!ClauseOwnsProduct(fact, candidate, productId)) continue;
                         if (!ContainsNormalizedConclusion(candidate, normalizedClaim)
-                            && !HasSemanticConclusionEvidence(claim, candidate, fact, scopedQuestion)) continue;
-                        if (!NamedObjectScopeCompatible(claim, candidate, scopedQuestion,
+                            && !HasSemanticConclusionEvidence(claim, candidate, fact, scopedQuestion, objectScopeClaim)) continue;
+                        if (!NamedObjectScopeCompatible(objectScopeClaim, candidate, scopedQuestion,
                             NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)) continue;
                         if (!QualifiersCompatible(claim, candidate + "；" + fact.Conditions, scopedQuestion)) continue;
                         return true;
@@ -1732,8 +1736,8 @@ namespace Bot.ChromeNs
                 foreach (var candidate in ConclusionEvidenceClauses(fact.Answer))
                 {
                     if (!ContainsNormalizedConclusion(candidate, normalizedClaim)
-                        && !HasSemanticConclusionEvidence(claim, candidate, fact, question)) continue;
-                    if (!NamedObjectScopeCompatible(claim, candidate, question,
+                        && !HasSemanticConclusionEvidence(claim, candidate, fact, question, objectScopeClaim)) continue;
+                    if (!NamedObjectScopeCompatible(objectScopeClaim, candidate, question,
                         NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)) continue;
                     if (!QualifiersCompatible(claim, candidate + "；" + fact.Conditions, question)) continue;
                     return true;
@@ -1744,7 +1748,7 @@ namespace Bot.ChromeNs
                 if (!string.IsNullOrWhiteSpace(fact.Answer))
                     nonKnowledgeEvidence = nonKnowledgeEvidence.Replace(fact.Answer, string.Empty);
             return ContainsNormalizedConclusion(nonKnowledgeEvidence, normalizedClaim)
-                && NamedObjectScopeCompatible(claim, nonKnowledgeEvidence, question, string.Empty);
+                && NamedObjectScopeCompatible(objectScopeClaim, nonKnowledgeEvidence, question, string.Empty);
         }
 
         private static IEnumerable<string> ConclusionEvidenceClauses(string evidence)
