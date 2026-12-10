@@ -655,9 +655,26 @@ namespace Bot.Knowledge
             var rankedMatches = candidates.Select(i => Score(seller, snapshot.Records[i], query)).Where(x => x != null && x.Score >= 0.30).OrderByDescending(x => x.Score).ThenByDescending(x => x.ConfidenceScore).ToList();
             // AI context has a wider, separately validated candidate set. This does
             // not change allProductionMatches or the local direct-send decision.
-            decision.ContextMatches = rankedMatches
+            var aiContextCandidates = rankedMatches
                 .Where(x => IsEligibleAiContextMatch(x, query))
-                .Take(8)
+                .ToList();
+            // Reserve a small part of the AI context budget for approved prerequisite
+            // facts (login/binding, installation, activation and similar requirements)
+            // that share the same device/application scope as a capability question.
+            // These records are context only; they never authorize a direct reply.
+            var relatedPrerequisites = aiContextCandidates
+                .Where(x => IsRelatedPrerequisiteContextMatch(x, query))
+                .OrderByDescending(x => x.Score)
+                .ThenByDescending(x => x.ConfidenceScore)
+                .Take(2)
+                .ToList();
+            var primaryContext = aiContextCandidates
+                .Where(x => !IsRelatedPrerequisiteContextMatch(x, query))
+                .Take(Math.Max(0, 8 - relatedPrerequisites.Count))
+                .ToList();
+            decision.ContextMatches = primaryContext.Concat(relatedPrerequisites)
+                .OrderByDescending(x => x.Score)
+                .ThenByDescending(x => x.ConfidenceScore)
                 .ToList();
             var allProductionMatches = rankedMatches.Where(x => IsEligibleProductionMatch(x, query)).ToList();
             var productionMatches = allProductionMatches.Take(5).ToList();
@@ -963,6 +980,56 @@ namespace Bot.Knowledge
         // AI may synthesize from semantically related production facts even when
         // the stricter local-direct matcher rejects an auto-learned paraphrase.
         // Applicability, numeric/product scope, risk and typed evidence gates remain mandatory.
+        internal static bool IsRelatedPrerequisiteContextMatch(
+            KnowledgeV2Match match, KnowledgeV2Query query)
+        {
+            if (match == null || match.Record == null || query == null
+                || match.Score < 0.30 || match.ConfidenceScore < 0.68)
+                return false;
+            var queryPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(query.Predicate);
+            if (queryPredicate != "device_support" && queryPredicate != "feature_support"
+                && queryPredicate != "product_variant" && queryPredicate != "membership_type")
+                return false;
+
+            var prerequisitePredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                match.SemanticPredicate ?? match.Record.Predicate);
+            if (prerequisitePredicate != "account_binding" && prerequisitePredicate != "requirements"
+                && prerequisitePredicate != "activation_method" && prerequisitePredicate != "procedure")
+                return false;
+
+            var scopedQuery = match.ContextQuery ?? query;
+            var queryEntities = (scopedQuery.Entities ?? new List<string>())
+                .Concat(KnowledgeEngineV2Semantics.ExtractEntities(
+                    (scopedQuery.UserOriginal ?? scopedQuery.Original) + " " + scopedQuery.Subject))
+                .Select(KnowledgeEngineV2Semantics.Compact)
+                .Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var recordEntities = (match.SemanticEntities ?? match.Record.Entities ?? new List<string>())
+                .Concat(KnowledgeEngineV2Semantics.ExtractEntities(
+                    match.Record.Title + " " + match.Record.Answer + " " + match.Record.Subject))
+                .Select(KnowledgeEngineV2Semantics.Compact)
+                .Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+            var sharedDeviceScope = queryEntities.Any(entity =>
+                Regex.IsMatch(entity, @"电视|TV|大屏|手机|电脑|平板|车机|机顶盒|投影|安卓|Android|iOS|Windows|macOS|设备|型号",
+                    RegexOptions.IgnoreCase)
+                && recordEntities.Any(candidate =>
+                    candidate.IndexOf(entity, StringComparison.OrdinalIgnoreCase) >= 0
+                    || entity.IndexOf(candidate, StringComparison.OrdinalIgnoreCase) >= 0));
+            if (!sharedDeviceScope) return false;
+
+            var queryAppEntities = queryEntities.Where(entity =>
+                Regex.IsMatch(entity, @"酷狗|QQ|音乐|视频|APP|应用|软件|客户端", RegexOptions.IgnoreCase)).ToList();
+            if (queryAppEntities.Count > 0 && !queryAppEntities.Any(entity =>
+                recordEntities.Any(candidate =>
+                    candidate.IndexOf(entity, StringComparison.OrdinalIgnoreCase) >= 0
+                    || entity.IndexOf(candidate, StringComparison.OrdinalIgnoreCase) >= 0)))
+                return false;
+
+            return recordEntities.Any(entity =>
+                Regex.IsMatch(entity, @"账号|酷狗|QQ|音乐|会员|软件|应用|APP|登录|登陆|绑定|授权|安装|下载|升级|更新|连接|联网",
+                    RegexOptions.IgnoreCase));
+        }
+
         internal static bool IsEligibleAiContextMatch(KnowledgeV2Match match, KnowledgeV2Query query)
         {
             if (match == null || match.Record == null || query == null
