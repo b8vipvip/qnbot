@@ -1,21 +1,24 @@
 # Qianniu AI Bot 项目交接上下文
 
-更新时间：2026-12-06  
+更新时间：2026-12-10  
 仓库：`b8vipvip/qnbot`  
 默认分支：`master`  
-当前正式客户端：`bot-v1.1.6102`  
+当前正式客户端：`bot-v1.1.6657`  
 未完成 Issue：无（Issue #366 已关闭）
 
-## 0. 2026-12-06 authoritative baseline / 当前权威基线
+## 0. 2026-12-10 authoritative baseline / 当前权威基线
 
-- 当前 `master` 正式产品源码 / Release target：`a1877bf04d4574158567e53bd30d26918e74a1bc`。
-- 当前正式客户端：`bot-v1.1.6102`。
-- x64 安装包 SHA-256：`8e67fb0df7ef53d7dc441684a9e659c67521aac728f2fbb9cbda0ab19b53868d`；安装包 12,481,809 bytes。
-- API exact-SHA CI run `47652538736` passed；Windows x64 exact-SHA run `47652538805` passed；API Fast Gate 2,533 passed / 70 skipped，Full Gate 206 + 72 passed；Windows 编译、WPF、图片 OCR 生命周期、自动回复/自动发货恢复、Knowledge V2 三设备合并、50,001 条 SQLite / 181.5 秒压力测试和完整包校验均通过。
-- 50,001 条知识库冷重载/重建索引/检索 P95 `2.0375s`（读库 725.6ms、对象转换 584.9ms、索引构建 1,160ms）；热检索 P95 `0.061ms`。181.5 秒持续检索 23,000 次，最大 P95 `0.09ms`，堆内存增量约 0.56MB、私有内存增量约 7.6MB、句柄减少 11。四店并发启动 20,004 条记录，墙钟 2.586s，峰值工作集约 614MB、私有内存约 566MB。
-- 当前代码完成项包括 Knowledge V2 检索/同步/删除恢复、图片知识 OCR/原图/规则、非模态预览窗口复用、图片知识双窗口独立标题栏拖动和滚动条拖拽、自动回复并发、自动发货跨进程恢复、Reception Agent 持久状态与回滚、知识中心 Windows UI。
-- 真实千牛订单、真实双设备 A→B→A 和店铺切换属于部署环境验收，不应把已提交且通过 CI/Windows 运行测试的代码重新标为未完成。
-- Issue #366 已关闭；开放 Issue 0、开放 PR 0；本轮没有新建分支或 Issue。
+- **当前 master 产品源码 / Release target SHA**：`1901ec85fabdc2b292cd6615d2a55465cb7d92e9`。
+- **最新正式客户端**：`bot-v1.1.6657`；正式发布地址：https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6657。
+- **x64 安装包**：12,599,330 bytes；SHA-256：`26da777c4300d976920bd34213b2c76926a92caa46741d45e2671bd7aa8170d0`。Release 同时包含 `update.json` 和 `qianniu-bot-rescue-update.ps1`。
+- **同一精确 SHA 的完整交付门禁**：API control plane CI run `48487350344` Success；Windows x64 release build run `48487350331` Success；自动发布 run `48489132440` Success。三个工作流的源码 SHA 均为 `1901ec85fabdc2b292cd6615d2a55465cb7d92e9`。
+- **API CI**：Fast Gate、Windows Static Gate、Full Gate / Build Package 均通过；控制面测试、Knowledge V2 bridge integration regressions、Compose 校验通过。Ubuntu 容器构建/部署包步骤按本次改动范围跳过（本次产品改动位于 Windows Bot）。
+- **Windows x64**：Release/x64 编译、ShopKey/会话学习、图片证据/条件式业务建议、Windows 生命周期、WPF 知识中心、Knowledge V2 事实/作用域、SQLite 崩溃恢复及完整运行包验证全部通过；50,001 条 SQLite / 180 秒压力测试通过；完整 x64 包已上传。
+- **本次产品修复**：发送前语义证据校验覆盖能力支持、账号前提、支付渠道、库存状态和有序操作流程；防止正反极性翻转、支付方式串用、额外操作无证据和流程步骤错序。具体业务对象的操作结论进入事实校验，泛化的“可以查看”不被过度拦截。Knowledge V2 候选全部被过滤时，日志现在输出过滤原因及 score/alias/intent/predicate/entity/confidence，便于定位候选未进入 AI 上下文的原因。
+- **真实环境验收仍未完成**：需在真实 Windows/千牛会话复测“支持电视使用么”及其他支付/库存/操作流程语义，并检查候选过滤诊断。CI 和 Release 成功不等于真实买家消息已验证。
+- **部署边界**：这是 Windows 客户端版本发布；未执行服务器部署或真实千牛消息发送。用户仍需在客户端“设置 → 关于与更新”检查更新并明确确认安装；更新器会校验 SHA-256、备份程序与用户数据，启动失败时回滚。
+- **仓库状态**：2026-12-10 检查开放 Issue 0、开放 PR 0；本轮直接在 `master` 修复，没有新建分支或 Issue。
+- 12-06 的 50,001 条知识库详细性能数字保留为历史基准；本次 Windows x64 run 再次通过 50,001 条 / 180 秒压力测试，但本轮交付记录未提取新的性能数值。
 
 ## 1. 当前目标
 
@@ -41,21 +44,21 @@
 
 ## 3. Current release baseline
 
-- Latest stable release：`bot-v1.1.6102`
-- Release target：`a1877bf04d4574158567e53bd30d26918e74a1bc`
-- x64 package SHA-256：`8e67fb0df7ef53d7dc441684a9e659c67521aac728f2fbb9cbda0ab19b53868d`
-- 之后 master 上的源码修复必须通过精确 SHA CI/Windows build；Release target 之前的客户端不会自动包含后续提交。
-- Current exact-SHA validation: API CI run `47652538736` passed (Fast Gate 2,533 passed / 70 skipped; Full Gate 206 + 72 passed); Windows x64 run `47652538805` passed, including 50,001-record SQLite recovery/soak, four-shop concurrent cold-start, image/OCR lifecycle, same-HWND modeless preview reuse, real mouse dragging of both window captions and all scrollbars, crash recovery and complete package verification.
-- Historical note: `bot-v1.1.2481` was an earlier release and its write-gate status is superseded. Current `bot-v1.1.6102` includes evidence-complete, low-risk verified-corpus FAQ new/correction writes; unverified generic suggestions and reply-style profiles remain dry-run, and high-risk business actions remain fail-closed.
-- Historical GPTAuto task PR #434 (`GA-ddf0aa319783`, merge `483b07f03eeeeef5e9339b286d2c179378489ccc`, release_required=false) is now terminal DONE. Reconcile run `44858934200` succeeded; Completion Lease is RELEASED with the exact merge SHA. The one-time recovery workflow was removed after success; the generic Executor retry fix remains.
-- 2026-11-20 上传的 Windows 诊断显示：Bot-owned 41010 正常、1 个权威会话、0 个重复 standby；bench_im/CDP 目标尚未识别。后续诊断脚本正在补充命令行可见性、loopback 候选端口和 release-info.json 产品版本识别，尚需 exact-SHA CI/Windows build。
-- 生产安装仍需要管理员/用户明确操作；CI 不得触发生产主机部署。
-
+- Latest stable release：`bot-v1.1.6657`。
+- Release target：`1901ec85fabdc2b292cd6615d2a55465cb7d92e9`。
+- x64 package size：12,599,330 bytes；SHA-256：`26da777c4300d976920bd34213b2c76926a92caa46741d45e2671bd7aa8170d0`。
+- Exact-SHA API CI run `48487350344`、Windows x64 run `48487350331`、发布 run `48489132440` 全部成功；均绑定上述同一 SHA。
+- 发布资产：`qianniu-bot-x64.zip`、`update.json`、`qianniu-bot-rescue-update.ps1`；发布流水线已验证稳定资产存在。
+- 本次发布包含发送前答案语义证据校验和 Knowledge V2 候选过滤诊断改进，详见本节 0 的交付摘要。
+- 后续 master 上的源码修复必须通过精确 SHA CI/Windows build；Release target 之前的客户端不会自动包含后续提交。
+- 12-06 的性能数据是历史 benchmark；本次 x64 workflow 重新通过 50,001 条 SQLite / 180 秒压力测试，未在本交接中引用新的性能数值。
+- 生产安装仍需要管理员/用户明确操作；CI 和 GitHub Release 不得替代用户确认安装或服务器部署。
 ## 4. Repository status
 
-- 当前没有开放 PR；当前没有开放 Issue；Issue #366 已关闭。
-- 本轮没有新建分支或 Issue。
-- 当前正式版本为 `bot-v1.1.6102`；代码层面已完成并通过 exact-SHA CI/Windows 构建的项目不再因缺少真实店铺样本而标记为未完成。真实千牛订单、双设备和多店 A→B→A 属于环境验收。
+- 2026-12-10 GitHub API 检查：开放 Issue 0、开放 PR 0。
+- 本轮直接在 `master` 提交产品修复及回归测试，没有新建分支或 Issue。
+- 当前正式客户端为 `bot-v1.1.6657`，Release target 为 `1901ec85fabdc2b292cd6615d2a55465cb7d92e9`。
+- 代码、精确 SHA CI、Windows x64 构建和正式 Release 已完成；真实千牛买家会话、电视端支持问题复测及候选过滤日志分析仍属于环境验收，不能标记为已完成。
 
 ## 4.1 Historical branch and closed-PR audit — 2026-12-06
 
