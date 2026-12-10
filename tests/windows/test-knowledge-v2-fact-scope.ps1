@@ -1589,6 +1589,66 @@ $productScopedOnly = $capabilityEvidence.Replace('商品ID：','商品ID：12345
 Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$productScopedOnly))) $false 'unscoped question cannot borrow product-scoped capability evidence'
 Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,'支持电视使用',''))) $true 'missing productless capability evidence is no longer silently accepted'
 
+# Predicate-aware semantic evidence must generalize beyond device capability.
+# Payment channels are exact entities and must preserve positive/negative polarity.
+$paymentEvidence = @(
+    '【Knowledge Center V2已批准知识：仅作为上下文证据】',
+    'V2知识1：',
+    '问题：支持微信支付吗？',
+    '答案：支持微信付款。',
+    'Subject：微信支付；Intent：payment；Predicate：payment_method',
+    'Entities：微信、支付',
+    'Aliases：支持微信支付吗、微信付款',
+    '商品ID：',
+    '适用条件：',
+    '必要上下文：',
+    '排除条件：',
+    ''
+) -join [char]10
+$paymentApproved = $approvedFactsMethod.Invoke($null,@($paymentEvidence))
+Assert-Equal ($directConclusion.Invoke($null,@('可以使用微信支付',$null,'支持微信支付吗',$paymentApproved,$paymentEvidence,'可以使用微信支付'))) $true 'payment method paraphrase preserves the supported channel'
+Assert-Equal ($directConclusion.Invoke($null,@('可以使用支付宝支付',$null,'支持微信支付吗',$paymentApproved,$paymentEvidence,'可以使用支付宝支付'))) $false 'payment method cannot borrow a different channel'
+Assert-Equal ($directConclusion.Invoke($null,@('不支持微信支付',$null,'支持微信支付吗',$paymentApproved,$paymentEvidence,'不支持微信支付'))) $false 'payment method polarity cannot be inverted'
+
+# Inventory claims are state facts: synonyms may match, but opposite stock state may not.
+$stockEvidence = @(
+    '【Knowledge Center V2已批准知识：仅作为上下文证据】',
+    'V2知识1：',
+    '问题：现在有货吗？',
+    '答案：目前有现货。',
+    'Subject：商品库存；Intent：status；Predicate：inventory_status',
+    'Entities：商品、库存',
+    'Aliases：现在有货吗、目前有现货',
+    '商品ID：',
+    '适用条件：',
+    '必要上下文：',
+    '排除条件：',
+    ''
+) -join [char]10
+$stockApproved = $approvedFactsMethod.Invoke($null,@($stockEvidence))
+Assert-Equal ($directConclusion.Invoke($null,@('目前有货',$null,'现在有货吗',$stockApproved,$stockEvidence,'目前有货'))) $true 'inventory synonym keeps the same available state'
+Assert-Equal ($directConclusion.Invoke($null,@('目前缺货',$null,'现在有货吗',$stockApproved,$stockEvidence,'目前缺货'))) $false 'inventory state cannot be inverted'
+
+# Procedures must preserve all required steps and their order.
+$procedureEvidence = @(
+    '【Knowledge Center V2已批准知识：仅作为上下文证据】',
+    'V2知识1：',
+    '问题：购买后如何查看？',
+    '答案：购买后可以在订单页面查看。',
+    'Subject：订单；Intent：how_to；Predicate：procedure',
+    'Entities：订单',
+    'Aliases：购买后如何查看、订单页面查看',
+    '商品ID：',
+    '适用条件：',
+    '必要上下文：',
+    '排除条件：',
+    ''
+) -join [char]10
+$procedureApproved = $approvedFactsMethod.Invoke($null,@($procedureEvidence))
+Assert-Equal ($directConclusion.Invoke($null,@('下单后可以查看',$null,'购买后如何查看',$procedureApproved,$procedureEvidence,'下单后可以查看'))) $true 'procedure synonym preserves the same ordered steps'
+Assert-Equal ($directConclusion.Invoke($null,@('付款后自动开通',$null,'购买后如何查看',$procedureApproved,$procedureEvidence,'付款后自动开通'))) $false 'a supported purchase/view workflow cannot authorize pay/activation'
+
+
 
 $derivedRegex = $validator.GetField('DerivedStateClaim', $flags).GetValue($null)
 $standaloneStateRegex = $validator.GetField('StandaloneBusinessStateClaim', $flags).GetValue($null)
