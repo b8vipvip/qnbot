@@ -884,7 +884,7 @@ def test_pre_send_validation_uses_structured_predicates_for_semantic_paraphrases
     direct = validator.split("private static bool HasDirectConclusionEvidence", 1)[1].split(
         "private static bool ", 1
     )[0]
-    assert "HasSemanticConclusionEvidence(claim, candidate, fact, scopedQuestion)" in direct
+    assert "HasSemanticConclusionEvidence(claim, candidate, fact, scopedQuestion, objectScopeClaim)" in direct
     assert "HasSemanticConclusionEvidence(claim, candidate, fact, question)" in direct
 
     semantic = validator.split("private static bool HasSemanticConclusionEvidence", 1)[1].split(
