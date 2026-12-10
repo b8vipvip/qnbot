@@ -945,26 +945,27 @@ namespace Bot.ChromeNs
                     && Bot.Knowledge.KnowledgeV2AuthorityPolicy.IsProductionApproved(match.Record)
                     && (KnowledgeEngineV2Service.IsEligibleContextMatch(match, decision.Query)
                         || KnowledgeEngineV2Service.IsEligibleAiContextMatch(match, decision.Query))
-                    && match.Score >= 0.40
                     && match.ConfidenceScore >= 0.68
-                    && (match.Score >= 0.52
-                        ? (match.AliasScore >= 0.42
-                            || (match.PredicateScore >= 0.99
-                                && match.IntentScore >= 0.75
-                                && match.EntityScore >= 0.66)
-                            || (match.IntentScore >= 0.99
-                                && match.PredicateScore >= 0.99
-                                && KnowledgeEngineV2Service.IsSafeUnscopedSemanticAnswer(
-                                    decision.Query,
-                                    decision.Query.UserOriginal ?? decision.Query.Original,
-                                    match.Record)))
-                        : (match.AliasScore >= 0.30
-                            || (match.PredicateScore >= 0.99
-                                && match.IntentScore >= 0.50
-                                && match.EntityScore >= 0.50)
-                            || (match.IntentScore >= 0.99
-                                && match.PredicateScore >= 0.50
-                                && match.EntityScore >= 0.50))))
+                    && (KnowledgeEngineV2Service.IsRelatedPrerequisiteContextMatch(match, decision.Query)
+                        || (match.Score >= 0.40
+                            && (match.Score >= 0.52
+                                ? (match.AliasScore >= 0.42
+                                    || (match.PredicateScore >= 0.99
+                                        && match.IntentScore >= 0.75
+                                        && match.EntityScore >= 0.66)
+                                    || (match.IntentScore >= 0.99
+                                        && match.PredicateScore >= 0.99
+                                        && KnowledgeEngineV2Service.IsSafeUnscopedSemanticAnswer(
+                                            decision.Query,
+                                            decision.Query.UserOriginal ?? decision.Query.Original,
+                                            match.Record)))
+                                : (match.AliasScore >= 0.30
+                                    || (match.PredicateScore >= 0.99
+                                        && match.IntentScore >= 0.50
+                                        && match.EntityScore >= 0.50)
+                                    || (match.IntentScore >= 0.99
+                                        && match.PredicateScore >= 0.50
+                                        && match.EntityScore >= 0.50)))))
                 .OrderByDescending(match => match.Score)
                 .ThenByDescending(match => match.ConfidenceScore)
                 .Take(8)
