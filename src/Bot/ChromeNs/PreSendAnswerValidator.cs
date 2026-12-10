@@ -1667,6 +1667,76 @@ namespace Bot.ChromeNs
             return hasNarrowConflict;
         }
 
+        internal static bool IsConditionallyResolvedCapabilityConflict(
+            string question, string answer, string evidence, KnowledgeV2Record conflictingRecord)
+        {
+            if (conflictingRecord == null
+                || !HasConditionallyQualifiedCapabilityAnswer(question, answer, evidence))
+                return false;
+            var query = KnowledgeEngineV2Semantics.Parse(question, null);
+            var queryPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                query == null ? string.Empty : query.Predicate);
+            var factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(conflictingRecord.Predicate);
+            if (factPredicate == "general")
+            {
+                var factQuery = KnowledgeEngineV2Semantics.Parse(conflictingRecord.Title, null);
+                factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
+                    factQuery == null ? string.Empty : factQuery.Predicate);
+            }
+            if (!string.Equals(queryPredicate, factPredicate, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var fact = new ApprovedFact
+            {
+                Products = (conflictingRecord.ProductIds ?? new List<string>())
+                    .Select(id => KnowledgeEngineV2Semantics.IsProductEntity(id) ? id : "product:" + id)
+                    .Where(id => Regex.IsMatch(id, @"^product:\d{8,20}$", RegexOptions.IgnoreCase))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                Entities = conflictingRecord.Entities ?? new List<string>(),
+                Aliases = conflictingRecord.Aliases ?? new List<string>(),
+                Question = conflictingRecord.Title,
+                Answer = conflictingRecord.Answer,
+                Conditions = string.Join(" ", conflictingRecord.Conditions ?? new List<string>())
+                    + " " + string.Join(" ", conflictingRecord.RequiredContext ?? new List<string>())
+                    + " " + string.Join(" ", conflictingRecord.Exclusions ?? new List<string>()),
+                Subject = conflictingRecord.Subject,
+                Intent = conflictingRecord.Intent,
+                Predicate = conflictingRecord.Predicate
+            };
+            var requestedProducts = RequestedProducts(question, evidence);
+            if (requestedProducts.Count == 0 && fact.Products.Count > 0) return false;
+            if (requestedProducts.Count > 0 && fact.Products.Count > 0
+                && !fact.Products.Any(id => requestedProducts.Contains(id, StringComparer.OrdinalIgnoreCase)))
+                return false;
+
+            var positiveClaims = FactClauses(answer)
+                .Where(clause => ProductAssertionPolarities(clause).Distinct().Count() == 1
+                    && ProductAssertionPolarities(clause).FirstOrDefault() > 0)
+                .ToList();
+            var prerequisites = FactClauses(answer).Where(IsExplicitPrerequisiteClause).ToList();
+            if (positiveClaims.Count == 0 || prerequisites.Count == 0) return false;
+            var approved = ApprovedFacts(evidence);
+
+            foreach (var candidate in ConclusionEvidenceClauses(fact.Answer))
+            {
+                if (CapabilityEvidencePolarity(candidate, factPredicate) >= 0) continue;
+                var applicableClaim = positiveClaims.FirstOrDefault(claim =>
+                {
+                    var features = CapabilityFeatures(claim);
+                    return NamedObjectScopeCompatible(claim, candidate, question,
+                            NamedObjects(fact.Answer).Count == 0 ? fact.Question : string.Empty)
+                        && (features.Count == 0 || CapabilityFeaturesMatch(features, candidate, fact.Question));
+                });
+                if (applicableClaim == null) continue;
+                var narrowQualifier = GetNarrowerScopeQualifier(
+                    fact.Answer + " " + fact.Conditions, question + " " + answer);
+                return !string.IsNullOrWhiteSpace(narrowQualifier)
+                    && IsPrerequisiteCompatibleWithNarrowScope(narrowQualifier, prerequisites)
+                    && HasRelatedPrerequisiteEvidence(prerequisites, fact, approved, question);
+            }
+            return false;
+        }
+
         private static bool HasDirectConclusionEvidence(
             string claim, string productId, string question,
             List<ApprovedFact> approved, string authoritativeEvidence)
