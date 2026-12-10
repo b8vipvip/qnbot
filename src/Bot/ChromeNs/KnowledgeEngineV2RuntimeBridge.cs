@@ -854,7 +854,22 @@ namespace Bot.ChromeNs
                 return string.Empty;
 
             var matches = GetContextMatches(decision);
-            if (matches.Count == 0) return string.Empty;
+            if (matches.Count == 0)
+            {
+                var rawCandidates = decision.ContextMatches != null && decision.ContextMatches.Count > 0
+                    ? decision.ContextMatches : decision.Matches;
+                if (rawCandidates != null && rawCandidates.Count > 0)
+                {
+                    var rejected = string.Join(";", rawCandidates.Take(8).Where(x => x != null)
+                        .Select(x => SafeContext(x.Record == null ? string.Empty : x.Record.Id, 40)
+                            + ":score=" + x.Score.ToString("0.00")
+                            + ":confidence=" + x.ConfidenceScore.ToString("0.00")
+                            + ":reason=" + ContextMatchRejectionReason(x, decision)));
+                    Log.Info("Knowledge V2候选上下文未通过AI上下文过滤；为避免把低可信或不适用知识作为事实，本轮未注入候选: sourceCandidates="
+                        + rawCandidates.Count + ", rejected=" + rejected);
+                }
+                return string.Empty;
+            }
             // A production-fact conflict must not erase every useful approved fact
             // from the AI path. Keep independently scoped candidates, label the
             // conflict explicitly, and let the final fact validator decide whether
@@ -936,6 +951,48 @@ namespace Bot.ChromeNs
                 }
             }
             return sb.ToString();
+        }
+
+        private static string ContextMatchRejectionReason(
+            KnowledgeV2Match match, KnowledgeV2Decision decision)
+        {
+            if (match == null || match.Record == null) return "missing_record";
+            if (decision == null || decision.Query == null) return "missing_query";
+            var query = decision.Query;
+            if (query.RecallBudgetAmbiguous) return "recall_budget_ambiguous";
+            if (query.ProductEvidenceConflict) return "product_scope_conflict";
+            if (query.ObjectEvidenceConflict) return "object_scope_conflict";
+            if (!Bot.Knowledge.KnowledgeV2AuthorityPolicy.IsProductionApproved(match.Record))
+                return "not_production_approved";
+            string applicabilityReason;
+            if (!KnowledgeEngineV2Semantics.IsApplicable(match.Record, query, out applicabilityReason))
+                return "applicability:" + SafeContext(applicabilityReason, 80);
+            if (string.Equals(match.Record.RiskLevel, "high", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(match.Record.RiskLevel, "critical", StringComparison.OrdinalIgnoreCase)
+                || KnowledgeEngineV2Semantics.IsHighRisk(match.Record.Answer))
+                return "high_risk_record";
+            if ((match.Record.RequiredContext ?? new System.Collections.Generic.List<string>())
+                .Any(ConditionalBusinessAdviceService.IsEvidenceRequirement))
+                return "typed_evidence_requirement_unmet";
+            if (!KnowledgeEngineV2Service.IsEligibleContextMatch(match, query)
+                && !KnowledgeEngineV2Service.IsEligibleAiContextMatch(match, query))
+                return "typed_semantic_scope_gate";
+            if (match.ConfidenceScore < 0.68) return "confidence_below_0.68";
+            if (!KnowledgeEngineV2Service.IsRelatedPrerequisiteContextMatch(match, query))
+            {
+                if (match.Score < 0.40) return "score_below_0.40";
+                var sufficient = match.Score >= 0.52
+                    ? (match.AliasScore >= 0.42
+                        || (match.PredicateScore >= 0.99 && match.IntentScore >= 0.75 && match.EntityScore >= 0.66)
+                        || (match.IntentScore >= 0.99 && match.PredicateScore >= 0.99
+                            && KnowledgeEngineV2Service.IsSafeUnscopedSemanticAnswer(
+                                query, query.UserOriginal ?? query.Original, match.Record)))
+                    : (match.AliasScore >= 0.30
+                        || (match.PredicateScore >= 0.99 && match.IntentScore >= 0.50 && match.EntityScore >= 0.50)
+                        || (match.IntentScore >= 0.99 && match.PredicateScore >= 0.50 && match.EntityScore >= 0.50));
+                if (!sufficient) return "insufficient_semantic_relevance_components";
+            }
+            return "context_filter_rejected";
         }
 
         private static System.Collections.Generic.List<KnowledgeV2Match> GetContextMatches(KnowledgeV2Decision decision)
