@@ -157,7 +157,7 @@ namespace Bot.Knowledge
             });
             foreach (var scene in new[]
             {
-                "普通咨询 / 知识V2", "首条咨询", "商品链接", "本地短消息",
+                "普通咨询 / 知识V2", "首条咨询", "商品链接", "短语直答",
                 "特定固定规则", "下班回复", "模拟下单", "模拟付款", "模拟发货"
             })
             {
@@ -582,7 +582,7 @@ namespace Bot.Knowledge
                     _orderPreviewed.Add(key);
             var scenes = new HashSet<string>(new[]
             {
-                "普通咨询 / 知识V2", "首条咨询", "商品链接", "本地短消息",
+                "普通咨询 / 知识V2", "首条咨询", "商品链接", "短语直答",
                 "特定固定规则", "下班回复", "模拟下单", "模拟付款", "模拟发货"
             }, StringComparer.Ordinal);
             var result = await Task.Run(() => Preview(eventScene, scenes, question,
@@ -926,7 +926,7 @@ namespace Bot.Knowledge
                     }
                 }
 
-                if (scenes.Contains("本地短消息"))
+                if (scenes.Contains("短语直答"))
                 {
                     string answer, phrase;
                     if (LocalShortReplyService.TryResolve(_seller, message, out answer, out phrase)
@@ -1326,7 +1326,7 @@ namespace Bot.Knowledge
             if (text.Contains("ai")) return "ai";
             if (text.Contains("首条")) return "first_inquiry";
             if (text.Contains("订单") || text.Contains("付款") || text.Contains("发货")) return "order";
-            if (text.Contains("固定") || text.Contains("短消息")) return "rule";
+            if (text.Contains("固定") || text.Contains("短消息") || text.Contains("短语直答")) return "rule";
             if (text == "shadow" || text == "production") return text;
             return "other";
         }
