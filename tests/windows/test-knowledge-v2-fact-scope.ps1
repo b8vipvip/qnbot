@@ -1503,6 +1503,23 @@ Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,$conditional
 $approvedFactsMethod = $validator.GetMethod('ApprovedFacts', $flags)
 $approvedFacts = $approvedFactsMethod.Invoke($null,@($capabilityEvidence))
 $directConclusion = $validator.GetMethod('HasDirectConclusionEvidence', $flags)
+$semanticType = $assembly.GetType('Bot.Knowledge.KnowledgeV2Semantics')
+$parseMethod = $semanticType.GetMethods($flags) | Where-Object { $_.Name -eq 'Parse' -and $_.GetParameters().Count -eq 2 } | Select-Object -First 1
+$prerequisiteClaim = '电视端需能登录或绑定自己的酷狗音乐账号'
+$parsedPrerequisite = $parseMethod.Invoke($null,@($prerequisiteClaim,$null))
+Write-Host ("DEBUG prerequisite claim predicate=" + $parsedPrerequisite.Predicate + " intent=" + $parsedPrerequisite.Intent)
+foreach ($fact in $approvedFacts) { Write-Host ("DEBUG fact predicate=" + $fact.Predicate + " intent=" + $fact.Intent + " question=" + $fact.Question) }
+$accessActions = $validator.GetMethod('AccountAccessActions',$flags)
+$positiveAccess = $validator.GetMethod('HasPositiveAccountAccessEvidence',$flags)
+$qualifierCheck = $validator.GetMethod('QualifiersCompatible',$flags)
+$namedScopeCheck = $validator.GetMethod('NamedObjectScopeCompatible',$flags)
+$semanticCheck = $validator.GetMethod('HasSemanticConclusionEvidence',$flags)
+$accountCandidate = '亲，电视端需要登录或绑定您自己的酷狗音乐账号。'
+Write-Host ("DEBUG actions claim=" + ($accessActions.Invoke($null,@($prerequisiteClaim) -join ',')) + " candidate=" + ($accessActions.Invoke($null,@($accountCandidate) -join ',')))
+Write-Host ("DEBUG positiveAccess=" + $positiveAccess.Invoke($null,@($accountCandidate)))
+Write-Host ("DEBUG qualifiers=" + $qualifierCheck.Invoke($null,@($prerequisiteClaim,$accountCandidate,$capabilityQuestion)))
+Write-Host ("DEBUG namedScope=" + $namedScopeCheck.Invoke($null,@($conditionalCapabilityAnswer,$accountCandidate,$capabilityQuestion,'')))
+Write-Host ("DEBUG semantic=" + $semanticCheck.Invoke($null,@($prerequisiteClaim,$accountCandidate,$approvedFacts[3],$capabilityQuestion,$conditionalCapabilityAnswer)))
 Assert-Equal ($directConclusion.Invoke($null,@('支持电视使用',$null,$capabilityQuestion,$approvedFacts,$capabilityEvidence,$conditionalCapabilityAnswer))) $true 'direct capability conclusion is supported by unscoped TV evidence'
 Assert-Equal ($directConclusion.Invoke($null,@('电视端需能登录或绑定自己的酷狗音乐账号',$null,$capabilityQuestion,$approvedFacts,$capabilityEvidence,$conditionalCapabilityAnswer))) $true 'account login or binding prerequisite is supported by matching account evidence'
 Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence,''))) $false 'semantic capability and account prerequisite paraphrases are accepted'
