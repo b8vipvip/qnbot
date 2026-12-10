@@ -931,7 +931,7 @@ namespace Bot.Knowledge
                     string answer, phrase;
                     if (LocalShortReplyService.TryResolve(_seller, message, out answer, out phrase)
                         && prefix.Length == 0)
-                        return Reply(answer, "本地短消息回复", "命中已启用的短语：" + phrase);
+                        return Reply(answer, "短语直答", "命中已启用的短语：" + phrase);
                 }
 
                 if (scenes.Contains("普通咨询 / 知识V2"))
