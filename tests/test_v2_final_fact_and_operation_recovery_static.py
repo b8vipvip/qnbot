@@ -923,7 +923,8 @@ def test_conditionally_qualified_capability_does_not_bypass_unqualified_opposite
     )[0]
     assert "positiveClaims.Count == 0 || prerequisites.Count == 0" in helper
     assert "HasDirectConclusionEvidence" in helper
-    assert "if (!HasNarrowerScopeQualifier" in helper
+    assert "GetNarrowerScopeQualifier" in helper
+    assert "IsPrerequisiteCompatibleWithNarrowScope" in helper
     assert "return false;" in helper
     assert "return hasNarrowConflict;" in helper
 
