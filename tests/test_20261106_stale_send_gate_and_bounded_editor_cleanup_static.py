@@ -36,7 +36,9 @@ def test_stale_draft_cleanup_is_bounded_and_owner_checked_after_focus():
     start = source.index("private async Task ClearExpectedDraftIfSafeAsync")
     end = source.index("private async Task<bool> ClearStaleComposerBeforeNewDraftAsync", start)
     method = source[start:end]
-    assert "HasOwnedRecentDraft(expected)" in method
+    assert "RecoveryId(current) != RecoveryId(owner)" in method
+    assert "OwnedDraftRetention.Ticks" in method
+    assert "ComputeDraftContentHash(expected.Trim())" in method
     assert "ReadCurrentBuyerForDraftCleanupAsync" in method
     assert "Task.WhenAny(read, Task.Delay(1500))" in method
     assert "IsExpectedBuyer(buyer, currentBuyer)" in method

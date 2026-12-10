@@ -1,6 +1,9 @@
 ﻿using Bot.ChatRecord;
 using Bot.ShopScope;
 using BotLib;
+using BotLib.Db.Sqlite;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -932,6 +935,24 @@ namespace Bot.ChromeNs
         }
     }
 
+    internal sealed class BuyerGenerationRecoveryRow
+    {
+        [PrimaryKey] public string Id { get; set; }
+        public string ShopKey { get; set; }
+        public string Seller { get; set; }
+        public string Buyer { get; set; }
+        public long Generation { get; set; }
+        public string ProcessEpoch { get; set; }
+        public string MessageKey { get; set; }
+        public string ItemsJson { get; set; }
+        public long ReceivedAtTicks { get; set; }
+        public long AcceptedAtTicks { get; set; }
+        public string State { get; set; }
+        public string Reason { get; set; }
+        public int Attempts { get; set; }
+        public long UpdatedAtTicks { get; set; }
+    }
+
     internal sealed class BuyerMessageBurstCoordinator
     {
         private sealed class BurstState
@@ -980,9 +1001,210 @@ namespace Bot.ChromeNs
             try { Bot.Knowledge.LocalShortReplyUi.Initialize(); } catch { }
         }
 
+        private static readonly object GenerationRecoverySync = new object();
+        private static readonly object GenerationIngressSync = new object();
+        private static readonly string GenerationRecoveryEpoch = Guid.NewGuid().ToString("N");
+        private static readonly AsyncLocal<BuyerMessageBurst> RecoveryDispatchContext = new AsyncLocal<BuyerMessageBurst>();
+        private static bool _generationRecoveryStoreReady;
+
+        private sealed class RecoveryContractResolver : DefaultContractResolver
+        {
+            protected override IList<JsonProperty> CreateProperties(Type type, MemberSerialization serialization)
+            {
+                // QNChatMessage includes computed getters that can throw on partial media data.
+                return base.CreateProperties(type, serialization).Where(x => x.Writable && x.Readable).ToList();
+            }
+        }
+
+        private static readonly JsonSerializerSettings RecoveryJsonSettings =
+            new JsonSerializerSettings { ContractResolver = new RecoveryContractResolver() };
+
+        internal static long CurrentDispatchGeneration(string shopKey, string seller, string buyer)
+        {
+            var burst = RecoveryDispatchContext.Value;
+            return burst != null && string.Equals(burst.ShopKey, shopKey, StringComparison.Ordinal)
+                && string.Equals(burst.SellerNick, seller, StringComparison.Ordinal)
+                && BuyerIdentityAliasService.AreEquivalent(seller, burst.BuyerNick, buyer)
+                ? burst.SessionGeneration : 0;
+        }
+
+        private static void EnsureGenerationRecoveryStore()
+        {
+            if (_generationRecoveryStoreReady) return;
+            DbHelper.Db.Execute("create table if not exists BuyerGenerationRecoveryRow (Id text primary key not null,ShopKey text,Seller text,Buyer text,Generation integer not null default 0,ProcessEpoch text,MessageKey text,ItemsJson text,ReceivedAtTicks integer not null default 0,AcceptedAtTicks integer not null default 0,State text,Reason text,Attempts integer not null default 0,UpdatedAtTicks integer not null default 0)");
+            _generationRecoveryStoreReady = true;
+        }
+
+        private static BuyerGenerationRecoveryRow LoadGenerationRecovery(string shopKey, string seller, string buyer)
+        {
+            EnsureGenerationRecoveryStore();
+            return (DbHelper.Db.Select(typeof(BuyerGenerationRecoveryRow),
+                "where Id=? limit 1", Key(shopKey, seller, buyer)) ?? new List<object>())
+                .OfType<BuyerGenerationRecoveryRow>().FirstOrDefault();
+        }
+
+        private static void SaveGenerationRecovery(BuyerGenerationRecoveryRow row)
+        {
+            row.UpdatedAtTicks = DateTime.UtcNow.Ticks;
+            DbHelper.Db.SaveRecordsInTransaction(new List<object> { row });
+        }
+
+        private static void CheckpointAccepted(BuyerMessageBurstItem item)
+        {
+            try
+            {
+                lock (GenerationRecoverySync)
+                {
+                EnsureGenerationRecoveryStore();
+                var row = new BuyerGenerationRecoveryRow
+                {
+                    Id = Key(item.ShopKey, item.SellerNick, item.BuyerNick),
+                    ShopKey = item.ShopKey, Seller = item.SellerNick, Buyer = item.BuyerNick,
+                    Generation = item.SessionGeneration, ProcessEpoch = GenerationRecoveryEpoch,
+                    MessageKey = item.MessageKey, ReceivedAtTicks = item.ReceivedAt.Ticks,
+                    AcceptedAtTicks = DateTime.Now.Ticks, State = "accepted", Reason = string.Empty
+                };
+                SaveGenerationRecovery(row);
+                }
+            }
+            catch (Exception ex) { Log.ErrorWithMaxCount("买家恢复入口检查点失败：" + ex.GetType().Name, 20); }
+        }
+
+        private static void CheckpointDispatched(BuyerMessageBurst burst)
+        {
+            try
+            {
+                lock (GenerationRecoverySync)
+                {
+                    var row = LoadGenerationRecovery(burst.ShopKey, burst.SellerNick, burst.BuyerNick);
+                    if (row == null || row.ProcessEpoch != GenerationRecoveryEpoch || row.Generation != burst.SessionGeneration) return;
+                    row.State = "processing";
+                    row.ItemsJson = JsonConvert.SerializeObject(burst.Items, RecoveryJsonSettings);
+                    row.ReceivedAtTicks = burst.Items.Min(x => x.ReceivedAt).Ticks;
+                    SaveGenerationRecovery(row);
+                }
+            }
+            catch (Exception ex) { Log.ErrorWithMaxCount("买家回复完整批次恢复检查点失败：" + ex.GetType().Name, 20); }
+        }
+
+        internal static void CheckpointGenerationTerminal(string shopKey, string seller, string buyer,
+            long generation, BuyerSessionAgentState state, string reason)
+        {
+            if (state != BuyerSessionAgentState.Completed && state != BuyerSessionAgentState.Failed
+                && state != BuyerSessionAgentState.Cancelled) return;
+            try
+            {
+                lock (GenerationRecoverySync)
+                {
+                    var row = LoadGenerationRecovery(shopKey, seller, buyer);
+                    if (row == null || row.ProcessEpoch != GenerationRecoveryEpoch || row.Generation != generation) return;
+                    row.State = state.ToString().ToLowerInvariant();
+                    row.Reason = reason ?? string.Empty;
+                    SaveGenerationRecovery(row);
+                }
+            }
+            catch (Exception ex) { Log.ErrorWithMaxCount("买家Generation持久化终态失败：" + ex.GetType().Name, 20); }
+        }
+
+        internal string RecoverLatestAfterVerifiedDraftCleanup(string shopKey, string seller, string buyer, long draftGeneration, long cleanupVerifiedAtTicks)
+        {
+            // Serialise replay claims with real inbound acceptance, but never take a lane lock
+            // under the SQLite checkpoint lock (terminal transitions may hold a lane lock).
+            lock (GenerationIngressSync)
+            lock (GenerationRecoverySync)
+            {
+                try
+                {
+                    var row = LoadGenerationRecovery(shopKey, seller, buyer);
+                    if (row == null) return "missing_generation_checkpoint";
+                    if (draftGeneration <= 0) return "cleanup_no_reply_generation";
+                    if (cleanupVerifiedAtTicks <= 0 || row.AcceptedAtTicks <= 0)
+                        return "missing_cleanup_or_acceptance_checkpoint";
+                    if (row.AcceptedAtTicks > cleanupVerifiedAtTicks)
+                        return "generation_arrived_after_cleanup";
+                    if (row.State == "completed" || row.State == "cancelled") return "generation_" + row.State;
+                    if (row.State == "recovery_exhausted") return "recovery_exhausted";
+                    if (row.ReceivedAtTicks <= 0 || DateTime.Now.Ticks - row.ReceivedAtTicks > TimeSpan.FromMinutes(30).Ticks)
+                        return "generation_expired";
+                    var snapshot = _sessionAgent.GetSnapshot(seller, buyer, shopKey);
+                    if (snapshot != null && snapshot.Generation > 0)
+                    {
+                        // Never compare process-local generation counters across a restart.
+                        if (row.ProcessEpoch != GenerationRecoveryEpoch || snapshot.Generation != row.Generation)
+                            return "generation_replaced";
+                        if (snapshot.State == BuyerSessionAgentState.Completed || snapshot.State == BuyerSessionAgentState.Cancelled)
+                            return "generation_" + snapshot.State.ToString().ToLowerInvariant();
+                        if (snapshot.State != BuyerSessionAgentState.Failed) return "generation_active";
+                    }
+                    else if (row.ProcessEpoch == GenerationRecoveryEpoch && row.State != "failed")
+                        return "generation_active";
+                    // Only replay a previously dispatched complete batch. A pre-merge task may have
+                    // executed business side effects that cannot safely be reconstructed here.
+                    if (string.IsNullOrWhiteSpace(row.ItemsJson)) return "missing_dispatched_batch";
+                    if (row.State != "failed" && row.State != "processing" && row.State != "recovery_claimed")
+                        return "generation_not_replayable";
+                    bool physicalEvidence;
+                    if (!SendDeliveryWatchdog.TryGetPhysicalEvidenceSince(shopKey, seller, buyer, row.ReceivedAtTicks, out physicalEvidence))
+                        return "recovery_store_unavailable";
+                    if (physicalEvidence) return "delivery_evidence_or_unknown";
+                    if (row.Attempts >= 3)
+                    {
+                        row.State = "recovery_exhausted";
+                        row.Reason = "draft_cleanup_recovery_limit";
+                        SaveGenerationRecovery(row);
+                        return "recovery_exhausted";
+                    }
+                    var items = JsonConvert.DeserializeObject<List<BuyerMessageBurstItem>>(row.ItemsJson, RecoveryJsonSettings);
+                    if (items == null || items.Count == 0 || items.Any(x => x == null
+                        || !string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)
+                        || !string.Equals(x.SellerNick, seller, StringComparison.Ordinal)
+                        || !BuyerIdentityAliasService.AreEquivalent(seller, x.BuyerNick, buyer)
+                        || x.VisionDecision == null || x.SafetyDecision == null
+                        || (x.VisionDecision.Kind == VisionDecisionKind.Vision && x.Message == null)))
+                        return "invalid_dispatched_batch";
+                    var latest = items.OrderByDescending(x => x.SessionGeneration).First();
+                    row.Attempts++;
+                    row.State = "recovery_claimed";
+                    SaveGenerationRecovery(row);
+                    var observed = _sessionAgent.ObserveBuyerMessage(seller, buyer,
+                        "draft-recovery|" + row.MessageKey + "|" + Guid.NewGuid().ToString("N"),
+                        latest.SortValue, latest.ReceivedAt, shopKey);
+                    if (observed.Duplicate || observed.Generation <= 0) return "generation_active";
+                    foreach (var item in items) item.SessionGeneration = observed.Generation;
+                    row.Generation = observed.Generation;
+                    row.ProcessEpoch = GenerationRecoveryEpoch;
+                    row.State = "processing";
+                    row.ItemsJson = JsonConvert.SerializeObject(items, RecoveryJsonSettings);
+                    SaveGenerationRecovery(row);
+                    var burst = new BuyerMessageBurst(seller, buyer, items, 0);
+                    var lease = new BuyerMessageBurstLease(burst, () =>
+                    {
+                        var current = _sessionAgent.GetSnapshot(seller, buyer, shopKey);
+                        return current != null && current.Generation == burst.SessionGeneration;
+                    }, _sessionAgent);
+                    lease.MarkProcessing("draft_cleanup_recovered");
+                    lease.MarkGenerating("draft_cleanup_recovered");
+                    // Re-enter the canonical generation/validation/send pipeline, not a raw send.
+                    Task.Run(() => DispatchOwnedAsync(burst, lease));
+                    Log.Info("草稿清理后已恢复最新完整买家回复批次: buyer=" + buyer + ", generation=" + observed.Generation);
+                    return "recovery_dispatched";
+                }
+                catch (Exception ex)
+                {
+                    Log.ErrorWithMaxCount("恢复最新买家Generation异常：" + ex.GetType().Name, 20);
+                    return "recovery_store_unavailable";
+                }
+            }
+        }
+
         internal BuyerSessionAgent SessionAgent { get { return _sessionAgent; } }
 
         public void Enqueue(BuyerMessageBurstItem item)
+        {
+            lock (GenerationIngressSync) EnqueueCore(item);
+        }
+
+        private void EnqueueCore(BuyerMessageBurstItem item)
         {
             if (item == null
                 || string.IsNullOrWhiteSpace(item.ShopKey)
@@ -1009,6 +1231,7 @@ namespace Bot.ChromeNs
 
             item.SessionGeneration = observation.Generation;
             AttachSemanticContinuation(item);
+            CheckpointAccepted(item);
             RememberRecentBuyerText(item);
             _sessionAgent.TryTransition(
                 item.SellerNick,
@@ -1140,6 +1363,7 @@ namespace Bot.ChromeNs
                         + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", burst.ShopKey));
                     lease.MarkProcessing("single_owner_dispatch");
                     lease.MarkGenerating("reply_generation_started");
+                    CheckpointDispatched(burst);
                     StartOwnedDispatch(key, state, burst, lease);
                 }
             }
@@ -1513,7 +1737,10 @@ namespace Bot.ChromeNs
             using (ShopSettingsScope.Enter(shop))
             {
                 if (!lease.IsCurrent) return;
-                await _handler(lease).ConfigureAwait(false);
+                var previousRecoveryContext = RecoveryDispatchContext.Value;
+                RecoveryDispatchContext.Value = burst;
+                try { await _handler(lease).ConfigureAwait(false); }
+                finally { RecoveryDispatchContext.Value = previousRecoveryContext; }
             }
         }
 

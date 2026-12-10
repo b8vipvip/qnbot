@@ -128,6 +128,7 @@ namespace Bot.ChromeNs
             this._seller = seller;
             this.rpa = new QNRpa(this);
             this._buyerMessageBurstCoordinator = new BuyerMessageBurstCoordinator(ProcessBuyerBurstAsync);
+            QNRpa.InitializeDraftRecoveryMonitor();
             // One low-frequency scheduler per stable ShopKey. Resolve the identity
             // through the same profile path used by GetByShopIdentity; never key a timer
             // by the mutable seller nickname.
@@ -144,6 +145,25 @@ namespace Bot.ChromeNs
                 Log.Info("店铺商品周期更新未安排: identity resolution failed; type="
                     + ex.GetType().Name);
             }
+        }
+
+        internal async Task SweepPersistedDraftAsync(BotDraftRecoveryRow row)
+        {
+            if (row == null || rpa == null || _buyerMessageBurstCoordinator == null) return;
+            if (!await _sendGate.WaitAsync(0).ConfigureAwait(false)) return;
+            try
+            {
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(row.ShopKey);
+                if (shop == null) return;
+                using (ShopSettingsScope.Enter(shop))
+                {
+                    string reason;
+                    if (!ReferenceEquals(FindAuthoritativeShopSendOwner(row.ShopKey), this)
+                        || !IsCurrentShopScopeValidForSend(out reason)) return;
+                    await rpa.ResumePersistedDraftAsync(row, _buyerMessageBurstCoordinator).ConfigureAwait(false);
+                }
+            }
+            finally { _sendGate.Release(); }
         }
 
         public async Task<bool> SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null)

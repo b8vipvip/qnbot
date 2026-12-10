@@ -140,7 +140,8 @@ def test_send_attempt_leases_owned_drafts_and_business_critical_authority_are_sh
         rpa.index("private async Task<bool> ClearStaleComposerBeforeNewDraftAsync"):
         rpa.index("private async Task<bool> TrySetPlainTextByCdpAsync")
     ]
-    assert "HasOwnedRecentDraft(expected)" in stale
+    assert "CanReuseOwnedDraft(buyer, expected)" in stale
+    assert "ReferenceEquals(_ownedDraftCheckpoint, clearingOwner)" in stale
 
     order = read("src/Bot/ChromeNs/OrderPlacedAutoReplyService.cs")
     authority = order[

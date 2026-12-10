@@ -211,4 +211,61 @@ def test_unpersisted_draft_owner_checkpoint_fails_closed_before_dispatch():
     assert "return false;" in persist
     assert "if (text.Length > 0 && !PersistOwnedDraft())" in remember
     assert "SetSendCancellation(\"草稿所有权检查点\"" in remember
-    assert "return RememberOwnedDraft(buyer, text);" in write
+    assert "if (!RememberOwnedDraft(buyer, text)) return false;" in write
+    assert write.index("if (!RememberOwnedDraft(buyer, text)) return false;") < write.index("_qn.InsertText2Inputbox(buyer, text)")
+
+
+def test_draft_recovery_durable_checkpoint_precedes_owner_release_and_uses_current_shop_send_gate():
+    rpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    qn = read("src/Bot/ChromeNs/QN.cs")
+    clear = rpa[rpa.index("private async Task ClearExpectedDraftIfSafeAsync"):
+                rpa.index("private async Task<string> ReadCurrentBuyerForDraftCleanupAsync")]
+    assert "SaveRecordsInTransaction(new System.Collections.Generic.List<object> { row, recovery })" in rpa
+    assert "create table if not exists BotDraftRecoveryRow" in rpa
+    assert clear.index("cdpReadBack.IsEmpty") < clear.index('PersistDraftRecovery(recovery, "cleanup_verified"')
+    assert clear.index('PersistDraftRecovery(recovery, "cleanup_verified"') < clear.index("ForgetOwnedDraft();")
+    assert "SameDraftOwner(ReadDraftOwner(owner.Id), recovery)" in clear
+    assert "ReferenceEquals(_ownedDraftCheckpoint, owner)" in clear
+    assert "await _sendGate.WaitAsync(0)" in qn
+    assert "ReferenceEquals(FindAuthoritativeShopSendOwner(row.ShopKey), this)" in qn
+    assert "InitializeDraftRecoveryMonitor()" in qn
+    assert "where NextAttemptAtTicks>0 and NextAttemptAtTicks<=?" in rpa
+    assert "cleanup_expired" in rpa and "recovery_expired" in rpa
+
+
+def test_recovery_reenters_complete_latest_burst_only_without_physical_delivery_evidence():
+    coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    agent = read("src/Bot/ChromeNs/BuyerSessionAgent.cs")
+    watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    recover = coordinator[coordinator.index("internal string RecoverLatestAfterVerifiedDraftCleanup"):
+                          coordinator.index("internal BuyerSessionAgent SessionAgent")]
+    assert "JsonConvert.SerializeObject(burst.Items, RecoveryJsonSettings)" in coordinator
+    assert "CheckpointAccepted(item)" in coordinator
+    assert "CheckpointDispatched(burst)" in coordinator
+    assert "row.ProcessEpoch != GenerationRecoveryEpoch" in recover
+    assert "snapshot.Generation != row.Generation" in recover
+    assert "row.AcceptedAtTicks > cleanupVerifiedAtTicks" in recover
+    assert 'row.State == "completed" || row.State == "cancelled"' in recover
+    assert "TryGetPhysicalEvidenceSince" in recover
+    assert "PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0" in watchdog
+    assert recover.index("TryGetPhysicalEvidenceSince") < recover.index("_sessionAgent.ObserveBuyerMessage")
+    assert recover.index('row.State = "recovery_claimed"') < recover.index("_sessionAgent.ObserveBuyerMessage")
+    assert "new BuyerMessageBurst(seller, buyer, items, 0)" in recover
+    assert "DispatchOwnedAsync(burst, lease)" in recover
+    assert "current.Generation == burst.SessionGeneration" in recover
+    assert "row.Attempts >= 3" in recover
+    assert "CheckpointGenerationTerminal" in agent
+
+
+def test_unknown_matching_manual_text_is_never_adopted_and_timeout_callback_cannot_clear_new_owner():
+    rpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    write = rpa[rpa.index("private async Task<bool> TrySetPlainTextByCdpAsync"):
+                rpa.index("private async Task<bool> OpenAndSendText")]
+    timeout = rpa[rpa.index("private async Task<bool> RunUiMutationAsync"):
+                  rpa.index("private async Task<bool> HasExpectedDraftFastAsync")]
+    assert "CanReuseOwnedDraft(buyer, text)" in write
+    assert "var exactExisting" not in write
+    assert "var exactAfterClear" not in write
+    assert "owner.Generation == generation" in rpa
+    assert "ClearExpectedDraftIfSafeAsync(" not in timeout
+    assert "var buyer = _lastOwnedDraftBuyer" not in timeout

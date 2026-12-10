@@ -1104,6 +1104,26 @@ namespace Bot.ChromeNs
                 && expiresAt >= DateTime.Now;
         }
 
+        internal static bool TryGetPhysicalEvidenceSince(string shopKey, string seller, string buyer, long detectedAtTicks, out bool physicalEvidence)
+        {
+            physicalEvidence = true;
+            try
+            {
+                EnsureStoreInitialized();
+                lock (StoreSync)
+                    physicalEvidence = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
+                        "where ShopKey=? and Seller=? and Buyer=? and DetectedAtTicks>=? and (PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0) limit 1",
+                        shopKey, seller, buyer, detectedAtTicks) ?? new List<object>())
+                        .OfType<SendDeliveryWatchdogPendingRow>().Any();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("草稿恢复无法证明无物理发送证据：" + ex.GetType().Name, 20);
+                return false;
+            }
+        }
+
         public static bool IsKnownBotAnswer(string seller, string buyer, string answer, string shopKey = null)
         {
             EnsureRecovered();

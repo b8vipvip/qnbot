@@ -338,6 +338,9 @@ namespace Bot.ChromeNs
                 try { cancel.Dispose(); } catch { }
             }
 
+            if (result.CancelledCurrentGeneration)
+                BuyerMessageBurstCoordinator.CheckpointGenerationTerminal(shopKey, sellerNick, buyerNick,
+                    result.Generation, BuyerSessionAgentState.Cancelled, reason);
             Log.Info("BuyerSessionAgent event: seller=" + Normalize(sellerNick)
                 + ", buyer=" + Normalize(buyerNick)
                 + ", kind=" + kind
@@ -452,6 +455,8 @@ namespace Bot.ChromeNs
             }
             if (expired)
             {
+                BuyerMessageBurstCoordinator.CheckpointGenerationTerminal(shopKey, sellerNick, buyerNick,
+                    generation, BuyerSessionAgentState.Cancelled, "absolute_generation_age_transition_gate");
                 Log.ErrorWithMaxCount(
                     "generation超过绝对年龄，状态转换硬门禁已拒绝迟到结果: seller=" + Normalize(sellerNick)
                     + ", buyer=" + Normalize(buyerNick)
@@ -468,6 +473,7 @@ namespace Bot.ChromeNs
                 try { completedCts.Dispose(); } catch { }
             }
 
+            BuyerMessageBurstCoordinator.CheckpointGenerationTerminal(shopKey, sellerNick, buyerNick, generation, next, reason);
             Log.Info("BuyerSessionAgent transition: seller=" + Normalize(sellerNick)
                 + ", buyer=" + Normalize(buyerNick)
                 + ", generation=" + generation
@@ -496,6 +502,8 @@ namespace Bot.ChromeNs
                 try { cts.Cancel(); } catch { }
                 try { cts.Dispose(); } catch { }
             }
+            BuyerMessageBurstCoordinator.CheckpointGenerationTerminal(shopKey, sellerNick, buyerNick,
+                generation, BuyerSessionAgentState.Cancelled, reason);
         }
 
         public void CancelAll(string sellerNick, string buyerNick, string reason, string shopKey = null)
@@ -523,6 +531,10 @@ namespace Bot.ChromeNs
                 try { cts.Cancel(); } catch { }
                 try { cts.Dispose(); } catch { }
             }
+            var terminalSnapshot = GetSnapshot(sellerNick, buyerNick, shopKey);
+            if (terminalSnapshot != null && terminalSnapshot.State == BuyerSessionAgentState.Cancelled)
+                BuyerMessageBurstCoordinator.CheckpointGenerationTerminal(shopKey, sellerNick, buyerNick,
+                    terminalSnapshot.Generation, BuyerSessionAgentState.Cancelled, reason);
             Log.Info("BuyerSessionAgent hard-cancelled all generations: seller=" + Normalize(sellerNick)
                 + ", buyer=" + Normalize(buyerNick)
                 + ", count=" + cancellations.Count
