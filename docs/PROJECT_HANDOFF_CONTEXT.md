@@ -8,23 +8,21 @@
 
 ## 0. 2026-12-10 authoritative baseline / 当前权威基线
 
-- **当前 master 产品源码 / Release target SHA**：`08fe2a32a9460cef69fca73d6ded59c80bf7766c`。
-- **最新正式客户端**：`bot-v1.1.6661`；正式发布标识：GitHub Release tag `bot-v1.1.6661`。
-- **上一正式版本记录**：GitHub Release tag `bot-v1.1.6657`（已被 `bot-v1.1.6661` 取代）。
-- **x64 安装包**：12,597,770 bytes；SHA-256：`766a07c04ba459e21e407dba1440409495f907b0e765ed12009c86a356f428d1`。Release 包含 `qianniu-bot-x64.zip`、`update.json` 和 `qianniu-bot-rescue-update.ps1`。
-- **同一精确 SHA 的完整交付门禁**：API control plane CI run `48494290518` Success；Windows x64 release build run `48494290454` Success；自动发布 run `48495733595` Success。三个工作流均绑定 `08fe2a32a9460cef69fca73d6ded59c80bf7766c`。
-- **API CI**：Fast Gate **2,668 passed / 71 skipped**；Windows Static Gate、Full Gate / Build Package 均通过；control plane tests 和 Knowledge V2 bridge integration regressions 通过。Ubuntu 容器构建/部署包步骤按本次改动范围跳过（本次产品代码仅改动 Windows Bot）。
-- **Windows x64**：Release/x64 编译成功；ShopKey/会话学习、图片证据/条件式建议、Windows 生命周期、自动回复多买家并发、自动发货跨进程恢复、图片知识生命周期、WPF 知识中心、Knowledge V2 事实/作用域、SQLite 崩溃恢复和完整运行包校验/上传全部通过。
-- **Knowledge V2 事实专项**：编译后的 Windows 测试确认无商品 ID 的“支持电视使用么”语义场景中，`device_support` 能力事实、`account_binding` 登录/绑定前提、正向访问、条件限定和命名作用域检查均通过；窄范围的不支持事实仍保持独立作用域。
-- **本轮新增诊断修复**：
-  1. AI 上下文候选无论全部过滤还是部分过滤，均记录来源数、入选数、过滤数、截断标记及最多 12 条候选的 ID、意图/谓词和相关度评分；区分各类过滤原因及 Top 8 排名限制。
-  2. 决策缺失、召回预算歧义、商品/对象作用域冲突和高风险查询等上下文提前退出，记录明确原因。
-  3. 最终发送前知识冲突、输出规范化、语义事实复核及 Knowledge V2 版本变化阻断，记录 Generation、动作和原因；仍然 fail-closed，不在最后门禁中擅自替换答案或重复发送。
-- **50,001 条 SQLite / 180 秒压力验收**：完整语料重建 P95 约 4.05 秒；热检索 P95 约 0.296 ms；181.7 秒持续检索 10,750 次，最大 P95 0.57 ms；堆增量约 0.41 MB，Private Bytes 下降约 34.1 MB，句柄减少 11。
-- **多店压力验收**：4 店、20,004 条记录隔离进程压力通过；编排墙钟约 2.93 秒，峰值 Working Set 约 914 MB，Private Bytes 约 871 MB。9 店基线缓存估算约 197 MB。
-- **真实环境验收仍未完成**：需要在真实 Windows/千牛客户端安装 `bot-v1.1.6661`，复测“支持电视使用么”真实买家消息，确认 AI 候选、生成答案、最终校验、发送队列和卖家回显完整闭环；再检查候选过滤诊断并扩展支付、库存、价格/有效期和操作流程语义。CI 不能替代真实买家发送证据。
-- **部署边界**：正式客户端已发布，但没有对用户本地 Windows 客户端执行安装，也没有执行服务器部署或真实千牛消息发送。用户需在客户端“设置 → 关于与更新”检查并明确确认安装；更新器会校验 SHA-256、备份程序与用户数据，启动失败时回滚。
-- **仓库状态**：2026-12-10 GitHub API 检查：当前没有开放 PR；当前没有开放 Issue。本轮直接在 `master` 推进，没有新建分支或 Issue。
+- **当前产品源码 / Release target SHA**：`d569c51f74d7b4271b275b61329e14ccf30c25d0`（本轮后续文档同步为 docs-only，不改变产品 Release target）。
+- **最新正式客户端**：`bot-v1.1.6663`；GitHub Release：<https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6663>。
+- **上一正式版本**：`bot-v1.1.6661`；本轮新版本已取代该版本。
+- **Windows x64 安装包**：12,603,056 bytes；SHA-256：`fa7820ce9720e8c8f2d440e52479f16cb1a53a6a80f008cb9501ea6a473219ac`。发布资产包含 `qianniu-bot-x64.zip`、`update.json`、`qianniu-bot-rescue-update.ps1`。
+- **同一精确 SHA 的完整交付门禁**：API control plane CI run `48502545916` Success；Windows x64 release build run `48502545861` Success（31/31）；正式发布 run `48504568669` Success。三个工作流均绑定 `d569c51f74d7b4271b275b61329e14ccf30c25d0`。
+- **API CI**：Fast Gate **2,670 passed / 71 skipped**；Windows Static Gate、Full Gate / Build Package **15/15**；control plane tests 和 Knowledge V2 bridge integration regressions 均通过。
+- **Windows x64**：Release/x64 编译、ShopKey/会话学习、图片证据/条件式建议、Windows 生命周期、自动回复多买家并发、自动发货跨进程恢复、图片知识生命周期、WPF 知识中心、Knowledge V2 事实/作用域、SQLite 崩溃恢复和完整运行包校验/上传全部通过。
+- **本轮事实校验修复**：把肯定事实主张与疑问/核实建议拆分；`具体需确认是否支持绑定`、`我再确认是否支持`、`具体要看设备型号`不再被当成正面能力或已发生业务状态。商品/设备通用能力问题不因缺少商品 ID 自动拒答；无商品 ID 的已批准证据仍须匹配同一设备/功能范围。未证实的 APP 存在/安装、用户已登录/已绑定、订单/价格/退款/库存动态状态仍需独立证据。
+- **最终安全门禁**：只有核实建议时可以进入冲突澄清通道；如果答案仍含肯定支持主张且冲突未解决，继续阻止直接发送。AI 重答和重复答案修复也使用相同的店铺安全规则。
+- **客户端设置**：在「转人工策略」新增可编辑的「AI回复安全规则」多行文本框和「恢复默认安全规则」按钮；规则文本进入首次 AI 生成及校验重答/重复答案重生成提示。最终事实校验、敏感信息保护和未授权交易限制由独立代码门禁执行，不能靠编辑文本关闭。
+- **SQLite / 长期压力**：50,001 条知识完整语料；181.2 秒持续检索 10,250 次，最大 P95 0.54 ms；堆增量约 0.41 MB，Private Bytes 减少约 48.1 MB，句柄减少 11。
+- **多店压力验收**：4 店、20,004 条记录隔离进程压力通过；编排墙钟约 4.01 秒，最大单店约 2.62 秒，峰值 Working Set 约 828 MB，Private Bytes 约 769 MB。
+- **真实环境验收仍待执行**：将真实 Windows/千牛客户端更新至 `bot-v1.1.6663`，重新测试消息 ID `ba8e0280bbf14e6b954977ac605b1fd6`、买家原话「支持电视么？」；确认候选、AI 生成、最终校验、发送队列和卖家回显完整闭环。此前 15:38:55 的日志来自旧客户端 `1.1.6661`，不能视为新版本真实发送验收。
+- **安装/部署边界**：正式客户端已发布，但没有对用户本地 Windows 客户端执行安装，也没有执行服务器部署或真实千牛消息发送。用户需在客户端「设置 → 关于与更新」检查并明确确认安装；更新器会校验 SHA-256、备份程序与用户数据，启动失败时回滚。
+- **仓库状态**：最新 GitHub API 检查无开放 PR、无开放 Issue。本轮直接在 `master` 修复，没有新建分支或 Issue。
 
 ## 1. 当前目标
 
@@ -50,22 +48,24 @@
 
 ## 3. Current release baseline
 
-- Latest stable release：`bot-v1.1.6661`。
-- Release target：`08fe2a32a9460cef69fca73d6ded59c80bf7766c`。
-- Previous stable release：`bot-v1.1.6657`。
-- x64 package size：12,597,770 bytes；SHA-256：`766a07c04ba459e21e407dba1440409495f907b0e765ed12009c86a356f428d1`。
-- Exact-SHA API CI run `48494290518`、Windows x64 run `48494290454`、发布 run `48495733595` 全部成功；均绑定上述同一 SHA。
-- 发布资产：`qianniu-bot-x64.zip`、`update.json`、`qianniu-bot-rescue-update.ps1`；发布流水线已验证稳定资产存在。
-- 本次发布包含 AI 上下文部分候选过滤/提前退出诊断、最终发送前失败归因，以及既有电视能力和账号登录/绑定条件语义回归保护。
-- 50,001 条 SQLite / 180 秒压力测试、4 店 20,004 条记录隔离压力、完整 x64 包组装/校验/上传均通过。
-- 后续 master 上的源码修复必须通过精确 SHA CI/Windows build；Release target 之前的客户端不会自动包含后续提交。
+- Latest stable release：`bot-v1.1.6663`。
+- Product source / Release target：`d569c51f74d7b4271b275b61329e14ccf30c25d0`。
+- Previous stable release：`bot-v1.1.6661`。
+- Windows x64 package size：12,603,056 bytes；SHA-256：`fa7820ce9720e8c8f2d440e52479f16cb1a53a6a80f008cb9501ea6a473219ac`。
+- Exact-SHA API CI run `48502545916`、Windows x64 build run `48502545861`、auto-update release run `48504568669` 全部成功；均绑定上述同一产品 SHA。
+- 发布资产：`qianniu-bot-x64.zip`、`update.json`、`qianniu-bot-rescue-update.ps1`；发布流水线已验证资产存在并校验包哈希。
+- 本次发布包含非断言式核实语句识别、设备能力证据适用范围、冲突澄清门禁一致性、AI回复安全规则可编辑配置，以及首次生成/重答提示统一。
+- 50,001 条 SQLite / 180 秒压力、4 店 20,004 条记录隔离压力、完整 x64 包组装/校验/发布均通过。
+- 真实千牛买家消息的重新发送验收仍待用户安装 `bot-v1.1.6663` 后执行；CI/Release 成功不代表用户本地已安装或真实消息链已验证。
+- 后续 master 上的产品源码修复必须通过精确 SHA CI/Windows build；Release target 之前的客户端不会自动包含后续提交。
 - 生产安装仍需要管理员/用户明确操作；CI 和 GitHub Release 不得替代用户确认安装或服务器部署。
+
 ## 4. Repository status
 
 - 2026-12-10 GitHub API 检查：当前没有开放 PR；当前没有开放 Issue。
 - 本轮直接在 `master` 提交产品修复及回归测试，没有新建分支或 Issue。
-- 当前正式客户端为 `bot-v1.1.6661`，Release target 为 `08fe2a32a9460cef69fca73d6ded59c80bf7766c`。
-- 代码、精确 SHA CI、Windows x64 构建和正式 Release 已完成；真实千牛买家会话、电视端支持问题复测及候选过滤日志分析仍属于环境验收，不能标记为已完成。
+- 当前正式客户端为 `bot-v1.1.6663`，产品 Release target 为 `d569c51f74d7b4271b275b61329e14ccf30c25d0`。
+- 本轮代码、精确 SHA CI、Windows x64 构建和正式 Release 已完成；真实千牛买家会话、电视端支持问题复测及候选过滤日志分析仍属于环境验收，不能标记为已完成。
 - 真实千牛订单、双设备和多店 A→B→A 属于环境验收，必须使用独立真实运行证据确认，不以 CI 结果替代。
 
 ## 4.1 Historical branch and closed-PR audit — 2026-12-06
@@ -285,3 +285,14 @@ Optional existing samplers:
 - 兜底触发增加有效咨询判断：排除问候、纯确认/感谢、纯标点/数字/表情等非实质消息；保留问句、常见咨询意图和已命中且允许 AI 处理的风险关键词。空白兜底话术仍表示禁用。
 - AI 总预算超时与未预期的 AI 管线异常也进入同一受控兜底判定；买家新消息导致的 generation 取消仍立即退出，不发送迟到兜底。
 - 本轮加入静态回归保护；仍需 Windows x64 CI 和真实千牛买家链路验收。
+
+
+## 2026-12-10 — 电视能力答案误拦截与可编辑 AI 回复安全规则
+
+- 真实消息：`ba8e0280bbf14e6b954977ac605b1fd6`，买家原话「支持电视么？」。旧客户端 `1.1.6661` 在 15:39:03 成功发送首条固定回复「在的，亲！」；之后召回 8 条上下文候选（6 条 `device_support`），AI 生成「电视端有酷狗音乐APP可以使用，具体需确认是否支持绑定您的酷狗账号。」。
+- 阻塞：15:39:43 发送前校验把「具体需确认是否支持绑定」误读为肯定支持/业务状态；第一次答案被要求重答。重答 AI 请求在 15:40:28 超时，安全澄清兜底也被相同的非断言误判挡住，Generation 最终失败。不是因为买家没有提供商品 ID 导致完全没有知识召回。
+- 修复：统一按事实子句拆分肯定断言、对比/并列子句和疑问/核实建议；产品能力门禁、派生事实门禁、知识冲突澄清门禁共享同一非断言识别器。核实建议可进入澄清通道，但不放行未证实的肯定主张。
+- 提示词：明确通用设备能力不要求商品 ID；不能从“支持使用”推导“设备有/已安装 APP”或“用户已登录/已绑定”；不同 APP 类型、账号体系、设备型号的相反知识必须分开处理。
+- UI：在客户端「转人工策略」新增可编辑 AI 回复安全规则，默认规则可修改并可恢复默认；同一规则用于首次生成和校验/重复回复修复提示。代码级最终事实、隐私和交易安全门禁仍不可被自然语言设置关闭。
+- 精确 SHA `d569c51f74d7b4271b275b61329e14ccf30c25d0`：API CI `48502545916` Success；Windows x64 `48502545861` 31/31 Success；正式 Release `48504568669` Success；版本 `bot-v1.1.6663`。
+- 真实买家验收仍需用户安装新版本后重新发送「支持电视么？」；CI 通过不代表已在真实千牛环境完成发送。
