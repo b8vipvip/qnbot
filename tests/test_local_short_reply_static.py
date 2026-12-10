@@ -106,8 +106,8 @@ def test_new_buyer_message_enters_one_premerge_queue_before_merge():
     pending = coordinator.split("private bool HasPendingBuyerMessages", 1)[1].split(
         "private void EnqueueForMerge", 1
     )[0]
-    assert "state.PendingRules.Count == 0" in premerge
-    assert "state.Items.Count == 0" in premerge
+    assert "pendingRulesCount = state.PendingRules.Count;" in premerge
+    assert "mergeItemsCount = state.Items.Count;" in premerge
     assert "state.InFlightDispatches.Count == 0" not in premerge
     assert "allowLocalShortReply = pendingRulesCount == 0 && mergeItemsCount == 0;" in premerge
     assert '", inFlightDispatches="' in premerge
