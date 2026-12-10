@@ -152,3 +152,13 @@ def test_empty_or_malformed_vision_provider_responses_fail_over_and_trigger_outa
     assert execute.rindex("providerCallInProgress = true;", 0, call) < call
     assert execute.index("providerCallInProgress = false;", call) > call
     assert "providerCallInProgress" in execute[execute.index("catch (Exception ex)"):]
+
+
+def test_cooldown_state_loss_cannot_be_misread_as_a_first_run():
+    service = read("src/Bot/ChromeNs/AiUnavailableFallbackThrottleService.cs")
+    load = service[service.index("private static bool TryLoad"):service.index("private static bool TrySave")]
+    save = service[service.index("private static bool TrySave"):service.index("private static StateDocument NewDocument")]
+    assert 'File.Exists(path + ".initialized") || File.Exists(path + ".bak")' in load
+    assert "EnsureStateMarker(path, out markerError)" in load
+    assert "EnsureStateMarker(path, out error)" in save
+    assert 'marker, "schema=" + SchemaVersion' in service

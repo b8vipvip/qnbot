@@ -292,7 +292,14 @@ namespace Bot.ChromeNs
         private static bool TryLoad(string path, string expectedShopKey, out StateDocument state)
         {
             state = NewDocument(expectedShopKey);
-            if (!File.Exists(path)) return true;
+            if (!File.Exists(path))
+            {
+                // A missing file is only a first-run state when neither the durable marker
+                // nor an atomic-write backup exists. Losing the main file must never reset
+                // a buyer's cooldown after a previously committed fallback.
+                if (File.Exists(path + ".initialized") || File.Exists(path + ".bak")) return false;
+                return true;
+            }
 
             string readError;
             var json = CrossProcessAtomicStateFile.ReadAllTextShared(path, 2, 25, out readError);
@@ -311,6 +318,8 @@ namespace Bot.ChromeNs
                     loaded.Entries.Where(x => x.Key != null && x.Value != null)
                         .ToDictionary(x => x.Key, x => x.Value),
                     StringComparer.Ordinal);
+                string markerError;
+                if (!EnsureStateMarker(path, out markerError)) return false;
                 state = loaded;
                 return true;
             }
@@ -335,8 +344,22 @@ namespace Bot.ChromeNs
             if (!string.IsNullOrWhiteSpace(shopKey)) state.ShopKey = shopKey;
             state.UpdatedAtUtcTicks = DateTime.UtcNow.Ticks;
             state.Entries = state.Entries ?? new Dictionary<string, StateEntry>(StringComparer.Ordinal);
+            if (!CrossProcessAtomicStateFile.WriteAllTextAtomic(
+                path, JsonConvert.SerializeObject(state, Formatting.None), 3, 50, out error, path + ".bak"))
+                return false;
+            return EnsureStateMarker(path, out error);
+        }
+
+        private static bool EnsureStateMarker(string path, out string error)
+        {
+            var marker = path + ".initialized";
+            if (File.Exists(marker))
+            {
+                error = string.Empty;
+                return true;
+            }
             return CrossProcessAtomicStateFile.WriteAllTextAtomic(
-                path, JsonConvert.SerializeObject(state, Formatting.None), 3, 50, out error, path + ".bak");
+                marker, "schema=" + SchemaVersion, 3, 50, out error);
         }
 
         private static StateDocument NewDocument(string shopKey)
