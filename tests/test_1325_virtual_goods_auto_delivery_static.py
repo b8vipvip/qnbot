@@ -1018,3 +1018,18 @@ def test_auto_delivery_rechecks_human_composer_and_manual_reply_before_confirmat
     assert "自动发货前检测到客服输入内容" in delivery
     assert "BotActivityCoordinator.MarkHumanInteraction" in delivery
 
+
+
+def test_legacy_confirmation_intent_migration_fails_closed_on_malformed_queue_rows():
+    ledger = text("src/Bot/ChromeNs/AutoDeliveryConfirmationLedger.cs")
+    migration = ledger[
+        ledger.index("private static bool MigratePendingConfirmationIntentsLocked"):
+        ledger.index("private static LedgerState LoadState")
+    ]
+    assert "var pending = root == null ? null : root[\"Pending\"] as JArray;" in migration
+    assert "if (pending == null)" in migration
+    assert "if (pending.Any(x => !(x is JObject)))" in migration
+    assert "if (seller.Length == 0 || !IsSafeOrderId(orderId))" in migration
+    assert "_failClosed = true;" in migration
+    assert "禁止初始化空确认账本" in migration
+    assert "禁止丢弃该防重屏障" in migration

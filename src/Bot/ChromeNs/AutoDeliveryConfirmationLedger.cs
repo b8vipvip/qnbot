@@ -314,7 +314,18 @@ namespace Bot.ChromeNs
                     root = JsonConvert.DeserializeObject<JObject>(reader.ReadToEnd());
                 }
                 var pending = root == null ? null : root["Pending"] as JArray;
-                if (pending == null) return false;
+                if (pending == null)
+                {
+                    _failClosed = true;
+                    Log.ErrorWithMaxCount("旧自动发货队列缺少有效Pending数组；无法证明历史确认意图迁移完整，禁止初始化空确认账本。", 10);
+                    return false;
+                }
+                if (pending.Any(x => !(x is JObject)))
+                {
+                    _failClosed = true;
+                    Log.ErrorWithMaxCount("旧自动发货队列包含无法识别的任务记录；可能存在未迁移的确认意图，禁止初始化空确认账本。", 10);
+                    return false;
+                }
 
                 foreach (var token in pending.OfType<JObject>())
                 {
@@ -329,7 +340,12 @@ namespace Bot.ChromeNs
                     seller = (seller ?? string.Empty).Trim();
                     shopKey = (shopKey ?? string.Empty).Trim();
                     orderId = (orderId ?? string.Empty).Trim();
-                    if (seller.Length == 0 || !IsSafeOrderId(orderId)) continue;
+                    if (seller.Length == 0 || !IsSafeOrderId(orderId))
+                    {
+                        _failClosed = true;
+                        Log.ErrorWithMaxCount("旧自动发货队列存在已消费确认权限但缺少有效卖家/订单身份的记录；禁止丢弃该防重屏障。", 10);
+                        return false;
+                    }
                     if (shopKey.Length == 0)
                     {
                         try
