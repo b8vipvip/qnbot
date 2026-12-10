@@ -1078,6 +1078,8 @@ namespace Bot.ChromeNs
                 {
                     var row = LoadGenerationRecovery(burst.ShopKey, burst.SellerNick, burst.BuyerNick);
                     if (row == null || row.ProcessEpoch != GenerationRecoveryEpoch || row.Generation != burst.SessionGeneration) return;
+                    // A delayed dispatch checkpoint must not reopen a terminal generation.
+                    if (row.State != "accepted" && row.State != "processing") return;
                     row.State = "processing";
                     row.ItemsJson = JsonConvert.SerializeObject(burst.Items, RecoveryJsonSettings);
                     row.ReceivedAtTicks = burst.Items.Min(x => x.ReceivedAt).Ticks;

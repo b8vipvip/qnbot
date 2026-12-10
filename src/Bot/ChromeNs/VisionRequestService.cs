@@ -139,6 +139,7 @@ namespace Bot.ChromeNs
             foreach (var endpoint in endpoints)
             {
                 var sw = Stopwatch.StartNew();
+                var providerCallInProgress = false;
                 try
                 {
                     using (var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
@@ -181,7 +182,9 @@ namespace Bot.ChromeNs
                                 + ", cacheHit=" + localOcr.CacheHit);
                         }
 
+                        providerCallInProgress = true;
                         var result = await CallVisionAsync(endpoint, image.ImageUrl, requestPrompt, cts.Token);
+                        providerCallInProgress = false;
                         ApplyLocalOcr(result, localOcr);
                         ApplyImageKnowledgeContext(result, localDecision);
                         if (result.Success && string.IsNullOrWhiteSpace(result.VisualSummary))
@@ -189,11 +192,18 @@ namespace Bot.ChromeNs
                             var originalAnswer = result.Answer;
                             Log.Info("视觉接口未返回结构化语义，开始一次同图JSON修复: seller=" + task.SellerNick
                                 + ", buyer=" + task.BuyerNick + ", endpoint=" + endpoint.Name);
-                            var repaired = await CallVisionAsync(
-                                endpoint,
-                                image.ImageUrl,
-                                requestPrompt + StrictSemanticRepairPrompt,
-                                cts.Token);
+                            VisionRequestResult repaired;
+                            try
+                            {
+                                repaired = await CallVisionAsync(endpoint, image.ImageUrl,
+                                    requestPrompt + StrictSemanticRepairPrompt, cts.Token);
+                            }
+                            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                            {
+                                // Optional semantic repair must never discard an already valid answer.
+                                Log.Info("视觉结构化语义修复失败，保留首次有效回答: " + ex.GetType().Name);
+                                repaired = Fail("视觉结构化语义修复失败");
+                            }
                             ApplyLocalOcr(repaired, localOcr);
                             ApplyImageKnowledgeContext(repaired, localDecision);
                             if (repaired.Success && !string.IsNullOrWhiteSpace(repaired.VisualSummary))
@@ -286,15 +296,17 @@ namespace Bot.ChromeNs
                         if (!IsRetryable(result.Error)) break;
                     }
                 }
-                catch (TaskCanceledException)
+                catch (OperationCanceledException)
                 {
-                    last = Fail("视觉 API 超时", true);
+                    if (cancellationToken.IsCancellationRequested) throw;
+                    last = Fail(providerCallInProgress ? "视觉 API 超时" : "视觉图片准备或OCR超时", providerCallInProgress);
                     last.EndpointName = endpoint.Name;
                     last.VisionModel = endpoint.VisionModel;
                 }
                 catch (Exception ex)
                 {
-                    last = Fail("视觉 API 异常：" + SafeText(ex.Message));
+                    last = Fail("视觉 API 异常：" + SafeText(ex.Message),
+                        providerCallInProgress && ex is HttpRequestException);
                     last.EndpointName = endpoint.Name;
                     last.VisionModel = endpoint.VisionModel;
                 }

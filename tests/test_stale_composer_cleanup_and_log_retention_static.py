@@ -41,10 +41,12 @@ def test_exact_current_task_draft_is_adopted_and_side_effect_mutations_use_bound
     method_end = text.index("private async Task<bool> TrySetPlainTextByCdpAsync", method)
     block = text[method:method_end]
     exact = block.index("EditorMatchesExpectedText(observedText, expected)")
-    remember = block.index("RememberOwnedDraft(buyer, expected)", exact)
-    ownership = block.index("IsOwnedDraftForBuyer(buyer, observedText)", remember)
+    reuse = block.index("CanReuseOwnedDraft(buyer, expected)")
+    ownership = block.index("IsOwnedDraftForBuyer(buyer, observedText)", exact)
     clear_log = block.index("检测到同一买家的Bot历史残留草稿", ownership)
-    assert exact < remember < ownership < clear_log
+    assert reuse < exact < ownership < clear_log
+    assert "RememberOwnedDraft(buyer, expected)" not in block
+    assert "ReferenceEquals(owner, _reusableDraftCheckpoint)" in text
 
     mutation = text.index("private async Task<bool> RunUiMutationAsync")
     mutation_end = text.index("private async Task<bool> HasExpectedDraftFastAsync", mutation)

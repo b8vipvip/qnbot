@@ -93,6 +93,9 @@ namespace Bot.ChromeNs
         private static Timer _draftRecoveryTimer;
         private static int _draftSweepRunning;
         private BotDraftOwnershipRow _ownedDraftCheckpoint;
+        // Only an owner written by this live RPA instance may be reused for sending.
+        // Persisted generation counters can repeat after a client restart.
+        private BotDraftOwnershipRow _reusableDraftCheckpoint;
 
         // A timed-out UI mutation must never be followed by a second concurrent mutation.
         // Keep the original worker leased until it actually exits; retries fail fast meanwhile.
@@ -237,12 +240,18 @@ namespace Bot.ChromeNs
         }
 
         private static void PersistDraftRecovery(BotDraftRecoveryRow row, string state, string error,
-            int retrySeconds, bool cleanupAttempt = false, bool recoveryAttempt = false)
+            int retrySeconds, bool cleanupAttempt = false, bool recoveryAttempt = false, bool requireSnapshot = false)
         {
             lock (DraftOwnershipStoreSync)
             {
                 var current = ReadDraftRecovery(row.Id);
                 if (current == null) return;
+                // A sweep can carry a stale snapshot while the authoritative sender finishes.
+                // Never reopen a terminal obligation; only confirmed delivery may supersede it.
+                if (current.NextAttemptAtTicks <= 0 && state != "delivered") return;
+                if (requireSnapshot && (current.UpdatedAtTicks != row.UpdatedAtTicks
+                    || current.NextAttemptAtTicks != row.NextAttemptAtTicks
+                    || !string.Equals(current.State, row.State, StringComparison.Ordinal))) return;
                 current.State = state;
                 if (state == "cleanup_verified" && current.CleanupVerifiedAtTicks <= 0)
                     current.CleanupVerifiedAtTicks = DateTime.Now.Ticks;
@@ -295,20 +304,20 @@ namespace Bot.ChromeNs
                         if (DateTime.Now.Ticks - row.OwnerUpdatedAtTicks > OwnedDraftRetention.Ticks)
                         {
                             PersistDraftRecovery(row, row.State == "cleanup_verified" || row.State == "recovery_waiting"
-                                ? "recovery_expired" : "cleanup_expired", "草稿恢复超过30分钟安全期限", 0);
+                                ? "recovery_expired" : "cleanup_expired", "草稿恢复超过30分钟安全期限", 0, requireSnapshot: true);
                             continue;
                         }
                         var qn = ShopContextLocator.FindConnectedQnByShopKey(row.ShopKey);
                         if (qn == null)
                         {
-                            PersistDraftRecovery(row, row.State, "等待本店权威会话上线", 15);
+                            PersistDraftRecovery(row, row.State, "等待本店权威会话上线", 15, requireSnapshot: true);
                             continue;
                         }
                         await qn.SweepPersistedDraftAsync(row).ConfigureAwait(false);
                     }
                     catch (Exception ex)
                     {
-                        PersistDraftRecovery(row, row.State, ex.GetType().Name, 15);
+                        PersistDraftRecovery(row, row.State, ex.GetType().Name, 15, requireSnapshot: true);
                     }
                 }
             }
@@ -318,6 +327,14 @@ namespace Bot.ChromeNs
 
         internal async Task ResumePersistedDraftAsync(BotDraftRecoveryRow row, BuyerMessageBurstCoordinator coordinator)
         {
+            // QN holds the authoritative shop send gate here. Reload the pending row
+            // after acquiring it, rather than operating on the timer\'s stale snapshot.
+            lock (DraftOwnershipStoreSync)
+            {
+                row = ReadDraftRecovery(row.Id);
+                if (row == null || row.NextAttemptAtTicks <= 0
+                    || row.NextAttemptAtTicks > DateTime.Now.Ticks) return;
+            }
             var sellerRef = _qn.Seller == null ? string.Empty : (_qn.Seller.TargetId ?? string.Empty);
             if (!string.Equals(ResolveShopKey(), row.ShopKey, StringComparison.Ordinal)
                 || !string.Equals(SellerNick, row.Seller, StringComparison.Ordinal)
@@ -415,6 +432,7 @@ namespace Bot.ChromeNs
                     var recovery = BuildDraftRecovery(row);
                     DbHelper.Db.SaveRecordsInTransaction(new System.Collections.Generic.List<object> { row, recovery });
                     _ownedDraftCheckpoint = row;
+                    _reusableDraftCheckpoint = row;
                 }
                 Log.Info("Bot草稿所有权已持久化: shop=" + shopKey + ", seller=" + seller
                     + ", buyer=" + buyer + ", generation=" + row.Generation);
@@ -510,7 +528,8 @@ namespace Bot.ChromeNs
             var owner = _ownedDraftCheckpoint;
             var generation = BuyerMessageBurstCoordinator.CurrentDispatchGeneration(ResolveShopKey(), SellerNick, buyer);
             // Without an authoritative generation, never adopt a nonempty composer.
-            return generation > 0 && owner != null && owner.Generation == generation;
+            return generation > 0 && owner != null && ReferenceEquals(owner, _reusableDraftCheckpoint)
+                && owner.Generation == generation;
         }
 
         private bool RememberOwnedDraft(string buyer, string text)
@@ -535,6 +554,7 @@ namespace Bot.ChromeNs
         {
             DeletePersistedOwnedDraft();
             _ownedDraftCheckpoint = null;
+            _reusableDraftCheckpoint = null;
             _lastOwnedDraftShopKey = string.Empty;
             _lastOwnedDraftBuyer = string.Empty;
             _lastOwnedDraftText = string.Empty;

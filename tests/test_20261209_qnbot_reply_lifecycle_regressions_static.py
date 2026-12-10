@@ -269,3 +269,18 @@ def test_unknown_matching_manual_text_is_never_adopted_and_timeout_callback_cann
     assert "owner.Generation == generation" in rpa
     assert "ClearExpectedDraftIfSafeAsync(" not in timeout
     assert "var buyer = _lastOwnedDraftBuyer" not in timeout
+
+
+def test_stale_draft_monitor_cannot_reopen_terminal_delivery_or_reuse_previous_process_owner():
+    rpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
+    persist = rpa[rpa.index("private static void PersistDraftRecovery"):rpa.index("internal static void InitializeDraftRecoveryMonitor")]
+    assert 'current.NextAttemptAtTicks <= 0 && state != "delivered"' in persist
+    assert "requireSnapshot && (current.UpdatedAtTicks != row.UpdatedAtTicks" in persist
+    resume = rpa[rpa.index("internal async Task ResumePersistedDraftAsync"):rpa.index("private static string BuildDraftOwnershipId")]
+    assert resume.index("row = ReadDraftRecovery(row.Id)") < resume.index('row.State == "cleanup_verified"')
+    assert "row.NextAttemptAtTicks <= 0" in resume
+    assert "ReferenceEquals(owner, _reusableDraftCheckpoint)" in rpa
+    assert "_reusableDraftCheckpoint = row;" in rpa
+    checkpoint = coordinator[coordinator.index("private static void CheckpointDispatched"):coordinator.index("internal static void CheckpointGenerationTerminal")]
+    assert 'row.State != "accepted" && row.State != "processing"' in checkpoint

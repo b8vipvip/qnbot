@@ -100,3 +100,14 @@ def test_cooldown_reservation_rechecked_at_send_and_active_stamps_not_evicted():
         guard = source[source.index('Func<bool> preSendGuard = () =>'):source.index('bool sendOk;', source.index('Func<bool> preSendGuard = () =>'))]
         assert 'IsConfiguredOutageFallbackCurrent(' in guard
         assert 'AiUnavailableFallbackThrottleService.Renew(' in guard
+
+
+def test_vision_outage_classification_distinguishes_local_timeout_and_preserves_valid_answer():
+    source = read("src/Bot/ChromeNs/VisionRequestService.cs")
+    execute = source[source.index("public async Task<VisionRequestResult> ExecuteAsync"):source.index("private async Task<VisionRequestResult> TryOcrTextAiFallbackAsync")]
+    assert execute.index("_resolver.ResolveAsync") < execute.index("providerCallInProgress = true;")
+    assert execute.index("LocalOcrService.TryRecognizeAsync") < execute.index("providerCallInProgress = true;")
+    assert 'if (cancellationToken.IsCancellationRequested) throw;' in execute
+    assert 'Fail(providerCallInProgress ? "视觉 API 超时" : "视觉图片准备或OCR超时", providerCallInProgress)' in execute
+    assert "providerCallInProgress && ex is HttpRequestException" in execute
+    assert '视觉结构化语义修复失败，保留首次有效回答' in execute
