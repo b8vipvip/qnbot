@@ -891,6 +891,7 @@ def test_pre_send_validation_uses_structured_predicates_for_semantic_paraphrases
         "private static bool HasDirectConclusionEvidence", 1
     )[0]
     assert "claimPredicate" in semantic and "factPredicate" in semantic
+    assert "NormalizeIntent" in semantic
     assert "CapabilityEvidencePolarity" in semantic
     assert "AccountAccessActions" in semantic
     assert "HasPositiveAccountAccessEvidence" in semantic
