@@ -299,7 +299,7 @@ def test_delivered_or_physically_attempted_draft_is_never_re_adopted_after_resta
     assert "TryGetPhysicalEvidenceSince(" in restore
     assert "|| physicalEvidence" in restore
     send_start = rpa.index("if (sendResult)", rpa.index("private async Task<bool> OpenAndSendText"))
-    send_end = rpa.index("\\n                else\\n                {", send_start)
+    send_end = rpa.index("\n                else\n                {", send_start)
     send = rpa[send_start:send_end]
     assert 'PersistDraftRecovery(recovery, "delivered"' in send
     assert 'committed.State == "delivered"' in send
