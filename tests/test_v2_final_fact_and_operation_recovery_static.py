@@ -18,6 +18,12 @@ def test_ai_final_send_rechecks_committed_context_and_current_business_policy():
     assert "BuyerReplyOutputGuard.TryNormalizeForBuyer" in guard
     assert "PreSendAnswerValidator.Validate(" in guard
     assert "validation.Action != AnswerValidationAction.Pass" in guard
+    assert "noticeValidation.Reason" in guard
+    assert "validation.Reason" in guard
+    assert "BuyerReplyOutputGuard.TryNormalizeForBuyer" in guard
+    assert "outputReason" in guard
+    assert "本门禁不替换答案" in guard
+    assert "burst.SessionGeneration" in guard
     windows = read("tests/windows/test-knowledge-v2-fact-scope.ps1")
     assert "separate conjunctive conclusions may use separate approved facts" in windows
     assert "one approved premise cannot prove a second conjunctive conclusion" in windows
@@ -941,3 +947,32 @@ def test_conditionally_qualified_capability_does_not_bypass_unqualified_opposite
     assert "return false;" in helper
     assert "return hasNarrowConflict;" in helper
 
+
+
+def test_ai_context_filter_diagnostics_cover_partial_rejections_and_global_suppression():
+    bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")
+    build = bridge[
+        bridge.index("internal static string BuildContextPromptAddon"):
+        bridge.index("private static void LogContextMatchDiagnostics")
+    ]
+    assert "decision_missing" in build
+    assert "recall_budget_ambiguous" in build
+    assert "query_missing" in build
+    assert "product_scope_conflict" in build
+    assert "object_scope_conflict" in build
+    assert "high_risk_query" in build
+    assert "LogContextMatchDiagnostics(decision, rawCandidates, matches)" in build
+
+    diagnostics = bridge[
+        bridge.index("private static void LogContextMatchDiagnostics"):
+        bridge.index("private static string ContextMatchRejectionReason")
+    ]
+    assert "source.Take(12)" in diagnostics
+    assert "ReferenceEquals" in diagnostics
+    assert "selected=" in diagnostics
+    assert "filtered=" in diagnostics
+    assert "truncated=" in diagnostics
+    assert "ContextMatchRejectionReason(match, decision)" in diagnostics
+    assert "top_8_rank_limit" in diagnostics
+    assert "Knowledge V2 AI上下文候选过滤诊断" in diagnostics
+    assert 'return "eligible_but_not_selected"' in bridge

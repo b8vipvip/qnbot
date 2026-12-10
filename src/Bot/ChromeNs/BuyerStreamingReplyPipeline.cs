@@ -707,7 +707,13 @@ namespace Bot.ChromeNs
                             burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, answer, true,
                             knowledgeV2Result == null ? null : knowledgeV2Result.ContextPromptAddon,
                             knowledgeV2Result == null ? null : knowledgeV2Result.ContextDecision, true);
-                        if (noticeValidation.Action != AnswerValidationAction.Pass) return false;
+                        if (noticeValidation.Action != AnswerValidationAction.Pass)
+                        {
+                            Log.Info("文本回复最终发送前AI不可用兜底复核未通过，阻止发送: generation="
+                                + burst.SessionGeneration + ", action=" + noticeValidation.Action
+                                + ", reason=" + CompactPreview(noticeValidation.Reason, 360));
+                            return false;
+                        }
                     }
                     if (requiresFinalFactValidation)
                     {
@@ -719,17 +725,36 @@ namespace Bot.ChromeNs
                         }
                         if (!PreSendAnswerValidator.AllowsUnresolvedKnowledgeReply(
                             knowledgeV2Result == null ? null : knowledgeV2Result.ContextDecision, answer))
+                        {
+                            Log.Info("文本回复最终知识冲突门禁未通过，阻止发送: generation="
+                                + burst.SessionGeneration + ", reason=unresolved_knowledge_reply");
                             return false;
+                        }
                         string safeText, outputReason;
                         if (!BuyerReplyOutputGuard.TryNormalizeForBuyer(answer, out safeText, out outputReason))
+                        {
+                            Log.Info("文本回复最终输出规范化未通过，阻止发送: generation="
+                                + burst.SessionGeneration + ", reason=" + CompactPreview(outputReason, 240));
                             return false;
+                        }
                         var validation = PreSendAnswerValidator.Validate(
                             burst.SellerNick, burst.BuyerNick, burst.CombinedQuestion, answer, true,
                             knowledgeV2Result == null ? null : knowledgeV2Result.ContextPromptAddon,
                             knowledgeV2Result == null ? null : knowledgeV2Result.ContextDecision);
-                        if (validation.Action != AnswerValidationAction.Pass
-                            || !KnowledgeEngineV2RuntimeBridge.IsContextKnowledgeCurrent(
-                                burst.SellerNick, burst.ShopKey, knowledgeV2Result)) return false;
+                        if (validation.Action != AnswerValidationAction.Pass)
+                        {
+                            Log.Info("文本回复最终发送前语义事实校验未通过，阻止发送（本门禁不替换答案）: generation="
+                                + burst.SessionGeneration + ", action=" + validation.Action
+                                + ", reason=" + CompactPreview(validation.Reason, 360));
+                            return false;
+                        }
+                        if (!KnowledgeEngineV2RuntimeBridge.IsContextKnowledgeCurrent(
+                            burst.SellerNick, burst.ShopKey, knowledgeV2Result))
+                        {
+                            Log.Info("文本回复语义事实校验后Knowledge V2记录发生变化，阻止发送: generation="
+                                + burst.SessionGeneration + ", reason=context_knowledge_changed_after_validation");
+                            return false;
+                        }
                     }
                     return workflowDecision == null || !workflowDecision.RequiresSend
                         || ReceptionWorkflowRuntimeService.IsDecisionCurrent(workflowDecision);

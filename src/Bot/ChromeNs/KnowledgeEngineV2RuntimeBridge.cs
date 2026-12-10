@@ -847,33 +847,47 @@ namespace Bot.ChromeNs
 
         internal static string BuildContextPromptAddon(KnowledgeV2Decision decision)
         {
-            if (decision == null || decision.RecallBudgetAmbiguous || decision.Query == null
-                || decision.Query.ProductEvidenceConflict || decision.Query.ObjectEvidenceConflict
-                || KnowledgeEngineV2Semantics.IsHighRisk(decision.Query.UserOriginal ?? decision.Query.Original)
-                || KnowledgeEngineV2Semantics.IsHighRisk(decision.Query.Original))
-                return string.Empty;
-
-            var matches = GetContextMatches(decision);
-            if (matches.Count == 0)
+            var suppressionReasons = new List<string>();
+            if (decision == null)
             {
-                var rawCandidates = decision.ContextMatches != null && decision.ContextMatches.Count > 0
-                    ? decision.ContextMatches : decision.Matches;
-                if (rawCandidates != null && rawCandidates.Count > 0)
+                suppressionReasons.Add("decision_missing");
+            }
+            else
+            {
+                if (decision.RecallBudgetAmbiguous) suppressionReasons.Add("recall_budget_ambiguous");
+                if (decision.Query == null)
                 {
-                    var rejected = string.Join(";", rawCandidates.Take(8).Where(x => x != null)
-                        .Select(x => SafeContext(x.Record == null ? string.Empty : x.Record.Id, 40)
-                            + ":score=" + x.Score.ToString("0.00")
-                            + ":alias=" + x.AliasScore.ToString("0.00")
-                            + ":intent=" + x.IntentScore.ToString("0.00")
-                            + ":predicate=" + x.PredicateScore.ToString("0.00")
-                            + ":entity=" + x.EntityScore.ToString("0.00")
-                            + ":confidence=" + x.ConfidenceScore.ToString("0.00")
-                            + ":reason=" + ContextMatchRejectionReason(x, decision)));
-                    Log.Info("Knowledge V2候选上下文未通过AI上下文过滤；为避免把低可信或不适用知识作为事实，本轮未注入候选: sourceCandidates="
-                        + rawCandidates.Count + ", rejected=" + rejected);
+                    suppressionReasons.Add("query_missing");
                 }
+                else
+                {
+                    if (decision.Query.ProductEvidenceConflict) suppressionReasons.Add("product_scope_conflict");
+                    if (decision.Query.ObjectEvidenceConflict) suppressionReasons.Add("object_scope_conflict");
+                    if (KnowledgeEngineV2Semantics.IsHighRisk(
+                        decision.Query.UserOriginal ?? decision.Query.Original)
+                        || KnowledgeEngineV2Semantics.IsHighRisk(decision.Query.Original))
+                        suppressionReasons.Add("high_risk_query");
+                }
+            }
+
+            var rawCandidates = decision == null
+                ? null
+                : (decision.ContextMatches != null && decision.ContextMatches.Count > 0
+                    ? decision.ContextMatches : decision.Matches);
+            if (suppressionReasons.Count > 0)
+            {
+                Log.Info("Knowledge V2 AI上下文未构建: reasons=" + string.Join("|", suppressionReasons)
+                    + ", sourceCandidates=" + (rawCandidates == null ? 0 : rawCandidates.Count)
+                    + ", queryIntent=" + SafeContext(decision == null || decision.Query == null
+                        ? string.Empty : decision.Query.Intent, 60)
+                    + ", queryPredicate=" + SafeContext(decision == null || decision.Query == null
+                        ? string.Empty : decision.Query.Predicate, 60));
                 return string.Empty;
             }
+
+            var matches = GetContextMatches(decision);
+            LogContextMatchDiagnostics(decision, rawCandidates, matches);
+            if (matches.Count == 0) return string.Empty;
             // A production-fact conflict must not erase every useful approved fact
             // from the AI path. Keep independently scoped candidates, label the
             // conflict explicitly, and let the final fact validator decide whether
@@ -957,6 +971,52 @@ namespace Bot.ChromeNs
             return sb.ToString();
         }
 
+        private static void LogContextMatchDiagnostics(
+            KnowledgeV2Decision decision,
+            List<KnowledgeV2Match> sourceCandidates,
+            List<KnowledgeV2Match> selectedMatches)
+        {
+            var source = sourceCandidates ?? new List<KnowledgeV2Match>();
+            var selected = selectedMatches ?? new List<KnowledgeV2Match>();
+            var details = new List<string>();
+            foreach (var match in source.Take(12))
+            {
+                if (match == null)
+                {
+                    details.Add("record=unknown:reason=missing_match");
+                    continue;
+                }
+
+                var isSelected = selected.Any(x => object.ReferenceEquals(x, match));
+                var reason = isSelected ? "selected" : ContextMatchRejectionReason(match, decision);
+                if (!isSelected && string.Equals(reason, "eligible_but_not_selected",
+                    StringComparison.Ordinal) && selected.Count >= 8)
+                    reason = "top_8_rank_limit";
+
+                var record = match.Record;
+                details.Add(SafeContext(record == null ? string.Empty : record.Id, 40)
+                    + ":selected=" + isSelected.ToString().ToLowerInvariant()
+                    + ":intent=" + SafeContext(match.SemanticIntent ?? (record == null ? string.Empty : record.Intent), 40)
+                    + ":predicate=" + SafeContext(match.SemanticPredicate ?? (record == null ? string.Empty : record.Predicate), 40)
+                    + ":score=" + match.Score.ToString("0.00")
+                    + ":alias=" + match.AliasScore.ToString("0.00")
+                    + ":intentScore=" + match.IntentScore.ToString("0.00")
+                    + ":predicateScore=" + match.PredicateScore.ToString("0.00")
+                    + ":entity=" + match.EntityScore.ToString("0.00")
+                    + ":confidence=" + match.ConfidenceScore.ToString("0.00")
+                    + ":reason=" + SafeContext(reason, 100));
+            }
+
+            var query = decision == null ? null : decision.Query;
+            Log.Info("Knowledge V2 AI上下文候选过滤诊断: sourceCandidates=" + source.Count
+                + ", selected=" + selected.Count
+                + ", filtered=" + Math.Max(0, source.Count - selected.Count)
+                + ", truncated=" + (source.Count > 12).ToString().ToLowerInvariant()
+                + ", queryIntent=" + SafeContext(query == null ? string.Empty : query.Intent, 60)
+                + ", queryPredicate=" + SafeContext(query == null ? string.Empty : query.Predicate, 60)
+                + ", candidates=" + string.Join(";", details));
+        }
+
         private static string ContextMatchRejectionReason(
             KnowledgeV2Match match, KnowledgeV2Decision decision)
         {
@@ -996,7 +1056,7 @@ namespace Bot.ChromeNs
                         || (match.IntentScore >= 0.99 && match.PredicateScore >= 0.50 && match.EntityScore >= 0.50));
                 if (!sufficient) return "insufficient_semantic_relevance_components";
             }
-            return "context_filter_rejected";
+            return "eligible_but_not_selected";
         }
 
         private static System.Collections.Generic.List<KnowledgeV2Match> GetContextMatches(KnowledgeV2Decision decision)
