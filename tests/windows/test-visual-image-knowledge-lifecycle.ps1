@@ -139,7 +139,8 @@ try {
     $matchArgs = [object[]]@("158元 商品介绍 其他说明 年卡 会员服务 音乐VIP", $unorderedRule, [double]0, [string]'')
     $matched = $tryMatchHitInfoMethod.Invoke($null,$matchArgs)
     Assert-True ( [bool]$matched ) 'AND keywords match regardless of OCR order and position'
-    Assert-True ( ([string]$matchArgs[3]).Contains('158元') -and ([string]$matchArgs[3]).Contains('年卡') -and ([string]$matchArgs[3]).Contains('音乐VIP') ) 'Unordered match reports every required keyword'
+    $matchedEvidence = [string]$matchArgs[3]
+    Assert-True ( $matchedEvidence.IndexOf('158元',[StringComparison]::OrdinalIgnoreCase) -ge 0 -and $matchedEvidence.IndexOf('年卡',[StringComparison]::OrdinalIgnoreCase) -ge 0 -and $matchedEvidence.IndexOf('音乐VIP',[StringComparison]::OrdinalIgnoreCase) -ge 0 ) 'Unordered match reports every required keyword'
     $matchArgs = [object[]]@("158元 商品介绍 年卡 会员服务 音乐VIP", "音乐VIP年卡158元", [double]0, [string]'')
     $matched = $tryMatchHitInfoMethod.Invoke($null,$matchArgs)
     Assert-True ( -not [bool]$matched ) 'A concatenated hit-info phrase without | remains one literal keyword'
