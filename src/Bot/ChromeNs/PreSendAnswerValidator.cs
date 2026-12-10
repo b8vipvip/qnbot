@@ -1395,6 +1395,12 @@ namespace Bot.ChromeNs
             if (claimPredicate == "device_support" || claimPredicate == "feature_support"
                 || claimPredicate == "product_variant" || claimPredicate == "membership_type")
             {
+                var claimIntent = KnowledgeEngineV2Semantics.NormalizeIntent(
+                    claimQuery == null ? string.Empty : claimQuery.Intent);
+                var factIntent = KnowledgeEngineV2Semantics.NormalizeIntent(fact.Intent);
+                if (claimIntent != "general" && factIntent != "general"
+                    && !string.Equals(claimIntent, factIntent, StringComparison.OrdinalIgnoreCase))
+                    return false;
                 var requestedDirections = ProductAssertionPolarities(claim).Distinct().ToList();
                 var evidenceDirection = CapabilityEvidencePolarity(candidate, factPredicate);
                 if (requestedDirections.Count != 1 || evidenceDirection == 0
