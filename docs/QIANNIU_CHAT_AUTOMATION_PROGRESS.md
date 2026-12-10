@@ -1,23 +1,28 @@
 # Qianniu Chat Automation Progress / 千牛聊天自动化进度
 
-Last updated / 最后更新：2026-12-06
+Last updated / 最后更新：2026-12-10
 
 本文件记录当前生产基线、源码已完成项、尚需真实 Windows/千牛验收的项目，以及本轮新增的只读诊断工具。所有状态区分“源码实现”“CI/构建通过”“正式发布”“真实客户端验收”，不能互相替代。
 
-## 0. 2026-12-06 authoritative code and release status / 当前权威状态
+## 0. 2026-12-10 authoritative code and release status / 当前权威状态
 
-> 本节覆盖并更新下方 2026-12-04、2026-12-03 等历史检查点。真实千牛/双设备现场验证属于环境验收，不再作为已经提交并通过代码测试的功能的未完成开发项。
+> 本节为当前权威交付状态。源码实现、精确 SHA CI、Windows x64 构建、GitHub Release 和真实千牛环境验收分别记录，不互相替代。
 
-- **当前 master / 正式产品源码 SHA**：`a1877bf04d4574158567e53bd30d26918e74a1bc`。
-- **正式产品源码 / Release target**：`a1877bf04d4574158567e53bd30d26918e74a1bc`。
-- **正式版本**：`bot-v1.1.6102`；x64 包 SHA-256：`8e67fb0df7ef53d7dc441684a9e659c67521aac728f2fbb9cbda0ab19b53868d`；安装包 12,481,809 bytes。
-- **精确 SHA 验证**：API CI run `47652538736`、Windows x64 run `47652538805` 均针对同一 SHA 成功；API Fast Gate 2,533 passed / 70 skipped，Full Gate 206 + 72 passed；Windows x64 编译、WPF 双窗口真实鼠标操作、图片 OCR 生命周期、自动回复/自动发货恢复、Knowledge V2 事实/三设备合并/SQLite 崩溃恢复、完整包校验全部通过。
-- **Knowledge V2 规模与性能**：50,001 条 SQLite 记录；冷重载/重建索引/检索 P95 `2.0375s`（读库 725.6ms、模型转换 584.9ms、建索引 1,160.0ms；热检索 P95 0.061ms）。181.5 秒持续压力测试完成 23,000 次检索，最大 P95 0.09ms，堆内存增量约 0.56MB、私有内存增量约 7.6MB、句柄减少 11。四店并发启动 20,004 条记录，墙钟 2.586s，单店最大构建 235.4ms，聚合峰值工作集约 614MB、私有内存约 566MB。
-- **检索修复**：商品范围候选在访问宽泛的 Intent/Predicate/Entity/Ngram posting 前先过滤；单商品查询保留无商品范围的通用知识，多商品查询使用商品范围交集；增量集合使用 Copy-on-Write。
-- **图片知识**：OCR 自动导入与去重、原图预览、AI 失败时完整 OCR 兜底已纳入；命中规则固定为“每行 OR、行内 `|` AND”，OCR 兜底保留各 OCR 行的独立 OR 语义。图片预览与编辑窗口保持同一预览 HWND；编辑窗口再次点“查看图片”复用原窗口；两窗口标题栏可独立拖动，编辑窗口纵向及预览窗口横纵滚动条均通过真实鼠标拖拽验收。
-- **其它已验证模块**：自动回复多买家并发、自动发货跨进程/重启与不确定结果恢复、Knowledge V2 事实/修订/删除恢复及三设备递归原子合并、多店铺缓存、Reception Agent 状态恢复与回滚、Windows 知识中心 WPF 操作均有代码和 CI/运行测试覆盖。
-- **完成状态划分**：代码实现、自动化测试、Windows x64 构建和正式 Release 均已完成；真实千牛账号、真实订单、两台独立设备及 A→B→A 店铺切换属于环境验收，不是代码未完成。
-- **Issue / PR**：Issue #366 已关闭；当前开放 Issue 0、开放 PR 0。本轮没有新建分支或 Issue。
+- **产品源码 / Release target SHA**：`1901ec85fabdc2b292cd6615d2a55465cb7d92e9`。
+- **最新正式版本**：`bot-v1.1.6657`；Release：https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6657。
+- **x64 安装包**：12,599,330 bytes；SHA-256：`26da777c4300d976920bd34213b2c76926a92caa46741d45e2671bd7aa8170d0`。发布资产包含 `qianniu-bot-x64.zip`、`update.json` 和 `qianniu-bot-rescue-update.ps1`。
+- **精确 SHA 工作流**：API control plane CI run `48487350344` Success；Windows x64 release build run `48487350331` Success；Publish Bot auto-update release run `48489132440` Success。三个工作流全部绑定同一产品 SHA。
+- **API CI**：Fast Gate、Windows Static Gate、Full Gate / Build Package 均通过；控制面测试、Knowledge V2 bridge integration regressions 和 Compose 校验通过。Ubuntu 容器构建/部署包步骤因本次没有控制面产品代码变更而跳过。
+- **Windows x64 CI**：Release/x64 编译、ShopKey/会话学习、图片证据/条件式业务建议、Windows 生命周期、自动回复并发、自动发货跨进程恢复、图片知识生命周期、WPF 知识中心、Knowledge V2 事实/作用域、SQLite 崩溃恢复和完整运行包校验/上传全部通过；50,001 条 SQLite / 180 秒压力测试通过。
+- **本轮修复范围**：
+  1. 发送前语义证据校验支持能力、账号前提、支付渠道、库存状态和有序操作流程的谓词级匹配；保留正反极性、具体渠道、动作对象及步骤顺序约束。
+  2. 账号登录/绑定前提通过后，组合答案中的其他操作仍需独立证据，不允许顺带声称“登录后即可查看会员状态”等未经证明的结论。
+  3. 具体业务对象上的查看/查询/获取/领取/兑换/选择/联系等操作结论进入事实校验；没有具体业务对象的普通“可以查看”不被过度拦截。
+  4. Knowledge V2 的 AI 上下文候选全部被过滤时，新增逐候选过滤原因及 score、alias、intent、predicate、entity、confidence 诊断，避免只看到 `contextAvailable=False` 而无法判断原因。
+- **真实环境验收仍待执行**：在真实 Windows/千牛买家会话复测“支持电视使用么”，确认正确答案实际通过校验并发送；检查候选过滤诊断；再覆盖支付、库存、价格/有效期及操作流程语义。不能用 CI 结果代替真实买家消息验证。
+- **安装/部署边界**：正式客户端已发布，但没有对用户本地 Windows 客户端执行安装，也没有执行服务器部署或真实千牛消息发送。用户可在客户端“设置 → 关于与更新”检查并确认安装；更新器会先校验 SHA-256、备份程序与用户数据，启动失败时回滚。
+- **仓库状态**：2026-12-10 GitHub API 检查开放 Issue 0、开放 PR 0；本轮直接在 `master` 推进，没有新建分支或 Issue。
+- 2026-12-06 的知识库性能数字仍作为历史基准。本次 Windows x64 run 再次通过 50,001 条 / 180 秒压力测试，但没有从本轮摘要提取新的性能数值。
 
 ## Historical checkpoint — 2026-12-04 Knowledge Center 2.0 batch-search correction
 
@@ -42,15 +47,16 @@ Last updated / 最后更新：2026-12-06
 
 - Repository：`b8vipvip/qnbot`
 - Default branch：`master`
-- Repository：`b8vipvip/qnbot`
-- Default branch：`master`
-- Current master：包含本次文档状态同步提交；Product source / Release target 为 `a1877bf04d4574158567e53bd30d26918e74a1bc`
-- Latest stable client：`bot-v1.1.6102`
-- Product source / Release target：`a1877bf04d4574158567e53bd30d26918e74a1bc`
-- x64 package SHA-256：`8e67fb0df7ef53d7dc441684a9e659c67521aac728f2fbb9cbda0ab19b53868d`
-- Knowledge Center 2.0 verified code checkpoint：`a1877bf04d4574158567e53bd30d26918e74a1bc`
-- Release `bot-v1.1.6102` 已发布，包含稳定预览窗口复用、图片知识双窗口独立拖动/滚动、Knowledge V2 索引性能与恢复测试更新。
-
+- Current master product source / Release target：`1901ec85fabdc2b292cd6615d2a55465cb7d92e9`（后续交接文档同步提交不改变本次产品 Release 内容）。
+- Latest stable Windows x64 release：`bot-v1.1.6657`
+- Release page：https://github.com/b8vipvip/qnbot/releases/tag/bot-v1.1.6657
+- x64 package size：12,599,330 bytes
+- x64 package SHA-256：`26da777c4300d976920bd34213b2c76926a92caa46741d45e2671bd7aa8170d0`
+- Exact-SHA API CI：run `48487350344` passed.
+- Exact-SHA Windows x64 build：run `48487350331` passed.
+- Exact-SHA auto-update release：run `48489132440` passed; assets verified and published.
+- 本次 Release 包含 2026-12-10 发送前语义证据校验、Knowledge V2 上下文候选过滤诊断修复。
+- 真实千牛/买家会话验收尚待执行；正式发布不代表用户本地已安装或真实消息链已验证。
 ## 2. Completed source capabilities / 已实现的源码能力
 
 ### 2.1 Message ingestion and session identity
