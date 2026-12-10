@@ -426,13 +426,13 @@ namespace Bot.ChromeNs
                     out matchedPhrase))
                 {
                     FirstInquiryFixedReplyService.ReleaseReservation(
-                        item.SellerNick, item.BuyerNick, "本地短消息规则优先", item.ShopKey, onlyUnclaimed: true);
+                        item.SellerNick, item.BuyerNick, "短语直答规则优先", item.ShopKey, onlyUnclaimed: true);
                     var localOk = await SendFixedAsync(
                         qn,
                         item,
                         localAnswer,
-                        "本地短消息回复").ConfigureAwait(false);
-                    Log.Info("本地短消息精确命中: seller=" + item.SellerNick
+                        "短语直答").ConfigureAwait(false);
+                    Log.Info("短语直答精确命中: seller=" + item.SellerNick
                         + ", buyer=" + item.BuyerNick
                         + ", phrase=" + matchedPhrase
                         + ", success=" + localOk
@@ -1157,7 +1157,7 @@ namespace Bot.ChromeNs
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("读取本地短消息回复失败，继续普通消息链路: seller="
+                Log.ErrorWithMaxCount("读取短语直答失败，继续普通消息链路: seller="
                     + (seller ?? string.Empty) + ", error=" + ex.Message, 20);
             }
             return false;
@@ -1318,7 +1318,7 @@ namespace Bot.ChromeNs
                 }
                 catch (Exception ex)
                 {
-                    throw new InvalidOperationException("短消息回复配置损坏，已停止使用该配置：" + ex.Message, ex);
+                    throw new InvalidOperationException("短语直答配置损坏，已停止使用该配置：" + ex.Message, ex);
                 }
                 entries = NormalizeEntries(entries, false);
                 var markerPath = path + GreetingMigrationSuffix;
@@ -1368,7 +1368,7 @@ namespace Bot.ChromeNs
             var json = JsonConvert.SerializeObject(normalized, Formatting.Indented);
             string error;
             if (!CrossProcessAtomicStateFile.WriteAllTextAtomic(path, json, 3, 50, out error))
-                throw new IOException("本地快捷回复原子保存失败：" + error);
+                throw new IOException("短语直答规则原子保存失败：" + error);
 
             var ticks = File.GetLastWriteTimeUtc(path).Ticks;
             Cache[path] = new CacheState { LastWriteTicks = ticks, Entries = Clone(normalized) };
@@ -1439,63 +1439,11 @@ namespace Bot.Knowledge
 {
     internal static class LocalShortReplyUi
     {
-        private static readonly ConditionalWeakTable<KnowledgeCenterWindow, object> Enhanced =
-            new ConditionalWeakTable<KnowledgeCenterWindow, object>();
-        private static int _initialized;
-
+        // Compatibility shim for older runtime callers. The legacy tab injection into
+        // KnowledgeCenterWindow was removed; KnowledgeCenterV2Shell now owns navigation
+        // and hosts the phrase direct-answer manager under Knowledge Management.
         public static void Initialize()
         {
-            if (Interlocked.Exchange(ref _initialized, 1) != 0) return;
-            EventManager.RegisterClassHandler(
-                typeof(KnowledgeCenterWindow),
-                FrameworkElement.LoadedEvent,
-                new RoutedEventHandler(OnKnowledgeCenterLoaded),
-                true);
-        }
-
-        private static void OnKnowledgeCenterLoaded(object sender, RoutedEventArgs e)
-        {
-            var window = sender as KnowledgeCenterWindow;
-            if (window == null) return;
-            object marker;
-            if (Enhanced.TryGetValue(window, out marker)) return;
-
-            try
-            {
-                var field = typeof(KnowledgeCenterWindow).GetField(
-                    "_tabs",
-                    BindingFlags.Instance | BindingFlags.NonPublic);
-                var tabs = field == null ? null : field.GetValue(window) as TabControl;
-                if (tabs == null) return;
-                if (tabs.Items.OfType<TabItem>().Any(x => string.Equals(
-                    Convert.ToString(x.Header), "短消息回复", StringComparison.Ordinal)))
-                {
-                    Enhanced.Add(window, new object());
-                    return;
-                }
-
-                var managerIndex = -1;
-                for (var i = 0; i < tabs.Items.Count; i++)
-                {
-                    var tab = tabs.Items[i] as TabItem;
-                    if (tab != null && string.Equals(Convert.ToString(tab.Header), "问答管理", StringComparison.Ordinal))
-                    {
-                        managerIndex = i;
-                        break;
-                    }
-                }
-                var insertAt = managerIndex >= 0 ? managerIndex + 1 : Math.Min(2, tabs.Items.Count);
-                tabs.Items.Insert(insertAt, new TabItem
-                {
-                    Header = "短消息回复",
-                    Content = new LocalShortReplyManagerControl()
-                });
-                Enhanced.Add(window, new object());
-            }
-            catch (Exception ex)
-            {
-                Log.ErrorWithMaxCount("初始化知识库短消息回复页面失败：" + ex.Message, 10);
-            }
         }
     }
 
@@ -1714,7 +1662,7 @@ namespace Bot.Knowledge
             }
             catch (Exception ex)
             {
-                _status.Text = "读取短消息回复失败：" + ex.Message;
+                _status.Text = "读取短语直答失败：" + ex.Message;
                 _all = new List<Bot.ChromeNs.LocalShortReplyEntry>();
                 ApplyFilter(string.Empty);
             }
@@ -1814,8 +1762,8 @@ namespace Bot.Knowledge
             if (selected == null) return;
             if (MessageBox.Show(
                 Window.GetWindow(this),
-                "确定删除所选短消息回复规则吗？",
-                "短消息回复",
+                "确定删除所选短语直答规则吗？",
+                "短语直答",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             _all.RemoveAll(x => x != null && string.Equals(x.Id, selected.Id, StringComparison.Ordinal));
@@ -1826,8 +1774,8 @@ namespace Bot.Knowledge
         {
             if (MessageBox.Show(
                 Window.GetWindow(this),
-                "恢复默认模板会覆盖当前店铺的全部短消息回复规则，但不会修改普通知识库。是否继续？",
-                "恢复默认短消息模板",
+                "恢复默认模板会覆盖当前店铺的全部短语直答规则，但不会修改普通知识库。是否继续？",
+                "恢复默认短语直答模板",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             try
@@ -1840,7 +1788,7 @@ namespace Bot.Knowledge
             }
             catch (Exception ex)
             {
-                MessageBox.Show("恢复默认模板失败：" + ex.Message, "短消息回复", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show("恢复默认模板失败：" + ex.Message, "短语直答", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1848,7 +1796,7 @@ namespace Bot.Knowledge
         {
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
-                Title = "导入短消息回复",
+                Title = "导入短语直答",
                 Filter = "JSON文件 (*.json)|*.json|所有文件 (*.*)|*.*"
             };
             if (dialog.ShowDialog() != true) return;
@@ -1856,11 +1804,11 @@ namespace Bot.Knowledge
             {
                 var list = JsonConvert.DeserializeObject<List<Bot.ChromeNs.LocalShortReplyEntry>>(
                     File.ReadAllText(dialog.FileName, Encoding.UTF8));
-                if (list == null) throw new InvalidOperationException("JSON中没有短消息回复数据。");
+                if (list == null) throw new InvalidOperationException("JSON中没有短语直答数据。");
                 if (MessageBox.Show(
                     Window.GetWindow(this),
-                    "导入将覆盖当前店铺的短消息回复规则。是否继续？",
-                    "导入短消息回复",
+                    "导入将覆盖当前店铺的短语直答规则。是否继续？",
+                    "导入短语直答",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 if (_seller.Length == 0)
@@ -1871,7 +1819,7 @@ namespace Bot.Knowledge
             }
             catch (Exception ex)
             {
-                MessageBox.Show("导入失败：" + ex.Message, "短消息回复", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show("导入失败：" + ex.Message, "短语直答", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1879,7 +1827,7 @@ namespace Bot.Knowledge
         {
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "导出短消息回复",
+                Title = "导出短语直答",
                 FileName = "local-short-replies.json",
                 Filter = "JSON文件 (*.json)|*.json"
             };
@@ -1894,7 +1842,7 @@ namespace Bot.Knowledge
             }
             catch (Exception ex)
             {
-                MessageBox.Show("导出失败：" + ex.Message, "短消息回复", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show("导出失败：" + ex.Message, "短语直答", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1911,7 +1859,7 @@ namespace Bot.Knowledge
             }
             catch (Exception ex)
             {
-                MessageBox.Show("保存短消息回复失败：" + ex.Message, "短消息回复", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show("保存短语直答失败：" + ex.Message, "短语直答", MessageBoxButton.OK, MessageBoxImage.Error);
                 RefreshData(keepId);
             }
         }
@@ -1929,7 +1877,7 @@ namespace Bot.Knowledge
         {
             if (entry == null) throw new ArgumentNullException("entry");
             _entry = entry;
-            Title = "编辑短消息回复";
+            Title = "编辑短语直答";
             Width = 620;
             Height = 500;
             MinWidth = 560;
@@ -1971,7 +1919,7 @@ namespace Bot.Knowledge
             scroll.Content = body;
             root.Children.Add(scroll);
 
-            _enabled.Content = "启用这组短消息回复";
+            _enabled.Content = "启用这组短语直答";
             _enabled.IsChecked = _entry.Enabled;
             _enabled.Margin = new Thickness(0, 0, 0, 10);
             body.Children.Add(_enabled);
@@ -2026,12 +1974,12 @@ namespace Bot.Knowledge
         {
             if (Bot.ChromeNs.LocalShortReplyService.SplitPhrases(_phrases.Text).Count == 0)
             {
-                MessageBox.Show(this, "至少填写一个触发短语。", "短消息回复", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(this, "至少填写一个触发短语。", "短语直答", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             if (string.IsNullOrWhiteSpace(_reply.Text))
             {
-                MessageBox.Show(this, "直接回复内容不能为空。", "短消息回复", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(this, "直接回复内容不能为空。", "短语直答", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
