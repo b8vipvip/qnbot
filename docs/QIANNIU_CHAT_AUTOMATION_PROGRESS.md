@@ -57,6 +57,7 @@ Last updated / 最后更新：2026-12-10
 - Exact-SHA auto-update release：run `48489132440` passed; assets verified and published.
 - 本次 Release 包含 2026-12-10 发送前语义证据校验、Knowledge V2 上下文候选过滤诊断修复。
 - 真实千牛/买家会话验收尚待执行；正式发布不代表用户本地已安装或真实消息链已验证。
+
 ## 2. Completed source capabilities / 已实现的源码能力
 
 ### 2.1 Message ingestion and session identity
