@@ -356,3 +356,19 @@ def test_generation_batch_must_be_durably_checkpointed_before_ai_dispatch():
     run = coordinator[coordinator.index("private async Task RunAsync"):coordinator.index("private async Task ProcessPreMergeAsync")]
     assert run.index("if (!CheckpointDispatched(burst))") < run.index("StartOwnedDispatch(key, state, burst, lease)")
     assert 'lease.MarkFailed("generation_checkpoint_unavailable")' in run
+
+
+def test_bot_owned_composer_text_requires_same_buyer_recovery_and_no_physical_send_evidence():
+    rpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    same = rpa[rpa.index("private static bool SameDraftOwner"):rpa.index("private static BotDraftRecoveryRow BuildDraftRecovery")]
+    for field in ["ShopKey", "Seller", "SellerRef", "Buyer", "InputIdentity", "ContentHash"]:
+        assert f"owner.{field}" in same and f"row.{field}" in same
+    owner = rpa[rpa.index("private bool IsOwnedDraftForBuyer"):rpa.index("internal bool IsKnownBotOwnedDraftText")]
+    assert "ReadDraftRecovery(RecoveryId(persisted))" in owner
+    assert "SameDraftOwner(persisted, recovery)" in owner
+    assert "recovery.NextAttemptAtTicks <= 0" in owner
+    assert 'recovery.State != "draft_written" && recovery.State != "cleanup_pending"' in owner
+    assert "TryGetPhysicalEvidenceSince(" in owner
+    async_check = rpa[rpa.index("internal async Task<bool> IsKnownBotOwnedDraftAsync"):rpa.index("private async Task<CdpInputboxProbe> ProbeInputboxEmptyAsync")]
+    assert "ReadCurrentBuyerNickAsync()" in async_check
+    assert "IsOwnedDraftForBuyer(buyer, current)" in async_check

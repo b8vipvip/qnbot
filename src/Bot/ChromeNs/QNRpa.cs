@@ -224,6 +224,11 @@ namespace Bot.ChromeNs
         {
             return owner != null && row != null && owner.Id == row.OwnerId
                 && owner.Generation == row.Generation && owner.UpdatedAtTicks == row.OwnerUpdatedAtTicks
+                && string.Equals(owner.ShopKey, row.ShopKey, StringComparison.Ordinal)
+                && string.Equals(owner.Seller, row.Seller, StringComparison.Ordinal)
+                && string.Equals(owner.SellerRef ?? string.Empty, row.SellerRef ?? string.Empty, StringComparison.Ordinal)
+                && string.Equals(owner.Buyer, row.Buyer, StringComparison.Ordinal)
+                && string.Equals(owner.InputIdentity, row.InputIdentity, StringComparison.Ordinal)
                 && string.Equals(owner.ContentHash, row.ContentHash, StringComparison.Ordinal);
         }
 
@@ -616,11 +621,24 @@ namespace Bot.ChromeNs
                 return false;
             try
             {
+                BotDraftOwnershipRow persisted;
+                BotDraftRecoveryRow recovery;
                 lock (DraftOwnershipStoreSync)
                 {
-                    var persisted = ReadDraftOwner(owner.Id);
+                    persisted = ReadDraftOwner(owner.Id);
                     if (persisted == null || RecoveryId(persisted) != RecoveryId(owner)) return false;
+                    recovery = ReadDraftRecovery(RecoveryId(persisted));
+                    if (!SameDraftOwner(persisted, recovery)
+                        || recovery.NextAttemptAtTicks <= 0
+                        || (recovery.State != "draft_written" && recovery.State != "cleanup_pending"
+                            && recovery.State != "cleanup_failed"))
+                        return false;
                 }
+                bool physicalEvidence;
+                if (!SendDeliveryWatchdog.TryGetPhysicalEvidenceSince(
+                    persisted.ShopKey, persisted.Seller, persisted.Buyer,
+                    persisted.UpdatedAtTicks, out physicalEvidence) || physicalEvidence)
+                    return false;
             }
             catch { return false; }
             return EditorMatchesExpectedText(currentText, ownedText);
@@ -648,7 +666,13 @@ namespace Bot.ChromeNs
                 await RefreshChatControlsAsync(false).ConfigureAwait(false);
             }
             string current;
-            return TryGetEditorText(out current) && IsKnownBotOwnedDraftText(current);
+            if (!TryGetEditorText(out current) || !IsKnownBotOwnedDraftText(current)) return false;
+            string buyer;
+            try { buyer = await ReadCurrentBuyerNickAsync().ConfigureAwait(false); }
+            catch { return false; }
+            // A stale Bot draft belongs to exactly one buyer and one input box. Never let
+            // text left by buyer A be treated as Bot-owned while buyer B is selected.
+            return !string.IsNullOrWhiteSpace(buyer) && IsOwnedDraftForBuyer(buyer, current);
         }
 
         private async Task<CdpInputboxProbe> ProbeInputboxEmptyAsync(string stage, int timeoutMs)
