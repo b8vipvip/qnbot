@@ -905,6 +905,15 @@ def test_pre_send_validation_uses_structured_predicates_for_semantic_paraphrases
     assert "IsExplicitPrerequisiteClause" in validator
     assert "HasNarrowerScopeQualifier" in validator
     assert "HasRelatedPrerequisiteEvidence" in validator
+    conditional = validator.split("internal static bool HasConditionallyQualifiedCapabilityAnswer", 1)[1].split(
+        "private static bool HasDirectConclusionEvidence", 1
+    )[0]
+    assert "fact.Products.Any(id => requestedProducts.Contains(id, StringComparer.OrdinalIgnoreCase))" in conditional
+    related = validator.split("private static bool HasRelatedPrerequisiteEvidence", 1)[1].split(
+        "internal static bool HasConditionallyQualifiedCapabilityAnswer", 1
+    )[0]
+    assert "conflictingFact.Products.Count == 0 && fact.Products.Count > 0" in related
+    assert "conflictingFact.Products.Any(id => fact.Products.Contains(id, StringComparer.OrdinalIgnoreCase))" in related
 
 
 def test_conditionally_qualified_capability_does_not_bypass_unqualified_opposite_facts():
