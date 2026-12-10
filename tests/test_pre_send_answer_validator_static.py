@@ -95,3 +95,20 @@ def test_generic_ai_unavailable_message_is_not_hardcoded_in_answer_validation_fa
     fallback = code[start:end]
     assert "return string.Empty;" in fallback
     assert "点击下单后可以查看对应规格的有效期和价格说明，请按需选择。" in fallback
+
+
+
+def test_semantic_conclusion_evidence_uses_predicate_specific_channel_state_and_procedure_matching():
+    code = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
+    semantic = code[
+        code.index("private static bool HasSemanticConclusionEvidence"):
+        code.index("private static int CapabilityEvidencePolarity")
+    ]
+    assert "HasMatchingPaymentMethodEvidence(claim, candidate)" in semantic
+    assert "HasMatchingInventoryEvidence(claim, candidate)" in semantic
+    assert "HasMatchingProcedureEvidence(claim, candidate)" in semantic
+    assert "questionPredicate" in semantic
+    assert "ExtractPaymentChannels" in semantic
+    assert "InventoryEvidencePolarity" in semantic
+    assert "IsOrderedSubsequence" in semantic
+    assert "HasNegativeProcedureAction" in semantic
