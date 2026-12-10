@@ -1501,6 +1501,8 @@ $capabilityEvidence = @(
 $unverifiedProduct = $validator.GetMethod('HasUnverifiedProductConclusion', $flags)
 Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence))) $false 'productless capability is supported by matching unscoped V2 evidence'
 Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence,''))) $false 'semantic capability and account prerequisite paraphrases are accepted'
+$naturalCapabilityParaphrase = '电视上可以播放，电视端需能登录或绑定自己的酷狗音乐账号。'
+Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$naturalCapabilityParaphrase,$capabilityEvidence,''))) $false 'natural language capability paraphrase uses the same semantic evidence'
 Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$capabilityEvidence))) $true 'supported prerequisite resolves only a narrower capability conflict'
 $conciseYesEvidence = [regex]::Replace($capabilityEvidence,'(?ms)^V2知识3：.*?(?=^V2知识\d+：|\z)','')
 Assert-Equal ($unverifiedProduct.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$conciseYesEvidence))) $false 'concise approved yes answer still proves the capability predicate'
