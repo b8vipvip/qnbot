@@ -36,7 +36,7 @@ def test_human_seller_reply_is_observation_only_for_all_text_auto_reply_paths():
     assert "SellerHumanReply" not in gate
     assert "BotActivityCoordinator" not in gate
     assert 'x.Role == "user"' in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
     assert "HasOnlyGreetingHumanReplies" not in fixed
     assert "skipFirstInquiryGreeting" not in fixed
     assert "ParallelReplyRelevanceGate.ShouldSend" in fixed

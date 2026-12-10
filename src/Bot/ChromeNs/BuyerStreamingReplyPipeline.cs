@@ -932,7 +932,13 @@ namespace Bot.ChromeNs
     internal static class ParallelReplyRelevanceGate
     {
         private static readonly Regex SupersedeRegex = new Regex(
-            @"(?:^|\s)(?:不是|不对|说错了|我说的是|改一下|改成|算了|不用了|不用|取消|撤回|别回|不要回复|前面错了)(?:$|[，。！？\s])",
+            @"(?:^|\s)(?:不是|不对|说错了|我说的是|我问的是|改一下|改成|算了|不用了|不用|不需要|不要了|取消|撤回|别回|不要回复|前面错了)(?:$|[，。！？\s])",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        // Common Chinese corrections are written as a prefix with no punctuation,
+        // e.g. "不是电视端" or "改成手机端". Keep this separate from the
+        // boundary-aware expression so ordinary in-sentence wording is not overmatched.
+        private static readonly Regex SupersedePrefixRegex = new Regex(
+            @"^(?:不是|不对|说错了|我说的是|我问的是|我不是|改一下|改成|算了|不用了|不用|不需要|不要了|取消|撤回|别回|不要回复|前面错了)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private static readonly System.Collections.Generic.HashSet<string> GreetingOnlyMessages =
@@ -951,6 +957,13 @@ namespace Bot.ChromeNs
                 @"[\s，。！？、；：,.!?:;~～]+",
                 string.Empty);
             return value.Length > 0 && GreetingOnlyMessages.Contains(value);
+        }
+
+        private static bool IsSupersedingBuyerMessage(string message)
+        {
+            var value = (message ?? string.Empty).Trim();
+            return value.Length > 0
+                && (SupersedeRegex.IsMatch(value) || SupersedePrefixRegex.IsMatch(value));
         }
 
         public static bool ShouldSend(string seller, string buyer, string originalQuestion, DateTime dispatchedAt, out string reason, bool trustedReviewedImageAnswer = false, string shopKey = null)
@@ -977,10 +990,11 @@ namespace Bot.ChromeNs
                     return true;
                 }
 
-                var latest = newerBuyer[newerBuyer.Count - 1].Text ?? string.Empty;
-                if (SupersedeRegex.IsMatch(latest))
+                // Do not inspect only the latest turn: a later unrelated message must
+                // not hide an earlier correction/cancellation in the same pending sequence.
+                if (newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text)))
                 {
-                    reason = "买家后续消息明确纠正/取消了前一问题";
+                    reason = "买家后续消息中包含明确纠正/取消指令，旧答案已过期";
                     return false;
                 }
 

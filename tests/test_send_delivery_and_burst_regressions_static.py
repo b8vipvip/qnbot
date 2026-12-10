@@ -101,7 +101,7 @@ def test_human_seller_reply_is_observed_without_invalidating_bot_generation():
         pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
     ]
     assert "SellerHumanReply" not in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
 
 
 def test_buyer_session_runtime_bridge_uses_send_ledger_as_only_echo_authorship_source():
@@ -237,7 +237,7 @@ def test_manual_reply_is_observed_without_blocking_auto_send_or_other_buyer_gene
     assert "SellerHumanReply" not in gate
     assert "newerHuman" not in gate
     assert "humanEchoes" not in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
     assert "TryBlockForManualReply" not in learning
     assert "SendDeliveryWatchdog.MarkManualTakeover" not in learning
 
@@ -791,7 +791,7 @@ def test_stale_seller_echo_before_latest_buyer_turn_does_not_block_current_bot_s
     assert "latestBuyerSnapshot.LastBuyerEventSortValue > sellerEchoSortValue" in observer
     assert "早于当前买家回合" in observer
     assert "SellerHumanReply" not in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
     assert "return true;" in gate
 
 
@@ -805,7 +805,7 @@ def test_current_human_seller_reply_is_observed_but_does_not_block_exact_pending
     assert "newerHuman" not in gate
     assert "humanEchoes" not in gate
     assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" not in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
     assert "return true;" in gate
 
 
@@ -858,3 +858,17 @@ def test_recovered_timeline_copy_is_not_misclassified_as_a_new_live_message():
     assert "RecordMessage(state, seller, buyer, message, messageText, fromHistory)" in helper
     assert "recovered item already came from remote history" in helper
     assert "if (!fromHistory && !string.IsNullOrWhiteSpace(ccode))" in helper
+
+
+def test_any_newer_buyer_correction_supersedes_even_when_a_later_turn_is_unrelated():
+    pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
+    gate = pipeline[
+        pipeline.index("internal static class ParallelReplyRelevanceGate"):
+        pipeline.index("internal static class ShopScopedReplyCircuitBreaker")
+    ]
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
+    assert "private static bool IsSupersedingBuyerMessage(string message)" in gate
+    assert "SupersedeRegex.IsMatch(value)" in gate
+    assert "SupersedePrefixRegex.IsMatch(value)" in gate
+    assert '@"^(?:不是|不对|说错了|我说的是|我问的是|我不是|改一下|改成' in gate
+    assert "SupersedeRegex.IsMatch(latest)" not in gate

@@ -38,7 +38,7 @@ def test_greeting_only_human_echo_does_not_block_normal_text_ai_answer():
     assert "SellerHumanReply" not in gate
     send_gate = gate[gate.index("public static bool ShouldSend("):]
     assert 'x.Role == "user"' in send_gate
-    assert "SupersedeRegex.IsMatch(latest)" in send_gate
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in send_gate
 
 def test_ai_candidate_is_traced_before_validation_and_late_results_are_observed():
     pipeline = read("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")
