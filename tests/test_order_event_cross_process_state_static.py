@@ -76,3 +76,15 @@ def test_order_event_publish_never_accepts_non_durable_events():
     assert "_state.Events.RemoveAll" in persist_failure
     assert "order_event_persistence_failed_fail_closed" in persist_failure
     assert "Accepted = true" not in persist_failure
+
+
+
+def test_refresh_from_canonical_never_uses_stale_process_local_cache_when_cross_process_lock_is_unavailable():
+    code = read("src/Bot/ChromeNs/OrderEventHub.cs")
+    refresh = code.split("public static OrderSnapshot RefreshFromCanonical", 1)[1]
+    refresh = refresh.split("public static OrderEventPublishResult Publish", 1)[0]
+    assert "if (!lease.Acquired)" in refresh
+    assert "return snapshot;" in refresh
+    assert refresh.index("if (!lease.Acquired)") < refresh.index("ReloadAndMergeFromDisk(path)")
+    assert "else EnsureLoaded();" not in refresh
+    assert "跳过本地缓存合并，保留规范快照" in refresh
