@@ -295,7 +295,9 @@ def test_delivered_or_physically_attempted_draft_is_never_re_adopted_after_resta
     assert 'recovery.State != "cleanup_failed"' in restore
     assert "TryGetPhysicalEvidenceSince(" in restore
     assert "|| physicalEvidence" in restore
-    send = rpa[rpa.index("if (sendResult)", rpa.index("private async Task<bool> OpenAndSendText")):rpa.index("else", rpa.index("if (sendResult)", rpa.index("private async Task<bool> OpenAndSendText")))]
+    send_start = rpa.index("if (sendResult)", rpa.index("private async Task<bool> OpenAndSendText"))
+    send_end = rpa.index("\\n                else\\n                {", send_start)
+    send = rpa[send_start:send_end]
     assert 'PersistDraftRecovery(recovery, "delivered"' in send
     assert 'committed.State == "delivered"' in send
     assert "ForgetOwnedDraft();" in send
