@@ -869,3 +869,51 @@ def test_atomic_fact_prefilter_covers_all_existing_fact_families():
         "ComparableCapabilityMarkers",
     ):
         assert marker in prefilter
+
+
+
+def test_pre_send_validation_uses_structured_predicates_for_semantic_paraphrases_and_prerequisites():
+    validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
+    approved = validator.split("private static List<ApprovedFact> ApprovedFacts", 1)[1].split(
+        "private static bool ", 1
+    )[0]
+    assert 'Predicate = semantic.Success ? semantic.Groups["predicate"].Value : field("Predicate")' in approved
+    assert 'Entities = field("Entities")' in approved
+    assert 'Aliases = field("Aliases")' in approved
+
+    direct = validator.split("private static bool HasDirectConclusionEvidence", 1)[1].split(
+        "private static bool ", 1
+    )[0]
+    assert "HasSemanticConclusionEvidence(claim, candidate, fact, scopedQuestion)" in direct
+    assert "HasSemanticConclusionEvidence(claim, candidate, fact, question)" in direct
+
+    semantic = validator.split("private static bool HasSemanticConclusionEvidence", 1)[1].split(
+        "private static bool HasDirectConclusionEvidence", 1
+    )[0]
+    assert "claimPredicate" in semantic and "factPredicate" in semantic
+    assert "CapabilityEvidencePolarity" in semantic
+    assert "AccountAccessActions" in semantic
+    assert "HasPositiveAccountAccessEvidence" in semantic
+
+    validation = validator.split("public static AnswerValidationResult Validate", 1)[1].split(
+        "private static ", 1
+    )[0]
+    assert "HasConditionallyQualifiedCapabilityAnswer" in validation
+    assert "unresolvedKnowledgeConflict" in validation
+    assert "|| unresolvedKnowledgeConflict;" in validation
+    assert "HasUnverifiedProductConclusion" in validator
+    assert "IsExplicitPrerequisiteClause" in validator
+    assert "HasNarrowerScopeQualifier" in validator
+
+
+def test_conditionally_qualified_capability_does_not_bypass_unqualified_opposite_facts():
+    validator = read("src/Bot/ChromeNs/PreSendAnswerValidator.cs")
+    helper = validator.split("internal static bool HasConditionallyQualifiedCapabilityAnswer", 1)[1].split(
+        "private static ", 1
+    )[0]
+    assert "positiveClaims.Count == 0 || prerequisites.Count == 0" in helper
+    assert "HasDirectConclusionEvidence" in helper
+    assert "if (!HasNarrowerScopeQualifier" in helper
+    assert "return false;" in helper
+    assert "return hasNarrowConflict;" in helper
+
