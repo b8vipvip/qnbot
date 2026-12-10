@@ -318,6 +318,20 @@ namespace Bot.ChromeNs
                     sw.Stop();
                 }
             }
+            if (last != null && last.AiUpstreamUnavailable && !cancellationToken.IsCancellationRequested)
+            {
+                // A configured multimodal provider can be temporarily unavailable even
+                // though a text model is healthy. Reuse only already-verified high-confidence
+                // OCR text; never turn an image download/OCR failure into a text-only guess.
+                var textFallback = await TryOcrTextAiFallbackAsync(
+                    task, cancellationToken, knowledgeV2ContextAddon, localDecision);
+                if (textFallback != null)
+                {
+                    Log.Info("[VisionRoute] route=ocr_text_ai_fallback_after_vision_outage; visualAiCalled=true"
+                        + ";ocrChars=" + (textFallback.LocalOcrText == null ? 0 : textFallback.LocalOcrText.Length));
+                    return textFallback;
+                }
+            }
             return last ?? Fail("所有视觉接口失败");
         }
 

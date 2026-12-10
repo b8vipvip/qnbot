@@ -162,3 +162,18 @@ def test_cooldown_state_loss_cannot_be_misread_as_a_first_run():
     assert "EnsureStateMarker(path, out markerError)" in load
     assert "EnsureStateMarker(path, out error)" in save
     assert 'marker, "schema=" + SchemaVersion' in service
+
+
+def test_vision_upstream_outage_can_fall_back_to_verified_cached_ocr_text_only():
+    source = read("src/Bot/ChromeNs/VisionRequestService.cs")
+    execute = source[source.index("public async Task<VisionRequestResult> ExecuteAsync"):source.index("private async Task<VisionRequestResult> TryOcrTextAiFallbackAsync")]
+    fallback = execute[execute.index("if (last != null && last.AiUpstreamUnavailable"):]
+    assert "TryOcrTextAiFallbackAsync(" in fallback
+    assert "knowledgeV2ContextAddon, localDecision" in fallback
+    assert "if (textFallback != null)" in fallback
+    assert "return textFallback;" in fallback
+    assert "cancellationToken.IsCancellationRequested" in fallback
+    ocr = source[source.index("private async Task<VisionRequestResult> TryOcrTextAiFallbackAsync"):source.index("private static string BuildScopedTimelineText")]
+    assert "LocalOcrService.TryGetCachedRecognition" in ocr
+    assert "ocr.Confidence < 0.88" in ocr
+    assert "text-only-OCR-evidence" in ocr
