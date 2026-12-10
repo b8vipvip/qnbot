@@ -80,7 +80,7 @@ def test_final_relevance_gate_is_independent_of_human_reply_suffix():
     assert "GetConfiguredSuffixForGate" not in gate
     assert "SellerHumanReply" not in gate
     assert 'x.Role == "user"' in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
 
 def test_remaining_reply_gates_use_the_exact_shop_suffix_not_legacy_a_only():
     burst = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")

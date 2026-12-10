@@ -994,7 +994,7 @@ namespace Bot.ChromeNs
                 // not hide an earlier correction/cancellation in the same pending sequence.
                 if (newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text)))
                 {
-                    reason = "买家后续消息中包含明确纠正/取消指令，旧答案已过期";
+                    reason = "买家后续消息明确纠正/取消了前一问题";
                     return false;
                 }
 

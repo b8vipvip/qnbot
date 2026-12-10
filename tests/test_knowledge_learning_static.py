@@ -46,7 +46,7 @@ def test_manual_reply_comparison_learning_is_shop_scoped_and_final_send_guard_pr
     assert "ManualBypass.TryRemove(sendKey, out bypassUntil)" in observer
     assert "ShopSettingsScope.Enter(shop)" in observer
     assert "SellerHumanReply" not in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
     assert "BotActivityCoordinator.MarkHumanInteraction(" in bridge
 
 

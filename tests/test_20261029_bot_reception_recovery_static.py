@@ -61,10 +61,10 @@ def test_human_reply_does_not_supersede_normal_ai_output_but_new_buyer_correctio
         source.index("internal static class ShopScopedReplyCircuitBreaker")
     ]
     assert 'x.Role == "user"' in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
     assert "BuyerSessionEventKind.SellerHumanReply" not in gate
     assert "BotMessageSuffixService.IsBotAuthoredEcho" not in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
 
 def test_workflow_prompt_requires_visual_evidence_and_store_link_grounding():
     source = load("src/Bot/ChromeNs/BuyerStreamingReplyPipeline.cs")

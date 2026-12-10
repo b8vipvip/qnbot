@@ -96,7 +96,7 @@ def test_same_human_answer_as_bot_candidate_is_learned_without_blocking_auto_sen
     assert 'RegisterAnswerSource(seller, buyer, question, manualAnswer, "人工回复")' in method
     assert "SellerHumanReply" not in gate
     assert "人工客服已在本轮作出实质回复或无法确认仅为接待语，禁止重复回复" not in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
 
 
 def test_manual_learning_uses_one_reliable_bot_history_snapshot_for_all_seller_turns():

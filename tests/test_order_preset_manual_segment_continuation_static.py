@@ -42,6 +42,6 @@ def test_manual_intervention_is_observed_without_blocking_automatic_reply():
     assert "ObserveManualReplyForLearning" in text("src/Bot/ChromeNs/QNRpa.cs")
     assert "TryBlockForManualReply" not in learning
     assert "SellerHumanReply" not in gate
-    assert "SupersedeRegex.IsMatch(latest)" in gate
+    assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
     assert "KnowledgeLearningService.AllowNextManualSend(plan.Seller, plan.Buyer, text)" in order
 
