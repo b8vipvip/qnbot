@@ -868,9 +868,8 @@ namespace Bot.ChromeNs
                     + SafeContext(match.SemanticPredicate ?? match.Record.Predicate, 40) + ":"
                     + match.Score.ToString("0.00") + ":"
                     + SafeContext(string.Join(",", match.Record.ProductIds ?? new System.Collections.Generic.List<string>()), 120)));
-                Log.Info("Knowledge V2存在生产事实冲突，已保留候选供AI进行条件判断而非直接选边: seller="
-                    + SafeContext(decision.Query.Seller, 60)
-                    + ", predicate=" + SafeContext(decision.Query.Predicate, 60)
+                Log.Info("Knowledge V2存在生产事实冲突，已保留候选供AI进行条件判断而非直接选边: predicate="
+                    + SafeContext(decision.Query.Predicate, 60)
                     + ", candidates=" + conflictCandidates);
             }
 
