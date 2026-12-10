@@ -1511,6 +1511,8 @@ Assert-Equal ($derived.Invoke($null,@($capabilityQuestion,$conditionalCapability
 Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$withoutAccountBinding))) $false 'unverified prerequisite cannot resolve conflict'
 $unqualifiedNegative = $capabilityEvidence.Replace('电视自带的酷狗目前不支持','电视端目前不支持')
 Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$unqualifiedNegative))) $false 'unqualified opposite capability fact still fails closed'
+$membershipNarrowConflict = $capabilityEvidence.Replace('电视自带的酷狗目前不支持','电视端会员版目前不支持')
+Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$membershipNarrowConflict))) $false 'account login prerequisite cannot resolve a membership-tier conflict'
 $unrelatedPrerequisite = $capabilityEvidence.Replace('电视端能否登录或绑定自己的酷狗账号？','手机端能否登录或绑定自己的QQ音乐账号？').Replace('电视当前音乐软件是否支持绑定您自己的酷狗账号','手机当前音乐软件是否支持绑定您自己的QQ音乐账号').Replace('电视上的酷狗账号','手机上的QQ音乐账号').Replace('酷狗账号并绑定本人账号','QQ音乐账号并绑定本人账号').Replace('Subject：酷狗音乐/电视/账号','Subject：QQ音乐/手机/账号').Replace('Entities：电视、酷狗音乐、账号、软件、会员','Entities：手机、QQ音乐、账号、软件、会员').Replace('Aliases：电视端能否登录或绑定自己的酷狗账号、能登录吗、能绑定吗、酷狗账号','Aliases：手机端能否登录或绑定自己的QQ音乐账号、能登录吗、能绑定吗、QQ音乐账号')
 Assert-Equal ($conditionalCapability.Invoke($null,@($capabilityQuestion,$conditionalCapabilityAnswer,$unrelatedPrerequisite))) $false 'prerequisite from a different device/app cannot resolve capability conflict'
 $productScopedOnly = $capabilityEvidence.Replace('商品ID：','商品ID：12345678')
