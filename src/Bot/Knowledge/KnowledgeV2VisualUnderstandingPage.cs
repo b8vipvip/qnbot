@@ -523,20 +523,20 @@ namespace Bot.Knowledge
             normalizeHitInfoButton.Width = 84;
             normalizeHitInfoButton.Height = 26;
             normalizeHitInfoButton.Margin = new Thickness(8, 0, 0, 0);
-            normalizeHitInfoButton.ToolTip = "将每行内的空格整理为 |，保留原有换行；行内为且条件，行间为或条件。";
+            normalizeHitInfoButton.ToolTip = "将每行内的空格整理为 |，保留原有换行；行内为且条件，关键词出现顺序和位置不限，行间为或条件。连续无空格文本不会自动拆词。";
             System.Windows.Automation.AutomationProperties.SetAutomationId(
                 normalizeHitInfoButton, "KnowledgeV2.ImageKnowledge.NormalizeHitInfo");
             normalizeHitInfoButton.Click += delegate { NormalizeHitInfo(); };
             DockPanel.SetDock(normalizeHitInfoButton, Dock.Right);
             hitInfoHeader.Children.Add(normalizeHitInfoButton);
-            var hitInfoLabel = Label("命中信息（每行一组或条件；行内关键词必须全部命中）");
+            var hitInfoLabel = Label("命中信息（每行一组或条件；行内关键词必须全部命中，顺序/位置不限）");
             hitInfoLabel.Margin = new Thickness(0);
             hitInfoHeader.Children.Add(hitInfoLabel);
             fields.Children.Add(hitInfoHeader);
             _hitInfo = Multi(112);
             System.Windows.Automation.AutomationProperties.SetAutomationId(
                 _hitInfo, "KnowledgeV2.ImageKnowledge.HitInfo");
-            _hitInfo.ToolTip = "每行是一组规则，行与行之间是或；同一行用 | 分隔关键词，表示这些关键词必须同时出现在买家图片 OCR 中。满足任意一行即命中。不再使用必须包含/任一/排除前缀。";
+            _hitInfo.ToolTip = "每行是一组规则，行与行之间是或；同一行用 | 分隔关键词，表示这些关键词必须同时出现在买家图片 OCR 中，出现顺序和相对位置不限。未用 | 分隔的整段文字会被当作一个关键词；满足任意一行即命中。不再使用必须包含/任一/排除前缀。";
             fields.Children.Add(_hitInfo);
             fields.Children.Add(Label("图片说明（用于后续图片匹配和上下文理解）"));
             _description = Multi(100);

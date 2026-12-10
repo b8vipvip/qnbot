@@ -306,3 +306,20 @@ def test_image_preview_is_modeless_and_hit_info_has_line_preserving_auto_organiz
     assert r'Regex.Replace(line, @"[^\S\r\n]+", "|")' in organizer
     assert r'Regex.Replace(line, @"\|{2,}", "|")' in organizer
     assert "string.Concat(parts)" in organizer
+
+
+def test_image_hit_info_and_terms_match_without_order_or_position_constraints():
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    matcher = service.split("private static bool TryMatchHitInfo(", 1)[1].split(
+        "private static string BuildContext(", 1
+    )[0]
+    assert "rule.All(term => normalizedOcr.Contains(term))" in matcher
+    assert "AND keywords match regardless of OCR order and position" in read(
+        "tests/windows/test-visual-image-knowledge-lifecycle.ps1"
+    )
+    image = read("src/Bot/Knowledge/KnowledgeV2VisualUnderstandingPage.cs")
+    assert "顺序/位置不限" in image
+    assert "未用 | 分隔的整段文字会被当作一个关键词" in image
+    web = read("services/api-control-plane/static/bot-web.html")
+    assert "顺序/位置不限" in web
+    assert "未用 | 分隔的整段文字会作为一个关键词" in web

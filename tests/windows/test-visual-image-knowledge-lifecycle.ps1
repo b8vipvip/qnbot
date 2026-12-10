@@ -135,6 +135,14 @@ try {
     $matched = $tryMatchHitInfoMethod.Invoke($null,$matchArgs)
     Assert-True ( [bool]$matched ) 'Any one complete OR row matches when every AND term is present'
     Assert-True ( ([string]$matchArgs[3]).Contains('双端会员') ) 'Matched evidence reports terms from the successful row'
+    $unorderedRule = "音乐VIP|年卡|158元"
+    $matchArgs = [object[]]@("158元 商品介绍 其他说明 年卡 会员服务 音乐VIP", $unorderedRule, [double]0, [string]'')
+    $matched = $tryMatchHitInfoMethod.Invoke($null,$matchArgs)
+    Assert-True ( [bool]$matched ) 'AND keywords match regardless of OCR order and position'
+    Assert-True ( ([string]$matchArgs[3]).Contains('158元') -and ([string]$matchArgs[3]).Contains('年卡') -and ([string]$matchArgs[3]).Contains('音乐VIP') ) 'Unordered match reports every required keyword'
+    $matchArgs = [object[]]@("158元 商品介绍 年卡 会员服务 音乐VIP", "音乐VIP年卡158元", [double]0, [string]'')
+    $matched = $tryMatchHitInfoMethod.Invoke($null,$matchArgs)
+    Assert-True ( -not [bool]$matched ) 'A concatenated hit-info phrase without | remains one literal keyword'
     $matchArgs = [object[]]@("音乐VIP 年卡", $orAndRules, [double]0, [string]'')
     $matched = $tryMatchHitInfoMethod.Invoke($null,$matchArgs)
     Assert-True ( -not [bool]$matched ) 'A partial row does not match when one AND term is missing'
