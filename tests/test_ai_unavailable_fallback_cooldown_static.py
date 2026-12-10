@@ -177,3 +177,10 @@ def test_vision_upstream_outage_can_fall_back_to_verified_cached_ocr_text_only()
     assert "LocalOcrService.TryGetCachedRecognition" in ocr
     assert "ocr.Confidence < 0.88" in ocr
     assert "text-only-OCR-evidence" in ocr
+
+
+def test_ocr_text_fallback_does_not_swallow_explicit_cancellation():
+    source = read("src/Bot/ChromeNs/VisionRequestService.cs")
+    fallback = source[source.index("private async Task<VisionRequestResult> TryOcrTextAiFallbackAsync"):source.index("private static string BuildScopedTimelineText")]
+    assert "catch (OperationCanceledException) { throw; }" in fallback
+    assert "catch (OperationCanceledException) { return null; }" not in fallback

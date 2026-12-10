@@ -427,7 +427,7 @@ namespace Bot.ChromeNs
                         ? string.Empty : localDecision.ApprovedV2KnowledgeEvidence ?? string.Empty
                 };
             }
-            catch (OperationCanceledException) { return null; }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.ErrorWithMaxCount("OCR文字AI兜底失败: " + ex.GetType().Name, 10);
