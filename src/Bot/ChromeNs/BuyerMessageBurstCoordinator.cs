@@ -1154,8 +1154,7 @@ namespace Bot.ChromeNs
                         }
                         else if (snapshot.State != BuyerSessionAgentState.Failed) return "generation_active";
                     }
-                    else if (row.ProcessEpoch == GenerationRecoveryEpoch
-                        && row.State != "failed" && row.State != "recovery_claimed")
+                    else if (row.ProcessEpoch == GenerationRecoveryEpoch && row.State != "failed")
                         return "generation_active";
                     // Only replay a previously dispatched complete batch. A pre-merge task may have
                     // executed business side effects that cannot safely be reconstructed here.
