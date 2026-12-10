@@ -1393,8 +1393,15 @@ namespace Bot.ChromeNs
                 factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
                     factQuery == null ? string.Empty : factQuery.Predicate);
             }
+            var claimIsPrerequisite = claimPredicate == "account_binding"
+                || claimPredicate == "requirements" || claimPredicate == "activation_method"
+                || claimPredicate == "procedure";
+            var factIsPrerequisite = factPredicate == "account_binding"
+                || factPredicate == "requirements" || factPredicate == "activation_method"
+                || factPredicate == "procedure";
             if (claimPredicate == "general" || factPredicate == "general"
-                || !string.Equals(claimPredicate, factPredicate, StringComparison.OrdinalIgnoreCase))
+                || (!string.Equals(claimPredicate, factPredicate, StringComparison.OrdinalIgnoreCase)
+                    && !(claimIsPrerequisite && factIsPrerequisite)))
                 return false;
 
             var objectScopeClaim = string.IsNullOrWhiteSpace(scopeClaim) ? claim : scopeClaim;
@@ -1436,7 +1443,7 @@ namespace Bot.ChromeNs
             }
 
             if (claimPredicate == "account_binding" || claimPredicate == "requirements"
-                || claimPredicate == "activation_method")
+                || claimPredicate == "activation_method" || claimPredicate == "procedure")
             {
                 var requestedActions = AccountAccessActions(claim);
                 var evidenceActions = AccountAccessActions(candidate);
@@ -1568,7 +1575,14 @@ namespace Bot.ChromeNs
                         factPredicate = KnowledgeEngineV2Semantics.NormalizePredicate(
                             factQuery == null ? string.Empty : factQuery.Predicate);
                     }
-                    if (!string.Equals(factPredicate, prerequisitePredicate, StringComparison.OrdinalIgnoreCase))
+                    var prerequisitePredicateFamily = prerequisitePredicate == "account_binding"
+                        || prerequisitePredicate == "requirements" || prerequisitePredicate == "activation_method"
+                        || prerequisitePredicate == "procedure";
+                    var factPredicateFamily = factPredicate == "account_binding"
+                        || factPredicate == "requirements" || factPredicate == "activation_method"
+                        || factPredicate == "procedure";
+                    if (!string.Equals(factPredicate, prerequisitePredicate, StringComparison.OrdinalIgnoreCase)
+                        && !(prerequisitePredicateFamily && factPredicateFamily))
                         continue;
                     if (conflictingFact.Products.Count == 0 && fact.Products.Count > 0) continue;
                     if (conflictingFact.Products.Count > 0 && fact.Products.Count > 0
