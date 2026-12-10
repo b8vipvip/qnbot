@@ -68,8 +68,11 @@ def test_handoff_docs_track_current_runtime_contract_instead_of_2026_08_pending_
 def test_current_handoff_release_baseline_uses_tag_only_and_preserves_environment_boundary():
     handoff = read("docs/PROJECT_HANDOFF_CONTEXT.md")
     progress = read("docs/QIANNIU_CHAT_AUTOMATION_PROGRESS.md")
-    assert "GitHub Release tag `bot-v1.1.6657`" in handoff
-    assert "GitHub Release tag `bot-v1.1.6657`" in progress
+    current_release = re.search(r"当前正式客户端：`(bot-v1\.1\.\d+)`", handoff)
+    assert current_release is not None
+    release_tag = f"GitHub Release tag `{current_release.group(1)}`"
+    assert release_tag in handoff
+    assert release_tag in progress
     assert "真实千牛订单、双设备和多店 A→B→A 属于环境验收" in handoff
     assert "当前没有开放 PR" in handoff
     assert "当前没有开放 Issue" in handoff
