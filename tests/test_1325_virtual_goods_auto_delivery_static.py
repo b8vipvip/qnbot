@@ -1055,3 +1055,11 @@ def test_confirmation_ledger_treats_null_lock_leases_as_transient_contention():
     ledger = text("src/Bot/ChromeNs/AutoDeliveryConfirmationLedger.cs")
     assert ledger.count("using (var lease = CrossProcessAtomicStateFile.Acquire(") == 5
     assert ledger.count("if (lease == null || !lease.Acquired") == 5
+
+def test_confirmation_ledger_requires_explicit_persisted_schema_and_records():
+    source = (Path(__file__).resolve().parents[1] / "src/Bot/ChromeNs/AutoDeliveryConfirmationLedger.cs").read_text(encoding="utf-8-sig")
+    load = source.split("private static LedgerState LoadState()", 1)[1].split("private static bool ReloadStateForMutationLocked()", 1)[0]
+    assert 'root["Schema"].Type != JTokenType.Integer' in load
+    assert '!(root["Records"] is JArray)' in load
+    assert load.index('!(root["Records"] is JArray)') < load.index("root.ToObject<LedgerState>()")
+    assert "_failClosed = true;" in load
