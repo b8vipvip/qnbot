@@ -25,11 +25,26 @@ def test_template_preserves_authored_layout():
 
 
 def test_segment_token_sends_sequentially_without_trim():
-    assert 'text.Split(new[] { segmentToken }, StringSplitOptions.None)' in QN
-    assert 'var segment = segments[segmentIndex];' in QN
-    assert 'await SendTextWithRetryAsync(buyer, segment, retryCount, cancellationToken, preSendGuard)' in QN
-    block = QN.split('const string segmentToken = "{分段符}";', 1)[1].split('await _sendGate.WaitAsync(cancellationToken);', 1)[0]
+    entry, core = QN.split("private async Task<bool> SendTextWithRetryCoreAsync(", 1)
+    assert "CreateLinkedTokenSource(callerToken)" in entry
+    assert "sendBudget.CancelAfter(TimeSpan.FromSeconds(ReliableSendBudgetSeconds))" in entry
+    assert "buyer, text, retryCount, sendBudget.Token, preSendGuard" in entry
+
+    block = core.split('const string segmentToken = "{分段符}";', 1)[1].split(
+        "text = BotMessageSuffixService.Apply(", 1
+    )[0]
+    assert 'text.Split(new[] { segmentToken }, StringSplitOptions.None)' in block
+    loop = block.index("for (var segmentIndex = 0; segmentIndex < segments.Count; segmentIndex++)")
+    segment = block.index("var segment = segments[segmentIndex];", loop)
+    send = block.index(
+        "if (!await SendTextWithRetryCoreAsync(buyer, segment, retryCount, cancellationToken, preSendGuard))",
+        segment,
+    )
+    fail = block.index("return false;", send)
+    delay = block.index("await Task.Delay(220, cancellationToken);", fail)
+    assert loop < segment < send < fail < delay
     assert '.Trim()' not in block
+    assert "SendTextWithRetryAsync(" not in block
 
 
 def test_placeholder_hint_is_blue_clickable_and_caret_aware():
