@@ -109,10 +109,13 @@ namespace BotLib
         {
             var stackTrace = new StackTrace(skipFrames);
             var builder = new StringBuilder();
-            foreach (var stackFrame in stackTrace.GetFrames())
+            foreach (var stackFrame in stackTrace.GetFrames() ?? new StackFrame[0])
             {
-                string fullName = stackFrame.GetMethod().ReflectedType.FullName;
-                builder.AppendLine(string.Format("{0}:   {1}", fullName, stackFrame.GetMethod().ToString()));
+                var method = stackFrame.GetMethod();
+                if (method == null) continue;
+                var type = method.ReflectedType ?? method.DeclaringType;
+                string fullName = type == null ? "<unknown>" : type.FullName;
+                builder.AppendLine(string.Format("{0}:   {1}", fullName, method.ToString()));
             }
             return builder.ToString();
         }
