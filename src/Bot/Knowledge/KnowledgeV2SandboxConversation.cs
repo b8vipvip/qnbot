@@ -589,7 +589,7 @@ namespace Bot.Knowledge
                 orderId ?? string.Empty, amount ?? string.Empty, product ?? string.Empty, !firstInquiryUsed), cancellationToken)
                 .ConfigureAwait(false);
             var nextFirstInquiryUsed = firstInquiryUsed
-                || (!isOrder && !IsOnlyProductLink(scenes, question));
+                || (!isOrder && result.FirstInquiryConsumed);
             var aiAttempted = false;
             if (!isOrder && enableAi && result.NeedsAi)
             {
@@ -723,7 +723,7 @@ namespace Bot.Knowledge
                     forcedEvent, scenes, routeMessage, selectedOrder, amount, product, first));
                 if (!isOrder)
                 {
-                    _firstInquiryUsed = _firstInquiryUsed || !IsOnlyProductLink(scenes, routeMessage);
+                    _firstInquiryUsed = _firstInquiryUsed || result.FirstInquiryConsumed;
                     _turns++;
                 }
 
@@ -836,6 +836,7 @@ namespace Bot.Knowledge
             public string SuggestedAnswer = string.Empty;
             public string KnowledgeCandidates = string.Empty;
             public bool NeedsAi;
+            public bool FirstInquiryConsumed;
             public bool IsKnowledgeMiss;
             public bool IsHighRisk;
             public bool HasConflict;
@@ -903,23 +904,13 @@ namespace Bot.Knowledge
                             + " 当前店铺只读商品素材：" + product);
                 }
 
-                var prefix = string.Empty;
-                if (isFirst && scenes.Contains("首条咨询"))
-                {
-                    var firstReply = FirstInquiryFixedReplyService.Load(_seller);
-                    if (firstReply != null && firstReply.Enabled
-                        && !string.IsNullOrWhiteSpace(firstReply.Answer))
-                        prefix = firstReply.Answer.Trim();
-                }
-
                 if (scenes.Contains("特定固定规则"))
                 {
                     var manual = BotFeatureStore.EvaluateAutoReplyRule(message);
                     if (manual != null && manual.Matched)
                     {
                         var answer = ReadRuleReplyPreview(manual);
-                        return Reply(prefix + (prefix.Length > 0 ? "\n\n" : "")
-                            + (answer.Length > 0 ? answer : "固定规则命中，但无法读取可预览的文本答案。"),
+                        return Reply(answer.Length > 0 ? answer : "固定规则命中，但无法读取可预览的文本答案。",
                             "特定固定规则", "按真实店铺规则匹配；未发送。"
                             + (answer.Length == 0 ? "请在规则页面检查配置。" : ""),
                             answer.Length > 0 ? "规则命中" : "规则答案待确认");
@@ -929,9 +920,17 @@ namespace Bot.Knowledge
                 if (scenes.Contains("短语直答"))
                 {
                     string answer, phrase;
-                    if (LocalShortReplyService.TryResolve(_seller, message, out answer, out phrase)
-                        && prefix.Length == 0)
+                    if (LocalShortReplyService.TryResolve(_seller, message, out answer, out phrase, previewOnly: true))
                         return Reply(answer, "短语直答", "命中已启用的短语：" + phrase);
+                }
+
+                var prefix = string.Empty;
+                if (isFirst && scenes.Contains("首条咨询"))
+                {
+                    var firstReply = FirstInquiryFixedReplyService.Load(_seller);
+                    if (firstReply != null && firstReply.Enabled
+                        && !string.IsNullOrWhiteSpace(firstReply.Answer))
+                        prefix = firstReply.Answer.Trim();
                 }
 
                 if (scenes.Contains("普通咨询 / 知识V2"))
@@ -950,13 +949,18 @@ namespace Bot.Knowledge
                         + "\n耗时：" + decision.TotalMs + "ms"
                         + "\n候选摘要：\n" + candidates;
                     if (decision.CanDirectReply)
-                        return Reply(prefix + (prefix.Length > 0 ? "\n\n" : "")
+                    {
+                        var direct = Reply(prefix + (prefix.Length > 0 ? "\n\n" : "")
                             + decision.Answer, prefix.Length > 0
                             ? "首条咨询 + Knowledge V2 · 沙盒" : "Knowledge V2 · 沙盒", trace);
+                        direct.FirstInquiryConsumed = prefix.Length > 0;
+                        return direct;
+                    }
                     var miss = Reply(prefix.Length > 0 ? prefix : "知识V2未能安全直答。",
                         prefix.Length > 0 ? "首条咨询固定回复" : "Knowledge V2",
                         trace, "进入AI回退或人工审核");
                     miss.Prefix = prefix;
+                    miss.FirstInquiryConsumed = prefix.Length > 0;
                     miss.NeedsAi = true;
                     miss.IsKnowledgeMiss = true;
                     miss.IsHighRisk = KnowledgeEngineV2Semantics.IsHighRisk(message);
@@ -964,7 +968,12 @@ namespace Bot.Knowledge
                     miss.KnowledgeCandidates = candidates;
                     return miss;
                 }
-                if (prefix.Length > 0) return Reply(prefix, "首条咨询固定回复", "已命中首条咨询预设。");
+                if (prefix.Length > 0)
+                {
+                    var firstReply = Reply(prefix, "首条咨询固定回复", "已命中首条咨询预设。");
+                    firstReply.FirstInquiryConsumed = true;
+                    return firstReply;
+                }
                 return Reply("没有勾选匹配当前买家消息的有效场景。", "沙盒",
                     "所有选中的策略均未生成回复。", "无命中");
             }

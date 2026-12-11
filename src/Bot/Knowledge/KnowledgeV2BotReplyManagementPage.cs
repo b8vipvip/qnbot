@@ -45,6 +45,7 @@ namespace Bot.Knowledge
         private BotReplyPreset _selectedPreset;
         private bool _suppressPresetSelectionChanged;
         private bool _isPresetDraft;
+        private bool _presetCatalogLoaded;
         private TextBox _kbQuestion, _kbReply, _kbDetail, _kbSearch;
         private DataGrid _kbGrid;
         private TextBlock _kbStatus;
@@ -63,20 +64,21 @@ namespace Bot.Knowledge
         public void ApplyGlobalSearch(string text)
         {
             _globalSearch = (text ?? string.Empty).Trim();
-            if (!_presetManagerOnly) FilterSources();
-            FilterPresets();
+            if (_presetManagerOnly) FilterPresets();
+            else FilterSources();
         }
 
         public void RefreshView()
         {
-            if (!_presetManagerOnly) RefreshSources();
-            RefreshPresets();
+            if (_presetManagerOnly) RefreshPresets();
+            else RefreshSources();
         }
 
         public void OpenSourceById(string recordId, string answer)
         {
             _tabs.SelectedIndex = 0;
             _pendingSourceRecordId = (recordId ?? string.Empty).Trim();
+            _globalSearch = string.Empty;
             // Do not filter by answer: identical Bot replies are separate records.
             _sourceSearch.Text = string.Empty;
             RefreshSources();
@@ -89,7 +91,10 @@ namespace Bot.Knowledge
             presetId = (presetId ?? string.Empty).Trim();
             if (presetId.Length == 0) return false;
             _pinnedPresetId = presetId;
+            _globalSearch = string.Empty;
+            _presetSearch.Text = string.Empty;
             RefreshPresets();
+            if (!_presetCatalogLoaded) return false;
             var exact = _presets.FirstOrDefault(x =>
                 string.Equals(x.Id, presetId, StringComparison.Ordinal));
             if (exact == null) return false;
@@ -438,7 +443,7 @@ namespace Bot.Knowledge
                 return;
             }
             ShopContext shop;
-            try { shop = ShopContextLocator.ResolveRuntimeByShopKey(_shopKey); }
+            try { shop = KnowledgeCenterV2Context.RequireExactShop(_seller, _shopKey); }
             catch (Exception ex)
             {
                 _sourceStatus.Text = "无法恢复当前店铺身份：" + ex.Message;
@@ -643,14 +648,19 @@ namespace Bot.Knowledge
 
         private void RefreshPresets()
         {
-            if (string.IsNullOrWhiteSpace(_seller))
+            if (!_presetManagerOnly) return;
+            _presetCatalogLoaded = false;
+            if (string.IsNullOrWhiteSpace(_seller) || string.IsNullOrWhiteSpace(_shopKey))
             {
                 _presetStatus.Text = "当前未识别店铺，固定话术只读。";
                 return;
             }
             try
             {
-                _presets = BotReplyPresetService.GetPresets(_seller);
+                var shop = KnowledgeCenterV2Context.RequireExactShop(_seller, _shopKey);
+                using (ShopSettingsScope.Enter(shop))
+                    _presets = BotReplyPresetService.GetPresets(shop.SellerNick, true);
+                _presetCatalogLoaded = true;
                 FilterPresets();
                 if (!string.IsNullOrWhiteSpace(_pinnedPresetId))
                 {
@@ -667,13 +677,14 @@ namespace Bot.Knowledge
             }
             catch (Exception ex)
             {
-                _presetStatus.Text = "读取失败：" + ex.Message;
+                _presetCatalogLoaded = false;
+                _presetStatus.Text = "读取失败，已禁止修改，刷新后重试：" + ex.Message;
             }
         }
 
         private void FilterPresets()
         {
-            if (_presetView == null) return;
+            if (!_presetManagerOnly || _presetGrid == null) return;
             var keep = _selectedPreset;
             var keepId = keep == null ? string.Empty : (keep.Id ?? string.Empty);
             if (!_isPresetDraft && keepId.Length > 0)
@@ -714,8 +725,16 @@ namespace Bot.Knowledge
             finally { _suppressPresetSelectionChanged = false; }
         }
 
+        private bool CanEditPresetCatalog()
+        {
+            if (_presetManagerOnly && _presetCatalogLoaded) return true;
+            if (_presetStatus != null) _presetStatus.Text = "话术配置尚未成功读取，请刷新后重试。";
+            return false;
+        }
+
         private void NewPreset()
         {
+            if (!CanEditPresetCatalog()) return;
             _selectedPreset = new BotReplyPreset
             {
                 Id = Guid.NewGuid().ToString("N"),
@@ -748,6 +767,7 @@ namespace Bot.Knowledge
 
         private void SavePreset()
         {
+            if (!CanEditPresetCatalog()) return;
             if (string.IsNullOrWhiteSpace(_seller))
             {
                 MessageBox.Show(_owner, "未识别当前店铺，不能保存店铺级固定话术。", "Bot回复管理", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -786,7 +806,9 @@ namespace Bot.Knowledge
             try
             {
                 // Validate/persist first; do not mutate the visible catalog on failure.
-                BotReplyPresetService.SavePresets(_seller, candidate);
+                var shop = KnowledgeCenterV2Context.RequireExactShop(_seller, _shopKey);
+                using (ShopSettingsScope.Enter(shop))
+                    BotReplyPresetService.SavePresets(shop.SellerNick, candidate, _presets);
                 // Keep the committed catalog as the recovery baseline even if the
                 // immediate readback refresh is temporarily unavailable.
                 _presets = candidate;
@@ -802,7 +824,8 @@ namespace Bot.Knowledge
                     _presetGrid.ScrollIntoView(restored);
                     _selectedPreset = restored;
                 }
-                _presetStatus.Text = "保存成功，新请求立即使用最新配置；历史消息不会被修改。";
+                if (_presetCatalogLoaded)
+                    _presetStatus.Text = "保存成功，新请求立即使用最新配置；历史消息不会被修改。";
             }
             catch (Exception ex)
             {
@@ -813,6 +836,7 @@ namespace Bot.Knowledge
 
         private void DeletePreset()
         {
+            if (!CanEditPresetCatalog()) return;
             if (_selectedPreset == null || _presetGrid.SelectedItem == null
                 || !string.Equals((_presetGrid.SelectedItem as BotReplyPreset)?.Id, _selectedPreset.Id, StringComparison.Ordinal))
             {
@@ -830,7 +854,9 @@ namespace Bot.Knowledge
                 // Persist the candidate catalog before changing the in-memory list.
                 // If storage fails, the selected preset and visible editor must remain
                 // intact so a later save cannot accidentally commit a failed deletion.
-                BotReplyPresetService.SavePresets(_seller, candidate);
+                var shop = KnowledgeCenterV2Context.RequireExactShop(_seller, _shopKey);
+                using (ShopSettingsScope.Enter(shop))
+                    BotReplyPresetService.SavePresets(shop.SellerNick, candidate, _presets);
                 _presets = candidate;
                 _selectedPreset = null;
                 _isPresetDraft = false;
@@ -840,7 +866,8 @@ namespace Bot.Knowledge
                 RefreshPresets();
                 _presetName.Text = _presetText.Text = _presetTrigger.Text = _presetDescription.Text = string.Empty;
                 _presetEnabled.IsChecked = false;
-                _presetStatus.Text = "话术已删除。新消息不再使用此话术。";
+                if (_presetCatalogLoaded)
+                    _presetStatus.Text = "话术已删除。新消息不再使用此话术。";
             }
             catch (Exception ex)
             {

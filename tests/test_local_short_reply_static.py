@@ -20,7 +20,7 @@ def test_local_short_reply_is_shop_scoped_exact_match_and_never_calls_ai():
     assert 'ConfigFileName = "local-short-replies.json"' in service
     assert "Paths.GetConfigPath(shop, ConfigFileName)" in service
     assert "ShopSettingsScope.Current" in service
-    assert "ShopContextLocator.ResolveRuntimeBySellerNick(seller)" in service
+    assert "ShopContextLocator.ResolveCurrentOrBySellerNick(seller)" in service
     assert "NormalizePhrase(phrase), normalized, StringComparison.Ordinal" in service
     assert "TrailingSafePunctuation" in service
     assert "？" not in service[service.index("TrailingSafePunctuation"):service.index("private sealed class CacheState")]
@@ -56,7 +56,7 @@ def test_knowledge_center_gets_phrase_direct_answer_manager_under_knowledge_mana
     nav = read("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
 
     assert "LocalShortReplyManagerControl" in service
-    assert 'new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller))' in nav
+    assert 'new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller, _shopKey))' in nav
     assert 'new KnowledgeV2HubTab("内置固定话术", "内置固定话术", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey, true))' in nav
     assert "legacy tab injection into" in service
     assert '"新增"' in service
@@ -124,7 +124,7 @@ def test_phrase_manager_uses_v2_knowledge_center_navigation_without_legacy_tab_i
     assert "Bot.Knowledge.LocalShortReplyUi.Initialize();" in coordinator
     assert "Compatibility shim for older runtime callers" in service
     assert "legacy tab injection into" in service
-    assert 'new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller))' in nav
+    assert 'new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller, _shopKey))' in nav
 
 def test_legacy_deterministic_fallback_uses_same_manual_short_first_inquiry_priority():
     service = read("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
@@ -164,7 +164,7 @@ def test_short_reply_management_consolidates_operations_and_guards_stale_search(
     update = manager.split("private void UpdateSelectionActions()", 1)[1].split(
         "private void Search()", 1
     )[0]
-    assert "var canMutate = selected != null && !IsSearchPending();" in update
+    assert "var canMutate = selected != null && !IsSearchPending() && _baseline != null;" in update
     assert "_editItem.IsEnabled = canMutate;" in update
     assert "_toggleItem.IsEnabled = canMutate;" in update
     assert "_deleteItem.IsEnabled = canMutate;" in update

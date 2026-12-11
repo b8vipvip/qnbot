@@ -49,14 +49,14 @@ def test_direct_answer_requires_explicit_independent_business_subject_before_con
 def test_short_reply_management_is_visible_in_v2_and_uses_explicit_shop():
     nav = source("src/Bot/Knowledge/KnowledgeCenterV2Ui.cs")
     service = source("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")
-    assert 'new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller))' in nav
+    assert 'new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller, _shopKey))' in nav
     assert 'new KnowledgeV2HubTab("内置固定话术", "内置固定话术", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey, true))' in nav
-    assert 'public LocalShortReplyManagerControl(string seller = null)' in service
+    assert 'public LocalShortReplyManagerControl(string seller, string shopKey)' in service
     assert 'LocalShortReplyService.LoadForSellerUi(_seller)' in service
-    assert 'LocalShortReplyService.SaveForSellerUi(_seller, _all)' in service
+    assert 'LocalShortReplyService.SaveForSellerUi(_seller, _all, _baseline)' in service
     assert 'LocalShortReplyService.SaveForSellerUi(_seller, list)' in service
     assert 'LocalShortReplyService.RestoreDefaultsForSellerUi(_seller)' in service
-    assert 'ShopContextLocator.ResolveRuntimeBySellerNick(seller)' in service
+    assert 'ShopContextLocator.ResolveCurrentOrBySellerNick(seller)' in service
     assert 'Title = "编辑短语直答"' in service
     assert 'ConfigureOperationMenu(_operationButton)' in service
     assert 'new MenuItem { Header = "编辑所选" }' in service

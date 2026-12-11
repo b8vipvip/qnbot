@@ -317,7 +317,7 @@ namespace Bot.Knowledge
                 {
                     new KnowledgeV2HubTab("知识", "文本知识", () => new KnowledgeV2RecordsPage(_owner, _seller, KnowledgeV2RecordsPageMode.All, OpenBotReplySourceSearch)),
                     new KnowledgeV2HubTab("图片知识", "图片知识", () => new KnowledgeV2VisualUnderstandingPage(_seller, _shopKey, OpenImageKnowledgeReferences)),
-                    new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller)),
+                    new KnowledgeV2HubTab("短语直答", "短语直答", () => new LocalShortReplyManagerControl(_seller, _shopKey)),
                     new KnowledgeV2HubTab("内置固定话术", "内置固定话术", () => new KnowledgeV2BotReplyManagementPage(_owner, _seller, _shopKey, true))
                 })),
                 Nav("接待中心", () => new KnowledgeV2SectionHubPage(new[]
@@ -538,8 +538,8 @@ namespace Bot.Knowledge
         {
             switch (name)
             {
-                case "知识": case "全部知识": case "商品知识": case "流程": case "业务流程知识": case "智能导入": return "文本知识";
-                case "图片知识": return "图片知识";
+                case "知识": case "文本知识": case "全部知识": case "商品知识": case "流程": case "业务流程知识": case "智能导入":
+                case "图片知识": return "知识管理";
                 case "接待规则": case "Reception Agent 接待流程": case "接待决策": case "测试台": return "接待中心";
                 case "学习": case "冲突": case "知识冲突检查": case "知识质量": case "知识质量反馈": case "修订候选": case "AI 修订候选": case "知识治理": case "知识治理中心": case "质量与治理": case "优化记录": case "AI 优化记录": return "质量与治理";
                 case "Bot回复管理": case "历史聊天整理": case "买家消息管理": return "回复与来源";
@@ -708,9 +708,12 @@ namespace Bot.Knowledge
         {
             switch ((key ?? string.Empty).Trim())
             {
+                case "文本知识":
                 case "全部知识":
                 case "智能导入":
                     return "知识";
+                case "短消息回复":
+                    return "短语直答";
                 case "商品知识":
                 case "流程":
                 case "业务流程知识":
@@ -744,7 +747,7 @@ namespace Bot.Knowledge
             {
                 if (requestedKey == "商品知识") records.ApplyCategoryShortcut("product_scope");
                 else if (requestedKey == "流程" || requestedKey == "业务流程知识") records.ApplyCategoryShortcut("process_scope");
-                else if (requestedKey == "知识" || requestedKey == "全部知识") records.ApplyCategoryShortcut("all");
+                else if (requestedKey == "知识" || requestedKey == "文本知识" || requestedKey == "全部知识") records.ApplyCategoryShortcut("all");
                 else if (openTool && requestedKey == "智能导入") records.OpenSmartImport();
             }
 
@@ -1383,6 +1386,18 @@ namespace Bot.Knowledge
 
     internal static class KnowledgeCenterV2Context
     {
+        internal static ShopContext RequireExactShop(string seller, string shopKey)
+        {
+            if (string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(shopKey))
+                throw new InvalidOperationException("缺少明确的卖家或ShopKey，已阻止跨店访问。");
+            var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+            if (shop == null || !string.Equals(shop.ShopKey, shopKey, StringComparison.Ordinal)
+                || (!string.Equals(shop.SellerNick, seller, StringComparison.Ordinal)
+                    && !string.Equals(shop.DisplayName, seller, StringComparison.Ordinal)))
+                throw new InvalidOperationException("知识中心卖家与ShopKey不匹配，已阻止跨店访问。");
+            return shop;
+        }
+
         public static string ResolveSeller(Window owner)
         {
             try

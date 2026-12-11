@@ -1128,7 +1128,8 @@ namespace Bot.ChromeNs
             string seller,
             string buyerText,
             out string reply,
-            out string matchedPhrase)
+            out string matchedPhrase,
+            bool previewOnly = false)
         {
             reply = string.Empty;
             matchedPhrase = string.Empty;
@@ -1137,12 +1138,8 @@ namespace Bot.ChromeNs
 
             try
             {
-                var shop = ShopSettingsScope.Current;
-                if (shop == null)
-                {
-                    shop = ShopContextLocator.ResolveRuntimeBySellerNick(seller);
-                }
-                var entries = Load(shop);
+                var shop = ShopContextLocator.ResolveCurrentOrBySellerNick(seller);
+                var entries = Load(shop, previewOnly);
                 foreach (var entry in entries)
                 {
                     if (entry == null || !entry.Enabled || string.IsNullOrWhiteSpace(entry.Reply)) continue;
@@ -1184,12 +1181,13 @@ namespace Bot.ChromeNs
         // the knowledge center is explicitly opened for another seller.
         public static List<LocalShortReplyEntry> LoadForSellerUi(string seller)
         {
-            return Load(ShopContextLocator.ResolveRuntimeBySellerNick(seller));
+            return Load(ShopContextLocator.ResolveCurrentOrBySellerNick(seller));
         }
 
-        public static void SaveForSellerUi(string seller, IEnumerable<LocalShortReplyEntry> entries)
+        public static void SaveForSellerUi(string seller, IEnumerable<LocalShortReplyEntry> entries,
+            IEnumerable<LocalShortReplyEntry> expectedCatalog = null)
         {
-            Save(ShopContextLocator.ResolveRuntimeBySellerNick(seller), entries, true);
+            Save(ShopContextLocator.ResolveCurrentOrBySellerNick(seller), entries, true, expectedCatalog);
         }
 
         public static void RestoreDefaultsForSellerUi(string seller)
@@ -1286,7 +1284,7 @@ namespace Bot.ChromeNs
             };
         }
 
-        private static List<LocalShortReplyEntry> Load(ShopContext shop)
+        private static List<LocalShortReplyEntry> Load(ShopContext shop, bool previewOnly = false)
         {
             if (shop == null) throw new ArgumentNullException("shop");
             var path = Paths.GetConfigPath(shop, ConfigFileName);
@@ -1295,7 +1293,7 @@ namespace Bot.ChromeNs
                 if (!File.Exists(path))
                 {
                     var defaults = CreateDefaults();
-                    SaveLocked(path, defaults, false);
+                    if (!previewOnly) SaveLocked(path, defaults, false);
                     return Clone(defaults);
                 }
 
@@ -1315,6 +1313,7 @@ namespace Bot.ChromeNs
                 {
                     entries = JsonConvert.DeserializeObject<List<LocalShortReplyEntry>>(
                         File.ReadAllText(path, Encoding.UTF8));
+                    if (entries == null) throw new InvalidOperationException("短语直答配置不是有效的规则列表。");
                 }
                 catch (Exception ex)
                 {
@@ -1332,11 +1331,15 @@ namespace Bot.ChromeNs
                     if (!alreadyCovered)
                     {
                         entries.Add(greetings);
-                        SaveLocked(path, entries, false);
-                        ticks = File.GetLastWriteTimeUtc(path).Ticks;
+                        if (!previewOnly)
+                        {
+                            SaveLocked(path, entries, false);
+                            ticks = File.GetLastWriteTimeUtc(path).Ticks;
+                        }
                     }
                     // Non-fatal marker write; the rule's stable ID also prevents
                     // repeated additions if the marker write is interrupted.
+                    if (previewOnly) return Clone(entries);
                     try { File.WriteAllText(markerPath, "1", Encoding.UTF8); }
                     catch (Exception ex) { Log.Info("短语直答问候迁移标记写入失败：" + ex.Message); }
                 }
@@ -1348,13 +1351,18 @@ namespace Bot.ChromeNs
         private static void Save(
             ShopContext shop,
             IEnumerable<LocalShortReplyEntry> entries,
-            bool failOnDuplicate)
+            bool failOnDuplicate,
+            IEnumerable<LocalShortReplyEntry> expectedCatalog = null)
         {
             if (shop == null) throw new ArgumentNullException("shop");
             var path = Paths.GetConfigPath(shop, ConfigFileName);
             var normalized = NormalizeEntries(entries, failOnDuplicate);
             lock (Sync)
             {
+                if (expectedCatalog != null && !string.Equals(
+                    JsonConvert.SerializeObject(expectedCatalog),
+                    JsonConvert.SerializeObject(Load(shop)), StringComparison.Ordinal))
+                    throw new InvalidOperationException("短语直答已被其他窗口修改，请刷新后再操作。");
                 SaveLocked(path, normalized, failOnDuplicate);
             }
         }
@@ -1457,6 +1465,9 @@ namespace Bot.Knowledge
         private readonly DataGrid _grid = new DataGrid();
         private readonly TextBlock _status = new TextBlock();
         private readonly string _seller;
+        private readonly string _shopKey;
+        private string _loadError = "短语直答尚未成功读取。";
+        private List<Bot.ChromeNs.LocalShortReplyEntry> _baseline;
         private Button _operationButton;
         private MenuItem _editItem;
         private MenuItem _toggleItem;
@@ -1464,9 +1475,10 @@ namespace Bot.Knowledge
         private string _selectedId = string.Empty;
         private string _appliedQuery = string.Empty;
 
-        public LocalShortReplyManagerControl(string seller = null)
+        public LocalShortReplyManagerControl(string seller, string shopKey)
         {
             _seller = (seller ?? string.Empty).Trim();
+            _shopKey = (shopKey ?? string.Empty).Trim();
             Build();
             Loaded += delegate { RefreshData(); };
         }
@@ -1627,7 +1639,7 @@ namespace Bot.Knowledge
         private void UpdateSelectionActions()
         {
             var selected = _grid == null ? null : _grid.SelectedItem as Bot.ChromeNs.LocalShortReplyEntry;
-            var canMutate = selected != null && !IsSearchPending();
+            var canMutate = selected != null && !IsSearchPending() && _baseline != null;
             if (_editItem != null) _editItem.IsEnabled = canMutate;
             if (_toggleItem != null)
             {
@@ -1655,14 +1667,17 @@ namespace Bot.Knowledge
             var keepId = preferredId ?? _selectedId;
             try
             {
-                _all = _seller.Length == 0
-                    ? Bot.ChromeNs.LocalShortReplyService.LoadForCurrentUi()
-                    : Bot.ChromeNs.LocalShortReplyService.LoadForSellerUi(_seller);
+                var shop = KnowledgeCenterV2Context.RequireExactShop(_seller, _shopKey);
+                using (ShopSettingsScope.Enter(shop))
+                    _all = Bot.ChromeNs.LocalShortReplyService.LoadForSellerUi(_seller);
+                _baseline = _all.Select(x => Bot.ChromeNs.LocalShortReplyService.Clone(x)).ToList();
+                _loadError = string.Empty;
                 ApplyFilter(keepId);
             }
             catch (Exception ex)
             {
-                _status.Text = "读取短语直答失败：" + ex.Message;
+                _baseline = null;
+                _loadError = "读取短语直答失败，已暂停普通修改：" + ex.Message;
                 _all = new List<Bot.ChromeNs.LocalShortReplyEntry>();
                 ApplyFilter(string.Empty);
             }
@@ -1683,7 +1698,7 @@ namespace Bot.Knowledge
 
             var phraseCount = _all.Sum(x => Bot.ChromeNs.LocalShortReplyService.SplitPhrases(x.Phrases).Count);
             var enabledCount = _all.Count(x => x != null && x.Enabled);
-            _status.Text = "共 " + _all.Count + " 组（启用 " + enabledCount + " 组）、"
+            _status.Text = _baseline == null ? _loadError : "共 " + _all.Count + " 组（启用 " + enabledCount + " 组）、"
                 + phraseCount + " 个精确触发短语；当前显示 " + _view.Count
                 + " 组。命中后直接走现有可靠发送链，不调用 AI，也不会进入知识学习。";
             UpdateSelectionActions();
@@ -1697,8 +1712,16 @@ namespace Bot.Knowledge
                 .IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        private bool EnsureCatalogLoaded()
+        {
+            if (_baseline != null) return true;
+            _status.Text = _loadError;
+            return false;
+        }
+
         private void AddNew()
         {
+            if (!EnsureCatalogLoaded()) return;
             var item = new Bot.ChromeNs.LocalShortReplyEntry
             {
                 Id = Guid.NewGuid().ToString("N"),
@@ -1715,6 +1738,7 @@ namespace Bot.Knowledge
 
         private void EditSelected()
         {
+            if (!EnsureCatalogLoaded()) return;
             if (IsSearchPending())
             {
                 _status.Text = "搜索条件尚未应用，请先点击“搜索”或按 Enter，再执行当前记录操作。";
@@ -1738,6 +1762,7 @@ namespace Bot.Knowledge
 
         private void ToggleSelected()
         {
+            if (!EnsureCatalogLoaded()) return;
             if (IsSearchPending())
             {
                 _status.Text = "搜索条件尚未应用，请先点击“搜索”或按 Enter，再执行当前记录操作。";
@@ -1753,6 +1778,7 @@ namespace Bot.Knowledge
 
         private void DeleteSelected()
         {
+            if (!EnsureCatalogLoaded()) return;
             if (IsSearchPending())
             {
                 _status.Text = "搜索条件尚未应用，请先点击“搜索”或按 Enter，再执行当前记录操作。";
@@ -1780,9 +1806,8 @@ namespace Bot.Knowledge
                 MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             try
             {
-                if (_seller.Length == 0)
-                    Bot.ChromeNs.LocalShortReplyService.RestoreDefaultsForCurrentUi();
-                else
+                var shop = KnowledgeCenterV2Context.RequireExactShop(_seller, _shopKey);
+                using (ShopSettingsScope.Enter(shop))
                     Bot.ChromeNs.LocalShortReplyService.RestoreDefaultsForSellerUi(_seller);
                 RefreshData(string.Empty);
             }
@@ -1811,9 +1836,8 @@ namespace Bot.Knowledge
                     "导入短语直答",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-                if (_seller.Length == 0)
-                    Bot.ChromeNs.LocalShortReplyService.SaveForCurrentUi(list);
-                else
+                var shop = KnowledgeCenterV2Context.RequireExactShop(_seller, _shopKey);
+                using (ShopSettingsScope.Enter(shop))
                     Bot.ChromeNs.LocalShortReplyService.SaveForSellerUi(_seller, list);
                 RefreshData(string.Empty);
             }
@@ -1825,6 +1849,7 @@ namespace Bot.Knowledge
 
         private void ExportJson()
         {
+            if (!EnsureCatalogLoaded()) return;
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
                 Title = "导出短语直答",
@@ -1848,13 +1873,13 @@ namespace Bot.Knowledge
 
         private void SaveAndRefresh(string preferredId = null)
         {
+            if (!EnsureCatalogLoaded()) return;
             var keepId = preferredId ?? _selectedId;
             try
             {
-                if (_seller.Length == 0)
-                    Bot.ChromeNs.LocalShortReplyService.SaveForCurrentUi(_all);
-                else
-                    Bot.ChromeNs.LocalShortReplyService.SaveForSellerUi(_seller, _all);
+                var shop = KnowledgeCenterV2Context.RequireExactShop(_seller, _shopKey);
+                using (ShopSettingsScope.Enter(shop))
+                    Bot.ChromeNs.LocalShortReplyService.SaveForSellerUi(_seller, _all, _baseline);
                 RefreshData(keepId);
             }
             catch (Exception ex)

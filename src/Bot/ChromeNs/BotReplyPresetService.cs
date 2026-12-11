@@ -39,6 +39,11 @@ namespace Bot.ChromeNs
 
         public static List<BotReplyPreset> GetPresets(string seller)
         {
+            return GetPresets(seller, false);
+        }
+
+        internal static List<BotReplyPreset> GetPresets(string seller, bool throwOnError)
+        {
             lock (Sync)
             {
                 try
@@ -61,6 +66,7 @@ namespace Bot.ChromeNs
                     // Fail closed: damaged settings must never re-enable replies
                     // that an operator may have deliberately disabled.
                     Log.ErrorWithMaxCount("读取店铺内置Bot话术失败，已禁止预设自动回复：" + ex.Message, 5);
+                    if (throwOnError) throw;
                     return new List<BotReplyPreset>();
                 }
             }
@@ -99,6 +105,12 @@ namespace Bot.ChromeNs
 
         public static void SavePresets(string seller, IEnumerable<BotReplyPreset> presets)
         {
+            SavePresets(seller, presets, null);
+        }
+
+        internal static void SavePresets(string seller, IEnumerable<BotReplyPreset> presets,
+            IEnumerable<BotReplyPreset> expectedCatalog)
+        {
             var normalized = Normalize((presets ?? Enumerable.Empty<BotReplyPreset>()).ToList());
             var enabledExactItemIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var preset in normalized)
@@ -130,6 +142,10 @@ namespace Bot.ChromeNs
 
             lock (Sync)
             {
+                if (expectedCatalog != null && !string.Equals(
+                    JsonConvert.SerializeObject(expectedCatalog),
+                    JsonConvert.SerializeObject(GetPresets(seller, true)), StringComparison.Ordinal))
+                    throw new InvalidOperationException("话术已被其他窗口修改，请刷新后再操作。");
                 CreateStore(seller).SetString(SettingsKey, JsonConvert.SerializeObject(normalized));
             }
         }
