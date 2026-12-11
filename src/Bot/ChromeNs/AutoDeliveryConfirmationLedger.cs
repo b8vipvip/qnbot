@@ -403,7 +403,17 @@ namespace Bot.ChromeNs
             {
                 var path = StatePath();
                 if (!File.Exists(path)) return new LedgerState();
-                var loaded = JsonConvert.DeserializeObject<LedgerState>(File.ReadAllText(path, Encoding.UTF8));
+                var root = JObject.Parse(File.ReadAllText(path, Encoding.UTF8));
+                // Constructor defaults must not turn missing persisted fields into
+                // a valid empty ledger and erase irreversible confirmation barriers.
+                if (root["Schema"] == null || root["Schema"].Type != JTokenType.Integer
+                    || !(root["Records"] is JArray))
+                {
+                    _failClosed = true;
+                    Log.ErrorWithMaxCount("自动发货确认账本缺少有效Schema或Records字段；禁止新的自动确认。", 10);
+                    return new LedgerState();
+                }
+                var loaded = root.ToObject<LedgerState>();
                 if (loaded == null || (loaded.Schema != 1 && loaded.Schema != 2) || loaded.Records == null
                     || loaded.Records.Any(x => x == null))
                 {
