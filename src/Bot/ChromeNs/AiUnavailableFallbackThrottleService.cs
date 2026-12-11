@@ -342,10 +342,17 @@ namespace Bot.ChromeNs
                     || (!string.IsNullOrWhiteSpace(expectedShopKey)
                         && !string.Equals(loaded.ShopKey, expectedShopKey, StringComparison.Ordinal)))
                     return false;
+                // Never silently discard corrupt buyer state: doing so could reset a
+                // previously committed cooldown or an uncertain physical send.
+                if (loaded.Entries.Any(x => string.IsNullOrWhiteSpace(x.Key)
+                    || x.Value == null
+                    || x.Value.LastSentUtcTicks < 0
+                    || x.Value.LastSentUtcTicks > DateTime.MaxValue.Ticks
+                    || x.Value.ReservationExpiresUtcTicks < 0
+                    || x.Value.ReservationExpiresUtcTicks > DateTime.MaxValue.Ticks))
+                    return false;
                 loaded.Entries = new Dictionary<string, StateEntry>(
-                    loaded.Entries.Where(x => x.Key != null && x.Value != null)
-                        .ToDictionary(x => x.Key, x => x.Value),
-                    StringComparer.Ordinal);
+                    loaded.Entries, StringComparer.Ordinal);
                 string markerError;
                 if (!EnsureStateMarker(path, out markerError)) return false;
                 state = loaded;
