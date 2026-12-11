@@ -29,7 +29,7 @@ def test_session_corpus_correction_is_exact_id_revision_guarded_and_rollbackable
     assert "evidenceIds.Count == 0" in method
     assert "expectedQuestion.Length < 5" in method
     assert "before.Title ?? string.Empty).Trim(), expectedQuestion" in method
-    assert "ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == knowledgeId)" in method
+    assert "ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == knowledgeId)" in method
     assert "observedAnswer, StringComparison.Ordinal" in method
     assert 'corrected.SourceType = "human_evidence_auto_reviewed";' in method
     assert "var writes = new List<object>()" in method
