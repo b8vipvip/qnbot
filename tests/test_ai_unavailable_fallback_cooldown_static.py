@@ -238,3 +238,12 @@ def test_cooldown_lease_operations_fail_closed_when_lock_acquisition_returns_nul
     assert "lease == null || !lease.Acquired" in renew
     assert "lease == null || !lease.Acquired" in complete
     assert "保留发送租约直到自动过期" in complete
+
+def test_corrupt_cooldown_entries_fail_closed_without_discarding_buyer_state():
+    source = read("src/Bot/ChromeNs/AiUnavailableFallbackThrottleService.cs")
+    load = source.split("private static bool TryLoad(", 1)[1].split("private static bool TryGetFilePresence", 1)[0]
+    assert "loaded.Entries.Any(" in load
+    assert "x.Value == null" in load
+    assert "x.Value.LastSentUtcTicks < 0" in load
+    assert "x.Value.ReservationExpiresUtcTicks > DateTime.MaxValue.Ticks" in load
+    assert "loaded.Entries.Where(" not in load
