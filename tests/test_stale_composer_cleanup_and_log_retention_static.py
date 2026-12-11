@@ -64,7 +64,7 @@ def test_text_send_clears_stale_buffer_before_new_cdp_insert_and_image_path_does
     setter = text.index("private async Task<bool> TrySetPlainTextByCdpAsync")
     cleanup = text.index("ClearStaleComposerBeforeNewDraftAsync(buyer, text)", setter)
     recheck = text.index("新任务写入前清空确认", cleanup)
-    insert = text.index("InsertText2Inputbox(buyer, text)", recheck)
+    insert = text.index("InsertPinnedTextAsync(buyer, text, dispatch =>", recheck)
     assert setter < cleanup < recheck < insert
 
     image_method = text.index("OpenAndSendImageAsync")

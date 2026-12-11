@@ -62,6 +62,8 @@ namespace Bot.ChromeNs
         private static int _lastSampledGen2Collections;
         private static Timer _systemResourceTimer;
         private static int _systemResourceSampling;
+        private static int _refreshRunning;
+        private static int _lastSystemGen2 = -1;
         private static long _lastSystemSampleTimestamp;
         private static long _lastIdle, _lastKernel, _lastUser;
         private static bool _hasSystemCpuBaseline;
@@ -110,11 +112,14 @@ namespace Bot.ChromeNs
                 int workers, io, maxWorkers, maxIo;
                 ThreadPool.GetAvailableThreads(out workers, out io);
                 ThreadPool.GetMaxThreads(out maxWorkers, out maxIo);
+                var gen2 = GC.CollectionCount(2);
+                var previousGen2 = Interlocked.Exchange(ref _lastSystemGen2, gen2);
                 Log.Info("Windows系统资源采样: cpuPercent=" + cpu.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
                     + ", memoryLoadPercent=" + (memoryOk ? (long)memory.MemoryLoad : -1L)
                     + ", availablePhysicalMiB=" + (memoryOk ? (long)(memory.AvailPhys / 1048576) : -1L)
                     + ", totalPhysicalMiB=" + (memoryOk ? (long)(memory.TotalPhys / 1048576) : -1L)
                     + ", availableCommitMiB=" + (memoryOk ? (long)(memory.AvailPageFile / 1048576) : -1L)
+                    + ", gen2Delta=" + (previousGen2 < 0 ? -1 : Math.Max(0, gen2 - previousGen2))
                     + ", timerLagMs=" + lagMs
                     + ", threadPoolBusy=" + (maxWorkers - workers)
                     + ", ioPoolBusy=" + (maxIo - io));
@@ -138,6 +143,7 @@ namespace Bot.ChromeNs
 
         private static void Refresh()
         {
+            if (Interlocked.Exchange(ref _refreshRunning, 1) != 0) return;
             try
             {
                 var sessions = QN.GetRuntimeSafetySnapshot();
@@ -189,6 +195,7 @@ namespace Bot.ChromeNs
             {
                 Log.ErrorWithMaxCount("刷新千牛运行时安全监控失败：" + ex.Message, 5);
             }
+            finally { Volatile.Write(ref _refreshRunning, 0); }
         }
 
         private static void CleanupRetiredQnState(IEnumerable<QN> sessions)
@@ -232,6 +239,12 @@ namespace Bot.ChromeNs
                 return;
             }
 
+            if (qn.IsReliableSendBusy) return;
+            var now = DateTime.UtcNow;
+            DateTime next;
+            if (NextConversationProbeAt.TryGetValue(qn, out next) && next > now) return;
+            NextConversationProbeAt[qn] = now.AddMilliseconds(ConversationProbeIntervalMilliseconds);
+            if (ConversationProbeRunning.ContainsKey(qn)) return;
             var seller = (qn.Seller.Nick ?? string.Empty).Trim();
             ShopContext shop;
             try { shop = ShopContextLocator.ResolveRuntimeBySeller(qn); }
@@ -252,12 +265,7 @@ namespace Bot.ChromeNs
                 return;
             }
 
-            if (qn.IsReliableSendBusy) return;
-            var now = DateTime.UtcNow;
-            DateTime next;
-            if (NextConversationProbeAt.TryGetValue(qn, out next) && next > now) return;
-            NextConversationProbeAt[qn] = now.AddMilliseconds(ConversationProbeIntervalMilliseconds);
-            if (!ConversationProbeRunning.TryAdd(qn, 0)) return;
+            if (qn.IsReliableSendBusy || !ConversationProbeRunning.TryAdd(qn, 0)) return;
 
             Task.Run(async () =>
             {

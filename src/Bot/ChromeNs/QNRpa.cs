@@ -995,20 +995,10 @@ namespace Bot.ChromeNs
         {
             text = (text ?? string.Empty).Trim();
             if (text.Length == 0) return false;
-            var probe = await ProbeInputboxEmptyAsync("草稿确认", probeTimeoutMs).ConfigureAwait(false);
-            if (probe.Completed)
-            {
-                if (probe.IsEmpty) return false;
-                if (HasOwnedRecentDraft(text)) return true;
-            }
-            else if (HasOwnedRecentDraft(text))
-            {
-                Log.Info("CDP草稿检查超时，使用本次Bot草稿租约继续发送: buyer="
-                    + (_qn == null || _qn.Buyer == null ? string.Empty : _qn.Buyer.Nick));
-                return true;
-            }
-
-            return await RunUiActionAsync(() => HasExpectedDraft(text), "UIA草稿确认", UiActionTimeoutMs).ConfigureAwait(false);
+            // Neither a nonempty composer nor an owner checkpoint proves the exact text.
+            // A timed-out read must fail closed, including on physical-send fallback.
+            return await RunUiActionAsync(() => HasExpectedDraft(text), "UIA草稿完整确认",
+                Math.Min(UiActionTimeoutMs, Math.Max(250, probeTimeoutMs))).ConfigureAwait(false);
         }
 
         private async Task<bool> WaitForTextSendConfirmedAsync(string buyer, string text, DateTime sendStart, string method, int timeoutMs)
@@ -1825,9 +1815,11 @@ namespace Bot.ChromeNs
                     return;
                 }
                 if (!await identity.ConfigureAwait(false)) return;
-                var currentBuyer = await ReadCurrentBuyerForDraftCleanupAsync("清理前会话确认").ConfigureAwait(false);
-                if (!IsExpectedBuyer(buyer, currentBuyer)) return;
-                var buyerBeforeClear = await ReadCurrentBuyerForDraftCleanupAsync("清理前二次会话确认").ConfigureAwait(false);
+                var currentBuyer = await ReadCurrentBuyerForDraftCleanupAsync("清理前会话确认",
+                    Math.Max(1, Math.Min(1500, (int)(cleanupDeadlineUtc - DateTime.UtcNow).TotalMilliseconds))).ConfigureAwait(false);
+                if (!IsExpectedBuyer(buyer, currentBuyer) || DateTime.UtcNow >= cleanupDeadlineUtc) return;
+                var buyerBeforeClear = await ReadCurrentBuyerForDraftCleanupAsync("清理前二次会话确认",
+                    Math.Max(1, Math.Min(1500, (int)(cleanupDeadlineUtc - DateTime.UtcNow).TotalMilliseconds))).ConfigureAwait(false);
                 if (!IsExpectedBuyer(buyer, buyerBeforeClear)) return;
                 if (DateTime.UtcNow >= cleanupDeadlineUtc) return;
                 var cleared = await RunUiMutationAsync(() =>
@@ -1871,7 +1863,8 @@ namespace Bot.ChromeNs
                 if (expedited && DateTime.UtcNow.AddMilliseconds(1000) >= cleanupDeadlineUtc) return;
                 var cdpReadBack = await ProbeInputboxEmptyAsync("发送失败草稿清理后CDP回读", expedited ? 500 : CdpQuickProbeTimeoutMs).ConfigureAwait(false);
                 if (expedited && DateTime.UtcNow.AddMilliseconds(500) >= cleanupDeadlineUtc) return;
-                var finalBuyer = await ReadCurrentBuyerForDraftCleanupAsync("清理后会话确认").ConfigureAwait(false);
+                var finalBuyer = await ReadCurrentBuyerForDraftCleanupAsync("清理后会话确认",
+                    Math.Max(1, Math.Min(1500, (int)(cleanupDeadlineUtc - DateTime.UtcNow).TotalMilliseconds))).ConfigureAwait(false);
                 if (!uiReadBack || !cdpReadBack.Completed || !cdpReadBack.IsEmpty || !IsExpectedBuyer(buyer, finalBuyer))
                 {
                     PersistDraftRecovery(recovery, "cleanup_failed", "UIA/CDP或买家回读未确认", 15);
@@ -1903,7 +1896,7 @@ namespace Bot.ChromeNs
             }
         }
 
-        private async Task<string> ReadCurrentBuyerForDraftCleanupAsync(string stage)
+        private async Task<string> ReadCurrentBuyerForDraftCleanupAsync(string stage, int timeoutMs = 1500)
         {
             Task<string> read;
             try
@@ -1915,7 +1908,7 @@ namespace Bot.ChromeNs
                 Log.Info(stage + "无法启动，跳过清理: " + ex.Message);
                 return string.Empty;
             }
-            var winner = await Task.WhenAny(read, Task.Delay(1500)).ConfigureAwait(false);
+            var winner = await Task.WhenAny(read, Task.Delay(Math.Max(1, timeoutMs))).ConfigureAwait(false);
             if (winner != read)
             {
                 // CDP can outlive the caller; observe any late fault without
@@ -1925,7 +1918,7 @@ namespace Bot.ChromeNs
                     System.Threading.CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted,
                     TaskScheduler.Default);
-                Log.Info(stage + "超过1500ms，放弃清理但不阻塞后续发送");
+                Log.Info(stage + "超过" + timeoutMs + "ms，放弃清理但不阻塞后续发送");
                 return string.Empty;
             }
             try
@@ -2343,7 +2336,7 @@ namespace Bot.ChromeNs
                     return false;
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!await RunUiActionAsync(() => HasExpectedDraft(text), "发送前完整文本确认", UiActionTimeoutMs).ConfigureAwait(false))
+                if (!await HasExpectedDraftFastAsync(text, 1200).ConfigureAwait(false))
                 {
                     SetSendFailure("发送前文本确认", "输入框内容已变化或无法确认，已阻止发送");
                     await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason()).ConfigureAwait(false);

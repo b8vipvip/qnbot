@@ -50,10 +50,10 @@ def test_delivery_watchdog_starts_only_after_transaction_guards_and_is_shop_boun
     native = text("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
     watchdog = text("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
     open_send = qnrpa[qnrpa.index("private async Task<bool> OpenAndSendText"):]
-    pre_session = open_send.index('VerifyCurrentBuyerAsync(buyer, "写入前会话确认")')
+    pre_session = open_send.index('VerifyCurrentBuyerAsync(buyer, "写入前会话确认", cancellationToken)')
     pre_refresh = open_send.index("RefreshChatControlsAsync(true)", pre_session)
-    write_index = open_send.index("TrySetPlainTextByCdpAsync(buyer, text)", pre_refresh)
-    post_session = open_send.index('VerifyCurrentBuyerAsync(buyer, "发送前会话确认")', write_index)
+    write_index = open_send.index("TrySetPlainTextByCdpAsync(buyer, text, mayWrite, cancellationToken)", pre_refresh)
+    post_session = open_send.index('VerifyCurrentBuyerWithoutNavigationAsync(buyer, "发送前会话确认")', write_index)
     draft_index = open_send.index("HasExpectedDraftFastAsync(text, 1200)", post_session)
     ensure_index = open_send.index("SendDeliveryWatchdog.EnsurePending", draft_index)
     send_index = open_send.index("sendResult = await TrySendTextNativeFirstAsync", ensure_index)
@@ -105,8 +105,8 @@ def test_send_path_drops_wpf_context_and_never_uses_enter_for_delivery():
     qnrpa = text("src/Bot/ChromeNs/QNRpa.cs")
     native = text("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
     send = qnrpa[qnrpa.index("public async Task<bool> SendTextAsync"):qnrpa.index("private string SellerNick")]
-    assert "Task.Delay(180).ConfigureAwait(false)" in send
-    assert "OpenAndSendText(buyer, text, shopKey, preSendGuard).ConfigureAwait(false)" in send
+    assert "Task.Delay(180).ConfigureAwait(false)" not in send
+    assert "OpenAndSendText(buyer, text, shopKey, preSendGuard, cancellationToken).ConfigureAwait(false)" in send
     assert ".GetAwaiter().GetResult()" not in qnrpa
     assert "keybd_event(0x0D" not in qnrpa
     assert "PressEnter" not in qnrpa

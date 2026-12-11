@@ -363,15 +363,15 @@ def test_qn_rechecks_business_guard_after_send_lock_and_before_each_physical_att
 
     assert "Func<bool> preSendGuard = null" in method
     assert "SendTextWithRetryAsync(buyer, segment, retryCount, cancellationToken, preSendGuard)" in method
-    assert method.count("SendTextAsync(buyer, text, preSendGuard)") >= 2
+    assert method.count("SendTextAsync(buyer, text, preSendGuard, cancellationToken)") >= 2
     assert "await _sendGate.WaitAsync(cancellationToken)" in method
     assert method.index("EnsureActiveBuyerForSendAsync(buyer, cancellationToken)") < method.index(
         'IsPreSendGuardSatisfied(preSendGuard, "首次发送")'
-    ) < method.index("var ok = await SendTextAsync(buyer, text, preSendGuard)")
+    ) < method.index("var ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken)")
     retry_start = method.index("var retry =")
     assert method.index("EnsureActiveBuyerForSendAsync(buyer, cancellationToken)", retry_start) < method.index(
         'IsPreSendGuardSatisfied(preSendGuard, "重试发送")', retry_start
-    ) < method.index("ok = await SendTextAsync(buyer, text, preSendGuard)", retry_start)
+    ) < method.index("ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken)", retry_start)
     assert "复核发生异常，已按安全策略阻止发送" in qn
 
 
@@ -405,12 +405,12 @@ def test_final_guard_is_carried_to_the_last_moment_of_each_qianniu_physical_send
     qnrpa = read("src/Bot/ChromeNs/QNRpa.cs")
     native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
 
-    assert "SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null)" in qn
-    assert "return await rpa.SendTextAsync(buyer, text, preSendGuard)" in qn
+    assert "SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null," in qn
+    assert "return await rpa.SendTextAsync(buyer, text, preSendGuard, cancellationToken)" in qn
     assert 'IsPreSendGuardSatisfied(preSendGuard, "旧版接口发送")' in qn
-    assert "SendTextAsync(buyer, text, preSendGuard)" in qn
-    assert "SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null)" in qnrpa
-    assert "OpenAndSendText(buyer, text, shopKey, preSendGuard)" in qnrpa
+    assert "SendTextAsync(buyer, text, preSendGuard, cancellationToken)" in qn
+    assert "SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null," in qnrpa
+    assert "OpenAndSendText(buyer, text, shopKey, preSendGuard, cancellationToken)" in qnrpa
     assert "Action manualReplyObserver, Func<bool> preSendGuard" in native
     assert "CreatePhysicalSendFence(preSendGuard" in native
     assert "DispatchPhysicalSend(preSendGuard" in native
@@ -530,10 +530,10 @@ def test_ambiguous_physical_send_is_non_retryable_and_keeps_delivery_watchdog():
         qn.index("public async Task<bool> SendTextWithRetryAsync"):
         qn.index("private async Task<bool> WaitForSellerEchoGraceAsync")
     ]
-    initial = send.index("var ok = await SendTextAsync(buyer, text, preSendGuard);")
+    initial = send.index("var ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken);")
     initial_indeterminate = send.index("if (!ok && rpa.LastSendWasIndeterminate)", initial)
     retry_loop = send.index("for (var i = 0; !ok && i < retry; i++)", initial)
-    retry_send = send.index("ok = await SendTextAsync(buyer, text, preSendGuard);", retry_loop)
+    retry_send = send.index("ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken);", retry_loop)
     retry_indeterminate = send.index("if (!ok && rpa.LastSendWasIndeterminate)", retry_send)
     assert initial < initial_indeterminate < retry_loop
     assert retry_send < retry_indeterminate

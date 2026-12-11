@@ -24,6 +24,7 @@ namespace Bot.ChromeNs
         // Multiple transports may represent one physical message using different IDs.
         public string[] NativeAliases { get; set; }
         public long PreciseTimeTicks { get; set; }
+        public long NativeSendTimeTicks { get; set; }
         public bool SeenLive { get; set; }
         public bool SeenHistory { get; set; }
         public bool HasImage { get; set; }
@@ -910,6 +911,7 @@ namespace Bot.ChromeNs
             var messageKey = ScopeKey(seller) + "|" + IncomingMessageSafety.BuildMessageKey(message, cleanText);
             var aliases = GetNativeMessageAliases(message);
             var preciseTime = GetPreciseNativeTimeTicks(message);
+            var nativeSendTime = GetPreciseSendTimeTicks(message);
             var normalizedText = NormalizeText(cleanText);
             lock (state.Sync)
             {
@@ -923,16 +925,19 @@ namespace Bot.ChromeNs
                 {
 
                     MergeObservedIdentity(exact, aliases, preciseTime, timestamp, fromHistory);
+                    if (exact.NativeSendTimeTicks == 0) exact.NativeSendTimeTicks = nativeSendTime;
                     exact.HasImage = exact.HasImage || IsImageMessage(message, cleanText);
                     return exact.MessageKey ?? string.Empty;
                 }
 
                 // Distinct native keys can still describe one message when both
                 // observations have the identical high-resolution timestamp.
-                var precisePeers = preciseTime == 0
+                var precisePeers = preciseTime == 0 && nativeSendTime == 0
                     ? new List<ConversationContextTurn>()
                     : state.Turns.Where(t => t != null && t.Role == role
-                        && t.PreciseTimeTicks == preciseTime
+                        && ((preciseTime != 0 && t.PreciseTimeTicks == preciseTime)
+                            || (role == "assistant" && nativeSendTime != 0
+                                && t.NativeSendTimeTicks == nativeSendTime))
                         && (
                             (fromHistory ? t.SeenLive && !t.SeenHistory
                                           : t.SeenHistory && !t.SeenLive)
@@ -948,6 +953,7 @@ namespace Bot.ChromeNs
                     var repeatedSellerEcho = role == "assistant"
                         && (fromHistory ? precisePeers[0].SeenHistory : precisePeers[0].SeenLive);
                     MergeObservedIdentity(precisePeers[0], aliases, preciseTime, timestamp, fromHistory);
+                    if (precisePeers[0].NativeSendTimeTicks == 0) precisePeers[0].NativeSendTimeTicks = nativeSendTime;
                     precisePeers[0].HasImage = precisePeers[0].HasImage || IsImageMessage(message, cleanText);
                     Log.Info("千牛镜像原始时间戳归并回显: origin="
                         + (repeatedSellerEcho ? "same-feed-seller-echo-replay"
@@ -976,6 +982,7 @@ namespace Bot.ChromeNs
                     {
 
                         MergeObservedIdentity(opposite[0], aliases, preciseTime, timestamp, fromHistory);
+                    if (opposite[0].NativeSendTimeTicks == 0) opposite[0].NativeSendTimeTicks = nativeSendTime;
                         opposite[0].HasImage = opposite[0].HasImage || IsImageMessage(message, cleanText);
                         Log.Info("千牛镜像单一跨源回显归并: origin="
                             + (fromHistory ? "history" : "live") + ", role=" + role
@@ -992,6 +999,7 @@ namespace Bot.ChromeNs
                     MessageKey = messageKey,
                     NativeAliases = aliases,
                     PreciseTimeTicks = preciseTime,
+                    NativeSendTimeTicks = nativeSendTime,
                     SeenLive = !fromHistory,
                     SeenHistory = fromHistory,
                     HasImage = IsImageMessage(message, cleanText),
@@ -1040,6 +1048,17 @@ namespace Bot.ChromeNs
                     return time.Ticks;
             }
             return 0;
+        }
+
+        // The same seller echo can have distinct sort times in live/history transports.
+        // Only an actually sub-second native send time is additional identity evidence.
+        private static long GetPreciseSendTimeTicks(QNChatMessage message)
+        {
+            DateTime time;
+            if (message == null || string.IsNullOrWhiteSpace(message.sendTime)
+                || !TryParseTime(message.sendTime, out time) || time == DateTime.MinValue
+                || time.Ticks % TimeSpan.TicksPerSecond == 0) return 0;
+            return time.Ticks;
         }
 
         private static bool HasSharedNativeAlias(string[] previous, string[] incoming)
@@ -1726,6 +1745,7 @@ namespace Bot.ChromeNs
                 NativeAliases = source.NativeAliases == null
                     ? new string[0] : (string[])source.NativeAliases.Clone(),
                 PreciseTimeTicks = source.PreciseTimeTicks,
+                NativeSendTimeTicks = source.NativeSendTimeTicks,
                 SeenLive = source.SeenLive,
                 SeenHistory = source.SeenHistory,
                 HasImage = source.HasImage

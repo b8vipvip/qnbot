@@ -351,7 +351,6 @@ namespace Bot.ChromeNs
                 string reason;
                 if (!BuyerReplyOutputGuard.TryNormalizeForBuyer(expected, out safeText, out reason))
                 {
-                    ClearBlockedDraftImmediately(reason);
                     SetSendFailure("发送前内容安全检查", reason);
                     Log.Error("已阻止异常AI内容发送给买家: reason=" + reason
                         + ", preview=" + SafePreview(expected, 180));
@@ -359,7 +358,6 @@ namespace Bot.ChromeNs
                 }
                 if (!string.Equals((expected ?? string.Empty).Trim(), safeText, StringComparison.Ordinal))
                 {
-                    ClearBlockedDraftImmediately("回复仍包含内部时间线标签");
                     SetSendFailure("发送前内容安全检查", "回复仍包含需要移除的内部时间线标签");
                     Log.Error("已阻止带内部时间线标签的回复发送给买家: preview=" + SafePreview(expected, 180));
                     return false;
@@ -370,22 +368,6 @@ namespace Bot.ChromeNs
             if (!TryGetEditorText(out text)) return false;
             if (string.IsNullOrEmpty(expected)) return !string.IsNullOrWhiteSpace(NormalizeEditorText(text));
             return EditorMatchesExpectedText(text, expected);
-        }
-
-        private void ClearBlockedDraftImmediately(string reason)
-        {
-            try
-            {
-                if (!FocusEditor()) return;
-                PressCtrlA();
-                PressBackspace();
-                LastSetPlainText = string.Empty;
-                Log.Info("已立即清除被内容安全检查阻止的草稿: reason=" + (reason ?? string.Empty));
-            }
-            catch (Exception ex)
-            {
-                Log.Info("清除被阻止的异常草稿失败: " + ex.Message);
-            }
         }
 
         private static string NormalizeEditorText(string value)
