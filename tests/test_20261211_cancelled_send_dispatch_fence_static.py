@@ -34,7 +34,16 @@ def test_expired_write_guard_rechecked_after_guard_execution():
     rpa = read("QNRpa.cs")
     assert "RunUiMutationAsync(async () =>" not in rpa
     assert ".GetAwaiter().GetResult()" not in rpa
-    assert "Guard evaluation may be expensive." in rpa
+    fence = rpa.split("response = await client.InsertPinnedTextAsync(buyer, text, dispatch =>", 1)[1].split(
+        "}).ConfigureAwait(false);", 1
+    )[0]
+    guard = "if (cancellationToken.IsCancellationRequested || !mayWrite()"
+    initial = fence.index(guard)
+    reserve = fence.index("reservedWrite = true;", initial)
+    unlocked = fence.index("}", reserve)
+    final = fence.index(guard, unlocked)
+    stale = fence.index("!IsExpectedShopSessionCurrent(client, writeShopKey)) return false;", final)
+    assert initial < reserve < unlocked < final < stale < fence.index("dispatch();", stale)
     assert "VerifyAnswerFreshness(" in rpa
 
 
