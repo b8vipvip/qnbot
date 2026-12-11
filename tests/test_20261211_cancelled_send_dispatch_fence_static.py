@@ -33,3 +33,23 @@ def test_expired_write_guard_rechecked_after_guard_execution():
     assert ".GetAwaiter().GetResult()" not in rpa
     assert "Guard evaluation itself can be slow." in rpa
     assert "return !cancellationToken.IsCancellationRequested;" in rpa
+
+
+def test_exact_draft_and_cancelled_cleanup_share_safe_ownership_rules():
+    rpa = read("QNRpa.cs")
+    fast = rpa.split("private async Task<bool> HasExpectedDraftFastAsync", 1)[1].split("private async Task<bool> WaitForTextSendConfirmedAsync", 1)[0]
+    assert "HasExpectedDraft(text)" in fast
+    assert "HasOwnedRecentDraft" not in fast
+    assert "ProbeInputboxEmptyAsync" not in fast
+    assert "ClearBlockedDraftImmediately" not in read("QNRpa.ReliableSend.cs")
+    assert "Math.Max(1, Math.Min(1500, (int)(cleanupDeadlineUtc - DateTime.UtcNow).TotalMilliseconds))" in rpa
+
+def test_background_probes_are_not_reentrant_and_seller_echo_uses_native_subsecond_time():
+    monitor = read("QnRuntimeSafetyMonitor.cs")
+    assert "Interlocked.Exchange(ref _refreshRunning, 1)" in monitor
+    assert "finally { Volatile.Write(ref _refreshRunning, 0); }" in monitor
+    assert "gen2Delta=" in monitor
+    store = read("ConversationContextStore.cs")
+    assert 'role == "assistant" && nativeSendTime != 0' in store
+    assert "t.NativeSendTimeTicks == nativeSendTime" in store
+    assert "time.Ticks % TimeSpan.TicksPerSecond == 0" in store

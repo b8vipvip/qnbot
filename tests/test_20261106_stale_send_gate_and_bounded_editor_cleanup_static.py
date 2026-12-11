@@ -40,7 +40,7 @@ def test_stale_draft_cleanup_is_bounded_and_owner_checked_after_focus():
     assert "OwnedDraftRetention.Ticks" in method
     assert "ComputeDraftContentHash(expected.Trim())" in method
     assert "ReadCurrentBuyerForDraftCleanupAsync" in method
-    assert "Task.WhenAny(read, Task.Delay(1500))" in method
+    assert "Task.WhenAny(read, Task.Delay(Math.Max(1, timeoutMs)))" in method
     assert "IsExpectedBuyer(buyer, currentBuyer)" in method
     assert "IsExpectedBuyer(buyer, buyerBeforeClear)" in method
     assert "cleanupDeadlineUtc" in method
