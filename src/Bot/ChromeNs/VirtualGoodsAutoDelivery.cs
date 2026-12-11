@@ -664,7 +664,10 @@ namespace Bot.ChromeNs
                         }
                         if (!ReloadStateForMutationLocked(false)) return;
                         var live = FindLiveRecordLocked(legacyKey);
-                        if (!IsSameWorkerClaim(live, record) || live.Snapshot == null) return;
+                        if (!IsSameWorkerClaim(live, record) || live.Snapshot == null
+                            || !string.IsNullOrWhiteSpace(live.Snapshot.ShopKey)
+                            || !string.Equals(live.Snapshot.Seller, snapshot.Seller, StringComparison.Ordinal)
+                            || !string.Equals(live.Snapshot.OrderId, snapshot.OrderId, StringComparison.Ordinal)) return;
                         record = live;
                         collision = _state.Pending.Any(x => x != null && !ReferenceEquals(x, live)
                             && string.Equals(x.Key, resolvedKey, StringComparison.Ordinal));
@@ -686,6 +689,10 @@ namespace Bot.ChromeNs
                     DeferRecord(record, TimeSpan.FromHours(1), "恢复ShopKey后发现同订单任务冲突，保留队列等待人工复核");
                     return;
                 }
+                // ReloadStateForMutationLocked replaces the in-memory queue graph.
+                // Use the exact snapshot that was durably rebound, not the obsolete
+                // legacy object whose ShopKey was empty before the cross-process read.
+                snapshot = record.Snapshot;
                 Log.Info("旧版自动发货任务已在唯一店铺身份恢复后重新归属；后续仍须通过只读订单预检和原有防重屏障: shopRef="
                     + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey));
             }
