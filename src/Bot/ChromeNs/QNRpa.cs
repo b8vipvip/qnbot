@@ -905,7 +905,14 @@ namespace Bot.ChromeNs
             }
         }
 
-        private async Task<bool> RunUiMutationAsync(Func<bool> action, string stage, bool updateSendFailure = true,
+        private Task<bool> RunUiMutationAsync(Func<bool> action, string stage, bool updateSendFailure = true,
+            CancellationToken cancellationToken = default(CancellationToken), int timeoutMs = UiMutationTimeoutMs)
+        {
+            if (action == null) return Task.FromResult(false);
+            return RunUiMutationAsync(() => Task.FromResult(action()), stage, updateSendFailure, cancellationToken, timeoutMs);
+        }
+
+        private async Task<bool> RunUiMutationAsync(Func<Task<bool>> action, string stage, bool updateSendFailure = true,
             CancellationToken cancellationToken = default(CancellationToken), int timeoutMs = UiMutationTimeoutMs)
         {
             if (action == null || cancellationToken.IsCancellationRequested) return false;
@@ -2159,7 +2166,7 @@ namespace Bot.ChromeNs
                 var writeShopKey = ResolveShopKey();
                 var writeDeadlineUtc = DateTime.UtcNow.AddMilliseconds(UiMutationTimeoutMs);
                 Log.Info("准备通过CDP写入输入框（与发送/清理共用UI修改租约）: buyer=" + buyer);
-                if (!await RunUiMutationAsync(() =>
+                if (!await RunUiMutationAsync(async () =>
                 {
                     if (cancellationToken.IsCancellationRequested || DateTime.UtcNow >= writeDeadlineUtc) return false;
                     string current;
@@ -2169,13 +2176,16 @@ namespace Bot.ChromeNs
                     if (!RememberOwnedDraft(buyer, text)) return false;
                     // Re-check at the actual CDP dispatch, AFTER waiting for its single-flight gate.
                     // A stale worker must never insert text after the send gate has been released.
-                    var response = client == null ? string.Empty : client.InsertPinnedTextAsync(buyer, text, dispatch =>
+                    var response = client == null ? string.Empty : await client.InsertPinnedTextAsync(buyer, text, dispatch =>
                     {
                         if (cancellationToken.IsCancellationRequested || DateTime.UtcNow >= writeDeadlineUtc
                             || !IsExpectedShopSessionCurrent(client, writeShopKey) || !mayWrite()) return false;
+                        // Guard evaluation itself can be slow. Recheck after it returns.
+                        if (cancellationToken.IsCancellationRequested || DateTime.UtcNow >= writeDeadlineUtc
+                            || !IsExpectedShopSessionCurrent(client, writeShopKey)) return false;
                         dispatch();
                         return true;
-                    }).GetAwaiter().GetResult();
+                    }).ConfigureAwait(false);
                     return !string.IsNullOrWhiteSpace(response) && response != "__QNBOT_SEND_FENCE_REJECTED__";
                 }, "CDP写入输入框", cancellationToken: cancellationToken).ConfigureAwait(false))
                     return false;
@@ -2214,8 +2224,16 @@ namespace Bot.ChromeNs
             var writeAttempted = false;
             ResetSendFailure();
             var attemptStartedAt = GetOrCreateAttemptStartedAt(shopKey, buyer, text);
-            Func<bool> mayWrite = () => !cancellationToken.IsCancellationRequested
-                && (preSendGuard == null || preSendGuard());
+            Func<bool> mayWrite = () =>
+            {
+                if (cancellationToken.IsCancellationRequested) return false;
+                if (preSendGuard != null && !preSendGuard()) return false;
+                string authorityReason;
+                if (BuyerMessageBurstCoordinator.CurrentDispatchGeneration(shopKey, SellerNick, buyer) <= 0
+                    && !ReliableSendAuthority.IsProtectedFromBuyerUpdate(shopKey, SellerNick, buyer, text, out authorityReason)
+                    && _qn != null && _qn.HasBuyerMessageAfter(SellerNick, buyer, attemptStartedAt)) return false;
+                return !cancellationToken.IsCancellationRequested;
+            };
             Action manualReplyObserver = () =>
                 KnowledgeLearningService.ObserveManualReplyForLearning(_qn, buyer, text, shopKey);
             try

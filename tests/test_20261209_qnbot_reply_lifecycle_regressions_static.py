@@ -187,8 +187,8 @@ def test_composer_write_send_and_cleanup_share_the_same_ui_mutation_exclusion():
         source.index("private bool DispatchPhysicalSend("):
         source.index("private bool IsPreSendGuardSatisfied")
     ]
-    assert "_qn.InsertText2Inputbox(buyer, text)" in write
-    assert "RunUiMutationAsync(() =>" in write
+    assert "client.InsertPinnedTextAsync(buyer, text, dispatch =>" in write
+    assert "RunUiMutationAsync(async () =>" in write
     assert "lock (_uiMutationLock)" in dispatch
     assert "_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted" in dispatch
     assert "输入框仍有写入/清理任务持有UI修改租约" in dispatch
@@ -212,7 +212,7 @@ def test_unpersisted_draft_owner_checkpoint_fails_closed_before_dispatch():
     assert "if (text.Length > 0 && !PersistOwnedDraft())" in remember
     assert "SetSendCancellation(\"草稿所有权检查点\"" in remember
     assert "if (!RememberOwnedDraft(buyer, text)) return false;" in write
-    assert write.index("if (!RememberOwnedDraft(buyer, text)) return false;") < write.index("_qn.InsertText2Inputbox(buyer, text)")
+    assert write.index("if (!RememberOwnedDraft(buyer, text)) return false;") < write.index("client.InsertPinnedTextAsync(buyer, text, dispatch =>")
 
 
 def test_draft_recovery_durable_checkpoint_precedes_owner_release_and_uses_current_shop_send_gate():

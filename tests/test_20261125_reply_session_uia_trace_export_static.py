@@ -81,7 +81,7 @@ def test_send_gate_rebinds_to_current_authoritative_qn_for_same_shop_before_firs
     assert "ReleaseSendGate(ref sendGateHeld" in send
     assert "shopOwnerHandoffDepth < 1" in send
 
-    first_physical_send = send.index("var ok = await SendTextAsync(buyer, text, preSendGuard);")
+    first_physical_send = send.index("var ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken);")
     pre_send_handoff = send.index("TryHandoffToAuthoritativeShopQnAsync(", send.index("WaitForCurrentShopAuthorityAsync("))
     assert pre_send_handoff < first_physical_send
     assert "owner.SendTextWithRetryAsync(" in send

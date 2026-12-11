@@ -26,3 +26,10 @@ def test_verified_write_has_no_fixed_sleep_and_cancel_cleanup_is_bounded():
     assert "expedited ? 3000 : 10000" in rpa
     assert 'PersistDraftRecovery(recovery, "cleanup_pending", reason, expedited ? 1 : 15, true)' in rpa
     assert "if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted) return;" in rpa
+
+def test_expired_write_guard_rechecked_after_guard_execution():
+    rpa = read("QNRpa.cs")
+    assert "RunUiMutationAsync(async () =>" in rpa
+    assert ".GetAwaiter().GetResult()" not in rpa
+    assert "Guard evaluation itself can be slow." in rpa
+    assert "return !cancellationToken.IsCancellationRequested;" in rpa

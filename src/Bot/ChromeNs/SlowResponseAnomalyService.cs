@@ -25,6 +25,7 @@ namespace Bot.ChromeNs
         private static readonly ConcurrentDictionary<string, byte> Inflight =
             new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
         private static readonly HttpClient NotifyHttp = CreateNotifyHttpClient();
+        private static readonly SemaphoreSlim DiagnosticAiSlot = new SemaphoreSlim(1, 1);
 
         public static event Action ReportsChanged;
 
@@ -192,12 +193,24 @@ namespace Bot.ChromeNs
 
         private static async Task AnalyzeAndNotifyAsync(SlowResponseAnomalyReport report)
         {
+            // An AI outage is already diagnosed by the customer-facing result.
+            // Never amplify it with additional diagnostic requests to the same provider.
+            if ((report.AnswerSource ?? string.Empty).IndexOf("AI不可用", StringComparison.Ordinal) >= 0
+                || !DiagnosticAiSlot.Wait(0))
+            {
+                ApplyFallbackAnalysis(report, "上游AI不可用或已有诊断AI任务运行，使用本地耗时诊断");
+                report.AnalysisStatus = "本地基础诊断";
+                SaveOrUpdate(report);
+                Log.Error("[慢响应异常报告]\\r\\n" + FormatReport(report));
+                report.NotificationStatus = await NotifyEnterpriseWeChatAsync(report).ConfigureAwait(false);
+                SaveOrUpdate(report);
+                return;
+            }
             report.AnalysisStatus = "AI分析中";
-            SaveOrUpdate(report);
-
             StructuredChatResult result;
             try
             {
+                SaveOrUpdate(report);
                 result = MyOpenAI.CallStructuredChat(
                     new JArray
                     {
@@ -221,6 +234,7 @@ namespace Bot.ChromeNs
             {
                 result = new StructuredChatResult { Success = false, Error = ex.Message };
             }
+            finally { DiagnosticAiSlot.Release(); }
 
             if (result != null && result.Success && !string.IsNullOrWhiteSpace(result.Answer))
             {

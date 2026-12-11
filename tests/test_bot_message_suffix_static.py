@@ -33,7 +33,7 @@ def test_final_send_path_applies_suffix_before_echo_tracking_and_retry():
     block = source[start:end]
     apply_pos = block.index("BotMessageSuffixService.Apply(")
     gate_pos = block.index("await _sendGate.WaitAsync(cancellationToken)")
-    send_pos = block.index("var ok = await SendTextAsync(buyer, text, preSendGuard)")
+    send_pos = block.index("var ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken)")
     assert apply_pos < gate_pos < send_pos
     assert "HasRecentBotEcho(buyer, text, sendStartedAt)" in block
 

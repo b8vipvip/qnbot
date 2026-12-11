@@ -394,6 +394,12 @@ namespace Bot.ChromeNs
                             try
                             {
                                 var postProbe = await TryEnrichFromTradeApiAsync(qn, plan).ConfigureAwait(false);
+                                if (postProbe.TradeFound && plan.Snapshot != null)
+                                {
+                                    // Save exact-order enriched data for future context; Publish
+                                    // merges the duplicate event without granting another send.
+                                    OrderEventHub.Publish(plan.Snapshot);
+                                }
                                 var afterMissing = MissingRequiredFields(plan.Config, plan.Snapshot);
                                 var afterPresent = PresentRequiredFields(plan.Config, plan.Snapshot);
                                 var afterReasons = BuildMissingReasons(plan.Config, plan.Snapshot, postProbe);
@@ -666,6 +672,7 @@ namespace Bot.ChromeNs
             if (orders.Count == 0) return null;
 
             var normalized = DigitsOnly(orderId, 8, 40);
+            if (string.IsNullOrWhiteSpace(normalized)) return null;
             var exact = orders.FirstOrDefault(x =>
                 string.Equals(DigitsOnly(x.bizOrderId, 8, 40), normalized, StringComparison.Ordinal));
             if (exact != null) return exact;
@@ -674,7 +681,9 @@ namespace Bot.ChromeNs
                 item != null && (
                     string.Equals(DigitsOnly(item.bizOrderId, 8, 40), normalized, StringComparison.Ordinal)
                     || string.Equals(DigitsOnly(item.subOrderId, 8, 40), normalized, StringComparison.Ordinal))));
-            return exact ?? (orders.Count == 1 ? orders[0] : null);
+            // A one-row response is not proof that it belongs to the requested order.
+            // Never populate SKU or payment fields from a different order.
+            return exact;
         }
 
         private static void MergeTrade(OrderSnapshot snapshot, ZnkfTrade trade)

@@ -118,6 +118,8 @@ namespace Bot.Knowledge
             public DateTime? LastAttemptUtc;
             public DateTime? LastSuccessUtc;
             public string LastStatus = "not_started";
+            public int ConsecutiveFailures;
+            public DateTime RetryAfterUtc;
             public int LastLocalRecordCount;
             public int LastCloudRecordCount;
             public string LastLocalFingerprintPrefix = string.Empty;
@@ -210,6 +212,8 @@ namespace Bot.Knowledge
                 return;
             }
             var state=States.GetOrAdd(shop.ShopKey,_=>LoadState(shop));
+            lock (state.SyncRoot)
+                if (state.RetryAfterUtc > DateTime.UtcNow) return;
             TrimStateCache(shop.ShopKey);
             if(!TryAcquireState(shop.ShopKey,state)) return;
             TrimStateCache(shop.ShopKey);
@@ -225,11 +229,25 @@ namespace Bot.Knowledge
                 try
                 {
                     await SyncOnce(shop,state);
+                    lock(state.SyncRoot)
+                    {
+                        state.ConsecutiveFailures = 0;
+                        state.RetryAfterUtc = DateTime.MinValue;
+                    }
                 }
                 catch(Exception ex)
                 {
-                    lock(state.SyncRoot) state.LastStatus="failed";
-                    Log.ErrorWithMaxCount("Knowledge V2 云同步失败："+Safe(ex.Message,260),20);
+                    int delaySeconds;
+                    lock(state.SyncRoot)
+                    {
+                        state.LastStatus="failed";
+                        state.ConsecutiveFailures = Math.Min(6, state.ConsecutiveFailures + 1);
+                        delaySeconds = Math.Min(300, 10 * (1 << state.ConsecutiveFailures));
+                        state.RetryAfterUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
+                    }
+                    Log.ErrorWithMaxCount("Knowledge V2 云同步失败："+Safe(ex.Message,260)
+                        + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey)
+                        + ", retryAfterSeconds=" + delaySeconds,20);
                 }
                 finally
                 {
@@ -687,7 +705,11 @@ namespace Bot.Knowledge
                 if (probe && ((int)response.StatusCode == 404 || (int)response.StatusCode == 405)) return null;
                 var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
-                    throw new InvalidOperationException("Knowledge V2 分批同步 HTTP " + (int)response.StatusCode + " " + Safe(body, 200));
+                    throw new InvalidOperationException("Knowledge V2 分批同步 HTTP " + (int)response.StatusCode
+                        + " operation=" + Safe((string)payload["operation"], 32)
+                        + " revision=" + Safe((string)payload["revision"], 24)
+                        + " offset=" + Safe((string)payload["offset"], 24)
+                        + " " + Safe(body, 200));
                 return JObject.Parse(body);
             }
         }

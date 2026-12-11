@@ -45,7 +45,7 @@ def test_stale_draft_cleanup_is_bounded_and_owner_checked_after_focus():
     assert "IsExpectedBuyer(buyer, buyerBeforeClear)" in method
     assert "cleanupDeadlineUtc" in method
     assert "RunUiMutationAsync(() =>" in method
-    assert '}, "发送失败精确草稿有界清理", false)' in method
+    assert '}, "发送失败精确草稿有界清理", false, timeoutMs:' in method
     first_text = method.index("IsOwnedDraftForBuyer(buyer, currentText)")
     focus = method.index("!FocusEditor()", first_text)
     after_focus = method.index("IsOwnedDraftForBuyer(buyer, focusedText)", focus)

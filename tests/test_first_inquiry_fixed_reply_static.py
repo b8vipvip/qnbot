@@ -179,9 +179,10 @@ def test_qnrpa_no_longer_requires_global_desk_and_send_path_is_nonblocking_main_
     assert "已放弃等待且不会阻塞UI线程" in source
 
     cdp = source[source.index("private async Task<bool> TrySetPlainTextByCdpAsync"):source.index("private async Task<bool> OpenAndSendText")]
-    assert "RunCdpActionAsync" in cdp
+    assert "RunUiMutationAsync(async () =>" in cdp
+    assert "client.InsertPinnedTextAsync" in cdp
     assert "CDP写入由UIA严格确认" in cdp
-    assert "进入UIA定位发送主按钮动作" in cdp
+    assert "立即进入发送" in cdp
     assert "检测到本次Bot草稿仍在输入框，重试直接复用且不再次追加" in cdp
     assert cdp.index("if (!before.IsEmpty)") < cdp.index("准备通过CDP写入输入框")
 

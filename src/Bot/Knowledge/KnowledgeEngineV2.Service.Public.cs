@@ -739,10 +739,12 @@ namespace Bot.Knowledge
             var sameFactSecond = second != null && string.Equals(KnowledgeEngineV2Semantics.FactKey(best.Record), KnowledgeEngineV2Semantics.FactKey(second.Record), StringComparison.Ordinal);
             var safeConsensus = HasSafeDirectConsensus(best, productionMatches, query, threshold, minConfidence, highRisk);
             var effectiveMargin = (sameFactSecond && AnswersEquivalent(best.Record.Answer, second.Record.Answer)) || safeConsensus ? Math.Max(margin, 0.12) : margin;
-            var standaloneSafe = IsSafeStandaloneLocalDirect(query, message, best.Record)
-                || (curatedImageEvidence && IsSafeCuratedImageFollowUp(query, message));
-            var safetyGateReason = standaloneSafe
-                ? string.Empty
+            var predicateCovered = CoversDirectCapabilityQuestion(query, best.Record.Answer);
+            var standaloneSafe = predicateCovered && (IsSafeStandaloneLocalDirect(query, message, best.Record)
+                || (curatedImageEvidence && IsSafeCuratedImageFollowUp(query, message)));
+            var safetyGateReason = !predicateCovered
+                ? "候选知识答案没有回答当前设备/功能支持问题，禁止直接回复"
+                : standaloneSafe ? string.Empty
                 : GetDirectReplySafetyGateReason(query, message, best.Record, highRisk);
 
             var approvedExact = manualExact != null && object.ReferenceEquals(best, manualExact);
@@ -1333,6 +1335,18 @@ namespace Bot.Knowledge
                 && Regex.IsMatch(answer, @"\d|[¥￥$]|人民币|美元|RMB|USD|元|块钱", RegexOptions.IgnoreCase))
                 return false;
             return true;
+        }
+
+        internal static bool CoversDirectCapabilityQuestion(KnowledgeV2Query query, string answer)
+        {
+            if (query == null) return false;
+            var predicate = KnowledgeEngineV2Semantics.NormalizePredicate(query.Predicate);
+            if (predicate != "device_support" && predicate != "feature_support") return true;
+            var value = (answer ?? string.Empty).Trim();
+            // A short yes/no or a concrete capability conclusion is relevant;
+            // "不用备注，下单后联系我" is an order instruction, not capability evidence.
+            return Regex.IsMatch(value, @"^(?:可以|不可以|能|不能|能用|不能用|支持|不支持|可用|不可用|是的|不是)[\s，。！!,.~～]*(?:亲[\s，。！!]*)?$")
+                || Regex.IsMatch(value, @"(?:不?支持|不?兼容|不适用|适用于|可(?:以)?(?:正常)?(?:使用|安装|播放|运行|登录)|(?:能|不能|无法|不可以)(?:够)?(?:正常)?(?:使用|用|安装|播放|运行|登录)|不可用|可用|需要(?:进一步)?(?:确认|核实)|无法确认|不能确认|不确定|取决于|以.{1,20}(?:为准|为依据))", RegexOptions.IgnoreCase);
         }
 
         private static string GetDirectReplySafetyGateReason(
