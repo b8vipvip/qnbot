@@ -124,7 +124,13 @@ def test_multiple_buyers_get_independent_ai_workers_while_real_sends_remain_seri
     # Only the actual Qianniu UI send is serialized, which is required to prevent cross-buyer sends.
     assert "private readonly SemaphoreSlim _sendGate = new SemaphoreSlim(1, 1);" in qn
     send_method = qn.index("public async Task<bool> SendTextWithRetryAsync")
-    assert "await _sendGate.WaitAsync(cancellationToken);" in qn[send_method:send_method + 2500]
+    send_end = qn.index("private QN FindAuthoritativeShopSendOwner", send_method)
+    send = qn[send_method:send_end]
+    acquire = send.index("await _sendGate.WaitAsync(cancellationToken);")
+    physical_send = send.index("await SendTextAsync(", acquire)
+    finally_release = send.rindex("finally")
+    assert acquire < physical_send < finally_release
+    assert "ReleaseSendGate(ref sendGateHeld, sendGateAcquiredAt, ref sendGateHeldMs);" in send[finally_release:]
 
 
 def test_withdrawn_visual_context_is_injected_only_for_explicit_historical_image_references():
