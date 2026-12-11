@@ -221,28 +221,34 @@ namespace Bot.ChromeNs
             var fingerprint = BuildDuplicateProbeFingerprint(shopKey, type, response);
             if (fingerprint.Length == 0) return true;
 
-            DateTime seenAt;
-            if (RecentDuplicateProbePayloads.TryGetValue(fingerprint, out seenAt)
-                && now - seenAt <= DuplicateProbeFingerprintWindow)
+            while (true)
             {
-                var suppressed = Interlocked.Increment(ref _duplicateProbePayloadsSuppressed);
-                if (suppressed <= 5 || suppressed % 100 == 0)
-                    Log.Info("重复千牛standby实时入站已按ShopKey+payload指纹合并，不重复触发CDP历史核对: shopRef="
-                        + MyWebSocketServer.DiagnosticRef("shop", shopKey)
-                        + ", sellerRef=" + MyWebSocketServer.DiagnosticRef("seller", seller)
-                        + ", suppressedTotal=" + suppressed);
-                return false;
+                DateTime seenAt;
+                if (!RecentDuplicateProbePayloads.TryGetValue(fingerprint, out seenAt))
+                {
+                    if (RecentDuplicateProbePayloads.TryAdd(fingerprint, now)) break;
+                    continue;
+                }
+                if (now - seenAt <= DuplicateProbeFingerprintWindow)
+                {
+                    var suppressed = Interlocked.Increment(ref _duplicateProbePayloadsSuppressed);
+                    if (suppressed <= 5 || suppressed % 100 == 0)
+                        Log.Info("重复千牛standby实时入站已按ShopKey+payload指纹合并，不重复触发CDP历史核对: shopRef="
+                            + MyWebSocketServer.DiagnosticRef("shop", shopKey)
+                            + ", sellerRef=" + MyWebSocketServer.DiagnosticRef("seller", seller)
+                            + ", suppressedTotal=" + suppressed);
+                    return false;
+                }
+                if (RecentDuplicateProbePayloads.TryUpdate(fingerprint, now, seenAt)) break;
             }
 
-            RecentDuplicateProbePayloads[fingerprint] = now;
             if (RecentDuplicateProbePayloads.Count > MaxDuplicateProbeFingerprints)
             {
                 var cutoff = now - DuplicateProbeFingerprintWindow;
                 foreach (var pair in RecentDuplicateProbePayloads.ToArray())
                 {
                     if (pair.Value >= cutoff) continue;
-                    DateTime ignored;
-                    RecentDuplicateProbePayloads.TryRemove(pair.Key, out ignored);
+                    ((ICollection<KeyValuePair<string, DateTime>>)RecentDuplicateProbePayloads).Remove(pair);
                 }
                 TrimOldestDuplicateProbeFingerprints();
             }
@@ -257,8 +263,7 @@ namespace Bot.ChromeNs
             var removeCount = count - targetCount;
             foreach (var pair in RecentDuplicateProbePayloads.OrderBy(x => x.Value).Take(removeCount))
             {
-                DateTime ignored;
-                RecentDuplicateProbePayloads.TryRemove(pair.Key, out ignored);
+                ((ICollection<KeyValuePair<string, DateTime>>)RecentDuplicateProbePayloads).Remove(pair);
             }
         }
 
