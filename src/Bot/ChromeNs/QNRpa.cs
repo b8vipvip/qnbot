@@ -102,6 +102,7 @@ namespace Bot.ChromeNs
         // cancellation; the lease is released only after the worker has actually exited.
         private readonly object _uiMutationLock = new object();
         private Task<bool> _activeUiMutationTask;
+        private bool _cdpComposerWriteInProgress; // guarded by _uiMutationLock
         private const int UiWorkerCancelGraceMs = 1200;
         private const int UiWorkerCancelWaitMs = 1600;
 
@@ -453,6 +454,16 @@ namespace Bot.ChromeNs
                 if (!await VerifyShopIdentityBeforeSendAsync(row.ShopKey).ConfigureAwait(false))
                 {
                     PersistDraftRecovery(row, "cleanup_pending", "跨买家恢复前店铺身份复核未通过", 15);
+                    return;
+                }
+                // Identity validation awaits CDP and may take long enough for the
+                // operator to type. Recheck immediately before leaving the conversation.
+                var beforeOpen = await ProbeInputboxEmptyAsync(
+                    "打开历史草稿前二次输入框检查", CdpQuickProbeTimeoutMs).ConfigureAwait(false);
+                if (!beforeOpen.Completed || !beforeOpen.IsEmpty)
+                {
+                    PersistDraftRecovery(row, "cleanup_pending",
+                        "保护未发送内容：打开历史草稿前输入框非空或状态未知", 15);
                     return;
                 }
                 // Treat a timed-out open as a possible late navigation too; always restore
@@ -895,6 +906,11 @@ namespace Bot.ChromeNs
             {
                 lock (_uiMutationLock)
                 {
+                    if (_cdpComposerWriteInProgress)
+                    {
+                        SetSendDeferred(stage, "CDP草稿写入尚未结束，禁止并发UIA操作");
+                        return false;
+                    }
                     if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted)
                     {
                         SetSendDeferred(stage, "上一条UIA读写操作仍在后台退出，禁止并发执行");
@@ -1069,6 +1085,11 @@ namespace Bot.ChromeNs
         {
             lock (_uiMutationLock)
             {
+                if (_cdpComposerWriteInProgress)
+                {
+                    SetSendDeferred(stage, "CDP草稿写入尚未结束，禁止并发修改千牛输入框");
+                    return false;
+                }
                 if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted)
                 {
                     SetSendDeferred(stage, "上一条UIA读写操作仍在退出，禁止并发修改千牛输入框");
@@ -1090,6 +1111,11 @@ namespace Bot.ChromeNs
             UiWorkerExecution execution;
             lock (_uiMutationLock)
             {
+                if (_cdpComposerWriteInProgress)
+                {
+                    if (updateSendFailure) SetSendDeferred(stage, "CDP草稿写入尚未结束，禁止清理输入框");
+                    return false;
+                }
                 if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted)
                 {
                     if (updateSendFailure) SetSendDeferred(stage,
@@ -1439,6 +1465,7 @@ namespace Bot.ChromeNs
                 }
                 if (!await HasExpectedDraftFastAsync(text, 1000).ConfigureAwait(false))
                 {
+                    if (LastSendWasDeferred) return false;
                     SetSendFailure("UIA主发送", "发送前无法确认输入框仍为本次目标文本");
                     return false;
                 }
@@ -1450,7 +1477,7 @@ namespace Bot.ChromeNs
                     () => TryClickCachedSendButtonNow(preSendGuard, buyer, text),
                     "发送主按钮坐标点击",
                     UiActionTimeoutMs).ConfigureAwait(false);
-                if (!clicked && (LastSendWasIndeterminate || LastSendWasCancelled)) return false;
+                if (!clicked && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;
                 if (clicked)
                 {
                     var confirmed = await WaitForTextSubmissionAcceptedAsync(
@@ -1474,8 +1501,13 @@ namespace Bot.ChromeNs
                 if (!await HasExpectedDraftFastAsync(text, 900).ConfigureAwait(false))
                 {
                     Log.Info("坐标点击异常后目标草稿已不存在或无法确认，禁止UIA二次动作: buyer=" + buyer);
-                    return await WaitForTextSendConfirmedAsync(
-                        buyer, text, sendStart, "坐标点击异常后确认", 1800).ConfigureAwait(false);
+                    if (LastSendWasDeferred) return false;
+                    if (await WaitForTextSubmissionAcceptedAsync(
+                        buyer, text, sendStart, "坐标点击异常后确认", 1800,
+                        ResolveShopKeyForDeliveryWatchdog()).ConfigureAwait(false)) return true;
+                    if (!LastSendWasCancelled)
+                        SetSendIndeterminate("坐标点击异常后确认", "无法确认草稿及提交结果，禁止二次发送");
+                    return false;
                 }
 
                 if (manualReplyObserver != null) manualReplyObserver();
@@ -1485,7 +1517,7 @@ namespace Bot.ChromeNs
                     UiActionTimeoutMs).ConfigureAwait(false);
                 if (!invoked)
                 {
-                    if (LastSendWasIndeterminate || LastSendWasCancelled) return false;
+                    if (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred) return false;
                     SetSendFailure("发送按钮UIA回退", "坐标输入被系统拒绝且未找到安全主发送UIA子控件（已禁止整块分裂按钮Invoke）");
                     return false;
                 }
@@ -1657,6 +1689,11 @@ namespace Bot.ChromeNs
             {
                 lock (_uiMutationLock)
                 {
+                    if (_cdpComposerWriteInProgress)
+                    {
+                        SetSendDeferred(stage, "CDP草稿写入尚未结束，禁止并发物理发送");
+                        return null;
+                    }
                     if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted)
                     {
                         SetSendCancellation(stage,
@@ -1696,6 +1733,11 @@ namespace Bot.ChromeNs
             {
                 lock (_uiMutationLock)
                 {
+                    if (_cdpComposerWriteInProgress)
+                    {
+                        SetSendDeferred(stage, "CDP草稿写入尚未结束，禁止并发物理发送");
+                        return false;
+                    }
                     if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted)
                     {
                         SetSendCancellation(stage, "输入框仍有写入/清理任务持有UI修改租约，已阻止发送按钮与草稿操作交错");
@@ -2360,20 +2402,42 @@ namespace Bot.ChromeNs
                 }
 
                 Log.Info("准备通过CDP写入输入框（独立于UIA租约，写入前已持久化所有权）: buyer=" + buyer);
-                var response = await client.InsertPinnedTextAsync(buyer, text, dispatch =>
+                var reservedWrite = false;
+                string response;
+                try
                 {
-                    if (cancellationToken.IsCancellationRequested || !mayWrite()
-                        || !IsExpectedShopSessionCurrent(client, writeShopKey)
-                        || !CanStartComposerMutation("CDP写入派发门禁")) return false;
-                    // Guard evaluation may be expensive. Recheck at the actual irreversible dispatch.
-                    if (cancellationToken.IsCancellationRequested || !mayWrite()
-                        || !IsExpectedShopSessionCurrent(client, writeShopKey)) return false;
-                    dispatch();
-                    return true;
-                }).ConfigureAwait(false);
+                    response = await client.InsertPinnedTextAsync(buyer, text, dispatch =>
+                    {
+                        if (cancellationToken.IsCancellationRequested || !mayWrite()
+                            || !IsExpectedShopSessionCurrent(client, writeShopKey)) return false;
+                        lock (_uiMutationLock)
+                        {
+                            if (cancellationToken.IsCancellationRequested
+                                || !IsExpectedShopSessionCurrent(client, writeShopKey)
+                                || !CanStartComposerMutation("CDP写入派发门禁")) return false;
+                            _cdpComposerWriteInProgress = true;
+                            reservedWrite = true;
+                        }
+                        // Do not hold the UI lock during a synchronous WebSocket send
+                        // or the asynchronous, time-limited CDP response wait.
+                        if (cancellationToken.IsCancellationRequested || !mayWrite()
+                            || !IsExpectedShopSessionCurrent(client, writeShopKey)) return false;
+                        dispatch();
+                        return true;
+                    }).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (reservedWrite)
+                    {
+                        lock (_uiMutationLock)
+                            _cdpComposerWriteInProgress = false;
+                    }
+                }
 
                 if (string.IsNullOrWhiteSpace(response) || response == "__QNBOT_SEND_FENCE_REJECTED__")
                 {
+                    if (LastSendWasDeferred || LastSendWasCancelled) return false;
                     SetSendFailure("CDP写入输入框", "CDP未确认写入命令已完成派发");
                     return false;
                 }

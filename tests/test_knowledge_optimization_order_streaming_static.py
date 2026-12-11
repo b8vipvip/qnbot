@@ -59,7 +59,10 @@ def test_streaming_pipeline_hard_cancels_only_invalid_work_and_allows_relevant_p
     assert "普通后续消息和人工回复不取消已派发AI" in pipeline; assert "ParallelReplyRelevanceGate.ShouldSend" in pipeline; assert "买家后续消息明确纠正/取消了前一问题" in pipeline
     assert "internal const int TotalAiBudgetSeconds = 120" in pipeline; assert "CancelAfter(TimeSpan.FromSeconds(TotalAiBudgetSeconds))" in pipeline
     assert "StreamPhaseBudgetSeconds" not in pipeline; assert "StreamAttemptDefaultSeconds" not in pipeline; assert "timeoutCts" not in pipeline
-    assert "AbsoluteGenerationAgeSeconds = BuyerStreamingReplyPipeline.TotalAiBudgetSeconds + 20" in agent
+    budget = " ".join(agent.split("AbsoluteGenerationAgeSeconds =", 1)[1].split(";", 1)[0].split())
+    assert budget == ("BuyerStreamingReplyPipeline.TotalAiBudgetSeconds "
+                      "+ BuyerStreamingReplyPipeline.PreSendValidationBudgetSeconds "
+                      "+ QN.ReliableSendBudgetSeconds + 10")
     assert "+ BuyerSessionAgent.AbsoluteGenerationAgeSeconds" in bridge
     assert "await lease.ConfirmStableAsync(180)" in pipeline; assert "await qn.SendTextWithRetryAsync" in pipeline; assert "正在流式生成答案" in pipeline
     assert "BuyerStreamingReplyPipeline.TotalAiBudgetSeconds" in pipeline

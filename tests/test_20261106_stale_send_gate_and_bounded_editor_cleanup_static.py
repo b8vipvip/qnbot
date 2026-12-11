@@ -7,6 +7,7 @@ SetSendFailure held QN._sendGate for approximately 34m 37s.
 Fail closed on all uncertain editor ownership; never let an abandoned COM
 worker delete a newer operator draft or open a second concurrent mutation.
 """
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,8 +68,14 @@ def test_ui_mutation_cleanup_preserves_original_stale_cancellation_reason():
     assert "Task.Delay(safeTimeout, cancellationToken)" in method
     assert "_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted" in method
     assert "RequestUiWorkerCancellation(execution, stage)" in method
-    assert "CoCancelCall" in qn
-    assert "ReferenceEquals(_activeUiMutationTask, worker)" in qn
+    cancellation = rpa.split("private int RequestUiWorkerCancellation(", 1)[1].split(
+        "private void ReleaseUiMutationLease(", 1
+    )[0]
+    assert "CoCancelCall(" in cancellation
+    release = rpa.split("private void ReleaseUiMutationLease(", 1)[1].split(
+        "private bool HasActivePhysicalSendAction(", 1
+    )[0]
+    assert "ReferenceEquals(_activeUiMutationTask, worker)" in release
     assert "旧任务仍隔离且禁止并发输入框操作" in method
     assert "Thread.Abort" not in method
 
@@ -91,7 +98,19 @@ def test_send_gate_is_released_and_wait_and_hold_are_diagnosed():
 def test_cancellation_keeps_real_send_and_buyer_integrity_checks():
     rpa = read("src/Bot/ChromeNs/QNRpa.cs")
     qn = read("src/Bot/ChromeNs/QN.cs")
-    assert 'VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "发送前答案时效检查", preSendGuard)' in rpa
+    send = rpa.split("private async Task<bool> OpenAndSendText(", 1)[1]
+    dispatch_guard = send.split("Func<bool> mayWrite = () =>", 1)[1].split(
+        "Action manualReplyObserver", 1
+    )[0]
+    assert re.search(
+        r'return VerifyAnswerFreshness\(\s*shopKey, buyer, text, attemptStartedAt,\s*'
+        r'"发送前答案时效检查", preSendGuard\);',
+        dispatch_guard,
+    )
+    assert re.search(
+        r'TrySendTextNativeFirstAsync\(\s*buyer, text, sendStart, shopKey, manualReplyObserver, mayWrite\)',
+        send,
+    )
     freshness = rpa.split("private bool VerifyAnswerFreshness(", 1)[1].split("private bool IsExpectedBuyer", 1)[0]
     assert "IsPreSendGuardSatisfied(preSendGuard, stage)" in freshness
     assert "CurrentDispatchGeneration(shopKey, SellerNick, buyer) > 0" in freshness

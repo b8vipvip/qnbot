@@ -157,15 +157,14 @@ namespace Bot.ChromeNs
             }
 
             if (!IsPreSendGuardSatisfied(preSendGuard, "原生发送切换前")) return false;
-            // The DOM path returned explicit not_found, so no physical action occurred and
-            // the first exact composer read remains authoritative. Avoid a duplicate UIA read.
-
 
             if (!await VerifyShopIdentityBeforeSendAsync(shopKey).ConfigureAwait(false))
             {
                 SetSendFailure("HWND发送前店铺身份确认", "当前CDP登录身份已变化，已阻止发送回退");
                 return false;
             }
+            if (!await RevalidateNativeFallbackDraftAsync(buyer, text, "HWND回退前确认").ConfigureAwait(false))
+                return false;
             if (manualReplyObserver != null) manualReplyObserver();
             var hwndPosted = await RunUiActionAsync(
                 () => TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text),
@@ -199,15 +198,14 @@ namespace Bot.ChromeNs
             }
 
             if (!IsPreSendGuardSatisfied(preSendGuard, "安全UIA回退前")) return false;
-            // HWND explicitly reported that it did not dispatch a click; the original exact
-            // draft proof is still valid, so do not repeat the expensive accessibility read.
-
 
             if (!await VerifyShopIdentityBeforeSendAsync(shopKey).ConfigureAwait(false))
             {
                 SetSendFailure("UIA发送前店铺身份确认", "当前CDP登录身份已变化，已阻止发送回退");
                 return false;
             }
+            if (!await RevalidateNativeFallbackDraftAsync(buyer, text, "安全UIA回退前确认").ConfigureAwait(false))
+                return false;
             if (manualReplyObserver != null) manualReplyObserver();
             var safeUiaInvoked = await RunUiActionAsync(
                 () => TryInvokeCachedSendButtonNow(preSendGuard, buyer, text),
@@ -241,17 +239,18 @@ namespace Bot.ChromeNs
             }
 
             if (!IsPreSendGuardSatisfied(preSendGuard, "物理/UIA兼容回退前")) return false;
-            // No physical action was dispatched by the prior branch, or its exact draft and
-            // durable no-submission proof were already checked above. Do not repeat a third UIA read.
             if (!await VerifyShopIdentityBeforeSendAsync(shopKey).ConfigureAwait(false))
             {
                 SetSendFailure("兼容发送前店铺身份确认", "当前CDP登录身份已变化，已阻止发送回退");
                 return false;
             }
+            if (!await RevalidateNativeFallbackDraftAsync(buyer, text, "物理/UIA兼容回退前确认").ConfigureAwait(false))
+                return false;
             if (manualReplyObserver != null) manualReplyObserver();
             var uiResult = await TrySendTextViaUiaAsync(
                 buyer, text, sendStart, manualReplyObserver, preSendGuard).ConfigureAwait(false);
             if (uiResult) return true;
+            if (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred) return false;
             if (await StopIfPlatformSendBlockedAsync(buyer, text, "UIA发送后", shopKey).ConfigureAwait(false)) return false;
 
             if (!await HasExpectedDraftFastAsync(text, 650).ConfigureAwait(false))
@@ -266,6 +265,19 @@ namespace Bot.ChromeNs
             {
                 LogInputIntegrityDiagnostic("物理坐标发送被系统拒绝");
             }
+            return false;
+        }
+
+        private async Task<bool> RevalidateNativeFallbackDraftAsync(string buyer, string text, string stage)
+        {
+            // A previous no-dispatch result says nothing about edits or navigation
+            // while we waited for identity validation or earlier send actions.
+            if (!await VerifyCurrentBuyerWithoutNavigationAsync(buyer, stage).ConfigureAwait(false))
+                return false;
+            if (await HasExpectedDraftFastAsync(text, 800).ConfigureAwait(false))
+                return true;
+            if (!LastSendWasDeferred)
+                SetSendCancellation(stage, "输入框已变化或无法确认目标草稿，禁止发送回退");
             return false;
         }
 

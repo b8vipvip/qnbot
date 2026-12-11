@@ -127,13 +127,22 @@ def test_physical_send_click_lease_is_shop_scoped_and_survives_wait_timeout_unti
     assert "ActivePhysicalSendActionsSync" in source
     assert "ResolvePhysicalSendShopKey()" in source
     assert "ShopSettingsScope.Current" in source
-    assert "ActivePhysicalSendActions[shopKey] = worker" in source
+    run_action = source.split("private async Task<bool> RunUiActionAsync", 1)[1].split(
+        "private UiWorkerExecution StartUiWorker", 1
+    )[0]
+    assert "ActivePhysicalSendActions[shopKey] = execution.Task" in run_action
     assert "active.IsCompleted" in source
     assert "本店上一次物理发送按钮动作仍在后台执行" in source
     assert "物理发送按钮动作超时" in source
-    assert "保留本店独占租约并禁止重试" in source
-    assert "worker.ContinueWith(" in source
-    assert "ReleasePhysicalSendAction(shopKey, worker)" in source
+    timeout = run_action.split("var cancellationHr = RequestUiWorkerCancellation", 1)[1]
+    assert "物理提交结果仍按不确定处理并禁止重试" in timeout
+    assert "if (recovered) ReleasePhysicalSendAction(shopKey, execution.Task);" in timeout
+    assert "else execution.Task.ContinueWith(" in timeout
+    assert "completed => ReleasePhysicalSendAction(shopKey, execution.Task)" in timeout
+    release = source.split("private static void ReleasePhysicalSendAction", 1)[1].split(
+        "private async Task<bool> RunUiActionAsync", 1
+    )[0]
+    assert "ReferenceEquals(current, worker)" in release
     assert "发送按钮HWND安全消息" in source
     assert "发送按钮左侧UIA安全调用" in source
     assert "发送主按钮坐标点击" in source
@@ -143,14 +152,14 @@ def test_timed_out_physical_send_action_never_falls_through_to_second_click():
     native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
     uia = read("src/Bot/ChromeNs/QNRpa.cs")
     hwnd = native.index("var hwndPosted = await RunUiActionAsync")
-    hwnd_guard = native.index("if (!hwndPosted && (LastSendWasIndeterminate || LastSendWasCancelled)) return false;", hwnd)
-    hwnd_fallback = native.index("if (!await HasExpectedDraftFastAsync(text, 900)", hwnd_guard)
+    hwnd_guard = native.index("if (!hwndPosted && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;", hwnd)
+    hwnd_fallback = native.index('if (!await RevalidateNativeFallbackDraftAsync(buyer, text, "安全UIA回退前确认")', hwnd_guard)
     safe = native.index("var safeUiaInvoked = await RunUiActionAsync", hwnd_fallback)
-    safe_guard = native.index("if (!safeUiaInvoked && (LastSendWasIndeterminate || LastSendWasCancelled)) return false;", safe)
+    safe_guard = native.index("if (!safeUiaInvoked && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;", safe)
     assert hwnd < hwnd_guard < hwnd_fallback < safe < safe_guard
 
     click = uia.index("var clicked = await RunUiActionAsync")
-    click_guard = uia.index("if (!clicked && (LastSendWasIndeterminate || LastSendWasCancelled)) return false;", click)
+    click_guard = uia.index("if (!clicked && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;", click)
     assert click < click_guard
     assert "SetSendIndeterminate(\"发送主按钮坐标点击后确认\"" in uia
     assert "SetSendIndeterminate(\"发送按钮左侧UIA安全调用后确认\"" in uia

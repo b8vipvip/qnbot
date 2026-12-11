@@ -188,7 +188,19 @@ def test_composer_write_send_and_cleanup_share_the_same_ui_mutation_exclusion():
         source.index("private bool IsPreSendGuardSatisfied")
     ]
     assert "client.InsertPinnedTextAsync(buyer, text, dispatch =>" in write
-    assert "RunUiMutationAsync(async () =>" in write
+    write_fence = write.split("client.InsertPinnedTextAsync(buyer, text, dispatch =>", 1)[1]
+    lock = write_fence.index("lock (_uiMutationLock)")
+    lease = write_fence.index('CanStartComposerMutation("CDP写入派发门禁")', lock)
+    reserve = write_fence.index("_cdpComposerWriteInProgress = true;", lease)
+    send = write_fence.index("dispatch();", reserve)
+    release = write_fence.index("_cdpComposerWriteInProgress = false;", send)
+    assert lock < lease < reserve < send < release
+    assert "finally" in write_fence[send:release]
+    assert "if (reservedWrite)" in write_fence[send:release]
+    cleanup = source.split("private async Task ClearExpectedDraftIfSafeAsync", 1)[1].split(
+        "private async Task RestoreBuyerConversationAsync", 1
+    )[0]
+    assert "RunUiMutationAsync(() =>" in cleanup
     assert "lock (_uiMutationLock)" in dispatch
     assert "_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted" in dispatch
     assert "输入框仍有写入/清理任务持有UI修改租约" in dispatch
@@ -211,8 +223,10 @@ def test_unpersisted_draft_owner_checkpoint_fails_closed_before_dispatch():
     assert "return false;" in persist
     assert "if (text.Length > 0 && !PersistOwnedDraft())" in remember
     assert "SetSendCancellation(\"草稿所有权检查点\"" in remember
-    assert "if (!RememberOwnedDraft(buyer, text)) return false;" in write
-    assert write.index("if (!RememberOwnedDraft(buyer, text)) return false;") < write.index("client.InsertPinnedTextAsync(buyer, text, dispatch =>")
+    checkpoint = write.index("if (client == null || !RememberOwnedDraft(buyer, text))")
+    fail = write.index("return false;", checkpoint)
+    send = write.index("client.InsertPinnedTextAsync(buyer, text, dispatch =>", fail)
+    assert checkpoint < fail < send
 
 
 def test_draft_recovery_durable_checkpoint_precedes_owner_release_and_uses_current_shop_send_gate():
