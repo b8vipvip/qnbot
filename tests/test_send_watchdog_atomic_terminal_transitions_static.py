@@ -182,3 +182,9 @@ def test_terminal_turn_cleanup_uses_compare_and_swap_for_current_conversation_po
     assert "CurrentTurns.TryUpdate(conversationKey, replacement.TurnKey, turnKey)" in remove
     assert "CurrentTurns.TryRemove(conversationKey, out ignored)" not in remove
     assert "CurrentTurns[conversationKey] = replacement.TurnKey" not in remove
+
+def test_expired_echo_cache_cleanup_preserves_concurrent_refresh():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    cleanup = source.split("private static void CleanupKnownAnswers()", 1)[1].split("private static string ConversationKey", 1)[0]
+    assert "((ICollection<KeyValuePair<string, DateTime>>)KnownBotAnswers).Remove(pair)" in cleanup
+    assert "KnownBotAnswers.TryRemove(pair.Key" not in cleanup
