@@ -115,7 +115,7 @@ def _cleanup(client_id: int) -> None:
     threshold = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat(timespec="seconds")
     with _cp.db() as conn:
         conn.execute(
-            "DELETE FROM bot_message_processing_traces WHERE client_id=? AND occurred_at<?",
+            "DELETE FROM bot_message_processing_traces WHERE client_id=? AND COALESCE(julianday(occurred_at),julianday(created_at))<julianday(?)",
             (client_id, threshold),
         )
         row = conn.execute(
@@ -129,7 +129,7 @@ def _cleanup(client_id: int) -> None:
                 DELETE FROM bot_message_processing_traces
                 WHERE client_id=? AND id NOT IN (
                     SELECT id FROM bot_message_processing_traces
-                    WHERE client_id=? ORDER BY id DESC LIMIT 20000
+                    WHERE client_id=? ORDER BY COALESCE(julianday(occurred_at),julianday(created_at)) DESC,id DESC LIMIT 20000
                 )
                 """,
                 (client_id, client_id),
@@ -166,7 +166,7 @@ def _trace_filters(
         where.append("t.trace_id=?")
         values.append(trace_id.strip())
     if recent_since:
-        where.append("datetime(t.occurred_at) >= datetime(?)")
+        where.append("COALESCE(julianday(t.occurred_at),julianday(t.created_at)) >= julianday(?)")
         values.append(recent_since)
     return where, values
 
@@ -275,7 +275,7 @@ def admin_message_processing_traces(
     """
     if where:
         sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY t.id DESC LIMIT ?"
+    sql += " ORDER BY COALESCE(julianday(t.occurred_at),julianday(t.created_at)) DESC,t.id DESC LIMIT ?"
     values.append(limit)
     with _cp.db() as conn:
         rows = conn.execute(sql, tuple(values)).fetchall()
@@ -297,23 +297,27 @@ def admin_message_processing_conversations(
     day_expr = _beijing_day_expr("t")
     filtered_where = " WHERE " + " AND ".join(where) if where else ""
     sql = f"""
-        WITH grouped AS (
-            SELECT
-                t.client_id,
-                t.shop_key,
-                t.seller,
-                t.buyer,
-                {day_expr} AS conversation_date,
-                MIN(t.occurred_at) AS first_at,
-                MAX(t.occurred_at) AS last_at,
-                COUNT(*) AS event_count,
-                SUM(CASE WHEN t.status='failed' THEN 1 ELSE 0 END) AS failed_count,
-                SUM(CASE WHEN t.status='success' THEN 1 ELSE 0 END) AS success_count,
-                COUNT(DISTINCT t.trace_id) AS trace_count,
-                MAX(t.id) AS latest_id
+        WITH ranked AS (
+            SELECT t.*, {day_expr} AS conversation_date,
+                COALESCE(julianday(t.occurred_at),julianday(t.created_at)) AS event_time,
+                ROW_NUMBER() OVER (
+                    PARTITION BY t.client_id,t.shop_key,t.seller,t.buyer,{day_expr}
+                    ORDER BY COALESCE(julianday(t.occurred_at),julianday(t.created_at)) DESC,
+                        CASE WHEN t.stage='bot_reply_content_part' THEN 1 ELSE 0 END,t.id DESC
+                ) AS latest_rank
             FROM bot_message_processing_traces t
             {filtered_where}
-            GROUP BY t.client_id, t.shop_key, t.seller, t.buyer, conversation_date
+        ), grouped AS (
+            SELECT client_id,shop_key,seller,buyer,conversation_date,
+                strftime('%Y-%m-%dT%H:%M:%fZ',MIN(event_time)) AS first_at,
+                strftime('%Y-%m-%dT%H:%M:%fZ',MAX(event_time)) AS last_at,
+                COUNT(*) AS event_count,
+                SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed_count,
+                SUM(CASE WHEN status='success' THEN 1 ELSE 0 END) AS success_count,
+                COUNT(DISTINCT trace_id) AS trace_count,
+                MAX(CASE WHEN latest_rank=1 THEN id END) AS latest_id
+            FROM ranked
+            GROUP BY client_id,shop_key,seller,buyer,conversation_date
         )
         SELECT
             g.*,
@@ -327,7 +331,7 @@ def admin_message_processing_conversations(
         JOIN client_tokens c ON c.id=g.client_id
         JOIN bot_message_processing_traces latest ON latest.id=g.latest_id
         WHERE g.conversation_date IS NOT NULL
-        ORDER BY g.latest_id DESC
+        ORDER BY g.last_at DESC,g.latest_id DESC
         LIMIT ?
     """
     values.append(limit)
@@ -359,7 +363,7 @@ def admin_message_processing_conversation_detail(
             JOIN client_tokens c ON c.id=t.client_id
             WHERE t.client_id=? AND t.shop_key=? AND t.seller=? AND t.buyer=?
               AND {day_expr}=?
-            ORDER BY datetime(t.occurred_at) ASC, t.id ASC
+            ORDER BY COALESCE(julianday(t.occurred_at),julianday(t.created_at)) ASC, t.id ASC
             """,
             (client_id, shop_key.strip(), seller.strip(), buyer.strip(), conversation_date),
         ).fetchall()
@@ -406,7 +410,7 @@ def admin_message_processing_conversation_export(
     """
     if where:
         sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY t.buyer ASC, datetime(t.occurred_at) ASC, t.id ASC"
+    sql += " ORDER BY t.buyer ASC, COALESCE(julianday(t.occurred_at),julianday(t.created_at)) ASC, t.id ASC"
     with _cp.db() as conn:
         rows = [dict(row) for row in conn.execute(sql, tuple(values)).fetchall()]
 
@@ -489,7 +493,7 @@ def admin_message_processing_conversation_package_export(
     Time mode selects conversations with at least one event in the requested
     recent window, then includes the complete Beijing calendar day for each
     selected buyer. Count mode selects the newest N buyer/day conversations,
-    ordered the same way as the admin list (latest event id descending).
+    ordered the same way as the admin list (latest occurrence time descending).
     """
     if mode not in {"time", "count"}:
         raise HTTPException(status_code=400, detail="导出方式仅支持 time 或 count")
@@ -510,17 +514,21 @@ def admin_message_processing_conversation_package_export(
     selected_limit = _MAX_BATCH_EXPORT_PACKAGES + 1 if mode == "time" else limit
 
     selected_sql = f"""
-        SELECT
-            t.client_id,
-            t.shop_key,
-            t.seller,
-            t.buyer,
-            {day_expr} AS conversation_date,
-            MAX(t.id) AS latest_id
-        FROM bot_message_processing_traces t
-        {filtered_where}
-        GROUP BY t.client_id, t.shop_key, t.seller, t.buyer, conversation_date
-        ORDER BY latest_id DESC
+        WITH ranked AS (
+            SELECT t.*, {day_expr} AS conversation_date,
+                COALESCE(julianday(t.occurred_at),julianday(t.created_at)) AS event_time,
+                ROW_NUMBER() OVER (
+                    PARTITION BY t.client_id,t.shop_key,t.seller,t.buyer,{day_expr}
+                    ORDER BY COALESCE(julianday(t.occurred_at),julianday(t.created_at)) DESC,
+                        CASE WHEN t.stage='bot_reply_content_part' THEN 1 ELSE 0 END,t.id DESC
+                ) AS latest_rank
+            FROM bot_message_processing_traces t
+            {filtered_where}
+        )
+        SELECT client_id,shop_key,seller,buyer,conversation_date,id AS latest_id
+        FROM ranked
+        WHERE latest_rank=1
+        ORDER BY event_time DESC,latest_id DESC
         LIMIT ?
     """
     with _cp.db() as conn:
@@ -601,7 +609,7 @@ def admin_message_processing_conversation_package_export(
             + matching_events
             + """
             JOIN client_tokens c ON c.id=t.client_id
-            ORDER BY g.group_order ASC, datetime(t.occurred_at) ASC, t.id ASC
+            ORDER BY g.group_order ASC, COALESCE(julianday(t.occurred_at),julianday(t.created_at)) ASC, t.id ASC
             """
         ).fetchall()
 
@@ -655,7 +663,16 @@ def admin_message_processing_conversation_package_export(
             if not events:
                 continue
 
-            latest_event = max(events, key=lambda item: int(item.get("id") or 0))
+            # Rows are chronological, including delayed uploads. A content-only
+            # continuation is not a new send result or a new status.
+            latest_event = events[-1]
+            if latest_event.get("stage") == "bot_reply_content_part":
+                latest_event = next(
+                    (event for event in reversed(events)
+                     if event.get("stage") != "bot_reply_content_part"
+                     and event.get("occurred_at") == latest_event.get("occurred_at")),
+                    latest_event,
+                )
             trace_count = len({str(event.get("trace_id") or "") for event in events})
             success_count = sum(1 for event in events if event.get("status") == "success")
             failed_count = sum(1 for event in events if event.get("status") == "failed")

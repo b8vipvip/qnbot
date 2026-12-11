@@ -498,7 +498,7 @@ namespace Bot.ChromeNs
                 Status = Safe(status, 40),
                 Summary = Safe(summary, 300),
                 Detail = Safe(detail, 1800),
-                DurationMs = Math.Max(0, durationMs),
+                DurationMs = Math.Max(0, Math.Min(3600000, durationMs)),
                 OccurredAt = now
             });
 
@@ -531,7 +531,7 @@ namespace Bot.ChromeNs
                     {
                         var shop = ShopContextLocator.ResolveRuntimeByShopKey(row.ShopKey);
                         if (shop == null || !string.Equals(shop.ShopKey, row.ShopKey, StringComparison.Ordinal)
-                            || !string.Equals(shop.SellerNick, row.Seller, StringComparison.Ordinal)) continue;
+                            ) continue;
                         var state = States.GetOrAdd(shop.ShopKey, _ => new ShopTraceState { Shop = shop });
                         state.Shop = shop;
                         durableShops.Add(shop.ShopKey);
@@ -620,12 +620,14 @@ namespace Bot.ChromeNs
 
             try
             {
-                foreach (var row in SendDeliveryWatchdog.ReadUnuploadedReplies(state.Shop.ShopKey, 100))
+                // Bind this upload to one immutable shop snapshot across awaits.
+                var uploadShop = state.Shop;
+                foreach (var row in SendDeliveryWatchdog.ReadUnuploadedReplies(uploadShop.ShopKey, uploadShop.SellerNick, 100))
                 {
                     if (IsOperatorSource(row.Source))
                     {
                         // Explicit operator-authored sends are not Bot messages.
-                        SendDeliveryWatchdog.AcknowledgeReplyTraces(state.Shop.ShopKey, new[] { row.Id });
+                        SendDeliveryWatchdog.AcknowledgeReplyTraces(uploadShop.ShopKey, new[] { row.Id });
                         continue;
                     }
                     var events = BuildSentReplyEvents(row);
@@ -639,7 +641,7 @@ namespace Bot.ChromeNs
                     durableIds.Add(row.Id);
                 }
                 if (batch.Count == 0 && durableEvents.Count == 0) return;
-                var connection = new ShopControlPlaneConnectionStore(state.Shop, Paths);
+                var connection = new ShopControlPlaneConnectionStore(uploadShop, Paths);
                 var serverUrl = connection.GetServerUrl();
                 string token;
                 string error;
@@ -667,7 +669,7 @@ namespace Bot.ChromeNs
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                     request.Headers.TryAddWithoutValidation("Accept", "application/json");
                     request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-processing-trace/1.0");
-                    request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey);
+                    request.Headers.TryAddWithoutValidation("X-Shop-Key", uploadShop.ShopKey);
                     request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                     using (var response = await http.SendAsync(request))
                     {
@@ -676,11 +678,11 @@ namespace Bot.ChromeNs
                             throw new InvalidOperationException("HTTP " + (int)response.StatusCode + " " + Safe(body, 500));
                         var acknowledgement = JObject.Parse(body);
                         if (acknowledgement.Value<bool?>("ok") != true
-                            || !string.Equals(acknowledgement.Value<string>("shop_key"), state.Shop.ShopKey, StringComparison.Ordinal))
+                            || !string.Equals(acknowledgement.Value<string>("shop_key"), uploadShop.ShopKey, StringComparison.Ordinal))
                             throw new InvalidOperationException("消息处理日志服务端确认与当前ShopKey不匹配。");
                         // Server INSERT OR IGNORE uses stable event IDs. If acknowledgement
                         // persistence fails or the process dies, replay is idempotent.
-                        SendDeliveryWatchdog.AcknowledgeReplyTraces(state.Shop.ShopKey, durableIds);
+                        SendDeliveryWatchdog.AcknowledgeReplyTraces(uploadShop.ShopKey, durableIds);
                     }
                 }
             }
@@ -705,7 +707,11 @@ namespace Bot.ChromeNs
                 offset += length;
             }
             if (parts.Count == 0) parts.Add(string.Empty);
-            var occurredAt = row.UpdatedAtTicks > 0 ? new DateTime(row.UpdatedAtTicks) : DateTime.Now;
+            // Preserve the time of the physical send even if the positive echo,
+            // restart recovery or HTTP upload happens hours later.
+            var occurredAt = row.WatchStartedAtTicks > 0
+                ? new DateTime(row.WatchStartedAtTicks)
+                : (row.UpdatedAtTicks > 0 ? new DateTime(row.UpdatedAtTicks) : DateTime.Now);
             var source = string.IsNullOrWhiteSpace(row.Source) ? "自动发送（来源未标注）" : row.Source;
             for (var i = 0; i < parts.Count; i++)
             {
@@ -756,7 +762,10 @@ namespace Bot.ChromeNs
         {
             value = (value ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
             while (value.Contains("  ")) value = value.Replace("  ", " ");
-            return value.Length <= max ? value : value.Substring(0, max) + "...";
+            if (value.Length <= max) return value;
+            var length = Math.Max(0, max - 3);
+            if (length > 0 && char.IsHighSurrogate(value[length - 1])) length--;
+            return max < 3 ? value.Substring(0, max) : value.Substring(0, length) + "...";
         }
     }
 }

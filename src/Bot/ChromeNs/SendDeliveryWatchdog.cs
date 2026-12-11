@@ -133,13 +133,13 @@ namespace Bot.ChromeNs
                     ?? new List<object>()).OfType<SendDeliveryWatchdogPendingRow>().ToList();
         }
 
-        internal static List<SendDeliveryWatchdogPendingRow> ReadUnuploadedReplies(string shopKey, int limit)
+        internal static List<SendDeliveryWatchdogPendingRow> ReadUnuploadedReplies(string shopKey, string seller, int limit)
         {
             EnsureStoreInitialized();
             lock (StoreSync)
                 return (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
-                    "where ShopKey=? and Terminal<>0 and Delivered<>0 and ReplyTraceUploaded=0 and PhysicalAttemptStarted<>0 order by UpdatedAtTicks,Id limit ?",
-                    shopKey, Math.Max(1, Math.Min(100, limit))) ?? new List<object>())
+                    "where ShopKey=? and Seller=? and Terminal<>0 and Delivered<>0 and ReplyTraceUploaded=0 and PhysicalAttemptStarted<>0 order by UpdatedAtTicks,Id limit ?",
+                    shopKey, seller, Math.Max(1, Math.Min(100, limit))) ?? new List<object>())
                     .OfType<SendDeliveryWatchdogPendingRow>().ToList();
         }
 

@@ -290,7 +290,11 @@ def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():
     assert "client.SendPinnedTimiMsgAsync(buyer, text, dispatch =>" in qn
     assert "IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)" in qn
     assert "SendDeliveryWatchdog.EnsurePending(seller, buyer, text, shop.ShopKey)" in qn
-    assert "SendDeliveryWatchdog.MarkSubmissionAccepted(" in qn
+    legacy_send = qn.split("public async Task<bool> SendTextAsync", 1)[1].split("public Task<bool> SendTextWithRetryAsync", 1)[0]
+    assert "SendDeliveryWatchdog.MarkPhysicalSendStarted(" in legacy_send
+    assert "SendDeliveryWatchdog.ConfirmDelivery(" in legacy_send
+    assert "SendDeliveryWatchdog.MarkSubmissionAccepted(" not in legacy_send
+    assert 'rpa.SetSendIndeterminate("旧版接口发送结果不确定"' in legacy_send
 
 
 def test_delivery_watchdog_and_progress_fallback_never_merge_ambiguous_shops():

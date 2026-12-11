@@ -8,7 +8,7 @@ def test_confirmed_watchdog_ledger_is_the_durable_outbox():
     s = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
     assert "ReplyTraceUploaded integer not null default 0" in s
     assert "where Terminal<>0 and Delivered<>0 and ReplyTraceUploaded=0 and PhysicalAttemptStarted<>0" in s
-    assert "where ShopKey=? and Terminal<>0 and Delivered<>0 and ReplyTraceUploaded=0" in s
+    assert "where ShopKey=? and Seller=? and Terminal<>0 and Delivered<>0 and ReplyTraceUploaded=0" in s
     assert "(Delivered=0 or ReplyTraceUploaded<>0)" in s
     assert "set ReplyTraceUploaded=1 where ShopKey=? and Id=?" in s
     confirm = s.split("public static bool ConfirmDelivery", 1)[1].split("public static bool IsKnownBotAnswer", 1)[0]
@@ -18,13 +18,13 @@ def test_confirmed_watchdog_ledger_is_the_durable_outbox():
 def test_offline_and_restart_replay_uses_stable_ids_not_text_dedup():
     s = read("src/Bot/ChromeNs/MessageProcessingTraceService.cs")
     assert "ReadUnuploadedReplyShops()" in s
-    assert "ReadUnuploadedReplies(state.Shop.ShopKey, 100)" in s
+    assert "ReadUnuploadedReplies(uploadShop.ShopKey, uploadShop.SellerNick, 100)" in s
     assert 'EventId = "bot-send-" + row.Id + "-" + i' in s
     assert 'TraceId = "bot-send-" + row.Id' in s
     assert 'Stage = i == 0 ? "bot_reply_sent" : "bot_reply_content_part"' in s
     assert 'Status = i == 0 ? "success" : "detail"' in s
     assert "batch.Concat(durableEvents).Select(ToJson)" in s
-    assert s.index("if (!response.IsSuccessStatusCode)") < s.index("AcknowledgeReplyTraces(state.Shop.ShopKey, durableIds)")
+    assert s.index("if (!response.IsSuccessStatusCode)") < s.index("AcknowledgeReplyTraces(uploadShop.ShopKey, durableIds)")
     assert 'acknowledgement.Value<string>("shop_key")' in s
     assert "char.IsHighSurrogate" in s
 
@@ -55,3 +55,17 @@ def test_segment_source_and_remote_order_reconciliation_are_scoped():
     assert "SubmissionEvidence=?,SubmissionAcceptedTicks=?" in watchdog
     assert "首条咨询固定回复-10分钟回访" in read("src/Bot/ChromeNs/ReturningBuyerFirstReplyBridge.Send.cs")
     assert "代充接待安全规则" in read("src/Bot/ChromeNs/ManualRechargeAssistantService.cs")
+
+
+def test_trace_limits_and_physical_send_time_are_stable():
+    trace = read("src/Bot/ChromeNs/MessageProcessingTraceService.cs")
+    assert "Math.Min(3600000, durationMs)" in trace
+    assert "Math.Max(0, max - 3)" in trace
+    assert "new DateTime(row.WatchStartedAtTicks)" in trace
+    assert "var uploadShop = state.Shop;" in trace
+    legacy = read("src/Bot/ChromeNs/QN.cs").split("public async Task<bool> SendTextAsync", 1)[1].split("public Task<bool> SendTextWithRetryAsync", 1)[0]
+    assert legacy.index("EnsurePending(seller, buyer, text, shop.ShopKey)") < legacy.index("client.SendPinnedTimiMsgAsync")
+    assert legacy.index("MarkPhysicalSendStarted(") < legacy.index("dispatch();")
+    assert "MarkPhysicalSendRejected(" in legacy
+    assert "MarkSubmissionAccepted(" not in legacy
+    assert "HasRecentBotEcho(buyer, text, now)" in legacy

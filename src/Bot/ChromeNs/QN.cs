@@ -204,56 +204,79 @@ namespace Bot.ChromeNs
                 var seller = Seller == null ? string.Empty : (Seller.Nick ?? string.Empty).Trim();
                 var now = DateTime.Now;
                 if (!SendDeliveryWatchdog.ExpectDelivery(
-                    seller, buyer, string.Empty, text, "旧版SendSmartTipMsg", now, now,
-                    force: true, shopKey: shop.ShopKey))
+                    seller, buyer, null, text, null, now, now,
+                    force: true, shopKey: shop.ShopKey)
+                    || string.IsNullOrWhiteSpace(SendDeliveryWatchdog.EnsurePending(seller, buyer, text, shop.ShopKey)))
                 {
                     rpa.SetSendCancellation("旧版接口发送监控检查点", "发送前监控检查点无法持久化，已阻止旧版接口发送");
                     return false;
                 }
+
+                var physicalMarked = false;
                 try
                 {
                     var response = await client.SendPinnedTimiMsgAsync(buyer, text, dispatch =>
                     {
                         if (!ReferenceEquals(CDP, client) || client.IsInvalidated || client.IsShopIdentityRetired
                             || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId)) return false;
-                        return dispatchFence(dispatch);
+
+                        // The physical checkpoint must precede the transport action, not
+                        // the response. A crash/echo while awaiting the response must be
+                        // recoverable and must never create an untracked second send.
+                        var issued = false;
+                        var allowed = dispatchFence(() =>
+                        {
+                            if (!SendDeliveryWatchdog.MarkPhysicalSendStarted(seller, buyer, text, shop.ShopKey))
+                                return;
+                            physicalMarked = true;
+                            dispatch();
+                            issued = true;
+                        });
+                        return allowed && issued;
                     }).ConfigureAwait(false);
                     if (response == "__QNBOT_SEND_FENCE_REJECTED__")
                     {
+                        // This sentinel means the transport did not issue the request.
+                        if (physicalMarked && !SendDeliveryWatchdog.MarkPhysicalSendRejected(seller, buyer, text, shop.ShopKey))
+                        {
+                            rpa.SetSendIndeterminate("旧版接口发送检查点", "未能撤销物理发送检查点，禁止重复发送");
+                            return false;
+                        }
                         SendDeliveryWatchdog.CancelPending(seller, buyer, text, "旧版发送版本复核拒绝", shop.ShopKey);
                         rpa.SetSendCancellation("旧版接口发送", "知识或会话已变更，禁止重试");
                         return false;
                     }
-                    if (string.IsNullOrWhiteSpace(response))
+                    if (!physicalMarked)
                     {
-                        SendDeliveryWatchdog.EnsurePending(seller, buyer, text, shop.ShopKey);
-                        rpa.SetSendCancellation("旧版接口发送结果不确定", "未取得可靠接口响应，等待卖家回显，禁止重试");
+                        SendDeliveryWatchdog.CancelPending(seller, buyer, text, "旧版发送未进入物理动作", shop.ShopKey);
+                        rpa.SetSendCancellation("旧版接口发送", "未进入物理发送动作");
                         return false;
                     }
                 }
                 catch (Exception ex)
                 {
-                    SendDeliveryWatchdog.CancelPending(
-                        seller, buyer, text, "旧版SendSmartTipMsg执行异常：" + ex.Message, shop.ShopKey);
-                    rpa.SetSendFailure("旧版接口发送", ex.Message);
+                    if (physicalMarked)
+                        rpa.SetSendIndeterminate("旧版接口发送", "提交结果不确定：" + ex.GetType().Name);
+                    else
+                    {
+                        SendDeliveryWatchdog.CancelPending(
+                            seller, buyer, text, "旧版SendSmartTipMsg执行异常：" + ex.GetType().Name, shop.ShopKey);
+                        rpa.SetSendCancellation("旧版接口发送", "发送动作尚未执行");
+                    }
                     return false;
                 }
 
-                if (!ReferenceEquals(CDP, client) || client.IsInvalidated || client.IsShopIdentityRetired
-                    || !server.IsAuthoritativeShopSession(shop.ShopKey, client.SessionId))
+                // The legacy smart-tip API has no verified delivery-ack schema.
+                // A nonempty response could be an application error. Only exact
+                // seller echo proves delivery; otherwise retain the watchdog.
+                if (HasRecentBotEcho(buyer, text, now))
                 {
-                    SendDeliveryWatchdog.EnsurePending(seller, buyer, text, shop.ShopKey);
-                    rpa.SetSendCancellation(
-                        "旧版接口发送结果不确定",
-                        "发送期间CDP身份或权威会话发生变化，已停止重试并等待卖家回显核验");
-                    return false;
+                    SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shop.ShopKey);
+                    BotConnectionDiagnostics.RecordSendAttempt(true, "旧版接口卖家回显确认");
+                    return true;
                 }
-
-                SendDeliveryWatchdog.EnsurePending(seller, buyer, text, shop.ShopKey);
-                SendDeliveryWatchdog.MarkSubmissionAccepted(
-                    seller, buyer, text, "旧版SendSmartTipMsg执行完成且CDP权威身份保持不变", shop.ShopKey);
-                BotConnectionDiagnostics.RecordSendAttempt(true, "旧版接口发送");
-                return true;
+                rpa.SetSendIndeterminate("旧版接口发送结果不确定", "等待真实卖家回显，禁止盲目重试");
+                return false;
             }
             else
             {

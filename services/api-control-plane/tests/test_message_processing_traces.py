@@ -258,7 +258,7 @@ def test_runtime_batch_can_be_queried_grouped_and_exported_by_authenticated_admi
         with zipfile.ZipFile(io.BytesIO(count_one_export.content)) as archive:
             manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
             assert manifest["package_count"] == 1
-            assert manifest["packages"][0]["conversation"]["buyer"] == "buyer-b"
+            assert manifest["packages"][0]["conversation"]["buyer"] == "buyer-a"
 
         invalid_export_mode = client.get(
             "/api/admin/message-processing-conversations/export-package",
@@ -384,3 +384,52 @@ def test_actual_bot_reply_segments_survive_replay_and_conversation_export(tmp_pa
             content = json.loads(archive.read(manifest["packages"][0]["file"]).decode("utf-8"))
             assert content["events"][0]["detail"] == detail_text
             assert content["summary"]["success_count"] == 2
+
+
+def test_delayed_trace_upload_does_not_replace_latest_conversation_or_send_status(tmp_path, monkeypatch):
+    cp = FakeControlPlane(tmp_path / "trace-order.db")
+    with cp.db() as conn:
+        conn.executescript(
+            "CREATE TABLE client_tokens(id INTEGER PRIMARY KEY, name TEXT NOT NULL);"
+            "INSERT INTO client_tokens(id,name) VALUES(1,'fixture');"
+        )
+    monkeypatch.setattr(bot_web_console, "_runtime_client", lambda request: {"id": 1})
+    monkeypatch.setattr(bot_client_shop_binding, "ensure_binding",
+                        lambda client_id, shop_key, force, seller: {"ok": True, "shop_key": shop_key})
+    message_processing_traces.install(cp)
+    message_processing_traces.init_db()
+    # Fixed Beijing day, with several events arriving out of order and mixed offsets.
+    day = (datetime.now(timezone.utc) + timedelta(hours=8)).date()
+    base = datetime.fromisoformat(str(day) + "T00:00:00+08:00")
+    def event(eid, buyer, when, stage, status):
+        return {"event_id": eid, "trace_id": eid.split("-part")[0], "seller": "seller",
+                "buyer": buyer, "stage": stage, "status": status,
+                "summary": eid, "occurred_at": when.isoformat()}
+    items = [
+        event("send", "a", base + timedelta(minutes=3), "bot_reply_sent", "success"),
+        event("send-part1", "a", base + timedelta(minutes=3), "bot_reply_content_part", "detail"),
+        event("other", "b", base + timedelta(minutes=2), "message_received", "processing"),
+        event("late", "a", (base + timedelta(minutes=1)).astimezone(timezone.utc), "answer_ready", "ready"),
+        event("older", "b", base + timedelta(seconds=30), "delivery_failed", "failed"),
+    ]
+    admin = {"X-Test-Admin": "yes"}
+    with TestClient(cp.app) as client:
+        for item in items:
+            result = client.post("/api/runtime/v1/message-processing-traces/batch",
+                                 headers={"X-Shop-Key": "shop_test"}, json={"events": [item]})
+            assert result.status_code == 200
+        groups = client.get("/api/admin/message-processing-conversations", headers=admin).json()
+        assert [g["buyer"] for g in groups] == ["a", "b"]
+        assert groups[0]["latest_status"] == "success"
+        assert groups[0]["latest_stage"] == "bot_reply_sent"
+        raw = client.get("/api/admin/message-processing-traces", headers=admin).json()
+        assert raw[0]["event_id"] == "send-part1"
+        response = client.get("/api/admin/message-processing-conversations/export-package",
+                              headers=admin, params={"mode": "count", "limit": 1})
+        assert response.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            package = json.loads(archive.read(manifest["packages"][0]["file"]))
+            assert package["conversation"]["buyer"] == "a"
+            assert package["summary"]["latest_status"] == "success"
+            assert [e["event_id"] for e in package["events"]] == ["late", "send", "send-part1"]
