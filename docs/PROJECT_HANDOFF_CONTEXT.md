@@ -1,5 +1,18 @@
 # Qianniu AI Bot 项目交接上下文
 
+# 2026-12-11 live GitHub verification (supersedes historical release baseline below)
+
+> The 2026-12-10 `bot-v1.1.6663` / `d569c51...` sections below are historical checkpoints, **not** the current latest release. Preserve their historical test evidence rather than relabel it as evidence for a newer binary.
+
+- Verified current `master` head and latest GitHub Release target: `33dff9477a8307f1cae532cb80f51f195fa19d49`.
+- Latest published Windows client: `bot-v1.1.6699` (published 2026-12-11 05:52:36 UTC); Release package `qianniu-bot-x64.zip`, size **12,618,850 bytes**, SHA-256 `c0b3e3b312025a0f88946604b554af26c89eb419c440b697e505239ba9a023ba`.
+- Exact-head API CI run `48722389532` and Windows x64 build run `48722389515` both completed successfully. Auto-update publication run `48723906729` completed successfully. Previous-head CI failures must not be treated as current-head failures.
+- GitHub searches returned **zero open Issues and zero open PRs** at this check. This does not certify operational acceptance or eliminate untracked runtime defects.
+- **Outstanding environment-only acceptance**: local Windows installation of this latest published version is **not verified**; validate real Qianniu buyer reception, Knowledge V2 evidence and 150+ message coverage, seller echo / no duplicate send, A→B→A multi-shop reconnect, long-running resource sampling, Reception Agent and test-order recovery. Real-send tests remain dry-run by default and require explicit single-send confirmation.
+- **Outstanding process acceptance**: a GPTAuto Reconcile task must be observed through its exact SHA-linked terminal completion lease; successful Observer/Executor workflow runs alone do not prove reconciliation.
+- Production deployment is never implied by a GitHub Release; the user must explicitly install through the safeguarded updater. Historical `1.1.6661` buyer logs do not validate `1.1.6699`.
+
+
 更新时间：2026-12-10  
 仓库：`b8vipvip/qnbot`  
 默认分支：`master`  
