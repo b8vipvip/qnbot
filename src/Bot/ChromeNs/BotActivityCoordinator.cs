@@ -248,6 +248,14 @@ namespace Bot.ChromeNs
             return new object();
         }
 
+        // A new event was committed to disk. Wake the same polling consumer;
+        // never execute a customer side effect inside the Hub persistence lock.
+        internal static void NotifyPersistedEvent()
+        {
+            if (Volatile.Read(ref _initialized) == 0) return;
+            Task.Run(() => Tick());
+        }
+
         private static void Tick()
         {
             if (Interlocked.Exchange(ref _tickRunning, 1) != 0) return;
@@ -258,8 +266,7 @@ namespace Bot.ChromeNs
 
                 var info = new FileInfo(path);
                 var stamp = info.LastWriteTimeUtc.Ticks + "#" + info.Length;
-                if (string.Equals(stamp, _lastFileStamp, StringComparison.Ordinal)) return;
-                _lastFileStamp = stamp;
+                if (string.Equals(stamp, Volatile.Read(ref _lastFileStamp), StringComparison.Ordinal)) return;
 
                 JObject root;
                 try
@@ -273,6 +280,8 @@ namespace Bot.ChromeNs
                     return;
                 }
 
+                // A failed read must not mark an unread event file as consumed.
+                Volatile.Write(ref _lastFileStamp, stamp);
                 var events = root["Events"] as JArray;
                 if (events == null || events.Count == 0) return;
                 CleanupScheduled();
@@ -399,10 +408,22 @@ namespace Bot.ChromeNs
             }
         }
 
+        private static async Task RetryOrderConsumerAsync(string key, DateTime acceptedAt)
+        {
+            // Keep the scheduled claim during backoff. A retry must not need another
+            // buyer/order event to change the file stamp, and never revive stale orders.
+            await Task.Delay(1000).ConfigureAwait(false);
+            if (!IsFreshAcceptedAt(acceptedAt, StartedAt)) return;
+            DateTime ignored;
+            Scheduled.TryRemove(key, out ignored);
+            Interlocked.Exchange(ref _lastFileStamp, string.Empty);
+        }
+
         private static async Task HandleAsync(OrderSnapshot snapshot, DateTime seenAt, string key)
         {
             try
             {
+                var consumerStartedAt = DateTime.Now;
                 // Do not wait for another order pipeline here. ProcessOrderPlacedReplyAsync owns a
                 // durable action ledger keyed by seller+buyer+order, so whichever legitimate path
                 // reaches the send boundary first wins and every later path becomes a no-op.
@@ -414,10 +435,9 @@ namespace Bot.ChromeNs
                 }
                 if (qn == null)
                 {
-                    DateTime ignored;
-                    Scheduled.TryRemove(key, out ignored);
-                    Log.Info("[订单自动回复] Hub即时消费者暂未找到对应千牛实例，等待后续订单事件重试: seller="
+                    Log.Info("[订单自动回复] Hub即时消费者暂未找到对应千牛实例，保留已确认事件并退避重试: seller="
                         + snapshot.Seller + ", orderId=" + snapshot.OrderId);
+                    await RetryOrderConsumerAsync(key, seenAt).ConfigureAwait(false);
                     return;
                 }
 
@@ -428,21 +448,22 @@ namespace Bot.ChromeNs
                 }
                 catch (Exception ex)
                 {
-                    DateTime ignored;
-                    Scheduled.TryRemove(key, out ignored);
                     Log.Info("[订单自动回复] Hub即时消费者无法解析店铺作用域，拒绝跨店猜测: seller="
                         + snapshot.Seller + ", orderId=" + snapshot.OrderId + ", error=" + ex.Message);
+                    await RetryOrderConsumerAsync(key, seenAt).ConfigureAwait(false);
                     return;
                 }
                 if (shop == null)
                 {
-                    DateTime ignored;
-                    Scheduled.TryRemove(key, out ignored);
                     Log.Info("[订单自动回复] Hub即时消费者缺少店铺作用域，未发送: seller="
                         + snapshot.Seller + ", orderId=" + snapshot.OrderId);
+                    await RetryOrderConsumerAsync(key, seenAt).ConfigureAwait(false);
                     return;
                 }
 
+                Log.Info("[订单自动回复] Hub消费耗时: orderId=" + snapshot.OrderId
+                    + ", schedulingMs=" + Math.Max(0L, (long)(consumerStartedAt - seenAt).TotalMilliseconds)
+                    + ", qnAndScopeResolveMs=" + Math.Max(0L, (long)(DateTime.Now - consumerStartedAt).TotalMilliseconds));
                 using (ShopSettingsScope.Enter(shop))
                 {
                     await qn.ProcessAcceptedOrderEventFallbackAsync(snapshot, seenAt);
@@ -450,9 +471,8 @@ namespace Bot.ChromeNs
             }
             catch (Exception ex)
             {
-                DateTime ignored;
-                Scheduled.TryRemove(key, out ignored);
                 Log.ErrorWithMaxCount("订单事件Hub即时自动回复执行失败：" + ex.Message, 10);
+                await RetryOrderConsumerAsync(key, seenAt).ConfigureAwait(false);
             }
         }
 

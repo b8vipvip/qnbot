@@ -33,3 +33,14 @@ def test_system_metrics_are_system_wide_and_non_reentrant():
     for marker in ("GlobalMemoryStatusEx", "GetSystemTimes", "timerLagMs=", "availablePhysicalMiB=", "availableCommitMiB=", "threadPoolBusy=", "Interlocked.Exchange(ref _systemResourceSampling, 1)", "Volatile.Write(ref _systemResourceSampling, 0)"):
         assert marker in code
     assert "GC.Collect(" not in code
+
+def test_order_hub_wakes_only_after_persistence_and_retries_unchanged_file():
+    hub = read("OrderEventHub.cs")
+    consumer = read("BotActivityCoordinator.cs")
+    assert hub.index("var persisted = SaveInternal(path);") < hub.index("OrderEventAutoReplyFallback.NotifyPersistedEvent();")
+    assert "Task.Run(() => Tick());" in consumer
+    assert consumer.index("JObject.Parse(File.ReadAllText(path, Encoding.UTF8))") < consumer.index("Volatile.Write(ref _lastFileStamp, stamp);")
+    assert "RetryOrderConsumerAsync(key, seenAt)" in consumer
+    assert "Interlocked.Exchange(ref _lastFileStamp, string.Empty);" in consumer
+    assert "if (!IsFreshAcceptedAt(acceptedAt, StartedAt)) return;" in consumer
+    assert "schedulingMs=" in consumer and "qnAndScopeResolveMs=" in consumer

@@ -88,7 +88,11 @@ def test_send_gate_is_released_and_wait_and_hold_are_diagnosed():
 def test_cancellation_keeps_real_send_and_buyer_integrity_checks():
     rpa = read("src/Bot/ChromeNs/QNRpa.cs")
     qn = read("src/Bot/ChromeNs/QN.cs")
-    assert 'VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "发送前答案时效检查")' in rpa
+    assert 'VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "发送前答案时效检查", preSendGuard)' in rpa
+    freshness = rpa.split("private bool VerifyAnswerFreshness(", 1)[1].split("private bool IsExpectedBuyer", 1)[0]
+    assert "IsPreSendGuardSatisfied(preSendGuard, stage)" in freshness
+    assert "CurrentDispatchGeneration(shopKey, SellerNick, buyer) > 0" in freshness
+    assert "HasBuyerMessageAfter(SellerNick, buyer, attemptStartedAt)" in freshness
     assert "await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason())" in rpa
     assert "SendDeliveryWatchdog.CancelPending(\n                        SellerNick, buyer, text" in rpa
     assert "if (!ok && rpa.LastSendWasCancelled)" in qn

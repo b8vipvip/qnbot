@@ -744,6 +744,9 @@ namespace Bot.ChromeNs
                         + ", item=" + Short(snapshot.ItemTitle, 80)
                         + ", status=" + snapshot.TradeStatus
                         + ", persisted=true");
+                    // Only wake the consumer after the atomic state write succeeded.
+                    // Its own durable action ledger still owns dedupe and send authority.
+                    OrderEventAutoReplyFallback.NotifyPersistedEvent();
                     return new OrderEventPublishResult
                     {
                         Detected = true,
