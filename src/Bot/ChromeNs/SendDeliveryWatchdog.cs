@@ -1303,8 +1303,9 @@ namespace Bot.ChromeNs
             foreach (var pair in KnownBotAnswers)
             {
                 if (pair.Value >= now) continue;
-                DateTime ignored;
-                KnownBotAnswers.TryRemove(pair.Key, out ignored);
+                // Remove only the observed expired value. A concurrent echo may
+                // have refreshed this key after enumeration.
+                ((ICollection<KeyValuePair<string, DateTime>>)KnownBotAnswers).Remove(pair);
             }
         }
 
