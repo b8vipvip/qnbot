@@ -905,9 +905,10 @@ namespace Bot.ChromeNs
             }
         }
 
-        private async Task<bool> RunUiMutationAsync(Func<bool> action, string stage, bool updateSendFailure = true)
+        private async Task<bool> RunUiMutationAsync(Func<bool> action, string stage, bool updateSendFailure = true,
+            CancellationToken cancellationToken = default(CancellationToken), int timeoutMs = UiMutationTimeoutMs)
         {
-            if (action == null) return false;
+            if (action == null || cancellationToken.IsCancellationRequested) return false;
 
             Task<bool> worker;
             lock (_uiMutationLock)
@@ -932,17 +933,26 @@ namespace Bot.ChromeNs
                 }
             }
 
-            var winner = await Task.WhenAny(worker, Task.Delay(UiMutationTimeoutMs)).ConfigureAwait(false);
+            var timeout = cancellationToken.CanBeCanceled || timeoutMs != UiMutationTimeoutMs
+                ? Task.Delay(Math.Max(1, timeoutMs), cancellationToken)
+                : Task.Delay(UiMutationTimeoutMs);
+            var winner = await Task.WhenAny(worker, timeout).ConfigureAwait(false);
             if (winner != worker)
             {
                 // COM/UIA cannot be safely aborted. Release the send wait after a bounded interval,
                 // but retain the single mutation lease until the original worker actually exits.
-                if (updateSendFailure) SetSendFailure(stage, "UI草稿修改超过" + UiMutationTimeoutMs
-                    + "ms，已停止等待；原任务保持独占租约直到安全退出");
+                if (updateSendFailure)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                        SetSendCancellation(stage, "generation已取消，停止等待UI修改；保留原租约直到退出");
+                    else SetSendFailure(stage, "UI草稿修改超过" + timeoutMs
+                        + "ms，已停止等待；原任务保持独占租约直到安全退出");
+                }
                 Log.Info(stage + "等待超时，发送链路已释放等待但保留单一UI修改租约: seller="
                     + SellerNick + ", timeoutMs=" + UiMutationTimeoutMs);
                 worker.ContinueWith(completed =>
                 {
+                    var ignored = completed.Exception;
                     lock (_uiMutationLock)
                     {
                         if (ReferenceEquals(_activeUiMutationTask, worker))
@@ -1541,28 +1551,29 @@ namespace Bot.ChromeNs
             try
             {
                 if (preSendGuard()) return true;
-                SetSendFailure("发送前业务状态复核", "会话或业务证据在" + (stage ?? "发送") + "前发生变化，已阻止发送");
+                SetSendCancellation("发送前业务状态复核", "会话或业务证据在" + (stage ?? "发送") + "前发生变化，已阻止发送");
                 Log.Info("千牛RPA在最终业务状态复核处停止发送: stage=" + (stage ?? string.Empty));
                 return false;
             }
             catch (Exception ex)
             {
-                SetSendFailure("发送前业务状态复核", "复核异常，已按安全策略阻止发送");
+                SetSendCancellation("发送前业务状态复核", "复核异常，已按安全策略阻止发送");
                 Log.ErrorWithMaxCount("千牛RPA最终业务状态复核异常，已阻止发送: " + ex.Message, 10);
                 return false;
             }
         }
 
-        public async Task<bool> SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null)
+        public async Task<bool> SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null,
+            CancellationToken cancellationToken = default(CancellationToken))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var shopKey = ResolveShopKeyForDeliveryWatchdog();
             if (shopKey.Length == 0)
             {
                 SetSendFailure("店铺身份确认", "当前CDP未绑定有效ShopKey或身份已变化，已阻止发送");
                 return false;
             }
-            await Task.Delay(180).ConfigureAwait(false);
-            return await OpenAndSendText(buyer, text, shopKey, preSendGuard).ConfigureAwait(false);
+            return await OpenAndSendText(buyer, text, shopKey, preSendGuard, cancellationToken).ConfigureAwait(false);
         }
 
         private string SellerNick
@@ -1681,7 +1692,7 @@ namespace Bot.ChromeNs
             }
         }
 
-        private async Task<bool> VerifyCurrentBuyerAsync(string buyer, string stage)
+        private async Task<bool> VerifyCurrentBuyerAsync(string buyer, string stage, CancellationToken cancellationToken = default(CancellationToken))
         {
             buyer = (buyer ?? string.Empty).Trim();
             try
@@ -1701,7 +1712,9 @@ namespace Bot.ChromeNs
 
                 for (var attempt = 0; attempt < 7; attempt++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var currentNick = await ReadCurrentBuyerNickAsync().ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (IsExpectedBuyer(buyer, currentNick))
                     {
                         _qn.SetActiveConversationByNick(SellerNick,
@@ -1715,16 +1728,19 @@ namespace Bot.ChromeNs
                     }
                     Log.Info("会话确认暂时为空，等待稳定: stage=" + stage + ", buyer=" + buyer
                         + ", attempt=" + (attempt + 1) + "/7");
-                    await Task.Delay(180).ConfigureAwait(false);
+                    await Task.Delay(180, cancellationToken).ConfigureAwait(false);
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
                 Log.Info("会话持续为空，重新打开目标买家后再次确认: stage=" + stage + ", buyer=" + buyer);
                 if (!await RunCdpActionAsync(() => _qn.OpenChat(buyer), "重开目标买家", CdpActionTimeoutMs).ConfigureAwait(false))
                     return false;
-                await Task.Delay(500).ConfigureAwait(false);
+                await Task.Delay(500, cancellationToken).ConfigureAwait(false);
                 for (var attempt = 0; attempt < 5; attempt++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var currentNick = await ReadCurrentBuyerNickAsync().ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (IsExpectedBuyer(buyer, currentNick))
                     {
                         _qn.SetActiveConversationByNick(SellerNick,
@@ -1736,12 +1752,13 @@ namespace Bot.ChromeNs
                         SetSendFailure(stage, "目标买家=" + buyer + "，重开后当前买家=" + currentNick);
                         return false;
                     }
-                    await Task.Delay(200).ConfigureAwait(false);
+                    await Task.Delay(200, cancellationToken).ConfigureAwait(false);
                 }
 
                 SetSendFailure(stage, "目标买家=" + buyer + "，当前会话持续为空");
                 return false;
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 SetSendFailure(stage, ex.Message);
@@ -1780,18 +1797,32 @@ namespace Bot.ChromeNs
                         DbHelper.Db.SaveRecordsInTransaction(new System.Collections.Generic.List<object> { recovery });
                     }
                 }
-                PersistDraftRecovery(recovery, "cleanup_pending", reason, 15, true);
+                var expedited = LastSendWasCancelled;
+                PersistDraftRecovery(recovery, "cleanup_pending", reason, expedited ? 1 : 15, true);
+                // If the previous write is still unwinding, do not hold the send gate
+                // behind that worker. Its exclusive mutation lease prevents a new write.
+                lock (_uiMutationLock)
+                {
+                    if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted) return;
+                }
                 if (DateTime.Now.Ticks - owner.UpdatedAtTicks > OwnedDraftRetention.Ticks)
                 {
                     PersistDraftRecovery(recovery, "cleanup_expired", "草稿所有权超过安全恢复期限", 0);
                     return;
                 }
-                if (!await VerifyShopIdentityBeforeSendAsync(owner.ShopKey).ConfigureAwait(false)) return;
+                var cleanupDeadlineUtc = DateTime.UtcNow.AddMilliseconds(expedited ? 3000 : 10000);
+                var identity = VerifyShopIdentityBeforeSendAsync(owner.ShopKey);
+                if (expedited && await Task.WhenAny(identity, Task.Delay(900)).ConfigureAwait(false) != identity)
+                {
+                    identity.ContinueWith(t => { var ignored = t.Exception; }, TaskScheduler.Default);
+                    return;
+                }
+                if (!await identity.ConfigureAwait(false)) return;
                 var currentBuyer = await ReadCurrentBuyerForDraftCleanupAsync("清理前会话确认").ConfigureAwait(false);
                 if (!IsExpectedBuyer(buyer, currentBuyer)) return;
                 var buyerBeforeClear = await ReadCurrentBuyerForDraftCleanupAsync("清理前二次会话确认").ConfigureAwait(false);
                 if (!IsExpectedBuyer(buyer, buyerBeforeClear)) return;
-                var cleanupDeadlineUtc = DateTime.UtcNow.AddMilliseconds(10000);
+                if (DateTime.UtcNow >= cleanupDeadlineUtc) return;
                 var cleared = await RunUiMutationAsync(() =>
                 {
                     if (DateTime.UtcNow >= cleanupDeadlineUtc) return false;
@@ -1815,18 +1846,24 @@ namespace Bot.ChromeNs
                     if (DateTime.UtcNow >= cleanupDeadlineUtc) return false;
                     PressBackspace();
                     return true;
-                }, "发送失败精确草稿有界清理", false).ConfigureAwait(false);
+                }, "发送失败精确草稿有界清理", false, timeoutMs:
+                    Math.Max(1, Math.Min(UiMutationTimeoutMs, (int)(cleanupDeadlineUtc - DateTime.UtcNow).TotalMilliseconds))).ConfigureAwait(false);
                 if (!cleared)
                 {
-                    PersistDraftRecovery(recovery, "cleanup_failed", "输入框身份、精确内容或UI租约未确认", 15);
+                    PersistDraftRecovery(recovery, "cleanup_failed", "输入框身份、精确内容或UI租约未确认", expedited ? 1 : 15);
                     return;
                 }
+                // A cancelled task must not monopolize the send gate for a second
+                // full verification round. Persisted recovery will finish the read-back.
+                if (expedited && DateTime.UtcNow.AddMilliseconds(1500) >= cleanupDeadlineUtc) return;
                 var uiReadBack = await RunUiActionAsync(() =>
                 {
                     string actual;
                     return TryGetEditorText(out actual) && string.IsNullOrWhiteSpace(NormalizeEditorText(actual));
-                }, "发送失败草稿清理后UIA回读", UiActionTimeoutMs).ConfigureAwait(false);
-                var cdpReadBack = await ProbeInputboxEmptyAsync("发送失败草稿清理后CDP回读", CdpQuickProbeTimeoutMs).ConfigureAwait(false);
+                }, "发送失败草稿清理后UIA回读", expedited ? 500 : UiActionTimeoutMs).ConfigureAwait(false);
+                if (expedited && DateTime.UtcNow.AddMilliseconds(1000) >= cleanupDeadlineUtc) return;
+                var cdpReadBack = await ProbeInputboxEmptyAsync("发送失败草稿清理后CDP回读", expedited ? 500 : CdpQuickProbeTimeoutMs).ConfigureAwait(false);
+                if (expedited && DateTime.UtcNow.AddMilliseconds(500) >= cleanupDeadlineUtc) return;
                 var finalBuyer = await ReadCurrentBuyerForDraftCleanupAsync("清理后会话确认").ConfigureAwait(false);
                 if (!uiReadBack || !cdpReadBack.Completed || !cdpReadBack.IsEmpty || !IsExpectedBuyer(buyer, finalBuyer))
                 {
@@ -2069,11 +2106,12 @@ namespace Bot.ChromeNs
             }
         }
 
-        private async Task<bool> TrySetPlainTextByCdpAsync(string buyer, string text)
+        private async Task<bool> TrySetPlainTextByCdpAsync(string buyer, string text,
+            Func<bool> mayWrite, CancellationToken cancellationToken)
         {
             try
             {
-                if (_qn == null) return false;
+                if (_qn == null || !mayWrite()) return false;
 
                 var before = await ProbeInputboxEmptyAsync("写入前输入框检查", CdpQuickProbeTimeoutMs).ConfigureAwait(false);
                 if (!before.Completed)
@@ -2082,6 +2120,7 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
+                if (!mayWrite()) return false;
                 if (!before.IsEmpty)
                 {
                     if (CanReuseOwnedDraft(buyer, text)
@@ -2115,31 +2154,45 @@ namespace Bot.ChromeNs
 
                 // The previous RunCdpActionAsync-only write path could race with a delayed UIA cleanup.
                 // Keep the CDP insertion inside the same mutation lease as clear/recovery.
+                if (!mayWrite()) return false;
+                var client = _qn.CDP;
+                var writeShopKey = ResolveShopKey();
+                var writeDeadlineUtc = DateTime.UtcNow.AddMilliseconds(UiMutationTimeoutMs);
                 Log.Info("准备通过CDP写入输入框（与发送/清理共用UI修改租约）: buyer=" + buyer);
                 if (!await RunUiMutationAsync(() =>
                 {
+                    if (cancellationToken.IsCancellationRequested || DateTime.UtcNow >= writeDeadlineUtc) return false;
                     string current;
                     if (!TryGetEditorText(out current) || !string.IsNullOrWhiteSpace(NormalizeEditorText(current))) return false;
+                    if (cancellationToken.IsCancellationRequested || DateTime.UtcNow >= writeDeadlineUtc) return false;
                     // Commit the recovery owner before the irreversible composer write.
                     if (!RememberOwnedDraft(buyer, text)) return false;
-                    _qn.InsertText2Inputbox(buyer, text);
-                    return true;
-                }, "CDP写入输入框").ConfigureAwait(false))
+                    // Re-check at the actual CDP dispatch, AFTER waiting for its single-flight gate.
+                    // A stale worker must never insert text after the send gate has been released.
+                    var response = client == null ? string.Empty : client.InsertPinnedTextAsync(buyer, text, dispatch =>
+                    {
+                        if (cancellationToken.IsCancellationRequested || DateTime.UtcNow >= writeDeadlineUtc
+                            || !IsExpectedShopSessionCurrent(client, writeShopKey) || !mayWrite()) return false;
+                        dispatch();
+                        return true;
+                    }).GetAwaiter().GetResult();
+                    return !string.IsNullOrWhiteSpace(response) && response != "__QNBOT_SEND_FENCE_REJECTED__";
+                }, "CDP写入输入框", cancellationToken: cancellationToken).ConfigureAwait(false))
                     return false;
 
-                await Task.Delay(260).ConfigureAwait(false);
-                var after = await ProbeInputboxEmptyAsync("写入后输入框检查", CdpQuickProbeTimeoutMs).ConfigureAwait(false);
-                if (after.Completed && !after.IsEmpty)
-                {
-                    Log.Info("CDP写入输入框已由IMSDK确认，进入UIA定位发送主按钮动作: buyer=" + buyer);
-                    return true;
-                }
-
-                await RefreshChatControlsAsync(true).ConfigureAwait(false);
+                // No fixed sleep after insertion. Read exact editor content immediately;
+                // a nonempty composer or persisted owner alone does not prove a complete write.
+                if (!mayWrite()) return false;
                 var uiVerified = await RunUiActionAsync(() => HasExpectedDraft(text), "UIA写入确认", UiActionTimeoutMs).ConfigureAwait(false);
-                if (uiVerified)
+                if (!uiVerified && mayWrite())
                 {
-                    Log.Info("CDP写入由UIA严格确认: buyer=" + buyer);
+                    await RefreshChatControlsAsync(true).ConfigureAwait(false);
+                    if (!mayWrite()) return false;
+                    uiVerified = await RunUiActionAsync(() => HasExpectedDraft(text), "UIA写入二次确认", UiActionTimeoutMs).ConfigureAwait(false);
+                }
+                if (uiVerified && mayWrite())
+                {
+                    Log.Info("CDP写入由UIA严格确认，立即进入发送: buyer=" + buyer);
                     return true;
                 }
 
@@ -2155,17 +2208,21 @@ namespace Bot.ChromeNs
         }
 
         private async Task<bool> OpenAndSendText(
-            string buyer, string text, string shopKey, Func<bool> preSendGuard)
+            string buyer, string text, string shopKey, Func<bool> preSendGuard, CancellationToken cancellationToken)
         {
             var sendResult = false;
+            var writeAttempted = false;
             ResetSendFailure();
             var attemptStartedAt = GetOrCreateAttemptStartedAt(shopKey, buyer, text);
+            Func<bool> mayWrite = () => !cancellationToken.IsCancellationRequested
+                && (preSendGuard == null || preSendGuard());
             Action manualReplyObserver = () =>
                 KnowledgeLearningService.ObserveManualReplyForLearning(_qn, buyer, text, shopKey);
             try
             {
                 Log.Info("自动发送开始: buyer=" + buyer + ", current=" + (_qn.Buyer == null ? "" : _qn.Buyer.Nick));
 
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "写入前答案时效检查", preSendGuard)) return false;
                 if (manualReplyObserver != null) manualReplyObserver();
                 if (!await VerifyShopIdentityBeforeSendAsync(shopKey).ConfigureAwait(false))
@@ -2174,11 +2231,12 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
                 if (_qn.Buyer == null || !IsExpectedBuyer(buyer, _qn.Buyer.Nick))
                 {
                     if (!await RunCdpActionAsync(() => _qn.OpenChat(buyer), "打开目标买家", CdpActionTimeoutMs).ConfigureAwait(false))
                         return false;
-                    await Task.Delay(500).ConfigureAwait(false);
+                    await Task.Delay(500, cancellationToken).ConfigureAwait(false);
                     var conv = await _qn.GetCurrentConversationID().ConfigureAwait(false);
                     if (conv != null && conv.Result != null && !string.IsNullOrWhiteSpace(conv.Result.Nick))
                     {
@@ -2196,7 +2254,8 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
-                if (!await VerifyCurrentBuyerAsync(buyer, "写入前会话确认").ConfigureAwait(false))
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!await VerifyCurrentBuyerAsync(buyer, "写入前会话确认", cancellationToken).ConfigureAwait(false))
                 {
                     SendDeliveryWatchdog.CancelPending(
                         SellerNick, buyer, text, GetSendFailureReason(), shopKey);
@@ -2223,6 +2282,7 @@ namespace Bot.ChromeNs
                     try { sellerDesk.Show(); } catch (Exception ex) { Log.Info("显示文本发送窗口失败: " + ex.Message); }
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!await RefreshChatControlsAsync(true).ConfigureAwait(false))
                 {
                     SendDeliveryWatchdog.CancelPending(
@@ -2230,20 +2290,25 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "实际写入前门禁", preSendGuard))
                 {
                     SendDeliveryWatchdog.CancelPending(SellerNick, buyer, text, GetSendFailureReason(), shopKey);
                     return false;
                 }
-                var setOk = await TrySetPlainTextByCdpAsync(buyer, text).ConfigureAwait(false);
+                writeAttempted = true;
+                var setOk = await TrySetPlainTextByCdpAsync(buyer, text, mayWrite, cancellationToken).ConfigureAwait(false);
                 if (!setOk)
                 {
+                    if (!mayWrite())
+                        SetSendCancellation("写入输入框", "generation或业务门禁取消，禁止继续发送");
+                    await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason()).ConfigureAwait(false);
                     SendDeliveryWatchdog.CancelPending(
                         SellerNick, buyer, text, GetSendFailureReason(), shopKey);
                     return false;
                 }
 
-                await Task.Delay(80).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "发送前答案时效检查", preSendGuard))
                 {
                     await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason()).ConfigureAwait(false);
@@ -2251,16 +2316,19 @@ namespace Bot.ChromeNs
                         SellerNick, buyer, text, GetSendFailureReason(), shopKey);
                     return false;
                 }
-                if (!await VerifyCurrentBuyerAsync(buyer, "发送前会话确认").ConfigureAwait(false))
+                // Once the exact draft exists, never navigate/re-open the conversation.
+                if (!await VerifyCurrentBuyerWithoutNavigationAsync(buyer, "发送前会话确认").ConfigureAwait(false))
                 {
                     await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason()).ConfigureAwait(false);
                     SendDeliveryWatchdog.CancelPending(
                         SellerNick, buyer, text, GetSendFailureReason(), shopKey);
                     return false;
                 }
-                if (!await HasExpectedDraftFastAsync(text, 1200).ConfigureAwait(false))
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!await RunUiActionAsync(() => HasExpectedDraft(text), "发送前完整文本确认", UiActionTimeoutMs).ConfigureAwait(false))
                 {
                     SetSendFailure("发送前文本确认", "输入框内容已变化或无法确认，已阻止发送");
+                    await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason()).ConfigureAwait(false);
                     SendDeliveryWatchdog.CancelPending(
                         SellerNick, buyer, text, GetSendFailureReason(), shopKey);
                     return false;
@@ -2274,6 +2342,13 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "物理发送前最后门禁", preSendGuard))
+                {
+                    await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason()).ConfigureAwait(false);
+                    SendDeliveryWatchdog.CancelPending(SellerNick, buyer, text, GetSendFailureReason(), shopKey);
+                    return false;
+                }
                 if (manualReplyObserver != null) manualReplyObserver();
                 var watchdogId = SendDeliveryWatchdog.EnsurePending(
                     SellerNick, buyer, text, shopKey);
@@ -2329,10 +2404,19 @@ namespace Bot.ChromeNs
                     + ", method=CDP页面按钮+HWND安全消息+UIA安全回退, failure="
                     + (sendResult ? string.Empty : GetSendFailureReason()));
             }
+            catch (OperationCanceledException)
+            {
+                SetSendCancellation("自动发送取消", "generation已失效，立即停止未提交发送");
+                if (writeAttempted)
+                    await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason()).ConfigureAwait(false);
+                SendDeliveryWatchdog.CancelPending(SellerNick, buyer, text, GetSendFailureReason(), shopKey);
+                return false;
+            }
             catch (Exception ex)
             {
                 SetSendFailure("自动发送异常", ex.Message);
-                await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason()).ConfigureAwait(false);
+                if (writeAttempted)
+                    await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason()).ConfigureAwait(false);
                 SendDeliveryWatchdog.CancelPending(
                         SellerNick, buyer, text, GetSendFailureReason(), shopKey);
                 Log.Exception(ex);

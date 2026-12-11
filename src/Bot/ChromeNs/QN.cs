@@ -169,8 +169,13 @@ namespace Bot.ChromeNs
             finally { _sendGate.Release(); }
         }
 
-        public async Task<bool> SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null)
+        public async Task<bool> SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null, CancellationToken cancellationToken = default(CancellationToken))
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            var originalGuard = preSendGuard;
+            if (cancellationToken.CanBeCanceled)
+                preSendGuard = () => !cancellationToken.IsCancellationRequested
+                    && (originalGuard == null || originalGuard());
             var comparison = String.Compare(QnVersion, "9.19.06N", StringComparison.OrdinalIgnoreCase);
             if (comparison < 0)
             {
@@ -283,7 +288,7 @@ namespace Bot.ChromeNs
             }
             else
             {
-                return await rpa.SendTextAsync(buyer, text, preSendGuard);
+                return await rpa.SendTextAsync(buyer, text, preSendGuard, cancellationToken);
             }
         }
 
@@ -381,6 +386,7 @@ namespace Bot.ChromeNs
                 }
 
                 rpa.ResetSendFailure();
+                if (!IsPreSendGuardSatisfied(preSendGuard, "等待发送锁后")) return false;
                 string shopScopeReason;
                 shopScopeReason = await WaitForCurrentShopAuthorityAsync(
                     cancellationToken, 5000, "发送").ConfigureAwait(false);
@@ -420,6 +426,8 @@ namespace Bot.ChromeNs
                     rpa.SetSendFailure("发送ShopKey作用域确认", shopScopeReason);
                     return false;
                 }
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsPreSendGuardSatisfied(preSendGuard, "会话激活前")) return false;
                 if (!await EnsureActiveBuyerForSendAsync(buyer, cancellationToken))
                 {
                     rpa.SetSendFailure("会话确认", "无法确认目标买家会话");
@@ -448,7 +456,7 @@ namespace Bot.ChromeNs
                 if (!IsPreSendGuardSatisfied(preSendGuard, "首次发送"))
                     return false;
                 var sendStartedAt = DateTime.Now;
-                var ok = await SendTextAsync(buyer, text, preSendGuard);
+                var ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken);
                 if (!ok && rpa.LastSendWasCancelled)
                 {
                     Log.Info("自动发送因发送前会话状态门禁取消，禁止重试: buyer=" + buyer
@@ -527,7 +535,7 @@ namespace Bot.ChromeNs
                     }
                     if (!IsPreSendGuardSatisfied(preSendGuard, "重试发送"))
                         return false;
-                    ok = await SendTextAsync(buyer, text, preSendGuard);
+                    ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken);
                     if (!ok && rpa.LastSendWasCancelled)
                     {
                         Log.Info("自动发送重试期间发送前会话状态门禁取消，立即停止后续重试: buyer=" + buyer

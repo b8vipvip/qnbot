@@ -91,6 +91,7 @@ namespace Bot.ChromeNs
             string buyer, string text, DateTime sendStart, string shopKey,
             Action manualReplyObserver, Func<bool> preSendGuard)
         {
+            if (!IsPreSendGuardSatisfied(preSendGuard, "原生发送开始")) return false;
             if (!await HasExpectedDraftFastAsync(text, 1000).ConfigureAwait(false))
             {
                 SetSendFailure("原生发送前草稿确认", "无法确认输入框仍为本次Bot完整草稿");
@@ -153,6 +154,7 @@ namespace Bot.ChromeNs
                 ResetSendFailure();
             }
 
+            if (!IsPreSendGuardSatisfied(preSendGuard, "原生发送切换前")) return false;
             if (!await HasExpectedDraftFastAsync(text, 900).ConfigureAwait(false))
             {
                 SetSendFailure("原生发送切换前确认", "未执行新的发送动作且本次草稿已不存在，禁止继续发送");
@@ -196,6 +198,7 @@ namespace Bot.ChromeNs
                 ResetSendFailure();
             }
 
+            if (!IsPreSendGuardSatisfied(preSendGuard, "安全UIA回退前")) return false;
             if (!await HasExpectedDraftFastAsync(text, 900).ConfigureAwait(false))
             {
                 SetSendFailure("安全UIA回退前确认", "本次精确草稿已不存在，禁止执行第二次发送动作");
@@ -239,6 +242,7 @@ namespace Bot.ChromeNs
                 ResetSendFailure();
             }
 
+            if (!IsPreSendGuardSatisfied(preSendGuard, "物理/UIA兼容回退前")) return false;
             if (!await HasExpectedDraftFastAsync(text, 900).ConfigureAwait(false))
             {
                 SetSendFailure("物理/UIA兼容回退前确认", "本次精确草稿已不存在，禁止执行兼容发送动作");

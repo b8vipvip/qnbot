@@ -1,0 +1,28 @@
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1] / "src" / "Bot" / "ChromeNs"
+def read(name):
+    return (ROOT / name).read_text(encoding="utf-8-sig")
+
+def test_cancel_token_reaches_editor_and_actual_cdp_dispatch():
+    qn = read("QN.cs")
+    rpa = read("QNRpa.cs")
+    cdp = read("CDPClient.cs")
+    assert "SendTextAsync(buyer, text, preSendGuard, cancellationToken)" in qn
+    assert "TrySetPlainTextByCdpAsync(buyer, text, mayWrite, cancellationToken)" in rpa
+    assert "client.InsertPinnedTextAsync(buyer, text, dispatch =>" in rpa
+    assert "DateTime.UtcNow >= writeDeadlineUtc" in rpa
+    assert "IsExpectedShopSessionCurrent(client, writeShopKey) || !mayWrite()" in rpa
+    assert "EvaluatePinnedSendExpressionAsync(cmd, \"Invoke:application.insertText2Inputbox\", dispatchFence)" in cdp
+    assert "if (writeAttempted)" in rpa
+    assert "SetSendCancellation(\"自动发送取消\"" in rpa
+
+def test_verified_write_has_no_fixed_sleep_and_cancel_cleanup_is_bounded():
+    rpa = read("QNRpa.cs")
+    method = rpa.split("private async Task<bool> TrySetPlainTextByCdpAsync", 1)[1].split("private async Task<bool> OpenAndSendText", 1)[0]
+    assert "Task.Delay(260)" not in method
+    assert "HasExpectedDraft(text)" in method
+    assert "CDP写入由UIA严格确认，立即进入发送" in method
+    assert "Task.Delay(80)" not in rpa.split("private async Task<bool> OpenAndSendText", 1)[1]
+    assert "expedited ? 3000 : 10000" in rpa
+    assert 'PersistDraftRecovery(recovery, "cleanup_pending", reason, expedited ? 1 : 15, true)' in rpa
+    assert "if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted) return;" in rpa

@@ -919,6 +919,12 @@ namespace Bot.ChromeNs
             Invoke("application.insertText2Inputbox", new { uid = "cntaobao" + uid, text });
         }
 
+        internal Task<string> InsertPinnedTextAsync(string uid, string text, Func<Action, bool> dispatchFence)
+        {
+            var cmd = $@"imsdk.invoke('application.insertText2Inputbox',{JsonConvert.SerializeObject(new { uid = "cntaobao" + uid, text })})";
+            return EvaluatePinnedSendExpressionAsync(cmd, "Invoke:application.insertText2Inputbox", dispatchFence);
+        }
+
         public async Task<bool> IsInputboxEmpty()
         {
             var inputboxEmpty = await Invoke<InputboxEmptyResponse>("application.isInputboxEmpty");
