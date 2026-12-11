@@ -331,3 +331,56 @@ def test_batch_export_uses_one_wal_snapshot_during_concurrent_ingest(tmp_path, m
     assert export_event_ids() == ["before-snapshot"]
     assert concurrent_insert
     assert export_event_ids() == ["before-snapshot", "after-snapshot"]
+
+
+def test_actual_bot_reply_segments_survive_replay_and_conversation_export(tmp_path, monkeypatch):
+    cp = FakeControlPlane(tmp_path / "actual-sends.db")
+    with cp.db() as conn:
+        conn.executescript(
+            "CREATE TABLE client_tokens(id INTEGER PRIMARY KEY, name TEXT NOT NULL);"
+            "INSERT INTO client_tokens(id,name) VALUES(1,'actual reply client');"
+        )
+    monkeypatch.setattr(bot_web_console, "_runtime_client", lambda request: {"id": 1})
+    monkeypatch.setattr(bot_client_shop_binding, "ensure_binding",
+                        lambda client_id, shop_key, force, seller: {"ok": True, "shop_key": shop_key})
+    message_processing_traces.install(cp)
+    message_processing_traces.init_db()
+    occurred = datetime.now(timezone.utc) - timedelta(minutes=1)
+    beijing_day = (occurred + timedelta(hours=8)).strftime("%Y-%m-%d")
+    detail_text = "来源=下单固定预设；消息内容：\n第一行\n  第二行"
+    common = {"seller": "seller-a", "buyer": "buyer-a", "occurred_at": occurred.isoformat()}
+    events = [
+        dict(common, event_id="bot-send-1-0", trace_id="bot-send-1", stage="bot_reply_sent",
+             status="success", summary="Bot实际发送回复 · 下单固定预设", detail=detail_text),
+        dict(common, event_id="bot-send-1-1", trace_id="bot-send-1", stage="bot_reply_content_part",
+             status="detail", summary="Bot回复内容续段", detail="续段\n  保留缩进"),
+        # A separate physical send can have identical content. It must not be deduped by text.
+        dict(common, event_id="bot-send-2-0", trace_id="bot-send-2", stage="bot_reply_sent",
+             status="success", summary="Bot实际发送回复 · 下单固定预设", detail=detail_text),
+    ]
+    params = {"client_id": 1, "shop_key": "shop_test", "seller": "seller-a",
+              "buyer": "buyer-a", "conversation_date": beijing_day}
+    with TestClient(cp.app) as client:
+        url = "/api/runtime/v1/message-processing-traces/batch"
+        assert client.post(url, headers={"X-Shop-Key": "shop_test"}, json={"events": events}).json()["saved"] == 3
+        assert client.post(url, headers={"X-Shop-Key": "shop_test"}, json={"events": events}).json()["saved"] == 0
+        admin = {"X-Test-Admin": "yes"}
+        rows = client.get("/api/admin/message-processing-conversations/detail",
+                          headers=admin, params=params).json()["events"]
+        assert [r["event_id"] for r in rows] == [e["event_id"] for e in events]
+        assert rows[0]["detail"] == detail_text
+        assert rows[1]["detail"] == "续段\n  保留缩进"
+        grouped = client.get("/api/admin/message-processing-conversations", headers=admin).json()
+        assert grouped[0]["success_count"] == 2
+        assert grouped[0]["trace_count"] == 2
+        exported = client.get("/api/admin/message-processing-conversations/export",
+                              headers=admin, params=params)
+        assert exported.status_code == 200 and detail_text in exported.text
+        package = client.get("/api/admin/message-processing-conversations/export-package",
+                             headers=admin, params={"mode": "time", "window": "2h"})
+        assert package.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(package.content)) as archive:
+            manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+            content = json.loads(archive.read(manifest["packages"][0]["file"]).decode("utf-8"))
+            assert content["events"][0]["detail"] == detail_text
+            assert content["summary"]["success_count"] == 2

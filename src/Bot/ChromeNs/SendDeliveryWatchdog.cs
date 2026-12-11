@@ -242,8 +242,9 @@ namespace Bot.ChromeNs
                     EnsureStoreInitialized();
                     lock (StoreSync)
                     {
-                        DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set Terminal=1,Delivered=?,UpdatedAtTicks=? where Id=?",
-                            delivered ? 1 : 0, DateTime.Now.Ticks, pending.Id);
+                        DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set Terminal=1,Delivered=?,SubmissionEvidence=?,SubmissionAcceptedTicks=?,UpdatedAtTicks=? where Id=?",
+                            delivered ? 1 : 0, pending.SubmissionEvidence ?? string.Empty,
+                            Interlocked.Read(ref pending.SubmissionAcceptedTicks), DateTime.Now.Ticks, pending.Id);
                         var persisted = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
                             "where Id = ? limit 1", pending.Id) ?? new List<object>())
                             .OfType<SendDeliveryWatchdogPendingRow>().FirstOrDefault();
@@ -851,6 +852,56 @@ namespace Bot.ChromeNs
             return removedCount;
         }
 
+        // Inherit the prepared answer's source when the transport expands it into
+        // separate physical messages. Never claim or dispatch the unsplit answer.
+        internal static IDisposable BeginSegmentTraceSource(ShopContext shop, string seller, string buyer, string answer)
+        {
+            if (shop == null) return null;
+            var current = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopKey, seller, buyer);
+            if (current != null) return null;
+            var pending = FindPending(shop, seller, buyer, answer);
+            if (pending == null) return null;
+            lock (pending.Sync)
+            {
+                if (pending.Terminal != 0) return null;
+                return MessageProcessingTraceService.BeginOutboundSource(
+                    shop.ShopKey, seller, buyer, pending.Question, pending.Source);
+            }
+        }
+
+        // An order send may be confirmed by the exact, marked seller history only
+        // after its local watchdog has already timed out. Reconcile that attempt's
+        // ledger, not all same-text sends or an already-satisfied template segment.
+        internal static void ReconcileVerifiedOrderDelivery(string seller, string buyer, string answer,
+            string shopKey, DateTime notBefore)
+        {
+            if (ConfirmDelivery(seller, buyer, answer, shopKey)) return;
+            try
+            {
+                EnsureStoreInitialized();
+                var normalized = Normalize(answer);
+                if (normalized.Length == 0 || notBefore == DateTime.MinValue
+                    || ResolveShop(seller, shopKey) == null) return;
+                lock (StoreSync)
+                {
+                    var matches = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
+                        "where ShopKey=? and Seller=? and Buyer=? and Terminal<>0 and PhysicalAttemptStarted<>0 and WatchStartedAtTicks>=?",
+                        shopKey, seller, buyer, notBefore.Ticks) ?? new List<object>())
+                        .OfType<SendDeliveryWatchdogPendingRow>()
+                        .Where(row => Normalize(row.Answer) == normalized).ToList();
+                    if (matches.Count != 1 || matches[0].Delivered != 0
+                        || MessageProcessingTraceService.IsOperatorSource(matches[0].Source)) return;
+                    DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set Delivered=1,ReplyTraceUploaded=0,SubmissionEvidence=?,UpdatedAtTicks=? where ShopKey=? and Id=? and Terminal<>0 and Delivered=0 and PhysicalAttemptStarted<>0",
+                        "远端卖家历史精确回显确认", DateTime.Now.Ticks, shopKey, matches[0].Id);
+                }
+            }
+            catch (Exception ex)
+            {
+                // A diagnostics failure must not change a verified send's business result.
+                Log.ErrorWithMaxCount("远端确认的Bot回复日志补偿失败：" + ex.GetType().Name, 10);
+            }
+        }
+
         private static PendingDelivery FindPending(ShopContext shop, string seller, string buyer, string answer)
         {
             var normalized = Normalize(answer);
@@ -980,6 +1031,8 @@ namespace Bot.ChromeNs
                                 else
                                 {
                                     pending.Terminal = 1;
+                                    if (delivered)
+                                        pending.SubmissionEvidence = "卖家消息回显确认";
                                     // Do not remove the in-memory checkpoint or publish a terminal
                                     // result until SQLite confirms the terminal row is durable.
                                     if (!PersistTerminal(pending, delivered || submissionTicks > 0))
@@ -1128,6 +1181,7 @@ namespace Bot.ChromeNs
                         || !Pending.TryGetValue(pair.Key, out current)
                         || !ReferenceEquals(current, pending)) continue;
                     pending.Terminal = 1;
+                    pending.SubmissionEvidence = "卖家消息回显确认";
                     if (!PersistTerminal(pending, true))
                     {
                         pending.Terminal = 0;

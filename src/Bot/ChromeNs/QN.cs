@@ -299,13 +299,17 @@ namespace Bot.ChromeNs
                     .Where(x => !string.IsNullOrWhiteSpace(x))
                     .ToList();
                 if (segments.Count == 0) return false;
-                for (var segmentIndex = 0; segmentIndex < segments.Count; segmentIndex++)
+                using (SendDeliveryWatchdog.BeginSegmentTraceSource(
+                    scopedShop, Seller == null ? string.Empty : Seller.Nick, buyer, text))
                 {
-                    var segment = segments[segmentIndex];
-                    Log.Info("分段自动发送: buyer=" + buyer + ", segment=" + (segmentIndex + 1) + "/" + segments.Count);
-                    if (!await SendTextWithRetryAsync(buyer, segment, retryCount, cancellationToken, preSendGuard))
-                        return false;
-                    if (segmentIndex + 1 < segments.Count) await Task.Delay(220, cancellationToken);
+                    for (var segmentIndex = 0; segmentIndex < segments.Count; segmentIndex++)
+                    {
+                        var segment = segments[segmentIndex];
+                        Log.Info("分段自动发送: buyer=" + buyer + ", segment=" + (segmentIndex + 1) + "/" + segments.Count);
+                        if (!await SendTextWithRetryAsync(buyer, segment, retryCount, cancellationToken, preSendGuard))
+                            return false;
+                        if (segmentIndex + 1 < segments.Count) await Task.Delay(220, cancellationToken);
+                    }
                 }
                 return true;
             }

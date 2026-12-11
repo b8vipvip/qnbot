@@ -721,7 +721,7 @@ namespace Bot.ChromeNs
                     Buyer = Safe(row.Buyer, 160),
                     Stage = i == 0 ? "bot_reply_sent" : "bot_reply_content_part",
                     Status = i == 0 ? "success" : "detail",
-                    Summary = i == 0 ? "Bot实际发送回复 · " + Safe(source, 160) : "Bot回复内容续段",
+                    Summary = (i == 0 ? "Bot实际发送回复 · " : "Bot回复内容续段 · ") + Safe(source, 160),
                     Detail = detail,
                     OccurredAt = occurredAt
                 });

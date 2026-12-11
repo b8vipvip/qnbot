@@ -1425,7 +1425,8 @@ namespace Bot.ChromeNs
                     sendStartedAt).ConfigureAwait(false);
                 if (remote == RemoteSellerEchoVerification.Delivered)
                 {
-                    SendDeliveryWatchdog.ConfirmDelivery(plan.Seller, plan.Buyer, text, plan.ShopKey);
+                    SendDeliveryWatchdog.ReconcileVerifiedOrderDelivery(
+                        plan.Seller, plan.Buyer, text, plan.ShopKey, sendStartedAt);
                     Log.Info("订单发送已由远端历史二次确认，取消自动重试: seller=" + plan.Seller
                         + ", buyer=" + plan.Buyer + ", orderId=" + plan.OrderId);
                     ShopReceptionPolicy.ObserveDeliveredOrderInstruction(plan.Seller, plan.Buyer, text, plan.ShopKey);

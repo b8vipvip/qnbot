@@ -31,7 +31,8 @@ def test_offline_and_restart_replay_uses_stable_ids_not_text_dedup():
 def test_order_segments_preserve_source_and_manual_commands_are_not_bot_sends():
     order = read("src/Bot/ChromeNs/OrderPlacedAutoReplyService.cs")
     assert "plan.ShopKey, plan.Seller, plan.Buyer, BuildPlanQuestion(plan), resolution.Source" in order
-    assert "SendDeliveryWatchdog.ConfirmDelivery(plan.Seller, plan.Buyer, text, plan.ShopKey)" in order
+    assert "SendDeliveryWatchdog.ReconcileVerifiedOrderDelivery(" in order
+    assert "plan.Seller, plan.Buyer, text, plan.ShopKey, sendStartedAt" in order
     assert "Web控制台人工回复" in read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
     assert "企业微信人工回复" in read("src/Bot/ChromeNs/WeComAppBridgeClient.cs")
     assert "IsOperatorSource(pending.Source) ? 1 : 0" in read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
@@ -43,3 +44,14 @@ def test_control_plane_supports_new_stages_and_preserves_multiline_reply_text():
     js = read("services/api-control-plane/static/message-traces.js")
     assert 'bot_reply_sent:"Bot实际发送回复"' in js
     assert "white-space:pre-wrap;overflow-wrap:anywhere" in js
+
+def test_segment_source_and_remote_order_reconciliation_are_scoped():
+    watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    assert "BeginSegmentTraceSource(" in read("src/Bot/ChromeNs/QN.cs")
+    assert "pending.Question, pending.Source" in watchdog
+    assert "matches.Count != 1 || matches[0].Delivered != 0" in watchdog
+    assert "WatchStartedAtTicks>=?" in watchdog
+    assert 'pending.SubmissionEvidence = "卖家消息回显确认";' in watchdog
+    assert "SubmissionEvidence=?,SubmissionAcceptedTicks=?" in watchdog
+    assert "首条咨询固定回复-10分钟回访" in read("src/Bot/ChromeNs/ReturningBuyerFirstReplyBridge.Send.cs")
+    assert "代充接待安全规则" in read("src/Bot/ChromeNs/ManualRechargeAssistantService.cs")

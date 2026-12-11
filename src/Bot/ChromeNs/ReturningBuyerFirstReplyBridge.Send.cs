@@ -61,8 +61,11 @@ namespace Bot.ChromeNs
                     };
 
                     KnowledgeLearningService.RegisterAnswerSource(seller, buyer, question, answer, "首条咨询固定回复-10分钟回访");
-                    var ok = await qn.SendTextWithRetryAsync(
-                        buyer, answer, 1, CancellationToken.None, preSendGuard).ConfigureAwait(false);
+                    bool ok;
+                    using (MessageProcessingTraceService.BeginOutboundSource(
+                        shop.ShopKey, seller, buyer, question, "首条咨询固定回复-10分钟回访"))
+                        ok = await qn.SendTextWithRetryAsync(
+                            buyer, answer, 1, CancellationToken.None, preSendGuard).ConfigureAwait(false);
                     sendConfirmed = ok;
                     if (ok)
                     {

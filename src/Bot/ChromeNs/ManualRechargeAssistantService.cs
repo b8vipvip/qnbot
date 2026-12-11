@@ -600,8 +600,12 @@ namespace Bot.ChromeNs
                 string reason;
                 return IsSendContextCurrent(qn, sendContext, cancellationToken, out reason);
             };
-            if (!await qn.SendTextWithRetryAsync(
-                target, answer, 1, cancellationToken, preSendGuard).ConfigureAwait(false))
+            bool sent;
+            using (sendContext == null ? null : MessageProcessingTraceService.BeginOutboundSource(
+                sendContext.ShopKey, sendContext.Seller, target, sendContext.Question, "代充接待安全规则"))
+                sent = await qn.SendTextWithRetryAsync(
+                    target, answer, 1, cancellationToken, preSendGuard).ConfigureAwait(false);
+            if (!sent)
                 throw new Exception("代充安全提示消息发送失败");
             ReplyDeduplicationService.RememberDelivered(
                 sendContext == null ? (qn.Seller == null ? string.Empty : qn.Seller.Nick) : sendContext.Seller,
