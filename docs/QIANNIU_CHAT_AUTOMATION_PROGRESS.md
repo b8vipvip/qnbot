@@ -1,5 +1,13 @@
 # Qianniu Chat Automation Progress / 千牛聊天自动化进度
 
+# 2026-12-11 current release and unfinished acceptance (supersedes older baseline sections)
+
+- Verified latest GitHub Release: `bot-v1.1.6699`, target/source SHA `33dff9477a8307f1cae532cb80f51f195fa19d49`, published 2026-12-11 05:52:36 UTC. Package size **12,618,850 bytes**, SHA-256 `c0b3e3b312025a0f88946604b554af26c89eb419c440b697e505239ba9a023ba`.
+- Exact-head API CI `48722389532` success; Windows x64 build `48722389515` success; auto-update publication `48723906729` success. Earlier `bot-v1.1.6663` checkpoints are historical and must not be presented as the latest release.
+- GitHub currently has no open Issue or PR. **Not closed by CI**: real Windows/Qianniu installation and buyer-message send/echo proof; 150+ Knowledge V2 full-corpus and checkpoint restart; multi-shop A→B→A and CDP/WebSocket reconnect/soak; concurrency, takeover, recall and anti-duplicate send; test-order durable recovery; Reception Agent live flow; GPTAuto Reconcile exact terminal lease.
+- Do not automatically send real messages, trigger actual orders, install on user devices, or deploy production services. Field acceptance requires an explicit user-controlled environment and sanitized evidence.
+
+
 Last updated / 最后更新：2026-12-10
 
 本文件记录当前生产基线、源码已完成项、尚需真实 Windows/千牛验收的项目，以及本轮新增的只读诊断工具。所有状态区分“源码实现”“CI/构建通过”“正式发布”“真实客户端验收”，不能互相替代。
