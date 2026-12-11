@@ -195,3 +195,15 @@ def test_buyer_direct_rollback_uses_full_record_fingerprint_not_timestamp_only()
     assert "EditorRecordFingerprint(current) != EditorRecordFingerprint(applied)" in rollback
     assert "current.UpdatedAt.Ticks != applied.UpdatedAt.Ticks" not in rollback
     assert "current.Answer != applied.Answer" not in rollback
+
+def test_knowledge_repository_does_not_treat_sqlite_read_errors_as_missing_evidence():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    repository = (root / "src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs").read_text(encoding="utf-8-sig")
+    helper = (root / "src/BotLib/Db/Sqlite/SQLiteHelper.cs").read_text(encoding="utf-8-sig")
+    strict = helper.split("public T ReadOneRecordStrict<T>", 1)[1].split("public T ReadOneRecord<T>", 1)[0]
+    assert "catch" not in strict
+    assert "FirstOrDefault()" in strict
+    assert ".ReadOneRecord<" not in repository
+    assert ".ReadRecords<" not in repository
+    assert ".ReadTableStrict<KnowledgeV2RecordRow>()" in repository
