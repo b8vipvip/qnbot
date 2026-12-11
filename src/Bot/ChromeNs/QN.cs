@@ -91,6 +91,7 @@ namespace Bot.ChromeNs
         // Idle-only probes should yield even during the first second of a send.
         internal bool IsReliableSendBusy { get { return _sendGate.CurrentCount == 0; } }
         private const int ReliableSendSettleMs = 300;
+        internal const int ReliableSendBudgetSeconds = 45;
 
         internal long CurrentSendGateHeldSeconds
         {
@@ -305,6 +306,41 @@ namespace Bot.ChromeNs
             CancellationToken cancellationToken,
             Func<bool> preSendGuard = null)
         {
+            var callerToken = cancellationToken;
+            using (var sendBudget = CancellationTokenSource.CreateLinkedTokenSource(callerToken))
+            {
+                sendBudget.CancelAfter(TimeSpan.FromSeconds(ReliableSendBudgetSeconds));
+                try
+                {
+                    var result = await SendTextWithRetryCoreAsync(
+                        buyer, text, retryCount, sendBudget.Token, preSendGuard).ConfigureAwait(false);
+                    if (!result && sendBudget.IsCancellationRequested
+                        && !callerToken.IsCancellationRequested
+                        && (rpa == null || !rpa.LastSendWasIndeterminate))
+                    {
+                        if (rpa != null)
+                            rpa.SetSendDeferred("发送阶段预算超时",
+                                "发送阶段超过" + ReliableSendBudgetSeconds + "秒；已停止本轮重试，持久化草稿恢复监控接管");
+                    }
+                    return result;
+                }
+                catch (OperationCanceledException) when (!callerToken.IsCancellationRequested)
+                {
+                    if (rpa != null && !rpa.LastSendWasIndeterminate)
+                        rpa.SetSendDeferred("发送阶段预算超时",
+                            "发送阶段超过" + ReliableSendBudgetSeconds + "秒；Generation仍有效，已停止本轮重试");
+                    return false;
+                }
+            }
+        }
+
+        private async Task<bool> SendTextWithRetryCoreAsync(
+            string buyer,
+            string text,
+            int retryCount,
+            CancellationToken cancellationToken,
+            Func<bool> preSendGuard = null)
+        {
             cancellationToken.ThrowIfCancellationRequested();
             var shopOwnerHandoffDepth = ShopOwnerSendHandoffDepth.Value;
             var scopedShop = ShopSettingsScope.Current;
@@ -337,7 +373,7 @@ namespace Bot.ChromeNs
                     {
                         var segment = segments[segmentIndex];
                         Log.Info("分段自动发送: buyer=" + buyer + ", segment=" + (segmentIndex + 1) + "/" + segments.Count);
-                        if (!await SendTextWithRetryAsync(buyer, segment, retryCount, cancellationToken, preSendGuard))
+                        if (!await SendTextWithRetryCoreAsync(buyer, segment, retryCount, cancellationToken, preSendGuard))
                             return false;
                         if (segmentIndex + 1 < segments.Count) await Task.Delay(220, cancellationToken);
                     }
@@ -457,6 +493,12 @@ namespace Bot.ChromeNs
                     return false;
                 var sendStartedAt = DateTime.Now;
                 var ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken);
+                if (!ok && rpa.LastSendWasDeferred)
+                {
+                    Log.Info("自动发送因UIA/输入框资源暂时不可用而延期，禁止在同一任务内重试: buyer=" + buyer
+                        + ", reason=" + rpa.GetSendFailureReason());
+                    return false;
+                }
                 if (!ok && rpa.LastSendWasCancelled)
                 {
                     Log.Info("自动发送因发送前会话状态门禁取消，禁止重试: buyer=" + buyer
@@ -536,6 +578,12 @@ namespace Bot.ChromeNs
                     if (!IsPreSendGuardSatisfied(preSendGuard, "重试发送"))
                         return false;
                     ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken);
+                    if (!ok && rpa.LastSendWasDeferred)
+                    {
+                        Log.Info("自动发送重试因UIA/输入框资源仍不可用而延期，停止后续重试: buyer=" + buyer
+                            + ", reason=" + rpa.GetSendFailureReason());
+                        return false;
+                    }
                     if (!ok && rpa.LastSendWasCancelled)
                     {
                         Log.Info("自动发送重试期间发送前会话状态门禁取消，立即停止后续重试: buyer=" + buyer

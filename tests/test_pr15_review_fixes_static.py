@@ -16,9 +16,9 @@ def test_text_send_fails_closed_without_exact_draft_or_target_buyer():
     assert "VerifyCurrentBuyerAsync" in qnrpa
     assert '"写入前会话确认"' in qnrpa
     assert '"发送前会话确认"' in qnrpa
-    assert '"发送前文本确认"' in qnrpa
     assert "HasExpectedDraftFastAsync" in qnrpa
-    assert "输入框内容已变化或无法确认，已阻止发送" in qnrpa
+    assert "输入框内容已变化或无法确认，已阻止发送" in native
+    assert "原生发送前草稿确认" in native
     cleanup = qnrpa.index("private async Task<bool> ClearStaleComposerBeforeNewDraftAsync")
     cleanup_end = qnrpa.index("private async Task<bool> TrySetPlainTextByCdpAsync", cleanup)
     block = qnrpa[cleanup:cleanup_end]
@@ -36,11 +36,14 @@ def test_text_send_fails_closed_without_exact_draft_or_target_buyer():
     assert "清空后CDP未确认输入框为空，禁止盲目追加写入" in block
     mutation_helper = qnrpa[qnrpa.index("private async Task<bool> RunUiMutationAsync"):qnrpa.index("private async Task<bool> HasExpectedDraftFastAsync")]
     assert "Task.WhenAny" in mutation_helper
-    assert "Task.Delay(UiMutationTimeoutMs)" in mutation_helper
+    assert "Task.Delay(safeTimeout, cancellationToken)" in mutation_helper
     assert "_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted" in mutation_helper
-    assert "原任务保持独占租约直到安全退出" in mutation_helper
+    assert "RequestUiWorkerCancellation(execution, stage)" in mutation_helper
+    assert "CoCancelCall" in qnrpa
+    assert "旧任务仍隔离且禁止并发输入框操作" in mutation_helper
     assert "Thread.Abort" not in mutation_helper
-    assert "UIA写入确认" in qnrpa
+    assert "CDP写入后输入框状态确认" in qnrpa
+    assert "跳过重复UIA刷新" in qnrpa
     open_send = qnrpa[qnrpa.index("private async Task<bool> OpenAndSendText"):]
     assert "SetPlainText(text)" not in open_send
     assert "TrySendTextNativeFirstAsync" in open_send

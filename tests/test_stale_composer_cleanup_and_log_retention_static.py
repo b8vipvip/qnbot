@@ -29,7 +29,7 @@ def test_stale_desktop_composer_is_cleared_only_when_bot_ownership_and_target_bu
 
     assert target_read < target_guard < ownership < clear_log < mutation < exact_recheck < ownership_recheck < ctrl_a < backspace < second_target < cdp_probe
     assert "输入框存在所有权无法证明的内容，已保留并阻止覆盖/追加发送" in block
-    assert "RunUiActionAsync" not in block
+    assert "RunUiActionAsync" in block
     assert "RunUiMutationAsync" in block
     assert "UIA文本尚未刷新，交由CDP二次确认" in block
     assert "残留草稿清理后确认" in block
@@ -52,9 +52,11 @@ def test_exact_current_task_draft_is_adopted_and_side_effect_mutations_use_bound
     mutation_end = text.index("private async Task<bool> HasExpectedDraftFastAsync", mutation)
     helper = text[mutation:mutation_end]
     assert "Task.WhenAny" in helper
-    assert "Task.Delay(UiMutationTimeoutMs)" in helper
+    assert "Task.Delay(safeTimeout, cancellationToken)" in helper
     assert "_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted" in helper
-    assert "原任务保持独占租约直到安全退出" in helper
+    assert "RequestUiWorkerCancellation(execution, stage)" in helper
+    assert "CoCancelCall" in text
+    assert "旧任务仍隔离且禁止并发输入框操作" in helper
     assert "Thread.Abort" not in helper
     assert "OwnedDraftRetention = TimeSpan.FromMinutes(30)" in text
 

@@ -362,7 +362,7 @@ def test_qn_rechecks_business_guard_after_send_lock_and_before_each_physical_att
     method = qn[start:end]
 
     assert "Func<bool> preSendGuard = null" in method
-    assert "SendTextWithRetryAsync(buyer, segment, retryCount, cancellationToken, preSendGuard)" in method
+    assert "SendTextWithRetryCoreAsync(buyer, segment, retryCount, cancellationToken, preSendGuard)" in method
     assert method.count("SendTextAsync(buyer, text, preSendGuard, cancellationToken)") >= 2
     assert "await _sendGate.WaitAsync(cancellationToken)" in method
     assert method.index("EnsureActiveBuyerForSendAsync(buyer, cancellationToken)") < method.index(
@@ -699,7 +699,7 @@ def test_corpus_fence_rechecks_at_physical_dispatch_after_cdp_queue():
     assert "__QNBOT_SEND_FENCE_REJECTED__" in core
     assert "return SendExecuteAndWaitCoreAsync(expression, description, dispatchFence: dispatchFence)" in core
     native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
-    assert "if (!domTriggered && (LastSendWasCancelled || LastSendWasIndeterminate)) return false;" in native
+    assert "if (!domTriggered && (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred)) return false;" in native
     assert 'response.IndexOf("__QNBOT_DOM_SEND__:not_found"' in native
 
 

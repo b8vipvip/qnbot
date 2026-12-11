@@ -54,10 +54,12 @@ def test_delivery_watchdog_starts_only_after_transaction_guards_and_is_shop_boun
     pre_refresh = open_send.index("RefreshChatControlsAsync(true)", pre_session)
     write_index = open_send.index("TrySetPlainTextByCdpAsync(buyer, text, mayWrite, cancellationToken)", pre_refresh)
     post_session = open_send.index('VerifyCurrentBuyerWithoutNavigationAsync(buyer, "发送前会话确认")', write_index)
-    draft_index = open_send.index("HasExpectedDraftFastAsync(text, 1200)", post_session)
-    ensure_index = open_send.index("SendDeliveryWatchdog.EnsurePending", draft_index)
+    ensure_index = open_send.index("SendDeliveryWatchdog.EnsurePending", post_session)
     send_index = open_send.index("sendResult = await TrySendTextNativeFirstAsync", ensure_index)
-    assert pre_session < pre_refresh < write_index < post_session < draft_index < ensure_index < send_index
+    native_exact = native.index("HasExpectedDraftFastAsync(text, 1000)")
+    assert pre_session < pre_refresh < write_index < post_session < ensure_index < send_index
+    assert native_exact >= 0
+    assert "HasExpectedDraftFastAsync(text, 1200)" not in open_send
     assert "TrySendTextViaUiaAsync(\n                buyer, text, sendStart, manualReplyObserver, preSendGuard)" in native
     assert "已准备本店真实发送回显监控（等待物理发送标记）" in watchdog
     assert "Interlocked.CompareExchange(ref pending.Started, 1, 0)" in watchdog
@@ -72,7 +74,7 @@ def test_post_write_session_guard_is_read_only_when_bot_owns_the_draft():
     verify_start = qnrpa.index("private async Task<bool> VerifyCurrentBuyerAsync")
     verify_end = qnrpa.index("private async Task ClearExpectedDraftIfSafeAsync", verify_start)
     verify = qnrpa[verify_start:verify_end]
-    assert verify.index("if (HasLiveOwnedDraft())") < verify.index("for (var attempt = 0; attempt < 7; attempt++)")
+    assert verify.index("if (await HasLiveOwnedDraftAsync().ConfigureAwait(false))") < verify.index("for (var attempt = 0; attempt < 7; attempt++)")
     assert "VerifyCurrentBuyerWithoutNavigationAsync(buyer, stage)" in verify
 
     readonly_start = qnrpa.index("private async Task<bool> VerifyCurrentBuyerWithoutNavigationAsync")

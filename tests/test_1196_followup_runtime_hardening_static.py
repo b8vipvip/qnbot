@@ -15,9 +15,11 @@ def test_unknown_composer_text_is_never_deleted_and_timed_out_mutation_retains_e
     assert "RunUiMutationAsync" in method
     helper = q[q.index("private async Task<bool> RunUiMutationAsync"):q.index("private async Task<bool> HasExpectedDraftFastAsync")]
     assert "Task.WhenAny" in helper
-    assert "Task.Delay(UiMutationTimeoutMs)" in helper
+    assert "Task.Delay(safeTimeout, cancellationToken)" in helper
     assert "_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted" in helper
-    assert "原任务保持独占租约直到安全退出" in helper
+    assert "RequestUiWorkerCancellation(execution, stage)" in helper
+    assert "CoCancelCall" in q
+    assert "旧任务仍隔离且禁止并发输入框操作" in helper
     assert "Thread.Abort" not in helper
 
 

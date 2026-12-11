@@ -14,6 +14,7 @@ namespace Bot.ChromeNs
 
         public string LastSendFailureReason { get; private set; } = string.Empty;
         internal bool LastSendWasCancelled { get; private set; }
+        internal bool LastSendWasDeferred { get; private set; }
         // A physical send action may have been accepted even when the final transport probe
         // timed out. Such an attempt is not a retryable failure: wait for the delivery watchdog
         // or seller echo instead of writing the same text a second time.
@@ -31,6 +32,7 @@ namespace Bot.ChromeNs
         {
             LastSendFailureReason = string.Empty;
             LastSendWasCancelled = false;
+            LastSendWasDeferred = false;
             LastSendWasIndeterminate = false;
         }
 
@@ -45,6 +47,7 @@ namespace Bot.ChromeNs
             // QN.SendTextWithRetryAsync to send the already-invalid greeting again. Preserve the
             // existing retry contract by marking only explicit stale-answer reasons as cancelled.
             LastSendWasCancelled = IsNonRetryableStaleAnswer(stage, detail);
+            LastSendWasDeferred = false;
             LastSendWasIndeterminate = false;
             LastSendFailureReason = string.IsNullOrWhiteSpace(detail) ? stage : stage + "：" + detail;
             BotConnectionDiagnostics.RecordSendAttempt(false, LastSendFailureReason);
@@ -59,6 +62,23 @@ namespace Bot.ChromeNs
                 Log.Info("发送失败已分类为不可重试的旧答案取消，可靠发送层必须立即停止重试；草稿清理由有界发送收尾执行: "
                     + LastSendFailureReason);
             }
+        }
+
+        internal void SetSendDeferred(string stage, string detail)
+        {
+            stage = (stage ?? string.Empty).Trim();
+            detail = (detail ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+            // Preserve an already-established stale-answer cancellation while recording that
+            // cleanup itself must be deferred. The retry loop stops on Deferred; progress tracking
+            // still sees Cancelled and does not misreport an obsolete answer as a transport failure.
+            var preserveStaleCancellation = LastSendWasCancelled
+                && IsNonRetryableStaleAnswer(string.Empty, LastSendFailureReason);
+            LastSendWasCancelled = preserveStaleCancellation;
+            LastSendWasDeferred = true;
+            LastSendWasIndeterminate = false;
+            LastSendFailureReason = string.IsNullOrWhiteSpace(detail) ? stage : stage + "：" + detail;
+            BotConnectionDiagnostics.RecordSendAttempt(false, LastSendFailureReason);
+            Log.Info("发送已延期而非重试: " + LastSendFailureReason);
         }
 
         private static bool IsNonRetryableStaleAnswer(string stage, string detail)
@@ -157,7 +177,7 @@ namespace Bot.ChromeNs
             }
 
             var expectedHwnd = sellerDesk.Hwnd.Handle;
-            return await Task.Run(() =>
+            return await RunUiActionAsync(() =>
             {
                 try
                 {
@@ -219,7 +239,7 @@ namespace Bot.ChromeNs
                     Log.Exception(ex);
                     return false;
                 }
-            }).ConfigureAwait(false);
+            }, "刷新千牛聊天控件", UiActionTimeoutMs).ConfigureAwait(false);
         }
 
         private AutomationElement FindChatInputElement(

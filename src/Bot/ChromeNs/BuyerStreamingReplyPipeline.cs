@@ -21,10 +21,11 @@ namespace Bot.ChromeNs
 {
     internal static class BuyerStreamingReplyPipeline
     {
-        // This is the single client-side AI deadline for one buyer generation. The control plane's
-        // chat2api browser bridge can legitimately need up to ~90 seconds; routing/knowledge planning
-        // happens before the HTTP call, so leave enough room for both without a shorter nested timer.
+        // AI generation has its own 120s budget. The send stage starts only after answer
+        // materialization and uses QN.ReliableSendBudgetSeconds independently; expiring the AI
+        // budget must never consume the time reserved for validation and physical delivery.
         internal const int TotalAiBudgetSeconds = 120;
+        internal const int PreSendValidationBudgetSeconds = 30;
         private static readonly ConcurrentDictionary<int, bool> PatchedCoordinators =
             new ConcurrentDictionary<int, bool>();
         private static Timer _patchTimer;

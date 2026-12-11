@@ -17,10 +17,14 @@ def test_side_effecting_ui_mutation_has_bounded_wait_and_single_active_lease():
     assert "private Task<bool> _activeUiMutationTask;" in source
     method = source[source.index("private async Task<bool> RunUiMutationAsync"):source.index("private async Task<bool> HasExpectedDraftFastAsync")]
     assert "Task.WhenAny(" in method
-    assert "Task.Delay(UiMutationTimeoutMs)" in method
+    assert "Task.Delay(safeTimeout, cancellationToken)" in method
     assert "_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted" in method
-    assert "禁止并发启动新的草稿修改" in method
-    assert "ReferenceEquals(_activeUiMutationTask, worker)" in method
+    assert "RequestUiWorkerCancellation(execution, stage)" in method
+    assert "CoCancelCall" in source
+    assert "UiWorkerCancelWaitMs" in source
+    assert "ReleaseUiMutationLease(execution.Task, stage, true)" in method
+    assert "旧任务仍隔离且禁止并发输入框操作" in method
+    assert "ReferenceEquals(_activeUiMutationTask, worker)" in source
     assert "Thread.Abort" not in method
     assert "worker.Wait(" not in method
 

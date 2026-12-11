@@ -12,7 +12,9 @@ def test_generation_deadline_watchdog_uses_dedicated_background_thread():
     agent = text("src/Bot/ChromeNs/BuyerSessionAgent.cs")
     source = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
 
-    assert "AbsoluteGenerationAgeSeconds = BuyerStreamingReplyPipeline.TotalAiBudgetSeconds + 20" in agent
+    assert "BuyerStreamingReplyPipeline.TotalAiBudgetSeconds" in agent
+    assert "BuyerStreamingReplyPipeline.PreSendValidationBudgetSeconds" in agent
+    assert "QN.ReliableSendBudgetSeconds + 10" in agent
     assert "+ BuyerSessionAgent.AbsoluteGenerationAgeSeconds" in source
     assert "DeadlineWatchdogSleepMilliseconds = 250" in source
     assert "new Thread(GenerationDeadlineWatchdogLoop)" in source

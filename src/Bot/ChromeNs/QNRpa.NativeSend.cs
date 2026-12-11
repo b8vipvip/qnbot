@@ -82,8 +82,9 @@ namespace Bot.ChromeNs
         /// invokes the whole Qt split button. First try a send control exposed inside the injected
         /// web page, then a HWND-targeted left-button message at the already verified safe point,
         /// then a proven left/main-action UIA child, and only then retain the legacy physical
-        /// coordinate fallback. Every transition revalidates the exact Bot-owned draft to prevent
-        /// double sends. A verified send action followed by a stable empty composer is accepted as
+        /// coordinate fallback. The initial exact draft read is performed once; another exact read
+        /// is required only after a physical action was actually attempted before falling back. A
+        /// verified send action followed by a stable empty composer is accepted as
         /// a Qianniu submission even if the real-time seller echo is late/missing, so the same text
         /// is never re-written merely because transport evidence arrived late.
         /// </summary>
@@ -94,7 +95,8 @@ namespace Bot.ChromeNs
             if (!IsPreSendGuardSatisfied(preSendGuard, "原生发送开始")) return false;
             if (!await HasExpectedDraftFastAsync(text, 1000).ConfigureAwait(false))
             {
-                SetSendFailure("原生发送前草稿确认", "无法确认输入框仍为本次Bot完整草稿");
+                if (LastSendWasDeferred) return false;
+                SetSendFailure("原生发送前草稿确认", "输入框内容已变化或无法确认，已阻止发送；无法确认输入框仍为本次Bot完整草稿");
                 return false;
             }
 
@@ -119,7 +121,7 @@ namespace Bot.ChromeNs
 
             var domTriggered = await TryTriggerSendViaCdpDomAsync(
                 buyer, text, shopKey, sourceClient, preSendGuard).ConfigureAwait(false);
-            if (!domTriggered && (LastSendWasCancelled || LastSendWasIndeterminate)) return false;
+            if (!domTriggered && (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred)) return false;
             if (domTriggered)
             {
                 if (await WaitForTextSubmissionAcceptedAsync(
@@ -155,11 +157,9 @@ namespace Bot.ChromeNs
             }
 
             if (!IsPreSendGuardSatisfied(preSendGuard, "原生发送切换前")) return false;
-            if (!await HasExpectedDraftFastAsync(text, 900).ConfigureAwait(false))
-            {
-                SetSendFailure("原生发送切换前确认", "未执行新的发送动作且本次草稿已不存在，禁止继续发送");
-                return false;
-            }
+            // The DOM path returned explicit not_found, so no physical action occurred and
+            // the first exact composer read remains authoritative. Avoid a duplicate UIA read.
+
 
             if (!await VerifyShopIdentityBeforeSendAsync(shopKey).ConfigureAwait(false))
             {
@@ -171,7 +171,7 @@ namespace Bot.ChromeNs
                 () => TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text),
                 "发送按钮HWND安全消息",
                 UiActionTimeoutMs).ConfigureAwait(false);
-            if (!hwndPosted && (LastSendWasIndeterminate || LastSendWasCancelled)) return false;
+            if (!hwndPosted && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;
             if (hwndPosted)
             {
                 if (await WaitForTextSubmissionAcceptedAsync(
@@ -199,11 +199,9 @@ namespace Bot.ChromeNs
             }
 
             if (!IsPreSendGuardSatisfied(preSendGuard, "安全UIA回退前")) return false;
-            if (!await HasExpectedDraftFastAsync(text, 900).ConfigureAwait(false))
-            {
-                SetSendFailure("安全UIA回退前确认", "本次精确草稿已不存在，禁止执行第二次发送动作");
-                return false;
-            }
+            // HWND explicitly reported that it did not dispatch a click; the original exact
+            // draft proof is still valid, so do not repeat the expensive accessibility read.
+
 
             if (!await VerifyShopIdentityBeforeSendAsync(shopKey).ConfigureAwait(false))
             {
@@ -215,7 +213,7 @@ namespace Bot.ChromeNs
                 () => TryInvokeCachedSendButtonNow(preSendGuard, buyer, text),
                 "发送按钮左侧UIA安全调用（原生前置）",
                 UiActionTimeoutMs).ConfigureAwait(false);
-            if (!safeUiaInvoked && (LastSendWasIndeterminate || LastSendWasCancelled)) return false;
+            if (!safeUiaInvoked && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;
             if (safeUiaInvoked)
             {
                 if (await WaitForTextSubmissionAcceptedAsync(
@@ -243,12 +241,8 @@ namespace Bot.ChromeNs
             }
 
             if (!IsPreSendGuardSatisfied(preSendGuard, "物理/UIA兼容回退前")) return false;
-            if (!await HasExpectedDraftFastAsync(text, 900).ConfigureAwait(false))
-            {
-                SetSendFailure("物理/UIA兼容回退前确认", "本次精确草稿已不存在，禁止执行兼容发送动作");
-                return false;
-            }
-
+            // No physical action was dispatched by the prior branch, or its exact draft and
+            // durable no-submission proof were already checked above. Do not repeat a third UIA read.
             if (!await VerifyShopIdentityBeforeSendAsync(shopKey).ConfigureAwait(false))
             {
                 SetSendFailure("兼容发送前店铺身份确认", "当前CDP登录身份已变化，已阻止发送回退");

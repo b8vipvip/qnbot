@@ -64,10 +64,12 @@ def test_ui_mutation_cleanup_preserves_original_stale_cancellation_reason():
     )[0]
     assert "bool updateSendFailure = true" in method
     assert "if (updateSendFailure) SetSendFailure(stage," in method
-    assert "Task.Delay(UiMutationTimeoutMs)" in method
+    assert "Task.Delay(safeTimeout, cancellationToken)" in method
     assert "_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted" in method
-    assert "ReferenceEquals(_activeUiMutationTask, worker)" in method
-    assert "原任务保持独占租约直到安全退出" in method
+    assert "RequestUiWorkerCancellation(execution, stage)" in method
+    assert "CoCancelCall" in qn
+    assert "ReferenceEquals(_activeUiMutationTask, worker)" in qn
+    assert "旧任务仍隔离且禁止并发输入框操作" in method
     assert "Thread.Abort" not in method
 
 
@@ -77,6 +79,7 @@ def test_send_gate_is_released_and_wait_and_hold_are_diagnosed():
         "private async Task<bool> WaitForSellerEchoGraceAsync", 1
     )[0]
     assert "await _sendGate.WaitAsync(cancellationToken)" in region
+    assert "ReliableSendBudgetSeconds = 45" in qn
     assert "sendGateAcquiredAt = DateTime.UtcNow" in region
     assert "可靠发送等待锁耗时较长" in region
     assert "finally" in region
