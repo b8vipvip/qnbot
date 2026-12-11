@@ -250,6 +250,7 @@ namespace Bot.ChromeNs
             var uiResult = await TrySendTextViaUiaAsync(
                 buyer, text, sendStart, manualReplyObserver, preSendGuard).ConfigureAwait(false);
             if (uiResult) return true;
+            if (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred) return false;
             if (await StopIfPlatformSendBlockedAsync(buyer, text, "UIA发送后", shopKey).ConfigureAwait(false)) return false;
 
             if (!await HasExpectedDraftFastAsync(text, 650).ConfigureAwait(false))

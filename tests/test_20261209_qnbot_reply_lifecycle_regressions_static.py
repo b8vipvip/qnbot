@@ -191,7 +191,12 @@ def test_composer_write_send_and_cleanup_share_the_same_ui_mutation_exclusion():
     write_fence = write.split("client.InsertPinnedTextAsync(buyer, text, dispatch =>", 1)[1]
     lock = write_fence.index("lock (_uiMutationLock)")
     lease = write_fence.index('CanStartComposerMutation("CDP写入派发门禁")', lock)
-    assert lock < lease < write_fence.index("dispatch();", lease)
+    reserve = write_fence.index("_cdpComposerWriteInProgress = true;", lease)
+    dispatch = write_fence.index("dispatch();", reserve)
+    release = write_fence.index("_cdpComposerWriteInProgress = false;", dispatch)
+    assert lock < lease < reserve < dispatch < release
+    assert "finally" in write_fence[dispatch:release]
+    assert "if (reservedWrite)" in write_fence[dispatch:release]
     cleanup = source.split("private async Task ClearExpectedDraftIfSafeAsync", 1)[1].split(
         "private async Task RestoreBuyerConversationAsync", 1
     )[0]
