@@ -238,7 +238,11 @@ def runtime_trace_batch(data: TraceBatchInput, request: Request) -> Dict[str, An
                     _safe(event.stage, 80),
                     _safe(event.status, 40),
                     _safe(event.summary, 300),
-                    _safe(event.detail, 2000),
+                    # Actual outbound text is not a flattened diagnostics summary.
+                    # The client chunks long replies into bounded, ordered events.
+                    str(event.detail or "").replace("\x00", "")[:2000]
+                    if event.stage in ("bot_reply_sent", "bot_reply_content_part")
+                    else _safe(event.detail, 2000),
                     max(0, int(event.duration_ms or 0)),
                     occurred_at,
                     now,

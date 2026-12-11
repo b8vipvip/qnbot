@@ -26,6 +26,51 @@ namespace Bot.ChromeNs
 {
     internal static class MessageProcessingTraceService
     {
+        internal sealed class OutboundSource
+        {
+            public string ShopKey;
+            public string Seller;
+            public string Buyer;
+            public string Question;
+            public string Source;
+        }
+
+        private static readonly AsyncLocal<OutboundSource> Outbound = new AsyncLocal<OutboundSource>();
+
+        private sealed class OutboundLease : IDisposable
+        {
+            private readonly OutboundSource _previous;
+            public OutboundLease(OutboundSource previous) { _previous = previous; }
+            public void Dispose() { Outbound.Value = _previous; }
+        }
+
+        internal static IDisposable BeginOutboundSource(string shopKey, string seller, string buyer, string question, string source)
+        {
+            var previous = Outbound.Value;
+            Outbound.Value = new OutboundSource
+            {
+                ShopKey = shopKey, Seller = seller, Buyer = buyer,
+                Question = question ?? string.Empty, Source = source ?? string.Empty
+            };
+            return new OutboundLease(previous);
+        }
+
+        internal static OutboundSource ResolveOutboundSource(string shopKey, string seller, string buyer)
+        {
+            var scope = Outbound.Value;
+            return scope != null
+                && string.Equals(scope.ShopKey, shopKey, StringComparison.Ordinal)
+                && string.Equals(scope.Seller, seller, StringComparison.Ordinal)
+                && string.Equals(scope.Buyer, buyer, StringComparison.Ordinal)
+                ? scope : null;
+        }
+
+        internal static bool IsOperatorSource(string source)
+        {
+            return string.Equals(source, "Web控制台人工回复", StringComparison.Ordinal)
+                || string.Equals(source, "企业微信人工回复", StringComparison.Ordinal);
+        }
+
         private sealed class TraceItem
         {
             public string EventId;
@@ -62,6 +107,7 @@ namespace Bot.ChromeNs
         private const int MaxActiveTraces = 50000;
         private static Timer _timer;
         private static int _initialized;
+        private static int _flushRunning;
 
         public static object InitializeForApp()
         {
@@ -474,12 +520,41 @@ namespace Bot.ChromeNs
 
         private static void FlushDue()
         {
-            CleanupActive();
-            foreach (var state in States.Values)
+            if (Interlocked.Exchange(ref _flushRunning, 1) != 0) return;
+            try
             {
-                if (state == null || state.Pending.IsEmpty) continue;
-                QueueSync(state);
+                CleanupActive();
+                var durableShops = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var row in SendDeliveryWatchdog.ReadUnuploadedReplyShops())
+                {
+                    try
+                    {
+                        var shop = ShopContextLocator.ResolveRuntimeByShopKey(row.ShopKey);
+                        if (shop == null || !string.Equals(shop.ShopKey, row.ShopKey, StringComparison.Ordinal)
+                            || !string.Equals(shop.SellerNick, row.Seller, StringComparison.Ordinal)) continue;
+                        var state = States.GetOrAdd(shop.ShopKey, _ => new ShopTraceState { Shop = shop });
+                        state.Shop = shop;
+                        durableShops.Add(shop.ShopKey);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.ErrorWithMaxCount("已发送Bot回复追踪暂无法恢复店铺：" + ex.GetType().Name, 10);
+                    }
+                }
+                foreach (var state in States.Values)
+                {
+                    if (state == null || (state.Pending.IsEmpty && !durableShops.Contains(state.Shop.ShopKey))) continue;
+                    QueueSync(state);
+                }
             }
+            catch (Exception ex)
+            {
+                // Timer callbacks must not crash the process on a transient database error.
+                Log.ErrorWithMaxCount("扫描已发送Bot回复追踪失败：" + ex.GetType().Name, 10);
+                foreach (var state in States.Values)
+                    if (state != null && !state.Pending.IsEmpty) QueueSync(state);
+            }
+            finally { Interlocked.Exchange(ref _flushRunning, 0); }
         }
 
         private static void CleanupActive()
@@ -540,10 +615,30 @@ namespace Bot.ChromeNs
             {
                 if (item != null) batch.Add(item);
             }
-            if (batch.Count == 0) return;
+            var durableIds = new List<string>();
+            var durableEvents = new List<TraceItem>();
 
             try
             {
+                foreach (var row in SendDeliveryWatchdog.ReadUnuploadedReplies(state.Shop.ShopKey, 100))
+                {
+                    if (IsOperatorSource(row.Source))
+                    {
+                        // Explicit operator-authored sends are not Bot messages.
+                        SendDeliveryWatchdog.AcknowledgeReplyTraces(state.Shop.ShopKey, new[] { row.Id });
+                        continue;
+                    }
+                    var events = BuildSentReplyEvents(row);
+                    if (events.Count > 250)
+                    {
+                        Log.ErrorWithMaxCount("已发送Bot回复内容超过单批日志容量，保留检查点：" + row.Id, 10);
+                        continue;
+                    }
+                    if (durableEvents.Count + events.Count > 250) break;
+                    durableEvents.AddRange(events);
+                    durableIds.Add(row.Id);
+                }
+                if (batch.Count == 0 && durableEvents.Count == 0) return;
                 var connection = new ShopControlPlaneConnectionStore(state.Shop, Paths);
                 var serverUrl = connection.GetServerUrl();
                 string token;
@@ -558,7 +653,7 @@ namespace Bot.ChromeNs
 
                 var payload = new JObject
                 {
-                    ["events"] = new JArray(batch.Select(ToJson))
+                    ["events"] = new JArray(batch.Concat(durableEvents).Select(ToJson))
                 };
 
                 ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
@@ -579,6 +674,13 @@ namespace Bot.ChromeNs
                         var body = await response.Content.ReadAsStringAsync();
                         if (!response.IsSuccessStatusCode)
                             throw new InvalidOperationException("HTTP " + (int)response.StatusCode + " " + Safe(body, 500));
+                        var acknowledgement = JObject.Parse(body);
+                        if (acknowledgement.Value<bool?>("ok") != true
+                            || !string.Equals(acknowledgement.Value<string>("shop_key"), state.Shop.ShopKey, StringComparison.Ordinal))
+                            throw new InvalidOperationException("消息处理日志服务端确认与当前ShopKey不匹配。");
+                        // Server INSERT OR IGNORE uses stable event IDs. If acknowledgement
+                        // persistence fails or the process dies, replay is idempotent.
+                        SendDeliveryWatchdog.AcknowledgeReplyTraces(state.Shop.ShopKey, durableIds);
                     }
                 }
             }
@@ -587,6 +689,44 @@ namespace Bot.ChromeNs
                 Requeue(state, batch);
                 throw;
             }
+        }
+
+        private static List<TraceItem> BuildSentReplyEvents(SendDeliveryWatchdogPendingRow row)
+        {
+            var result = new List<TraceItem>();
+            var answer = row.Answer ?? string.Empty;
+            var parts = new List<string>();
+            for (var offset = 0; offset < answer.Length;)
+            {
+                var length = Math.Min(1200, answer.Length - offset);
+                if (offset + length < answer.Length && char.IsHighSurrogate(answer[offset + length - 1]))
+                    length--;
+                parts.Add(answer.Substring(offset, length));
+                offset += length;
+            }
+            if (parts.Count == 0) parts.Add(string.Empty);
+            var occurredAt = row.UpdatedAtTicks > 0 ? new DateTime(row.UpdatedAtTicks) : DateTime.Now;
+            var source = string.IsNullOrWhiteSpace(row.Source) ? "自动发送（来源未标注）" : row.Source;
+            for (var i = 0; i < parts.Count; i++)
+            {
+                var detail = "来源=" + Safe(source, 160)
+                    + "；触发=" + Safe(row.Question, 240)
+                    + "；发送证据=" + Safe(row.SubmissionEvidence, 200)
+                    + "；消息内容（" + (i + 1) + "/" + parts.Count + "）：\n" + parts[i];
+                result.Add(new TraceItem
+                {
+                    EventId = "bot-send-" + row.Id + "-" + i,
+                    TraceId = "bot-send-" + row.Id,
+                    Seller = Safe(row.Seller, 160),
+                    Buyer = Safe(row.Buyer, 160),
+                    Stage = i == 0 ? "bot_reply_sent" : "bot_reply_content_part",
+                    Status = i == 0 ? "success" : "detail",
+                    Summary = i == 0 ? "Bot实际发送回复 · " + Safe(source, 160) : "Bot回复内容续段",
+                    Detail = detail,
+                    OccurredAt = occurredAt
+                });
+            }
+            return result;
         }
 
         private static void Requeue(ShopTraceState state, IList<TraceItem> batch)

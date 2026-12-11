@@ -1820,7 +1820,10 @@ namespace Bot.ChromeNs
                 && string.Equals((x.Seller.Nick ?? string.Empty).Trim(), seller, StringComparison.OrdinalIgnoreCase));
             if (qn == null) throw new Exception("本店未找到对应的在线客服账号");
             var resolvedBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, buyer);
-            var ok = await qn.SendTextWithRetryAsync(resolvedBuyer, text, 1);
+            bool ok;
+            using (MessageProcessingTraceService.BeginOutboundSource(
+                state.Shop.ShopKey, seller, resolvedBuyer, string.Empty, "Web控制台人工回复"))
+                ok = await qn.SendTextWithRetryAsync(resolvedBuyer, text, 1);
             if (!ok)
             {
                 var reason = qn.Rpa == null ? "未知发送失败" : qn.Rpa.GetSendFailureReason();

@@ -1425,6 +1425,7 @@ namespace Bot.ChromeNs
                     sendStartedAt).ConfigureAwait(false);
                 if (remote == RemoteSellerEchoVerification.Delivered)
                 {
+                    SendDeliveryWatchdog.ConfirmDelivery(plan.Seller, plan.Buyer, text, plan.ShopKey);
                     Log.Info("订单发送已由远端历史二次确认，取消自动重试: seller=" + plan.Seller
                         + ", buyer=" + plan.Buyer + ", orderId=" + plan.OrderId);
                     ShopReceptionPolicy.ObserveDeliveredOrderInstruction(plan.Seller, plan.Buyer, text, plan.ShopKey);
@@ -1678,16 +1679,20 @@ namespace Bot.ChromeNs
                     // but can never execute the configured initial order reply twice.
                     OrderPresetSendResult presetSendResult = null;
                     bool sendOk;
-                    if (preserveTemplateLayout)
+                    using (MessageProcessingTraceService.BeginOutboundSource(
+                        plan.ShopKey, plan.Seller, plan.Buyer, BuildPlanQuestion(plan), resolution.Source))
                     {
-                        sendAttemptStarted = true;
-                        presetSendResult = await SendOrderPresetAnswerAsync(plan, answer);
-                        sendOk = presetSendResult.Success;
-                    }
-                    else
-                    {
-                        sendAttemptStarted = true;
-                        sendOk = await SendMandatoryOrderTextAsync(plan, answer);
+                        if (preserveTemplateLayout)
+                        {
+                            sendAttemptStarted = true;
+                            presetSendResult = await SendOrderPresetAnswerAsync(plan, answer);
+                            sendOk = presetSendResult.Success;
+                        }
+                        else
+                        {
+                            sendAttemptStarted = true;
+                            sendOk = await SendMandatoryOrderTextAsync(plan, answer);
+                        }
                     }
 
                     OrderPlacedAutoReplyService.Complete(plan, sendOk);

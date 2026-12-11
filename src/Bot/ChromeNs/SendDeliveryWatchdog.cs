@@ -30,6 +30,7 @@ namespace Bot.ChromeNs
         public int SupersededByManual { get; set; }
         public int Terminal { get; set; }
         public int Delivered { get; set; }
+        public int ReplyTraceUploaded { get; set; }
         public long UpdatedAtTicks { get; set; }
     }
 
@@ -79,7 +80,7 @@ namespace Bot.ChromeNs
             lock (StoreSync)
             {
                 if (_storeReady != 0) return;
-                DbHelper.Db.Execute("create table if not exists SendDeliveryWatchdogPendingRow (Id text primary key not null,ShopKey text,Seller text,Buyer text,Question text,Answer text,Source text,DetectedAtTicks integer not null default 0,AnswerReadyAtTicks integer not null default 0,WatchStartedAtTicks integer not null default 0,Started integer not null default 0,PhysicalAttemptStarted integer not null default 0,SubmissionAcceptedTicks integer not null default 0,SubmissionEvidence text,SupersededByManual integer not null default 0,Terminal integer not null default 0,Delivered integer not null default 0,UpdatedAtTicks integer not null default 0)");
+                DbHelper.Db.Execute("create table if not exists SendDeliveryWatchdogPendingRow (Id text primary key not null,ShopKey text,Seller text,Buyer text,Question text,Answer text,Source text,DetectedAtTicks integer not null default 0,AnswerReadyAtTicks integer not null default 0,WatchStartedAtTicks integer not null default 0,Started integer not null default 0,PhysicalAttemptStarted integer not null default 0,SubmissionAcceptedTicks integer not null default 0,SubmissionEvidence text,SupersededByManual integer not null default 0,Terminal integer not null default 0,Delivered integer not null default 0,ReplyTraceUploaded integer not null default 0,UpdatedAtTicks integer not null default 0)");
                 try
                 {
                     DbHelper.Db.Execute("alter table SendDeliveryWatchdogPendingRow add column Delivered integer not null default 0");
@@ -100,12 +101,54 @@ namespace Bot.ChromeNs
                     if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
                         throw;
                 }
+                try
+                {
+                    // Existing terminal rows may predate reliable source metadata. Do not
+                    // upload historical/manual traffic as new Bot replies on upgrade.
+                    DbHelper.Db.Execute("alter table SendDeliveryWatchdogPendingRow add column ReplyTraceUploaded integer not null default 1");
+                    DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set ReplyTraceUploaded=0 where Terminal=0");
+                }
+                catch (Exception ex)
+                {
+                    if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                        throw;
+                }
+                DbHelper.Db.Execute("create index if not exists IX_SendDeliveryWatchdogPending_ReplyTrace on SendDeliveryWatchdogPendingRow(ReplyTraceUploaded,Terminal,Delivered,ShopKey,UpdatedAtTicks)");
                 DbHelper.Db.Execute("create index if not exists IX_SendDeliveryWatchdogPending_ShopBuyer on SendDeliveryWatchdogPendingRow(ShopKey,Seller,Buyer,Terminal,UpdatedAtTicks)");
                 DbHelper.Db.Execute("create index if not exists IX_SendDeliveryWatchdogPending_Active on SendDeliveryWatchdogPendingRow(Terminal,UpdatedAtTicks)");
-                DbHelper.Db.Execute("delete from SendDeliveryWatchdogPendingRow where Terminal<>0 and UpdatedAtTicks<?",
+                DbHelper.Db.Execute("delete from SendDeliveryWatchdogPendingRow where Terminal<>0 and (Delivered=0 or ReplyTraceUploaded<>0) and UpdatedAtTicks<?",
                     DateTime.Now.AddDays(-30).Ticks);
                 _storeReady = 1;
             }
+        }
+
+        // The durable send ledger is the reply trace outbox. A network failure or
+        // process restart must not discard a confirmed send before HTTP acknowledgement.
+        internal static List<SendDeliveryWatchdogPendingRow> ReadUnuploadedReplyShops()
+        {
+            EnsureStoreInitialized();
+            lock (StoreSync)
+                return (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
+                    "where Terminal<>0 and Delivered<>0 and ReplyTraceUploaded=0 and PhysicalAttemptStarted<>0 group by ShopKey")
+                    ?? new List<object>()).OfType<SendDeliveryWatchdogPendingRow>().ToList();
+        }
+
+        internal static List<SendDeliveryWatchdogPendingRow> ReadUnuploadedReplies(string shopKey, int limit)
+        {
+            EnsureStoreInitialized();
+            lock (StoreSync)
+                return (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
+                    "where ShopKey=? and Terminal<>0 and Delivered<>0 and ReplyTraceUploaded=0 and PhysicalAttemptStarted<>0 order by UpdatedAtTicks,Id limit ?",
+                    shopKey, Math.Max(1, Math.Min(100, limit))) ?? new List<object>())
+                    .OfType<SendDeliveryWatchdogPendingRow>().ToList();
+        }
+
+        internal static void AcknowledgeReplyTraces(string shopKey, IEnumerable<string> ids)
+        {
+            EnsureStoreInitialized();
+            lock (StoreSync)
+                foreach (var id in ids)
+                    DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set ReplyTraceUploaded=1 where ShopKey=? and Id=? and Terminal<>0 and Delivered<>0", shopKey, id);
         }
 
         private static DateTime SafeTicks(long ticks)
@@ -141,6 +184,7 @@ namespace Bot.ChromeNs
                         SubmissionEvidence = pending.SubmissionEvidence ?? string.Empty,
                         SupersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0),
                         Terminal = pending.Terminal,
+                        ReplyTraceUploaded = MessageProcessingTraceService.IsOperatorSource(pending.Source) ? 1 : 0,
                         UpdatedAtTicks = DateTime.Now.Ticks
                     };
                     lock (StoreSync)
@@ -413,13 +457,15 @@ namespace Bot.ChromeNs
                             || !ReferenceEquals(current, existing)
                             || Interlocked.CompareExchange(ref existing.Started, 0, 0) != 0)
                             return false;
-                        existing.Question = question ?? existing.Question;
-                        existing.Source = source ?? existing.Source;
+                        var outbound = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopKey, seller, buyer);
+                        existing.Question = outbound == null ? (question ?? existing.Question) : outbound.Question;
+                        existing.Source = outbound == null ? (source ?? existing.Source) : outbound.Source;
                         return PersistPending(existing);
                     }
                 }
 
                 var readyAt = answerReadyAt == DateTime.MinValue ? DateTime.Now : answerReadyAt;
+                var outboundSource = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopKey, seller, buyer);
                 var pending = new PendingDelivery
                 {
                     Id = shop.ShopKey + "-" + Guid.NewGuid().ToString("N"),
@@ -427,9 +473,9 @@ namespace Bot.ChromeNs
                     Shop = shop,
                     Seller = seller,
                     Buyer = buyer,
-                    Question = question ?? string.Empty,
+                    Question = outboundSource == null ? (question ?? string.Empty) : outboundSource.Question,
                     Answer = answer,
-                    Source = source ?? string.Empty,
+                    Source = outboundSource == null ? (source ?? string.Empty) : outboundSource.Source,
                     DetectedAt = detectedAt == DateTime.MinValue ? readyAt : detectedAt,
                     AnswerReadyAt = readyAt,
                     WatchStartedAt = DateTime.MinValue,
@@ -478,6 +524,12 @@ namespace Bot.ChromeNs
                             || !ReferenceEquals(current, pending)
                             || pending.Started != 0)
                             return string.Empty;
+                        var outbound = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopKey, seller, buyer);
+                        if (outbound != null)
+                        {
+                            pending.Question = outbound.Question;
+                            pending.Source = outbound.Source;
+                        }
                         pending.WatchStartedAt = DateTime.Now;
                         Interlocked.Exchange(ref pending.Started, 1);
                         if (!PersistPending(pending))
@@ -491,6 +543,7 @@ namespace Bot.ChromeNs
                 else
                 {
                     var now = DateTime.Now;
+                    var outbound = MessageProcessingTraceService.ResolveOutboundSource(shop.ShopKey, seller, buyer);
                     pending = new PendingDelivery
                     {
                         Id = shop.ShopKey + "-" + Guid.NewGuid().ToString("N"),
@@ -498,9 +551,9 @@ namespace Bot.ChromeNs
                         Shop = shop,
                         Seller = seller,
                         Buyer = buyer,
-                        Question = string.Empty,
+                        Question = outbound == null ? string.Empty : outbound.Question,
                         Answer = answer,
-                        Source = "自动发送",
+                        Source = outbound == null ? "自动发送（来源未标注）" : outbound.Source,
                         DetectedAt = now,
                         AnswerReadyAt = now,
                         WatchStartedAt = now,
@@ -1074,9 +1127,19 @@ namespace Bot.ChromeNs
                         || !CanConfirmPendingEcho(pending)
                         || !Pending.TryGetValue(pair.Key, out current)
                         || !ReferenceEquals(current, pending)) continue;
-                    if (!Pending.TryRemove(pair.Key, out removed) || !ReferenceEquals(removed, pending)) continue;
                     pending.Terminal = 1;
-                    PersistTerminal(pending, true);
+                    if (!PersistTerminal(pending, true))
+                    {
+                        pending.Terminal = 0;
+                        // Preserve the positive echo as evidence and retry the checkpoint,
+                        // never resend just because the trace ledger could not be written.
+                        pending.SubmissionEvidence = "卖家消息回显已确认，等待持久化";
+                        Interlocked.Exchange(ref pending.SubmissionAcceptedTicks, DateTime.Now.Ticks);
+                        SchedulePendingPersistenceRetry(pending);
+                        confirmed = true;
+                        continue;
+                    }
+                    if (!Pending.TryRemove(pair.Key, out removed) || !ReferenceEquals(removed, pending)) continue;
                 }
                 confirmed = true;
                 confirmedCount++;

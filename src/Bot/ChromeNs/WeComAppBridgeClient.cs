@@ -174,7 +174,9 @@ namespace Bot.ChromeNs
                     if (string.IsNullOrWhiteSpace(buyer) || string.IsNullOrWhiteSpace(reply))
                         throw new Exception("人工回复任务缺少买家或回复内容");
                     KnowledgeLearningService.AllowNextManualSend(seller, buyer, reply);
-                    success = await qn.SendTextWithRetryAsync(buyer, reply, 1);
+                    using (MessageProcessingTraceService.BeginOutboundSource(
+                        shop.ShopKey, seller, buyer, string.Empty, "企业微信人工回复"))
+                        success = await qn.SendTextWithRetryAsync(buyer, reply, 1);
                     if (!success)
                     {
                         error = "无法确认目标买家会话或千牛发送未完成";

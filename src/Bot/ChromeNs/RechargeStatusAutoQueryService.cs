@@ -347,8 +347,11 @@ namespace Bot.ChromeNs
                         + ", reason=" + latestReason);
                 return shouldSend;
             };
-            var sendOk = await qn.SendTextWithRetryAsync(
-                buyer, answer, 1, CancellationToken.None, preSendGuard);
+            bool sendOk;
+            using (MessageProcessingTraceService.BeginOutboundSource(
+                shopKey, seller, buyer, question, "充值状态自动查询"))
+                sendOk = await qn.SendTextWithRetryAsync(
+                    buyer, answer, 1, CancellationToken.None, preSendGuard);
             if (sendOk)
             {
                 ReplyDeduplicationService.RememberDelivered(seller, buyer, answer, shopKey);

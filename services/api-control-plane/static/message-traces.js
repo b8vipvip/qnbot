@@ -24,6 +24,8 @@ function traceStageName(value){
     answer_generation_started:"开始获取答案",
     answer_ready:"答案生成完成",
     delivery_confirmed:"发送确认",
+    bot_reply_sent:"Bot实际发送回复",
+    bot_reply_content_part:"Bot回复内容续段",
     delivery_failed:"发送失败",
     manual_intervention:"人工介入",
     manual_reply_observed:"观察到人工客服回复",
@@ -141,7 +143,7 @@ async function viewMessageConversation(index){
     const events=(data&&data.events)||[];
     if(!body)return;
     if(!events.length){body.innerHTML=`<div class="empty">当天没有可显示的处理事件。</div>`;return;}
-    body.innerHTML=`<div class="hint" style="margin-bottom:10px">共 ${esc(String(events.length))} 个处理事件，按发生时间从早到晚显示。</div><div style="max-height:65vh;overflow:auto"><table><thead><tr><th>时间（北京时间）</th><th>链路ID</th><th>阶段</th><th>状态</th><th>耗时</th><th>摘要 / 详情</th></tr></thead><tbody>${events.map(e=>`<tr><td>${esc(cnTime(e.occurred_at||e.created_at,""))}</td><td>${esc(e.trace_id||"-")}</td><td>${esc(traceStageName(e.stage))}</td><td>${badge(e.status||"-",traceStatusKind(e.status))}</td><td>${Number(e.duration_ms||0)>0?esc(e.duration_ms+"ms"):"-"}</td><td><strong>${esc(e.summary||"-")}</strong>${e.detail?`<div class="hint">${esc(e.detail)}</div>`:""}</td></tr>`).join("")}</tbody></table></div>`;
+    body.innerHTML=`<div class="hint" style="margin-bottom:10px">共 ${esc(String(events.length))} 个处理事件，按发生时间从早到晚显示。</div><div style="max-height:65vh;overflow:auto"><table><thead><tr><th>时间（北京时间）</th><th>链路ID</th><th>阶段</th><th>状态</th><th>耗时</th><th>摘要 / 详情</th></tr></thead><tbody>${events.map(e=>`<tr><td>${esc(cnTime(e.occurred_at||e.created_at,""))}</td><td>${esc(e.trace_id||"-")}</td><td>${esc(traceStageName(e.stage))}</td><td>${badge(e.status||"-",traceStatusKind(e.status))}</td><td>${Number(e.duration_ms||0)>0?esc(e.duration_ms+"ms"):"-"}</td><td><strong>${esc(e.summary||"-")}</strong>${e.detail?`<div class="hint" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(e.detail)}</div>`:""}</td></tr>`).join("")}</tbody></table></div>`;
   }catch(err){
     if(body)body.innerHTML=`<div class="empty">加载详情失败：${esc(err&&err.message?err.message:String(err||"未知错误"))}</div>`;
   }
