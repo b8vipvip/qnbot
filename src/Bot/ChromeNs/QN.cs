@@ -88,6 +88,9 @@ namespace Bot.ChromeNs
         private readonly SemaphoreSlim _incomingMessageGate = new SemaphoreSlim(1, 1);
         private readonly SemaphoreSlim _sendGate = new SemaphoreSlim(1, 1);
         private long _sendGateHeldSinceUtcTicks;
+        // Idle-only probes should yield even during the first second of a send.
+        internal bool IsReliableSendBusy { get { return _sendGate.CurrentCount == 0; } }
+        private const int ReliableSendSettleMs = 300;
 
         internal long CurrentSendGateHeldSeconds
         {
@@ -345,6 +348,7 @@ namespace Bot.ChromeNs
             await _sendGate.WaitAsync(cancellationToken);
             var sendGateAcquiredAt = DateTime.UtcNow;
             var sendGateHeld = true;
+            var sendSucceeded = false;
             long sendGateHeldMs = 0;
             Interlocked.Exchange(ref _sendGateHeldSinceUtcTicks, sendGateAcquiredAt.Ticks);
             var sendGateWaitMs = (long)(sendGateAcquiredAt - sendGateWaitAt).TotalMilliseconds;
@@ -565,18 +569,26 @@ namespace Bot.ChromeNs
                 {
                     Log.Error("自动发送最终失败: buyer=" + buyer + ", reason=" + rpa.GetSendFailureReason());
                 }
+                sendSucceeded = ok;
                 return ok;
             }
             finally
             {
-                ReleaseSendGate(ref sendGateHeld, sendGateAcquiredAt, ref sendGateHeldMs);
+                // Keep the same gate until the successful UI submission has settled.
+                // No extra delay on failures, cancellations or ownership handoffs.
+                try
+                {
+                    if (sendSucceeded && sendGateHeld)
+                        await Task.Delay(ReliableSendSettleMs).ConfigureAwait(false);
+                }
+                finally { ReleaseSendGate(ref sendGateHeld, sendGateAcquiredAt, ref sendGateHeldMs); }
                 if (sendGateHeldMs >= 5000)
                 {
                     Log.Info("可靠发送锁已释放: buyerRef="
                         + MyWebSocketServer.DiagnosticRef("buyer", buyer)
                         + ", heldMs=" + sendGateHeldMs
                         + ", cancelled=" + rpa.LastSendWasCancelled
-                        + ", reason=" + rpa.GetSendFailureReason());
+                        + ", reason=" + (sendSucceeded ? "success" : rpa.GetSendFailureReason()));
                 }
             }
         }

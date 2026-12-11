@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -59,6 +60,71 @@ namespace Bot.ChromeNs
         private static int _started;
         private static long _lastHeartbeatUtcTicks;
         private static int _lastSampledGen2Collections;
+        private static Timer _systemResourceTimer;
+        private static int _systemResourceSampling;
+        private static long _lastSystemSampleTimestamp;
+        private static long _lastIdle, _lastKernel, _lastUser;
+        private static bool _hasSystemCpuBaseline;
+        private const int SystemSamplePeriodMs = 10000;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MemoryStatus
+        {
+            public uint Length, MemoryLoad;
+            public ulong TotalPhys, AvailPhys, TotalPageFile, AvailPageFile,
+                TotalVirtual, AvailVirtual, AvailExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+
+        private static void SampleSystemResources()
+        {
+            if (Interlocked.Exchange(ref _systemResourceSampling, 1) != 0) return;
+            try
+            {
+                var now = Stopwatch.GetTimestamp();
+                var previous = Interlocked.Exchange(ref _lastSystemSampleTimestamp, now);
+                var lagMs = previous == 0 ? 0L : Math.Max(0L,
+                    (long)((now - previous) * 1000.0 / Stopwatch.Frequency) - SystemSamplePeriodMs);
+                var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(MemoryStatus)) };
+                var memoryOk = GlobalMemoryStatusEx(ref memory);
+                long idle, kernel, user;
+                double cpu = -1;
+                if (GetSystemTimes(out idle, out kernel, out user))
+                {
+                    if (_hasSystemCpuBaseline)
+                    {
+                        var total = (kernel - _lastKernel) + (user - _lastUser);
+                        if (total > 0 && idle >= _lastIdle)
+                            cpu = Math.Max(0, Math.Min(100, 100.0 * (total - (idle - _lastIdle)) / total));
+                    }
+                    _lastIdle = idle; _lastKernel = kernel; _lastUser = user;
+                    _hasSystemCpuBaseline = true;
+                }
+                int workers, io, maxWorkers, maxIo;
+                ThreadPool.GetAvailableThreads(out workers, out io);
+                ThreadPool.GetMaxThreads(out maxWorkers, out maxIo);
+                Log.Info("Windows系统资源采样: cpuPercent=" + cpu.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+                    + ", memoryLoadPercent=" + (memoryOk ? (long)memory.MemoryLoad : -1L)
+                    + ", availablePhysicalMiB=" + (memoryOk ? (long)(memory.AvailPhys / 1048576) : -1L)
+                    + ", totalPhysicalMiB=" + (memoryOk ? (long)(memory.TotalPhys / 1048576) : -1L)
+                    + ", availableCommitMiB=" + (memoryOk ? (long)(memory.AvailPageFile / 1048576) : -1L)
+                    + ", timerLagMs=" + lagMs
+                    + ", threadPoolBusy=" + (maxWorkers - workers)
+                    + ", ioPoolBusy=" + (maxIo - io));
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("Windows系统资源采样失败: " + ex.GetType().Name, 5);
+            }
+            finally { Volatile.Write(ref _systemResourceSampling, 0); }
+        }
 
         public static void Start()
         {
@@ -66,6 +132,7 @@ namespace Bot.ChromeNs
             BuyerIdentityAliasUiBridge.Start();
             OrderNotificationTraceBridge.Start();
             _timer = new Timer(_ => Refresh(), null, 0, 500);
+            _systemResourceTimer = new Timer(_ => SampleSystemResources(), null, 0, SystemSamplePeriodMs);
             Log.Info("千牛发送、当前买家与人工回复观察安全监控已启动：人工回复只作为学习证据，不取消Bot任务。" );
         }
 
@@ -185,6 +252,7 @@ namespace Bot.ChromeNs
                 return;
             }
 
+            if (qn.IsReliableSendBusy) return;
             var now = DateTime.UtcNow;
             DateTime next;
             if (NextConversationProbeAt.TryGetValue(qn, out next) && next > now) return;
@@ -195,7 +263,8 @@ namespace Bot.ChromeNs
             {
                 try
                 {
-                    await ProbeCurrentConversationAsync(qn, shop.ShopKey, sourceClient, sourceSessionId);
+                    if (!qn.IsReliableSendBusy)
+                        await ProbeCurrentConversationAsync(qn, shop.ShopKey, sourceClient, sourceSessionId);
                 }
                 catch (Exception ex)
                 {

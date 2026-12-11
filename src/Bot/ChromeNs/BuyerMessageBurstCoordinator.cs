@@ -769,6 +769,7 @@ namespace Bot.ChromeNs
                 // Bot-off switch, or current shop policy can reject this pending text send.
                 Func<bool> preSendGuard = () =>
                 {
+                    if (cancellationToken.IsCancellationRequested) return false;
                     if (!Params.Robot.CanUseRobotReal || !Params.Robot.GetIsAutoReply())
                     {
                         Log.Info(source + "固定回复发送前检测到Bot开关已关闭，取消发送");
@@ -1005,6 +1006,7 @@ namespace Bot.ChromeNs
         private static readonly object GenerationIngressSync = new object();
         private static readonly string GenerationRecoveryEpoch = Guid.NewGuid().ToString("N");
         private static readonly AsyncLocal<BuyerMessageBurst> RecoveryDispatchContext = new AsyncLocal<BuyerMessageBurst>();
+        private static readonly AsyncLocal<BuyerMessageBurstItem> PreMergeDispatchContext = new AsyncLocal<BuyerMessageBurstItem>();
         private static bool _generationRecoveryStoreReady;
 
         private sealed class RecoveryContractResolver : DefaultContractResolver
@@ -1022,10 +1024,16 @@ namespace Bot.ChromeNs
         internal static long CurrentDispatchGeneration(string shopKey, string seller, string buyer)
         {
             var burst = RecoveryDispatchContext.Value;
-            return burst != null && string.Equals(burst.ShopKey, shopKey, StringComparison.Ordinal)
-                && string.Equals(burst.SellerNick, seller, StringComparison.Ordinal)
-                && BuyerIdentityAliasService.AreEquivalent(seller, burst.BuyerNick, buyer)
-                ? burst.SessionGeneration : 0;
+            if (burst != null)
+                return string.Equals(burst.ShopKey, shopKey, StringComparison.Ordinal)
+                    && string.Equals(burst.SellerNick, seller, StringComparison.Ordinal)
+                    && BuyerIdentityAliasService.AreEquivalent(seller, burst.BuyerNick, buyer)
+                    ? burst.SessionGeneration : 0;
+            var item = PreMergeDispatchContext.Value;
+            return item != null && string.Equals(item.ShopKey, shopKey, StringComparison.Ordinal)
+                && string.Equals(item.SellerNick, seller, StringComparison.Ordinal)
+                && BuyerIdentityAliasService.AreEquivalent(seller, item.BuyerNick, buyer)
+                ? item.SessionGeneration : 0;
         }
 
         private static void EnsureGenerationRecoveryStore()
@@ -1620,8 +1628,14 @@ namespace Bot.ChromeNs
             CanonicalPreMergeOutcome outcome;
             try
             {
-                outcome = await CanonicalPreMergeDecisionService.HandleAsync(
-                    item, allowLocalShortReply, token).ConfigureAwait(false);
+                var previousPreMerge = PreMergeDispatchContext.Value;
+                PreMergeDispatchContext.Value = item;
+                try
+                {
+                    outcome = await CanonicalPreMergeDecisionService.HandleAsync(
+                        item, allowLocalShortReply, token).ConfigureAwait(false);
+                }
+                finally { PreMergeDispatchContext.Value = previousPreMerge; }
             }
             catch (OperationCanceledException)
             {

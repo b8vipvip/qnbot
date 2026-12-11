@@ -1599,8 +1599,21 @@ namespace Bot.ChromeNs
             }
         }
 
-        private bool VerifyAnswerFreshness(string shopKey, string buyer, string text, DateTime attemptStartedAt, string stage)
+        private bool VerifyAnswerFreshness(string shopKey, string buyer, string text, DateTime attemptStartedAt, string stage, Func<bool> preSendGuard = null)
         {
+            // Canonical generation-owned replies use their semantic/policy/cancellation
+            // fence, not the legacy timestamp test which cancels independent questions.
+            // Keep the older timestamp gate for unowned compatibility callers.
+            if (preSendGuard != null)
+            {
+                if (!IsPreSendGuardSatisfied(preSendGuard, stage))
+                {
+                    SetSendCancellation(stage, "回复generation或业务发送门禁已失效");
+                    return false;
+                }
+                if (BuyerMessageBurstCoordinator.CurrentDispatchGeneration(shopKey, SellerNick, buyer) > 0)
+                    return true;
+            }
             string authorityReason;
             if (ReliableSendAuthority.IsProtectedFromBuyerUpdate(
                 shopKey, SellerNick, buyer, text, out authorityReason))
@@ -2153,7 +2166,7 @@ namespace Bot.ChromeNs
             {
                 Log.Info("自动发送开始: buyer=" + buyer + ", current=" + (_qn.Buyer == null ? "" : _qn.Buyer.Nick));
 
-                if (!VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "写入前答案时效检查")) return false;
+                if (!VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "写入前答案时效检查", preSendGuard)) return false;
                 if (manualReplyObserver != null) manualReplyObserver();
                 if (!await VerifyShopIdentityBeforeSendAsync(shopKey).ConfigureAwait(false))
                 {
@@ -2190,7 +2203,7 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
-                if (!VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "写入前答案时效检查"))
+                if (!VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "写入前答案时效检查", preSendGuard))
                 {
                     SendDeliveryWatchdog.CancelPending(
                         SellerNick, buyer, text, GetSendFailureReason(), shopKey);
@@ -2217,6 +2230,11 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
+                if (!VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "实际写入前门禁", preSendGuard))
+                {
+                    SendDeliveryWatchdog.CancelPending(SellerNick, buyer, text, GetSendFailureReason(), shopKey);
+                    return false;
+                }
                 var setOk = await TrySetPlainTextByCdpAsync(buyer, text).ConfigureAwait(false);
                 if (!setOk)
                 {
@@ -2226,7 +2244,7 @@ namespace Bot.ChromeNs
                 }
 
                 await Task.Delay(80).ConfigureAwait(false);
-                if (!VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "发送前答案时效检查"))
+                if (!VerifyAnswerFreshness(shopKey, buyer, text, attemptStartedAt, "发送前答案时效检查", preSendGuard))
                 {
                     await ClearExpectedDraftIfSafeAsync(buyer, text, GetSendFailureReason()).ConfigureAwait(false);
                     SendDeliveryWatchdog.CancelPending(

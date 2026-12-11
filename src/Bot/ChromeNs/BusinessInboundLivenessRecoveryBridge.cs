@@ -373,6 +373,7 @@ try {
 
         internal async Task RepairBusinessInboundHookAsync()
         {
+            if (IsReliableSendBusy) return;
             var client = CDP;
             var seller = Seller == null ? string.Empty : (Seller.Nick ?? string.Empty).Trim();
             if (client == null || client.IsInvalidated || client.IsShopIdentityRetired || seller.Length == 0) return;
@@ -408,6 +409,7 @@ try {
 
         internal async Task ProbeActiveConversationForMissedInboundAsync()
         {
+            if (IsReliableSendBusy) return;
             var client = CDP;
             var seller = Seller == null ? string.Empty : (Seller.Nick ?? string.Empty).Trim();
             if (client == null || client.IsInvalidated || client.IsShopIdentityRetired || seller.Length == 0) return;
@@ -499,6 +501,7 @@ try {
                 // 40 source messages per burst; a 20-row history response can silently omit
                 // the first half, then let an answered tail advance the durable checkpoint.
                 // Use the same 100-row window for normal and catch-up probes.
+                if (IsReliableSendBusy) return; // defer without advancing the durable checkpoint
                 var historyCount = 100;
                 var history = await client.Invoke<JObject>("im.singlemsg.GetRemoteHisMsg", new
                 {
