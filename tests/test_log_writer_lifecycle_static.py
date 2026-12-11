@@ -37,3 +37,10 @@ def test_loop_save_file_stops_its_timer_and_serializes_final_flush():
     assert "lock (_writeSync) WriteLoopCore();" in close
     assert "if (_closed != 0) return;" in loop
     assert "private void WriteLoopCore()" in loop
+
+def test_log_stack_trace_tolerates_missing_reflection_metadata():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "src/BotLib/LogWriter.cs").read_text(encoding="utf-8-sig")
+    assert "stackTrace.GetFrames() ?? new StackFrame[0]" in source
+    assert "if (method == null) continue;" in source
+    assert "method.ReflectedType ?? method.DeclaringType" in source
