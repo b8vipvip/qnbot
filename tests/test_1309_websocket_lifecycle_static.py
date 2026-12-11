@@ -222,3 +222,10 @@ def test_failed_websocket_setup_and_start_dispose_unpublished_server_instances()
     assert "StopAndDisposeWebSocketServer(webSocket, \"start failed\")" in start
     assert "StopAndDisposeWebSocketServer(webSocket, \"startup exception\")" in start
     assert "WebSocketServer webSocket = null;" in start
+
+def test_duplicate_probe_fingerprint_claim_and_cleanup_are_conditional():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "src/Bot/ChromeNs/WebSocketPageLifecycleGuard.cs").read_text(encoding="utf-8-sig")
+    assert "RecentDuplicateProbePayloads.TryAdd(fingerprint, now)" in source
+    assert "RecentDuplicateProbePayloads.TryUpdate(fingerprint, now, seenAt)" in source
+    assert "RecentDuplicateProbePayloads.TryRemove(pair.Key" not in source
