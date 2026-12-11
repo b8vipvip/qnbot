@@ -207,6 +207,15 @@ namespace BotLib.Db.Sqlite
             }
         }
 
+        // Security-sensitive callers must distinguish a missing row from a failed read.
+        public T ReadOneRecordStrict<T>(Expression<Func<T, bool>> predicate) where T : new()
+        {
+            using (var conn = GetConnection())
+            {
+                return conn.Table<T>().Where(predicate).FirstOrDefault();
+            }
+        }
+
         public T ReadOneRecord<T>(Expression<Func<T, bool>> predicate) where T : new()
         {
             T t;
