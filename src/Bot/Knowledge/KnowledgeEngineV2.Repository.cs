@@ -261,7 +261,7 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             lock (state.Sync)
             {
-                var parent = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == knowledgeId));
+                var parent = FromRow(state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == knowledgeId));
                 if (parent == null || !KnowledgeV2AuthorityPolicy.IsProductionApproved(parent))
                     return new List<KnowledgeV2AtomicFactRow>();
                 return EnsureAtomicProjection(state, parent, null, null);
@@ -280,7 +280,7 @@ namespace Bot.Knowledge
             // RevisionId/EvidenceReference pair alone is not proof.
             if (!string.IsNullOrWhiteSpace(revisionId))
             {
-                var revision = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == revisionId);
+                var revision = state.Db.ReadOneRecordStrict<KnowledgeV2ManualEditRevisionRow>(x => x.Id == revisionId);
                 KnowledgeV2Record snapshot = null;
                 try { snapshot = revision == null ? null
                     : JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson ?? ""); }
@@ -403,7 +403,7 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             lock (state.Sync)
             {
-                var records = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                var records = state.Db.ReadTableStrict<KnowledgeV2RecordRow>().Select(FromRow).Where(x => x != null).ToList();
                 var preview = KnowledgeEngineV2Service.BuildAtomicConflictPreview(records, conflictKey);
                 foreach (var group in preview.Items.GroupBy(x => x.KnowledgeId))
                 {
@@ -430,7 +430,7 @@ namespace Bot.Knowledge
             int count;
             lock (state.Sync)
             {
-                var records = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                var records = state.Db.ReadTableStrict<KnowledgeV2RecordRow>().Select(FromRow).Where(x => x != null).ToList();
                 if (ComputeCloudSyncFingerprint(records) != fingerprint)
                 { result = "知识库已变化，请重新预览。"; return false; }
                 var preview = KnowledgeEngineV2Service.BuildAtomicConflictPreview(records, conflictKey);
@@ -564,10 +564,10 @@ namespace Bot.Knowledge
             string currentId, value;
             lock (state.Sync)
             {
-                var current = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == knowledgeId));
+                var current = FromRow(state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == knowledgeId));
                 if (current == null || AtomicFactVersion(current) != expectedParentVersion)
                 { result = "当前知识版本已变化，请刷新。"; return false; }
-                var revision = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == revisionId);
+                var revision = state.Db.ReadOneRecordStrict<KnowledgeV2ManualEditRevisionRow>(x => x.Id == revisionId);
                 if (revision == null || revision.KnowledgeId != knowledgeId)
                 { result = "历史修订不属于目标知识。"; return false; }
                 KnowledgeV2Record historical;
@@ -592,7 +592,7 @@ namespace Bot.Knowledge
             string priorValue;
             lock (state.Sync)
             {
-                current = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == knowledgeId));
+                current = FromRow(state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == knowledgeId));
                 if (current == null || AtomicFactVersion(current) != expectedParentVersion)
                 { result = "当前知识版本已变化。"; return false; }
                 var latest = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow), "where KnowledgeId = ?", knowledgeId)
@@ -673,7 +673,7 @@ namespace Bot.Knowledge
                     || !string.Equals((restored.Answer ?? string.Empty).Trim(), (originalAnswer ?? string.Empty).Trim(), StringComparison.Ordinal)
                     || !string.Equals((restored.ShortAnswer ?? string.Empty).Trim(), (originalAnswer ?? string.Empty).Trim(), StringComparison.Ordinal))
                     return false;
-                var currentRow = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == knowledgeId);
+                var currentRow = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == knowledgeId);
                 var current = currentRow == null ? null : FromRow(currentRow);
                 return current != null
                     && string.Equals(AtomicFactVersion(current), AtomicFactVersion(restored), StringComparison.Ordinal);
@@ -687,7 +687,7 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             lock (state.Sync)
             {
-                return state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+                return state.Db.ReadTableStrict<KnowledgeV2RecordRow>()
                     .Select(FromRow)
                     .Where(x => x != null)
                     .ToList();
@@ -703,7 +703,7 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             lock (state.Sync)
             {
-                var row = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == id);
+                var row = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == id);
                 return row == null ? null : FromRow(row);
             }
         }
@@ -771,7 +771,7 @@ namespace Bot.Knowledge
                 // Load the corpus and suppression ledger once per batch. The old
                 // single-row path scanned all 50k records and all delete revisions
                 // for every imported row, producing quadratic import time.
-                var existingRecords = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+                var existingRecords = state.Db.ReadTableStrict<KnowledgeV2RecordRow>()
                     .Select(FromRow).Where(x => x != null).ToList();
                 var suppressedRecords = LoadSuppressedKnowledgeRecords(state);
                 var existingIds = new HashSet<string>(
@@ -926,7 +926,7 @@ namespace Bot.Knowledge
             }
             lock (state.Sync)
             {
-                var row = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == record.Id);
+                var row = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == record.Id);
                 KnowledgeV2Record previous = row == null ? null : FromRow(row);
                 if (previous == null)
                 {
@@ -1011,7 +1011,7 @@ namespace Bot.Knowledge
                 foreach (var pair in expected)
                 {
                     if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value)) return false;
-                    var row = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == pair.Key);
+                    var row = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == pair.Key);
                     var record = row == null ? null : FromRow(row);
                     if (record == null || string.Equals(record.Status, "deleted", StringComparison.OrdinalIgnoreCase)
                         || !string.Equals(EditorRecordFingerprint(record), pair.Value, StringComparison.Ordinal))
@@ -1245,7 +1245,7 @@ namespace Bot.Knowledge
                 {
                     if (exact.Count == 1)
                     {
-                        var currentRow = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == record.Id);
+                        var currentRow = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == record.Id);
                         var currentRecord = currentRow == null ? null : FromRow(currentRow);
                         if (currentRecord == null
                             || !string.Equals(EditorRecordFingerprint(currentRecord), expectedFingerprint, StringComparison.Ordinal)
@@ -1256,7 +1256,7 @@ namespace Bot.Knowledge
                             result = "知识已被其他操作修改或停用；自动学习拒绝覆盖，请基于最新版本重新处理。";
                             return false;
                         }
-                        if (state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow)
+                        if (state.Db.ReadTableStrict<KnowledgeV2RecordRow>().Select(FromRow)
                             .Any(x => matchingQuestion(x) && !string.Equals(x.Id, record.Id, StringComparison.Ordinal)))
                         {
                             result = "保存期间出现同题知识冲突；请重新处理。";
@@ -1265,7 +1265,7 @@ namespace Bot.Knowledge
                     }
                     else
                     {
-                        var concurrentExact = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+                        var concurrentExact = state.Db.ReadTableStrict<KnowledgeV2RecordRow>()
                             .Select(FromRow).Where(matchingQuestion).ToList();
                         if (concurrentExact.Count > 0)
                         {
@@ -1283,7 +1283,7 @@ namespace Bot.Knowledge
                     AppendAtomicProjectionWrites(writes, record, revision);
                     MarkCorpusMutation(state, record.Id);
                     state.Db.SaveRecordsInTransaction(writes);
-                    var readbackRow = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == record.Id);
+                    var readbackRow = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == record.Id);
                     var readback = readbackRow == null ? null : FromRow(readbackRow);
                     if (readback == null || !string.Equals(readback.Answer, answer, StringComparison.Ordinal)
                         || !readback.Enabled
@@ -1350,7 +1350,7 @@ namespace Bot.Knowledge
                 var preservedCreated = false;
                 lock (state.Sync)
                 {
-                    var all = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+                    var all = state.Db.ReadTableStrict<KnowledgeV2RecordRow>()
                         .Select(FromRow).Where(x => x != null).ToList();
                     var normalizedQuestion = KnowledgeEngineV2Semantics.Compact(question);
                     var candidates = all.Where(x => string.Equals(
@@ -1902,7 +1902,7 @@ namespace Bot.Knowledge
             var recoveredExisting = false;
             lock (state.Sync)
             {
-                var currentRecords = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+                var currentRecords = state.Db.ReadTableStrict<KnowledgeV2RecordRow>()
                     .Select(FromRow)
                     .Where(x => x != null)
                     .OrderBy(x => x.Id ?? string.Empty, StringComparer.Ordinal)
@@ -1998,14 +1998,14 @@ namespace Bot.Knowledge
                         AppendAtomicProjectionWrites(scopeWrites, priorEvidence, scopeRevision);
                         MarkCorpusMutation(state, priorEvidence.Id);
                         state.Db.SaveRecordsInTransaction(scopeWrites);
-                        var migrated = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == priorEvidence.Id));
+                        var migrated = FromRow(state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == priorEvidence.Id));
                         if (migrated == null
                             || !KnowledgeEngineV2Semantics.NormalizeProductIds(migrated.ProductIds)
                                 .SequenceEqual(KnowledgeEngineV2Semantics.NormalizeProductIds(priorEvidence.ProductIds),
                                     StringComparer.OrdinalIgnoreCase))
                             throw new InvalidDataException("Knowledge V2旧自动学习记录的商品/对象范围迁移回读失败。");
                         record = migrated;
-                        var afterMigration = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+                        var afterMigration = state.Db.ReadTableStrict<KnowledgeV2RecordRow>()
                             .Select(FromRow).Where(x => x != null)
                             .OrderBy(x => x.Id ?? string.Empty, StringComparer.Ordinal).ToList();
                         updatedCorpusFingerprint = ComputeRepositoryCorpusFingerprint(afterMigration);
@@ -2178,7 +2178,7 @@ namespace Bot.Knowledge
                 MarkCorpusMutation(state, record.Id);
                 state.Db.SaveRecordsInTransaction(writesWithAtoms);
 
-                var readback = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == record.Id);
+                var readback = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == record.Id);
                 if (readback == null
                     || !string.Equals(readback.SourceId, sourceId, StringComparison.Ordinal)
                     || !string.Equals(readback.Title, question, StringComparison.Ordinal)
@@ -2187,7 +2187,7 @@ namespace Bot.Knowledge
                     || !string.Equals(readback.Status, "active", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Knowledge V2自动新增写入后回读校验失败。");
 
-                var afterRecords = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+                var afterRecords = state.Db.ReadTableStrict<KnowledgeV2RecordRow>()
                     .Select(FromRow)
                     .Where(x => x != null)
                     .OrderBy(x => x.Id ?? string.Empty, StringComparer.Ordinal)
@@ -2248,7 +2248,7 @@ namespace Bot.Knowledge
             {
                 if (!HasCurrentImageEvidence(state, shopKey, seller, null, expectedImageIds, expectedImageMessageRefs, imageSha256))
                 { result = "图片来源已撤回、失效或不再匹配当前图片知识，拒绝发布条件分支。"; return false; }
-                var corpus = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                var corpus = state.Db.ReadTableStrict<KnowledgeV2RecordRow>().Select(FromRow).Where(x => x != null).ToList();
                 updatedFingerprint = ComputeRepositoryCorpusFingerprint(corpus);
                 if (updatedFingerprint != expectedFingerprint)
                 { result = "语料版本已变化，未新增任何条件分支。"; return false; }
@@ -2348,7 +2348,7 @@ namespace Bot.Knowledge
                     // transaction publishes every disjoint branch.
                     MarkCorpusMutation(state);
                     state.Db.SaveRecordsInTransaction(writes);
-                    var committed = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                    var committed = state.Db.ReadTableStrict<KnowledgeV2RecordRow>().Select(FromRow).Where(x => x != null).ToList();
                     if (records.Any(row => !committed.Any(x => x.Id == row.Id && AtomicFactVersion(x) == AtomicFactVersion(row))))
                         throw new InvalidDataException("条件分支事务回读失败。");
                     updatedFingerprint = ComputeRepositoryCorpusFingerprint(committed);
@@ -2637,7 +2637,7 @@ namespace Bot.Knowledge
             KnowledgeV2Record applied = null;
             lock (state.Sync)
             {
-                var records = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+                var records = state.Db.ReadTableStrict<KnowledgeV2RecordRow>()
                     .Select(FromRow).Where(x => x != null).ToList();
                 var evidence = records.FirstOrDefault(x => x.Id == evidenceId);
                 if (evidence == null || !evidence.Enabled || evidence.Status != "active"
@@ -2731,7 +2731,7 @@ namespace Bot.Knowledge
             bool delete = false;
             lock (state.Sync)
             {
-                var revisions = state.Db.ReadRecords<KnowledgeV2ManualEditRevisionRow>(null)
+                var revisions = state.Db.ReadTableStrict<KnowledgeV2ManualEditRevisionRow>()
                     .Where(x => x.KnowledgeId == knowledgeId)
                     .OrderByDescending(x => x.CreatedAtTicks)
                     .ThenByDescending(x => x.Id, StringComparer.Ordinal).ToList();
@@ -2741,7 +2741,7 @@ namespace Bot.Knowledge
                 {
                     result = "存在新版本或当前不是可回滚的直答修订。"; return false;
                 }
-                var row = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == knowledgeId);
+                var row = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == knowledgeId);
                 if (row == null) { result = "知识已删除，拒绝回滚。"; return false; }
                 current = FromRow(row);
                 var applied = JsonConvert.DeserializeObject<KnowledgeV2Record>(latest.CurrentJson ?? "");
@@ -2839,7 +2839,7 @@ namespace Bot.Knowledge
             lock (state.Sync)
             {
                 var id = knowledgeId;
-                var row = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == id);
+                var row = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == id);
                 if (row == null)
                 {
                     result = "原始Knowledge V2记录已不存在，拒绝按相似文本修改其他知识。";
@@ -3008,7 +3008,7 @@ namespace Bot.Knowledge
             KnowledgeV2Record preserved = null;
             lock (state.Sync)
             {
-                var current = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null).ToList();
+                var current = state.Db.ReadTableStrict<KnowledgeV2RecordRow>().Select(FromRow).Where(x => x != null).ToList();
                 updatedCorpusFingerprint = ComputeRepositoryCorpusFingerprint(current);
                 if (string.IsNullOrWhiteSpace(expectedCorpusFingerprint)
                     || !string.Equals(updatedCorpusFingerprint, expectedCorpusFingerprint, StringComparison.Ordinal))
@@ -3016,7 +3016,7 @@ namespace Bot.Knowledge
                     result = "自动修订期间全库版本变化，拒绝覆盖。";
                     return false;
                 }
-                var row = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == knowledgeId);
+                var row = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == knowledgeId);
                 if (row == null)
                 {
                     result = "目标Knowledge V2记录不存在，未应用自动修订。";
@@ -3211,7 +3211,7 @@ namespace Bot.Knowledge
                 MarkCorpusMutation(state, corrected.Id);
                 state.Db.SaveRecordsInTransaction(writes);
                 updatedCorpusFingerprint = ComputeRepositoryCorpusFingerprint(
-                    state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow).Where(x => x != null));
+                    state.Db.ReadTableStrict<KnowledgeV2RecordRow>().Select(FromRow).Where(x => x != null));
             }
             if (preserved != null) KnowledgeEngineV2Service.ApplyRecordUpdate(seller, preserved);
             KnowledgeEngineV2Service.ApplyRecordUpdate(seller, corrected);
@@ -3248,7 +3248,7 @@ namespace Bot.Knowledge
         private static JObject BuildRevisionSyncRequestCore(SQLiteHelper db, string scope)
         {
                 var key = RevisionSyncCheckpointKey(scope);
-                var meta = db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == key);
+                var meta = db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == key);
                 var checkpoint = meta == null ? new JObject() : JObject.Parse(meta.Value);
                 var epoch = (string)checkpoint["epoch"] ?? string.Empty;
                 // Acknowledge immutable IDs durably rather than repeatedly walking the
@@ -3333,7 +3333,7 @@ namespace Bot.Knowledge
                 var key = RevisionSyncCheckpointKey(scope);
                 // Network I/O happens outside the repository lock. Never let a
                 // delayed reply rewind a checkpoint advanced by another request.
-                var meta = db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == key);
+                var meta = db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == key);
                 var currentCheckpoint = meta == null ? new JObject() : JObject.Parse(meta.Value);
                 if (!string.Equals((string)currentCheckpoint["epoch"] ?? "", (string)request["epoch"] ?? "",
                         StringComparison.Ordinal)
@@ -3352,7 +3352,7 @@ namespace Bot.Knowledge
                         throw new InvalidDataException("远端修订记录无效");
                     if (!receivedIds.Add(row.Id))
                         throw new InvalidDataException("远端修订ID重复");
-                    var prior = db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == row.Id);
+                    var prior = db.ReadOneRecordStrict<KnowledgeV2ManualEditRevisionRow>(x => x.Id == row.Id);
                     if (prior != null && !JToken.DeepEquals(JObject.FromObject(prior), JObject.FromObject(row)))
                         throw new InvalidDataException("同一修订ID内容冲突");
                     if (prior == null) writes.Add(row);
@@ -3390,7 +3390,7 @@ namespace Bot.Knowledge
                             || !Regex.IsMatch(reporter ?? "", @"^[0-9a-f]{32}$"))
                             throw new InvalidDataException("修订首个报告设备凭证无效");
                         var originKey = key + ":first-reported-by:" + property.Name;
-                        var priorOrigin = db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == originKey);
+                        var priorOrigin = db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == originKey);
                         if (priorOrigin != null && !string.Equals(priorOrigin.Value, reporter, StringComparison.Ordinal))
                             throw new InvalidDataException("修订首个报告设备凭证发生变化");
                         writes.Add(new KnowledgeV2MetaRow { Key = originKey, Value = reporter });
@@ -3430,7 +3430,7 @@ namespace Bot.Knowledge
             catch (JsonException) { return; }
             if (snapshot == null || snapshot.Id != revision.KnowledgeId
                 || !KnowledgeV2AuthorityPolicy.IsProductionApproved(snapshot)) return;
-            var parent = FromRow(db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == revision.KnowledgeId));
+            var parent = FromRow(db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == revision.KnowledgeId));
             if (parent == null || AtomicFactVersion(parent) != AtomicFactVersion(snapshot)) return;
             var version = AtomicFactVersion(parent);
             var existing = db.Select(typeof(KnowledgeV2AtomicFactRow), "where ParentVersion = ?", version)
@@ -3461,7 +3461,7 @@ namespace Bot.Knowledge
                 // This ledger was written in the same SQLite transaction as the
                 // actual knowledge revision. It remains proof even after later
                 // edits, deletion, or rollback of that knowledge.
-                return state.Db.ReadRecords<KnowledgeV2ManualEditRevisionRow>(null)
+                return state.Db.ReadTableStrict<KnowledgeV2ManualEditRevisionRow>()
                     .Where(x => x != null && x.Action == "apply"
                         && (x.MessageRecordId ?? string.Empty).StartsWith(prefix, StringComparison.Ordinal)
                         && !string.IsNullOrWhiteSpace(x.KnowledgeId))
@@ -3476,10 +3476,10 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             lock (state.Sync)
             {
-                var records = state.Db.ReadRecords<KnowledgeV2RecordRow>(null).Select(FromRow)
+                var records = state.Db.ReadTableStrict<KnowledgeV2RecordRow>().Select(FromRow)
                     .Where(x => x != null).ToDictionary(x => x.Id, StringComparer.Ordinal);
                 var result = new List<object>();
-                foreach (var latest in state.Db.ReadRecords<KnowledgeV2ManualEditRevisionRow>(null)
+                foreach (var latest in state.Db.ReadTableStrict<KnowledgeV2ManualEditRevisionRow>()
                     .Where(x => x != null).GroupBy(x => x.KnowledgeId)
                     .Select(g => g.OrderByDescending(x => x.CreatedAtTicks)
                         .ThenByDescending(x => x.Id, StringComparer.Ordinal).First())
@@ -3522,7 +3522,7 @@ namespace Bot.Knowledge
             EnsureSchemaInitialized(state);
             lock (state.Sync)
             {
-                var found = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == receipt.Key);
+                var found = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == receipt.Key);
                 return found != null && found.Value == action;
             }
         }
@@ -3567,7 +3567,7 @@ namespace Bot.Knowledge
             lock (state.Sync)
             {
                 var id = knowledgeId;
-                var revisions = state.Db.ReadRecords<KnowledgeV2ManualEditRevisionRow>(null)
+                var revisions = state.Db.ReadTableStrict<KnowledgeV2ManualEditRevisionRow>()
                     .Where(x => x != null && x.KnowledgeId == id)
                     .OrderByDescending(x => x.CreatedAtTicks)
                     .ThenByDescending(x => x.Id, StringComparer.Ordinal).ToList();
@@ -3578,7 +3578,7 @@ namespace Bot.Knowledge
                     result = "没有可回滚的最近一次Bot人工纠错。";
                     return false;
                 }
-                var currentRow = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == id);
+                var currentRow = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == id);
                 if (currentRow == null) { result = "目标知识已删除，无法回滚。"; return false; }
                 before = FromRow(currentRow);
                 var applied = JsonConvert.DeserializeObject<KnowledgeV2Record>(latest.CurrentJson ?? "");
@@ -3640,7 +3640,7 @@ namespace Bot.Knowledge
                 foreach (var pair in expected)
                 {
                     if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value)) return false;
-                    var row = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == pair.Key);
+                    var row = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == pair.Key);
                     var record = row == null ? null : FromRow(row);
                     if (record == null || string.Equals(record.Status, "deleted", StringComparison.OrdinalIgnoreCase)
                         || !string.Equals(EditorRecordFingerprint(record), pair.Value, StringComparison.Ordinal))
@@ -3788,7 +3788,7 @@ namespace Bot.Knowledge
             lock (state.Sync)
             {
                 var writes = new List<object>();
-                var rows = state.Db.ReadRecords<KnowledgeV2RecordRow>(null);
+                var rows = state.Db.ReadTableStrict<KnowledgeV2RecordRow>();
                 foreach (var row in rows)
                 {
                     var record = row == null ? null : FromRow(row);
@@ -3846,7 +3846,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             {
                 var writes = new List<object>();
                 var now = DateTime.Now;
-                var rows = state.Db.ReadRecords<KnowledgeV2RecordRow>(null);
+                var rows = state.Db.ReadTableStrict<KnowledgeV2RecordRow>();
                 foreach (var row in rows)
                 {
                     var record = row == null ? null : FromRow(row);
@@ -3898,7 +3898,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 var writes = new List<object>();
                 foreach (var pair in expected)
                 {
-                    var row = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == pair.Key);
+                    var row = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == pair.Key);
                     var record = row == null ? null : FromRow(row);
                     if (record == null || string.Equals(record.Status, "deleted", StringComparison.OrdinalIgnoreCase)
                         || string.IsNullOrEmpty(pair.Value) || EditorRecordFingerprint(record) != pair.Value) return false;
@@ -3936,7 +3936,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             EnsureSchemaInitialized(state);
             lock (state.Sync)
             {
-                var row = state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == id);
+                var row = state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == id);
                 if (row == null) return false;
                 var deleted = FromRow(row);
                 var tombstone = JsonConvert.DeserializeObject<KnowledgeV2Record>(
@@ -4098,7 +4098,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 var now = DateTime.UtcNow;
                 if (now - state.LastAtomicCompactionUtc < TimeSpan.FromMinutes(5)) return 0;
                 state.LastAtomicCompactionUtc = now;
-                var marker = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == cursorKey);
+                var marker = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == cursorKey);
                 var cursor = marker == null ? "" : marker.Value ?? "";
                 var revisions = state.Db.Select(typeof(KnowledgeV2ManualEditRevisionRow),
                     "where Id > ? order by Id limit 32", cursor).OfType<KnowledgeV2ManualEditRevisionRow>().ToList();
@@ -4110,7 +4110,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     try { historical = JsonConvert.DeserializeObject<KnowledgeV2Record>(revision.CurrentJson ?? ""); }
                     catch (JsonException) { continue; }
                     if (historical == null || historical.Id != revision.KnowledgeId) continue;
-                    var current = FromRow(state.Db.ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == historical.Id));
+                    var current = FromRow(state.Db.ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == historical.Id));
                     var version = AtomicFactVersion(historical);
                     var stored = state.Db.Select(typeof(KnowledgeV2AtomicFactRow), "where ParentVersion = ?", version)
                         .OfType<KnowledgeV2AtomicFactRow>().ToList();
@@ -4141,7 +4141,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 .ToList();
             lock (state.Sync)
             {
-                var pending = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == PendingPortableImportKey);
+                var pending = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == PendingPortableImportKey);
                 if (pending != null && !string.IsNullOrWhiteSpace(pending.Value))
                     throw new InvalidOperationException("有尚未恢复完成的知识包操作，禁止再次覆盖知识。");
                 var replacementRows = normalized.Select(x => (object)ToRow(x)).ToList();
@@ -4262,13 +4262,13 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
 
             lock(state.Sync)
             {
-                var current=state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+                var current=state.Db.ReadTableStrict<KnowledgeV2RecordRow>()
                     .Select(FromRow).Where(x=>x!=null).ToList();
                 var currentFingerprint=ComputeCloudSyncFingerprint(current);
                 if(!string.Equals(currentFingerprint,expectedFingerprint??string.Empty,StringComparison.Ordinal))
                     return false;
 
-                var pending = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == PendingPortableImportKey);
+                var pending = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == PendingPortableImportKey);
                 if (pending != null && !string.IsNullOrWhiteSpace(pending.Value))
                     throw new InvalidOperationException("有尚未恢复完成的知识包操作，禁止再次覆盖知识。");
                 var replacementRows = normalized.Select(x => (object)ToRow(x)).ToList();
@@ -4278,8 +4278,8 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     var before = current.SingleOrDefault(x => x.Id == proof.Merged.Id);
                     if (merged == null || before == null || AtomicFactVersion(merged) != AtomicFactVersion(proof.Merged))
                         throw new InvalidOperationException("原子事实合并版本不一致。");
-                    var left = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == proof.LeftRevisionId);
-                    var right = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == proof.RightRevisionId);
+                    var left = state.Db.ReadOneRecordStrict<KnowledgeV2ManualEditRevisionRow>(x => x.Id == proof.LeftRevisionId);
+                    var right = state.Db.ReadOneRecordStrict<KnowledgeV2ManualEditRevisionRow>(x => x.Id == proof.RightRevisionId);
                     if (left == null || right == null || left.KnowledgeId != merged.Id || right.KnowledgeId != merged.Id)
                         throw new InvalidOperationException("原子事实合并缺少已提交的来源修订。");
                     var sources = (proof.SourceRevisionIds ?? new List<string> { left.Id, right.Id })
@@ -4287,7 +4287,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                     if (sources.Count < 2 || sources.Count > 64 || !sources.Contains(left.Id) || !sources.Contains(right.Id)
                         || sources.Any(id =>
                         {
-                            var item = state.Db.ReadOneRecord<KnowledgeV2ManualEditRevisionRow>(x => x.Id == id);
+                            var item = state.Db.ReadOneRecordStrict<KnowledgeV2ManualEditRevisionRow>(x => x.Id == id);
                             return item == null || item.KnowledgeId != merged.Id || item.Action != "apply"
                                 || !(item.MessageRecordId ?? "").StartsWith("atomic-fact:", StringComparison.Ordinal);
                         }))
@@ -4346,7 +4346,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 string json;
                 lock (state.Sync)
                 {
-                    var row = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == PendingPortableImportKey);
+                    var row = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == PendingPortableImportKey);
                     json = row == null ? string.Empty : row.Value;
                 }
                 if (string.IsNullOrWhiteSpace(json)) return 0;
@@ -4363,7 +4363,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
                 if (settingsConflict) Log.Info("知识包恢复期间检索设置另有修改，已保留较新的设置。");
                 lock (state.Sync)
                 {
-                    var current = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == PendingPortableImportKey);
+                    var current = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == PendingPortableImportKey);
                     if (current == null || !string.Equals(current.Value, json, StringComparison.Ordinal))
                         throw new InvalidOperationException("知识包恢复日志已变化。");
                     state.Db.SaveRecordsInTransaction(new List<object>
@@ -4381,7 +4381,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             var state = GetState(ResolveShopRequired(seller));
             lock (state.Sync)
             {
-                var row = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == "last_portable_import_status");
+                var row = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == "last_portable_import_status");
                 return row == null ? string.Empty : row.Value ?? string.Empty;
             }
         }
@@ -4482,7 +4482,7 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
             {
                 EnsureEvidenceColumns(state);
                 state.Db.Execute("create index if not exists IX_KnowledgeV2ManualEditRevision_KnowledgeOrder on KnowledgeV2ManualEditRevisionRow(KnowledgeId,CreatedAtTicks,Id)");
-                var schema = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == "schema_version");
+                var schema = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == "schema_version");
                 if (schema != null)
                 {
                     int currentVersion;
@@ -4533,10 +4533,10 @@ internal static int DisableKnowledgeByWithdrawnImageEvidence(
         private static void EnsureV2CandidateStatesNormalized(RepositoryState state)
         {
             const string markerKey = "v2_candidate_state_normalized_version";
-            var marker = state.Db.ReadOneRecord<KnowledgeV2MetaRow>(x => x.Key == markerKey);
+            var marker = state.Db.ReadOneRecordStrict<KnowledgeV2MetaRow>(x => x.Key == markerKey);
             if (marker != null && string.Equals(marker.Value, "1", StringComparison.Ordinal)) return;
 
-            var nonProductionRecords = state.Db.ReadRecords<KnowledgeV2RecordRow>(null)
+            var nonProductionRecords = state.Db.ReadTableStrict<KnowledgeV2RecordRow>()
                 .Select(FromRow)
                 .Where(x => x != null && !KnowledgeV2AuthorityPolicy.IsProductionApproved(x))
                 .ToList();
