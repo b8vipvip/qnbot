@@ -253,7 +253,11 @@ def test_manual_takeover_is_rechecked_at_each_last_mile_send_path():
 
     assert "Action manualReplyObserver = () =>" in open_send
     assert "manualReplyObserver();" in open_send
-    assert "sendResult = await TrySendTextNativeFirstAsync(\n                    buyer, text, sendStart, shopKey, manualReplyObserver, preSendGuard)" in open_send
+    assert "sendResult = await TrySendTextNativeFirstAsync(\n                    buyer, text, sendStart, shopKey, manualReplyObserver, mayWrite)" in open_send
+    guard = open_send.split("Func<bool> mayWrite = () =>", 1)[1].split("Action manualReplyObserver", 1)[0]
+    assert "cancellationToken.IsCancellationRequested" in guard
+    assert "return VerifyAnswerFreshness(" in guard
+    assert '"发送前答案时效检查", preSendGuard' in guard
     assert "Action manualReplyObserver, Func<bool> preSendGuard" in native_method
     assert "TryTriggerSendViaCdpDomAsync(" in native_method and "preSendGuard" in native_method
     assert "TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text)" in native_method

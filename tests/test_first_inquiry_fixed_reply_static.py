@@ -179,10 +179,13 @@ def test_qnrpa_no_longer_requires_global_desk_and_send_path_is_nonblocking_main_
     assert "已放弃等待且不会阻塞UI线程" in source
 
     cdp = source[source.index("private async Task<bool> TrySetPlainTextByCdpAsync"):source.index("private async Task<bool> OpenAndSendText")]
-    assert "RunUiMutationAsync(async () =>" in cdp
-    assert "client.InsertPinnedTextAsync" in cdp
-    assert "CDP写入由UIA严格确认" in cdp
-    assert "立即进入发送" in cdp
+    assert "RunUiMutationAsync" not in cdp
+    dispatch = cdp.split("client.InsertPinnedTextAsync(buyer, text, dispatch =>", 1)[1]
+    lock = dispatch.index("lock (_uiMutationLock)")
+    assert dispatch.index('CanStartComposerMutation("CDP写入派发门禁")', lock) < dispatch.index("dispatch();")
+    assert "跳过重复UIA刷新" in cdp
+    native_send = native.split("private async Task<bool> TrySendTextNativeFirstAsync(", 1)[1]
+    assert native_send.index("HasExpectedDraftFastAsync(text, 1000)") < native_send.index("TryTriggerSendViaCdpDomAsync(")
     assert "检测到本次Bot草稿仍在输入框，重试直接复用且不再次追加" in cdp
     assert cdp.index("if (!before.IsEmpty)") < cdp.index("准备通过CDP写入输入框")
 
@@ -215,10 +218,10 @@ def test_qnrpa_no_longer_requires_global_desk_and_send_path_is_nonblocking_main_
     assert "sendRect=" in reliable
 
     open_send = source[source.index("private async Task<bool> OpenAndSendText"):]
-    assert "HasExpectedDraftFastAsync" in open_send
+    assert "VerifyCurrentBuyerWithoutNavigationAsync" in open_send
     assert "TrySendTextNativeFirstAsync" in open_send
     assert "Action manualReplyObserver = () =>" in open_send
-    assert "sendResult = await TrySendTextNativeFirstAsync(\n                    buyer, text, sendStart, shopKey, manualReplyObserver, preSendGuard)" in open_send
+    assert "sendResult = await TrySendTextNativeFirstAsync(\n                    buyer, text, sendStart, shopKey, manualReplyObserver, mayWrite)" in open_send
     assert "SetPlainText(text)" not in open_send
     assert "method=CDP页面按钮+HWND安全消息+UIA安全回退" in open_send
     assert "preSendGuard" in native

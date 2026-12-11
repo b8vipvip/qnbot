@@ -23,7 +23,10 @@ def test_text_ai_budget_finishes_before_absolute_generation_watchdog():
     assert "TryResolveV2OfflineFallback(" in pipeline
     assert "Knowledge V2 AI故障兜底" in pipeline
     assert "SmartReplyRouterService.CanUseOfflineKnowledgeFallback(plan)" not in pipeline
-    assert "AbsoluteGenerationAgeSeconds = BuyerStreamingReplyPipeline.TotalAiBudgetSeconds + 20" in agent
+    budget = " ".join(agent.split("AbsoluteGenerationAgeSeconds =", 1)[1].split(";", 1)[0].split())
+    assert budget == ("BuyerStreamingReplyPipeline.TotalAiBudgetSeconds "
+                      "+ BuyerStreamingReplyPipeline.PreSendValidationBudgetSeconds "
+                      "+ QN.ReliableSendBudgetSeconds + 10")
     assert "BuyerSessionAgent.AbsoluteGenerationAgeSeconds" in watchdog
 
 

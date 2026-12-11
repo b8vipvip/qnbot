@@ -455,6 +455,16 @@ namespace Bot.ChromeNs
                     PersistDraftRecovery(row, "cleanup_pending", "跨买家恢复前店铺身份复核未通过", 15);
                     return;
                 }
+                // Identity validation awaits CDP and may take long enough for the
+                // operator to type. Recheck immediately before leaving the conversation.
+                var beforeOpen = await ProbeInputboxEmptyAsync(
+                    "打开历史草稿前二次输入框检查", CdpQuickProbeTimeoutMs).ConfigureAwait(false);
+                if (!beforeOpen.Completed || !beforeOpen.IsEmpty)
+                {
+                    PersistDraftRecovery(row, "cleanup_pending",
+                        "保护未发送内容：打开历史草稿前输入框非空或状态未知", 15);
+                    return;
+                }
                 // Treat a timed-out open as a possible late navigation too; always restore
                 // the previously visible buyer before leaving this recovery attempt.
                 switchedConversation = true;
@@ -1450,7 +1460,7 @@ namespace Bot.ChromeNs
                     () => TryClickCachedSendButtonNow(preSendGuard, buyer, text),
                     "发送主按钮坐标点击",
                     UiActionTimeoutMs).ConfigureAwait(false);
-                if (!clicked && (LastSendWasIndeterminate || LastSendWasCancelled)) return false;
+                if (!clicked && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;
                 if (clicked)
                 {
                     var confirmed = await WaitForTextSubmissionAcceptedAsync(
@@ -1474,8 +1484,13 @@ namespace Bot.ChromeNs
                 if (!await HasExpectedDraftFastAsync(text, 900).ConfigureAwait(false))
                 {
                     Log.Info("坐标点击异常后目标草稿已不存在或无法确认，禁止UIA二次动作: buyer=" + buyer);
-                    return await WaitForTextSendConfirmedAsync(
-                        buyer, text, sendStart, "坐标点击异常后确认", 1800).ConfigureAwait(false);
+                    if (LastSendWasDeferred) return false;
+                    if (await WaitForTextSubmissionAcceptedAsync(
+                        buyer, text, sendStart, "坐标点击异常后确认", 1800,
+                        ResolveShopKeyForDeliveryWatchdog()).ConfigureAwait(false)) return true;
+                    if (!LastSendWasCancelled)
+                        SetSendIndeterminate("坐标点击异常后确认", "无法确认草稿及提交结果，禁止二次发送");
+                    return false;
                 }
 
                 if (manualReplyObserver != null) manualReplyObserver();
@@ -1485,7 +1500,7 @@ namespace Bot.ChromeNs
                     UiActionTimeoutMs).ConfigureAwait(false);
                 if (!invoked)
                 {
-                    if (LastSendWasIndeterminate || LastSendWasCancelled) return false;
+                    if (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred) return false;
                     SetSendFailure("发送按钮UIA回退", "坐标输入被系统拒绝且未找到安全主发送UIA子控件（已禁止整块分裂按钮Invoke）");
                     return false;
                 }
@@ -2365,11 +2380,18 @@ namespace Bot.ChromeNs
                     if (cancellationToken.IsCancellationRequested || !mayWrite()
                         || !IsExpectedShopSessionCurrent(client, writeShopKey)
                         || !CanStartComposerMutation("CDP写入派发门禁")) return false;
-                    // Guard evaluation may be expensive. Recheck at the actual irreversible dispatch.
+                    // Guard evaluation may be expensive. Check again before taking
+                    // the short dispatch lock; don't hold a UIA lease across CDP I/O.
                     if (cancellationToken.IsCancellationRequested || !mayWrite()
                         || !IsExpectedShopSessionCurrent(client, writeShopKey)) return false;
-                    dispatch();
-                    return true;
+                    lock (_uiMutationLock)
+                    {
+                        if (cancellationToken.IsCancellationRequested
+                            || !IsExpectedShopSessionCurrent(client, writeShopKey)
+                            || !CanStartComposerMutation("CDP写入派发门禁")) return false;
+                        dispatch();
+                        return true;
+                    }
                 }).ConfigureAwait(false);
 
                 if (string.IsNullOrWhiteSpace(response) || response == "__QNBOT_SEND_FENCE_REJECTED__")

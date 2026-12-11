@@ -40,9 +40,18 @@ def test_stale_draft_recovery_sweeps_other_buyers_only_when_composer_is_empty():
     assert "var processedRows = 0;" in q
     assert "if (processedRows++ >= 1) break;" in q
     assert "跨买家草稿恢复前当前输入框检查" in q
-    assert "打开历史草稿前二次输入框检查" in q
+    recovery = q.split("internal async Task ResumePersistedDraftAsync", 1)[1].split(
+        "var openedBuyer", 1
+    )[0]
+    initial = recovery.index("跨买家草稿恢复前当前输入框检查")
+    identity = recovery.index("VerifyShopIdentityBeforeSendAsync(row.ShopKey)", initial)
+    recheck = recovery.index("打开历史草稿前二次输入框检查", identity)
+    reject = recovery.index("if (!beforeOpen.Completed || !beforeOpen.IsEmpty)", recheck)
+    protect = recovery.index("保护未发送内容", reject)
+    stop = recovery.index("return;", protect)
+    navigate = recovery.index("_qn.OpenChat(row.Buyer)", stop)
+    assert initial < identity < recheck < reject < protect < stop < navigate
     assert "RestoreBuyerConversationAsync" in q
-    assert "保护未发送内容" in q
 
 
 def test_busy_or_timed_out_ui_actions_are_deferred_without_same_call_retry():

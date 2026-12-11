@@ -61,9 +61,21 @@ def test_every_new_prephysical_send_transition_revalidates_owned_draft_and_submi
     native = _native()
     platform = _platform()
 
-    assert "安全UIA回退前确认" in native
-    assert "物理/UIA兼容回退前确认" in native
-    assert native.count("HasExpectedDraftFastAsync(text") >= 6
+    send = native.split("private async Task<bool> TrySendTextNativeFirstAsync", 1)[1].split(
+        "private async Task<bool> RevalidateNativeFallbackDraftAsync", 1
+    )[0]
+    hwnd = send.index('if (!await RevalidateNativeFallbackDraftAsync(buyer, text, "HWND回退前确认")')
+    safe = send.index('if (!await RevalidateNativeFallbackDraftAsync(buyer, text, "安全UIA回退前确认")')
+    compat = send.index('if (!await RevalidateNativeFallbackDraftAsync(buyer, text, "物理/UIA兼容回退前确认")')
+    assert hwnd < send.index("TryPostSafeMainSendMouseMessage(", hwnd) < safe
+    assert safe < send.index("TryInvokeCachedSendButtonNow(", safe) < compat
+    assert compat < send.index("TrySendTextViaUiaAsync(", compat)
+    verify = native.split("private async Task<bool> RevalidateNativeFallbackDraftAsync", 1)[1].split(
+        "private bool TryStopForLateSellerEchoBeforeFallback", 1
+    )[0]
+    assert verify.index("VerifyCurrentBuyerWithoutNavigationAsync(buyer, stage)") < verify.index(
+        "HasExpectedDraftFastAsync(text, 800)"
+    ) < verify.index("SetSendCancellation(stage,")
 
     # Do not restore the echo-only confirmation that caused production duplicate sends after an
     # already-consumed draft. Every authoritative action now shares submission-aware confirmation.

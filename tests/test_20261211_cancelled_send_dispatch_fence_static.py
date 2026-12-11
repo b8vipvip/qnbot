@@ -21,7 +21,9 @@ def test_verified_write_has_no_fixed_sleep_and_cancel_cleanup_is_bounded():
     rpa = read("QNRpa.cs")
     method = rpa.split("private async Task<bool> TrySetPlainTextByCdpAsync", 1)[1].split("private async Task<bool> OpenAndSendText", 1)[0]
     assert "Task.Delay(260)" not in method
-    assert "ProbeInputboxEmptyAsync(\"CDP写入后输入框状态确认\"" in method
+    written_probe = method.index("var writtenProbe = await ProbeInputboxEmptyAsync(")
+    assert '"CDP写入后输入框状态确认", CdpQuickProbeTimeoutMs' in method[written_probe:]
+    assert "if (!writtenProbe.Completed || writtenProbe.IsEmpty)" in method[written_probe:]
     assert "跳过重复UIA刷新" in method
     assert "Task.Delay(80)" not in rpa.split("private async Task<bool> OpenAndSendText", 1)[1]
     assert "expedited ? 3000 : 10000" in rpa
