@@ -282,7 +282,13 @@ try {
         $receipt = Start-LedgerChild -ChildMode 'receipt-recovery' -ChildOrderId $scenario.Order -ChildReceiptCase $scenario.Case
         Wait-LedgerChild -process $receipt -purpose ('Receipt recovery: ' + $scenario.Case)
         $receiptStatusPath = $childLogs[$receipt.Id].Status
-        if ($receipt.ExitCode -ne 0 -or [IO.File]::ReadAllText($receiptStatusPath).Trim() -ne ('receipt=' + $scenario.Expected)) {
+        # Start-Process may not expose ExitCode on this Windows worker even
+        # after WaitForExit. Require the final status and reject a known error.
+        $receiptExitCode = $null
+        try { $receiptExitCode = $receipt.ExitCode } catch { }
+        $knownBadExit = -not [string]::IsNullOrWhiteSpace([string]$receiptExitCode) -and $receiptExitCode -ne 0
+        if ($knownBadExit -or -not [IO.File]::Exists($receiptStatusPath) -or
+            [IO.File]::ReadAllText($receiptStatusPath).Trim() -ne ('receipt=' + $scenario.Expected)) {
             throw ('Synthetic receipt recovery failed: ' + (Get-LedgerChildDiagnostics $receipt))
         }
         $receiptDocument = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath))
