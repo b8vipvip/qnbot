@@ -486,6 +486,33 @@ namespace Bot.Automation.ChatDeskNs
             bool isAutoReply,
             string answerSource = "")
         {
+            return AddConversationCore(null, seller, buyer, question, answer, isAutoReply, answerSource);
+        }
+
+        internal CtlConversation AddConversationForShop(
+            ShopContext shop,
+            string seller,
+            string buyer,
+            string question,
+            string answer,
+            bool isAutoReply,
+            string answerSource)
+        {
+            if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                || !string.Equals(shop.SellerNick, seller, StringComparison.Ordinal))
+                return null;
+            return AddConversationCore(shop, seller, buyer, question, answer, isAutoReply, answerSource);
+        }
+
+        private CtlConversation AddConversationCore(
+            ShopContext shop,
+            string seller,
+            string buyer,
+            string question,
+            string answer,
+            bool isAutoReply,
+            string answerSource)
+        {
             CtlConversation ctlConversation = null;
             DispatcherEx.xInvoke(new Action(() =>
             {
@@ -496,7 +523,12 @@ namespace Bot.Automation.ChatDeskNs
                     var tab = assist.ctlRightPanel.GetTabItem(Bot.AssistWindow.Widget.RightPanel.TabTypeEnum.Robot);
                     CtlRobot = tab == null ? null : tab.Content as CtlRobot;
                 }
-                if (CtlRobot != null)
+                if (CtlRobot == null) return;
+                // The desktop can switch shops while the dispatcher call is queued.
+                if (shop != null && !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(this, seller, shop.ShopKey))
+                    return;
+                // Pin the card archive identity, even if the active QN changes afterwards.
+                using (shop == null ? null : ShopSettingsScope.Enter(shop, false))
                 {
                     ctlConversation = CtlRobot.AddConversation(seller, buyer, question, answer, isAutoReply, answerSource);
                 }
