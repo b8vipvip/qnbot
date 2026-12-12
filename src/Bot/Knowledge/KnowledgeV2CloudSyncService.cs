@@ -497,25 +497,35 @@ namespace Bot.Knowledge
                     if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                     if(root==null)
                     {
-                    using(var response=await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
-                        shop,
-                        token,
-                        async requestToken =>
+                        try
                         {
-                            using(var request=new HttpRequestMessage(HttpMethod.Post,url.TrimEnd('/')+"/api/runtime/v1/bot-web/knowledge-v2-sync"))
+                            using(var response=await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
+                                shop,
+                                token,
+                                async requestToken =>
+                                {
+                                    using(var request=new HttpRequestMessage(HttpMethod.Post,url.TrimEnd('/')+"/api/runtime/v1/bot-web/knowledge-v2-sync"))
+                                    {
+                                        request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",requestToken);
+                                        request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey);
+                                        request.Headers.TryAddWithoutValidation("User-Agent","qianniu-knowledge-v2-cloud/1.0");
+                                        request.Content=new StringContent(payload.ToString(Formatting.None),Encoding.UTF8,"application/json");
+                                        // Also runs for a retry that follows a credential refresh.
+                                        if (!KeepCurrentCorpusSyncState(shop.ShopKey, state))
+                                            throw new OperationCanceledException("Knowledge V2 旧版同步已停用。");
+                                        return await http.SendAsync(request).ConfigureAwait(false);
+                                    }
+                                }))
                             {
-                                request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",requestToken);
-                                request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey);
-                                request.Headers.TryAddWithoutValidation("User-Agent","qianniu-knowledge-v2-cloud/1.0");
-                                request.Content=new StringContent(payload.ToString(Formatting.None),Encoding.UTF8,"application/json");
-                                return await http.SendAsync(request).ConfigureAwait(false);
+                                var body=await response.Content.ReadAsStringAsync();
+                                if(!response.IsSuccessStatusCode) throw new Exception("HTTP "+(int)response.StatusCode+" "+Safe(body,200));
+                                root=JObject.Parse(body);
                             }
-                        }))
-                    {
-                        var body=await response.Content.ReadAsStringAsync();
-                        if(!response.IsSuccessStatusCode) throw new Exception("HTTP "+(int)response.StatusCode+" "+Safe(body,200));
-                        root=JObject.Parse(body);
-                    }
+                        }
+                        catch (OperationCanceledException) when (!KeepCurrentCorpusSyncState(shop.ShopKey, state))
+                        {
+                            return;
+                        }
                     }
                     {
                         if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;

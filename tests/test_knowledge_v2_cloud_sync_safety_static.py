@@ -789,3 +789,21 @@ def test_retirement_stops_paged_upload_before_each_actual_write_or_auth_retry():
     abort = upload.index('http,envelope("abort")).ConfigureAwait(false)', commit)
     retired = upload.index("if (!mayPublish()) return null;", abort)
     assert owner < early_stop < begin < append < commit < abort < retired
+
+
+def test_legacy_corpus_write_revalidates_owner_in_each_transport_callback():
+    service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    sync = service.split("private static async Task SyncOnce", 1)[1].split(
+        "private static bool ValidTransportDigest", 1
+    )[0]
+    begin = sync.index("if(root==null)", sync.index("var root=await TryPagedSync"))
+    callback = sync.index("async requestToken =>", begin)
+    legacy_request = sync.index('"/api/runtime/v1/bot-web/knowledge-v2-sync"', callback)
+    serialized = sync.index("request.Content=new StringContent", legacy_request)
+    state_guard = sync.index("if (!KeepCurrentCorpusSyncState(shop.ShopKey, state))", serialized)
+    deny = sync.index("throw new OperationCanceledException", state_guard)
+    send = sync.index("http.SendAsync(request)", deny)
+    graceful_stop = sync.index("catch (OperationCanceledException) when (!KeepCurrentCorpusSyncState", send)
+    finish = sync.index('var revisionToken=root["revision"];', graceful_stop)
+    assert begin < callback < legacy_request < serialized < state_guard < deny < send < graceful_stop < finish
+    assert "return;" in sync[graceful_stop:finish]
