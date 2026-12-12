@@ -83,6 +83,7 @@ namespace Bot.ChromeNs
 
         private static readonly object DbSync = new object();
         private static readonly object InitSync = new object();
+        private static readonly object TimerScheduleSync = new object();
         private static readonly ConcurrentDictionary<string, Timer> Timers =
             new ConcurrentDictionary<string, Timer>(StringComparer.Ordinal);
         private static int _initialized;
@@ -894,10 +895,8 @@ namespace Bot.ChromeNs
             foreach (var observationId in observationIds)
             {
                 Timer timer;
-                if (Timers.TryRemove(observationId, out timer))
-                {
-                    try { timer.Dispose(); } catch { }
-                }
+                lock (TimerScheduleSync) Timers.TryRemove(observationId, out timer);
+                DisposeObservationTimer(timer);
             }
 
             // A Knowledge V2 fact may have been published while the withdrawal was
@@ -1045,15 +1044,34 @@ namespace Bot.ChromeNs
         private static void Schedule(string id, TimeSpan due)
         {
             if (string.IsNullOrWhiteSpace(id)) return;
-            Timer old;
-            if (Timers.TryRemove(id, out old)) { try { old.Dispose(); } catch { } }
             var ms = (int)Math.Min(int.MaxValue, Math.Max(1000, due.TotalMilliseconds));
-            Timers[id] = new Timer(_ =>
+            Timer scheduled = null;
+            scheduled = new Timer(_ => { Task.Run(() => RunObservationTimer(id, scheduled)); },
+                null, Timeout.Infinite, Timeout.Infinite);
+            Timer previous;
+            lock (TimerScheduleSync)
             {
-                Timer timer;
-                if (Timers.TryRemove(id, out timer)) { try { timer.Dispose(); } catch { } }
-                Task.Run(() => FinalizeObservation(id));
-            }, null, ms, Timeout.Infinite);
+                Timers.TryGetValue(id, out previous);
+                Timers[id] = scheduled;
+                scheduled.Change(ms, Timeout.Infinite);
+            }
+            DisposeObservationTimer(previous);
+        }
+
+        private static void RunObservationTimer(string id, Timer scheduled)
+        {
+            // A disposed timer may already have queued work. Claim the exact
+            // registration on the worker immediately before evaluating.
+            var current = (ICollection<KeyValuePair<string, Timer>>)Timers;
+            if (!current.Remove(new KeyValuePair<string, Timer>(id, scheduled))) return;
+            DisposeObservationTimer(scheduled);
+            FinalizeObservation(id);
+        }
+
+        private static void DisposeObservationTimer(Timer timer)
+        {
+            if (timer == null) return;
+            try { timer.Dispose(); } catch { }
         }
 
         private static void FinalizeObservation(string id)
