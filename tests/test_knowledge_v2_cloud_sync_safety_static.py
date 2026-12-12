@@ -725,3 +725,13 @@ def test_atomic_merge_history_supports_bounded_longer_revision_branches():
     assert "chain.Count >= 16" not in trace
     assert "left.Count + right.Count > 32" not in chain
     assert "sourceIds.Count > 64" in cloud
+
+def test_cloud_sync_slot_requires_current_state_ownership():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs").read_text(encoding="utf-8-sig")
+    acquire = source.split("private static bool TryAcquireState", 1)[1].split("private static void EvictStateForShop", 1)[0]
+    assert "States.TryGetValue(shopKey, out current)" in acquire
+    assert "!ReferenceEquals(current, state)" in acquire
+    assert "CloudSyncSlots.Release();" in acquire
+    remove = source.split("private static void TryRemoveEvictedState", 1)[1].split("private static void RemoveStateIfCurrent", 1)[0]
+    assert "Interlocked.Exchange(ref state.EvictWhenIdle, 0)" not in remove
