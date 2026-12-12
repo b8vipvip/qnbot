@@ -188,3 +188,9 @@ def test_expired_echo_cache_cleanup_preserves_concurrent_refresh():
     cleanup = source.split("private static void CleanupKnownAnswers()", 1)[1].split("private static string ConversationKey", 1)[0]
     assert "((ICollection<KeyValuePair<string, DateTime>>)KnownBotAnswers).Remove(pair)" in cleanup
     assert "KnownBotAnswers.TryRemove(pair.Key" not in cleanup
+
+def test_watchdog_probe_evidence_is_bound_to_physical_attempt_start():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "src/Bot/ChromeNs/SendDeliveryWatchdog.cs").read_text(encoding="utf-8-sig")
+    assert "HasRecentBotEcho(pending.Buyer, pending.Answer, physicalStartedAt)" in source
+    assert "latestPhysicalStart != physicalStartedAt || latestElapsed < VerifyDelayMilliseconds" in source
