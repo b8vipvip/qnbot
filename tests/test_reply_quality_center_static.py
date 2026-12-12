@@ -105,3 +105,17 @@ def test_quality_center_is_built_initialized_and_flushed():
     assert "ReplyQualityCenterUi.cs" in targets
     assert "ReplyQualityCenterUi.Initialize()" in app
     assert "ReplyQualityMetricsService.Flush()" in app
+
+
+def test_quality_metrics_keep_the_previous_snapshot_until_atomic_commit():
+    code = read("src/Bot/ChromeNs/ReplyQualityMetricsService.cs")
+    save = code.split("private static void SaveInternal", 1)[1].split("private static DateTime", 1)[0]
+    assert code.count("SaveInternal(MetricsFilePath);") == 2
+    assert "File.Delete(" not in save and "File.Move(" not in save
+    atomic = save.index("if (!CrossProcessAtomicStateFile.WriteAllTextAtomic(")
+    failure = save.index("return;", atomic)
+    assert atomic < failure < save.index("_dirty = false;") < save.index("_pendingWrites = 0;")
+    helper = read("src/Bot/ChromeNs/CrossProcessAtomicStateFile.cs")
+    write = helper.split("internal static bool WriteAllTextAtomic(", 1)[1]
+    assert write.index("stream.Flush(true)") < write.index("if (File.Exists(path)) File.Replace(temp, path")
+    assert "File.Delete(path)" not in write

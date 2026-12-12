@@ -323,7 +323,7 @@ namespace Bot.ChromeNs
             lock (Sync)
             {
                 EnsureLoaded();
-                SaveInternal();
+                SaveInternal(MetricsFilePath);
             }
         }
 
@@ -349,7 +349,7 @@ namespace Bot.ChromeNs
                 _dirty = true;
                 _pendingWrites++;
                 EnsureFlushTimer();
-                if (_pendingWrites >= 25) SaveInternal();
+                if (_pendingWrites >= 25) SaveInternal(MetricsFilePath);
             }
             var changed = MetricsChanged;
             if (changed != null)
@@ -576,17 +576,18 @@ namespace Bot.ChromeNs
             }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
         }
 
-        private static void SaveInternal()
+        private static void SaveInternal(string path)
         {
             if (!_dirty || _cache == null) return;
             try
             {
-                var directory = MetricsDirectory;
-                if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
-                var temp = MetricsFilePath + ".tmp";
-                File.WriteAllText(temp, JsonConvert.SerializeObject(_cache, Formatting.Indented), new UTF8Encoding(false));
-                if (File.Exists(MetricsFilePath)) File.Delete(MetricsFilePath);
-                File.Move(temp, MetricsFilePath);
+                string error;
+                if (!CrossProcessAtomicStateFile.WriteAllTextAtomic(
+                    path, JsonConvert.SerializeObject(_cache, Formatting.Indented), 3, 40, out error))
+                {
+                    Log.Info("保存回复质量指标失败：" + error);
+                    return;
+                }
                 _dirty = false;
                 _pendingWrites = 0;
             }

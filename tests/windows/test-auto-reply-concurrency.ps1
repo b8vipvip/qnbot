@@ -362,4 +362,50 @@ if (-not [bool]$removeFeedbackSeen.Invoke($null, [object[]]@($freshSnapshot)) -o
 $delayCallerType = [Reflection.Assembly]::LoadFrom((Join-Path $bin 'BotLib.dll')).GetType('BotLib.Misc.DelayCaller', $true)
 [QnBotBuyerConcurrencyProbe]::CheckDelayCallerCleanup($delayCallerType)
 Write-Host 'Delayed callback timer retirement and one-shot root cleanup passed.'
+# Exercise compiled metrics saving without reading or writing the normal user profile.
+$metricsType = $bot.GetType('Bot.ChromeNs.ReplyQualityMetricsService', $true)
+$metricsFlags = [Reflection.BindingFlags]'NonPublic,Static'
+$saveMetrics = $metricsType.GetMethod('SaveInternal', $metricsFlags).CreateDelegate([Action[string]])
+$metricsCache = $metricsType.GetField('_cache', $metricsFlags)
+$metricsDirty = $metricsType.GetField('_dirty', $metricsFlags)
+$metricsPending = $metricsType.GetField('_pendingWrites', $metricsFlags)
+$metricsTemp = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-metrics-runtime-' + [Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($metricsTemp)
+try {
+    $metricsPath = Join-Path $metricsTemp 'reply-quality-metrics.json'
+    $priorMetrics = '{"Days":[{"Date":"2026-01-01","RoutePreset":7}]}'
+    [IO.File]::WriteAllText($metricsPath, $priorMetrics)
+    $priorMetricsBytes = [Convert]::ToBase64String([IO.File]::ReadAllBytes($metricsPath))
+    $expectedCache = [Activator]::CreateInstance($metricsCache.FieldType, $true)
+    $dayType = $bot.GetType('Bot.ChromeNs.ReplyQualityDailyMetric', $true)
+    $syntheticDay = [Activator]::CreateInstance($dayType, $true)
+    $dayType.GetProperty('Date').SetValue($syntheticDay, '2026-01-02')
+    $dayType.GetProperty('RoutePreset').SetValue($syntheticDay, 11)
+    $expectedCache.Days.Add($syntheticDay)
+    $metricsCache.SetValue($null, $expectedCache)
+    $metricsDirty.SetValue($null, $true)
+    $metricsPending.SetValue($null, 1)
+    $noDeleteShare = [IO.File]::Open($metricsPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try {
+        $saveMetrics.Invoke([string]$metricsPath)
+        if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($metricsPath)) -cne $priorMetricsBytes -or
+            -not [bool]$metricsDirty.GetValue($null) -or [int]$metricsPending.GetValue($null) -ne 1) {
+            throw 'Failed metrics replacement changed the incumbent or discarded the pending snapshot.'
+        }
+    } finally {
+        $noDeleteShare.Dispose()
+    }
+    $saveMetrics.Invoke([string]$metricsPath)
+    $persistedMetrics = [IO.File]::ReadAllText($metricsPath) | ConvertFrom-Json
+    if ($persistedMetrics.Days[0].RoutePreset -ne 11 -or
+        [bool]$metricsDirty.GetValue($null) -or [int]$metricsPending.GetValue($null) -ne 0) {
+        throw 'Metrics retry did not persist the intended snapshot and acknowledge the pending write.'
+    }
+} finally {
+    $metricsCache.SetValue($null, $null)
+    $metricsDirty.SetValue($null, $false)
+    $metricsPending.SetValue($null, 0)
+    [IO.Directory]::Delete($metricsTemp, $true)
+}
+Write-Host 'Reply quality metrics atomic replacement failure and retry passed.'
 Write-Host ("Auto-reply runtime concurrency passed: buyers=8; turnsPerBuyer=12; accepted={0}; manualVersion={1}->{2}" -f $accepted,$before,$after)
