@@ -735,3 +735,33 @@ def test_cloud_sync_slot_requires_current_state_ownership():
     assert "CloudSyncSlots.Release();" in acquire
     remove = source.split("private static void TryRemoveEvictedState", 1)[1].split("private static void RemoveStateIfCurrent", 1)[0]
     assert "Interlocked.Exchange(ref state.EvictWhenIdle, 0)" not in remove
+
+
+def test_retired_corpus_sync_does_not_replay_or_checkpoint_a_late_response():
+    service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    ownership = service.split("private static bool KeepCurrentCorpusSyncState", 1)[1].split(
+        "private static async Task SyncOnce", 1
+    )[0]
+    assert "Volatile.Read(ref state.EvictWhenIdle) == 0" in ownership
+    assert "Volatile.Read(ref state.Syncing) == 1" in ownership
+    assert "States.TryGetValue(shopKey, out current) && ReferenceEquals(current, state)" in ownership
+    assert 'state.LastStatus = "sync_state_retired"' in ownership
+    sync = service.split("private static async Task SyncOnce", 1)[1].split("private static bool ValidTransportDigest", 1)[0]
+    stop = "if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;"
+    page = sync.index("var root=await TryPagedSync")
+    fallback = sync.index("if(root==null)", page)
+    legacy = sync.index("root=JObject.Parse(body);", fallback)
+    parse = sync.index('var revisionToken=root["revision"];', legacy)
+    assert page < sync.index(stop, page) < fallback
+    assert legacy < sync.index(stop, legacy) < parse
+    for mutation in (
+        "if (!KnowledgeEngineV2Repository.TryReplaceAllIfUnchanged(",
+        "if(!KnowledgeEngineV2Repository.TryReplaceAllIfUnchanged(",
+        "if(!KnowledgeEngineV2Repository.TryReplaceAllWithAtomicMergeProofs(",
+        "PersistState(shop, state, cloudRevision",
+        "PersistState(shop,state,0,string.Empty)",
+        "PersistState(shop,state,cloudRevision,cloudFingerprint",
+        "PersistState(shop,state,cloudRevision,localFingerprint",
+    ):
+        before = sync[:sync.index(mutation)].rstrip()
+        assert before.endswith(stop), mutation
