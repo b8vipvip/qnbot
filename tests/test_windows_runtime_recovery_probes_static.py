@@ -332,3 +332,16 @@ def test_compiled_restart_attaches_synthetic_fulfillment_receipts_without_replay
     assert "$receiptRows[0].Resolution -ne $scenario.Resolution" in script
     assert "Invoke-WebRequest" not in receipt
     assert "Invoke-RestMethod" not in receipt
+
+
+def test_fulfillment_child_requires_exact_status_even_without_windows_exit_metadata():
+    script = read("tests/windows/test-auto-delivery-cross-process-recovery.ps1")
+    parent = script.split("foreach ($scenario in $receiptScenarios)", 1)[1].split(
+        "$receiptDocument =", 1
+    )[0]
+    wait = parent.index("Wait-LedgerChild")
+    optional_exit = parent.index("try { $receiptExitCode = $receipt.ExitCode } catch { }", wait)
+    known_failure = parent.index("IsNullOrWhiteSpace([string]$receiptExitCode) -and $receiptExitCode -ne 0", optional_exit)
+    required = parent.index("-not [IO.File]::Exists($receiptStatusPath)", known_failure)
+    exact = parent.index("('receipt=' + $scenario.Expected)", required)
+    assert wait < optional_exit < known_failure < required < exact
