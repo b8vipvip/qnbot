@@ -1091,7 +1091,9 @@ namespace Bot.ChromeNs
         {
             expectedShopKey = (expectedShopKey ?? string.Empty).Trim();
             if (expectedShopKey.Length == 0) return false;
-            var cutoff = since.AddMilliseconds(-500);
+            // ReceivedAt and since use the same local clock. A prior attempt's
+            // identical echo must not confirm this attempt, even milliseconds apart.
+            var cutoff = since;
             var now = DateTime.Now;
             if (cutoff < now - SellerEchoRetention) cutoff = now - SellerEchoRetention;
             var sellerNick = Seller == null ? string.Empty : (Seller.Nick ?? string.Empty).Trim();
