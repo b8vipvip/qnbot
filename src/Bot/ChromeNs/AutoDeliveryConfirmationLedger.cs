@@ -88,7 +88,7 @@ namespace Bot.ChromeNs
                         }
                         else
                         {
-                            _state = LoadState();
+                            _state = ledgerExists ? LoadState() : new LedgerState();
                             if (!_failClosed)
                             {
                                 CleanupLocked(DateTime.Now);
@@ -402,7 +402,6 @@ namespace Bot.ChromeNs
             try
             {
                 var path = StatePath();
-                if (!File.Exists(path)) return new LedgerState();
                 var root = JObject.Parse(File.ReadAllText(path, Encoding.UTF8));
                 // Constructor defaults must not turn missing persisted fields into
                 // a valid empty ledger and erase irreversible confirmation barriers.
@@ -451,7 +450,9 @@ namespace Bot.ChromeNs
                     if (record.Seller.Length == 0 || !IsSafeOrderId(record.OrderId)
                         || string.IsNullOrWhiteSpace(record.Key)
                         || !string.Equals(record.Key, expectedKey, StringComparison.Ordinal)
-                        || !seenKeys.Add(record.Key))
+                        || !seenKeys.Add(record.Key)
+                        || (record.ResolvedAt.HasValue && (record.KeepUntil == DateTime.MinValue
+                            || record.KeepUntil < record.ResolvedAt.Value)))
                     {
                         _failClosed = true;
                         Log.ErrorWithMaxCount("自动发货长期确认账本包含身份不一致或重复的订单屏障；保留原文件并禁止新的自动确认。", 10);
