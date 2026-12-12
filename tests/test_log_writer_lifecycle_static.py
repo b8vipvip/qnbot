@@ -44,3 +44,11 @@ def test_log_stack_trace_tolerates_missing_reflection_metadata():
     assert "stackTrace.GetFrames() ?? new StackFrame[0]" in source
     assert "if (method == null) continue;" in source
     assert "method.ReflectedType ?? method.DeclaringType" in source
+
+def test_clear_serializes_with_background_writer_and_discards_old_buffer():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "src/BotLib/LogWriter.cs").read_text(encoding="utf-8-sig")
+    clear = source.rsplit("public void Clear()", 1)[1].split("public void WriteLine", 1)[0]
+    assert "lock (_writeSync)" in clear
+    assert "if (_closed != 0) return;" in clear
+    assert clear.index("OpenStream(false)") < clear.index("_cache.TryDequeue(out ignored)")
