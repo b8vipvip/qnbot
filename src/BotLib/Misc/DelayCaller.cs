@@ -19,6 +19,7 @@ namespace BotLib.Misc
         private int _delayMs;
         private DateTime _callTime = DateTime.MaxValue;
         private Timer _timer;
+        private long _scheduleVersion;
         public static void CallAfterDelayInUIThread(Action act, int delayMs)
         {
             CallAfterDelay(act, delayMs, true);
@@ -31,8 +32,14 @@ namespace BotLib.Misc
                 DelayCaller dc = null;
                 dc = new DelayCaller(()=>
                 {
-                    act();
-                    _set.xTryRemove(dc);
+                    try
+                    {
+                        act();
+                    }
+                    finally
+                    {
+                        _set.xTryRemove(dc);
+                    }
                 }, delayMs, runInUiThread);
                 _set.TryAdd(dc, true);
                 dc.CallAfterDelay();
@@ -60,7 +67,9 @@ namespace BotLib.Misc
         {
             lock (_synobj)
             {
-               _callTime = DateTime.Now;
+                _callTime = DateTime.Now;
+                // Debounced calls can reschedule within the same clock tick.
+                ++_scheduleVersion;
                 if (_timer == null)
                 {
                     int dut =_delayMs / 3;
@@ -75,26 +84,36 @@ namespace BotLib.Misc
 
         private void Callback(object state)
         {
-            DateTime callTime;
+            long scheduleVersion;
             lock (_synobj)
             {
                 if (this._isBusy || !this._callTime.xIsTimeElapseMoreThanMs(this._delayMs))
                 {
                     return;
                 }
-                callTime =_callTime;
-               _isBusy = true;
+                scheduleVersion = _scheduleVersion;
+                _isBusy = true;
             }
-           _act();
-            lock (_synobj)
+            try
             {
-                if (callTime ==_callTime)
+                _act();
+            }
+            catch (Exception ex)
+            {
+                Log.Exception(ex);
+            }
+            finally
+            {
+                lock (_synobj)
                 {
-                   _callTime = DateTime.MaxValue;
-                   _timer.Dispose();
-                   _timer = null;
+                    if (scheduleVersion == _scheduleVersion)
+                    {
+                        _callTime = DateTime.MaxValue;
+                        _timer.Dispose();
+                        _timer = null;
+                    }
+                    _isBusy = false;
                 }
-               _isBusy = false;
             }
         }
     }
