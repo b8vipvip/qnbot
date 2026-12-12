@@ -339,6 +339,13 @@ namespace Bot.Knowledge
                 TryRemoveEvictedState(shopKey,state);
                 return false;
             }
+            State current;
+            if (!States.TryGetValue(shopKey, out current) || !ReferenceEquals(current, state))
+            {
+                Interlocked.Exchange(ref state.Syncing, 0);
+                CloudSyncSlots.Release();
+                return false;
+            }
             TouchState(state);
             return true;
         }
@@ -372,7 +379,7 @@ namespace Bot.Knowledge
         {
             if (state == null || Volatile.Read(ref state.EvictWhenIdle) == 0) return;
             if (Interlocked.CompareExchange(ref state.Syncing, -1, 0) != 0) return;
-            Interlocked.Exchange(ref state.EvictWhenIdle, 0);
+            // Keep the eviction marker set for any stale references to this state.
             RemoveStateIfCurrent(shopKey,state);
         }
 
