@@ -1177,6 +1177,10 @@ namespace Bot.ChromeNs
                     && Normalize(pair.Value.Answer) == normalized)
                 .ToList();
 
+            // Text-only echo evidence cannot identify which of multiple physical attempts succeeded.
+            // Leave ambiguous candidates pending for their independent verification.
+            if (matched.Count > 1) return false;
+
             var confirmed = false;
             var confirmedCount = 0;
             foreach (var pair in matched)
