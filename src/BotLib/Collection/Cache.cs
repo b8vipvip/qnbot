@@ -68,6 +68,7 @@ namespace BotLib.Collection
                     else
                     {
                         value = data.TheData;
+                        rt = true;
                         data.LastAccessTime = DateTime.Now;
                         hitCount += 1L;
                     }
