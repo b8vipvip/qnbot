@@ -251,4 +251,33 @@ if (-not [bool]$acquireMarker.Invoke($null, [object[]]@($row, $persistOk))) { th
 $firstGeneration = [long]$generation.GetValue($row)
 if ([bool]$acquireMarker.Invoke($null, [object[]]@($row, $persistOk))) { throw 'The already marked attempt granted a second dispatch.' }
 if ($writes.Count -ne 2 -or [long]$generation.GetValue($row) -ne $firstGeneration) { throw 'Duplicate attempt altered a checkpoint or generation.' }
+# Exercise production fulfillment evidence classification without a CDP client,
+# customer conversation, real order, or merchant API.
+$tradeQnType = $bot.GetType('Bot.ChromeNs.QN', $true)
+$tradeClassifier = $tradeQnType.GetMethod('ClassifyAutoDeliveryPreflight', [Reflection.BindingFlags]'NonPublic,Static')
+$contract = $tradeClassifier.GetParameters()[0].ParameterType
+$jsonAssembly = [Reflection.Assembly]::LoadFrom((Join-Path $bin 'Newtonsoft.Json.dll'))
+$json = $jsonAssembly.GetType('Newtonsoft.Json.JsonConvert', $true)
+$deserializeTrade = $json.GetMethod('DeserializeObject', [type[]]@([string], [type]))
+function Get-FakeFulfillmentKind([string]$body, [string]$id) {
+    $response = $deserializeTrade.Invoke($null, [object[]]@($body, $contract))
+    $result = $tradeClassifier.Invoke($null, [object[]]@($response, 'synthetic-seller', 'synthetic-buyer', $id))
+    return $result.GetType().GetProperty('Kind').GetValue($result, $null).ToString()
+}
+$parentId = '9999999999990001'
+$childId = '9999999999990002'
+$tradeWithParentReceipt = '{"data":{"orders":[{"bizOrderId":"9999999999990001","consignTime":"2026-01-01T01:00:00Z","itemList":[{"subOrderId":"9999999999990002"}]}]}}'
+if ((Get-FakeFulfillmentKind $tradeWithParentReceipt $parentId) -ne 'Completed') {
+    throw 'An exact parent order receipt must confirm the parent.'
+}
+if ((Get-FakeFulfillmentKind $tradeWithParentReceipt $childId) -ne 'Deferred') {
+    throw 'A parent shipment receipt must not confirm a different child order.'
+}
+if ((Get-FakeFulfillmentKind '{"data":{"orders":[]}}' $childId) -ne 'Deferred') {
+    throw 'Missing receipt evidence must remain deferred.'
+}
+$ambiguousReceipt = '{"data":{"orders":[{"bizOrderId":"9999999999990001","consignTime":"2026-01-01T01:00:00Z","itemList":[{"subOrderId":"9999999999990002"},{"subOrderId":"9999999999990002"}]}]}}'
+if ((Get-FakeFulfillmentKind $ambiguousReceipt $childId) -ne 'Deferred') {
+    throw 'Ambiguous same-child receipt evidence must remain deferred.'
+}
 Write-Host ("Auto-reply runtime concurrency passed: buyers=8; turnsPerBuyer=12; accepted={0}; manualVersion={1}->{2}" -f $accepted,$before,$after)
