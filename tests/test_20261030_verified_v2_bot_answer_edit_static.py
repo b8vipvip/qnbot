@@ -47,7 +47,7 @@ def test_exact_id_edit_is_transactional_and_snapshot_is_immediate():
     method = repo.split("public static bool TryCorrectBotAnswer(", 1)[1].split(
         "public static bool TryRollbackLastBotCorrection(", 1
     )[0]
-    assert "ReadOneRecord<KnowledgeV2RecordRow>(x => x.Id == id)" in method
+    assert "ReadOneRecordStrict<KnowledgeV2RecordRow>(x => x.Id == id)" in method
     assert "if (!string.Equals((before.Answer ?? string.Empty).Trim(), observedAnswer" in method
     assert "record.Id" not in method.split("var row =", 1)[0]
     assert "KnowledgeEngineV2Semantics.IsHighRisk(correctedAnswer)" in method
