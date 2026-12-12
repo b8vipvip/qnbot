@@ -264,3 +264,15 @@ def test_buyer_session_and_progress_caches_are_reclaimed_during_quiet_periods():
     assert "ResponseProgressTracker.CleanupForMaintenance()" in bridge
     assert "internal static void SweepInactiveTimelines()" in timeline
     assert "internal static void CleanupForMaintenance()" in progress
+
+
+def test_live_timeline_getter_retries_when_maintenance_removed_lookup_candidate():
+    timeline = source("src/Bot/ChromeNs/ConversationContextStore.cs")
+    get_state = timeline.split("private static TimelineState GetState(", 1)[1].split(
+        "internal static void SweepInactiveTimelines()", 1
+    )[0]
+    assert get_state.index("while (true)") < get_state.index("States.GetOrAdd(key")
+    assert get_state.index("lock (state.Sync)") < get_state.index("!ReferenceEquals(current, state)")
+    assert get_state.index("!ReferenceEquals(current, state)") < get_state.index("continue;")
+    assert get_state.index("continue;") < get_state.index("state.LastTouchedUtc = DateTime.UtcNow;")
+    assert get_state.index("state.LastTouchedUtc = DateTime.UtcNow;") < get_state.index("return state;")
