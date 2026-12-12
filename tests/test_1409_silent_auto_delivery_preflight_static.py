@@ -144,3 +144,17 @@ def test_auto_delivery_rechecks_message_and_recovery_gates_after_preflight_and_s
     assert send_wait < post_wait_gate < activity_lease
     assert "_sendGate.Release();" in method[send_wait:activity_lease]
     assert "BotActivityCoordinator.IsSafeToAutoFocus(seller, out activityReason, snapshot.ShopKey)" in method[send_wait:activity_lease]
+
+
+def test_recovered_order_requires_exact_scope_evidence_before_reporting_completion():
+    source = read("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
+    method = source.split("private static AutoDeliveryPreflightResult ClassifyAutoDeliveryPreflight(", 1)[1].split(
+        "private async Task<string> ResolveAutoDeliverySecurityBuyerUidAsync", 1
+    )[0]
+    unique_trade = method.index("if (exact.Count != 1)")
+    unique_item = method.index("if (!parentMatch && items.Count != 1)", unique_trade)
+    exact_consign = method.index("if (parentMatch && trade.consignTime.HasValue)", unique_item)
+    item_terminal = method.index("(!parentMatch && items[0].endTime.HasValue)", exact_consign)
+    mismatched_parent = method.index("!parentMatch && (trade.consignTime.HasValue || trade.endTime.HasValue)", item_terminal)
+    hold = method.index("return Preflight(AutoDeliveryPreflightKind.Deferred", mismatched_parent)
+    assert unique_trade < unique_item < exact_consign < item_terminal < mismatched_parent < hold
