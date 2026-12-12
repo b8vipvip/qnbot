@@ -66,6 +66,7 @@ namespace Bot.ChromeNs
             public DateTime WatchStartedAt;
             public int Started;
             public int PhysicalAttemptStarted;
+            public long PhysicalAttemptGeneration;
             public long SubmissionAcceptedTicks;
             public string SubmissionEvidence;
             public int SupersededByManual;
@@ -602,6 +603,7 @@ namespace Bot.ChromeNs
                     || !ReferenceEquals(current, pending)) return false;
                 if (pending.PhysicalAttemptStarted != 0) return true;
                 pending.WatchStartedAt = DateTime.Now;
+                pending.PhysicalAttemptGeneration++;
                 Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 1);
                 if (!PersistPending(pending))
                 {
@@ -642,12 +644,14 @@ namespace Bot.ChromeNs
                     || !Pending.TryGetValue(pending.Id, out current)
                     || !ReferenceEquals(current, pending)) return false;
                 if (pending.PhysicalAttemptStarted == 0) return true;
+                var originalPhysicalStart = pending.WatchStartedAt;
+                pending.PhysicalAttemptGeneration++;
                 Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 0);
                 pending.WatchStartedAt = DateTime.MinValue;
                 if (!PersistPending(pending))
                 {
                     Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 1);
-                    pending.WatchStartedAt = DateTime.Now;
+                    pending.WatchStartedAt = originalPhysicalStart;
                     return false;
                 }
                 return true;
@@ -959,9 +963,11 @@ namespace Bot.ChromeNs
                     return;
                 }
                 DateTime physicalStartedAt;
+                long physicalGeneration;
                 lock (pending.Sync)
                 {
                     physicalStartedAt = pending.WatchStartedAt;
+                    physicalGeneration = pending.PhysicalAttemptGeneration;
                 }
                 var physicalElapsed = physicalStartedAt == DateTime.MinValue
                     ? 0 : Math.Max(0d, (DateTime.Now - physicalStartedAt).TotalMilliseconds);
@@ -1011,7 +1017,8 @@ namespace Bot.ChromeNs
                             var latestPhysicalStart = pending.WatchStartedAt;
                             var latestElapsed = latestPhysicalStart == DateTime.MinValue
                                 ? 0 : Math.Max(0d, (DateTime.Now - latestPhysicalStart).TotalMilliseconds);
-                            if (latestPhysicalStart != physicalStartedAt || latestElapsed < VerifyDelayMilliseconds)
+                            if (pending.PhysicalAttemptGeneration != physicalGeneration
+                                || latestPhysicalStart != physicalStartedAt || latestElapsed < VerifyDelayMilliseconds)
                             {
                                 Interlocked.Exchange(ref pending.VerificationScheduled, 0);
                                 deferVerification = true;
