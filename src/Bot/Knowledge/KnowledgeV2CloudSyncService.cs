@@ -724,7 +724,7 @@ namespace Bot.Knowledge
         }
 
         private static async Task<JObject> SendPagedSync(ShopContext shop, string url, string token,
-            HttpClient http, JObject payload, bool probe = false)
+            HttpClient http, JObject payload, bool probe = false, Func<bool> mayPublish = null)
         {
             using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(shop, token,
                 async requestToken =>
@@ -735,6 +735,9 @@ namespace Bot.Knowledge
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestToken);
                         request.Headers.TryAddWithoutValidation("X-Shop-Key",shop.ShopKey);
                         request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                        // Run at actual request issue, including retries after a token refresh.
+                        if (mayPublish != null && !mayPublish())
+                            throw new OperationCanceledException("Knowledge V2 分批上传已停用。");
                         return await http.SendAsync(request).ConfigureAwait(false);
                     }
                 }).ConfigureAwait(false))
@@ -907,18 +910,20 @@ namespace Bot.Knowledge
             begin["batch_count"]=batches.Count;
             begin["delta_count"]=changed.Count;
             begin["record_count"]=local.Count;
+            Func<bool> mayPublish = () => KeepCurrentCorpusSyncState(shop.ShopKey, state);
+            if (!mayPublish()) return null;
             try
             {
-            await SendPagedSync(shop,url,token,http,begin).ConfigureAwait(false);
+            await SendPagedSync(shop,url,token,http,begin,mayPublish:mayPublish).ConfigureAwait(false);
             for (var i=0;i<batches.Count;i++)
             {
                 var append = envelope("append");
                 append["batch_index"]=i; append["records"]=batches[i];
-                var ack = await SendPagedSync(shop,url,token,http,append).ConfigureAwait(false);
+                var ack = await SendPagedSync(shop,url,token,http,append,mayPublish:mayPublish).ConfigureAwait(false);
                 if ((string)ack["upload_id"]!=uploadId || (int?)ack["batch_index"]!=i)
                     throw new InvalidOperationException("Knowledge V2 分批上传确认无效");
             }
-            var committed = await SendPagedSync(shop,url,token,http,envelope("commit")).ConfigureAwait(false);
+            var committed = await SendPagedSync(shop,url,token,http,envelope("commit"),mayPublish:mayPublish).ConfigureAwait(false);
             if ((bool?)committed["committed"]==false && (string)committed["upload_id"]==uploadId
                 && (string)committed["sync_warning"]?["code"]=="cloud_delete_wins")
             {
@@ -939,6 +944,8 @@ namespace Bot.Knowledge
                 // expires the scoped staging session without publishing rows.
                 try { await SendPagedSync(shop,url,token,http,envelope("abort")).ConfigureAwait(false); }
                 catch (Exception) { }
+                // SyncOnce also rechecks owner before treating null as legacy fallback.
+                if (!mayPublish()) return null;
                 throw;
             }
         }
