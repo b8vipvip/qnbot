@@ -1063,3 +1063,12 @@ def test_confirmation_ledger_requires_explicit_persisted_schema_and_records():
     assert '!(root["Records"] is JArray)' in load
     assert load.index('!(root["Records"] is JArray)') < load.index("root.ToObject<LedgerState>()")
     assert "_failClosed = true;" in load
+
+def test_existing_confirmation_ledger_cannot_be_reset_on_read_race_or_invalid_retention():
+    source = (Path(__file__).resolve().parents[1] / "src/Bot/ChromeNs/AutoDeliveryConfirmationLedger.cs").read_text(encoding="utf-8-sig")
+    load = source.split("private static LedgerState LoadState()", 1)[1].split("private static bool ReloadStateForMutationLocked()", 1)[0]
+    assert "if (!File.Exists(path)) return new LedgerState();" not in load
+    assert "ledgerExists ? LoadState() : new LedgerState()" in source
+    assert "record.KeepUntil == DateTime.MinValue" in load
+    assert "record.KeepUntil < record.ResolvedAt.Value" in load
+    assert "_failClosed = true;" in load
