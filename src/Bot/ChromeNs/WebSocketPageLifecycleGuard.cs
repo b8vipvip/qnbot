@@ -161,8 +161,9 @@ namespace Bot.ChromeNs
                     || !ReferenceEquals(current, candidate)
                     || current.Session == null) return;
 
-                InertCandidate removed;
-                if (!InertCandidates.TryRemove(sessionId, out removed)) return;
+                // An older delayed observation must not remove a replacement candidate.
+                if (!((ICollection<KeyValuePair<string, InertCandidate>>)InertCandidates)
+                    .Remove(new KeyValuePair<string, InertCandidate>(sessionId, candidate))) return;
                 if (!StandbyLogged.TryAdd(sessionId, 0)) return;
 
                 Log.Info("无业务能力千牛WebSocket页面保持为轻量standby，不关闭通道: sessionRef="
