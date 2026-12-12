@@ -209,4 +209,26 @@ $isSafe = [bool]$safeMethod.Invoke($null, $safeArgs)
 if ($isSafe -or [string]::IsNullOrWhiteSpace([string]$safeArgs[1])) {
     throw 'Shop-scoped manual interaction did not block the next automatic foreground action.'
 }
+# Publish a delayed low-version sample after a newer same-shop sample. Include
+# seller-wide version N as the pre-takeover baseline the guard may have captured.
+$publish = $coordinator.GetMethod('PublishHumanInteraction', [Reflection.BindingFlags]'NonPublic,Static')
+$humanRecord = $coordinator.GetNestedType('HumanRecord', [Reflection.BindingFlags]'NonPublic')
+$reorderSeller = 'synthetic-manual-reorder-seller'
+$reorderShop = 'synthetic-manual-reorder-shop'
+$older = [Activator]::CreateInstance($humanRecord, $true)
+$priorDefault = [Activator]::CreateInstance($humanRecord, $true)
+$newer = [Activator]::CreateInstance($humanRecord, $true)
+$humanRecord.GetField('Version').SetValue($older, [long]101)
+$humanRecord.GetField('Version').SetValue($priorDefault, [long]102)
+$humanRecord.GetField('Version').SetValue($newer, [long]103)
+$publish.Invoke($null, [object[]]@($reorderSeller, $priorDefault))
+$capturedVersion = [long]$versionMethod.Invoke($null, [object[]]@($reorderSeller, $reorderShop))
+if ($capturedVersion -ne 102) { throw 'Expected seller-wide baseline before new shop activity.' }
+$key = $reorderShop + '#' + $reorderSeller
+$publish.Invoke($null, [object[]]@($key, $newer))
+$publish.Invoke($null, [object[]]@($key, $older))
+$currentVersion = [long]$versionMethod.Invoke($null, [object[]]@($reorderSeller, $reorderShop))
+if ($currentVersion -ne 103) {
+    throw 'A delayed manual writer masked a newer shop interaction version.'
+}
 Write-Host ("Auto-reply runtime concurrency passed: buyers=8; turnsPerBuyer=12; accepted={0}; manualVersion={1}->{2}" -f $accepted,$before,$after)
