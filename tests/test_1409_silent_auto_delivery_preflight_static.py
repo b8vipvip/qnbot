@@ -180,3 +180,20 @@ def test_fulfillment_buyer_identity_never_uses_a_cross_shop_cache_entry():
     recheck = cache.index("IsAutoDeliverySourceSessionCurrent(shopKey, sourceClient)", search)
     assert key < missing < authority < lookup < search < recheck < update
     assert "return Tuple.Create(shopKey, seller, buyer);" in cache
+
+
+def test_fulfillment_buyer_identity_cache_bounds_retained_ids_and_keeps_fresh_entries():
+    source = read("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
+    cache = source.split("private async Task<string> ResolveAutoDeliverySecurityBuyerUidAsync", 1)[1].split(
+        "private static Tuple<string, string, string> BuildAutoDeliveryBuyerIdentityCacheKey", 1
+    )[0]
+    observe, maintenance = cache.split("private static void SweepExpiredAutoDeliveryBuyerIdentities", 1)
+    sweep, admit = maintenance.split("private static void RememberAutoDeliveryBuyerIdentity", 1)
+    assert observe.index("SweepExpiredAutoDeliveryBuyerIdentities(utcNow)") < observe.index("AutoDeliveryBuyerIdentityCache.TryGetValue")
+    assert observe.index("RememberAutoDeliveryBuyerIdentity(key, secureIds[0]") < observe.index("return secureIds[0];")
+    assert "AutoDeliveryBuyerIdentityCacheMaxEntries = 4096" in source
+    assert "AutoDeliveryBuyerIdentityCacheSweepInterval = TimeSpan.FromMinutes(1)" in source
+    assert sweep.index("lock (AutoDeliveryBuyerIdentityCacheSync)") < sweep.index("pair.Value.ExpiresAtUtc <= utcNow") < sweep.index("TryRemove(pair.Key")
+    cap = admit.index("AutoDeliveryBuyerIdentityCache.Count >= AutoDeliveryBuyerIdentityCacheMaxEntries")
+    assert admit.index("lock (AutoDeliveryBuyerIdentityCacheSync)") < cap < admit.index("AutoDeliveryBuyerIdentityCache[key] =")
+    assert "!AutoDeliveryBuyerIdentityCache.ContainsKey(key)) return;" in admit
