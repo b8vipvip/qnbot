@@ -251,3 +251,20 @@ def test_order_history_confirmation_respects_attempt_boundary_and_not_text_cache
     skip_cache = confirm.index("if (minimumPhysicalStart.HasValue) return false;", terminal)
     cache = confirm.index("KnownBotAnswers.TryGetValue", skip_cache)
     assert lock < check < exclude_operator < terminal < skip_cache < cache
+
+
+def test_physical_attempt_checkpoint_never_grants_two_dispatches():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    mark, acquire = source.split("public static bool MarkPhysicalSendStarted(", 1)[1].split(
+        "private static bool TryStartPhysicalAttemptLocked(", 1
+    )
+    acquire = acquire.split("public static bool MarkPhysicalSendRejected(", 1)[0]
+    lock = mark.index("lock (pending.Sync)")
+    current = mark.index("!ReferenceEquals(current, pending)", lock)
+    delegation = mark.index("TryStartPhysicalAttemptLocked(pending, () => PersistPending(pending))")
+    assert lock < current < delegation
+    refuse = acquire.index("if (pending.Started == 0 || pending.PhysicalAttemptStarted != 0) return false;")
+    latch = acquire.index("Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 1)", refuse)
+    persist = acquire.index("if (persist()) return true;", latch)
+    clear = acquire.index("Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 0)", persist)
+    assert refuse < latch < persist < clear

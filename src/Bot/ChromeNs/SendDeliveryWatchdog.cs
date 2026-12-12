@@ -601,18 +601,22 @@ namespace Bot.ChromeNs
                 if (pending.Terminal != 0
                     || !Pending.TryGetValue(pending.Id, out current)
                     || !ReferenceEquals(current, pending)) return false;
-                if (pending.PhysicalAttemptStarted != 0) return true;
-                pending.WatchStartedAt = DateTime.Now;
-                pending.PhysicalAttemptGeneration++;
-                Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 1);
-                if (!PersistPending(pending))
-                {
-                    Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 0);
-                    pending.WatchStartedAt = DateTime.MinValue;
-                    return false;
-                }
+                return TryStartPhysicalAttemptLocked(pending, () => PersistPending(pending));
             }
-            return true;
+        }
+
+        private static bool TryStartPhysicalAttemptLocked(PendingDelivery pending, Func<bool> persist)
+        {
+            // A durable marker authorizes the first dispatch, not another click or send.
+            // Fallback may acquire a fresh marker only after a durable rejected-attempt reset.
+            if (pending.Started == 0 || pending.PhysicalAttemptStarted != 0) return false;
+            pending.WatchStartedAt = DateTime.Now;
+            pending.PhysicalAttemptGeneration++;
+            Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 1);
+            if (persist()) return true;
+            Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 0);
+            pending.WatchStartedAt = DateTime.MinValue;
+            return false;
         }
 
         // The caller may reset an attempt only after it has conclusive no-submission
