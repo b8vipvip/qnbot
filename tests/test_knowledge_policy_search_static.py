@@ -60,7 +60,7 @@ def test_v2_editor_rejects_stale_writes_and_does_not_mutate_selected_record():
     assert "JsonConvert.DeserializeObject<KnowledgeV2Record>" in editor
     assert 'TrySaveEditorRecord(_seller, record, expectedFingerprint, "knowledge-center-editor")' in editor
     method = repository[repository.index("internal static bool TrySaveEditorRecord"):repository.index("internal static string EditorRecordFingerprint")]
-    assert method.index("lock (state.Sync)") < method.index("ReadOneRecord<KnowledgeV2RecordRow>") < method.index("state.Db.SaveRecordsInTransaction(writes)")
+    assert method.index("lock (state.Sync)") < method.index("ReadOneRecordStrict<KnowledgeV2RecordRow>") < method.index("state.Db.SaveRecordsInTransaction(writes)")
     assert "EditorRecordFingerprint(previous)" in method
     assert 'string.Equals(previous.Status, "deleted"' in method
     assert "if (!string.IsNullOrEmpty(expectedFingerprint) || !string.IsNullOrEmpty(operationReceipt))" in method
