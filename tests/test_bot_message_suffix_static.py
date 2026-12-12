@@ -95,7 +95,8 @@ def test_remaining_reply_gates_use_the_exact_shop_suffix_not_legacy_a_only():
     withdrawal = feedback.split("if (isWithdrawal)", 1)[1].split(
         "if (ConversationContextStore.IsPlatformSystemTip", 1
     )[0]
-    assert "BotMessageSuffixService.IsBotAuthoredEcho(text)" in withdrawal
+    # A suffix proves authorship, not which answer a raw withdrawal notice refers to.
+    assert "BotMessageSuffixService.IsBotAuthoredEcho(text)" not in withdrawal
     assert 'EndsWith("[A]"' not in withdrawal
 
 

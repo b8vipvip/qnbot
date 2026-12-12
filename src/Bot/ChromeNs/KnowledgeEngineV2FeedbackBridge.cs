@@ -168,11 +168,9 @@ namespace Bot.ChromeNs
                 var isWithdrawal = ConversationContextStore.IsWithdrawalNotice(message, text);
                 if (isWithdrawal)
                 {
-                    // Generic withdrawal tips lack the original outgoing message ID.
-                    // Do not attribute them to the last answer as verified quality evidence.
-                    // Retain the observer API for explicitly correlated withdrawal sources.
-                    if (isSeller && BotMessageSuffixService.IsBotAuthoredEcho(text))
-                        KnowledgeEngineV2FeedbackService.ObserveWithdrawal(seller, buyer, text, messageTime);
+                    // A Bot marker identifies authorship, not the outgoing answer being
+                    // withdrawn. This raw notice has no verified correlation to the pending
+                    // answer; leave its quality evidence unchanged.
                     return;
                 }
                 if (ConversationContextStore.IsPlatformSystemTip(message, text)) return;

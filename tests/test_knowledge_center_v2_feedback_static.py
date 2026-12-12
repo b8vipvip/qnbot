@@ -53,7 +53,7 @@ def test_raw_qn_messages_feed_quality_evidence():
     assert "ConversationContextStore.IsWithdrawalNotice" in bridge
     assert "KnowledgeEngineV2FeedbackService.ObserveBuyerMessage" in bridge
     assert "KnowledgeEngineV2FeedbackService.ObserveSellerMessage" in bridge
-    assert "KnowledgeEngineV2FeedbackService.ObserveWithdrawal" in bridge
+    assert "KnowledgeEngineV2FeedbackService.ObserveWithdrawal" not in bridge
 
 
 def test_quality_dashboard_exposes_required_operational_metrics():
@@ -232,3 +232,19 @@ def test_feedback_event_history_and_sync_reads_are_page_bounded():
     assert "ReadExistingEventsByIds(state.Db, incoming.Select(x => x.Id))" in backup_restore
     assert "state.Db.ReadRecords" not in backup_restore
     assert "const int batchSize = 400" in feedback
+
+
+def test_raw_withdrawal_marker_cannot_penalize_an_uncorrelated_knowledge_answer():
+    bridge = read("src/Bot/ChromeNs/KnowledgeEngineV2FeedbackBridge.cs")
+    routing = bridge.split("var isWithdrawal = ConversationContextStore.IsWithdrawalNotice", 1)[1]
+    withdrawal, followup = routing.split("if (ConversationContextStore.IsPlatformSystemTip", 1)
+    assert "if (isWithdrawal)" in withdrawal
+    assert "return;" in withdrawal
+    assert "IsBotAuthoredEcho" not in withdrawal
+    assert "KnowledgeEngineV2FeedbackService." not in withdrawal
+    assert "KnowledgeEngineV2FeedbackService.ObserveBuyerMessage" in followup
+    assert "KnowledgeEngineV2FeedbackService.ObserveSellerMessage" in followup
+
+    # Keep the API available for a future observer that can prove correlation.
+    feedback = read("src/Bot/Knowledge/KnowledgeEngineV2FeedbackService.cs")
+    assert "public static void ObserveWithdrawal(" in feedback
