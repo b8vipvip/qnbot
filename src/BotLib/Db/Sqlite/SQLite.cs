@@ -1432,15 +1432,13 @@ namespace BotLib.Db.Sqlite
 			}
 			catch(SQLiteException ex) {
 				if(ex.Result == SQLite3.Result.Busy) {
-					// Force a rollback since most people don't know this function can fail
-					// Don't call Rollback() since the _transactionDepth is 0 and it won't try
-					// Calling rollback makes our _transactionDepth variable correct.
-					// Writes to the database only happen at depth=0, so this failure will only happen then.
+					// RELEASE did not complete. The retained managed depth lets the
+					// existing busy recovery roll back the native transaction as well.
 					try {
-						Execute("rollback");
+						RollbackTo(null, true);
 					}
 					catch {
-						// rollback can fail in all sorts of wonderful version-dependent ways. Let's just hope for the best
+						// Keep the original SQLite Busy error.
 					}
 				}
 				throw;
@@ -1456,6 +1454,10 @@ namespace BotLib.Db.Sqlite
 				if(Int32.TryParse(savepoint.Substring(firstLen + 1), out depth)) {
 					// TODO: Mild race here, but inescapable without locking almost everywhere.
 					if(0 <= depth && depth < _transactionDepth) {
+						// A failed RELEASE can leave the native transaction open
+						// (for example on a deferred foreign-key violation).
+						// Preserve depth until SQLite accepts the command so the caller can roll back.
+						Execute(cmd + savepoint);
 #if NETFX_CORE || USE_SQLITEPCL_RAW || NETCORE
 						Volatile.Write(ref _transactionDepth, depth);
 #elif SILVERLIGHT
@@ -1463,7 +1465,6 @@ namespace BotLib.Db.Sqlite
 #else
                         Thread.VolatileWrite(ref _transactionDepth, depth);
 #endif
-						Execute(cmd + savepoint);
 						return;
 					}
 				}

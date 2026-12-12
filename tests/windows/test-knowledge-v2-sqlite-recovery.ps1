@@ -186,6 +186,42 @@ if ($Mode -ne 'parent') {
 }
 
 
+# Exercise the actual BotLib connection against SQLite without any shop data.
+# Releasing an outer savepoint with a deferred FK violation must throw and roll back.
+$savepointConnectionType = $lib.GetType('BotLib.Db.Sqlite.SQLiteConnection', $true)
+$savepointCtor = $savepointConnectionType.GetConstructor([type[]]@([string], [bool]))
+$savepointDb = $savepointCtor.Invoke([object[]]@(':memory:', $true))
+try {
+    $null = $savepointDb.Execute('PRAGMA foreign_keys = ON', [object[]]@())
+    $null = $savepointDb.Execute('CREATE TABLE Parent(Id INTEGER PRIMARY KEY)', [object[]]@())
+    $null = $savepointDb.Execute('CREATE TABLE Child(ParentId INTEGER REFERENCES Parent(Id) DEFERRABLE INITIALLY DEFERRED)', [object[]]@())
+    $failedRelease = $false
+    try {
+        $savepointDb.RunInTransaction(([scriptblock]{
+            $null = $savepointDb.Execute('INSERT INTO Child VALUES (123)', [object[]]@())
+        }) -as [System.Action])
+    }
+    catch {
+        if ($_.Exception.ToString() -notmatch 'FOREIGN KEY') { throw }
+        $failedRelease = $true
+    }
+    Assert-True $failedRelease 'The deferred constraint fails at savepoint release'
+    $scalarMethod = $savepointConnectionType.GetMethods() | Where-Object { $_.Name -eq 'ExecuteScalar' -and $_.GetParameters().Count -eq 2 } | Select-Object -First 1
+    $scalar = $scalarMethod.MakeGenericMethod([int])
+    $argsForCount = [object[]]::new(2)
+    $argsForCount[0] = 'SELECT count(*) FROM Child'
+    $argsForCount[1] = [object[]]@()
+    Assert-True ([int]$scalar.Invoke($savepointDb, $argsForCount) -eq 0) 'A failed savepoint release leaves no uncommitted rows visible on the connection'
+    $savepointDb.RunInTransaction(([scriptblock]{
+        $null = $savepointDb.Execute('INSERT INTO Parent VALUES (456)', [object[]]@())
+        $null = $savepointDb.Execute('INSERT INTO Child VALUES (456)', [object[]]@())
+    }) -as [System.Action])
+    Assert-True ([int]$scalar.Invoke($savepointDb, $argsForCount) -eq 1) 'The same connection can commit a valid transaction after rollback'
+}
+finally {
+    $savepointDb.Close()
+}
+
 # SQLiteHelper's shared connection is an operation lease. Close the native handle
 # only after the lease is released, then verify that the same helper can reopen it.
 [string]$leaseDbPath = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-sqlite-lease-' + [Guid]::NewGuid().ToString('N') + '.db')

@@ -46,3 +46,20 @@ def test_sqlite_idle_close_retains_connection_until_native_close_succeeds():
     assert "finally" not in dispose
     assert dispose.index("throw SQLiteException.New(r, msg);") < dispose.index("Handle = NullHandle;")
     assert "if(r != SQLite3.Result.OK) return;" in dispose
+
+
+def test_sqlite_failed_release_preserves_managed_depth_until_native_success():
+    source = (ROOT / "src/BotLib/Db/Sqlite/SQLite.cs").read_text(encoding="utf-8-sig")
+    release = source.split("public void Release(string savepoint)", 1)[1].split(
+        "void DoSavePointExecute(", 1
+    )[0]
+    point = source.split("void DoSavePointExecute(", 1)[1].split("public void Commit()", 1)[0]
+    execute = point.index("Execute(cmd + savepoint);")
+    assert execute < point.index("Volatile.Write(ref _transactionDepth, depth);")
+    assert execute < point.index("_transactionDepth = depth;")
+    assert execute < point.index("Thread.VolatileWrite(ref _transactionDepth, depth);")
+    assert "RollbackTo(null, true);" in release
+    wrapper = source.split("public void RunInTransaction(Action action)", 1)[1].split(
+        "public int InsertAll(", 1
+    )[0]
+    assert wrapper.index("Release(savePoint);") < wrapper.index("Rollback();")
