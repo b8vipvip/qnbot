@@ -6,6 +6,7 @@ using DbEntity.Response;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -238,11 +239,15 @@ namespace Bot.ChromeNs
         {
             if (Seen.Count < 5000) return;
             var cutoff = DateTime.Now.AddHours(-2);
-            foreach (var key in Seen.Where(x => x.Value < cutoff).Select(x => x.Key).Take(2500).ToList())
-            {
-                DateTime ignored;
-                Seen.TryRemove(key, out ignored);
-            }
+            foreach (var snapshot in Seen.Where(x => x.Value < cutoff).Take(2500).ToList())
+                RemoveSeenIfCurrent(snapshot);
+        }
+
+        private static bool RemoveSeenIfCurrent(KeyValuePair<string, DateTime> snapshot)
+        {
+            // An overlapping sweep can remove the old value and a new receipt can
+            // reuse that key before this sweep resumes. Preserve the fresh receipt.
+            return ((ICollection<KeyValuePair<string, DateTime>>)Seen).Remove(snapshot);
         }
     }
 }
