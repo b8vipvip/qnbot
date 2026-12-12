@@ -243,7 +243,7 @@ def test_history_and_smart_import_batch_deduplicates_once_and_commits_with_one_i
         repository.index("internal static int TryAddHistoryImportRecords"):
         repository.index("internal static bool TrySaveEditorRecord")
     ]
-    assert "state.Db.ReadRecords<KnowledgeV2RecordRow>(null)" in batch
+    assert "state.Db.ReadTableStrict<KnowledgeV2RecordRow>()" in batch
     assert "LoadSuppressedKnowledgeRecords(state)" in batch
     assert "existingByVariant" in batch
     assert "existingHashes" in batch
