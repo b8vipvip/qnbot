@@ -194,3 +194,14 @@ def test_watchdog_probe_evidence_is_bound_to_physical_attempt_start():
     source = (Path(__file__).resolve().parents[1] / "src/Bot/ChromeNs/SendDeliveryWatchdog.cs").read_text(encoding="utf-8-sig")
     assert "HasRecentBotEcho(pending.Buyer, pending.Answer, physicalStartedAt)" in source
     assert "latestPhysicalStart != physicalStartedAt || latestElapsed < VerifyDelayMilliseconds" in source
+    assert "pending.PhysicalAttemptGeneration != physicalGeneration" in source
+    assert "physicalGeneration = pending.PhysicalAttemptGeneration" in source
+
+
+def test_rejected_physical_attempt_persistence_failure_preserves_original_start():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "src/Bot/ChromeNs/SendDeliveryWatchdog.cs").read_text(encoding="utf-8-sig")
+    rejected = source.split("public static bool MarkPhysicalSendRejected", 1)[1].split("public static bool MarkSubmissionAccepted", 1)[0]
+    assert "var originalPhysicalStart = pending.WatchStartedAt;" in rejected
+    assert "pending.PhysicalAttemptGeneration++;" in rejected
+    assert "pending.WatchStartedAt = originalPhysicalStart;" in rejected
