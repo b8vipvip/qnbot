@@ -1091,13 +1091,26 @@ def test_shipping_confirmation_rechecks_takeover_at_cdp_dispatch():
     modal = runtime.split("private async Task<AutoDeliveryModalState> ReadModalStateAsync", 1)[1].split(
         "private static T ParseEvaluationResult", 1
     )[0]
-    branch = modal.index('if (action == "confirm")')
-    mandatory = modal.index("if (mayDispatchConfirmation == null) return null;", branch)
+    branch = modal.index('if (action == "confirm" || action == "select")')
+    mandatory = modal.index("if (mayDispatchMutation == null) return null;", branch)
     pinned = modal.index("EvaluatePinnedSendExpressionAsync(", mandatory)
-    deny = modal.index("if (!mayDispatchConfirmation()) return false;", pinned)
+    deny = modal.index("if (!mayDispatchMutation()) return false;", pinned)
     send = modal.index("dispatch();", deny)
     rejected = modal.index('if (confirmed == "__QNBOT_SEND_FENCE_REJECTED__") return null;', send)
     assert branch < mandatory < pinned < deny < send < rejected < modal.index("EvaluateExpressionAsync(", rejected)
     transport = cdp.split("private async Task<string> SendExecuteAndWaitCoreAsync", 1)[1]
     assert transport.index("_executeGate.WaitAsync(") < transport.index("dispatchFence(send)")
     assert "socket.Send(" in transport[:transport.index("dispatchFence(send)")]
+
+
+def test_modal_selection_checks_manual_takeover_at_dispatch_before_consuming_intent():
+    runtime = text("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
+    select = runtime.index('var noLogistics = await ReadModalStateAsync(sourceClient, "select", () =>')
+    verification = runtime.index('var selected = await ReadModalStateAsync(sourceClient, "verify")', select)
+    selection_window = runtime[select:verification]
+    assert "sourceSessionCurrent()" in selection_window
+    assert "== humanInteractionVersion" in selection_window
+    assert "!= humanInteractionVersion" in selection_window
+    assert "return AutoDeliveryAttemptResult.Deferred(" in selection_window
+    assert "TryPersistConfirmationIntent" not in selection_window
+    assert verification < runtime.index("AutoDeliveryCoordinator.TryPersistConfirmationIntent", verification)
