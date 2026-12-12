@@ -289,4 +289,16 @@ $unknownShopIdentity = $identityKeyBuilder.Invoke($null, [object[]]@('', 'same-s
 if ($firstShopIdentity.Equals($secondShopIdentity) -or -not $firstShopIdentity.Equals($normalizedIdentity) -or $null -ne $unknownShopIdentity) {
     throw 'Synthetic encrypted buyer identity cache violated exact shop scoping.'
 }
+# Directly exercise the production expiry sweep with a synthetic UTC clock.
+$cacheFlags = [Reflection.BindingFlags]'NonPublic,Static'
+$rememberIdentity = $tradeQnType.GetMethod('RememberAutoDeliveryBuyerIdentity', $cacheFlags)
+$sweepIdentity = $tradeQnType.GetMethod('SweepExpiredAutoDeliveryBuyerIdentities', $cacheFlags)
+$identityCache = $tradeQnType.GetField('AutoDeliveryBuyerIdentityCache', $cacheFlags).GetValue($null)
+$clock = [DateTime]::UtcNow
+$rememberIdentity.Invoke($null, [object[]]@($firstShopIdentity, 'synthetic-expired-id', $clock))
+$rememberIdentity.Invoke($null, [object[]]@($secondShopIdentity, 'synthetic-fresh-id', $clock.AddMinutes(1)))
+$sweepIdentity.Invoke($null, [object[]]@($clock.AddMinutes(20)))
+if ($identityCache.ContainsKey($firstShopIdentity) -or -not $identityCache.ContainsKey($secondShopIdentity)) {
+    throw 'Synthetic expiry sweep did not remove precisely the expired cache entry.'
+}
 Write-Host ("Auto-reply runtime concurrency passed: buyers=8; turnsPerBuyer=12; accepted={0}; manualVersion={1}->{2}" -f $accepted,$before,$after)

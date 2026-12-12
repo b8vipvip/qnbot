@@ -1225,6 +1225,10 @@ namespace Bot.ChromeNs
         private static readonly ConcurrentDictionary<Tuple<string, string, string>, AutoDeliveryBuyerIdentityCacheEntry> AutoDeliveryBuyerIdentityCache =
             new ConcurrentDictionary<Tuple<string, string, string>, AutoDeliveryBuyerIdentityCacheEntry>();
         private static readonly TimeSpan AutoDeliveryBuyerIdentityCacheTtl = TimeSpan.FromMinutes(20);
+        private static readonly TimeSpan AutoDeliveryBuyerIdentityCacheSweepInterval = TimeSpan.FromMinutes(1);
+        private const int AutoDeliveryBuyerIdentityCacheMaxEntries = 4096;
+        private static readonly object AutoDeliveryBuyerIdentityCacheSync = new object();
+        private static long _autoDeliveryBuyerIdentityLastSweepUtcTicks;
 
         private sealed class AutoDeliveryDomState
         {
@@ -1592,8 +1596,10 @@ namespace Bot.ChromeNs
             if (key == null) return string.Empty;
             var sourceClient = cdp;
             if (!IsAutoDeliverySourceSessionCurrent(shopKey, sourceClient)) return string.Empty;
+            var utcNow = DateTime.UtcNow;
+            SweepExpiredAutoDeliveryBuyerIdentities(utcNow);
             AutoDeliveryBuyerIdentityCacheEntry cached;
-            if (AutoDeliveryBuyerIdentityCache.TryGetValue(key, out cached) && cached != null && cached.ExpiresAtUtc > DateTime.UtcNow && !string.IsNullOrWhiteSpace(cached.SecurityBuyerUid)) return cached.SecurityBuyerUid;
+            if (AutoDeliveryBuyerIdentityCache.TryGetValue(key, out cached) && cached != null && cached.ExpiresAtUtc > utcNow && !string.IsNullOrWhiteSpace(cached.SecurityBuyerUid)) return cached.SecurityBuyerUid;
 
             var response = await sourceClient.SearchBuyerUser(buyer).ConfigureAwait(false);
             if (!IsAutoDeliverySourceSessionCurrent(shopKey, sourceClient)) return string.Empty;
@@ -1601,8 +1607,42 @@ namespace Bot.ChromeNs
             var matching = accounts.Where(x => string.Equals((x.Nick ?? string.Empty).Trim(), buyer, StringComparison.Ordinal) || BuyerIdentityAliasService.AreEquivalent(seller, (x.Nick ?? string.Empty).Trim(), buyer)).ToList();
             var secureIds = matching.Select(x => (x.EncryptAccountId ?? string.Empty).Trim()).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
             if (secureIds.Count != 1) return string.Empty;
-            AutoDeliveryBuyerIdentityCache[key] = new AutoDeliveryBuyerIdentityCacheEntry { SecurityBuyerUid = secureIds[0], ExpiresAtUtc = DateTime.UtcNow.Add(AutoDeliveryBuyerIdentityCacheTtl) };
+            RememberAutoDeliveryBuyerIdentity(key, secureIds[0], DateTime.UtcNow);
             return secureIds[0];
+        }
+
+        private static void SweepExpiredAutoDeliveryBuyerIdentities(DateTime utcNow)
+        {
+            if (utcNow.Ticks - Interlocked.Read(ref _autoDeliveryBuyerIdentityLastSweepUtcTicks)
+                < AutoDeliveryBuyerIdentityCacheSweepInterval.Ticks) return;
+            lock (AutoDeliveryBuyerIdentityCacheSync)
+            {
+                if (utcNow.Ticks - Interlocked.Read(ref _autoDeliveryBuyerIdentityLastSweepUtcTicks)
+                    < AutoDeliveryBuyerIdentityCacheSweepInterval.Ticks) return;
+                Interlocked.Exchange(ref _autoDeliveryBuyerIdentityLastSweepUtcTicks, utcNow.Ticks);
+                foreach (var pair in AutoDeliveryBuyerIdentityCache)
+                {
+                    if (pair.Value == null || pair.Value.ExpiresAtUtc <= utcNow)
+                    {
+                        AutoDeliveryBuyerIdentityCacheEntry removed;
+                        AutoDeliveryBuyerIdentityCache.TryRemove(pair.Key, out removed);
+                    }
+                }
+            }
+        }
+
+        private static void RememberAutoDeliveryBuyerIdentity(
+            Tuple<string, string, string> key, string securityBuyerUid, DateTime utcNow)
+        {
+            // Cache admission and expiry removal share a lock. A concurrent refresh
+            // cannot be removed by the sweep, and hot entries need not be displaced.
+            lock (AutoDeliveryBuyerIdentityCacheSync)
+            {
+                if (AutoDeliveryBuyerIdentityCache.Count >= AutoDeliveryBuyerIdentityCacheMaxEntries
+                    && !AutoDeliveryBuyerIdentityCache.ContainsKey(key)) return;
+                AutoDeliveryBuyerIdentityCache[key] = new AutoDeliveryBuyerIdentityCacheEntry
+                    { SecurityBuyerUid = securityBuyerUid, ExpiresAtUtc = utcNow.Add(AutoDeliveryBuyerIdentityCacheTtl) };
+            }
         }
 
         private static Tuple<string, string, string> BuildAutoDeliveryBuyerIdentityCacheKey(
