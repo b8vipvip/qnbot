@@ -20,6 +20,47 @@ using System.Threading.Tasks;
 
 public static class QnBotBuyerConcurrencyProbe
 {
+    public static void CheckDelayCallerCleanup(Type type)
+    {
+        const BindingFlags PrivateInstance = BindingFlags.NonPublic | BindingFlags.Instance;
+        var busy = type.GetField("_isBusy", PrivateInstance);
+        var timer = type.GetField("_timer", PrivateInstance);
+        var gate = type.GetField("_synobj", PrivateInstance);
+        var call = type.GetMethod("CallAfterDelay", Type.EmptyTypes);
+        var once = type.GetMethod("CallAfterDelay", new[] { typeof(Action), typeof(int), typeof(bool) });
+        var roots = type.GetField("_set", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+        var count = roots.GetType().GetProperty("Count");
+        int calls = 0;
+        object instance = null;
+        Action reusable = () =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                call.Invoke(instance, null);
+                throw new InvalidOperationException("Synthetic delayed callback failure after reschedule.");
+            }
+        };
+        instance = Activator.CreateInstance(type, new object[] { reusable, 30, false });
+        call.Invoke(instance, null);
+        if (!SpinWait.SpinUntil(() =>
+        {
+            lock (gate.GetValue(instance))
+                return Volatile.Read(ref calls) == 2 && !(bool)busy.GetValue(instance) && timer.GetValue(instance) == null;
+        }, 5000))
+            throw new InvalidOperationException("Throwing delayed callback discarded its requeue or left its timer busy.");
+
+        int originalCount = (int)count.GetValue(roots, null);
+        int oneShotCalls = 0;
+        Action oneShot = () =>
+        {
+            Interlocked.Increment(ref oneShotCalls);
+            throw new InvalidOperationException("Synthetic one-shot delayed callback failure.");
+        };
+        once.Invoke(null, new object[] { oneShot, 30, false });
+        if (!SpinWait.SpinUntil(() => Volatile.Read(ref oneShotCalls) == 1 && (int)count.GetValue(roots, null) == originalCount, 5000))
+            throw new InvalidOperationException("Throwing one-shot delayed callback left a static root.");
+    }
+
     private static object Property(object value, string name)
     {
         return value.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public).GetValue(value, null);
@@ -317,4 +358,8 @@ if ([bool]$removeFeedbackSeen.Invoke($null, [object[]]@($staleSnapshot)) -or -no
 if (-not [bool]$removeFeedbackSeen.Invoke($null, [object[]]@($freshSnapshot)) -or $feedbackSeen.ContainsKey($fakeFeedbackKey)) {
     throw 'Matching Knowledge V2 expiry snapshot did not remove its synthetic feedback receipt.'
 }
+# Exercise the compiled scheduler with synthetic delegates; no WPF or merchant calls.
+$delayCallerType = [Reflection.Assembly]::LoadFrom((Join-Path $bin 'BotLib.dll')).GetType('BotLib.Misc.DelayCaller', $true)
+[QnBotBuyerConcurrencyProbe]::CheckDelayCallerCleanup($delayCallerType)
+Write-Host 'Delayed callback timer retirement and one-shot root cleanup passed.'
 Write-Host ("Auto-reply runtime concurrency passed: buyers=8; turnsPerBuyer=12; accepted={0}; manualVersion={1}->{2}" -f $accepted,$before,$after)
