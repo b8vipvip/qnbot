@@ -365,7 +365,7 @@ Write-Host 'Delayed callback timer retirement and one-shot root cleanup passed.'
 # Exercise compiled metrics saving without reading or writing the normal user profile.
 $metricsType = $bot.GetType('Bot.ChromeNs.ReplyQualityMetricsService', $true)
 $metricsFlags = [Reflection.BindingFlags]'NonPublic,Static'
-$saveMetrics = $metricsType.GetMethod('SaveInternal', $metricsFlags)
+$saveMetrics = $metricsType.GetMethod('SaveInternal', $metricsFlags).CreateDelegate([Action[string]])
 $metricsCache = $metricsType.GetField('_cache', $metricsFlags)
 $metricsDirty = $metricsType.GetField('_dirty', $metricsFlags)
 $metricsPending = $metricsType.GetField('_pendingWrites', $metricsFlags)
@@ -387,7 +387,7 @@ try {
     $metricsPending.SetValue($null, 1)
     $noDeleteShare = [IO.File]::Open($metricsPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
     try {
-        $saveMetrics.Invoke($null, [object[]]@($metricsPath))
+        $saveMetrics.Invoke([string]$metricsPath)
         if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($metricsPath)) -cne $priorMetricsBytes -or
             -not [bool]$metricsDirty.GetValue($null) -or [int]$metricsPending.GetValue($null) -ne 1) {
             throw 'Failed metrics replacement changed the incumbent or discarded the pending snapshot.'
@@ -395,7 +395,7 @@ try {
     } finally {
         $noDeleteShare.Dispose()
     }
-    $saveMetrics.Invoke($null, [object[]]@($metricsPath))
+    $saveMetrics.Invoke([string]$metricsPath)
     $persistedMetrics = [IO.File]::ReadAllText($metricsPath) | ConvertFrom-Json
     if ($persistedMetrics.Days[0].RoutePreset -ne 11 -or
         [bool]$metricsDirty.GetValue($null) -or [int]$metricsPending.GetValue($null) -ne 0) {
