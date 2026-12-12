@@ -96,13 +96,22 @@ namespace Bot.ChromeNs
             seller = Normalize(seller);
             if (seller.Length == 0) return;
             var key = HumanKey(shopKey, seller);
-            HumanInteractions[key] = new HumanRecord
+            var version = Interlocked.Increment(ref _nextHumanInteractionVersion);
+            PublishHumanInteraction(key, new HumanRecord
             {
                 At = DateTime.Now,
                 Reason = (reason ?? string.Empty).Trim(),
-                Version = Interlocked.Increment(ref _nextHumanInteractionVersion)
-            };
+                Version = version
+            });
             Log.Info("已记录人工操作保护: seller=" + seller + ", reason=" + (reason ?? string.Empty));
+        }
+
+        private static void PublishHumanInteraction(string key, HumanRecord next)
+        {
+            // A thread may pause after reserving a version. Never let that writer
+            // replace a newer record that another thread already published.
+            HumanInteractions.AddOrUpdate(key, next,
+                (_, current) => current.Version >= next.Version ? current : next);
         }
 
         public static long GetHumanInteractionVersion(string seller, string shopKey = null)
