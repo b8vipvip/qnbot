@@ -140,14 +140,12 @@ namespace Bot.ChromeNs
                 return false;
             }
 
-            HumanRecord human;
+            var human = GetLatestApplicableHumanInteraction(seller, shopKey);
             var protectSeconds = OrderAttentionSettings.GetHumanProtectionSeconds();
-            var hasHuman = HumanInteractions.TryGetValue(HumanKey(shopKey, seller), out human)
-                || HumanInteractions.TryGetValue(seller, out human);
-            if (hasHuman && human != null
-                && DateTime.Now - human.At < TimeSpan.FromSeconds(protectSeconds))
+            var now = DateTime.Now;
+            if (human != null && now - human.At < TimeSpan.FromSeconds(protectSeconds))
             {
-                var remain = Math.Max(1, protectSeconds - (int)(DateTime.Now - human.At).TotalSeconds);
+                var remain = Math.Max(1, protectSeconds - (int)(now - human.At).TotalSeconds);
                 reason = "人工操作保护中（约" + remain + "秒）：" + human.Reason;
                 return false;
             }
@@ -159,9 +157,7 @@ namespace Bot.ChromeNs
         public static BotActivitySnapshot GetSnapshot(string seller, string shopKey = null)
         {
             seller = Normalize(seller);
-            HumanRecord human;
-            if (!HumanInteractions.TryGetValue(HumanKey(shopKey, seller), out human))
-                HumanInteractions.TryGetValue(seller, out human);
+            var human = GetLatestApplicableHumanInteraction(seller, shopKey);
             var active = Activities.Values
                 .Where(x => x != null && (x.Seller.Length == 0 || x.Seller == seller))
                 .OrderBy(x => x.StartedAt)
@@ -175,6 +171,20 @@ namespace Bot.ChromeNs
                     ? string.Empty
                     : string.Join("、", active.Select(x => x.Kind).Distinct().Take(3))
             };
+        }
+
+        private static HumanRecord GetLatestApplicableHumanInteraction(string seller, string shopKey)
+        {
+            // A stale exact-shop record must not hide newer seller-wide manual activity.
+            // Look up only the exact shop and its established seller fallback.
+            HumanRecord sellerWide;
+            HumanInteractions.TryGetValue(seller, out sellerWide);
+            if (string.IsNullOrWhiteSpace(shopKey)) return sellerWide;
+            HumanRecord scoped;
+            HumanInteractions.TryGetValue(HumanKey(shopKey, seller), out scoped);
+            if (scoped == null) return sellerWide;
+            if (sellerWide == null || scoped.At >= sellerWide.At) return scoped;
+            return sellerWide;
         }
 
         private static string HumanKey(string shopKey, string seller)

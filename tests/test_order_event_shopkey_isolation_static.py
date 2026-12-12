@@ -248,3 +248,22 @@ def test_rich_order_payload_bridge_reads_rules_from_its_verified_shop_scope():
     scope = method.index("using (ShopSettingsScope.Enter(shop, false))")
     read_rules = method.index("BotFeatureStore.GetAutoReplyRules()")
     assert resolve < scope < read_rules
+
+
+def test_expired_shop_activity_cannot_mask_a_newer_seller_wide_pause():
+    activity = read("src/Bot/ChromeNs/BotActivityCoordinator.cs")
+    guard = activity.split("public static bool IsSafeToAutoFocus", 1)[1].split(
+        "public static BotActivitySnapshot GetSnapshot", 1
+    )[0]
+    snapshot, compare = activity.split("public static BotActivitySnapshot GetSnapshot", 1)[1].split(
+        "private static HumanRecord GetLatestApplicableHumanInteraction", 1
+    )
+    compare = compare.split("private static string HumanKey", 1)[0]
+    assert "GetLatestApplicableHumanInteraction(seller, shopKey)" in guard
+    assert "now - human.At < TimeSpan.FromSeconds(protectSeconds)" in guard
+    assert "GetLatestApplicableHumanInteraction(seller, shopKey)" in snapshot
+    assert "HumanInteractions.TryGetValue(seller, out sellerWide)" in compare
+    assert "HumanInteractions.TryGetValue(HumanKey(shopKey, seller), out scoped)" in compare
+    assert "if (scoped == null) return sellerWide;" in compare
+    assert "if (sellerWide == null || scoped.At >= sellerWide.At) return scoped;" in compare
+    assert compare.rstrip().endswith("return sellerWide;\n        }")
