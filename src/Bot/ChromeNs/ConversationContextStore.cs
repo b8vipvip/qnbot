@@ -1489,18 +1489,28 @@ namespace Bot.ChromeNs
             buyer = (buyer ?? string.Empty).Trim();
             var shopKey = ScopeKey(seller);
             var key = shopKey + "#" + seller + "#" + buyer;
-            var state = States.GetOrAdd(key, _ => new TimelineState
+            TimelineState state;
+            while (true)
             {
-                ShopKey = shopKey,
-                Seller = seller,
-                Buyer = buyer
-            });
-            lock (state.Sync)
-            {
-                if (string.IsNullOrWhiteSpace(state.ShopKey)) state.ShopKey = shopKey;
-                if (string.IsNullOrWhiteSpace(state.Seller)) state.Seller = seller;
-                if (string.IsNullOrWhiteSpace(state.Buyer)) state.Buyer = buyer;
-                state.LastTouchedUtc = DateTime.UtcNow;
+                state = States.GetOrAdd(key, _ => new TimelineState
+                {
+                    ShopKey = shopKey,
+                    Seller = seller,
+                    Buyer = buyer
+                });
+                lock (state.Sync)
+                {
+                    // Maintenance can retire this state between lookup and lock.
+                    // Never send a live update to a detached buyer timeline.
+                    TimelineState current;
+                    if (!States.TryGetValue(key, out current) || !ReferenceEquals(current, state))
+                        continue;
+                    if (string.IsNullOrWhiteSpace(state.ShopKey)) state.ShopKey = shopKey;
+                    if (string.IsNullOrWhiteSpace(state.Seller)) state.Seller = seller;
+                    if (string.IsNullOrWhiteSpace(state.Buyer)) state.Buyer = buyer;
+                    state.LastTouchedUtc = DateTime.UtcNow;
+                    break;
+                }
             }
             SweepInactiveTimelinesIfDue();
             return state;
