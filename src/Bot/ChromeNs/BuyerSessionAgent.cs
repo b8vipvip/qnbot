@@ -515,6 +515,7 @@ namespace Bot.ChromeNs
             SessionState state;
             if (!Sessions.TryGetValue(BuildKey(sellerNick, buyerNick, shopKey), out state)) return;
             List<CancellationTokenSource> cancellations;
+            long cancelledGeneration;
             lock (state.SyncRoot)
             {
                 var generations = state.ActiveGenerations.Keys.ToList();
@@ -526,7 +527,8 @@ namespace Bot.ChromeNs
                     SetGenerationStateLocked(state, generation, BuyerSessionAgentState.Cancelled);
                 state.ActiveGenerations.Clear();
                 state.GenerationCancellation = null;
-                if (state.Generation > 0)
+                cancelledGeneration = state.Generation;
+                if (cancelledGeneration > 0)
                     SetStateLocked(state, BuyerSessionAgentState.Cancelled, reason);
             }
 
@@ -535,10 +537,11 @@ namespace Bot.ChromeNs
                 try { cts.Cancel(); } catch { }
                 try { cts.Dispose(); } catch { }
             }
-            var terminalSnapshot = GetSnapshot(sellerNick, buyerNick, shopKey);
-            if (terminalSnapshot != null && terminalSnapshot.State == BuyerSessionAgentState.Cancelled)
+            // A synchronous cancellation callback can accept the next turn. Commit
+            // only the generation captured by this cancellation, not a later snapshot.
+            if (cancelledGeneration > 0)
                 BuyerMessageBurstCoordinator.CheckpointGenerationTerminal(shopKey, sellerNick, buyerNick,
-                    terminalSnapshot.Generation, BuyerSessionAgentState.Cancelled, reason);
+                    cancelledGeneration, BuyerSessionAgentState.Cancelled, reason);
             Log.Info("BuyerSessionAgent hard-cancelled all generations: seller=" + Normalize(sellerNick)
                 + ", buyer=" + Normalize(buyerNick)
                 + ", count=" + cancellations.Count

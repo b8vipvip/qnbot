@@ -407,3 +407,12 @@ def test_active_reply_and_manual_delivery_paths_use_explicit_shop_scoped_dedup()
     assert "RememberDelivered(plan.Seller, plan.Buyer, answer, plan.ShopKey)" in order
     assert "RememberDelivered(seller, buyer, reply, shop.ShopKey)" in wecom
 
+
+
+def test_hard_cancel_checkpoints_captured_generation_not_a_turn_accepted_by_callbacks():
+    agent = read("src/Bot/ChromeNs/BuyerSessionAgent.cs")
+    cancel = agent.split("public void CancelAll(", 1)[1].split("public bool TryGetGenerationState(", 1)[0]
+    assert cancel.index("lock (state.SyncRoot)") < cancel.index("cancelledGeneration = state.Generation;")
+    assert cancel.index("cancelledGeneration = state.Generation;") < cancel.index("cts.Cancel();")
+    assert "GetSnapshot(" not in cancel
+    assert "cancelledGeneration, BuyerSessionAgentState.Cancelled, reason);" in cancel
