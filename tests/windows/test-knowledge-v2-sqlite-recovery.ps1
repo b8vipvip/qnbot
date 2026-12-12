@@ -246,26 +246,29 @@ finally {
 
 # Main Bot DB startup recovery must distinguish real native contention from a
 # damaged file. Neither fixture uses a user directory or live database.
-$openStartupDb = $bot.GetType('Bot.Common.DatabaseRecoveryService', $true).GetMethod('OpenOrRecover', $flags)
+# Typed calls bypass PowerShell 5.1 PSObject wrappers in reflection object arrays.
+$startupOpenDelegateType = [Func[string,object,object]].GetGenericTypeDefinition().MakeGenericType(
+    [type[]]@([string], [System.Collections.Generic.List[Type]], $helperType))
+$openStartupDb = $bot.GetType('Bot.Common.DatabaseRecoveryService', $true).GetMethod('OpenOrRecover', $flags).CreateDelegate($startupOpenDelegateType)
 $startupProbeRoot = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-main-db-recovery-' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($startupProbeRoot)
 try {
     $lockedPath = Join-Path $startupProbeRoot 'locked.db'
     $startupTables = [System.Collections.Generic.List[Type]]::new()
     $startupTables.Add($metaType)
-    $startupSeed = $savepointCtor.Invoke([object[]]@($lockedPath, $true))
+    $startupSeed = [BotLib.Db.Sqlite.SQLiteConnection]::new([string]$lockedPath, $true)
     try {
         $null = $startupSeed.Execute('CREATE TABLE Fixture(Id INTEGER PRIMARY KEY)', [object[]]@())
         $null = $startupSeed.Execute('INSERT INTO Fixture VALUES (42)', [object[]]@())
     }
     finally { $startupSeed.Close() }
     $beforeBytes = [Convert]::ToBase64String([IO.File]::ReadAllBytes($lockedPath))
-    $lockOwner = $savepointCtor.Invoke([object[]]@($lockedPath, $true))
+    $lockOwner = [BotLib.Db.Sqlite.SQLiteConnection]::new([string]$lockedPath, $true)
     try {
         $null = $lockOwner.Execute('BEGIN EXCLUSIVE', [object[]]@())
         $nativeContention = $false
         try {
-            $null = $openStartupDb.Invoke($null, [object[]]@($lockedPath, $startupTables))
+            $null = $openStartupDb.Invoke([string]$lockedPath, $startupTables)
         }
         catch {
             $nativeFailure = $_.Exception.GetBaseException()
@@ -279,7 +282,7 @@ try {
     finally { $lockOwner.Close() }
     Assert-True ([Convert]::ToBase64String([IO.File]::ReadAllBytes($lockedPath)) -ceq $beforeBytes) 'The contended healthy database remains byte-for-byte unchanged'
     Assert-True (@([IO.Directory]::GetFiles($startupProbeRoot, 'locked.db.corrupt-*')).Count -eq 0) 'No backup is created for a healthy locked database'
-    $afterUnlock = $openStartupDb.Invoke($null, [object[]]@($lockedPath, $startupTables))
+    $afterUnlock = $openStartupDb.Invoke([string]$lockedPath, $startupTables)
     try {
         Assert-True ($null -ne $afterUnlock) 'The same database initializes after releasing the exclusive lock'
     }
@@ -288,15 +291,13 @@ try {
     $invalidPath = Join-Path $startupProbeRoot 'invalid.db'
     $invalidText = 'synthetic input that is not a SQLite file'
     [IO.File]::WriteAllText($invalidPath, $invalidText)
-    $recreatedDb = $openStartupDb.Invoke($null, [object[]]@($invalidPath, $startupTables))
+    $recreatedDb = $openStartupDb.Invoke([string]$invalidPath, $startupTables)
     try {
         $backups = @([IO.Directory]::GetFiles($startupProbeRoot, 'invalid.db.corrupt-*'))
         Assert-True ($backups.Count -eq 1 -and [IO.File]::ReadAllText($backups[0]) -ceq $invalidText) 'Native NOTADB preserves the invalid original under a timestamped backup'
         $integrityMethod = $helperType.GetMethod('ExecuteScalar').MakeGenericMethod([string])
-        $integrityArgs = [object[]]::new(2)
-        $integrityArgs[0] = 'PRAGMA integrity_check'
-        $integrityArgs[1] = [object[]]@()
-        Assert-True ($integrityMethod.Invoke($recreatedDb, $integrityArgs) -ceq 'ok') 'Confirmed invalid data is replaced by an integrity-checked database'
+        $readStartupIntegrity = $integrityMethod.CreateDelegate([Func[string,object[],string]], $recreatedDb.PSObject.BaseObject)
+        Assert-True ($readStartupIntegrity.Invoke('PRAGMA integrity_check', [object[]]@()) -ceq 'ok') 'Confirmed invalid data is replaced by an integrity-checked database'
     }
     finally { [void]$recreatedDb.TryCloseIdleConnection([TimeSpan]::Zero) }
     Write-Host 'Main database startup distinguishes native contention from confirmed corruption.'
