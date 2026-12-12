@@ -268,3 +268,16 @@ def test_physical_attempt_checkpoint_never_grants_two_dispatches():
     persist = acquire.index("if (persist()) return true;", latch)
     clear = acquire.index("Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 0)", persist)
     assert refuse < latch < persist < clear
+
+
+def test_progress_burst_consolidation_preserves_new_current_turn():
+    progress = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
+    merge = progress.split("private static void ConsolidatePendingBurstEntries(", 1)[1].split(
+        "private static bool QuestionIncluded(", 1
+    )[0]
+    assert "CurrentTurns[conversationKey] =" not in merge
+    assert "while (Entries.ContainsKey(selectedTurnKey))" in merge
+    assert "CurrentTurns.TryAdd(conversationKey, selectedTurnKey)" in merge
+    assert merge.index("if (Entries.ContainsKey(existingCurrent)) return;") < merge.index(
+        "CurrentTurns.TryUpdate(conversationKey, selectedTurnKey, existingCurrent)"
+    )
