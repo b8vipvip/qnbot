@@ -56,13 +56,28 @@ def test_rpa_requires_active_seller_on_shared_native_window_in_multi_shop():
     assert "EnsureSellerDeskBinding(force)" in coordinator
 
 
-def test_response_progress_cards_are_created_on_the_exact_seller_desk():
+def test_response_progress_cards_use_the_exact_shopkey_inside_the_dispatcher():
     tracker = read("src/Bot/ChromeNs/ResponseProgressTracker.cs")
+    desk = read("src/Bot/Automation/ChatDeskNs/Desk.cs")
+    robot = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.xaml.cs")
 
-    assert "var sellerDesk = Desk.FindExistingBySellerNick(seller);" in tracker
-    assert "sellerDesk.AddConversation(" in tracker
-    observe = tracker[tracker.index("public static CtlConversation ObserveQuestion"):tracker.index("public static CtlConversation BeginAnswer")]
-    assert "Desk.Inst.AddConversation" not in observe
+    observe = tracker.split("public static CtlConversation ObserveQuestion(", 1)[1].split(
+        "public static void MarkContextualContinuationMerged(", 1
+    )[0]
+    assert "ScopeKey(seller, shopKey)" in observe
+    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, expectedShopKey)" in observe
+    assert "ResolveRuntimeByShopKey(expectedShopKey)" in observe
+    assert "sellerDesk.AddConversationForShop(" in observe
+    assert "FindExistingBySellerNick" not in observe
+    assert "Desk.Inst" not in observe
+
+    dispatch = desk.split("private CtlConversation AddConversationCore(", 1)[1].split(
+        "public void SetActiveQn()", 1
+    )[0]
+    assert dispatch.index("DispatcherEx.xInvoke") < dispatch.index("IsBoundToDeskForReadOnlyUi(this, seller, shop.ShopKey)")
+    assert dispatch.index("IsBoundToDeskForReadOnlyUi(this, seller, shop.ShopKey)") < dispatch.index("ShopSettingsScope.Enter(shop, false)")
+    assert dispatch.index("ShopSettingsScope.Enter(shop, false)") < dispatch.index("CtlRobot.AddConversation(")
+    assert "var scopedShop = ShopSettingsScope.Current;" in robot
 
 
 def test_each_attached_robot_is_resynchronized_from_its_active_qn():
