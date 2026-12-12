@@ -765,3 +765,27 @@ def test_retired_corpus_sync_does_not_replay_or_checkpoint_a_late_response():
     ):
         before = sync[:sync.index(mutation)].rstrip()
         assert before.endswith(stop), mutation
+
+
+def test_retirement_stops_paged_upload_before_each_actual_write_or_auth_retry():
+    service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    transport = service.split("private static async Task<JObject> SendPagedSync", 1)[1].split(
+        "private static async Task<JObject> ReadPagedSnapshot", 1
+    )[0]
+    callback = transport.index("async requestToken =>")
+    denied = transport.index("if (mayPublish != null && !mayPublish())", callback)
+    cancel = transport.index("throw new OperationCanceledException", denied)
+    actual_send = transport.index("http.SendAsync(request)", cancel)
+    assert callback < denied < cancel < actual_send
+
+    upload = service.split("private static async Task<JObject> TryPagedSync", 1)[1].split(
+        "private static async Task SyncRevisionHistoryOnce", 1
+    )[0]
+    owner = upload.index("Func<bool> mayPublish = () => KeepCurrentCorpusSyncState(shop.ShopKey, state);")
+    early_stop = upload.index("if (!mayPublish()) return null;", owner)
+    begin = upload.index("http,begin,mayPublish:mayPublish", early_stop)
+    append = upload.index("http,append,mayPublish:mayPublish", begin)
+    commit = upload.index('http,envelope("commit"),mayPublish:mayPublish', append)
+    abort = upload.index('http,envelope("abort")).ConfigureAwait(false)', commit)
+    retired = upload.index("if (!mayPublish()) return null;", abort)
+    assert owner < early_stop < begin < append < commit < abort < retired
