@@ -673,6 +673,7 @@ namespace Bot.ChromeNs
             var matches = Pending
                 .Where(pair => pair.Value != null
                     && string.Equals(pair.Value.ShopKey, shopKey, StringComparison.Ordinal)
+                    && pair.Value.Terminal == 0
                     && pair.Value.Started != 0
                     && pair.Value.PhysicalAttemptStarted != 0
                     && string.Equals(pair.Value.Seller, seller, StringComparison.Ordinal)
@@ -681,33 +682,31 @@ namespace Bot.ChromeNs
                 .Select(pair => pair.Value)
                 .ToList();
 
-            if (matches.Count == 0) return false;
+            // Stable composer clearing and text-only echo cannot select between
+            // multiple same-text physical attempts (for example after recovery).
+            if (matches.Count != 1) return false;
 
+            var pending = matches[0];
             var now = DateTime.Now;
-            var acceptedCount = 0;
-            foreach (var pending in matches)
+            lock (pending.Sync)
             {
-                lock (pending.Sync)
+                PendingDelivery current;
+                if (pending.Terminal != 0
+                    || pending.Started == 0
+                    || pending.PhysicalAttemptStarted == 0
+                    || !Pending.TryGetValue(pending.Id, out current)
+                    || !ReferenceEquals(current, pending)) return false;
+                pending.SubmissionEvidence = evidence;
+                Interlocked.Exchange(ref pending.SubmissionAcceptedTicks, now.Ticks);
+                if (!PersistPending(pending))
                 {
-                    PendingDelivery current;
-                    if (pending.Terminal != 0
-                        || pending.PhysicalAttemptStarted == 0
-                        || !Pending.TryGetValue(pending.Id, out current)
-                        || !ReferenceEquals(current, pending)) continue;
-                    pending.SubmissionEvidence = evidence;
-                    Interlocked.Exchange(ref pending.SubmissionAcceptedTicks, now.Ticks);
-                    if (!PersistPending(pending))
-                    {
-                        // Keep the in-memory accepted proof so this process never reports
-                        // a false send failure; retry the durable checkpoint before timeout.
-                        SchedulePendingPersistenceRetry(pending);
-                        Log.ErrorWithMaxCount("千牛已接受发送动作，但提交证据暂未落盘；已安排只读持久化重试: "
-                            + pending.Id, 10);
-                    }
-                    acceptedCount++;
+                    // Keep the in-memory accepted proof so this process never reports
+                    // a false send failure; retry the durable checkpoint before timeout.
+                    SchedulePendingPersistenceRetry(pending);
+                    Log.ErrorWithMaxCount("千牛已接受发送动作，但提交证据暂未落盘；已安排只读持久化重试: "
+                        + pending.Id, 10);
                 }
             }
-            if (acceptedCount == 0) return false;
 
             // Submission proof and timeout terminalization share the same per-delivery lock.
             // Whichever transition wins first defines the outcome; a late proof cannot mutate
@@ -716,7 +715,7 @@ namespace Bot.ChromeNs
             CleanupKnownAnswers();
             Log.Info("发送回显监控已记录千牛提交证据，继续等待真实卖家回显但禁止据此判失败/重发: shop="
                 + shopKey + ", seller=" + seller + ", buyer=" + buyer
-                + ", matchedWatchdogs=" + acceptedCount + ", evidence=" + evidence);
+                + ", matchedWatchdogs=1, evidence=" + evidence);
             return true;
         }
 
