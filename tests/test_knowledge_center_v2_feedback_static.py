@@ -248,3 +248,13 @@ def test_raw_withdrawal_marker_cannot_penalize_an_uncorrelated_knowledge_answer(
     # Keep the API available for a future observer that can prove correlation.
     feedback = read("src/Bot/Knowledge/KnowledgeEngineV2FeedbackService.cs")
     assert "public static void ObserveWithdrawal(" in feedback
+
+
+def test_feedback_expiry_cannot_remove_a_newer_receipt_for_the_same_key():
+    source = read("src/Bot/ChromeNs/KnowledgeEngineV2FeedbackBridge.cs")
+    cleanup = source.split("private static void CleanupSeen()", 1)[1]
+    sweep, remove = cleanup.split("private static bool RemoveSeenIfCurrent", 1)
+    assert "Seen.Where(x => x.Value < cutoff).Take(2500).ToList()" in sweep
+    assert "RemoveSeenIfCurrent(snapshot);" in sweep
+    assert ".Select(x => x.Key)" not in sweep
+    assert "((ICollection<KeyValuePair<string, DateTime>>)Seen).Remove(snapshot)" in remove

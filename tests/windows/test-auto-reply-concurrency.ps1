@@ -301,4 +301,20 @@ $sweepIdentity.Invoke($null, [object[]]@($clock.AddMinutes(20)))
 if ($identityCache.ContainsKey($firstShopIdentity) -or -not $identityCache.ContainsKey($secondShopIdentity)) {
     throw 'Synthetic expiry sweep did not remove precisely the expired cache entry.'
 }
+# Replay an old expiry snapshot after the same synthetic ID is observed again.
+$feedbackType = $bot.GetType('Bot.ChromeNs.KnowledgeEngineV2FeedbackBridge', $true)
+$feedbackFlags = [Reflection.BindingFlags]'NonPublic,Static'
+$feedbackSeen = $feedbackType.GetField('Seen', $feedbackFlags).GetValue($null)
+$removeFeedbackSeen = $feedbackType.GetMethod('RemoveSeenIfCurrent', $feedbackFlags)
+$fakeFeedbackKey = 'synthetic-feedback-receipt-for-expiry-race'
+$freshStamp = [DateTime]::Now
+$staleSnapshot = [System.Collections.Generic.KeyValuePair[string,DateTime]]::new($fakeFeedbackKey, $freshStamp.AddHours(-3))
+$freshSnapshot = [System.Collections.Generic.KeyValuePair[string,DateTime]]::new($fakeFeedbackKey, $freshStamp)
+$feedbackSeen[$fakeFeedbackKey] = $freshStamp
+if ([bool]$removeFeedbackSeen.Invoke($null, [object[]]@($staleSnapshot)) -or -not $feedbackSeen.ContainsKey($fakeFeedbackKey)) {
+    throw 'Stale Knowledge V2 expiry removed a fresh synthetic feedback receipt.'
+}
+if (-not [bool]$removeFeedbackSeen.Invoke($null, [object[]]@($freshSnapshot)) -or $feedbackSeen.ContainsKey($fakeFeedbackKey)) {
+    throw 'Matching Knowledge V2 expiry snapshot did not remove its synthetic feedback receipt.'
+}
 Write-Host ("Auto-reply runtime concurrency passed: buyers=8; turnsPerBuyer=12; accepted={0}; manualVersion={1}->{2}" -f $accepted,$before,$after)
