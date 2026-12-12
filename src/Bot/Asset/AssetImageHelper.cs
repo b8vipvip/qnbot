@@ -24,12 +24,12 @@ namespace Bot.Asset
 
         public static BitmapImage GetImageFromWpfCache(AssetImageEnum assetImage)
         {
-            return _wpfCache.GetValue(assetImage, () => Application.Current.FindResource(assetImage.ToString()) as BitmapImage, true, null);
+            return _wpfCache.GetValue(assetImage, () => Application.Current.FindResource(assetImage.ToString()) as BitmapImage, true, image => image != null);
         }
 
         public static Bitmap GetImageFromWinFormCache(AssetImageEnum assetImage)
         {
-            return _winformCache.GetValue(assetImage, () => GetImageFromAppResource(GetImageFromWpfCache(assetImage)), true, null);
+            return _winformCache.GetValue(assetImage, () => GetImageFromAppResource(GetImageFromWpfCache(assetImage)), true, image => image != null);
         }
 
         private static Bitmap GetImageFromAppResource(ImageSource imageSrc)
