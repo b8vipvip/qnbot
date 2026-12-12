@@ -56,7 +56,7 @@ def test_only_safe_candidate_commits_one_buyer_switch_then_revalidates_rendered_
     rendered = method.index("WaitForOrderStateAsync(sourceClient, snapshot.OrderId, TimeSpan.FromSeconds(3))")
     click_ship = method.index("ReadOrderStateAsync(sourceClient, snapshot.OrderId, true)")
     durable_barrier = method.index("AutoDeliveryCoordinator.TryPersistConfirmationIntent")
-    confirm = method.index('ReadModalStateAsync(sourceClient, "confirm")')
+    confirm = method.index('ReadModalStateAsync(sourceClient, "confirm", () =>')
 
     assert candidate_gate < open_chat < rendered < click_ship < durable_barrier < confirm
     assert method.count("OpenChat(expectedBuyer)") == 1
@@ -117,7 +117,7 @@ def test_auto_delivery_irreversible_dom_actions_are_pinned_to_the_authoritative_
     assert "IsAutoDeliverySourceSessionCurrent(snapshot.ShopKey, sourceClient)" in execute
     assert execute.count("sourceSessionCurrent()") >= 18
     assert execute.index("sourceSessionCurrent()") < execute.index("TryPersistConfirmationIntent")
-    assert execute.index("TryPersistConfirmationIntent") < execute.index('ReadModalStateAsync(sourceClient, "confirm")')
+    assert execute.index("TryPersistConfirmationIntent") < execute.index('ReadModalStateAsync(sourceClient, "confirm", () =>')
     assert "server.IsAuthoritativeShopSession(shopKey, sessionId)" in guard
     assert "ReferenceEquals(cdp, sourceClient)" in guard
     assert "FindConnectedQnByShopKey(shopKey, sessionId)" in guard
