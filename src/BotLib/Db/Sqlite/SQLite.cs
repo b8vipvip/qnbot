@@ -2130,8 +2130,7 @@ namespace BotLib.Db.Sqlite
 			var useClose2 = LibVersionNumber >= 3007014;
 
 			if(_open && Handle != NullHandle) {
-				try {
-					if(disposing) {
+				if(disposing) {
 						lock(_insertCommandMap) {
 							foreach(var sqlInsertCommand in _insertCommandMap.Values) {
 								sqlInsertCommand.Dispose();
@@ -2147,12 +2146,10 @@ namespace BotLib.Db.Sqlite
 					}
 					else {
 						var r = useClose2 ? SQLite3.Close2(Handle) : SQLite3.Close(Handle);
+						if(r != SQLite3.Result.OK) return;
 					}
-				}
-				finally {
-					Handle = NullHandle;
-					_open = false;
-				}
+				Handle = NullHandle;
+				_open = false;
 			}
 		}
 
