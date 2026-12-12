@@ -36,3 +36,13 @@ def test_sqlite_helper_handles_null_before_reflection_and_preserves_exception_st
     assert "Monitor.Exit(_synObj);" in connection
     assert "throw;" in connection
     assert "throw ex;" not in connection
+
+def test_sqlite_idle_close_retains_connection_until_native_close_succeeds():
+    helper = (ROOT / "src/BotLib/Db/Sqlite/SQLiteHelper.cs").read_text(encoding="utf-8-sig")
+    close = helper.split("public bool TryCloseIdleConnection", 1)[1].split("private static int SweepIdleConnections", 1)[0]
+    assert close.index("connection.Close();") < close.index("_conn = null;")
+    native = (ROOT / "src/BotLib/Db/Sqlite/SQLite.cs").read_text(encoding="utf-8-sig")
+    dispose = native.split("protected virtual void Dispose(bool disposing)", 1)[1].split("void OnTableChanged", 1)[0]
+    assert "finally" not in dispose
+    assert dispose.index("throw SQLiteException.New(r, msg);") < dispose.index("Handle = NullHandle;")
+    assert "if(r != SQLite3.Result.OK) return;" in dispose
