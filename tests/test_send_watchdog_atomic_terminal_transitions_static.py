@@ -72,7 +72,7 @@ def test_submission_evidence_and_timeout_share_the_same_terminal_lock():
     assert "pair.Value.PhysicalAttemptStarted != 0" in submission
     assert "pending.PhysicalAttemptStarted == 0" in submission
     assert "Pending.TryGetValue(pending.Id, out current)" in submission
-    assert "acceptedCount == 0" in submission
+    assert "if (matches.Count != 1) return false;" in submission
     assert "lock (pending.Sync)" in timeout
     assert "Pending.TryRemove(pending.Id, out removed)" in timeout
     assert "pending.Terminal = 1;" in timeout
@@ -138,7 +138,7 @@ def test_accepted_send_proof_retries_durable_checkpoint_without_becoming_a_send_
     assert "pending.Terminal != 0" in retry
     assert "ReferenceEquals(current, pending)" in retry
     assert "SchedulePendingPersistenceRetry(pending);" in accepted
-    assert "acceptedCount++;" in accepted
+    assert accepted.index("Interlocked.Exchange(ref pending.SubmissionAcceptedTicks") < accepted.index("SchedulePendingPersistenceRetry(pending);")
     assert "Keep the in-memory accepted proof" in accepted
     assert "false send failure" in accepted
 
@@ -210,3 +210,20 @@ def test_text_echo_does_not_confirm_multiple_pending_watchdogs():
     source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
     confirm = source.split("public static bool ConfirmDelivery", 1)[1].split("internal static bool TryGetPhysicalEvidenceSince", 1)[0]
     assert confirm.index("if (matched.Count > 1) return false;") < confirm.index("foreach (var pair in matched)")
+
+
+def test_submission_proof_requires_one_live_physical_watchdog_before_mutation():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    accepted = source.split("public static bool MarkSubmissionAccepted(", 1)[1].split(
+        "public static int CancelPending(", 1
+    )[0]
+    live = accepted.index("pair.Value.Terminal == 0")
+    unique = accepted.index("if (matches.Count != 1) return false;", live)
+    chosen = accepted.index("var pending = matches[0];", unique)
+    lock = accepted.index("lock (pending.Sync)", chosen)
+    identity = accepted.index("!ReferenceEquals(current, pending)) return false;", lock)
+    evidence = accepted.index("pending.SubmissionEvidence = evidence;", identity)
+    persist = accepted.index("PersistPending(pending)", evidence)
+    cache = accepted.index("KnownBotAnswers[", persist)
+    assert live < unique < chosen < lock < identity < evidence < persist < cache
+    assert "foreach" not in accepted
