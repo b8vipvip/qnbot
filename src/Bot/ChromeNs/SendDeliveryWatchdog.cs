@@ -878,13 +878,15 @@ namespace Bot.ChromeNs
         internal static void ReconcileVerifiedOrderDelivery(string seller, string buyer, string answer,
             string shopKey, DateTime notBefore)
         {
-            if (ConfirmDelivery(seller, buyer, answer, shopKey)) return;
             try
             {
+                shopKey = (shopKey ?? string.Empty).Trim();
+                if (shopKey.Length == 0 || notBefore == DateTime.MinValue) return;
                 EnsureStoreInitialized();
                 var normalized = Normalize(answer);
-                if (normalized.Length == 0 || notBefore == DateTime.MinValue
+                if (normalized.Length == 0
                     || ResolveShop(seller, shopKey) == null) return;
+                if (ConfirmDeliveryCore(seller, buyer, answer, shopKey, notBefore)) return;
                 lock (StoreSync)
                 {
                     var matches = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
@@ -1162,6 +1164,12 @@ namespace Bot.ChromeNs
 
         public static bool ConfirmDelivery(string seller, string buyer, string answer, string shopKey = null)
         {
+            return ConfirmDeliveryCore(seller, buyer, answer, shopKey, null);
+        }
+
+        private static bool ConfirmDeliveryCore(string seller, string buyer, string answer, string shopKey,
+            DateTime? minimumPhysicalStart)
+        {
             EnsureRecovered();
             shopKey = ScopeKey(seller, shopKey);
             var normalized = Normalize(answer);
@@ -1192,6 +1200,9 @@ namespace Bot.ChromeNs
                     PendingDelivery current;
                     if (pending.Terminal != 0
                         || !CanConfirmPendingEcho(pending)
+                        || (minimumPhysicalStart.HasValue
+                            && (pending.WatchStartedAt < minimumPhysicalStart.Value
+                                || MessageProcessingTraceService.IsOperatorSource(pending.Source)))
                         || !Pending.TryGetValue(pair.Key, out current)
                         || !ReferenceEquals(current, pending)) continue;
                     pending.Terminal = 1;
@@ -1230,6 +1241,9 @@ namespace Bot.ChromeNs
                 return true;
             }
 
+            // A text-only cache hit cannot establish that the current order attempt
+            // was reconciled. Let it continue to its scoped durable ledger lookup.
+            if (minimumPhysicalStart.HasValue) return false;
             DateTime expiresAt;
             return KnownBotAnswers.TryGetValue(AnswerKey(seller, buyer, answer, shopKey), out expiresAt)
                 && expiresAt >= DateTime.Now;

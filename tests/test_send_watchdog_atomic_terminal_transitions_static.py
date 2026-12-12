@@ -227,3 +227,27 @@ def test_submission_proof_requires_one_live_physical_watchdog_before_mutation():
     cache = accepted.index("KnownBotAnswers[", persist)
     assert live < unique < chosen < lock < identity < evidence < persist < cache
     assert "foreach" not in accepted
+
+
+def test_order_history_confirmation_respects_attempt_boundary_and_not_text_cache():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    reconcile = source.split("internal static void ReconcileVerifiedOrderDelivery", 1)[1].split(
+        "private static PendingDelivery FindPending", 1
+    )[0]
+    scope = reconcile.index("ResolveShop(seller, shopKey)")
+    scoped_confirm = reconcile.index("ConfirmDeliveryCore(seller, buyer, answer, shopKey, notBefore)")
+    ledger = reconcile.index("WatchStartedAtTicks>=?", scoped_confirm)
+    assert scope < scoped_confirm < ledger
+    assert "if (shopKey.Length == 0 || notBefore == DateTime.MinValue) return;" in reconcile
+    assert "ConfirmDelivery(seller, buyer, answer, shopKey)" not in reconcile
+
+    confirm = source.split("private static bool ConfirmDeliveryCore", 1)[1].split(
+        "internal static bool TryGetPhysicalEvidenceSince", 1
+    )[0]
+    lock = confirm.index("lock (pending.Sync)")
+    check = confirm.index("pending.WatchStartedAt < minimumPhysicalStart.Value", lock)
+    exclude_operator = confirm.index("IsOperatorSource(pending.Source)", check)
+    terminal = confirm.index("PersistTerminal(pending, true)", exclude_operator)
+    skip_cache = confirm.index("if (minimumPhysicalStart.HasValue) return false;", terminal)
+    cache = confirm.index("KnownBotAnswers.TryGetValue", skip_cache)
+    assert lock < check < exclude_operator < terminal < skip_cache < cache
