@@ -67,7 +67,7 @@ namespace BotLib.Db.Sqlite
             catch (Exception ex)
             {
                 Monitor.Exit(_synObj);
-                throw ex;
+                throw;
             }
             Interlocked.Exchange(ref _lastConnectionAccessUtcTicks, DateTime.UtcNow.Ticks);
             return _conn;
@@ -485,6 +485,7 @@ namespace BotLib.Db.Sqlite
 
         public static string GetSqlStr(object v)
         {
+            if (v == null) return null;
             if (v is string) return "'" + v.ToString().Replace("'", "''") + "'";
             if (v is DateTime)
             {
@@ -498,9 +499,7 @@ namespace BotLib.Db.Sqlite
             {
                 return ((int)v).ToString();
             }
-            if (v == null) 
-                return null;
-            else return v.ToString();
+            return v.ToString();
         }
 
         public bool ContainsRecord<T>(Expression<Func<T, bool>> predicate) where T : new()
