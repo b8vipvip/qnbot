@@ -63,3 +63,15 @@ def test_sqlite_failed_release_preserves_managed_depth_until_native_success():
         "public int InsertAll(", 1
     )[0]
     assert wrapper.index("Release(savePoint);") < wrapper.index("Rollback();")
+
+
+def test_sqlite_run_in_transaction_rollback_does_not_mask_original_failure():
+    source = (ROOT / "src/BotLib/Db/Sqlite/SQLite.cs").read_text(encoding="utf-8-sig")
+    wrapper = source.split("public void RunInTransaction(Action action)", 1)[1].split(
+        "public int InsertAll(", 1
+    )[0]
+    error = wrapper.split("catch(Exception)", 1)[1]
+    cleanup = error.index("Rollback();")
+    recovery = error.index("catch", cleanup)
+    rethrow = error.index("throw;", recovery)
+    assert error.index("try {") < cleanup < recovery < rethrow

@@ -1516,7 +1516,13 @@ namespace BotLib.Db.Sqlite
 				Release(savePoint);
 			}
 			catch(Exception) {
-				Rollback();
+				try {
+					Rollback();
+				}
+				catch {
+					// SQLite can already have rolled back (e.g. ON CONFLICT ROLLBACK).
+					// A cleanup error must not replace the action/commit exception.
+				}
 				throw;
 			}
 		}
