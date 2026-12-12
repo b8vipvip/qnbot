@@ -1303,7 +1303,7 @@ namespace Bot.ChromeNs
 
         private bool TryInvokeCachedSendButtonNow(Func<bool> preSendGuard = null, string buyer = null, string answer = null)
         {
-            if (_sendMessageButton == null || uia3Automation == null) return false;
+            if (ShouldStopUiSendFallback() || _sendMessageButton == null || uia3Automation == null) return false;
             try
             {
                 var splitRect = _sendMessageButtonRect;
@@ -1335,11 +1335,12 @@ namespace Bot.ChromeNs
                     {
                         return true;
                     }
-                    if (LastSendWasCancelled || LastSendWasIndeterminate) return false;
+                    if (ShouldStopUiSendFallback()) return false;
                     try { candidate = candidate.Parent; }
                     catch { candidate = null; }
                 }
 
+                if (ShouldStopUiSendFallback()) return false;
                 try
                 {
                     foreach (var child in _sendMessageButton.FindAllDescendants())
@@ -1348,7 +1349,7 @@ namespace Bot.ChromeNs
                         {
                             return true;
                         }
-                        if (LastSendWasCancelled || LastSendWasIndeterminate) return false;
+                        if (ShouldStopUiSendFallback()) return false;
                     }
                 }
                 catch (Exception ex)
@@ -1370,6 +1371,13 @@ namespace Bot.ChromeNs
             }
         }
 
+        private bool ShouldStopUiSendFallback()
+        {
+            // Deferred means this attempt has been stopped, not that another candidate
+            // may try again if the composer lease clears during the same traversal.
+            return LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred;
+        }
+
         private bool TryInvokeSafeMainSendCandidate(
             AutomationElement candidate,
             System.Drawing.Rectangle splitRect,
@@ -1387,6 +1395,7 @@ namespace Bot.ChromeNs
                 var rect = candidate.BoundingRectangle;
                 var name = candidate.Name ?? string.Empty;
                 var automationId = candidate.AutomationId ?? string.Empty;
+                if (ShouldStopUiSendFallback()) return false;
                 if (!DispatchPhysicalSend(preSendGuard, "UIA主按钮回退", () => candidate.AsButton().Invoke(), buyer, answer))
                     return false;
                 Log.Info("已通过左侧主发送UIA子控件执行发送: seller=" + SellerNick
