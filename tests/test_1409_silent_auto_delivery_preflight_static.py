@@ -158,3 +158,25 @@ def test_recovered_order_requires_exact_scope_evidence_before_reporting_completi
     mismatched_parent = method.index("!parentMatch && (trade.consignTime.HasValue || trade.endTime.HasValue)", item_terminal)
     hold = method.index("return Preflight(AutoDeliveryPreflightKind.Deferred", mismatched_parent)
     assert unique_trade < unique_item < exact_consign < item_terminal < mismatched_parent < hold
+
+
+def test_fulfillment_buyer_identity_never_uses_a_cross_shop_cache_entry():
+    source = read("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
+    preflight = source.split("private async Task<AutoDeliveryPreflightResult> TrySilentAutoDeliveryPreflightAsync", 1)[1].split(
+        "private static AutoDeliveryPreflightResult ClassifyAutoDeliveryPreflight", 1
+    )[0]
+    assert "snapshot.ShopKey" in preflight
+    assert "if (shopKey.Length == 0 ||" in preflight
+    assert "ResolveAutoDeliverySecurityBuyerUidAsync(shopKey, seller, buyer)" in preflight
+    cache = source.split("private async Task<string> ResolveAutoDeliverySecurityBuyerUidAsync", 1)[1].split(
+        "private static bool TradeContainsExactOrder", 1
+    )[0]
+    key = cache.index("BuildAutoDeliveryBuyerIdentityCacheKey(shopKey, seller, buyer)")
+    missing = cache.index("if (key == null) return string.Empty;", key)
+    lookup = cache.index("AutoDeliveryBuyerIdentityCache.TryGetValue(key", missing)
+    update = cache.index("AutoDeliveryBuyerIdentityCache[key] =", lookup)
+    authority = cache.index("IsAutoDeliverySourceSessionCurrent(shopKey, sourceClient)", missing)
+    search = cache.index("await sourceClient.SearchBuyerUser(buyer)", lookup)
+    recheck = cache.index("IsAutoDeliverySourceSessionCurrent(shopKey, sourceClient)", search)
+    assert key < missing < authority < lookup < search < recheck < update
+    assert "return Tuple.Create(shopKey, seller, buyer);" in cache
