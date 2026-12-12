@@ -205,3 +205,8 @@ def test_rejected_physical_attempt_persistence_failure_preserves_original_start(
     assert "var originalPhysicalStart = pending.WatchStartedAt;" in rejected
     assert "pending.PhysicalAttemptGeneration++;" in rejected
     assert "pending.WatchStartedAt = originalPhysicalStart;" in rejected
+
+def test_text_echo_does_not_confirm_multiple_pending_watchdogs():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    confirm = source.split("public static bool ConfirmDelivery", 1)[1].split("internal static bool TryGetPhysicalEvidenceSince", 1)[0]
+    assert confirm.index("if (matched.Count > 1) return false;") < confirm.index("foreach (var pair in matched)")
