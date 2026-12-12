@@ -389,6 +389,23 @@ namespace Bot.Knowledge
                 new KeyValuePair<string,State>(shopKey,state));
         }
 
+        private static bool KeepCurrentCorpusSyncState(string shopKey, State state)
+        {
+            State current;
+            if (Volatile.Read(ref state.EvictWhenIdle) == 0
+                && Volatile.Read(ref state.Syncing) == 1
+                && States.TryGetValue(shopKey, out current) && ReferenceEquals(current, state)
+                && Volatile.Read(ref state.EvictWhenIdle) == 0)
+                return true;
+
+            lock (state.SyncRoot)
+            {
+                state.LastConverged = false;
+                state.LastStatus = "sync_state_retired";
+            }
+            return false;
+        }
+
         private static async Task SyncOnce(ShopContext shop,State state)
         {
             using(ShopSettingsScope.Enter(shop))
@@ -424,6 +441,8 @@ namespace Bot.Knowledge
                     Log.ErrorWithMaxCount("Knowledge V2修订历史同步失败：" + Safe(ex.Message, 180), 10);
                 }
 
+                if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+
                 // Maintenance is bounded and independent of corpus authority.
                 // A failure must not prevent the active snapshot from syncing.
                 try { KnowledgeEngineV2Repository.CompactHistoricalAtomicProjections(shop.DisplayName); }
@@ -445,6 +464,7 @@ namespace Bot.Knowledge
                 if (!string.Equals(Fingerprint(normalizedLocal), localFingerprint, StringComparison.Ordinal))
                 {
                     Backup(shop, local, state.Revision);
+                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                     if (!KnowledgeEngineV2Repository.TryReplaceAllIfUnchanged(
                         shop.DisplayName, localFingerprint, normalizedLocal))
                     {
@@ -472,6 +492,9 @@ namespace Bot.Knowledge
                 {
                     http.Timeout=TimeSpan.FromSeconds(45);
                     var root=await TryPagedSync(shop,url,token,http,state,local,localFingerprint).ConfigureAwait(false);
+                    // A disable/removal during the request retires the local owner.
+                    // Do not apply a late response or fall back to a second request.
+                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                     if(root==null)
                     {
                     using(var response=await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
@@ -495,6 +518,7 @@ namespace Bot.Knowledge
                     }
                     }
                     {
+                        if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                         var revisionToken=root["revision"];
                         var recordsToken=root["records"] as JArray;
                         if(revisionToken==null || revisionToken.Type!=JTokenType.Integer || recordsToken==null)
@@ -526,6 +550,7 @@ namespace Bot.Knowledge
                             if(!string.Equals(mergedFingerprint, latestFingerprint, StringComparison.Ordinal))
                             {
                                 var backup = Backup(shop, latestLocal, cloudRevision);
+                                if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                                 if(!KnowledgeEngineV2Repository.TryReplaceAllIfUnchanged(
                                     shop.DisplayName, latestFingerprint, merged))
                                 {
@@ -544,6 +569,7 @@ namespace Bot.Knowledge
                                     + ", backup=" + Path.GetFileName(backup));
                             }
 
+                            if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                             PersistState(shop, state, cloudRevision, cloudFingerprint, records, (string)root["transport_digest"]);
                             var recoveredLocal = KnowledgeEngineV2Repository.LoadAll(shop.DisplayName);
                             var recoveredFingerprint = Fingerprint(recoveredLocal);
@@ -571,6 +597,7 @@ namespace Bot.Knowledge
                             // local-only facts and cloud facts as disabled conflict candidates.
                             var previousRevision=state.Revision;
                             var rollbackBackup=Backup(shop,local,cloudRevision);
+                            if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                             PersistState(shop,state,0,string.Empty);
                             lock(state.SyncRoot)
                             {
@@ -614,6 +641,7 @@ namespace Bot.Knowledge
                                 // A complete local snapshot is written before the conditional
                                 // replacement. If backup creation fails, no cloud data is applied.
                                 var backup=Backup(shop,latestLocal,cloudRevision);
+                                if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                                 if(!KnowledgeEngineV2Repository.TryReplaceAllWithAtomicMergeProofs(
                                     shop.DisplayName,latestFingerprint,merged,atomicMerges))
                                 {
@@ -631,6 +659,7 @@ namespace Bot.Knowledge
                             // Persist the cloud snapshot as the next comparison baseline.
                             // If local-only/conflicting records were retained, the next poll
                             // sends the merged set at this revision instead of discarding it.
+                            if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                             PersistState(shop,state,cloudRevision,cloudFingerprint,records,(string)root["transport_digest"]);
                             var finalLocal=KnowledgeEngineV2Repository.LoadAll(shop.DisplayName);
                             var finalLocalFingerprint=Fingerprint(finalLocal);
@@ -651,6 +680,7 @@ namespace Bot.Knowledge
                         // server did not return. Preserve the old checkpoint on mismatch.
                         if(!snapshotAcknowledged)
                             throw new InvalidOperationException("Knowledge V2 同版本云端内容与请求快照不一致，已保留检查点等待重试。");
+                        if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                         PersistState(shop,state,cloudRevision,localFingerprint,local,(string)root["transport_digest"]);
                         var afterRequestLocal=KnowledgeEngineV2Repository.LoadAll(shop.DisplayName);
                         var afterRequestFingerprint=Fingerprint(afterRequestLocal);
