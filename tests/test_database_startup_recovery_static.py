@@ -75,3 +75,21 @@ def test_sqlite_run_in_transaction_rollback_does_not_mask_original_failure():
     recovery = error.index("catch", cleanup)
     rethrow = error.index("throw;", recovery)
     assert error.index("try {") < cleanup < recovery < rethrow
+
+
+def test_startup_only_quarantines_a_confirmed_corruption_before_schema_initialization():
+    text = RECOVERY.read_text(encoding="utf-8-sig")
+    startup = text.split("internal static SQLiteHelper OpenOrRecover", 1)[1].split(
+        "private static bool IsConfirmedCorruption", 1
+    )[0]
+    inspect = startup.index("using (var probe = new SQLiteConnection(databasePath, SQLiteOpenFlags.ReadWrite))")
+    guarded = startup.index("catch (SQLiteException ex) when (IsConfirmedCorruption(ex.Result))")
+    propagate = startup.index("throw;", startup.index("catch (Exception ex)", guarded))
+    quarantine = startup.index("BackupCorruptDatabase(databasePath)")
+    schema = startup.index("new SQLiteHelper(databasePath, tableTypes)")
+    assert inspect < guarded < propagate < quarantine < schema
+    assert 'if (string.IsNullOrWhiteSpace(integrity))' in startup
+    classifier = text.split("private static bool IsConfirmedCorruption", 1)[1].split(
+        "private static string BackupCorruptDatabase", 1
+    )[0]
+    assert "return primary == SQLite3.Result.Corrupt || primary == SQLite3.Result.NonDBFile;" in classifier
