@@ -231,4 +231,24 @@ $currentVersion = [long]$versionMethod.Invoke($null, [object[]]@($reorderSeller,
 if ($currentVersion -ne 103) {
     throw 'A delayed manual writer masked a newer shop interaction version.'
 }
+# Call the production checkpoint transition with synthetic rows and fake disk writes.
+# No shop, transport or watchdog-store initialization is needed.
+$watchdogType = $bot.GetType('Bot.ChromeNs.SendDeliveryWatchdog', $true)
+$pendingType = $watchdogType.GetNestedType('PendingDelivery', [Reflection.BindingFlags]'NonPublic')
+$acquireMarker = $watchdogType.GetMethod('TryStartPhysicalAttemptLocked', [Reflection.BindingFlags]'NonPublic,Static')
+$row = [Activator]::CreateInstance($pendingType, $true)
+$owned = $pendingType.GetField('Started')
+$physical = $pendingType.GetField('PhysicalAttemptStarted')
+$generation = $pendingType.GetField('PhysicalAttemptGeneration')
+$writes = [System.Collections.Generic.List[int]]::new()
+$persistOk = [System.Func[bool]] { $writes.Add(1); return $true }
+$persistFail = [System.Func[bool]] { $writes.Add(0); return $false }
+if ([bool]$acquireMarker.Invoke($null, [object[]]@($row, $persistOk))) { throw 'An unclaimed attempt must not grant a dispatch.' }
+$owned.SetValue($row, [int]1)
+if ([bool]$acquireMarker.Invoke($null, [object[]]@($row, $persistFail))) { throw 'A failed checkpoint write must not grant a dispatch.' }
+if ([int]$physical.GetValue($row) -ne 0) { throw 'Failed checkpoint must clear the in-memory marker.' }
+if (-not [bool]$acquireMarker.Invoke($null, [object[]]@($row, $persistOk))) { throw 'First durable checkpoint should grant one dispatch.' }
+$firstGeneration = [long]$generation.GetValue($row)
+if ([bool]$acquireMarker.Invoke($null, [object[]]@($row, $persistOk))) { throw 'The already marked attempt granted a second dispatch.' }
+if ($writes.Count -ne 2 -or [long]$generation.GetValue($row) -ne $firstGeneration) { throw 'Duplicate attempt altered a checkpoint or generation.' }
 Write-Host ("Auto-reply runtime concurrency passed: buyers=8; turnsPerBuyer=12; accepted={0}; manualVersion={1}->{2}" -f $accepted,$before,$after)
