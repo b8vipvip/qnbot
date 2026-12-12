@@ -27,3 +27,12 @@ def test_database_health_log_contract_is_observable():
     text = RECOVERY.read_text(encoding="utf-8-sig")
     for message in ("数据库健康检查开始", "数据库完整性: OK", "数据库完整性: FAILED", "自动恢复:", "备份路径:"):
         assert message in text
+
+def test_sqlite_helper_handles_null_before_reflection_and_preserves_exception_stack():
+    source = (ROOT / "src/BotLib/Db/Sqlite/SQLiteHelper.cs").read_text(encoding="utf-8-sig")
+    sql = source.split("public static string GetSqlStr(object v)", 1)[1].split("public bool ContainsRecord", 1)[0]
+    assert sql.index("if (v == null) return null;") < sql.index("v.GetType()")
+    connection = source.split("private SQLiteConnection GetConnection()", 1)[1].split("public bool IsConnectionOpen", 1)[0]
+    assert "Monitor.Exit(_synObj);" in connection
+    assert "throw;" in connection
+    assert "throw ex;" not in connection
