@@ -267,3 +267,17 @@ def test_expired_shop_activity_cannot_mask_a_newer_seller_wide_pause():
     assert "if (scoped == null) return sellerWide;" in compare
     assert "if (sellerWide == null || scoped.At >= sellerWide.At) return scoped;" in compare
     assert compare.rstrip().endswith("return sellerWide;\n        }")
+
+
+def test_delayed_manual_activity_writer_cannot_move_shop_version_backward():
+    activity = read("src/Bot/ChromeNs/BotActivityCoordinator.cs")
+    mark, publish = activity.split("public static void MarkHumanInteraction", 1)[1].split(
+        "private static void PublishHumanInteraction", 1
+    )
+    publish = publish.split("public static long GetHumanInteractionVersion", 1)[0]
+    reserve = mark.index("Interlocked.Increment(ref _nextHumanInteractionVersion)")
+    write = mark.index("PublishHumanInteraction(key, new HumanRecord")
+    assert reserve < write < mark.index("Version = version", write)
+    assert "HumanInteractions[key] =" not in mark
+    assert "HumanInteractions.AddOrUpdate(key, next," in publish
+    assert "current.Version >= next.Version ? current : next" in publish
