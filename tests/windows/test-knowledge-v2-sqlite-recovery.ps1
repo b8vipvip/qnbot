@@ -217,6 +217,28 @@ try {
         $null = $savepointDb.Execute('INSERT INTO Child VALUES (456)', [object[]]@())
     }) -as [System.Action])
     Assert-True ([int]$scalar.Invoke($savepointDb, $argsForCount) -eq 1) 'The same connection can commit a valid transaction after rollback'
+    # ON CONFLICT ROLLBACK has already ended the native transaction when the
+    # wrapper attempts cleanup. Surface the original UNIQUE error, not cleanup.
+    $originalConstraintObserved = $false
+    try {
+        $savepointDb.RunInTransaction(([scriptblock]{
+            $null = $savepointDb.Execute('INSERT INTO Parent VALUES (789)', [object[]]@())
+            $null = $savepointDb.Execute('INSERT OR ROLLBACK INTO Parent VALUES (456)', [object[]]@())
+        }) -as [System.Action])
+    }
+    catch {
+        if ($_.Exception.ToString() -notmatch 'UNIQUE constraint failed' -or
+            $_.Exception.ToString() -match 'cannot rollback') { throw }
+        $originalConstraintObserved = $true
+    }
+    Assert-True $originalConstraintObserved 'The actual uniqueness failure survives cleanup after automatic native rollback'
+    $argsForCount[0] = 'SELECT count(*) FROM Parent WHERE Id = 789'
+    Assert-True ([int]$scalar.Invoke($savepointDb, $argsForCount) -eq 0) 'Automatically rolled back rows are not visible'
+    $savepointDb.RunInTransaction(([scriptblock]{
+        $null = $savepointDb.Execute('INSERT INTO Parent VALUES (890)', [object[]]@())
+    }) -as [System.Action])
+    $argsForCount[0] = 'SELECT count(*) FROM Parent WHERE Id = 890'
+    Assert-True ([int]$scalar.Invoke($savepointDb, $argsForCount) -eq 1) 'Connection remains usable after automatic native rollback'
 }
 finally {
     $savepointDb.Close()
