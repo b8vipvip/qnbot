@@ -474,15 +474,21 @@ namespace BotLib
 
             public void Clear()
             {
-                try
+                lock (_writeSync)
                 {
-                    File.Delete(FileName);
-                    using (OpenStream(false))
+                    if (_closed != 0) return;
+                    try
+                    {
+                        using (OpenStream(false))
+                        {
+                        }
+                        // Discard pre-clear buffered entries only after truncation succeeds.
+                        string ignored;
+                        while (_cache.TryDequeue(out ignored)) { }
+                    }
+                    catch
                     {
                     }
-                }
-                catch
-                {
                 }
             }
 
