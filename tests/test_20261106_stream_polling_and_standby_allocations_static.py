@@ -31,7 +31,7 @@ def test_standby_page_observation_is_scheduled_once_per_candidate():
     assert "public int ObservationScheduled;" in guard
     assert "Interlocked.CompareExchange(ref candidate.ObservationScheduled, 1, 0)" in guard
     assert "InertCandidates.TryRemove(sessionId, out ignoredCandidate);" in guard
-    assert "InertCandidates.TryRemove(sessionId, out removed)" in guard
+    assert ".Remove(new KeyValuePair<string, InertCandidate>(sessionId, candidate))" in guard
     assert "physicalClose=false" in guard
     assert "RequestImmediateHistoryProbe" in guard
 
