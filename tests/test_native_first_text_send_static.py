@@ -163,3 +163,22 @@ def test_timed_out_physical_send_action_never_falls_through_to_second_click():
     assert click < click_guard
     assert "SetSendIndeterminate(\"发送主按钮坐标点击后确认\"" in uia
     assert "SetSendIndeterminate(\"发送按钮左侧UIA安全调用后确认\"" in uia
+
+
+def test_safe_uia_candidate_scan_never_retries_after_deferred_dispatch():
+    source = read("src/Bot/ChromeNs/QNRpa.cs")
+    traversal, outcome = source.split("private bool TryInvokeCachedSendButtonNow(", 1)[1].split(
+        "private bool ShouldStopUiSendFallback()", 1
+    )
+    outcome, candidate = outcome.split("private bool TryInvokeSafeMainSendCandidate(", 1)
+    assert "LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred" in outcome
+    stop = "if (ShouldStopUiSendFallback()) return false;"
+    hit = traversal.index("TryInvokeSafeMainSendCandidate(candidate,")
+    parent = traversal.index("candidate = candidate.Parent", hit)
+    desc = traversal.index("_sendMessageButton.FindAllDescendants()", parent)
+    child = traversal.index("TryInvokeSafeMainSendCandidate(child,", desc)
+    assert hit < traversal.index(stop, hit) < parent < traversal.index(stop, parent) < desc
+    assert traversal.index(stop, child) < traversal.index('Log.Info("未找到', child)
+    props = candidate.index("var automationId = candidate.AutomationId")
+    invoke = candidate.index('DispatchPhysicalSend(preSendGuard, "UIA主按钮回退"', props)
+    assert props < candidate.index(stop, props) < invoke
