@@ -1551,6 +1551,12 @@ namespace Bot.ChromeNs
             DbEntity.ZnkfTradeQueryResponse response;
             try { response = await GetBuyerTrades(securityBuyerUid, orderId).ConfigureAwait(false); }
             catch (Exception ex) { return Preflight(AutoDeliveryPreflightKind.Deferred, "静默预检交易查询失败：" + ex.Message); }
+            return ClassifyAutoDeliveryPreflight(response, seller, buyer, orderId);
+        }
+
+        private static AutoDeliveryPreflightResult ClassifyAutoDeliveryPreflight(
+            DbEntity.ZnkfTradeQueryResponse response, string seller, string buyer, string orderId)
+        {
             var orders = response == null || response.data == null || response.data.orders == null ? new List<DbEntity.ZnkfTrade>() : response.data.orders.Where(x => x != null).ToList();
             var exact = orders.Where(x => TradeContainsExactOrder(x, orderId)).ToList();
             if (exact.Count == 0) return Preflight(AutoDeliveryPreflightKind.Deferred, "静默预检未找到准确订单，不切换聊天窗口");
@@ -1559,8 +1565,17 @@ namespace Bot.ChromeNs
             var trade = exact[0];
             var parentMatch = string.Equals((trade.bizOrderId ?? string.Empty).Trim(), orderId, StringComparison.Ordinal);
             var items = (trade.itemList ?? new List<DbEntity.ZnkfTradeItem>()).Where(x => x != null && (parentMatch || string.Equals((x.bizOrderId ?? string.Empty).Trim(), orderId, StringComparison.Ordinal) || string.Equals((x.subOrderId ?? string.Empty).Trim(), orderId, StringComparison.Ordinal))).ToList();
-            if (trade.consignTime.HasValue) return Preflight(AutoDeliveryPreflightKind.Completed, "静默预检确认订单已有发货时间，无需切换聊天窗口");
-            if (trade.endTime.HasValue || items.Any(x => x.endTime.HasValue)) return Preflight(AutoDeliveryPreflightKind.Terminal, "静默预检确认订单已结束，无需切换聊天窗口");
+            // A parent trade may aggregate several child orders. Parent shipping
+            // or closure cannot prove this exact child's outcome after a lost receipt.
+            if (!parentMatch && items.Count != 1)
+                return Preflight(AutoDeliveryPreflightKind.Deferred, "静默预检未找到唯一准确子订单，保留只读复核");
+            if (parentMatch && trade.consignTime.HasValue)
+                return Preflight(AutoDeliveryPreflightKind.Completed, "静默预检确认订单已有发货时间，无需切换聊天窗口");
+            if ((parentMatch && trade.endTime.HasValue) || (!parentMatch && items[0].endTime.HasValue))
+                return Preflight(AutoDeliveryPreflightKind.Terminal, "静默预检确认订单已结束，无需切换聊天窗口");
+            if ((!parentMatch && (trade.consignTime.HasValue || trade.endTime.HasValue))
+                || (parentMatch && items.Any(x => x.endTime.HasValue)))
+                return Preflight(AutoDeliveryPreflightKind.Deferred, "父子订单状态不能证明目标订单已发货或结束，保留只读复核");
             if (trade.riskOrder || trade.underInquiry || items.Any(x => x.underInquiry)) return Preflight(AutoDeliveryPreflightKind.Deferred, "静默预检检测到风险/审核状态，保持后台等待且不切换聊天窗口");
             if (items.Any(x => x.refundStatus != 0)) return Preflight(AutoDeliveryPreflightKind.Deferred, "静默预检检测到退款状态，保持后台等待且不切换聊天窗口");
             var paid = trade.payTime.HasValue || items.Any(x => x.payTime.HasValue);
