@@ -1429,8 +1429,14 @@ namespace Bot.ChromeNs
 
                     await Task.Delay(500).ConfigureAwait(false);
                     if (!sourceSessionCurrent()) return AutoDeliveryAttemptResult.Deferred("读取发货弹窗前来源CDP会话已变化");
-                    var noLogistics = await ReadModalStateAsync(sourceClient, "select").ConfigureAwait(false);
+                    var noLogistics = await ReadModalStateAsync(sourceClient, "select", () =>
+                        sourceSessionCurrent()
+                        && BotActivityCoordinator.GetHumanInteractionVersion(seller, snapshot.ShopKey)
+                            == humanInteractionVersion).ConfigureAwait(false);
                     if (!sourceSessionCurrent()) return AutoDeliveryAttemptResult.Deferred("读取发货弹窗期间来源CDP会话已变化");
+                    if (BotActivityCoordinator.GetHumanInteractionVersion(seller, snapshot.ShopKey)
+                        != humanInteractionVersion)
+                        return AutoDeliveryAttemptResult.Deferred("选择无需物流期间检测到人工操作，取消后续发货且未消费确认权限");
                     if (noLogistics == null || !noLogistics.Found || !noLogistics.NoLogistics || !noLogistics.Confirm || !noLogistics.Clicked) return AutoDeliveryAttemptResult.Uncertain("发货弹窗未能唯一确认“无需物流”和“确认发货”，已停止后续点击");
                     await Task.Delay(350).ConfigureAwait(false);
                     if (!sourceSessionCurrent()) return AutoDeliveryAttemptResult.Deferred("核验无需物流选中状态前来源CDP会话已变化");
@@ -1693,20 +1699,20 @@ namespace Bot.ChromeNs
         }
 
         private async Task<AutoDeliveryModalState> ReadModalStateAsync(CDPClient sourceClient, string action,
-            Func<bool> mayDispatchConfirmation = null)
+            Func<bool> mayDispatchMutation = null)
         {
             if (sourceClient == null || sourceClient.IsInvalidated || sourceClient.IsShopIdentityRetired)
                 return null;
             var expression = BuildDeliveryModalExpression(action);
-            if (action == "confirm")
+            if (action == "confirm" || action == "select")
             {
                 // A preflight guard can become stale while queued behind another CDP call.
-                // No final confirmation is allowed unless it is fenced at transport dispatch.
-                if (mayDispatchConfirmation == null) return null;
+                // Both modal mutations must recheck ownership at transport dispatch.
+                if (mayDispatchMutation == null) return null;
                 var confirmed = await sourceClient.EvaluatePinnedSendExpressionAsync(
-                    expression, "确认无需物流发货", dispatch =>
+                    expression, action == "confirm" ? "确认无需物流发货" : "选择无需物流发货", dispatch =>
                     {
-                        if (!mayDispatchConfirmation()) return false;
+                        if (!mayDispatchMutation()) return false;
                         dispatch();
                         return true;
                     }).ConfigureAwait(false);
