@@ -313,3 +313,22 @@ def test_knowledge_v2_discard_is_safe_before_lazy_editor_controls_are_created():
     ]
     assert "DiscardEditorChanges();" in new_record
     assert "ShowEditorWindow(_selected, \"新增知识\");" in new_record
+
+
+def test_compiled_restart_attaches_synthetic_fulfillment_receipts_without_replay():
+    script = read("tests/windows/test-auto-delivery-cross-process-recovery.ps1")
+    receipt = script.split("if ($Mode -eq 'receipt-recovery')", 1)[1].split(
+        '$created = [bool]$tryRecord.Invoke', 1
+    )[0]
+    assert receipt.index("$tryGet.Invoke") < receipt.index("ClassifyAutoDeliveryPreflight")
+    assert receipt.index("$classifier.Invoke") < receipt.index("$markResolved.Invoke")
+    assert receipt.index("$markResolved.Invoke") < receipt.index("$tryRecord.Invoke")
+    crash = script.split("if ($Mode -eq 'crash-after-commit')", 1)[1].split("if ($Mode -eq 'duplicate')", 1)[0]
+    assert crash.index("if (!$created)") < crash.index("'.fake-dispatch'") < crash.index("Stop-Process")
+    for case in ("matched", "missing", "wrong-scope", "ambiguous"):
+        assert f"Case = '{case}'" in script
+    assert "Start-LedgerChild -ChildMode 'receipt-recovery'" in script
+    assert "$fakeDispatches.Count -ne $uncertainOrders.Count" in script
+    assert "$receiptRows[0].Resolution -ne $scenario.Resolution" in script
+    assert "Invoke-WebRequest" not in receipt
+    assert "Invoke-RestMethod" not in receipt
