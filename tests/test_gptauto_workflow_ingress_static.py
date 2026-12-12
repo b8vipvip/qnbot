@@ -548,3 +548,13 @@ def test_release_waits_for_newer_master_windows_gate_even_when_older_source_api_
     assert "Exact-SHA API CI passed" in completed
     assert "waiting before publishing" in completed
     assert 'echo "superseded=false" >> "$GITHUB_OUTPUT"' in gate
+
+def test_gptauto_registry_preserves_corrupt_history_and_uses_atomic_replace():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / ".github/gptauto/registry.py").read_text(encoding="utf-8")
+    register = source.split("def register(", 1)[1].split("def latest(", 1)[0]
+    assert "except Exception:pass" not in register
+    assert 'not isinstance(data.get("tasks"),dict)' in register
+    assert "os.fsync(stream.fileno())" in register
+    assert "os.replace(temp_path,path)" in register
+    assert "temp_path.unlink(missing_ok=True)" in register
