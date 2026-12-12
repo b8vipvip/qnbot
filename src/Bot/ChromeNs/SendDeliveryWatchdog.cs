@@ -958,7 +958,11 @@ namespace Bot.ChromeNs
                     Activate(pending, 1500);
                     return;
                 }
-                var physicalStartedAt = pending.WatchStartedAt;
+                DateTime physicalStartedAt;
+                lock (pending.Sync)
+                {
+                    physicalStartedAt = pending.WatchStartedAt;
+                }
                 var physicalElapsed = physicalStartedAt == DateTime.MinValue
                     ? 0 : Math.Max(0d, (DateTime.Now - physicalStartedAt).TotalMilliseconds);
                 if (physicalElapsed < VerifyDelayMilliseconds)
@@ -975,7 +979,7 @@ namespace Bot.ChromeNs
                     {
                         var qn = FindQn(pending.Shop, pending.Seller);
                         delivered = qn != null
-                            && qn.HasRecentBotEcho(pending.Buyer, pending.Answer, pending.WatchStartedAt);
+                            && qn.HasRecentBotEcho(pending.Buyer, pending.Answer, physicalStartedAt);
                     }
                     catch (Exception ex)
                     {
@@ -1007,7 +1011,7 @@ namespace Bot.ChromeNs
                             var latestPhysicalStart = pending.WatchStartedAt;
                             var latestElapsed = latestPhysicalStart == DateTime.MinValue
                                 ? 0 : Math.Max(0d, (DateTime.Now - latestPhysicalStart).TotalMilliseconds);
-                            if (latestElapsed < VerifyDelayMilliseconds)
+                            if (latestPhysicalStart != physicalStartedAt || latestElapsed < VerifyDelayMilliseconds)
                             {
                                 Interlocked.Exchange(ref pending.VerificationScheduled, 0);
                                 deferVerification = true;
