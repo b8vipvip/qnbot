@@ -280,4 +280,13 @@ $ambiguousReceipt = '{"data":{"orders":[{"bizOrderId":"9999999999990001","consig
 if ((Get-FakeFulfillmentKind $ambiguousReceipt $childId) -ne 'Deferred') {
     throw 'Ambiguous same-child receipt evidence must remain deferred.'
 }
+# Synthetic key collision check: same names in two shops do not share encrypted IDs.
+$identityKeyBuilder = $tradeQnType.GetMethod('BuildAutoDeliveryBuyerIdentityCacheKey', [Reflection.BindingFlags]'NonPublic,Static')
+$firstShopIdentity = $identityKeyBuilder.Invoke($null, [object[]]@('synthetic-shop-one', 'same-seller', 'same-buyer'))
+$secondShopIdentity = $identityKeyBuilder.Invoke($null, [object[]]@('synthetic-shop-two', 'same-seller', 'same-buyer'))
+$normalizedIdentity = $identityKeyBuilder.Invoke($null, [object[]]@('synthetic-shop-one', ' Same-Seller ', ' Same-Buyer '))
+$unknownShopIdentity = $identityKeyBuilder.Invoke($null, [object[]]@('', 'same-seller', 'same-buyer'))
+if ($firstShopIdentity.Equals($secondShopIdentity) -or -not $firstShopIdentity.Equals($normalizedIdentity) -or $null -ne $unknownShopIdentity) {
+    throw 'Synthetic encrypted buyer identity cache violated exact shop scoping.'
+}
 Write-Host ("Auto-reply runtime concurrency passed: buyers=8; turnsPerBuyer=12; accepted={0}; manualVersion={1}->{2}" -f $accepted,$before,$after)

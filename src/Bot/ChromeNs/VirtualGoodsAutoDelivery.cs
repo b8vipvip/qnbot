@@ -1222,8 +1222,8 @@ namespace Bot.ChromeNs
             public DateTime ExpiresAtUtc { get; set; }
         }
 
-        private static readonly ConcurrentDictionary<string, AutoDeliveryBuyerIdentityCacheEntry> AutoDeliveryBuyerIdentityCache =
-            new ConcurrentDictionary<string, AutoDeliveryBuyerIdentityCacheEntry>(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<Tuple<string, string, string>, AutoDeliveryBuyerIdentityCacheEntry> AutoDeliveryBuyerIdentityCache =
+            new ConcurrentDictionary<Tuple<string, string, string>, AutoDeliveryBuyerIdentityCacheEntry>();
         private static readonly TimeSpan AutoDeliveryBuyerIdentityCacheTtl = TimeSpan.FromMinutes(20);
 
         private sealed class AutoDeliveryDomState
@@ -1540,11 +1540,12 @@ namespace Bot.ChromeNs
             var seller = Seller == null ? string.Empty : (Seller.Nick ?? string.Empty).Trim();
             var buyer = snapshot == null ? string.Empty : (snapshot.Buyer ?? string.Empty).Trim();
             var orderId = snapshot == null ? string.Empty : (snapshot.OrderId ?? string.Empty).Trim();
-            if (seller.Length == 0 || buyer.Length == 0 || orderId.Length == 0)
+            var shopKey = snapshot == null ? string.Empty : (snapshot.ShopKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0 || orderId.Length == 0)
                 return Preflight(AutoDeliveryPreflightKind.Deferred, "静默预检缺少店铺、买家或订单号");
 
             string securityBuyerUid;
-            try { securityBuyerUid = await ResolveAutoDeliverySecurityBuyerUidAsync(seller, buyer).ConfigureAwait(false); }
+            try { securityBuyerUid = await ResolveAutoDeliverySecurityBuyerUidAsync(shopKey, seller, buyer).ConfigureAwait(false); }
             catch (Exception ex) { return Preflight(AutoDeliveryPreflightKind.Deferred, "静默预检解析买家身份失败：" + ex.Message); }
             if (string.IsNullOrWhiteSpace(securityBuyerUid)) return Preflight(AutoDeliveryPreflightKind.Deferred, "静默预检无法唯一解析买家加密身份，不切换聊天窗口");
 
@@ -1585,19 +1586,35 @@ namespace Bot.ChromeNs
             return Preflight(AutoDeliveryPreflightKind.Candidate, "静默预检确认准确订单已付款且未发货，可进入一次前台最终复核");
         }
 
-        private async Task<string> ResolveAutoDeliverySecurityBuyerUidAsync(string seller, string buyer)
+        private async Task<string> ResolveAutoDeliverySecurityBuyerUidAsync(string shopKey, string seller, string buyer)
         {
-            var key = (seller ?? string.Empty).Trim().ToLowerInvariant() + "#" + (buyer ?? string.Empty).Trim().ToLowerInvariant();
+            var key = BuildAutoDeliveryBuyerIdentityCacheKey(shopKey, seller, buyer);
+            if (key == null) return string.Empty;
+            var sourceClient = cdp;
+            if (!IsAutoDeliverySourceSessionCurrent(shopKey, sourceClient)) return string.Empty;
             AutoDeliveryBuyerIdentityCacheEntry cached;
             if (AutoDeliveryBuyerIdentityCache.TryGetValue(key, out cached) && cached != null && cached.ExpiresAtUtc > DateTime.UtcNow && !string.IsNullOrWhiteSpace(cached.SecurityBuyerUid)) return cached.SecurityBuyerUid;
 
-            var response = await SearchBuyerUser(buyer).ConfigureAwait(false);
+            var response = await sourceClient.SearchBuyerUser(buyer).ConfigureAwait(false);
+            if (!IsAutoDeliverySourceSessionCurrent(shopKey, sourceClient)) return string.Empty;
             var accounts = response == null || response.Data == null || response.Data.Data == null ? new List<DbEntity.Response.Account>() : response.Data.Data.Where(x => x != null).ToList();
             var matching = accounts.Where(x => string.Equals((x.Nick ?? string.Empty).Trim(), buyer, StringComparison.Ordinal) || BuyerIdentityAliasService.AreEquivalent(seller, (x.Nick ?? string.Empty).Trim(), buyer)).ToList();
             var secureIds = matching.Select(x => (x.EncryptAccountId ?? string.Empty).Trim()).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
             if (secureIds.Count != 1) return string.Empty;
             AutoDeliveryBuyerIdentityCache[key] = new AutoDeliveryBuyerIdentityCacheEntry { SecurityBuyerUid = secureIds[0], ExpiresAtUtc = DateTime.UtcNow.Add(AutoDeliveryBuyerIdentityCacheTtl) };
             return secureIds[0];
+        }
+
+        private static Tuple<string, string, string> BuildAutoDeliveryBuyerIdentityCacheKey(
+            string shopKey, string seller, string buyer)
+        {
+            shopKey = (shopKey ?? string.Empty).Trim();
+            seller = (seller ?? string.Empty).Trim().ToLowerInvariant();
+            buyer = (buyer ?? string.Empty).Trim().ToLowerInvariant();
+            if (shopKey.Length == 0 || seller.Length == 0 || buyer.Length == 0) return null;
+            // Encrypted buyer IDs are issued in a concrete shop context. Nicknames
+            // can be identical across shops and are not valid cache ownership.
+            return Tuple.Create(shopKey, seller, buyer);
         }
 
         private static bool TradeContainsExactOrder(DbEntity.ZnkfTrade trade, string orderId)
