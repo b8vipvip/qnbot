@@ -699,7 +699,6 @@ namespace Bot.ChromeNs
             string shopKey = null)
         {
             var conversationKey = Key(seller, buyer, shopKey);
-            var removedCurrent = false;
             foreach (var pair in Entries.ToArray())
             {
                 var entry = pair.Value;
@@ -721,20 +720,19 @@ namespace Bot.ChromeNs
                     if (removed.Control != null)
                         removed.Control.SetStatus("该条消息已合并到同一轮连续消息中，由合并后的Bot任务统一处理", true);
                 }
-                string currentKey;
-                if (CurrentTurns.TryGetValue(conversationKey, out currentKey)
-                    && string.Equals(currentKey, pair.Key, StringComparison.Ordinal))
-                {
-                    removedCurrent = true;
-                }
             }
 
-            string existingCurrent;
-            if (removedCurrent
-                || !CurrentTurns.TryGetValue(conversationKey, out existingCurrent)
-                || !Entries.ContainsKey(existingCurrent))
+            // Do not overwrite a newer live card promoted while this burst was consolidated.
+            while (Entries.ContainsKey(selectedTurnKey))
             {
-                CurrentTurns[conversationKey] = selectedTurnKey;
+                string existingCurrent;
+                if (!CurrentTurns.TryGetValue(conversationKey, out existingCurrent))
+                {
+                    if (CurrentTurns.TryAdd(conversationKey, selectedTurnKey)) return;
+                    continue;
+                }
+                if (Entries.ContainsKey(existingCurrent)) return;
+                if (CurrentTurns.TryUpdate(conversationKey, selectedTurnKey, existingCurrent)) return;
             }
         }
 
