@@ -229,3 +229,10 @@ def test_duplicate_probe_fingerprint_claim_and_cleanup_are_conditional():
     assert "RecentDuplicateProbePayloads.TryAdd(fingerprint, now)" in source
     assert "RecentDuplicateProbePayloads.TryUpdate(fingerprint, now, seenAt)" in source
     assert "RecentDuplicateProbePayloads.TryRemove(pair.Key" not in source
+
+def test_delayed_standby_observation_cannot_remove_replacement_candidate():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "src/Bot/ChromeNs/WebSocketPageLifecycleGuard.cs").read_text(encoding="utf-8-sig")
+    observation = source.split("private static void ScheduleStandbyObservation", 1)[1].split("private static bool ReadBool", 1)[0]
+    assert ".Remove(new KeyValuePair<string, InertCandidate>(sessionId, candidate))" in observation
+    assert "InertCandidates.TryRemove(sessionId" not in observation
