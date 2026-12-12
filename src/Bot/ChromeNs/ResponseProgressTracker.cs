@@ -145,14 +145,19 @@ namespace Bot.ChromeNs
                 firstObservation = string.IsNullOrWhiteSpace(entry.Question);
                 if (entry.DetectedAt == DateTime.MinValue) entry.DetectedAt = observedAt;
                 entry.Question = MergeQuestion(entry.Question, question);
-                var sellerDesk = Desk.FindExistingBySellerNick(seller);
-                if (entry.Control == null && sellerDesk != null)
+                if (entry.Control == null)
                 {
                     try
                     {
-                        entry.Control = sellerDesk.AddConversation(
-                            seller, buyer, entry.Question,
-                            "正在识别并等待买家本轮消息结束...", false, "处理中");
+                        var expectedShopKey = ScopeKey(seller, shopKey);
+                        var sellerDesk = DeskSellerBindingRegistry.FindSellerDesk(seller, expectedShopKey);
+                        if (sellerDesk != null)
+                        {
+                            var cardShop = ShopContextLocator.ResolveRuntimeByShopKey(expectedShopKey);
+                            entry.Control = sellerDesk.AddConversationForShop(
+                                cardShop, seller, buyer, entry.Question,
+                                "正在识别并等待买家本轮消息结束...", false, "处理中");
+                        }
                     }
                     catch (Exception ex)
                     {
