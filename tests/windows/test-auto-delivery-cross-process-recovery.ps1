@@ -1,5 +1,6 @@
 param(
-    [ValidateSet('parent','child','crash-after-commit','duplicate')][string]$Mode = 'parent',
+    [ValidateSet('parent','child','crash-after-commit','duplicate','receipt-recovery')][string]$Mode = 'parent',
+    [ValidateSet('matched','missing','wrong-scope','ambiguous')][string]$ReceiptCase = 'missing',
     [string]$ShopKey = '',
     [string]$Seller = '',
     [string]$OrderId = '',
@@ -35,6 +36,40 @@ if ($Mode -ne 'parent') {
             throw 'Ledger child requires ShopKey, Seller and a safe numeric order ID.'
         }
         $initialize.Invoke($null, [object[]]@()) | Out-Null
+        if ($Mode -eq 'receipt-recovery') {
+            $readArgs = [object[]]@($ShopKey, $Seller, $OrderId, $false)
+            if (-not [bool]$tryGet.Invoke($null, $readArgs) -or -not [bool]$readArgs[3]) {
+                throw 'Restarted receipt probe lost the durable intent.'
+            }
+            $classifier = $bot.GetType('Bot.ChromeNs.QN', $true).GetMethod('ClassifyAutoDeliveryPreflight', $flags)
+            $jsonAssembly = [Reflection.Assembly]::LoadFrom((Join-Path $bin 'Newtonsoft.Json.dll'))
+            $json = $jsonAssembly.GetType('Newtonsoft.Json.JsonConvert', $true)
+            $deserialize = $json.GetMethod('DeserializeObject', [type[]]@([string], [type]))
+            $parent = '{"bizOrderId":"' + $OrderId + '","consignTime":"2026-01-01T01:00:00Z"}'
+            $wrongScope = '{"bizOrderId":"9999999999990090","consignTime":"2026-01-01T01:00:00Z","itemList":[{"subOrderId":"' + $OrderId + '"}]}'
+            $orders = switch ($ReceiptCase) {
+                'matched' { $parent }
+                'wrong-scope' { $wrongScope }
+                'ambiguous' { $parent + ',' + $parent }
+                default { '' }
+            }
+            $body = '{"data":{"orders":[' + $orders + ']}}'
+            $response = $deserialize.Invoke($null, [object[]]@($body, $classifier.GetParameters()[0].ParameterType))
+            $result = $classifier.Invoke($null, [object[]]@($response, $Seller, 'synthetic-buyer', $OrderId))
+            $kind = $result.GetType().GetProperty('Kind').GetValue($result, $null).ToString()
+            $expected = if ($ReceiptCase -eq 'matched') { 'Completed' } else { 'Deferred' }
+            if ($kind -ne $expected) { throw "Unexpected synthetic receipt outcome: $ReceiptCase -> $kind" }
+            if ($kind -eq 'Completed' -and -not [bool]$markResolved.Invoke(
+                $null, [object[]]@($ShopKey, $Seller, $OrderId, 'completed'))) {
+                throw 'Exact synthetic receipt could not resolve the durable intent.'
+            }
+            if ([bool]$tryRecord.Invoke($null, [object[]]@($ShopKey, $Seller, $OrderId, [DateTime]::Now))) {
+                [IO.File]::WriteAllText($StatusFile + '.fake-dispatch', $OrderId)
+                throw 'Receipt recovery re-admitted a consumed confirmation.'
+            }
+            [IO.File]::WriteAllText($StatusFile, ('receipt=' + $kind))
+            exit 0
+        }
         $created = [bool]$tryRecord.Invoke($null, [object[]]@($ShopKey, $Seller, $OrderId, [DateTime]::Now))
         if ($Mode -eq 'crash-after-commit') {
             if (!$created) { throw 'The first durable confirmation intent was not committed.' }
@@ -46,6 +81,9 @@ if ($Mode -ne 'parent') {
             if ($null -eq $abandonedLease -or !$abandonedLease.Acquired) {
                 throw 'Unable to acquire the production ledger mutex for crash injection.'
             }
+            # Simulate one irreversible dispatch without contacting any service.
+            # Only this test journal survives when the fake receipt is lost.
+            [IO.File]::WriteAllText($StatusFile + '.fake-dispatch', $OrderId)
             Stop-Process -Id $PID -Force
             exit 97
         }
@@ -132,14 +170,17 @@ function Quote-ProcessArgument([string]$value) {
     return ([string][char]34 + $value + [string][char]34)
 }
 function Start-LedgerChild {
-    param([string]$ChildMode, [string]$ChildOrderId)
-    $stdoutPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.stdout.log')
-    $stderrPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.stderr.log')
-    $statusPath = Join-Path $childLogRoot ($ChildMode + '-' + $ChildOrderId + '.status')
+    param([string]$ChildMode, [string]$ChildOrderId, [string]$ChildReceiptCase = 'missing')
+    $name = $ChildMode + '-' + $ChildOrderId
+    if ($ChildMode -eq 'receipt-recovery') { $name += '-' + $ChildReceiptCase }
+    $stdoutPath = Join-Path $childLogRoot ($name + '.stdout.log')
+    $stderrPath = Join-Path $childLogRoot ($name + '.stderr.log')
+    $statusPath = Join-Path $childLogRoot ($name + '.status')
     $arguments = @(
         '-NoProfile','-NonInteractive','-ExecutionPolicy Bypass',
         ('-File ' + (Quote-ProcessArgument $scriptPath)),
         ('-Mode ' + $ChildMode),
+        ('-ReceiptCase ' + $ChildReceiptCase),
         ('-ShopKey ' + (Quote-ProcessArgument $shopKey)),
         ('-Seller ' + (Quote-ProcessArgument $seller)),
         ('-OrderId ' + (Quote-ProcessArgument $ChildOrderId)),
@@ -227,6 +268,34 @@ try {
         if (-not (Read-LedgerIntent $restartOrder)) {
             throw ('Post-restart order intent was not readable: ' + $restartOrder)
         }
+    }
+
+    # Attach exact and nonmatching synthetic receipts to previously consumed
+    # intents in fresh children, without dispatching a merchant operation.
+    $receiptScenarios = @(
+        @{ Case = 'matched'; Order = $uncertainOrders[0]; Expected = 'Completed'; Resolution = 'completed' },
+        @{ Case = 'missing'; Order = $uncertainOrders[1]; Expected = 'Deferred'; Resolution = 'intent_persisted' },
+        @{ Case = 'wrong-scope'; Order = $uncertainOrders[2]; Expected = 'Deferred'; Resolution = 'intent_persisted' },
+        @{ Case = 'ambiguous'; Order = $uncertainOrders[1]; Expected = 'Deferred'; Resolution = 'intent_persisted' }
+    )
+    foreach ($scenario in $receiptScenarios) {
+        $receipt = Start-LedgerChild -ChildMode 'receipt-recovery' -ChildOrderId $scenario.Order -ChildReceiptCase $scenario.Case
+        Wait-LedgerChild -process $receipt -purpose ('Receipt recovery: ' + $scenario.Case)
+        $receiptStatusPath = $childLogs[$receipt.Id].Status
+        if ($receipt.ExitCode -ne 0 -or [IO.File]::ReadAllText($receiptStatusPath).Trim() -ne ('receipt=' + $scenario.Expected)) {
+            throw ('Synthetic receipt recovery failed: ' + (Get-LedgerChildDiagnostics $receipt))
+        }
+        $receiptDocument = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath))
+        $receiptRows = @($receiptDocument.Records | Where-Object {
+            $_.OrderId -eq $scenario.Order -and $_.ShopKey -eq $shopKey -and $_.Seller -eq $seller
+        })
+        if ($receiptRows.Count -ne 1 -or $receiptRows[0].Resolution -ne $scenario.Resolution) {
+            throw ('Synthetic receipt produced an incorrect durable outcome: ' + $scenario.Case)
+        }
+    }
+    $fakeDispatches = @(Get-ChildItem -LiteralPath $childLogRoot -Filter '*.fake-dispatch' -File)
+    if ($fakeDispatches.Count -ne $uncertainOrders.Count -or @($fakeDispatches | Where-Object { $_.Name -notlike 'crash-after-commit-*' }).Count -ne 0) {
+        throw 'Receipt recovery changed the synthetic physical dispatch count.'
     }
 
     # A resolved barrier remains a permanent duplicate-confirmation denial until its
