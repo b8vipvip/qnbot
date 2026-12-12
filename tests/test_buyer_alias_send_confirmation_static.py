@@ -102,3 +102,24 @@ def test_learning_and_order_focus_read_scoped_echo_history_instead_of_old_privat
     assert "latestUnknown.ReceivedAt >= latestKnown.ReceivedAt" in method
     assert "out long sourceSortValue" in source
     assert "sourceSortValue = echo.SortValue" in method
+
+
+def test_bot_echo_proof_excludes_pre_attempt_receipts_without_changing_manual_lookup():
+    source = read("src/Bot/ChromeNs/QN.cs")
+    record = source.split("private void RecordSellerEcho(", 1)[1].split(
+        "public bool HasRecentBotEcho(", 1
+    )[0]
+    lookup = source.split("private bool HasRecentBotEchoLocal(", 1)[1].split(
+        "public bool HasRecentSellerEcho(", 1
+    )[0]
+    assert "var now = DateTime.Now;" in record
+    assert "ReceivedAt = now" in record
+    start = lookup.index("var cutoff = since;")
+    retained = lookup.index("if (cutoff < now - SellerEchoRetention) cutoff = now - SellerEchoRetention;", start)
+    accepted = lookup.index("echo.ReceivedAt >= cutoff", retained)
+    assert start < retained < accepted
+    assert "since.AddMilliseconds" not in lookup
+    manual = source.split("private bool HasRecentSellerEchoLocal(", 1)[1].split(
+        "internal DateTime LastSellerEchoTimeForShop", 1
+    )[0]
+    assert "var cutoff = since.AddMilliseconds(-500);" in manual
