@@ -110,16 +110,10 @@ namespace BotLib.Db.Sqlite
                         return false;
 
                     // Close(), not Dispose(): shared-lock Dispose() only releases Monitor.
+                    connection.Close();
                     _conn = null;
-                    try
-                    {
-                        connection.Close();
-                        return true;
-                    }
-                    finally
-                    {
-                        Interlocked.Exchange(ref _lastConnectionAccessUtcTicks, 0);
-                    }
+                    Interlocked.Exchange(ref _lastConnectionAccessUtcTicks, 0);
+                    return true;
                 }
                 finally
                 {
