@@ -1475,7 +1475,10 @@ namespace Bot.ChromeNs
                     if (!AutoDeliveryCoordinator.RenewWorkerClaim(
                         snapshot.ShopKey, snapshot.Seller, snapshot.OrderId, workerClaimId))
                         return AutoDeliveryAttemptResult.Uncertain("确认意图已持久化，但工作租约已转移；禁止点击确认并转入只读复核");
-                    var confirm = await ReadModalStateAsync(sourceClient, "confirm").ConfigureAwait(false);
+                    var confirm = await ReadModalStateAsync(sourceClient, "confirm", () =>
+                        sourceSessionCurrent()
+                        && BotActivityCoordinator.GetHumanInteractionVersion(seller, snapshot.ShopKey)
+                            == humanInteractionVersion).ConfigureAwait(false);
                     if (!sourceSessionCurrent()) return AutoDeliveryAttemptResult.Uncertain("确认动作期间来源CDP会话发生变化；保持只读复核且不再次确认");
                     if (confirm == null || !confirm.Found || !confirm.NoLogistics || !confirm.Confirm || !confirm.Selected || !confirm.Clicked) return AutoDeliveryAttemptResult.Uncertain("长期防重屏障已写入，但无法在“无需物流”仍选中的条件下唯一提交确认；后续只读复核");
 
@@ -1617,11 +1620,29 @@ namespace Bot.ChromeNs
             return ParseEvaluationResult<AutoDeliveryDomState>(raw);
         }
 
-        private async Task<AutoDeliveryModalState> ReadModalStateAsync(CDPClient sourceClient, string action)
+        private async Task<AutoDeliveryModalState> ReadModalStateAsync(CDPClient sourceClient, string action,
+            Func<bool> mayDispatchConfirmation = null)
         {
             if (sourceClient == null || sourceClient.IsInvalidated || sourceClient.IsShopIdentityRetired)
                 return null;
-            var raw = await sourceClient.EvaluateExpressionAsync(BuildDeliveryModalExpression(action), action == "confirm" ? "确认无需物流发货" : action == "verify" ? "核验无需物流已选中" : "选择无需物流发货").ConfigureAwait(false);
+            var expression = BuildDeliveryModalExpression(action);
+            if (action == "confirm")
+            {
+                // A preflight guard can become stale while queued behind another CDP call.
+                // No final confirmation is allowed unless it is fenced at transport dispatch.
+                if (mayDispatchConfirmation == null) return null;
+                var confirmed = await sourceClient.EvaluatePinnedSendExpressionAsync(
+                    expression, "确认无需物流发货", dispatch =>
+                    {
+                        if (!mayDispatchConfirmation()) return false;
+                        dispatch();
+                        return true;
+                    }).ConfigureAwait(false);
+                if (confirmed == "__QNBOT_SEND_FENCE_REJECTED__") return null;
+                return ParseEvaluationResult<AutoDeliveryModalState>(confirmed);
+            }
+            var raw = await sourceClient.EvaluateExpressionAsync(
+                expression, action == "verify" ? "核验无需物流已选中" : "选择无需物流发货").ConfigureAwait(false);
             return ParseEvaluationResult<AutoDeliveryModalState>(raw);
         }
 

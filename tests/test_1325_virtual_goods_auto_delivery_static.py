@@ -50,7 +50,7 @@ def test_auto_delivery_runtime_is_exact_order_and_pending_state_gated():
     assert "var ship=uniqueAction(best,'发货')" in runtime
     assert "var no=uniqueExact(modal,'无需物流')" in runtime
     assert "ok=uniqueExact(modal,'确认发货')" in runtime
-    assert 'ReadModalStateAsync(sourceClient, "confirm")' in runtime
+    assert 'ReadModalStateAsync(sourceClient, "confirm", () =>' in runtime
     assert "去发货" not in runtime
 
 
@@ -60,7 +60,7 @@ def test_no_logistics_must_be_selected_before_confirm_permission_is_consumed():
     selected = runtime.index('var selected = await ReadModalStateAsync(sourceClient, "verify")')
     selected_gate = runtime.index("!selected.Selected", selected)
     barrier = runtime.index("AutoDeliveryCoordinator.TryPersistConfirmationIntent", selected_gate)
-    confirm = runtime.index('var confirm = await ReadModalStateAsync(sourceClient, "confirm")', barrier)
+    confirm = runtime.index('var confirm = await ReadModalStateAsync(sourceClient, "confirm", () =>', barrier)
     assert selected < selected_gate < barrier < confirm
     assert "if(ok&&selectedNo)clicked=clickNode(ok)" in runtime
     assert "selected:selectedNo" in runtime
@@ -97,7 +97,7 @@ def test_long_lived_confirmation_ledger_blocks_reenqueue_and_repeat_confirm():
 def test_auto_delivery_only_declares_success_on_explicit_done_status():
     runtime = text("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
 
-    confirm_index = runtime.index('var confirm = await ReadModalStateAsync(sourceClient, "confirm")')
+    confirm_index = runtime.index('var confirm = await ReadModalStateAsync(sourceClient, "confirm", () =>')
     verify_index = runtime.index("for (var attempt = 0; attempt < 16; attempt++)", confirm_index)
     done_gate = runtime.index("if (after.Found && after.Done)", verify_index)
     completed_index = runtime.index("return AutoDeliveryAttemptResult.Completed", done_gate)
@@ -467,7 +467,7 @@ def test_uncertain_auto_delivery_outcome_restarts_as_read_only_verification_neve
     assert "AutoDeliveryCoordinator.TryPersistConfirmationIntent(" in execute
     assert "snapshot.ShopKey, snapshot.Seller, snapshot.OrderId, workerClaimId" in execute
     assert execute.index("TryPersistConfirmationIntent") < execute.index("RenewWorkerClaim", execute.index("TryPersistConfirmationIntent"))
-    assert execute.index("RenewWorkerClaim", execute.index("TryPersistConfirmationIntent")) < execute.index('ReadModalStateAsync(sourceClient, "confirm")')
+    assert execute.index("RenewWorkerClaim", execute.index("TryPersistConfirmationIntent")) < execute.index('ReadModalStateAsync(sourceClient, "confirm", () =>')
     assert "repeatConfirm=false" in execute
     assert "live.ConfirmationUncertainCount++;" in uncertain
     assert "live.NextAttemptAt = DateTime.Now.Add(UncertainRetryDelay);" in uncertain
@@ -511,7 +511,7 @@ def test_read_only_auto_delivery_recovery_failures_count_toward_manual_review():
         runtime.index("internal async Task<AutoDeliveryAttemptResult> TryExecuteVirtualGoodsAutoDeliveryAsync"):
         runtime.index("private async Task<AutoDeliveryPreflightResult> TrySilentAutoDeliveryPreflightAsync")
     ]
-    uncertain = execute[execute.index("catch (Exception ex)", execute.index('ReadModalStateAsync(sourceClient, "confirm")')):]
+    uncertain = execute[execute.index("catch (Exception ex)", execute.index('ReadModalStateAsync(sourceClient, "confirm", () =>')):]
 
     assert 'AutoDeliveryAttemptResult.Uncertain("只读复核无法确认当前客服与任务店铺身份一致")' in execute
     assert 'AutoDeliveryAttemptResult.Uncertain("只读复核无法验证当前千牛会话ShopKey："' in execute
@@ -753,7 +753,7 @@ def test_auto_delivery_worker_claim_token_fences_stale_processes_before_irrevers
     assert send_lock < renew_after_send_lock
     persist = execute.index("TryPersistConfirmationIntent(")
     renew_before_click = execute.index("RenewWorkerClaim(", persist)
-    click = execute.index('ReadModalStateAsync(sourceClient, "confirm")', renew_before_click)
+    click = execute.index('ReadModalStateAsync(sourceClient, "confirm", () =>', renew_before_click)
     assert persist < renew_before_click < click
 
 
@@ -994,7 +994,7 @@ def test_auto_delivery_fences_manual_intervention_before_irreversible_confirmati
     before_intent = execute.index("!= humanInteractionVersion", begin)
     persist_intent = execute.index("AutoDeliveryCoordinator.TryPersistConfirmationIntent(", before_intent)
     after_intent = execute.index("!= humanInteractionVersion", persist_intent)
-    confirm_click = execute.index('ReadModalStateAsync(sourceClient, "confirm")', after_intent)
+    confirm_click = execute.index('ReadModalStateAsync(sourceClient, "confirm", () =>', after_intent)
 
     assert capture < safety < begin < before_intent < persist_intent < after_intent < confirm_click
     assert "取消确认发货并保留未消费确认权限" in execute
@@ -1072,3 +1072,32 @@ def test_existing_confirmation_ledger_cannot_be_reset_on_read_race_or_invalid_re
     assert "record.KeepUntil == DateTime.MinValue" in load
     assert "record.KeepUntil < record.ResolvedAt.Value" in load
     assert "_failClosed = true;" in load
+
+
+def test_shipping_confirmation_rechecks_takeover_at_cdp_dispatch():
+    runtime = text("src/Bot/ChromeNs/VirtualGoodsAutoDelivery.cs")
+    cdp = text("src/Bot/ChromeNs/CDPClient.cs")
+    execute = runtime.split("internal async Task<AutoDeliveryAttemptResult> TryExecuteVirtualGoodsAutoDeliveryAsync", 1)[1]
+    intent = execute.index("AutoDeliveryCoordinator.TryPersistConfirmationIntent(")
+    renew = execute.index("AutoDeliveryCoordinator.RenewWorkerClaim(", intent)
+    confirm = execute.index('ReadModalStateAsync(sourceClient, "confirm", () =>', renew)
+    guard = execute[confirm:execute.index(".ConfigureAwait(false);", confirm)]
+    assert "sourceSessionCurrent()" in guard
+    assert "BotActivityCoordinator.GetHumanInteractionVersion(seller, snapshot.ShopKey)" in guard
+    assert "== humanInteractionVersion" in guard
+    assert 'if (confirm == null ||' in execute[confirm:]
+    assert "后续只读复核" in execute[confirm:]
+
+    modal = runtime.split("private async Task<AutoDeliveryModalState> ReadModalStateAsync", 1)[1].split(
+        "private static T ParseEvaluationResult", 1
+    )[0]
+    branch = modal.index('if (action == "confirm")')
+    mandatory = modal.index("if (mayDispatchConfirmation == null) return null;", branch)
+    pinned = modal.index("EvaluatePinnedSendExpressionAsync(", mandatory)
+    deny = modal.index("if (!mayDispatchConfirmation()) return false;", pinned)
+    send = modal.index("dispatch();", deny)
+    rejected = modal.index('if (confirmed == "__QNBOT_SEND_FENCE_REJECTED__") return null;', send)
+    assert branch < mandatory < pinned < deny < send < rejected < modal.index("EvaluateExpressionAsync(", rejected)
+    transport = cdp.split("private async Task<string> SendExecuteAndWaitCoreAsync", 1)[1]
+    assert transport.index("_executeGate.WaitAsync(") < transport.index("dispatchFence(send)")
+    assert "socket.Send(" in transport[:transport.index("dispatchFence(send)")]
