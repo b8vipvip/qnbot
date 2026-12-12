@@ -13,38 +13,66 @@ namespace Bot.Common
             Directory.CreateDirectory(Path.GetDirectoryName(databasePath));
             Log.Info("数据库健康检查开始: path=" + databasePath);
 
-            try
+            Exception corruption = null;
+            if (File.Exists(databasePath))
             {
-                var database = new SQLiteHelper(databasePath, tableTypes);
-                var integrity = database.ExecuteScalar<string>("PRAGMA integrity_check");
-                if (!string.Equals(integrity, "ok", StringComparison.OrdinalIgnoreCase))
+                try
                 {
-                    throw new InvalidDataException("SQLite integrity_check: " + (integrity ?? "<empty>"));
+                    // Read health before schema initialization and release the native handle
+                    // before any rename. Allow SQLite to recover a hot journal itself;
+                    // do not create a database in the health probe.
+                    using (var probe = new SQLiteConnection(databasePath, SQLiteOpenFlags.ReadWrite))
+                    {
+                        var integrity = probe.ExecuteScalar<string>("PRAGMA integrity_check");
+                        if (string.IsNullOrWhiteSpace(integrity))
+                            throw new IOException("SQLite integrity_check returned no result.");
+                        if (!string.Equals(integrity, "ok", StringComparison.OrdinalIgnoreCase))
+                            corruption = new InvalidDataException("SQLite integrity_check: " + integrity);
+                    }
                 }
-
-                Log.Info("数据库完整性: OK");
-                Log.Info("自动恢复: false");
-                Log.Info("备份路径: <none>");
-                return database;
+                catch (SQLiteException ex) when (IsConfirmedCorruption(ex.Result))
+                {
+                    corruption = ex;
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("数据库完整性检查未完成; 不执行自动恢复: " + ex.Message);
+                    throw;
+                }
             }
-            catch (Exception ex)
+
+            if (corruption != null)
             {
-                Log.Error("数据库完整性: FAILED; reason=" + ex.Message);
+                Log.Error("数据库完整性: FAILED; reason=" + corruption.Message);
                 var backupPath = BackupCorruptDatabase(databasePath);
                 Log.Info("自动恢复: true");
                 Log.Info("备份路径: " + (backupPath ?? "<database did not exist>"));
-
-                // Do not catch this second initialization failure. If a brand-new database cannot
-                // be created (permissions/disk failure), continuing would only hide data loss.
-                var recovered = new SQLiteHelper(databasePath, tableTypes);
-                var recoveredIntegrity = recovered.ExecuteScalar<string>("PRAGMA integrity_check");
-                if (!string.Equals(recoveredIntegrity, "ok", StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidDataException("新数据库完整性检查失败: " + recoveredIntegrity, ex);
-                }
-                Log.Info("数据库恢复完成；新数据库完整性: OK");
-                return recovered;
             }
+            else
+            {
+                Log.Info("自动恢复: false");
+                Log.Info("备份路径: <none>");
+            }
+
+            // Schema initialization failures (locked, unreadable, or migration problems)
+            // must surface; they must never result in moving or recreating the database.
+            var database = new SQLiteHelper(databasePath, tableTypes);
+            if (corruption != null)
+            {
+                var recoveredIntegrity = database.ExecuteScalar<string>("PRAGMA integrity_check");
+                if (!string.Equals(recoveredIntegrity, "ok", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("新数据库完整性检查失败: " + recoveredIntegrity, corruption);
+                Log.Info("数据库恢复完成；新数据库完整性: OK");
+            }
+            Log.Info("数据库完整性: OK");
+            return database;
+        }
+
+        private static bool IsConfirmedCorruption(SQLite3.Result result)
+        {
+            // Extended SQLite codes keep the primary result in the low byte.
+            var primary = (SQLite3.Result)((int)result & 0xff);
+            return primary == SQLite3.Result.Corrupt || primary == SQLite3.Result.NonDBFile;
         }
 
         private static string BackupCorruptDatabase(string databasePath)
