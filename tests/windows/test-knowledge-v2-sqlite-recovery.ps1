@@ -296,7 +296,9 @@ try {
         $backups = @([IO.Directory]::GetFiles($startupProbeRoot, 'invalid.db.corrupt-*'))
         Assert-True ($backups.Count -eq 1 -and [IO.File]::ReadAllText($backups[0]) -ceq $invalidText) 'Native NOTADB preserves the invalid original under a timestamped backup'
         $integrityMethod = $helperType.GetMethod('ExecuteScalar').MakeGenericMethod([string])
-        $readStartupIntegrity = $integrityMethod.CreateDelegate([Func[string,object[],string]], $recreatedDb.PSObject.BaseObject)
+        $integrityDelegateType = [System.Func[string,object,object]].GetGenericTypeDefinition().MakeGenericType(
+            [type[]]@([string], [object[]], [string]))
+        $readStartupIntegrity = $integrityMethod.CreateDelegate($integrityDelegateType, $recreatedDb.PSObject.BaseObject)
         Assert-True ($readStartupIntegrity.Invoke('PRAGMA integrity_check', [object[]]@()) -ceq 'ok') 'Confirmed invalid data is replaced by an integrity-checked database'
     }
     finally { [void]$recreatedDb.TryCloseIdleConnection([TimeSpan]::Zero) }
