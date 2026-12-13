@@ -1301,7 +1301,9 @@ namespace Bot.ChromeNs
             }
         }
 
-        private bool TryInvokeCachedSendButtonNow(Func<bool> preSendGuard = null, string buyer = null, string answer = null)
+        private bool TryInvokeCachedSendButtonNow(
+            Func<bool> preSendGuard = null, string buyer = null, string answer = null,
+            Func<string, bool> captureAttempt = null)
         {
             if (ShouldStopUiSendFallback() || _sendMessageButton == null || uia3Automation == null) return false;
             try
@@ -1331,7 +1333,7 @@ namespace Bot.ChromeNs
 
                 for (var depth = 0; candidate != null && depth < 7; depth++)
                 {
-                    if (TryInvokeSafeMainSendCandidate(candidate, splitRect, x, y, arrowGuard, preSendGuard, buyer, answer))
+                    if (TryInvokeSafeMainSendCandidate(candidate, splitRect, x, y, arrowGuard, preSendGuard, buyer, answer, captureAttempt))
                     {
                         return true;
                     }
@@ -1345,7 +1347,7 @@ namespace Bot.ChromeNs
                 {
                     foreach (var child in _sendMessageButton.FindAllDescendants())
                     {
-                        if (TryInvokeSafeMainSendCandidate(child, splitRect, x, y, arrowGuard, preSendGuard, buyer, answer))
+                        if (TryInvokeSafeMainSendCandidate(child, splitRect, x, y, arrowGuard, preSendGuard, buyer, answer, captureAttempt))
                         {
                             return true;
                         }
@@ -1383,7 +1385,8 @@ namespace Bot.ChromeNs
             System.Drawing.Rectangle splitRect,
             int safeX,
             int safeY,
-            int arrowGuard, Func<bool> preSendGuard, string buyer = null, string answer = null)
+            int arrowGuard, Func<bool> preSendGuard, string buyer, string answer,
+            Func<string, bool> captureAttempt)
         {
             if (!IsSafeMainSendInvokeCandidate(candidate, splitRect, safeX, safeY, arrowGuard))
             {
@@ -1396,7 +1399,8 @@ namespace Bot.ChromeNs
                 var name = candidate.Name ?? string.Empty;
                 var automationId = candidate.AutomationId ?? string.Empty;
                 if (ShouldStopUiSendFallback()) return false;
-                if (!DispatchPhysicalSend(preSendGuard, "UIA主按钮回退", () => candidate.AsButton().Invoke(), buyer, answer))
+                if (!DispatchPhysicalSend(preSendGuard, "UIA主按钮回退", () => candidate.AsButton().Invoke(),
+                    buyer, answer, captureAttempt))
                     return false;
                 Log.Info("已通过左侧主发送UIA子控件执行发送: seller=" + SellerNick
                     + ", name=" + name + ", automationId=" + automationId

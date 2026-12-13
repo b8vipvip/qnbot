@@ -261,7 +261,7 @@ def test_manual_takeover_is_rechecked_at_each_last_mile_send_path():
     assert "Action manualReplyObserver, Func<bool> preSendGuard" in native_method
     assert "TryTriggerSendViaCdpDomAsync(" in native_method and "preSendGuard" in native_method
     assert "preSendGuard, buyer, text, shopKey, watchdogId, attempt => hwndAttempt = attempt)" in native_method
-    assert "TryInvokeCachedSendButtonNow(preSendGuard, buyer, text)" in native_method
+    assert "TryInvokeCachedSendButtonNow(preSendGuard, buyer, text, currentShopKey =>" in native_method
     assert "manualTakeoverCheck" not in native_method
     assert "manualTakeoverCheck" not in open_send
 
@@ -419,9 +419,9 @@ def test_final_guard_is_carried_to_the_last_moment_of_each_qianniu_physical_send
     assert "CreatePhysicalSendFence(preSendGuard" in native
     assert "DispatchPhysicalSend(preSendGuard" in native
     assert "preSendGuard, buyer, text, shopKey, watchdogId, attempt => hwndAttempt = attempt)" in native
-    assert "TryInvokeCachedSendButtonNow(preSendGuard, buyer, text)" in native
+    assert "TryInvokeCachedSendButtonNow(preSendGuard, buyer, text, currentShopKey =>" in native
     assert "MarkPhysicalSendStarted(SellerNick, buyer, answer, shopKey)" in qnrpa
-    assert "MarkPhysicalSendRejected(" in native
+    assert "MarkPhysicalSendRejected(" not in native
 
 
 def test_premerge_fixed_replies_recheck_buyer_turn_without_human_reply_suppression():
@@ -734,7 +734,7 @@ def test_each_native_send_fallback_requires_durable_no_submission_proof():
     )[0]
     for branch, reset in ((dom, "TryResetRejectedPhysicalSend(domAttempt)"),
                           (hwnd, "TryResetRejectedPhysicalSend(hwndAttempt)"),
-                          (uia, "MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey)")):
+                          (uia, "TryResetRejectedPhysicalSend(uiaAttempt)")):
         assert "if (!SendDeliveryWatchdog." + reset + ")" in branch
         assert "SetSendIndeterminate(" in branch
         assert "ResetSendFailure();" in branch
@@ -752,7 +752,7 @@ def test_late_seller_echo_is_rechecked_before_every_native_fallback():
     assert "禁止继续物理回退" in helper
     for stage, reset in (("CDP页面发送回退前", "TryResetRejectedPhysicalSend(domAttempt)"),
                          ("HWND发送回退前", "TryResetRejectedPhysicalSend(hwndAttempt)"),
-                         ("原生UIA发送回退前", "MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey)")):
+                         ("原生UIA发送回退前", "TryResetRejectedPhysicalSend(uiaAttempt)")):
         assert native.index(stage) < native.index(reset, native.index(stage))
 
 
