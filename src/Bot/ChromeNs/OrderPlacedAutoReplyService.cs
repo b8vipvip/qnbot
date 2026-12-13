@@ -1422,6 +1422,7 @@ namespace Bot.ChromeNs
                     plan.Seller,
                     plan.Buyer,
                     text,
+                    plan.ShopKey,
                     sendStartedAt,
                     requirePostAttemptSourceTime: true).ConfigureAwait(false);
                 if (remote == RemoteSellerEchoVerification.Delivered)
@@ -1473,6 +1474,7 @@ namespace Bot.ChromeNs
                 plan.Seller,
                 plan.Buyer,
                 expected,
+                plan.ShopKey,
                 since).ConfigureAwait(false);
             if (remote == RemoteSellerEchoVerification.Delivered)
             {
