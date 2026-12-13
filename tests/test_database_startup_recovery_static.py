@@ -93,3 +93,16 @@ def test_startup_only_quarantines_a_confirmed_corruption_before_schema_initializ
         "private static string BackupCorruptDatabase", 1
     )[0]
     assert "return primary == SQLite3.Result.Corrupt || primary == SQLite3.Result.NonDBFile;" in classifier
+
+
+def test_sqlite_constructor_releases_nonnull_failed_open_handle_before_throwing():
+    source = (ROOT / "src/BotLib/Db/Sqlite/SQLite.cs").read_text(encoding="utf-8-sig")
+    constructor = source.split("public SQLiteConnection(SQLiteConnectionString connectionString)", 1)[1].split(
+        "public void SetPragma()", 1
+    )[0]
+    failure = constructor.index("if(r != SQLite3.Result.OK)")
+    close = constructor.index("SQLite3.Close(handle);", failure)
+    error = constructor.index('throw SQLiteException.New(r, String.Format("Could not open database file:', close)
+    success = constructor.index("Handle = handle;")
+    assert failure < constructor.index("if(handle != NullHandle)", failure) < close < error < success
+    assert success < constructor.index("_open = true;")
