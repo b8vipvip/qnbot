@@ -33,9 +33,9 @@ def test_final_send_path_applies_suffix_before_echo_tracking_and_retry():
     block = source[start:end]
     apply_pos = block.index("BotMessageSuffixService.Apply(")
     gate_pos = block.index("await _sendGate.WaitAsync(cancellationToken)")
-    send_pos = block.index("var ok = await SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindLegacyDeliveryProof)")
+    send_pos = block.index("var ok = await SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindDeliveryProof)")
     assert apply_pos < gate_pos < send_pos
-    assert "HasRecentBotEcho(buyer, text, sendStartedAt)" in block
+    assert "StopForUnattributedSellerEcho(buyer, text, sendStartedAt)" in block
 
 
 def test_formatter_and_guard_understand_configured_suffix():

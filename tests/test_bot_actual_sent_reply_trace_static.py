@@ -77,15 +77,16 @@ def test_legacy_send_grace_never_reassigns_cached_text_to_a_physical_attempt():
     qn = read("src/Bot/ChromeNs/QN.cs")
     watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
     legacy = qn.split("private async Task<bool> SendTextCoreAsync(", 1)[1].split("public Task<bool> SendTextWithRetryAsync", 1)[0]
-    assert legacy.index("bindLegacyDeliveryProof?.Invoke(hasDeliveryProof)") < legacy.index("client.SendPinnedTimiMsgAsync")
+    assert legacy.index("bindDeliveryProof?.Invoke(hasDeliveryProof)") < legacy.index("client.SendPinnedTimiMsgAsync")
     assert legacy.index("physicalAttempt = captured;") < legacy.index("dispatch();")
     assert "HasRecentBotEcho(" not in legacy
     assert "ConfirmDelivery(" not in legacy
 
     retry = qn.split("private async Task<bool> SendTextWithRetryCoreAsync(", 1)[1].split("private QN FindAuthoritativeShopSendOwner", 1)[0]
-    assert "? legacyDeliveryProof()" in retry
-    assert "legacyDeliveryProof = null;\n                    ok = await SendTextCoreAsync" in retry
-    assert retry.count("HasRecentBotEcho(") == 1  # Modern fallback only.
+    assert "currentDeliveryProof != null && currentDeliveryProof()" in retry
+    assert "currentDeliveryProof = null;\n                    ok = await SendTextCoreAsync" in retry
+    assert "HasRecentBotEcho(" not in retry
+    assert retry.count("StopForUnattributedSellerEcho(") == 3
     assert retry.count("WaitForSellerEchoGraceAsync(hasDeliveryProof,") == 5
     proof = watchdog.split("internal static bool IsCapturedPhysicalSendDelivered(", 1)[1].split("internal static bool MarkSubmissionAccepted(CapturedPhysicalSend", 1)[0]
     assert "attempt.PendingIdentity as PendingDelivery" in proof
@@ -93,3 +94,25 @@ def test_legacy_send_grace_never_reassigns_cached_text_to_a_physical_attempt():
     assert "pending.PhysicalAttemptGeneration == attempt.Generation" in proof
     assert "pending.Terminal != 0" in proof
     assert "pending.TerminalDelivered" in proof
+
+
+def test_modern_retry_reads_only_the_physical_capture_of_its_current_invocation():
+    qn = read("src/Bot/ChromeNs/QN.cs")
+    rpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
+    modern = rpa.split("internal async Task<bool> SendTextWithDeliveryProofAsync", 1)[1].split("private string SellerNick", 1)[0]
+    assert "IsCapturedPhysicalSendDelivered(Volatile.Read(ref currentAttempt))" in modern
+    assert "Interlocked.Exchange(ref currentAttempt, attempt)" in modern
+    assert "OpenAndSendText(buyer, text, shopKey, preSendGuard, cancellationToken, recordPhysicalAttempt)" in modern
+    assert "domAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt)" in native
+    assert "hwndAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt)" in native
+    assert "uiaAttempt = captured;\n                    recordPhysicalAttempt?.Invoke(captured)" in native
+    assert "legacyAttempt = captured;\n                recordPhysicalAttempt?.Invoke(captured)" in rpa
+
+    ambiguous = qn.split("private bool StopForUnattributedSellerEcho", 1)[1].split("private async Task<bool> WaitForSellerEchoGraceAsync", 1)[0]
+    assert "!HasRecentBotEcho(buyer, text, since)" in ambiguous
+    assert "SetSendIndeterminate(" in ambiguous
+    first = qn.index('IsPreSendGuardSatisfied(preSendGuard, "首次发送")')
+    start_retry = qn.index("for (var i = 0; !ok && i < retry; i++)", first)
+    retry_dispatch = qn.index("ok = await SendTextCoreAsync", start_retry)
+    assert qn[start_retry:retry_dispatch].count("if (StopForUnattributedSellerEcho(") == 2

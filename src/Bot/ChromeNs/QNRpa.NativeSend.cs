@@ -90,7 +90,8 @@ namespace Bot.ChromeNs
         /// </summary>
         private async Task<bool> TrySendTextNativeFirstAsync(
             string buyer, string text, DateTime sendStart, string shopKey, string watchdogId,
-            Action manualReplyObserver, Func<bool> preSendGuard)
+            Action manualReplyObserver, Func<bool> preSendGuard,
+            Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordPhysicalAttempt)
         {
             if (!IsPreSendGuardSatisfied(preSendGuard, "原生发送开始")) return false;
             if (!await HasExpectedDraftFastAsync(text, 1000).ConfigureAwait(false))
@@ -122,7 +123,7 @@ namespace Bot.ChromeNs
             SendDeliveryWatchdog.CapturedPhysicalSend domAttempt = null;
             var domTriggered = await TryTriggerSendViaCdpDomAsync(
                 buyer, text, shopKey, watchdogId, sourceClient, preSendGuard,
-                attempt => domAttempt = attempt).ConfigureAwait(false);
+                attempt => { domAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); }).ConfigureAwait(false);
             if (!domTriggered && (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred)) return false;
             if (domTriggered)
             {
@@ -171,7 +172,7 @@ namespace Bot.ChromeNs
             SendDeliveryWatchdog.CapturedPhysicalSend hwndAttempt = null;
             var hwndPosted = await RunUiActionAsync(
                 () => TryPostSafeMainSendMouseMessage(
-                    preSendGuard, buyer, text, shopKey, watchdogId, attempt => hwndAttempt = attempt),
+                    preSendGuard, buyer, text, shopKey, watchdogId, attempt => { hwndAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); }),
                 "发送按钮HWND安全消息",
                 UiActionTimeoutMs).ConfigureAwait(false);
             if (!hwndPosted && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;
@@ -221,6 +222,7 @@ namespace Bot.ChromeNs
                             SellerNick, buyer, text, shopKey, watchdogId, out captured))
                         return false;
                     uiaAttempt = captured;
+                    recordPhysicalAttempt?.Invoke(captured);
                     return true;
                 }),
                 "发送按钮左侧UIA安全调用（原生前置）",
@@ -262,7 +264,7 @@ namespace Bot.ChromeNs
                 return false;
             if (manualReplyObserver != null) manualReplyObserver();
             var uiResult = await TrySendTextViaUiaAsync(
-                buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, preSendGuard).ConfigureAwait(false);
+                buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, preSendGuard, recordPhysicalAttempt).ConfigureAwait(false);
             if (uiResult) return true;
             if (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred) return false;
             if (await StopIfPlatformSendBlockedAsync(buyer, text, "UIA发送后", shopKey).ConfigureAwait(false)) return false;

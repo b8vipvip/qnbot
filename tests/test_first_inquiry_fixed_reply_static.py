@@ -221,7 +221,7 @@ def test_qnrpa_no_longer_requires_global_desk_and_send_path_is_nonblocking_main_
     assert "VerifyCurrentBuyerWithoutNavigationAsync" in open_send
     assert "TrySendTextNativeFirstAsync" in open_send
     assert "Action manualReplyObserver = () =>" in open_send
-    assert "sendResult = await TrySendTextNativeFirstAsync(\n                    buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, mayWrite)" in open_send
+    assert "sendResult = await TrySendTextNativeFirstAsync(\n                    buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, mayWrite, recordPhysicalAttempt)" in open_send
     assert "SetPlainText(text)" not in open_send
     assert "method=CDP页面按钮+HWND安全消息+UIA安全回退" in open_send
     assert "preSendGuard" in native
@@ -244,11 +244,11 @@ def test_delayed_exact_seller_echo_cancels_retry_and_false_failure():
     source = read("src/Bot/ChromeNs/QN.cs")
     retry = source[source.index("public async Task<bool> SendTextWithRetryAsync"):source.index("private async Task<bool> EnsureActiveBuyerForSendAsync")]
     assert "WaitForSellerEchoGraceAsync" in retry
-    assert "HasRecentBotEcho(buyer, text, sendStartedAt)" in retry
+    assert "StopForUnattributedSellerEcho(buyer, text, sendStartedAt)" in retry
     assert "按真实送达处理并取消重试" in retry
     assert "按真实送达处理并取消重复发送" in retry
     assert "最终失败判定前收到延迟卖家回显，改判真实送达" in retry
-    assert retry.index("if (hasDeliveryProof())") < retry.index("ok = await SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindLegacyDeliveryProof)", retry.index("for (var i = 0"))
+    assert retry.index("if (hasDeliveryProof())") < retry.index("ok = await SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindDeliveryProof)", retry.index("for (var i = 0"))
 
 
 def test_first_inquiry_settings_never_fall_back_to_global_for_unresolved_nonempty_seller():

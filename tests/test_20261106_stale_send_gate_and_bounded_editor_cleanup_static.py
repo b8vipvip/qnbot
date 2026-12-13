@@ -108,7 +108,7 @@ def test_cancellation_keeps_real_send_and_buyer_integrity_checks():
         dispatch_guard,
     )
     assert re.search(
-        r'TrySendTextNativeFirstAsync\(\s*buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, mayWrite\)',
+        r'TrySendTextNativeFirstAsync\(\s*buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, mayWrite, recordPhysicalAttempt\)',
         send,
     )
     freshness = rpa.split("private bool VerifyAnswerFreshness(", 1)[1].split("private bool IsExpectedBuyer", 1)[0]

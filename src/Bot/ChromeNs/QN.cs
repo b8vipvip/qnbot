@@ -177,7 +177,7 @@ namespace Bot.ChromeNs
         }
 
         private async Task<bool> SendTextCoreAsync(string buyer, string text, Func<bool> preSendGuard,
-            CancellationToken cancellationToken, Action<Func<bool>> bindLegacyDeliveryProof)
+            CancellationToken cancellationToken, Action<Func<bool>> bindDeliveryProof)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var originalGuard = preSendGuard;
@@ -189,7 +189,7 @@ namespace Bot.ChromeNs
             {
                 SendDeliveryWatchdog.CapturedPhysicalSend physicalAttempt = null;
                 Func<bool> hasDeliveryProof = () => SendDeliveryWatchdog.IsCapturedPhysicalSendDelivered(physicalAttempt);
-                bindLegacyDeliveryProof?.Invoke(hasDeliveryProof);
+                bindDeliveryProof?.Invoke(hasDeliveryProof);
 
                 ShopContext shop;
                 try { shop = ShopContextLocator.ResolveRuntimeBySeller(this); }
@@ -302,7 +302,7 @@ namespace Bot.ChromeNs
             }
             else
             {
-                return await rpa.SendTextAsync(buyer, text, preSendGuard, cancellationToken);
+                return await rpa.SendTextWithDeliveryProofAsync(buyer, text, preSendGuard, cancellationToken, bindDeliveryProof);
             }
         }
 
@@ -505,15 +505,10 @@ namespace Bot.ChromeNs
                 if (!IsPreSendGuardSatisfied(preSendGuard, "首次发送"))
                     return false;
                 var sendStartedAt = DateTime.Now;
-                // A legacy invocation supplies its own proof, even if no physical
-                // action was reached. Never fall through to the shared text cache
-                // for that invocation; the modern route keeps its existing checks.
-                Func<bool> legacyDeliveryProof = null;
-                Action<Func<bool>> bindLegacyDeliveryProof = proof => legacyDeliveryProof = proof;
-                Func<bool> hasDeliveryProof = () => legacyDeliveryProof != null
-                    ? legacyDeliveryProof()
-                    : HasRecentBotEcho(buyer, text, sendStartedAt);
-                var ok = await SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindLegacyDeliveryProof);
+                Func<bool> currentDeliveryProof = null;
+                Action<Func<bool>> bindDeliveryProof = proof => currentDeliveryProof = proof;
+                Func<bool> hasDeliveryProof = () => currentDeliveryProof != null && currentDeliveryProof();
+                var ok = await SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindDeliveryProof);
                 if (!ok && rpa.LastSendWasDeferred)
                 {
                     Log.Info("自动发送因UIA/输入框资源暂时不可用而延期，禁止在同一任务内重试: buyer=" + buyer
@@ -569,6 +564,9 @@ namespace Bot.ChromeNs
                         break;
                     }
 
+                    if (StopForUnattributedSellerEcho(buyer, text, sendStartedAt))
+                        return false;
+
                     shopScopeReason = await WaitForCurrentShopAuthorityAsync(
                         cancellationToken, 3000, "重试发送").ConfigureAwait(false);
                     if (!string.IsNullOrWhiteSpace(shopScopeReason))
@@ -596,10 +594,12 @@ namespace Bot.ChromeNs
                         Log.Info("重试会话确认期间收到卖家回显，取消重复发送: buyer=" + buyer);
                         break;
                     }
+                    if (StopForUnattributedSellerEcho(buyer, text, sendStartedAt))
+                        return false;
                     if (!IsPreSendGuardSatisfied(preSendGuard, "重试发送"))
                         return false;
-                    legacyDeliveryProof = null;
-                    ok = await SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindLegacyDeliveryProof);
+                    currentDeliveryProof = null;
+                    ok = await SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindDeliveryProof);
                     if (!ok && rpa.LastSendWasDeferred)
                     {
                         Log.Info("自动发送重试因UIA/输入框资源仍不可用而延期，停止后续重试: buyer=" + buyer
@@ -643,6 +643,9 @@ namespace Bot.ChromeNs
                     Log.Info("最终失败判定前收到延迟卖家回显，改判真实送达: buyer=" + buyer
                         + ", text=" + text);
                 }
+                if (!ok && StopForUnattributedSellerEcho(buyer, text, sendStartedAt))
+                    return false;
+
                 if (!ok)
                 {
                     Log.Error("自动发送最终失败: buyer=" + buyer + ", reason=" + rpa.GetSendFailureReason());
@@ -780,6 +783,14 @@ namespace Bot.ChromeNs
                     "可靠发送最终业务状态复核异常，已阻止发送: " + ex.Message, 10);
                 return false;
             }
+        }
+
+        private bool StopForUnattributedSellerEcho(string buyer, string text, DateTime since)
+        {
+            // A cached echo can warn of a duplicate, but cannot confirm this send.
+            if (!HasRecentBotEcho(buyer, text, since)) return false;
+            rpa.SetSendIndeterminate("重试前回显归属", "同文本回显未绑定本次物理发送，保留待核验并禁止重试");
+            return true;
         }
 
         private async Task<bool> WaitForSellerEchoGraceAsync(
