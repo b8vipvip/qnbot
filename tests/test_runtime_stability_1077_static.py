@@ -203,3 +203,35 @@ def test_post_send_history_requires_source_time_without_changing_preset_lookup()
     assert "if (sourceUpperBound < threshold) continue;" in strict
     assert "if (sourceTime >= notBefore) return RemoteSellerEchoVerification.Delivered;" in strict
     assert "return uncertainMatch ? RemoteSellerEchoVerification.Unavailable : RemoteSellerEchoVerification.Absent;" in strict
+
+
+def test_order_history_is_bound_to_plan_shop_and_to_one_authoritative_cdp_session():
+    verifier = read("src/Bot/ChromeNs/QN.DeliveryVerification.cs")
+    order = read("src/Bot/ChromeNs/OrderPlacedAutoReplyService.cs")
+    method = verifier.split("internal async Task<RemoteSellerEchoVerification>", 1)[1].split(
+        "private bool IsRemoteEchoSessionCurrent", 1
+    )[0]
+    check = "IsRemoteEchoSessionCurrent(client, server, shopKey)"
+    capture = method.index("var client = CDP;")
+    first_check = method.index(check, capture)
+    conversation = method.index("await client.GetCurrentConversationID()", first_check)
+    next_check = method.index(check, conversation)
+    history = method.index('await client.Invoke<JObject>("im.singlemsg.GetRemoteHisMsg"', next_check)
+    last_check = method.index(check, history)
+    parse = method.index("EvaluateRemoteSellerEcho", last_check)
+    assert parse < method.index(check, parse)
+    assert "ccode = current.Ccode.Trim()" in method
+    assert 'cdp.Invoke<JObject>' not in method
+    ownership = verifier.split("private bool IsRemoteEchoSessionCurrent", 1)[1].split(
+        "private static RemoteSellerEchoVerification EvaluateRemoteSellerEcho", 1
+    )[0]
+    assert "ReferenceEquals(CDP, client)" in ownership
+    assert "!client.IsInvalidated && !client.IsShopIdentityRetired" in ownership
+    assert "string.Equals(client.ShopKey, shopKey, StringComparison.Ordinal)" in ownership
+    assert "server.IsAuthoritativeShopSession(shopKey, client.SessionId)" in ownership
+    post_send, preset = order.split("private async Task<bool> SendMandatoryOrderTextAsync(", 1)[1].split(
+        "private async Task<bool> IsOrderPresetSegmentAlreadySatisfiedAsync(", 1
+    )
+    for route in (post_send, preset):
+        call = route.split("VerifySellerEchoInRemoteHistoryAsync(", 1)[1].split("ConfigureAwait", 1)[0]
+        assert "plan.ShopKey," in call

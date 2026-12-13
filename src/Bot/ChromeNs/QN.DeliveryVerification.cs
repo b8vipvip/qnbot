@@ -22,18 +22,25 @@ namespace Bot.ChromeNs
             string seller,
             string buyer,
             string expectedText,
+            string shopKey,
             DateTime notBefore,
             bool requirePostAttemptSourceTime = false)
         {
             seller = (seller ?? string.Empty).Trim();
             buyer = BuyerIdentityAliasService.ResolveInternalNick(seller, buyer);
             expectedText = NormalizeDeliveryText(expectedText);
-            if (seller.Length == 0 || buyer.Length == 0 || expectedText.Length == 0 || cdp == null)
+            shopKey = (shopKey ?? string.Empty).Trim();
+            var client = CDP;
+            var server = MyWebSocketServer.WSocketSvrInst;
+            if (seller.Length == 0 || buyer.Length == 0 || expectedText.Length == 0
+                || !IsRemoteEchoSessionCurrent(client, server, shopKey))
                 return RemoteSellerEchoVerification.Unavailable;
 
             try
             {
-                var response = await GetCurrentConversationID().ConfigureAwait(false);
+                var response = await client.GetCurrentConversationID().ConfigureAwait(false);
+                if (!IsRemoteEchoSessionCurrent(client, server, shopKey))
+                    return RemoteSellerEchoVerification.Unavailable;
                 var current = response == null ? null : response.Result;
                 if (current == null
                     || !BuyerIdentityAliasService.AreEquivalent(seller, current.Nick, buyer)
@@ -45,7 +52,7 @@ namespace Bot.ChromeNs
                 }
 
                 var ccode = current.Ccode.Trim();
-                var history = await cdp.Invoke<JObject>("im.singlemsg.GetRemoteHisMsg", new
+                var history = await client.Invoke<JObject>("im.singlemsg.GetRemoteHisMsg", new
                 {
                     cid = new { ccode = ccode, type = 1 },
                     // A 40-message buyer burst can push the just-submitted seller echo
@@ -55,51 +62,13 @@ namespace Bot.ChromeNs
                     msgid = "-1",
                     msgtime = "-1"
                 }).ConfigureAwait(false);
-                // Only an explicit message array can establish that no matching echo is present.
-                // An incomplete response is uncertainty, not permission to resend.
-                var messageArray = (history?["result"] as JObject)?["msgs"] as JArray;
-                if (messageArray == null)
+                // A replaced/retired session's result cannot prove delivery or authorize a retry.
+                if (!IsRemoteEchoSessionCurrent(client, server, shopKey))
                     return RemoteSellerEchoVerification.Unavailable;
-                var messages = messageArray.ToObject<List<QNChatMessage>>();
-                if (messages == null)
-                    return RemoteSellerEchoVerification.Unavailable;
-                var threshold = notBefore.AddSeconds(-4);
-                var uncertainMatch = false;
-                foreach (var message in messages.Where(x => x != null))
-                {
-                    if (message.fromid == null || !EquivalentSellerNick(message.fromid.nick, seller)) continue;
-                    // The pre-send check is a read-only existence query for an earlier
-                    // preset segment. Keep its historical lookback separate from retry proof.
-                    if (!requirePostAttemptSourceTime)
-                    {
-                        var sort = IncomingMessageSafety.GetSortValue(message);
-                        if (sort > 0 && sort < threshold.Ticks) continue;
-                    }
-                    var rawText = ExtractDeliveryText(message);
-                    if (!BotMessageSuffixService.IsBotAuthoredEcho(rawText)) continue;
-                    var actual = NormalizeDeliveryText(
-                        BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(rawText));
-                    if (actual.Length == 0 || !string.Equals(actual, expectedText, StringComparison.Ordinal))
-                        continue;
-                    if (!requirePostAttemptSourceTime)
-                        return RemoteSellerEchoVerification.Delivered;
-
-                    DateTime sourceTime;
-                    DateTime sourceUpperBound;
-                    if (!IncomingMessageSafety.TryGetMessageTime(message, out sourceTime)
-                        || !IncomingMessageSafety.TryGetMessageTimeUpperBound(message, out sourceUpperBound))
-                    {
-                        uncertainMatch = true;
-                        continue;
-                    }
-                    if (sourceUpperBound < threshold) continue;
-                    if (sourceTime >= notBefore) return RemoteSellerEchoVerification.Delivered;
-
-                    // The old lookback allowed this echo to confirm a later attempt.
-                    // This record alone proves neither delivery nor that a retry is safe.
-                    uncertainMatch = true;
-                }
-                return uncertainMatch ? RemoteSellerEchoVerification.Unavailable : RemoteSellerEchoVerification.Absent;
+                var result = EvaluateRemoteSellerEcho(history, seller, expectedText, notBefore, requirePostAttemptSourceTime);
+                return IsRemoteEchoSessionCurrent(client, server, shopKey)
+                    ? result
+                    : RemoteSellerEchoVerification.Unavailable;
             }
             catch (Exception ex)
             {
@@ -107,6 +76,65 @@ namespace Bot.ChromeNs
                     + ", buyer=" + buyer + ", error=" + SafeDeliveryError(ex.Message));
                 return RemoteSellerEchoVerification.Unavailable;
             }
+        }
+
+        private bool IsRemoteEchoSessionCurrent(CDPClient client, MyWebSocketServer server, string shopKey)
+        {
+            return client != null && server != null && !string.IsNullOrWhiteSpace(shopKey)
+                && ReferenceEquals(CDP, client) && ReferenceEquals(MyWebSocketServer.WSocketSvrInst, server)
+                && !client.IsInvalidated && !client.IsShopIdentityRetired
+                && string.Equals(client.ShopKey, shopKey, StringComparison.Ordinal)
+                && server.IsAuthoritativeShopSession(shopKey, client.SessionId);
+        }
+
+        private static RemoteSellerEchoVerification EvaluateRemoteSellerEcho(JObject history,
+            string seller, string expectedText, DateTime notBefore, bool requirePostAttemptSourceTime)
+        {
+            // Only an explicit message array can establish that no matching echo is present.
+            // An incomplete response is uncertainty, not permission to resend.
+            var messageArray = (history?["result"] as JObject)?["msgs"] as JArray;
+            if (messageArray == null)
+                return RemoteSellerEchoVerification.Unavailable;
+            var messages = messageArray.ToObject<List<QNChatMessage>>();
+            if (messages == null)
+                return RemoteSellerEchoVerification.Unavailable;
+            var threshold = notBefore.AddSeconds(-4);
+            var uncertainMatch = false;
+            foreach (var message in messages.Where(x => x != null))
+            {
+                if (message.fromid == null || !EquivalentSellerNick(message.fromid.nick, seller)) continue;
+                // The pre-send check is a read-only existence query for an earlier
+                // preset segment. Keep its historical lookback separate from retry proof.
+                if (!requirePostAttemptSourceTime)
+                {
+                    var sort = IncomingMessageSafety.GetSortValue(message);
+                    if (sort > 0 && sort < threshold.Ticks) continue;
+                }
+                var rawText = ExtractDeliveryText(message);
+                if (!BotMessageSuffixService.IsBotAuthoredEcho(rawText)) continue;
+                var actual = NormalizeDeliveryText(
+                    BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(rawText));
+                if (actual.Length == 0 || !string.Equals(actual, expectedText, StringComparison.Ordinal))
+                    continue;
+                if (!requirePostAttemptSourceTime)
+                    return RemoteSellerEchoVerification.Delivered;
+
+                DateTime sourceTime;
+                DateTime sourceUpperBound;
+                if (!IncomingMessageSafety.TryGetMessageTime(message, out sourceTime)
+                    || !IncomingMessageSafety.TryGetMessageTimeUpperBound(message, out sourceUpperBound))
+                {
+                    uncertainMatch = true;
+                    continue;
+                }
+                if (sourceUpperBound < threshold) continue;
+                if (sourceTime >= notBefore) return RemoteSellerEchoVerification.Delivered;
+
+                // The old lookback allowed this echo to confirm a later attempt.
+                // This record alone proves neither delivery nor that a retry is safe.
+                uncertainMatch = true;
+            }
+            return uncertainMatch ? RemoteSellerEchoVerification.Unavailable : RemoteSellerEchoVerification.Absent;
         }
 
         private static string ExtractDeliveryText(QNChatMessage message)
