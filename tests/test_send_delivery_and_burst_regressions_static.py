@@ -293,7 +293,7 @@ def test_manual_takeover_marks_pending_delivery_and_suppresses_only_unsubmitted_
     suppressed = activation.index("submissionTicks <= 0")
     assert "supersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0) != 0;" in activation
     assert "&& supersededByManual && !manualTakeoverPersisted)" in activation[suppressed:suppressed + 500]
-    assert suppressed < activation.index("if (!delivered)")
+    assert suppressed < activation.index("if (supersededByManual)")
     assert "if (delivered || submissionTicks > 0)" not in activation
 
 

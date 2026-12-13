@@ -91,9 +91,11 @@ def test_delivery_watchdog_keeps_echo_as_best_proof_but_never_false_fails_verifi
     assert "Interlocked.Read(ref pending.SubmissionAcceptedTicks)" in watchdog
     assert "HasRecentBotEcho" in watchdog
     assert "已通过卖家消息回显确认真实发送" in watchdog
-    accepted = watchdog.index("if (!delivered && submissionTicks > 0)")
+    accepted = watchdog.index("if (submissionTicks > 0)")
     success = watchdog.index("[本店发送回显缺失但提交已确认]", accepted)
-    failure = watchdog.index("if (!delivered)", accepted + 1)
+    ambiguous = watchdog.index("if (terminalUnattributedEcho)", accepted + 1)
+    failure = watchdog.index("ReplyQualityMetricsService.RecordSendResult", ambiguous)
+    assert watchdog.index("return;", ambiguous) < failure
     anomaly = watchdog.index("SendFailureAnomalyService.Queue", failure)
     assert accepted < success < failure < anomaly
     assert "不生成发送失败异常，不触发同文本重发" in watchdog
