@@ -14,12 +14,43 @@ $seller = 'runtime-seller'
 $helperSource = @'
 using System;
 using System.Collections.Concurrent;
+using System.IO;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
 public static class QnBotBuyerConcurrencyProbe
 {
+    public static void CheckSellerReceiptClaims(Type type)
+    {
+        const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var ctor = type.GetConstructor(Instance, null, new[] { typeof(string) }, null);
+        var claim = type.GetMethod("TryClaim", Instance);
+        var directory = Path.Combine(Path.GetTempPath(), "qnbot-receipt-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            // Invoke with native CLR strings and GUIDs, not PowerShell PSObject wrappers.
+            var storeA = ctor.Invoke(new object[] { directory });
+            var storeB = ctor.Invoke(new object[] { directory });
+            var attemptA = Guid.NewGuid();
+            var attemptB = Guid.NewGuid();
+            var claimA = new object[] { "synthetic-shop", "synthetic-conversation", "synthetic-receipt", attemptA };
+            var claimB = new object[] { "synthetic-shop", "synthetic-conversation", "synthetic-receipt", attemptB };
+            if (claim.Invoke(storeA, claimA).ToString() != "OwnedByThisAttempt")
+                throw new InvalidOperationException("First exact receipt claim did not commit.");
+            if (claim.Invoke(storeB, claimA).ToString() != "OwnedByThisAttempt")
+                throw new InvalidOperationException("Exact retry must be idempotent after reopening.");
+            if (claim.Invoke(storeB, claimB).ToString() != "OwnedByAnotherAttempt")
+                throw new InvalidOperationException("A second send attempt reused the same receipt.");
+            if (claim.Invoke(storeB, new object[] { "synthetic-shop", "synthetic-other-conversation", "synthetic-receipt", attemptB }).ToString() != "OwnedByThisAttempt")
+                throw new InvalidOperationException("Receipt claim leaked between conversations.");
+            if (claim.Invoke(storeB, new object[] { "synthetic-shop", "", "synthetic-receipt", attemptB }).ToString() != "Unavailable")
+                throw new InvalidOperationException("Missing conversation must remain unverified.");
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
     public static void CheckDelayCallerCleanup(Type type)
     {
         const BindingFlags PrivateInstance = BindingFlags.NonPublic | BindingFlags.Instance;
@@ -306,28 +337,7 @@ if ($nextAttemptId -notmatch '^[0-9a-f]{32}$' -or $nextAttemptId -eq $firstAttem
 # Exercise the compiled receipt store against a dedicated temporary database.
 # No live send, chat, receipt payload, or bot.db is used.
 $receiptStoreType = $bot.GetType('Bot.ChromeNs.SellerReceiptClaimStore', $true)
-$receiptFlags = [Reflection.BindingFlags]'Instance,NonPublic'
-$receiptCtor = $receiptStoreType.GetConstructor($receiptFlags, $null, [type[]]@([string]), $null)
-$receiptClaim = $receiptStoreType.GetMethod('TryClaim', $receiptFlags)
-$receiptDirectory = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-receipt-test-' + [Guid]::NewGuid().ToString('N'))
-[void][IO.Directory]::CreateDirectory($receiptDirectory)
-try {
-    $storeA = $receiptCtor.Invoke([object[]]@($receiptDirectory))
-    $storeB = $receiptCtor.Invoke([object[]]@($receiptDirectory))
-    $attemptA = [Guid]::NewGuid()
-    $attemptB = [Guid]::NewGuid()
-    $claimA = [object[]]@('synthetic-shop', 'synthetic-conversation', 'synthetic-receipt', $attemptA)
-    $claimB = [object[]]@('synthetic-shop', 'synthetic-conversation', 'synthetic-receipt', $attemptB)
-    if ($receiptClaim.Invoke($storeA, $claimA).ToString() -ne 'OwnedByThisAttempt') { throw 'First exact receipt claim did not commit.' }
-    if ($receiptClaim.Invoke($storeB, $claimA).ToString() -ne 'OwnedByThisAttempt') { throw 'Exact retry must be idempotent after reopening.' }
-    if ($receiptClaim.Invoke($storeB, $claimB).ToString() -ne 'OwnedByAnotherAttempt') { throw 'A second send attempt reused the same receipt.' }
-    $otherConversation = [object[]]@('synthetic-shop', 'synthetic-other-conversation', 'synthetic-receipt', $attemptB)
-    if ($receiptClaim.Invoke($storeB, $otherConversation).ToString() -ne 'OwnedByThisAttempt') { throw 'Receipt claim leaked between conversations.' }
-    $unknown = [object[]]@('synthetic-shop', '', 'synthetic-receipt', $attemptB)
-    if ($receiptClaim.Invoke($storeB, $unknown).ToString() -ne 'Unavailable') { throw 'Missing conversation must remain unverified.' }
-} finally {
-    Remove-Item -LiteralPath $receiptDirectory -Recurse -Force
-}
+[QnBotBuyerConcurrencyProbe]::CheckSellerReceiptClaims($receiptStoreType)
 # Exercise production fulfillment evidence classification without a CDP client,
 # customer conversation, real order, or merchant API.
 $tradeQnType = $bot.GetType('Bot.ChromeNs.QN', $true)
