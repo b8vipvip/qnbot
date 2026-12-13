@@ -22,7 +22,8 @@ namespace Bot.ChromeNs
             string seller,
             string buyer,
             string expectedText,
-            DateTime notBefore)
+            DateTime notBefore,
+            bool requirePostAttemptSourceTime = false)
         {
             seller = (seller ?? string.Empty).Trim();
             buyer = BuyerIdentityAliasService.ResolveInternalNick(seller, buyer);
@@ -62,20 +63,43 @@ namespace Bot.ChromeNs
                 var messages = messageArray.ToObject<List<QNChatMessage>>();
                 if (messages == null)
                     return RemoteSellerEchoVerification.Unavailable;
-                var threshold = notBefore.AddSeconds(-4).Ticks;
+                var threshold = notBefore.AddSeconds(-4);
+                var uncertainMatch = false;
                 foreach (var message in messages.Where(x => x != null))
                 {
                     if (message.fromid == null || !EquivalentSellerNick(message.fromid.nick, seller)) continue;
-                    var sort = IncomingMessageSafety.GetSortValue(message);
-                    if (sort > 0 && sort < threshold) continue;
+                    // The pre-send check is a read-only existence query for an earlier
+                    // preset segment. Keep its historical lookback separate from retry proof.
+                    if (!requirePostAttemptSourceTime)
+                    {
+                        var sort = IncomingMessageSafety.GetSortValue(message);
+                        if (sort > 0 && sort < threshold.Ticks) continue;
+                    }
                     var rawText = ExtractDeliveryText(message);
                     if (!BotMessageSuffixService.IsBotAuthoredEcho(rawText)) continue;
                     var actual = NormalizeDeliveryText(
                         BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(rawText));
-                    if (actual.Length > 0 && string.Equals(actual, expectedText, StringComparison.Ordinal))
+                    if (actual.Length == 0 || !string.Equals(actual, expectedText, StringComparison.Ordinal))
+                        continue;
+                    if (!requirePostAttemptSourceTime)
                         return RemoteSellerEchoVerification.Delivered;
+
+                    DateTime sourceTime;
+                    DateTime sourceUpperBound;
+                    if (!IncomingMessageSafety.TryGetMessageTime(message, out sourceTime)
+                        || !IncomingMessageSafety.TryGetMessageTimeUpperBound(message, out sourceUpperBound))
+                    {
+                        uncertainMatch = true;
+                        continue;
+                    }
+                    if (sourceUpperBound < threshold) continue;
+                    if (sourceTime >= notBefore) return RemoteSellerEchoVerification.Delivered;
+
+                    // The old lookback allowed this echo to confirm a later attempt.
+                    // This record alone proves neither delivery nor that a retry is safe.
+                    uncertainMatch = true;
                 }
-                return RemoteSellerEchoVerification.Absent;
+                return uncertainMatch ? RemoteSellerEchoVerification.Unavailable : RemoteSellerEchoVerification.Absent;
             }
             catch (Exception ex)
             {

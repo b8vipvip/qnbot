@@ -1422,7 +1422,8 @@ namespace Bot.ChromeNs
                     plan.Seller,
                     plan.Buyer,
                     text,
-                    sendStartedAt).ConfigureAwait(false);
+                    sendStartedAt,
+                    requirePostAttemptSourceTime: true).ConfigureAwait(false);
                 if (remote == RemoteSellerEchoVerification.Delivered)
                 {
                     SendDeliveryWatchdog.ReconcileVerifiedOrderDelivery(
