@@ -125,3 +125,31 @@ def test_native_submission_proof_is_scoped_to_the_captured_dispatch():
     )[0]
     assert "if (SendDeliveryWatchdog.MarkSubmissionAccepted(attempt, evidence)) return true;" in recorder
     assert 'SetSendIndeterminate("提交归属复核"' in recorder
+
+
+
+def test_legacy_uia_confirmation_requires_the_exact_captured_attempt():
+    rpa = read(RPA)
+    platform = read(PLATFORM)
+    native = read(NATIVE)
+    compat = rpa.split("private async Task<bool> TrySendTextViaUiaAsync", 1)[1].split(
+        "public async Task SendImageAsync", 1
+    )[0]
+    assert compat.index("TryCapturePhysicalSendStarted(") < compat.index("legacyAttempt = captured;")
+    assert compat.count("shopKey, legacyAttempt).ConfigureAwait(false)") == 3
+    assert "ResolveShopKeyForDeliveryWatchdog()" not in compat
+    assert 'if (legacyAttempt != null)\n                    SetSendIndeterminate(' in compat
+    wait = platform.split("private async Task<bool> WaitForTextSubmissionAcceptedAsync(", 1)[1].split(
+        "private bool TryRecordNativeSubmissionEvidence(", 1
+    )[0]
+    assert "CapturedPhysicalSend attempt = null" not in wait
+    assert wait.index("if (attempt == null)") < wait.index("HasRecentBotEcho")
+    assert wait.index("if (attempt == null)") < wait.index("ProbeInputboxEmptyAsync")
+    assert "TryRecordNativeSubmissionEvidence(attempt, echoEvidence)" in wait
+    assert "TryRecordNativeSubmissionEvidence(attempt, submissionEvidence)" in wait
+    assert "MarkSubmissionAccepted(SellerNick, buyer, text," not in platform
+    tail = native.split("var uiResult = await TrySendTextViaUiaAsync(", 1)[1].split(
+        "private async Task<bool> RevalidateNativeFallbackDraftAsync", 1
+    )[0]
+    assert "WaitForTextSubmissionAcceptedAsync(" not in tail
+    assert 'SetSendIndeterminate("UIA兼容发送后提交确认"' in tail

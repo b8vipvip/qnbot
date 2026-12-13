@@ -80,7 +80,16 @@ def test_every_new_prephysical_send_transition_revalidates_owned_draft_and_submi
     # Do not restore the echo-only confirmation that caused production duplicate sends after an
     # already-consumed draft. Every authoritative action now shares submission-aware confirmation.
     assert "WaitForTextSendConfirmedAsync" not in native
-    assert native.count("WaitForTextSubmissionAcceptedAsync") >= 4
+    for exact_attempt in ("domAttempt", "hwndAttempt", "uiaAttempt"):
+        assert any(
+            ("shopKey, " + exact_attempt + ").ConfigureAwait(false)") in confirmation
+            for confirmation in send.split("WaitForTextSubmissionAcceptedAsync(", 1)[1].split(
+                "WaitForTextSubmissionAcceptedAsync("
+            )
+        )
+    tail = send.split("var uiResult = await TrySendTextViaUiaAsync(", 1)[1]
+    assert "WaitForTextSubmissionAcceptedAsync(" not in tail
+    assert 'SetSendIndeterminate("UIA兼容发送后提交确认"' in tail
     assert "稳定清空确认" in platform
     assert "提交后会话确认" in platform
     assert "禁止因实时回显缺失重新写入同一文本" in platform

@@ -269,9 +269,7 @@ namespace Bot.ChromeNs
 
             if (!await HasExpectedDraftFastAsync(text, 650).ConfigureAwait(false))
             {
-                var accepted = await WaitForTextSubmissionAcceptedAsync(
-                    buyer, text, sendStart, "UIA兼容发送后提交确认", 1300, shopKey).ConfigureAwait(false);
-                if (accepted) return true;
+                // No captured compatibility action can prove this transition; keep it pending.
                 SetSendIndeterminate("UIA兼容发送后提交确认", "发送动作后输入框已不再包含本次草稿，但未取得回显/提交确认；禁止重试");
             }
 

@@ -1469,12 +1469,16 @@ namespace Bot.ChromeNs
                 return false;
             }
             // A delayed UI worker must not borrow a new same-text reservation.
+            SendDeliveryWatchdog.CapturedPhysicalSend legacyAttempt = null;
             Func<string, bool> captureAttempt = currentShopKey =>
             {
                 SendDeliveryWatchdog.CapturedPhysicalSend captured;
-                return string.Equals(currentShopKey, shopKey, StringComparison.Ordinal)
-                    && SendDeliveryWatchdog.TryCapturePhysicalSendStarted(
-                        SellerNick, buyer, text, shopKey, watchdogId, out captured);
+                if (!string.Equals(currentShopKey, shopKey, StringComparison.Ordinal)
+                    || !SendDeliveryWatchdog.TryCapturePhysicalSendStarted(
+                        SellerNick, buyer, text, shopKey, watchdogId, out captured))
+                    return false;
+                legacyAttempt = captured;
+                return true;
             };
             try
             {
@@ -1507,7 +1511,7 @@ namespace Bot.ChromeNs
                 {
                     var confirmed = await WaitForTextSubmissionAcceptedAsync(
                         buyer, text, sendStart, "发送主按钮坐标", 3600,
-                        ResolveShopKeyForDeliveryWatchdog()).ConfigureAwait(false);
+                        shopKey, legacyAttempt).ConfigureAwait(false);
                     if (!confirmed && !LastSendWasCancelled)
                         SetSendIndeterminate("发送主按钮坐标点击后确认",
                             "发送按钮已点击但未取得可靠提交/回显证据，禁止再次点击或自动重试");
@@ -1529,7 +1533,7 @@ namespace Bot.ChromeNs
                     if (LastSendWasDeferred) return false;
                     if (await WaitForTextSubmissionAcceptedAsync(
                         buyer, text, sendStart, "坐标点击异常后确认", 1800,
-                        ResolveShopKeyForDeliveryWatchdog()).ConfigureAwait(false)) return true;
+                        shopKey, legacyAttempt).ConfigureAwait(false)) return true;
                     if (!LastSendWasCancelled)
                         SetSendIndeterminate("坐标点击异常后确认", "无法确认草稿及提交结果，禁止二次发送");
                     return false;
@@ -1549,7 +1553,7 @@ namespace Bot.ChromeNs
 
                 var invokedConfirmed = await WaitForTextSubmissionAcceptedAsync(
                     buyer, text, sendStart, "发送按钮左侧UIA安全调用", 3600,
-                    ResolveShopKeyForDeliveryWatchdog()).ConfigureAwait(false);
+                    shopKey, legacyAttempt).ConfigureAwait(false);
                 if (!invokedConfirmed && !LastSendWasCancelled)
                     SetSendIndeterminate("发送按钮左侧UIA安全调用后确认",
                         "UIA主发送动作已执行但未取得可靠提交/回显证据，禁止再次点击或自动重试");
@@ -1557,7 +1561,10 @@ namespace Bot.ChromeNs
             }
             catch (Exception ex)
             {
-                SetSendFailure("UIA主发送异常", ex.Message);
+                if (legacyAttempt != null)
+                    SetSendIndeterminate("UIA主发送异常", "发送检查点已占用但结果未知，禁止重复发送");
+                else
+                    SetSendFailure("UIA主发送异常", ex.Message);
                 Log.Exception(ex);
                 return false;
             }
