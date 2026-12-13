@@ -168,8 +168,10 @@ namespace Bot.ChromeNs
             if (!await RevalidateNativeFallbackDraftAsync(buyer, text, "HWND回退前确认").ConfigureAwait(false))
                 return false;
             if (manualReplyObserver != null) manualReplyObserver();
+            SendDeliveryWatchdog.CapturedPhysicalSend hwndAttempt = null;
             var hwndPosted = await RunUiActionAsync(
-                () => TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text),
+                () => TryPostSafeMainSendMouseMessage(
+                    preSendGuard, buyer, text, shopKey, watchdogId, attempt => hwndAttempt = attempt),
                 "发送按钮HWND安全消息",
                 UiActionTimeoutMs).ConfigureAwait(false);
             if (!hwndPosted && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;
@@ -190,7 +192,7 @@ namespace Bot.ChromeNs
                 if (TryStopForLateSellerEchoBeforeFallback(
                     buyer, text, sendStart, shopKey, "HWND发送回退前", out lateEchoAccepted))
                     return lateEchoAccepted;
-                if (!SendDeliveryWatchdog.MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey))
+                if (!SendDeliveryWatchdog.TryResetRejectedPhysicalSend(hwndAttempt))
                 {
                     SetSendIndeterminate("HWND未提交检查点撤销失败",
                         "HWND动作后虽仍检测到原始草稿，但无法持久化本次未提交证明；禁止UIA回退");
@@ -411,7 +413,8 @@ namespace Bot.ChromeNs
         }
 
         private bool TryPostSafeMainSendMouseMessage(
-            Func<bool> preSendGuard = null, string buyer = null, string answer = null)
+            Func<bool> preSendGuard, string buyer, string answer, string shopKey, string watchdogId,
+            Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordAttempt)
         {
             if (_sendMessageButton == null && _sendMessageButtonRect.IsEmpty) return false;
             var desk = ResolveSellerDesk();
@@ -511,20 +514,29 @@ namespace Bot.ChromeNs
             var lParam = new IntPtr((clientPoint.Y << 16) | (clientPoint.X & 0xffff));
             bool moved = false, down = false, up = false;
             int error = 0;
+            SendDeliveryWatchdog.CapturedPhysicalSend physicalAttempt = null;
             if (!DispatchPhysicalSend(preSendGuard, "HWND安全发送", () =>
             {
                 moved = PostMessage(target, WmMouseMove, IntPtr.Zero, lParam);
                 down = PostMessage(target, WmLButtonDown, new IntPtr(MkLButton), lParam);
                 up = PostMessage(target, WmLButtonUp, IntPtr.Zero, lParam);
                 error = Marshal.GetLastWin32Error();
-            }, buyer, answer)) return false;
+            }, captureAttempt: currentShopKey =>
+            {
+                SendDeliveryWatchdog.CapturedPhysicalSend captured;
+                if (!string.Equals(currentShopKey, shopKey, StringComparison.Ordinal)
+                    || !SendDeliveryWatchdog.TryCapturePhysicalSendStarted(
+                        SellerNick, buyer, answer, shopKey, watchdogId, out captured))
+                    return false;
+                physicalAttempt = captured;
+                recordAttempt(captured);
+                return true;
+            })) return false;
             if (!down || !up)
             {
                 if (down || up)
                     SetSendIndeterminate("HWND部分投递", "发送鼠标动作部分已投递，禁止回退重复发送");
-                else if (!string.IsNullOrWhiteSpace(buyer) && !string.IsNullOrWhiteSpace(answer)
-                    && !SendDeliveryWatchdog.MarkPhysicalSendRejected(
-                        SellerNick, buyer, answer, ResolveShopKeyForDeliveryWatchdog()))
+                else if (!SendDeliveryWatchdog.TryResetRejectedPhysicalSend(physicalAttempt))
                     SetSendIndeterminate("HWND未投递检查点撤销失败",
                         "Windows明确拒绝鼠标投递，但无法持久化撤销物理尝试标记；禁止UIA回退");
                 Log.Info("HWND安全发送被Windows拒绝/失败: seller=" + SellerNick
