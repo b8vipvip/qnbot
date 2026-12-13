@@ -283,7 +283,10 @@ def test_raw_inbound_source_survives_gate_only_while_same_shop_session_is_curren
     server = receive.index("var sourceServer = MyWebSocketServer.WSocketSvrInst;")
     check = "IsRemoteEchoSessionCurrent(sourceClient, sourceServer, shop.ShopKey)"
     assert capture < server < receive.index(check) < gate
-    assert gate < receive.index(check, gate) < receive.index("EvRecieveNewMessage(this, e);")
+    fanout = receive.index("observers.GetInvocationList()")
+    call = receive.index("observer(this, e);")
+    assert gate < receive.index(check, gate) < fanout
+    assert fanout < receive.index(check, fanout) < call
     loop = receive.index("foreach (var message in messages)")
     assert loop < receive.index(check, loop) < receive.index("ProcessIncomingMessageAsync(message);")
     assert receive.index("finally") < receive.index("_incomingMessageGate.Release();")
