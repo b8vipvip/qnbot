@@ -31,11 +31,11 @@ def test_native_send_accepts_verified_submission_instead_of_echo_only_retry():
     success = platform.index("发送提交确认成功", watchdog_mark)
     assert first_empty < stable_empty < buyer_check < watchdog_mark < success
     assert "VerifyCurrentBuyerWithoutNavigationAsync" in platform
-    echo = platform.split("if (_qn != null && _qn.HasRecentBotEcho", 1)[1].split(
-        "var remaining =", 1
+    echo = platform.split("private bool TryAcceptCapturedSellerDelivery(", 1)[1].split(
+        "private bool TryRecordNativeSubmissionEvidence(", 1
     )[0]
-    assert "if (!TryRecordNativeSubmissionEvidence(" in echo
-    assert "卖家消息已回显" in echo
+    assert "IsCapturedPhysicalSendDelivered(attempt)" in echo
+    assert "TryRecordNativeSubmissionEvidence(" not in echo
 
 
 def test_service_attitude_reminder_returns_to_edit_clears_owned_draft_and_never_continues():
@@ -145,7 +145,8 @@ def test_legacy_uia_confirmation_requires_the_exact_captured_attempt():
     assert "CapturedPhysicalSend attempt = null" not in wait
     assert wait.index("if (attempt == null)") < wait.index("HasRecentBotEcho")
     assert wait.index("if (attempt == null)") < wait.index("ProbeInputboxEmptyAsync")
-    assert "TryRecordNativeSubmissionEvidence(attempt, echoEvidence)" in wait
+    assert "TryAcceptCapturedSellerDelivery(attempt, buyer, method)" in wait
+    assert "unattributedEchoObserved = true" in wait
     assert "TryRecordNativeSubmissionEvidence(attempt, submissionEvidence)" in wait
     assert "MarkSubmissionAccepted(SellerNick, buyer, text," not in platform
     tail = native.split("var uiResult = await TrySendTextViaUiaAsync(", 1)[1].split(
@@ -153,3 +154,29 @@ def test_legacy_uia_confirmation_requires_the_exact_captured_attempt():
     )[0]
     assert "WaitForTextSubmissionAcceptedAsync(" not in tail
     assert 'SetSendIndeterminate("UIA兼容发送后提交确认"' in tail
+
+
+def test_modern_inner_confirmation_separates_owned_receipt_stable_clear_and_unattributed_echo():
+    platform = read(PLATFORM)
+    native = read(NATIVE)
+    wait = platform.split("private async Task<bool> WaitForTextSubmissionAcceptedAsync(", 1)[1].split(
+        "private bool TryAcceptCapturedSellerDelivery(", 1
+    )[0]
+    confirm = platform.split("private bool TryAcceptCapturedSellerDelivery(", 1)[1].split(
+        "private bool TryRecordNativeSubmissionEvidence(", 1
+    )[0]
+    raw = wait.index("_qn.HasRecentBotEcho(buyer, text, sendStart)")
+    assert "unattributedEchoObserved = true;" in wait[raw:wait.index("ProbeInputboxEmptyAsync", raw)]
+    assert wait.count("TryAcceptCapturedSellerDelivery(attempt, buyer, method)") == 2
+    assert wait.index("VerifyShopIdentityBeforeSendAsync(shopKey)") < wait.index("TryRecordNativeSubmissionEvidence(attempt, submissionEvidence)")
+    assert wait.index("VerifyCurrentBuyerWithoutNavigationAsync(") < wait.index("TryRecordNativeSubmissionEvidence(attempt, submissionEvidence)")
+    assert 'if (unattributedEchoObserved)\n            {\n                SetSendIndeterminate(' in wait
+    assert "IsCapturedPhysicalSendDelivered(attempt)" in confirm
+    assert "MarkSubmissionAccepted(" not in confirm
+
+    fallback = native.split("private bool TryStopForLateSellerEchoBeforeFallback(", 1)[1].split(
+        "private bool IsExpectedShopSessionCurrent", 1
+    )[0]
+    assert fallback.index("TryAcceptCapturedSellerDelivery(attempt, buyer, stage)") < fallback.index("accepted = true") < fallback.index("HasRecentBotEcho(")
+    assert "accepted = true" not in fallback[fallback.index("HasRecentBotEcho("):]
+    assert "SetSendIndeterminate(" in fallback

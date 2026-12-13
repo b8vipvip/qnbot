@@ -242,23 +242,21 @@ namespace Bot.ChromeNs
 
             var end = DateTime.Now.AddMilliseconds(Math.Max(900, timeoutMs));
             var emptyObserved = false;
+            var unattributedEchoObserved = false;
             var emptyObservedAt = DateTime.MinValue;
             var earlyPlatformProbeDone = false;
             var stablePlatformProbeDone = false;
 
             while (DateTime.Now < end)
             {
+                if (TryAcceptCapturedSellerDelivery(attempt, buyer, method)) return true;
                 try
                 {
-                    if (_qn != null && _qn.HasRecentBotEcho(buyer, text, sendStart))
-                    {
-                        var echoEvidence = method + "卖家消息已回显";
-                        if (!TryRecordNativeSubmissionEvidence(attempt, echoEvidence))
-                            return false;
-                        BotConnectionDiagnostics.RecordSendAttempt(true, method + "，卖家消息已回显");
-                        Log.Info(method + "发送确认成功：已收到卖家消息回显，已持久化提交证据。buyer=" + buyer);
-                        return true;
-                    }
+                    // Shared text can warn against replay, but cannot establish ownership.
+                    // Still allow independent, verified stable-empty submission evidence.
+                    if (!unattributedEchoObserved && _qn != null
+                        && _qn.HasRecentBotEcho(buyer, text, sendStart))
+                        unattributedEchoObserved = true;
                 }
                 catch (Exception ex) { Log.Info("检查卖家消息回显失败: " + ex.Message); }
 
@@ -318,8 +316,26 @@ namespace Bot.ChromeNs
             }
 
             if (!stablePlatformProbeDone && await StopIfPlatformSendBlockedAsync(buyer, text, method + "超时前平台确认", shopKey).ConfigureAwait(false)) return false;
-            SetSendFailure("发送确认", method + "后既未检测到卖家回显，也未观察到发送动作后的稳定输入框清空；emptyObserved=" + emptyObserved);
+            if (TryAcceptCapturedSellerDelivery(attempt, buyer, method)) return true;
+            if (unattributedEchoObserved)
+            {
+                SetSendIndeterminate(method, "同文本回显未绑定本次物理发送，保留待核验并禁止物理回退");
+                return false;
+            }
+            SetSendFailure("发送确认", method + "后既未检测到本次卖家回显，也未观察到发送动作后的稳定输入框清空；emptyObserved=" + emptyObserved);
             return false;
+        }
+
+        private bool TryAcceptCapturedSellerDelivery(
+            SendDeliveryWatchdog.CapturedPhysicalSend attempt, string buyer, string method)
+        {
+            // The watchdog observer owns terminalization and persistence. A cache
+            // lookup must never manufacture new submission evidence for this row.
+            if (!SendDeliveryWatchdog.IsCapturedPhysicalSendDelivered(attempt)) return false;
+            var evidence = (method ?? "发送") + "已核实本次物理发送的卖家回显";
+            BotConnectionDiagnostics.RecordSendAttempt(true, evidence);
+            Log.Info(evidence + "。buyer=" + buyer);
+            return true;
         }
 
         private bool TryRecordNativeSubmissionEvidence(
