@@ -116,3 +116,20 @@ def test_modern_retry_reads_only_the_physical_capture_of_its_current_invocation(
     start_retry = qn.index("for (var i = 0; !ok && i < retry; i++)", first)
     retry_dispatch = qn.index("ok = await SendTextCoreAsync", start_retry)
     assert qn[start_retry:retry_dispatch].count("if (StopForUnattributedSellerEcho(") == 2
+
+
+def test_legacy_send_checks_cancellation_on_both_sides_of_physical_checkpoint():
+    qn = read("src/Bot/ChromeNs/QN.cs")
+    start = qn.index("var response = await client.SendPinnedTimiMsgAsync(")
+    sentinel = qn.index('response == "__QNBOT_SEND_FENCE_REJECTED__"', start)
+    dispatch = qn[start:sentinel].split("var allowed = dispatchFence(() =>", 1)[1]
+    cancel = "if (cancellationToken.IsCancellationRequested) return;"
+    assert dispatch.count(cancel) == 2
+    checkpoint = dispatch.index("TryCapturePhysicalSendStarted(")
+    assert dispatch.index(cancel) < checkpoint
+    assert checkpoint < dispatch.index("physicalAttempt = captured;") < dispatch.rindex(cancel)
+    assert dispatch.rindex(cancel) < dispatch.index("dispatch();")
+    rejection = qn[sentinel:qn.index("catch (Exception ex)", sentinel)]
+    assert "TryCancelRejectedPhysicalSend(physicalAttempt)" in rejection
+    assert 'SetSendIndeterminate("旧版接口发送检查点"' in rejection
+    assert "CancelPending(seller, buyer, text" in rejection
