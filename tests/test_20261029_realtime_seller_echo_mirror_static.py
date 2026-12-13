@@ -88,6 +88,14 @@ def test_bot_echo_rejects_replayed_source_timestamp():
     qn = source("src/Bot/ChromeNs/QN.cs")
     probe = qn.split("private bool HasRecentBotEchoLocal(", 1)[1].split("public bool HasRecentSellerEcho(", 1)[0]
     assert "echo.ReceivedAt >= cutoff" in probe
-    assert "echo.SourceMessageTime.Value >= cutoff" in probe
-    assert "IncomingMessageSafety.TryGetMessageTime(message, out sourceMessageTime)" in qn
-    assert "SourceMessageTime = sourceMessageTime" in qn
+    assert "echo.SourceMessageLatestTime.Value >= cutoff" in probe
+    assert "IncomingMessageSafety.TryGetMessageTimeUpperBound(message, out sourceMessageLatestTime)" in qn
+    assert "SourceMessageLatestTime = sourceMessageLatestTime" in qn
+
+def test_bot_echo_epoch_seconds_are_an_interval_not_a_precise_instant():
+    safety = source("src/Bot/ChromeNs/IncomingMessageSafety.cs")
+    interval = safety.split("internal static bool TryGetMessageTimeUpperBound(", 1)[1].split("private static bool TryParseTimeValue(", 1)[0]
+    assert interval.index("source = message.sendTime") < interval.index("source = message.sortTimeMicrosecond")
+    assert "TryParseTimeValue(source, out latestLocalTime)" in interval
+    assert "raw > 1000000000L && raw <= 100000000000L" in interval
+    assert "TimeSpan.TicksPerSecond - 1" in interval
