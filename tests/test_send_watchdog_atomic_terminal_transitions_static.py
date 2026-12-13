@@ -46,7 +46,7 @@ def test_send_watchdog_persists_pending_checks_and_recovers_without_replaying_se
     assert "Delivered integer not null default 0" in source
     assert "alter table SendDeliveryWatchdogPendingRow add column Delivered" in source
     assert "where Terminal<>0 and Delivered<>0 and UpdatedAtTicks>=?" in recovery
-    assert "PersistTerminal(pending, delivered || submissionTicks > 0)" in source
+    assert "PersistTerminal(pending, submissionTicks > 0)" in source
     assert "RememberKnownBotAnswer(pending)" in source
 
 
@@ -114,10 +114,10 @@ def test_watchdog_keeps_checkpoint_until_sqlite_terminal_transition_is_verified(
     assert "where Id = ? limit 1" in persist
     assert "persisted.Terminal != 0" in persist
     assert "persisted.Delivered == (delivered ? 1 : 0)" in persist
-    assert timeout.index("PersistTerminal(pending, delivered || submissionTicks > 0)") < timeout.index(
+    assert timeout.index("PersistTerminal(pending, submissionTicks > 0)") < timeout.index(
         "Pending.TryRemove(pending.Id, out removed)"
     )
-    assert "if (!PersistTerminal(pending, delivered || submissionTicks > 0))" in timeout
+    assert "if (!PersistTerminal(pending, submissionTicks > 0))" in timeout
     assert "pending.Terminal = 0;" in timeout
     assert "Interlocked.Exchange(ref pending.VerificationScheduled, 0);" in timeout
     assert "Activate(pending, 5000);" in timeout
@@ -388,3 +388,22 @@ def test_receipt_claim_storage_is_separate_and_commits_before_returning_ownershi
     assert "INSERT OR IGNORE" in store and "SELECT AttemptId" in store
     assert "ReceiptKey BLOB PRIMARY KEY NOT NULL" in store
     assert "SellerReceiptClaimStore" not in watchdog  # no production receipt path consumes unverified IDs
+
+
+def test_background_cache_only_echo_neither_confirms_nor_reports_definite_failure():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    verify = source.split("private static bool Activate(PendingDelivery", 1)[1].split(
+        "private static bool CanConfirmPendingEcho", 1
+    )[0]
+    assert "unattributedEcho = qn != null" in verify
+    assert "terminalUnattributedEcho = submissionTicks <= 0 && !supersededByManual" in verify
+    assert "pending.SubmissionEvidence = UnattributedEchoEvidence;" in verify
+    assert "PersistTerminal(pending, submissionTicks > 0)" in verify
+    assert verify.index("if (submissionTicks > 0)") < verify.index("if (terminalUnattributedEcho)", verify.index("if (submissionTicks > 0)"))
+    branch = verify.rsplit("if (terminalUnattributedEcho)", 1)[1].split("ReplyQualityMetricsService.RecordSendResult", 1)[0]
+    assert "return;" in branch and "MarkDeliveryConfirmed" not in branch and "MarkDeliveryTimedOut" not in branch
+    reset = source.split("private static bool TryResetPhysicalAttemptLocked", 1)[1].split(
+        "public static bool MarkSubmissionAccepted(", 1
+    )[0]
+    assert reset.index("pending.SubmissionEvidence = string.Empty;") < reset.index("if (persist())")
+    assert reset.index("if (persist())") < reset.index("pending.SubmissionEvidence = originalEvidence;")

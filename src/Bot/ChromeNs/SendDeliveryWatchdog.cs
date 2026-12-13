@@ -780,14 +780,18 @@ namespace Bot.ChromeNs
             if (pending.PhysicalAttemptStarted == 0) return true;
             var originalPhysicalStart = pending.WatchStartedAt;
             var originalAttemptId = pending.PhysicalAttemptId;
+            var originalEvidence = pending.SubmissionEvidence;
             pending.PhysicalAttemptGeneration++;
             Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 0);
             pending.WatchStartedAt = DateTime.MinValue;
             pending.PhysicalAttemptId = null;
+            if (string.Equals(originalEvidence, UnattributedEchoEvidence, StringComparison.Ordinal))
+                pending.SubmissionEvidence = string.Empty;
             if (persist()) return true;
             Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 1);
             pending.WatchStartedAt = originalPhysicalStart;
             pending.PhysicalAttemptId = originalAttemptId;
+            pending.SubmissionEvidence = originalEvidence;
             return false;
         }
 
@@ -1094,6 +1098,8 @@ namespace Bot.ChromeNs
                 && Normalize(value.Answer) == normalized);
         }
 
+        private const string UnattributedEchoEvidence = "同内容回显未绑定本次发送";
+
         private static bool Activate(PendingDelivery pending, int delayMilliseconds = VerifyDelayMilliseconds)
         {
             if (pending == null) return false;
@@ -1156,13 +1162,13 @@ namespace Bot.ChromeNs
                     return;
                 }
 
-                var delivered = false;
+                var unattributedEcho = false;
                 using (ShopSettingsScope.Enter(pending.Shop))
                 {
                     try
                     {
                         var qn = FindQn(pending.Shop, pending.Seller);
-                        delivered = qn != null
+                        unattributedEcho = qn != null
                             && qn.HasRecentBotEcho(pending.Buyer, pending.Answer, physicalStartedAt);
                     }
                     catch (Exception ex)
@@ -1172,6 +1178,7 @@ namespace Bot.ChromeNs
 
                     long submissionTicks = 0;
                     bool supersededByManual = false;
+                    var terminalUnattributedEcho = false;
                     var terminalPersistFailed = false;
                     var deferVerification = false;
                     var deferDelay = 1500;
@@ -1208,7 +1215,7 @@ namespace Bot.ChromeNs
                                 supersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0) != 0;
                                 var manualTakeoverPersisted =
                                     Interlocked.CompareExchange(ref pending.ManualTakeoverPersisted, 0, 0) != 0;
-                                if (!delivered && submissionTicks <= 0
+                                if (submissionTicks <= 0
                                     && supersededByManual && !manualTakeoverPersisted)
                                 {
                                     // A transient database failure must not turn a known
@@ -1220,11 +1227,17 @@ namespace Bot.ChromeNs
                                 else
                                 {
                                     pending.Terminal = 1;
-                                    if (delivered)
-                                        pending.SubmissionEvidence = "卖家消息回显确认";
+                                    // A text cache is a duplicate warning, not evidence of
+                                    // this dispatch. Preserve the warning on a DB retry even if
+                                    // the cache entry expires, without promoting it to submission.
+                                    terminalUnattributedEcho = submissionTicks <= 0 && !supersededByManual
+                                        && (unattributedEcho || string.Equals(pending.SubmissionEvidence,
+                                            UnattributedEchoEvidence, StringComparison.Ordinal));
+                                    if (terminalUnattributedEcho)
+                                        pending.SubmissionEvidence = UnattributedEchoEvidence;
                                     // Do not remove the in-memory checkpoint or publish a terminal
                                     // result until SQLite confirms the terminal row is durable.
-                                    if (!PersistTerminal(pending, delivered || submissionTicks > 0))
+                                    if (!PersistTerminal(pending, submissionTicks > 0))
                                     {
                                         pending.Terminal = 0;
                                         Interlocked.Exchange(ref pending.VerificationScheduled, 0);
@@ -1256,7 +1269,7 @@ namespace Bot.ChromeNs
                         Activate(pending, 5000);
                         return;
                     }
-                    if (!delivered && submissionTicks > 0)
+                    if (submissionTicks > 0)
                     {
                         RememberKnownBotAnswer(pending);
                         ReplyQualityMetricsService.RecordSendResult(
@@ -1281,9 +1294,7 @@ namespace Bot.ChromeNs
                         return;
                     }
 
-                    if (!delivered
-                        && submissionTicks <= 0
-                        && supersededByManual)
+                    if (supersededByManual)
                     {
                         Log.Info("人工客服已接管当前会话；未观察到Bot提交证据，已抑制本次候选答案的发送失败告警: shop="
                             + pending.Shop.ShopKey + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
@@ -1291,38 +1302,31 @@ namespace Bot.ChromeNs
                         return;
                     }
 
-                    if (!delivered)
+                    if (terminalUnattributedEcho)
                     {
-                        ReplyQualityMetricsService.RecordSendResult(
-                            false,
-                            Math.Max(0, (long)(DateTime.Now - pending.DetectedAt).TotalMilliseconds));
-                        var reason = "答案已经生成并进入自动发送流程，并且已真正进入发送动作，但在 "
-                            + (VerifyDelayMilliseconds / 1000) + " 秒内既未检测到相同内容的卖家消息回显，"
-                            + "也没有取得输入框稳定清空等千牛提交证据。"
-                            + "可能是输入框/发送按钮操作未真正送达、回显事件缺失，或发送结果无法证明。";
-                        ResponseProgressTracker.MarkDeliveryTimedOut(
-                            pending.Seller, pending.Buyer, pending.Answer, reason, pending.Shop.ShopKey,
-                            pending.DetectedAt);
-                        Log.Error("[本店发送异常] shop=" + pending.Shop.ShopKey
-                            + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
-                            + ", watchdogId=" + pending.Id + ", reason=" + reason);
-                        SendFailureAnomalyService.Queue(
-                            pending.Seller, pending.Buyer, pending.Question, pending.Answer,
-                            pending.Source, reason, pending.DetectedAt, pending.AnswerReadyAt, DateTime.Now);
+                        // Keep the durable physical checkpoint for recovery guards,
+                        // but report neither proven delivery nor a definite failure.
+                        Log.Info("本店发送结果待核验：同内容回显未绑定本次发送；保留物理检查点。shop="
+                            + pending.ShopKey + ", watchdogId=" + pending.Id);
                         return;
                     }
 
-                    RememberKnownBotAnswer(pending);
                     ReplyQualityMetricsService.RecordSendResult(
-                        true,
+                        false,
                         Math.Max(0, (long)(DateTime.Now - pending.DetectedAt).TotalMilliseconds));
-                    ResponseProgressTracker.MarkDeliveryConfirmed(
-                        pending.Seller, pending.Buyer, pending.Answer, "延迟回显确认已发送",
-                        pending.Shop.ShopKey,
+                    var reason = "答案已经生成并进入自动发送流程，并且已真正进入发送动作，但在 "
+                        + (VerifyDelayMilliseconds / 1000) + " 秒内既未取得本次发送的有效回显，"
+                        + "也没有取得输入框稳定清空等千牛提交证据。"
+                        + "可能是输入框/发送按钮操作未真正送达、回显事件缺失，或发送结果无法证明。";
+                    ResponseProgressTracker.MarkDeliveryTimedOut(
+                        pending.Seller, pending.Buyer, pending.Answer, reason, pending.Shop.ShopKey,
                         pending.DetectedAt);
-                    Log.Info("本店发送回显监控确认成功: shop=" + pending.Shop.ShopKey
+                    Log.Error("[本店发送异常] shop=" + pending.Shop.ShopKey
                         + ", seller=" + pending.Seller + ", buyer=" + pending.Buyer
-                        + ", watchdogId=" + pending.Id);
+                        + ", watchdogId=" + pending.Id + ", reason=" + reason);
+                    SendFailureAnomalyService.Queue(
+                        pending.Seller, pending.Buyer, pending.Question, pending.Answer,
+                        pending.Source, reason, pending.DetectedAt, pending.AnswerReadyAt, DateTime.Now);
                 }
             });
             return true;

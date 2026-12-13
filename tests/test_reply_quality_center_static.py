@@ -59,9 +59,10 @@ def test_real_send_metrics_distinguish_echo_submission_and_unproven_timeout():
     code = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
 
     timeout_remove = code.index("Pending.TryRemove(pending.Id")
-    submission_branch = code.index("if (!delivered && submissionTicks > 0)", timeout_remove)
+    submission_branch = code.index("if (submissionTicks > 0)", timeout_remove)
     submission_metric = code.index("ReplyQualityMetricsService.RecordSendResult", submission_branch)
-    true_timeout_branch = code.index("if (!delivered)", submission_branch + 1)
+    ambiguous = code.index("if (terminalUnattributedEcho)", submission_branch + 1)
+    true_timeout_branch = code.index("return;", ambiguous)
     timeout_metric = code.index("ReplyQualityMetricsService.RecordSendResult", true_timeout_branch)
 
     confirm = code.index("public static bool ConfirmDelivery")
