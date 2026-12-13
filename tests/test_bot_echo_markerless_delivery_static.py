@@ -38,10 +38,10 @@ def test_human_observation_still_requires_bot_delivery_checks_to_fail_first():
     monitor = text("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
     bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
 
-    confirm = monitor.index("TryConfirmBotDelivery(seller, buyer, texts, shopKey)")
+    confirm = monitor.index("TryConfirmBotDelivery(seller, buyer, texts, shopKey, message, receivedAt)")
     marker = monitor.index("texts.FirstOrDefault(IsExplicitBotAuthoredReply)", confirm)
     suffix = bridge.index("BotMessageSuffixService.IsBotAuthoredEcho(text)")
-    bridge_confirm = bridge.index("if (botEcho)\n                    SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);")
+    bridge_confirm = bridge.index("if (botEcho)\n                    SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, text, shopKey, message, receivedAt);")
     activity = bridge.index("BotActivityCoordinator.MarkHumanInteraction(")
     manual = bridge.index("ResponseProgressTracker.MarkManualIntervention")
 

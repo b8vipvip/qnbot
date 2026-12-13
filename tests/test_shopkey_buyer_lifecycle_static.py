@@ -215,7 +215,7 @@ def test_seller_echo_runtime_monitor_and_learning_are_shopkey_scoped():
     assert "ShopSettingsScope.Enter(shop)" in monitor
     assert "var incomingBuyer = BuyerIdentityAliasService.ResolveInternalNick(seller, from);" in monitor
     assert "RecordBuyerSourceSort(seller, incomingBuyer, message, shopKey);" in monitor
-    assert "TryConfirmBotDelivery(seller, buyer, texts, shopKey)" in monitor
+    assert "TryConfirmBotDelivery(seller, buyer, texts, shopKey, message, receivedAt)" in monitor
     assert "BuyerOrderKey(seller, buyer, shopKey)" in monitor
     assert "return shopKey + \"#\" + seller.ToLowerInvariant()" in monitor
     assert "IsBotAnswer(seller, buyer, sellerEcho, echoTime, shopKey, botCards)" in learning
@@ -252,7 +252,7 @@ def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():
     assert "Complete(burst.SellerNick, burst.BuyerNick, burst.ShopKey)" in vision
     assert "SetAnswerReady(" in qn and "answerReadyAt,\n                burst.ShopKey" in qn
     assert "Complete(burst.SellerNick, burst.BuyerNick, burst.ShopKey)" in qn
-    assert "SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey)" in bridge
+    assert "SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, text, shopKey, message, receivedAt)" in bridge
     assert "string shopKey = null" in watchdog
     assert "var shop = ResolveShop(seller, shopKey);" in watchdog
     assert "ResolveRuntimeByShopKey(shopKey)" in watchdog
