@@ -2108,6 +2108,9 @@ namespace Bot.ChromeNs
         private async void Cdp_EvRecieveNewMessage(object sender, RecieveNewMessageEventArgs e)
         {
             if (e == null || string.IsNullOrWhiteSpace(e.Message)) return;
+            var sourceClient = sender as CDPClient;
+            var sourceServer = MyWebSocketServer.WSocketSvrInst;
+            if (sourceClient == null || !ReferenceEquals(CDP, sourceClient)) return;
             ShopContext shop;
             try { shop = ShopContextLocator.ResolveRuntimeBySeller(this); }
             catch (Exception ex)
@@ -2116,11 +2119,17 @@ namespace Bot.ChromeNs
                 return;
             }
 
+            if (shop == null || !IsRemoteEchoSessionCurrent(sourceClient, sourceServer, shop.ShopKey))
+                return;
+
             using (ShopSettingsScope.Enter(shop))
             {
                 await _incomingMessageGate.WaitAsync();
                 try
             {
+                // The transport checked authority when it raised the event. Its
+                // continuation may have queued behind our gate while CDP was rebound.
+                if (!IsRemoteEchoSessionCurrent(sourceClient, sourceServer, shop.ShopKey)) return;
                 if (EvRecieveNewMessage != null)
                 {
                     EvRecieveNewMessage(this, e);
@@ -2143,6 +2152,8 @@ namespace Bot.ChromeNs
                 // 聚合器只在买家停止输入后生成一次答案，不再丢弃较早的短片段。
                 foreach (var message in messages)
                 {
+                    // Awaiting the preceding item or pacing delay may have retired this source.
+                    if (!IsRemoteEchoSessionCurrent(sourceClient, sourceServer, shop.ShopKey)) break;
                     try
                     {
                         var processingTask = ProcessIncomingMessageAsync(message);
