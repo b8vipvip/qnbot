@@ -121,6 +121,8 @@ def test_send_watchdog_checkpoint_must_be_durable_before_any_physical_dispatch()
     assert "var watchdogId = SendDeliveryWatchdog.EnsurePending(" in rpa
     assert "if (string.IsNullOrWhiteSpace(watchdogId))" in rpa
     assert rpa.index("if (string.IsNullOrWhiteSpace(watchdogId))") < rpa.index("TrySendTextNativeFirstAsync(", rpa.index("var watchdogId"))
-    assert "if (!SendDeliveryWatchdog.ExpectDelivery(" in qn
+    assert "var watchdogId = SendDeliveryWatchdog.ExpectDelivery(" in qn
+    assert "? SendDeliveryWatchdog.EnsurePending(seller, buyer, text, shop.ShopKey)" in qn
+    assert "if (string.IsNullOrWhiteSpace(watchdogId))" in qn
     assert "if (!SendDeliveryWatchdog.ExpectDelivery(" in manual_resend
     assert "force: true" in manual_resend
