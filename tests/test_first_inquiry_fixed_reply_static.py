@@ -248,7 +248,7 @@ def test_delayed_exact_seller_echo_cancels_retry_and_false_failure():
     assert "按真实送达处理并取消重试" in retry
     assert "按真实送达处理并取消重复发送" in retry
     assert "最终失败判定前收到延迟卖家回显，改判真实送达" in retry
-    assert retry.index("HasRecentBotEcho(buyer, text, sendStartedAt)") < retry.index("ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken)", retry.index("for (var i = 0"))
+    assert retry.index("if (hasDeliveryProof())") < retry.index("ok = await SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindLegacyDeliveryProof)", retry.index("for (var i = 0"))
 
 
 def test_first_inquiry_settings_never_fall_back_to_global_for_unresolved_nonempty_seller():
@@ -334,11 +334,11 @@ def test_first_inquiry_delay_is_shop_scoped_persisted_and_verified_before_cloud_
 
 def test_retry_rechecks_delayed_seller_echo_after_buyer_activation():
     source = (Path(__file__).resolve().parents[1] / "src/Bot/ChromeNs/QN.cs").read_text(encoding="utf-8-sig")
-    retry = source.split("for (var i = 0; !ok && i < retry; i++)", 1)[1].split("if (!ok && await WaitForSellerEchoGraceAsync(buyer, text, sendStartedAt, 1400", 1)[0]
+    retry = source.split("for (var i = 0; !ok && i < retry; i++)", 1)[1].split("if (!ok && await WaitForSellerEchoGraceAsync(hasDeliveryProof, 1400", 1)[0]
     activate = retry.index("await EnsureActiveBuyerForSendAsync")
-    final_echo = retry.index("HasRecentBotEcho(buyer, text, sendStartedAt)", activate)
+    final_echo = retry.index("if (hasDeliveryProof())", activate)
     guard = retry.index('IsPreSendGuardSatisfied(preSendGuard, "重试发送")', final_echo)
-    send = retry.index("ok = await SendTextAsync", guard)
+    send = retry.index("ok = await SendTextCoreAsync", guard)
     assert activate < final_echo < guard < send
     assert "break;" in retry[final_echo:guard]
 

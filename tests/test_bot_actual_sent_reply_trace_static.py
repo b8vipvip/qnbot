@@ -69,4 +69,27 @@ def test_trace_limits_and_physical_send_time_are_stable():
     assert 'response == "__QNBOT_SEND_FENCE_REJECTED__"' in legacy
     assert "TryCancelRejectedPhysicalSend(physicalAttempt)" in legacy
     assert "MarkSubmissionAccepted(" not in legacy
-    assert "HasRecentBotEcho(buyer, text, now)" in legacy
+    assert "HasRecentBotEcho(" not in legacy
+    assert "IsCapturedPhysicalSendDelivered(physicalAttempt)" in legacy
+
+
+def test_legacy_send_grace_never_reassigns_cached_text_to_a_physical_attempt():
+    qn = read("src/Bot/ChromeNs/QN.cs")
+    watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    legacy = qn.split("private async Task<bool> SendTextCoreAsync(", 1)[1].split("public Task<bool> SendTextWithRetryAsync", 1)[0]
+    assert legacy.index("bindLegacyDeliveryProof?.Invoke(hasDeliveryProof)") < legacy.index("client.SendPinnedTimiMsgAsync")
+    assert legacy.index("physicalAttempt = captured;") < legacy.index("dispatch();")
+    assert "HasRecentBotEcho(" not in legacy
+    assert "ConfirmDelivery(" not in legacy
+
+    retry = qn.split("private async Task<bool> SendTextWithRetryCoreAsync(", 1)[1].split("private QN FindAuthoritativeShopSendOwner", 1)[0]
+    assert "? legacyDeliveryProof()" in retry
+    assert "legacyDeliveryProof = null;\n                    ok = await SendTextCoreAsync" in retry
+    assert retry.count("HasRecentBotEcho(") == 1  # Modern fallback only.
+    assert retry.count("WaitForSellerEchoGraceAsync(hasDeliveryProof,") == 5
+    proof = watchdog.split("internal static bool IsCapturedPhysicalSendDelivered(", 1)[1].split("internal static bool MarkSubmissionAccepted(CapturedPhysicalSend", 1)[0]
+    assert "attempt.PendingIdentity as PendingDelivery" in proof
+    assert "lock (pending.Sync)" in proof
+    assert "pending.PhysicalAttemptGeneration == attempt.Generation" in proof
+    assert "pending.Terminal != 0" in proof
+    assert "pending.TerminalDelivered" in proof
