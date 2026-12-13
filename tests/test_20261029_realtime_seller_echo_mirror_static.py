@@ -82,3 +82,12 @@ def test_unverified_seller_echo_cannot_mutate_buyer_alias_cache():
     stable_target_checks = seller_echo.index("if (shop.HasStableSellerId)")
     buyer_alias_match = seller_echo.index("BuyerIdentityAliasService.AreEquivalent(seller, to, buyer)")
     assert sender_check < login_check < stable_target_checks < buyer_alias_match
+
+
+def test_bot_echo_rejects_replayed_source_timestamp():
+    qn = source("src/Bot/ChromeNs/QN.cs")
+    probe = qn.split("private bool HasRecentBotEchoLocal(", 1)[1].split("public bool HasRecentSellerEcho(", 1)[0]
+    assert "echo.ReceivedAt >= cutoff" in probe
+    assert "echo.SourceMessageTime.Value >= cutoff" in probe
+    assert "IncomingMessageSafety.TryGetMessageTime(message, out sourceMessageTime)" in qn
+    assert "SourceMessageTime = sourceMessageTime" in qn
