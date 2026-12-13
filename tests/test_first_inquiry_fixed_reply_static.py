@@ -221,7 +221,7 @@ def test_qnrpa_no_longer_requires_global_desk_and_send_path_is_nonblocking_main_
     assert "VerifyCurrentBuyerWithoutNavigationAsync" in open_send
     assert "TrySendTextNativeFirstAsync" in open_send
     assert "Action manualReplyObserver = () =>" in open_send
-    assert "sendResult = await TrySendTextNativeFirstAsync(\n                    buyer, text, sendStart, shopKey, manualReplyObserver, mayWrite)" in open_send
+    assert "sendResult = await TrySendTextNativeFirstAsync(\n                    buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, mayWrite)" in open_send
     assert "SetPlainText(text)" not in open_send
     assert "method=CDP页面按钮+HWND安全消息+UIA安全回退" in open_send
     assert "preSendGuard" in native

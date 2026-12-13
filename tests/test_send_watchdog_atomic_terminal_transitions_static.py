@@ -325,3 +325,19 @@ def test_captured_transport_rejection_cannot_retire_a_new_physical_generation():
         "pending.PhysicalAttemptGeneration != attempt.Generation"
     ) < retire.index("TryResetPhysicalAttemptLocked") < retire.index("PersistTerminal(pending)")
     assert "pending.SubmissionAcceptedTicks > 0" in retire
+
+
+def test_cdp_no_submission_resets_only_its_captured_physical_attempt():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    reset = source.split("internal static bool TryResetRejectedPhysicalSend", 1)[1].split(
+        "internal static bool TryCancelRejectedPhysicalSend", 1
+    )[0]
+    assert "!ReferenceEquals(pending, attempt.PendingIdentity)" in reset
+    assert reset.index("lock (pending.Sync)") < reset.index(
+        "pending.PhysicalAttemptGeneration != attempt.Generation"
+    ) < reset.index("TryResetPhysicalAttemptLocked")
+    assert "pending.SubmissionAcceptedTicks > 0" in reset
+    assert "pending.PhysicalAttemptStarted == 0" in reset
+    assert "PersistPending(pending)" in reset
+    assert "PersistTerminal" not in reset
+    assert "TryRemove" not in reset

@@ -89,7 +89,7 @@ namespace Bot.ChromeNs
         /// is never re-written merely because transport evidence arrived late.
         /// </summary>
         private async Task<bool> TrySendTextNativeFirstAsync(
-            string buyer, string text, DateTime sendStart, string shopKey,
+            string buyer, string text, DateTime sendStart, string shopKey, string watchdogId,
             Action manualReplyObserver, Func<bool> preSendGuard)
         {
             if (!IsPreSendGuardSatisfied(preSendGuard, "原生发送开始")) return false;
@@ -119,8 +119,10 @@ namespace Bot.ChromeNs
                 return false;
             }
 
+            SendDeliveryWatchdog.CapturedPhysicalSend domAttempt = null;
             var domTriggered = await TryTriggerSendViaCdpDomAsync(
-                buyer, text, shopKey, sourceClient, preSendGuard).ConfigureAwait(false);
+                buyer, text, shopKey, watchdogId, sourceClient, preSendGuard,
+                attempt => domAttempt = attempt).ConfigureAwait(false);
             if (!domTriggered && (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred)) return false;
             if (domTriggered)
             {
@@ -147,7 +149,7 @@ namespace Bot.ChromeNs
                 if (TryStopForLateSellerEchoBeforeFallback(
                     buyer, text, sendStart, shopKey, "CDP页面发送回退前", out lateEchoAccepted))
                     return lateEchoAccepted;
-                if (!SendDeliveryWatchdog.MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey))
+                if (!SendDeliveryWatchdog.TryResetRejectedPhysicalSend(domAttempt))
                 {
                     SetSendIndeterminate("CDP页面未提交检查点撤销失败",
                         "发送动作后虽仍检测到原始草稿，但无法持久化本次未提交证明；禁止HWND/UIA回退");
@@ -323,10 +325,23 @@ namespace Bot.ChromeNs
         }
 
         private async Task<bool> TryTriggerSendViaCdpDomAsync(
-            string buyer, string answer, string shopKey, CDPClient sourceClient, Func<bool> preSendGuard)
+            string buyer, string answer, string shopKey, string watchdogId,
+            CDPClient sourceClient, Func<bool> preSendGuard,
+            Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordAttempt)
         {
             if (!IsExpectedShopSessionCurrent(sourceClient, shopKey)) return false;
-            var fence = CreatePhysicalSendFence(preSendGuard, "CDP页面发送", buyer, answer);
+            SendDeliveryWatchdog.CapturedPhysicalSend physicalAttempt = null;
+            var fence = CreatePhysicalSendFence(preSendGuard, "CDP页面发送", captureAttempt: currentShopKey =>
+            {
+                SendDeliveryWatchdog.CapturedPhysicalSend captured;
+                if (!string.Equals(currentShopKey, shopKey, StringComparison.Ordinal)
+                    || !SendDeliveryWatchdog.TryCapturePhysicalSendStarted(
+                        SellerNick, buyer, answer, shopKey, watchdogId, out captured))
+                    return false;
+                physicalAttempt = captured;
+                recordAttempt(captured);
+                return true;
+            });
             if (fence == null) return false;
             const string expression = @"(function(){
   try {
@@ -379,8 +394,7 @@ namespace Bot.ChromeNs
                     SetSendIndeterminate("CDP页面发送结果不确定", "未取得明确未点击证据，禁止回退或重复发送");
                     return false;
                 }
-                if (!SendDeliveryWatchdog.MarkPhysicalSendRejected(
-                    SellerNick, buyer, answer, shopKey))
+                if (!SendDeliveryWatchdog.TryResetRejectedPhysicalSend(physicalAttempt))
                 {
                     SetSendIndeterminate("CDP页面未点击检查点撤销失败",
                         "页面明确未发现发送按钮，但无法持久化撤销物理尝试标记；禁止继续HWND/UIA回退");

@@ -1692,7 +1692,8 @@ namespace Bot.ChromeNs
         }
 
         private Func<Action, bool> CreatePhysicalSendFence(
-            Func<bool> preSendGuard, string stage, string buyer = null, string answer = null)
+            Func<bool> preSendGuard, string stage, string buyer = null, string answer = null,
+            Func<string, bool> captureAttempt = null)
         {
             try
             {
@@ -1718,8 +1719,10 @@ namespace Bot.ChromeNs
                 {
                     return dispatch => fence(() =>
                     {
-                        if (!string.IsNullOrWhiteSpace(buyer) && !string.IsNullOrWhiteSpace(answer)
-                            && !SendDeliveryWatchdog.MarkPhysicalSendStarted(SellerNick, buyer, answer, shopKey))
+                        if (captureAttempt != null
+                            ? !captureAttempt(shopKey)
+                            : !string.IsNullOrWhiteSpace(buyer) && !string.IsNullOrWhiteSpace(answer)
+                                && !SendDeliveryWatchdog.MarkPhysicalSendStarted(SellerNick, buyer, answer, shopKey))
                             throw new InvalidOperationException("发送物理动作前无法持久化本次提交检查点，已阻止点击。");
                         dispatch();
                     });
@@ -2610,7 +2613,7 @@ namespace Bot.ChromeNs
                 }
                 var sendStart = DateTime.Now;
                 sendResult = await TrySendTextNativeFirstAsync(
-                    buyer, text, sendStart, shopKey, manualReplyObserver, mayWrite).ConfigureAwait(false);
+                    buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, mayWrite).ConfigureAwait(false);
                 if (!sendResult && string.IsNullOrWhiteSpace(LastSendFailureReason))
                 {
                     SetSendFailure("发送确认", "发送主按钮动作后未确认消息真实回显");
