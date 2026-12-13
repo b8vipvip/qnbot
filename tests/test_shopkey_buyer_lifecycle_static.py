@@ -295,7 +295,9 @@ def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():
     assert "SendDeliveryWatchdog.TryCancelRejectedPhysicalSend(physicalAttempt)" in legacy_send
     assert "SendDeliveryWatchdog.MarkPhysicalSendRejected(" not in legacy_send
     assert "shop.ShopKey, watchdogId);" in legacy_send
-    assert "SendDeliveryWatchdog.ConfirmDelivery(" in legacy_send
+    assert "SendDeliveryWatchdog.ConfirmDelivery(" not in legacy_send
+    assert "if (hasDeliveryProof())" in legacy_send
+    assert "bindLegacyDeliveryProof?.Invoke(hasDeliveryProof)" in legacy_send
     assert "SendDeliveryWatchdog.MarkSubmissionAccepted(" not in legacy_send
     assert 'rpa.SetSendIndeterminate("旧版接口发送结果不确定"' in legacy_send
 

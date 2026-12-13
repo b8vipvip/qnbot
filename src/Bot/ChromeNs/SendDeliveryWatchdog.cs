@@ -818,6 +818,21 @@ namespace Bot.ChromeNs
             return true;
         }
 
+        internal static bool IsCapturedPhysicalSendDelivered(CapturedPhysicalSend attempt)
+        {
+            var pending = attempt == null ? null : attempt.PendingIdentity as PendingDelivery;
+            if (pending == null || !string.Equals(pending.Id, attempt.WatchdogId, StringComparison.Ordinal))
+                return false;
+
+            lock (pending.Sync)
+            {
+                return CanConfirmPendingEcho(pending)
+                    && pending.PhysicalAttemptGeneration == attempt.Generation
+                    && pending.Terminal != 0
+                    && pending.TerminalDelivered;
+            }
+        }
+
         internal static bool MarkSubmissionAccepted(CapturedPhysicalSend attempt, string evidence)
         {
             var pending = attempt == null ? null : attempt.PendingIdentity as PendingDelivery;

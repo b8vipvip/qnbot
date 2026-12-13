@@ -173,6 +173,12 @@ namespace Bot.ChromeNs
 
         public async Task<bool> SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null, CancellationToken cancellationToken = default(CancellationToken))
         {
+            return await SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, null);
+        }
+
+        private async Task<bool> SendTextCoreAsync(string buyer, string text, Func<bool> preSendGuard,
+            CancellationToken cancellationToken, Action<Func<bool>> bindLegacyDeliveryProof)
+        {
             cancellationToken.ThrowIfCancellationRequested();
             var originalGuard = preSendGuard;
             if (cancellationToken.CanBeCanceled)
@@ -181,6 +187,10 @@ namespace Bot.ChromeNs
             var comparison = String.Compare(QnVersion, "9.19.06N", StringComparison.OrdinalIgnoreCase);
             if (comparison < 0)
             {
+                SendDeliveryWatchdog.CapturedPhysicalSend physicalAttempt = null;
+                Func<bool> hasDeliveryProof = () => SendDeliveryWatchdog.IsCapturedPhysicalSendDelivered(physicalAttempt);
+                bindLegacyDeliveryProof?.Invoke(hasDeliveryProof);
+
                 ShopContext shop;
                 try { shop = ShopContextLocator.ResolveRuntimeBySeller(this); }
                 catch
@@ -224,7 +234,6 @@ namespace Bot.ChromeNs
                     return false;
                 }
 
-                SendDeliveryWatchdog.CapturedPhysicalSend physicalAttempt = null;
                 try
                 {
                     var response = await client.SendPinnedTimiMsgAsync(buyer, text, dispatch =>
@@ -281,11 +290,10 @@ namespace Bot.ChromeNs
                 }
 
                 // The legacy smart-tip API has no verified delivery-ack schema.
-                // A nonempty response could be an application error. Only exact
-                // seller echo proves delivery; otherwise retain the watchdog.
-                if (HasRecentBotEcho(buyer, text, now))
+                // Only the source-validated observer's durable terminal for this
+                // physical generation can prove delivery. A text cache cannot.
+                if (hasDeliveryProof())
                 {
-                    SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shop.ShopKey);
                     BotConnectionDiagnostics.RecordSendAttempt(true, "旧版接口卖家回显确认");
                     return true;
                 }
@@ -497,7 +505,15 @@ namespace Bot.ChromeNs
                 if (!IsPreSendGuardSatisfied(preSendGuard, "首次发送"))
                     return false;
                 var sendStartedAt = DateTime.Now;
-                var ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken);
+                // A legacy invocation supplies its own proof, even if no physical
+                // action was reached. Never fall through to the shared text cache
+                // for that invocation; the modern route keeps its existing checks.
+                Func<bool> legacyDeliveryProof = null;
+                Action<Func<bool>> bindLegacyDeliveryProof = proof => legacyDeliveryProof = proof;
+                Func<bool> hasDeliveryProof = () => legacyDeliveryProof != null
+                    ? legacyDeliveryProof()
+                    : HasRecentBotEcho(buyer, text, sendStartedAt);
+                var ok = await SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindLegacyDeliveryProof);
                 if (!ok && rpa.LastSendWasDeferred)
                 {
                     Log.Info("自动发送因UIA/输入框资源暂时不可用而延期，禁止在同一任务内重试: buyer=" + buyer
@@ -512,7 +528,7 @@ namespace Bot.ChromeNs
                 }
                 if (!ok && rpa.LastSendWasIndeterminate)
                 {
-                    if (await WaitForSellerEchoGraceAsync(buyer, text, sendStartedAt, 2800, cancellationToken))
+                    if (await WaitForSellerEchoGraceAsync(hasDeliveryProof, 2800, cancellationToken))
                     {
                         rpa.ResetSendFailure();
                         ok = true;
@@ -525,7 +541,7 @@ namespace Bot.ChromeNs
                         return false;
                     }
                 }
-                if (!ok && await WaitForSellerEchoGraceAsync(buyer, text, sendStartedAt, 900, cancellationToken))
+                if (!ok && await WaitForSellerEchoGraceAsync(hasDeliveryProof, 900, cancellationToken))
                 {
                     rpa.ResetSendFailure();
                     ok = true;
@@ -544,7 +560,7 @@ namespace Bot.ChromeNs
 
                     // Seller echo is the source of truth. It can arrive after UIA timed out but
                     // before this retry window ends; sending again would create a duplicate.
-                    if (HasRecentBotEcho(buyer, text, sendStartedAt))
+                    if (hasDeliveryProof())
                     {
                         rpa.ResetSendFailure();
                         ok = true;
@@ -573,7 +589,7 @@ namespace Bot.ChromeNs
                     }
                     // Shop authority and buyer activation can take several seconds.
                     // An echo arriving during those awaits still confirms the first send.
-                    if (HasRecentBotEcho(buyer, text, sendStartedAt))
+                    if (hasDeliveryProof())
                     {
                         rpa.ResetSendFailure();
                         ok = true;
@@ -582,7 +598,8 @@ namespace Bot.ChromeNs
                     }
                     if (!IsPreSendGuardSatisfied(preSendGuard, "重试发送"))
                         return false;
-                    ok = await SendTextAsync(buyer, text, preSendGuard, cancellationToken);
+                    legacyDeliveryProof = null;
+                    ok = await SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindLegacyDeliveryProof);
                     if (!ok && rpa.LastSendWasDeferred)
                     {
                         Log.Info("自动发送重试因UIA/输入框资源仍不可用而延期，停止后续重试: buyer=" + buyer
@@ -597,7 +614,7 @@ namespace Bot.ChromeNs
                     }
                     if (!ok && rpa.LastSendWasIndeterminate)
                     {
-                        if (await WaitForSellerEchoGraceAsync(buyer, text, sendStartedAt, 2800, cancellationToken))
+                        if (await WaitForSellerEchoGraceAsync(hasDeliveryProof, 2800, cancellationToken))
                         {
                             rpa.ResetSendFailure();
                             ok = true;
@@ -610,7 +627,7 @@ namespace Bot.ChromeNs
                             return false;
                         }
                     }
-                    if (!ok && await WaitForSellerEchoGraceAsync(buyer, text, sendStartedAt, 900, cancellationToken))
+                    if (!ok && await WaitForSellerEchoGraceAsync(hasDeliveryProof, 900, cancellationToken))
                     {
                         rpa.ResetSendFailure();
                         ok = true;
@@ -619,7 +636,7 @@ namespace Bot.ChromeNs
                     }
                 }
 
-                if (!ok && await WaitForSellerEchoGraceAsync(buyer, text, sendStartedAt, 1400, cancellationToken))
+                if (!ok && await WaitForSellerEchoGraceAsync(hasDeliveryProof, 1400, cancellationToken))
                 {
                     rpa.ResetSendFailure();
                     ok = true;
@@ -766,9 +783,7 @@ namespace Bot.ChromeNs
         }
 
         private async Task<bool> WaitForSellerEchoGraceAsync(
-            string buyer,
-            string text,
-            DateTime since,
+            Func<bool> hasDeliveryProof,
             int milliseconds,
             CancellationToken cancellationToken)
         {
@@ -776,10 +791,10 @@ namespace Bot.ChromeNs
             while (DateTime.Now <= deadline)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (HasRecentBotEcho(buyer, text, since)) return true;
+                if (hasDeliveryProof()) return true;
                 await Task.Delay(120, cancellationToken);
             }
-            return HasRecentBotEcho(buyer, text, since);
+            return hasDeliveryProof();
         }
 
         private bool IsCurrentShopScopeValidForSend(out string reason)

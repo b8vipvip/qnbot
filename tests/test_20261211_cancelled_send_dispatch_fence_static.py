@@ -7,7 +7,7 @@ def test_cancel_token_reaches_editor_and_actual_cdp_dispatch():
     qn = read("QN.cs")
     rpa = read("QNRpa.cs")
     cdp = read("CDPClient.cs")
-    assert "SendTextAsync(buyer, text, preSendGuard, cancellationToken)" in qn
+    assert "SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindLegacyDeliveryProof)" in qn
     assert "TrySetPlainTextByCdpAsync(buyer, text, mayWrite, cancellationToken)" in rpa
     assert "client.InsertPinnedTextAsync(buyer, text, dispatch =>" in rpa
     assert "cancellationToken.IsCancellationRequested || !mayWrite()" in rpa

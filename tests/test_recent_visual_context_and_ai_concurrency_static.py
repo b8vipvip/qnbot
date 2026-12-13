@@ -127,7 +127,7 @@ def test_multiple_buyers_get_independent_ai_workers_while_real_sends_remain_seri
     send_end = qn.index("private QN FindAuthoritativeShopSendOwner", send_method)
     send = qn[send_method:send_end]
     acquire = send.index("await _sendGate.WaitAsync(cancellationToken);")
-    physical_send = send.index("await SendTextAsync(", acquire)
+    physical_send = send.index("await SendTextCoreAsync(", acquire)
     finally_release = send.rindex("finally")
     assert acquire < physical_send < finally_release
     assert "ReleaseSendGate(ref sendGateHeld, sendGateAcquiredAt, ref sendGateHeldMs);" in send[finally_release:]
