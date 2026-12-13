@@ -61,7 +61,7 @@ def test_three_delays_round_trip_through_shop_scoped_web_sync():
 def test_direct_order_event_is_dispatched_before_normal_message_loop_and_uses_shared_send_gate():
     qn = read("src/Bot/ChromeNs/QN.cs")
     bridge = read("src/Bot/ChromeNs/DirectOrderEventBridge.cs")
-    event_raise = 'EvRecieveNewMessage(this, e);'
+    event_raise = 'observer(this, e);'
     normal_loop = 'var processingTask = ProcessIncomingMessageAsync(message);'
     assert qn.index(event_raise) < qn.index(normal_loop)
     assert 'qn.EvRecieveNewMessage += OnReceiveNewMessage;' in bridge

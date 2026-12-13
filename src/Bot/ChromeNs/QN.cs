@@ -2130,9 +2130,16 @@ namespace Bot.ChromeNs
                 // The transport checked authority when it raised the event. Its
                 // continuation may have queued behind our gate while CDP was rebound.
                 if (!IsRemoteEchoSessionCurrent(sourceClient, sourceServer, shop.ShopKey)) return;
-                if (EvRecieveNewMessage != null)
+                var observers = EvRecieveNewMessage;
+                if (observers != null)
                 {
-                    EvRecieveNewMessage(this, e);
+                    foreach (EventHandler<RecieveNewMessageEventArgs> observer in observers.GetInvocationList())
+                    {
+                        // An earlier observer can run synchronously while the WebSocket
+                        // owner changes. Do not present this old payload to the next one.
+                        if (!IsRemoteEchoSessionCurrent(sourceClient, sourceServer, shop.ShopKey)) return;
+                        observer(this, e);
+                    }
                 }
 
                 Log.Info("收到千牛新消息事件: payloadLength=" + ((e == null || e.Message == null) ? 0 : e.Message.Length));
