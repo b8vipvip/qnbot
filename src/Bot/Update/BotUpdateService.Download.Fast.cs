@@ -312,12 +312,18 @@ namespace Bot.UpdateNs
         private static async Task<int> ReadWithTimeoutAsync(Stream input, byte[] buffer, CancellationToken cancellationToken)
         {
             var readTask = input.ReadAsync(buffer, 0, buffer.Length, cancellationToken);
-            var timeoutTask = Task.Delay(TimeSpan.FromSeconds(DownloadReadTimeoutSeconds), cancellationToken);
-            var completed = await Task.WhenAny(readTask, timeoutTask);
-            if (!ReferenceEquals(completed, readTask))
+            if (readTask.IsCompleted) return await readTask;
+            using (var readDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                throw new TimeoutException("下载连接连续 " + DownloadReadTimeoutSeconds + " 秒没有收到数据。");
+                var timeoutTask = Task.Delay(TimeSpan.FromSeconds(DownloadReadTimeoutSeconds), readDeadline.Token);
+                var completed = await Task.WhenAny(readTask, timeoutTask);
+                if (!ReferenceEquals(completed, readTask))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    throw new TimeoutException("下载连接连续 " + DownloadReadTimeoutSeconds + " 秒没有收到数据。");
+                }
+                // Completed chunks should not leave watchdogs running for the full timeout.
+                readDeadline.Cancel();
             }
             return await readTask;
         }
