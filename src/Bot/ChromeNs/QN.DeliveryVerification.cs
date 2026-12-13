@@ -181,6 +181,10 @@ namespace Bot.ChromeNs
                 // This record alone proves neither delivery nor that a retry is safe.
                 uncertainMatch = true;
             }
+            // A placeholder means part of the response is missing. It can hide an
+            // echo, so only a fully represented history can authorize a retry.
+            if (requirePostAttemptSourceTime && HasIncompleteHistoryRows(messageArray))
+                return RemoteSellerEchoVerification.Unavailable;
             return uncertainMatch ? RemoteSellerEchoVerification.Unavailable : RemoteSellerEchoVerification.Absent;
         }
 
@@ -190,6 +194,7 @@ namespace Bot.ChromeNs
             var messageArray = (history?["result"] as JObject)?["msgs"] as JArray;
             if (messageArray == null || string.IsNullOrWhiteSpace(shopKey)
                 || string.IsNullOrWhiteSpace(expectedConversation)) return null;
+            if (HasIncompleteHistoryRows(messageArray)) return null;
             var messages = messageArray.ToObject<List<QNChatMessage>>();
             if (messages == null) return null;
 
@@ -234,6 +239,13 @@ namespace Bot.ChromeNs
                     selected = new RemoteSellerEchoReceipt(shopKey, expectedConversation, messageId, sourceTime);
             }
             return selected;
+        }
+
+        private static bool HasIncompleteHistoryRows(JArray messageArray)
+        {
+            // An explicit empty array is valid. A null, scalar or empty object
+            // inside a non-empty array is not evidence of an actual message.
+            return messageArray.Any(row => !(row is JObject message) || !message.HasValues);
         }
 
         private static string ExtractDeliveryText(QNChatMessage message)

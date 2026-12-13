@@ -270,3 +270,18 @@ def test_order_history_receipt_candidate_requires_explicit_scoped_unambiguous_na
     assert "selected.TransportMessageId, messageId, StringComparison.Ordinal" in select
     assert "selected.SourceTime != sourceTime" in select
     assert "new RemoteSellerEchoReceipt(shopKey, expectedConversation, messageId, sourceTime)" in select
+
+
+def test_order_history_placeholders_cannot_authorize_retry_or_exclusive_claim():
+    source = read("src/Bot/ChromeNs/QN.DeliveryVerification.cs")
+    classify = source.split("private static RemoteSellerEchoVerification EvaluateRemoteSellerEcho", 1)[1].split(
+        "private static RemoteSellerEchoReceipt SelectScopedRemoteSellerReceipt", 1
+    )[0]
+    assert classify.index("sourceTime >= notBefore") < classify.index("HasIncompleteHistoryRows(messageArray)")
+    assert classify.index("HasIncompleteHistoryRows(messageArray)") < classify.index("RemoteSellerEchoVerification.Absent;")
+    assert "if (requirePostAttemptSourceTime && HasIncompleteHistoryRows(messageArray))" in classify
+    select, definition = source.split("private static RemoteSellerEchoReceipt SelectScopedRemoteSellerReceipt", 1)[1].split(
+        "private static bool HasIncompleteHistoryRows(JArray messageArray)", 1
+    )
+    assert select.index("if (HasIncompleteHistoryRows(messageArray)) return null;") < select.index("new RemoteSellerEchoReceipt")
+    assert "messageArray.Any(row => !(row is JObject message) || !message.HasValues)" in definition
