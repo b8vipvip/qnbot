@@ -36,7 +36,7 @@ def test_native_send_uses_submission_guard_between_authoritative_actions():
     assert first < cdp < cdp_confirm < hwnd < hwnd_confirm < safe_uia < uia_confirm < legacy_uia < after_uia
     stable_probe = guard.index('buyer, text, method + "稳定清空后平台确认"')
     buyer_check = guard.index('buyer, method + "提交后会话确认"', stable_probe)
-    watchdog = guard.index("SendDeliveryWatchdog.MarkSubmissionAccepted", buyer_check)
+    watchdog = guard.index("TryRecordNativeSubmissionEvidence", buyer_check)
     success = guard.index("发送提交确认成功", watchdog)
     assert stable_probe < buyer_check < watchdog < success
     assert "Task.Delay(650)" in guard

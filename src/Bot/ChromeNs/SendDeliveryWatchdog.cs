@@ -55,6 +55,7 @@ namespace Bot.ChromeNs
             public string ShopKey;
             public readonly object Sync = new object();
             public int Terminal;
+            public bool TerminalDelivered;
             public int VerificationScheduled;
             public ShopContext Shop;
             public string Seller;
@@ -250,8 +251,10 @@ namespace Bot.ChromeNs
                         var persisted = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
                             "where Id = ? limit 1", pending.Id) ?? new List<object>())
                             .OfType<SendDeliveryWatchdogPendingRow>().FirstOrDefault();
-                        return persisted != null && persisted.Terminal != 0
+                        var stored = persisted != null && persisted.Terminal != 0
                             && persisted.Delivered == (delivered ? 1 : 0);
+                        if (stored) pending.TerminalDelivered = delivered;
+                        return stored;
                     }
                 }
                 catch (Exception ex)
@@ -812,6 +815,33 @@ namespace Bot.ChromeNs
             Log.Info("发送回显监控已记录千牛提交证据，继续等待真实卖家回显但禁止据此判失败/重发: shop="
                 + shopKey + ", seller=" + seller + ", buyer=" + buyer
                 + ", matchedWatchdogs=1, evidence=" + evidence);
+            return true;
+        }
+
+        internal static bool MarkSubmissionAccepted(CapturedPhysicalSend attempt, string evidence)
+        {
+            var pending = attempt == null ? null : attempt.PendingIdentity as PendingDelivery;
+            if (pending == null || !string.Equals(pending.Id, attempt.WatchdogId, StringComparison.Ordinal))
+                return false;
+
+            lock (pending.Sync)
+            {
+                if (!CanConfirmPendingEcho(pending) || pending.PhysicalAttemptGeneration != attempt.Generation)
+                    return false;
+                // A concurrent seller echo can already have settled this exact object.
+                // Only a verified durable delivered terminal counts, never a text-cache hit.
+                if (pending.Terminal != 0) return pending.TerminalDelivered;
+                PendingDelivery current;
+                if (!Pending.TryGetValue(pending.Id, out current) || !ReferenceEquals(current, pending))
+                    return false;
+                if (pending.SubmissionAcceptedTicks > 0) return true;
+
+                pending.SubmissionEvidence = (evidence ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+                Interlocked.Exchange(ref pending.SubmissionAcceptedTicks, DateTime.Now.Ticks);
+                if (!PersistPending(pending))
+                    SchedulePendingPersistenceRetry(pending);
+            }
+            RememberKnownBotAnswer(pending);
             return true;
         }
 

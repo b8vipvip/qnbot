@@ -127,11 +127,11 @@ namespace Bot.ChromeNs
             if (domTriggered)
             {
                 if (await WaitForTextSubmissionAcceptedAsync(
-                    buyer, text, sendStart, "CDP页面发送按钮", 1700, shopKey).ConfigureAwait(false))
+                    buyer, text, sendStart, "CDP页面发送按钮", 1700, shopKey, domAttempt).ConfigureAwait(false))
                 {
                     return true;
                 }
-                if (LastSendWasCancelled) return false;
+                if (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred) return false;
                 // Once a DOM click has been attempted, a changed source session is an
                 // uncertain submission. Never fall through to HWND/UIA and risk a duplicate.
                 if (!IsExpectedShopSessionCurrent(sourceClient, shopKey))
@@ -147,7 +147,7 @@ namespace Bot.ChromeNs
                 }
                 bool lateEchoAccepted;
                 if (TryStopForLateSellerEchoBeforeFallback(
-                    buyer, text, sendStart, shopKey, "CDP页面发送回退前", out lateEchoAccepted))
+                    buyer, text, sendStart, "CDP页面发送回退前", domAttempt, out lateEchoAccepted))
                     return lateEchoAccepted;
                 if (!SendDeliveryWatchdog.TryResetRejectedPhysicalSend(domAttempt))
                 {
@@ -178,11 +178,11 @@ namespace Bot.ChromeNs
             if (hwndPosted)
             {
                 if (await WaitForTextSubmissionAcceptedAsync(
-                    buyer, text, sendStart, "发送按钮HWND安全消息", 1800, shopKey).ConfigureAwait(false))
+                    buyer, text, sendStart, "发送按钮HWND安全消息", 1800, shopKey, hwndAttempt).ConfigureAwait(false))
                 {
                     return true;
                 }
-                if (LastSendWasCancelled) return false;
+                if (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred) return false;
                 if (!await HasExpectedDraftFastAsync(text, 800).ConfigureAwait(false))
                 {
                     SetSendIndeterminate("HWND安全消息后确认", "HWND发送动作后草稿已不存在，但提交证据尚不完整；禁止重试，等待卖家回显核验");
@@ -190,7 +190,7 @@ namespace Bot.ChromeNs
                 }
                 bool lateEchoAccepted;
                 if (TryStopForLateSellerEchoBeforeFallback(
-                    buyer, text, sendStart, shopKey, "HWND发送回退前", out lateEchoAccepted))
+                    buyer, text, sendStart, "HWND发送回退前", hwndAttempt, out lateEchoAccepted))
                     return lateEchoAccepted;
                 if (!SendDeliveryWatchdog.TryResetRejectedPhysicalSend(hwndAttempt))
                 {
@@ -229,11 +229,11 @@ namespace Bot.ChromeNs
             if (safeUiaInvoked)
             {
                 if (await WaitForTextSubmissionAcceptedAsync(
-                    buyer, text, sendStart, "发送按钮左侧UIA安全调用（原生前置）", 1800, shopKey).ConfigureAwait(false))
+                    buyer, text, sendStart, "发送按钮左侧UIA安全调用（原生前置）", 1800, shopKey, uiaAttempt).ConfigureAwait(false))
                 {
                     return true;
                 }
-                if (LastSendWasCancelled) return false;
+                if (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred) return false;
                 if (!await HasExpectedDraftFastAsync(text, 800).ConfigureAwait(false))
                 {
                     SetSendIndeterminate("安全UIA调用后确认", "UIA发送动作后草稿已不存在，但提交证据尚不完整；禁止重试，等待卖家回显核验");
@@ -241,7 +241,7 @@ namespace Bot.ChromeNs
                 }
                 bool lateEchoAccepted;
                 if (TryStopForLateSellerEchoBeforeFallback(
-                    buyer, text, sendStart, shopKey, "原生UIA发送回退前", out lateEchoAccepted))
+                    buyer, text, sendStart, "原生UIA发送回退前", uiaAttempt, out lateEchoAccepted))
                     return lateEchoAccepted;
                 if (!SendDeliveryWatchdog.TryResetRejectedPhysicalSend(uiaAttempt))
                 {
@@ -296,8 +296,8 @@ namespace Bot.ChromeNs
         }
 
         private bool TryStopForLateSellerEchoBeforeFallback(
-            string buyer, string text, DateTime sendStart, string shopKey,
-            string stage, out bool accepted)
+            string buyer, string text, DateTime sendStart, string stage,
+            SendDeliveryWatchdog.CapturedPhysicalSend attempt, out bool accepted)
         {
             accepted = false;
             try
@@ -305,8 +305,11 @@ namespace Bot.ChromeNs
                 if (_qn == null || !_qn.HasRecentBotEcho(buyer, text, sendStart))
                     return false;
                 var evidence = (stage ?? "发送") + "检测到本次精确卖家回显";
-                SendDeliveryWatchdog.MarkSubmissionAccepted(
-                    SellerNick, buyer, text, evidence, shopKey);
+                if (!SendDeliveryWatchdog.MarkSubmissionAccepted(attempt, evidence))
+                {
+                    SetSendIndeterminate(stage, "迟到卖家回显无法关联到本次物理发送，禁止继续物理回退");
+                    return true;
+                }
                 BotConnectionDiagnostics.RecordSendAttempt(true, evidence);
                 Log.Info(evidence + "，已停止后续物理回退以避免重复发送: seller="
                     + SellerNick + ", buyer=" + buyer);
