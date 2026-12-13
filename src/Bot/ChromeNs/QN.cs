@@ -247,10 +247,16 @@ namespace Bot.ChromeNs
                         var issued = false;
                         var allowed = dispatchFence(() =>
                         {
+                            // Cancellation may arrive while CDP or the corpus fence waits.
+                            // Read the token here without running a business callback under the fence.
+                            if (cancellationToken.IsCancellationRequested) return;
                             if (!SendDeliveryWatchdog.TryCapturePhysicalSendStarted(
                                 seller, buyer, text, shop.ShopKey, watchdogId, out var captured))
                                 return;
                             physicalAttempt = captured;
+                            // Persistence can also outlive cancellation. The rejected-fence
+                            // path retires this exact checkpoint if nothing went to transport.
+                            if (cancellationToken.IsCancellationRequested) return;
                             dispatch();
                             issued = true;
                         });
