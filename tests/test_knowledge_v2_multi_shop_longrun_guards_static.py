@@ -117,12 +117,18 @@ def test_knowledge_v2_cloud_baselines_have_a_global_lru_budget_and_safe_oversize
     assert "MaxCachedBaselineRecordsPerShop = 40000" in cloud
     assert "MaxCachedBaselineBytesPerShop = 16L * 1024 * 1024" in cloud
     assert "LastAccessUtcTicks" in state
-    assert "EvictStateForShop(candidate.Item1)" in trim
+    assert "EvictStateIfCurrent(candidate.Item1, candidate.Item2)" in trim
+    assert "if (!States.TryGetValue(candidate.Item1, out current))" in trim
+    assert "EvictStateForShop(candidate.Item1)" not in trim
     assert "protectedShopKey" in trim
     evict = cloud.split("private static void EvictStateForShop", 1)[1].split(
         "private static void ReleaseStateAfterSync", 1
     )[0]
     assert "CompareExchange(ref state.Syncing" in evict
+    exact_evict = evict.split("private static void EvictStateIfCurrent", 1)[1]
+    assert exact_evict.index("!ReferenceEquals(current, state)") < exact_evict.index(
+        "CompareExchange(ref state.Syncing"
+    )
     assert "TryRemoveEvictedState" in evict
     assert "MaxBaselineJsonCharactersToLoad" in load
     assert "baseline_cache_skipped" in load
