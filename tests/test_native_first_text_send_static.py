@@ -84,7 +84,8 @@ def test_dom_send_is_pinned_to_the_verified_authoritative_shop_session():
     ]
     assert send.index("VerifyShopIdentityBeforeSendAsync(shopKey)") < send.index("TryTriggerSendViaCdpDomAsync")
     assert "TryTriggerSendViaCdpDomAsync(" in send
-    assert "buyer, text, shopKey, sourceClient, preSendGuard).ConfigureAwait(false)" in send
+    assert "buyer, text, shopKey, watchdogId, sourceClient, preSendGuard," in send
+    assert "attempt => domAttempt = attempt" in send
     assert send.index("IsExpectedShopSessionCurrent(sourceClient, shopKey)") < send.index("TryTriggerSendViaCdpDomAsync")
     assert "SetSendIndeterminate(\"CDP页面发送后会话复核\"" in send
     assert "禁止重试" in send
@@ -104,7 +105,13 @@ def test_dom_send_is_pinned_to_the_verified_authoritative_shop_session():
     ]
     assert "sourceClient.EvaluatePinnedSendExpressionAsync" in dom
     assert "_qn.CDP.EvaluatePinnedSendExpressionAsync" not in dom
-    assert "CreatePhysicalSendFence(preSendGuard," in dom and "buyer, answer)" in dom
+    assert "CreatePhysicalSendFence(preSendGuard," in dom and "captureAttempt: currentShopKey =>" in dom
+    assert dom.index("string.Equals(currentShopKey, shopKey, StringComparison.Ordinal)") < dom.index(
+        "SendDeliveryWatchdog.TryCapturePhysicalSendStarted("
+    ) < dom.index("recordAttempt(captured)")
+    assert "SellerNick, buyer, answer, shopKey, watchdogId, out captured)" in dom
+    assert dom.index('"__QNBOT_DOM_SEND__:not_found"') < dom.index("TryResetRejectedPhysicalSend(physicalAttempt)")
+    assert "MarkPhysicalSendRejected(" not in dom
     pinned = dom.split("sourceClient.EvaluatePinnedSendExpressionAsync", 1)[1]
     assert pinned.index("if (!IsExpectedShopSessionCurrent(sourceClient, shopKey)) return false;") < pinned.index(
         "return fence(dispatch);"

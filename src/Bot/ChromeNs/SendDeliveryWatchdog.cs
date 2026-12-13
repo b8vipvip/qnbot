@@ -690,6 +690,27 @@ namespace Bot.ChromeNs
             }
         }
 
+        internal static bool TryResetRejectedPhysicalSend(CapturedPhysicalSend attempt)
+        {
+            if (attempt == null || string.IsNullOrWhiteSpace(attempt.WatchdogId)) return false;
+            PendingDelivery pending;
+            if (!Pending.TryGetValue(attempt.WatchdogId, out pending)
+                || !ReferenceEquals(pending, attempt.PendingIdentity)) return false;
+
+            lock (pending.Sync)
+            {
+                PendingDelivery current;
+                if (pending.Terminal != 0 || pending.SubmissionAcceptedTicks > 0
+                    || pending.PhysicalAttemptStarted == 0
+                    || pending.PhysicalAttemptGeneration != attempt.Generation
+                    || !Pending.TryGetValue(attempt.WatchdogId, out current)
+                    || !ReferenceEquals(current, pending)) return false;
+
+                // Allow a fallback only for this dispatch, not a newer generation.
+                return TryResetPhysicalAttemptLocked(pending, () => PersistPending(pending));
+            }
+        }
+
         internal static bool TryCancelRejectedPhysicalSend(CapturedPhysicalSend attempt)
         {
             if (attempt == null || string.IsNullOrWhiteSpace(attempt.WatchdogId)) return false;
