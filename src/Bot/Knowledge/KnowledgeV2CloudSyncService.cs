@@ -356,6 +356,13 @@ namespace Bot.Knowledge
             if (shopKey.Length == 0) return;
             State state;
             if (!States.TryGetValue(shopKey,out state) || state == null) return;
+            EvictStateIfCurrent(shopKey, state);
+        }
+
+        private static void EvictStateIfCurrent(string shopKey, State state)
+        {
+            State current;
+            if (!States.TryGetValue(shopKey, out current) || !ReferenceEquals(current, state)) return;
             if (Interlocked.CompareExchange(ref state.Syncing, -1, 0) == 0)
             {
                 RemoveStateIfCurrent(shopKey,state);
@@ -1126,9 +1133,11 @@ namespace Bot.Knowledge
                 if (stateCount <= maxStates && recordCount <= maxRecords && estimatedBytes <= maxBytes)
                     break;
 
-                EvictStateForShop(candidate.Item1);
+                // The usage estimate belongs to the snapshot state, not a replacement
+                // loaded under the same ShopKey while this sweep was ranking candidates.
+                EvictStateIfCurrent(candidate.Item1, candidate.Item2);
                 State current;
-                if (!States.TryGetValue(candidate.Item1, out current) || !ReferenceEquals(current, candidate.Item2))
+                if (!States.TryGetValue(candidate.Item1, out current))
                 {
                     stateCount--;
                     recordCount = Math.Max(0, recordCount - candidate.Item3);
