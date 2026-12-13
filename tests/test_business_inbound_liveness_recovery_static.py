@@ -197,7 +197,8 @@ def test_all_inbound_recovery_and_order_echo_history_reads_cover_a_full_buyer_bu
     delivery_probe = delivery.split("internal async Task<RemoteSellerEchoVerification> VerifySellerEchoInRemoteHistoryAsync", 1)[1]
     assert "count = 100" in first_probe
     assert "count = 100" in bulk_probe
-    assert "count = 100" in delivery_probe
+    assert "count = RemoteOrderHistoryPageSize" in delivery_probe
+    assert "private const int RemoteOrderHistoryPageSize = 100;" in delivery
     coordinator = (ROOT / "src" / "Bot" / "ChromeNs" / "BuyerMessageBurstCoordinator.cs").read_text(encoding="utf-8-sig")
     assert "MaxBurstMessageCount = 40" in coordinator
 

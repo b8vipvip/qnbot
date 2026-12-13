@@ -36,6 +36,8 @@ namespace Bot.ChromeNs
 
     public partial class QN
     {
+        private const int RemoteOrderHistoryPageSize = 100;
+
         internal async Task<RemoteSellerEchoVerification> VerifySellerEchoInRemoteHistoryAsync(
             string seller,
             string buyer,
@@ -76,7 +78,7 @@ namespace Bot.ChromeNs
                     cid = new { ccode = ccode, type = 1 },
                     // A 40-message buyer burst can push the just-submitted seller echo
                     // out of a 30-row window before order delivery verification reads it.
-                    count = 100,
+                    count = RemoteOrderHistoryPageSize,
                     gohistory = 1,
                     msgid = "-1",
                     msgtime = "-1"
@@ -183,7 +185,8 @@ namespace Bot.ChromeNs
             }
             // A placeholder means part of the response is missing. It can hide an
             // echo, so only a fully represented history can authorize a retry.
-            if (requirePostAttemptSourceTime && HasIncompleteHistoryRows(messageArray))
+            if (requirePostAttemptSourceTime && (HasIncompleteHistoryRows(messageArray)
+                || RemoteHistoryMayHaveMoreRows(history, messageArray.Count)))
                 return RemoteSellerEchoVerification.Unavailable;
             return uncertainMatch ? RemoteSellerEchoVerification.Unavailable : RemoteSellerEchoVerification.Absent;
         }
@@ -195,6 +198,7 @@ namespace Bot.ChromeNs
             if (messageArray == null || string.IsNullOrWhiteSpace(shopKey)
                 || string.IsNullOrWhiteSpace(expectedConversation)) return null;
             if (HasIncompleteHistoryRows(messageArray)) return null;
+            if (RemoteHistoryMayHaveMoreRows(history, messageArray.Count)) return null;
             var messages = messageArray.ToObject<List<QNChatMessage>>();
             if (messages == null) return null;
 
@@ -263,6 +267,22 @@ namespace Bot.ChromeNs
                     return null;
             }
             return selected;
+        }
+
+        private static bool RemoteHistoryMayHaveMoreRows(JObject history, int rowCount)
+        {
+            var hasMore = (history?["result"] as JObject)?["hasMore"];
+            // Old clients may omit pagination metadata. A short page retains
+            // compatibility, but a page that hit the limit cannot prove absence.
+            if (hasMore == null) return rowCount >= RemoteOrderHistoryPageSize;
+            if (hasMore.Type == JTokenType.Boolean) return hasMore.Value<bool>();
+            if (hasMore.Type != JTokenType.Integer && hasMore.Type != JTokenType.String)
+                return true;
+            var flag = hasMore.ToString().Trim();
+            bool boolean;
+            if (bool.TryParse(flag, out boolean)) return boolean;
+            // Only a recognized explicit server-end flag proves this page ends.
+            return flag != "0";
         }
 
         private static bool HasIncompleteHistoryRows(JArray messageArray)

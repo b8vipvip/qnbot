@@ -279,7 +279,7 @@ def test_order_history_placeholders_cannot_authorize_retry_or_exclusive_claim():
     )[0]
     assert classify.index("sourceTime >= notBefore") < classify.index("HasIncompleteHistoryRows(messageArray)")
     assert classify.index("HasIncompleteHistoryRows(messageArray)") < classify.index("RemoteSellerEchoVerification.Absent;")
-    assert "if (requirePostAttemptSourceTime && HasIncompleteHistoryRows(messageArray))" in classify
+    assert "if (requirePostAttemptSourceTime && (HasIncompleteHistoryRows(messageArray)" in classify
     select, definition = source.split("private static RemoteSellerEchoReceipt SelectScopedRemoteSellerReceipt", 1)[1].split(
         "private static bool HasIncompleteHistoryRows(JArray messageArray)", 1
     )
@@ -299,3 +299,16 @@ def test_claim_candidate_checks_same_id_rows_outside_content_filter():
     assert "EquivalentSellerNick(message.fromid.nick, seller)" in collision_check
     assert "sourceTime != selected.SourceTime)" in collision_check
     assert collision_check.index("return null;") < collision_check.index("return selected;")
+
+
+def test_bounded_history_page_with_more_rows_never_authorizes_retry_or_unique_claim():
+    source = read("src/Bot/ChromeNs/QN.DeliveryVerification.cs")
+    verify, selector = source.split("private static RemoteSellerEchoReceipt SelectScopedRemoteSellerReceipt", 1)
+    assert verify.index("sourceTime >= notBefore") < verify.index("RemoteHistoryMayHaveMoreRows(history, messageArray.Count)")
+    assert "if (RemoteHistoryMayHaveMoreRows(history, messageArray.Count)) return null;" in selector
+    coverage = selector.split("private static bool RemoteHistoryMayHaveMoreRows", 1)[1].split(
+        "private static bool HasIncompleteHistoryRows", 1
+    )[0]
+    assert '?["hasMore"]' in coverage
+    assert "if (hasMore == null) return rowCount >= RemoteOrderHistoryPageSize;" in coverage
+    assert "hasMore.Type == JTokenType.Boolean" in coverage and 'return flag != "0";' in coverage
