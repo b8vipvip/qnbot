@@ -271,3 +271,19 @@ def test_rich_order_payload_bot_switch_is_checked_under_resolved_shop_scope():
     bot = method.index("botEnabledForShop = Params.Robot.CanUseRobotReal;")
     assert resolve < scope < bot
     assert "if (!botEnabledForShop) return;" in method
+
+
+def test_raw_inbound_source_survives_gate_only_while_same_shop_session_is_current():
+    source = read("src/Bot/ChromeNs/QN.cs")
+    receive = source.split("private async void Cdp_EvRecieveNewMessage", 1)[1].split(
+        "private async Task ObserveInboundProcessingAsync", 1
+    )[0]
+    gate = receive.index("await _incomingMessageGate.WaitAsync();")
+    capture = receive.index("var sourceClient = sender as CDPClient;")
+    server = receive.index("var sourceServer = MyWebSocketServer.WSocketSvrInst;")
+    check = "IsRemoteEchoSessionCurrent(sourceClient, sourceServer, shop.ShopKey)"
+    assert capture < server < receive.index(check) < gate
+    assert gate < receive.index(check, gate) < receive.index("EvRecieveNewMessage(this, e);")
+    loop = receive.index("foreach (var message in messages)")
+    assert loop < receive.index(check, loop) < receive.index("ProcessIncomingMessageAsync(message);")
+    assert receive.index("finally") < receive.index("_incomingMessageGate.Release();")
