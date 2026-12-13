@@ -167,3 +167,19 @@ def test_delivery_verification_partial_is_included_in_legacy_msbuild_and_wpf_tmp
     targets = read("src/Directory.Build.targets")
     assert "QN.DeliveryVerification.cs" in targets
     assert '<Compile Include="$(MSBuildProjectDirectory)\\ChromeNs\\QN.DeliveryVerification.cs" />' in targets
+
+def test_order_history_missing_message_array_is_uncertain_not_absent():
+    verifier = read("src/Bot/ChromeNs/QN.DeliveryVerification.cs")
+    assert 'var messageArray = (history?["result"] as JObject)?["msgs"] as JArray;' in verifier
+    missing = verifier.split("if (messageArray == null)", 1)[1].split("var messages", 1)[0]
+    assert "return RemoteSellerEchoVerification.Unavailable;" in missing
+    assert "?? new List<QNChatMessage>()" not in verifier
+    order = read("src/Bot/ChromeNs/OrderPlacedAutoReplyService.cs")
+    verify = order.split("private async Task<bool> SendMandatoryOrderTextAsync", 1)[1].split(
+        "private async Task<bool> IsOrderPresetSegmentAlreadySatisfiedAsync", 1
+    )[0]
+    unknown = verify.split("if (remote == RemoteSellerEchoVerification.Unavailable)", 1)[1].split(
+        "if (attempt == 0)", 1
+    )[0]
+    assert "plan.DeliveryUncertain = true;" in unknown
+    assert "return false;" in unknown
