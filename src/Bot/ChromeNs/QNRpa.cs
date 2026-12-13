@@ -1737,9 +1737,10 @@ namespace Bot.ChromeNs
         }
 
         private bool DispatchPhysicalSend(
-            Func<bool> preSendGuard, string stage, Action dispatch, string buyer = null, string answer = null)
+            Func<bool> preSendGuard, string stage, Action dispatch, string buyer = null, string answer = null,
+            Func<string, bool> captureAttempt = null)
         {
-            var fence = CreatePhysicalSendFence(preSendGuard, stage, buyer, answer);
+            var fence = CreatePhysicalSendFence(preSendGuard, stage, buyer, answer, captureAttempt);
             if (fence == null) return false;
             try
             {

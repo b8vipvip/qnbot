@@ -260,7 +260,7 @@ def test_manual_takeover_is_rechecked_at_each_last_mile_send_path():
     assert '"发送前答案时效检查", preSendGuard' in guard
     assert "Action manualReplyObserver, Func<bool> preSendGuard" in native_method
     assert "TryTriggerSendViaCdpDomAsync(" in native_method and "preSendGuard" in native_method
-    assert "TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text)" in native_method
+    assert "preSendGuard, buyer, text, shopKey, watchdogId, attempt => hwndAttempt = attempt)" in native_method
     assert "TryInvokeCachedSendButtonNow(preSendGuard, buyer, text)" in native_method
     assert "manualTakeoverCheck" not in native_method
     assert "manualTakeoverCheck" not in open_send
@@ -418,7 +418,7 @@ def test_final_guard_is_carried_to_the_last_moment_of_each_qianniu_physical_send
     assert "Action manualReplyObserver, Func<bool> preSendGuard" in native
     assert "CreatePhysicalSendFence(preSendGuard" in native
     assert "DispatchPhysicalSend(preSendGuard" in native
-    assert "TryPostSafeMainSendMouseMessage(preSendGuard, buyer, text)" in native
+    assert "preSendGuard, buyer, text, shopKey, watchdogId, attempt => hwndAttempt = attempt)" in native
     assert "TryInvokeCachedSendButtonNow(preSendGuard, buyer, text)" in native
     assert "MarkPhysicalSendStarted(SellerNick, buyer, answer, shopKey)" in qnrpa
     assert "MarkPhysicalSendRejected(" in native
@@ -712,7 +712,7 @@ def test_rejected_dom_or_hwnd_attempt_must_persist_marker_reset_before_safe_fall
     dom = native.split("if (!SendDeliveryWatchdog.TryResetRejectedPhysicalSend(physicalAttempt))", 1)[1].split(
         "Log.Info(\"CDP页面未发现可验证的独立发送按钮", 1
     )[0]
-    hwnd = native.split("else if (!string.IsNullOrWhiteSpace(buyer) && !string.IsNullOrWhiteSpace(answer)", 1)[1].split(
+    hwnd = native.split("else if (!SendDeliveryWatchdog.TryResetRejectedPhysicalSend(physicalAttempt))", 1)[1].split(
         "Log.Info(\"HWND安全发送被Windows拒绝/失败", 1
     )[0]
     assert "SetSendIndeterminate(\"CDP页面未点击检查点撤销失败\"" in dom
@@ -733,7 +733,7 @@ def test_each_native_send_fallback_requires_durable_no_submission_proof():
         "var uiResult", 1
     )[0]
     for branch, reset in ((dom, "TryResetRejectedPhysicalSend(domAttempt)"),
-                          (hwnd, "MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey)"),
+                          (hwnd, "TryResetRejectedPhysicalSend(hwndAttempt)"),
                           (uia, "MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey)")):
         assert "if (!SendDeliveryWatchdog." + reset + ")" in branch
         assert "SetSendIndeterminate(" in branch
@@ -751,7 +751,7 @@ def test_late_seller_echo_is_rechecked_before_every_native_fallback():
     assert "SetSendIndeterminate(" in helper
     assert "禁止继续物理回退" in helper
     for stage, reset in (("CDP页面发送回退前", "TryResetRejectedPhysicalSend(domAttempt)"),
-                         ("HWND发送回退前", "MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey)"),
+                         ("HWND发送回退前", "TryResetRejectedPhysicalSend(hwndAttempt)"),
                          ("原生UIA发送回退前", "MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey)")):
         assert native.index(stage) < native.index(reset, native.index(stage))
 

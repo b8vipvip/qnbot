@@ -189,3 +189,23 @@ def test_safe_uia_candidate_scan_never_retries_after_deferred_dispatch():
     props = candidate.index("var automationId = candidate.AutomationId")
     invoke = candidate.index('DispatchPhysicalSend(preSendGuard, "UIA主按钮回退"', props)
     assert props < candidate.index(stop, props) < invoke
+
+
+def test_hwnd_no_submission_uses_only_the_attempt_captured_at_dispatch():
+    native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
+    qnrpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    hwnd = native.split("private bool TryPostSafeMainSendMouseMessage(", 1)[1].split(
+        "private static IntPtr ResolveTargetInsideVerifiedSellerRoot(", 1
+    )[0]
+    assert hwnd.index("string.Equals(currentShopKey, shopKey, StringComparison.Ordinal)") < hwnd.index(
+        "SendDeliveryWatchdog.TryCapturePhysicalSendStarted("
+    ) < hwnd.index("recordAttempt(captured)")
+    assert "SellerNick, buyer, answer, shopKey, watchdogId, out captured)" in hwnd
+    assert 'if (down || up)\n                    SetSendIndeterminate("HWND部分投递"' in hwnd
+    assert "else if (!SendDeliveryWatchdog.TryResetRejectedPhysicalSend(physicalAttempt))" in hwnd
+    assert "MarkPhysicalSendRejected(" not in hwnd
+    dispatch = qnrpa.split("private bool DispatchPhysicalSend(", 1)[1].split(
+        "private bool IsPreSendGuardSatisfied(", 1
+    )[0]
+    assert "CreatePhysicalSendFence(preSendGuard, stage, buyer, answer, captureAttempt)" in dispatch
+    assert dispatch.index("lock (_uiMutationLock)") < dispatch.index("fence(dispatch)")
