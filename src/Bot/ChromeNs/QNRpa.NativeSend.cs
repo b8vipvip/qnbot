@@ -172,7 +172,8 @@ namespace Bot.ChromeNs
             SendDeliveryWatchdog.CapturedPhysicalSend hwndAttempt = null;
             var hwndPosted = await RunUiActionAsync(
                 () => TryPostSafeMainSendMouseMessage(
-                    preSendGuard, buyer, text, shopKey, watchdogId, attempt => { hwndAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); }),
+                    preSendGuard, buyer, text, shopKey, watchdogId, attempt => { hwndAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); },
+                    cancellationToken),
                 "发送按钮HWND安全消息",
                 UiActionTimeoutMs).ConfigureAwait(false);
             if (!hwndPosted && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;
@@ -224,7 +225,7 @@ namespace Bot.ChromeNs
                     uiaAttempt = captured;
                     recordPhysicalAttempt?.Invoke(captured);
                     return true;
-                }),
+                }, cancellationToken, () => uiaAttempt),
                 "发送按钮左侧UIA安全调用（原生前置）",
                 UiActionTimeoutMs).ConfigureAwait(false);
             if (!safeUiaInvoked && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;
@@ -264,7 +265,7 @@ namespace Bot.ChromeNs
                 return false;
             if (manualReplyObserver != null) manualReplyObserver();
             var uiResult = await TrySendTextViaUiaAsync(
-                buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, preSendGuard, recordPhysicalAttempt).ConfigureAwait(false);
+                buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, preSendGuard, recordPhysicalAttempt, cancellationToken).ConfigureAwait(false);
             if (uiResult) return true;
             if (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred) return false;
             if (await StopIfPlatformSendBlockedAsync(buyer, text, "UIA发送后", shopKey).ConfigureAwait(false)) return false;
@@ -437,7 +438,7 @@ namespace Bot.ChromeNs
 
         private bool TryPostSafeMainSendMouseMessage(
             Func<bool> preSendGuard, string buyer, string answer, string shopKey, string watchdogId,
-            Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordAttempt)
+            Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordAttempt, CancellationToken cancellationToken)
         {
             if (_sendMessageButton == null && _sendMessageButtonRect.IsEmpty) return false;
             var desk = ResolveSellerDesk();
@@ -554,7 +555,7 @@ namespace Bot.ChromeNs
                 physicalAttempt = captured;
                 recordAttempt(captured);
                 return true;
-            })) return false;
+            }, cancellationToken: cancellationToken, getPhysicalAttempt: () => physicalAttempt)) return false;
             if (!down || !up)
             {
                 if (down || up)
