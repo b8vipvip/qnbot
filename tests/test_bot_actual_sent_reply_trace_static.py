@@ -65,7 +65,7 @@ def test_trace_limits_and_physical_send_time_are_stable():
     assert "var uploadShop = state.Shop;" in trace
     legacy = read("src/Bot/ChromeNs/QN.cs").split("public async Task<bool> SendTextAsync", 1)[1].split("public Task<bool> SendTextWithRetryAsync", 1)[0]
     assert legacy.index("EnsurePending(seller, buyer, text, shop.ShopKey)") < legacy.index("client.SendPinnedTimiMsgAsync")
-    assert legacy.index("MarkPhysicalSendStarted(") < legacy.index("dispatch();")
+    assert legacy.index("TryCapturePhysicalSendStarted(") < legacy.index("dispatch();")
     assert "MarkPhysicalSendRejected(" in legacy
     assert "MarkSubmissionAccepted(" not in legacy
     assert "HasRecentBotEcho(buyer, text, now)" in legacy
