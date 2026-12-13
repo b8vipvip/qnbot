@@ -235,3 +235,18 @@ def test_order_history_is_bound_to_plan_shop_and_to_one_authoritative_cdp_sessio
     for route in (post_send, preset):
         call = route.split("VerifySellerEchoInRemoteHistoryAsync(", 1)[1].split("ConfigureAwait", 1)[0]
         assert "plan.ShopKey," in call
+
+
+
+def test_post_send_history_cannot_confirm_or_retry_on_contradictory_conversation():
+    verifier = read("src/Bot/ChromeNs/QN.DeliveryVerification.cs")
+    assert "EvaluateRemoteSellerEcho(history, seller, expectedText, ccode," in verifier
+    evaluate = verifier.split("private static RemoteSellerEchoVerification EvaluateRemoteSellerEcho", 1)[1]
+    assert "requirePostAttemptSourceTime && messages.Any" in evaluate
+    assert "message?.cid?.ccode" in evaluate
+    assert "!string.IsNullOrWhiteSpace(rowConversation)" in evaluate
+    assert "string.Equals(rowConversation.Trim(), expectedConversation, StringComparison.Ordinal)" in evaluate
+    assert "var uncertainMatch = conflictingConversation;" in evaluate
+    row_guard = evaluate.index("message.cid?.ccode?.Trim(), expectedConversation, StringComparison.Ordinal")
+    assert row_guard < evaluate.index("if (message.fromid == null")
+    assert "return uncertainMatch ? RemoteSellerEchoVerification.Unavailable : RemoteSellerEchoVerification.Absent;" in evaluate

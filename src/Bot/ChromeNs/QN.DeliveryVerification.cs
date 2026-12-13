@@ -65,7 +65,8 @@ namespace Bot.ChromeNs
                 // A replaced/retired session's result cannot prove delivery or authorize a retry.
                 if (!IsRemoteEchoSessionCurrent(client, server, shopKey))
                     return RemoteSellerEchoVerification.Unavailable;
-                var result = EvaluateRemoteSellerEcho(history, seller, expectedText, notBefore, requirePostAttemptSourceTime);
+                var result = EvaluateRemoteSellerEcho(history, seller, expectedText, ccode,
+                    notBefore, requirePostAttemptSourceTime);
                 return IsRemoteEchoSessionCurrent(client, server, shopKey)
                     ? result
                     : RemoteSellerEchoVerification.Unavailable;
@@ -88,7 +89,8 @@ namespace Bot.ChromeNs
         }
 
         private static RemoteSellerEchoVerification EvaluateRemoteSellerEcho(JObject history,
-            string seller, string expectedText, DateTime notBefore, bool requirePostAttemptSourceTime)
+            string seller, string expectedText, string expectedConversation, DateTime notBefore,
+            bool requirePostAttemptSourceTime)
         {
             // Only an explicit message array can establish that no matching echo is present.
             // An incomplete response is uncertainty, not permission to resend.
@@ -99,9 +101,23 @@ namespace Bot.ChromeNs
             if (messages == null)
                 return RemoteSellerEchoVerification.Unavailable;
             var threshold = notBefore.AddSeconds(-4);
-            var uncertainMatch = false;
+            // A response from the pinned client can still contain a row from a
+            // different conversation. Treat such a result as inconclusive unless
+            // an explicitly in-scope row proves delivery on its own. Older
+            // payloads omitting cid remain compatible when nothing contradicts
+            // the scope of the query.
+            var conflictingConversation = requirePostAttemptSourceTime && messages.Any(message =>
+            {
+                var rowConversation = message?.cid?.ccode;
+                return !string.IsNullOrWhiteSpace(rowConversation)
+                    && !string.Equals(rowConversation.Trim(), expectedConversation, StringComparison.Ordinal);
+            });
+            var uncertainMatch = conflictingConversation;
             foreach (var message in messages.Where(x => x != null))
             {
+                if (conflictingConversation
+                    && !string.Equals(message.cid?.ccode?.Trim(), expectedConversation, StringComparison.Ordinal))
+                    continue;
                 if (message.fromid == null || !EquivalentSellerNick(message.fromid.nick, seller)) continue;
                 // The pre-send check is a read-only existence query for an earlier
                 // preset segment. Keep its historical lookback separate from retry proof.
