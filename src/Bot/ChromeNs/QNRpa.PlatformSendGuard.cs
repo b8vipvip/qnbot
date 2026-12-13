@@ -232,8 +232,14 @@ namespace Bot.ChromeNs
         /// </summary>
         private async Task<bool> WaitForTextSubmissionAcceptedAsync(
             string buyer, string text, DateTime sendStart, string method, int timeoutMs, string shopKey,
-            SendDeliveryWatchdog.CapturedPhysicalSend attempt = null)
+            SendDeliveryWatchdog.CapturedPhysicalSend attempt)
         {
+            if (attempt == null)
+            {
+                SetSendIndeterminate("提交归属复核", "未取得本次物理发送检查点，禁止依据回显或清空判成功");
+                return false;
+            }
+
             var end = DateTime.Now.AddMilliseconds(Math.Max(900, timeoutMs));
             var emptyObserved = false;
             var emptyObservedAt = DateTime.MinValue;
@@ -247,8 +253,7 @@ namespace Bot.ChromeNs
                     if (_qn != null && _qn.HasRecentBotEcho(buyer, text, sendStart))
                     {
                         var echoEvidence = method + "卖家消息已回显";
-                        if (!TryRecordNativeSubmissionEvidence(
-                            buyer, text, shopKey, attempt, echoEvidence))
+                        if (!TryRecordNativeSubmissionEvidence(attempt, echoEvidence))
                             return false;
                         BotConnectionDiagnostics.RecordSendAttempt(true, method + "，卖家消息已回显");
                         Log.Info(method + "发送确认成功：已收到卖家消息回显，已持久化提交证据。buyer=" + buyer);
@@ -295,8 +300,7 @@ namespace Bot.ChromeNs
                             }
                             ResetSendFailure();
                             var submissionEvidence = method + "发送动作后本次Bot精确草稿稳定清空，且目标买家复核通过";
-                            if (!TryRecordNativeSubmissionEvidence(
-                                buyer, text, shopKey, attempt, submissionEvidence))
+                            if (!TryRecordNativeSubmissionEvidence(attempt, submissionEvidence))
                                 return false;
                             BotConnectionDiagnostics.RecordSendAttempt(true, method + "，发送动作后输入框稳定清空，按千牛已接收提交处理；卖家回显可异步补证");
                             Log.Info(method + "发送提交确认成功：本次精确草稿在发送动作后稳定清空；禁止因实时回显缺失重新写入同一文本。buyer=" + buyer);
@@ -318,15 +322,9 @@ namespace Bot.ChromeNs
             return false;
         }
 
-        private bool TryRecordNativeSubmissionEvidence(string buyer, string text, string shopKey,
+        private bool TryRecordNativeSubmissionEvidence(
             SendDeliveryWatchdog.CapturedPhysicalSend attempt, string evidence)
         {
-            if (attempt == null)
-            {
-                // The legacy compatibility path has no captured token yet.
-                SendDeliveryWatchdog.MarkSubmissionAccepted(SellerNick, buyer, text, evidence, shopKey);
-                return true;
-            }
             if (SendDeliveryWatchdog.MarkSubmissionAccepted(attempt, evidence)) return true;
             SetSendIndeterminate("提交归属复核", "提交证据无法关联到本次物理发送，禁止重复发送");
             return false;
