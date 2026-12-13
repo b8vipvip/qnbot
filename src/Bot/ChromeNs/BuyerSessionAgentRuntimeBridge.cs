@@ -296,6 +296,7 @@ namespace Bot.ChromeNs
 
         private static void ObservePayload(QN qn, string payload, string source)
         {
+            var receivedAt = DateTime.Now;
             if (qn == null || string.IsNullOrWhiteSpace(payload)) return;
             try
             {
@@ -303,7 +304,7 @@ namespace Bot.ChromeNs
                 if (response == null || response.result == null) return;
                 foreach (var message in response.result.Where(x => x != null).OrderBy(IncomingMessageSafety.GetSortValue))
                 {
-                    ObserveMessage(qn, message, source);
+                    ObserveMessage(qn, message, source, receivedAt);
                 }
             }
             catch (Exception ex)
@@ -312,7 +313,7 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static void ObserveMessage(QN qn, QNChatMessage message, string source)
+        private static void ObserveMessage(QN qn, QNChatMessage message, string source, DateTime receivedAt)
         {
             if (qn == null || message == null || qn.Seller == null) return;
             var seller = Normalize(qn.Seller.Nick);
@@ -383,7 +384,7 @@ namespace Bot.ChromeNs
                 using (ShopSettingsScope.Enter(shop))
                     botEcho = BotMessageSuffixService.IsBotAuthoredEcho(text);
                 if (botEcho)
-                    SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);
+                    SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, text, shopKey, message, receivedAt);
                 // A successful transport echo must be represented in the UI timeline
                 // immediately, including first-contact and fixed order segments.
                 // Historical refresh is a fallback, not the only writer. Keep the

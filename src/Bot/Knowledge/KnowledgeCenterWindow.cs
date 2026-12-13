@@ -994,6 +994,7 @@ namespace Bot.ChromeNs
 
         private static void OnReceive(object sender, RecieveNewMessageEventArgs e)
         {
+            var receivedAt = DateTime.Now;
             var qn = sender as QN;
             if (qn == null || e == null || string.IsNullOrWhiteSpace(e.Message) || qn.Seller == null) return;
             try
@@ -1024,7 +1025,7 @@ namespace Bot.ChromeNs
                             || DirectOrderIdentityResolver.IdentityEquals(buyer, seller)) continue;
                         var variants = ExtractTexts(message);
                         if (variants.Count == 0 || variants.Any(HasAiMarker)
-                            || MatchesRecentBotAnswer(shop.ShopKey, seller, buyer, variants)) continue;
+                            || MatchesRecentBotAnswer(shop.ShopKey, seller, buyer, variants, message, receivedAt)) continue;
                         DateTime manualAt;
                         if (!OrderCardParser.TryGetMessageTime(message, out manualAt))
                             manualAt = DateTime.Now;
@@ -1046,7 +1047,8 @@ namespace Bot.ChromeNs
         }
 
         private static bool MatchesRecentBotAnswer(
-            string shopKey, string seller, string buyer, IEnumerable<string> variants)
+            string shopKey, string seller, string buyer, IEnumerable<string> variants,
+            QNChatMessage message, DateTime receivedAt)
         {
             var sourceVariants = (variants ?? Enumerable.Empty<string>())
                 .Where(x => !string.IsNullOrWhiteSpace(x))
@@ -1057,11 +1059,11 @@ namespace Bot.ChromeNs
             // races cannot promote our own fallback into a "manual" seller reply.
             foreach (var variant in sourceVariants)
             {
-                if (SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, variant, shopKey))
+                if (SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, variant, shopKey, message, receivedAt))
                     return true;
                 var canonical = BotOutboundMessageFormatter.EnsureAiMarker(StripAi(variant));
                 if (!string.Equals(canonical, variant, StringComparison.Ordinal)
-                    && SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, canonical, shopKey))
+                    && SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, canonical, shopKey, message, receivedAt))
                     return true;
             }
 

@@ -281,3 +281,27 @@ def test_progress_burst_consolidation_preserves_new_current_turn():
     assert merge.index("if (Entries.ContainsKey(existingCurrent)) return;") < merge.index(
         "CurrentTurns.TryUpdate(conversationKey, selectedTurnKey, existingCurrent)"
     )
+
+
+def test_observed_seller_echo_checks_source_and_receipt_under_physical_attempt_lock():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    raw = source.split("internal static bool ConfirmObservedSellerEcho(", 1)[1].split(
+        "private static bool ConfirmDeliveryCore", 1
+    )[0]
+    assert "IncomingMessageSafety.TryGetMessageTimeUpperBound(message, out sourceUpperBound)" in raw
+    assert "ReceivedAt >= physicalStart" in raw
+    assert "SourceUpperBound >= physicalStart" in raw
+    core = source.split("private static bool ConfirmDeliveryCore", 1)[1].split(
+        "internal static bool TryGetPhysicalEvidenceSince", 1
+    )[0]
+    assert core.index("lock (pending.Sync)") < core.index(
+        "!rawEcho.CanConfirm(pending.WatchStartedAt)"
+    ) < core.index("PersistTerminal(pending, true)")
+    assert core.index("if (rawEcho != null) return false;") < core.index("KnownBotAnswers.TryGetValue")
+
+    monitor = read("src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs")
+    marked = monitor.split("var botAuthoredText = texts.FirstOrDefault(IsExplicitBotAuthoredReply);", 1)[1].split(
+        "if (IsSellerReplyOlderThanLatestBuyerTurn", 1
+    )[0]
+    assert "MarkDeliveryConfirmed" not in marked
+    assert "continue;" in marked

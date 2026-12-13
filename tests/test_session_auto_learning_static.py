@@ -570,7 +570,7 @@ def test_manual_reply_ai_optimization_records_are_shop_scoped_end_to_end():
     assert "OrderCardParser.TryGetMessageTime(message, out manualAt)" in bridge
     assert "seller, buyer, variants[0], manualAt, shop.ShopKey" in bridge
     assert "using (ShopSettingsScope.Enter(shop))" in bridge
-    assert "MatchesRecentBotAnswer(shop.ShopKey, seller, buyer, variants)" in bridge
+    assert "MatchesRecentBotAnswer(shop.ShopKey, seller, buyer, variants, message, receivedAt)" in bridge
     assert "StartForManualReply(\n                            seller, buyer, variants[0], manualAt, shop.ShopKey)" in bridge
     assert "GetRecords(shopKey, seller, 500)" in history_ui
     assert "string.Equals(x.ShopKey, shopKey, StringComparison.Ordinal)" in history_ui
@@ -1097,7 +1097,7 @@ def test_manual_reply_optimization_distinguishes_empty_bot_history_from_storage_
     assert "return true;" in load
     assert "return false;" in load
     assert "where (ShopKey is null or ShopKey = '') and Seller = ? and Buyer = ?" in load
-    assert "SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, variant, shopKey)" in bridge
+    assert "SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, variant, shopKey, message, receivedAt)" in bridge
     assert "BotOutboundMessageFormatter.EnsureAiMarker(StripAi(variant))" in bridge
     assert "BotConversationHistoryStore.TryLoadRecent(shopKey, seller, buyer, 30, out recent)" in bridge
     assert "Normalize(StripAi(x.Answer))" in bridge

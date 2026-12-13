@@ -13,7 +13,7 @@ def test_explicit_bot_echo_is_checked_before_human_observation():
     bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
 
     suffix = bridge.index("BotMessageSuffixService.IsBotAuthoredEcho(text)")
-    delivery = bridge.index("if (botEcho)\n                    SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);")
+    delivery = bridge.index("if (botEcho)\n                    SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, text, shopKey, message, receivedAt);")
     activity = bridge.index("BotActivityCoordinator.MarkHumanInteraction(")
     mark_manual = bridge.index("ResponseProgressTracker.MarkManualIntervention")
 
@@ -21,7 +21,7 @@ def test_explicit_bot_echo_is_checked_before_human_observation():
     assert suffix < delivery < activity < mark_manual
     assert "ResponseProgressTracker.MarkManualIntervention" not in monitor
     assert "CancelActiveBuyerGeneration" not in monitor
-    assert "ResponseProgressTracker.MarkDeliveryConfirmed" in monitor
+    assert "ResponseProgressTracker.MarkDeliveryConfirmed" not in monitor
     assert "BuyerSessionAgent记录人工客服回复作为学习证据" in bridge
     assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in monitor
     assert "var shopKey = shop.ShopKey;" in monitor
@@ -45,10 +45,10 @@ def test_seller_echo_checks_original_text_and_summary_before_human_observation()
     bridge = text("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
 
     extract = monitor.index("ExtractMessageTextCandidates(message)")
-    delivery = monitor.index("TryConfirmBotDelivery(seller, buyer, texts, shopKey)")
+    delivery = monitor.index("TryConfirmBotDelivery(seller, buyer, texts, shopKey, message, receivedAt)")
     marker = monitor.index("texts.FirstOrDefault(IsExplicitBotAuthoredReply)")
     suffix = bridge.index("BotMessageSuffixService.IsBotAuthoredEcho(text)")
-    bridge_delivery = bridge.index("if (botEcho)\n                    SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, text, shopKey);")
+    bridge_delivery = bridge.index("if (botEcho)\n                    SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, text, shopKey, message, receivedAt);")
     observe = bridge.index("ResponseProgressTracker.MarkManualIntervention")
 
     assert extract < delivery < marker

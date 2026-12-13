@@ -562,6 +562,7 @@ namespace Bot.ChromeNs
 
         private static void Qn_EvRecieveNewMessage(object sender, RecieveNewMessageEventArgs e)
         {
+            var receivedAt = DateTime.Now;
             var qn = sender as QN;
             if (qn == null || e == null || string.IsNullOrWhiteSpace(e.Message)) return;
             try
@@ -609,7 +610,7 @@ namespace Bot.ChromeNs
                     if (texts.Length == 0) continue;
                     var text = SelectPreferredMessageText(texts);
 
-                    if (TryConfirmBotDelivery(seller, buyer, texts, shopKey))
+                    if (TryConfirmBotDelivery(seller, buyer, texts, shopKey, message, receivedAt))
                     {
                         continue;
                     }
@@ -617,12 +618,8 @@ namespace Bot.ChromeNs
                     var botAuthoredText = texts.FirstOrDefault(IsExplicitBotAuthoredReply);
                     if (!string.IsNullOrWhiteSpace(botAuthoredText))
                     {
-                        ResponseProgressTracker.MarkDeliveryConfirmed(
-                            seller,
-                            buyer,
-                            botAuthoredText,
-                            "通过当前店铺配置的Bot消息后缀或千牛传输回显标记确认这是Bot消息",
-                            shopKey);
+                        // A suffix establishes authorship, not delivery of the current send.
+                        // Keep the historical echo out of the human path without advancing delivery.
                         Log.Info("卖家消息多字段命中Bot署名，未判定人工回复: seller=" + seller
                             + ", buyer=" + buyer
                             + ", variants=" + texts.Length
@@ -780,13 +777,14 @@ namespace Bot.ChromeNs
                 ?? string.Empty;
         }
 
-        private static bool TryConfirmBotDelivery(string seller, string buyer, string[] texts, string shopKey)
+        private static bool TryConfirmBotDelivery(string seller, string buyer, string[] texts, string shopKey,
+            QNChatMessage message, DateTime receivedAt)
         {
             if (texts == null) return false;
 
             foreach (var candidate in texts)
             {
-                if (SendDeliveryWatchdog.ConfirmDelivery(seller, buyer, candidate, shopKey)) return true;
+                if (SendDeliveryWatchdog.ConfirmObservedSellerEcho(seller, buyer, candidate, shopKey, message, receivedAt)) return true;
             }
             foreach (var candidate in texts)
             {

@@ -1,3 +1,4 @@
+using Bot.ChatRecord;
 using Bot.ShopScope;
 using BotLib;
 using BotLib.Db.Sqlite;
@@ -1171,8 +1172,37 @@ namespace Bot.ChromeNs
             return ConfirmDeliveryCore(seller, buyer, answer, shopKey, null);
         }
 
+        internal static bool ConfirmObservedSellerEcho(string seller, string buyer, string answer,
+            string shopKey, QNChatMessage message, DateTime receivedAt)
+        {
+            DateTime sourceUpperBound;
+            if (!IncomingMessageSafety.TryGetMessageTimeUpperBound(message, out sourceUpperBound))
+                return false;
+            return ConfirmDeliveryCore(seller, buyer, answer, shopKey, null,
+                new ObservedSellerEcho(sourceUpperBound, receivedAt));
+        }
+
+        private sealed class ObservedSellerEcho
+        {
+            public readonly DateTime SourceUpperBound;
+            public readonly DateTime ReceivedAt;
+
+            public ObservedSellerEcho(DateTime sourceUpperBound, DateTime receivedAt)
+            {
+                SourceUpperBound = sourceUpperBound;
+                ReceivedAt = receivedAt;
+            }
+
+            public bool CanConfirm(DateTime physicalStart)
+            {
+                return physicalStart != DateTime.MinValue
+                    && ReceivedAt >= physicalStart
+                    && SourceUpperBound >= physicalStart;
+            }
+        }
+
         private static bool ConfirmDeliveryCore(string seller, string buyer, string answer, string shopKey,
-            DateTime? minimumPhysicalStart)
+            DateTime? minimumPhysicalStart, ObservedSellerEcho rawEcho = null)
         {
             EnsureRecovered();
             shopKey = ScopeKey(seller, shopKey);
@@ -1204,6 +1234,7 @@ namespace Bot.ChromeNs
                     PendingDelivery current;
                     if (pending.Terminal != 0
                         || !CanConfirmPendingEcho(pending)
+                        || (rawEcho != null && !rawEcho.CanConfirm(pending.WatchStartedAt))
                         || (minimumPhysicalStart.HasValue
                             && (pending.WatchStartedAt < minimumPhysicalStart.Value
                                 || MessageProcessingTraceService.IsOperatorSource(pending.Source)))
@@ -1247,6 +1278,7 @@ namespace Bot.ChromeNs
 
             // A text-only cache hit cannot establish that the current order attempt
             // was reconciled. Let it continue to its scoped durable ledger lookup.
+            if (rawEcho != null) return false;
             if (minimumPhysicalStart.HasValue) return false;
             DateTime expiresAt;
             return KnownBotAnswers.TryGetValue(AnswerKey(seller, buyer, answer, shopKey), out expiresAt)
