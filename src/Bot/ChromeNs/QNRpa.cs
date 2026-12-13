@@ -1461,7 +1461,8 @@ namespace Bot.ChromeNs
 
         private async Task<bool> TrySendTextViaUiaAsync(
             string buyer, string text, DateTime sendStart, string shopKey, string watchdogId,
-            Action manualReplyObserver, Func<bool> preSendGuard)
+            Action manualReplyObserver, Func<bool> preSendGuard,
+            Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordPhysicalAttempt)
         {
             if (string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(watchdogId))
             {
@@ -1478,6 +1479,7 @@ namespace Bot.ChromeNs
                         SellerNick, buyer, text, shopKey, watchdogId, out captured))
                     return false;
                 legacyAttempt = captured;
+                recordPhysicalAttempt?.Invoke(captured);
                 return true;
             };
             try
@@ -1808,6 +1810,12 @@ namespace Bot.ChromeNs
         public async Task<bool> SendTextAsync(string buyer, string text, Func<bool> preSendGuard = null,
             CancellationToken cancellationToken = default(CancellationToken))
         {
+            return await SendTextWithDeliveryProofAsync(buyer, text, preSendGuard, cancellationToken, null).ConfigureAwait(false);
+        }
+
+        internal async Task<bool> SendTextWithDeliveryProofAsync(string buyer, string text, Func<bool> preSendGuard,
+            CancellationToken cancellationToken, Action<Func<bool>> bindDeliveryProof)
+        {
             cancellationToken.ThrowIfCancellationRequested();
             var shopKey = ResolveShopKeyForDeliveryWatchdog();
             if (shopKey.Length == 0)
@@ -1815,7 +1823,14 @@ namespace Bot.ChromeNs
                 SetSendFailure("店铺身份确认", "当前CDP未绑定有效ShopKey或身份已变化，已阻止发送");
                 return false;
             }
-            return await OpenAndSendText(buyer, text, shopKey, preSendGuard, cancellationToken).ConfigureAwait(false);
+            SendDeliveryWatchdog.CapturedPhysicalSend currentAttempt = null;
+            Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordPhysicalAttempt = null;
+            if (bindDeliveryProof != null)
+            {
+                bindDeliveryProof(() => SendDeliveryWatchdog.IsCapturedPhysicalSendDelivered(Volatile.Read(ref currentAttempt)));
+                recordPhysicalAttempt = attempt => Interlocked.Exchange(ref currentAttempt, attempt);
+            }
+            return await OpenAndSendText(buyer, text, shopKey, preSendGuard, cancellationToken, recordPhysicalAttempt).ConfigureAwait(false);
         }
 
         private string SellerNick
@@ -2500,7 +2515,8 @@ namespace Bot.ChromeNs
         }
 
         private async Task<bool> OpenAndSendText(
-            string buyer, string text, string shopKey, Func<bool> preSendGuard, CancellationToken cancellationToken)
+            string buyer, string text, string shopKey, Func<bool> preSendGuard, CancellationToken cancellationToken,
+            Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordPhysicalAttempt)
         {
             var sendResult = false;
             var writeAttempted = false;
@@ -2632,7 +2648,7 @@ namespace Bot.ChromeNs
                 }
                 var sendStart = DateTime.Now;
                 sendResult = await TrySendTextNativeFirstAsync(
-                    buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, mayWrite).ConfigureAwait(false);
+                    buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, mayWrite, recordPhysicalAttempt).ConfigureAwait(false);
                 if (!sendResult && string.IsNullOrWhiteSpace(LastSendFailureReason))
                 {
                     SetSendFailure("发送确认", "发送主按钮动作后未确认消息真实回显");

@@ -273,7 +273,7 @@ def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():
     assert "EnsurePending(" in rpa and "shopKey" in rpa
     assert "CancelPending(" in rpa and "shopKey" in rpa
     assert "if (shopKey.Length == 0)" in rpa
-    assert "OpenAndSendText(buyer, text, shopKey, preSendGuard, cancellationToken)" in rpa
+    assert "OpenAndSendText(buyer, text, shopKey, preSendGuard, cancellationToken, recordPhysicalAttempt)" in rpa
     assert "client.IsShopIdentityRetired" in send_guard
     assert "client.ShopKey" in send_guard
     assert "server.IsAuthoritativeShopSession(expectedShopKey, client.SessionId)" in send_guard
@@ -297,7 +297,7 @@ def test_delivery_echo_and_progress_ui_keys_use_explicit_shopkey():
     assert "shop.ShopKey, watchdogId);" in legacy_send
     assert "SendDeliveryWatchdog.ConfirmDelivery(" not in legacy_send
     assert "if (hasDeliveryProof())" in legacy_send
-    assert "bindLegacyDeliveryProof?.Invoke(hasDeliveryProof)" in legacy_send
+    assert "bindDeliveryProof?.Invoke(hasDeliveryProof)" in legacy_send
     assert "SendDeliveryWatchdog.MarkSubmissionAccepted(" not in legacy_send
     assert 'rpa.SetSendIndeterminate("旧版接口发送结果不确定"' in legacy_send
 
