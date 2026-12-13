@@ -178,7 +178,7 @@ def test_order_history_missing_message_array_is_uncertain_not_absent():
     verify = order.split("private async Task<bool> SendMandatoryOrderTextAsync", 1)[1].split(
         "private async Task<bool> IsOrderPresetSegmentAlreadySatisfiedAsync", 1
     )[0]
-    unknown = verify.split("if (remote == RemoteSellerEchoVerification.Unavailable)", 1)[1].split(
+    unknown = verify.split("if (remote == RemoteSellerEchoVerification.Unavailable || sendIndeterminate)", 1)[1].split(
         "if (attempt == 0)", 1
     )[0]
     assert "plan.DeliveryUncertain = true;" in unknown
