@@ -308,10 +308,16 @@ namespace BotLib.Db.Sqlite
 			var r = SQLite3.Open(databasePathAsBytes, out handle,(int)connectionString.OpenFlags, connectionString.VfsName);
 #endif
 
-			Handle = handle;
 			if(r != SQLite3.Result.OK) {
+				// SQLite can allocate a handle even when open fails. It has not
+				// been published to this connection, so the finalizer cannot own it.
+				if(handle != NullHandle) {
+					try { SQLite3.Close(handle); }
+					catch { /* Preserve the original SQLite open error. */ }
+				}
 				throw SQLiteException.New(r, String.Format("Could not open database file: {0}({1})", DatabasePath, r));
 			}
+			Handle = handle;
 			_open = true;
 
 			StoreDateTimeAsTicks = connectionString.StoreDateTimeAsTicks;
