@@ -281,6 +281,8 @@ $row = [Activator]::CreateInstance($pendingType, $true)
 $owned = $pendingType.GetField('Started')
 $physical = $pendingType.GetField('PhysicalAttemptStarted')
 $generation = $pendingType.GetField('PhysicalAttemptGeneration')
+$attemptId = $pendingType.GetField('PhysicalAttemptId')
+$resetMarker = $watchdogType.GetMethod('TryResetPhysicalAttemptLocked', [Reflection.BindingFlags]'NonPublic,Static')
 $writes = [System.Collections.Generic.List[int]]::new()
 $persistOk = [System.Func[bool]] { $writes.Add(1); return $true }
 $persistFail = [System.Func[bool]] { $writes.Add(0); return $false }
@@ -292,6 +294,15 @@ if (-not [bool]$acquireMarker.Invoke($null, [object[]]@($row, $persistOk))) { th
 $firstGeneration = [long]$generation.GetValue($row)
 if ([bool]$acquireMarker.Invoke($null, [object[]]@($row, $persistOk))) { throw 'The already marked attempt granted a second dispatch.' }
 if ($writes.Count -ne 2 -or [long]$generation.GetValue($row) -ne $firstGeneration) { throw 'Duplicate attempt altered a checkpoint or generation.' }
+$firstAttemptId = [string]$attemptId.GetValue($row)
+if ($firstAttemptId -notmatch '^[0-9a-f]{32}$') { throw 'A physical attempt did not receive a durable ID.' }
+if ([bool]$resetMarker.Invoke($null, [object[]]@($row, $persistFail))) { throw 'A failed reset must forbid fallback.' }
+if ([string]$attemptId.GetValue($row) -ne $firstAttemptId) { throw 'Failed reset changed the physical attempt ID.' }
+if (-not [bool]$resetMarker.Invoke($null, [object[]]@($row, $persistOk))) { throw 'Verified rejection did not reset the marker.' }
+if ($null -ne $attemptId.GetValue($row)) { throw 'A reset retry reused the prior attempt ID.' }
+if (-not [bool]$acquireMarker.Invoke($null, [object[]]@($row, $persistOk))) { throw 'A fresh physical attempt should be authorized after reset.' }
+$nextAttemptId = [string]$attemptId.GetValue($row)
+if ($nextAttemptId -notmatch '^[0-9a-f]{32}$' -or $nextAttemptId -eq $firstAttemptId) { throw 'A fallback physical attempt requires a fresh ID.' }
 # Exercise production fulfillment evidence classification without a CDP client,
 # customer conversation, real order, or merchant API.
 $tradeQnType = $bot.GetType('Bot.ChromeNs.QN', $true)

@@ -341,3 +341,35 @@ def test_cdp_no_submission_resets_only_its_captured_physical_attempt():
     assert "PersistPending(pending)" in reset
     assert "PersistTerminal" not in reset
     assert "TryRemove" not in reset
+
+
+def test_physical_attempt_id_schema_migrates_existing_rows_and_survives_reopen(tmp_path):
+    import re
+    import sqlite3
+
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    create = re.search(r'DbHelper\.Db\.Execute\("(create table if not exists SendDeliveryWatchdogPendingRow [^"]+)"\)', source)[1]
+    migrate = re.search(r'DbHelper\.Db\.Execute\("(alter table SendDeliveryWatchdogPendingRow add column PhysicalAttemptId [^"]+)"\)', source)[1]
+    path = tmp_path / "watchdog.sqlite"
+    with sqlite3.connect(path) as db:
+        db.execute(create.replace(",PhysicalAttemptId text", ""))
+        db.execute("insert into SendDeliveryWatchdogPendingRow(Id,Started,PhysicalAttemptStarted) values('legacy',1,1)")
+        db.execute(migrate)
+        db.execute(
+            "insert into SendDeliveryWatchdogPendingRow(Id,Started,PhysicalAttemptStarted,PhysicalAttemptId) values('new',1,1,?)",
+            ("1" * 32,),
+        )
+    db.close()
+    with sqlite3.connect(path) as reopened:
+        assert reopened.execute("select Id,PhysicalAttemptId from SendDeliveryWatchdogPendingRow order by Id").fetchall() == [
+            ("legacy", None), ("new", "1" * 32),
+        ]
+    reopened.close()
+
+    with sqlite3.connect(":memory:") as fresh:
+        fresh.execute(create)
+        assert any(row[1] == "PhysicalAttemptId" for row in fresh.execute("pragma table_info(SendDeliveryWatchdogPendingRow)"))
+    fresh.close()
+    assert "PhysicalAttemptId = pending.PhysicalAttemptId" in source
+    assert "PhysicalAttemptId = RestorePhysicalAttemptId(row)" in source
+    assert "Guid.TryParseExact(row.PhysicalAttemptId, " in source
