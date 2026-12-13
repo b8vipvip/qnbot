@@ -67,3 +67,11 @@ def test_adaptive_timing_profiles_are_isolated_by_shopkey():
     assert "Legacy unscoped profiles are intentionally not reused" in service
     assert "RecordInterval(\n                    item.ShopKey, item.SellerNick, item.BuyerNick" in coordinator
     assert "AdjustDelay(\n                latestItem.ShopKey, latestItem.SellerNick, latestItem.BuyerNick" in coordinator
+
+
+def test_adaptive_timing_snapshot_replacement_preserves_prior_data_on_failure():
+    timing = read("src/Bot/ChromeNs/AdaptiveReplyTimingService.cs")
+    save = timing.split("private static void SaveInternal()", 1)[1].split("private static void CleanupProfiles()", 1)[0]
+    assert "File.Delete(" not in save and "File.Move(" not in save
+    atomic = save.index("if (!CrossProcessAtomicStateFile.WriteAllTextAtomic(")
+    assert atomic < save.index("return;", atomic) < save.index("_dirty = false;") < save.index("_pendingUpdates = 0;")
