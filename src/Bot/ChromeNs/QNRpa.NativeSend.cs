@@ -91,7 +91,7 @@ namespace Bot.ChromeNs
         private async Task<bool> TrySendTextNativeFirstAsync(
             string buyer, string text, DateTime sendStart, string shopKey, string watchdogId,
             Action manualReplyObserver, Func<bool> preSendGuard,
-            Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordPhysicalAttempt)
+            Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordPhysicalAttempt, CancellationToken cancellationToken)
         {
             if (!IsPreSendGuardSatisfied(preSendGuard, "原生发送开始")) return false;
             if (!await HasExpectedDraftFastAsync(text, 1000).ConfigureAwait(false))
@@ -123,7 +123,7 @@ namespace Bot.ChromeNs
             SendDeliveryWatchdog.CapturedPhysicalSend domAttempt = null;
             var domTriggered = await TryTriggerSendViaCdpDomAsync(
                 buyer, text, shopKey, watchdogId, sourceClient, preSendGuard,
-                attempt => { domAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); }).ConfigureAwait(false);
+                attempt => { domAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); }, cancellationToken).ConfigureAwait(false);
             if (!domTriggered && (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred)) return false;
             if (domTriggered)
             {
@@ -338,7 +338,7 @@ namespace Bot.ChromeNs
         private async Task<bool> TryTriggerSendViaCdpDomAsync(
             string buyer, string answer, string shopKey, string watchdogId,
             CDPClient sourceClient, Func<bool> preSendGuard,
-            Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordAttempt)
+            Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordAttempt, CancellationToken cancellationToken)
         {
             if (!IsExpectedShopSessionCurrent(sourceClient, shopKey)) return false;
             SendDeliveryWatchdog.CapturedPhysicalSend physicalAttempt = null;
@@ -386,7 +386,14 @@ namespace Bot.ChromeNs
                     expression, "发送当前草稿-CDP页面安全按钮", dispatch =>
                     {
                         if (!IsExpectedShopSessionCurrent(sourceClient, shopKey)) return false;
-                        return fence(dispatch);
+                        if (cancellationToken.IsCancellationRequested) return false;
+                        // The corpus fence and checkpoint may both outlive cancellation.
+                        // A skipped socket action leaves CDP's issued flag false, so its
+                        // existing explicit rejection path retires the exact checkpoint.
+                        return fence(() =>
+                        {
+                            if (!cancellationToken.IsCancellationRequested) dispatch();
+                        });
                     }).ConfigureAwait(false);
                 response = response ?? string.Empty;
                 if (response.IndexOf("__QNBOT_DOM_SEND__:clicked:", StringComparison.Ordinal) >= 0)

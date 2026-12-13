@@ -114,8 +114,12 @@ def test_dom_send_is_pinned_to_the_verified_authoritative_shop_session():
     assert "MarkPhysicalSendRejected(" not in dom
     pinned = dom.split("sourceClient.EvaluatePinnedSendExpressionAsync", 1)[1]
     assert pinned.index("if (!IsExpectedShopSessionCurrent(sourceClient, shopKey)) return false;") < pinned.index(
-        "return fence(dispatch);"
+        "return fence(() =>"
     )
+    assert pinned.index("if (cancellationToken.IsCancellationRequested) return false;") < pinned.index(
+        "return fence(() =>"
+    ) < pinned.index("if (!cancellationToken.IsCancellationRequested) dispatch();")
+    assert "CancellationToken cancellationToken" in dom
 
 
 def test_native_send_treats_missing_draft_after_physical_action_as_indeterminate():
