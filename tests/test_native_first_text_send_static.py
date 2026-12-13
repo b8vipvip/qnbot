@@ -212,7 +212,7 @@ def test_hwnd_no_submission_uses_only_the_attempt_captured_at_dispatch():
         "private bool IsPreSendGuardSatisfied(", 1
     )[0]
     assert "CreatePhysicalSendFence(preSendGuard, stage, captureAttempt)" in dispatch
-    assert dispatch.index("lock (_uiMutationLock)") < dispatch.index("fence(dispatch)")
+    assert dispatch.index("lock (_uiMutationLock)") < dispatch.index("fence(() =>")
 
 
 def test_preferred_uia_fallback_can_reset_only_the_attempt_captured_in_its_ui_action():
@@ -233,8 +233,8 @@ def test_preferred_uia_fallback_can_reset_only_the_attempt_captured_in_its_ui_ac
     traversal, candidate = qnrpa.split("private bool TryInvokeCachedSendButtonNow(", 1)[1].split(
         "private bool TryInvokeSafeMainSendCandidate(", 1
     )
-    assert traversal.count("arrowGuard, preSendGuard, captureAttempt)") == 2
-    assert "captureAttempt))" in candidate.split(
+    assert traversal.count("arrowGuard, preSendGuard, captureAttempt, cancellationToken, getPhysicalAttempt)") == 2
+    assert "captureAttempt, cancellationToken, getPhysicalAttempt))" in candidate.split(
         "private static bool IsSafeMainSendInvokeCandidate", 1
     )[0]
 
@@ -252,3 +252,22 @@ def test_cdp_transport_rejection_retires_only_its_checkpoint():
     assert "TryResetRejectedPhysicalSend" not in block
     tail = native[not_found_check:native.index("private bool TryPostSafeMainSendMouseMessage", not_found_check)]
     assert tail.index("SetSendIndeterminate") < tail.index("TryResetRejectedPhysicalSend(physicalAttempt)")
+
+
+def test_windows_text_fallback_checks_token_after_wait_and_checkpoint():
+    qnrpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
+    body = qnrpa.split("private bool DispatchPhysicalSend(", 1)[1].split(
+        "private bool IsPreSendGuardSatisfied(", 1
+    )[0]
+    guard = "if (cancellationToken.IsCancellationRequested)"
+    assert body.count(guard) == 2
+    fence = body.index("var allowed = fence(() =>")
+    assert body.index("lock (_uiMutationLock)") < body.index(guard) < fence
+    assert fence < body.rindex(guard) < body.index("dispatch();")
+    assert body.index("if (allowed && !cancelledBeforeDispatch)") < body.index(
+        "TryCancelRejectedPhysicalSend(exactAttempt)"
+    ) < body.index("SetSendIndeterminate")
+    assert "cancellationToken: cancellationToken, getPhysicalAttempt: () => physicalAttempt" in native
+    assert "}, cancellationToken, () => uiaAttempt)" in native
+    assert "TryClickCachedSendButtonNow()" in qnrpa  # Unticketed image send is unchanged.
