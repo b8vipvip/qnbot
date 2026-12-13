@@ -40,3 +40,15 @@ def test_server_still_gates_notification_on_complete_cached_package():
     assert 'if _mirror_ready(metadata):' in push
     assert 'public["mirror_ready"] = True' in push
     assert 'public["package_verified_on_server"] = True' in push
+
+
+def test_server_push_releases_each_read_cancellation_registration():
+    source = read("src/Bot/Update/BotUpdateService.ServerPush.Fast.cs")
+    reader = source.split("private static async Task<string> ReadLineWithCancellationAsync(", 1)[1].split(
+        "private static async Task DelaySafeAsync(", 1
+    )[0]
+    assert "Task.Delay(Timeout.Infinite" not in reader
+    assert "token.CanBeCanceled && !readTask.IsCompleted" in reader
+    register = reader.index("using (token.Register(")
+    wait = reader.index("Task.WhenAny(readTask, cancelled.Task)", register)
+    assert register < wait < reader.index("token.ThrowIfCancellationRequested();")

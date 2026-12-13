@@ -419,10 +419,16 @@ namespace Bot.UpdateNs
             CancellationToken token)
         {
             var readTask = reader.ReadLineAsync();
-            var cancelTask = Task.Delay(Timeout.Infinite, token);
-            var completed = await Task.WhenAny(readTask, cancelTask);
+            if (token.CanBeCanceled && !readTask.IsCompleted)
+            {
+                var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                // Release the per-read registration when either side wins. The
+                // connections can deliver thousands of lines on the same token.
+                using (token.Register(() => cancelled.TrySetResult(true)))
+                    await Task.WhenAny(readTask, cancelled.Task).ConfigureAwait(false);
+            }
             token.ThrowIfCancellationRequested();
-            return await readTask;
+            return await readTask.ConfigureAwait(false);
         }
 
         private static async Task DelaySafeAsync(TimeSpan delay, CancellationToken token)
