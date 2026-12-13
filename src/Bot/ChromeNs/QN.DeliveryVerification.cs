@@ -54,11 +54,14 @@ namespace Bot.ChromeNs
                     msgid = "-1",
                     msgtime = "-1"
                 }).ConfigureAwait(false);
-                if (history == null)
+                // Only an explicit message array can establish that no matching echo is present.
+                // An incomplete response is uncertainty, not permission to resend.
+                var messageArray = (history?["result"] as JObject)?["msgs"] as JArray;
+                if (messageArray == null)
                     return RemoteSellerEchoVerification.Unavailable;
-
-                var messages = history["result"]?["msgs"]?.ToObject<List<QNChatMessage>>()
-                    ?? new List<QNChatMessage>();
+                var messages = messageArray.ToObject<List<QNChatMessage>>();
+                if (messages == null)
+                    return RemoteSellerEchoVerification.Unavailable;
                 var threshold = notBefore.AddSeconds(-4).Ticks;
                 foreach (var message in messages.Where(x => x != null))
                 {
