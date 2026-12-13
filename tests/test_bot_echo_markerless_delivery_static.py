@@ -63,7 +63,7 @@ def test_first_inquiry_and_segmented_order_replies_share_the_reliable_send_path(
     segments = core.split('const string segmentToken = "{分段符}";', 1)[1].split(
         "text = BotMessageSuffixService.Apply(", 1
     )[0]
-    assert "await SendTextWithRetryCoreAsync(buyer, segment, retryCount, cancellationToken, preSendGuard)" in segments
+    assert "await SendTextWithRetryCoreAsync(buyer, segment, retryCount, cancellationToken, preSendGuard, onIndeterminate)" in segments
 
 def test_legacy_fixed_reply_rechecks_manual_takeover_before_send_and_retry():
     deterministic = text("src/Bot/ChromeNs/DeterministicAutoReplyService.cs")

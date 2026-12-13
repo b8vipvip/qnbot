@@ -319,6 +319,15 @@ namespace Bot.ChromeNs
             CancellationToken cancellationToken,
             Func<bool> preSendGuard = null)
         {
+            return await SendTextWithRetryAsync(
+                buyer, text, retryCount, cancellationToken, preSendGuard, null).ConfigureAwait(false);
+        }
+
+        // This callback is per invocation and must follow any exact-shop owner handoff.
+        // Reading shared RPA state after the send gate was released races another send.
+        private async Task<bool> SendTextWithRetryAsync(string buyer, string text, int retryCount,
+            CancellationToken cancellationToken, Func<bool> preSendGuard, Action onIndeterminate)
+        {
             var callerToken = cancellationToken;
             using (var sendBudget = CancellationTokenSource.CreateLinkedTokenSource(callerToken))
             {
@@ -326,7 +335,7 @@ namespace Bot.ChromeNs
                 try
                 {
                     var result = await SendTextWithRetryCoreAsync(
-                        buyer, text, retryCount, sendBudget.Token, preSendGuard).ConfigureAwait(false);
+                        buyer, text, retryCount, sendBudget.Token, preSendGuard, onIndeterminate).ConfigureAwait(false);
                     if (!result && sendBudget.IsCancellationRequested
                         && !callerToken.IsCancellationRequested
                         && (rpa == null || !rpa.LastSendWasIndeterminate))
@@ -352,7 +361,7 @@ namespace Bot.ChromeNs
             string text,
             int retryCount,
             CancellationToken cancellationToken,
-            Func<bool> preSendGuard = null)
+            Func<bool> preSendGuard, Action onIndeterminate)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var shopOwnerHandoffDepth = ShopOwnerSendHandoffDepth.Value;
@@ -367,7 +376,7 @@ namespace Bot.ChromeNs
                 {
                     var handoff = await TryHandoffToAuthoritativeShopQnAsync(
                         owner, expectedShopKey, buyer, text, retryCount,
-                        cancellationToken, preSendGuard, shopOwnerHandoffDepth).ConfigureAwait(false);
+                        cancellationToken, preSendGuard, shopOwnerHandoffDepth, onIndeterminate).ConfigureAwait(false);
                     if (handoff.HasValue) return handoff.Value;
                 }
             }
@@ -386,7 +395,7 @@ namespace Bot.ChromeNs
                     {
                         var segment = segments[segmentIndex];
                         Log.Info("分段自动发送: buyer=" + buyer + ", segment=" + (segmentIndex + 1) + "/" + segments.Count);
-                        if (!await SendTextWithRetryCoreAsync(buyer, segment, retryCount, cancellationToken, preSendGuard))
+                        if (!await SendTextWithRetryCoreAsync(buyer, segment, retryCount, cancellationToken, preSendGuard, onIndeterminate))
                             return false;
                         if (segmentIndex + 1 < segments.Count) await Task.Delay(220, cancellationToken);
                     }
@@ -427,7 +436,7 @@ namespace Bot.ChromeNs
                         ReleaseSendGate(ref sendGateHeld, sendGateAcquiredAt, ref sendGateHeldMs);
                         var handoff = await TryHandoffToAuthoritativeShopQnAsync(
                             currentOwner, expectedShopKey, buyer, text, retryCount,
-                            cancellationToken, preSendGuard, shopOwnerHandoffDepth).ConfigureAwait(false);
+                            cancellationToken, preSendGuard, shopOwnerHandoffDepth, onIndeterminate).ConfigureAwait(false);
                         if (handoff.HasValue) return handoff.Value;
                         rpa.SetSendFailure("同ShopKey权威会话转交", "转交期间本店权威会话再次变化，已停止发送");
                         return false;
@@ -449,7 +458,7 @@ namespace Bot.ChromeNs
                         ReleaseSendGate(ref sendGateHeld, sendGateAcquiredAt, ref sendGateHeldMs);
                         var handoff = await TryHandoffToAuthoritativeShopQnAsync(
                             replacement, expectedShopKey, buyer, text, retryCount,
-                            cancellationToken, preSendGuard, shopOwnerHandoffDepth).ConfigureAwait(false);
+                            cancellationToken, preSendGuard, shopOwnerHandoffDepth, onIndeterminate).ConfigureAwait(false);
                         if (handoff.HasValue) return handoff.Value;
                         rpa.SetSendFailure("同ShopKey权威会话转交", "转交期间本店权威会话再次变化，已停止发送");
                         return false;
@@ -467,7 +476,7 @@ namespace Bot.ChromeNs
                         ReleaseSendGate(ref sendGateHeld, sendGateAcquiredAt, ref sendGateHeldMs);
                         var handoff = await TryHandoffToAuthoritativeShopQnAsync(
                             replacement, expectedShopKey, buyer, text, retryCount,
-                            cancellationToken, preSendGuard, shopOwnerHandoffDepth).ConfigureAwait(false);
+                            cancellationToken, preSendGuard, shopOwnerHandoffDepth, onIndeterminate).ConfigureAwait(false);
                         if (handoff.HasValue) return handoff.Value;
                         rpa.SetSendFailure("同ShopKey权威会话转交", "转交期间本店权威会话再次变化，已停止发送");
                         return false;
@@ -494,7 +503,7 @@ namespace Bot.ChromeNs
                         ReleaseSendGate(ref sendGateHeld, sendGateAcquiredAt, ref sendGateHeldMs);
                         var handoff = await TryHandoffToAuthoritativeShopQnAsync(
                             replacement, expectedShopKey, buyer, text, retryCount,
-                            cancellationToken, preSendGuard, shopOwnerHandoffDepth).ConfigureAwait(false);
+                            cancellationToken, preSendGuard, shopOwnerHandoffDepth, onIndeterminate).ConfigureAwait(false);
                         if (handoff.HasValue) return handoff.Value;
                         rpa.SetSendFailure("同ShopKey权威会话转交", "转交期间本店权威会话再次变化，已停止发送");
                         return false;
@@ -523,6 +532,7 @@ namespace Bot.ChromeNs
                 }
                 if (!ok && rpa.LastSendWasIndeterminate)
                 {
+                    onIndeterminate?.Invoke();
                     if (await WaitForSellerEchoGraceAsync(hasDeliveryProof, 2800, cancellationToken))
                     {
                         rpa.ResetSendFailure();
@@ -565,7 +575,10 @@ namespace Bot.ChromeNs
                     }
 
                     if (StopForUnattributedSellerEcho(buyer, text, sendStartedAt))
+                    {
+                        onIndeterminate?.Invoke();
                         return false;
+                    }
 
                     shopScopeReason = await WaitForCurrentShopAuthorityAsync(
                         cancellationToken, 3000, "重试发送").ConfigureAwait(false);
@@ -595,7 +608,10 @@ namespace Bot.ChromeNs
                         break;
                     }
                     if (StopForUnattributedSellerEcho(buyer, text, sendStartedAt))
+                    {
+                        onIndeterminate?.Invoke();
                         return false;
+                    }
                     if (!IsPreSendGuardSatisfied(preSendGuard, "重试发送"))
                         return false;
                     currentDeliveryProof = null;
@@ -614,6 +630,7 @@ namespace Bot.ChromeNs
                     }
                     if (!ok && rpa.LastSendWasIndeterminate)
                     {
+                        onIndeterminate?.Invoke();
                         if (await WaitForSellerEchoGraceAsync(hasDeliveryProof, 2800, cancellationToken))
                         {
                             rpa.ResetSendFailure();
@@ -644,7 +661,10 @@ namespace Bot.ChromeNs
                         + ", text=" + text);
                 }
                 if (!ok && StopForUnattributedSellerEcho(buyer, text, sendStartedAt))
+                {
+                    onIndeterminate?.Invoke();
                     return false;
+                }
 
                 if (!ok)
                 {
@@ -714,7 +734,8 @@ namespace Bot.ChromeNs
             int retryCount,
             CancellationToken cancellationToken,
             Func<bool> preSendGuard,
-            int handoffDepth)
+            int handoffDepth,
+            Action onIndeterminate)
         {
             if (owner == null || ReferenceEquals(owner, this) || handoffDepth >= 1)
                 return null;
@@ -736,7 +757,7 @@ namespace Bot.ChromeNs
             try
             {
                 var ok = await owner.SendTextWithRetryAsync(
-                    buyer, text, retryCount, cancellationToken, preSendGuard).ConfigureAwait(false);
+                    buyer, text, retryCount, cancellationToken, preSendGuard, onIndeterminate).ConfigureAwait(false);
                 if (!ok && rpa != null && owner.rpa != null)
                 {
                     var reason = owner.rpa.GetSendFailureReason();

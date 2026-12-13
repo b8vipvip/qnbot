@@ -366,7 +366,7 @@ def test_qn_rechecks_business_guard_after_send_lock_and_before_each_physical_att
     method = qn[start:end]
 
     assert "Func<bool> preSendGuard = null" in method
-    assert "SendTextWithRetryCoreAsync(buyer, segment, retryCount, cancellationToken, preSendGuard)" in method
+    assert "SendTextWithRetryCoreAsync(buyer, segment, retryCount, cancellationToken, preSendGuard, onIndeterminate)" in method
     assert method.count("SendTextCoreAsync(buyer, text, preSendGuard, cancellationToken, bindDeliveryProof)") >= 2
     assert "await _sendGate.WaitAsync(cancellationToken)" in method
     assert method.index("EnsureActiveBuyerForSendAsync(buyer, cancellationToken)") < method.index(

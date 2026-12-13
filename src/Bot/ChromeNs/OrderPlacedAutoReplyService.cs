@@ -1399,6 +1399,7 @@ namespace Bot.ChromeNs
                 // manual replies must never consume or cancel this configured message.
                 var sendStartedAt = DateTime.Now;
                 bool sent;
+                var sendIndeterminate = false;
                 using (ReliableSendAuthority.BeginBusinessCritical(
                     plan.ShopKey,
                     plan.Seller,
@@ -1407,7 +1408,8 @@ namespace Bot.ChromeNs
                     plan.IsBuyerFollowUp ? "order_followup_action_ledger" : "order_action_ledger"))
                 {
                     KnowledgeLearningService.AllowNextManualSend(plan.Seller, plan.Buyer, text);
-                    sent = await SendTextWithRetryAsync(plan.Buyer, text, 0);
+                    sent = await SendTextWithRetryAsync(plan.Buyer, text, 0, System.Threading.CancellationToken.None,
+                        preSendGuard: null, onIndeterminate: () => sendIndeterminate = true);
                 }
                 if (sent)
                 {
@@ -1434,12 +1436,14 @@ namespace Bot.ChromeNs
                     ShopReceptionPolicy.ObserveDeliveredOrderInstruction(plan.Seller, plan.Buyer, text, plan.ShopKey);
                     return true;
                 }
-                if (remote == RemoteSellerEchoVerification.Unavailable)
+                // No matching history row is not a safe retry signal after the
+                // exact send call reported a possibly completed physical action.
+                if (remote == RemoteSellerEchoVerification.Unavailable || sendIndeterminate)
                 {
                     plan.DeliveryUncertain = true;
                     OrderPlacedAutoReplyService.MarkDeliveryUncertain(
                         plan,
-                        "live_echo_missing_and_remote_history_unavailable");
+                        sendIndeterminate ? "physical_send_indeterminate" : "live_echo_missing_and_remote_history_unavailable");
                     return false;
                 }
 
