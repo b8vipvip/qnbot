@@ -748,7 +748,8 @@ def test_late_seller_echo_is_rechecked_before_every_native_fallback():
         "private bool IsExpectedShopSessionCurrent", 1
     )[0]
     assert "_qn.HasRecentBotEcho(buyer, text, sendStart)" in helper
-    assert "if (!SendDeliveryWatchdog.MarkSubmissionAccepted(attempt, evidence))" in helper
+    assert "TryAcceptCapturedSellerDelivery(attempt, buyer, stage)" in helper
+    assert "MarkSubmissionAccepted(" not in helper
     assert "SetSendIndeterminate(" in helper
     assert "禁止继续物理回退" in helper
     for stage, reset in (("CDP页面发送回退前", "TryResetRejectedPhysicalSend(domAttempt)"),

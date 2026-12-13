@@ -302,18 +302,14 @@ namespace Bot.ChromeNs
             accepted = false;
             try
             {
-                if (_qn == null || !_qn.HasRecentBotEcho(buyer, text, sendStart))
-                    return false;
-                var evidence = (stage ?? "发送") + "检测到本次精确卖家回显";
-                if (!SendDeliveryWatchdog.MarkSubmissionAccepted(attempt, evidence))
+                if (TryAcceptCapturedSellerDelivery(attempt, buyer, stage))
                 {
-                    SetSendIndeterminate(stage, "迟到卖家回显无法关联到本次物理发送，禁止继续物理回退");
+                    accepted = true;
                     return true;
                 }
-                BotConnectionDiagnostics.RecordSendAttempt(true, evidence);
-                Log.Info(evidence + "，已停止后续物理回退以避免重复发送: seller="
-                    + SellerNick + ", buyer=" + buyer);
-                accepted = true;
+                if (_qn == null || !_qn.HasRecentBotEcho(buyer, text, sendStart))
+                    return false;
+                SetSendIndeterminate(stage, "迟到卖家回显无法关联到本次物理发送，禁止继续物理回退");
                 return true;
             }
             catch (Exception ex)
