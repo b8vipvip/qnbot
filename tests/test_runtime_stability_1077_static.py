@@ -183,3 +183,23 @@ def test_order_history_missing_message_array_is_uncertain_not_absent():
     )[0]
     assert "plan.DeliveryUncertain = true;" in unknown
     assert "return false;" in unknown
+
+
+def test_post_send_history_requires_source_time_without_changing_preset_lookup():
+    order = read("src/Bot/ChromeNs/OrderPlacedAutoReplyService.cs")
+    post_send, preset = order.split("private async Task<bool> SendMandatoryOrderTextAsync(", 1)[1].split(
+        "private async Task<bool> IsOrderPresetSegmentAlreadySatisfiedAsync(", 1
+    )
+    preset = preset.split("private async Task<", 1)[0]
+    assert "requirePostAttemptSourceTime: true" in post_send
+    assert "VerifySellerEchoInRemoteHistoryAsync(" in preset
+    assert "requirePostAttemptSourceTime" not in preset
+
+    verifier = read("src/Bot/ChromeNs/QN.DeliveryVerification.cs")
+    assert "bool requirePostAttemptSourceTime = false" in verifier
+    strict = verifier.split("DateTime sourceTime;", 1)[1].split("catch (Exception", 1)[0]
+    assert "IncomingMessageSafety.TryGetMessageTime(message, out sourceTime)" in strict
+    assert "IncomingMessageSafety.TryGetMessageTimeUpperBound(message, out sourceUpperBound)" in strict
+    assert "if (sourceUpperBound < threshold) continue;" in strict
+    assert "if (sourceTime >= notBefore) return RemoteSellerEchoVerification.Delivered;" in strict
+    assert "return uncertainMatch ? RemoteSellerEchoVerification.Unavailable : RemoteSellerEchoVerification.Absent;" in strict
