@@ -16,6 +16,24 @@ namespace Bot.ChromeNs
         Unavailable = 3
     }
 
+    // A qualified history row, not itself a receipt claim or a cross-transport alias mapping.
+    internal sealed class RemoteSellerEchoReceipt
+    {
+        internal readonly string ShopKey;
+        internal readonly string ConversationId;
+        internal readonly string TransportMessageId;
+        internal readonly DateTime SourceTime;
+
+        internal RemoteSellerEchoReceipt(string shopKey, string conversationId,
+            string transportMessageId, DateTime sourceTime)
+        {
+            ShopKey = shopKey;
+            ConversationId = conversationId;
+            TransportMessageId = transportMessageId;
+            SourceTime = sourceTime;
+        }
+    }
+
     public partial class QN
     {
         internal async Task<RemoteSellerEchoVerification> VerifySellerEchoInRemoteHistoryAsync(
@@ -24,7 +42,8 @@ namespace Bot.ChromeNs
             string expectedText,
             string shopKey,
             DateTime notBefore,
-            bool requirePostAttemptSourceTime = false)
+            bool requirePostAttemptSourceTime = false,
+            Action<RemoteSellerEchoReceipt> inspectReceipt = null)
         {
             seller = (seller ?? string.Empty).Trim();
             buyer = BuyerIdentityAliasService.ResolveInternalNick(seller, buyer);
@@ -67,9 +86,21 @@ namespace Bot.ChromeNs
                     return RemoteSellerEchoVerification.Unavailable;
                 var result = EvaluateRemoteSellerEcho(history, seller, expectedText, ccode,
                     notBefore, requirePostAttemptSourceTime);
-                return IsRemoteEchoSessionCurrent(client, server, shopKey)
-                    ? result
-                    : RemoteSellerEchoVerification.Unavailable;
+                if (!IsRemoteEchoSessionCurrent(client, server, shopKey))
+                    return RemoteSellerEchoVerification.Unavailable;
+                // Legacy Delivered is a compatibility classification, not a receipt.
+                // Claiming code must explicitly receive a qualified row and bind it
+                // to the captured physical attempt separately.
+                if (inspectReceipt != null && requirePostAttemptSourceTime
+                    && result == RemoteSellerEchoVerification.Delivered)
+                {
+                    var receipt = SelectScopedRemoteSellerReceipt(history, shopKey, seller,
+                        expectedText, ccode, notBefore);
+                    if (!IsRemoteEchoSessionCurrent(client, server, shopKey))
+                        return RemoteSellerEchoVerification.Unavailable;
+                    if (receipt != null) inspectReceipt(receipt);
+                }
+                return result;
             }
             catch (Exception ex)
             {
@@ -151,6 +182,58 @@ namespace Bot.ChromeNs
                 uncertainMatch = true;
             }
             return uncertainMatch ? RemoteSellerEchoVerification.Unavailable : RemoteSellerEchoVerification.Absent;
+        }
+
+        private static RemoteSellerEchoReceipt SelectScopedRemoteSellerReceipt(JObject history,
+            string shopKey, string seller, string expectedText, string expectedConversation, DateTime notBefore)
+        {
+            var messageArray = (history?["result"] as JObject)?["msgs"] as JArray;
+            if (messageArray == null || string.IsNullOrWhiteSpace(shopKey)
+                || string.IsNullOrWhiteSpace(expectedConversation)) return null;
+            var messages = messageArray.ToObject<List<QNChatMessage>>();
+            if (messages == null) return null;
+
+            RemoteSellerEchoReceipt selected = null;
+            var threshold = notBefore.AddSeconds(-4);
+            foreach (var message in messages)
+            {
+                if (message?.fromid == null || !EquivalentSellerNick(message.fromid.nick, seller)) continue;
+                var rowConversation = message.cid?.ccode?.Trim();
+                if (!string.IsNullOrEmpty(rowConversation)
+                    && !string.Equals(rowConversation, expectedConversation, StringComparison.Ordinal))
+                    continue;
+                var rawText = ExtractDeliveryText(message);
+                if (!BotMessageSuffixService.IsBotAuthoredEcho(rawText)
+                    || !string.Equals(NormalizeDeliveryText(
+                        BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(rawText)),
+                        expectedText, StringComparison.Ordinal))
+                    continue;
+
+                DateTime sourceTime;
+                DateTime sourceUpperBound;
+                if (!IncomingMessageSafety.TryGetMessageTime(message, out sourceTime)
+                    || !IncomingMessageSafety.TryGetMessageTimeUpperBound(message, out sourceUpperBound))
+                    return null;
+                if (sourceUpperBound < threshold) continue;
+                // A matching row in the uncertainty window, or one that only inherits
+                // the query's conversation, must not select an exclusive receipt owner.
+                if (sourceTime < notBefore || !string.Equals(rowConversation, expectedConversation, StringComparison.Ordinal))
+                    return null;
+
+                // Use the returned mcode ID only. Never substitute clientId, a generated
+                // key, a timestamp, or ww_msgid (which may be a different namespace).
+                var messageId = message.mcode?.messageId;
+                if (string.IsNullOrWhiteSpace(messageId) || messageId.Length > 1024
+                    || !string.Equals(messageId, messageId.Trim(), StringComparison.Ordinal)
+                    || messageId.IndexOf('\0') >= 0 || messageId == "0" || messageId == "-1")
+                    return null;
+                if (selected != null && (!string.Equals(selected.TransportMessageId, messageId, StringComparison.Ordinal)
+                    || selected.SourceTime != sourceTime))
+                    return null;
+                if (selected == null)
+                    selected = new RemoteSellerEchoReceipt(shopKey, expectedConversation, messageId, sourceTime);
+            }
+            return selected;
         }
 
         private static string ExtractDeliveryText(QNChatMessage message)

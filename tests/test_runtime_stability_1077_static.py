@@ -250,3 +250,23 @@ def test_post_send_history_cannot_confirm_or_retry_on_contradictory_conversation
     row_guard = evaluate.index("message.cid?.ccode?.Trim(), expectedConversation, StringComparison.Ordinal")
     assert row_guard < evaluate.index("if (message.fromid == null")
     assert "return uncertainMatch ? RemoteSellerEchoVerification.Unavailable : RemoteSellerEchoVerification.Absent;" in evaluate
+
+
+def test_order_history_receipt_candidate_requires_explicit_scoped_unambiguous_native_id():
+    source = read("src/Bot/ChromeNs/QN.DeliveryVerification.cs")
+    verify = source.split("internal async Task<RemoteSellerEchoVerification> VerifySellerEchoInRemoteHistoryAsync", 1)[1].split(
+        "private bool IsRemoteEchoSessionCurrent", 1
+    )[0]
+    assert "inspectReceipt != null && requirePostAttemptSourceTime" in verify
+    evaluate = verify.index("SelectScopedRemoteSellerReceipt")
+    assert evaluate < verify.index("IsRemoteEchoSessionCurrent(client, server, shopKey)", evaluate) < verify.index("inspectReceipt(receipt)")
+    select = source.split("private static RemoteSellerEchoReceipt SelectScopedRemoteSellerReceipt", 1)[1].split(
+        "private static string ExtractDeliveryText", 1
+    )[0]
+    assert "message.cid?.ccode?.Trim()" in select
+    assert "sourceTime < notBefore || !string.Equals(rowConversation, expectedConversation, StringComparison.Ordinal)" in select
+    assert "var messageId = message.mcode?.messageId;" in select
+    assert "message.ext" not in select and "message.mcode?.clientId" not in select
+    assert "selected.TransportMessageId, messageId, StringComparison.Ordinal" in select
+    assert "selected.SourceTime != sourceTime" in select
+    assert "new RemoteSellerEchoReceipt(shopKey, expectedConversation, messageId, sourceTime)" in select
