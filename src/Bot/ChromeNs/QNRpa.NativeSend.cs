@@ -211,8 +211,18 @@ namespace Bot.ChromeNs
             if (!await RevalidateNativeFallbackDraftAsync(buyer, text, "安全UIA回退前确认").ConfigureAwait(false))
                 return false;
             if (manualReplyObserver != null) manualReplyObserver();
+            SendDeliveryWatchdog.CapturedPhysicalSend uiaAttempt = null;
             var safeUiaInvoked = await RunUiActionAsync(
-                () => TryInvokeCachedSendButtonNow(preSendGuard, buyer, text),
+                () => TryInvokeCachedSendButtonNow(preSendGuard, buyer, text, currentShopKey =>
+                {
+                    SendDeliveryWatchdog.CapturedPhysicalSend captured;
+                    if (!string.Equals(currentShopKey, shopKey, StringComparison.Ordinal)
+                        || !SendDeliveryWatchdog.TryCapturePhysicalSendStarted(
+                            SellerNick, buyer, text, shopKey, watchdogId, out captured))
+                        return false;
+                    uiaAttempt = captured;
+                    return true;
+                }),
                 "发送按钮左侧UIA安全调用（原生前置）",
                 UiActionTimeoutMs).ConfigureAwait(false);
             if (!safeUiaInvoked && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;
@@ -233,7 +243,7 @@ namespace Bot.ChromeNs
                 if (TryStopForLateSellerEchoBeforeFallback(
                     buyer, text, sendStart, shopKey, "原生UIA发送回退前", out lateEchoAccepted))
                     return lateEchoAccepted;
-                if (!SendDeliveryWatchdog.MarkPhysicalSendRejected(SellerNick, buyer, text, shopKey))
+                if (!SendDeliveryWatchdog.TryResetRejectedPhysicalSend(uiaAttempt))
                 {
                     SetSendIndeterminate("UIA未提交检查点撤销失败",
                         "UIA动作后虽仍检测到原始草稿，但无法持久化本次未提交证明；禁止兼容UIA回退");

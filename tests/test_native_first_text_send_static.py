@@ -209,3 +209,27 @@ def test_hwnd_no_submission_uses_only_the_attempt_captured_at_dispatch():
     )[0]
     assert "CreatePhysicalSendFence(preSendGuard, stage, buyer, answer, captureAttempt)" in dispatch
     assert dispatch.index("lock (_uiMutationLock)") < dispatch.index("fence(dispatch)")
+
+
+def test_preferred_uia_fallback_can_reset_only_the_attempt_captured_in_its_ui_action():
+    native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
+    qnrpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    preferred = native.split("CapturedPhysicalSend uiaAttempt = null;", 1)[1].split(
+        '"物理/UIA兼容回退前"', 1
+    )[0]
+    assert preferred.index("RunUiActionAsync(") < preferred.index(
+        "string.Equals(currentShopKey, shopKey, StringComparison.Ordinal)"
+    ) < preferred.index("TryCapturePhysicalSendStarted(")
+    assert "SellerNick, buyer, text, shopKey, watchdogId, out captured)" in preferred
+    assert preferred.index("uiaAttempt = captured") < preferred.index(
+        "TryStopForLateSellerEchoBeforeFallback("
+    ) < preferred.index("TryResetRejectedPhysicalSend(uiaAttempt)")
+    assert "MarkPhysicalSendRejected(" not in preferred
+
+    traversal, candidate = qnrpa.split("private bool TryInvokeCachedSendButtonNow(", 1)[1].split(
+        "private bool TryInvokeSafeMainSendCandidate(", 1
+    )
+    assert traversal.count("arrowGuard, preSendGuard, buyer, answer, captureAttempt)") == 2
+    assert "buyer, answer, captureAttempt))" in candidate.split(
+        "private static bool IsSafeMainSendInvokeCandidate", 1
+    )[0]
