@@ -233,3 +233,18 @@ def test_preferred_uia_fallback_can_reset_only_the_attempt_captured_in_its_ui_ac
     assert "captureAttempt))" in candidate.split(
         "private static bool IsSafeMainSendInvokeCandidate", 1
     )[0]
+
+
+def test_cdp_transport_rejection_retires_only_its_checkpoint():
+    native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
+    start = native.index("private async Task<bool> TryTriggerSendViaCdpDomAsync")
+    rejection = native.index('if (response == "__QNBOT_SEND_FENCE_REJECTED__")', start)
+    not_found_check = native.index('response.IndexOf("__QNBOT_DOM_SEND__:not_found"', rejection)
+    block = native[rejection:not_found_check]
+    retire = "physicalAttempt != null && !SendDeliveryWatchdog.TryCancelRejectedPhysicalSend(physicalAttempt)"
+    assert retire in block
+    assert block.index(retire) < block.index('SetSendIndeterminate("CDP未投递检查点撤销失败"')
+    assert block.index("SetSendIndeterminate") < block.index("SetSendCancellation")
+    assert "TryResetRejectedPhysicalSend" not in block
+    tail = native[not_found_check:native.index("private bool TryPostSafeMainSendMouseMessage", not_found_check)]
+    assert tail.index("SetSendIndeterminate") < tail.index("TryResetRejectedPhysicalSend(physicalAttempt)")

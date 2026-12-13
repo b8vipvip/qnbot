@@ -397,6 +397,13 @@ namespace Bot.ChromeNs
                 }
                 if (response == "__QNBOT_SEND_FENCE_REJECTED__")
                 {
+                    // A transport-side rejection can occur after the exact
+                    // checkpoint was persisted, without issuing the CDP command.
+                    if (physicalAttempt != null && !SendDeliveryWatchdog.TryCancelRejectedPhysicalSend(physicalAttempt))
+                    {
+                        SetSendIndeterminate("CDP未投递检查点撤销失败", "未能撤销物理发送检查点，禁止自动重试");
+                        return false;
+                    }
                     SetSendCancellation("CDP发送版本复核", "知识或会话已变更，禁止发送和自动重试");
                     return false;
                 }
