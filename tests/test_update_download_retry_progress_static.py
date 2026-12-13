@@ -49,3 +49,14 @@ def test_connecting_state_is_indeterminate_until_real_bytes_arrive():
     assert "GitHubDownloadConnectTimeoutSeconds = 60" in core
     assert "DownloadReadTimeoutSeconds = 60" in core
     assert "connectTimeoutSeconds" in download
+
+
+def test_download_chunk_reader_retires_watchdog_after_a_completed_read():
+    download = read("src/Bot/Update/BotUpdateService.Download.Fast.cs")
+    method = download.split("private static async Task<int> ReadWithTimeoutAsync(", 1)[1]
+    fast = method.index("if (readTask.IsCompleted) return await readTask;")
+    linked = method.index("using (var readDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))")
+    assert fast < linked < method.index("readDeadline.Token", linked)
+    race = method.index("Task.WhenAny(readTask, timeoutTask)", linked)
+    cancelled = method.index("cancellationToken.ThrowIfCancellationRequested();", race)
+    assert race < cancelled < method.index("throw new TimeoutException", cancelled) < method.index("readDeadline.Cancel();", cancelled)
