@@ -238,6 +238,30 @@ namespace Bot.ChromeNs
                 if (selected == null)
                     selected = new RemoteSellerEchoReceipt(shopKey, expectedConversation, messageId, sourceTime);
             }
+            if (selected == null) return null;
+            // The first pass finds rows that match the intended send. Inspect all
+            // occurrences of that ID as well: filtering by body/seller first could
+            // otherwise conceal a conflicting representation of the same receipt.
+            foreach (var message in messages)
+            {
+                if (!string.Equals(message?.mcode?.messageId, selected.TransportMessageId, StringComparison.Ordinal))
+                    continue;
+                var rowConversation = message.cid?.ccode?.Trim();
+                if (!string.IsNullOrEmpty(rowConversation)
+                    && !string.Equals(rowConversation, expectedConversation, StringComparison.Ordinal))
+                    continue; // An explicit foreign conversation has its own namespace.
+
+                var rawText = ExtractDeliveryText(message);
+                if (!string.Equals(rowConversation, expectedConversation, StringComparison.Ordinal)
+                    || message.fromid == null || !EquivalentSellerNick(message.fromid.nick, seller)
+                    || !BotMessageSuffixService.IsBotAuthoredEcho(rawText)
+                    || !string.Equals(NormalizeDeliveryText(
+                        BotMessageSuffixService.StripConfiguredSuffixAndTransportMarker(rawText)),
+                        expectedText, StringComparison.Ordinal)
+                    || !IncomingMessageSafety.TryGetMessageTime(message, out var sourceTime)
+                    || sourceTime != selected.SourceTime)
+                    return null;
+            }
             return selected;
         }
 
