@@ -27,14 +27,14 @@ def test_native_send_accepts_verified_submission_instead_of_echo_only_retry():
     first_empty = platform.index("emptyObserved = true")
     stable_empty = platform.index("稳定清空确认", first_empty)
     buyer_check = platform.index("提交后会话确认", stable_empty)
-    watchdog_mark = platform.index("SendDeliveryWatchdog.MarkSubmissionAccepted", buyer_check)
+    watchdog_mark = platform.index("TryRecordNativeSubmissionEvidence", buyer_check)
     success = platform.index("发送提交确认成功", watchdog_mark)
     assert first_empty < stable_empty < buyer_check < watchdog_mark < success
     assert "VerifyCurrentBuyerWithoutNavigationAsync" in platform
     echo = platform.split("if (_qn != null && _qn.HasRecentBotEcho", 1)[1].split(
         "var remaining =", 1
     )[0]
-    assert "SendDeliveryWatchdog.MarkSubmissionAccepted(" in echo
+    assert "if (!TryRecordNativeSubmissionEvidence(" in echo
     assert "卖家消息已回显" in echo
 
 
@@ -98,3 +98,30 @@ def test_delivery_watchdog_keeps_echo_as_best_proof_but_never_false_fails_verifi
     assert accepted < success < failure < anomaly
     assert "不生成发送失败异常，不触发同文本重发" in watchdog
     assert "KnownBotAnswers[AnswerKey(seller, buyer, answer, shopKey)]" in watchdog
+
+
+def test_native_submission_proof_is_scoped_to_the_captured_dispatch():
+    native = read(NATIVE)
+    platform = read(PLATFORM)
+    watchdog = read(WATCHDOG)
+    for method, token in (("CDP页面发送按钮", "domAttempt"),
+                          ("发送按钮HWND安全消息", "hwndAttempt"),
+                          ("发送按钮左侧UIA安全调用（原生前置）", "uiaAttempt")):
+        call = native.split('sendStart, "' + method + '"', 1)[1].split("ConfigureAwait", 1)[0]
+        assert "shopKey, " + token in call
+
+    selected = watchdog.split("internal static bool MarkSubmissionAccepted(CapturedPhysicalSend", 1)[1].split(
+        "public static int CancelPending", 1
+    )[0]
+    assert selected.index("lock (pending.Sync)") < selected.index(
+        "pending.PhysicalAttemptGeneration != attempt.Generation"
+    ) < selected.index("if (pending.Terminal != 0) return pending.TerminalDelivered;")
+    assert "!ReferenceEquals(current, pending)" in selected
+    assert "KnownBotAnswers.TryGetValue" not in selected
+    assert "if (stored) pending.TerminalDelivered = delivered;" in watchdog
+
+    recorder = platform.split("private bool TryRecordNativeSubmissionEvidence", 1)[1].split(
+        "private void ArmLateServiceAttitudeContinuationWatch", 1
+    )[0]
+    assert "if (SendDeliveryWatchdog.MarkSubmissionAccepted(attempt, evidence)) return true;" in recorder
+    assert 'SetSendIndeterminate("提交归属复核"' in recorder

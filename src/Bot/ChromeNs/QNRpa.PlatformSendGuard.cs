@@ -231,7 +231,8 @@ namespace Bot.ChromeNs
         /// missing/delayed echo must never cause the same text to be written and sent a second time.
         /// </summary>
         private async Task<bool> WaitForTextSubmissionAcceptedAsync(
-            string buyer, string text, DateTime sendStart, string method, int timeoutMs, string shopKey)
+            string buyer, string text, DateTime sendStart, string method, int timeoutMs, string shopKey,
+            SendDeliveryWatchdog.CapturedPhysicalSend attempt = null)
         {
             var end = DateTime.Now.AddMilliseconds(Math.Max(900, timeoutMs));
             var emptyObserved = false;
@@ -246,8 +247,9 @@ namespace Bot.ChromeNs
                     if (_qn != null && _qn.HasRecentBotEcho(buyer, text, sendStart))
                     {
                         var echoEvidence = method + "卖家消息已回显";
-                        SendDeliveryWatchdog.MarkSubmissionAccepted(
-                            SellerNick, buyer, text, echoEvidence, shopKey);
+                        if (!TryRecordNativeSubmissionEvidence(
+                            buyer, text, shopKey, attempt, echoEvidence))
+                            return false;
                         BotConnectionDiagnostics.RecordSendAttempt(true, method + "，卖家消息已回显");
                         Log.Info(method + "发送确认成功：已收到卖家消息回显，已持久化提交证据。buyer=" + buyer);
                         return true;
@@ -293,8 +295,9 @@ namespace Bot.ChromeNs
                             }
                             ResetSendFailure();
                             var submissionEvidence = method + "发送动作后本次Bot精确草稿稳定清空，且目标买家复核通过";
-                            SendDeliveryWatchdog.MarkSubmissionAccepted(
-                                SellerNick, buyer, text, submissionEvidence, shopKey);
+                            if (!TryRecordNativeSubmissionEvidence(
+                                buyer, text, shopKey, attempt, submissionEvidence))
+                                return false;
                             BotConnectionDiagnostics.RecordSendAttempt(true, method + "，发送动作后输入框稳定清空，按千牛已接收提交处理；卖家回显可异步补证");
                             Log.Info(method + "发送提交确认成功：本次精确草稿在发送动作后稳定清空；禁止因实时回显缺失重新写入同一文本。buyer=" + buyer);
                             ArmLateServiceAttitudeContinuationWatch(buyer, text, method, shopKey);
@@ -312,6 +315,20 @@ namespace Bot.ChromeNs
 
             if (!stablePlatformProbeDone && await StopIfPlatformSendBlockedAsync(buyer, text, method + "超时前平台确认", shopKey).ConfigureAwait(false)) return false;
             SetSendFailure("发送确认", method + "后既未检测到卖家回显，也未观察到发送动作后的稳定输入框清空；emptyObserved=" + emptyObserved);
+            return false;
+        }
+
+        private bool TryRecordNativeSubmissionEvidence(string buyer, string text, string shopKey,
+            SendDeliveryWatchdog.CapturedPhysicalSend attempt, string evidence)
+        {
+            if (attempt == null)
+            {
+                // The legacy compatibility path has no captured token yet.
+                SendDeliveryWatchdog.MarkSubmissionAccepted(SellerNick, buyer, text, evidence, shopKey);
+                return true;
+            }
+            if (SendDeliveryWatchdog.MarkSubmissionAccepted(attempt, evidence)) return true;
+            SetSendIndeterminate("提交归属复核", "提交证据无法关联到本次物理发送，禁止重复发送");
             return false;
         }
 
