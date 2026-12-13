@@ -1,7 +1,6 @@
 ﻿using BotLib.Extensions;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -162,7 +161,8 @@ namespace BotLib.FileSerializer
         {
             long fileSizeFromFilename = GetFileSizeFromFilename(fnWithSize);
             FileInfo fileInfo = new FileInfo(fnWithSize);
-            Trace.Assert(fileSizeFromFilename == fileInfo.Length, "AssertFileSize,文件大小不等");
+            if (fileSizeFromFilename != fileInfo.Length)
+                throw new InvalidDataException("恢复文件实际长度与已记录长度不一致。");
         }
 
         private static void WriteStreamToFile(Stream stm, string tmpname)
