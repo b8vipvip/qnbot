@@ -213,7 +213,7 @@ namespace Bot.ChromeNs
             if (manualReplyObserver != null) manualReplyObserver();
             SendDeliveryWatchdog.CapturedPhysicalSend uiaAttempt = null;
             var safeUiaInvoked = await RunUiActionAsync(
-                () => TryInvokeCachedSendButtonNow(preSendGuard, buyer, text, currentShopKey =>
+                () => TryInvokeCachedSendButtonNow(preSendGuard, currentShopKey =>
                 {
                     SendDeliveryWatchdog.CapturedPhysicalSend captured;
                     if (!string.Equals(currentShopKey, shopKey, StringComparison.Ordinal)
@@ -262,7 +262,7 @@ namespace Bot.ChromeNs
                 return false;
             if (manualReplyObserver != null) manualReplyObserver();
             var uiResult = await TrySendTextViaUiaAsync(
-                buyer, text, sendStart, manualReplyObserver, preSendGuard).ConfigureAwait(false);
+                buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, preSendGuard).ConfigureAwait(false);
             if (uiResult) return true;
             if (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred) return false;
             if (await StopIfPlatformSendBlockedAsync(buyer, text, "UIA发送后", shopKey).ConfigureAwait(false)) return false;

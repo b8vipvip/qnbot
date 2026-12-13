@@ -1252,7 +1252,8 @@ namespace Bot.ChromeNs
             return false;
         }
 
-        private bool TryClickCachedSendButtonNow(Func<bool> preSendGuard = null, string buyer = null, string answer = null)
+        private bool TryClickCachedSendButtonNow(Func<bool> preSendGuard = null,
+            Func<string, bool> captureAttempt = null)
         {
             _lastSendButtonCoordinateClickRejected = false;
             if (_sendMessageButton == null && _sendMessageButtonRect.IsEmpty) return false;
@@ -1289,7 +1290,7 @@ namespace Bot.ChromeNs
                     + ", rect=" + rect.Left + "," + rect.Top + "," + rect.Width + "x" + rect.Height
                     + ", click=" + x + "," + y + ", arrowGuard=" + arrowGuard);
                 return DispatchPhysicalSend(preSendGuard, "UIA坐标发送",
-                    () => FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point { X = x, Y = y }), buyer, answer);
+                    () => FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point { X = x, Y = y }), captureAttempt);
             }
             catch (Exception ex)
             {
@@ -1302,8 +1303,7 @@ namespace Bot.ChromeNs
         }
 
         private bool TryInvokeCachedSendButtonNow(
-            Func<bool> preSendGuard = null, string buyer = null, string answer = null,
-            Func<string, bool> captureAttempt = null)
+            Func<bool> preSendGuard, Func<string, bool> captureAttempt)
         {
             if (ShouldStopUiSendFallback() || _sendMessageButton == null || uia3Automation == null) return false;
             try
@@ -1333,7 +1333,7 @@ namespace Bot.ChromeNs
 
                 for (var depth = 0; candidate != null && depth < 7; depth++)
                 {
-                    if (TryInvokeSafeMainSendCandidate(candidate, splitRect, x, y, arrowGuard, preSendGuard, buyer, answer, captureAttempt))
+                    if (TryInvokeSafeMainSendCandidate(candidate, splitRect, x, y, arrowGuard, preSendGuard, captureAttempt))
                     {
                         return true;
                     }
@@ -1347,7 +1347,7 @@ namespace Bot.ChromeNs
                 {
                     foreach (var child in _sendMessageButton.FindAllDescendants())
                     {
-                        if (TryInvokeSafeMainSendCandidate(child, splitRect, x, y, arrowGuard, preSendGuard, buyer, answer, captureAttempt))
+                        if (TryInvokeSafeMainSendCandidate(child, splitRect, x, y, arrowGuard, preSendGuard, captureAttempt))
                         {
                             return true;
                         }
@@ -1385,8 +1385,7 @@ namespace Bot.ChromeNs
             System.Drawing.Rectangle splitRect,
             int safeX,
             int safeY,
-            int arrowGuard, Func<bool> preSendGuard, string buyer, string answer,
-            Func<string, bool> captureAttempt)
+            int arrowGuard, Func<bool> preSendGuard, Func<string, bool> captureAttempt)
         {
             if (!IsSafeMainSendInvokeCandidate(candidate, splitRect, safeX, safeY, arrowGuard))
             {
@@ -1400,7 +1399,7 @@ namespace Bot.ChromeNs
                 var automationId = candidate.AutomationId ?? string.Empty;
                 if (ShouldStopUiSendFallback()) return false;
                 if (!DispatchPhysicalSend(preSendGuard, "UIA主按钮回退", () => candidate.AsButton().Invoke(),
-                    buyer, answer, captureAttempt))
+                    captureAttempt))
                     return false;
                 Log.Info("已通过左侧主发送UIA子控件执行发送: seller=" + SellerNick
                     + ", name=" + name + ", automationId=" + automationId
@@ -1461,9 +1460,22 @@ namespace Bot.ChromeNs
         }
 
         private async Task<bool> TrySendTextViaUiaAsync(
-            string buyer, string text, DateTime sendStart,
+            string buyer, string text, DateTime sendStart, string shopKey, string watchdogId,
             Action manualReplyObserver, Func<bool> preSendGuard)
         {
+            if (string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(watchdogId))
+            {
+                SetSendCancellation("兼容UIA物理动作", "缺少本次店铺或发送检查点，禁止发送与重试");
+                return false;
+            }
+            // A delayed UI worker must not borrow a new same-text reservation.
+            Func<string, bool> captureAttempt = currentShopKey =>
+            {
+                SendDeliveryWatchdog.CapturedPhysicalSend captured;
+                return string.Equals(currentShopKey, shopKey, StringComparison.Ordinal)
+                    && SendDeliveryWatchdog.TryCapturePhysicalSendStarted(
+                        SellerNick, buyer, text, shopKey, watchdogId, out captured);
+            };
             try
             {
                 if ((_sendMessageButton == null || _sendMessageButtonRect.IsEmpty)
@@ -1487,7 +1499,7 @@ namespace Bot.ChromeNs
                     + ", buyer=" + buyer);
                 if (manualReplyObserver != null) manualReplyObserver();
                 var clicked = await RunUiActionAsync(
-                    () => TryClickCachedSendButtonNow(preSendGuard, buyer, text),
+                    () => TryClickCachedSendButtonNow(preSendGuard, captureAttempt),
                     "发送主按钮坐标点击",
                     UiActionTimeoutMs).ConfigureAwait(false);
                 if (!clicked && (LastSendWasIndeterminate || LastSendWasCancelled || LastSendWasDeferred)) return false;
@@ -1525,7 +1537,7 @@ namespace Bot.ChromeNs
 
                 if (manualReplyObserver != null) manualReplyObserver();
                 var invoked = await RunUiActionAsync(
-                    () => TryInvokeCachedSendButtonNow(preSendGuard, buyer, text),
+                    () => TryInvokeCachedSendButtonNow(preSendGuard, captureAttempt),
                     "发送按钮左侧UIA安全调用",
                     UiActionTimeoutMs).ConfigureAwait(false);
                 if (!invoked)
@@ -1696,8 +1708,7 @@ namespace Bot.ChromeNs
         }
 
         private Func<Action, bool> CreatePhysicalSendFence(
-            Func<bool> preSendGuard, string stage, string buyer = null, string answer = null,
-            Func<string, bool> captureAttempt = null)
+            Func<bool> preSendGuard, string stage, Func<string, bool> captureAttempt = null)
         {
             try
             {
@@ -1723,10 +1734,7 @@ namespace Bot.ChromeNs
                 {
                     return dispatch => fence(() =>
                     {
-                        if (captureAttempt != null
-                            ? !captureAttempt(shopKey)
-                            : !string.IsNullOrWhiteSpace(buyer) && !string.IsNullOrWhiteSpace(answer)
-                                && !SendDeliveryWatchdog.MarkPhysicalSendStarted(SellerNick, buyer, answer, shopKey))
+                        if (captureAttempt != null && !captureAttempt(shopKey))
                             throw new InvalidOperationException("发送物理动作前无法持久化本次提交检查点，已阻止点击。");
                         dispatch();
                     });
@@ -1741,10 +1749,9 @@ namespace Bot.ChromeNs
         }
 
         private bool DispatchPhysicalSend(
-            Func<bool> preSendGuard, string stage, Action dispatch, string buyer = null, string answer = null,
-            Func<string, bool> captureAttempt = null)
+            Func<bool> preSendGuard, string stage, Action dispatch, Func<string, bool> captureAttempt = null)
         {
-            var fence = CreatePhysicalSendFence(preSendGuard, stage, buyer, answer, captureAttempt);
+            var fence = CreatePhysicalSendFence(preSendGuard, stage, captureAttempt);
             if (fence == null) return false;
             try
             {

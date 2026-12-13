@@ -261,7 +261,7 @@ def test_manual_takeover_is_rechecked_at_each_last_mile_send_path():
     assert "Action manualReplyObserver, Func<bool> preSendGuard" in native_method
     assert "TryTriggerSendViaCdpDomAsync(" in native_method and "preSendGuard" in native_method
     assert "preSendGuard, buyer, text, shopKey, watchdogId, attempt => hwndAttempt = attempt)" in native_method
-    assert "TryInvokeCachedSendButtonNow(preSendGuard, buyer, text, currentShopKey =>" in native_method
+    assert "TryInvokeCachedSendButtonNow(preSendGuard, currentShopKey =>" in native_method
     assert "manualTakeoverCheck" not in native_method
     assert "manualTakeoverCheck" not in open_send
 
@@ -419,8 +419,9 @@ def test_final_guard_is_carried_to_the_last_moment_of_each_qianniu_physical_send
     assert "CreatePhysicalSendFence(preSendGuard" in native
     assert "DispatchPhysicalSend(preSendGuard" in native
     assert "preSendGuard, buyer, text, shopKey, watchdogId, attempt => hwndAttempt = attempt)" in native
-    assert "TryInvokeCachedSendButtonNow(preSendGuard, buyer, text, currentShopKey =>" in native
-    assert "MarkPhysicalSendStarted(SellerNick, buyer, answer, shopKey)" in qnrpa
+    assert "TryInvokeCachedSendButtonNow(preSendGuard, currentShopKey =>" in native
+    assert "MarkPhysicalSendStarted(" not in qnrpa
+    assert "SellerNick, buyer, text, shopKey, watchdogId, out captured" in qnrpa
     assert "MarkPhysicalSendRejected(" not in native
 
 
@@ -878,3 +879,26 @@ def test_any_newer_buyer_correction_supersedes_even_when_a_later_turn_is_unrelat
     assert "SupersedePrefixRegex.IsMatch(value)" in gate
     assert '@"^(?:不是|不对|说错了|我说的是|我问的是|我不是|改一下|改成' in gate
     assert "SupersedeRegex.IsMatch(latest)" not in gate
+
+
+def test_legacy_text_uia_uses_its_original_watchdog_for_both_actions():
+    qnrpa = read("src/Bot/ChromeNs/QNRpa.cs")
+    native = read("src/Bot/ChromeNs/QNRpa.NativeSend.cs")
+    compat = qnrpa.split("private async Task<bool> TrySendTextViaUiaAsync", 1)[1].split(
+        "public async Task SendImageAsync", 1
+    )[0]
+    capture = compat.index("Func<string, bool> captureAttempt")
+    scoped = compat.index("string.Equals(currentShopKey, shopKey, StringComparison.Ordinal)", capture)
+    claim = compat.index("SellerNick, buyer, text, shopKey, watchdogId, out captured", scoped)
+    assert claim < compat.index("TryClickCachedSendButtonNow(preSendGuard, captureAttempt)", claim)
+    assert claim < compat.index("TryInvokeCachedSendButtonNow(preSendGuard, captureAttempt)", claim)
+    assert "buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, preSendGuard" in native
+    fence = qnrpa.split("private Func<Action, bool> CreatePhysicalSendFence", 1)[1].split(
+        "private bool DispatchPhysicalSend", 1
+    )[0]
+    assert fence.index("!captureAttempt(shopKey)") < fence.index("dispatch();")
+    assert "MarkPhysicalSendStarted(" not in fence
+    image = qnrpa.split("private async Task<bool> OpenAndSendImageAsync", 1)[1].split(
+        "private bool SetImage", 1
+    )[0]
+    assert "() => TryClickCachedSendButtonNow()" in image
