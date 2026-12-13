@@ -554,6 +554,26 @@ namespace Bot.ChromeNs
             return TryParseTimeValue(message.sortTimeMicrosecond, out localTime);
         }
 
+        internal static bool TryGetMessageTimeUpperBound(QNChatMessage message, out DateTime latestLocalTime)
+        {
+            latestLocalTime = DateTime.MinValue;
+            if (message == null) return false;
+            var source = message.sendTime;
+            if (!TryParseTimeValue(source, out latestLocalTime))
+            {
+                source = message.sortTimeMicrosecond;
+                if (!TryParseTimeValue(source, out latestLocalTime)) return false;
+            }
+            long raw;
+            if (long.TryParse(source.Trim(), out raw) && raw > 1000000000L && raw <= 100000000000L)
+            {
+                // An epoch-second value denotes a whole second, not its first tick.
+                // Do not add tolerance to millisecond or microsecond evidence.
+                latestLocalTime = latestLocalTime.AddTicks(TimeSpan.TicksPerSecond - 1);
+            }
+            return true;
+        }
+
         private static bool TryParseTimeValue(string value, out DateTime localTime)
         {
             localTime = DateTime.MinValue;

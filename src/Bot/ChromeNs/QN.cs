@@ -81,7 +81,7 @@ namespace Bot.ChromeNs
             public string Text;
             public DateTime ReceivedAt;
             public long SortValue;
-            public DateTime? SourceMessageTime;
+            public DateTime? SourceMessageLatestTime;
         }
         private const int MaxRecentSellerEchoes = 512;
         private static readonly TimeSpan SellerEchoRetention = TimeSpan.FromMinutes(20);
@@ -1036,7 +1036,7 @@ namespace Bot.ChromeNs
             return (value ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty).Trim();
         }
 
-        private void RecordSellerEcho(string buyerNick, string text, long sourceSortValue, DateTime? sourceMessageTime)
+        private void RecordSellerEcho(string buyerNick, string text, long sourceSortValue, DateTime? sourceMessageLatestTime)
         {
             buyerNick = (buyerNick ?? string.Empty).Trim();
             text = NormalizeMessageText(text);
@@ -1061,7 +1061,7 @@ namespace Bot.ChromeNs
                     Text = text,
                     ReceivedAt = now,
                     SortValue = sourceSortValue,
-                    SourceMessageTime = sourceMessageTime
+                    SourceMessageLatestTime = sourceMessageLatestTime
                 });
             }
             Log.Info("已记录卖家消息回显: buyer=" + buyerNick + ", text=" + text);
@@ -1104,8 +1104,8 @@ namespace Bot.ChromeNs
             {
                 candidates = _recentSellerEchoes
                     .Where(echo => echo.ReceivedAt >= cutoff
-                        && (!echo.SourceMessageTime.HasValue
-                            || echo.SourceMessageTime.Value >= cutoff)
+                        && (!echo.SourceMessageLatestTime.HasValue
+                            || echo.SourceMessageLatestTime.Value >= cutoff)
                         && string.Equals(echo.ShopKey, expectedShopKey, StringComparison.Ordinal)
                         && BuyerIdentityAliasService.AreEquivalent(sellerNick, echo.Buyer, buyerNick))
                     .OrderByDescending(echo => echo.ReceivedAt)
@@ -1436,13 +1436,13 @@ namespace Bot.ChromeNs
                 try
                 {
                     ConversationContextStore.RefreshAndRecord(message, messageText);
-                    DateTime sourceMessageTime;
-                    var hasSourceMessageTime = IncomingMessageSafety.TryGetMessageTime(message, out sourceMessageTime);
+                    DateTime sourceMessageLatestTime;
+                    var hasSourceMessageLatestTime = IncomingMessageSafety.TryGetMessageTimeUpperBound(message, out sourceMessageLatestTime);
                     RecordSellerEcho(
                         message.toid.nick,
                         messageText,
                         IncomingMessageSafety.GetSortValue(message),
-                        hasSourceMessageTime ? (DateTime?)sourceMessageTime : null);
+                        hasSourceMessageLatestTime ? (DateTime?)sourceMessageLatestTime : null);
                     return Task.CompletedTask;
                 }
                 catch (Exception ex)
