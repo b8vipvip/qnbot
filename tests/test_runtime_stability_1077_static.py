@@ -285,3 +285,17 @@ def test_order_history_placeholders_cannot_authorize_retry_or_exclusive_claim():
     )
     assert select.index("if (HasIncompleteHistoryRows(messageArray)) return null;") < select.index("new RemoteSellerEchoReceipt")
     assert "messageArray.Any(row => !(row is JObject message) || !message.HasValues)" in definition
+
+
+def test_claim_candidate_checks_same_id_rows_outside_content_filter():
+    source = read("src/Bot/ChromeNs/QN.DeliveryVerification.cs")
+    claim = source.split("private static RemoteSellerEchoReceipt SelectScopedRemoteSellerReceipt", 1)[1].split(
+        "private static bool HasIncompleteHistoryRows", 1
+    )[0]
+    preselection, collision_check = claim.split("if (selected == null) return null;", 1)
+    assert "new RemoteSellerEchoReceipt" in preselection
+    assert collision_check.index("selected.TransportMessageId") < collision_check.index("ExtractDeliveryText(message)")
+    assert "continue; // An explicit foreign conversation has its own namespace." in collision_check
+    assert "EquivalentSellerNick(message.fromid.nick, seller)" in collision_check
+    assert "sourceTime != selected.SourceTime)" in collision_check
+    assert collision_check.index("return null;") < collision_check.index("return selected;")
