@@ -60,7 +60,7 @@ def test_delivery_watchdog_starts_only_after_transaction_guards_and_is_shop_boun
     assert pre_session < pre_refresh < write_index < post_session < ensure_index < send_index
     assert native_exact >= 0
     assert "HasExpectedDraftFastAsync(text, 1200)" not in open_send
-    assert "TrySendTextViaUiaAsync(\n                buyer, text, sendStart, manualReplyObserver, preSendGuard)" in native
+    assert "TrySendTextViaUiaAsync(\n                buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, preSendGuard)" in native
     assert "已准备本店真实发送回显监控（等待物理发送标记）" in watchdog
     assert "Interlocked.CompareExchange(ref pending.Started, 1, 0)" in watchdog
     assert "pair.Value.PhysicalAttemptStarted == 0" in watchdog
@@ -113,7 +113,7 @@ def test_send_path_drops_wpf_context_and_never_uses_enter_for_delivery():
     assert "keybd_event(0x0D" not in qnrpa
     assert "PressEnter" not in qnrpa
     assert "TrySendTextNativeFirstAsync" in qnrpa
-    assert "TrySendTextViaUiaAsync(\n                buyer, text, sendStart, manualReplyObserver, preSendGuard)" in native
+    assert "TrySendTextViaUiaAsync(\n                buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, preSendGuard)" in native
     assert "PressEnter" not in native
 
 

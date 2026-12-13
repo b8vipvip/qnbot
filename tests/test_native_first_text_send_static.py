@@ -207,7 +207,7 @@ def test_hwnd_no_submission_uses_only_the_attempt_captured_at_dispatch():
     dispatch = qnrpa.split("private bool DispatchPhysicalSend(", 1)[1].split(
         "private bool IsPreSendGuardSatisfied(", 1
     )[0]
-    assert "CreatePhysicalSendFence(preSendGuard, stage, buyer, answer, captureAttempt)" in dispatch
+    assert "CreatePhysicalSendFence(preSendGuard, stage, captureAttempt)" in dispatch
     assert dispatch.index("lock (_uiMutationLock)") < dispatch.index("fence(dispatch)")
 
 
@@ -229,7 +229,7 @@ def test_preferred_uia_fallback_can_reset_only_the_attempt_captured_in_its_ui_ac
     traversal, candidate = qnrpa.split("private bool TryInvokeCachedSendButtonNow(", 1)[1].split(
         "private bool TryInvokeSafeMainSendCandidate(", 1
     )
-    assert traversal.count("arrowGuard, preSendGuard, buyer, answer, captureAttempt)") == 2
-    assert "buyer, answer, captureAttempt))" in candidate.split(
+    assert traversal.count("arrowGuard, preSendGuard, captureAttempt)") == 2
+    assert "captureAttempt))" in candidate.split(
         "private static bool IsSafeMainSendInvokeCandidate", 1
     )[0]
