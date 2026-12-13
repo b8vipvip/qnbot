@@ -57,3 +57,15 @@ def test_forwarded_conversation_change_is_ingress_only_and_cannot_rebind_runtime
     assert "ForwardedInboundSourceSession" in client
     assert "physicalSourceSession = (ForwardedInboundSourceSession.Value" not in client
     assert 'PreferRuntimeSession(shopKey, sellerNick, SessionId, buyerNick, "onConversationChange")' in client
+
+
+def test_cdp_response_or_disconnect_releases_pending_deadline_timer():
+    source = read("src/Bot/ChromeNs/CDPClient.cs")
+    core = source.split("private async Task<string> SendExecuteAndWaitCoreAsync(", 1)[1].split(
+        "internal Task<string> EvaluatePinnedSendExpressionAsync(", 1
+    )[0]
+    timer = core.index("using (var responseDeadline = new CancellationTokenSource())")
+    assert timer < core.index("Task.Delay(safeResponseTimeoutMs, responseDeadline.Token)", timer)
+    resolution = core.index("Task.WhenAny(requestCompletion.Task, timeoutTask)", timer)
+    assert resolution < core.index("if (completed == requestCompletion.Task) responseDeadline.Cancel();", resolution)
+    assert "completed != requestCompletion.Task && !requestCompletion.Task.IsCompleted" in core

@@ -529,8 +529,15 @@ namespace Bot.ChromeNs
                 }
 
                 var safeResponseTimeoutMs = Math.Max(InvokeTimeoutMs, Math.Min(30000, responseTimeoutMs));
-                var timeoutTask = Task.Delay(safeResponseTimeoutMs);
-                var completed = await Task.WhenAny(requestCompletion.Task, timeoutTask).ConfigureAwait(false);
+                Task completed;
+                using (var responseDeadline = new CancellationTokenSource())
+                {
+                    var timeoutTask = Task.Delay(safeResponseTimeoutMs, responseDeadline.Token);
+                    completed = await Task.WhenAny(requestCompletion.Task, timeoutTask).ConfigureAwait(false);
+                    // Disconnect also completes the response waiter. Stop its watchdog
+                    // timer immediately instead of retaining it until the full deadline.
+                    if (completed == requestCompletion.Task) responseDeadline.Cancel();
+                }
                 if (completed != requestCompletion.Task && !requestCompletion.Task.IsCompleted)
                 {
                     TaskCompletionSource<string> dropped;
