@@ -303,6 +303,31 @@ if ($null -ne $attemptId.GetValue($row)) { throw 'A reset retry reused the prior
 if (-not [bool]$acquireMarker.Invoke($null, [object[]]@($row, $persistOk))) { throw 'A fresh physical attempt should be authorized after reset.' }
 $nextAttemptId = [string]$attemptId.GetValue($row)
 if ($nextAttemptId -notmatch '^[0-9a-f]{32}$' -or $nextAttemptId -eq $firstAttemptId) { throw 'A fallback physical attempt requires a fresh ID.' }
+# Exercise the compiled receipt store against a dedicated temporary database.
+# No live send, chat, receipt payload, or bot.db is used.
+$receiptStoreType = $bot.GetType('Bot.ChromeNs.SellerReceiptClaimStore', $true)
+$receiptFlags = [Reflection.BindingFlags]'Instance,NonPublic'
+$receiptCtor = $receiptStoreType.GetConstructor($receiptFlags, $null, [type[]]@([string]), $null)
+$receiptClaim = $receiptStoreType.GetMethod('TryClaim', $receiptFlags)
+$receiptDirectory = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-receipt-test-' + [Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($receiptDirectory)
+try {
+    $storeA = $receiptCtor.Invoke([object[]]@($receiptDirectory))
+    $storeB = $receiptCtor.Invoke([object[]]@($receiptDirectory))
+    $attemptA = [Guid]::NewGuid()
+    $attemptB = [Guid]::NewGuid()
+    $claimA = [object[]]@('synthetic-shop', 'synthetic-conversation', 'synthetic-receipt', $attemptA)
+    $claimB = [object[]]@('synthetic-shop', 'synthetic-conversation', 'synthetic-receipt', $attemptB)
+    if ($receiptClaim.Invoke($storeA, $claimA).ToString() -ne 'OwnedByThisAttempt') { throw 'First exact receipt claim did not commit.' }
+    if ($receiptClaim.Invoke($storeB, $claimA).ToString() -ne 'OwnedByThisAttempt') { throw 'Exact retry must be idempotent after reopening.' }
+    if ($receiptClaim.Invoke($storeB, $claimB).ToString() -ne 'OwnedByAnotherAttempt') { throw 'A second send attempt reused the same receipt.' }
+    $otherConversation = [object[]]@('synthetic-shop', 'synthetic-other-conversation', 'synthetic-receipt', $attemptB)
+    if ($receiptClaim.Invoke($storeB, $otherConversation).ToString() -ne 'OwnedByThisAttempt') { throw 'Receipt claim leaked between conversations.' }
+    $unknown = [object[]]@('synthetic-shop', '', 'synthetic-receipt', $attemptB)
+    if ($receiptClaim.Invoke($storeB, $unknown).ToString() -ne 'Unavailable') { throw 'Missing conversation must remain unverified.' }
+} finally {
+    Remove-Item -LiteralPath $receiptDirectory -Recurse -Force
+}
 # Exercise production fulfillment evidence classification without a CDP client,
 # customer conversation, real order, or merchant API.
 $tradeQnType = $bot.GetType('Bot.ChromeNs.QN', $true)

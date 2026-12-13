@@ -373,3 +373,18 @@ def test_physical_attempt_id_schema_migrates_existing_rows_and_survives_reopen(t
     assert "PhysicalAttemptId = pending.PhysicalAttemptId" in source
     assert "PhysicalAttemptId = RestorePhysicalAttemptId(row)" in source
     assert "Guid.TryParseExact(row.PhysicalAttemptId, " in source
+
+
+def test_receipt_claim_storage_is_separate_and_commits_before_returning_ownership():
+    project = read("src/Bot/Bot.csproj")
+    store = read("src/Bot/ChromeNs/SellerReceiptClaimStore.cs")
+    watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    assert r'ChromeNs\SellerReceiptClaimStore.cs' in project
+    assert '"send-receipt-claims.sqlite3"' in store
+    assert "PRAGMA journal_mode=WAL" in store and "PRAGMA synchronous=FULL" in store
+    assert 'db.ExecuteScalar<int>("PRAGMA synchronous") != 2' in store
+    assert 'db.Execute("BEGIN IMMEDIATE")' in store and 'db.Execute("ROLLBACK")' in store
+    assert store.index('db.Execute("COMMIT")') < store.index("parsed == physicalAttemptId")
+    assert "INSERT OR IGNORE" in store and "SELECT AttemptId" in store
+    assert "ReceiptKey BLOB PRIMARY KEY NOT NULL" in store
+    assert "SellerReceiptClaimStore" not in watchdog  # no production receipt path consumes unverified IDs
