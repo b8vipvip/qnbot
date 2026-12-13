@@ -577,9 +577,42 @@ namespace Bot.ChromeNs
             return Activate(pending) ? pending.Id : string.Empty;
         }
 
+        // A live transport callback cannot survive a process restart. Bind it to both
+        // the exact in-memory row and its physical generation, not text or wall-clock time.
+        internal sealed class CapturedPhysicalSend
+        {
+            internal readonly string WatchdogId;
+            internal readonly object PendingIdentity;
+            internal readonly long Generation;
+
+            internal CapturedPhysicalSend(string watchdogId, object pendingIdentity, long generation)
+            {
+                WatchdogId = watchdogId;
+                PendingIdentity = pendingIdentity;
+                Generation = generation;
+            }
+        }
+
         public static bool MarkPhysicalSendStarted(
             string seller, string buyer, string answer, string shopKey = null)
         {
+            CapturedPhysicalSend ignored;
+            return MarkPhysicalSendStartedCore(seller, buyer, answer, shopKey, null, out ignored);
+        }
+
+        internal static bool TryCapturePhysicalSendStarted(string seller, string buyer, string answer,
+            string shopKey, string expectedWatchdogId, out CapturedPhysicalSend attempt)
+        {
+            attempt = null;
+            if (string.IsNullOrWhiteSpace(shopKey) || string.IsNullOrWhiteSpace(expectedWatchdogId))
+                return false;
+            return MarkPhysicalSendStartedCore(seller, buyer, answer, shopKey, expectedWatchdogId, out attempt);
+        }
+
+        private static bool MarkPhysicalSendStartedCore(string seller, string buyer, string answer,
+            string shopKey, string expectedWatchdogId, out CapturedPhysicalSend attempt)
+        {
+            attempt = null;
             EnsureRecovered();
             seller = (seller ?? string.Empty).Trim();
             buyer = (buyer ?? string.Empty).Trim();
@@ -600,9 +633,14 @@ namespace Bot.ChromeNs
             {
                 PendingDelivery current;
                 if (pending.Terminal != 0
+                    || (expectedWatchdogId != null
+                        && !string.Equals(pending.Id, expectedWatchdogId, StringComparison.Ordinal))
                     || !Pending.TryGetValue(pending.Id, out current)
                     || !ReferenceEquals(current, pending)) return false;
-                return TryStartPhysicalAttemptLocked(pending, () => PersistPending(pending));
+                if (!TryStartPhysicalAttemptLocked(pending, () => PersistPending(pending))) return false;
+                if (expectedWatchdogId != null)
+                    attempt = new CapturedPhysicalSend(pending.Id, pending, pending.PhysicalAttemptGeneration);
+                return true;
             }
         }
 
@@ -648,19 +686,51 @@ namespace Bot.ChromeNs
                 if (pending.Terminal != 0 || pending.SubmissionAcceptedTicks > 0
                     || !Pending.TryGetValue(pending.Id, out current)
                     || !ReferenceEquals(current, pending)) return false;
-                if (pending.PhysicalAttemptStarted == 0) return true;
-                var originalPhysicalStart = pending.WatchStartedAt;
-                pending.PhysicalAttemptGeneration++;
-                Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 0);
-                pending.WatchStartedAt = DateTime.MinValue;
-                if (!PersistPending(pending))
+                return TryResetPhysicalAttemptLocked(pending, () => PersistPending(pending));
+            }
+        }
+
+        internal static bool TryCancelRejectedPhysicalSend(CapturedPhysicalSend attempt)
+        {
+            if (attempt == null || string.IsNullOrWhiteSpace(attempt.WatchdogId)) return false;
+            PendingDelivery pending;
+            if (!Pending.TryGetValue(attempt.WatchdogId, out pending)
+                || !ReferenceEquals(pending, attempt.PendingIdentity)) return false;
+
+            lock (pending.Sync)
+            {
+                PendingDelivery current;
+                if (pending.Terminal != 0 || pending.SubmissionAcceptedTicks > 0
+                    || pending.PhysicalAttemptStarted == 0
+                    || pending.PhysicalAttemptGeneration != attempt.Generation
+                    || !Pending.TryGetValue(attempt.WatchdogId, out current)
+                    || !ReferenceEquals(current, pending)) return false;
+
+                // There is no fallback on this transport rejection. Reset and retire
+                // this row under its lock so another generation cannot slip between them.
+                if (!TryResetPhysicalAttemptLocked(pending, () => PersistPending(pending))) return false;
+                pending.Terminal = 1;
+                if (!PersistTerminal(pending))
                 {
-                    Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 1);
-                    pending.WatchStartedAt = originalPhysicalStart;
+                    pending.Terminal = 0;
                     return false;
                 }
-                return true;
+                PendingDelivery removed;
+                return Pending.TryRemove(pending.Id, out removed) && ReferenceEquals(pending, removed);
             }
+        }
+
+        private static bool TryResetPhysicalAttemptLocked(PendingDelivery pending, Func<bool> persist)
+        {
+            if (pending.PhysicalAttemptStarted == 0) return true;
+            var originalPhysicalStart = pending.WatchStartedAt;
+            pending.PhysicalAttemptGeneration++;
+            Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 0);
+            pending.WatchStartedAt = DateTime.MinValue;
+            if (persist()) return true;
+            Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 1);
+            pending.WatchStartedAt = originalPhysicalStart;
+            return false;
         }
 
         public static bool MarkSubmissionAccepted(
@@ -724,7 +794,8 @@ namespace Bot.ChromeNs
             return true;
         }
 
-        public static int CancelPending(string seller, string buyer, string answer, string reason, string shopKey = null)
+        public static int CancelPending(string seller, string buyer, string answer, string reason, string shopKey = null,
+            string watchdogId = null)
         {
             EnsureRecovered();
             shopKey = ScopeKey(seller, shopKey);
@@ -735,6 +806,7 @@ namespace Bot.ChromeNs
                     && string.Equals(pair.Value.Seller, (seller ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && string.Equals(pair.Value.Buyer, (buyer ?? string.Empty).Trim(), StringComparison.Ordinal)
                     && pair.Value.PhysicalAttemptStarted == 0
+                    && (watchdogId == null || string.Equals(pair.Key, watchdogId, StringComparison.Ordinal))
                     && Normalize(pair.Value.Answer) == normalized)
                 .ToList();
             var removedCount = 0;

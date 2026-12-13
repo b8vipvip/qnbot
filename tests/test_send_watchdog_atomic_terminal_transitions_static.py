@@ -305,3 +305,23 @@ def test_observed_seller_echo_checks_source_and_receipt_under_physical_attempt_l
     )[0]
     assert "MarkDeliveryConfirmed" not in marked
     assert "continue;" in marked
+
+
+def test_captured_transport_rejection_cannot_retire_a_new_physical_generation():
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    capture = source.split("internal static bool TryCapturePhysicalSendStarted", 1)[1].split(
+        "private static bool TryStartPhysicalAttemptLocked", 1
+    )[0]
+    assert "string.IsNullOrWhiteSpace(expectedWatchdogId)" in capture
+    assert "!string.Equals(pending.Id, expectedWatchdogId, StringComparison.Ordinal)" in capture
+    assert capture.index("lock (pending.Sync)") < capture.index(
+        "TryStartPhysicalAttemptLocked(pending, () => PersistPending(pending))"
+    ) < capture.index("attempt = new CapturedPhysicalSend")
+    retire = source.split("internal static bool TryCancelRejectedPhysicalSend", 1)[1].split(
+        "private static bool TryResetPhysicalAttemptLocked", 1
+    )[0]
+    assert "!ReferenceEquals(pending, attempt.PendingIdentity)" in retire
+    assert retire.index("lock (pending.Sync)") < retire.index(
+        "pending.PhysicalAttemptGeneration != attempt.Generation"
+    ) < retire.index("TryResetPhysicalAttemptLocked") < retire.index("PersistTerminal(pending)")
+    assert "pending.SubmissionAcceptedTicks > 0" in retire

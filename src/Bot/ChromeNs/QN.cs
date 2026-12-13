@@ -213,16 +213,18 @@ namespace Bot.ChromeNs
 
                 var seller = Seller == null ? string.Empty : (Seller.Nick ?? string.Empty).Trim();
                 var now = DateTime.Now;
-                if (!SendDeliveryWatchdog.ExpectDelivery(
+                var watchdogId = SendDeliveryWatchdog.ExpectDelivery(
                     seller, buyer, null, text, null, now, now,
                     force: true, shopKey: shop.ShopKey)
-                    || string.IsNullOrWhiteSpace(SendDeliveryWatchdog.EnsurePending(seller, buyer, text, shop.ShopKey)))
+                    ? SendDeliveryWatchdog.EnsurePending(seller, buyer, text, shop.ShopKey)
+                    : null;
+                if (string.IsNullOrWhiteSpace(watchdogId))
                 {
                     rpa.SetSendCancellation("旧版接口发送监控检查点", "发送前监控检查点无法持久化，已阻止旧版接口发送");
                     return false;
                 }
 
-                var physicalMarked = false;
+                SendDeliveryWatchdog.CapturedPhysicalSend physicalAttempt = null;
                 try
                 {
                     var response = await client.SendPinnedTimiMsgAsync(buyer, text, dispatch =>
@@ -236,9 +238,10 @@ namespace Bot.ChromeNs
                         var issued = false;
                         var allowed = dispatchFence(() =>
                         {
-                            if (!SendDeliveryWatchdog.MarkPhysicalSendStarted(seller, buyer, text, shop.ShopKey))
+                            if (!SendDeliveryWatchdog.TryCapturePhysicalSendStarted(
+                                seller, buyer, text, shop.ShopKey, watchdogId, out var captured))
                                 return;
-                            physicalMarked = true;
+                            physicalAttempt = captured;
                             dispatch();
                             issued = true;
                         });
@@ -247,30 +250,31 @@ namespace Bot.ChromeNs
                     if (response == "__QNBOT_SEND_FENCE_REJECTED__")
                     {
                         // This sentinel means the transport did not issue the request.
-                        if (physicalMarked && !SendDeliveryWatchdog.MarkPhysicalSendRejected(seller, buyer, text, shop.ShopKey))
+                        if (physicalAttempt != null && !SendDeliveryWatchdog.TryCancelRejectedPhysicalSend(physicalAttempt))
                         {
                             rpa.SetSendIndeterminate("旧版接口发送检查点", "未能撤销物理发送检查点，禁止重复发送");
                             return false;
                         }
-                        SendDeliveryWatchdog.CancelPending(seller, buyer, text, "旧版发送版本复核拒绝", shop.ShopKey);
+                        if (physicalAttempt == null)
+                            SendDeliveryWatchdog.CancelPending(seller, buyer, text, "旧版发送版本复核拒绝", shop.ShopKey, watchdogId);
                         rpa.SetSendCancellation("旧版接口发送", "知识或会话已变更，禁止重试");
                         return false;
                     }
-                    if (!physicalMarked)
+                    if (physicalAttempt == null)
                     {
-                        SendDeliveryWatchdog.CancelPending(seller, buyer, text, "旧版发送未进入物理动作", shop.ShopKey);
+                        SendDeliveryWatchdog.CancelPending(seller, buyer, text, "旧版发送未进入物理动作", shop.ShopKey, watchdogId);
                         rpa.SetSendCancellation("旧版接口发送", "未进入物理发送动作");
                         return false;
                     }
                 }
                 catch (Exception ex)
                 {
-                    if (physicalMarked)
+                    if (physicalAttempt != null)
                         rpa.SetSendIndeterminate("旧版接口发送", "提交结果不确定：" + ex.GetType().Name);
                     else
                     {
                         SendDeliveryWatchdog.CancelPending(
-                            seller, buyer, text, "旧版SendSmartTipMsg执行异常：" + ex.GetType().Name, shop.ShopKey);
+                            seller, buyer, text, "旧版SendSmartTipMsg执行异常：" + ex.GetType().Name, shop.ShopKey, watchdogId);
                         rpa.SetSendCancellation("旧版接口发送", "发送动作尚未执行");
                     }
                     return false;
