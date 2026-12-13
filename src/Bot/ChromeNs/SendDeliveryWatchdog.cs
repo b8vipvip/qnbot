@@ -26,6 +26,7 @@ namespace Bot.ChromeNs
         public long WatchStartedAtTicks { get; set; }
         public int Started { get; set; }
         public int PhysicalAttemptStarted { get; set; }
+        public string PhysicalAttemptId { get; set; }
         public long SubmissionAcceptedTicks { get; set; }
         public string SubmissionEvidence { get; set; }
         public int SupersededByManual { get; set; }
@@ -69,6 +70,7 @@ namespace Bot.ChromeNs
             public int Started;
             public int PhysicalAttemptStarted;
             public long PhysicalAttemptGeneration;
+            public string PhysicalAttemptId;
             public long SubmissionAcceptedTicks;
             public string SubmissionEvidence;
             public int SupersededByManual;
@@ -83,7 +85,7 @@ namespace Bot.ChromeNs
             lock (StoreSync)
             {
                 if (_storeReady != 0) return;
-                DbHelper.Db.Execute("create table if not exists SendDeliveryWatchdogPendingRow (Id text primary key not null,ShopKey text,Seller text,Buyer text,Question text,Answer text,Source text,DetectedAtTicks integer not null default 0,AnswerReadyAtTicks integer not null default 0,WatchStartedAtTicks integer not null default 0,Started integer not null default 0,PhysicalAttemptStarted integer not null default 0,SubmissionAcceptedTicks integer not null default 0,SubmissionEvidence text,SupersededByManual integer not null default 0,Terminal integer not null default 0,Delivered integer not null default 0,ReplyTraceUploaded integer not null default 0,UpdatedAtTicks integer not null default 0)");
+                DbHelper.Db.Execute("create table if not exists SendDeliveryWatchdogPendingRow (Id text primary key not null,ShopKey text,Seller text,Buyer text,Question text,Answer text,Source text,DetectedAtTicks integer not null default 0,AnswerReadyAtTicks integer not null default 0,WatchStartedAtTicks integer not null default 0,Started integer not null default 0,PhysicalAttemptStarted integer not null default 0,PhysicalAttemptId text,SubmissionAcceptedTicks integer not null default 0,SubmissionEvidence text,SupersededByManual integer not null default 0,Terminal integer not null default 0,Delivered integer not null default 0,ReplyTraceUploaded integer not null default 0,UpdatedAtTicks integer not null default 0)");
                 try
                 {
                     DbHelper.Db.Execute("alter table SendDeliveryWatchdogPendingRow add column Delivered integer not null default 0");
@@ -110,6 +112,15 @@ namespace Bot.ChromeNs
                     // upload historical/manual traffic as new Bot replies on upgrade.
                     DbHelper.Db.Execute("alter table SendDeliveryWatchdogPendingRow add column ReplyTraceUploaded integer not null default 1");
                     DbHelper.Db.Execute("update SendDeliveryWatchdogPendingRow set ReplyTraceUploaded=0 where Terminal=0");
+                }
+                catch (Exception ex)
+                {
+                    if ((ex.Message ?? string.Empty).IndexOf("duplicate column name", StringComparison.OrdinalIgnoreCase) < 0)
+                        throw;
+                }
+                try
+                {
+                    DbHelper.Db.Execute("alter table SendDeliveryWatchdogPendingRow add column PhysicalAttemptId text");
                 }
                 catch (Exception ex)
                 {
@@ -183,6 +194,7 @@ namespace Bot.ChromeNs
                         WatchStartedAtTicks = pending.WatchStartedAt == DateTime.MinValue ? 0 : pending.WatchStartedAt.Ticks,
                         Started = Interlocked.CompareExchange(ref pending.Started, 0, 0),
                         PhysicalAttemptStarted = Interlocked.CompareExchange(ref pending.PhysicalAttemptStarted, 0, 0),
+                        PhysicalAttemptId = pending.PhysicalAttemptId,
                         SubmissionAcceptedTicks = Interlocked.Read(ref pending.SubmissionAcceptedTicks),
                         SubmissionEvidence = pending.SubmissionEvidence ?? string.Empty,
                         SupersededByManual = Interlocked.CompareExchange(ref pending.SupersededByManual, 0, 0),
@@ -341,6 +353,7 @@ namespace Bot.ChromeNs
                             WatchStartedAt = SafeTicks(row.WatchStartedAtTicks),
                             Started = row.Started,
                             PhysicalAttemptStarted = row.PhysicalAttemptStarted,
+                            PhysicalAttemptId = RestorePhysicalAttemptId(row),
                             SubmissionAcceptedTicks = row.SubmissionAcceptedTicks,
                             SubmissionEvidence = row.SubmissionEvidence ?? string.Empty,
                             SupersededByManual = row.SupersededByManual,
@@ -580,6 +593,17 @@ namespace Bot.ChromeNs
             return Activate(pending) ? pending.Id : string.Empty;
         }
 
+        private static string RestorePhysicalAttemptId(SendDeliveryWatchdogPendingRow row)
+        {
+            // Older checkpoints stay uncertain; do not manufacture a new identity
+            // during recovery for a dispatch that may already have happened.
+            Guid parsed;
+            return row != null && row.PhysicalAttemptStarted != 0
+                && Guid.TryParseExact(row.PhysicalAttemptId, "N", out parsed) && parsed != Guid.Empty
+                ? parsed.ToString("N")
+                : null;
+        }
+
         // A live transport callback cannot survive a process restart. Bind it to both
         // the exact in-memory row and its physical generation, not text or wall-clock time.
         internal sealed class CapturedPhysicalSend
@@ -587,12 +611,14 @@ namespace Bot.ChromeNs
             internal readonly string WatchdogId;
             internal readonly object PendingIdentity;
             internal readonly long Generation;
+            internal readonly string AttemptId;
 
-            internal CapturedPhysicalSend(string watchdogId, object pendingIdentity, long generation)
+            internal CapturedPhysicalSend(string watchdogId, object pendingIdentity, long generation, string attemptId)
             {
                 WatchdogId = watchdogId;
                 PendingIdentity = pendingIdentity;
                 Generation = generation;
+                AttemptId = attemptId;
             }
         }
 
@@ -642,7 +668,8 @@ namespace Bot.ChromeNs
                     || !ReferenceEquals(current, pending)) return false;
                 if (!TryStartPhysicalAttemptLocked(pending, () => PersistPending(pending))) return false;
                 if (expectedWatchdogId != null)
-                    attempt = new CapturedPhysicalSend(pending.Id, pending, pending.PhysicalAttemptGeneration);
+                    attempt = new CapturedPhysicalSend(
+                        pending.Id, pending, pending.PhysicalAttemptGeneration, pending.PhysicalAttemptId);
                 return true;
             }
         }
@@ -654,9 +681,13 @@ namespace Bot.ChromeNs
             if (pending.Started == 0 || pending.PhysicalAttemptStarted != 0) return false;
             pending.WatchStartedAt = DateTime.Now;
             pending.PhysicalAttemptGeneration++;
+            // This identity names the physical attempt, not the reusable watchdog row.
+            // Persist it together with the dispatch marker before authorizing any action.
+            pending.PhysicalAttemptId = Guid.NewGuid().ToString("N");
             Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 1);
             if (persist()) return true;
             Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 0);
+            pending.PhysicalAttemptId = null;
             pending.WatchStartedAt = DateTime.MinValue;
             return false;
         }
@@ -748,12 +779,15 @@ namespace Bot.ChromeNs
         {
             if (pending.PhysicalAttemptStarted == 0) return true;
             var originalPhysicalStart = pending.WatchStartedAt;
+            var originalAttemptId = pending.PhysicalAttemptId;
             pending.PhysicalAttemptGeneration++;
             Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 0);
             pending.WatchStartedAt = DateTime.MinValue;
+            pending.PhysicalAttemptId = null;
             if (persist()) return true;
             Interlocked.Exchange(ref pending.PhysicalAttemptStarted, 1);
             pending.WatchStartedAt = originalPhysicalStart;
+            pending.PhysicalAttemptId = originalAttemptId;
             return false;
         }
 
