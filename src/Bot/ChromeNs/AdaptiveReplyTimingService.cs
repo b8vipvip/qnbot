@@ -270,12 +270,13 @@ namespace Bot.ChromeNs
             try
             {
                 var path = GetPath();
-                var directory = Path.GetDirectoryName(path);
-                if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
-                var temp = path + ".tmp";
-                File.WriteAllText(temp, JsonConvert.SerializeObject(_cache, Formatting.Indented), new UTF8Encoding(false));
-                if (File.Exists(path)) File.Delete(path);
-                File.Move(temp, path);
+                string error;
+                if (!CrossProcessAtomicStateFile.WriteAllTextAtomic(
+                    path, JsonConvert.SerializeObject(_cache, Formatting.Indented), 3, 40, out error))
+                {
+                    Log.Info("保存买家输入节奏配置失败：" + error);
+                    return;
+                }
                 _dirty = false;
                 _pendingUpdates = 0;
             }
