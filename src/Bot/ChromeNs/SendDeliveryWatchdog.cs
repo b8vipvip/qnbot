@@ -1468,10 +1468,11 @@ namespace Bot.ChromeNs
             {
                 EnsureStoreInitialized();
                 lock (StoreSync)
-                    physicalEvidence = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
-                        "where ShopKey=? and Seller=? and Buyer=? and (WatchStartedAtTicks>=? or WatchStartedAtTicks<=0) and (PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0) limit 1",
-                        shopKey, seller, buyer, physicalAttemptSinceTicks) ?? new List<object>())
-                        .OfType<SendDeliveryWatchdogPendingRow>().Any();
+                    // A failed SQLite step must reach the catch, not look like an empty result.
+                    physicalEvidence = DbHelper.Db.ExecuteScalar<int>(
+                        "select exists(select 1 from " + nameof(SendDeliveryWatchdogPendingRow) +
+                        " where ShopKey=? and Seller=? and Buyer=? and (WatchStartedAtTicks>=? or WatchStartedAtTicks<=0) and (PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0))",
+                        shopKey, seller, buyer, physicalAttemptSinceTicks) != 0;
                 return true;
             }
             catch (Exception ex)

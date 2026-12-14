@@ -407,3 +407,18 @@ def test_background_cache_only_echo_neither_confirms_nor_reports_definite_failur
     )[0]
     assert reset.index("pending.SubmissionEvidence = string.Empty;") < reset.index("if (persist())")
     assert reset.index("if (persist())") < reset.index("pending.SubmissionEvidence = originalEvidence;")
+
+
+def test_physical_evidence_read_cannot_convert_sqlite_step_failure_to_absence():
+    watchdog = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    readback = watchdog.split("internal static bool TryGetPhysicalEvidenceSince", 1)[1].split(
+        "public static bool IsKnownBotAnswer", 1
+    )[0]
+    assert readback.index("physicalEvidence = true;") < readback.index("try")
+    assert 'DbHelper.Db.ExecuteScalar<int>(' in readback
+    assert 'nameof(SendDeliveryWatchdogPendingRow)' in readback
+    assert "where ShopKey=? and Seller=? and Buyer=? and (WatchStartedAtTicks>=? or WatchStartedAtTicks<=0)" in readback
+    assert "(PhysicalAttemptStarted<>0 or Delivered<>0 or SubmissionAcceptedTicks>0)" in readback
+    assert 'shopKey, seller, buyer, physicalAttemptSinceTicks) != 0;' in readback
+    assert "return false;" in readback.split("catch (Exception ex)", 1)[1]
+    assert "physicalEvidence =" not in readback.split("catch (Exception ex)", 1)[1]
