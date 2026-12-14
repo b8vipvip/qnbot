@@ -280,6 +280,101 @@ def test_schema_column_is_added_to_existing_v1_database(tmp_path):
 
 
 @needs_server_deps
+def test_windows_local_order_reply_edit_is_adopted_and_persists_across_sync(tmp_path):
+    module = load_module()
+    prepare(module, tmp_path)
+    original = local_rules(
+        module,
+        manual_handoff_keywords="退款",
+        order_placed_reply_text="旧版下单模板 {订单号}",
+    )
+    first = module.runtime_sync_auto_reply_rules(
+        module.RuntimeAutoReplyRuleSyncInput(current_settings=original),
+        client={"id": 1},
+    )
+    assert first["revision"] == 1
+    assert first["applied_revision"] == 1
+
+    edited = dict(original)
+    edited["order_placed_reply_text"] = "Windows 新模板 {订单号}，已收到订单。"
+    saved = module.runtime_sync_auto_reply_rules(
+        module.RuntimeAutoReplyRuleSyncInput(current_settings=edited),
+        client={"id": 1},
+    )
+
+    assert saved["desired_settings"]["order_placed_reply_text"] == edited["order_placed_reply_text"]
+    assert saved["revision"] == 2
+    assert saved["applied_revision"] == 2
+
+    # A subsequent poll/reopen must not restore the previous server-side value.
+    reopened = module.runtime_sync_auto_reply_rules(
+        module.RuntimeAutoReplyRuleSyncInput(current_settings=edited),
+        client={"id": 1},
+    )
+    assert reopened["desired_settings"]["order_placed_reply_text"] == edited["order_placed_reply_text"]
+    assert reopened["revision"] == 2
+    assert reopened["applied_revision"] == 2
+
+
+@needs_server_deps
+def test_runtime_sync_merges_non_conflicting_windows_edits_and_keeps_web_conflict(tmp_path):
+    module = load_module()
+    prepare(module, tmp_path)
+    original = local_rules(
+        module,
+        manual_handoff_keywords="退款",
+        order_placed_reply_text="原始下单模板",
+    )
+    module.runtime_sync_auto_reply_rules(
+        module.RuntimeAutoReplyRuleSyncInput(current_settings=original),
+        client={"id": 1},
+    )
+
+    # A Web edit is pending for a different field.
+    web_change = module.put_auto_reply_rules(
+        module.AutoReplyRuleSettingsInput(manual_handoff_keywords="退款,联系人工"),
+        client={"id": 1},
+    )
+    assert web_change["revision"] == 2
+
+    # The Windows operator edits the order template locally. It must be merged
+    # without discarding the unrelated pending Web change.
+    local_edit = dict(original)
+    local_edit["order_placed_reply_text"] = "Windows 本地下单模板"
+    merged = module.runtime_sync_auto_reply_rules(
+        module.RuntimeAutoReplyRuleSyncInput(current_settings=local_edit),
+        client={"id": 1},
+    )
+    assert merged["desired_settings"]["manual_handoff_keywords"] == "退款,联系人工"
+    assert merged["desired_settings"]["order_placed_reply_text"] == "Windows 本地下单模板"
+    assert merged["revision"] == 3
+    assert merged["applied_revision"] == 1
+
+    # If Windows and Web then edit the same field differently, the pending Web
+    # value wins; the next sync confirms that exact desired snapshot.
+    module.put_auto_reply_rules(
+        module.AutoReplyRuleSettingsInput(order_placed_reply_text="云端冲突模板"),
+        client={"id": 1},
+    )
+    conflicting_local_edit = dict(local_edit)
+    conflicting_local_edit["order_placed_reply_text"] = "Windows 第二次修改"
+    conflict = module.runtime_sync_auto_reply_rules(
+        module.RuntimeAutoReplyRuleSyncInput(current_settings=conflicting_local_edit),
+        client={"id": 1},
+    )
+    assert conflict["desired_settings"]["manual_handoff_keywords"] == "退款,联系人工"
+    assert conflict["desired_settings"]["order_placed_reply_text"] == "云端冲突模板"
+    assert conflict["applied_revision"] == 1
+
+    applied = module.runtime_sync_auto_reply_rules(
+        module.RuntimeAutoReplyRuleSyncInput(current_settings=conflict["desired_settings"]),
+        client={"id": 1},
+    )
+    assert applied["desired_settings"]["order_placed_reply_text"] == "云端冲突模板"
+    assert applied["applied_revision"] == applied["revision"] == 4
+
+
+@needs_server_deps
 def test_rule_state_is_isolated_by_client_id(tmp_path):
     module = load_module()
     prepare(module, tmp_path)
@@ -475,6 +570,42 @@ def test_bootstrap_and_container_package_rule_service():
     assert "bot_web_auto_reply_rules.install(control_plane, bot_web_console)" in bootstrap
     assert "bot_web_auto_reply_rules.init_db()" in bootstrap
     assert "bot_web_auto_reply_rules.py" in dockerfile
+
+
+@needs_server_deps
+def test_windows_local_order_reply_edit_is_merged_during_v2_to_v3_upgrade(tmp_path):
+    module = load_module()
+    prepare(module, tmp_path)
+    v2_current = {
+        key: module.DEFAULT_RULE_SETTINGS[key]
+        for key in module.BASE_RULE_KEYS + module.ORDER_RULE_KEYS
+    }
+    v2_current["order_placed_reply_text"] = "旧版 schema 下的订单模板"
+    first = module.runtime_sync_auto_reply_rules(
+        module.RuntimeAutoReplyRuleSyncInput(current_settings=v2_current),
+        client={"id": 1},
+    )
+    assert first["settings_schema_version"] == 2
+
+    upgraded_current = local_rules(
+        module,
+        order_placed_reply_text="升级时本地修改的新模板",
+        knowledge_direct_reply_delay_seconds=8,
+        first_inquiry_fixed_reply_delay_seconds=6,
+        order_placed_reply_delay_seconds=9,
+    )
+    migrated = module.runtime_sync_auto_reply_rules(
+        module.RuntimeAutoReplyRuleSyncInput(current_settings=upgraded_current),
+        client={"id": 1},
+    )
+
+    assert migrated["settings_schema_version"] == 3
+    assert migrated["desired_settings"]["order_placed_reply_text"] == "升级时本地修改的新模板"
+    assert migrated["desired_settings"]["knowledge_direct_reply_delay_seconds"] == 8
+    assert migrated["desired_settings"]["first_inquiry_fixed_reply_delay_seconds"] == 6
+    assert migrated["desired_settings"]["order_placed_reply_delay_seconds"] == 9
+    assert migrated["revision"] == 2
+    assert migrated["applied_revision"] == 2
 
 
 @needs_server_deps
