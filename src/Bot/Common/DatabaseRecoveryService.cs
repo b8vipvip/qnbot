@@ -89,7 +89,7 @@ namespace Bot.Common
 
             var suffix = ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
             var backupPath = databasePath + suffix;
-            for (var sequence = 1; File.Exists(backupPath); sequence++)
+            for (var sequence = 1; BackupFamilyOccupied(backupPath); sequence++)
             {
                 backupPath = databasePath + suffix + "-" + sequence;
             }
@@ -98,6 +98,17 @@ namespace Bot.Common
             MoveSidecarIfPresent(databasePath + "-wal", backupPath + "-wal");
             MoveSidecarIfPresent(databasePath + "-shm", backupPath + "-shm");
             return backupPath;
+        }
+
+        private static bool BackupFamilyOccupied(string path)
+        {
+            return PathOccupied(path) || PathOccupied(path + "-wal") || PathOccupied(path + "-shm")
+                || PathOccupied(path + "-journal");
+        }
+
+        private static bool PathOccupied(string path)
+        {
+            return File.Exists(path) || Directory.Exists(path);
         }
 
         private static void MoveSidecarIfPresent(string source, string destination)
