@@ -411,7 +411,13 @@ def runtime_sync_auto_reply_rules(
             fill_defaults=True,
             schema_version=stored_schema_version,
         )
+        previous_current = _normalize(
+            _load(existing["current_settings_json"]),
+            fill_defaults=True,
+            schema_version=stored_schema_version,
+        )
         previous_keys = set(_keys_for_version(stored_schema_version))
+        adopted_local_edit = False
         for key in _keys_for_version(incoming_schema_version):
             # The order delay key existed in v2 but was hard-forced to zero and could not
             # be edited there. Adopt the Windows v3 value when its meaning becomes real.
@@ -419,6 +425,22 @@ def runtime_sync_auto_reply_rules(
                 stored_schema_version < 3 <= incoming_schema_version and key in DELAY_RULE_KEYS
             ):
                 desired[key] = current[key]
+                continue
+
+            # Existing fields still need a three-way merge during schema upgrades:
+            # keep a pending Web edit on the same field, but preserve unrelated
+            # Windows edits made before the upgraded client performed its first sync.
+            if key not in current or key not in previous_current or key not in desired:
+                continue
+            local_changed = current[key] != previous_current[key]
+            remote_changed = desired[key] != previous_current[key]
+            if local_changed and (not remote_changed or current[key] == desired[key]):
+                if desired[key] != current[key]:
+                    adopted_local_edit = True
+                desired[key] = current[key]
+
+        if adopted_local_edit:
+            revision += 1
         if current == desired:
             applied_revision = revision
             last_error = ""
@@ -426,13 +448,14 @@ def runtime_sync_auto_reply_rules(
             conn.execute(
                 """
                 UPDATE bot_web_auto_reply_rules
-                SET desired_settings_json=?,current_settings_json=?,applied_revision=?,
+                SET desired_settings_json=?,current_settings_json=?,revision=?,applied_revision=?,
                     last_error=?,settings_schema_version=?,updated_at=?
                 WHERE client_id=?
                 """,
                 (
                     _dump(desired),
                     _dump(current),
+                    revision,
                     applied_revision,
                     last_error,
                     incoming_schema_version,
