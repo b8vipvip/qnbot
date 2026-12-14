@@ -22,6 +22,9 @@ def test_store_rule_ui_reuses_cloud_profile_without_sensitive_fields():
     for field in ("rawInput", "corePrompt", "rules", "Title", "Category", "Scope", "Priority", "Enabled", "Triggers", "Content"):
         assert field in script
     assert "API Key、Token" in script
+    assert "expected_revision:Number(storeState.revision||0)" in script
+    assert "row.dataset.ruleId" in script
+    assert "storeState.conflicts" in script
     assert "api_key" not in script.lower()
     assert "bearer" not in script.lower()
     assert "password" not in script.lower()
@@ -32,6 +35,7 @@ def test_store_rule_ui_keeps_runtime_limits_visible_before_submit():
     assert 'maxlength="2500"' in script
     assert 'maxlength="2200"' in script
     assert "rules.length>80" in script
+    assert "conflicts_json" in server or "conflicts" in server
     assert "slice(0,20)" in script
     assert "_MAX_PROFILE_BYTES = 512 * 1024" in server
     assert "len(rules) > 80" in server
