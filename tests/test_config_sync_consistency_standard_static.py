@@ -70,7 +70,12 @@ def test_remote_control_settings_are_explicitly_classified_as_cloud_owned():
     standard = read("docs/CONFIG_SYNC_CONSISTENCY_STANDARD.md")
     settings_ack = read("services/api-control-plane/bot_web_settings_ack.py")
     bot_enabled = read("src/Bot/ChromeNs/BotWebBotEnabledSyncService.cs")
+    handoff = read("src/Bot/ChromeNs/HandoffRuleRemoteConfigService.cs")
+    reception = read("src/Bot/ChromeNs/ShopReceptionConfigService.cs")
     assert "Bot total switch" in standard
     assert "Bot Web console controls" in standard
     assert "SERVER_ONLY_SETTING_KEYS" in settings_ack
     assert "X-Shop-Key" in bot_enabled
+    assert "不再访问服务端规则接口" in handoff
+    assert "PathForShop" in reception
+    assert "ShopKey" in reception
