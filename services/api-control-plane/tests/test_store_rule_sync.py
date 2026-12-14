@@ -254,6 +254,42 @@ def test_runtime_merges_independent_rule_additions_and_rule_fields(tmp_path):
     assert "cloud-added" in by_id and "windows-added" in by_id
 
 
+
+def test_store_rule_merge_never_downgrades_schema_version(tmp_path):
+    setup_cp(tmp_path)
+    base = sample_profile()
+    base["schemaVersion"] = 1
+    rules.runtime_store_rule_sync(
+        rules.StoreRuleSyncInput(enabled=True, revision=0, profile=base),
+        x_shop_key="shop-a",
+        client={"id": 1},
+    )
+
+    cloud = sample_profile()
+    cloud["schemaVersion"] = 2
+    cloud["corePrompt"] = "云端新增字段内容"
+    rules.web_store_rules_update(
+        rules.StoreRuleWebInput(profile=cloud, expected_revision=1),
+        client={"id": 1},
+    )
+
+    local = sample_profile()
+    local["schemaVersion"] = 3
+    local["rawInput"] = "Windows 新版本资料"
+    result = rules.runtime_store_rule_sync(
+        rules.StoreRuleSyncInput(
+            enabled=True,
+            revision=1,
+            content_hash=rules._profile_hash(local),
+            profile=local,
+        ),
+        x_shop_key="shop-a",
+        client={"id": 1},
+    )
+    assert result["profile"]["schemaVersion"] == 3
+    assert result["profile"]["rawInput"] == "Windows 新版本资料"
+    assert result["profile"]["corePrompt"] == "云端新增字段内容"
+
 def test_store_rule_web_compare_and_swap_rejects_stale_editor(tmp_path):
     setup_cp(tmp_path)
     profile = sample_profile()
