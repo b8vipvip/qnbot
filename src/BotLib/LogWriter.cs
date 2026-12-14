@@ -486,6 +486,7 @@ namespace BotLib
                     {
                         try
                         {
+                            if (string.Equals(path, FileName, StringComparison.OrdinalIgnoreCase)) continue;
                             if (!IsRotatedSegment(path, prefix, extension)) continue;
                             var info = new FileInfo(path);
                             if (info.LastWriteTimeUtc < cutoffUtc) info.Delete();
