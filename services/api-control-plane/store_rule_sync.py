@@ -509,24 +509,54 @@ def web_store_rules_update(
     client_id = int(client["id"])
     clean = _validate_profile(data.profile)
     digest = _profile_hash(clean)
-    with _STORE_RULE_LOCK:
-        current = _state(client_id)
+    now = _now()
+    with _STORE_RULE_LOCK, core._cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT * FROM bot_store_rule_state WHERE client_id=?",
+            (client_id,),
+        ).fetchone()
+        current = _state_from_row(row)
+        if current["revision"] != data.expected_revision:
+            raise HTTPException(status_code=409, detail={
+                "code": "revision_conflict",
+                "message": "店铺规则已在另一端更新，本次修改未保存，请刷新后核对。",
+                "current_revision": current["revision"],
+            })
         if current["profile"] is not None and current["content_hash"] == digest:
-            if current["revision"] != data.expected_revision:
-                raise HTTPException(status_code=409, detail={
-                    "code": "revision_conflict",
-                    "message": "店铺规则已在另一端更新，本次修改未保存，请刷新后核对。",
-                    "current_revision": current["revision"],
-                })
             return {"ok": True, **current}
-        state = _save_state(
-            client_id,
-            clean,
-            digest,
-            "web",
-            expected_revision=data.expected_revision,
+
+        next_revision = current["revision"] + 1
+        conflicts = _resolve_conflicts(current["conflicts"], clean, now, allow_either=True)
+        conn.execute(
+            """
+            INSERT INTO bot_store_rule_state(
+                client_id,revision,profile_json,content_hash,updated_by,updated_at,
+                windows_profile_json,conflicts_json
+            ) VALUES(?,?,?,?,?,?,?,?)
+            ON CONFLICT(client_id) DO UPDATE SET
+                revision=excluded.revision,
+                profile_json=excluded.profile_json,
+                content_hash=excluded.content_hash,
+                updated_by=excluded.updated_by,
+                updated_at=excluded.updated_at,
+                windows_profile_json=excluded.windows_profile_json,
+                conflicts_json=excluded.conflicts_json
+            """,
+            (
+                client_id, next_revision, _json(clean), digest, "web", now,
+                _json(current["windows_profile"]), _json(conflicts),
+            ),
         )
-    return {"ok": True, **state}
+    return {
+        "ok": True,
+        "revision": next_revision,
+        "profile": clean,
+        "content_hash": digest,
+        "updated_by": "web",
+        "updated_at": now,
+        "conflicts": conflicts,
+    }
 
 
 class StoreRuleSyncInput(BaseModel):
