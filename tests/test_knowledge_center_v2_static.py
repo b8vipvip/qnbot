@@ -1103,7 +1103,9 @@ def test_snapshot_load_uses_strict_typed_sqlite_and_single_pass_row_conversion()
     helper = read("src/BotLib/Db/Sqlite/SQLiteHelper.cs")
     repo = read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
     assert "public List<T> ReadTableStrict<T>() where T : new()" in helper
-    assert "return conn.Query<T>(sql, new object[0]);" in helper
+    strict = helper.split("public List<T> ReadTableStrict<T>()", 1)[1].split("public List<T> ReadTable<T>()", 1)[0]
+    assert "return conn.QueryStrict<T>(sql, new object[0]);" in strict
+    assert "catch" not in strict
     load = repo.split("internal static List<KnowledgeV2Record> LoadSnapshotCorpus", 1)[1].split(
         "internal static KnowledgeV2Record LoadCommittedRecordForSnapshot", 1
     )[0]

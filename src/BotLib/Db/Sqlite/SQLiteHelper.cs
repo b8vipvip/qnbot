@@ -206,7 +206,7 @@ namespace BotLib.Db.Sqlite
         {
             using (var conn = GetConnection())
             {
-                return conn.Table<T>().Where(predicate).FirstOrDefault();
+                return conn.Table<T>().Where(predicate).FirstOrDefaultStrict();
             }
         }
 
@@ -467,7 +467,7 @@ namespace BotLib.Db.Sqlite
             using (var conn = GetConnection())
             {
                 var sql = string.Format("select * from {0}", typeof(T).Name);
-                return conn.Query<T>(sql, new object[0]);
+                return conn.QueryStrict<T>(sql, new object[0]);
             }
         }
 
