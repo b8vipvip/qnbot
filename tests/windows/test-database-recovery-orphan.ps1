@@ -4,6 +4,10 @@ if (-not $RecoverySource) {
     $RecoverySource = Join-Path $PSScriptRoot '../../src/Bot/Common/DatabaseRecoveryService.cs'
 }
 $source = Get-Content -LiteralPath $RecoverySource -Raw -Encoding utf8
+# Freeze only the timestamp used to name quarantined files; real File.Move and filesystem checks remain in use.
+$clock = 'DateTime.Now.ToString("yyyyMMdd-HHmmss")'
+if (-not $source.Contains($clock)) { throw 'Could not locate the backup timestamp.' }
+$source = $source.Replace($clock, '"20261214-090000"')
 # Compile the production startup guard with observable stand-ins for the probe and schema open.
 $fixture = @'
 namespace BotLib
@@ -45,6 +49,36 @@ namespace Bot.Common
             if (!condition) throw new Exception(message);
         }
 
+        private static void VerifyOccupiedBackupFamily(string root)
+        {
+            string main = Path.Combine(root, "corrupted.db");
+            string stem = main + ".corrupt-20261214-090000";
+            File.WriteAllText(main, "main fixture");
+            File.WriteAllText(main + "-wal", "wal fixture");
+            File.WriteAllText(main + "-shm", "shm fixture");
+            File.WriteAllText(stem + "-wal", "older archived WAL");
+            Directory.CreateDirectory(stem + "-1-shm");
+            File.WriteAllText(stem + "-2-journal", "older archived journal");
+
+            string expected = stem + "-3";
+            var backup = typeof(DatabaseRecoveryService).GetMethod("BackupCorruptDatabase",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            string selected;
+            try { selected = (string)backup.Invoke(null, new object[] { main }); }
+            catch (System.Reflection.TargetInvocationException error)
+            {
+                throw new Exception("Quarantine selected an occupied database family.", error.InnerException);
+            }
+            Check(selected == expected, "Quarantine did not pick the first entirely free destination.");
+            Check(File.ReadAllText(expected) == "main fixture" && File.ReadAllText(expected + "-wal") == "wal fixture"
+                && File.ReadAllText(expected + "-shm") == "shm fixture", "Quarantine did not preserve the source family.");
+            Check(!File.Exists(main) && !File.Exists(main + "-wal") && !File.Exists(main + "-shm"),
+                "Quarantine left source family members at canonical paths.");
+            Check(!File.Exists(stem) && !File.Exists(stem + "-1") && !File.Exists(stem + "-2")
+                && File.ReadAllText(stem + "-wal") == "older archived WAL" && Directory.Exists(stem + "-1-shm")
+                && File.ReadAllText(stem + "-2-journal") == "older archived journal", "Quarantine modified old backup data.");
+        }
+
         public static void Run(string root)
         {
             var tables = new List<Type>();
@@ -72,6 +106,7 @@ namespace Bot.Common
             DatabaseRecoveryService.OpenOrRecover(existing, tables);
             Check(SQLiteHelper.OpenCount == 2 && SQLiteConnection.ProbeCount == 1,
                 "An existing database with sidecars must still follow the normal integrity path.");
+            VerifyOccupiedBackupFamily(root);
         }
     }
 }
@@ -81,7 +116,7 @@ $root = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-orphan-recovery-' + [Guid]:
 $null = [IO.Directory]::CreateDirectory($root)
 try {
     [Bot.Common.OrphanRecoveryFixture]::Run($root)
-    Write-Host 'SQLite orphan sidecars preserved; normal fresh/existing startup unchanged.'
+    Write-Host 'SQLite recovery preserved orphan sidecars, normal startup and occupied backup families.'
 }
 finally {
     [IO.Directory]::Delete($root, $true)
