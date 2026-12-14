@@ -198,6 +198,7 @@ namespace Bot.Knowledge
             var negative = IsNegativeReaction(text);
             lock (pending.Sync)
             {
+                if (!IsCurrentPending(pending)) return;
                 pending.BuyerFollowup = true;
                 if (!negative || pending.NegativeBuyerReaction) return;
                 pending.NegativeBuyerReaction = true;
@@ -245,6 +246,7 @@ namespace Bot.Knowledge
             if (!TryGetPending(seller, buyer, out pending) || !IsAfterSend(pending, messageTime)) return;
             lock (pending.Sync)
             {
+                if (!IsCurrentPending(pending)) return;
                 if (pending.WithdrawalRecorded) return;
                 pending.WithdrawalRecorded = true;
                 pending.NegativeBuyerReaction = true;
@@ -988,6 +990,15 @@ namespace Bot.Knowledge
             var bytes = Encoding.UTF8.GetBytes(line ?? string.Empty);
             if (bytes.Length > 0) sha.TransformBlock(bytes, 0, bytes.Length, bytes, 0);
             first = false;
+        }
+
+        private static bool IsCurrentPending(PendingReply pending)
+        {
+            // Feedback that leaves a reply pending cannot use compare-and-remove.
+            // Recheck the exact candidate before claiming the signal instead.
+            PendingReply current;
+            return Pending.TryGetValue(PendingKey(pending.ShopKey, pending.Buyer), out current)
+                && ReferenceEquals(current, pending);
         }
 
         private static bool RemovePending(PendingReply pending)
