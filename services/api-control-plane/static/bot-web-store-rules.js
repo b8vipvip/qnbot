@@ -72,8 +72,12 @@
     const rev=Number(storeState.revision||0);
     const meta=rev?("云端版本 "+rev+" · "+(storeState.updated_by==="web"?"手机端更新":"Windows 更新")+" · "+fullTime(storeState.updated_at)):"等待 Windows Bot 首次同步；也可以先在手机端建立规则。";
     const conflicts=Array.isArray(storeState.conflicts)?storeState.conflicts.filter(x=>!x.resolved):[];
-    const details=conflicts.length?("<details class=\\"store-rule-conflicts\\"><summary>查看 "+conflicts.length+" 处同步冲突副本（本地与云端内容均已保留）</summary><pre>"+esc(JSON.stringify(conflicts,null,2))+"</pre></details>"):"";
-    $(IDS.hint).innerHTML=esc(meta)+(conflicts.length?("<div class=\\"hint\\">检测到并发修改。云端待应用版本优先，未选中的本地值保存在下方冲突副本中。</div>"+details):"");
+    const details=conflicts.length
+      ? \`<details class="store-rule-conflicts"><summary>查看 \${conflicts.length} 处同步冲突副本（本地与云端内容均已保留）</summary><pre>\${esc(JSON.stringify(conflicts,null,2))}</pre></details>\`
+      : "";
+    $(IDS.hint).innerHTML=esc(meta)+(conflicts.length
+      ? \`<div class="hint">检测到并发修改。云端待应用版本优先，未选中的本地值保存在下方冲突副本中。</div>\${details}\`
+      : "");
     $(IDS.hint).style.whiteSpace="normal";
   }
 
