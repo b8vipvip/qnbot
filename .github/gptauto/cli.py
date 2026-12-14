@@ -1,9 +1,10 @@
 import argparse,json,uuid
+from pathlib import Path
 from .audit import write_audit
 from .engine import begin_verify,criterion,finish,gate,is_complete,plan_ready,start
 from .model import Criterion,CriterionStatus,Gate,GateStatus,Task
 from .planner import GoalPlanner
-from .registry import diagnostic_report,latest,register
+from .registry import _registry_write_lock,diagnostic_report,latest,register,registry_path
 
 def persist(t,path,log_root,registry_root):
     t.save(path);logs=write_audit(t,log_root);register(t,registry_root,artifact_name="gptauto-"+t.task_id);return logs
@@ -21,12 +22,29 @@ def main():
     a=p.parse_args()
     if a.command=="init":
         tid="GA-"+uuid.uuid4().hex[:12];t=Task(tid,a.goal,a.repo,[Criterion(x) for x in a.done]);t.record("goal contract created",kind="goal");start(t)
-        gates=[Gate(x) for x in a.gate] if a.gate else None;GoalPlanner().apply(t,gates,a.done or None);plan_ready(t);paths=persist(t,a.out,a.log_root,a.registry_root);print(json.dumps({"task_id":tid,**paths},ensure_ascii=False));return 0
+        gates=[Gate(x) for x in a.gate] if a.gate else None;GoalPlanner().apply(t,gates,a.done or None);plan_ready(t);task_path=checked_task_path(a.out,a.registry_root);task_path.parent.mkdir(parents=True,exist_ok=True)
+        with _registry_write_lock(task_path):
+            paths=persist(t,task_path,a.log_root,a.registry_root)
+        print(json.dumps({"task_id":tid,**paths},ensure_ascii=False));return 0
     if a.command=="latest":
         print(json.dumps(latest(a.registry_root),ensure_ascii=False));return 0
     if a.command=="report":
         print(json.dumps(diagnostic_report(a.registry_root),ensure_ascii=False));return 0
-    t=Task.load(a.task)
+    if a.command=="status":
+        return update_task(a, a.task)
+    task_path=checked_task_path(a.task,a.registry_root)
+    with _registry_write_lock(task_path):
+        return update_task(a, task_path)
+
+def checked_task_path(path, registry_root):
+    task_path=Path(path).resolve()
+    index=registry_path(registry_root).resolve()
+    if task_path in (index, index.with_name(index.name + '.lock').resolve()):
+        raise ValueError('Task file must not be the registry index or its lock file')
+    return task_path
+
+def update_task(a, task_path):
+    t=Task.load(task_path)
     if a.command=="status":
         print(json.dumps({"task_id":t.task_id,"state":t.state.value,"complete":is_complete(t),"repairs":t.repair_attempts,"metadata":t.metadata,"plan":[{"gate":x.gate.value,"status":x.status.value,"required":x.required,"evidence":x.evidence} for x in t.plan],"definition_of_done":[{"text":x.text,"status":x.status.value,"evidence":x.evidence} for x in t.definition_of_done]},ensure_ascii=False));return 0
     if a.command=="log":print(json.dumps(write_audit(t,a.log_root),ensure_ascii=False));return 0
@@ -37,5 +55,5 @@ def main():
         if t.state.value=="EXECUTE":begin_verify(t)
         criterion(t,a.index,CriterionStatus(a.status),a.evidence)
     elif a.command=="finish":finish(t)
-    paths=persist(t,a.task,a.log_root,a.registry_root);print(json.dumps({"task_id":t.task_id,"state":t.state.value,"logs":paths},ensure_ascii=False));return 0
+    paths=persist(t,task_path,a.log_root,a.registry_root);print(json.dumps({"task_id":t.task_id,"state":t.state.value,"logs":paths},ensure_ascii=False));return 0
 if __name__=="__main__":raise SystemExit(main())
