@@ -138,7 +138,6 @@ namespace Bot.ChromeNs
                     request.Headers.TryAddWithoutValidation("Accept", "application/json");
                     request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-web-ai-model-settings/1.0");
                     request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey);
-                    request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey);
                     request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                     using (var response = await http.SendAsync(request))
                     {
