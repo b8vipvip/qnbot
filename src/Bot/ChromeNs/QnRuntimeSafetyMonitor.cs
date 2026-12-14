@@ -562,9 +562,9 @@ namespace Bot.ChromeNs
 
         private static void Qn_EvRecieveNewMessage(object sender, RecieveNewMessageEventArgs e)
         {
-            var receivedAt = DateTime.Now;
             var qn = sender as QN;
             if (qn == null || e == null || string.IsNullOrWhiteSpace(e.Message)) return;
+            var receivedAt = e.ReceivedAt;
             try
             {
                 var response = JsonConvert.DeserializeObject<ChatResponse>(e.Message);
