@@ -824,5 +824,21 @@ def test_revision_history_checks_original_owner_before_page_and_after_body():
     second = revision.index(guard, body)
     assert body < second < revision.index("ApplyRevisionSyncResponse", body)
     feedback = feedback.split("private static void TouchState", 1)[0]
-    assert "await SyncFeedbackOnce(shop, url, token)" in service
+    assert "await SyncFeedbackOnce(shop, url, token, state)" in service
     assert "ApplyCloudFeedbackResponse" in feedback
+
+
+def test_feedback_checks_original_owner_before_page_and_after_body():
+    service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    guard = "if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;"
+    assert "await SyncFeedbackOnce(shop, url, token, state)" in service
+    caller = service.index("await SyncFeedbackOnce(shop, url, token, state)")
+    assert service.index(guard, caller) < service.index('state.FeedbackStatus = "synced";', caller)
+    feedback = service.split("private static async Task SyncFeedbackOnce", 1)[1].split(
+        "private static void TouchState", 1
+    )[0]
+    assert "State state)" in feedback
+    loop = feedback.index("for (var i = 0; i < 4; i++)")
+    assert feedback.index(guard, loop) < feedback.index("BuildCloudFeedbackRequest", loop)
+    body = feedback.index("var contents = await response.Content.ReadAsStringAsync()")
+    assert body < feedback.index(guard, body) < feedback.index("ApplyCloudFeedbackResponse", body)

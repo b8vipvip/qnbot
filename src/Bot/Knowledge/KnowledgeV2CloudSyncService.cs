@@ -431,7 +431,8 @@ namespace Bot.Knowledge
                 // feedback request does not prevent the knowledge snapshot from syncing.
                 try
                 {
-                    await SyncFeedbackOnce(shop, url, token).ConfigureAwait(false);
+                    await SyncFeedbackOnce(shop, url, token, state).ConfigureAwait(false);
+                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                     lock (state.SyncRoot) state.FeedbackStatus = "synced";
                 }
                 catch (Exception ex)
@@ -1006,7 +1007,7 @@ namespace Bot.Knowledge
             }
         }
 
-        private static async Task SyncFeedbackOnce(ShopContext shop, string url, string token)
+        private static async Task SyncFeedbackOnce(ShopContext shop, string url, string token, State state)
         {
             var scope = url.TrimEnd('/').ToLowerInvariant() + "|" + shop.ShopKey;
             using (var handler = new HttpClientHandler { UseProxy = true, Proxy = WebRequest.DefaultWebProxy })
@@ -1016,6 +1017,7 @@ namespace Bot.Knowledge
                 // Bound each timer pass; durable cursor/acks resume subsequent pages.
                 for (var i = 0; i < 4; i++)
                 {
+                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                     var payload = KnowledgeEngineV2FeedbackService.BuildCloudFeedbackRequest(shop.DisplayName, scope);
                     payload["device_id"] = BotWebConsoleSyncService.LocalKnowledgeDeviceId;
                     using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
@@ -1032,7 +1034,9 @@ namespace Bot.Knowledge
                     {
                         if (!response.IsSuccessStatusCode)
                             throw new InvalidOperationException("反馈同步 HTTP " + (int)response.StatusCode);
-                        var body = JObject.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                        var contents = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                        var body = JObject.Parse(contents);
                         if (!KnowledgeEngineV2FeedbackService.ApplyCloudFeedbackResponse(shop.DisplayName, scope, payload, body)) break;
                     }
                 }
