@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib
 import sqlite3
 
 import pytest
@@ -362,7 +363,7 @@ def test_store_rule_local_change_survives_repeated_sync_after_restart(tmp_path):
         client={"id": 1},
     )
     assert first["revision"] == 2
-    rules._cp = cp
+    importlib.reload(rules)
     rules.init_db()
     again = rules.runtime_store_rule_sync(
         rules.StoreRuleSyncInput(
