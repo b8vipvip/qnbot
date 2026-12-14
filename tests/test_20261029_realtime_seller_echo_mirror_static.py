@@ -99,3 +99,19 @@ def test_bot_echo_epoch_seconds_are_an_interval_not_a_precise_instant():
     assert "TryParseTimeValue(source, out latestLocalTime)" in interval
     assert "raw > 1000000000L && raw <= 100000000000L" in interval
     assert "TimeSpan.TicksPerSecond - 1" in interval
+
+
+def test_delivery_time_parser_keeps_provider_microseconds_without_widening_window():
+    code = source("src/Bot/ChromeNs/IncomingMessageSafety.cs")
+    parse = code.split("private static bool TryParseTimeValue(", 1)[1]
+    micros = parse.split("if (raw > 1000000000000000L)", 1)[1].split(
+        "else if (raw > 100000000000L)", 1
+    )[0]
+    assert micros.index("FromUnixTimeMilliseconds(raw / 1000L)") < micros.index(
+        ".AddTicks((raw % 1000L) * 10L).LocalDateTime"
+    )
+    interval = code.split("internal static bool TryGetMessageTimeUpperBound(", 1)[1].split(
+        "private static bool TryParseTimeValue(", 1
+    )[0]
+    assert "raw <= 100000000000L" in interval
+    assert interval.count("AddTicks(") == 1
