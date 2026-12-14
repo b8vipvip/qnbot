@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from .model import Gate, GateStatus, State, Task
-from .orchestrator import canonicalize_task
+from .orchestrator import REPAIR_BUDGET_EXHAUSTED, canonicalize_task
 
 _FAILURES = {"failure", "timed_out", "startup_failure"}
 
@@ -111,7 +111,9 @@ def next_action(task: Task) -> dict:
             },
         )
 
-    if superseded and conclusion in (_FAILURES | {"cancelled", "action_required"}):
+    blocked_reason = authority.get("blocked_reason", "")
+    budget_exhausted = blocked_reason == REPAIR_BUDGET_EXHAUSTED
+    if not budget_exhausted and superseded and conclusion in (_FAILURES | {"cancelled", "action_required"}):
         return _with_lease(
             task,
             {
@@ -127,20 +129,22 @@ def next_action(task: Task) -> dict:
 
     # Approval-required workflow runs are user-action gates, not repair evidence.
     if authority["phase"] == "USER_ACTION_REQUIRED" or conclusion == "action_required":
+        if budget_exhausted:
+            reason = "Automatic repair retry budget exhausted; review before resuming"
+        elif blocked_reason == "draft_pr_requires_real_client_acceptance":
+            reason = "Draft PR requires real-client acceptance evidence before it can be marked Ready"
+        else:
+            reason = "GitHub workflow requires maintainer approval or another explicit user action"
         return _with_lease(
             task,
             {
                 "action": "user_action_required",
-                "reason": (
-                    "Draft PR requires real-client acceptance evidence before it can be marked Ready"
-                    if str(meta.get("blocked_reason") or "") == "draft_pr_requires_real_client_acceptance"
-                    else "GitHub workflow requires maintainer approval or another explicit user action"
-                ),
+                "reason": reason,
                 "task_id": task.task_id,
                 "pr_number": str(meta.get("pr_number") or ""),
                 "run_id": str(meta.get("run_id") or meta.get("pr_ci_run_id") or ""),
                 "head_sha": current_head,
-                "blocked_reason": str(meta.get("blocked_reason") or "workflow_approval_required"),
+                "blocked_reason": blocked_reason or "workflow_approval_required",
             },
         )
 

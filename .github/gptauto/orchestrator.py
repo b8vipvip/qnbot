@@ -4,6 +4,9 @@ from .github import GitHubClient
 from .model import CriterionStatus, Gate, GateStatus, State, Task
 
 
+REPAIR_BUDGET_EXHAUSTED = "repair_budget_exhausted"
+
+
 @dataclass(frozen=True)
 class Decision:
     action: str
@@ -61,6 +64,11 @@ def canonical_phase(task: Task) -> str:
     # Later Observer events may add evidence, but cannot reopen or bypass it.
     if terminal_reconciled:
         return "DONE"
+
+    # Keep the engine's persisted budget stop ahead of failed gate evidence.
+    # A verified terminal receipt still wins above, without requesting a retry.
+    if task.repair_attempts > task.max_repair_attempts:
+        return "USER_ACTION_REQUIRED"
 
     # GitHub uses action_required for an approval/actor intervention gate. It is
     # not product-code failure evidence and must never spend a repair generation.
@@ -142,8 +150,14 @@ def canonicalize_task(task: Task) -> dict:
     task.metadata["completion_lease"] = "DONE" if terminal else "BLOCKED" if blocked else "ACTIVE"
     task.metadata["protocol"] = "gptauto.task-state/v2"
     task.metadata["continuation_required"] = phase == "REPAIR_REQUIRED"
+    budget_exhausted = task.repair_attempts > task.max_repair_attempts
+    if not budget_exhausted and task.metadata.get("blocked_reason") == REPAIR_BUDGET_EXHAUSTED:
+        task.metadata.pop("blocked_reason")
     if blocked:
-        task.metadata.setdefault("blocked_reason", "workflow_approval_required")
+        if budget_exhausted:
+            task.metadata["blocked_reason"] = REPAIR_BUDGET_EXHAUSTED
+        else:
+            task.metadata.setdefault("blocked_reason", "workflow_approval_required")
     current_head = str(task.metadata.get("current_pr_head_sha") or task.metadata.get("head_sha") or "")
     task.metadata["continuation_key"] = f"{task.task_id}:{generation}:{current_head or 'no-head'}"
     if previous != phase:
