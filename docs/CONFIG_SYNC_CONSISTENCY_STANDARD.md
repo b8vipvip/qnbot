@@ -56,6 +56,7 @@ For collection records:
 - A cloud deletion against an unchanged local record is a cloud deletion.
 - Delete-versus-edit and same-ID add/edit conflicts must be recorded with both snapshots.
 - If the collection exceeds supported limits after merging, reject the merge without applying a partial result.
+- Schema-version metadata is monotonic; a stale cloud profile must never downgrade a newer local schema.
 
 ## Sync transaction and client-apply sequence
 
