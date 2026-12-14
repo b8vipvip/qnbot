@@ -9,7 +9,7 @@ def test_mobile_wecom_panel_masks_secrets_and_requires_confirmations():
     assert 'id="wecomEnabled"' in h and 'id="wecomStatusBadge"' in h
     assert 'type="password"' in h
     assert 'id="wecomCallbackUrl" readonly' in h
-    assert 'src="/static/bot-web-bot-enabled.js?v=5"' in h
+    assert 'src="/static/bot-web-bot-enabled.js?v=6"' in h
     assert 'api("/api/bot-web/wecom/settings"' in s
     assert 'api("/api/bot-web/wecom/test"' in s
     assert s.count("confirm(")>=3

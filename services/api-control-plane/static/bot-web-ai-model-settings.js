@@ -34,10 +34,10 @@
     if (!list || !hint || !save) return;
 
     const conflicts = aiState && Array.isArray(aiState.conflicts)
-      ? aiState.conflicts.filter(item => !item.resolved)
+      ? aiState.conflicts
       : [];
     const conflictDetails = conflicts.length
-      ? `<details class="ai-conflict-details"><summary>查看 ${conflicts.length} 处同步冲突副本（本地与云端内容均已保留）</summary><pre>${esc(JSON.stringify(conflicts, null, 2))}</pre></details>`
+      ? `<details class="ai-conflict-details"><summary>查看 ${conflicts.length} 处同步冲突记录（含已处理，本地与云端内容均已保留）</summary><pre>${esc(JSON.stringify(conflicts, null, 2))}</pre></details>`
       : "";
     hint.innerHTML = esc(syncHint()) + conflictDetails;
     if (!aiState || !aiState.initialized) {
