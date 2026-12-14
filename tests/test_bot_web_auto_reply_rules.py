@@ -560,7 +560,10 @@ def test_mobile_ui_exposes_safe_order_rules_without_secret_inputs():
         assert forbidden not in lowered
 
     loader = LOADER_JS_PATH.read_text(encoding="utf-8")
+    web_script = WEB_JS_PATH.read_text(encoding="utf-8")
     assert "/static/bot-web-auto-reply-rules.js?v=4" in loader
+    assert "expected_revision: Number(rulesState.revision || 0)" in web_script
+    assert "rulesState.conflicts" in web_script
 
 
 def test_server_schema_versions_order_fields_and_never_exposes_order_secrets():
