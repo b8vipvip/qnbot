@@ -15,12 +15,15 @@ namespace BotLib.Misc {
 }
 '@
 $source = Get-Content -LiteralPath $LogWriterSource -Raw -Encoding utf8
-# Inject only an IOException at the File.Move boundary. The production
+# Inject IOExceptions at the rename and append-open boundaries. The production
 # buffering, rotation decision, retry, and clear paths run unchanged.
 $rename = 'File.Move(FileName, destination);'
 if (-not $source.Contains($rename)) { throw 'Could not locate the rotation rename boundary.' }
 $source = $source.Replace($rename, 'if (BotLib.Misc.RotationFixture.BlockRename) throw new IOException("fixture rename denied"); ' + $rename)
-$source += [Environment]::NewLine + $timer + [Environment]::NewLine + 'namespace BotLib.Misc { public static class RotationFixture { public static bool BlockRename; } }'
+$open = 'FileStream stream = new FileStream(FileName, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.ReadWrite);'
+if (-not $source.Contains($open)) { throw 'Could not locate the append-open boundary.' }
+$source = $source.Replace($open, 'if (append && BotLib.Misc.RotationFixture.BlockAppendOpen) throw new IOException("fixture append open denied"); ' + $open)
+$source += [Environment]::NewLine + $timer + [Environment]::NewLine + 'namespace BotLib.Misc { public static class RotationFixture { public static bool BlockRename; public static bool BlockAppendOpen; } }'
 Add-Type -TypeDefinition $source
 
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-log-retention-' + [Guid]::NewGuid())
@@ -132,6 +135,34 @@ try {
 }
 finally {
     [BotLib.Misc.RotationFixture]::BlockRename = $false
+    if ($null -ne $writer) { $writer.Dispose() }
+    [IO.Directory]::Delete($directory, $true)
+}
+
+$directory = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-log-open-' + [Guid]::NewGuid())
+$null = [IO.Directory]::CreateDirectory($directory)
+$writer = $null
+try {
+    $active = Join-Path $directory 'runtime.txt'
+    $writer = [BotLib.LogWriter]::new($active, $false, 1024)
+    [BotLib.Misc.RotationFixture]::BlockAppendOpen = $true
+    $writer.WriteLine('first-open-retry-record')
+    $writer.WriteLine('second-open-retry-record')
+    $writer.Flush()
+    $writer.Flush()
+    if ([IO.File]::Exists($active)) { throw 'Blocked append unexpectedly wrote a segment.' }
+    [BotLib.Misc.RotationFixture]::BlockAppendOpen = $false
+    $writer.WriteLine('third-open-retry-record')
+    $writer.Flush()
+    $writer.Flush()
+    $markers = @([IO.File]::ReadAllLines($active) -match 'open-retry-record')
+    if (($markers -join ',') -cne 'first-open-retry-record,second-open-retry-record,third-open-retry-record') {
+        throw 'Append-open retry lost, duplicated, or reordered records.'
+    }
+    Write-Host 'Append-open failure preserves buffered records exactly once and in order.'
+}
+finally {
+    [BotLib.Misc.RotationFixture]::BlockAppendOpen = $false
     if ($null -ne $writer) { $writer.Dispose() }
     [IO.Directory]::Delete($directory, $true)
 }
