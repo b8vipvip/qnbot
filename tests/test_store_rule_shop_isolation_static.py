@@ -55,7 +55,7 @@ def test_store_rule_cloud_sync_is_per_shop_and_has_apply_backup():
     assert "StoreRuleCloudRevision" in client
     assert "StoreRuleCloudLastHash" in client
     assert "latestLocalHash" in client
-    assert "skip old response" in client
+    assert "跳过旧响应" in client
     assert "KnowledgeV2CloudSyncService.IsEnabledForShop(shop)" in client
     assert "ShopControlPlaneConnectionStore(shop, Paths)" in client
     assert '"X-Shop-Key", shop.ShopKey' in client
