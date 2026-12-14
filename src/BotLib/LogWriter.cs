@@ -248,6 +248,8 @@ namespace BotLib
             private int _limitFileSize;
             private DateTime _lastMaintenanceUtc = DateTime.MinValue;
             private ConcurrentQueue<string> _cache = new ConcurrentQueue<string>();
+            private IEnumerator<string> _entryParts;
+            private string _nextPart;
             private readonly Encoding _encoding = Encoding.GetEncoding("gb2312");
 
             public LoopSaveFile(string fn, int maxFileByte, bool saveLogByDay)
@@ -291,34 +293,34 @@ namespace BotLib
                 try
                 {
                     MaintainLogFiles(false);
-                    if (_cache.Count <= 0) return;
+                    if (_nextPart == null && _entryParts == null && _cache.IsEmpty) return;
 
                     var batch = new List<string>();
                     var currentBytes = CurrentFileLength();
-                    string value;
-                    while (_cache.TryDequeue(out value))
+                    string part;
+                    while (TryPeekNextPart(out part))
                     {
-                        foreach (var part in SplitOversizedEntry(value ?? string.Empty))
+                        var entryBytes = _encoding.GetByteCount(part + Environment.NewLine);
+                        if (currentBytes > 0 && currentBytes + entryBytes > _limitFileSize)
                         {
-                            var entryBytes = _encoding.GetByteCount(part + Environment.NewLine);
-                            if (currentBytes > 0 && currentBytes + entryBytes > _limitFileSize)
-                            {
-                                WriteBatch(batch);
-                                batch.Clear();
-                                RotateCurrentFile();
-                                currentBytes = 0;
-                            }
+                            WriteBatch(batch);
+                            batch.Clear();
+                            // The active file is still full if the rename failed.
+                            // Leave this part at the head of the buffer for a retry.
+                            if (!TryRotateCurrentFile()) return;
+                            currentBytes = 0;
+                        }
 
-                            batch.Add(part);
-                            currentBytes += entryBytes;
+                        batch.Add(part);
+                        _nextPart = null;
+                        currentBytes += entryBytes;
 
-                            if (currentBytes >= _limitFileSize)
-                            {
-                                WriteBatch(batch);
-                                batch.Clear();
-                                RotateCurrentFile();
-                                currentBytes = 0;
-                            }
+                        if (currentBytes >= _limitFileSize)
+                        {
+                            WriteBatch(batch);
+                            batch.Clear();
+                            if (!TryRotateCurrentFile()) return;
+                            currentBytes = 0;
                         }
                     }
 
@@ -328,6 +330,27 @@ namespace BotLib
                 {
                     // Logging must never crash the Bot. A later timer pass will continue with new data.
                 }
+            }
+
+            private bool TryPeekNextPart(out string part)
+            {
+                while (_nextPart == null)
+                {
+                    if (_entryParts == null)
+                    {
+                        string value;
+                        if (!_cache.TryDequeue(out value)) break;
+                        _entryParts = SplitOversizedEntry(value ?? string.Empty).GetEnumerator();
+                    }
+                    if (_entryParts.MoveNext()) _nextPart = _entryParts.Current;
+                    else
+                    {
+                        _entryParts.Dispose();
+                        _entryParts = null;
+                    }
+                }
+                part = _nextPart;
+                return part != null;
             }
 
             private IEnumerable<string> SplitOversizedEntry(string value)
@@ -404,7 +427,7 @@ namespace BotLib
                         var current = new FileInfo(FileName);
                         if (current.Length >= _limitFileSize)
                         {
-                            RotateCurrentFile();
+                            TryRotateCurrentFile();
                         }
                     }
                 }
@@ -427,13 +450,13 @@ namespace BotLib
                 return Path.Combine(directory, name);
             }
 
-            private void RotateCurrentFile()
+            private bool TryRotateCurrentFile()
             {
                 try
                 {
-                    if (!File.Exists(FileName)) return;
+                    if (!File.Exists(FileName)) return true;
                     var info = new FileInfo(FileName);
-                    if (info.Length <= 0) return;
+                    if (info.Length <= 0) return true;
 
                     var stamp = info.LastWriteTimeUtc == DateTime.MinValue ? DateTime.UtcNow : info.LastWriteTimeUtc;
                     for (var sequence = 0; sequence < MaxSegmentSequenceExclusive; sequence++)
@@ -441,12 +464,13 @@ namespace BotLib
                         var destination = BuildSegmentFileName(stamp, sequence);
                         if (File.Exists(destination)) continue;
                         File.Move(FileName, destination);
-                        return;
+                        return true;
                     }
                 }
                 catch
                 {
                 }
+                return false;
             }
 
             private static bool IsRotatedSegment(string path, string prefix, string extension)
@@ -512,6 +536,12 @@ namespace BotLib
                         {
                         }
                         // Discard pre-clear buffered entries only after truncation succeeds.
+                        _nextPart = null;
+                        if (_entryParts != null)
+                        {
+                            _entryParts.Dispose();
+                            _entryParts = null;
+                        }
                         string ignored;
                         while (_cache.TryDequeue(out ignored)) { }
                     }
