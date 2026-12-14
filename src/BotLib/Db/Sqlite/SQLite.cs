@@ -3075,8 +3075,14 @@ namespace BotLib.Db.Sqlite
 		Sqlite3Statement Prepare()
 		{
 			var stmt = SQLite3.Prepare2(_conn.Handle, CommandText);
-			BindAll(stmt);
-			return stmt;
+			try {
+				BindAll(stmt);
+				return stmt;
+			}
+			catch {
+				SQLite3.Finalize(stmt);
+				throw;
+			}
 		}
 
 		void Finalize(Sqlite3Statement stmt)
