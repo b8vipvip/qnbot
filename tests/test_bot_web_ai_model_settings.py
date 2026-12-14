@@ -514,6 +514,7 @@ def test_mobile_ui_exposes_safe_fields_and_no_secret_inputs():
         assert forbidden_payload_key not in lowered
     assert "/static/bot-web-ai-model-settings.js?v=2" in loader
     assert "expected_revision: Number(aiState.revision || 0)" in script
+    assert "JSON.stringify(conflicts, null, 2)" in script
     assert 'src="/static/bot-web-bot-enabled.js?v=5"' in page
 
 
