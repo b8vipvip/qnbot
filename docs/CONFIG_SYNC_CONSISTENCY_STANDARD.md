@@ -17,6 +17,8 @@ This standard applies to settings that can be edited on both Windows and Bot Web
 | Image knowledge | Windows ↔ cloud / Bot Web | Per-shop delta revisions, dirty local records, tombstones and stale-event rejection |
 | Bot total switch | Cloud → Windows, Windows reports observed state | Cloud desired state is authoritative after initial binding |
 | Bot Web console controls (pause, message sync, manual reply, interval) | Cloud → Windows, Windows acknowledges applied values | Desired/observed acknowledgement; server-only retention settings remain server-owned |
+| Handoff risk-policy rules | Windows local, ShopKey-scoped | Local JSON profile with local backup; no server rules sync |
+| Shop reception/business policy | Windows local, ShopKey-scoped | Per-ShopKey profile; local validation and safety gates, no cloud settings mirror |
 | WeCom bridge connection credentials | Windows local, ShopKey-scoped | Local connection data; the server handles handoff commands/replies, not a bidirectional settings profile |
 
 Do not apply a generic local-wins or cloud-wins rule to every module. The direction and conflict policy must be explicit for each setting.
