@@ -24,6 +24,9 @@ needs_server_deps = pytest.mark.skipif(not HAS_FASTAPI, reason="server dependenc
 
 
 def load_module():
+    api_dir = str(MODULE_PATH.parent)
+    if api_dir not in sys.path:
+        sys.path.insert(0, api_dir)
     name = "bot_web_ai_model_settings_under_test"
     spec = importlib.util.spec_from_file_location(name, MODULE_PATH)
     module = importlib.util.module_from_spec(spec)
