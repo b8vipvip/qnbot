@@ -173,6 +173,9 @@ jobs:
           cache-dependency-path: services/api-control-plane/requirements.txt
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
+      - name: Run Windows Bot auto-reply rule sync regressions
+        working-directory: .
+        run: python -m pytest -q tests/test_bot_web_auto_reply_rules.py --tb=short
       - name: Run control plane tests
         env:
           DATA_DIR: ${{ runner.temp }}/qianniu-api-control-plane-test-data
