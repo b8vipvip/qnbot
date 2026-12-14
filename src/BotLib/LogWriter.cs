@@ -290,12 +290,12 @@ namespace BotLib
 
             private void WriteLoopCore()
             {
+                StreamWriter writer = null;
                 try
                 {
                     MaintainLogFiles(false);
                     if (_nextPart == null && _entryParts == null && _cache.IsEmpty) return;
 
-                    var batch = new List<string>();
                     var currentBytes = CurrentFileLength();
                     string part;
                     while (TryPeekNextPart(out part))
@@ -303,32 +303,37 @@ namespace BotLib
                         var entryBytes = _encoding.GetByteCount(part + Environment.NewLine);
                         if (currentBytes > 0 && currentBytes + entryBytes > _limitFileSize)
                         {
-                            WriteBatch(batch);
-                            batch.Clear();
+                            CloseSegmentWriter(ref writer);
                             // The active file is still full if the rename failed.
                             // Leave this part at the head of the buffer for a retry.
                             if (!TryRotateCurrentFile()) return;
                             currentBytes = 0;
                         }
 
-                        batch.Add(part);
+                        // A failed open has not attempted this record. Leave the peeked part for retry.
+                        if (writer == null) writer = OpenStream(true);
+                        // After a write begins, its outcome can be ambiguous; do not replay this part.
                         _nextPart = null;
+                        writer.WriteLine(part);
                         currentBytes += entryBytes;
 
                         if (currentBytes >= _limitFileSize)
                         {
-                            WriteBatch(batch);
-                            batch.Clear();
+                            CloseSegmentWriter(ref writer);
                             if (!TryRotateCurrentFile()) return;
                             currentBytes = 0;
                         }
                     }
 
-                    WriteBatch(batch);
                 }
                 catch
                 {
-                    // Logging must never crash the Bot. A later timer pass will continue with new data.
+                    // Logging must never crash the Bot.
+                }
+                finally
+                {
+                    try { CloseSegmentWriter(ref writer); }
+                    catch { /* A partial write or flush may already have reached disk. */ }
                 }
             }
 
@@ -376,16 +381,11 @@ namespace BotLib
                 }
             }
 
-            private void WriteBatch(ICollection<string> batch)
+            private static void CloseSegmentWriter(ref StreamWriter writer)
             {
-                if (batch == null || batch.Count == 0) return;
-                using (StreamWriter streamWriter = OpenStream(true))
-                {
-                    foreach (var value in batch)
-                    {
-                        streamWriter.WriteLine(value);
-                    }
-                }
+                var owned = writer;
+                writer = null;
+                if (owned != null) owned.Dispose();
             }
 
             public string GetFileNameFromDate(DateTime date)

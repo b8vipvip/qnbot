@@ -94,8 +94,9 @@ def test_runtime_logs_live_in_persistent_user_data_and_use_exact_1mib_segments()
 def test_rotation_happens_before_a_normal_entry_would_cross_segment_cap():
     log = _read(LOG_WRITER)
     size_guard = log.index("currentBytes + entryBytes > _limitFileSize")
-    flush = log.index("WriteBatch(batch);", size_guard)
+    flush = log.index("CloseSegmentWriter(ref writer);", size_guard)
     rotate = log.index("if (!TryRotateCurrentFile()) return;", flush)
-    add = log.index("batch.Add(part);", rotate)
-    consume = log.index("_nextPart = null;", add)
-    assert size_guard < flush < rotate < add < consume
+    open_stream = log.index("writer = OpenStream(true);", rotate)
+    consume = log.index("_nextPart = null;", open_stream)
+    write = log.index("writer.WriteLine(part);", consume)
+    assert size_guard < flush < rotate < open_stream < consume < write
