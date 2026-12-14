@@ -141,6 +141,7 @@ def test_web_change_waits_for_actual_windows_confirmation(tmp_path):
     )
 
     changed_input = module.AutoReplyRuleSettingsInput(
+            expected_revision=1,
         manual_handoff_keywords="退款,投诉,联系人工",
         work_hours_enabled=True,
         work_start_time="08:30",
@@ -190,7 +191,8 @@ def test_v1_existing_row_adopts_new_order_fields_without_overwriting_pending_v1_
     assert module._snapshot(1)["order_rules_ready"] is False
 
     pending = module.put_auto_reply_rules(
-        module.AutoReplyRuleSettingsInput(manual_handoff_keywords="退款,投诉"),
+        module.AutoReplyRuleSettingsInput(
+            expected_revision=1,manual_handoff_keywords="退款,投诉"),
         client={"id": 1},
     )
     assert pending["revision"] == 2
@@ -246,7 +248,8 @@ def test_v1_web_client_cannot_set_order_fields_before_windows_adoption(tmp_path)
     )
     with pytest.raises(HTTPException) as blocked:
         module.put_auto_reply_rules(
-            module.AutoReplyRuleSettingsInput(order_placed_reply_enabled=True),
+            module.AutoReplyRuleSettingsInput(
+            expected_revision=1,order_placed_reply_enabled=True),
             client={"id": 1},
         )
     assert blocked.value.status_code == 409
@@ -277,6 +280,7 @@ def test_schema_column_is_added_to_existing_v1_database(tmp_path):
     with cp.db() as conn:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(bot_web_auto_reply_rules)")}
     assert "settings_schema_version" in columns
+    assert "conflicts_json" in columns
 
 
 @needs_server_deps
@@ -332,7 +336,8 @@ def test_runtime_sync_merges_non_conflicting_windows_edits_and_keeps_web_conflic
 
     # A Web edit is pending for a different field.
     web_change = module.put_auto_reply_rules(
-        module.AutoReplyRuleSettingsInput(manual_handoff_keywords="退款,联系人工"),
+        module.AutoReplyRuleSettingsInput(
+            expected_revision=1,manual_handoff_keywords="退款,联系人工"),
         client={"id": 1},
     )
     assert web_change["revision"] == 2
@@ -353,7 +358,9 @@ def test_runtime_sync_merges_non_conflicting_windows_edits_and_keeps_web_conflic
     # If Windows and Web then edit the same field differently, the pending Web
     # value wins; the next sync confirms that exact desired snapshot.
     module.put_auto_reply_rules(
-        module.AutoReplyRuleSettingsInput(order_placed_reply_text="云端冲突模板"),
+        module.AutoReplyRuleSettingsInput(
+            expected_revision=3,
+            order_placed_reply_text="云端冲突模板"),
         client={"id": 1},
     )
     conflicting_local_edit = dict(local_edit)
@@ -365,6 +372,11 @@ def test_runtime_sync_merges_non_conflicting_windows_edits_and_keeps_web_conflic
     assert conflict["desired_settings"]["manual_handoff_keywords"] == "退款,联系人工"
     assert conflict["desired_settings"]["order_placed_reply_text"] == "云端冲突模板"
     assert conflict["applied_revision"] == 1
+    unresolved = [item for item in conflict["conflicts"] if not item.get("resolved")]
+    assert len(unresolved) == 1
+    assert unresolved[0]["field"] == "order_placed_reply_text"
+    assert unresolved[0]["local"] == "Windows 第二次修改"
+    assert unresolved[0]["cloud"] == "云端冲突模板"
 
     applied = module.runtime_sync_auto_reply_rules(
         module.RuntimeAutoReplyRuleSyncInput(current_settings=conflict["desired_settings"]),
@@ -401,7 +413,8 @@ def test_validation_rejects_bad_time_empty_fixed_reply_and_out_of_range_delays(t
     )
     with pytest.raises(HTTPException) as bad_time:
         module.put_auto_reply_rules(
-            module.AutoReplyRuleSettingsInput(work_start_time="99:00"),
+            module.AutoReplyRuleSettingsInput(
+            expected_revision=1,work_start_time="99:00"),
             client={"id": 1},
         )
     assert bad_time.value.status_code == 422
@@ -409,6 +422,7 @@ def test_validation_rejects_bad_time_empty_fixed_reply_and_out_of_range_delays(t
     with pytest.raises(HTTPException) as empty_reply:
         module.put_auto_reply_rules(
             module.AutoReplyRuleSettingsInput(
+            expected_revision=1,
                 off_hours_reply_mode="固定预设答案",
                 off_hours_fixed_text="",
             ),
@@ -419,6 +433,7 @@ def test_validation_rejects_bad_time_empty_fixed_reply_and_out_of_range_delays(t
     with pytest.raises(HTTPException) as empty_order_reply:
         module.put_auto_reply_rules(
             module.AutoReplyRuleSettingsInput(
+            expected_revision=1,
                 order_placed_reply_enabled=True,
                 order_placed_reply_mode="固定预设答案",
                 order_placed_reply_text="",
@@ -439,6 +454,7 @@ def test_validation_rejects_bad_time_empty_fixed_reply_and_out_of_range_delays(t
 
     accepted = module.put_auto_reply_rules(
         module.AutoReplyRuleSettingsInput(
+            expected_revision=1,
             knowledge_direct_reply_delay_seconds=3,
             first_inquiry_fixed_reply_delay_seconds=7,
             order_placed_reply_delay_seconds=12,
@@ -542,7 +558,7 @@ def test_mobile_ui_exposes_safe_order_rules_without_secret_inputs():
         assert forbidden not in lowered
 
     loader = LOADER_JS_PATH.read_text(encoding="utf-8")
-    assert "/static/bot-web-auto-reply-rules.js?v=3" in loader
+    assert "/static/bot-web-auto-reply-rules.js?v=4" in loader
 
 
 def test_server_schema_versions_order_fields_and_never_exposes_order_secrets():
@@ -619,7 +635,8 @@ def test_v2_existing_row_adopts_v3_delays_without_overwriting_pending_v2_edits(t
     )
     assert first["settings_schema_version"] == 2
     pending = module.put_auto_reply_rules(
-        module.AutoReplyRuleSettingsInput(manual_handoff_keywords="退款,联系人工"),
+        module.AutoReplyRuleSettingsInput(
+            expected_revision=1,manual_handoff_keywords="退款,联系人工"),
         client={"id": 1},
     )
     assert pending["revision"] == 2
@@ -661,7 +678,8 @@ def test_v2_web_client_cannot_set_delay_fields_before_windows_v3_adoption(tmp_pa
     )
     with pytest.raises(HTTPException) as blocked:
         module.put_auto_reply_rules(
-            module.AutoReplyRuleSettingsInput(knowledge_direct_reply_delay_seconds=8),
+            module.AutoReplyRuleSettingsInput(
+            expected_revision=1,knowledge_direct_reply_delay_seconds=8),
             client={"id": 1},
         )
     assert blocked.value.status_code == 409
@@ -671,7 +689,8 @@ def test_v2_web_client_cannot_set_delay_fields_before_windows_v3_adoption(tmp_pa
     # execute zero seconds. Keep that contract until the v3 client adopts real delays.
     with pytest.raises(HTTPException) as legacy_order_delay:
         module.put_auto_reply_rules(
-            module.AutoReplyRuleSettingsInput(order_placed_reply_delay_seconds=8),
+            module.AutoReplyRuleSettingsInput(
+            expected_revision=1,order_placed_reply_delay_seconds=8),
             client={"id": 1},
         )
     assert legacy_order_delay.value.status_code == 422
