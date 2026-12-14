@@ -994,9 +994,9 @@ namespace Bot.ChromeNs
 
         private static void OnReceive(object sender, RecieveNewMessageEventArgs e)
         {
-            var receivedAt = DateTime.Now;
             var qn = sender as QN;
             if (qn == null || e == null || string.IsNullOrWhiteSpace(e.Message) || qn.Seller == null) return;
+            var receivedAt = e.ReceivedAt;
             try
             {
                 var shop = ShopContextLocator.ResolveRuntimeBySeller(qn);

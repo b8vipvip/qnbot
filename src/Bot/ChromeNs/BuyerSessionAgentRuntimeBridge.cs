@@ -252,7 +252,7 @@ namespace Bot.ChromeNs
                         if (Attached.TryGetValue(qn, out marker)) continue;
                         qn.EvRecieveNewMessage += (sender, e) =>
                         {
-                            if (e != null) ObservePayload(qn, e.Message, "foreground");
+                            if (e != null) ObservePayload(qn, e.Message, "foreground", e.ReceivedAt);
                         };
                         qn.EvShopRobotReceriveNewMessage += (sender, e) =>
                         {
@@ -294,9 +294,8 @@ namespace Bot.ChromeNs
             }
         }
 
-        private static void ObservePayload(QN qn, string payload, string source)
+        private static void ObservePayload(QN qn, string payload, string source, DateTime receivedAt)
         {
-            var receivedAt = DateTime.Now;
             if (qn == null || string.IsNullOrWhiteSpace(payload)) return;
             try
             {

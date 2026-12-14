@@ -10,6 +10,7 @@ namespace Bot.ChromeNs
     {
         public string Buyer { get; set; }
         public string Message { get; set; }
+        internal DateTime ReceivedAt { get; } = DateTime.Now;
     }
 
     public class MessageNotifyEventArgs

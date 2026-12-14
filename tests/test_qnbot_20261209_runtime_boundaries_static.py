@@ -95,3 +95,42 @@ def test_feedback_history_and_cloud_sync_do_not_materialize_full_event_tables():
     for start, end in sections:
         section = source.split(start, 1)[1].split(end, 1)[0]
         assert "ReadRecords<KnowledgeV2FeedbackEventRow>" not in section
+
+
+def test_observed_seller_echo_keeps_one_receipt_stamp_across_qn_queue():
+    event_args = read("src/Bot/ChromeNs/CDPEventArgs.cs").split(
+        "public class RecieveNewMessageEventArgs", 1
+    )[1].split("public class MessageNotifyEventArgs", 1)[0]
+    assert "internal DateTime ReceivedAt { get; } = DateTime.Now;" in event_args
+
+    producer = read("src/Bot/ChromeNs/CDPClient.cs").split(
+        "private void RecieveNewMessage(string msg)", 1
+    )[1].split("private void BuyerSwitched", 1)[0]
+    assert "EvRecieveNewMessage(this, new RecieveNewMessageEventArgs" in producer
+    qn = read("src/Bot/ChromeNs/QN.cs").split(
+        "private async void Cdp_EvRecieveNewMessage", 1
+    )[1]
+    assert qn.index("await _incomingMessageGate.WaitAsync();") < qn.index("observer(this, e);")
+
+    bridge = read("src/Bot/ChromeNs/BuyerSessionAgentRuntimeBridge.cs")
+    assert 'ObservePayload(qn, e.Message, "foreground", e.ReceivedAt)' in bridge
+    payload = bridge.split("private static void ObservePayload", 1)[1].split(
+        "private static void ObserveMessage", 1
+    )[0]
+    assert "DateTime receivedAt" in payload
+    assert "ObserveMessage(qn, message, source, receivedAt);" in payload
+    assert "DateTime.Now" not in payload
+
+    for path in (
+        "src/Bot/ChromeNs/QnRuntimeSafetyMonitor.cs",
+        "src/Bot/Knowledge/KnowledgeCenterWindow.cs",
+    ):
+        source = read(path)
+        assert "var receivedAt = e.ReceivedAt;" in source
+        assert "var receivedAt = DateTime.Now;" not in source
+
+    evidence = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs").split(
+        "private sealed class ObservedSellerEcho", 1
+    )[1].split("private static bool ConfirmDeliveryCore", 1)[0]
+    assert "ReceivedAt >= physicalStart" in evidence
+    assert "SourceUpperBound >= physicalStart" in evidence
