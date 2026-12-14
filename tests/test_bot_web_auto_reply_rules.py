@@ -573,6 +573,42 @@ def test_bootstrap_and_container_package_rule_service():
 
 
 @needs_server_deps
+def test_windows_local_order_reply_edit_is_merged_during_v2_to_v3_upgrade(tmp_path):
+    module = load_module()
+    prepare(module, tmp_path)
+    v2_current = {
+        key: module.DEFAULT_RULE_SETTINGS[key]
+        for key in module.BASE_RULE_KEYS + module.ORDER_RULE_KEYS
+    }
+    v2_current["order_placed_reply_text"] = "旧版 schema 下的订单模板"
+    first = module.runtime_sync_auto_reply_rules(
+        module.RuntimeAutoReplyRuleSyncInput(current_settings=v2_current),
+        client={"id": 1},
+    )
+    assert first["settings_schema_version"] == 2
+
+    upgraded_current = local_rules(
+        module,
+        order_placed_reply_text="升级时本地修改的新模板",
+        knowledge_direct_reply_delay_seconds=8,
+        first_inquiry_fixed_reply_delay_seconds=6,
+        order_placed_reply_delay_seconds=9,
+    )
+    migrated = module.runtime_sync_auto_reply_rules(
+        module.RuntimeAutoReplyRuleSyncInput(current_settings=upgraded_current),
+        client={"id": 1},
+    )
+
+    assert migrated["settings_schema_version"] == 3
+    assert migrated["desired_settings"]["order_placed_reply_text"] == "升级时本地修改的新模板"
+    assert migrated["desired_settings"]["knowledge_direct_reply_delay_seconds"] == 8
+    assert migrated["desired_settings"]["first_inquiry_fixed_reply_delay_seconds"] == 6
+    assert migrated["desired_settings"]["order_placed_reply_delay_seconds"] == 9
+    assert migrated["revision"] == 2
+    assert migrated["applied_revision"] == 2
+
+
+@needs_server_deps
 def test_v2_existing_row_adopts_v3_delays_without_overwriting_pending_v2_edits(tmp_path):
     module = load_module()
     prepare(module, tmp_path)
