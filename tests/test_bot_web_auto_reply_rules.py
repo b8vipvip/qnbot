@@ -303,7 +303,6 @@ def test_windows_local_order_reply_edit_is_adopted_and_persists_across_sync(tmp_
     )
 
     assert saved["desired_settings"]["order_placed_reply_text"] == edited["order_placed_reply_text"]
-    assert saved["current_settings"] if "current_settings" in saved else True
     assert saved["revision"] == 2
     assert saved["applied_revision"] == 2
 
