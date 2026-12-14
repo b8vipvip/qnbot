@@ -54,6 +54,8 @@ def test_store_rule_cloud_sync_is_per_shop_and_has_apply_backup():
     assert "ConcurrentDictionary<string, ShopSyncState>" in client
     assert "StoreRuleCloudRevision" in client
     assert "StoreRuleCloudLastHash" in client
+    assert "latestLocalHash" in client
+    assert "跳过旧响应" in client
     assert "KnowledgeV2CloudSyncService.IsEnabledForShop(shop)" in client
     assert "ShopControlPlaneConnectionStore(shop, Paths)" in client
     assert '"X-Shop-Key", shop.ShopKey' in client
@@ -74,7 +76,11 @@ def test_server_store_rule_sync_uses_token_scoped_state_and_rebind_cleanup():
     assert "client_id INTEGER PRIMARY KEY" in server
     assert "shop_key TEXT" not in server
     assert "Depends(core._runtime_client)" in server
-    assert 'request.headers.get("x-shop-key")' in server
+    assert 'x_shop_key: Optional[str] = Header(default=None)' in server
+    assert "_require_shop_scope(conn, client_id, x_shop_key)" in server
+    assert "windows_profile_json" in server
+    assert "_merge_rule_profiles" in server
+    assert "conflicts_json" in server
     assert 'detail="缺少 X-Shop-Key"' in server
     assert '"/api/runtime/v1/bot-web/store-rule-sync"' in server
     assert '"bot_store_rule_state"' in binding

@@ -13,6 +13,10 @@
   }
 
   function syncHint() {
+    const unresolved = aiState && Array.isArray(aiState.conflicts)
+      ? aiState.conflicts.filter(item => !item.resolved)
+      : [];
+    if (unresolved.length) return "检测到 " + unresolved.length + " 处同字段冲突；云端待应用值优先，本地修改已保存在冲突副本中，请核对。";
     if (!aiState || !aiState.initialized) return "等待 Windows Bot 首次同步 AI 模型设置。";
     if (aiState.last_error) return "应用失败：" + aiState.last_error;
     if (Number(aiState.applied_revision || 0) < Number(aiState.revision || 0)) {
@@ -29,7 +33,13 @@
     const save = $("saveAiModelSettingsBtn");
     if (!list || !hint || !save) return;
 
-    hint.textContent = syncHint();
+    const conflicts = aiState && Array.isArray(aiState.conflicts)
+      ? aiState.conflicts.filter(item => !item.resolved)
+      : [];
+    const conflictDetails = conflicts.length
+      ? `<details class="ai-conflict-details"><summary>查看 ${conflicts.length} 处同步冲突副本（本地与云端内容均已保留）</summary><pre>${esc(JSON.stringify(conflicts, null, 2))}</pre></details>`
+      : "";
+    hint.innerHTML = esc(syncHint()) + conflictDetails;
     if (!aiState || !aiState.initialized) {
       list.innerHTML = '<div class="empty">等待 Windows Bot 上报现有 AI 接口。Web 不会创建接口，也不会读取 BaseUrl / API Key。</div>';
       save.disabled = true;
@@ -114,13 +124,13 @@
     try {
       aiState = await api("/api/bot-web/ai-model-settings", {
         method: "PUT",
-        body: JSON.stringify({ endpoints: collectAiSettings() })
+        body: JSON.stringify({ endpoints: collectAiSettings(), expected_revision: Number(aiState.revision || 0) })
       });
       renderAiSettings();
       toast("AI 模型设置已保存并等待 Windows Bot 应用");
       await refreshAiSettings(true);
     } catch (err) {
-      toast(err.message);
+      toast(err.status === 409 ? "云端 AI 模型设置已变化，本次修改未覆盖云端；请刷新后核对再保存。" : err.message);
     } finally {
       button.disabled = false;
     }

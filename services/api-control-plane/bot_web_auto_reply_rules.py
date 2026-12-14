@@ -73,6 +73,7 @@ _TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
 
 class AutoReplyRuleSettingsInput(BaseModel):
+    expected_revision: Optional[int] = Field(default=None, ge=0)
     auto_reply_rules_enabled: Optional[bool] = None
     manual_handoff_keywords: Optional[str] = Field(default=None, max_length=2000)
     manual_confirm_keywords: Optional[str] = Field(default=None, max_length=2000)
@@ -114,6 +115,7 @@ def init_db() -> None:
                 applied_revision INTEGER NOT NULL DEFAULT 0,
                 last_error TEXT NOT NULL DEFAULT '',
                 settings_schema_version INTEGER NOT NULL DEFAULT 1,
+                conflicts_json TEXT NOT NULL DEFAULT '[]',
                 updated_at TEXT NOT NULL,
                 FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE
             );
@@ -124,6 +126,11 @@ def init_db() -> None:
             conn.execute(
                 "ALTER TABLE bot_web_auto_reply_rules "
                 "ADD COLUMN settings_schema_version INTEGER NOT NULL DEFAULT 1"
+            )
+        if "conflicts_json" not in columns:
+            conn.execute(
+                "ALTER TABLE bot_web_auto_reply_rules "
+                "ADD COLUMN conflicts_json TEXT NOT NULL DEFAULT '[]'"
             )
 
 
@@ -145,6 +152,58 @@ def _load(value: str) -> Dict[str, Any]:
         return parsed if isinstance(parsed, dict) else {}
     except Exception:
         return {}
+
+
+def _load_conflicts(value: Any) -> list[Dict[str, Any]]:
+    try:
+        parsed = json.loads(value or "[]") if isinstance(value, str) else value
+    except Exception:
+        parsed = []
+    return [item for item in parsed if isinstance(item, dict)] if isinstance(parsed, list) else []
+
+
+def _append_conflicts(existing: Any, detected: list[Dict[str, Any]]) -> list[Dict[str, Any]]:
+    history = _load_conflicts(existing)
+    seen = {
+        (item.get("field"), json.dumps(item.get("base"), ensure_ascii=False, sort_keys=True),
+         json.dumps(item.get("local"), ensure_ascii=False, sort_keys=True),
+         json.dumps(item.get("cloud"), ensure_ascii=False, sort_keys=True), item.get("revision"))
+        for item in history
+    }
+    for item in detected:
+        key = (
+            item.get("field"), json.dumps(item.get("base"), ensure_ascii=False, sort_keys=True),
+            json.dumps(item.get("local"), ensure_ascii=False, sort_keys=True),
+            json.dumps(item.get("cloud"), ensure_ascii=False, sort_keys=True), item.get("revision"),
+        )
+        if key not in seen:
+            history.append(item)
+            seen.add(key)
+    return history[-100:]
+
+
+def _resolve_conflicts(
+    conflicts: list[Dict[str, Any]],
+    chosen: Dict[str, Any],
+    resolved_at: str,
+    *,
+    allow_either: bool,
+) -> list[Dict[str, Any]]:
+    for conflict in conflicts:
+        if conflict.get("resolved"):
+            continue
+        field = conflict.get("field")
+        if field not in chosen:
+            continue
+        value = chosen[field]
+        expected = conflict.get("cloud") if conflict.get("winner") == "cloud" else conflict.get("local")
+        matches = value == expected
+        if allow_either:
+            matches = matches or value == conflict.get("local") or value == conflict.get("cloud")
+        if matches:
+            conflict["resolved"] = True
+            conflict["resolved_at"] = resolved_at
+    return conflicts
 
 
 def _clean_text(value: Any, limit: int) -> str:
@@ -273,6 +332,7 @@ def _snapshot(client_id: int) -> Dict[str, Any]:
             "settings_schema_version": 0,
             "order_rules_ready": False,
             "delay_rules_ready": False,
+            "conflicts": [],
         }
     schema_version = _schema_version(row)
     desired = _normalize(_load(row["desired_settings_json"]), fill_defaults=True, schema_version=schema_version)
@@ -289,6 +349,7 @@ def _snapshot(client_id: int) -> Dict[str, Any]:
         "settings_schema_version": schema_version,
         "order_rules_ready": schema_version >= 2,
         "delay_rules_ready": schema_version >= 3,
+        "conflicts": _load_conflicts(row.get("conflicts_json", "[]")),
     }
 
 
@@ -303,42 +364,61 @@ def put_auto_reply_rules(
     client: Dict[str, Any] = Depends(_web_client),
 ) -> Dict[str, Any]:
     client_id = int(client["id"])
-    existing = _row(client_id)
-    if not existing:
-        raise HTTPException(status_code=409, detail="请先等待 Windows Bot 完成首次规则同步")
-    schema_version = _schema_version(existing)
-    raw_payload = {key: getattr(data, key) for key in RULE_KEYS if getattr(data, key) is not None}
-    if schema_version < 2 and any(key in raw_payload for key in ORDER_RULE_KEYS):
-        raise HTTPException(status_code=409, detail="请先等待新版 Windows Bot 上报下单回复规则")
-    if schema_version < 3 and any(key in raw_payload for key in NEW_DELAY_RULE_KEYS):
-        raise HTTPException(status_code=409, detail="请先等待新版 Windows Bot 上报独立发送延迟配置")
-    allowed_keys = set(_keys_for_version(schema_version))
-    payload = {key: value for key, value in raw_payload.items() if key in allowed_keys}
-    base = _load(existing["desired_settings_json"])
-    base.update(payload)
-    desired = _validate_for_web(base, schema_version)
-    old_desired = _normalize(
-        _load(existing["desired_settings_json"]),
-        fill_defaults=True,
-        schema_version=schema_version,
-    )
-    changed = old_desired != desired
-    revision = int(existing["revision"] or 0)
-    if changed:
-        revision += 1
-    applied_revision = int(existing["applied_revision"] or 0)
+    if data.expected_revision is None:
+        raise HTTPException(status_code=409, detail={
+            "code": "expected_revision_required",
+            "message": "请刷新自动回复规则后再保存。",
+        })
     now = _cp.iso_now()
     with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT * FROM bot_web_auto_reply_rules WHERE client_id=?",
+            (client_id,),
+        ).fetchone()
+        existing = dict(row) if row else None
+        if not existing:
+            raise HTTPException(status_code=409, detail="请先等待 Windows Bot 完成首次规则同步")
+        revision = int(existing["revision"] or 0)
+        if data.expected_revision != revision:
+            raise HTTPException(status_code=409, detail={
+                "code": "revision_conflict",
+                "message": "自动回复规则已在另一端更新，本次修改未保存，请刷新后核对。",
+                "current_revision": revision,
+            })
+
+        schema_version = _schema_version(existing)
+        raw_payload = {key: getattr(data, key) for key in RULE_KEYS if getattr(data, key) is not None}
+        if schema_version < 2 and any(key in raw_payload for key in ORDER_RULE_KEYS):
+            raise HTTPException(status_code=409, detail="请先等待新版 Windows Bot 上报下单回复规则")
+        if schema_version < 3 and any(key in raw_payload for key in NEW_DELAY_RULE_KEYS):
+            raise HTTPException(status_code=409, detail="请先等待新版 Windows Bot 上报独立发送延迟配置")
+        allowed_keys = set(_keys_for_version(schema_version))
+        payload = {key: value for key, value in raw_payload.items() if key in allowed_keys}
+        base = _load(existing["desired_settings_json"])
+        base.update(payload)
+        desired = _validate_for_web(base, schema_version)
+        old_desired = _normalize(
+            _load(existing["desired_settings_json"]),
+            fill_defaults=True,
+            schema_version=schema_version,
+        )
+        changed = old_desired != desired
+        next_revision = revision + (1 if changed else 0)
+        conflicts = _load_conflicts(existing.get("conflicts_json", "[]"))
+        if changed:
+            conflicts = _resolve_conflicts(conflicts, desired, now, allow_either=True)
         conn.execute(
             """
             UPDATE bot_web_auto_reply_rules
-            SET desired_settings_json=?,revision=?,last_error=?,updated_at=?
+            SET desired_settings_json=?,revision=?,last_error=?,conflicts_json=?,updated_at=?
             WHERE client_id=?
             """,
             (
                 _dump(desired),
-                revision,
+                next_revision,
                 "" if changed else str(existing["last_error"] or ""),
+                json.dumps(conflicts, ensure_ascii=False, separators=(",", ":")),
                 now,
                 client_id,
             ),
@@ -365,164 +445,174 @@ def runtime_sync_auto_reply_rules(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     now = _cp.iso_now()
-    existing = _row(client_id)
 
-    # First contact adopts the Windows Bot's actual local rules. This is deliberate:
-    # upgrading an existing client must never replace its locally curated rules with
-    # server defaults before the operator explicitly saves something from Bot Web.
-    if not existing:
-        with _cp.db() as conn:
+    # Serialize Web writes and Windows reconciliation. Reading the previous Windows
+    # snapshot and writing the merged desired state must be one SQLite transaction.
+    with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT * FROM bot_web_auto_reply_rules WHERE client_id=?",
+            (client_id,),
+        ).fetchone()
+        existing = dict(row) if row else None
+
+        # First contact adopts the Windows Bot's actual local rules. This is deliberate:
+        # server defaults must never replace an existing locally curated configuration.
+        if not existing:
             conn.execute(
                 """
                 INSERT INTO bot_web_auto_reply_rules(
                     client_id,desired_settings_json,current_settings_json,revision,
-                    applied_revision,last_error,settings_schema_version,updated_at
-                ) VALUES(?,?,?,?,?,?,?,?)
+                    applied_revision,last_error,settings_schema_version,conflicts_json,updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?)
                 """,
-                (
-                    client_id,
-                    _dump(current),
-                    _dump(current),
-                    1,
-                    1,
-                    "",
-                    incoming_schema_version,
-                    now,
-                ),
+                (client_id, _dump(current), _dump(current), 1, 1, "", incoming_schema_version, "[]", now),
             )
-        return {
-            "ok": True,
-            "desired_settings": current,
-            "revision": 1,
-            "applied_revision": 1,
-            "settings_schema_version": incoming_schema_version,
-        }
+            return {
+                "ok": True,
+                "desired_settings": current,
+                "revision": 1,
+                "applied_revision": 1,
+                "settings_schema_version": incoming_schema_version,
+                "conflicts": [],
+            }
 
-    stored_schema_version = _schema_version(existing)
-    revision = int(existing["revision"] or 0)
-    applied_revision = int(existing["applied_revision"] or 0)
-    last_error = _clean_text(data.last_error, 1000)
+        stored_schema_version = _schema_version(existing)
+        revision = int(existing["revision"] or 0)
+        applied_revision = int(existing["applied_revision"] or 0)
+        cloud_pending = applied_revision < revision
+        last_error = _clean_text(data.last_error, 1000)
+        conflicts = _load_conflicts(existing.get("conflicts_json", "[]"))
+        detected: list[Dict[str, Any]] = []
 
-    # A newer Windows schema adopts only fields newly introduced by that version.
-    # Pending Web edits in the older schema remain intact and are never replaced by defaults.
-    if stored_schema_version < incoming_schema_version:
-        desired = _normalize(
-            _load(existing["desired_settings_json"]),
-            fill_defaults=True,
-            schema_version=stored_schema_version,
-        )
-        previous_current = _normalize(
-            _load(existing["current_settings_json"]),
-            fill_defaults=True,
-            schema_version=stored_schema_version,
-        )
-        previous_keys = set(_keys_for_version(stored_schema_version))
-        adopted_local_edit = False
-        for key in _keys_for_version(incoming_schema_version):
-            # The order delay key existed in v2 but was hard-forced to zero and could not
-            # be edited there. Adopt the Windows v3 value when its meaning becomes real.
-            if key not in previous_keys or (
-                stored_schema_version < 3 <= incoming_schema_version and key in DELAY_RULE_KEYS
-            ):
-                desired[key] = current[key]
-                continue
-
-            # Existing fields still need a three-way merge during schema upgrades:
-            # keep a pending Web edit on the same field, but preserve unrelated
-            # Windows edits made before the upgraded client performed its first sync.
-            if key not in current or key not in previous_current or key not in desired:
-                continue
-            local_changed = current[key] != previous_current[key]
-            remote_changed = desired[key] != previous_current[key]
-            if local_changed and (not remote_changed or current[key] == desired[key]):
-                if desired[key] != current[key]:
+        if stored_schema_version < incoming_schema_version:
+            desired = _normalize(
+                _load(existing["desired_settings_json"]),
+                fill_defaults=True,
+                schema_version=stored_schema_version,
+            )
+            previous_current = _normalize(
+                _load(existing["current_settings_json"]),
+                fill_defaults=True,
+                schema_version=stored_schema_version,
+            )
+            previous_keys = set(_keys_for_version(stored_schema_version))
+            adopted_local_edit = False
+            for key in _keys_for_version(incoming_schema_version):
+                # New fields and v2->v3 delay semantics are adopted from Windows.
+                if key not in previous_keys or (
+                    stored_schema_version < 3 <= incoming_schema_version and key in DELAY_RULE_KEYS
+                ):
+                    desired[key] = current[key]
+                    continue
+                if key not in current or key not in previous_current or key not in desired:
+                    continue
+                local_changed = current[key] != previous_current[key]
+                remote_changed = desired[key] != previous_current[key]
+                if local_changed and remote_changed and current[key] != desired[key]:
+                    detected.append({
+                        "field": key,
+                        "base": previous_current[key],
+                        "local": current[key],
+                        "cloud": desired[key],
+                        "revision": revision,
+                        "winner": "cloud" if cloud_pending else "windows",
+                        "resolved": False,
+                    })
+                    if cloud_pending:
+                        continue
+                    desired[key] = current[key]
                     adopted_local_edit = True
-                desired[key] = current[key]
+                elif local_changed:
+                    if desired[key] != current[key]:
+                        adopted_local_edit = True
+                    desired[key] = current[key]
 
-        if adopted_local_edit:
-            revision += 1
-        if current == desired:
-            applied_revision = revision
-            last_error = ""
-        with _cp.db() as conn:
+            if adopted_local_edit:
+                revision += 1
+            if current == desired:
+                applied_revision = revision
+                last_error = ""
+            conflicts = _append_conflicts(conflicts, detected)
+            conflicts = _resolve_conflicts(conflicts, current, now, allow_either=False)
             conn.execute(
                 """
                 UPDATE bot_web_auto_reply_rules
                 SET desired_settings_json=?,current_settings_json=?,revision=?,applied_revision=?,
-                    last_error=?,settings_schema_version=?,updated_at=?
+                    last_error=?,settings_schema_version=?,conflicts_json=?,updated_at=?
                 WHERE client_id=?
                 """,
                 (
-                    _dump(desired),
-                    _dump(current),
-                    revision,
-                    applied_revision,
-                    last_error,
-                    incoming_schema_version,
-                    now,
-                    client_id,
+                    _dump(desired), _dump(current), revision, applied_revision,
+                    last_error, incoming_schema_version,
+                    json.dumps(conflicts, ensure_ascii=False, separators=(",", ":")),
+                    now, client_id,
                 ),
             )
-        return {
-            "ok": True,
-            "desired_settings": desired,
-            "revision": revision,
-            "applied_revision": applied_revision,
-            "settings_schema_version": incoming_schema_version,
-        }
+            result_schema_version = incoming_schema_version
+        else:
+            desired = _normalize(
+                _load(existing["desired_settings_json"]),
+                fill_defaults=True,
+                schema_version=stored_schema_version,
+            )
+            previous_current = _normalize(
+                _load(existing["current_settings_json"]),
+                fill_defaults=True,
+                schema_version=stored_schema_version,
+            )
+            merged_desired = dict(desired)
+            if incoming_schema_version == stored_schema_version:
+                for key in _keys_for_version(stored_schema_version):
+                    if key not in current or key not in previous_current or key not in desired:
+                        continue
+                    local_changed = current[key] != previous_current[key]
+                    if not local_changed:
+                        continue
+                    remote_changed = desired[key] != previous_current[key]
+                    if remote_changed and current[key] != desired[key]:
+                        detected.append({
+                            "field": key,
+                            "base": previous_current[key],
+                            "local": current[key],
+                            "cloud": desired[key],
+                            "revision": revision,
+                            "winner": "cloud" if cloud_pending else "windows",
+                            "resolved": False,
+                        })
+                        if cloud_pending:
+                            continue
+                    merged_desired[key] = current[key]
 
-    desired = _normalize(
-        _load(existing["desired_settings_json"]),
-        fill_defaults=True,
-        schema_version=stored_schema_version,
-    )
-    # Keep the last Windows-reported snapshot as the merge base. A local settings
-    # edit must flow back to desired_settings when no conflicting Web edit exists;
-    # otherwise the next five-second poll would immediately overwrite the saved UI.
-    previous_current = _normalize(
-        _load(existing["current_settings_json"]),
-        fill_defaults=True,
-        schema_version=stored_schema_version,
-    )
-    if incoming_schema_version == stored_schema_version:
-        merged_desired = dict(desired)
-        for key in _keys_for_version(stored_schema_version):
-            # A downgraded client is handled below and must not write fields whose
-            # semantics it does not understand.
-            if key not in current or key not in previous_current or key not in desired:
-                continue
-            local_changed = current[key] != previous_current[key]
-            if not local_changed:
-                continue
-            remote_changed = desired[key] != previous_current[key]
-            # If both sides changed the same field differently, the pending Web
-            # edit wins. Non-conflicting Windows edits are merged into the desired
-            # snapshot instead of being lost behind an unrelated Web revision.
-            if not remote_changed or current[key] == desired[key]:
-                merged_desired[key] = current[key]
-        if merged_desired != desired:
-            desired = merged_desired
-            revision += 1
+            if merged_desired != desired:
+                desired = merged_desired
+                revision += 1
 
-    # A downgraded/older client cannot acknowledge a newer schema because it does not
-    # report the newly managed fields. It may still receive the subset it understands.
-    if incoming_schema_version >= stored_schema_version and current == desired:
-        applied_revision = revision
-        last_error = ""
-    with _cp.db() as conn:
-        conn.execute(
-            """
-            UPDATE bot_web_auto_reply_rules
-            SET desired_settings_json=?,current_settings_json=?,revision=?,
-                applied_revision=?,last_error=?,updated_at=?
-            WHERE client_id=?
-            """,
-            (_dump(desired), _dump(current), revision, applied_revision, last_error, now, client_id),
-        )
+            if incoming_schema_version >= stored_schema_version and current == desired:
+                applied_revision = revision
+                last_error = ""
+            conflicts = _append_conflicts(conflicts, detected)
+            conflicts = _resolve_conflicts(conflicts, current, now, allow_either=False)
+            conn.execute(
+                """
+                UPDATE bot_web_auto_reply_rules
+                SET desired_settings_json=?,current_settings_json=?,revision=?,
+                    applied_revision=?,last_error=?,conflicts_json=?,updated_at=?
+                WHERE client_id=?
+                """,
+                (
+                    _dump(desired), _dump(current), revision, applied_revision,
+                    last_error, json.dumps(conflicts, ensure_ascii=False, separators=(",", ":")),
+                    now, client_id,
+                ),
+            )
+            result_schema_version = stored_schema_version
+
     return {
         "ok": True,
         "desired_settings": desired,
         "revision": revision,
         "applied_revision": applied_revision,
-        "settings_schema_version": stored_schema_version,
+        "settings_schema_version": result_schema_version,
+        "conflicts": conflicts,
     }

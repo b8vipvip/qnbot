@@ -124,7 +124,7 @@
 (() => {
   if (document.querySelector('script[data-bot-web-auto-reply-rules]')) return;
   const script = document.createElement("script");
-  script.src = "/static/bot-web-auto-reply-rules.js?v=3";
+  script.src = "/static/bot-web-auto-reply-rules.js?v=4";
   script.dataset.botWebAutoReplyRules = "1";
   document.body.appendChild(script);
 })();
@@ -133,7 +133,7 @@
 (() => {
   if (document.querySelector('script[data-bot-web-ai-model-settings]')) return;
   const script = document.createElement("script");
-  script.src = "/static/bot-web-ai-model-settings.js?v=1";
+  script.src = "/static/bot-web-ai-model-settings.js?v=2";
   script.dataset.botWebAiModelSettings = "1";
   document.body.appendChild(script);
 })();
@@ -142,7 +142,7 @@
 (() => {
   if (document.querySelector('script[data-bot-web-store-rules]')) return;
   const script = document.createElement("script");
-  script.src = "/static/bot-web-store-rules.js?v=1";
+  script.src = "/static/bot-web-store-rules.js?v=2";
   script.dataset.botWebStoreRules = "1";
   document.body.appendChild(script);
 })();

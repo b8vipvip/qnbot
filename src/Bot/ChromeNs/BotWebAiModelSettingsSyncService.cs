@@ -181,7 +181,7 @@ namespace Bot.ChromeNs
                         if (desired == null) return;
                         try
                         {
-                            ApplyDesiredSettings(desired);
+                            ApplyDesiredSettings(desired, payload["current_settings"] as JObject);
                             state.LastApplyError = string.Empty;
                         }
                         catch (Exception ex)
@@ -208,8 +208,13 @@ namespace Bot.ChromeNs
 
         private static JObject BuildCurrentSettings()
         {
+            return BuildCurrentSettings(AiEndpointStore.GetEndpoints());
+        }
+
+        private static JObject BuildCurrentSettings(IList<AiEndpointConfig> endpoints)
+        {
             var items = new JArray();
-            foreach (var endpoint in AiEndpointStore.GetEndpoints())
+            foreach (var endpoint in endpoints ?? new List<AiEndpointConfig>())
             {
                 endpoint.NormalizeVisionDefaults();
                 items.Add(new JObject
@@ -237,51 +242,87 @@ namespace Bot.ChromeNs
             return new JObject { ["endpoints"] = items };
         }
 
-        private static void ApplyDesiredSettings(JObject desired)
+        private static void ApplyDesiredSettings(JObject desired, JObject sentCurrent)
         {
             var desiredItems = desired["endpoints"] as JArray;
             if (desiredItems == null) return;
 
-            var endpoints = AiEndpointStore.GetEndpoints();
-            var byId = endpoints
-                .Where(item => item != null && !string.IsNullOrWhiteSpace(item.Id))
-                .ToDictionary(item => item.Id, item => item, StringComparer.Ordinal);
-            var changed = false;
+            var sentItems = sentCurrent == null ? null : sentCurrent["endpoints"] as JArray;
+            var sentById = (sentItems ?? new JArray())
+                .OfType<JObject>()
+                .Where(item => !string.IsNullOrWhiteSpace(Clean(item.Value<string>("id"), 80)))
+                .ToDictionary(item => Clean(item.Value<string>("id"), 80), item => item, StringComparer.Ordinal);
 
-            foreach (var token in desiredItems)
+            // Serialize the read/compare/apply/write section with the settings UI's save.
+            // This closes the race where a local save could occur after the guard snapshot
+            // but before SaveEndpoints writes the older in-memory list back to disk.
+            AiEndpointStore.UpdateEndpoints(endpoints =>
             {
-                var item = token as JObject;
-                if (item == null) continue;
-                var id = Clean(item.Value<string>("id"), 80);
-                AiEndpointConfig endpoint;
-                if (string.IsNullOrWhiteSpace(id) || !byId.TryGetValue(id, out endpoint)) continue;
+                var liveSettings = BuildCurrentSettings(endpoints);
+                var liveItems = liveSettings["endpoints"] as JArray;
+                var liveById = (liveItems ?? new JArray())
+                    .OfType<JObject>()
+                    .Where(item => !string.IsNullOrWhiteSpace(Clean(item.Value<string>("id"), 80)))
+                    .ToDictionary(item => Clean(item.Value<string>("id"), 80), item => item, StringComparer.Ordinal);
+                var byId = endpoints
+                    .Where(item => item != null && !string.IsNullOrWhiteSpace(item.Id))
+                    .ToDictionary(item => item.Id, item => item, StringComparer.Ordinal);
+                var changed = false;
 
-                changed |= SetText(item, "name", endpoint.Name, 120, value => endpoint.Name = value);
-                changed |= SetBool(item, "enabled", endpoint.Enabled, value => endpoint.Enabled = value);
-                if (item["text_model"] != null)
+                foreach (var token in desiredItems)
                 {
-                    var value = Clean(item.Value<string>("text_model"), 200);
-                    if (!string.Equals(endpoint.TextModel ?? string.Empty, value, StringComparison.Ordinal))
-                    {
-                        endpoint.TextModel = value;
-                        endpoint.Model = value;
-                        changed = true;
-                    }
-                }
-                changed |= SetText(item, "vision_model", endpoint.VisionModel, 200, value => endpoint.VisionModel = value);
-                changed |= SetBool(item, "supports_vision", endpoint.SupportsVision, value => endpoint.SupportsVision = value);
-                changed |= SetInt(item, "max_image_size_mb", endpoint.MaxImageSizeMb, 1, 20, 5, value => endpoint.MaxImageSizeMb = value);
-                changed |= SetInt(item, "vision_timeout_seconds", endpoint.VisionTimeoutSeconds, 10, 180, 45, value => endpoint.VisionTimeoutSeconds = value);
-                changed |= SetText(item, "system_prompt", endpoint.SystemPrompt, 12000, value => endpoint.SystemPrompt = value);
-                changed |= SetInt(item, "priority", endpoint.Priority, 1, 1000, 1, value => endpoint.Priority = value);
-                changed |= SetInt(item, "weight", endpoint.Weight, 1, 100, 1, value => endpoint.Weight = value);
-                changed |= SetInt(item, "timeout_seconds", endpoint.TimeoutSeconds, 5, 300, 35, value => endpoint.TimeoutSeconds = value);
-                changed |= SetInt(item, "retry_count", endpoint.RetryCount, 0, 10, 0, value => endpoint.RetryCount = value);
-            }
+                    var item = token as JObject;
+                    if (item == null) continue;
+                    var id = Clean(item.Value<string>("id"), 80);
+                    AiEndpointConfig endpoint;
+                    JObject sent;
+                    JObject live;
+                    if (string.IsNullOrWhiteSpace(id)
+                        || !byId.TryGetValue(id, out endpoint)
+                        || !sentById.TryGetValue(id, out sent)
+                        || !liveById.TryGetValue(id, out live)) continue;
 
-            // BaseUrl and ApiKey are never present in the remote schema and are never
-            // assigned here. SaveEndpoints persists the existing local values unchanged.
-            if (changed) AiEndpointStore.SaveEndpoints(endpoints);
+                    if (WasUnchanged(live, sent, "name"))
+                        changed |= SetText(item, "name", endpoint.Name, 120, value => endpoint.Name = value);
+                    if (WasUnchanged(live, sent, "enabled"))
+                        changed |= SetBool(item, "enabled", endpoint.Enabled, value => endpoint.Enabled = value);
+                    if (WasUnchanged(live, sent, "text_model") && item["text_model"] != null)
+                    {
+                        var value = Clean(item.Value<string>("text_model"), 200);
+                        if (!string.Equals(endpoint.TextModel ?? string.Empty, value, StringComparison.Ordinal))
+                        {
+                            endpoint.TextModel = value;
+                            endpoint.Model = value;
+                            changed = true;
+                        }
+                    }
+                    if (WasUnchanged(live, sent, "vision_model"))
+                        changed |= SetText(item, "vision_model", endpoint.VisionModel, 200, value => endpoint.VisionModel = value);
+                    if (WasUnchanged(live, sent, "supports_vision"))
+                        changed |= SetBool(item, "supports_vision", endpoint.SupportsVision, value => endpoint.SupportsVision = value);
+                    if (WasUnchanged(live, sent, "max_image_size_mb"))
+                        changed |= SetInt(item, "max_image_size_mb", endpoint.MaxImageSizeMb, 1, 20, 5, value => endpoint.MaxImageSizeMb = value);
+                    if (WasUnchanged(live, sent, "vision_timeout_seconds"))
+                        changed |= SetInt(item, "vision_timeout_seconds", endpoint.VisionTimeoutSeconds, 10, 180, 45, value => endpoint.VisionTimeoutSeconds = value);
+                    if (WasUnchanged(live, sent, "system_prompt"))
+                        changed |= SetText(item, "system_prompt", endpoint.SystemPrompt, 12000, value => endpoint.SystemPrompt = value);
+                    if (WasUnchanged(live, sent, "priority"))
+                        changed |= SetInt(item, "priority", endpoint.Priority, 1, 1000, 1, value => endpoint.Priority = value);
+                    if (WasUnchanged(live, sent, "weight"))
+                        changed |= SetInt(item, "weight", endpoint.Weight, 1, 100, 1, value => endpoint.Weight = value);
+                    if (WasUnchanged(live, sent, "timeout_seconds"))
+                        changed |= SetInt(item, "timeout_seconds", endpoint.TimeoutSeconds, 5, 300, 35, value => endpoint.TimeoutSeconds = value);
+                    if (WasUnchanged(live, sent, "retry_count"))
+                        changed |= SetInt(item, "retry_count", endpoint.RetryCount, 0, 10, 0, value => endpoint.RetryCount = value);
+                }
+
+                return changed;
+            });
+        }
+
+        private static bool WasUnchanged(JObject live, JObject sent, string key)
+        {
+            return live != null && sent != null && JToken.DeepEquals(live[key], sent[key]);
         }
 
         private static bool SetBool(JObject item, string key, bool current, Action<bool> setter)

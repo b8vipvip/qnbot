@@ -176,7 +176,12 @@
     } else if (applied < revision) {
       label = "等待 Windows 确认"; kind = "warn"; detail = `规则版本 ${revision} 已下发，Windows 当前已确认 ${applied}`;
     }
-    $(IDS.hint).innerHTML = `${badge(label,kind)}<span style="margin-left:8px">${esc(detail)}</span>`;
+    const conflicts = Array.isArray(rulesState.conflicts) ? rulesState.conflicts.filter(x => !x.resolved) : [];
+    const conflictDetails = conflicts.length
+      ? `<details class="rule-conflict-details"><summary>查看 ${conflicts.length} 处同步冲突副本（本地与云端内容均已保留）</summary><pre>${esc(JSON.stringify(conflicts,null,2))}</pre></details>`
+      : "";
+    $(IDS.hint).innerHTML = `${badge(label,kind)}<span style="margin-left:8px">${esc(detail)}</span>`
+      + (conflicts.length ? `<div class="rule-inline-hint">检测到同字段并发修改。云端待应用版本优先，未选中的本地值已保存在下方冲突副本中。</div>${conflictDetails}` : "");
   }
 
   async function refreshRules(showError = false) {
@@ -250,12 +255,12 @@
     const button = $(IDS.save);
     button.disabled = true;
     try {
-      rulesState = await api("/api/bot-web/auto-reply-rules", { method: "PUT", body: JSON.stringify(data) });
+      rulesState = await api("/api/bot-web/auto-reply-rules", { method: "PUT", body: JSON.stringify({ ...data, expected_revision: Number(rulesState.revision || 0) }) });
       setForm(rulesState.desired || data);
       renderState();
       toast("自动回复规则已保存，等待 Windows Bot 确认应用");
     } catch (err) {
-      toast(err.message);
+      toast(err.status === 409 ? "自动回复规则已在云端更新，本次修改未覆盖；请刷新核对后再保存。" : err.message);
     } finally {
       button.disabled = false;
     }

@@ -25,6 +25,7 @@
   function addRuleRow(rule={}){
     const host=$(IDS.list); if(!host) return;
     const row=document.createElement("article"); row.className="knowledge-card store-rule-card";
+    row.dataset.ruleId=String(rule.Id||("web-rule-"+Date.now()+"-"+Math.random().toString(36).slice(2)));
     row.innerHTML=`
       <div class="knowledge-card-head"><strong>规则</strong><button type="button" class="danger store-rule-remove">删除</button></div>
       <label class="rule-field"><span>标题</span><input data-k="Title" maxlength="160" value="${esc(rule.Title||"")}"></label>
@@ -55,7 +56,7 @@
       const title=get("Title").value.trim(), content=get("Content").value.trim();
       if(!title||!content) throw new Error("第 "+(i+1)+" 条规则的标题和内容不能为空");
       return {
-        Id:String((old.rules&&old.rules[i]&&old.rules[i].Id)||("web-rule-"+Date.now()+"-"+i)),
+        Id:row.dataset.ruleId,
         Title:title, Category:get("Category").value.trim()||"通用", Scope:get("Scope").value,
         Priority:Number(get("Priority").value||50), Enabled:get("Enabled").checked,
         Triggers:get("Triggers").value.split(/[，,;；\n]/).map(x=>x.trim()).filter(Boolean).slice(0,20),
@@ -69,7 +70,15 @@
   function renderMeta(){
     if(!storeState||!$(IDS.hint)) return;
     const rev=Number(storeState.revision||0);
-    $(IDS.hint).textContent=rev?("云端版本 "+rev+" · "+(storeState.updated_by==="web"?"手机端更新":"Windows 更新")+" · "+fullTime(storeState.updated_at)):"等待 Windows Bot 首次同步；也可以先在手机端建立规则。";
+    const meta=rev?("云端版本 "+rev+" · "+(storeState.updated_by==="web"?"手机端更新":"Windows 更新")+" · "+fullTime(storeState.updated_at)):"等待 Windows Bot 首次同步；也可以先在手机端建立规则。";
+    const conflicts=Array.isArray(storeState.conflicts)?storeState.conflicts.filter(x=>!x.resolved):[];
+    const details=conflicts.length
+      ? \`<details class="store-rule-conflicts"><summary>查看 \${conflicts.length} 处同步冲突副本（本地与云端内容均已保留）</summary><pre>\${esc(JSON.stringify(conflicts,null,2))}</pre></details>\`
+      : "";
+    $(IDS.hint).innerHTML=esc(meta)+(conflicts.length
+      ? \`<div class="hint">检测到并发修改。云端待应用版本优先，未选中的本地值保存在下方冲突副本中。</div>\${details}\`
+      : "");
+    $(IDS.hint).style.whiteSpace="normal";
   }
 
   async function refresh(showError=false){
@@ -87,9 +96,9 @@
     let profile; try{profile=collectProfile()}catch(err){toast(err.message);return}
     const button=$(IDS.save); button.disabled=true;
     try{
-      storeState=await api("/api/bot-web/store-rules",{method:"PUT",body:JSON.stringify({profile})});
+      storeState=await api("/api/bot-web/store-rules",{method:"PUT",body:JSON.stringify({profile,expected_revision:Number(storeState.revision||0)})});
       setForm(storeState.profile||profile); renderMeta(); toast("店铺规则已保存，等待 Windows Bot 云同步应用");
-    }catch(err){toast(err.message)}finally{button.disabled=false}
+    }catch(err){toast(err.status===409?"云端店铺规则已变化，本次修改未覆盖云端；请核对冲突副本后重新保存。":err.message)}finally{button.disabled=false}
   }
 
   function stop(){if(timer)clearInterval(timer);timer=null}

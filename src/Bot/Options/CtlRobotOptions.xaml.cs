@@ -1256,6 +1256,7 @@ namespace Bot.ChromeNs
 
     public static class AiEndpointStore
     {
+        private static readonly object Sync = new object();
         private const string EndpointKey = "AiEndpointListJson";
         private const string StrategyKey = "AiDispatchStrategy";
         private const string StoreScope = "ai";
@@ -1314,17 +1315,30 @@ namespace Bot.ChromeNs
 
         public static void SaveEndpoints(IEnumerable<AiEndpointConfig> endpoints)
         {
-            var list = endpoints == null ? new List<AiEndpointConfig>() : endpoints.Select(e => e == null ? new AiEndpointConfig() : e.Clone()).ToList();
-            if (list.Count < 1) list.Add(CreateLegacyDefaultEndpoint());
-            Normalize(list);
-            SaveEndpointsJson(JsonConvert.SerializeObject(list, Formatting.Indented));
-            var primary = list.OrderBy(e => e.Priority).FirstOrDefault();
-            if (primary != null)
+            lock (Sync)
             {
-                Params.Robot.SetBaseUrl(primary.BaseUrl ?? string.Empty);
-                Params.Robot.SetApiKey(primary.ApiKey ?? string.Empty);
-                Params.Robot.SetModelName(primary.TextModel ?? primary.Model ?? string.Empty);
-                Params.Robot.SetSystemPrompt(primary.SystemPrompt ?? string.Empty);
+                var list = endpoints == null ? new List<AiEndpointConfig>() : endpoints.Select(e => e == null ? new AiEndpointConfig() : e.Clone()).ToList();
+                if (list.Count < 1) list.Add(CreateLegacyDefaultEndpoint());
+                Normalize(list);
+                SaveEndpointsJson(JsonConvert.SerializeObject(list, Formatting.Indented));
+                var primary = list.OrderBy(e => e.Priority).FirstOrDefault();
+                if (primary != null)
+                {
+                    Params.Robot.SetBaseUrl(primary.BaseUrl ?? string.Empty);
+                    Params.Robot.SetApiKey(primary.ApiKey ?? string.Empty);
+                    Params.Robot.SetModelName(primary.TextModel ?? primary.Model ?? string.Empty);
+                    Params.Robot.SetSystemPrompt(primary.SystemPrompt ?? string.Empty);
+                }
+            }
+        }
+
+        internal static void UpdateEndpoints(Func<List<AiEndpointConfig>, bool> update)
+        {
+            if (update == null) return;
+            lock (Sync)
+            {
+                var list = GetEndpoints();
+                if (update(list)) SaveEndpoints(list);
             }
         }
 

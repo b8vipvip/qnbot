@@ -56,9 +56,13 @@ POST /api/runtime/v1/bot-web/store-rule-sync
 - 每个 ShopKey 使用自己的 Bot 客户端令牌；
 - 请求携带 Bearer Token 和 `X-Shop-Key`；
 - Windows 端独立维护 `StoreRuleCloudRevision` / `StoreRuleCloudLastHash`；
+- 服务端额外保存最近一次 Windows 已观察的完整配置 `windows_profile_json`，作为三方合并基线；本地进程重启后不依赖内存状态恢复基线；
+- Windows 与 Web 修改不同字段时逐字段合并；同一字段冲突时，待应用的云端修改优先，同时把未选中的本地值保存在 `conflicts_json` 并通过 Web 页面展示；
+- 规则卡以稳定 `Id` 合并，独立新增规则保留双方结果；删除与编辑冲突会记录双方快照，不能静默丢弃；
+- Web 保存携带 `expected_revision`，服务端在 SQLite `BEGIN IMMEDIATE` 事务中执行 revision CAS，过期编辑返回 HTTP 409；
 - 本地规则保存后立即排队同步，同时有周期同步兜底；
-- 云端规则覆盖本地前，先在本店 `backup` 目录创建 `store-rule-cloud-before-apply-*.json`；
-- 服务端状态按 `client_id` 存储，ShopKey 由现有 runtime token-binding 中间件验证，不接受 payload 自行声明店铺身份；
+- 云端规则覆盖本地前，先在本店 `backup` 目录创建 `store-rule-cloud-before-apply-*.json`；HTTP 请求期间若本地又发生保存，则跳过旧响应，留待下一轮重新合并；
+- 服务端状态按 `client_id` 存储，ShopKey 由 runtime token-binding 中间件及路由内的绑定检查共同验证，不接受 payload 自行声明店铺身份；
 - 强制把一个客户端令牌重新绑定到另一店铺时，服务端同时清除该令牌旧店铺的 `bot_store_rule_state`，避免跨店残留。
 
 ## 托盘退出异常

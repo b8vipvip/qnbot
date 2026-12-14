@@ -183,6 +183,17 @@ namespace Bot.ChromeNs
                         var root = JObject.Parse(body);
                         var desired = root["desired_settings"] as JObject;
                         if (desired == null) return;
+
+                        // A local save may complete while this request is in flight.
+                        // Never apply a response based on an older Windows snapshot over
+                        // that newer persisted state; the next poll will merge it.
+                        var sentCurrent = payload["current_settings"] as JObject;
+                        var latestCurrent = BuildCurrentSettings(state.Shop);
+                        if (!JToken.DeepEquals(latestCurrent, sentCurrent))
+                        {
+                            Log.Info("自动回复规则在云同步请求期间再次保存，跳过旧响应并在下一轮重新合并: shop=" + state.Shop.ShopKey);
+                            return;
+                        }
                         try
                         {
                             ApplyDesiredSettings(desired, state.Shop);
