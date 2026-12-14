@@ -41,6 +41,14 @@ namespace Bot.Common
                 }
             }
 
+            else if (File.Exists(databasePath + "-wal") || File.Exists(databasePath + "-shm")
+                || File.Exists(databasePath + "-journal"))
+            {
+                // A missing main file with leftover SQLite sidecars is not a fresh database.
+                // Keep the files untouched for recovery rather than creating over this state.
+                throw new IOException("SQLite main database is missing while recovery sidecars remain: " + databasePath);
+            }
+
             if (corruption != null)
             {
                 Log.Error("数据库完整性: FAILED; reason=" + corruption.Message);

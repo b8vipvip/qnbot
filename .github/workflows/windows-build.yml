@@ -130,6 +130,9 @@ jobs:
       - name: Run strict SQLite native result regressions
         shell: pwsh
         run: .\tests\windows\test-sqlite-strict-query.ps1
+      - name: Run database startup orphan-sidecar regression
+        shell: pwsh
+        run: .\tests\windows\test-database-recovery-orphan.ps1
       - name: Run runtime log archive retention regression
         shell: pwsh
         run: .\tests\windows\test-log-segment-retention.ps1
