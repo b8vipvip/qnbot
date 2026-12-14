@@ -133,7 +133,7 @@
 (() => {
   if (document.querySelector('script[data-bot-web-ai-model-settings]')) return;
   const script = document.createElement("script");
-  script.src = "/static/bot-web-ai-model-settings.js?v=2";
+  script.src = "/static/bot-web-ai-model-settings.js?v=3";
   script.dataset.botWebAiModelSettings = "1";
   document.body.appendChild(script);
 })();

@@ -515,10 +515,10 @@ def test_mobile_ui_exposes_safe_fields_and_no_secret_inputs():
         assert forbidden_field not in lowered
     for forbidden_payload_key in ('base_url:', 'api_key:', 'authorization:', 'cookie:', 'password:'):
         assert forbidden_payload_key not in lowered
-    assert "/static/bot-web-ai-model-settings.js?v=2" in loader
+    assert "/static/bot-web-ai-model-settings.js?v=3" in loader
     assert "expected_revision: Number(aiState.revision || 0)" in script
     assert "JSON.stringify(conflicts, null, 2)" in script
-    assert 'src="/static/bot-web-bot-enabled.js?v=5"' in page
+    assert 'src="/static/bot-web-bot-enabled.js?v=6"' in page
 
 
 def test_bootstrap_container_and_windows_build_package_ai_model_sync():
@@ -528,3 +528,60 @@ def test_bootstrap_container_and_windows_build_package_ai_model_sync():
     assert "bot_web_ai_model_settings.install(control_plane, bot_web_console)" in bootstrap
     assert "bot_web_ai_model_settings.init_db()" in bootstrap
     assert "bot_web_ai_model_settings.py" in dockerfile
+
+
+def test_ai_model_conflict_copy_stays_visible_after_windows_applies_it():
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is required to exercise the AI settings renderer")
+    code = r"""
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const fields = {
+  aiEndpointList: {},
+  aiModelSettingsHint: {},
+  saveAiModelSettingsBtn: {addEventListener() {}},
+  appView: {classList: {contains: () => false}},
+};
+let snapshot = {
+  initialized: true, online: true, revision: 2, applied_revision: 1,
+  desired: {endpoints: []}, current: {endpoints: []},
+  conflicts: [{field: "system_prompt", local: "<local draft>",
+    cloud: "web draft", resolved: false}],
+};
+let poll;
+const context = {
+  $: id => fields[id],
+  api: async path => {
+    assert.equal(path, "/api/bot-web/ai-model-settings");
+    return snapshot;
+  },
+  esc: s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
+  showLogin() {}, showApp() {}, renderSettings() {},
+  setInterval(fn) { poll = fn; return 1; },
+  clearInterval() {},
+};
+(async () => {
+  vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), context);
+  await new Promise(setImmediate);
+  const hint = fields.aiModelSettingsHint;
+  assert.match(hint.innerHTML, /检测到 1 处同字段冲突/);
+  assert.match(hint.innerHTML, /&lt;local draft&gt;/);
+  snapshot = {...snapshot, applied_revision: 2,
+    conflicts: [{...snapshot.conflicts[0], resolved: true}]};
+  await poll();
+  assert.match(hint.innerHTML, /Windows Bot 已应用/);
+  assert.doesNotMatch(hint.innerHTML, /检测到 1 处同字段冲突/);
+  assert.match(hint.innerHTML, /&lt;local draft&gt;/);
+  assert.match(hint.innerHTML, /web draft/);
+  assert.doesNotMatch(hint.innerHTML, /<local draft>/);
+  snapshot = {...snapshot, conflicts: []};
+  await poll();
+  assert.doesNotMatch(hint.innerHTML, /ai-conflict-details/);
+})().catch(err => { console.error(err); process.exitCode = 1; });
+"""
+    subprocess.run([node, "-e", code, str(WEB_JS_PATH)], check=True, timeout=15)
