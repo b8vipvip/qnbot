@@ -411,7 +411,13 @@ def runtime_sync_auto_reply_rules(
             fill_defaults=True,
             schema_version=stored_schema_version,
         )
+        previous_current = _normalize(
+            _load(existing["current_settings_json"]),
+            fill_defaults=True,
+            schema_version=stored_schema_version,
+        )
         previous_keys = set(_keys_for_version(stored_schema_version))
+        adopted_local_edit = False
         for key in _keys_for_version(incoming_schema_version):
             # The order delay key existed in v2 but was hard-forced to zero and could not
             # be edited there. Adopt the Windows v3 value when its meaning becomes real.
@@ -419,6 +425,22 @@ def runtime_sync_auto_reply_rules(
                 stored_schema_version < 3 <= incoming_schema_version and key in DELAY_RULE_KEYS
             ):
                 desired[key] = current[key]
+                continue
+
+            # Existing fields still need a three-way merge during schema upgrades:
+            # keep a pending Web edit on the same field, but preserve unrelated
+            # Windows edits made before the upgraded client performed its first sync.
+            if key not in current or key not in previous_current or key not in desired:
+                continue
+            local_changed = current[key] != previous_current[key]
+            remote_changed = desired[key] != previous_current[key]
+            if local_changed and (not remote_changed or current[key] == desired[key]):
+                if desired[key] != current[key]:
+                    adopted_local_edit = True
+                desired[key] = current[key]
+
+        if adopted_local_edit:
+            revision += 1
         if current == desired:
             applied_revision = revision
             last_error = ""
@@ -426,13 +448,14 @@ def runtime_sync_auto_reply_rules(
             conn.execute(
                 """
                 UPDATE bot_web_auto_reply_rules
-                SET desired_settings_json=?,current_settings_json=?,applied_revision=?,
+                SET desired_settings_json=?,current_settings_json=?,revision=?,applied_revision=?,
                     last_error=?,settings_schema_version=?,updated_at=?
                 WHERE client_id=?
                 """,
                 (
                     _dump(desired),
                     _dump(current),
+                    revision,
                     applied_revision,
                     last_error,
                     incoming_schema_version,
@@ -453,9 +476,36 @@ def runtime_sync_auto_reply_rules(
         fill_defaults=True,
         schema_version=stored_schema_version,
     )
+    # Keep the last Windows-reported snapshot as the merge base. A local settings
+    # edit must flow back to desired_settings when no conflicting Web edit exists;
+    # otherwise the next five-second poll would immediately overwrite the saved UI.
+    previous_current = _normalize(
+        _load(existing["current_settings_json"]),
+        fill_defaults=True,
+        schema_version=stored_schema_version,
+    )
+    if incoming_schema_version == stored_schema_version:
+        merged_desired = dict(desired)
+        for key in _keys_for_version(stored_schema_version):
+            # A downgraded client is handled below and must not write fields whose
+            # semantics it does not understand.
+            if key not in current or key not in previous_current or key not in desired:
+                continue
+            local_changed = current[key] != previous_current[key]
+            if not local_changed:
+                continue
+            remote_changed = desired[key] != previous_current[key]
+            # If both sides changed the same field differently, the pending Web
+            # edit wins. Non-conflicting Windows edits are merged into the desired
+            # snapshot instead of being lost behind an unrelated Web revision.
+            if not remote_changed or current[key] == desired[key]:
+                merged_desired[key] = current[key]
+        if merged_desired != desired:
+            desired = merged_desired
+            revision += 1
+
     # A downgraded/older client cannot acknowledge a newer schema because it does not
-    # report the newly managed fields. It may still receive the v1 subset it understands.
-    current_for_store = current
+    # report the newly managed fields. It may still receive the subset it understands.
     if incoming_schema_version >= stored_schema_version and current == desired:
         applied_revision = revision
         last_error = ""
@@ -463,10 +513,11 @@ def runtime_sync_auto_reply_rules(
         conn.execute(
             """
             UPDATE bot_web_auto_reply_rules
-            SET current_settings_json=?,applied_revision=?,last_error=?,updated_at=?
+            SET desired_settings_json=?,current_settings_json=?,revision=?,
+                applied_revision=?,last_error=?,updated_at=?
             WHERE client_id=?
             """,
-            (_dump(current_for_store), applied_revision, last_error, now, client_id),
+            (_dump(desired), _dump(current), revision, applied_revision, last_error, now, client_id),
         )
     return {
         "ok": True,
