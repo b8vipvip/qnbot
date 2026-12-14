@@ -807,3 +807,22 @@ def test_legacy_corpus_write_revalidates_owner_in_each_transport_callback():
     finish = sync.index('var revisionToken=root["revision"];', graceful_stop)
     assert begin < callback < legacy_request < serialized < state_guard < deny < send < graceful_stop < finish
     assert "return;" in sync[graceful_stop:finish]
+
+
+def test_revision_history_checks_original_owner_before_page_and_after_body():
+    service = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
+    assert "await SyncRevisionHistoryOnce(shop, url, token, state)" in service
+    revision, feedback = service.split("private static async Task SyncRevisionHistoryOnce", 1)[1].split(
+        "private static async Task SyncFeedbackOnce", 1
+    )
+    assert "State state)" in revision
+    guard = "if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;"
+    page = revision.index("for (var i = 0; i < 4; i++)")
+    first = revision.index(guard, page)
+    assert first < revision.index("BuildRevisionSyncRequest", page)
+    body = revision.index("var contents = await response.Content.ReadAsStringAsync()")
+    second = revision.index(guard, body)
+    assert body < second < revision.index("ApplyRevisionSyncResponse", body)
+    feedback = feedback.split("private static void TouchState", 1)[0]
+    assert "await SyncFeedbackOnce(shop, url, token)" in service
+    assert "ApplyCloudFeedbackResponse" in feedback
