@@ -442,7 +442,7 @@ namespace Bot.Knowledge
 
                 // Immutable revision/rollback history sync has its own durable
                 // cursor. A history outage cannot prevent the active corpus sync.
-                try { await SyncRevisionHistoryOnce(shop, url, token).ConfigureAwait(false); }
+                try { await SyncRevisionHistoryOnce(shop, url, token, state).ConfigureAwait(false); }
                 catch (Exception ex)
                 {
                     Log.ErrorWithMaxCount("Knowledge V2修订历史同步失败：" + Safe(ex.Message, 180), 10);
@@ -967,7 +967,7 @@ namespace Bot.Knowledge
             }
         }
 
-        private static async Task SyncRevisionHistoryOnce(ShopContext shop, string url, string token)
+        private static async Task SyncRevisionHistoryOnce(ShopContext shop, string url, string token, State state)
         {
             var scope = url.TrimEnd('/') + "|" + shop.ShopKey;
             using (var handler = new HttpClientHandler { UseProxy = true, Proxy = WebRequest.DefaultWebProxy })
@@ -976,6 +976,7 @@ namespace Bot.Knowledge
                 http.Timeout = TimeSpan.FromSeconds(15);
                 for (var i = 0; i < 4; i++)
                 {
+                    if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
                     var payload = KnowledgeEngineV2Repository.BuildRevisionSyncRequest(shop.DisplayName, scope);
                     payload["device_id"] = BotWebConsoleSyncService.LocalKnowledgeDeviceId;
                     using (var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
@@ -996,7 +997,9 @@ namespace Bot.Knowledge
                             throw new InvalidOperationException("修订同步 HTTP " + (int)response.StatusCode
                                 + " " + Safe(errorBody, 240));
                         }
-                        var body = JObject.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                        var contents = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        if (!KeepCurrentCorpusSyncState(shop.ShopKey, state)) return;
+                        var body = JObject.Parse(contents);
                         if (!KnowledgeEngineV2Repository.ApplyRevisionSyncResponse(shop.DisplayName, scope, payload, body)) break;
                     }
                 }
