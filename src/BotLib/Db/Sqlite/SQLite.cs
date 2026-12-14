@@ -1474,7 +1474,7 @@ namespace BotLib.Db.Sqlite
 #elif SILVERLIGHT
 						_transactionDepth = depth;
 #else
-                        Volatile.Write(ref _transactionDepth, depth);
+						Thread.VolatileWrite(ref _transactionDepth, depth);
 #endif
 						return;
 					}
