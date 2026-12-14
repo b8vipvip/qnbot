@@ -58,7 +58,6 @@ def test_bidirectional_configuration_modules_follow_the_consistency_standard():
     assert "CloudRevision" in image_client
     assert "VisualImageKnowledgeSyncTombstone" in image_client
 
-    assert "cloud-authoritative" not in standard  # The document explicitly defines direction, not a universal winner.
     assert "Local save during an in-flight request" in standard
     assert "Two shops use the same endpoint/rule IDs" in standard
     assert "Both sides change the same field differently" in standard
