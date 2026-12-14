@@ -24,6 +24,7 @@ def begin_verify(task):
     task.state=State.VERIFY;task.record("required dynamic gates satisfied; verifying Definition of Done");return task
 def criterion(task,index,status,evidence=""):
     if task.state!=State.VERIFY:raise ProtocolError("criteria can only be verified in VERIFY")
+    if not 0 <= index < len(task.definition_of_done):raise ProtocolError("criterion index out of range")
     if status==CriterionStatus.PASSED and not evidence.strip():raise ProtocolError("passed criterion requires evidence")
     c=task.definition_of_done[index];c.status=status;c.evidence=evidence;task.record(f"DoD[{index}]={status.value}: {evidence}".rstrip(),kind="criterion",status=status.value,evidence=evidence);return task
 def finish(task):

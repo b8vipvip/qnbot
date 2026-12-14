@@ -93,3 +93,28 @@ def test_cli_status_does_not_create_lock_and_init_rejects_registry_paths(tmp_pat
         assert failed.returncode != 0
         assert b"Task file must not be the registry index or its lock file" in failed.stderr
         assert index.read_bytes() == original
+
+
+def test_verify_rejects_out_of_range_criterion_without_writing_task(tmp_path):
+    env = {**os.environ, "PYTHONPATH": str(ROOT / ".github"), "PYTHONDONTWRITEBYTECODE": "1"}
+    args = [sys.executable, "-B", "-m", "gptauto.cli", "--log-root", str(tmp_path / "logs"),
+            "--registry-root", str(tmp_path / "registry")]
+    task = tmp_path / "task.json"
+
+    def call(*parts):
+        return subprocess.run(args + list(parts), env=env, capture_output=True, timeout=10)
+
+    assert call("init", "--goal", "fixture", "--repo", "fixture/repo", "--gate", "PR_CI",
+                "--done", "first", "--done", "second", "--out", str(task)).returncode == 0
+    assert call("gate", str(task), "PR_CI", "passed", "--evidence", "fixture").returncode == 0
+    original = task.read_bytes()
+    for index in ("-1", "2"):
+        invalid = call("verify", str(task), index, "passed", "--evidence", "fixture")
+        assert invalid.returncode != 0
+        assert b"criterion index out of range" in invalid.stderr
+        assert task.read_bytes() == original
+
+    for index in ("0", "1"):
+        assert call("verify", str(task), index, "passed", "--evidence", "fixture").returncode == 0
+    assert call("finish", str(task)).returncode == 0
+    assert json.loads(call("status", str(task)).stdout)["complete"]
