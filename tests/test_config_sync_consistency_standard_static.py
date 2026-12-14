@@ -14,6 +14,7 @@ def test_bidirectional_configuration_modules_follow_the_consistency_standard():
     ai_server = read("services/api-control-plane/bot_web_ai_model_settings.py")
     ai_client = read("src/Bot/ChromeNs/BotWebAiModelSettingsSyncService.cs")
     endpoint_store = read("src/Bot/Options/CtlRobotOptions.xaml.cs")
+    ai_web = read("services/api-control-plane/static/bot-web-ai-model-settings.js")
     assert "def _reconcile_desired(" in ai_server
     assert "conflicts_json" in ai_server
     assert 'conn.execute("BEGIN IMMEDIATE")' in ai_server
@@ -22,6 +23,7 @@ def test_bidirectional_configuration_modules_follow_the_consistency_standard():
     assert 'ApplyDesiredSettings(desired, payload["current_settings"] as JObject)' in ai_client
     assert "WasUnchanged(live, sent," in ai_client
     assert "UpdateEndpoints(Func<List<AiEndpointConfig>, bool> update)" in endpoint_store
+    assert "JSON.stringify(conflicts, null, 2)" in ai_web
 
     store_server = read("services/api-control-plane/store_rule_sync.py")
     store_client = read("src/Bot/Knowledge/StoreRuleCloudSyncService.cs")
