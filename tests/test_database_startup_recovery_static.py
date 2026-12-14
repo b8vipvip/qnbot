@@ -55,9 +55,13 @@ def test_sqlite_failed_release_preserves_managed_depth_until_native_success():
     )[0]
     point = source.split("void DoSavePointExecute(", 1)[1].split("public void Commit()", 1)[0]
     execute = point.index("Execute(cmd + savepoint);")
-    assert execute < point.index("Volatile.Write(ref _transactionDepth, depth);")
-    assert execute < point.index("_transactionDepth = depth;")
-    assert execute < point.index("Thread.VolatileWrite(ref _transactionDepth, depth);")
+    platform_writes = point.split("#if NETFX_CORE || USE_SQLITEPCL_RAW || NETCORE", 1)[1].split("#endif", 1)[0]
+    modern, fallback = platform_writes.split("#elif SILVERLIGHT", 1)
+    silverlight, default = fallback.split("#else", 1)
+    assert execute < point.index(platform_writes)
+    assert modern.strip() == "Volatile.Write(ref _transactionDepth, depth);"
+    assert silverlight.strip() == "_transactionDepth = depth;"
+    assert default.strip() == "Volatile.Write(ref _transactionDepth, depth);"
     assert "RollbackTo(null, true);" in release
     wrapper = source.split("public void RunInTransaction(Action action)", 1)[1].split(
         "public int InsertAll(", 1

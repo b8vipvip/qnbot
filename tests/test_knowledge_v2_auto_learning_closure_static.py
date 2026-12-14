@@ -203,7 +203,7 @@ def test_knowledge_repository_does_not_treat_sqlite_read_errors_as_missing_evide
     helper = (root / "src/BotLib/Db/Sqlite/SQLiteHelper.cs").read_text(encoding="utf-8-sig")
     strict = helper.split("public T ReadOneRecordStrict<T>", 1)[1].split("public T ReadOneRecord<T>", 1)[0]
     assert "catch" not in strict
-    assert "FirstOrDefault()" in strict
+    assert "FirstOrDefaultStrict()" in strict
     assert ".ReadOneRecord<" not in repository
     assert ".ReadRecords<" not in repository
     assert ".ReadTableStrict<KnowledgeV2RecordRow>()" in repository

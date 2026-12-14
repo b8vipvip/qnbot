@@ -1022,6 +1022,11 @@ namespace BotLib.Db.Sqlite
 			return cmd.ExecuteQuery<T>();
 		}
 
+		internal List<T> QueryStrict<T>(string query, params object[] args) where T : new()
+		{
+			return CreateCommand(query, args).ExecuteQueryStrict<T>();
+		}
+
 		/// <summary>
 		/// Creates a SQLiteCommand given the command text(SQL) with arguments. Place a '?'
 		/// in the command text for each of the arguments and then executes that command.
@@ -1469,7 +1474,7 @@ namespace BotLib.Db.Sqlite
 #elif SILVERLIGHT
 						_transactionDepth = depth;
 #else
-                        Thread.VolatileWrite(ref _transactionDepth, depth);
+						Volatile.Write(ref _transactionDepth, depth);
 #endif
 						return;
 					}
@@ -2938,7 +2943,18 @@ namespace BotLib.Db.Sqlite
 		}
 
 		public IEnumerable<T> ExecuteDeferredQuery<T>(TableMapping map)
-		{if(_conn.Trace && _conn.Tracer!=null) {
+		{
+			return ExecuteDeferredQuery<T>(map, false);
+		}
+
+		internal List<T> ExecuteQueryStrict<T>()
+		{
+			return ExecuteDeferredQuery<T>(_conn.GetMapping(typeof(T)), true).ToList();
+		}
+
+		private IEnumerable<T> ExecuteDeferredQuery<T>(TableMapping map, bool strict)
+		{
+			if(_conn.Trace && _conn.Tracer!=null) {
 				_conn.Tracer.Invoke("Executing Query: " + this);
 			}
 			var stmt = Prepare();
@@ -2950,7 +2966,8 @@ namespace BotLib.Db.Sqlite
 					cols[i] = map.FindColumn(name);
 				}
 
-				while(SQLite3.Step(stmt) == SQLite3.Result.Row) {
+				SQLite3.Result result;
+				while((result = SQLite3.Step(stmt)) == SQLite3.Result.Row) {
 					var obj = Activator.CreateInstance(map.MappedType);
 					for(int i = 0; i < cols.Length; i++) {
 						if(cols[i] == null)
@@ -2961,6 +2978,10 @@ namespace BotLib.Db.Sqlite
 					}
 					OnInstanceCreated(obj);
 					yield return(T)obj;
+				}
+				// A strict caller must not interpret a native step error as EOF.
+				if(strict && result != SQLite3.Result.Done) {
+					throw SQLiteException.New(result, SQLite3.GetErrmsg(_conn.Handle));
 				}
 			}
 			finally {
@@ -4020,6 +4041,11 @@ namespace BotLib.Db.Sqlite
 		{
 			var query = Take(1);
 			return query.ToList().FirstOrDefault();
+		}
+
+		internal T FirstOrDefaultStrict()
+		{
+			return Take(1).GenerateCommand("*").ExecuteQueryStrict<T>().FirstOrDefault();
 		}
 
 		/// <summary>

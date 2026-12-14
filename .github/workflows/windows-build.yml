@@ -127,6 +127,9 @@ jobs:
       - name: Run Knowledge V2 feedback attempt regressions
         shell: pwsh
         run: .\tests\windows\test-knowledge-v2-feedback-attempt.ps1
+      - name: Run strict SQLite native result regressions
+        shell: pwsh
+        run: .\tests\windows\test-sqlite-strict-query.ps1
       - name: Run runtime log archive retention regression
         shell: pwsh
         run: .\tests\windows\test-log-segment-retention.ps1
