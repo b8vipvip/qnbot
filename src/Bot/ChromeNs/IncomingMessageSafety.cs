@@ -583,7 +583,13 @@ namespace Bot.ChromeNs
             {
                 try
                 {
-                    if (raw > 1000000000000000L) localTime = DateTimeOffset.FromUnixTimeMilliseconds(raw / 1000L).LocalDateTime;
+                    if (raw > 1000000000000000L)
+                    {
+                        // Preserve the provider's sub-millisecond precision before converting
+                        // to local time. Truncation can put a valid receipt before the send.
+                        localTime = DateTimeOffset.FromUnixTimeMilliseconds(raw / 1000L)
+                            .AddTicks((raw % 1000L) * 10L).LocalDateTime;
+                    }
                     else if (raw > 100000000000L) localTime = DateTimeOffset.FromUnixTimeMilliseconds(raw).LocalDateTime;
                     else if (raw > 1000000000L) localTime = DateTimeOffset.FromUnixTimeSeconds(raw).LocalDateTime;
                     if (localTime != DateTime.MinValue) return true;
