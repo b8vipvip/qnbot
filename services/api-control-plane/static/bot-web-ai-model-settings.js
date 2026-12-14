@@ -33,7 +33,13 @@
     const save = $("saveAiModelSettingsBtn");
     if (!list || !hint || !save) return;
 
-    hint.textContent = syncHint();
+    const conflicts = aiState && Array.isArray(aiState.conflicts)
+      ? aiState.conflicts.filter(item => !item.resolved)
+      : [];
+    const conflictDetails = conflicts.length
+      ? `<details class="ai-conflict-details"><summary>查看 ${conflicts.length} 处同步冲突副本（本地与云端内容均已保留）</summary><pre>${esc(JSON.stringify(conflicts, null, 2))}</pre></details>`
+      : "";
+    hint.innerHTML = esc(syncHint()) + conflictDetails;
     if (!aiState || !aiState.initialized) {
       list.innerHTML = '<div class="empty">等待 Windows Bot 上报现有 AI 接口。Web 不会创建接口，也不会读取 BaseUrl / API Key。</div>';
       save.disabled = true;
