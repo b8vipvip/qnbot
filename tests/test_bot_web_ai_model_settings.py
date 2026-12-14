@@ -255,7 +255,7 @@ def test_web_cannot_add_remove_endpoints_or_create_invalid_active_route(tmp_path
     )
 
     with pytest.raises(HTTPException) as topology:
-        module.put_ai_model_settings(module.AiModelSettingsInput(endpoints=[]), client={"id": 1})
+        module.put_ai_model_settings(module.AiModelSettingsInput(expected_revision=1, endpoints=[]), client={"id": 1})
     assert topology.value.status_code == 409
     assert "不允许新增或删除接口" in topology.value.detail
 
