@@ -277,6 +277,14 @@ def _merge_rule_profiles(
             conflicts=conflicts,
         )
 
+    # Schema versions are monotonic metadata, not a user-editable conflict field.
+    # A stale cloud snapshot must never downgrade a newer local schema.
+    merged["schemaVersion"] = max(
+        int(base["schemaVersion"]),
+        int(local["schemaVersion"]),
+        int(cloud["schemaVersion"]),
+    )
+
     base_rules = {item["Id"]: item for item in base["rules"]}
     local_rules = {item["Id"]: item for item in local["rules"]}
     cloud_rules = {item["Id"]: item for item in cloud["rules"]}
