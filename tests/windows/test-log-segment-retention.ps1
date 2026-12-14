@@ -14,7 +14,13 @@ namespace BotLib.Misc {
     }
 }
 '@
-$source = (Get-Content -LiteralPath $LogWriterSource -Raw -Encoding utf8) + [Environment]::NewLine + $timer
+$source = Get-Content -LiteralPath $LogWriterSource -Raw -Encoding utf8
+# Inject only an IOException at the File.Move boundary. The production
+# buffering, rotation decision, retry, and clear paths run unchanged.
+$rename = 'File.Move(FileName, destination);'
+if (-not $source.Contains($rename)) { throw 'Could not locate the rotation rename boundary.' }
+$source = $source.Replace($rename, 'if (BotLib.Misc.RotationFixture.BlockRename) throw new IOException("fixture rename denied"); ' + $rename)
+$source += [Environment]::NewLine + $timer + [Environment]::NewLine + 'namespace BotLib.Misc { public static class RotationFixture { public static bool BlockRename; } }'
 Add-Type -TypeDefinition $source
 
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-log-retention-' + [Guid]::NewGuid())
@@ -49,6 +55,83 @@ try {
     Write-Host 'Log retention preserved active, recent, unrelated, and backup files; removed 2 expired archives.'
 }
 finally {
+    if ($null -ne $writer) { $writer.Dispose() }
+    [IO.Directory]::Delete($directory, $true)
+}
+
+foreach ($clearWhileBlocked in @($false, $true)) {
+    $directory = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-log-rotation-' + [Guid]::NewGuid())
+    $null = [IO.Directory]::CreateDirectory($directory)
+    $writer = $null
+    try {
+        $active = Join-Path $directory 'runtime.txt'
+        [IO.File]::WriteAllText($active, ('p' * 860))
+        $writer = [BotLib.LogWriter]::new($active, $false, 1024)
+        $first = 'first-buffered-record-' + ('x' * 180)
+        $second = 'second-buffered-record'
+        [BotLib.Misc.RotationFixture]::BlockRename = $true
+        $writer.WriteLine($first)
+        $writer.WriteLine($second)
+        $writer.Flush()
+        $writer.Flush()
+        if ((Get-Item -LiteralPath $active).Length -gt 1024 -or [IO.File]::ReadAllText($active).Contains($first)) {
+            throw 'Failed rotation overran the cap or wrote a buffered record to the full file.'
+        }
+        if ($clearWhileBlocked) { $writer.Clear() }
+        [BotLib.Misc.RotationFixture]::BlockRename = $false
+        $writer.Flush()
+        $written = [IO.File]::ReadAllText($active)
+        if ($clearWhileBlocked) {
+            if ($written.Contains($first) -or $written.Contains($second)) {
+                throw 'Clear resurrected buffered records after a failed rotation.'
+            }
+        } else {
+            $archives = @(Get-ChildItem -LiteralPath $directory -Filter 'runtime.*.txt')
+            if ($archives.Count -ne 1 -or $archives[0].Length -gt 1024) {
+                throw 'Recovery did not complete a bounded archive.'
+            }
+            if ([regex]::Matches($written, [regex]::Escape($first)).Count -ne 1 -or
+                [regex]::Matches($written, [regex]::Escape($second)).Count -ne 1 -or
+                $written.IndexOf($first) -ge $written.IndexOf($second)) {
+                throw 'Buffered records did not resume once, in order.'
+            }
+        }
+    }
+    finally {
+        [BotLib.Misc.RotationFixture]::BlockRename = $false
+        if ($null -ne $writer) { $writer.Dispose() }
+        [IO.Directory]::Delete($directory, $true)
+    }
+}
+Write-Host 'Log rotation recovered buffered records in order after a failed rename; Clear retained no old records.'
+
+$directory = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-log-fragment-' + [Guid]::NewGuid())
+$null = [IO.Directory]::CreateDirectory($directory)
+$writer = $null
+try {
+    $active = Join-Path $directory 'runtime.txt'
+    $writer = [BotLib.LogWriter]::new($active, $false, 1024)
+    $entry = ('a' * 1150) + ('b' * 1150)
+    [BotLib.Misc.RotationFixture]::BlockRename = $true
+    $writer.WriteLine($entry)
+    $writer.Flush()
+    $partial = (@([IO.File]::ReadAllLines($active) -match '^[ab]+$') -join '')
+    if (-not $partial -or $partial.Length -ge $entry.Length -or -not $entry.StartsWith($partial)) {
+        throw 'Expected only a prefix of the split record before rotation recovered.'
+    }
+    [BotLib.Misc.RotationFixture]::BlockRename = $false
+    $writer.Flush()
+    $paths = @(Get-ChildItem -LiteralPath $directory -Filter 'runtime.*.txt' | Sort-Object Name | ForEach-Object FullName)
+    $paths += $active
+    $fragments = foreach ($path in $paths) {
+        if ((Get-Item -LiteralPath $path).Length -gt 1024) { throw 'Recovered segment exceeded its cap.' }
+        [IO.File]::ReadAllLines($path) -match '^[ab]+$'
+    }
+    if (($fragments -join '') -cne $entry) { throw 'Retry lost, duplicated, or reordered split fragments.' }
+    Write-Host 'Split log entry resumed exactly after a failed rotation.'
+}
+finally {
+    [BotLib.Misc.RotationFixture]::BlockRename = $false
     if ($null -ne $writer) { $writer.Dispose() }
     [IO.Directory]::Delete($directory, $true)
 }

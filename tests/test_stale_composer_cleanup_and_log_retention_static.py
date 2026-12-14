@@ -95,6 +95,7 @@ def test_rotation_happens_before_a_normal_entry_would_cross_segment_cap():
     log = _read(LOG_WRITER)
     size_guard = log.index("currentBytes + entryBytes > _limitFileSize")
     flush = log.index("WriteBatch(batch);", size_guard)
-    rotate = log.index("RotateCurrentFile();", flush)
+    rotate = log.index("if (!TryRotateCurrentFile()) return;", flush)
     add = log.index("batch.Add(part);", rotate)
-    assert size_guard < flush < rotate < add
+    consume = log.index("_nextPart = null;", add)
+    assert size_guard < flush < rotate < add < consume
