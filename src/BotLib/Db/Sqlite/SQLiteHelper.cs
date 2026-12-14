@@ -89,6 +89,8 @@ namespace BotLib.Db.Sqlite
         /// </summary>
         public bool TryCloseIdleConnection(TimeSpan idle)
         {
+            // Monitor.TryEnter also succeeds on the thread that owns the active lease.
+            if (Monitor.IsEntered(_synObj)) return false;
             if (idle < TimeSpan.Zero) idle = TimeSpan.Zero;
             var externalLock = ExternalOperationLock;
             var externalAcquired = false;

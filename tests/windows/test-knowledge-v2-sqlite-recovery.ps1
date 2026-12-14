@@ -337,6 +337,20 @@ $helperType.GetMethod('SaveOneRecord').Invoke($leaseHelper,$saveLeaseRowArgs)
 $isConnectionOpen = $helperType.GetProperty('IsConnectionOpen')
 $closeIdleConnection = $helperType.GetMethod('TryCloseIdleConnection')
 Assert-True ([bool]$isConnectionOpen.GetValue($leaseHelper)) 'SQLiteHelper opens a native connection for a database operation'
+# A same-thread Monitor.TryEnter can reenter the transaction lease: idle close
+# must still reject it, and the transaction must remain usable through commit.
+$reentrantLeaseAction = [System.Action[BotLib.Db.Sqlite.SQLiteConnection]] {
+    param([BotLib.Db.Sqlite.SQLiteConnection]$connection)
+    Assert-True (-not $leaseHelper.TryCloseIdleConnection([TimeSpan]::Zero)) 'Idle reclamation rejects the current active lease owner'
+    $null = $connection.Execute('CREATE TABLE ReentrantCloseFixture(Value INTEGER)', [object[]]@())
+    $null = $connection.Execute('INSERT INTO ReentrantCloseFixture VALUES (7)', [object[]]@())
+}
+$leaseHelper.RunInTransaction($reentrantLeaseAction)
+$leaseCommitRead = [BotLib.Db.Sqlite.SQLiteConnection]::new([string]$leaseDbPath, $true)
+try {
+    Assert-True ($leaseCommitRead.Execute('UPDATE ReentrantCloseFixture SET Value=8 WHERE Value=7', [object[]]@()) -eq 1) 'The lease owner can still commit after a rejected reentrant idle close'
+}
+finally { $leaseCommitRead.Close() }
 Assert-True ([bool]$closeIdleConnection.Invoke($leaseHelper,[object[]]@([TimeSpan]::Zero))) 'SQLiteHelper closes an idle native connection'
 Assert-True (!$isConnectionOpen.GetValue($leaseHelper)) 'SQLiteHelper reports the native handle closed after idle reclamation'
 $readLeaseRows = $helperType.GetMethod('ReadTableStrict').MakeGenericMethod($metaType)
