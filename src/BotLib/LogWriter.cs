@@ -3,6 +3,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -231,6 +232,9 @@ namespace BotLib
 
         private class LoopSaveFile
         {
+            private const string SegmentTimestampFormat = "yyyyMMdd-HHmmss-fff";
+            private const int SegmentTimestampLength = 19;
+            private const int MaxSegmentSequenceExclusive = 10000;
             private const int DefaultSegmentBytes = 1024 * 1024;
             private const int OversizedEntryChunkChars = 400 * 1024;
             private static readonly TimeSpan LogRetention = TimeSpan.FromHours(24);
@@ -418,8 +422,8 @@ namespace BotLib
                 var directory = Path.GetDirectoryName(FileName) ?? string.Empty;
                 var stem = Path.GetFileNameWithoutExtension(FileName);
                 var extension = Path.GetExtension(FileName);
-                var name = stem + "." + stampUtc.ToLocalTime().ToString("yyyyMMdd-HHmmss-fff")
-                    + "." + sequence.ToString("D3") + extension;
+                var name = stem + "." + stampUtc.ToLocalTime().ToString(SegmentTimestampFormat, CultureInfo.InvariantCulture)
+                    + "." + sequence.ToString("D3", CultureInfo.InvariantCulture) + extension;
                 return Path.Combine(directory, name);
             }
 
@@ -432,7 +436,7 @@ namespace BotLib
                     if (info.Length <= 0) return;
 
                     var stamp = info.LastWriteTimeUtc == DateTime.MinValue ? DateTime.UtcNow : info.LastWriteTimeUtc;
-                    for (var sequence = 0; sequence < 10000; sequence++)
+                    for (var sequence = 0; sequence < MaxSegmentSequenceExclusive; sequence++)
                     {
                         var destination = BuildSegmentFileName(stamp, sequence);
                         if (File.Exists(destination)) continue;
@@ -445,6 +449,29 @@ namespace BotLib
                 }
             }
 
+            private static bool IsRotatedSegment(string path, string prefix, string extension)
+            {
+                var fileName = Path.GetFileName(path);
+                if (!fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    || !fileName.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) return false;
+
+                var payloadLength = fileName.Length - prefix.Length - extension.Length;
+                if (payloadLength != SegmentTimestampLength + 4
+                    && payloadLength != SegmentTimestampLength + 5) return false;
+                if (fileName[prefix.Length + SegmentTimestampLength] != '.') return false;
+
+                DateTime stamp;
+                if (!DateTime.TryParseExact(fileName.Substring(prefix.Length, SegmentTimestampLength),
+                    SegmentTimestampFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out stamp)) return false;
+
+                var sequenceText = fileName.Substring(prefix.Length + SegmentTimestampLength + 1,
+                    payloadLength - SegmentTimestampLength - 1);
+                int sequence;
+                return int.TryParse(sequenceText, NumberStyles.None, CultureInfo.InvariantCulture, out sequence)
+                    && sequence >= 0 && sequence < MaxSegmentSequenceExclusive
+                    && string.Equals(sequenceText, sequence.ToString("D3", CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            }
+
             private void DeleteExpiredSegments(DateTime cutoffUtc)
             {
                 try
@@ -453,12 +480,13 @@ namespace BotLib
                     if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)) return;
                     var stem = Path.GetFileNameWithoutExtension(FileName);
                     var extension = Path.GetExtension(FileName);
-                    var pattern = stem + ".*" + extension;
+                    var prefix = stem + ".";
+                    var pattern = prefix + "*" + extension;
                     foreach (var path in Directory.GetFiles(directory, pattern))
                     {
                         try
                         {
-                            if (string.Equals(path, FileName, StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!IsRotatedSegment(path, prefix, extension)) continue;
                             var info = new FileInfo(path);
                             if (info.LastWriteTimeUtc < cutoffUtc) info.Delete();
                         }
