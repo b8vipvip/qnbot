@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import sqlite3
+import sys
 
 import pytest
 from fastapi import HTTPException
@@ -365,6 +366,7 @@ def test_store_rule_local_change_survives_repeated_sync_after_restart(tmp_path):
     assert first["revision"] == 2
     spec = importlib.util.spec_from_file_location("store_rule_sync_restarted", rules.__file__)
     restarted = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = restarted
     spec.loader.exec_module(restarted)
     restarted.init_db()
     again = restarted.runtime_store_rule_sync(
