@@ -13,6 +13,10 @@
   }
 
   function syncHint() {
+    const unresolved = aiState && Array.isArray(aiState.conflicts)
+      ? aiState.conflicts.filter(item => !item.resolved)
+      : [];
+    if (unresolved.length) return "检测到 " + unresolved.length + " 处同字段冲突；云端待应用值优先，本地修改已保存在冲突副本中，请核对。";
     if (!aiState || !aiState.initialized) return "等待 Windows Bot 首次同步 AI 模型设置。";
     if (aiState.last_error) return "应用失败：" + aiState.last_error;
     if (Number(aiState.applied_revision || 0) < Number(aiState.revision || 0)) {
@@ -114,13 +118,13 @@
     try {
       aiState = await api("/api/bot-web/ai-model-settings", {
         method: "PUT",
-        body: JSON.stringify({ endpoints: collectAiSettings() })
+        body: JSON.stringify({ endpoints: collectAiSettings(), expected_revision: Number(aiState.revision || 0) })
       });
       renderAiSettings();
       toast("AI 模型设置已保存并等待 Windows Bot 应用");
       await refreshAiSettings(true);
     } catch (err) {
-      toast(err.message);
+      toast(err.status === 409 ? "云端 AI 模型设置已变化，本次修改未覆盖云端；请刷新后核对再保存。" : err.message);
     } finally {
       button.disabled = false;
     }
