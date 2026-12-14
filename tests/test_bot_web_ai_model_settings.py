@@ -67,9 +67,11 @@ def prepare(module, tmp_path: Path):
             """
             CREATE TABLE client_tokens (id INTEGER PRIMARY KEY);
             CREATE TABLE bot_client_state (client_id INTEGER PRIMARY KEY, last_seen_at TEXT);
+            CREATE TABLE bot_client_shop_binding (client_id INTEGER PRIMARY KEY, shop_key TEXT NOT NULL);
             INSERT INTO client_tokens(id) VALUES(1),(2);
             INSERT INTO bot_client_state(client_id,last_seen_at)
             VALUES(1,'2026-09-18T04:00:00+00:00'),(2,'2026-09-18T04:00:00+00:00');
+            INSERT INTO bot_client_shop_binding(client_id,shop_key) VALUES(1,'shop-a'),(2,'shop-b');
             """
         )
     module._cp = cp
@@ -117,6 +119,7 @@ def test_first_runtime_sync_adopts_windows_safe_fields_and_strips_secrets(tmp_pa
     )
     result = module.runtime_sync_ai_model_settings(
         module.RuntimeAiModelSettingsSyncInput(current_settings={"endpoints": [raw]}),
+        x_shop_key="shop-a",
         client={"id": 1},
     )
 
@@ -142,10 +145,12 @@ def test_web_change_waits_for_windows_actual_confirmation(tmp_path):
     original = {"endpoints": [endpoint()]}
     module.runtime_sync_ai_model_settings(
         module.RuntimeAiModelSettingsSyncInput(current_settings=original),
+        x_shop_key="shop-a",
         client={"id": 1},
     )
 
     changed = module.AiModelSettingsInput(
+        expected_revision=1,
         endpoints=[
             module.AiEndpointInput(
                 id="ep-1",
@@ -170,6 +175,7 @@ def test_web_change_waits_for_windows_actual_confirmation(tmp_path):
 
     response = module.runtime_sync_ai_model_settings(
         module.RuntimeAiModelSettingsSyncInput(current_settings=original),
+        x_shop_key="shop-a",
         client={"id": 1},
     )
     desired = response["desired_settings"]["endpoints"][0]
@@ -188,6 +194,7 @@ def test_web_change_waits_for_windows_actual_confirmation(tmp_path):
     )
     applied = module.runtime_sync_ai_model_settings(
         module.RuntimeAiModelSettingsSyncInput(current_settings={"endpoints": [applied_current]}),
+        x_shop_key="shop-a",
         client={"id": 1},
     )
     assert applied["applied_revision"] == 2
@@ -200,9 +207,11 @@ def test_windows_local_endpoint_topology_is_authoritative(tmp_path):
     prepare(module, tmp_path)
     module.runtime_sync_ai_model_settings(
         module.RuntimeAiModelSettingsSyncInput(current_settings={"endpoints": [endpoint("ep-1")]}),
+        x_shop_key="shop-a",
         client={"id": 1},
     )
     changed = module.AiModelSettingsInput(
+        expected_revision=1,
         endpoints=[
             module.AiEndpointInput(
                 id="ep-1",
@@ -223,6 +232,7 @@ def test_windows_local_endpoint_topology_is_authoritative(tmp_path):
     }
     result = module.runtime_sync_ai_model_settings(
         module.RuntimeAiModelSettingsSyncInput(current_settings=local),
+        x_shop_key="shop-a",
         client={"id": 1},
     )
     desired = {item["id"]: item for item in result["desired_settings"]["endpoints"]}
@@ -240,6 +250,7 @@ def test_web_cannot_add_remove_endpoints_or_create_invalid_active_route(tmp_path
     prepare(module, tmp_path)
     module.runtime_sync_ai_model_settings(
         module.RuntimeAiModelSettingsSyncInput(current_settings={"endpoints": [endpoint()]}),
+        x_shop_key="shop-a",
         client={"id": 1},
     )
 
@@ -249,6 +260,7 @@ def test_web_cannot_add_remove_endpoints_or_create_invalid_active_route(tmp_path
     assert "不允许新增或删除接口" in topology.value.detail
 
     invalid = module.AiModelSettingsInput(
+        expected_revision=1,
         endpoints=[
             module.AiEndpointInput(
                 id="ep-1",
@@ -271,14 +283,175 @@ def test_state_is_isolated_by_client_id(tmp_path):
     prepare(module, tmp_path)
     module.runtime_sync_ai_model_settings(
         module.RuntimeAiModelSettingsSyncInput(current_settings={"endpoints": [endpoint("one", text_model="model-one")]}),
+        x_shop_key="shop-a",
         client={"id": 1},
     )
     module.runtime_sync_ai_model_settings(
         module.RuntimeAiModelSettingsSyncInput(current_settings={"endpoints": [endpoint("two", text_model="model-two")]}),
+        x_shop_key="shop-b",
         client={"id": 2},
     )
     assert module._snapshot(1)["desired"]["endpoints"][0]["text_model"] == "model-one"
     assert module._snapshot(2)["desired"]["endpoints"][0]["text_model"] == "model-two"
+
+
+
+@needs_server_deps
+def test_local_windows_changes_merge_with_pending_web_changes_on_different_fields(tmp_path):
+    module = load_module()
+    prepare(module, tmp_path)
+    original = {"endpoints": [endpoint()]}
+    module.runtime_sync_ai_model_settings(
+        module.RuntimeAiModelSettingsSyncInput(current_settings=original),
+        x_shop_key="shop-a",
+        client={"id": 1},
+    )
+
+    web = module.AiModelSettingsInput(
+        expected_revision=1,
+        endpoints=[module.AiEndpointInput(**{
+            **endpoint(),
+            "name": "Web 修改名称",
+            "last_status": "忽略",
+            "last_latency_ms": 0,
+            "last_test_time": "",
+        })],
+    )
+    module.put_ai_model_settings(web, client={"id": 1})
+
+    local_endpoint = endpoint(text_model="Windows 本地模型")
+    result = module.runtime_sync_ai_model_settings(
+        module.RuntimeAiModelSettingsSyncInput(current_settings={"endpoints": [local_endpoint]}),
+        x_shop_key="shop-a",
+        client={"id": 1},
+    )
+    desired = result["desired_settings"]["endpoints"][0]
+    assert desired["name"] == "Web 修改名称"
+    assert desired["text_model"] == "Windows 本地模型"
+    assert result["revision"] == 3
+    assert result["applied_revision"] == 1
+
+
+@needs_server_deps
+def test_same_field_conflict_keeps_pending_cloud_value_and_preserves_local_copy(tmp_path):
+    module = load_module()
+    prepare(module, tmp_path)
+    original = {"endpoints": [endpoint()]}
+    module.runtime_sync_ai_model_settings(
+        module.RuntimeAiModelSettingsSyncInput(current_settings=original),
+        x_shop_key="shop-a",
+        client={"id": 1},
+    )
+
+    cloud_endpoint = endpoint(system_prompt="云端待应用提示词")
+    module.put_ai_model_settings(
+        module.AiModelSettingsInput(
+            expected_revision=1,
+            endpoints=[module.AiEndpointInput(**{
+                **cloud_endpoint,
+                "last_status": "忽略",
+                "last_latency_ms": 0,
+                "last_test_time": "",
+            })],
+        ),
+        client={"id": 1},
+    )
+
+    local = {"endpoints": [endpoint(system_prompt="Windows 本地提示词")]}
+    result = module.runtime_sync_ai_model_settings(
+        module.RuntimeAiModelSettingsSyncInput(current_settings=local),
+        x_shop_key="shop-a",
+        client={"id": 1},
+    )
+    assert result["desired_settings"]["endpoints"][0]["system_prompt"] == "云端待应用提示词"
+    conflicts = [item for item in result["conflicts"] if not item.get("resolved")]
+    assert len(conflicts) == 1
+    assert conflicts[0]["field"] == "system_prompt"
+    assert conflicts[0]["local"] == "Windows 本地提示词"
+    assert conflicts[0]["cloud"] == "云端待应用提示词"
+
+
+@needs_server_deps
+def test_local_only_edit_survives_repeated_sync_and_process_restart(tmp_path):
+    module = load_module()
+    cp = prepare(module, tmp_path)
+    module.runtime_sync_ai_model_settings(
+        module.RuntimeAiModelSettingsSyncInput(current_settings={"endpoints": [endpoint()]}),
+        x_shop_key="shop-a",
+        client={"id": 1},
+    )
+    local = {"endpoints": [endpoint(text_model="Windows 保存后的模型")]}
+    first = module.runtime_sync_ai_model_settings(
+        module.RuntimeAiModelSettingsSyncInput(current_settings=local),
+        x_shop_key="shop-a",
+        client={"id": 1},
+    )
+    assert first["desired_settings"]["endpoints"][0]["text_model"] == "Windows 保存后的模型"
+    assert first["applied_revision"] == first["revision"]
+
+    restarted = load_module()
+    restarted._cp = cp
+    restarted._console = FakeConsole()
+    restarted.init_db()
+    again = restarted.runtime_sync_ai_model_settings(
+        restarted.RuntimeAiModelSettingsSyncInput(current_settings=local),
+        x_shop_key="shop-a",
+        client={"id": 1},
+    )
+    assert again["desired_settings"]["endpoints"][0]["text_model"] == "Windows 保存后的模型"
+    assert again["applied_revision"] == again["revision"]
+
+
+@needs_server_deps
+def test_web_ai_settings_compare_and_swap_rejects_stale_editor(tmp_path):
+    from fastapi import HTTPException
+
+    module = load_module()
+    prepare(module, tmp_path)
+    module.runtime_sync_ai_model_settings(
+        module.RuntimeAiModelSettingsSyncInput(current_settings={"endpoints": [endpoint()]}),
+        x_shop_key="shop-a",
+        client={"id": 1},
+    )
+    first = module.AiModelSettingsInput(
+        expected_revision=1,
+        endpoints=[module.AiEndpointInput(**{
+            **endpoint(text_model="web-model-one"),
+            "last_status": "忽略",
+            "last_latency_ms": 0,
+            "last_test_time": "",
+        })],
+    )
+    module.put_ai_model_settings(first, client={"id": 1})
+    stale = module.AiModelSettingsInput(
+        expected_revision=1,
+        endpoints=[module.AiEndpointInput(**{
+            **endpoint(text_model="web-model-stale"),
+            "last_status": "忽略",
+            "last_latency_ms": 0,
+            "last_test_time": "",
+        })],
+    )
+    with pytest.raises(HTTPException) as conflict:
+        module.put_ai_model_settings(stale, client={"id": 1})
+    assert conflict.value.status_code == 409
+    assert conflict.value.detail["code"] == "revision_conflict"
+    assert module._snapshot(1)["desired"]["endpoints"][0]["text_model"] == "web-model-one"
+
+
+@needs_server_deps
+def test_ai_model_runtime_sync_requires_matching_shop_binding(tmp_path):
+    from fastapi import HTTPException
+
+    module = load_module()
+    prepare(module, tmp_path)
+    with pytest.raises(HTTPException) as mismatch:
+        module.runtime_sync_ai_model_settings(
+            module.RuntimeAiModelSettingsSyncInput(current_settings={"endpoints": [endpoint()]}),
+            x_shop_key="shop-b",
+            client={"id": 1},
+        )
+    assert mismatch.value.status_code == 403
 
 
 def test_windows_sync_whitelists_fields_and_never_reads_or_assigns_endpoint_secrets():
@@ -332,7 +505,8 @@ def test_mobile_ui_exposes_safe_fields_and_no_secret_inputs():
         assert forbidden_field not in lowered
     for forbidden_payload_key in ('base_url:', 'api_key:', 'authorization:', 'cookie:', 'password:'):
         assert forbidden_payload_key not in lowered
-    assert "/static/bot-web-ai-model-settings.js?v=1" in loader
+    assert "/static/bot-web-ai-model-settings.js?v=2" in loader
+    assert "expected_revision: Number(aiState.revision || 0)" in script
     assert 'src="/static/bot-web-bot-enabled.js?v=5"' in page
 
 
