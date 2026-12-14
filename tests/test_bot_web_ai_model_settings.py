@@ -12,6 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_PATH = ROOT / "services" / "api-control-plane" / "bot_web_ai_model_settings.py"
 WINDOWS_SYNC_PATH = ROOT / "src" / "Bot" / "ChromeNs" / "BotWebAiModelSettingsSyncService.cs"
+ENDPOINT_STORE_PATH = ROOT / "src" / "Bot" / "Options" / "CtlRobotOptions.xaml.cs"
 WINDOWS_PROPS_PATH = ROOT / "src" / "Bot" / "Directory.Build.props"
 BOOTSTRAP_PATH = ROOT / "services" / "api-control-plane" / "bootstrap.py"
 DOCKERFILE_PATH = ROOT / "services" / "api-control-plane" / "Dockerfile"
@@ -459,7 +460,13 @@ def test_windows_sync_whitelists_fields_and_never_reads_or_assigns_endpoint_secr
     props = WINDOWS_PROPS_PATH.read_text(encoding="utf-8-sig")
     assert "/api/runtime/v1/bot-web/ai-model-settings/sync" in text
     assert "AiEndpointStore.GetEndpoints()" in text
-    assert "AiEndpointStore.SaveEndpoints(endpoints)" in text
+    assert "AiEndpointStore.UpdateEndpoints(endpoints =>" in text
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", state.Shop.ShopKey)' in text
+    assert 'ApplyDesiredSettings(desired, payload["current_settings"] as JObject)' in text
+    assert "WasUnchanged(live, sent," in text
+    endpoint_store = ENDPOINT_STORE_PATH.read_text(encoding="utf-8-sig")
+    assert "private static readonly object Sync" in endpoint_store
+    assert "internal static void UpdateEndpoints(Func<List<AiEndpointConfig>, bool> update)" in endpoint_store
     assert '["text_model"]' in text
     assert '["vision_model"]' in text
     assert '["supports_vision"]' in text
