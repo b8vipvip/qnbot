@@ -39,19 +39,19 @@ class FakeControlPlane:
         return "2026-12-01T00:00:00+00:00"
 
 
-def load_module(tmp_path: Path):
+def load_module(tmp_path: Path, monkeypatch):
     core = types.ModuleType("bot_web_console")
     core._cp = FakeControlPlane(tmp_path / "knowledge-v2.db")
     core._now = lambda: "2026-12-01T00:00:00+00:00"
     core._web_client = lambda request=None: {"id": 1}
     core._runtime_client = lambda request=None: {"id": 1}
-    sys.modules["bot_web_console"] = core
+    monkeypatch.setitem(sys.modules, "bot_web_console", core)
 
     name = "knowledge_v2_sync_import_export_under_test"
     spec = importlib.util.spec_from_file_location(name, MODULE_PATH)
     module = importlib.util.module_from_spec(spec)
     assert spec and spec.loader
-    sys.modules[name] = module
+    monkeypatch.setitem(sys.modules, name, module)
     spec.loader.exec_module(module)
     module._cp = core._cp
     module.bot_web_console = core
@@ -62,6 +62,20 @@ def load_module(tmp_path: Path):
             CREATE TABLE client_tokens (id INTEGER PRIMARY KEY);
             INSERT INTO client_tokens(id) VALUES(1),(2);
             """
+        )
+    # Match bootstrap ordering: the shop-binding module owns this schema.
+    binding_path = MODULE_PATH.with_name("bot_client_shop_binding.py")
+    binding_spec = importlib.util.spec_from_file_location("shop_binding_import_export_fixture", binding_path)
+    assert binding_spec and binding_spec.loader
+    binding = importlib.util.module_from_spec(binding_spec)
+    binding_spec.loader.exec_module(binding)
+    binding._cp = core._cp
+    binding.init_db()
+    with core._cp.db() as conn:
+        now = core._cp.iso_now()
+        conn.executemany(
+            "INSERT INTO bot_client_shop_binding(client_id,shop_key,bound_at,updated_at) VALUES (?,?,?,?)",
+            [(1, "fixture-shop-a", now, now), (2, "fixture-shop-b", now, now)],
         )
     module.init_db()
     return module, core
@@ -111,10 +125,10 @@ def package(rows):
 
 
 @needs_server_deps
-def test_v2_export_merge_replace_and_backups_are_client_isolated(tmp_path):
+def test_v2_export_merge_replace_and_backups_are_client_isolated(tmp_path, monkeypatch):
     from fastapi import HTTPException
 
-    module, _ = load_module(tmp_path)
+    module, _ = load_module(tmp_path, monkeypatch)
     module._save(1, [item("a", "问题A", "答案A")], "windows", expected_revision=0)
     exported = module.web_v2_export(client={"id": 1})
     assert exported["SchemaVersion"] == 2
@@ -171,10 +185,10 @@ def test_v2_export_merge_replace_and_backups_are_client_isolated(tmp_path):
 
 
 @needs_server_deps
-def test_v2_import_rejects_duplicate_ids_and_non_v2_packages(tmp_path):
+def test_v2_import_rejects_duplicate_ids_and_non_v2_packages(tmp_path, monkeypatch):
     from fastapi import HTTPException
 
-    module, _ = load_module(tmp_path)
+    module, _ = load_module(tmp_path, monkeypatch)
     with pytest.raises(HTTPException) as duplicate:
         module.web_v2_import(
             module.KnowledgeV2PackageInput(
@@ -200,10 +214,10 @@ def test_v2_import_rejects_duplicate_ids_and_non_v2_packages(tmp_path):
 
 
 @needs_server_deps
-def test_v2_backup_restore_requires_confirmation_and_is_client_isolated(tmp_path):
+def test_v2_backup_restore_requires_confirmation_and_is_client_isolated(tmp_path, monkeypatch):
     from fastapi import HTTPException
 
-    module, _ = load_module(tmp_path)
+    module, _ = load_module(tmp_path, monkeypatch)
     module._save(1, [item("a", "初始问题", "初始答案")], "windows", expected_revision=0)
     module._save(1, [item("a", "初始问题", "初始答案"), item("b", "新增问题", "新增答案")], "web", expected_revision=1)
     backup = module.web_v2_backups(limit=20, client={"id": 1})["backups"][0]
