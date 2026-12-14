@@ -289,12 +289,24 @@ try {
     finally { [void]$afterUnlock.TryCloseIdleConnection([TimeSpan]::Zero) }
 
     $invalidPath = Join-Path $startupProbeRoot 'invalid.db'
-    $invalidText = 'synthetic input that is not a SQLite file'
-    [IO.File]::WriteAllText($invalidPath, $invalidText)
+    $invalidBytes = [byte[]]::new(1024)
+    $invalidBytes[0] = 42
+    [IO.File]::WriteAllBytes($invalidPath, $invalidBytes)
+    # A zero journal header is non-hot. Preserve the entire journal as evidence
+    # even when SQLite returns NOTADB before there is anything to recover.
+    $journalBytes = [byte[]]::new(535)
+    $journalBytes[512] = 123
+    $canonicalJournal = $invalidPath + '-journal'
+    [IO.File]::WriteAllBytes($canonicalJournal, $journalBytes)
     $recreatedDb = $openStartupDb.Invoke([string]$invalidPath, $startupTables)
     try {
-        $backups = @([IO.Directory]::GetFiles($startupProbeRoot, 'invalid.db.corrupt-*'))
-        Assert-True ($backups.Count -eq 1 -and [IO.File]::ReadAllText($backups[0]) -ceq $invalidText) 'Native NOTADB preserves the invalid original under a timestamped backup'
+        $family = @([IO.Directory]::GetFiles($startupProbeRoot, 'invalid.db.corrupt-*'))
+        $backups = @($family | Where-Object { -not $_.EndsWith('-journal', [StringComparison]::Ordinal) })
+        Assert-True ($backups.Count -eq 1 -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($backups[0])) -ceq [Convert]::ToBase64String($invalidBytes)) 'Native NOTADB preserves the invalid original under a timestamped backup'
+        $archivedJournal = $backups[0] + '-journal'
+        Assert-True ($family.Count -eq 2 -and [IO.File]::Exists($archivedJournal)) 'The rollback journal follows the invalid database into the same backup family'
+        Assert-True ([Convert]::ToBase64String([IO.File]::ReadAllBytes($archivedJournal)) -ceq [Convert]::ToBase64String($journalBytes)) 'The archived rollback journal is preserved byte-for-byte'
+        Assert-True (-not [IO.File]::Exists($canonicalJournal)) 'The replacement does not inherit the quarantined rollback journal'
         $integrityMethod = $helperType.GetMethod('ExecuteScalar').MakeGenericMethod([string])
         $integrityDelegateType = [System.Func[string,object,object]].GetGenericTypeDefinition().MakeGenericType(
             [type[]]@([string], [object[]], [string]))

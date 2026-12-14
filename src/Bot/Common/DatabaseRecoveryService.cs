@@ -97,6 +97,7 @@ namespace Bot.Common
             File.Move(databasePath, backupPath);
             MoveSidecarIfPresent(databasePath + "-wal", backupPath + "-wal");
             MoveSidecarIfPresent(databasePath + "-shm", backupPath + "-shm");
+            MoveSidecarIfPresent(databasePath + "-journal", backupPath + "-journal");
             return backupPath;
         }
 
