@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import contextlib
-import importlib
+import importlib.util
 import sqlite3
 
 import pytest
@@ -363,13 +363,15 @@ def test_store_rule_local_change_survives_repeated_sync_after_restart(tmp_path):
         client={"id": 1},
     )
     assert first["revision"] == 2
-    importlib.reload(rules)
-    rules.init_db()
-    again = rules.runtime_store_rule_sync(
-        rules.StoreRuleSyncInput(
+    spec = importlib.util.spec_from_file_location("store_rule_sync_restarted", rules.__file__)
+    restarted = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(restarted)
+    restarted.init_db()
+    again = restarted.runtime_store_rule_sync(
+        restarted.StoreRuleSyncInput(
             enabled=True,
             revision=2,
-            content_hash=rules._profile_hash(local),
+            content_hash=restarted._profile_hash(local),
             profile=local,
         ),
         x_shop_key="shop-a",
