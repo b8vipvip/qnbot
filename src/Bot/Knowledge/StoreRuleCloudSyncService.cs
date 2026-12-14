@@ -187,9 +187,28 @@ namespace Bot.Knowledge
                             throw new Exception("HTTP " + (int)response.StatusCode + " " + Safe(body, 240));
 
                         var root = JObject.Parse(body);
+
+                        // Do not apply a response based on an older request snapshot over a
+                        // local profile that was saved while the HTTP request was in flight.
+                        var latestLocalProfile = StorePromptProfileService.BuildCloudPayload(
+                            StorePromptProfileService.GetProfile());
+                        var latestLocalHash = Hash(latestLocalProfile);
+                        if (!string.Equals(latestLocalHash, localHash, StringComparison.OrdinalIgnoreCase))
+                        {
+                            Log.Info("本地店铺规则在云同步请求期间再次保存，跳过旧响应并在下一轮重新合并: shop=" + shop.ShopKey);
+                            return;
+                        }
+
                         var cloudRevision = root.Value<int?>("revision") ?? revision;
                         var cloudHash = Convert.ToString(root["content_hash"] ?? string.Empty);
                         var cloudProfile = root["profile"] as JObject;
+                        var conflicts = root["conflicts"] as JArray;
+                        var unresolvedConflicts = conflicts == null
+                            ? 0
+                            : conflicts.OfType<JObject>().Count(x => !(x.Value<bool?>("resolved") ?? false));
+                        if (unresolvedConflicts > 0)
+                            Log.Info("本店店铺规则云同步检测到字段冲突，已保留双方副本: shop="
+                                + shop.ShopKey + ", conflicts=" + unresolvedConflicts);
                         if (cloudProfile != null
                             && !string.IsNullOrWhiteSpace(cloudHash)
                             && !string.Equals(cloudHash, localHash, StringComparison.OrdinalIgnoreCase))
