@@ -266,6 +266,8 @@ def _merge_rule_profiles(
 
     merged = {}
     for field in _PROFILE_FIELDS:
+        if field == "schemaVersion":
+            continue
         merged[field] = _merge_field(
             base.get(field),
             local.get(field),
