@@ -24,6 +24,24 @@ namespace BotLib.Db.Sqlite
             if (!condition) throw new Exception(check);
         }
 
+        [DllImport("sqlite3", CallingConvention = CallingConvention.Cdecl, EntryPoint = "sqlite3_next_stmt")]
+        private static extern IntPtr NextStatement(IntPtr db, IntPtr stmt);
+
+        private static void VerifyBindFailure(SQLiteConnection conn)
+        {
+            bool rejected = false;
+            try { conn.ExecuteScalar<int>("SELECT ?", new object()); }
+            catch (NotSupportedException error)
+            {
+                Check(error.Message.Contains("Cannot store type:"), "Original binding error changed.");
+                rejected = true;
+            }
+            Check(rejected, "Unsupported binding did not throw.");
+            Check(NextStatement(conn.Handle, IntPtr.Zero) == IntPtr.Zero, "Failed binding leaked the prepared statement.");
+            Check(conn.ExecuteScalar<int>("SELECT 1") == 1, "Connection unusable after failed binding.");
+            Check(NextStatement(conn.Handle, IntPtr.Zero) == IntPtr.Zero, "Successful query leaked a statement.");
+        }
+
         private static void ExpectStepError(Action action, string label)
         {
             try { action(); }
@@ -64,6 +82,7 @@ namespace BotLib.Db.Sqlite
                 name == "sqlite3" ? NativeLibrary.Load(library) : IntPtr.Zero);
             using (var conn = new SQLiteConnection(":memory:"))
             {
+                VerifyBindFailure(conn);
                 const string partial = "SELECT 1 AS Value UNION ALL SELECT abs(-9223372036854775808)";
                 Check(conn.Query<StrictReadFixtureRow>(partial).Single().Value == 1, "Legacy typed-read behavior changed.");
                 ExpectStepError(() => StrictQuery(conn, partial), "Strict failure after first row");
