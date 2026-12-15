@@ -6,6 +6,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SuperWebSocket;
 using System;
+using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -283,11 +284,27 @@ namespace Bot.ChromeNs
             catch { return string.Empty; }
         }
 
+        private static long _lastProbeDeadlineSweepTimestamp;
+        private static void TrimExpiredProbeDeadlines(DateTime now)
+        {
+            var stamp = Stopwatch.GetTimestamp();
+            var prior = Interlocked.Read(ref _lastProbeDeadlineSweepTimestamp);
+            if ((prior != 0 && stamp - prior < Stopwatch.Frequency * 60L)
+                || Interlocked.CompareExchange(ref _lastProbeDeadlineSweepTimestamp, stamp, prior) != prior)
+                return;
+            foreach (var entry in NextImmediateProbeAt)
+            {
+                if (entry.Value <= now && !ImmediateProbeRunning.ContainsKey(entry.Key))
+                    ((ICollection<KeyValuePair<string, DateTime>>)NextImmediateProbeAt).Remove(entry);
+            }
+        }
+
         private static void RequestImmediateHistoryProbe(string shopKey, string seller, string sourceSession)
         {
             shopKey = (shopKey ?? string.Empty).Trim();
             if (shopKey.Length == 0) return;
             var now = DateTime.UtcNow;
+            TrimExpiredProbeDeadlines(now);
             DateTime next;
             if (NextImmediateProbeAt.TryGetValue(shopKey, out next) && next > now) return;
             NextImmediateProbeAt[shopKey] = now.Add(ImmediateProbeDebounce);

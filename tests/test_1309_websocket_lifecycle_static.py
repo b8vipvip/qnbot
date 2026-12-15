@@ -236,3 +236,24 @@ def test_delayed_standby_observation_cannot_remove_replacement_candidate():
     observation = source.split("private static void ScheduleStandbyObservation", 1)[1].split("private static bool ReadBool", 1)[0]
     assert ".Remove(new KeyValuePair<string, InertCandidate>(sessionId, candidate))" in observation
     assert "InertCandidates.TryRemove(sessionId" not in observation
+
+
+def test_immediate_history_probe_reaps_only_expired_unowned_deadlines():
+    guard = text("src/Bot/ChromeNs/WebSocketPageLifecycleGuard.cs")
+    sweep_name = "private static void TrimExpiredProbeDeadlines(DateTime now)"
+    entry_name = "private static void RequestImmediateHistoryProbe"
+    assert sweep_name in guard
+    sweep = guard.split(sweep_name, 1)[1].split(entry_name, 1)[0]
+    assert "Stopwatch.GetTimestamp()" in sweep
+    assert "Interlocked.CompareExchange(ref _lastProbeDeadlineSweepTimestamp" in sweep
+    assert "entry.Value <= now && !ImmediateProbeRunning.ContainsKey(entry.Key)" in sweep
+    assert "((ICollection<KeyValuePair<string, DateTime>>)NextImmediateProbeAt).Remove(entry)" in sweep
+    assert "NextImmediateProbeAt.TryRemove(" not in sweep
+
+    entry = guard.split(entry_name, 1)[1]
+    admission = entry.index("NextImmediateProbeAt.TryGetValue(shopKey, out next)")
+    assert entry.index("TrimExpiredProbeDeadlines(now);") < admission
+    finalizer = entry.split("finally", 1)[1]
+    assert finalizer.index("NextImmediateProbeAt[shopKey] = DateTime.UtcNow.AddSeconds(3)") < finalizer.index(
+        "ImmediateProbeRunning.TryRemove(shopKey, out ignored)"
+    )
