@@ -166,3 +166,36 @@ finally {
     if ($null -ne $writer) { $writer.Dispose() }
     [IO.Directory]::Delete($directory, $true)
 }
+
+# A directory occupying a generated name is a collision, not a rename outage.
+$directory = Join-Path ([IO.Path]::GetTempPath()) ('qnbot-log-dir-collision-' + [Guid]::NewGuid())
+[void][IO.Directory]::CreateDirectory($directory)
+$writer = $null
+try {
+    $active = Join-Path $directory 'runtime.txt'
+    $seed = 'x' * 1024
+    [IO.File]::WriteAllText($active, $seed)
+    [IO.File]::SetLastWriteTimeUtc($active, [DateTime]::UtcNow.AddMinutes(-1))
+    $stamp = [IO.File]::GetLastWriteTimeUtc($active).ToLocalTime().ToString(
+        'yyyyMMdd-HHmmss-fff', [Globalization.CultureInfo]::InvariantCulture)
+    $stem = Join-Path $directory "runtime.$stamp"
+    [void][IO.Directory]::CreateDirectory("$stem.000.txt")
+    [IO.File]::WriteAllText("$stem.001.txt", 'occupied-file')
+    $writer = [BotLib.LogWriter]::new($active, $false, 1024)
+    $writer.WriteLine('after-archive-collision')
+    $writer.Flush()
+    if (![IO.Directory]::Exists("$stem.000.txt") -or [IO.File]::ReadAllText("$stem.001.txt") -cne 'occupied-file') {
+        throw 'Rotation modified an occupied archive path.'
+    }
+    if (![IO.File]::Exists("$stem.002.txt") -or [IO.File]::ReadAllText("$stem.002.txt") -cne $seed) {
+        throw 'Rotation did not preserve the old segment at the next free archive path.'
+    }
+    if ([IO.File]::ReadAllText($active) -notmatch 'after-archive-collision') {
+        throw 'The active log did not resume after skipping occupied archive paths.'
+    }
+    Write-Host 'Rotation skips occupied directory and file names without modifying either.'
+}
+finally {
+    if ($null -ne $writer) { $writer.Dispose() }
+    [IO.Directory]::Delete($directory, $true)
+}

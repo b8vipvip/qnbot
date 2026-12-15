@@ -462,7 +462,7 @@ namespace BotLib
                     for (var sequence = 0; sequence < MaxSegmentSequenceExclusive; sequence++)
                     {
                         var destination = BuildSegmentFileName(stamp, sequence);
-                        if (File.Exists(destination)) continue;
+                        if (File.Exists(destination) || Directory.Exists(destination)) continue;
                         File.Move(FileName, destination);
                         return true;
                     }
