@@ -290,9 +290,12 @@ namespace Bot
                 string error;
                 if (!MigrateDataDirectory(source, "scheduled-import", out error))
                 {
-                    File.Delete(PendingImportPath);
+                    var preservePending = HasPendingImportWithMissingInstalledData();
+                    if (!preservePending) File.Delete(PendingImportPath);
                     MessageBox.Show(
-                        "待导入的数据未能恢复，当前数据已保留。\r\n\r\n" + error,
+                        (preservePending
+                            ? "待导入的数据未能恢复，且当前数据目录缺失或为空。待导入任务已保留，本次启动已停止。请恢复原导入来源后重试。\r\n\r\n"
+                            : "待导入的数据未能恢复，当前数据已保留。\r\n\r\n") + error,
                         Params.AppName,
                         MessageBoxButton.OK,
                         MessageBoxImage.Error);
@@ -310,21 +313,31 @@ namespace Bot
             }
             catch (Exception ex)
             {
+                var preservePending = HasPendingImportWithMissingInstalledData();
                 try
                 {
-                    File.Delete(PendingImportPath);
+                    if (!preservePending) File.Delete(PendingImportPath);
                 }
                 catch
                 {
                 }
 
                 MessageBox.Show(
-                    "执行待导入任务失败。\r\n\r\n来源：" + source + "\r\n" + ex.Message,
+                    (preservePending
+                        ? "当前数据目录缺失或为空，待导入任务已保留。请恢复原导入来源后重试。\r\n\r\n来源："
+                        : "执行待导入任务失败。\r\n\r\n来源：") + source + "\r\n" + ex.Message,
                     Params.AppName,
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
                 return false;
             }
+        }
+
+        internal static bool HasPendingImportWithMissingInstalledData()
+        {
+            if (!File.Exists(MigrationMarkerPath) || !File.Exists(PendingImportPath)) return false;
+            var target = PathEx.DataDir;
+            return !Directory.Exists(target) || !Directory.EnumerateFileSystemEntries(target).Any();
         }
 
         private static bool MigrateDataDirectory(string sourceDirectory, string reason, out string error)
