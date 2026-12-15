@@ -76,12 +76,40 @@ namespace BotLib.Db.Sqlite
             catch (TargetInvocationException ex) { throw ex.InnerException; }
         }
 
+        private static void VerifyNamedSavepointRollback(SQLiteConnection conn)
+        {
+            conn.Execute("CREATE TABLE NamedSavepointFixture(Value INTEGER)");
+            conn.RunInTransaction(() =>
+            {
+                conn.Execute("INSERT INTO NamedSavepointFixture VALUES (1)");
+                var inner = conn.SaveTransactionPoint();
+                conn.Execute("INSERT INTO NamedSavepointFixture VALUES (2)");
+                conn.RollbackTo(inner);
+                conn.Execute("INSERT INTO NamedSavepointFixture VALUES (3)");
+                conn.RollbackTo(inner);
+                Check(conn.IsInTransaction, "Repeated rollback-to must retain the named savepoint.");
+                conn.Release(inner);
+                conn.RunInTransaction(() => conn.Execute("INSERT INTO NamedSavepointFixture VALUES (4)"));
+                Check(conn.IsInTransaction, "Nested callbacks must leave the outer transaction active.");
+            });
+            Check(!conn.IsInTransaction, "The outer transaction did not close.");
+            var outermost = conn.SaveTransactionPoint();
+            conn.Execute("INSERT INTO NamedSavepointFixture VALUES (9)");
+            conn.RollbackTo(outermost);
+            Check(conn.IsInTransaction, "Outermost rollback-to must retain the transaction.");
+            conn.RollbackTo(outermost);
+            conn.Release(outermost);
+            Check(!conn.IsInTransaction && conn.ExecuteScalar<int>("SELECT SUM(Value) FROM NamedSavepointFixture") == 5,
+                "Only committed values survived nested and outermost rollback-to.");
+        }
+
         public static void Run(string library)
         {
             NativeLibrary.SetDllImportResolver(typeof(SQLiteConnection).Assembly, (name, assembly, path) =>
                 name == "sqlite3" ? NativeLibrary.Load(library) : IntPtr.Zero);
             using (var conn = new SQLiteConnection(":memory:"))
             {
+                VerifyNamedSavepointRollback(conn);
                 VerifyBindFailure(conn);
                 const string partial = "SELECT 1 AS Value UNION ALL SELECT abs(-9223372036854775808)";
                 Check(conn.Query<StrictReadFixtureRow>(partial).Single().Value == 1, "Legacy typed-read behavior changed.");
