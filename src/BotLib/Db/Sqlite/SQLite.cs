@@ -1469,6 +1469,8 @@ namespace BotLib.Db.Sqlite
 						// (for example on a deferred foreign-key violation).
 						// Preserve depth until SQLite accepts the command so the caller can roll back.
 						Execute(cmd + savepoint);
+						// ROLLBACK TO retains the named savepoint; RELEASE removes it.
+						if(cmd == "rollback to ") depth++;
 #if NETFX_CORE || USE_SQLITEPCL_RAW || NETCORE
 						Volatile.Write(ref _transactionDepth, depth);
 #elif SILVERLIGHT
