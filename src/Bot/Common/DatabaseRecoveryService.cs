@@ -64,7 +64,7 @@ namespace Bot.Common
 
             // Schema initialization failures (locked, unreadable, or migration problems)
             // must surface; they must never result in moving or recreating the database.
-            var database = new SQLiteHelper(databasePath, tableTypes);
+            var database = new SQLiteHelper(databasePath, tableTypes, durableWrites: true);
             if (corruption != null)
             {
                 var recoveredIntegrity = database.ExecuteScalar<string>("PRAGMA integrity_check");
