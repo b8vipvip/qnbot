@@ -184,7 +184,7 @@ def _rule_clean(value: Any, limit: int) -> str:
 
 
 def _rule_clean_one_line(value: Any, limit: int) -> str:
-    text = str(value or "").replace("\\r", " ").replace("\\n", " ").strip()
+    text = str(value or "").replace("\r", " ").replace("\n", " ").strip()
     while "  " in text:
         text = text.replace("  ", " ")
     return text[:limit].strip()
@@ -223,7 +223,7 @@ def _rule_triggers(value: Any) -> List[str]:
     result: List[str] = []
     seen = set()
     for raw in value:
-        for part in re.split(r"[,，;；|\\r\\n]", str(raw or "")):
+        for part in re.split(r"[,，;；|\r\n]", str(raw or "")):
             trigger = _rule_clean_one_line(part, 60)
             key = trigger.casefold()
             if len(trigger) < 2 or key in seen:
