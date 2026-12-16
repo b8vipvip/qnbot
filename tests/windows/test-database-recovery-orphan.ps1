@@ -1,6 +1,7 @@
 param([string]$RecoverySource = '')
 $ErrorActionPreference = 'Stop'
-if (-not $RecoverySource) {
+$runNativePolicy = -not $RecoverySource
+if ($runNativePolicy) {
     $RecoverySource = Join-Path $PSScriptRoot '../../src/Bot/Common/DatabaseRecoveryService.cs'
 }
 $source = Get-Content -LiteralPath $RecoverySource -Raw -Encoding utf8
@@ -35,7 +36,7 @@ namespace BotLib.Db.Sqlite
     internal class SQLiteHelper
     {
         internal static int OpenCount;
-        internal SQLiteHelper(string path, List<Type> types) { OpenCount++; }
+        internal SQLiteHelper(string path, List<Type> types, bool durableWrites) { if (!durableWrites) throw new InvalidOperationException("Expected durable startup helper."); OpenCount++; }
         internal T ExecuteScalar<T>(string sql) { return (T)(object)"ok"; }
     }
 }
@@ -120,4 +121,12 @@ try {
 }
 finally {
     [IO.Directory]::Delete($root, $true)
+}
+
+
+if ($runNativePolicy) {
+    # Compile the real SQLite types in a separate process from the stand-ins above.
+    $pwsh = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
+    & $pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-botdb-durable-policy.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'Native bot.db durability regression failed.' }
 }

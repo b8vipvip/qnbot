@@ -11,7 +11,7 @@ def test_corrupt_bot_database_is_timestamped_and_recreated_without_touching_user
     assert '"PRAGMA integrity_check"' in text
     assert '".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss")' in text
     assert "File.Move(databasePath, backupPath)" in text
-    assert "new SQLiteHelper(databasePath, tableTypes)" in text
+    assert "new SQLiteHelper(databasePath, tableTypes, durableWrites: true)" in text
     assert "Directory.Delete" not in text
     assert "QianniuAiBot" not in text
 
@@ -90,7 +90,7 @@ def test_startup_only_quarantines_a_confirmed_corruption_before_schema_initializ
     guarded = startup.index("catch (SQLiteException ex) when (IsConfirmedCorruption(ex.Result))")
     propagate = startup.index("throw;", startup.index("catch (Exception ex)", guarded))
     quarantine = startup.index("BackupCorruptDatabase(databasePath)")
-    schema = startup.index("new SQLiteHelper(databasePath, tableTypes)")
+    schema = startup.index("new SQLiteHelper(databasePath, tableTypes, durableWrites: true)")
     assert inspect < guarded < propagate < quarantine < schema
     assert 'if (string.IsNullOrWhiteSpace(integrity))' in startup
     classifier = text.split("private static bool IsConfirmedCorruption", 1)[1].split(

@@ -22,6 +22,7 @@ namespace BotLib.Db.Sqlite
 
         private string _dbPath;
         private SQLiteConnection _conn;
+        private readonly bool _durableWrites;
         private object _synObj = new object();
         private long _lastConnectionAccessUtcTicks;
 
@@ -30,8 +31,14 @@ namespace BotLib.Db.Sqlite
         public object ExternalOperationLock { get; set; }
 
         public SQLiteHelper(string dbpath, List<Type> initTables = null)
+            : this(dbpath, initTables, false)
+        {
+        }
+
+        public SQLiteHelper(string dbpath, List<Type> initTables, bool durableWrites)
         {
             _dbPath = dbpath;
+            _durableWrites = durableWrites;
             var helperId = Interlocked.Increment(ref _nextHelperId);
             LiveHelpers[helperId] = new WeakReference<SQLiteHelper>(this);
             if (initTables != null)
@@ -53,15 +60,32 @@ namespace BotLib.Db.Sqlite
             {
                 if (_conn == null)
                 {
-                    _conn = new SQLiteConnection(_dbPath, _synObj, false);
-                    try
+                    var connection = new SQLiteConnection(_dbPath, _synObj, false);
+                    if (_durableWrites)
                     {
-                        _conn.SetPragma();
+                        try
+                        {
+                            var mode = connection.ExecuteScalar<string>("PRAGMA journal_mode=DELETE");
+                            if (!string.Equals(mode, "delete", StringComparison.OrdinalIgnoreCase))
+                                throw new InvalidOperationException("SQLite did not enable DELETE journaling for a durable connection.");
+                            connection.Execute("PRAGMA synchronous=FULL");
+                            if (connection.ExecuteScalar<int>("PRAGMA synchronous") != 2)
+                                throw new InvalidOperationException("SQLite did not enable FULL synchronization for a durable connection.");
+                        }
+                        catch
+                        {
+                            // A failed initialization must not publish a non-durable connection.
+                            try { connection.Close(); }
+                            catch { }
+                            throw;
+                        }
                     }
-                    catch (Exception e)
+                    else
                     {
-                        Log.Exception(e);
+                        try { connection.SetPragma(); }
+                        catch (Exception e) { Log.Exception(e); }
                     }
+                    _conn = connection;
                 }
             }
             catch (Exception ex)
