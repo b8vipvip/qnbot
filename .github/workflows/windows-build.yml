@@ -79,6 +79,9 @@ jobs:
       - name: Run updater handoff sensor regression tests
         shell: powershell
         run: .\tests\windows\test-updater-handoff-authority.ps1
+      - name: Run updater fingerprint transient-lock runtime tests
+        shell: powershell
+        run: .\tests\windows\test-updater-fingerprint-retry.ps1 -UpdaterPath .\src\Bot\Update\BotAutoUpdater.ps1
       - name: Validate read-only acceptance diagnostics with Windows PowerShell 5.1 parser
         shell: powershell
         run: |
@@ -93,6 +96,7 @@ jobs:
             'tests\windows\test-bot-message-suffix.ps1',
             'tests\windows\test-knowledge-v2-sqlite-recovery.ps1',
             'tests\windows\test-updater-handoff-authority.ps1',
+            'tests\windows\test-updater-fingerprint-retry.ps1',
              'tests\windows\test-auto-reply-concurrency.ps1',
              'tests\windows\test-auto-delivery-cross-process-recovery.ps1',
              'tests\windows\test-visual-image-knowledge-lifecycle.ps1',

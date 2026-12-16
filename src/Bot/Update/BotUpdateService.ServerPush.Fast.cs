@@ -214,8 +214,8 @@ namespace Bot.UpdateNs
                 UpdateAvailable = true,
                 Release = release,
                 DownloadPercent = -1,
-                Message = "服务端已完整缓存并校验新版本 " + release.Version
-                    + "；客户端未执行版本轮询。"
+                Message = "已收到服务端版本推送通知：服务器已完整缓存并校验新版本 " + release.Version
+                    + "；客户端通过 SSE 主动接收，无需后台版本轮询。"
             };
             RaiseStatus(result);
 
@@ -226,7 +226,7 @@ namespace Bot.UpdateNs
                     release.Version,
                     StringComparison.OrdinalIgnoreCase);
                 result.Message += failedInstallBlocked
-                    ? " 当前版本因上次安装失败处于隔离状态；不会自动循环重装，清除失败隔离后才会重试。"
+                    ? " 当前版本因上次安装失败处于隔离状态，避免重复失败；后续更高版本仍可正常接收更新。"
                     : " 当前版本已由用户设置为跳过。";
                 RaiseStatus(result);
                 return;

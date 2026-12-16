@@ -89,6 +89,53 @@ function Copy-DirectoryContents([string]$Source, [string]$Destination) {
     }
 }
 
+function Get-FileSha256WithRetry([string]$Path, [int]$MaxAttempts = 10) {
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        throw 'Cannot hash a file with an empty path.'
+    }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Cannot hash a missing file: $Path"
+    }
+
+    $attemptLimit = [Math]::Max(1, [Math]::Min(20, $MaxAttempts))
+    for ($attempt = 1; $attempt -le $attemptLimit; $attempt++) {
+        $stream = $null
+        $sha = $null
+        try {
+            # Antivirus/indexing tools can briefly hold freshly copied backup files.
+            # Permit compatible readers/writers/deleters and retry transient sharing
+            # violations instead of aborting the whole update before mutation begins.
+            $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+            $stream = [System.IO.File]::Open(
+                $Path,
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::Read,
+                $share)
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            $hashBytes = $sha.ComputeHash($stream)
+            return ([BitConverter]::ToString($hashBytes)).Replace('-', '').ToUpperInvariant()
+        }
+        catch [System.IO.IOException] {
+            if ($attempt -ge $attemptLimit) {
+                throw "Unable to read file for SHA-256 after $attemptLimit attempts because it remained locked: $Path. $($_.Exception.Message)"
+            }
+            $delayMs = [int][Math]::Min(2000, 200 * [Math]::Pow(2, $attempt - 1))
+            Write-Host "Backup fingerprint file is temporarily locked; retry $attempt/$attemptLimit in ${delayMs}ms: $Path" -ForegroundColor Yellow
+            Start-Sleep -Milliseconds $delayMs
+        }
+        finally {
+            if ($null -ne $sha) {
+                try { $sha.Dispose() } catch { }
+            }
+            if ($null -ne $stream) {
+                try { $stream.Dispose() } catch { }
+            }
+        }
+    }
+
+    throw "Unable to calculate SHA-256 after $attemptLimit attempts: $Path"
+}
+
 function Get-DirectoryFingerprint([string]$Root) {
     if (-not (Test-Path -LiteralPath $Root -PathType Container)) { return @() }
     $rootFull = [IO.Path]::GetFullPath($Root).TrimEnd('\')
@@ -101,7 +148,7 @@ function Get-DirectoryFingerprint([string]$Root) {
             $entries += "D|$relative"
         }
         else {
-            $hash = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToUpperInvariant()
+            $hash = Get-FileSha256WithRetry -Path $full
             $entries += "F|$relative|$([int64]$item.Length)|$hash"
         }
     }
