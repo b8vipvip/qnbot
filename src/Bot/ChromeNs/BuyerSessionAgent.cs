@@ -113,13 +113,14 @@ namespace Bot.ChromeNs
         private const int MaxRememberedMessageKeys = 64;
         private const int MaxRememberedEvents = 64;
         private const int MaxRememberedGenerationStates = 128;
-        // AI generation, pre-send validation, and physical delivery have independent budgets.
-        // The absolute-age watchdog is only the final lifecycle safety net and must leave room
-        // for the full 120s AI budget plus validation and the bounded 45s send stage.
+        // AI generation, pre-send validation, each bounded send attempt, and UIA lease recovery
+        // have independent budgets. The wrapper may make the initial send plus two resumptions,
+        // waiting outside _sendGate for a timed-out COM worker to actually exit.
         internal const int AbsoluteGenerationAgeSeconds =
             BuyerStreamingReplyPipeline.TotalAiBudgetSeconds
             + BuyerStreamingReplyPipeline.PreSendValidationBudgetSeconds
-            + QN.ReliableSendBudgetSeconds + 10;
+            + QN.ReliableSendBudgetSeconds * 3
+            + QN.UiLeaseRecoveryBudgetSeconds + 10;
         private static readonly ConcurrentDictionary<string, SessionState> Sessions =
             new ConcurrentDictionary<string, SessionState>(StringComparer.Ordinal);
         // A global monotonic sequence prevents a pruned/recreated buyer session from reusing

@@ -26,7 +26,8 @@ def test_text_ai_budget_finishes_before_absolute_generation_watchdog():
     budget = " ".join(agent.split("AbsoluteGenerationAgeSeconds =", 1)[1].split(";", 1)[0].split())
     assert budget == ("BuyerStreamingReplyPipeline.TotalAiBudgetSeconds "
                       "+ BuyerStreamingReplyPipeline.PreSendValidationBudgetSeconds "
-                      "+ QN.ReliableSendBudgetSeconds + 10")
+                      "+ QN.ReliableSendBudgetSeconds * 3 "
+                      "+ QN.UiLeaseRecoveryBudgetSeconds + 10")
     assert "BuyerSessionAgent.AbsoluteGenerationAgeSeconds" in watchdog
 
 

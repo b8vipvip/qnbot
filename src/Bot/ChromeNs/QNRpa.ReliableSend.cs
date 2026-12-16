@@ -15,6 +15,10 @@ namespace Bot.ChromeNs
         public string LastSendFailureReason { get; private set; } = string.Empty;
         internal bool LastSendWasCancelled { get; private set; }
         internal bool LastSendWasDeferred { get; private set; }
+        // True only when the current send stopped before any physical dispatch because an
+        // older UIA/COM worker still owns the exclusive editor lease. QN may wait for that
+        // worker outside _sendGate, then re-run all buyer/generation checks before resuming.
+        internal bool LastSendWasUiLeaseBusy { get; private set; }
         // A physical send action may have been accepted even when the final transport probe
         // timed out. Such an attempt is not a retryable failure: wait for the delivery watchdog
         // or seller echo instead of writing the same text a second time.
@@ -33,7 +37,13 @@ namespace Bot.ChromeNs
             LastSendFailureReason = string.Empty;
             LastSendWasCancelled = false;
             LastSendWasDeferred = false;
+            LastSendWasUiLeaseBusy = false;
             LastSendWasIndeterminate = false;
+        }
+
+        internal void ClearSendUiLeaseBusyRetryFlag()
+        {
+            LastSendWasUiLeaseBusy = false;
         }
 
         internal void SetSendFailure(string stage, string detail)
@@ -48,6 +58,7 @@ namespace Bot.ChromeNs
             // existing retry contract by marking only explicit stale-answer reasons as cancelled.
             LastSendWasCancelled = IsNonRetryableStaleAnswer(stage, detail);
             LastSendWasDeferred = false;
+            LastSendWasUiLeaseBusy = false;
             LastSendWasIndeterminate = false;
             LastSendFailureReason = string.IsNullOrWhiteSpace(detail) ? stage : stage + "：" + detail;
             BotConnectionDiagnostics.RecordSendAttempt(false, LastSendFailureReason);
