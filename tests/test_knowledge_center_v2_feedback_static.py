@@ -258,3 +258,18 @@ def test_feedback_expiry_cannot_remove_a_newer_receipt_for_the_same_key():
     assert "RemoveSeenIfCurrent(snapshot);" in sweep
     assert ".Select(x => x.Key)" not in sweep
     assert "((ICollection<KeyValuePair<string, DateTime>>)Seen).Remove(snapshot)" in remove
+
+
+def test_feedback_reset_checks_existing_event_conflicts_before_deleting_acks():
+    feedback = read("src/Bot/Knowledge/KnowledgeEngineV2FeedbackService.cs")
+    apply = feedback.split("internal static bool ApplyCloudFeedbackResponse", 1)[1].split(
+        "internal static List<KnowledgeV2FeedbackEventRow> ExportEvents", 1
+    )[0]
+    cursor_check = apply.index("var prior = state.Db.ReadOneRecord")
+    existing_events = apply.index("var existing = ReadExistingEventsByIds")
+    conflict = apply.index('throw new InvalidDataException("云端反馈与本地同ID事件冲突。");')
+    next_cursor = apply.index("writes.Add(new KnowledgeV2FeedbackCursorRow")
+    reset = apply.index("if (resubmitLocalEvents)", next_cursor)
+    delete = apply.index("delete from KnowledgeV2FeedbackAckRow", reset)
+    persist = apply.index("state.Db.SaveRecordsInTransaction(writes)")
+    assert cursor_check < existing_events < conflict < next_cursor < reset < delete < persist

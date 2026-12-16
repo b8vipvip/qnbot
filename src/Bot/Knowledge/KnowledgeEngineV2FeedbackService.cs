@@ -839,13 +839,6 @@ namespace Bot.Knowledge
                 if ((prior == null ? string.Empty : prior.Epoch ?? string.Empty) != (string)request["epoch"]
                     || (prior == null ? 0L : prior.Cursor) != request["cursor"].Value<long>())
                     throw new InvalidOperationException("反馈同步游标已变化，拒绝迟到响应。");
-                if (resubmitLocalEvents)
-                {
-                    var ackPrefix = FeedbackAckKey(scope, epoch, string.Empty);
-                    state.Db.Execute(
-                        "delete from KnowledgeV2FeedbackAckRow where substr(Id,1,?) = ?",
-                        ackPrefix.Length, ackPrefix);
-                }
                 var existing = ReadExistingEventsByIds(state.Db, incoming.Select(x => x.Id));
                 var writes = new List<object>();
                 foreach (var row in incoming)
@@ -862,6 +855,13 @@ namespace Bot.Knowledge
                 foreach (var id in submitted.Where(x => !seen.Contains(x)))
                     writes.Add(new KnowledgeV2FeedbackAckRow { Id = FeedbackAckKey(scope, epoch, id), CreatedAtTicks = DateTime.Now.Ticks });
                 writes.Add(new KnowledgeV2FeedbackCursorRow { Id = scope, Epoch = epoch, Cursor = cursor.Value<long>() });
+                if (resubmitLocalEvents)
+                {
+                    var ackPrefix = FeedbackAckKey(scope, epoch, string.Empty);
+                    state.Db.Execute(
+                        "delete from KnowledgeV2FeedbackAckRow where substr(Id,1,?) = ?",
+                        ackPrefix.Length, ackPrefix);
+                }
                 // Event rows, acknowledgement and cursor are durable in the SAME SQLite transaction.
                 state.Db.SaveRecordsInTransaction(writes);
                 AggregateCache ignored;
