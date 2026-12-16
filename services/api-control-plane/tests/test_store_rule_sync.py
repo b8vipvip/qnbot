@@ -402,7 +402,7 @@ def test_merge_profile_matches_windows_client_rule_normalization():
         "rules": [
             {
                 "Id": " Legacy Rule! ",
-                "Title": " 标题 \\r\\n  A ",
+                "Title": " 标题 \r\n  A ",
                 "Category": " 类别 ",
                 "Scope": "chat",
                 "Priority": 150,
