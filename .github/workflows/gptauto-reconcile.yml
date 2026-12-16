@@ -242,7 +242,7 @@ jobs:
               release_title="$RELEASE_NAME ($resolved)"
               release_run_id="$(jq -r --arg title "$release_title" --arg sha "$resolved" '[.workflow_runs[]? | select(.display_title == $title and .head_sha == $sha and .status == "completed" and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$release_runs")"
               [[ -n "$release_run_id" ]] || continue
-              printf '%s\t%s\t%s\t%s\n' "$rid" "$tag" "$resolved" "$release_run_id"
+              printf '%s|%s|%s|%s\n' "$rid" "$tag" "$resolved" "$release_run_id"
               return 0
             done < <(gh api "repos/$REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .published_at != null) | "\(.id)|\(.tag_name)"')
             return 1
