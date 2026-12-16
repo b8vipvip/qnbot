@@ -446,6 +446,8 @@ jobs:
           RELEASE_RUN_ID: ${{ steps.release-proof.outputs.release-run-id }}
           RELEASE_ID: ${{ steps.release-proof.outputs.release-id }}
           RELEASE_TAG: ${{ steps.release-proof.outputs.release-tag }}
+          RELEASE_SHA: ${{ steps.release-proof.outputs.release-sha }}
+          RELEASE_NAME: ${{ steps.validation-plan.outputs.release-name }}
           RELEASE_PUBLISHED: ${{ steps.release-proof.outputs.release-published }}
           RELEASE_REQUIRED: ${{ inputs.release_required }}
           RUN_ID: ${{ github.run_id }}
@@ -475,6 +477,42 @@ jobs:
           actual_merge_sha="$(jq -r '.merge_commit_sha // ""' <<<"$pr_json")"
           [[ "$merged" == "true" ]] || { echo "::error::PR is no longer recorded as merged"; exit 1; }
           [[ "$actual_merge_sha" == "$MERGE_SHA" ]] || { echo "::error::Merge SHA mismatch during terminal capture"; exit 1; }
+
+          if [[ "$RELEASE_REQUIRED" == "true" ]]; then
+            [[ -n "$RELEASE_ID" && -n "$RELEASE_TAG" && -n "$RELEASE_SHA" && -n "$RELEASE_RUN_ID" && -n "$RELEASE_NAME" ]] || {
+              echo "::error::Terminal capture is missing published release provenance."
+              exit 1
+            }
+            release_row="$(gh api "repos/$REPOSITORY/releases/$RELEASE_ID")"
+            release_tag_name="$(jq -r '.tag_name // ""' <<<"$release_row")"
+            release_published_at="$(jq -r '.published_at // ""' <<<"$release_row")"
+            release_draft="$(jq -r '.draft // true' <<<"$release_row")"
+            release_tag_sha="$(gh api "repos/$REPOSITORY/commits/$RELEASE_TAG" --jq '.sha')"
+            current_main_sha="$(gh api "repos/$REPOSITORY/commits/$DEFAULT_BRANCH" --jq '.sha')"
+            git fetch --no-tags origin "$MERGE_SHA" "$RELEASE_SHA" "$current_main_sha" >/dev/null 2>&1 || true
+            [[ "$release_tag_name" == "$RELEASE_TAG" && -n "$release_published_at" && "$release_draft" == "false" && "$release_tag_sha" == "$RELEASE_SHA" ]] || {
+              echo "::error::Published release tag does not resolve to the recorded release commit."
+              exit 1
+            }
+            git merge-base --is-ancestor "$MERGE_SHA" "$RELEASE_SHA" || {
+              echo "::error::Published release commit does not contain this PR merge."
+              exit 1
+            }
+            git merge-base --is-ancestor "$RELEASE_SHA" "$current_main_sha" || {
+              echo "::error::Published release commit is not on the current default branch."
+              exit 1
+            }
+            release_run_row="$(gh api "repos/$REPOSITORY/actions/runs/$RELEASE_RUN_ID")"
+            release_run_title="$(jq -r '.display_title // ""' <<<"$release_run_row")"
+            release_run_head_sha="$(jq -r '.head_sha // ""' <<<"$release_run_row")"
+            release_run_status="$(jq -r '.status // ""' <<<"$release_run_row")"
+            release_run_conclusion="$(jq -r '.conclusion // ""' <<<"$release_run_row")"
+            [[ "$release_run_title" == "$RELEASE_NAME ($RELEASE_SHA)" && "$release_run_head_sha" == "$RELEASE_SHA" && "$release_run_status" == "completed" && "$release_run_conclusion" == "success" ]] || {
+              echo "::error::Published release workflow evidence is not successful for $RELEASE_SHA."
+              exit 1
+            }
+            echo "Validated published release tag=$RELEASE_TAG commit=$RELEASE_SHA containing merge=$MERGE_SHA."
+          fi
 
           [[ -n "$pr_head_sha" ]] || { echo "::error::Merged PR head SHA is missing"; exit 1; }
           pr_ci_runs="$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$pr_head_sha&per_page=100")"
