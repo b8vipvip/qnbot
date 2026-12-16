@@ -74,4 +74,5 @@ def test_ai_budget_send_budget_and_absolute_watchdog_are_separate():
     assert "TotalAiBudgetSeconds = 120" in ai
     assert "PreSendValidationBudgetSeconds = 30" in ai
     assert "BuyerStreamingReplyPipeline.PreSendValidationBudgetSeconds" in agent
-    assert "QN.ReliableSendBudgetSeconds + 10" in agent
+    assert "QN.ReliableSendBudgetSeconds * 3" in agent
+    assert "QN.UiLeaseRecoveryBudgetSeconds + 10" in agent
