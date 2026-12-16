@@ -79,6 +79,17 @@ def test_attached_window_tracking_no_longer_periodically_uses_topmost():
     assert "WndAssist.AttachedPerformance.cs" in props
 
 
+def test_deferred_attached_tracking_ignores_already_closed_window():
+    perf = read("src/Bot/AssistWindow/WndAssist.AttachedPerformance.cs")
+    install = perf.split("private void InstallLowChurnTracking()", 1)[1].split(
+        "private void SafeTrackingClosed", 1
+    )[0]
+    # A queued Loaded callback can run after Closed has already fired.
+    guard = "if (IsClosed || _lowChurnTrackingInstalled || Desk == null) return;"
+    assert install.index(guard) < install.index("Desk.EvShow += SafeDesk_EvShow;")
+    assert install.index(guard) < install.index("Closed += SafeTrackingClosed;")
+
+
 def test_status_bar_uses_shop_control_plane_status_not_legacy_local_ai_endpoint_count():
     status = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.ControlPlaneStatus.cs")
     legacy = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.DataDesk.cs")

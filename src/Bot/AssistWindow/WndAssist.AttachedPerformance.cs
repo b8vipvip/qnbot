@@ -77,7 +77,7 @@ namespace Bot.AssistWindow
 
         private void InstallLowChurnTracking()
         {
-            if (_lowChurnTrackingInstalled || Desk == null) return;
+            if (IsClosed || _lowChurnTrackingInstalled || Desk == null) return;
             _lowChurnTrackingInstalled = true;
 
             // Replace event paths that historically called Track() or directly changed the
