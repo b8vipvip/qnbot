@@ -58,7 +58,7 @@ def test_updater_fingerprint_retry_runtime_on_windows_powershell_51():
         timeout=60,
     )
     assert completed.returncode == 0, (
-        "PowerShell 5.1 transient-lock updater regression failed\\n"
+        "PowerShell 5.1 transient-lock updater regression failed\n"
         + completed.stdout
         + "\\n"
         + completed.stderr
