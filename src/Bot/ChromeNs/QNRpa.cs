@@ -2656,12 +2656,13 @@ namespace Bot.ChromeNs
             var sendResult = false;
             var writeAttempted = false;
             var physicalAttemptStarted = 0;
-            Action<SendDeliveryWatchdog.CapturedPhysicalSend> capturePhysicalAttempt = attempt =>
+            var originalRecordPhysicalAttempt = recordPhysicalAttempt;
+            recordPhysicalAttempt = attempt =>
             {
                 if (attempt != null)
                 {
                     System.Threading.Interlocked.Exchange(ref physicalAttemptStarted, 1);
-                    if (recordPhysicalAttempt != null) recordPhysicalAttempt(attempt);
+                    if (originalRecordPhysicalAttempt != null) originalRecordPhysicalAttempt(attempt);
                 }
             };
             ResetSendFailure();
@@ -2792,7 +2793,7 @@ namespace Bot.ChromeNs
                 }
                 var sendStart = DateTime.Now;
                 sendResult = await TrySendTextNativeFirstAsync(
-                    buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, mayWrite, capturePhysicalAttempt, cancellationToken).ConfigureAwait(false);
+                    buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, mayWrite, recordPhysicalAttempt, cancellationToken).ConfigureAwait(false);
                 if (!sendResult && string.IsNullOrWhiteSpace(LastSendFailureReason))
                 {
                     SetSendFailure("发送确认", "发送主按钮动作后未确认消息真实回显");
