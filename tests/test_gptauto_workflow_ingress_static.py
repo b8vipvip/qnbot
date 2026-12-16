@@ -558,3 +558,27 @@ def test_gptauto_registry_preserves_corrupt_history_and_uses_atomic_replace():
     assert "os.fsync(stream.fileno())" in register
     assert "os.replace(temp_path,path)" in register
     assert "temp_path.unlink(missing_ok=True)" in register
+
+def test_reconcile_accepts_a_published_descendant_release_for_an_ancestor_merge():
+    reconcile = read(".github/workflows/gptauto-reconcile.yml")
+    release_proof = reconcile[
+        reconcile.index("- name: Require published release evidence"):
+        reconcile.index("- name: Publish post-merge recovery handoff")
+    ]
+    terminal = reconcile[
+        reconcile.index("- name: Capture terminal DONE evidence directly"):
+        reconcile.index("- name: Publish terminal foreground receipt")
+    ]
+
+    assert 'git merge-base --is-ancestor "$MERGE_SHA" "$resolved"' in release_proof
+    assert 'git merge-base --is-ancestor "$resolved" "$current_main"' in release_proof
+    assert 'select(.display_title == $title and .head_sha == $sha and .status == "completed" and .conclusion == "success")' in release_proof
+    assert "IFS='|' read -r release_id release_tag release_sha release_run_id" in release_proof
+    assert 'echo "release-sha=$release_sha" >> "$GITHUB_OUTPUT"' in release_proof
+    assert "waiting for a validated descendant release" in release_proof
+
+    assert "RELEASE_SHA: ${{ steps.release-proof.outputs.release-sha }}" in terminal
+    assert 'git merge-base --is-ancestor "$MERGE_SHA" "$RELEASE_SHA"' in terminal
+    assert 'git merge-base --is-ancestor "$RELEASE_SHA" "$current_main_sha"' in terminal
+    assert '"$release_tag_sha" == "$RELEASE_SHA"' in terminal
+    assert 'release_run_title" == "$RELEASE_NAME ($RELEASE_SHA)"' in terminal

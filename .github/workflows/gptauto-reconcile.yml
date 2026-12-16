@@ -222,140 +222,134 @@ jobs:
             echo "release-run-id=" >> "$GITHUB_OUTPUT"
             echo "release-id=" >> "$GITHUB_OUTPUT"
             echo "release-tag=" >> "$GITHUB_OUTPUT"
+            echo "release-sha=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           find_release_for_merge() {
-            local rid tag resolved
-            while IFS=$'\t' read -r rid tag; do
+            local rid tag resolved current_main release_runs release_title release_run_id
+            current_main="$(gh api "repos/$REPOSITORY/commits/$DEFAULT_BRANCH" --jq '.sha' 2>/dev/null || true)"
+            [[ -n "$current_main" ]] || return 1
+            git fetch --no-tags origin "$MERGE_SHA" "$current_main" >/dev/null 2>&1 || true
+            release_runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
+            while IFS='|' read -r rid tag; do
               [[ -n "$rid" && -n "$tag" ]] || continue
               resolved="$(gh api "repos/$REPOSITORY/commits/$tag" --jq '.sha' 2>/dev/null || true)"
-              if [[ "$resolved" == "$MERGE_SHA" ]]; then
-                printf '%s\t%s\n' "$rid" "$tag"
-                return 0
-              fi
-            done < <(gh api "repos/$REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .published_at != null) | [.id, .tag_name] | @tsv')
+              [[ -n "$resolved" ]] || continue
+              # A later stable release satisfies this task only when its commit
+              # contains the task merge and is itself on the current default branch.
+              git merge-base --is-ancestor "$MERGE_SHA" "$resolved" 2>/dev/null || continue
+              git merge-base --is-ancestor "$resolved" "$current_main" 2>/dev/null || continue
+              release_title="$RELEASE_NAME ($resolved)"
+              release_run_id="$(jq -r --arg title "$release_title" --arg sha "$resolved" '[.workflow_runs[]? | select(.display_title == $title and .head_sha == $sha and .status == "completed" and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$release_runs")"
+              [[ -n "$release_run_id" ]] || continue
+              printf '%s|%s|%s|%s\n' "$rid" "$tag" "$resolved" "$release_run_id"
+              return 0
+            done < <(gh api "repos/$REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .published_at != null) | "\(.id)|\(.tag_name)"')
             return 1
           }
 
           proof="$(find_release_for_merge || true)"
-          release_title="$RELEASE_NAME ($MERGE_SHA)"
           release_run_id=""
           if [[ -z "$proof" ]]; then
             [[ -n "$RELEASE_PATH" && -n "$RELEASE_NAME" && -n "$RELEASE_WORKFLOW_ID" ]] || {
               echo "::error::Validated release workflow metadata is missing."
               exit 1
             }
-
-            # Wait for the Windows artifact built from this exact merge SHA.
-            build_deadline=$((SECONDS + 600))
-            build_row="{}"
-            while (( SECONDS < build_deadline )); do
-              runs="$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$MERGE_SHA&per_page=100")"
-              build_row="$(jq -c --arg branch "$DEFAULT_BRANCH" --arg sha "$MERGE_SHA" '[.workflow_runs[] | select(.name == "Windows x64 release build" and .head_branch == $branch and .head_sha == $sha and .status == "completed" and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0] // empty' <<<"$runs")"
-              if [[ -z "$build_row" || "$build_row" == "null" ]]; then
-                build_row="$(jq -c --arg branch "$DEFAULT_BRANCH" --arg sha "$MERGE_SHA" '[.workflow_runs[] | select(.name == "Windows x64 release build" and .head_branch == $branch and .head_sha == $sha)] | sort_by(.created_at, .id) | reverse | .[0] // {}' <<<"$runs")"
-              fi
+            current_main="$(gh api "repos/$REPOSITORY/commits/$DEFAULT_BRANCH" --jq '.sha')"
+            if [[ "$current_main" == "$MERGE_SHA" ]]; then
+              # Only require the exact-merge build when the default branch has
+              # not advanced. A later release will carry the exact merge forward.
+              build_deadline=$((SECONDS + 600))
+              build_row="{}"
+              while (( SECONDS < build_deadline )); do
+                runs="$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$MERGE_SHA&per_page=100")"
+                build_row="$(jq -c --arg branch "$DEFAULT_BRANCH" --arg sha "$MERGE_SHA" '[.workflow_runs[] | select(.name == "Windows x64 release build" and .head_branch == $branch and .head_sha == $sha and .status == "completed" and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0] // empty' <<<"$runs")"
+                [[ -n "$build_row" && "$build_row" != "null" ]] && break
+                failed_build="$(jq -c --arg branch "$DEFAULT_BRANCH" --arg sha "$MERGE_SHA" '[.workflow_runs[] | select(.name == "Windows x64 release build" and .head_branch == $branch and .head_sha == $sha and .status == "completed" and .conclusion != "success")] | sort_by(.created_at, .id) | reverse | .[0] // empty' <<<"$runs")"
+                if [[ -n "$failed_build" && "$failed_build" != "null" ]]; then
+                  echo "::error::Exact-SHA Windows x64 build failed for $MERGE_SHA"
+                  exit 1
+                fi
+                sleep 10
+              done
+              build_run_id="$(jq -r '.id // ""' <<<"$build_row")"
               build_status="$(jq -r '.status // "missing"' <<<"$build_row")"
               build_conclusion="$(jq -r '.conclusion // ""' <<<"$build_row")"
-              if [[ "$build_status" == "completed" ]]; then
-                [[ "$build_conclusion" == "success" ]] || {
-                  echo "::error::Exact-SHA Windows x64 build failed with $build_conclusion for $MERGE_SHA"
-                  exit 1
-                }
-                break
+              [[ -n "$build_run_id" && "$build_status" == "completed" && "$build_conclusion" == "success" ]] || {
+                echo "::error::Timed out waiting for a successful Windows x64 build for exact merge SHA $MERGE_SHA"
+                exit 1
+              }
+
+              release_title="$RELEASE_NAME ($MERGE_SHA)"
+              runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
+              release_run_id="$(jq -r --arg title "$release_title" '[.workflow_runs[] | select(.display_title == $title and .status != "completed")] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
+              if [[ -z "$release_run_id" ]]; then
+                release_run_id="$(jq -r --arg title "$release_title" '[.workflow_runs[] | select(.display_title == $title and .status == "completed" and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
+              fi
+              if [[ -z "$release_run_id" ]]; then
+                registration_deadline=$((SECONDS + 45))
+                while (( SECONDS < registration_deadline )); do
+                  runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
+                  release_run_id="$(jq -r --arg title "$release_title" '[.workflow_runs[] | select(.display_title == $title and .event == "workflow_run" and (.status != "completed" or .conclusion == "success"))] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
+                  [[ -n "$release_run_id" ]] && break
+                  sleep 3
+                done
+              fi
+              if [[ -z "$release_run_id" ]]; then
+                baseline="$(jq -r '[.workflow_runs[].id] | max // 0' <<<"$runs")"
+                release_payload="$(jq -n --arg ref "$DEFAULT_BRANCH" --arg source_sha "$MERGE_SHA" '{ref:$ref,inputs:{source_sha:$source_sha}}')"
+                dispatch_workflow "$REPOSITORY" "$RELEASE_WORKFLOW_ID" "$release_payload"
+                echo "Dispatched exact-SHA release workflow $RELEASE_PATH for $MERGE_SHA."
+                registration_deadline=$((SECONDS + 90))
+                while (( SECONDS < registration_deadline )); do
+                  runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
+                  release_run_id="$(jq -r --arg title "$release_title" --argjson baseline "$baseline" '[.workflow_runs[] | select(.display_title == $title and .event == "workflow_dispatch" and .id > $baseline)] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
+                  [[ -n "$release_run_id" ]] && break
+                  sleep 3
+                done
+              fi
+            else
+              echo "Default branch advanced to $current_main; waiting for a validated descendant release rather than dispatching an older merge."
+            fi
+
+            deadline=$((SECONDS + 1800))
+            while (( SECONDS < deadline )); do
+              proof="$(find_release_for_merge || true)"
+              [[ -n "$proof" ]] && break
+              if [[ -n "$release_run_id" ]]; then
+                row="$(gh api "repos/$REPOSITORY/actions/runs/$release_run_id")"
+                status="$(jq -r '.status // "missing"' <<<"$row")"
+                conclusion="$(jq -r '.conclusion // ""' <<<"$row")"
+                if [[ "$status" == "completed" && "$conclusion" != "success" ]]; then
+                  current_main="$(gh api "repos/$REPOSITORY/commits/$DEFAULT_BRANCH" --jq '.sha')"
+                  [[ "$current_main" != "$MERGE_SHA" ]] || {
+                    echo "::error::$RELEASE_NAME failed with $conclusion (run $release_run_id)"
+                    exit 1
+                  }
+                  echo "$RELEASE_NAME run ended without publishing this merge; waiting for a validated descendant release."
+                  release_run_id=""
+                fi
               fi
               sleep 10
             done
-            build_run_id="$(jq -r '.id // ""' <<<"$build_row")"
-            build_status="$(jq -r '.status // "missing"' <<<"$build_row")"
-            build_conclusion="$(jq -r '.conclusion // ""' <<<"$build_row")"
-            [[ -n "$build_run_id" && "$build_status" == "completed" && "$build_conclusion" == "success" ]] || {
-              echo "::error::Timed out waiting for a successful Windows x64 build for exact merge SHA $MERGE_SHA"
-              exit 1
-            }
-
-            runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
-            # Reuse an automatic workflow_run or a previous successful dispatch;
-            # never launch a second publisher while the exact-SHA run is active.
-            release_run_id="$(jq -r --arg title "$release_title" '[.workflow_runs[] | select(.display_title == $title and .status != "completed")] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
-            if [[ -z "$release_run_id" ]]; then
-              release_run_id="$(jq -r --arg title "$release_title" '[.workflow_runs[] | select(.display_title == $title and .status == "completed" and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
-            fi
-
-            # The Windows build completion fires the automatic publisher. Give it
-            # a short registration window before falling back to a pinned dispatch.
-            if [[ -z "$release_run_id" ]]; then
-              registration_deadline=$((SECONDS + 45))
-              while (( SECONDS < registration_deadline )); do
-                runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
-                release_run_id="$(jq -r --arg title "$release_title" '[.workflow_runs[] | select(.display_title == $title and .event == "workflow_run" and (.status != "completed" or .conclusion == "success"))] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
-                [[ -n "$release_run_id" ]] && break
-                sleep 3
-              done
-            fi
-
-            if [[ -z "$release_run_id" ]]; then
-              current_main="$(gh api "repos/$REPOSITORY/commits/$DEFAULT_BRANCH" --jq '.sha')"
-              [[ "$current_main" == "$MERGE_SHA" ]] || {
-                echo "::error::$DEFAULT_BRANCH moved to $current_main before release dispatch; refusing to publish a different commit"
-                exit 1
-              }
-              baseline="$(jq -r '[.workflow_runs[].id] | max // 0' <<<"$runs")"
-              release_payload="$(jq -n --arg ref "$DEFAULT_BRANCH" --arg source_sha "$MERGE_SHA" '{ref:$ref,inputs:{source_sha:$source_sha}}')"
-              dispatch_workflow "$REPOSITORY" "$RELEASE_WORKFLOW_ID" "$release_payload"
-              echo "Dispatched exact-SHA release workflow $RELEASE_PATH for $MERGE_SHA."
-
-              registration_deadline=$((SECONDS + 90))
-              while (( SECONDS < registration_deadline )); do
-                runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
-                release_run_id="$(jq -r --arg title "$release_title" --argjson baseline "$baseline" '[.workflow_runs[] | select(.display_title == $title and .event == "workflow_dispatch" and .id > $baseline)] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
-                [[ -n "$release_run_id" ]] && break
-                sleep 3
-              done
-            fi
-            [[ -n "$release_run_id" ]] || {
-              echo "::error::Release workflow $RELEASE_NAME was not registered for exact merge SHA $MERGE_SHA"
-              exit 1
-            }
-
-            deadline=$((SECONDS + 900))
-            while (( SECONDS < deadline )); do
-              row="$(gh api "repos/$REPOSITORY/actions/runs/$release_run_id")"
-              status="$(jq -r '.status // "missing"' <<<"$row")"
-              conclusion="$(jq -r '.conclusion // ""' <<<"$row")"
-              if [[ "$status" == "completed" ]]; then
-                [[ "$conclusion" == "success" ]] || {
-                  echo "::error::$RELEASE_NAME failed with $conclusion (run $release_run_id)"
-                  exit 1
-                }
-                proof="$(find_release_for_merge || true)"
-                [[ -n "$proof" ]] && break
-              fi
-              sleep 5
-            done
             [[ -n "$proof" ]] || {
-              echo "::error::Timed out waiting for published release evidence targeting merge $MERGE_SHA"
-              exit 1
-            }
-          else
-            runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
-            release_run_id="$(jq -r --arg title "$release_title" '[.workflow_runs[] | select(.display_title == $title and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
-            [[ -n "$release_run_id" ]] || {
-              echo "::error::Published release targets $MERGE_SHA but no successful $RELEASE_NAME run can be identified."
+              echo "::error::Timed out waiting for a published release containing merge $MERGE_SHA"
               exit 1
             }
           fi
 
-          release_id="${proof%%$'\t'*}"
-          release_tag="${proof#*$'\t'}"
-          [[ -n "$release_id" && -n "$release_tag" ]] || { echo "::error::Published release proof is malformed"; exit 1; }
+          IFS='|' read -r release_id release_tag release_sha release_run_id <<<"$proof"
+          [[ -n "$release_id" && -n "$release_tag" && -n "$release_sha" && -n "$release_run_id" ]] || {
+            echo "::error::Published release proof is malformed"
+            exit 1
+          }
           echo "release-published=true" >> "$GITHUB_OUTPUT"
           echo "release-run-id=$release_run_id" >> "$GITHUB_OUTPUT"
           echo "release-id=$release_id" >> "$GITHUB_OUTPUT"
           echo "release-tag=$release_tag" >> "$GITHUB_OUTPUT"
-          echo "Published release evidence: id=$release_id tag=$release_tag merge=$MERGE_SHA"
-
+          echo "release-sha=$release_sha" >> "$GITHUB_OUTPUT"
+          echo "Published release evidence: id=$release_id tag=$release_tag release_sha=$release_sha contains_merge=$MERGE_SHA"
       - name: Publish post-merge recovery handoff
         if: ${{ failure() }}
         continue-on-error: true
@@ -436,6 +430,8 @@ jobs:
           RELEASE_RUN_ID: ${{ steps.release-proof.outputs.release-run-id }}
           RELEASE_ID: ${{ steps.release-proof.outputs.release-id }}
           RELEASE_TAG: ${{ steps.release-proof.outputs.release-tag }}
+          RELEASE_SHA: ${{ steps.release-proof.outputs.release-sha }}
+          RELEASE_NAME: ${{ steps.validation-plan.outputs.release-name }}
           RELEASE_PUBLISHED: ${{ steps.release-proof.outputs.release-published }}
           RELEASE_REQUIRED: ${{ inputs.release_required }}
           RUN_ID: ${{ github.run_id }}
@@ -465,6 +461,42 @@ jobs:
           actual_merge_sha="$(jq -r '.merge_commit_sha // ""' <<<"$pr_json")"
           [[ "$merged" == "true" ]] || { echo "::error::PR is no longer recorded as merged"; exit 1; }
           [[ "$actual_merge_sha" == "$MERGE_SHA" ]] || { echo "::error::Merge SHA mismatch during terminal capture"; exit 1; }
+
+          if [[ "$RELEASE_REQUIRED" == "true" ]]; then
+            [[ -n "$RELEASE_ID" && -n "$RELEASE_TAG" && -n "$RELEASE_SHA" && -n "$RELEASE_RUN_ID" && -n "$RELEASE_NAME" ]] || {
+              echo "::error::Terminal capture is missing published release provenance."
+              exit 1
+            }
+            release_row="$(gh api "repos/$REPOSITORY/releases/$RELEASE_ID")"
+            release_tag_name="$(jq -r '.tag_name // ""' <<<"$release_row")"
+            release_published_at="$(jq -r '.published_at // ""' <<<"$release_row")"
+            release_draft="$(jq -r '.draft // true' <<<"$release_row")"
+            release_tag_sha="$(gh api "repos/$REPOSITORY/commits/$RELEASE_TAG" --jq '.sha')"
+            current_main_sha="$(gh api "repos/$REPOSITORY/commits/$DEFAULT_BRANCH" --jq '.sha')"
+            git fetch --no-tags origin "$MERGE_SHA" "$RELEASE_SHA" "$current_main_sha" >/dev/null 2>&1 || true
+            [[ "$release_tag_name" == "$RELEASE_TAG" && -n "$release_published_at" && "$release_draft" == "false" && "$release_tag_sha" == "$RELEASE_SHA" ]] || {
+              echo "::error::Published release tag does not resolve to the recorded release commit."
+              exit 1
+            }
+            git merge-base --is-ancestor "$MERGE_SHA" "$RELEASE_SHA" || {
+              echo "::error::Published release commit does not contain this PR merge."
+              exit 1
+            }
+            git merge-base --is-ancestor "$RELEASE_SHA" "$current_main_sha" || {
+              echo "::error::Published release commit is not on the current default branch."
+              exit 1
+            }
+            release_run_row="$(gh api "repos/$REPOSITORY/actions/runs/$RELEASE_RUN_ID")"
+            release_run_title="$(jq -r '.display_title // ""' <<<"$release_run_row")"
+            release_run_head_sha="$(jq -r '.head_sha // ""' <<<"$release_run_row")"
+            release_run_status="$(jq -r '.status // ""' <<<"$release_run_row")"
+            release_run_conclusion="$(jq -r '.conclusion // ""' <<<"$release_run_row")"
+            [[ "$release_run_title" == "$RELEASE_NAME ($RELEASE_SHA)" && "$release_run_head_sha" == "$RELEASE_SHA" && "$release_run_status" == "completed" && "$release_run_conclusion" == "success" ]] || {
+              echo "::error::Published release workflow evidence is not successful for $RELEASE_SHA."
+              exit 1
+            }
+            echo "Validated published release tag=$RELEASE_TAG commit=$RELEASE_SHA containing merge=$MERGE_SHA."
+          fi
 
           [[ -n "$pr_head_sha" ]] || { echo "::error::Merged PR head SHA is missing"; exit 1; }
           pr_ci_runs="$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$pr_head_sha&per_page=100")"
@@ -528,6 +560,8 @@ jobs:
           TASK_ID: ${{ inputs.task_id }}
           PR_NUMBER: ${{ inputs.pr_number }}
           MERGE_SHA: ${{ inputs.merge_sha }}
+          RELEASE_TAG: ${{ steps.release-proof.outputs.release-tag }}
+          RELEASE_SHA: ${{ steps.release-proof.outputs.release-sha }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -538,6 +572,8 @@ jobs:
 
           Terminal state: DONE
           Merge SHA: $MERGE_SHA
+          Release tag: $RELEASE_TAG
+          Release commit: $RELEASE_SHA
           Foreground completion is now permitted because Reconcile produced terminal DONE evidence."
           comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
           body_payload="$(jq -n --arg body "$body" '{body:$body}')"
@@ -603,6 +639,7 @@ jobs:
           RELEASE_RUN_ID: ${{ steps.release-proof.outputs.release-run-id }}
           RELEASE_ID: ${{ steps.release-proof.outputs.release-id }}
           RELEASE_TAG: ${{ steps.release-proof.outputs.release-tag }}
+          RELEASE_SHA: ${{ steps.release-proof.outputs.release-sha }}
           RELEASE_PUBLISHED: ${{ steps.release-proof.outputs.release-published }}
           RELEASE_REQUIRED: ${{ inputs.release_required }}
         shell: bash
@@ -618,6 +655,7 @@ jobs:
             echo "- Release published: ${RELEASE_PUBLISHED:-false}"
             echo "- Release ID: ${RELEASE_ID:-not-required}"
             echo "- Release tag: ${RELEASE_TAG:-not-required}"
+            echo "- Release commit: ${RELEASE_SHA:-not-required}"
             echo "- Terminal evidence provenance: reconciler"
             echo "- Terminal release intent is pinned to the Executor/Reconcile lease input, not recomputed from mutable PR text."
             echo "- Terminal evidence was captured and uploaded by Reconcile itself; no follow-up Observer run is required."
