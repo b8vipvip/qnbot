@@ -231,7 +231,8 @@ jobs:
             [[ -n "$current_main" ]] || return 1
             git fetch --no-tags origin "$MERGE_SHA" "$current_main" >/dev/null 2>&1 || true
             release_runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
-            while IFS=
+            while IFS='|' read -r rid tag; do
+              [[ -n "$rid" && -n "$tag" ]] || continue
               resolved="$(gh api "repos/$REPOSITORY/commits/$tag" --jq '.sha' 2>/dev/null || true)"
               [[ -n "$resolved" ]] || continue
               # A later stable release can satisfy an earlier merged task when it
@@ -243,7 +244,7 @@ jobs:
               [[ -n "$release_run_id" ]] || continue
               printf '%s\t%s\t%s\t%s\n' "$rid" "$tag" "$resolved" "$release_run_id"
               return 0
-            done < <(gh api "repos/$REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .published_at != null) | [.id, .tag_name] | @tsv')
+            done < <(gh api "repos/$REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .published_at != null) | "\(.id)|\(.tag_name)"')
             return 1
           }
 
@@ -1031,7 +1032,7 @@ jobs:
             }
           fi
 
-          IFS=
+          IFS='|' read -r release_id release_tag release_sha release_run_id <<<"$proof"
           [[ -n "$release_id" && -n "$release_tag" && -n "$release_sha" && -n "$release_run_id" ]] || {
             echo "::error::Published release proof is malformed"
             exit 1
