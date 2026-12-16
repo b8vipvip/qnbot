@@ -41,11 +41,6 @@ namespace Bot.ChromeNs
             LastSendWasIndeterminate = false;
         }
 
-        internal void ClearSendUiLeaseBusyRetryFlag()
-        {
-            LastSendWasUiLeaseBusy = false;
-        }
-
         internal void SetSendFailure(string stage, string detail)
         {
             stage = (stage ?? string.Empty).Trim();

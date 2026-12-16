@@ -37,7 +37,7 @@ def test_segment_token_sends_sequentially_without_trim():
     loop = block.index("for (var segmentIndex = 0; segmentIndex < segments.Count; segmentIndex++)")
     segment = block.index("var segment = segments[segmentIndex];", loop)
     send = block.index(
-        "if (!await SendTextWithRetryCoreAsync(buyer, segment, retryCount, cancellationToken, preSendGuard, onIndeterminate))",
+        "if (!await SendTextWithRetryCoreAsync(buyer, segment, retryCount, cancellationToken,\n                            preSendGuard, onIndeterminate, segmentIndex == 0 ? onUiLeaseDeferred : null))",
         segment,
     )
     fail = block.index("return false;", send)

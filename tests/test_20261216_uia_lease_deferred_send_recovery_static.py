@@ -15,8 +15,14 @@ def test_ui_lease_deferral_waits_outside_send_gate_then_revalidates_generation()
     )[1].split("private async Task<bool> SendTextWithRetryCoreAsync", 1)[0]
     core = qn.split("private async Task<bool> SendTextWithRetryCoreAsync", 1)[1]
 
-    assert "LastSendWasUiLeaseBusy" in wrapper
-    assert "ResolveUiLeaseRecoveryRpa()" in wrapper
+    assert "LastSendWasUiLeaseBusy" not in wrapper
+    assert "owner => recoveryRpa = owner" in wrapper
+    assert "recoveryRpa == null || attemptIndeterminate || callerToken.IsCancellationRequested" in wrapper
+    assert "onUiLeaseDeferred?.Invoke(rpa)" in core
+    assert core.count("onUiLeaseDeferred?.Invoke(rpa)") == 1
+    deferred = core.split("var ok = await SendTextCoreAsync(", 1)[1].split("if (!ok && rpa.LastSendWasCancelled)", 1)[0]
+    assert "if (rpa.LastSendWasUiLeaseBusy)" in deferred
+    assert "onUiLeaseDeferred?.Invoke(rpa)" in deferred
     assert "WaitForUiMutationIdleAsync(callerToken, remainingWait)" in wrapper
     assert "IsPreSendGuardSatisfied(preSendGuard, \"UIA租约释放后恢复\")" in wrapper
     assert "UiLeaseRecoveryBudgetSeconds" in wrapper
@@ -77,7 +83,6 @@ def test_only_no_dispatch_ui_lease_collisions_are_marked_resumable():
     assert "LastSendWasUiLeaseBusy = true" in open_send
     assert "LastSendWasUiLeaseBusy { get; private set; }" in reliable
     assert "LastSendWasUiLeaseBusy = false;" in reliable
-    assert "ClearSendUiLeaseBusyRetryFlag()" in reliable
 
 
 def test_segmented_message_does_not_replay_already_delivered_segments():
@@ -85,6 +90,4 @@ def test_segmented_message_does_not_replay_already_delivered_segments():
     segments = qn.split("const string segmentToken", 1)[1].split(
         "text = BotMessageSuffixService.Apply", 1
     )[0]
-    assert "segmentIndex > 0" in segments
-    assert "ClearSendUiLeaseBusyRetryFlag()" in segments
-    assert "禁止重放已发送片段" in segments
+    assert "segmentIndex == 0 ? onUiLeaseDeferred : null" in segments
