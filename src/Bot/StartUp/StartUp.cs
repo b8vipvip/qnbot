@@ -75,6 +75,8 @@ namespace Bot.SingleStartUp
 
         private static void ResetMigrationMarkerWhenPersistentDataIsMissing()
         {
+            if (UserDataMigrationManager.HasPendingImportWithMissingInstalledData()) return;
+
             var markerPath = Path.Combine(PathEx.UserDataRoot, "data-migration-v2.done");
             if (!File.Exists(markerPath))
             {
