@@ -392,3 +392,96 @@ def test_bot_web_store_rule_center_reuses_runtime_validation(tmp_path):
             client={"id": 1},
         )
     assert too_many.value.status_code == 400
+
+def test_merge_profile_matches_windows_client_rule_normalization():
+    legacy = {
+        "schemaVersion": 0,
+        "rawInput": None,
+        "standardPrompt": "",
+        "corePrompt": "核心规则",
+        "rules": [
+            {
+                "Id": " Legacy Rule! ",
+                "Title": " 标题 \r\n  A ",
+                "Category": " 类别 ",
+                "Scope": "chat",
+                "Priority": 150,
+                "Enabled": False,
+                "Triggers": ["支持, 能不能", "能不能|售后"],
+                "Content": " 内容 ",
+            },
+            {
+                "Id": "empty-content",
+                "Title": "空规则",
+                "Category": "",
+                "Scope": "",
+                "Priority": 50,
+                "Enabled": True,
+                "Triggers": [],
+                "Content": "  ",
+            },
+        ],
+    }
+
+    normalized = rules._normalize_merge_profile(legacy)
+
+    assert normalized["schemaVersion"] == 2
+    assert normalized["rawInput"] == ""
+    assert normalized["rules"] == [
+        {
+            "Id": "legacy-rule",
+            "Title": "标题 A",
+            "Category": "类别",
+            "Scope": "text",
+            "Priority": 100,
+            "Enabled": False,
+            "Triggers": ["支持", "能不能", "售后"],
+            "Content": "内容",
+        }
+    ]
+    assert rules._profile_hash(legacy) == rules._profile_hash(normalized)
+
+
+def test_runtime_store_rule_sync_canonicalizes_legacy_profile_once(tmp_path):
+    setup_cp(tmp_path)
+    legacy = {
+        "schemaVersion": 2,
+        "rawInput": "旧版规则",
+        "standardPrompt": "",
+        "corePrompt": "所有回复必须遵守本店服务边界。",
+        "rules": [
+            {
+                "Id": "legacy-rule",
+                "Title": "服务范围",
+                "Category": "通用",
+                "Scope": "chat",
+                "Priority": 90,
+                "Enabled": True,
+                "Triggers": ["支持, 能不能"],
+                "Content": "只回答本店明确支持的服务。",
+            }
+        ],
+    }
+
+    first = rules.runtime_store_rule_sync(
+        rules.StoreRuleSyncInput(enabled=True, revision=0, profile=legacy),
+        x_shop_key="shop-a",
+        client={"id": 1},
+    )
+    assert first["revision"] == 1
+    assert rules.web_store_rules(client={"id": 1})["profile"]["rules"][0]["Scope"] == "text"
+
+    canonical = rules._normalize_merge_profile(legacy)
+    second = rules.runtime_store_rule_sync(
+        rules.StoreRuleSyncInput(
+            enabled=True,
+            revision=1,
+            content_hash=rules._profile_hash(canonical),
+            profile=canonical,
+        ),
+        x_shop_key="shop-a",
+        client={"id": 1},
+    )
+    assert second["revision"] == 1
+    assert "profile" not in second
+

@@ -178,46 +178,125 @@ def _validate_profile(profile: Dict[str, Any]) -> Dict[str, Any]:
     return profile
 
 
-def _profile_hash(profile: Dict[str, Any]) -> str:
-    return hashlib.sha256(_json(profile).encode("utf-8")).hexdigest()
+def _rule_clean(value: Any, limit: int) -> str:
+    text = str(value or "").strip()
+    return text[:limit].strip()
+
+
+def _rule_clean_one_line(value: Any, limit: int) -> str:
+    text = str(value or "").replace("\r", " ").replace("\n", " ").strip()
+    while "  " in text:
+        text = text.replace("  ", " ")
+    return text[:limit].strip()
+
+
+def _rule_clean_identifier(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    text = re.sub(r"[^a-z0-9_-]+", "-", text).strip("-")
+    return text[:80].strip("-")
+
+
+def _rule_scope(value: Any) -> str:
+    scope = str(value or "").strip().lower()
+    if scope in ("vision", "image", "visual"):
+        return "vision"
+    if scope in ("text", "chat"):
+        return "text"
+    return "both"
+
+
+def _rule_enabled(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in ("false", "0", "no", "off"):
+            return False
+        if normalized in ("true", "1", "yes", "on"):
+            return True
+    return bool(value)
+
+
+def _rule_triggers(value: Any) -> List[str]:
+    if not isinstance(value, list):
+        return []
+    result: List[str] = []
+    seen = set()
+    for raw in value:
+        for part in re.split(r"[,，;；|\r\n]", str(raw or "")):
+            trigger = _rule_clean_one_line(part, 60)
+            key = trigger.casefold()
+            if len(trigger) < 2 or key in seen:
+                continue
+            seen.add(key)
+            result.append(trigger)
+            if len(result) >= 20:
+                return result
+    return result
 
 
 def _normalize_merge_profile(profile: Any) -> Dict[str, Any]:
+    """Mirror StorePromptProfileService.NormalizeProfile/NormalizeRules.
+
+    The Windows client normalizes legacy aliases, IDs, text, priorities and
+    triggers before hashing. The control plane must hash and persist the same
+    canonical shape or every eight-second poll can re-apply the same cloud
+    profile and rewrite the local backup.
+    """
     source = profile if isinstance(profile, dict) else {}
-    rules = source.get("rules", [])
-    if not isinstance(rules, list):
-        rules = []
-    normalized_rules = []
-    for rule in rules:
-        if not isinstance(rule, dict):
-            continue
-        item = {"Id": str(rule.get("Id") or "").strip()}
-        for field in _RULE_FIELDS:
-            if field == "Triggers":
-                value = rule.get(field, [])
-                item[field] = list(value) if isinstance(value, list) else []
-            elif field == "Enabled":
-                item[field] = bool(rule.get(field, True))
-            elif field == "Priority":
-                try:
-                    item[field] = int(rule.get(field, 50))
-                except (TypeError, ValueError):
-                    item[field] = 50
-            else:
-                item[field] = str(rule.get(field) or "")
-        if item["Id"]:
-            normalized_rules.append(item)
+    raw_input = str(source.get("rawInput") or "")
+    standard_prompt = str(source.get("standardPrompt") or "")
+    core_prompt = str(source.get("corePrompt") or "")
     try:
         schema_version = int(source.get("schemaVersion", 2))
     except (TypeError, ValueError):
         schema_version = 2
+    if schema_version <= 0:
+        schema_version = 2 if not standard_prompt.strip() else 1
+
+    rules = source.get("rules", [])
+    if not isinstance(rules, list):
+        rules = []
+    normalized_rules = []
+    for rule in rules[:80]:
+        if not isinstance(rule, dict):
+            continue
+        content = _rule_clean(rule.get("Content"), 2200)
+        if not content:
+            continue
+        index = len(normalized_rules) + 1
+        rule_id = _rule_clean_identifier(rule.get("Id"))
+        if not rule_id:
+            rule_id = "store-rule-" + str(index).zfill(2)
+        title_value = rule.get("Title")
+        if not str(title_value or "").strip():
+            title_value = "场景规则" + str(index)
+        try:
+            priority = int(rule.get("Priority", 50))
+        except (TypeError, ValueError):
+            priority = 50
+        normalized_rules.append({
+            "Id": rule_id,
+            "Title": _rule_clean_one_line(title_value, 160),
+            "Category": _rule_clean_one_line(rule.get("Category"), 80),
+            "Scope": _rule_scope(rule.get("Scope")),
+            "Priority": max(0, min(100, priority)),
+            "Enabled": _rule_enabled(rule.get("Enabled", True)),
+            "Triggers": _rule_triggers(rule.get("Triggers", [])),
+            "Content": content,
+        })
     return {
         "schemaVersion": schema_version,
-        "rawInput": str(source.get("rawInput") or ""),
-        "standardPrompt": str(source.get("standardPrompt") or ""),
-        "corePrompt": str(source.get("corePrompt") or ""),
+        "rawInput": raw_input,
+        "standardPrompt": standard_prompt,
+        "corePrompt": core_prompt,
         "rules": normalized_rules,
     }
+
+
+def _profile_hash(profile: Dict[str, Any]) -> str:
+    canonical = _normalize_merge_profile(profile)
+    return hashlib.sha256(_json(canonical).encode("utf-8")).hexdigest()
 
 
 def _merge_field(
@@ -517,7 +596,7 @@ def web_store_rules_update(
     client: Dict[str, Any] = Depends(core._web_client),
 ) -> Dict[str, Any]:
     client_id = int(client["id"])
-    clean = _validate_profile(data.profile)
+    clean = _normalize_merge_profile(_validate_profile(data.profile))
     digest = _profile_hash(clean)
     now = _now()
     with _STORE_RULE_LOCK, core._cp.db() as conn:
@@ -603,7 +682,7 @@ def runtime_store_rule_sync(
             state = _state_from_row(row)
             return {"ok": True, "enabled": False, "revision": state["revision"]}
 
-        incoming = _validate_profile(data.profile) if isinstance(data.profile, dict) else None
+        incoming = _normalize_merge_profile(_validate_profile(data.profile)) if isinstance(data.profile, dict) else None
         if row is None:
             if incoming is None:
                 return {"ok": True, "enabled": True, "revision": 0, "content_hash": "", "conflicts": []}
