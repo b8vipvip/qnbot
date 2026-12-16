@@ -203,6 +203,18 @@ namespace Bot.Knowledge
                         var cloudRevision = root.Value<int?>("revision") ?? revision;
                         var cloudHash = Convert.ToString(root["content_hash"] ?? string.Empty);
                         var cloudProfile = root["profile"] as JObject;
+                        // The control plane and the Windows client may receive legacy rule
+                        // aliases (for example Scope="chat") and normalize them differently.
+                        // Compare the cloud profile only after running it through the same
+                        // client normalization used by ApplyCloudPayload/BuildCloudPayload.
+                        // Otherwise an unchanged revision can be backed up and rewritten every
+                        // eight-second poll even though its effective content is identical.
+                        var normalizedCloudProfile = cloudProfile == null
+                            ? null
+                            : StorePromptProfileService.BuildCloudPayload(
+                                cloudProfile.ToObject<StorePromptProfile>());
+                        var cloudMatchesLocal = normalizedCloudProfile != null
+                            && JToken.DeepEquals(localProfile, normalizedCloudProfile);
                         var conflicts = root["conflicts"] as JArray;
                         var unresolvedConflicts = conflicts == null
                             ? 0
@@ -210,12 +222,12 @@ namespace Bot.Knowledge
                         if (unresolvedConflicts > 0)
                             Log.Info("本店店铺规则云同步检测到字段冲突，已保留双方副本: shop="
                                 + shop.ShopKey + ", conflicts=" + unresolvedConflicts);
-                        if (cloudProfile != null
+                        if (normalizedCloudProfile != null
                             && !string.IsNullOrWhiteSpace(cloudHash)
-                            && !string.Equals(cloudHash, localHash, StringComparison.OrdinalIgnoreCase))
+                            && !cloudMatchesLocal)
                         {
                             var backup = Backup(shop, localProfile);
-                            StorePromptProfileService.ApplyCloudPayload(cloudProfile);
+                            StorePromptProfileService.ApplyCloudPayload(normalizedCloudProfile);
                             PersistentParams.TrySaveParam2Key(LastHashKey, Scope, cloudHash);
                             PersistentParams.TrySaveParam2Key(RevisionKey, Scope, cloudRevision.ToString());
                             Log.Info("本店店铺规则云同步已应用云端版本: shop=" + shop.ShopKey
