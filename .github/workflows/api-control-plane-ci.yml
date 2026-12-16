@@ -200,7 +200,11 @@ jobs:
           retention-days: 7
       - name: Build Ubuntu container
         if: needs.smart-plan.outputs.image_required == 'true'
-        run: docker build -t qianniu-api-control-plane:${{ github.sha }} .
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/docker-config-anonymous
+        run: |
+          mkdir -p "$DOCKER_CONFIG"
+          docker build -t qianniu-api-control-plane:${{ github.sha }} .
       - name: Smoke test Ubuntu container startup and OCR engine
         if: needs.smart-plan.outputs.image_required == 'true'
         run: |
