@@ -93,6 +93,9 @@ namespace Bot.ChromeNs
         internal bool IsReliableSendBusy { get { return _sendGate.CurrentCount == 0; } }
         private const int ReliableSendSettleMs = 300;
         internal const int ReliableSendBudgetSeconds = 45;
+        // A timed-out UIA COM cleanup worker may remain isolated after CoCancelCall fails.
+        // Keep the generation alive while the send gate is released and the worker exits.
+        internal const int UiLeaseRecoveryBudgetSeconds = 20 * 60;
 
         internal long CurrentSendGateHeldSeconds
         {
@@ -329,36 +332,132 @@ namespace Bot.ChromeNs
                 buyer, text, retryCount, cancellationToken, preSendGuard, null).ConfigureAwait(false);
         }
 
+        // Resolve the RPA that owns the exact ShopKey. A send may have been handed off to
+        // another QN instance, so retry state must be read from that authoritative owner.
+        private QNRpa ResolveUiLeaseRecoveryRpa()
+        {
+            try
+            {
+                var scopedShop = ShopSettingsScope.Current;
+                var shopKey = scopedShop == null ? string.Empty : (scopedShop.ShopKey ?? string.Empty).Trim();
+                if (shopKey.Length > 0)
+                {
+                    var owner = FindAuthoritativeShopSendOwner(shopKey);
+                    if (owner != null && owner.rpa != null) return owner.rpa;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Info("解析UIA租约恢复RPA失败，回退当前实例: " + ex.GetType().Name);
+            }
+            return rpa;
+        }
+
         // This callback is per invocation and must follow any exact-shop owner handoff.
         // Reading shared RPA state after the send gate was released races another send.
         private async Task<bool> SendTextWithRetryAsync(string buyer, string text, int retryCount,
             CancellationToken cancellationToken, Func<bool> preSendGuard, Action onIndeterminate)
         {
             var callerToken = cancellationToken;
-            using (var sendBudget = CancellationTokenSource.CreateLinkedTokenSource(callerToken))
+            var uiLeaseRecoveryDeadlineUtc = DateTime.UtcNow.AddSeconds(UiLeaseRecoveryBudgetSeconds);
+            const int maxUiLeaseRecoveryAttempts = 2;
+            var uiLeaseRecoveryAttempts = 0;
+
+            while (true)
             {
-                sendBudget.CancelAfter(TimeSpan.FromSeconds(ReliableSendBudgetSeconds));
-                try
+                var retryAfterUiLease = false;
+                QNRpa recoveryRpa = null;
+                using (var sendBudget = CancellationTokenSource.CreateLinkedTokenSource(callerToken))
                 {
-                    var result = await SendTextWithRetryCoreAsync(
-                        buyer, text, retryCount, sendBudget.Token, preSendGuard, onIndeterminate).ConfigureAwait(false);
-                    if (!result && sendBudget.IsCancellationRequested
-                        && !callerToken.IsCancellationRequested
-                        && (rpa == null || !rpa.LastSendWasIndeterminate))
+                    sendBudget.CancelAfter(TimeSpan.FromSeconds(ReliableSendBudgetSeconds));
+                    try
                     {
-                        if (rpa != null)
-                            rpa.SetSendDeferred("发送阶段预算超时",
-                                "发送阶段超过" + ReliableSendBudgetSeconds + "秒；已停止本轮重试，持久化草稿恢复监控接管");
+                        var result = await SendTextWithRetryCoreAsync(
+                            buyer, text, retryCount, sendBudget.Token, preSendGuard, onIndeterminate).ConfigureAwait(false);
+                        if (result) return true;
+
+                        recoveryRpa = ResolveUiLeaseRecoveryRpa();
+                        retryAfterUiLease = recoveryRpa != null && recoveryRpa.LastSendWasUiLeaseBusy;
+                        if (!retryAfterUiLease
+                            && sendBudget.IsCancellationRequested
+                            && !callerToken.IsCancellationRequested
+                            && (recoveryRpa == null || !recoveryRpa.LastSendWasIndeterminate))
+                        {
+                            if (recoveryRpa != null)
+                                recoveryRpa.SetSendDeferred("发送阶段预算超时",
+                                    "发送阶段超过" + ReliableSendBudgetSeconds + "秒；已停止本轮重试，持久化草稿恢复监控接管");
+                        }
+                        if (!retryAfterUiLease) return false;
                     }
-                    return result;
+                    catch (OperationCanceledException) when (!callerToken.IsCancellationRequested)
+                    {
+                        recoveryRpa = ResolveUiLeaseRecoveryRpa();
+                        retryAfterUiLease = recoveryRpa != null && recoveryRpa.LastSendWasUiLeaseBusy;
+                        if (!retryAfterUiLease)
+                        {
+                            if (recoveryRpa != null && !recoveryRpa.LastSendWasIndeterminate)
+                                recoveryRpa.SetSendDeferred("发送阶段预算超时",
+                                    "发送阶段超过" + ReliableSendBudgetSeconds + "秒；Generation仍有效，已停止本轮重试");
+                            return false;
+                        }
+                    }
                 }
-                catch (OperationCanceledException) when (!callerToken.IsCancellationRequested)
+
+                if (!retryAfterUiLease || recoveryRpa == null) return false;
+                if (callerToken.IsCancellationRequested)
                 {
-                    if (rpa != null && !rpa.LastSendWasIndeterminate)
-                        rpa.SetSendDeferred("发送阶段预算超时",
-                            "发送阶段超过" + ReliableSendBudgetSeconds + "秒；Generation仍有效，已停止本轮重试");
+                    recoveryRpa.SetSendCancellation("UIA租约等待取消",
+                        "Generation已失效，停止等待旧UIA操作并禁止发送旧答案");
                     return false;
                 }
+                if (uiLeaseRecoveryAttempts >= maxUiLeaseRecoveryAttempts)
+                {
+                    recoveryRpa.ClearSendUiLeaseBusyRetryFlag();
+                    recoveryRpa.SetSendDeferred("UIA租约恢复次数耗尽",
+                        "已等待UIA操作租约释放并重新尝试" + uiLeaseRecoveryAttempts
+                        + "次，仍发生租约竞争；保留草稿恢复检查点，不再盲目重放");
+                    return false;
+                }
+
+                var remainingWait = uiLeaseRecoveryDeadlineUtc - DateTime.UtcNow;
+                if (remainingWait <= TimeSpan.Zero)
+                {
+                    recoveryRpa.ClearSendUiLeaseBusyRetryFlag();
+                    recoveryRpa.SetSendDeferred("UIA租约恢复等待超时",
+                        "超过" + UiLeaseRecoveryBudgetSeconds + "秒仍未释放UIA操作租约；停止本轮发送");
+                    return false;
+                }
+
+                uiLeaseRecoveryAttempts++;
+                Log.Info("自动发送因旧UIA/COM操作占用而延期：已释放发送锁，等待UIA租约退出后重新验证买家与Generation再恢复。buyer="
+                    + buyer + ", attempt=" + uiLeaseRecoveryAttempts + "/" + maxUiLeaseRecoveryAttempts
+                    + ", remainingMs=" + (long)remainingWait.TotalMilliseconds
+                    + ", reason=" + recoveryRpa.GetSendFailureReason());
+
+                var idle = await recoveryRpa.WaitForUiMutationIdleAsync(callerToken, remainingWait).ConfigureAwait(false);
+                if (!idle)
+                {
+                    if (callerToken.IsCancellationRequested)
+                        recoveryRpa.SetSendCancellation("UIA租约等待取消",
+                            "Generation已失效，停止等待旧UIA操作并禁止发送旧答案");
+                    else
+                    {
+                        recoveryRpa.ClearSendUiLeaseBusyRetryFlag();
+                        recoveryRpa.SetSendDeferred("UIA租约恢复等待超时",
+                            "超过" + UiLeaseRecoveryBudgetSeconds + "秒仍未释放UIA操作租约；停止本轮发送");
+                    }
+                    return false;
+                }
+
+                // The lease may have been superseded while the COM worker was unwinding.
+                // Revalidate before reacquiring _sendGate; the core path validates again at
+                // every write and physical-dispatch fence.
+                if (!IsPreSendGuardSatisfied(preSendGuard, "UIA租约释放后恢复"))
+                {
+                    recoveryRpa.ClearSendUiLeaseBusyRetryFlag();
+                    return false;
+                }
+                Log.Info("UIA操作租约已释放，可靠发送将以新的45秒预算重新进入并复核输入框草稿: buyer=" + buyer);
             }
         }
 
@@ -402,7 +501,17 @@ namespace Bot.ChromeNs
                         var segment = segments[segmentIndex];
                         Log.Info("分段自动发送: buyer=" + buyer + ", segment=" + (segmentIndex + 1) + "/" + segments.Count);
                         if (!await SendTextWithRetryCoreAsync(buyer, segment, retryCount, cancellationToken, preSendGuard, onIndeterminate))
+                        {
+                            if (segmentIndex > 0 && rpa != null && rpa.LastSendWasUiLeaseBusy)
+                            {
+                                // Earlier segments are already delivered. Never replay the whole
+                                // multi-part message just because a later segment hit the UIA lease.
+                                rpa.ClearSendUiLeaseBusyRetryFlag();
+                                Log.Info("分段消息已有前序片段送达，后续片段因UIA租约延期；禁止重放已发送片段: buyer="
+                                    + buyer + ", segment=" + (segmentIndex + 1) + "/" + segments.Count);
+                            }
                             return false;
+                        }
                         if (segmentIndex + 1 < segments.Count) await Task.Delay(220, cancellationToken);
                     }
                 }
