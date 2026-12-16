@@ -62,7 +62,8 @@ def test_streaming_pipeline_hard_cancels_only_invalid_work_and_allows_relevant_p
     budget = " ".join(agent.split("AbsoluteGenerationAgeSeconds =", 1)[1].split(";", 1)[0].split())
     assert budget == ("BuyerStreamingReplyPipeline.TotalAiBudgetSeconds "
                       "+ BuyerStreamingReplyPipeline.PreSendValidationBudgetSeconds "
-                      "+ QN.ReliableSendBudgetSeconds + 10")
+                      "+ QN.ReliableSendBudgetSeconds * 3 "
+                      "+ QN.UiLeaseRecoveryBudgetSeconds + 10")
     assert "+ BuyerSessionAgent.AbsoluteGenerationAgeSeconds" in bridge
     assert "await lease.ConfirmStableAsync(180)" in pipeline; assert "await qn.SendTextWithRetryAsync" in pipeline; assert "正在流式生成答案" in pipeline
     assert "BuyerStreamingReplyPipeline.TotalAiBudgetSeconds" in pipeline
