@@ -231,7 +231,7 @@ jobs:
             [[ -n "$current_main" ]] || return 1
             git fetch --no-tags origin "$MERGE_SHA" "$current_main" >/dev/null 2>&1 || true
             release_runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
-            while IFS=$'\\t' read -r rid tag; do
+            while IFS=
               [[ -n "$rid" && -n "$tag" ]] || continue
               resolved="$(gh api "repos/$REPOSITORY/commits/$tag" --jq '.sha' 2>/dev/null || true)"
               [[ -n "$resolved" ]] || continue
@@ -242,7 +242,7 @@ jobs:
               release_title="$RELEASE_NAME ($resolved)"
               release_run_id="$(jq -r --arg title "$release_title" --arg sha "$resolved" '[.workflow_runs[]? | select(.display_title == $title and .head_sha == $sha and .status == "completed" and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$release_runs")"
               [[ -n "$release_run_id" ]] || continue
-              printf '%s\\t%s\\t%s\\t%s\\n' "$rid" "$tag" "$resolved" "$release_run_id"
+              printf '%s\t%s\t%s\t%s\n' "$rid" "$tag" "$resolved" "$release_run_id"
               return 0
             done < <(gh api "repos/$REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .published_at != null) | [.id, .tag_name] | @tsv')
             return 1
@@ -355,7 +355,962 @@ jobs:
             }
           fi
 
-          IFS=$'\\t' read -r release_id release_tag release_sha release_run_id <<<"$proof"
+          IFS=
+          [[ -n "$release_id" && -n "$release_tag" && -n "$release_sha" && -n "$release_run_id" ]] || {
+            echo "::error::Published release proof is malformed"
+            exit 1
+          }
+          echo "release-published=true" >> "$GITHUB_OUTPUT"
+          echo "release-run-id=$release_run_id" >> "$GITHUB_OUTPUT"
+          echo "release-id=$release_id" >> "$GITHUB_OUTPUT"
+          echo "release-tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "release-sha=$release_sha" >> "$GITHUB_OUTPUT"
+          echo "Published release evidence: id=$release_id tag=$release_tag release_sha=$release_sha contains_merge=$MERGE_SHA"
+      - name: Publish post-merge recovery handoff
+        if: ${{ failure() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GPTAUTO_GITHUB_TOKEN || secrets.GPTAUTO_EXECUTOR_TOKEN || secrets.GPTAUTO_SYNC_TOKEN || github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TASK_ID: ${{ inputs.task_id }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+          RUN_ID: ${{ github.run_id }}
+          VALIDATION_PLAN_OUTCOME: ${{ steps.validation-plan.outcome }}
+          VALIDATION_GATES_OUTCOME: ${{ steps.gates.outcome }}
+          RELEASE_PROOF_OUTCOME: ${{ steps.release-proof.outcome }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source .github/gptauto/dispatch_workflow.sh
+          recovery_marker="<!-- gptauto-post-merge-recovery:$TASK_ID:$MERGE_SHA -->"
+          lease_marker="<!-- gptauto-completion-lease:$TASK_ID -->"
+          run_url="https://github.com/$REPOSITORY/actions/runs/$RUN_ID"
+          recovery_body="$recovery_marker
+          GPTAuto POST_MERGE_RECOVERY_REQUIRED for task $TASK_ID.
+
+          Merge SHA: $MERGE_SHA
+          Reconcile run: $RUN_ID
+          Validation plan: $VALIDATION_PLAN_OUTCOME
+          Validation gates: $VALIDATION_GATES_OUTCOME
+          Release proof: $RELEASE_PROOF_OUTCOME
+
+          This is non-terminal recovery evidence. The merged engineering task is NOT complete. Inspect the Reconcile run, repair the failed post-merge validation/release path, and rerun Reconcile for this same task/merge until published terminal evidence exists. Do not manufacture a release tag or mark the task complete merely because a Release workflow is green.
+
+          Run: $run_url"
+          lease_body="$lease_marker
+          GPTAuto Completion Lease is ACTIVE for task $TASK_ID (decision: reconcile_recovery).
+
+          This engineering task is NOT complete. Post-merge reconciliation failed for merge $MERGE_SHA in run $RUN_ID. Continue recovery until Reconcile produces terminal DONE evidence."
+
+          comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" 2>/dev/null || echo '[]')"
+          recovery_payload="$(jq -n --arg body "$recovery_body" '{body:$body}')"
+          lease_payload="$(jq -n --arg body "$lease_body" '{body:$body}')"
+          recovery_id="$(jq -r --arg marker "$recovery_marker" '[.[] | select(.body | contains($marker))] | .[0].id // empty' <<<"$comments")"
+          if [[ -n "$recovery_id" ]]; then
+            github_api_write PATCH "repos/$REPOSITORY/issues/comments/$recovery_id" "$recovery_payload" >/dev/null
+          else
+            github_api_write POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" "$recovery_payload" >/dev/null
+          fi
+
+          lease_id="$(jq -r --arg marker "$lease_marker" '[.[] | select(.body | contains($marker))] | .[0].id // empty' <<<"$comments")"
+          if [[ -n "$lease_id" ]]; then
+            github_api_write PATCH "repos/$REPOSITORY/issues/comments/$lease_id" "$lease_payload" >/dev/null
+          else
+            github_api_write POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" "$lease_payload" >/dev/null
+          fi
+
+          {
+            echo "## GPTAuto post-merge recovery handoff"
+            echo "- Task: $TASK_ID"
+            echo "- Merge: $MERGE_SHA"
+            echo "- Reconcile run: $RUN_ID"
+            echo "- Validation plan: $VALIDATION_PLAN_OUTCOME"
+            echo "- Validation gates: $VALIDATION_GATES_OUTCOME"
+            echo "- Release proof: $RELEASE_PROOF_OUTCOME"
+            echo "- Completion Lease remains ACTIVE as reconcile_recovery."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Capture terminal DONE evidence directly
+        id: terminal
+        if: ${{ steps.validation-plan.outcome == 'success' && steps.gates.outcome == 'success' && steps.release-proof.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TASK_ID: ${{ inputs.task_id }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+          MAIN_CI_RUN_ID: ${{ steps.gates.outputs.main-ci-run-id }}
+          VALIDATION_WORKFLOW: ${{ steps.validation-plan.outputs.validation-workflow }}
+          RELEASE_RUN_ID: ${{ steps.release-proof.outputs.release-run-id }}
+          RELEASE_ID: ${{ steps.release-proof.outputs.release-id }}
+          RELEASE_TAG: ${{ steps.release-proof.outputs.release-tag }}
+          RELEASE_PUBLISHED: ${{ steps.release-proof.outputs.release-published }}
+          RELEASE_REQUIRED: ${{ inputs.release_required }}
+          RUN_ID: ${{ github.run_id }}
+          ACTOR: ${{ github.actor }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ -n "$MAIN_CI_RUN_ID" && -n "$VALIDATION_WORKFLOW" ]] || {
+            echo "::error::Terminal capture is missing exact post-merge validation run evidence."
+            exit 1
+          }
+          validation_row="$(gh api "repos/$REPOSITORY/actions/runs/$MAIN_CI_RUN_ID")"
+          validation_head_sha="$(jq -r '.head_sha // ""' <<<"$validation_row")"
+          validation_name="$(jq -r '.name // ""' <<<"$validation_row")"
+          validation_status="$(jq -r '.status // ""' <<<"$validation_row")"
+          validation_conclusion="$(jq -r '.conclusion // ""' <<<"$validation_row")"
+          [[ "$validation_head_sha" == "$MERGE_SHA" && "$validation_name" == "$VALIDATION_WORKFLOW" && "$validation_status" == "completed" && "$validation_conclusion" == "success" ]] || {
+            echo "::error::Terminal capture rejected non-matching validation evidence: run=$MAIN_CI_RUN_ID sha=$validation_head_sha workflow=$validation_name status=$validation_status conclusion=$validation_conclusion"
+            exit 1
+          }
+
+          pr_json="$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER")"
+          pr_title="$(jq -r '.title // ""' <<<"$pr_json")"
+          pr_body="$(jq -r '.body // ""' <<<"$pr_json")"
+          pr_head_sha="$(jq -r '.head.sha // ""' <<<"$pr_json")"
+          merged="$(jq -r 'if .merged_at then "true" else "false" end' <<<"$pr_json")"
+          actual_merge_sha="$(jq -r '.merge_commit_sha // ""' <<<"$pr_json")"
+          [[ "$merged" == "true" ]] || { echo "::error::PR is no longer recorded as merged"; exit 1; }
+          [[ "$actual_merge_sha" == "$MERGE_SHA" ]] || { echo "::error::Merge SHA mismatch during terminal capture"; exit 1; }
+
+          [[ -n "$pr_head_sha" ]] || { echo "::error::Merged PR head SHA is missing"; exit 1; }
+          pr_ci_runs="$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$pr_head_sha&per_page=100")"
+          # Mirror Observer's exact-head PR gate aggregation. The canonical post-merge workflow
+          # (usually "CI") is not necessarily the workflow that ran for this PR:
+          # product-code PRs may run API control plane CI, while GPTAuto/workflow PRs
+          # may run CI. Validate every latest
+          # product-validation workflow that actually ran for this exact head.
+          pr_gate_rows="$(jq -c --arg head "$pr_head_sha" '
+            [.workflow_runs[]
+              | select(.head_sha == $head)
+              | select(.event == "pull_request")
+              | select(.conclusion != "skipped")
+              | select(.name == "API control plane CI" or .name == "CI" or .name == "Windows x64 release build")]
+            | sort_by([.name, .created_at, .id])
+            | group_by(.name)
+            | map(last)
+          ' <<<"$pr_ci_runs")"
+          [[ "$(jq 'length' <<<"$pr_gate_rows")" -gt 0 ]] || {
+            echo "::error::No exact-head PR product-validation workflow runs found for $pr_head_sha (expected API control plane CI, CI, or Windows x64 release build)"
+            exit 1
+          }
+          pr_ci_invalid_rows="$(jq -c '[.[] | select(.status != "completed" or .conclusion != "success")]' <<<"$pr_gate_rows")"
+          [[ "$(jq 'length' <<<"$pr_ci_invalid_rows")" == "0" ]] || {
+            echo "::error::Exact-head PR validation evidence is not fully successful: $pr_ci_invalid_rows"
+            exit 1
+          }
+          pr_ci_run_id="$(jq -r '[.[].id | tostring] | join(",")' <<<"$pr_gate_rows")"
+          pr_ci_status="completed"
+          pr_ci_conclusion="success"
+          echo "Validated exact-head PR product-validation runs: $pr_ci_run_id"
+          previous_artifact_id="$(gh api "repos/$REPOSITORY/actions/artifacts?name=gptauto-$TASK_ID&per_page=10" --jq '.artifacts | sort_by(.created_at) | reverse | .[0].id // empty' 2>/dev/null || true)"
+          if [[ -n "$previous_artifact_id" ]]; then
+            mkdir -p ".gptauto/logs/$TASK_ID"
+            gh api "repos/$REPOSITORY/actions/artifacts/$previous_artifact_id/zip" > /tmp/gptauto-previous.zip
+            unzip -qo /tmp/gptauto-previous.zip -d ".gptauto/logs/$TASK_ID"
+          fi
+
+          release_conclusion=""
+          if [[ "$RELEASE_REQUIRED" == "true" ]]; then
+            [[ "$RELEASE_PUBLISHED" == "true" ]] || { echo "::error::Release-required task has no published release proof"; exit 1; }
+            release_conclusion="success"
+          fi
+          PYTHONPATH=.github python -m gptauto.observer capture             --event "reconcile" --repo "$REPOSITORY" --default-branch "$DEFAULT_BRANCH"             --branch "$DEFAULT_BRANCH" --head-sha "$MERGE_SHA" --pr-number "$PR_NUMBER"             --pr-title "$pr_title" --pr-body "$pr_body" --pr-state "closed" --pr-merged "true"             --merge-sha "$MERGE_SHA" --run-id "$RUN_ID" --actor "$ACTOR"             --pr-ci-conclusion "$pr_ci_conclusion" --pr-ci-run-id "$pr_ci_run_id" --pr-ci-status "$pr_ci_status"             --main-ci-conclusion "success" --main-ci-run-id "$MAIN_CI_RUN_ID"             --release-conclusion "$release_conclusion" --release-run-id "$RELEASE_RUN_ID"             --release-tag "$RELEASE_TAG" --release-published "$RELEASE_PUBLISHED" --release-id "$RELEASE_ID"             --current-pr-head-sha "$pr_head_sha" --release-required-override "$RELEASE_REQUIRED"             --provenance "reconciler" > terminal-result.json
+          cat terminal-result.json
+          captured_task_id="$(python -c 'import json;print(json.load(open("terminal-result.json"))["task_id"])')"
+          captured_state="$(python -c 'import json;print(json.load(open("terminal-result.json"))["state"])')"
+          captured_release_required="$(python -c 'import json;print(str(json.load(open("terminal-result.json"))["release_required"]).lower())')"
+          captured_provenance="$(python -c 'import json;print(json.load(open("terminal-result.json"))["provenance"])')"
+          [[ "$captured_task_id" == "$TASK_ID" ]] || { echo "::error::Terminal capture changed TASK_ID"; exit 1; }
+          [[ "$captured_state" == "DONE" ]] || { echo "::error::Terminal capture did not reach DONE: $captured_state"; exit 1; }
+          [[ "$captured_release_required" == "$RELEASE_REQUIRED" ]] || { echo "::error::Terminal capture changed release intent"; exit 1; }
+          [[ "$captured_provenance" == "reconciler" ]] || { echo "::error::Terminal capture provenance is not reconciler"; exit 1; }
+          echo "task-id=$captured_task_id" >> "$GITHUB_OUTPUT"
+      - name: Publish terminal foreground receipt
+        id: lease-receipt
+        if: ${{ steps.terminal.outcome == 'success' && steps.terminal.outputs.task-id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GPTAUTO_GITHUB_TOKEN || secrets.GPTAUTO_EXECUTOR_TOKEN || secrets.GPTAUTO_SYNC_TOKEN || github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TASK_ID: ${{ inputs.task_id }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source .github/gptauto/dispatch_workflow.sh
+          marker="<!-- gptauto-completion-lease:$TASK_ID -->"
+          body="$marker
+          GPTAuto Completion Lease is RELEASED for task $TASK_ID.
+
+          Terminal state: DONE
+          Merge SHA: $MERGE_SHA
+          Foreground completion is now permitted because Reconcile produced terminal DONE evidence."
+          comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
+          body_payload="$(jq -n --arg body "$body" '{body:$body}')"
+          comment_id="$(jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))] | sort_by(.updated_at,.id) | last | .id // empty' <<<"$comments")"
+          if [[ -n "$comment_id" ]]; then
+            github_api_write PATCH "repos/$REPOSITORY/issues/comments/$comment_id" "$body_payload" >/dev/null
+          else
+            github_api_write POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" "$body_payload" >/dev/null
+          fi
+          verified_comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
+          verified_body="$(jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))] | sort_by(.updated_at,.id) | last | .body // ""' <<<"$verified_comments")"
+          grep -Fq "Completion Lease is RELEASED" <<<"$verified_body" || {
+            echo "::error::Completion Lease comment was not durably updated to RELEASED."
+            exit 1
+          }
+          grep -Fq "Terminal state: DONE" <<<"$verified_body" || {
+            echo "::error::Completion Lease receipt is missing terminal DONE evidence."
+            exit 1
+          }
+      - uses: ./.github/actions/upload-gptauto-log
+        id: terminal-artifact
+        if: ${{ steps.terminal.outcome == 'success' && steps.terminal.outputs.task-id != '' && steps.lease-receipt.outcome == 'success' }}
+        with:
+          task-id: ${{ steps.terminal.outputs.task-id }}
+          retention-days: '30'
+      - name: Reopen lease if terminal persistence failed
+        if: ${{ failure() && steps.terminal.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ secrets.GPTAUTO_GITHUB_TOKEN || secrets.GPTAUTO_EXECUTOR_TOKEN || secrets.GPTAUTO_SYNC_TOKEN || github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TASK_ID: ${{ inputs.task_id }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source .github/gptauto/dispatch_workflow.sh
+          marker="<!-- gptauto-completion-lease:$TASK_ID -->"
+          body="$marker
+          GPTAuto Completion Lease is ACTIVE for task $TASK_ID (decision: reconcile_recovery).
+
+          Terminal capture succeeded for merge $MERGE_SHA, but the terminal receipt or durable artifact upload failed. This task is NOT complete; rerun Reconcile until both terminal evidence and its foreground receipt are durably published."
+          comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
+          body_payload="$(jq -n --arg body "$body" '{body:$body}')"
+          comment_id="$(jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))] | sort_by(.updated_at,.id) | last | .id // empty' <<<"$comments")"
+          if [[ -n "$comment_id" ]]; then
+            github_api_write PATCH "repos/$REPOSITORY/issues/comments/$comment_id" "$body_payload" >/dev/null
+          else
+            github_api_write POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" "$body_payload" >/dev/null
+          fi
+          verified_comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
+          verified_body="$(jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))] | sort_by(.updated_at,.id) | last | .body // ""' <<<"$verified_comments")"
+          grep -Fq "Completion Lease is ACTIVE" <<<"$verified_body" || {
+            echo "::error::Unable to restore active Completion Lease after terminal persistence failure."
+            exit 1
+          }
+      - name: Terminal receipt summary
+        if: ${{ steps.terminal.outcome == 'success' && steps.terminal.outputs.task-id != '' }}
+        env:
+          TASK_ID: ${{ inputs.task_id }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+          MAIN_CI_RUN_ID: ${{ steps.gates.outputs.main-ci-run-id }}
+          RELEASE_RUN_ID: ${{ steps.release-proof.outputs.release-run-id }}
+          RELEASE_ID: ${{ steps.release-proof.outputs.release-id }}
+          RELEASE_TAG: ${{ steps.release-proof.outputs.release-tag }}
+          RELEASE_PUBLISHED: ${{ steps.release-proof.outputs.release-published }}
+          RELEASE_REQUIRED: ${{ inputs.release_required }}
+        shell: bash
+        run: |
+          {
+            echo "## GPTAuto terminal reconciliation"
+            echo "- Task: $TASK_ID"
+            echo "- State: DONE"
+            echo "- Merge: $MERGE_SHA"
+            echo "- Main CI run: $MAIN_CI_RUN_ID"
+            echo "- Release required: $RELEASE_REQUIRED"
+            echo "- Release run: ${RELEASE_RUN_ID:-not-required}"
+            echo "- Release published: ${RELEASE_PUBLISHED:-false}"
+            echo "- Release ID: ${RELEASE_ID:-not-required}"
+            echo "- Release tag: ${RELEASE_TAG:-not-required}"
+            echo "- Terminal evidence provenance: reconciler"
+            echo "- Terminal release intent is pinned to the Executor/Reconcile lease input, not recomputed from mutable PR text."
+            echo "- Terminal evidence was captured and uploaded by Reconcile itself; no follow-up Observer run is required."
+          } >> "$GITHUB_STEP_SUMMARY"
+\t' read -r release_id release_tag release_sha release_run_id <<<"$proof"
+          [[ -n "$release_id" && -n "$release_tag" && -n "$release_sha" && -n "$release_run_id" ]] || {
+            echo "::error::Published release proof is malformed"
+            exit 1
+          }
+          echo "release-published=true" >> "$GITHUB_OUTPUT"
+          echo "release-run-id=$release_run_id" >> "$GITHUB_OUTPUT"
+          echo "release-id=$release_id" >> "$GITHUB_OUTPUT"
+          echo "release-tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "release-sha=$release_sha" >> "$GITHUB_OUTPUT"
+          echo "Published release evidence: id=$release_id tag=$release_tag release_sha=$release_sha contains_merge=$MERGE_SHA"
+      - name: Publish post-merge recovery handoff
+        if: ${{ failure() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GPTAUTO_GITHUB_TOKEN || secrets.GPTAUTO_EXECUTOR_TOKEN || secrets.GPTAUTO_SYNC_TOKEN || github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TASK_ID: ${{ inputs.task_id }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+          RUN_ID: ${{ github.run_id }}
+          VALIDATION_PLAN_OUTCOME: ${{ steps.validation-plan.outcome }}
+          VALIDATION_GATES_OUTCOME: ${{ steps.gates.outcome }}
+          RELEASE_PROOF_OUTCOME: ${{ steps.release-proof.outcome }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source .github/gptauto/dispatch_workflow.sh
+          recovery_marker="<!-- gptauto-post-merge-recovery:$TASK_ID:$MERGE_SHA -->"
+          lease_marker="<!-- gptauto-completion-lease:$TASK_ID -->"
+          run_url="https://github.com/$REPOSITORY/actions/runs/$RUN_ID"
+          recovery_body="$recovery_marker
+          GPTAuto POST_MERGE_RECOVERY_REQUIRED for task $TASK_ID.
+
+          Merge SHA: $MERGE_SHA
+          Reconcile run: $RUN_ID
+          Validation plan: $VALIDATION_PLAN_OUTCOME
+          Validation gates: $VALIDATION_GATES_OUTCOME
+          Release proof: $RELEASE_PROOF_OUTCOME
+
+          This is non-terminal recovery evidence. The merged engineering task is NOT complete. Inspect the Reconcile run, repair the failed post-merge validation/release path, and rerun Reconcile for this same task/merge until published terminal evidence exists. Do not manufacture a release tag or mark the task complete merely because a Release workflow is green.
+
+          Run: $run_url"
+          lease_body="$lease_marker
+          GPTAuto Completion Lease is ACTIVE for task $TASK_ID (decision: reconcile_recovery).
+
+          This engineering task is NOT complete. Post-merge reconciliation failed for merge $MERGE_SHA in run $RUN_ID. Continue recovery until Reconcile produces terminal DONE evidence."
+
+          comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" 2>/dev/null || echo '[]')"
+          recovery_payload="$(jq -n --arg body "$recovery_body" '{body:$body}')"
+          lease_payload="$(jq -n --arg body "$lease_body" '{body:$body}')"
+          recovery_id="$(jq -r --arg marker "$recovery_marker" '[.[] | select(.body | contains($marker))] | .[0].id // empty' <<<"$comments")"
+          if [[ -n "$recovery_id" ]]; then
+            github_api_write PATCH "repos/$REPOSITORY/issues/comments/$recovery_id" "$recovery_payload" >/dev/null
+          else
+            github_api_write POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" "$recovery_payload" >/dev/null
+          fi
+
+          lease_id="$(jq -r --arg marker "$lease_marker" '[.[] | select(.body | contains($marker))] | .[0].id // empty' <<<"$comments")"
+          if [[ -n "$lease_id" ]]; then
+            github_api_write PATCH "repos/$REPOSITORY/issues/comments/$lease_id" "$lease_payload" >/dev/null
+          else
+            github_api_write POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" "$lease_payload" >/dev/null
+          fi
+
+          {
+            echo "## GPTAuto post-merge recovery handoff"
+            echo "- Task: $TASK_ID"
+            echo "- Merge: $MERGE_SHA"
+            echo "- Reconcile run: $RUN_ID"
+            echo "- Validation plan: $VALIDATION_PLAN_OUTCOME"
+            echo "- Validation gates: $VALIDATION_GATES_OUTCOME"
+            echo "- Release proof: $RELEASE_PROOF_OUTCOME"
+            echo "- Completion Lease remains ACTIVE as reconcile_recovery."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Capture terminal DONE evidence directly
+        id: terminal
+        if: ${{ steps.validation-plan.outcome == 'success' && steps.gates.outcome == 'success' && steps.release-proof.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TASK_ID: ${{ inputs.task_id }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+          MAIN_CI_RUN_ID: ${{ steps.gates.outputs.main-ci-run-id }}
+          VALIDATION_WORKFLOW: ${{ steps.validation-plan.outputs.validation-workflow }}
+          RELEASE_RUN_ID: ${{ steps.release-proof.outputs.release-run-id }}
+          RELEASE_ID: ${{ steps.release-proof.outputs.release-id }}
+          RELEASE_TAG: ${{ steps.release-proof.outputs.release-tag }}
+          RELEASE_PUBLISHED: ${{ steps.release-proof.outputs.release-published }}
+          RELEASE_REQUIRED: ${{ inputs.release_required }}
+          RUN_ID: ${{ github.run_id }}
+          ACTOR: ${{ github.actor }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ -n "$MAIN_CI_RUN_ID" && -n "$VALIDATION_WORKFLOW" ]] || {
+            echo "::error::Terminal capture is missing exact post-merge validation run evidence."
+            exit 1
+          }
+          validation_row="$(gh api "repos/$REPOSITORY/actions/runs/$MAIN_CI_RUN_ID")"
+          validation_head_sha="$(jq -r '.head_sha // ""' <<<"$validation_row")"
+          validation_name="$(jq -r '.name // ""' <<<"$validation_row")"
+          validation_status="$(jq -r '.status // ""' <<<"$validation_row")"
+          validation_conclusion="$(jq -r '.conclusion // ""' <<<"$validation_row")"
+          [[ "$validation_head_sha" == "$MERGE_SHA" && "$validation_name" == "$VALIDATION_WORKFLOW" && "$validation_status" == "completed" && "$validation_conclusion" == "success" ]] || {
+            echo "::error::Terminal capture rejected non-matching validation evidence: run=$MAIN_CI_RUN_ID sha=$validation_head_sha workflow=$validation_name status=$validation_status conclusion=$validation_conclusion"
+            exit 1
+          }
+
+          pr_json="$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER")"
+          pr_title="$(jq -r '.title // ""' <<<"$pr_json")"
+          pr_body="$(jq -r '.body // ""' <<<"$pr_json")"
+          pr_head_sha="$(jq -r '.head.sha // ""' <<<"$pr_json")"
+          merged="$(jq -r 'if .merged_at then "true" else "false" end' <<<"$pr_json")"
+          actual_merge_sha="$(jq -r '.merge_commit_sha // ""' <<<"$pr_json")"
+          [[ "$merged" == "true" ]] || { echo "::error::PR is no longer recorded as merged"; exit 1; }
+          [[ "$actual_merge_sha" == "$MERGE_SHA" ]] || { echo "::error::Merge SHA mismatch during terminal capture"; exit 1; }
+
+          [[ -n "$pr_head_sha" ]] || { echo "::error::Merged PR head SHA is missing"; exit 1; }
+          pr_ci_runs="$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$pr_head_sha&per_page=100")"
+          # Mirror Observer's exact-head PR gate aggregation. The canonical post-merge workflow
+          # (usually "CI") is not necessarily the workflow that ran for this PR:
+          # product-code PRs may run API control plane CI, while GPTAuto/workflow PRs
+          # may run CI. Validate every latest
+          # product-validation workflow that actually ran for this exact head.
+          pr_gate_rows="$(jq -c --arg head "$pr_head_sha" '
+            [.workflow_runs[]
+              | select(.head_sha == $head)
+              | select(.event == "pull_request")
+              | select(.conclusion != "skipped")
+              | select(.name == "API control plane CI" or .name == "CI" or .name == "Windows x64 release build")]
+            | sort_by([.name, .created_at, .id])
+            | group_by(.name)
+            | map(last)
+          ' <<<"$pr_ci_runs")"
+          [[ "$(jq 'length' <<<"$pr_gate_rows")" -gt 0 ]] || {
+            echo "::error::No exact-head PR product-validation workflow runs found for $pr_head_sha (expected API control plane CI, CI, or Windows x64 release build)"
+            exit 1
+          }
+          pr_ci_invalid_rows="$(jq -c '[.[] | select(.status != "completed" or .conclusion != "success")]' <<<"$pr_gate_rows")"
+          [[ "$(jq 'length' <<<"$pr_ci_invalid_rows")" == "0" ]] || {
+            echo "::error::Exact-head PR validation evidence is not fully successful: $pr_ci_invalid_rows"
+            exit 1
+          }
+          pr_ci_run_id="$(jq -r '[.[].id | tostring] | join(",")' <<<"$pr_gate_rows")"
+          pr_ci_status="completed"
+          pr_ci_conclusion="success"
+          echo "Validated exact-head PR product-validation runs: $pr_ci_run_id"
+          previous_artifact_id="$(gh api "repos/$REPOSITORY/actions/artifacts?name=gptauto-$TASK_ID&per_page=10" --jq '.artifacts | sort_by(.created_at) | reverse | .[0].id // empty' 2>/dev/null || true)"
+          if [[ -n "$previous_artifact_id" ]]; then
+            mkdir -p ".gptauto/logs/$TASK_ID"
+            gh api "repos/$REPOSITORY/actions/artifacts/$previous_artifact_id/zip" > /tmp/gptauto-previous.zip
+            unzip -qo /tmp/gptauto-previous.zip -d ".gptauto/logs/$TASK_ID"
+          fi
+
+          release_conclusion=""
+          if [[ "$RELEASE_REQUIRED" == "true" ]]; then
+            [[ "$RELEASE_PUBLISHED" == "true" ]] || { echo "::error::Release-required task has no published release proof"; exit 1; }
+            release_conclusion="success"
+          fi
+          PYTHONPATH=.github python -m gptauto.observer capture             --event "reconcile" --repo "$REPOSITORY" --default-branch "$DEFAULT_BRANCH"             --branch "$DEFAULT_BRANCH" --head-sha "$MERGE_SHA" --pr-number "$PR_NUMBER"             --pr-title "$pr_title" --pr-body "$pr_body" --pr-state "closed" --pr-merged "true"             --merge-sha "$MERGE_SHA" --run-id "$RUN_ID" --actor "$ACTOR"             --pr-ci-conclusion "$pr_ci_conclusion" --pr-ci-run-id "$pr_ci_run_id" --pr-ci-status "$pr_ci_status"             --main-ci-conclusion "success" --main-ci-run-id "$MAIN_CI_RUN_ID"             --release-conclusion "$release_conclusion" --release-run-id "$RELEASE_RUN_ID"             --release-tag "$RELEASE_TAG" --release-published "$RELEASE_PUBLISHED" --release-id "$RELEASE_ID"             --current-pr-head-sha "$pr_head_sha" --release-required-override "$RELEASE_REQUIRED"             --provenance "reconciler" > terminal-result.json
+          cat terminal-result.json
+          captured_task_id="$(python -c 'import json;print(json.load(open("terminal-result.json"))["task_id"])')"
+          captured_state="$(python -c 'import json;print(json.load(open("terminal-result.json"))["state"])')"
+          captured_release_required="$(python -c 'import json;print(str(json.load(open("terminal-result.json"))["release_required"]).lower())')"
+          captured_provenance="$(python -c 'import json;print(json.load(open("terminal-result.json"))["provenance"])')"
+          [[ "$captured_task_id" == "$TASK_ID" ]] || { echo "::error::Terminal capture changed TASK_ID"; exit 1; }
+          [[ "$captured_state" == "DONE" ]] || { echo "::error::Terminal capture did not reach DONE: $captured_state"; exit 1; }
+          [[ "$captured_release_required" == "$RELEASE_REQUIRED" ]] || { echo "::error::Terminal capture changed release intent"; exit 1; }
+          [[ "$captured_provenance" == "reconciler" ]] || { echo "::error::Terminal capture provenance is not reconciler"; exit 1; }
+          echo "task-id=$captured_task_id" >> "$GITHUB_OUTPUT"
+      - name: Publish terminal foreground receipt
+        id: lease-receipt
+        if: ${{ steps.terminal.outcome == 'success' && steps.terminal.outputs.task-id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GPTAUTO_GITHUB_TOKEN || secrets.GPTAUTO_EXECUTOR_TOKEN || secrets.GPTAUTO_SYNC_TOKEN || github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TASK_ID: ${{ inputs.task_id }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source .github/gptauto/dispatch_workflow.sh
+          marker="<!-- gptauto-completion-lease:$TASK_ID -->"
+          body="$marker
+          GPTAuto Completion Lease is RELEASED for task $TASK_ID.
+
+          Terminal state: DONE
+          Merge SHA: $MERGE_SHA
+          Foreground completion is now permitted because Reconcile produced terminal DONE evidence."
+          comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
+          body_payload="$(jq -n --arg body "$body" '{body:$body}')"
+          comment_id="$(jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))] | sort_by(.updated_at,.id) | last | .id // empty' <<<"$comments")"
+          if [[ -n "$comment_id" ]]; then
+            github_api_write PATCH "repos/$REPOSITORY/issues/comments/$comment_id" "$body_payload" >/dev/null
+          else
+            github_api_write POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" "$body_payload" >/dev/null
+          fi
+          verified_comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
+          verified_body="$(jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))] | sort_by(.updated_at,.id) | last | .body // ""' <<<"$verified_comments")"
+          grep -Fq "Completion Lease is RELEASED" <<<"$verified_body" || {
+            echo "::error::Completion Lease comment was not durably updated to RELEASED."
+            exit 1
+          }
+          grep -Fq "Terminal state: DONE" <<<"$verified_body" || {
+            echo "::error::Completion Lease receipt is missing terminal DONE evidence."
+            exit 1
+          }
+      - uses: ./.github/actions/upload-gptauto-log
+        id: terminal-artifact
+        if: ${{ steps.terminal.outcome == 'success' && steps.terminal.outputs.task-id != '' && steps.lease-receipt.outcome == 'success' }}
+        with:
+          task-id: ${{ steps.terminal.outputs.task-id }}
+          retention-days: '30'
+      - name: Reopen lease if terminal persistence failed
+        if: ${{ failure() && steps.terminal.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ secrets.GPTAUTO_GITHUB_TOKEN || secrets.GPTAUTO_EXECUTOR_TOKEN || secrets.GPTAUTO_SYNC_TOKEN || github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TASK_ID: ${{ inputs.task_id }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source .github/gptauto/dispatch_workflow.sh
+          marker="<!-- gptauto-completion-lease:$TASK_ID -->"
+          body="$marker
+          GPTAuto Completion Lease is ACTIVE for task $TASK_ID (decision: reconcile_recovery).
+
+          Terminal capture succeeded for merge $MERGE_SHA, but the terminal receipt or durable artifact upload failed. This task is NOT complete; rerun Reconcile until both terminal evidence and its foreground receipt are durably published."
+          comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
+          body_payload="$(jq -n --arg body "$body" '{body:$body}')"
+          comment_id="$(jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))] | sort_by(.updated_at,.id) | last | .id // empty' <<<"$comments")"
+          if [[ -n "$comment_id" ]]; then
+            github_api_write PATCH "repos/$REPOSITORY/issues/comments/$comment_id" "$body_payload" >/dev/null
+          else
+            github_api_write POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" "$body_payload" >/dev/null
+          fi
+          verified_comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
+          verified_body="$(jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))] | sort_by(.updated_at,.id) | last | .body // ""' <<<"$verified_comments")"
+          grep -Fq "Completion Lease is ACTIVE" <<<"$verified_body" || {
+            echo "::error::Unable to restore active Completion Lease after terminal persistence failure."
+            exit 1
+          }
+      - name: Terminal receipt summary
+        if: ${{ steps.terminal.outcome == 'success' && steps.terminal.outputs.task-id != '' }}
+        env:
+          TASK_ID: ${{ inputs.task_id }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+          MAIN_CI_RUN_ID: ${{ steps.gates.outputs.main-ci-run-id }}
+          RELEASE_RUN_ID: ${{ steps.release-proof.outputs.release-run-id }}
+          RELEASE_ID: ${{ steps.release-proof.outputs.release-id }}
+          RELEASE_TAG: ${{ steps.release-proof.outputs.release-tag }}
+          RELEASE_PUBLISHED: ${{ steps.release-proof.outputs.release-published }}
+          RELEASE_REQUIRED: ${{ inputs.release_required }}
+        shell: bash
+        run: |
+          {
+            echo "## GPTAuto terminal reconciliation"
+            echo "- Task: $TASK_ID"
+            echo "- State: DONE"
+            echo "- Merge: $MERGE_SHA"
+            echo "- Main CI run: $MAIN_CI_RUN_ID"
+            echo "- Release required: $RELEASE_REQUIRED"
+            echo "- Release run: ${RELEASE_RUN_ID:-not-required}"
+            echo "- Release published: ${RELEASE_PUBLISHED:-false}"
+            echo "- Release ID: ${RELEASE_ID:-not-required}"
+            echo "- Release tag: ${RELEASE_TAG:-not-required}"
+            echo "- Terminal evidence provenance: reconciler"
+            echo "- Terminal release intent is pinned to the Executor/Reconcile lease input, not recomputed from mutable PR text."
+            echo "- Terminal evidence was captured and uploaded by Reconcile itself; no follow-up Observer run is required."
+          } >> "$GITHUB_STEP_SUMMARY"
+\t' read -r rid tag; do
+              [[ -n "$rid" && -n "$tag" ]] || continue
+              resolved="$(gh api "repos/$REPOSITORY/commits/$tag" --jq '.sha' 2>/dev/null || true)"
+              [[ -n "$resolved" ]] || continue
+              # A later stable release can satisfy an earlier merged task when it
+              # contains that merge and is itself on the current default branch.
+              git merge-base --is-ancestor "$MERGE_SHA" "$resolved" 2>/dev/null || continue
+              git merge-base --is-ancestor "$resolved" "$current_main" 2>/dev/null || continue
+              release_title="$RELEASE_NAME ($resolved)"
+              release_run_id="$(jq -r --arg title "$release_title" --arg sha "$resolved" '[.workflow_runs[]? | select(.display_title == $title and .head_sha == $sha and .status == "completed" and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$release_runs")"
+              [[ -n "$release_run_id" ]] || continue
+              printf '%s\t%s\t%s\t%s\n' "$rid" "$tag" "$resolved" "$release_run_id"
+              return 0
+            done < <(gh api "repos/$REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .published_at != null) | [.id, .tag_name] | @tsv')
+            return 1
+          }
+
+          proof="$(find_release_for_merge || true)"
+          release_run_id=""
+          if [[ -z "$proof" ]]; then
+            [[ -n "$RELEASE_PATH" && -n "$RELEASE_NAME" && -n "$RELEASE_WORKFLOW_ID" ]] || {
+              echo "::error::Validated release workflow metadata is missing."
+              exit 1
+            }
+
+            # If no release already contains this merge, require the exact merge
+            # Windows build before looking for its automatic publisher.
+            build_deadline=$((SECONDS + 600))
+            build_row="{}"
+            while (( SECONDS < build_deadline )); do
+              runs="$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$MERGE_SHA&per_page=100")"
+              build_row="$(jq -c --arg branch "$DEFAULT_BRANCH" --arg sha "$MERGE_SHA" '[.workflow_runs[] | select(.name == "Windows x64 release build" and .head_branch == $branch and .head_sha == $sha and .status == "completed" and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0] // empty' <<<"$runs")"
+              if [[ -n "$build_row" && "$build_row" != "null" ]]; then
+                break
+              fi
+              failed_build="$(jq -c --arg branch "$DEFAULT_BRANCH" --arg sha "$MERGE_SHA" '[.workflow_runs[] | select(.name == "Windows x64 release build" and .head_branch == $branch and .head_sha == $sha and .status == "completed" and .conclusion != "success")] | sort_by(.created_at, .id) | reverse | .[0] // empty' <<<"$runs")"
+              if [[ -n "$failed_build" && "$failed_build" != "null" ]]; then
+                current_main="$(gh api "repos/$REPOSITORY/commits/$DEFAULT_BRANCH" --jq '.sha')"
+                [[ "$current_main" != "$MERGE_SHA" ]] || {
+                  echo "::error::Exact-SHA Windows x64 build failed for $MERGE_SHA"
+                  exit 1
+                }
+                echo "Exact merge build did not complete successfully; waiting for a validated descendant release."
+                break
+              fi
+              sleep 10
+            done
+
+            build_run_id="$(jq -r '.id // ""' <<<"$build_row")"
+            build_status="$(jq -r '.status // "missing"' <<<"$build_row")"
+            build_conclusion="$(jq -r '.conclusion // ""' <<<"$build_row")"
+            if [[ -n "$build_run_id" && "$build_status" == "completed" && "$build_conclusion" == "success" ]]; then
+              release_title="$RELEASE_NAME ($MERGE_SHA)"
+              runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
+              # Reuse an automatic workflow_run or a previous successful dispatch;
+              # never launch a second publisher while the exact-SHA run is active.
+              release_run_id="$(jq -r --arg title "$release_title" '[.workflow_runs[] | select(.display_title == $title and .status != "completed")] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
+              if [[ -z "$release_run_id" ]]; then
+                release_run_id="$(jq -r --arg title "$release_title" '[.workflow_runs[] | select(.display_title == $title and .status == "completed" and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
+              fi
+
+              if [[ -z "$release_run_id" ]]; then
+                registration_deadline=$((SECONDS + 45))
+                while (( SECONDS < registration_deadline )); do
+                  runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
+                  release_run_id="$(jq -r --arg title "$release_title" '[.workflow_runs[] | select(.display_title == $title and .event == "workflow_run" and (.status != "completed" or .conclusion == "success"))] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
+                  [[ -n "$release_run_id" ]] && break
+                  sleep 3
+                done
+              fi
+
+              if [[ -z "$release_run_id" ]]; then
+                current_main="$(gh api "repos/$REPOSITORY/commits/$DEFAULT_BRANCH" --jq '.sha')"
+                if [[ "$current_main" == "$MERGE_SHA" ]]; then
+                  baseline="$(jq -r '[.workflow_runs[].id] | max // 0' <<<"$runs")"
+                  release_payload="$(jq -n --arg ref "$DEFAULT_BRANCH" --arg source_sha "$MERGE_SHA" '{ref:$ref,inputs:{source_sha:$source_sha}}')"
+                  dispatch_workflow "$REPOSITORY" "$RELEASE_WORKFLOW_ID" "$release_payload"
+                  echo "Dispatched exact-SHA release workflow $RELEASE_PATH for $MERGE_SHA."
+                  registration_deadline=$((SECONDS + 90))
+                  while (( SECONDS < registration_deadline )); do
+                    runs="$(gh api "repos/$REPOSITORY/actions/workflows/$RELEASE_WORKFLOW_ID/runs?per_page=100")"
+                    release_run_id="$(jq -r --arg title "$release_title" --argjson baseline "$baseline" '[.workflow_runs[] | select(.display_title == $title and .event == "workflow_dispatch" and .id > $baseline)] | sort_by(.created_at, .id) | reverse | .[0].id // empty' <<<"$runs")"
+                    [[ -n "$release_run_id" ]] && break
+                    sleep 3
+                  done
+                else
+                  echo "Default branch advanced to $current_main; waiting for a stable descendant release instead of publishing the older merge SHA."
+                fi
+              fi
+            else
+              current_main="$(gh api "repos/$REPOSITORY/commits/$DEFAULT_BRANCH" --jq '.sha')"
+              [[ "$current_main" != "$MERGE_SHA" ]] || {
+                echo "::error::Timed out waiting for a successful Windows x64 build for exact merge SHA $MERGE_SHA"
+                exit 1
+              }
+              echo "Default branch advanced to $current_main; waiting for its validated descendant release."
+            fi
+
+            deadline=$((SECONDS + 1800))
+            while (( SECONDS < deadline )); do
+              proof="$(find_release_for_merge || true)"
+              [[ -n "$proof" ]] && break
+              if [[ -n "$release_run_id" ]]; then
+                row="$(gh api "repos/$REPOSITORY/actions/runs/$release_run_id")"
+                status="$(jq -r '.status // "missing"' <<<"$row")"
+                conclusion="$(jq -r '.conclusion // ""' <<<"$row")"
+                if [[ "$status" == "completed" && "$conclusion" != "success" ]]; then
+                  current_main="$(gh api "repos/$REPOSITORY/commits/$DEFAULT_BRANCH" --jq '.sha')"
+                  [[ "$current_main" != "$MERGE_SHA" ]] || {
+                    echo "::error::$RELEASE_NAME failed with $conclusion (run $release_run_id)"
+                    exit 1
+                  }
+                  echo "$RELEASE_NAME run ended without publishing this merge; waiting for a validated descendant release."
+                  release_run_id=""
+                fi
+              fi
+              sleep 10
+            done
+            [[ -n "$proof" ]] || {
+              echo "::error::Timed out waiting for a published release containing merge $MERGE_SHA"
+              exit 1
+            }
+          fi
+
+          IFS=
+          [[ -n "$release_id" && -n "$release_tag" && -n "$release_sha" && -n "$release_run_id" ]] || {
+            echo "::error::Published release proof is malformed"
+            exit 1
+          }
+          echo "release-published=true" >> "$GITHUB_OUTPUT"
+          echo "release-run-id=$release_run_id" >> "$GITHUB_OUTPUT"
+          echo "release-id=$release_id" >> "$GITHUB_OUTPUT"
+          echo "release-tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "release-sha=$release_sha" >> "$GITHUB_OUTPUT"
+          echo "Published release evidence: id=$release_id tag=$release_tag release_sha=$release_sha contains_merge=$MERGE_SHA"
+      - name: Publish post-merge recovery handoff
+        if: ${{ failure() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GPTAUTO_GITHUB_TOKEN || secrets.GPTAUTO_EXECUTOR_TOKEN || secrets.GPTAUTO_SYNC_TOKEN || github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TASK_ID: ${{ inputs.task_id }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+          RUN_ID: ${{ github.run_id }}
+          VALIDATION_PLAN_OUTCOME: ${{ steps.validation-plan.outcome }}
+          VALIDATION_GATES_OUTCOME: ${{ steps.gates.outcome }}
+          RELEASE_PROOF_OUTCOME: ${{ steps.release-proof.outcome }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source .github/gptauto/dispatch_workflow.sh
+          recovery_marker="<!-- gptauto-post-merge-recovery:$TASK_ID:$MERGE_SHA -->"
+          lease_marker="<!-- gptauto-completion-lease:$TASK_ID -->"
+          run_url="https://github.com/$REPOSITORY/actions/runs/$RUN_ID"
+          recovery_body="$recovery_marker
+          GPTAuto POST_MERGE_RECOVERY_REQUIRED for task $TASK_ID.
+
+          Merge SHA: $MERGE_SHA
+          Reconcile run: $RUN_ID
+          Validation plan: $VALIDATION_PLAN_OUTCOME
+          Validation gates: $VALIDATION_GATES_OUTCOME
+          Release proof: $RELEASE_PROOF_OUTCOME
+
+          This is non-terminal recovery evidence. The merged engineering task is NOT complete. Inspect the Reconcile run, repair the failed post-merge validation/release path, and rerun Reconcile for this same task/merge until published terminal evidence exists. Do not manufacture a release tag or mark the task complete merely because a Release workflow is green.
+
+          Run: $run_url"
+          lease_body="$lease_marker
+          GPTAuto Completion Lease is ACTIVE for task $TASK_ID (decision: reconcile_recovery).
+
+          This engineering task is NOT complete. Post-merge reconciliation failed for merge $MERGE_SHA in run $RUN_ID. Continue recovery until Reconcile produces terminal DONE evidence."
+
+          comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" 2>/dev/null || echo '[]')"
+          recovery_payload="$(jq -n --arg body "$recovery_body" '{body:$body}')"
+          lease_payload="$(jq -n --arg body "$lease_body" '{body:$body}')"
+          recovery_id="$(jq -r --arg marker "$recovery_marker" '[.[] | select(.body | contains($marker))] | .[0].id // empty' <<<"$comments")"
+          if [[ -n "$recovery_id" ]]; then
+            github_api_write PATCH "repos/$REPOSITORY/issues/comments/$recovery_id" "$recovery_payload" >/dev/null
+          else
+            github_api_write POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" "$recovery_payload" >/dev/null
+          fi
+
+          lease_id="$(jq -r --arg marker "$lease_marker" '[.[] | select(.body | contains($marker))] | .[0].id // empty' <<<"$comments")"
+          if [[ -n "$lease_id" ]]; then
+            github_api_write PATCH "repos/$REPOSITORY/issues/comments/$lease_id" "$lease_payload" >/dev/null
+          else
+            github_api_write POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" "$lease_payload" >/dev/null
+          fi
+
+          {
+            echo "## GPTAuto post-merge recovery handoff"
+            echo "- Task: $TASK_ID"
+            echo "- Merge: $MERGE_SHA"
+            echo "- Reconcile run: $RUN_ID"
+            echo "- Validation plan: $VALIDATION_PLAN_OUTCOME"
+            echo "- Validation gates: $VALIDATION_GATES_OUTCOME"
+            echo "- Release proof: $RELEASE_PROOF_OUTCOME"
+            echo "- Completion Lease remains ACTIVE as reconcile_recovery."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Capture terminal DONE evidence directly
+        id: terminal
+        if: ${{ steps.validation-plan.outcome == 'success' && steps.gates.outcome == 'success' && steps.release-proof.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TASK_ID: ${{ inputs.task_id }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+          MAIN_CI_RUN_ID: ${{ steps.gates.outputs.main-ci-run-id }}
+          VALIDATION_WORKFLOW: ${{ steps.validation-plan.outputs.validation-workflow }}
+          RELEASE_RUN_ID: ${{ steps.release-proof.outputs.release-run-id }}
+          RELEASE_ID: ${{ steps.release-proof.outputs.release-id }}
+          RELEASE_TAG: ${{ steps.release-proof.outputs.release-tag }}
+          RELEASE_PUBLISHED: ${{ steps.release-proof.outputs.release-published }}
+          RELEASE_REQUIRED: ${{ inputs.release_required }}
+          RUN_ID: ${{ github.run_id }}
+          ACTOR: ${{ github.actor }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ -n "$MAIN_CI_RUN_ID" && -n "$VALIDATION_WORKFLOW" ]] || {
+            echo "::error::Terminal capture is missing exact post-merge validation run evidence."
+            exit 1
+          }
+          validation_row="$(gh api "repos/$REPOSITORY/actions/runs/$MAIN_CI_RUN_ID")"
+          validation_head_sha="$(jq -r '.head_sha // ""' <<<"$validation_row")"
+          validation_name="$(jq -r '.name // ""' <<<"$validation_row")"
+          validation_status="$(jq -r '.status // ""' <<<"$validation_row")"
+          validation_conclusion="$(jq -r '.conclusion // ""' <<<"$validation_row")"
+          [[ "$validation_head_sha" == "$MERGE_SHA" && "$validation_name" == "$VALIDATION_WORKFLOW" && "$validation_status" == "completed" && "$validation_conclusion" == "success" ]] || {
+            echo "::error::Terminal capture rejected non-matching validation evidence: run=$MAIN_CI_RUN_ID sha=$validation_head_sha workflow=$validation_name status=$validation_status conclusion=$validation_conclusion"
+            exit 1
+          }
+
+          pr_json="$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER")"
+          pr_title="$(jq -r '.title // ""' <<<"$pr_json")"
+          pr_body="$(jq -r '.body // ""' <<<"$pr_json")"
+          pr_head_sha="$(jq -r '.head.sha // ""' <<<"$pr_json")"
+          merged="$(jq -r 'if .merged_at then "true" else "false" end' <<<"$pr_json")"
+          actual_merge_sha="$(jq -r '.merge_commit_sha // ""' <<<"$pr_json")"
+          [[ "$merged" == "true" ]] || { echo "::error::PR is no longer recorded as merged"; exit 1; }
+          [[ "$actual_merge_sha" == "$MERGE_SHA" ]] || { echo "::error::Merge SHA mismatch during terminal capture"; exit 1; }
+
+          [[ -n "$pr_head_sha" ]] || { echo "::error::Merged PR head SHA is missing"; exit 1; }
+          pr_ci_runs="$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$pr_head_sha&per_page=100")"
+          # Mirror Observer's exact-head PR gate aggregation. The canonical post-merge workflow
+          # (usually "CI") is not necessarily the workflow that ran for this PR:
+          # product-code PRs may run API control plane CI, while GPTAuto/workflow PRs
+          # may run CI. Validate every latest
+          # product-validation workflow that actually ran for this exact head.
+          pr_gate_rows="$(jq -c --arg head "$pr_head_sha" '
+            [.workflow_runs[]
+              | select(.head_sha == $head)
+              | select(.event == "pull_request")
+              | select(.conclusion != "skipped")
+              | select(.name == "API control plane CI" or .name == "CI" or .name == "Windows x64 release build")]
+            | sort_by([.name, .created_at, .id])
+            | group_by(.name)
+            | map(last)
+          ' <<<"$pr_ci_runs")"
+          [[ "$(jq 'length' <<<"$pr_gate_rows")" -gt 0 ]] || {
+            echo "::error::No exact-head PR product-validation workflow runs found for $pr_head_sha (expected API control plane CI, CI, or Windows x64 release build)"
+            exit 1
+          }
+          pr_ci_invalid_rows="$(jq -c '[.[] | select(.status != "completed" or .conclusion != "success")]' <<<"$pr_gate_rows")"
+          [[ "$(jq 'length' <<<"$pr_ci_invalid_rows")" == "0" ]] || {
+            echo "::error::Exact-head PR validation evidence is not fully successful: $pr_ci_invalid_rows"
+            exit 1
+          }
+          pr_ci_run_id="$(jq -r '[.[].id | tostring] | join(",")' <<<"$pr_gate_rows")"
+          pr_ci_status="completed"
+          pr_ci_conclusion="success"
+          echo "Validated exact-head PR product-validation runs: $pr_ci_run_id"
+          previous_artifact_id="$(gh api "repos/$REPOSITORY/actions/artifacts?name=gptauto-$TASK_ID&per_page=10" --jq '.artifacts | sort_by(.created_at) | reverse | .[0].id // empty' 2>/dev/null || true)"
+          if [[ -n "$previous_artifact_id" ]]; then
+            mkdir -p ".gptauto/logs/$TASK_ID"
+            gh api "repos/$REPOSITORY/actions/artifacts/$previous_artifact_id/zip" > /tmp/gptauto-previous.zip
+            unzip -qo /tmp/gptauto-previous.zip -d ".gptauto/logs/$TASK_ID"
+          fi
+
+          release_conclusion=""
+          if [[ "$RELEASE_REQUIRED" == "true" ]]; then
+            [[ "$RELEASE_PUBLISHED" == "true" ]] || { echo "::error::Release-required task has no published release proof"; exit 1; }
+            release_conclusion="success"
+          fi
+          PYTHONPATH=.github python -m gptauto.observer capture             --event "reconcile" --repo "$REPOSITORY" --default-branch "$DEFAULT_BRANCH"             --branch "$DEFAULT_BRANCH" --head-sha "$MERGE_SHA" --pr-number "$PR_NUMBER"             --pr-title "$pr_title" --pr-body "$pr_body" --pr-state "closed" --pr-merged "true"             --merge-sha "$MERGE_SHA" --run-id "$RUN_ID" --actor "$ACTOR"             --pr-ci-conclusion "$pr_ci_conclusion" --pr-ci-run-id "$pr_ci_run_id" --pr-ci-status "$pr_ci_status"             --main-ci-conclusion "success" --main-ci-run-id "$MAIN_CI_RUN_ID"             --release-conclusion "$release_conclusion" --release-run-id "$RELEASE_RUN_ID"             --release-tag "$RELEASE_TAG" --release-published "$RELEASE_PUBLISHED" --release-id "$RELEASE_ID"             --current-pr-head-sha "$pr_head_sha" --release-required-override "$RELEASE_REQUIRED"             --provenance "reconciler" > terminal-result.json
+          cat terminal-result.json
+          captured_task_id="$(python -c 'import json;print(json.load(open("terminal-result.json"))["task_id"])')"
+          captured_state="$(python -c 'import json;print(json.load(open("terminal-result.json"))["state"])')"
+          captured_release_required="$(python -c 'import json;print(str(json.load(open("terminal-result.json"))["release_required"]).lower())')"
+          captured_provenance="$(python -c 'import json;print(json.load(open("terminal-result.json"))["provenance"])')"
+          [[ "$captured_task_id" == "$TASK_ID" ]] || { echo "::error::Terminal capture changed TASK_ID"; exit 1; }
+          [[ "$captured_state" == "DONE" ]] || { echo "::error::Terminal capture did not reach DONE: $captured_state"; exit 1; }
+          [[ "$captured_release_required" == "$RELEASE_REQUIRED" ]] || { echo "::error::Terminal capture changed release intent"; exit 1; }
+          [[ "$captured_provenance" == "reconciler" ]] || { echo "::error::Terminal capture provenance is not reconciler"; exit 1; }
+          echo "task-id=$captured_task_id" >> "$GITHUB_OUTPUT"
+      - name: Publish terminal foreground receipt
+        id: lease-receipt
+        if: ${{ steps.terminal.outcome == 'success' && steps.terminal.outputs.task-id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GPTAUTO_GITHUB_TOKEN || secrets.GPTAUTO_EXECUTOR_TOKEN || secrets.GPTAUTO_SYNC_TOKEN || github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TASK_ID: ${{ inputs.task_id }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source .github/gptauto/dispatch_workflow.sh
+          marker="<!-- gptauto-completion-lease:$TASK_ID -->"
+          body="$marker
+          GPTAuto Completion Lease is RELEASED for task $TASK_ID.
+
+          Terminal state: DONE
+          Merge SHA: $MERGE_SHA
+          Foreground completion is now permitted because Reconcile produced terminal DONE evidence."
+          comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
+          body_payload="$(jq -n --arg body "$body" '{body:$body}')"
+          comment_id="$(jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))] | sort_by(.updated_at,.id) | last | .id // empty' <<<"$comments")"
+          if [[ -n "$comment_id" ]]; then
+            github_api_write PATCH "repos/$REPOSITORY/issues/comments/$comment_id" "$body_payload" >/dev/null
+          else
+            github_api_write POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" "$body_payload" >/dev/null
+          fi
+          verified_comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
+          verified_body="$(jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))] | sort_by(.updated_at,.id) | last | .body // ""' <<<"$verified_comments")"
+          grep -Fq "Completion Lease is RELEASED" <<<"$verified_body" || {
+            echo "::error::Completion Lease comment was not durably updated to RELEASED."
+            exit 1
+          }
+          grep -Fq "Terminal state: DONE" <<<"$verified_body" || {
+            echo "::error::Completion Lease receipt is missing terminal DONE evidence."
+            exit 1
+          }
+      - uses: ./.github/actions/upload-gptauto-log
+        id: terminal-artifact
+        if: ${{ steps.terminal.outcome == 'success' && steps.terminal.outputs.task-id != '' && steps.lease-receipt.outcome == 'success' }}
+        with:
+          task-id: ${{ steps.terminal.outputs.task-id }}
+          retention-days: '30'
+      - name: Reopen lease if terminal persistence failed
+        if: ${{ failure() && steps.terminal.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ secrets.GPTAUTO_GITHUB_TOKEN || secrets.GPTAUTO_EXECUTOR_TOKEN || secrets.GPTAUTO_SYNC_TOKEN || github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TASK_ID: ${{ inputs.task_id }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source .github/gptauto/dispatch_workflow.sh
+          marker="<!-- gptauto-completion-lease:$TASK_ID -->"
+          body="$marker
+          GPTAuto Completion Lease is ACTIVE for task $TASK_ID (decision: reconcile_recovery).
+
+          Terminal capture succeeded for merge $MERGE_SHA, but the terminal receipt or durable artifact upload failed. This task is NOT complete; rerun Reconcile until both terminal evidence and its foreground receipt are durably published."
+          comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
+          body_payload="$(jq -n --arg body "$body" '{body:$body}')"
+          comment_id="$(jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))] | sort_by(.updated_at,.id) | last | .id // empty' <<<"$comments")"
+          if [[ -n "$comment_id" ]]; then
+            github_api_write PATCH "repos/$REPOSITORY/issues/comments/$comment_id" "$body_payload" >/dev/null
+          else
+            github_api_write POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" "$body_payload" >/dev/null
+          fi
+          verified_comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
+          verified_body="$(jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))] | sort_by(.updated_at,.id) | last | .body // ""' <<<"$verified_comments")"
+          grep -Fq "Completion Lease is ACTIVE" <<<"$verified_body" || {
+            echo "::error::Unable to restore active Completion Lease after terminal persistence failure."
+            exit 1
+          }
+      - name: Terminal receipt summary
+        if: ${{ steps.terminal.outcome == 'success' && steps.terminal.outputs.task-id != '' }}
+        env:
+          TASK_ID: ${{ inputs.task_id }}
+          MERGE_SHA: ${{ inputs.merge_sha }}
+          MAIN_CI_RUN_ID: ${{ steps.gates.outputs.main-ci-run-id }}
+          RELEASE_RUN_ID: ${{ steps.release-proof.outputs.release-run-id }}
+          RELEASE_ID: ${{ steps.release-proof.outputs.release-id }}
+          RELEASE_TAG: ${{ steps.release-proof.outputs.release-tag }}
+          RELEASE_PUBLISHED: ${{ steps.release-proof.outputs.release-published }}
+          RELEASE_REQUIRED: ${{ inputs.release_required }}
+        shell: bash
+        run: |
+          {
+            echo "## GPTAuto terminal reconciliation"
+            echo "- Task: $TASK_ID"
+            echo "- State: DONE"
+            echo "- Merge: $MERGE_SHA"
+            echo "- Main CI run: $MAIN_CI_RUN_ID"
+            echo "- Release required: $RELEASE_REQUIRED"
+            echo "- Release run: ${RELEASE_RUN_ID:-not-required}"
+            echo "- Release published: ${RELEASE_PUBLISHED:-false}"
+            echo "- Release ID: ${RELEASE_ID:-not-required}"
+            echo "- Release tag: ${RELEASE_TAG:-not-required}"
+            echo "- Terminal evidence provenance: reconciler"
+            echo "- Terminal release intent is pinned to the Executor/Reconcile lease input, not recomputed from mutable PR text."
+            echo "- Terminal evidence was captured and uploaded by Reconcile itself; no follow-up Observer run is required."
+          } >> "$GITHUB_STEP_SUMMARY"
+\t' read -r release_id release_tag release_sha release_run_id <<<"$proof"
           [[ -n "$release_id" && -n "$release_tag" && -n "$release_sha" && -n "$release_run_id" ]] || {
             echo "::error::Published release proof is malformed"
             exit 1
