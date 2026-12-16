@@ -226,7 +226,7 @@ namespace Bot.UpdateNs
                     release.Version,
                     StringComparison.OrdinalIgnoreCase);
                 result.Message += failedInstallBlocked
-                    ? " 当前版本因上次安装失败被暂时隔离，以避免重复失败；后续更高版本仍可正常接收更新。"
+                    ? " 当前版本因上次安装失败处于隔离状态，避免重复失败；后续更高版本仍可正常接收更新。"
                     : " 当前版本已由用户设置为跳过。";
                 RaiseStatus(result);
                 return;
