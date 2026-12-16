@@ -8,14 +8,10 @@ namespace BotLib.Db.Sqlite
 {
     public class PersistentParams
     {
-        private static ConcurrentDictionary<string, string> _cache = new ConcurrentDictionary<string, string>();
+        private static readonly object WriteSync = new object();
+        private static readonly ConcurrentDictionary<string, string> _cache = new ConcurrentDictionary<string, string>();
         private static SQLiteHelper _db;
         private const string _keyLinkerStr = "#-#";
-
-        private static void ClearCache()
-        {
-            _cache = new ConcurrentDictionary<string, string>();
-        }
 
         static PersistentParams()
         {
@@ -47,15 +43,12 @@ namespace BotLib.Db.Sqlite
         {
             try
             {
-                if (!_cache.ContainsKey(key) || _cache[key] != value)
+                lock (WriteSync)
                 {
+                    string current;
+                    if (_cache.TryGetValue(key, out current) && current == value) return;
+                    _db.SaveOneRecord(new ParamItem { Key = key, Value = value });
                     _cache[key] = value;
-                    var item = new ParamItem
-                    {
-                        Key = key,
-                        Value = value
-                    };
-                    _db.SaveOneRecord(item);
                 }
             }
             catch (Exception e)
@@ -109,13 +102,18 @@ namespace BotLib.Db.Sqlite
 
         private static void DeleteParamsForKeyBeginWith(string keyInit)
         {
-            ClearCache();
             try
             {
-                var pms = _db.ReadRecords<ParamItem>(k => k.Key.StartsWith(keyInit)).ConvertAll<object>(k => k);
-                if (pms.xCount() > 0)
+                lock (WriteSync)
                 {
-                    _db.DeleteInTransaction(pms);
+                    var rows = _db.ReadRecords<ParamItem>(k => k.Key.StartsWith(keyInit));
+                    if (rows.Count == 0) return;
+                    _db.DeleteInTransaction(rows.ConvertAll<object>(k => k));
+                    foreach (var row in rows)
+                    {
+                        string removed;
+                        _cache.TryRemove(row.Key, out removed);
+                    }
                 }
             }
             catch (Exception e)
@@ -191,9 +189,10 @@ namespace BotLib.Db.Sqlite
 
         public static string GetParam(string key, string defv = "")
         {
-            if (_cache.ContainsKey(key))
+            string value;
+            if (_cache.TryGetValue(key, out value))
             {
-                defv = _cache[key];
+                defv = value;
             }
             return defv;
         }
@@ -224,9 +223,10 @@ namespace BotLib.Db.Sqlite
 
         public static int GetParam(string key, int defv = 0)
         {
-            if (_cache.ContainsKey(key))
+            string value;
+            if (_cache.TryGetValue(key, out value))
             {
-                try { defv = Convert.ToInt32(_cache[key]); }
+                try { defv = Convert.ToInt32(value); }
                 catch { }
             }
             return defv;
@@ -234,9 +234,10 @@ namespace BotLib.Db.Sqlite
 
         public static double GetParam(string key, double defv = 0.0)
         {
-            if (_cache.ContainsKey(key))
+            string value;
+            if (_cache.TryGetValue(key, out value))
             {
-                try { defv = Convert.ToDouble(_cache[key]); }
+                try { defv = Convert.ToDouble(value); }
                 catch { }
             }
             return defv;
@@ -244,9 +245,10 @@ namespace BotLib.Db.Sqlite
 
         public static DateTime GetParam(string key, DateTime defv)
         {
-            if (_cache.ContainsKey(key))
+            string value;
+            if (_cache.TryGetValue(key, out value))
             {
-                try { defv = new DateTime(Convert.ToInt64(_cache[key])); }
+                try { defv = new DateTime(Convert.ToInt64(value)); }
                 catch { }
             }
             return defv;
@@ -254,9 +256,10 @@ namespace BotLib.Db.Sqlite
 
         public static long GetParam(string key, long defv)
         {
-            if (_cache.ContainsKey(key))
+            string value;
+            if (_cache.TryGetValue(key, out value))
             {
-                try { defv = Convert.ToInt64(_cache[key]); }
+                try { defv = Convert.ToInt64(value); }
                 catch { }
             }
             return defv;
@@ -264,9 +267,10 @@ namespace BotLib.Db.Sqlite
 
         public static bool GetParam(string key, bool defv)
         {
-            if (_cache.ContainsKey(key))
+            string value;
+            if (_cache.TryGetValue(key, out value))
             {
-                try { defv = Convert.ToBoolean(_cache[key]); }
+                try { defv = Convert.ToBoolean(value); }
                 catch { }
             }
             return defv;
