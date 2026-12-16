@@ -28,6 +28,24 @@ def test_backup_fingerprint_retries_transient_file_locks_with_shared_read_access
     assert "Get-FileHash -LiteralPath $full" not in fingerprint
 
 
+def test_program_file_copy_retries_transient_file_locks():
+    text = UPDATER.read_text(encoding="utf-8-sig")
+    helper = text.split("function Copy-FileWithRetry", 1)[1].split(
+        "function Copy-DirectoryContents", 1
+    )[0]
+    directory_copy = text.split("function Copy-DirectoryContents", 1)[1].split(
+        "function Get-FileSha256WithRetry", 1
+    )[0]
+
+    assert "$attemptLimit = [Math]::Max(1, [Math]::Min(20, $MaxAttempts))" in helper
+    assert "catch {" in helper
+    assert "[System.IO.IOException]" in helper
+    assert "Start-Sleep -Milliseconds $delayMs" in helper
+    assert "Copy-Item -LiteralPath $SourceFile -Destination $DestinationFile -Force -ErrorAction Stop" in helper
+    assert "Copy-FileWithRetry -SourceFile $fullPath -DestinationFile $targetPath" in directory_copy
+    assert "Copy-Item -LiteralPath $item.FullName -Destination $Destination -Recurse -Force" not in directory_copy
+
+
 def test_server_push_status_explains_sse_and_failure_quarantine_without_implying_missing_polling():
     text = SERVER_PUSH.read_text(encoding="utf-8-sig")
     assert "已收到服务端版本推送通知" in text
