@@ -14,7 +14,8 @@ def test_generation_deadline_watchdog_uses_dedicated_background_thread():
 
     assert "BuyerStreamingReplyPipeline.TotalAiBudgetSeconds" in agent
     assert "BuyerStreamingReplyPipeline.PreSendValidationBudgetSeconds" in agent
-    assert "QN.ReliableSendBudgetSeconds + 10" in agent
+    assert "QN.ReliableSendBudgetSeconds * 3" in agent
+    assert "QN.UiLeaseRecoveryBudgetSeconds + 10" in agent
     assert "+ BuyerSessionAgent.AbsoluteGenerationAgeSeconds" in source
     assert "DeadlineWatchdogSleepMilliseconds = 250" in source
     assert "new Thread(GenerationDeadlineWatchdogLoop)" in source
