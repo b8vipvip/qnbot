@@ -355,7 +355,8 @@ jobs:
             }
           fi
 
-          IFS=
+          IFS='|' read -r release_id release_tag release_sha release_run_id <<<"$proof"
+          [[ -n "$release_id" && -n "$release_tag" && -n "$release_sha" && -n "$release_run_id" ]] || {
             echo "::error::Published release proof is malformed"
             exit 1
           }
