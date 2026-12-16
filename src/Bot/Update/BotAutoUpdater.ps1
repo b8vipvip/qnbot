@@ -81,11 +81,75 @@ function Write-UpdateResult(
     catch { }
 }
 
+function Copy-FileWithRetry(
+    [string]$SourceFile,
+    [string]$DestinationFile,
+    [int]$MaxAttempts = 10) {
+    if ([string]::IsNullOrWhiteSpace($SourceFile) -or [string]::IsNullOrWhiteSpace($DestinationFile)) {
+        throw 'Source and destination paths are required for an updater file copy.'
+    }
+    if (-not (Test-Path -LiteralPath $SourceFile -PathType Leaf)) {
+        throw "Cannot copy a missing updater file: $SourceFile"
+    }
+
+    $attemptLimit = [Math]::Max(1, [Math]::Min(20, $MaxAttempts))
+    $destinationDirectory = Split-Path -Parent $DestinationFile
+    if (-not [string]::IsNullOrWhiteSpace($destinationDirectory)) {
+        New-Item -ItemType Directory -Path $destinationDirectory -Force | Out-Null
+    }
+
+    for ($attempt = 1; $attempt -le $attemptLimit; $attempt++) {
+        try {
+            # Antivirus/indexing tools can briefly hold either the extracted package
+            # file or the destination DLL. Retry sharing violations for the actual
+            # copy operation, not only for the later backup fingerprint read.
+            Copy-Item -LiteralPath $SourceFile -Destination $DestinationFile -Force -ErrorAction Stop
+            return
+        }
+        catch {
+            $copyError = $_
+            $exception = $copyError.Exception
+            $isIoFailure = $false
+            while ($null -ne $exception) {
+                if ($exception -is [System.IO.IOException]) {
+                    $isIoFailure = $true
+                    break
+                }
+                $exception = $exception.InnerException
+            }
+            if (-not $isIoFailure) { throw }
+
+            $detail = [string]$copyError.Exception.Message
+            if ($attempt -ge $attemptLimit) {
+                throw "Unable to copy updater file after $attemptLimit attempts because it remained locked: source=$SourceFile; destination=$DestinationFile. $detail"
+            }
+
+            $delayMs = [int][Math]::Min(2000, 200 * [Math]::Pow(2, $attempt - 1))
+            Write-Host "Updater file copy is temporarily blocked; retry $attempt/$attemptLimit in ${delayMs}ms: source=$SourceFile; destination=$DestinationFile; error=$detail" -ForegroundColor Yellow
+            Start-Sleep -Milliseconds $delayMs
+        }
+    }
+}
+
 function Copy-DirectoryContents([string]$Source, [string]$Destination) {
     if (-not (Test-Path -LiteralPath $Source -PathType Container)) { return }
-    New-Item -ItemType Directory -Path $Destination -Force | Out-Null
-    foreach ($item in @(Get-ChildItem -LiteralPath $Source -Force)) {
-        Copy-Item -LiteralPath $item.FullName -Destination $Destination -Recurse -Force
+
+    $sourceRoot = [IO.Path]::GetFullPath((Get-Item -LiteralPath $Source -Force).FullName).TrimEnd([char[]]@('\', '/'))
+    $destinationRoot = [IO.Path]::GetFullPath($Destination)
+    New-Item -ItemType Directory -Path $destinationRoot -Force | Out-Null
+
+    foreach ($item in @(Get-ChildItem -LiteralPath $sourceRoot -Force -Recurse -ErrorAction Stop)) {
+        $fullPath = [IO.Path]::GetFullPath($item.FullName)
+        $relativePath = $fullPath.Substring($sourceRoot.Length).TrimStart([char[]]@('\', '/'))
+        if ([string]::IsNullOrWhiteSpace($relativePath)) { continue }
+        $targetPath = Join-Path $destinationRoot $relativePath
+
+        if ($item.PSIsContainer) {
+            New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
+            continue
+        }
+
+        Copy-FileWithRetry -SourceFile $fullPath -DestinationFile $targetPath
     }
 }
 
