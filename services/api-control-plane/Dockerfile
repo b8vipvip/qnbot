@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 # For upgrades, the host updater supplies the already-working local image. Fresh
 # deployments use the upstream official version/digest, never a third-party mirror.
 ARG SING_BOX_SOURCE_IMAGE=ghcr.io/sagernet/sing-box:v1.13.19@sha256:78ca1bc9f3b563b0944fd6b1126522ee631e7b44d540b91fc435ba7062ef08b2
