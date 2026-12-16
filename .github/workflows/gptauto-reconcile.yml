@@ -222,6 +222,7 @@ jobs:
             echo "release-run-id=" >> "$GITHUB_OUTPUT"
             echo "release-id=" >> "$GITHUB_OUTPUT"
             echo "release-tag=" >> "$GITHUB_OUTPUT"
+            echo "release-sha=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
