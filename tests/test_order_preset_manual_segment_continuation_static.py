@@ -45,3 +45,15 @@ def test_manual_intervention_is_observed_without_blocking_automatic_reply():
     assert "newerBuyer.Any(x => IsSupersedingBuyerMessage(x.Text))" in gate
     assert "KnowledgeLearningService.AllowNextManualSend(plan.Seller, plan.Buyer, text)" in order
 
+
+
+def test_order_partial_and_uncertain_results_are_not_presented_as_failed_sends():
+    source = text("src/Bot/ChromeNs/OrderPlacedAutoReplyService.cs")
+    ui = text("src/Bot/ChromeNs/NewOrderAttentionQueue.cs")
+    assert 'SetReplyResult(plan.Snapshot, false, deliveryNeedsReview: true)' in source
+    assert 'var deliveryNeedsReview = !sendOk && (plan.DeliveryUncertain || sentSegments > 0);' in source
+    assert 'SetReplyResult(plan.Snapshot, sendOk, deliveryNeedsReview)' in source
+    assert 'if (deliveryNeedsReview)' in source
+    assert 'ctl.SetStatus(OrderAttentionUiService.DeliveryNeedsReviewText, false);' in source
+    assert 'deliveryNeedsReview ? DeliveryNeedsReviewText' in ui
+    assert '先核对会话记录' in ui

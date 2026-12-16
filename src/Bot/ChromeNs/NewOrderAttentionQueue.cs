@@ -84,12 +84,16 @@ namespace Bot.ChromeNs
             ctl.SetStatus("未自动切换：" + (reason ?? "未知原因") + "，订单仍保留在右侧待处理", false);
         }
 
-        public static void SetReplyResult(OrderSnapshot snapshot, bool delivered)
+        internal const string DeliveryNeedsReviewText = "下单自动消息发送结果待确认，请先核对会话记录，勿直接重发。";
+
+        public static void SetReplyResult(OrderSnapshot snapshot, bool delivered, bool deliveryNeedsReview = false)
         {
             CtlConversation ctl;
             if (snapshot == null || !Cards.TryGetValue(Key(snapshot), out ctl) || ctl == null) return;
             ctl.SetStatus(
-                delivered ? "已切换并发送下单自动消息" : "已识别订单，但下单自动消息未成功发送",
+                delivered ? "已切换并发送下单自动消息"
+                    : deliveryNeedsReview ? DeliveryNeedsReviewText
+                    : "已识别订单，但下单自动消息未成功发送",
                 delivered);
         }
 
