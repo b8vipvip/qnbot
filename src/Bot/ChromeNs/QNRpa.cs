@@ -102,6 +102,9 @@ namespace Bot.ChromeNs
         // cancellation; the lease is released only after the worker has actually exited.
         private readonly object _uiMutationLock = new object();
         private Task<bool> _activeUiMutationTask;
+        private UiWorkerExecution _activeUiMutationExecution;
+        private string _activeUiMutationStage = string.Empty;
+        private DateTime _activeUiMutationStartedUtc = DateTime.MinValue;
         private bool _cdpComposerWriteInProgress; // guarded by _uiMutationLock
         private const int UiWorkerCancelGraceMs = 1200;
         private const int UiWorkerCancelWaitMs = 1600;
@@ -913,7 +916,7 @@ namespace Bot.ChromeNs
                     }
                     if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted)
                     {
-                        SetSendDeferred(stage, "上一条UIA读写操作仍在后台退出，禁止并发执行");
+                        SetSendDeferred(stage, "上一条UIA读写操作仍在后台退出，禁止并发执行；" + DescribeActiveUiMutationLeaseLocked());
                         return false;
                     }
                     if (HasActivePhysicalSendAction(shopKey))
@@ -954,7 +957,7 @@ namespace Bot.ChromeNs
                     else
                     {
                         execution = StartUiWorker(action);
-                        _activeUiMutationTask = execution.Task;
+                        RegisterUiMutationLease(execution, stage);
                     }
                 }
             }
@@ -1059,15 +1062,113 @@ namespace Bot.ChromeNs
             }
         }
 
+        private void RegisterUiMutationLease(UiWorkerExecution execution, string stage)
+        {
+            _activeUiMutationTask = execution == null ? null : execution.Task;
+            _activeUiMutationExecution = execution;
+            _activeUiMutationStage = (stage ?? string.Empty).Trim();
+            _activeUiMutationStartedUtc = DateTime.UtcNow;
+        }
+
+        // Must be called while _uiMutationLock is held.
+        private string DescribeActiveUiMutationLeaseLocked()
+        {
+            var ageMs = _activeUiMutationStartedUtc == DateTime.MinValue
+                ? 0
+                : Math.Max(0, (long)(DateTime.UtcNow - _activeUiMutationStartedUtc).TotalMilliseconds);
+            var threadId = _activeUiMutationExecution == null
+                ? 0
+                : Volatile.Read(ref _activeUiMutationExecution.ThreadId);
+            return "activeStage=" + (string.IsNullOrWhiteSpace(_activeUiMutationStage) ? "none" : _activeUiMutationStage)
+                + ", activeMs=" + ageMs
+                + ", threadId=" + threadId
+                + ", cdpComposerWriteInProgress=" + _cdpComposerWriteInProgress;
+        }
+
+        internal async Task<bool> WaitForUiMutationIdleAsync(CancellationToken cancellationToken, TimeSpan timeout)
+        {
+            var safeTimeout = timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) : timeout;
+            var deadline = DateTime.UtcNow.Add(safeTimeout);
+            var nextLogAt = DateTime.UtcNow.AddSeconds(30);
+            var lastSnapshot = string.Empty;
+
+            while (DateTime.UtcNow < deadline && !cancellationToken.IsCancellationRequested)
+            {
+                bool idle;
+                lock (_uiMutationLock)
+                {
+                    idle = _activeUiMutationTask == null && !_cdpComposerWriteInProgress;
+                    lastSnapshot = DescribeActiveUiMutationLeaseLocked();
+                }
+
+                if (idle)
+                {
+                    try { await Task.Delay(150, cancellationToken).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { return false; }
+
+                    lock (_uiMutationLock)
+                    {
+                        if (_activeUiMutationTask == null && !_cdpComposerWriteInProgress)
+                        {
+                            Log.Info("UIA操作租约与CDP草稿写入均已空闲，允许可靠发送重新进入并复核Generation: seller="
+                                + SellerNick + ", waitedMs=" + (long)(safeTimeout.TotalMilliseconds
+                                    - Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds)));
+                            return true;
+                        }
+                        lastSnapshot = DescribeActiveUiMutationLeaseLocked();
+                    }
+                }
+
+                if (DateTime.UtcNow >= nextLogAt)
+                {
+                    Log.Info("可靠发送正在等待UIA操作租约释放；发送锁已释放，不阻塞其他买家: seller="
+                        + SellerNick + ", " + lastSnapshot);
+                    nextLogAt = DateTime.UtcNow.AddSeconds(30);
+                }
+
+                try { await Task.Delay(100, cancellationToken).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return false; }
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                Log.Info("等待UIA操作租约释放期间Generation已取消: seller=" + SellerNick);
+                return false;
+            }
+
+            lock (_uiMutationLock) lastSnapshot = DescribeActiveUiMutationLeaseLocked();
+            Log.ErrorWithMaxCount("等待UIA操作租约释放超时: seller=" + SellerNick
+                + ", timeoutMs=" + (long)safeTimeout.TotalMilliseconds + ", " + lastSnapshot, 20);
+            return false;
+        }
+
         private void ReleaseUiMutationLease(Task<bool> worker, string stage, bool invalidateControls)
         {
+            var released = false;
+            long elapsedMs = 0;
             lock (_uiMutationLock)
             {
+                // A timed-out worker may finish after a newer worker has acquired the lease.
+                // Its continuation must never clear or invalidate the newer worker's controls.
                 if (ReferenceEquals(_activeUiMutationTask, worker))
+                {
+                    elapsedMs = _activeUiMutationStartedUtc == DateTime.MinValue
+                        ? 0
+                        : Math.Max(0, (long)(DateTime.UtcNow - _activeUiMutationStartedUtc).TotalMilliseconds);
                     _activeUiMutationTask = null;
-                if (invalidateControls) InvalidateChatControls();
+                    _activeUiMutationExecution = null;
+                    _activeUiMutationStage = string.Empty;
+                    _activeUiMutationStartedUtc = DateTime.MinValue;
+                    if (invalidateControls) InvalidateChatControls();
+                    released = true;
+                }
             }
-            Log.Info(stage + "UIA操作租约已释放: seller=" + SellerNick);
+
+            if (released)
+                Log.Info(stage + "UIA操作租约已释放: seller=" + SellerNick
+                    + ", elapsedMs=" + elapsedMs + ", invalidatedControls=" + invalidateControls);
+            else
+                Log.Info(stage + "UIA旧操作已结束，但租约已转交给新操作；未清理新租约: seller=" + SellerNick);
         }
 
         private bool HasActivePhysicalSendAction(string shopKey)
@@ -1092,7 +1193,7 @@ namespace Bot.ChromeNs
                 }
                 if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted)
                 {
-                    SetSendDeferred(stage, "上一条UIA读写操作仍在退出，禁止并发修改千牛输入框");
+                    SetSendDeferred(stage, "上一条UIA读写操作仍在退出，禁止并发修改千牛输入框；" + DescribeActiveUiMutationLeaseLocked());
                     return false;
                 }
             }
@@ -1119,8 +1220,9 @@ namespace Bot.ChromeNs
                 if (_activeUiMutationTask != null && !_activeUiMutationTask.IsCompleted)
                 {
                     if (updateSendFailure) SetSendDeferred(stage,
-                        "上一条UIA草稿修改仍在安全退出，已停止本轮发送重试");
-                    Log.Info(stage + "已快速失败：上一条UIA操作租约仍在后台退出，禁止并发启动。seller=" + SellerNick);
+                        "上一条UIA草稿修改仍在安全退出，已停止本轮发送重试；" + DescribeActiveUiMutationLeaseLocked());
+                    Log.Info(stage + "已快速失败：上一条UIA操作租约仍在后台退出，禁止并发启动。seller="
+                        + SellerNick + ", " + DescribeActiveUiMutationLeaseLocked());
                     return false;
                 }
                 if (HasActivePhysicalSendAction(ResolvePhysicalSendShopKey()))
@@ -1132,7 +1234,7 @@ namespace Bot.ChromeNs
                 try
                 {
                     execution = StartUiWorker(action);
-                    _activeUiMutationTask = execution.Task;
+                    RegisterUiMutationLease(execution, stage);
                 }
                 catch (Exception ex)
                 {
@@ -2553,6 +2655,15 @@ namespace Bot.ChromeNs
         {
             var sendResult = false;
             var writeAttempted = false;
+            var physicalAttemptStarted = 0;
+            Action<SendDeliveryWatchdog.CapturedPhysicalSend> capturePhysicalAttempt = attempt =>
+            {
+                if (attempt != null)
+                {
+                    System.Threading.Interlocked.Exchange(ref physicalAttemptStarted, 1);
+                    if (recordPhysicalAttempt != null) recordPhysicalAttempt(attempt);
+                }
+            };
             ResetSendFailure();
             var attemptStartedAt = GetOrCreateAttemptStartedAt(shopKey, buyer, text);
             Func<bool> mayWrite = () =>
@@ -2681,7 +2792,7 @@ namespace Bot.ChromeNs
                 }
                 var sendStart = DateTime.Now;
                 sendResult = await TrySendTextNativeFirstAsync(
-                    buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, mayWrite, recordPhysicalAttempt, cancellationToken).ConfigureAwait(false);
+                    buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, mayWrite, capturePhysicalAttempt, cancellationToken).ConfigureAwait(false);
                 if (!sendResult && string.IsNullOrWhiteSpace(LastSendFailureReason))
                 {
                     SetSendFailure("发送确认", "发送主按钮动作后未确认消息真实回显");
@@ -2743,7 +2854,35 @@ namespace Bot.ChromeNs
                 Log.Exception(ex);
                 sendResult = false;
             }
+            finally
+            {
+                // Only a no-dispatch UIA lease collision is resumable. Once any physical
+                // attempt has been captured, the delivery watchdog owns the outcome and this
+                // wrapper must never replay the same text.
+                if (!sendResult
+                    && System.Threading.Volatile.Read(ref physicalAttemptStarted) == 0
+                    && LastSendWasDeferred
+                    && !LastSendWasCancelled
+                    && !LastSendWasIndeterminate
+                    && IsUiMutationLeaseBusyFailure(LastSendFailureReason))
+                {
+                    LastSendWasUiLeaseBusy = true;
+                    Log.Info("自动发送已标记为可恢复UIA租约等待任务: buyer=" + buyer
+                        + ", reason=" + GetSendFailureReason());
+                }
+            }
             return sendResult;
+        }
+
+        private static bool IsUiMutationLeaseBusyFailure(string reason)
+        {
+            reason = reason ?? string.Empty;
+            return reason.IndexOf("上一条UIA读写操作", StringComparison.Ordinal) >= 0
+                || reason.IndexOf("上一条UIA草稿修改", StringComparison.Ordinal) >= 0
+                || reason.IndexOf("UIA输入框读取超时或仍被旧操作占用", StringComparison.Ordinal) >= 0
+                || reason.IndexOf("旧操作继续隔离，禁止并发UIA调用", StringComparison.Ordinal) >= 0
+                || reason.IndexOf("旧任务仍隔离且禁止并发输入框操作", StringComparison.Ordinal) >= 0
+                || reason.IndexOf("UIA操作租约仍在后台退出", StringComparison.Ordinal) >= 0;
         }
     }
 }
