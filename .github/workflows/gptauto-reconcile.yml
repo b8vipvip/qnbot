@@ -165,6 +165,8 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           TASK_ID: ${{ inputs.task_id }}
           MERGE_SHA: ${{ inputs.merge_sha }}
+          RELEASE_TAG: ${{ steps.release-proof.outputs.release-tag }}
+          RELEASE_SHA: ${{ steps.release-proof.outputs.release-sha }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -587,6 +589,8 @@ jobs:
 
           Terminal state: DONE
           Merge SHA: $MERGE_SHA
+          Release tag: $RELEASE_TAG
+          Release commit: $RELEASE_SHA
           Foreground completion is now permitted because Reconcile produced terminal DONE evidence."
           comments="$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -s 'add // []')"
           body_payload="$(jq -n --arg body "$body" '{body:$body}')"
