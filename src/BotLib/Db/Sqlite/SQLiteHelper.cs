@@ -416,6 +416,15 @@ namespace BotLib.Db.Sqlite
             return ets;
         }
 
+        // Use for decisions where a partial result must not be accepted as complete.
+        public List<T> SelectStrict<T>(string query, params object[] args) where T : new()
+        {
+            using (var conn = GetConnection())
+            {
+                return conn.QueryStrict<T>("select * from " + typeof(T).Name + " " + query, args);
+            }
+        }
+
         public List<object> Select(Type type, string query, params object[] args)
         {
             using (var conn = GetConnection())

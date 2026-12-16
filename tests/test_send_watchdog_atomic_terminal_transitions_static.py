@@ -422,3 +422,21 @@ def test_physical_evidence_read_cannot_convert_sqlite_step_failure_to_absence():
     assert 'shopKey, seller, buyer, physicalAttemptSinceTicks) != 0;' in readback
     assert "return false;" in readback.split("catch (Exception ex)", 1)[1]
     assert "physicalEvidence =" not in readback.split("catch (Exception ex)", 1)[1]
+
+
+def test_recovery_materializes_both_strict_reads_before_any_state_publication():
+    helper = read("src/BotLib/Db/Sqlite/SQLiteHelper.cs")
+    assert "public List<T> SelectStrict<T>" in helper
+    strict = helper.split("public List<T> SelectStrict<T>", 1)[1].split("public List<object> Select(", 1)[0]
+    assert "using (var conn = GetConnection())" in strict
+    assert "return conn.QueryStrict<T>(" in strict
+
+    source = read("src/Bot/ChromeNs/SendDeliveryWatchdog.cs")
+    recovery = source.split("private static void EnsureRecovered()", 1)[1].split("public static void InitializeForApp()", 1)[0]
+    terminal = "var recentDelivered = DbHelper.Db.SelectStrict<SendDeliveryWatchdogPendingRow>("
+    pending = "var rows = DbHelper.Db.SelectStrict<SendDeliveryWatchdogPendingRow>("
+    assert terminal in recovery and pending in recovery
+    assert recovery.index(terminal) < recovery.index(pending) < recovery.index("KnownBotAnswers[")
+    assert recovery.index(pending) < recovery.index("Pending.TryAdd(")
+    assert recovery.index(pending) < recovery.index("Volatile.Write(ref _recoveryLoaded, 1)")
+    assert "Volatile.Write(ref _recoveryLoaded, 1)" not in recovery.split("catch (Exception ex)", 1)[1]

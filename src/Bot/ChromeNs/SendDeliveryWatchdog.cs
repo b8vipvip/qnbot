@@ -308,10 +308,11 @@ namespace Bot.ChromeNs
                 {
                     if (_recoveryLoaded != 0) return;
                     var now = DateTime.Now;
-                    var recentDelivered = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
+                    var recentDelivered = DbHelper.Db.SelectStrict<SendDeliveryWatchdogPendingRow>(
                         "where Terminal<>0 and Delivered<>0 and UpdatedAtTicks>=?",
-                        now.AddMinutes(-2).Ticks) ?? new List<object>())
-                        .OfType<SendDeliveryWatchdogPendingRow>().ToList();
+                        now.AddMinutes(-2).Ticks);
+                    var rows = DbHelper.Db.SelectStrict<SendDeliveryWatchdogPendingRow>(
+                        "where Terminal=0 order by UpdatedAtTicks desc");
                     foreach (var delivered in recentDelivered)
                     {
                         if (delivered == null || string.IsNullOrWhiteSpace(delivered.ShopKey)
@@ -324,9 +325,6 @@ namespace Bot.ChromeNs
                             delivered.Answer, delivered.ShopKey)] = expiresAt;
                     }
                     CleanupKnownAnswers();
-                    var rows = (DbHelper.Db.Select(typeof(SendDeliveryWatchdogPendingRow),
-                        "where Terminal=0 order by UpdatedAtTicks desc") ?? new List<object>())
-                        .OfType<SendDeliveryWatchdogPendingRow>().ToList();
                     foreach (var row in rows)
                     {
                         if (row == null || string.IsNullOrWhiteSpace(row.Id)
