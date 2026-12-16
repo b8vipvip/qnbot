@@ -252,6 +252,11 @@ namespace Bot.ShopScope
             new ConcurrentDictionary<string, ConnectionState>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, DateTime> PromptedAt =
             new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
+        // A stable HTTP 401 is an operator/configuration problem, not a transient
+        // network failure. Avoid re-claiming the same rejected token every two minutes
+        // across Store Rules, Knowledge V2 feedback, and revision-history sync.
+        // Saving a new token or a successful authenticated request clears this backoff.
+        private const int UnauthorizedBackoffMinutes = 15;
         private static readonly ConcurrentDictionary<string, DateTime> UnauthorizedBackoffUntil =
             new ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, byte> PromptOpen =
@@ -277,7 +282,7 @@ namespace Bot.ShopScope
             state.LastError = Safe(error, 240);
             if ((error ?? string.Empty).IndexOf("HTTP 401", StringComparison.OrdinalIgnoreCase) >= 0
                 || (error ?? string.Empty).IndexOf("Unauthorized", StringComparison.OrdinalIgnoreCase) >= 0)
-                UnauthorizedBackoffUntil[shop.ShopKey] = DateTime.UtcNow.AddMinutes(2);
+                UnauthorizedBackoffUntil[shop.ShopKey] = DateTime.UtcNow.AddMinutes(UnauthorizedBackoffMinutes);
         }
 
         public static bool ShouldAttemptSync(ShopContext shop)
