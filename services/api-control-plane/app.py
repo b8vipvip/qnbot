@@ -238,6 +238,8 @@ def init_db() -> None:
         client_columns = {row["name"] for row in conn.execute("PRAGMA table_info(client_tokens)").fetchall()}
         if "max_shop_count" not in client_columns:
             conn.execute("ALTER TABLE client_tokens ADD COLUMN max_shop_count INTEGER NOT NULL DEFAULT 3")
+        if "is_internal" not in client_columns:
+            conn.execute("ALTER TABLE client_tokens ADD COLUMN is_internal INTEGER NOT NULL DEFAULT 0")
 
 
 def row_to_provider(row: sqlite3.Row, include_secret: bool = False) -> Dict[str, Any]:
@@ -1372,10 +1374,7 @@ def dashboard_data() -> Dict[str, Any]:
         log_rows = conn.execute("SELECT * FROM request_logs ORDER BY id DESC LIMIT 20").fetchall()
         client_count = conn.execute("""
             SELECT COUNT(*) c FROM client_tokens c
-            WHERE c.enabled=1 AND c.id NOT IN (
-                SELECT runtime_client_id FROM bot_client_shop_binding
-                WHERE runtime_client_id IS NOT NULL AND runtime_client_id<>client_id
-            )
+            WHERE c.enabled=1 AND COALESCE(c.is_internal,0)=0
         """).fetchone()["c"]
     return {
         "providers": providers,
@@ -1719,10 +1718,7 @@ def admin_clients(_: str = Depends(require_admin)) -> List[Dict[str, Any]]:
                    (SELECT COUNT(*) FROM bot_client_shop_binding b
                     WHERE b.client_id=c.id) AS bound_shop_count
             FROM client_tokens c
-            WHERE c.id NOT IN (
-                SELECT runtime_client_id FROM bot_client_shop_binding
-                WHERE runtime_client_id IS NOT NULL AND runtime_client_id<>client_id
-            )
+            WHERE COALESCE(c.is_internal,0)=0
             ORDER BY c.id DESC
         """).fetchall()
         result = []
@@ -1732,7 +1728,7 @@ def admin_clients(_: str = Depends(require_admin)) -> List[Dict[str, Any]]:
             item["shops"] = []
             try:
                 shops = conn.execute(
-                    "SELECT shop_key,seller,bound_at,updated_at FROM bot_client_shop_binding WHERE client_id=? ORDER BY bound_at",
+                    "SELECT shop_key,seller,bound_at,updated_at FROM bot_client_shop_binding WHERE client_id=? AND is_runtime_alias=0 ORDER BY bound_at",
                     (int(row["id"]),),
                 ).fetchall()
                 item["shops"] = [dict(shop) for shop in shops]
@@ -1751,11 +1747,13 @@ def admin_update_client_shop_limit(
 ) -> Dict[str, Any]:
     with db() as conn:
         row = conn.execute(
-            "SELECT id,max_shop_count FROM client_tokens WHERE id=?",
+            "SELECT id,max_shop_count,is_internal FROM client_tokens WHERE id=?",
             (client_id,),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="客户端不存在")
+        if bool(row["is_internal"]):
+            raise HTTPException(status_code=400, detail="内部店铺运行身份不能直接配置授权数量")
         child = conn.execute(
             "SELECT 1 FROM bot_client_shop_binding WHERE runtime_client_id=? AND runtime_client_id<>client_id LIMIT 1",
             (client_id,),
