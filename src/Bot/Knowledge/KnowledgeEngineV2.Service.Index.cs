@@ -609,6 +609,11 @@ namespace Bot.Knowledge
         private static Dictionary<string, HashSet<string>> IndexableAtomicFacts(KnowledgeV2Record record, int productCount)
         {
             var raw = PreSendAnswerValidator.ComparableRecordFactAtoms(record, false);
+            // Most knowledge records do not contain a production-comparable fact.
+            // In that common case there is nothing to scope or cross-index; return
+            // the empty atom map directly instead of allocating topic sets and
+            // traversing aliases for every row during a cold 50k-record rebuild.
+            if (raw.Count == 0) return raw;
             var result = ScopeUnboundAtoms(raw, AtomicTopics(record.Title, record.Aliases, record.Subject, record.Predicate));
             // Do not synthesize a product owner for explicitly multi-product or
             // model-scoped facts. Their existing scoped index remains authoritative.
