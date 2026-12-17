@@ -121,6 +121,16 @@ def _binding_row(conn, client_id: int, shop_key: str):
     if row:
         return row
 
+    # A runtime alias means this client row is now only the preserved data
+    # principal for a different public token. Do not recreate a legacy owner binding.
+    alias = conn.execute(
+        """SELECT 1 FROM bot_client_shop_binding
+           WHERE client_id=? AND shop_key=? AND is_runtime_alias=1 LIMIT 1""",
+        (client_id, shop_key),
+    ).fetchone()
+    if alias:
+        return None
+
     # One-time compatibility migration from the historical single-shop binding.
     # Never overwrite or remove a binding already created for another ShopKey.
     count = conn.execute(
