@@ -216,6 +216,12 @@ def _runtime_client(request: Request) -> Dict[str, Any]:
     shop_key = (request.headers.get("x-shop-key") or "").strip()
     if shop_key:
         import bot_client_shop_binding as shop_binding
+        shop_binding.ensure_binding(
+            int(client["id"]),
+            shop_key,
+            False,
+            (request.headers.get("x-shop-seller") or "").strip(),
+        )
         client = dict(client)
         client["id"] = shop_binding.resolve_runtime_client_id(int(client["id"]), shop_key)
     return client
