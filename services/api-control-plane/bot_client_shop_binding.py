@@ -43,17 +43,53 @@ def install(control_plane: Any) -> None:
 
 def init_db() -> None:
     with _cp.db() as conn:
-        conn.executescript(
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(client_tokens)").fetchall()}
+        if "max_shop_count" not in columns:
+            conn.execute("ALTER TABLE client_tokens ADD COLUMN max_shop_count INTEGER NOT NULL DEFAULT 3")
+        conn.execute(
             """
             CREATE TABLE IF NOT EXISTS bot_client_shop_binding (
-                client_id INTEGER PRIMARY KEY,
+                client_id INTEGER NOT NULL,
                 shop_key TEXT NOT NULL,
                 seller TEXT NOT NULL DEFAULT '',
                 bound_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
+                PRIMARY KEY(client_id, shop_key),
                 FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE
-            );
+            )
             """
+        )
+        binding_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall()}
+        primary_key_columns = [
+            row["name"] for row in sorted(
+                (row for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall() if row["pk"]),
+                key=lambda row: row["pk"],
+            )
+        ]
+        if binding_columns and primary_key_columns == ["client_id"]:
+            conn.execute(
+                """
+                CREATE TABLE bot_client_shop_binding_multi (
+                    client_id INTEGER NOT NULL,
+                    shop_key TEXT NOT NULL,
+                    seller TEXT NOT NULL DEFAULT '',
+                    bound_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(client_id, shop_key),
+                    FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE
+                )
+                """
+            )
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_client_shop_binding_multi
+                   (client_id,shop_key,seller,bound_at,updated_at)
+                   SELECT client_id,shop_key,seller,bound_at,updated_at
+                   FROM bot_client_shop_binding"""
+            )
+            conn.execute("DROP TABLE bot_client_shop_binding")
+            conn.execute("ALTER TABLE bot_client_shop_binding_multi RENAME TO bot_client_shop_binding")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_bot_client_shop_binding_client ON bot_client_shop_binding(client_id, updated_at DESC)"
         )
 
 
@@ -68,30 +104,35 @@ def _legacy_bound_shop_key(conn, client_id: int) -> str:
         return ""
 
 
-def _binding_row(conn, client_id: int):
+def _binding_row(conn, client_id: int, shop_key: str):
     row = conn.execute(
-        "SELECT shop_key,seller,bound_at,updated_at FROM bot_client_shop_binding WHERE client_id=?",
-        (client_id,),
+        """SELECT shop_key,seller,bound_at,updated_at
+           FROM bot_client_shop_binding WHERE client_id=? AND shop_key=?""",
+        (client_id, shop_key),
     ).fetchone()
     if row:
         return row
 
-    legacy = _legacy_bound_shop_key(conn, client_id)
-    if not legacy:
-        return None
-
-    now = core._now()
-    conn.execute(
-        """
-        INSERT OR IGNORE INTO bot_client_shop_binding(client_id,shop_key,seller,bound_at,updated_at)
-        VALUES(?,?, '', ?, ?)
-        """,
-        (client_id, legacy, now, now),
-    )
-    return conn.execute(
-        "SELECT shop_key,seller,bound_at,updated_at FROM bot_client_shop_binding WHERE client_id=?",
+    # One-time compatibility migration from the historical single-shop binding.
+    # Never overwrite or remove a binding already created for another ShopKey.
+    count = conn.execute(
+        "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=?",
         (client_id,),
-    ).fetchone()
+    ).fetchone()[0]
+    legacy = _legacy_bound_shop_key(conn, client_id)
+    if count == 0 and legacy == shop_key:
+        now = core._now()
+        conn.execute(
+            """INSERT OR IGNORE INTO bot_client_shop_binding
+               (client_id,shop_key,seller,bound_at,updated_at) VALUES(?,?, '', ?, ?)""",
+            (client_id, legacy, now, now),
+        )
+        return conn.execute(
+            """SELECT shop_key,seller,bound_at,updated_at
+               FROM bot_client_shop_binding WHERE client_id=? AND shop_key=?""",
+            (client_id, shop_key),
+        ).fetchone()
+    return None
 
 
 def _conflict_detail(bound_shop_key: str) -> Dict[str, Any]:
@@ -357,61 +398,59 @@ def ensure_binding(
 
     now = core._now()
     with _cp.db() as conn:
-        row = _binding_row(conn, client_id)
-        bound = ((row["shop_key"] if row else "") or "").strip()
-        # Runtime middleware verifies ShopKey on every request but intentionally has
-        # no seller header. An empty seller must preserve the existing seller binding
-        # for the same ShopKey rather than erasing it on every poll.
-        seller_was_supplied = bool(seller)
-        if row is not None and bound == shop_key and not seller_was_supplied:
-            seller = str(row["seller"] or "").strip()
-            # A ShopKey-only runtime heartbeat is not a new seller claim. Preserve
-            # the already-validated binding without reinterpreting stale telemetry.
-            seller_identity_corrected = False
-        else:
-            # Normal explicit claims remain fail-closed on seller mismatch. A force claim is
-            # emitted only after the Windows settings UI has shown an explicit confirmation dialog.
-            seller_identity_corrected = _validate_runtime_seller_identity(
-                conn, client_id, seller, allow_confirmed_correction=bool(force)
-            )
-        if bound and bound != shop_key and not force:
-            raise HTTPException(status_code=409, detail=_conflict_detail(bound))
-
-        rebound = bool(bound and bound != shop_key)
-        if rebound:
-            # Revoke only this token's membership/device registration. The ShopKey
-            # tenant snapshot and shared history remain available to other authorized tokens.
-            _revoke_knowledge_v2_tenant_access(conn, client_id, bound)
-        if rebound or seller_identity_corrected:
-            _reset_old_shop_server_state(conn, client_id)
-
+        row = _binding_row(conn, client_id, shop_key)
         if row is None:
+            client = conn.execute(
+                "SELECT max_shop_count FROM client_tokens WHERE id=?",
+                (client_id,),
+            ).fetchone()
+            if client is None:
+                raise HTTPException(status_code=401, detail="客户端令牌不存在或已停用")
+            limit = max(1, min(100, int(client["max_shop_count"] or 3)))
+            count = int(conn.execute(
+                "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=?",
+                (client_id,),
+            ).fetchone()[0])
+            if count >= limit:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "client_shop_limit_reached",
+                        "message": "该 Bot 客户端令牌已达到授权店铺数量上限",
+                        "max_shop_count": limit,
+                        "bound_shop_count": count,
+                    },
+                )
             conn.execute(
-                """
-                INSERT INTO bot_client_shop_binding(client_id,shop_key,seller,bound_at,updated_at)
-                VALUES(?,?,?,?,?)
-                """,
+                """INSERT INTO bot_client_shop_binding
+                   (client_id,shop_key,seller,bound_at,updated_at)
+                   VALUES(?,?,?,?,?)""",
                 (client_id, shop_key, seller, now, now),
             )
+            rebound = False
+            seller_identity_corrected = False
         else:
-            if rebound:
-                conn.execute(
-                    """
-                    UPDATE bot_client_shop_binding
-                    SET shop_key=?,seller=?,bound_at=?,updated_at=?
-                    WHERE client_id=?
-                    """,
-                    (shop_key, seller, now, now, client_id),
-                )
-            else:
-                conn.execute(
-                    """
-                    UPDATE bot_client_shop_binding
-                    SET shop_key=?,seller=?,updated_at=?
-                    WHERE client_id=?
-                    """,
-                    (shop_key, seller, now, client_id),
-                )
+            current_seller = str(row["seller"] or "").strip()
+            seller_identity_corrected = False
+            if seller and current_seller and not _seller_identity_matches(seller, current_seller):
+                if not force:
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "code": "token_seller_mismatch",
+                            "message": "该 ShopKey 已登记其他千牛客服身份，拒绝覆盖",
+                            "bound_shop_key": shop_key,
+                            "expected_seller": current_seller,
+                        },
+                    )
+                seller_identity_corrected = True
+            next_seller = seller if seller else current_seller
+            conn.execute(
+                """UPDATE bot_client_shop_binding
+                   SET seller=?,updated_at=? WHERE client_id=? AND shop_key=?""",
+                (next_seller, now, client_id, shop_key),
+            )
+            rebound = False
 
         _grant_knowledge_v2_tenant_access(conn, client_id, shop_key)
 
@@ -420,7 +459,8 @@ def ensure_binding(
         "shop_key": shop_key,
         "rebound": rebound,
         "seller_identity_corrected": seller_identity_corrected,
-        "server_state_reset": rebound or seller_identity_corrected,
+        "server_state_reset": False,
+        "max_shop_count": limit if row is None else None,
     }
 
 
