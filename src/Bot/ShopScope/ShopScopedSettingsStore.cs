@@ -1,4 +1,5 @@
 using Bot.ChromeNs;
+using BotLib;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Concurrent;
@@ -109,25 +110,88 @@ namespace Bot.ShopScope
 
         private SettingsDocument Load()
         {
-            if (!File.Exists(_path)) return NewDocument();
+            if (!File.Exists(_path) && !File.Exists(_path + ".bak")) return NewDocument();
+
+            Exception primaryFailure = null;
+            if (File.Exists(_path))
+            {
+                try { return ReadAndValidate(_path); }
+                catch (Exception ex) { primaryFailure = ex; }
+            }
+
+            var backupPath = _path + ".bak";
+            if (File.Exists(backupPath))
+            {
+                try
+                {
+                    var recovered = ReadAndValidate(backupPath);
+                    PromoteVerifiedBackup(backupPath);
+                    Log.ErrorWithMaxCount(
+                        "本店设置主文件不可读取，已从经过 DPAPI/ShopKey 校验的原子备份恢复: shopKey="
+                        + _shop.ShopKey + ", primary=" + SafeError(primaryFailure == null ? string.Empty : primaryFailure.Message),
+                        5);
+                    return recovered;
+                }
+                catch (Exception backupFailure)
+                {
+                    throw new InvalidDataException(
+                        "Cannot read protected shop settings. primary="
+                        + SafeError(primaryFailure == null ? string.Empty : primaryFailure.Message)
+                        + "; backup=" + SafeError(backupFailure.Message),
+                        backupFailure);
+                }
+            }
+
+            throw new InvalidDataException(
+                "Cannot read protected shop settings: "
+                + SafeError(primaryFailure == null ? "settings file is missing" : primaryFailure.Message),
+                primaryFailure);
+        }
+
+        private SettingsDocument ReadAndValidate(string path)
+        {
+            var json = File.ReadAllText(path, Encoding.UTF8);
+            var document = JsonConvert.DeserializeObject<SettingsDocument>(json);
+            Validate(document);
+            document.Values = DecryptValues(document.ProtectedValues);
+            if (document.ValueCount != document.Values.Count)
+                throw new InvalidDataException("Shop settings value count does not match protected payload.");
+            return document;
+        }
+
+        private void PromoteVerifiedBackup(string backupPath)
+        {
+            var corruptPath = _path + ".corrupt-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
+            var temporary = _path + ".restore-" + Guid.NewGuid().ToString("N") + ".tmp";
+            var movedPrimary = false;
             try
             {
-                var json = File.ReadAllText(_path, Encoding.UTF8);
-                var document = JsonConvert.DeserializeObject<SettingsDocument>(json);
-                Validate(document);
-                document.Values = DecryptValues(document.ProtectedValues);
-                if (document.ValueCount != document.Values.Count)
-                    throw new InvalidDataException("Shop settings value count does not match protected payload.");
-                return document;
+                if (File.Exists(_path))
+                {
+                    File.Move(_path, corruptPath);
+                    movedPrimary = true;
+                }
+                File.Copy(backupPath, temporary, false);
+                File.Move(temporary, _path);
             }
-            catch (InvalidDataException)
+            catch
             {
+                if (movedPrimary && !File.Exists(_path) && File.Exists(corruptPath))
+                {
+                    try { File.Move(corruptPath, _path); } catch { }
+                }
                 throw;
             }
-            catch (Exception ex)
+            finally
             {
-                throw new InvalidDataException("Cannot read protected shop settings: " + ex.Message, ex);
+                try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
             }
+        }
+
+        private static string SafeError(string value)
+        {
+            value = (value ?? string.Empty).Replace("\\r", " ").Replace("\\n", " ").Trim();
+            return value.Length > 240 ? value.Substring(0, 240) : value;
         }
 
         private SettingsDocument NewDocument()

@@ -1,4 +1,5 @@
 using Bot.ChromeNs;
+using BotLib;
 using Newtonsoft.Json;
 using System;
 using System.IO;
@@ -30,7 +31,7 @@ namespace Bot.ShopScope
 
         public bool Exists
         {
-            get { return File.Exists(_path); }
+            get { return File.Exists(_path) || File.Exists(_path + ".bak"); }
         }
 
         public string TokenPath
@@ -78,7 +79,40 @@ namespace Bot.ShopScope
         {
             token = string.Empty;
             error = string.Empty;
-            if (!File.Exists(_path)) return false;
+            var primaryError = string.Empty;
+            if (TryLoadFromPath(_path, out token, out primaryError))
+                return true;
+
+            var backupPath = _path + ".bak";
+            string backupError;
+            if (TryLoadFromPath(backupPath, out token, out backupError))
+            {
+                error = "主令牌文件不可读取，已从原子写入备份恢复读取；请在确认服务端绑定后重新保存本店令牌。"
+                    + " primary=" + SafeError(primaryError)
+                    + ", backup=" + SafeError(backupError);
+                Log.ErrorWithMaxCount(
+                    "本店令牌主文件读取失败，已安全回退到 .bak: shopKey=" + _shop.ShopKey
+                    + ", primary=" + SafeError(primaryError),
+                    5);
+                return true;
+            }
+
+            token = string.Empty;
+            if (File.Exists(_path) || File.Exists(backupPath))
+                error = "无法读取本店令牌。primary=" + SafeError(primaryError)
+                    + "; backup=" + SafeError(backupError);
+            return false;
+        }
+
+        private bool TryLoadFromPath(string path, out string token, out string error)
+        {
+            token = string.Empty;
+            error = string.Empty;
+            if (!File.Exists(path))
+            {
+                error = "文件不存在";
+                return false;
+            }
 
             byte[] protectedBytes = null;
             byte[] plain = null;
@@ -88,7 +122,7 @@ namespace Bot.ShopScope
                 lock (Sync)
                 {
                     document = JsonConvert.DeserializeObject<TokenDocument>(
-                        File.ReadAllText(_path, Encoding.UTF8));
+                        File.ReadAllText(path, Encoding.UTF8));
                 }
                 Validate(document);
 
@@ -107,7 +141,7 @@ namespace Bot.ShopScope
             catch (Exception ex)
             {
                 token = string.Empty;
-                error = "无法读取本店令牌：" + ex.Message;
+                error = ex.Message;
                 return false;
             }
             finally
@@ -117,24 +151,31 @@ namespace Bot.ShopScope
             }
         }
 
+        private static string SafeError(string value)
+        {
+            value = (value ?? string.Empty).Replace("\\r", " ").Replace("\\n", " ").Trim();
+            return value.Length > 240 ? value.Substring(0, 240) : value;
+        }
+
         public string GetFingerprint()
         {
-            if (!File.Exists(_path)) return string.Empty;
-            try
+            foreach (var path in new[] { _path, _path + ".bak" })
             {
-                TokenDocument document;
-                lock (Sync)
+                if (!File.Exists(path)) continue;
+                try
                 {
-                    document = JsonConvert.DeserializeObject<TokenDocument>(
-                        File.ReadAllText(_path, Encoding.UTF8));
+                    TokenDocument document;
+                    lock (Sync)
+                    {
+                        document = JsonConvert.DeserializeObject<TokenDocument>(
+                            File.ReadAllText(path, Encoding.UTF8));
+                    }
+                    Validate(document);
+                    return document.Fingerprint ?? string.Empty;
                 }
-                Validate(document);
-                return document.Fingerprint ?? string.Empty;
+                catch { }
             }
-            catch
-            {
-                return string.Empty;
-            }
+            return string.Empty;
         }
 
         public void Clear()
