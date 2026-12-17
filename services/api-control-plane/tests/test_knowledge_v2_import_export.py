@@ -462,3 +462,79 @@ def test_legacy_per_token_snapshots_are_archived_and_merged_into_shop_tenant(tmp
     assert any(row.get("SourceType") == "cloud_sync_conflict_candidate" for row in records)
     assert archived == 2
     assert legacy_count == 0
+
+
+@needs_server_deps
+def test_paged_upload_race_rejects_stale_device_and_preserves_both_changes_after_rebase(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from fastapi import HTTPException
+
+    module, core = load_module(tmp_path)
+    # Two synthetic devices share shop-a; a third shop remains independent.
+    with module._cp.db() as conn:
+        conn.execute("INSERT INTO client_tokens(id) VALUES(3)")
+        conn.execute("INSERT INTO bot_client_shop_binding(client_id,shop_key) VALUES(3,'shop-a')")
+    core._runtime_client = lambda request: {"id": request.state.fixture_client_id}
+    anchor = item("anchor", "Initial", "Visible")
+    foreign = item("other", "Other shop", "Independent")
+    module._save(1, [anchor], "windows", expected_revision=0, requested_shop_key="shop-a")
+    third = module._save(2, [foreign], "windows", expected_revision=0, requested_shop_key="shop-b")
+    changes = {1: item("device-a", "Change A", "A"), 3: item("device-b", "Change B", "B")}
+    uploads = {1: "a" * 32, 3: "b" * 32}
+
+    def request(device, op, **fields):
+        fake_request = types.SimpleNamespace(state=types.SimpleNamespace(fixture_client_id=device))
+        return module.runtime_paged_sync(
+            module.KnowledgeV2PagedSyncInput(operation=op, **fields),
+            fake_request, x_shop_key="shop-a",
+        )
+
+    def stage(device, upload_id, manifest, record_count):
+        base = {key: manifest[key] for key in ("revision", "digest")}
+        envelope = dict(base, upload_id=upload_id)
+        request(device, "begin", **envelope, batch_count=1, delta_count=1, record_count=record_count)
+        request(device, "append", **envelope, batch_index=0, records=[changes[device]])
+        return envelope
+
+    m1, m3 = request(1, "manifest"), request(3, "manifest")
+    assert m1 == m3
+    stages = {device: stage(device, uploads[device], m1, 2) for device in changes}
+    assert request(1, "manifest") == m1  # Neither tentative edit leaked out of staging.
+    together = Barrier(2, timeout=5)
+
+    def commit(device):
+        together.wait()
+        try:
+            return device, request(device, "commit", **stages[device])
+        except HTTPException as exc:
+            return device, exc
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = dict(pool.map(commit, changes))
+    winners = [device for device, result in outcomes.items() if isinstance(result, dict)]
+    assert len(winners) == 1
+    winner = winners[0]
+    loser = next(device for device in changes if device != winner)
+    committed = outcomes[winner]
+    assert committed["committed"] is True and committed["revision"] == m1["revision"] + 1
+    conflict = outcomes[loser]
+    assert conflict.status_code == 409
+    assert conflict.detail == {"code": "revision_conflict", "current_revision": committed["revision"]}
+
+    assert [row["Id"] for row in module._state(loser, "shop-a")["records"]] == ["anchor", changes[winner]["Id"]]
+    fresh = request(loser, "manifest")
+    delta = request(loser, "delta_page", revision=fresh["revision"], digest=fresh["digest"],
+                    base_revision=m1["revision"], base_digest=m1["digest"])
+    assert delta["available"] is True
+    assert [row["Id"] for row in delta["records"]] == [changes[winner]["Id"]]
+    assert request(loser, "abort", **stages[loser])["aborted"] is True
+    final = request(loser, "commit", **stage(loser, "c" * 32, fresh, 3))
+    assert final["committed"] is True and final["revision"] == committed["revision"] + 1
+    assert {row["Id"]: row["Answer"] for row in module._state(winner, "shop-a")["records"]} == {
+        "anchor": "Visible", "device-a": "A", "device-b": "B",
+    }
+    assert module._state(2, "shop-b") == third
+    with module._cp.db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM bot_knowledge_v2_upload_page").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM bot_knowledge_v2_upload").fetchone()[0] == 0

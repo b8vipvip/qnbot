@@ -45,3 +45,13 @@ def test_upstream_keys_stay_on_server():
     assert "api_key_cipher" in server
     assert "encrypt_secret" in server
     assert "decrypt_secret" in server
+
+
+def test_image_build_uses_isolated_docker_config_without_skipping_gate():
+    workflow = text(".github/workflows/api-control-plane-ci.yml")
+    build_step = workflow.split("      - name: Build Ubuntu container\n", 1)[1].split(
+        "      - name:", 1
+    )[0]
+    assert "if: needs.smart-plan.outputs.image_required == 'true'" in build_step
+    assert "DOCKER_CONFIG: ${{ runner.temp }}/docker-config-anonymous" in build_step
+    assert 'mkdir -p "$DOCKER_CONFIG"' in build_step
