@@ -1754,16 +1754,10 @@ def admin_update_client_shop_limit(
             raise HTTPException(status_code=404, detail="客户端不存在")
         if bool(row["is_internal"]):
             raise HTTPException(status_code=400, detail="内部店铺运行身份不能直接配置授权数量")
-        child = conn.execute(
-            "SELECT 1 FROM bot_client_shop_binding WHERE runtime_client_id=? AND runtime_client_id<>client_id LIMIT 1",
-            (client_id,),
-        ).fetchone()
-        if child:
-            raise HTTPException(status_code=400, detail="不能直接修改内部店铺运行身份的授权数量")
         count = 0
         try:
             count = int(conn.execute(
-                "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=?",
+                "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=? AND is_runtime_alias=0",
                 (client_id,),
             ).fetchone()[0])
         except Exception:
