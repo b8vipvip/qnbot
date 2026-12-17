@@ -235,6 +235,9 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_request_logs_created ON request_logs(id DESC);
             """
         )
+        client_columns = {row["name"] for row in conn.execute("PRAGMA table_info(client_tokens)").fetchall()}
+        if "max_shop_count" not in client_columns:
+            conn.execute("ALTER TABLE client_tokens ADD COLUMN max_shop_count INTEGER NOT NULL DEFAULT 3")
 
 
 def row_to_provider(row: sqlite3.Row, include_secret: bool = False) -> Dict[str, Any]:
@@ -1438,6 +1441,10 @@ class ClientInput(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
+class ClientShopLimitInput(BaseModel):
+    max_shop_count: int = Field(ge=1, le=100)
+
+
 app = FastAPI(title="Qianniu AI API Control Plane", version="1.0.0")
 app.add_middleware(
     SessionMiddleware,
@@ -1691,8 +1698,73 @@ def admin_test_report(run_id: int, _: str = Depends(require_admin)) -> Response:
 @app.get("/api/admin/clients")
 def admin_clients(_: str = Depends(require_admin)) -> List[Dict[str, Any]]:
     with db() as conn:
-        rows = conn.execute("SELECT id,name,token_prefix,enabled,created_at,last_used_at FROM client_tokens ORDER BY id DESC").fetchall()
-    return [{**dict(row), "enabled": bool(row["enabled"])} for row in rows]
+        rows = conn.execute("""
+            SELECT c.id,c.name,c.token_prefix,c.enabled,c.created_at,c.last_used_at,
+                   COALESCE(c.max_shop_count,3) AS max_shop_count,
+                   (SELECT COUNT(*) FROM bot_client_shop_binding b
+                    WHERE b.client_id=c.id) AS bound_shop_count
+            FROM client_tokens c
+            WHERE c.id NOT IN (
+                SELECT runtime_client_id FROM bot_client_shop_binding
+                WHERE runtime_client_id IS NOT NULL AND runtime_client_id<>client_id
+            )
+            ORDER BY c.id DESC
+        """).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["enabled"] = bool(item["enabled"])
+            item["shops"] = []
+            try:
+                shops = conn.execute(
+                    "SELECT shop_key,seller,bound_at,updated_at FROM bot_client_shop_binding WHERE client_id=? ORDER BY bound_at",
+                    (int(row["id"]),),
+                ).fetchall()
+                item["shops"] = [dict(shop) for shop in shops]
+            except Exception:
+                # During first boot the extension schema is installed after app.py.
+                item["shops"] = []
+            result.append(item)
+    return result
+
+
+@app.patch("/api/admin/clients/{client_id}/shop-limit")
+def admin_update_client_shop_limit(
+    client_id: int,
+    data: ClientShopLimitInput,
+    _: str = Depends(require_admin),
+) -> Dict[str, Any]:
+    with db() as conn:
+        row = conn.execute(
+            "SELECT id,max_shop_count FROM client_tokens WHERE id=?",
+            (client_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="客户端不存在")
+        child = conn.execute(
+            "SELECT 1 FROM bot_client_shop_binding WHERE runtime_client_id=? AND runtime_client_id<>client_id LIMIT 1",
+            (client_id,),
+        ).fetchone()
+        if child:
+            raise HTTPException(status_code=400, detail="不能直接修改内部店铺运行身份的授权数量")
+        count = 0
+        try:
+            count = int(conn.execute(
+                "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=?",
+                (client_id,),
+            ).fetchone()[0])
+        except Exception:
+            pass
+        conn.execute(
+            "UPDATE client_tokens SET max_shop_count=? WHERE id=?",
+            (data.max_shop_count, client_id),
+        )
+    return {
+        "ok": True,
+        "max_shop_count": data.max_shop_count,
+        "bound_shop_count": count,
+        "can_add_shop": count < data.max_shop_count,
+    }
 
 
 @app.post("/api/admin/clients")
