@@ -32,15 +32,21 @@ def test_clearing_shop_token_removes_current_backup_and_temp_copies():
     assert "if (File.Exists(path)) File.Delete(path);" in source
 
 
-def test_legacy_global_token_requires_explicit_ui_import():
+def test_legacy_shop_token_migrates_to_program_store_without_deleting_old_identifier():
     connection = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
+    legacy = read("src/Bot/ShopScope/ShopTokenStore.cs")
+    global_store = read("src/Bot/ShopScope/ProgramTokenStore.cs")
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
     assert "GetLegacyGlobalToken" in connection
-    assert 'MakeButton("导入旧全局令牌"' in ui
-    assert "ImportLegacy_Click" in ui
-    assert "OpenTokenManagement(legacy)" in ui
-    assert "class ShopTokenManagementWindow" in ui
-    assert "_connection.SaveToken(candidate)" in ui
+    assert "ProgramTokenStore.TryLoad" in connection
+    assert "_tokens.TryLoad" in connection
+    assert "ProgramTokenStore.Save(legacyToken)" in connection
+    assert "LegacySchema" in legacy
+    assert "PathName" in global_store
+    assert "ProtectedData.Protect" in global_store
+    assert "DataProtectionScope.CurrentUser" in global_store
+    assert "_importLegacy.Visibility = Visibility.Collapsed" in ui
+    assert "_manageToken.Visibility = Visibility.Collapsed" in ui
 
 
 def test_control_plane_url_is_program_level_with_built_in_default_and_legacy_migration():
@@ -242,6 +248,7 @@ def test_build_includes_shop_scope_and_botlib_router_sources():
         "ShopScopedUiBridge.cs",
         "ShopSettingsScope.cs",
         "ShopTokenStore.cs",
+        "ProgramTokenStore.cs",
         "ShopTokenBindingService.cs",
         "ShopBindingOptionsControl.cs",
     ):
