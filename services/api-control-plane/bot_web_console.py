@@ -227,6 +227,19 @@ def _runtime_client(request: Request) -> Dict[str, Any]:
     return client
 
 
+def _web_shops(client_id: int) -> List[Dict[str, Any]]:
+    try:
+        with _cp.db() as conn:
+            rows = conn.execute(
+                """SELECT shop_key,seller FROM bot_client_shop_binding
+                   WHERE client_id=? AND is_runtime_alias=0 ORDER BY bound_at,shop_key""",
+                (client_id,),
+            ).fetchall()
+        return [{"shop_key": str(row["shop_key"]), "seller": str(row["seller"] or "")} for row in rows]
+    except Exception:
+        return []
+
+
 def _web_client(request: Request) -> Dict[str, Any]:
     client_id = int(request.session.get("bot_web_client_id") or 0)
     if client_id < 1:
@@ -236,7 +249,14 @@ def _web_client(request: Request) -> Dict[str, Any]:
     if not row:
         request.session.pop("bot_web_client_id", None)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="客户端令牌已停用或删除")
-    return dict(row)
+    client = dict(row)
+    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    if shop_key:
+        import bot_client_shop_binding as shop_binding
+        client["parent_client_id"] = client_id
+        client["id"] = shop_binding.resolve_runtime_client_id(client_id, shop_key)
+        client["selected_shop_key"] = shop_key
+    return client
 
 
 def _settings_for(client_id: int) -> Dict[str, Any]:
@@ -638,7 +658,12 @@ def bot_web_login(data: TokenLoginInput, request: Request) -> Dict[str, Any]:
     request.session["bot_web_client_id"] = int(client["id"])
     request.session["bot_web_client_name"] = str(client["name"])
     _ensure_state(int(client["id"]))
-    return {"ok": True, "client_id": int(client["id"]), "client_name": client["name"]}
+    return {
+        "ok": True,
+        "client_id": int(client["id"]),
+        "client_name": client["name"],
+        "shops": _web_shops(int(client["id"])),
+    }
 
 
 @router.post("/api/bot-web/logout")
@@ -650,7 +675,12 @@ def bot_web_logout(request: Request) -> Dict[str, Any]:
 
 @router.get("/api/bot-web/me")
 def bot_web_me(client: Dict[str, Any] = Depends(_web_client)) -> Dict[str, Any]:
-    return {"client_id": int(client["id"]), "client_name": client["name"]}
+    parent_id = int(client.get("parent_client_id") or client["id"])
+    return {
+        "client_id": parent_id,
+        "client_name": client["name"],
+        "shops": _web_shops(parent_id),
+    }
 
 
 @router.get("/api/bot-web/snapshot")
