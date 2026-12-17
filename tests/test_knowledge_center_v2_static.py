@@ -1215,3 +1215,12 @@ def test_windows_sqlite_regression_measures_real_conversion_and_concurrent_shop_
     assert "Equivalent normalized product IDs remain a single-product scope" in script
     assert "Distinct normalized product IDs remain a multi-product scope" in script
     assert "TryPublishSnapshotAtVersion" in read("src/Bot/Knowledge/KnowledgeEngineV2.Repository.cs")
+
+def test_snapshot_skips_atomic_fact_scoping_when_record_has_no_comparable_facts():
+    index = read("src/Bot/Knowledge/KnowledgeEngineV2.Service.Index.cs")
+    method = index.split("private static Dictionary<string, HashSet<string>> IndexableAtomicFacts(KnowledgeV2Record record, int productCount)", 1)[1].split("private static bool UnboundTopicCompatible", 1)[0]
+    assert "var raw = PreSendAnswerValidator.ComparableRecordFactAtoms(record, false);" in method
+    assert "if (raw.Count == 0) return raw;" in method
+    assert method.index("if (raw.Count == 0) return raw;") < method.index("ScopeUnboundAtoms(")
+    assert method.index("if (raw.Count == 0) return raw;") < method.index("AtomicTopics(")
+
