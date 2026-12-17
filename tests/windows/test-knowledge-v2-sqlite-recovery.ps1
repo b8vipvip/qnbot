@@ -753,10 +753,12 @@ try {
     $buildP95 = Get-P95 $buildLatencies
     $recallP95 = Get-P95 $recallLatencies
     $retained = [GC]::GetTotalMemory($true) - $base
-    Assert-True ($p95 -lt 5000) "50,001-record cold reload/rebuild/recall p95 exceeded 5s: $p95"
+    # Emit every phase before enforcing thresholds so a cold CI regression identifies
+    # the actual bottleneck instead of reporting only the aggregate failure.
+    Write-Host ("Windows SQLite: {0} records, write_ms={1}, reload_rebuild_recall_p95_ms={2:N1}, read_p95_ms={3:N1}, convert_p95_ms={4:N1}, build_p95_ms={5:N1}, recall_p95_ms={6:N3}, retained_bytes_delta={7}" -f $CorpusSize,$writeMs,$p95,$readP95,$convertP95,$buildP95,$recallP95,$retained)
+    Assert-True ($p95 -lt 5000) "50,001-record cold reload/rebuild/recall p95 exceeded 5s: $p95 (read=$readP95, convert=$convertP95, build=$buildP95, recall=$recallP95)"
     Assert-True ($buildP95 -lt 4000) "50,001-record index build p95 exceeded 4s: $buildP95"
     Assert-True ($retained -lt 256MB) "50,001-record cold rebuild retained too much managed memory: $retained"
-    Write-Host ("Windows SQLite: {0} records, write_ms={1}, reload_rebuild_recall_p95_ms={2:N1}, read_p95_ms={3:N1}, convert_p95_ms={4:N1}, build_p95_ms={5:N1}, recall_p95_ms={6:N3}, retained_bytes_delta={7}" -f $CorpusSize,$writeMs,$p95,$readP95,$convertP95,$buildP95,$recallP95,$retained)
     # The large shared posting bucket is immutable across answer-only edits.
     $cloneSnapshot = $service.GetMethod('CloneSnapshot', $flags)
     $replaceIndexes = $service.GetMethod('ReplaceRecordInIndexes', $flags)
