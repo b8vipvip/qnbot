@@ -9,20 +9,18 @@ def source() -> str:
     return UPDATER.read_text(encoding="utf-8-sig")
 
 
-def test_updater_keeps_only_current_rollback_snapshot_and_removes_unfinished_directories():
+def test_updater_retains_recent_verified_snapshots_and_removes_unfinished_directories():
     text = source()
     assert "function Clear-PreviousUpdaterBackups" in text
     assert "Clear-PreviousUpdaterBackups $backupRoot" in text
-    assert "Select-Object -Skip 8" not in text
-    assert "AddDays(-7)" not in text
     cleanup_fn = text[text.index("function Clear-PreviousUpdaterBackups"):text.index("function Restore-PersistentData")]
-    assert "Get-ChildItem -LiteralPath $BackupRoot -Directory" in cleanup_fn
-    assert "Remove-Item -LiteralPath $item.FullName -Recurse -Force" in cleanup_fn
+    assert "Test-BackupComplete $_.FullName" in cleanup_fn
+    assert "Select-Object -First 3" in cleanup_fn
+    assert "incomplete snapshots" in cleanup_fn
     finally_block = text[text.index("finally {"):]
     assert "-not $backupFinalized -and (Test-Path -LiteralPath $backupDir)" in finally_block
     assert "Remove-Item -LiteralPath $backupDir -Recurse -Force" in finally_block
     assert "Move-Item -LiteralPath $partialBackupDir" not in text
-
 
 def test_stale_backups_are_removed_before_new_snapshot_and_before_install_mutation():
     text = source()
