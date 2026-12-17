@@ -78,6 +78,8 @@ def list_clients(_: str = Depends(_admin)) -> List[Dict[str, Any]]:
             "online": _online(row["last_seen_at"]),
             "app_version": row["app_version"] or "",
             "seller_nicks": _parse_json(row["seller_nicks_json"], []),
+            "max_shop_count": int(row["max_shop_count"] or 3),
+            "bound_shop_count": int(row["bound_shop_count"] or 0),
         }
         for row in rows
     ]
