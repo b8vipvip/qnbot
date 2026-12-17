@@ -16,6 +16,7 @@ namespace Bot.ShopScope
         private static readonly string PathName = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "QianniuAiBot", "control-plane-token.json");
+        private static readonly string ClearedMarkerPath = PathName + ".cleared";
 
         public static bool Exists
         {
@@ -23,6 +24,7 @@ namespace Bot.ShopScope
         }
 
         public static string TokenPath { get { return PathName; } }
+        public static bool IsExplicitlyCleared { get { return File.Exists(ClearedMarkerPath); } }
 
         public static void Save(string token)
         {
@@ -51,6 +53,7 @@ namespace Bot.ShopScope
                         PathName, JsonConvert.SerializeObject(document, Formatting.Indented),
                         3, 50, out error, PathName + ".bak"))
                         throw new IOException("全局令牌原子保存失败：" + error);
+                    Delete(ClearedMarkerPath);
                 }
             }
             finally
@@ -64,6 +67,11 @@ namespace Bot.ShopScope
         {
             token = string.Empty;
             error = string.Empty;
+            if (File.Exists(ClearedMarkerPath))
+            {
+                error = "全局客户端令牌已由用户主动清除";
+                return false;
+            }
             foreach (var path in new[] { PathName, PathName + ".bak" })
             {
                 if (!File.Exists(path)) continue;
@@ -114,6 +122,8 @@ namespace Bot.ShopScope
                 Delete(PathName);
                 Delete(PathName + ".bak");
                 var directory = System.IO.Path.GetDirectoryName(PathName);
+                if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
+                File.WriteAllText(ClearedMarkerPath, DateTime.UtcNow.ToString("O"), Encoding.UTF8);
                 if (Directory.Exists(directory))
                     foreach (var file in Directory.GetFiles(directory, "control-plane-token.json.tmp-*"))
                         Delete(file);
