@@ -59,7 +59,7 @@ def test_shop_runtime_logs_are_materialized_and_mirrored_by_live_seller_identity
     assert 'return "seller#" + hash.ToString("x16").Substring(0, 10)' in source
 
 
-def test_control_plane_normal_claim_rejects_mismatch_but_confirmed_force_can_repair_old_contamination():
+def test_control_plane_validates_seller_identity_per_shop_without_rebinding_other_shops():
     source = text(BINDING)
     assert "def _known_runtime_sellers" in source
     assert "seller_nicks_json" in source
@@ -70,6 +70,8 @@ def test_control_plane_normal_claim_rejects_mismatch_but_confirmed_force_can_rep
     assert "return True" in source
     assert "seller_identity_corrected = _validate_runtime_seller_identity(" in source
     assert "allow_confirmed_correction=bool(force)" in source
-    assert "if rebound or seller_identity_corrected:" in source
+    assert "PRIMARY KEY(client_id, shop_key)" in source
+    assert "runtime_client_id" in source
     assert '"seller_identity_corrected": seller_identity_corrected' in source
-    assert '"server_state_reset": rebound or seller_identity_corrected' in source
+    assert '"server_state_reset": False' in source
+    assert "_reset_old_shop_server_state(conn, client_id)" not in source[source.index("def ensure_binding"):source.index("@router.post(CLAIM_PATH)")]
