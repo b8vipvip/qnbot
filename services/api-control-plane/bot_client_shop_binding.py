@@ -72,7 +72,7 @@ def init_db() -> None:
         if binding_columns and primary_key_columns == ["client_id"]:
             conn.execute(
                 """
-                CREATE TABLE bot_client_shop_binding_multi (
+                CREATE TABLE IF NOT EXISTS bot_client_shop_binding_multi (
                     client_id INTEGER NOT NULL,
                     shop_key TEXT NOT NULL,
                     seller TEXT NOT NULL DEFAULT '',
