@@ -456,6 +456,9 @@ def ensure_binding(
                     },
                 )
             runtime_client_id = client_id if count == 0 else _create_shop_runtime_principal(conn, client_id, shop_key, seller)
+            seller_identity_corrected = _validate_runtime_seller_identity(
+                conn, runtime_client_id, seller, allow_confirmed_correction=bool(force)
+            )
             conn.execute(
                 """INSERT INTO bot_client_shop_binding
                    (client_id,shop_key,seller,runtime_client_id,bound_at,updated_at)
@@ -465,8 +468,11 @@ def ensure_binding(
             rebound = False
             seller_identity_corrected = False
         else:
+            runtime_client_id = int(row["runtime_client_id"] or client_id)
+            seller_identity_corrected = _validate_runtime_seller_identity(
+                conn, runtime_client_id, seller, allow_confirmed_correction=bool(force)
+            )
             current_seller = str(row["seller"] or "").strip()
-            seller_identity_corrected = False
             if seller and current_seller and not _seller_identity_matches(seller, current_seller):
                 if not force:
                     raise HTTPException(
@@ -487,7 +493,7 @@ def ensure_binding(
             )
             rebound = False
 
-        _grant_knowledge_v2_tenant_access(conn, runtime_client_id if row is None else int(row["runtime_client_id"] or client_id), shop_key)
+        _grant_knowledge_v2_tenant_access(conn, runtime_client_id, shop_key)
 
     return {
         "ok": True,
