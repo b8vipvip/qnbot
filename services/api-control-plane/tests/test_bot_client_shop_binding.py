@@ -229,6 +229,9 @@ def test_consolidating_legacy_shop_token_reuses_runtime_identity_and_preserves_d
     assert old_token["enabled"] == 0
     assert message_count == 1
     assert binding.resolve_runtime_client_id(2, "shop_a") == 1
+    with pytest.raises(HTTPException) as denied:
+        binding.ensure_binding(1, "shop_a", False, "seller-a")
+    assert denied.value.status_code == 403
 
 def test_shop_limit_defaults_to_three_and_blocks_fourth_shop_without_deleting_data(tmp_path):
     cp = setup_cp(tmp_path)
