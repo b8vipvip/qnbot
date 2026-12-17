@@ -233,6 +233,28 @@ def test_consolidating_legacy_shop_token_reuses_runtime_identity_and_preserves_d
         binding.ensure_binding(1, "shop_a", False, "seller-a")
     assert denied.value.status_code == 403
 
+
+def test_migrated_shop_cannot_be_reclaimed_by_legacy_token_that_still_owns_other_shops(tmp_path):
+    cp = setup_cp(tmp_path)
+    binding.ensure_binding(1, "shop_a", False, "seller-a")
+    binding.ensure_binding(1, "shop_b", False, "seller-b")
+    with cp.db() as conn:
+        old_runtime_id = conn.execute(
+            "SELECT runtime_client_id FROM bot_client_shop_binding WHERE client_id=1 AND shop_key='shop_b' AND is_runtime_alias=0"
+        ).fetchone()["runtime_client_id"]
+    binding.ensure_binding(2, "shop_b", False, "seller-b")
+    with cp.db() as conn:
+        alias = conn.execute(
+            "SELECT 1 FROM bot_client_shop_binding WHERE client_id=1 AND shop_key='shop_b' AND is_runtime_alias=1"
+        ).fetchone()
+        old_token = conn.execute("SELECT enabled FROM client_tokens WHERE id=1").fetchone()
+    assert alias is not None
+    assert old_token["enabled"] == 1
+    assert binding.resolve_runtime_client_id(2, "shop_b") == old_runtime_id
+    with pytest.raises(HTTPException) as denied:
+        binding.ensure_binding(1, "shop_b", False, "seller-b")
+    assert denied.value.status_code == 403
+
 def test_shop_limit_defaults_to_three_and_blocks_fourth_shop_without_deleting_data(tmp_path):
     cp = setup_cp(tmp_path)
     for index in range(3):
