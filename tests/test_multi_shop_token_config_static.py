@@ -66,36 +66,21 @@ def test_control_plane_url_is_program_level_with_built_in_default_and_legacy_mig
     assert 'CurrentBuiltInHost = "qn.numbot.cn"' in connection
 
 
-def test_shop_binding_page_owns_token_management_and_portable_shop_transfer():
+def test_shop_binding_page_moves_token_management_to_tray_and_keeps_shopkey_data_scope():
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
     sync = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
-    assert 'Label("Bot 服务端（程序内置）")' in ui
-    assert 'Label("本店 Bot 服务端地址")' not in ui
-    assert "_connection.SetServerUrl" not in ui
-    assert 'Label("本店 Bot 客户端令牌")' in ui
-    assert "管理令牌" in ui
-    assert "一个令牌只能绑定一个 ShopKey" in ui
-    assert "class ShopTokenManagementWindow" in ui
-    assert "显示令牌" in ui
-    assert "保存令牌" in ui
-    assert "ClearRequested" in ui
-    assert "是否保留本地原配置信息（包括知识库" in ui
-    assert "选择“是”：保留全部本地配置和知识库" in ui
-    assert "ClientDataCloudBackupService.ResetLocalConfiguration(_shop)" in ui
-    assert "ClientDataCloudBackupService.RestorePortableRollback(_shop, rollbackPath)" in ui
-    assert "导出全店信息" in ui and "导入全店信息" in ui
-    assert "ExportPortable(_shop, dialog.FileName)" in ui
-    assert "ImportPortable(_shop, dialog.FileName)" in ui
-    assert "启用本店知识库云同步" in ui
-    assert "立即同步知识库" in ui
-    assert "保存令牌并立即同步知识库" not in ui
-    assert "_token" not in ui
+    connection = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
+    tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+    assert "托盘右键菜单【令牌管理】" in ui
+    assert "本店 Bot 客户端令牌" not in ui
+    assert "_manageToken.Visibility = Visibility.Collapsed" in ui
+    assert "ProgramTokenStore.Save(token)" in connection
+    assert "ProgramTokenStore.TryLoad" in connection
+    assert "ShopKey 和店铺数据仍独立" in tray
+    assert "一个客户端令牌可授权多个店铺" in tray
     assert "KnowledgeV2CloudSyncService.SyncNowAsync(_shop)" in ui
     assert "KnowledgeV2CloudSyncService.SetEnabledForShop" in ui
     assert "IsEnabledForShop" in sync
-    assert "SyncNowAsync" in sync
-    assert "ShopSettingsScope.Enter(shop)" in sync
-
 
 def test_portable_shop_export_excludes_tokens_and_imports_with_shopkey_rollback():
     source = read("src/Bot/Knowledge/ClientDataCloudBackupService.cs")
@@ -116,22 +101,15 @@ def test_portable_shop_export_excludes_tokens_and_imports_with_shopkey_rollback(
     assert "RestoreProtectedPortableRollback" in source
 
 
-def test_token_binding_conflict_is_checked_before_new_token_is_saved():
-    ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
-    client = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
+def test_multi_shop_server_binding_keeps_shopkey_and_uses_separate_runtime_principals():
     server = read("services/api-control-plane/bot_client_shop_binding.py")
-    assert "ValidateTokenBinding(candidate);" in ui
-    assert "ShopTokenBindingService" in ui
-    assert "是否踢出旧店铺" in ui
-    assert "ClaimAsync(_shop, candidate, true)" in ui
-    assert "ClearDuplicateLocalTokenCopies" in ui
-    assert 'CLAIM_PATH = "/api/runtime/v1/shop-binding/claim"' in server
-    assert '"token_bound_to_other_shop"' in server
-    assert "bound_shop_key" in server
-    assert "force" in server
-    assert "_reset_old_shop_server_state" in server
-    assert "QueueConflictPrompt" in client
-
+    assert "PRIMARY KEY(client_id, shop_key)" in server
+    assert "runtime_client_id" in server
+    assert "resolve_runtime_client_id" in server
+    assert "client_shop_limit_reached" in server
+    assert "max_shop_count" in server
+    assert "_create_shop_runtime_principal" in server
+    assert "INSERT OR IGNORE INTO bot_client_shop_binding" in server
 
 def test_shop_ai_settings_payload_is_dpapi_protected_and_shop_key_bound():
     source = read("src/Bot/ShopScope/ShopScopedSettingsStore.cs")
@@ -245,11 +223,11 @@ def test_unstable_nickname_binding_requires_explicit_confirmation_and_keeps_wind
     assert "窗口已保留，请修正后重试" in window
 
 
-def test_ui_claims_shop_data_isolation_while_service_endpoint_is_shared():
+def test_ui_explains_global_client_token_and_independent_shopkey():
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
-    assert "Bot 服务端地址由程序统一配置" in ui
-    assert "本店 Token、知识库、规则、消息状态和云数据继续按 ShopKey 隔离" in ui
-
+    assert "客户端令牌由托盘右键菜单【令牌管理】统一配置" in ui
+    assert "独立 ShopKey" in ui
+    assert "知识库、规则、消息状态和云数据继续独立隔离" in ui
 
 def test_build_includes_shop_scope_and_botlib_router_sources():
     bot_props = read("src/Bot/Directory.Build.props")
@@ -311,18 +289,17 @@ def test_runtime_connection_status_surfaces_explicit_unauthorized():
 
 
 
-def test_tray_help_menu_exposes_validated_persistent_server_configuration():
+def test_tray_menu_exposes_global_server_and_token_management():
     menu = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
     store = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
-    assert 'CreateItem("服务端配置", OnServerConfigClicked)' in menu
+    assert 'CreateItem("令牌管理", OnServerConfigClicked)' in menu
     assert "GetLegacyGlobalServerUrl()" in menu
+    assert "GetProgramClientToken()" in menu
+    assert "SaveProgramClientToken(token.Text)" in menu
     assert "TryNormalizeServerUrl" in menu
     assert "SaveProgramServerUrl" in menu
     assert '"/healthz"' in menu
-    assert "ControlPlaneUrlOverride" in store
-    assert "后续请求将使用新地址" in menu
-
-
+    assert "ProgramTokenStore" in store
 
 def test_shop_binding_reuses_the_exact_current_scope_when_available():
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
