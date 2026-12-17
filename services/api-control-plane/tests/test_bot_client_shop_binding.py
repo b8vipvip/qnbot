@@ -208,6 +208,23 @@ def test_one_client_token_binds_multiple_shopkeys_with_isolated_runtime_principa
         row["runtime_client_id"] for row in rows if row["shop_key"] == "shop_b"
     )
 
+
+def test_consolidating_legacy_shop_token_reuses_runtime_identity_and_preserves_data(tmp_path):
+    cp = setup_cp(tmp_path)
+    binding.ensure_binding(1, "shop_a", False, "seller-a")
+    with cp.db() as conn:
+        conn.execute("INSERT INTO bot_messages(client_id) VALUES(1)")
+    binding.ensure_binding(2, "shop_a", False, "seller-a")
+    with cp.db() as conn:
+        row = conn.execute("SELECT client_id,runtime_client_id FROM bot_client_shop_binding WHERE shop_key='shop_a'").fetchone()
+        old_token = conn.execute("SELECT enabled FROM client_tokens WHERE id=1").fetchone()
+        message_count = conn.execute("SELECT COUNT(*) FROM bot_messages WHERE client_id=1").fetchone()[0]
+    assert row["client_id"] == 2
+    assert row["runtime_client_id"] == 1
+    assert old_token["enabled"] == 0
+    assert message_count == 1
+    assert binding.resolve_runtime_client_id(2, "shop_a") == 1
+
 def test_shop_limit_defaults_to_three_and_blocks_fourth_shop_without_deleting_data(tmp_path):
     cp = setup_cp(tmp_path)
     for index in range(3):
