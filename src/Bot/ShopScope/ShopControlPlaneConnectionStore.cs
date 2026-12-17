@@ -74,6 +74,17 @@ namespace Bot.ShopScope
                 return false;
             }
 
+            // Migrate the former program-global SQLite token first, then fall back to
+            // the first valid ShopKey-scoped DPAPI token. Keep all legacy copies intact.
+            var legacyGlobalToken = GetLegacyGlobalToken();
+            if (!string.IsNullOrWhiteSpace(legacyGlobalToken))
+            {
+                ProgramTokenStore.Save(legacyGlobalToken);
+                token = legacyGlobalToken;
+                error = string.Empty;
+                return true;
+            }
+
             // Compatibility: migrate the first valid historical ShopKey token into the
             // new program-wide DPAPI store. Keep every legacy file untouched for rollback.
             string legacyToken;
