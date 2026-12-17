@@ -54,14 +54,11 @@ def list_clients(_: str = Depends(_admin)) -> List[Dict[str, Any]]:
             """
             SELECT c.id,c.name,c.token_prefix,c.token_cipher,c.enabled,c.created_at,c.last_used_at,
                    COALESCE(c.max_shop_count,3) AS max_shop_count,
-                   (SELECT COUNT(*) FROM bot_client_shop_binding b WHERE b.client_id=c.id) AS bound_shop_count,
+                   (SELECT COUNT(*) FROM bot_client_shop_binding b WHERE b.client_id=c.id AND b.is_runtime_alias=0) AS bound_shop_count,
                    s.last_seen_at,s.app_version,s.seller_nicks_json
             FROM client_tokens c
             LEFT JOIN bot_client_state s ON s.client_id=c.id
-            WHERE c.id NOT IN (
-                SELECT runtime_client_id FROM bot_client_shop_binding
-                WHERE runtime_client_id IS NOT NULL AND runtime_client_id<>client_id
-            )
+            WHERE COALESCE(c.is_internal,0)=0
             ORDER BY c.id DESC
             """
         ).fetchall()
