@@ -309,6 +309,15 @@ def require_client(request: Request) -> Dict[str, Any]:
     if shop_key:
         try:
             import bot_client_shop_binding as shop_binding
+            # Bind on first authenticated ShopKey use as well as on the explicit
+            # claim/runtime middleware path. This covers /v1 endpoints that do not
+            # pass through the /api/runtime/v1 middleware.
+            shop_binding.ensure_binding(
+                int(client["id"]),
+                shop_key,
+                False,
+                (request.headers.get("x-shop-seller") or "").strip(),
+            )
             client = dict(client)
             client["id"] = shop_binding.resolve_runtime_client_id(int(client["id"]), shop_key)
         except HTTPException:
