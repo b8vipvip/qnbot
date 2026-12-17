@@ -122,7 +122,7 @@ namespace Bot.ShopScope
 
         private static byte[] Entropy()
         {
-            return Encoding.UTF8.GetBytes("qianniu-ai-bot|program-control-plane-token|v1");
+            return Encoding.UTF8.GetBytes("qnbot|program-control-plane-token|v1");
         }
 
         private static void Delete(string path)
