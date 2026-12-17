@@ -67,33 +67,68 @@ namespace Bot.ShopScope
 
         public bool TryGetToken(out string token, out string error)
         {
-            return _tokens.TryLoad(out token, out error);
+            if (ProgramTokenStore.TryLoad(out token, out error)) return true;
+
+            // Compatibility: migrate the first valid historical ShopKey token into the
+            // new program-wide DPAPI store. Keep every legacy file untouched for rollback.
+            string legacyToken;
+            string legacyError;
+            if (_tokens.TryLoad(out legacyToken, out legacyError))
+            {
+                ProgramTokenStore.Save(legacyToken);
+                token = legacyToken;
+                error = string.Empty;
+                return true;
+            }
+            token = string.Empty;
+            if (string.IsNullOrWhiteSpace(error)) error = legacyError;
+            return false;
         }
 
         public void SaveToken(string token)
         {
-            _tokens.Save(token);
+            ProgramTokenStore.Save(token);
             ShopTokenBindingService.ResetFailure(_shop);
         }
 
         public void ClearToken()
         {
-            _tokens.Clear();
+            ProgramTokenStore.Clear();
         }
 
         public bool HasToken
         {
-            get { return _tokens.Exists; }
+            get { return ProgramTokenStore.Exists || _tokens.Exists; }
         }
 
         public string TokenFingerprint
         {
-            get { return _tokens.GetFingerprint(); }
+            get
+            {
+                var fingerprint = ProgramTokenStore.GetFingerprint();
+                return string.IsNullOrWhiteSpace(fingerprint) ? _tokens.GetFingerprint() : fingerprint;
+            }
         }
 
         public string TokenPath
         {
-            get { return _tokens.TokenPath; }
+            get { return ProgramTokenStore.TokenPath; }
+        }
+
+        public static string GetProgramClientToken()
+        {
+            string token, error;
+            return ProgramTokenStore.TryLoad(out token, out error) ? token : string.Empty;
+        }
+
+        public static void SaveProgramClientToken(string token)
+        {
+            ProgramTokenStore.Save(token);
+        }
+
+        public static void ClearProgramClientToken()
+        {
+            ProgramTokenStore.Clear();
         }
 
         public static string GetLegacyGlobalToken()
