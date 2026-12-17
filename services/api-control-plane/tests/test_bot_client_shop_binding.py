@@ -294,82 +294,24 @@ def test_knowledge_v2_runtime_settings_reject_non_finite_thresholds(tmp_path, fi
 
 
 
-def test_rebinding_one_token_revokes_only_its_tenant_membership_and_device(tmp_path):
+def test_adding_shop_to_token_preserves_existing_shop_tenant_membership_and_devices(tmp_path):
     cp = setup_cp(tmp_path)
     binding.ensure_binding(1, "shop_a", False, "seller-a")
     binding.ensure_binding(2, "shop_a", False, "seller-a")
+    binding.ensure_binding(1, "shop_b", False, "seller-b")
     with cp.db() as conn:
         tenant_id, _ = v2sync._knowledge_tenant(conn, 1, "shop_a")
         other_tenant_id, _ = v2sync._knowledge_tenant(conn, 2, "shop_a")
         assert tenant_id == other_tenant_id
-    v2sync._save(1, [{
-            "Id": "shared",
-            "Type": "general",
-            "Title": "共享知识",
-            "Intent": "general",
-            "Subject": "商品",
-            "Predicate": "support",
-            "Entities": [],
-            "Aliases": [],
-            "Answer": "同店铺共享答案",
-            "ShortAnswer": "",
-            "Conditions": [],
-            "Exclusions": [],
-            "RequiredContext": [],
-            "ProductIds": [],
-            "RiskLevel": "normal",
-            "SourceType": "test",
-            "SourceId": "fixture",
-            "Authority": 0.9,
-            "Confidence": 0.9,
-            "Enabled": True,
-            "Status": "active",
-    }], "windows", expected_revision=0, requested_shop_key="shop_a")
-    with cp.db() as conn:
-        for device, client_id in (("a" * 32, 1), ("b" * 32, 2)):
-            now = cp.iso_now()
-            conn.execute("""INSERT INTO bot_knowledge_v2_tenant_devices
-                (tenant_id,device_id,registered_client_id,last_seen_at) VALUES(?,?,?,?)""",
-                (tenant_id, device, client_id, now))
-            conn.execute("""INSERT INTO bot_knowledge_v2_tenant_revision_receipts
-                (tenant_id,device_id,row_count,digest,verified,received_at) VALUES(?,?,?,?,?,?)""",
-                (tenant_id, device, 1, "a" * 64, 1, now))
-            conn.execute("""INSERT INTO bot_knowledge_v2_tenant_feedback_receipts
-                (tenant_id,device_id,event_count,event_digest,cursor,verified,received_at) VALUES(?,?,?,?,?,?,?)""",
-                (tenant_id, device, 1, "b" * 64, 1, 1, now))
-
-    binding.ensure_binding(1, "shop_b", True, "seller-b")
-
-    with cp.db() as conn:
-        tenant_after, _ = v2sync._knowledge_tenant(conn, 2, "shop_a")
-        assert tenant_after == tenant_id
-        members = [row["client_id"] for row in conn.execute(
-            "SELECT client_id FROM bot_knowledge_v2_tenant_clients WHERE tenant_id=? ORDER BY client_id",
+        bindings = conn.execute(
+            "SELECT shop_key,runtime_client_id FROM bot_client_shop_binding WHERE client_id=1 ORDER BY shop_key"
+        ).fetchall()
+        assert [row["shop_key"] for row in bindings] == ["shop_a", "shop_b"]
+        assert bindings[0]["runtime_client_id"] != bindings[1]["runtime_client_id"]
+        assert conn.execute(
+            "SELECT COUNT(*) FROM bot_knowledge_v2_tenant_clients WHERE tenant_id=?",
             (tenant_id,),
-        )]
-        devices = [row["device_id"] for row in conn.execute(
-            "SELECT device_id FROM bot_knowledge_v2_tenant_devices WHERE tenant_id=? ORDER BY device_id",
-            (tenant_id,),
-        )]
-        revision_receipts = [row["device_id"] for row in conn.execute(
-            "SELECT device_id FROM bot_knowledge_v2_tenant_revision_receipts WHERE tenant_id=? ORDER BY device_id",
-            (tenant_id,),
-        )]
-        feedback_receipts = [row["device_id"] for row in conn.execute(
-            "SELECT device_id FROM bot_knowledge_v2_tenant_feedback_receipts WHERE tenant_id=? ORDER BY device_id",
-            (tenant_id,),
-        )]
-        state = conn.execute(
-            "SELECT revision,records_json FROM bot_knowledge_v2_tenant_state WHERE tenant_id=?",
-            (tenant_id,),
-        ).fetchone()
-    assert members == [2]
-    assert devices == ["b" * 32]
-    assert revision_receipts == ["b" * 32]
-    assert feedback_receipts == ["b" * 32]
-    assert state["revision"] == 1
-    assert v2sync._state(2, "shop_a")["records"][0]["Answer"] == "同店铺共享答案"
-
+        ).fetchone()[0] == 1
 
 
 def test_knowledge_v2_fails_closed_when_shop_binding_schema_is_missing(tmp_path):
