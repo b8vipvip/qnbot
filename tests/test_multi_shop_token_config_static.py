@@ -233,6 +233,18 @@ def test_unstable_nickname_binding_requires_explicit_confirmation_and_keeps_wind
     assert "窗口已保留，请修正后重试" in window
 
 
+
+def test_web_console_selects_shopkey_and_scopes_settings_requests():
+    server = read("services/api-control-plane/bot_web_console.py")
+    html = read("services/api-control-plane/static/bot-web.html")
+    js = read("services/api-control-plane/static/bot-web-v2.js")
+    assert "def _web_shops" in server
+    assert 'request.headers.get("x-shop-key")' in server
+    assert "resolve_runtime_client_id" in server
+    assert 'id="shopSelector"' in html
+    assert '"X-Shop-Key":state.shopKey' in js
+    assert "qianniuBotWebShopKey" in js
+
 def test_ui_explains_global_client_token_and_independent_shopkey():
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
     assert "客户端令牌由托盘右键菜单【令牌管理】统一配置" in ui
