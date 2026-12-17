@@ -1716,7 +1716,7 @@ def admin_clients(_: str = Depends(require_admin)) -> List[Dict[str, Any]]:
             SELECT c.id,c.name,c.token_prefix,c.enabled,c.created_at,c.last_used_at,
                    COALESCE(c.max_shop_count,3) AS max_shop_count,
                    (SELECT COUNT(*) FROM bot_client_shop_binding b
-                    WHERE b.client_id=c.id) AS bound_shop_count
+                    WHERE b.client_id=c.id AND b.is_runtime_alias=0) AS bound_shop_count
             FROM client_tokens c
             WHERE COALESCE(c.is_internal,0)=0
             ORDER BY c.id DESC

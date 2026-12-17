@@ -394,3 +394,10 @@ def test_portable_export_excludes_sensitive_directory_components_and_credential_
     assert "parts.Any(IsSensitiveSettingName)" in filter_source
     assert 'string.Equals(extension, ".pem"' in filter_source
     assert 'string.Equals(extension, ".pfx"' in filter_source
+
+
+def test_admin_shop_count_excludes_internal_runtime_alias_bindings():
+    app = read("services/api-control-plane/app.py")
+    admin = read("services/api-control-plane/bot_web_admin.py")
+    assert "WHERE b.client_id=c.id AND b.is_runtime_alias=0) AS bound_shop_count" in app
+    assert "WHERE b.client_id=c.id AND b.is_runtime_alias=0) AS bound_shop_count" in admin
