@@ -1593,7 +1593,7 @@ namespace Bot.ChromeNs
                     }
                     if (string.Equals(actionReason, "action_delivery_uncertain", StringComparison.Ordinal))
                     {
-                        OrderAttentionUiService.SetReplyResult(plan.Snapshot, false);
+                        OrderAttentionUiService.SetReplyResult(plan.Snapshot, false, deliveryNeedsReview: true);
                         AddSkippedConversation(plan.Seller, plan.Buyer, BuildPlanQuestion(plan),
                             "订单自动回复发送状态不确定，已锁定人工复核，30天内禁止自动重发");
                     }
@@ -1704,7 +1704,6 @@ namespace Bot.ChromeNs
                     }
 
                     OrderPlacedAutoReplyService.Complete(plan, sendOk);
-                    OrderAttentionUiService.SetReplyResult(plan.Snapshot, sendOk);
                     if (sendOk)
                     {
                         OrderGuidanceDeliveryGuard.MarkDelivered(plan, plan.IsBuyerFollowUp ? "Bot强制补发" : "Bot强制订单规则发送");
@@ -1716,13 +1715,18 @@ namespace Bot.ChromeNs
                     {
                         OrderPlacedAutoReplyService.MarkDeliveryUncertain(plan, "delivery_result_persistence_failed");
                     }
+                    var deliveryNeedsReview = !sendOk && (plan.DeliveryUncertain || sentSegments > 0);
+                    OrderAttentionUiService.SetReplyResult(plan.Snapshot, sendOk, deliveryNeedsReview);
                     sendAttemptStarted = false;
                     if (ctl != null)
                     {
                         var successDetail = plan.IsBuyerFollowUp
                             ? "已发送（买家明确续问，订单规则强制补发一次）"
                             : "已发送（订单自动回复规则强制执行，订单号 " + plan.OrderId + "）";
-                        ctl.SetSendResult(sendOk, sendOk ? successDetail : "发送失败：" + rpa.GetSendFailureReason());
+                        if (deliveryNeedsReview)
+                            ctl.SetStatus(OrderAttentionUiService.DeliveryNeedsReviewText, false);
+                        else
+                            ctl.SetSendResult(sendOk, sendOk ? successDetail : "发送失败：" + rpa.GetSendFailureReason());
                     }
                     Log.Info("下单自动回复规则执行完成: seller=" + plan.Seller
                         + ", buyer=" + plan.Buyer + ", orderId=" + plan.OrderId
