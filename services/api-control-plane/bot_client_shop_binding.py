@@ -53,6 +53,7 @@ def init_db() -> None:
                 shop_key TEXT NOT NULL,
                 seller TEXT NOT NULL DEFAULT '',
                 runtime_client_id INTEGER,
+                is_runtime_alias INTEGER NOT NULL DEFAULT 0,
                 bound_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY(client_id, shop_key),
@@ -63,6 +64,8 @@ def init_db() -> None:
         binding_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall()}
         if "runtime_client_id" not in binding_columns:
             conn.execute("ALTER TABLE bot_client_shop_binding ADD COLUMN runtime_client_id INTEGER")
+        if "is_runtime_alias" not in binding_columns:
+            conn.execute("ALTER TABLE bot_client_shop_binding ADD COLUMN is_runtime_alias INTEGER NOT NULL DEFAULT 0")
         primary_key_columns = [
             row["name"] for row in sorted(
                 (row for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall() if row["pk"]),
@@ -77,6 +80,7 @@ def init_db() -> None:
                     shop_key TEXT NOT NULL,
                     seller TEXT NOT NULL DEFAULT '',
                     runtime_client_id INTEGER,
+                    is_runtime_alias INTEGER NOT NULL DEFAULT 0,
                     bound_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY(client_id, shop_key),
@@ -86,8 +90,8 @@ def init_db() -> None:
             )
             conn.execute(
                 """INSERT OR IGNORE INTO bot_client_shop_binding_multi
-                   (client_id,shop_key,seller,runtime_client_id,bound_at,updated_at)
-                   SELECT client_id,shop_key,seller,client_id,bound_at,updated_at
+                   (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+                   SELECT client_id,shop_key,seller,client_id,0,bound_at,updated_at
                    FROM bot_client_shop_binding"""
             )
             conn.execute("DROP TABLE bot_client_shop_binding")
@@ -111,7 +115,7 @@ def _legacy_bound_shop_key(conn, client_id: int) -> str:
 def _binding_row(conn, client_id: int, shop_key: str):
     row = conn.execute(
         """SELECT shop_key,seller,runtime_client_id,bound_at,updated_at
-           FROM bot_client_shop_binding WHERE client_id=? AND shop_key=?""",
+           FROM bot_client_shop_binding WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
         (client_id, shop_key),
     ).fetchone()
     if row:
@@ -120,7 +124,7 @@ def _binding_row(conn, client_id: int, shop_key: str):
     # One-time compatibility migration from the historical single-shop binding.
     # Never overwrite or remove a binding already created for another ShopKey.
     count = conn.execute(
-        "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=?",
+        "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=? AND is_runtime_alias=0",
         (client_id,),
     ).fetchone()[0]
     legacy = _legacy_bound_shop_key(conn, client_id)
@@ -128,7 +132,7 @@ def _binding_row(conn, client_id: int, shop_key: str):
         now = core._now()
         conn.execute(
             """INSERT OR IGNORE INTO bot_client_shop_binding
-               (client_id,shop_key,seller,runtime_client_id,bound_at,updated_at) VALUES(?,?, '', ?, ?, ?)""",
+               (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at) VALUES(?,?, '', ?, 0, ?, ?)""",
             (client_id, legacy, client_id, now, now),
         )
         return conn.execute(
@@ -411,7 +415,7 @@ def resolve_runtime_client_id(client_id: int, shop_key: str) -> int:
     with _cp.db() as conn:
         row = conn.execute(
             """SELECT runtime_client_id FROM bot_client_shop_binding
-               WHERE client_id=? AND shop_key=?""",
+               WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
             (client_id, shop_key),
         ).fetchone()
     if row is None or not row["runtime_client_id"]:
@@ -444,8 +448,18 @@ def ensure_binding(
             if client is None:
                 raise HTTPException(status_code=401, detail="客户端令牌不存在或已停用")
             limit = max(1, min(100, int(client["max_shop_count"] or 3)))
+            alias = conn.execute(
+                """SELECT 1 FROM bot_client_shop_binding
+                   WHERE client_id=? AND shop_key=? AND is_runtime_alias=1 LIMIT 1""",
+                (client_id, shop_key),
+            ).fetchone()
+            if alias:
+                raise HTTPException(
+                    status_code=403,
+                    detail="该 ShopKey 的运行数据已迁移到新的客户端令牌，当前旧令牌不再拥有此店铺授权",
+                )
             count = int(conn.execute(
-                "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=?",
+                "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=? AND is_runtime_alias=0",
                 (client_id,),
             ).fetchone()[0])
             if count >= limit:
@@ -463,7 +477,7 @@ def ensure_binding(
             # client_id-keyed data while changing only which public token authorizes it.
             prior = conn.execute(
                 """SELECT client_id,runtime_client_id FROM bot_client_shop_binding
-                   WHERE shop_key=? AND client_id<>? ORDER BY updated_at DESC LIMIT 1""",
+                   WHERE shop_key=? AND client_id<>? AND is_runtime_alias=0 ORDER BY updated_at DESC LIMIT 1""",
                 (shop_key, client_id),
             ).fetchone()
             prior_owner_id = int(prior["client_id"]) if prior else 0
@@ -476,17 +490,24 @@ def ensure_binding(
             )
             conn.execute(
                 """INSERT INTO bot_client_shop_binding
-                   (client_id,shop_key,seller,runtime_client_id,bound_at,updated_at)
-                   VALUES(?,?,?,?,?,?)""",
+                   (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+                   VALUES(?,?,?,?,0,?,?)""",
                 (client_id, shop_key, seller, runtime_client_id, now, now),
             )
+            if runtime_client_id != client_id:
+                conn.execute(
+                    """INSERT OR IGNORE INTO bot_client_shop_binding
+                       (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+                       VALUES(?,?,?,?,1,?,?)""",
+                    (runtime_client_id, shop_key, seller, runtime_client_id, now, now),
+                )
             if prior:
                 conn.execute(
                     "DELETE FROM bot_client_shop_binding WHERE client_id=? AND shop_key=?",
                     (prior_owner_id, shop_key),
                 )
                 remaining = int(conn.execute(
-                    "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=?",
+                    "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=? AND is_runtime_alias=0",
                     (prior_owner_id,),
                 ).fetchone()[0])
                 if remaining == 0:
@@ -516,7 +537,7 @@ def ensure_binding(
             next_seller = seller if seller else current_seller
             conn.execute(
                 """UPDATE bot_client_shop_binding
-                   SET seller=?,updated_at=? WHERE client_id=? AND shop_key=?""",
+                   SET seller=?,updated_at=? WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
                 (next_seller, now, client_id, shop_key),
             )
             rebound = False
