@@ -495,7 +495,7 @@ namespace Bot.Options
                 throw new InvalidOperationException(
                     string.IsNullOrWhiteSpace(error)
                         ? "本店尚未保存 Bot 客户端令牌，请先使用“管理令牌”保存后再测试。"
-                        : "读取本店 Bot 客户端令牌失败：" + error);
+                        : "读取客户端令牌失败：" + error);
             }
             return token;
         }
@@ -529,7 +529,7 @@ namespace Bot.Options
                 if (string.IsNullOrWhiteSpace(_connection.GetServerUrl()))
                     throw new InvalidOperationException("程序没有配置 Bot 服务端地址。" );
                 if (!_connection.HasToken)
-                    throw new InvalidOperationException("请先点击“管理令牌”配置本店 Bot 客户端令牌。");
+                    throw new InvalidOperationException("请先点击“管理令牌”配置客户端令牌。");
                 _knowledgeCloudSync.IsChecked = true;
                 SaveConnection(false);
 
@@ -628,12 +628,12 @@ namespace Bot.Options
             if (hadTokenFile)
             {
                 var choice = MessageBox.Show(
-                    "检测到本店 Bot 令牌将被更换。\n\n"
+                    "检测到客户端令牌将被更换。\n\n"
                     + "是否保留本地原配置信息（包括知识库、自动回复规则、策略和本店业务数据）？\n\n"
                     + "选择“是”：保留全部本地配置和知识库，不执行重置。\n"
                     + "选择“否”：先生成本机加密回滚包，再重置本店本地配置和知识库。\n"
                     + "选择“取消”：不修改令牌。",
-                    "更换本店 Bot 令牌",
+                    "更换客户端令牌",
                     MessageBoxButton.YesNoCancel,
                     MessageBoxImage.Question,
                     MessageBoxResult.Yes);
@@ -750,7 +750,7 @@ namespace Bot.Options
                         + "\n原始数据：" + ClientDataCloudBackupService.FormatBytes(result.DataBytes)
                         + "\n导出文件：" + ClientDataCloudBackupService.FormatBytes(result.ArchiveBytes)
                         + "\n未导出文件：" + result.SkippedCount
-                        + "\n\n已排除本店 Bot 令牌及其他敏感凭据。"
+                        + "\n\n已排除客户端令牌及其他敏感凭据。"
                         + (result.SkippedCount > 0
                             ? "\n部分文件因大小限制或读取失败未能导出，详细列表位于备份包 manifest.json。"
                             : string.Empty),
@@ -936,7 +936,7 @@ namespace Bot.Options
             string suggestedToken,
             string readError)
         {
-            Title = "管理本店 Bot 令牌";
+            Title = "管理客户端令牌";
             Width = 560;
             Height = 300;
             MinWidth = 520;
@@ -951,7 +951,7 @@ namespace Bot.Options
             Content = root;
             root.Children.Add(new TextBlock
             {
-                Text = "管理本店 Bot 令牌",
+                Text = "管理客户端令牌",
                 FontSize = 20,
                 FontWeight = FontWeights.Bold,
                 Margin = new Thickness(0, 0, 0, 6)
