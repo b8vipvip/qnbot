@@ -277,8 +277,16 @@ function Test-BackupComplete([string]$Path) {
 
 function Clear-PreviousUpdaterBackups([string]$BackupRoot) {
     if (-not (Test-Path -LiteralPath $BackupRoot -PathType Container)) { return }
-    foreach ($item in @(Get-ChildItem -LiteralPath $BackupRoot -Directory -Force -ErrorAction SilentlyContinue)) {
-        Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop
+    # Keep the three newest verified snapshots for recovery across consecutive
+    # failed updates. Only incomplete snapshots and older verified snapshots expire.
+    $items = @(Get-ChildItem -LiteralPath $BackupRoot -Directory -Force -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTimeUtc -Descending)
+    $verified = @($items | Where-Object { Test-BackupComplete $_.FullName })
+    $keep = @($verified | Select-Object -First 3 | ForEach-Object { $_.FullName })
+    foreach ($item in $items) {
+        if (-not (Test-BackupComplete $item.FullName) -or $keep -notcontains $item.FullName) {
+            Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop
+        }
     }
 }
 
