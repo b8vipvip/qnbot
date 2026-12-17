@@ -117,6 +117,23 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         Location = new Point(112, 218),
                         Size = new Size(88, 30)
                     };
+                    var clearToken = new Button
+                    {
+                        Text = "清除令牌",
+                        Location = new Point(206, 218),
+                        Size = new Size(88, 30)
+                    };
+                    clearToken.Click += delegate
+                    {
+                        if (MessageBox.Show(dialog, "确定清除本机全局客户端令牌？现有店铺数据和 ShopKey 不会删除。",
+                            "清除客户端令牌", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                            return;
+                        ShopControlPlaneConnectionStore.ClearProgramClientToken();
+                        token.Clear();
+                        MessageBox.Show(dialog, "全局客户端令牌已清除。店铺数据和 ShopKey 保持不变。",
+                            "令牌已清除", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    };
+
                     var cancel = new Button
                     {
                         Text = "取消",
@@ -207,6 +224,14 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             return;
                         }
 
+                        if (!string.IsNullOrWhiteSpace(token.Text) && token.Text.Trim().Length < 16)
+                        {
+                            MessageBox.Show(dialog, "客户端令牌长度无效，请检查后重试。", "令牌无效",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            token.Focus();
+                            return;
+                        }
+
                         try
                         {
                             ShopControlPlaneConnectionStore.SaveProgramServerUrl(normalized);
@@ -235,6 +260,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     dialog.Controls.Add(hint);
                     dialog.Controls.Add(test);
                     dialog.Controls.Add(reset);
+                    dialog.Controls.Add(clearToken);
                     dialog.Controls.Add(cancel);
                     dialog.Controls.Add(save);
                     dialog.AcceptButton = save;
