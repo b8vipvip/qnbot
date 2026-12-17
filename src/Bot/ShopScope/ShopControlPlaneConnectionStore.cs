@@ -135,7 +135,8 @@ namespace Bot.ShopScope
         public static string GetProgramClientToken()
         {
             string token, error;
-            return ProgramTokenStore.TryLoad(out token, out error) ? token : string.Empty;
+            if (ProgramTokenStore.TryLoad(out token, out error)) return token;
+            return ProgramTokenStore.IsExplicitlyCleared ? string.Empty : GetLegacyGlobalToken();
         }
 
         public static void SaveProgramClientToken(string token)
