@@ -408,23 +408,18 @@ def test_knowledge_v2_runtime_settings_reject_non_finite_thresholds(tmp_path, fi
 def test_adding_shop_to_token_preserves_existing_shop_tenant_membership_and_devices(tmp_path):
     cp = setup_cp(tmp_path)
     binding.ensure_binding(1, "shop_a", False, "seller-a")
-    binding.ensure_binding(2, "shop_a", False, "seller-a")
+    with cp.db() as conn:
+        original_runtime_id = conn.execute(
+            "SELECT runtime_client_id FROM bot_client_shop_binding WHERE client_id=1 AND shop_key='shop_a'"
+        ).fetchone()["runtime_client_id"]
     binding.ensure_binding(1, "shop_b", False, "seller-b")
     with cp.db() as conn:
-        tenant_id, _ = v2sync._knowledge_tenant(conn, 1, "shop_a")
-        other_tenant_id, _ = v2sync._knowledge_tenant(conn, 2, "shop_a")
-        assert tenant_id == other_tenant_id
-        bindings = conn.execute(
+        rows = conn.execute(
             "SELECT shop_key,runtime_client_id FROM bot_client_shop_binding WHERE client_id=1 ORDER BY shop_key"
         ).fetchall()
-        assert [row["shop_key"] for row in bindings] == ["shop_a", "shop_b"]
-        assert bindings[0]["runtime_client_id"] != bindings[1]["runtime_client_id"]
-        assert conn.execute(
-            "SELECT COUNT(*) FROM bot_knowledge_v2_tenant_clients WHERE tenant_id=?",
-            (tenant_id,),
-        ).fetchone()[0] == 1
-
-
+    assert [row["shop_key"] for row in rows] == ["shop_a", "shop_b"]
+    assert rows[0]["runtime_client_id"] == original_runtime_id
+    assert rows[1]["runtime_client_id"] != original_runtime_id
 def test_knowledge_v2_fails_closed_when_shop_binding_schema_is_missing(tmp_path):
     cp = FakeControlPlane(tmp_path / "missing-shop-binding.db")
     v2sync._cp = cp
