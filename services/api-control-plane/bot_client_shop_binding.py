@@ -432,6 +432,9 @@ def ensure_binding(
 
     now = core._now()
     with _cp.db() as conn:
+        # Serialize the count-and-insert sequence so parallel first-use requests
+        # cannot exceed the configured per-token ShopKey quota.
+        conn.execute("BEGIN IMMEDIATE")
         row = _binding_row(conn, client_id, shop_key)
         if row is None:
             client = conn.execute(
