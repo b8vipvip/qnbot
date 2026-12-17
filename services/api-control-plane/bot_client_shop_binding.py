@@ -455,7 +455,19 @@ def ensure_binding(
                         "bound_shop_count": count,
                     },
                 )
-            runtime_client_id = client_id if count == 0 else _create_shop_runtime_principal(conn, client_id, shop_key, seller)
+            # If this ShopKey already belonged to a different legacy client token,
+            # carry its existing runtime principal forward. This preserves all existing
+            # client_id-keyed data while changing only which public token authorizes it.
+            prior = conn.execute(
+                """SELECT client_id,runtime_client_id FROM bot_client_shop_binding
+                   WHERE shop_key=? AND client_id<>? ORDER BY updated_at DESC LIMIT 1""",
+                (shop_key, client_id),
+            ).fetchone()
+            prior_owner_id = int(prior["client_id"]) if prior else 0
+            if prior:
+                runtime_client_id = int(prior["runtime_client_id"] or prior["client_id"])
+            else:
+                runtime_client_id = client_id if count == 0 else _create_shop_runtime_principal(conn, client_id, shop_key, seller)
             seller_identity_corrected = _validate_runtime_seller_identity(
                 conn, runtime_client_id, seller, allow_confirmed_correction=bool(force)
             )
@@ -465,6 +477,19 @@ def ensure_binding(
                    VALUES(?,?,?,?,?,?)""",
                 (client_id, shop_key, seller, runtime_client_id, now, now),
             )
+            if prior:
+                conn.execute(
+                    "DELETE FROM bot_client_shop_binding WHERE client_id=? AND shop_key=?",
+                    (prior_owner_id, shop_key),
+                )
+                remaining = int(conn.execute(
+                    "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=?",
+                    (prior_owner_id,),
+                ).fetchone()[0])
+                if remaining == 0:
+                    # Keep the old client-token row as an identifier for audit/rollback,
+                    # but revoke it once its only shop has moved to the new shared token.
+                    conn.execute("UPDATE client_tokens SET enabled=0 WHERE id=?", (prior_owner_id,))
             rebound = False
             seller_identity_corrected = False
         else:
