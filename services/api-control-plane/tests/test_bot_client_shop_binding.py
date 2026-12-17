@@ -146,6 +146,47 @@ def setup_cp(tmp_path):
     return cp
 
 
+
+def test_legacy_single_shop_binding_migrates_without_changing_shop_or_runtime_identity(tmp_path):
+    cp = FakeControlPlane(tmp_path / "legacy-binding.db")
+    binding._cp = cp
+    core._cp = cp
+    with cp.db() as conn:
+        conn.executescript("""
+            CREATE TABLE client_tokens(
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL DEFAULT 'client',
+                token_hash TEXT NOT NULL DEFAULT '',
+                token_prefix TEXT NOT NULL DEFAULT '',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT '2026-08-11',
+                last_used_at TEXT
+            );
+            INSERT INTO client_tokens(id) VALUES(7);
+            CREATE TABLE bot_client_shop_binding(
+                client_id INTEGER PRIMARY KEY,
+                shop_key TEXT NOT NULL,
+                seller TEXT NOT NULL DEFAULT '',
+                bound_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE
+            );
+            INSERT INTO bot_client_shop_binding(client_id,shop_key,seller,bound_at,updated_at)
+            VALUES(7,'legacy-shop','legacy-seller','2026-08-01','2026-08-02');
+        """)
+    binding.init_db()
+    with cp.db() as conn:
+        columns = conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall()
+        primary = [row["name"] for row in sorted((x for x in columns if x["pk"]), key=lambda x: x["pk"])]
+        row = conn.execute(
+            "SELECT shop_key,seller,runtime_client_id FROM bot_client_shop_binding WHERE client_id=7"
+        ).fetchone()
+    assert primary == ["client_id", "shop_key"]
+    assert row["shop_key"] == "legacy-shop"
+    assert row["seller"] == "legacy-seller"
+    assert row["runtime_client_id"] == 7
+    assert binding.resolve_runtime_client_id(7, "legacy-shop") == 7
+
 def test_one_client_token_binds_multiple_shopkeys_with_isolated_runtime_principals(tmp_path):
     cp = setup_cp(tmp_path)
     first = binding.ensure_binding(1, "shop_a", False, "seller-a")
