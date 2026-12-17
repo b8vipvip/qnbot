@@ -277,8 +277,16 @@ function Test-BackupComplete([string]$Path) {
 
 function Clear-PreviousUpdaterBackups([string]$BackupRoot) {
     if (-not (Test-Path -LiteralPath $BackupRoot -PathType Container)) { return }
-    foreach ($item in @(Get-ChildItem -LiteralPath $BackupRoot -Directory -Force -ErrorAction SilentlyContinue)) {
-        Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop
+    # Keep the three newest verified snapshots for recovery across consecutive
+    # failed updates. Only incomplete snapshots and older verified snapshots expire.
+    $items = @(Get-ChildItem -LiteralPath $BackupRoot -Directory -Force -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTimeUtc -Descending)
+    $verified = @($items | Where-Object { Test-BackupComplete $_.FullName })
+    $keep = @($verified | Select-Object -First 3 | ForEach-Object { $_.FullName })
+    foreach ($item in $items) {
+        if (-not (Test-BackupComplete $item.FullName) -or $keep -notcontains $item.FullName) {
+            Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop
+        }
     }
 }
 
@@ -296,22 +304,46 @@ function Restore-PersistentData([string]$CompleteBackupDir, [string]$PersistentR
         }
         $destination = Join-Path $PersistentRoot $name
         $source = Join-Path $persistentBackupRoot $name
+        $parent = Split-Path -Parent $destination
+        $stamp = [Guid]::NewGuid().ToString('N')
+        $staged = Join-Path $parent ('.' + $name + '.restore-' + $stamp)
+        $previous = Join-Path $parent ('.' + $name + '.pre-restore-' + $stamp)
         if ([bool]$entry.existed) {
             if (-not (Test-Path -LiteralPath $source -PathType Container)) {
                 throw "Completed backup is missing persistent directory: $name"
             }
-            if (Test-Path -LiteralPath $destination) {
-                Remove-Item -LiteralPath $destination -Recurse -Force
+            New-Item -ItemType Directory -Path $staged -Force -ErrorAction Stop | Out-Null
+            try {
+                Copy-DirectoryContents $source $staged
+                Assert-DirectoryCopyMatches $source $staged "persistent/$name staged restore"
+                if (Test-Path -LiteralPath $destination) {
+                    Move-Item -LiteralPath $destination -Destination $previous -ErrorAction Stop
+                }
+                try {
+                    Move-Item -LiteralPath $staged -Destination $destination -ErrorAction Stop
+                }
+                catch {
+                    if ((Test-Path -LiteralPath $previous -PathType Container) -and
+                        -not (Test-Path -LiteralPath $destination)) {
+                        Move-Item -LiteralPath $previous -Destination $destination -ErrorAction Stop
+                    }
+                    throw
+                }
+                Assert-DirectoryCopyMatches $source $destination "persistent/$name committed restore"
+                # Keep the previous directory as recovery evidence; do not delete it here.
             }
-            Copy-DirectoryContents $source $destination
-            Assert-DirectoryCopyMatches $source $destination "persistent/$name restore"
+            finally {
+                if (Test-Path -LiteralPath $staged) {
+                    Remove-Item -LiteralPath $staged -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            }
         }
         elseif (Test-Path -LiteralPath $destination) {
-            Remove-Item -LiteralPath $destination -Recurse -Force
+            # A missing snapshot entry is not permission to destroy current user data.
+            Move-Item -LiteralPath $destination -Destination $previous -ErrorAction Stop
         }
     }
 }
-
 function Test-PathUnderInstallRoot([string]$ExecutablePath, [string]$TargetInstallDir) {
     if ([string]::IsNullOrWhiteSpace($ExecutablePath) -or [string]::IsNullOrWhiteSpace($TargetInstallDir)) { return $false }
     try {
