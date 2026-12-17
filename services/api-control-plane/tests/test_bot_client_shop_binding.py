@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import sqlite3
 
 import pytest
@@ -29,6 +30,10 @@ class FakeControlPlane:
     @staticmethod
     def iso_now():
         return "2026-08-11T00:00:00+00:00"
+
+    @staticmethod
+    def hash_token(token):
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def setup_cp(tmp_path):
@@ -266,6 +271,54 @@ def test_lowering_shop_limit_below_current_usage_does_not_remove_bindings(tmp_pa
     assert caught.value.detail["code"] == "client_shop_limit_reached"
     with cp.db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=1").fetchone()[0] == 3
+
+def setup_v2_revision_cp(tmp_path):
+    cp = FakeControlPlane(tmp_path / "knowledge-v2-revision.db")
+    with cp.db() as conn:
+        conn.executescript("""
+            CREATE TABLE client_tokens(
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL DEFAULT 'client',
+                token_hash TEXT NOT NULL DEFAULT '',
+                token_prefix TEXT NOT NULL DEFAULT '',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT '2026-08-11',
+                last_used_at TEXT
+            );
+            INSERT INTO client_tokens(id) VALUES(1);
+            CREATE TABLE bot_commands(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                client_id INTEGER NOT NULL,
+                command_type TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                result_json TEXT NOT NULL,
+                error TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+        """)
+    v2sync._cp = cp
+    v2sync.bot_web_console = core
+    binding._cp = cp
+    core._cp = cp
+    binding.init_db()
+    with cp.db() as conn:
+        conn.execute("""INSERT INTO bot_client_shop_binding
+            (client_id,shop_key,seller,runtime_client_id,bound_at,updated_at)
+            VALUES(1,'shop-a','seller-a',1,?,?)""", (cp.iso_now(), cp.iso_now()))
+    v2sync.init_db()
+    return cp
+
+
+def v2_record(answer):
+    return {
+        "Id": "same-id", "Type": "general", "Title": "same question",
+        "Intent": "general", "Subject": "device", "Predicate": "compatibility",
+        "Entities": [], "Aliases": [], "Answer": answer, "ShortAnswer": "",
+        "Conditions": [], "Exclusions": [], "RequiredContext": [], "ProductIds": [],
+        "RiskLevel": "normal", "SourceType": "web_manual", "SourceId": "",
+        "Authority": 0.92, "Confidence": 0.92, "Enabled": True, "Status": "active",
+    }
 
 def test_knowledge_v2_web_put_rejects_stale_editor_revision(tmp_path):
     cp = setup_v2_revision_cp(tmp_path)
