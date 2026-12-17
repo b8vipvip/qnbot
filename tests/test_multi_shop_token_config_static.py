@@ -45,6 +45,9 @@ def test_legacy_shop_token_migrates_to_program_store_without_deleting_old_identi
     assert "PathName" in global_store
     assert "ProtectedData.Protect" in global_store
     assert "DataProtectionScope.CurrentUser" in global_store
+    assert "ClearedMarkerPath" in global_store
+    assert "IsExplicitlyCleared" in connection
+    assert "ProgramTokenStore.IsExplicitlyCleared" in connection
     assert "_importLegacy.Visibility = Visibility.Collapsed" in ui
     assert "_manageToken.Visibility = Visibility.Collapsed" in ui
 
