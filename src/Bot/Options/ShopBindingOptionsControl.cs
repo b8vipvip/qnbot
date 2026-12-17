@@ -186,7 +186,7 @@ namespace Bot.Options
             _allowNicknameFallback.IsChecked = false;
             _knowledgeCloudSync.IsChecked = _shop != null && KnowledgeV2CloudSyncService.IsEnabledForShop(_shop);
             ResetDiagnostics();
-            _status.Text = "已恢复界面内容；不会删除本店令牌或云端知识。服务端地址由程序统一提供。";
+            _status.Text = "已恢复界面内容；不会删除任何令牌标识、本店数据或云端知识。服务端地址和客户端令牌由托盘【令牌管理】统一配置。";
             _status.Foreground = Brushes.Gray;
         }
 
@@ -327,7 +327,7 @@ namespace Bot.Options
 
             _diagnosticStatus = new TextBlock
             {
-                Text = "尚未测试。使用“管理令牌”保存本店令牌后即可执行诊断。",
+                Text = "尚未测试。请先在托盘右键菜单【令牌管理】配置全局客户端令牌，再执行诊断。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.Gray,
                 FontWeight = FontWeights.SemiBold,
@@ -494,8 +494,8 @@ namespace Bot.Options
             {
                 throw new InvalidOperationException(
                     string.IsNullOrWhiteSpace(error)
-                        ? "本店尚未保存 Bot 客户端令牌，请先使用“管理令牌”保存后再测试。"
-                        : "读取客户端令牌失败：" + error);
+                        ? "尚未配置全局客户端令牌，请先在托盘右键菜单【令牌管理】中配置后再测试。"
+                        : "读取全局客户端令牌失败：" + error);
             }
             return token;
         }
@@ -529,7 +529,7 @@ namespace Bot.Options
                 if (string.IsNullOrWhiteSpace(_connection.GetServerUrl()))
                     throw new InvalidOperationException("程序没有配置 Bot 服务端地址。" );
                 if (!_connection.HasToken)
-                    throw new InvalidOperationException("请先点击“管理令牌”配置客户端令牌。");
+                    throw new InvalidOperationException("请先在托盘右键菜单【令牌管理】中配置客户端令牌。");
                 _knowledgeCloudSync.IsChecked = true;
                 SaveConnection(false);
 
