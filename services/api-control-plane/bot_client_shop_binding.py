@@ -504,16 +504,9 @@ def ensure_binding(
                    VALUES(?,?,?,?,0,?,?)""",
                 (client_id, shop_key, seller, runtime_client_id, now, now),
             )
-            if runtime_client_id != client_id:
-                conn.execute(
-                    """INSERT OR IGNORE INTO bot_client_shop_binding
-                       (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
-                       VALUES(?,?,?,?,1,?,?)""",
-                    (runtime_client_id, shop_key, seller, runtime_client_id, now, now),
-                )
             if prior:
                 conn.execute(
-                    "DELETE FROM bot_client_shop_binding WHERE client_id=? AND shop_key=?",
+                    "DELETE FROM bot_client_shop_binding WHERE client_id=? AND shop_key=? AND is_runtime_alias=0",
                     (prior_owner_id, shop_key),
                 )
                 remaining = int(conn.execute(
@@ -524,6 +517,13 @@ def ensure_binding(
                     # Keep the old client-token row as an identifier for audit/rollback,
                     # but revoke it once its only shop has moved to the new shared token.
                     conn.execute("UPDATE client_tokens SET enabled=0 WHERE id=?", (prior_owner_id,))
+            if runtime_client_id != client_id:
+                conn.execute(
+                    """INSERT OR IGNORE INTO bot_client_shop_binding
+                       (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+                       VALUES(?,?,?,?,1,?,?)""",
+                    (runtime_client_id, shop_key, seller, runtime_client_id, now, now),
+                )
             rebound = False
             seller_identity_corrected = False
         else:
