@@ -68,6 +68,11 @@ namespace Bot.ShopScope
         public bool TryGetToken(out string token, out string error)
         {
             if (ProgramTokenStore.TryLoad(out token, out error)) return true;
+            if (ProgramTokenStore.IsExplicitlyCleared)
+            {
+                token = string.Empty;
+                return false;
+            }
 
             // Compatibility: migrate the first valid historical ShopKey token into the
             // new program-wide DPAPI store. Keep every legacy file untouched for rollback.
@@ -98,7 +103,7 @@ namespace Bot.ShopScope
 
         public bool HasToken
         {
-            get { return ProgramTokenStore.Exists || _tokens.Exists; }
+            get { return ProgramTokenStore.Exists || (!ProgramTokenStore.IsExplicitlyCleared && _tokens.Exists); }
         }
 
         public string TokenFingerprint
@@ -106,7 +111,8 @@ namespace Bot.ShopScope
             get
             {
                 var fingerprint = ProgramTokenStore.GetFingerprint();
-                return string.IsNullOrWhiteSpace(fingerprint) ? _tokens.GetFingerprint() : fingerprint;
+                return string.IsNullOrWhiteSpace(fingerprint) && !ProgramTokenStore.IsExplicitlyCleared
+                    ? _tokens.GetFingerprint() : fingerprint;
             }
         }
 
