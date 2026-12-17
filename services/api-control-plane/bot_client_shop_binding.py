@@ -46,6 +46,8 @@ def init_db() -> None:
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(client_tokens)").fetchall()}
         if "max_shop_count" not in columns:
             conn.execute("ALTER TABLE client_tokens ADD COLUMN max_shop_count INTEGER NOT NULL DEFAULT 3")
+        if "is_internal" not in columns:
+            conn.execute("ALTER TABLE client_tokens ADD COLUMN is_internal INTEGER NOT NULL DEFAULT 0")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS bot_client_shop_binding (
@@ -410,8 +412,8 @@ def _create_shop_runtime_principal(conn, client_id: int, shop_key: str, seller: 
     import secrets
     opaque = secrets.token_urlsafe(48)
     cursor = conn.execute(
-        """INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at)
-           VALUES(?,?,?,?,?)""",
+        """INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
+           VALUES(?,?,?,?,?,1)""",
         (str(parent["name"]) + " / " + (seller or shop_key)[:80],
          core._cp.hash_token(opaque), "internal-shop", int(parent["enabled"]), core._now()),
     )
