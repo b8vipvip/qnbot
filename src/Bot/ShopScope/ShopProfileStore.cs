@@ -129,22 +129,87 @@ namespace Bot.ShopScope
 
         private ShopRegistryDocument LoadRegistry()
         {
-            if (!File.Exists(_paths.RegistryPath)) return NewRegistry();
+            if (!File.Exists(_paths.RegistryPath) && !File.Exists(_paths.RegistryPath + ".bak"))
+                return NewRegistry();
+
+            Exception primaryFailure = null;
+            if (File.Exists(_paths.RegistryPath))
+            {
+                try { return ReadAndValidateRegistry(_paths.RegistryPath); }
+                catch (Exception ex) { primaryFailure = ex; }
+            }
+
+            var backupPath = _paths.RegistryPath + ".bak";
+            if (File.Exists(backupPath))
+            {
+                try
+                {
+                    var recovered = ReadAndValidateRegistry(backupPath);
+                    PromoteVerifiedRegistryBackup(backupPath);
+                    Log.ErrorWithMaxCount(
+                        "店铺注册表主文件不可读取，已从经过 ShopKey/身份校验的原子备份恢复: "
+                        + SafeError(primaryFailure == null ? string.Empty : primaryFailure.Message),
+                        5);
+                    return recovered;
+                }
+                catch (Exception backupFailure)
+                {
+                    throw new InvalidDataException(
+                        "Cannot read shop registry. primary="
+                        + SafeError(primaryFailure == null ? string.Empty : primaryFailure.Message)
+                        + "; backup=" + SafeError(backupFailure.Message),
+                        backupFailure);
+                }
+            }
+
+            throw new InvalidDataException(
+                "Cannot read shop registry: "
+                + SafeError(primaryFailure == null ? "registry file is missing" : primaryFailure.Message),
+                primaryFailure);
+        }
+
+        private ShopRegistryDocument ReadAndValidateRegistry(string path)
+        {
+            var json = File.ReadAllText(path, Encoding.UTF8);
+            var registry = JsonConvert.DeserializeObject<ShopRegistryDocument>(json);
+            ValidateRegistry(registry);
+            return registry;
+        }
+
+        private void PromoteVerifiedRegistryBackup(string backupPath)
+        {
+            var path = _paths.RegistryPath;
+            var corruptPath = path + ".corrupt-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
+            var temporary = path + ".restore-" + Guid.NewGuid().ToString("N") + ".tmp";
+            var movedPrimary = false;
             try
             {
-                var json = File.ReadAllText(_paths.RegistryPath, Encoding.UTF8);
-                var registry = JsonConvert.DeserializeObject<ShopRegistryDocument>(json);
-                ValidateRegistry(registry);
-                return registry;
+                if (File.Exists(path))
+                {
+                    File.Move(path, corruptPath);
+                    movedPrimary = true;
+                }
+                File.Copy(backupPath, temporary, false);
+                File.Move(temporary, path);
             }
-            catch (InvalidDataException)
+            catch
             {
+                if (movedPrimary && !File.Exists(path) && File.Exists(corruptPath))
+                {
+                    try { File.Move(corruptPath, path); } catch { }
+                }
                 throw;
             }
-            catch (Exception ex)
+            finally
             {
-                throw new InvalidDataException("Cannot read shop registry: " + ex.Message, ex);
+                try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
             }
+        }
+
+        private static string SafeError(string value)
+        {
+            value = (value ?? string.Empty).Replace("\\r", " ").Replace("\\n", " ").Trim();
+            return value.Length > 240 ? value.Substring(0, 240) : value;
         }
 
         private static void ValidateRegistry(ShopRegistryDocument registry)
