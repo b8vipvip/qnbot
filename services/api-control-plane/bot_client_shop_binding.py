@@ -526,6 +526,16 @@ def ensure_binding(
                        VALUES(?,?,?,?,1,?,?)""",
                     (runtime_client_id, shop_key, seller, runtime_client_id, now, now),
                 )
+            if prior and prior_owner_id != runtime_client_id:
+                # Keep a non-data revocation alias on the previous public token too,
+                # so it cannot automatically reclaim this ShopKey while other shops
+                # on that legacy token are still being migrated.
+                conn.execute(
+                    """INSERT OR IGNORE INTO bot_client_shop_binding
+                       (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+                       VALUES(?,?,?,?,1,?,?)""",
+                    (prior_owner_id, shop_key, seller, runtime_client_id, now, now),
+                )
             rebound = False
             seller_identity_corrected = False
         else:
