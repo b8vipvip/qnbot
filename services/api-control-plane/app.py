@@ -1796,6 +1796,23 @@ def admin_toggle_client(client_id: int, _: str = Depends(require_admin)) -> Dict
 @app.delete("/api/admin/clients/{client_id}")
 def admin_delete_client(client_id: int, _: str = Depends(require_admin)) -> Dict[str, Any]:
     with db() as conn:
+        internal_ids = []
+        try:
+            internal_ids = [
+                int(row["runtime_client_id"])
+                for row in conn.execute(
+                    """SELECT runtime_client_id FROM bot_client_shop_binding
+                       WHERE client_id=? AND runtime_client_id IS NOT NULL
+                         AND runtime_client_id<>client_id""",
+                    (client_id,),
+                ).fetchall()
+            ]
+        except Exception:
+            internal_ids = []
+        # Delete internal per-ShopKey principals as well as the public token row.
+        # This prevents orphaned synthetic clients from appearing in the admin list.
+        for internal_id in internal_ids:
+            conn.execute("DELETE FROM client_tokens WHERE id=?", (internal_id,))
         conn.execute("DELETE FROM client_tokens WHERE id=?", (client_id,))
     return {"ok": True}
 
