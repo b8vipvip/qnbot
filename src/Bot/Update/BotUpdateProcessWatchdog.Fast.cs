@@ -364,35 +364,29 @@ try {
 
         if ($expected.IndexOf('auto-update:', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
             Write-WatchdogLog ('auto-update expected exit pid=' + $CurrentPid + '; entering handoff recovery watch')
-            $softDeadline = (Get-Date).AddSeconds(90)
-            $hardDeadline = (Get-Date).AddMinutes(5)
-            while ((Get-Date) -lt $hardDeadline) {
+            # Never terminate an updater merely because handoff is slow. It may be
+            # validating or restoring persistent shop data; killing it can leave a
+            # partially replaced installation or incomplete ShopKey recovery.
+            $nextNotice = (Get-Date).AddMinutes(5)
+            while ($true) {
                 if (Test-SameBotRunning) {
-                    Write-WatchdogLog 'auto-update handoff completed; replacement Bot is running'
+                    Write-WatchdogLog 'auto-update handoff completed; replacement or rollback Bot is running'
                     exit 0
                 }
 
-                if ((Get-Date) -ge $softDeadline) {
-                    $updaters = @(Get-RelatedUpdaterProcesses)
-                    if ($updaters.Count -eq 0) {
-                        Write-WatchdogLog 'auto-update handoff updater disappeared before Bot returned; starting recovery now'
-                        if (Restart-Bot 'auto-update early recovery') { exit 0 }
-                        exit 4
-                    }
+                $updaters = @(Get-RelatedUpdaterProcesses)
+                if ($updaters.Count -eq 0) {
+                    Write-WatchdogLog 'auto-update handoff updater exited before Bot returned; starting recovery now'
+                    if (Restart-Bot 'auto-update updater-exit recovery') { exit 0 }
+                    exit 4
                 }
-                Start-Sleep -Seconds 2
-            }
 
-            $stuck = @(Get-RelatedUpdaterProcesses)
-            if ($stuck.Count -gt 0) {
-                Write-WatchdogLog ('auto-update handoff exceeded 5 minutes; terminating stuck updater count=' + $stuck.Count)
-                foreach ($u in $stuck) {
-                    Stop-Process -Id $u.ProcessId -Force -ErrorAction SilentlyContinue
+                if ((Get-Date) -ge $nextNotice) {
+                    Write-WatchdogLog ('auto-update still active; preserving updater and persistent data; process count=' + $updaters.Count)
+                    $nextNotice = (Get-Date).AddMinutes(5)
                 }
                 Start-Sleep -Seconds 2
             }
-            if (Restart-Bot 'auto-update timeout recovery') { exit 0 }
-            exit 4
         }
 
         Write-WatchdogLog ('expected exit pid=' + $CurrentPid + '; reason=' + $expected + '; no restart')
