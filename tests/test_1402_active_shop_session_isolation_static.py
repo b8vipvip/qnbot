@@ -49,8 +49,11 @@ def test_settings_open_against_arbitrated_shop_not_stale_curqn():
     assert "requestedSeller" in source
 
 
-def test_each_shop_keeps_independent_token_contract():
+def test_each_shop_keeps_independent_shopkey_while_client_token_is_global():
     source = text(BINDING)
-    assert "每个店铺仍使用独立 ShopKey 和独立 Bot 客户端令牌" in source
-    assert "一个令牌只能绑定一个 ShopKey" in source
-    assert "ValidateTokenBinding(candidate)" in source
+    connection = text(ROOT / "src" / "Bot" / "ShopScope" / "ShopControlPlaneConnectionStore.cs")
+    tray = text(ROOT / "src" / "Bot" / "AssistWindow" / "NotifyIcon" / "MenuCreator" / "HelpMenuCreator.cs")
+    assert "独立 ShopKey" in source
+    assert "ProgramTokenStore.Save(token)" in connection
+    assert "一个客户端令牌可授权多个店铺" in tray
+    assert "令牌管理" in tray

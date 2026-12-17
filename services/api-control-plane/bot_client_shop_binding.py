@@ -43,17 +43,63 @@ def install(control_plane: Any) -> None:
 
 def init_db() -> None:
     with _cp.db() as conn:
-        conn.executescript(
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(client_tokens)").fetchall()}
+        if "max_shop_count" not in columns:
+            conn.execute("ALTER TABLE client_tokens ADD COLUMN max_shop_count INTEGER NOT NULL DEFAULT 3")
+        if "is_internal" not in columns:
+            conn.execute("ALTER TABLE client_tokens ADD COLUMN is_internal INTEGER NOT NULL DEFAULT 0")
+        conn.execute(
             """
             CREATE TABLE IF NOT EXISTS bot_client_shop_binding (
-                client_id INTEGER PRIMARY KEY,
+                client_id INTEGER NOT NULL,
                 shop_key TEXT NOT NULL,
                 seller TEXT NOT NULL DEFAULT '',
+                runtime_client_id INTEGER,
+                is_runtime_alias INTEGER NOT NULL DEFAULT 0,
                 bound_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
+                PRIMARY KEY(client_id, shop_key),
                 FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE
-            );
+            )
             """
+        )
+        binding_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall()}
+        if "runtime_client_id" not in binding_columns:
+            conn.execute("ALTER TABLE bot_client_shop_binding ADD COLUMN runtime_client_id INTEGER")
+        if "is_runtime_alias" not in binding_columns:
+            conn.execute("ALTER TABLE bot_client_shop_binding ADD COLUMN is_runtime_alias INTEGER NOT NULL DEFAULT 0")
+        primary_key_columns = [
+            row["name"] for row in sorted(
+                (row for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall() if row["pk"]),
+                key=lambda row: row["pk"],
+            )
+        ]
+        if binding_columns and primary_key_columns == ["client_id"]:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS bot_client_shop_binding_multi (
+                    client_id INTEGER NOT NULL,
+                    shop_key TEXT NOT NULL,
+                    seller TEXT NOT NULL DEFAULT '',
+                    runtime_client_id INTEGER,
+                    is_runtime_alias INTEGER NOT NULL DEFAULT 0,
+                    bound_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(client_id, shop_key),
+                    FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE
+                )
+                """
+            )
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_client_shop_binding_multi
+                   (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+                   SELECT client_id,shop_key,seller,client_id,0,bound_at,updated_at
+                   FROM bot_client_shop_binding"""
+            )
+            conn.execute("DROP TABLE bot_client_shop_binding")
+            conn.execute("ALTER TABLE bot_client_shop_binding_multi RENAME TO bot_client_shop_binding")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_bot_client_shop_binding_client ON bot_client_shop_binding(client_id, updated_at DESC)"
         )
 
 
@@ -68,30 +114,45 @@ def _legacy_bound_shop_key(conn, client_id: int) -> str:
         return ""
 
 
-def _binding_row(conn, client_id: int):
+def _binding_row(conn, client_id: int, shop_key: str):
     row = conn.execute(
-        "SELECT shop_key,seller,bound_at,updated_at FROM bot_client_shop_binding WHERE client_id=?",
-        (client_id,),
+        """SELECT shop_key,seller,runtime_client_id,bound_at,updated_at
+           FROM bot_client_shop_binding WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
+        (client_id, shop_key),
     ).fetchone()
     if row:
         return row
 
-    legacy = _legacy_bound_shop_key(conn, client_id)
-    if not legacy:
+    # A runtime alias means this client row is now only the preserved data
+    # principal for a different public token. Do not recreate a legacy owner binding.
+    alias = conn.execute(
+        """SELECT 1 FROM bot_client_shop_binding
+           WHERE client_id=? AND shop_key=? AND is_runtime_alias=1 LIMIT 1""",
+        (client_id, shop_key),
+    ).fetchone()
+    if alias:
         return None
 
-    now = core._now()
-    conn.execute(
-        """
-        INSERT OR IGNORE INTO bot_client_shop_binding(client_id,shop_key,seller,bound_at,updated_at)
-        VALUES(?,?, '', ?, ?)
-        """,
-        (client_id, legacy, now, now),
-    )
-    return conn.execute(
-        "SELECT shop_key,seller,bound_at,updated_at FROM bot_client_shop_binding WHERE client_id=?",
+    # One-time compatibility migration from the historical single-shop binding.
+    # Never overwrite or remove a binding already created for another ShopKey.
+    count = conn.execute(
+        "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=? AND is_runtime_alias=0",
         (client_id,),
-    ).fetchone()
+    ).fetchone()[0]
+    legacy = _legacy_bound_shop_key(conn, client_id)
+    if count == 0 and legacy == shop_key:
+        now = core._now()
+        conn.execute(
+            """INSERT OR IGNORE INTO bot_client_shop_binding
+               (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at) VALUES(?,?, '', ?, 0, ?, ?)""",
+            (client_id, legacy, client_id, now, now),
+        )
+        return conn.execute(
+            """SELECT shop_key,seller,runtime_client_id,bound_at,updated_at
+               FROM bot_client_shop_binding WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
+            (client_id, shop_key),
+        ).fetchone()
+    return None
 
 
 def _conflict_detail(bound_shop_key: str) -> Dict[str, Any]:
@@ -344,6 +405,36 @@ def _reset_old_shop_server_state(conn, client_id: int) -> None:
     _delete_old_shop_wecom_handoffs(conn, client_id)
 
 
+def _create_shop_runtime_principal(conn, client_id: int, shop_key: str, seller: str) -> int:
+    parent = conn.execute("SELECT name,enabled FROM client_tokens WHERE id=?", (client_id,)).fetchone()
+    if parent is None:
+        raise HTTPException(status_code=401, detail="客户端令牌不存在或已停用")
+    import secrets
+    opaque = secrets.token_urlsafe(48)
+    cursor = conn.execute(
+        """INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
+           VALUES(?,?,?,?,?,1)""",
+        (str(parent["name"]) + " / " + (seller or shop_key)[:80],
+         core._cp.hash_token(opaque), "internal-shop", int(parent["enabled"]), core._now()),
+    )
+    return int(cursor.lastrowid)
+
+
+def resolve_runtime_client_id(client_id: int, shop_key: str) -> int:
+    shop_key = (shop_key or "").strip()
+    if not shop_key:
+        return client_id
+    with _cp.db() as conn:
+        row = conn.execute(
+            """SELECT runtime_client_id FROM bot_client_shop_binding
+               WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
+            (client_id, shop_key),
+        ).fetchone()
+    if row is None or not row["runtime_client_id"]:
+        raise HTTPException(status_code=403, detail="该 ShopKey 尚未绑定到当前客户端令牌")
+    return int(row["runtime_client_id"])
+
+
 def ensure_binding(
     client_id: int,
     shop_key: str,
@@ -357,76 +448,148 @@ def ensure_binding(
 
     now = core._now()
     with _cp.db() as conn:
-        row = _binding_row(conn, client_id)
-        bound = ((row["shop_key"] if row else "") or "").strip()
-        # Runtime middleware verifies ShopKey on every request but intentionally has
-        # no seller header. An empty seller must preserve the existing seller binding
-        # for the same ShopKey rather than erasing it on every poll.
-        seller_was_supplied = bool(seller)
-        if row is not None and bound == shop_key and not seller_was_supplied:
-            seller = str(row["seller"] or "").strip()
-            # A ShopKey-only runtime heartbeat is not a new seller claim. Preserve
-            # the already-validated binding without reinterpreting stale telemetry.
+        # Serialize the count-and-insert sequence so parallel first-use requests
+        # cannot exceed the configured per-token ShopKey quota.
+        conn.execute("BEGIN IMMEDIATE")
+        row = _binding_row(conn, client_id, shop_key)
+        if row is None:
+            client = conn.execute(
+                "SELECT max_shop_count FROM client_tokens WHERE id=?",
+                (client_id,),
+            ).fetchone()
+            if client is None:
+                raise HTTPException(status_code=401, detail="客户端令牌不存在或已停用")
+            limit = max(1, min(100, int(client["max_shop_count"] or 3)))
+            alias = conn.execute(
+                """SELECT 1 FROM bot_client_shop_binding
+                   WHERE client_id=? AND shop_key=? AND is_runtime_alias=1 LIMIT 1""",
+                (client_id, shop_key),
+            ).fetchone()
+            if alias:
+                raise HTTPException(
+                    status_code=403,
+                    detail="该 ShopKey 的运行数据已迁移到新的客户端令牌，当前旧令牌不再拥有此店铺授权",
+                )
+            count = int(conn.execute(
+                "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=? AND is_runtime_alias=0",
+                (client_id,),
+            ).fetchone()[0])
+            if count >= limit:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "client_shop_limit_reached",
+                        "message": "该 Bot 客户端令牌已达到授权店铺数量上限",
+                        "max_shop_count": limit,
+                        "bound_shop_count": count,
+                    },
+                )
+            # If this ShopKey already belonged to a different legacy client token,
+            # carry its existing runtime principal forward. This preserves all existing
+            # client_id-keyed data while changing only which public token authorizes it.
+            prior = conn.execute(
+                """SELECT client_id,runtime_client_id FROM bot_client_shop_binding
+                   WHERE shop_key=? AND client_id<>? AND is_runtime_alias=0 ORDER BY updated_at DESC LIMIT 1""",
+                (shop_key, client_id),
+            ).fetchone()
+            prior_owner_id = int(prior["client_id"]) if prior else 0
+            if prior:
+                runtime_client_id = int(prior["runtime_client_id"] or prior["client_id"])
+            else:
+                runtime_client_id = client_id if count == 0 else _create_shop_runtime_principal(conn, client_id, shop_key, seller)
+            seller_identity_corrected = _validate_runtime_seller_identity(
+                conn, runtime_client_id, seller, allow_confirmed_correction=bool(force)
+            )
+            conn.execute(
+                """INSERT INTO bot_client_shop_binding
+                   (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+                   VALUES(?,?,?,?,0,?,?)""",
+                (client_id, shop_key, seller, runtime_client_id, now, now),
+            )
+            if prior:
+                conn.execute(
+                    "DELETE FROM bot_client_shop_binding WHERE client_id=? AND shop_key=? AND is_runtime_alias=0",
+                    (prior_owner_id, shop_key),
+                )
+                remaining = int(conn.execute(
+                    "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=? AND is_runtime_alias=0",
+                    (prior_owner_id,),
+                ).fetchone()[0])
+                if remaining == 0:
+                    # Keep the old client-token row as an identifier for audit/rollback,
+                    # but revoke it once its only shop has moved to the new shared token.
+                    conn.execute("UPDATE client_tokens SET enabled=0 WHERE id=?", (prior_owner_id,))
+            if runtime_client_id != client_id:
+                conn.execute(
+                    """INSERT OR IGNORE INTO bot_client_shop_binding
+                       (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+                       VALUES(?,?,?,?,1,?,?)""",
+                    (runtime_client_id, shop_key, seller, runtime_client_id, now, now),
+                )
+            if prior and prior_owner_id != runtime_client_id:
+                # Keep a non-data revocation alias on the previous public token too,
+                # so it cannot automatically reclaim this ShopKey while other shops
+                # on that legacy token are still being migrated.
+                conn.execute(
+                    """INSERT OR IGNORE INTO bot_client_shop_binding
+                       (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+                       VALUES(?,?,?,?,1,?,?)""",
+                    (prior_owner_id, shop_key, seller, runtime_client_id, now, now),
+                )
+            rebound = False
             seller_identity_corrected = False
         else:
-            # Normal explicit claims remain fail-closed on seller mismatch. A force claim is
-            # emitted only after the Windows settings UI has shown an explicit confirmation dialog.
+            runtime_client_id = int(row["runtime_client_id"] or client_id)
             seller_identity_corrected = _validate_runtime_seller_identity(
-                conn, client_id, seller, allow_confirmed_correction=bool(force)
+                conn, runtime_client_id, seller, allow_confirmed_correction=bool(force)
             )
-        if bound and bound != shop_key and not force:
-            raise HTTPException(status_code=409, detail=_conflict_detail(bound))
-
-        rebound = bool(bound and bound != shop_key)
-        if rebound:
-            # Revoke only this token's membership/device registration. The ShopKey
-            # tenant snapshot and shared history remain available to other authorized tokens.
-            _revoke_knowledge_v2_tenant_access(conn, client_id, bound)
-        if rebound or seller_identity_corrected:
-            _reset_old_shop_server_state(conn, client_id)
-
-        if row is None:
+            current_seller = str(row["seller"] or "").strip()
+            if seller and current_seller and not _seller_identity_matches(seller, current_seller):
+                if not force:
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "code": "token_seller_mismatch",
+                            "message": "该 ShopKey 已登记其他千牛客服身份，拒绝覆盖",
+                            "bound_shop_key": shop_key,
+                            "expected_seller": current_seller,
+                        },
+                    )
+                seller_identity_corrected = True
+            next_seller = seller if seller else current_seller
             conn.execute(
-                """
-                INSERT INTO bot_client_shop_binding(client_id,shop_key,seller,bound_at,updated_at)
-                VALUES(?,?,?,?,?)
-                """,
-                (client_id, shop_key, seller, now, now),
+                """UPDATE bot_client_shop_binding
+                   SET seller=?,updated_at=? WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
+                (next_seller, now, client_id, shop_key),
             )
-        else:
-            if rebound:
+            if runtime_client_id != client_id:
                 conn.execute(
-                    """
-                    UPDATE bot_client_shop_binding
-                    SET shop_key=?,seller=?,bound_at=?,updated_at=?
-                    WHERE client_id=?
-                    """,
-                    (shop_key, seller, now, now, client_id),
+                    """INSERT OR IGNORE INTO bot_client_shop_binding
+                       (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+                       VALUES(?,?,?,?,1,?,?)""",
+                    (runtime_client_id, shop_key, next_seller, runtime_client_id, now, now),
                 )
-            else:
-                conn.execute(
-                    """
-                    UPDATE bot_client_shop_binding
-                    SET shop_key=?,seller=?,updated_at=?
-                    WHERE client_id=?
-                    """,
-                    (shop_key, seller, now, client_id),
-                )
+            rebound = False
 
-        _grant_knowledge_v2_tenant_access(conn, client_id, shop_key)
+        _grant_knowledge_v2_tenant_access(conn, runtime_client_id, shop_key)
 
     return {
         "ok": True,
         "shop_key": shop_key,
         "rebound": rebound,
         "seller_identity_corrected": seller_identity_corrected,
-        "server_state_reset": rebound or seller_identity_corrected,
+        "server_state_reset": False,
+        "max_shop_count": limit if row is None else None,
     }
 
 
 @router.post(CLAIM_PATH)
 def runtime_claim_shop_binding(data: ShopBindingClaimInput, request: Request) -> Dict[str, Any]:
-    client = core._runtime_client(request)
+    client = core._client_by_token(
+        core._bearer(request), capture_cipher=True, request_path=CLAIM_PATH
+    )
+    if not client:
+        raise HTTPException(status_code=401, detail="客户端令牌无效")
     shop_key = (request.headers.get("x-shop-key") or "").strip()
     return ensure_binding(
         int(client["id"]),

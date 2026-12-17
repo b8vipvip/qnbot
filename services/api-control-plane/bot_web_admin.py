@@ -53,9 +53,12 @@ def list_clients(_: str = Depends(_admin)) -> List[Dict[str, Any]]:
         rows = conn.execute(
             """
             SELECT c.id,c.name,c.token_prefix,c.token_cipher,c.enabled,c.created_at,c.last_used_at,
+                   COALESCE(c.max_shop_count,3) AS max_shop_count,
+                   (SELECT COUNT(*) FROM bot_client_shop_binding b WHERE b.client_id=c.id AND b.is_runtime_alias=0) AS bound_shop_count,
                    s.last_seen_at,s.app_version,s.seller_nicks_json
             FROM client_tokens c
             LEFT JOIN bot_client_state s ON s.client_id=c.id
+            WHERE COALESCE(c.is_internal,0)=0
             ORDER BY c.id DESC
             """
         ).fetchall()
@@ -72,6 +75,8 @@ def list_clients(_: str = Depends(_admin)) -> List[Dict[str, Any]]:
             "online": _online(row["last_seen_at"]),
             "app_version": row["app_version"] or "",
             "seller_nicks": _parse_json(row["seller_nicks_json"], []),
+            "max_shop_count": int(row["max_shop_count"] or 3),
+            "bound_shop_count": int(row["bound_shop_count"] or 0),
         }
         for row in rows
     ]

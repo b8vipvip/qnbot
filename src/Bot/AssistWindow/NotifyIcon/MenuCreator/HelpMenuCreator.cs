@@ -29,7 +29,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("打开日志", OnShowLogClicked));
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("清空日志", OnClearLogClicked));
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateSeparator());
-            helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("服务端配置", OnServerConfigClicked));
+            helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("令牌管理", OnServerConfigClicked));
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateSeparator());
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("关于与版本更新", OnAboutClicked));
         }
@@ -65,10 +65,10 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             {
                 using (var dialog = new Form())
                 {
-                    dialog.Text = "Bot 服务端配置";
+                    dialog.Text = "Bot 令牌管理";
                     dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
                     dialog.StartPosition = FormStartPosition.CenterScreen;
-                    dialog.ClientSize = new Size(500, 190);
+                    dialog.ClientSize = new Size(500, 270);
                     dialog.MaximizeBox = false;
                     dialog.MinimizeBox = false;
                     dialog.ShowInTaskbar = false;
@@ -85,36 +85,66 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         Width = 464,
                         Text = ShopControlPlaneConnectionStore.GetLegacyGlobalServerUrl()
                     };
+                    var tokenLabel = new Label
+                    {
+                        Text = "统一客户端令牌（所有店铺共用）：",
+                        AutoSize = true,
+                        Location = new Point(18, 82)
+                    };
+                    var token = new TextBox
+                    {
+                        Location = new Point(18, 108),
+                        Width = 464,
+                        UseSystemPasswordChar = true,
+                        Text = ShopControlPlaneConnectionStore.GetProgramClientToken()
+                    };
                     var hint = new Label
                     {
-                        Text = "所有店铺共用此地址，店铺 Token 和本地数据仍独立保存。可直接输入域名，默认使用 HTTPS。",
+                        Text = "一个客户端令牌可授权多个店铺，默认上限 3 家，由服务端 Bot 客户端管理配置。ShopKey 仍然独立，不会合并。",
                         AutoSize = false,
-                        Location = new Point(18, 76),
+                        Location = new Point(18, 140),
                         Size = new Size(464, 38)
                     };
                     var test = new Button
                     {
                         Text = "测试连接",
-                        Location = new Point(18, 137),
+                        Location = new Point(18, 218),
                         Size = new Size(88, 30)
                     };
                     var reset = new Button
                     {
                         Text = "恢复默认",
-                        Location = new Point(112, 137),
+                        Location = new Point(112, 218),
                         Size = new Size(88, 30)
                     };
+                    var clearToken = new Button
+                    {
+                        Text = "清除令牌",
+                        Location = new Point(206, 218),
+                        Size = new Size(88, 30)
+                    };
+                    clearToken.Click += delegate
+                    {
+                        if (MessageBox.Show(dialog, "确定清除本机全局客户端令牌？现有店铺数据和 ShopKey 不会删除。",
+                            "清除客户端令牌", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                            return;
+                        ShopControlPlaneConnectionStore.ClearProgramClientToken();
+                        token.Clear();
+                        MessageBox.Show(dialog, "全局客户端令牌已清除。店铺数据和 ShopKey 保持不变。",
+                            "令牌已清除", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    };
+
                     var cancel = new Button
                     {
                         Text = "取消",
-                        Location = new Point(300, 137),
+                        Location = new Point(300, 218),
                         Size = new Size(80, 30),
                         DialogResult = DialogResult.Cancel
                     };
                     var save = new Button
                     {
                         Text = "保存",
-                        Location = new Point(392, 137),
+                        Location = new Point(392, 218),
                         Size = new Size(90, 30)
                     };
 
@@ -194,13 +224,24 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             return;
                         }
 
+                        if (!string.IsNullOrWhiteSpace(token.Text) && token.Text.Trim().Length < 16)
+                        {
+                            MessageBox.Show(dialog, "客户端令牌长度无效，请检查后重试。", "令牌无效",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            token.Focus();
+                            return;
+                        }
+
                         try
                         {
                             ShopControlPlaneConnectionStore.SaveProgramServerUrl(normalized);
-                            Log.Info("托盘服务端配置已更新: " + normalized);
+                            if (!string.IsNullOrWhiteSpace(token.Text))
+                                ShopControlPlaneConnectionStore.SaveProgramClientToken(token.Text);
+                            Log.Info("托盘令牌管理配置已更新: server=" + normalized
+                                + ", tokenFingerprint=" + ShopTokenStore.Fingerprint(token.Text));
                             MessageBox.Show(dialog,
-                                "服务端地址已保存：\n" + normalized
-                                + "\n\n后续请求将使用新地址。正在运行的旧连接可能需要重启客户端后完全切换。",
+                                "服务端地址和客户端令牌已保存：\n" + normalized
+                                + "\n\n所有店铺共用此令牌，ShopKey 和店铺数据仍独立。正在运行的旧连接可能需要重启客户端后完全切换。",
                                 "保存成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
                             dialog.DialogResult = DialogResult.OK;
                         }
@@ -214,9 +255,12 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
 
                     dialog.Controls.Add(label);
                     dialog.Controls.Add(address);
+                    dialog.Controls.Add(tokenLabel);
+                    dialog.Controls.Add(token);
                     dialog.Controls.Add(hint);
                     dialog.Controls.Add(test);
                     dialog.Controls.Add(reset);
+                    dialog.Controls.Add(clearToken);
                     dialog.Controls.Add(cancel);
                     dialog.Controls.Add(save);
                     dialog.AcceptButton = save;

@@ -107,7 +107,7 @@ namespace Bot.Options
                     queueCloudSync);
 
                 RefreshTokenStatus(false);
-                _status.Text = "本店设置已保存。Bot 服务端地址由程序统一配置；令牌由“管理令牌”单独管理；本店 Token、知识库、规则、消息状态和云数据继续按 ShopKey 隔离。";
+                _status.Text = "本店设置已保存。服务端地址和客户端令牌统一由托盘【令牌管理】配置；本店 ShopKey、知识库、规则、消息状态和云数据继续独立隔离。";
                 _status.Foreground = Brushes.SeaGreen;
                 Log.Info("店铺绑定设置已保存: shopKey=" + _shop.ShopKey
                     + ", stable=" + _shop.HasStableSellerId
@@ -186,14 +186,14 @@ namespace Bot.Options
             _allowNicknameFallback.IsChecked = false;
             _knowledgeCloudSync.IsChecked = _shop != null && KnowledgeV2CloudSyncService.IsEnabledForShop(_shop);
             ResetDiagnostics();
-            _status.Text = "已恢复界面内容；不会删除本店令牌或云端知识。服务端地址由程序统一提供。";
+            _status.Text = "已恢复界面内容；不会删除任何令牌标识、本店数据或云端知识。服务端地址和客户端令牌由托盘【令牌管理】统一配置。";
             _status.Foreground = Brushes.Gray;
         }
 
         public void NavHelp()
         {
             MessageBox.Show(
-                "同一台 Windows 上的所有店铺共用一个 Bot API Control Plane 地址；该地址由客户端内置配置提供，不需要每家店重复填写。每个店铺仍使用独立 ShopKey 和独立 Bot 客户端令牌，令牌使用 Windows DPAPI CurrentUser 加密。服务端强制一个令牌只绑定一个 ShopKey；如果令牌已被其他店铺使用，客户端会提示是否踢出旧店铺并重新绑定。\n\n“管理令牌”可查看、修改或清除本店令牌；更换已有令牌时可选择保留或重置本地配置与知识库。“导出全店信息/导入全店信息”用于本店配置迁移，导出文件不包含令牌，导入仅允许相同 ShopKey。\n\n“测试 API 连接”会验证网络、Token、ShopKey 和 Control Plane 配置读取；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型，取得 AI 回复后继续使用生产 SendTextWithRetryAsync 发送到当前千牛会话买家，并确认发送结果。测试消息带“Bot链路测试”标记，可在千牛中手动撤回。启用云同步后，Windows 与 Web 端只同步当前 ShopKey 的知识库。",
+                "同一台 Windows 上的所有店铺共用一个 Bot API Control Plane 地址和一个客户端令牌。请在托盘右键 Bot 图标后打开【令牌管理】进行配置；令牌使用 Windows DPAPI CurrentUser 加密。一个客户端令牌可由服务端设置授权多家店铺，默认上限 3 家。每个店铺仍使用独立 ShopKey，消息、知识库、规则、备份和运行状态均独立隔离，不合并任何标识。\n\n“导出全店信息/导入全店信息”用于本店配置迁移，导出文件不包含令牌，导入仅允许相同 ShopKey。\n\n“测试 API 连接”会验证网络、Token、ShopKey 和 Control Plane 配置读取；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型，取得 AI 回复后继续使用生产 SendTextWithRetryAsync 发送到当前千牛会话买家，并确认发送结果。测试消息带“Bot链路测试”标记，可在千牛中手动撤回。启用云同步后，Windows 与 Web 端只同步当前 ShopKey 的知识库。",
                 "店铺绑定帮助",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -212,14 +212,14 @@ namespace Bot.Options
 
             panel.Children.Add(new TextBlock
             {
-                Text = "店铺身份、Bot 令牌与云端知识库",
+                Text = "店铺身份与云端知识库",
                 FontSize = 18,
                 FontWeight = FontWeights.SemiBold,
                 Margin = new Thickness(0, 0, 0, 12)
             });
             panel.Children.Add(new TextBlock
             {
-                Text = "Bot 服务端地址属于程序级配置，所有店铺共用；每家店只保存自己的客户端令牌、知识库、规则和运行状态。",
+                Text = "Bot 服务端地址和客户端令牌属于程序级配置，所有店铺共用；每家店仍保留独立 ShopKey、知识库、规则和运行状态。",
                 Foreground = Brushes.DimGray,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 12)
@@ -254,20 +254,23 @@ namespace Bot.Options
             panel.Children.Add(serverCard);
             panel.Children.Add(new TextBlock
             {
-                Text = "该地址对本机所有店铺一致，可通过托盘【帮助 → 服务端配置】修改。店铺 Token 和数据仍按 ShopKey 独立隔离。",
+                Text = "服务端地址和客户端令牌统一在托盘右键菜单【令牌管理】中配置；本页不再管理客户端令牌。",
                 FontSize = 11,
                 Foreground = Brushes.Gray,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 12)
             });
 
-            panel.Children.Add(Label("本店 Bot 客户端令牌"));
-            var tokenActions = new WrapPanel { Margin = new Thickness(0, 4, 0, 6) };
+            panel.Children.Add(new TextBlock
+            {
+                Text = "客户端令牌由托盘右键菜单【令牌管理】统一配置；一个客户端令牌可授权多家店铺。当前店铺仍使用独立 ShopKey，店铺数据不会合并。",
+                Foreground = Brushes.DimGray,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 8)
+            });
             _manageToken = MakeButton("管理令牌", 120);
-            _manageToken.ToolTip = "查看或修改本店令牌；一个令牌只能绑定一个 ShopKey。";
+            _manageToken.Visibility = Visibility.Collapsed;
             _manageToken.Click += ManageToken_Click;
-            tokenActions.Children.Add(_manageToken);
-            panel.Children.Add(tokenActions);
 
             _fingerprint = new TextBlock
             {
@@ -324,7 +327,7 @@ namespace Bot.Options
 
             _diagnosticStatus = new TextBlock
             {
-                Text = "尚未测试。使用“管理令牌”保存本店令牌后即可执行诊断。",
+                Text = "尚未测试。请先在托盘右键菜单【令牌管理】配置全局客户端令牌，再执行诊断。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.Gray,
                 FontWeight = FontWeights.SemiBold,
@@ -425,8 +428,8 @@ namespace Bot.Options
             _syncKnowledge.Click += async (s, e) => await SyncKnowledge_Click();
             buttons.Children.Add(_syncKnowledge);
             _importLegacy = MakeButton("导入旧全局令牌", 132);
+            _importLegacy.Visibility = Visibility.Collapsed;
             _importLegacy.Click += ImportLegacy_Click;
-            buttons.Children.Add(_importLegacy);
             _openFolder = MakeButton("打开本店配置目录", 142);
             _openFolder.Click += OpenFolder_Click;
             buttons.Children.Add(_openFolder);
@@ -491,8 +494,8 @@ namespace Bot.Options
             {
                 throw new InvalidOperationException(
                     string.IsNullOrWhiteSpace(error)
-                        ? "本店尚未保存 Bot 客户端令牌，请先使用“管理令牌”保存后再测试。"
-                        : "读取本店 Bot 客户端令牌失败：" + error);
+                        ? "尚未配置全局客户端令牌，请先在托盘右键菜单【令牌管理】中配置后再测试。"
+                        : "读取全局客户端令牌失败：" + error);
             }
             return token;
         }
@@ -526,7 +529,7 @@ namespace Bot.Options
                 if (string.IsNullOrWhiteSpace(_connection.GetServerUrl()))
                     throw new InvalidOperationException("程序没有配置 Bot 服务端地址。" );
                 if (!_connection.HasToken)
-                    throw new InvalidOperationException("请先点击“管理令牌”配置本店 Bot 客户端令牌。");
+                    throw new InvalidOperationException("请先在托盘右键菜单【令牌管理】中配置客户端令牌。");
                 _knowledgeCloudSync.IsChecked = true;
                 SaveConnection(false);
 
@@ -625,12 +628,12 @@ namespace Bot.Options
             if (hadTokenFile)
             {
                 var choice = MessageBox.Show(
-                    "检测到本店 Bot 令牌将被更换。\n\n"
+                    "检测到客户端令牌将被更换。\n\n"
                     + "是否保留本地原配置信息（包括知识库、自动回复规则、策略和本店业务数据）？\n\n"
                     + "选择“是”：保留全部本地配置和知识库，不执行重置。\n"
                     + "选择“否”：先生成本机加密回滚包，再重置本店本地配置和知识库。\n"
                     + "选择“取消”：不修改令牌。",
-                    "更换本店 Bot 令牌",
+                    "更换客户端令牌",
                     MessageBoxButton.YesNoCancel,
                     MessageBoxImage.Question,
                     MessageBoxResult.Yes);
@@ -747,7 +750,7 @@ namespace Bot.Options
                         + "\n原始数据：" + ClientDataCloudBackupService.FormatBytes(result.DataBytes)
                         + "\n导出文件：" + ClientDataCloudBackupService.FormatBytes(result.ArchiveBytes)
                         + "\n未导出文件：" + result.SkippedCount
-                        + "\n\n已排除本店 Bot 令牌及其他敏感凭据。"
+                        + "\n\n已排除客户端令牌及其他敏感凭据。"
                         + (result.SkippedCount > 0
                             ? "\n部分文件因大小限制或读取失败未能导出，详细列表位于备份包 manifest.json。"
                             : string.Empty),
@@ -832,14 +835,14 @@ namespace Bot.Options
             _serverUrl.Text = _connection.GetServerUrl();
             var fingerprint = _connection.TokenFingerprint;
             _fingerprint.Text = string.IsNullOrWhiteSpace(fingerprint)
-                ? "状态：本店尚未保存独立令牌"
-                : "状态：已保存本店令牌｜指纹 " + fingerprint + "（不显示令牌原文）";
+                ? "状态：尚未配置全局客户端令牌"
+                : "状态：已配置全局客户端令牌｜指纹 " + fingerprint + "（不显示令牌原文）";
             _manageToken.IsEnabled = true;
             RefreshDiagnosticButtons();
             if (!updateMessage) return;
             _status.Text = string.IsNullOrWhiteSpace(fingerprint)
-                ? "点击“管理令牌”可查看、修改或清除本店令牌，也可导入旧全局令牌。"
-                : "本店 Token 已按 ShopKey 安全保存；点击“管理令牌”可查看或修改。";
+                ? "请在 Windows 托盘右键 Bot 图标，打开“令牌管理”配置服务端地址和客户端令牌。"
+                : "全局客户端令牌已安全保存；所有店铺共用此令牌，ShopKey 与店铺数据仍独立。";
             _status.Foreground = string.IsNullOrWhiteSpace(fingerprint) ? Brushes.Gray : Brushes.SeaGreen;
         }
 
@@ -933,7 +936,7 @@ namespace Bot.Options
             string suggestedToken,
             string readError)
         {
-            Title = "管理本店 Bot 令牌";
+            Title = "管理客户端令牌";
             Width = 560;
             Height = 300;
             MinWidth = 520;
@@ -948,7 +951,7 @@ namespace Bot.Options
             Content = root;
             root.Children.Add(new TextBlock
             {
-                Text = "管理本店 Bot 令牌",
+                Text = "管理客户端令牌",
                 FontSize = 20,
                 FontWeight = FontWeights.Bold,
                 Margin = new Thickness(0, 0, 0, 6)

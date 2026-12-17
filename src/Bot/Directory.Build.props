@@ -33,6 +33,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)ShopScope\ShopScopedUiBridge.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ShopScope\ShopSettingsScope.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ShopScope\ShopTokenStore.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ShopScope\ProgramTokenStore.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ShopScope\ShopTokenBindingService.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Options\ShopBindingOptionsControl.cs" />
   </ItemGroup>

@@ -58,8 +58,8 @@ def test_shop_binding_page_replaces_ai_service_navigation_and_can_pull_cloud_kno
     assert "if (showPage == OptionEnum.Robot) showPage = OptionEnum.ShopBinding;" in window
     assert "Bot 服务端（程序内置）" in binding
     assert "本店 Bot 服务端地址" not in binding
-    assert "本店 Bot 客户端令牌" in binding
-    assert "管理令牌" in binding
+    assert "本店 Bot 客户端令牌" not in binding
+    assert "托盘右键菜单【令牌管理】" in binding
     assert "导出全店信息" in binding and "导入全店信息" in binding
     assert "立即同步知识库" in binding
     assert "保存令牌并立即同步知识库" not in binding

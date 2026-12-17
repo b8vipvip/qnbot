@@ -1,24 +1,41 @@
 const $=id=>document.getElementById(id);
-const state={snapshot:null,messages:[],lastId:0,page:"status",timer:null,conversation:""};
+const state={snapshot:null,messages:[],lastId:0,page:"status",timer:null,conversation:"",shops:[],shopKey:""};
 const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtTime=value=>{if(!value)return"-";const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleString("zh-CN",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})};
 const compact=value=>String(value||"").trim();
 function toast(message){const el=$("toast");el.textContent=message;el.classList.remove("hidden");clearTimeout(el._timer);el._timer=setTimeout(()=>el.classList.add("hidden"),3000)}
 async function api(path,options={}){
-  const response=await fetch(path,{credentials:"same-origin",headers:{"Content-Type":"application/json",...(options.headers||{})},...options});
+  const headers={"Content-Type":"application/json",...(state.shopKey?{"X-Shop-Key":state.shopKey}:{}),...(options.headers||{})};
+  const response=await fetch(path,{...options,credentials:"same-origin",headers});
   const type=response.headers.get("content-type")||"";
   const data=type.includes("json")?await response.json():await response.text();
   if(response.status===401){showLogin();throw new Error(data?.detail||"登录已失效");}
   if(!response.ok)throw new Error(data?.detail||data?.error||data||`HTTP ${response.status}`);
   return data;
 }
-function showLogin(){clearInterval(state.timer);state.timer=null;$("appView").classList.add("hidden");$("loginView").classList.remove("hidden");const saved=localStorage.getItem("qianniuBotWebToken")||"";if(saved){$("tokenInput").value=saved;$("rememberToken").checked=true}}
-function showApp(name){$("loginView").classList.add("hidden");$("appView").classList.remove("hidden");$("clientName").textContent=name||"Bot";loadSnapshot(true);state.timer=setInterval(()=>loadSnapshot(false),2500)}
-$("loginForm").addEventListener("submit",async event=>{event.preventDefault();$("loginError").textContent="";const token=$("tokenInput").value.trim();try{const result=await api("/api/bot-web/login",{method:"POST",body:JSON.stringify({token})});if($("rememberToken").checked)localStorage.setItem("qianniuBotWebToken",token);else localStorage.removeItem("qianniuBotWebToken");showApp(result.client_name)}catch(error){$("loginError").textContent=error.message}});
+function showLogin(){clearInterval(state.timer);state.timer=null;state.shopKey="";state.shops=[];$("appView").classList.add("hidden");$("loginView").classList.remove("hidden");const saved=localStorage.getItem("qianniuBotWebToken")||"";if(saved){$("tokenInput").value=saved;$("rememberToken").checked=true}}
+function showApp(name,shops=[]){
+  $("loginView").classList.add("hidden");$("appView").classList.remove("hidden");$("clientName").textContent=name||"Bot";
+  state.shops=Array.isArray(shops)?shops:[];
+  const selector=$("shopSelector");
+  selector.innerHTML=state.shops.map(shop=>`<option value="${esc(shop.shop_key)}">${esc(shop.seller||"未命名店铺")} · ${esc(shop.shop_key)}</option>`).join("");
+  const saved=localStorage.getItem("qianniuBotWebShopKey")||"";
+  state.shopKey=state.shops.some(shop=>shop.shop_key===saved)?saved:(state.shops[0]?.shop_key||"");
+  selector.value=state.shopKey;
+  selector.classList.toggle("hidden",state.shops.length<2);
+  loadSnapshot(true);state.timer=setInterval(()=>loadSnapshot(false),2500)
+}
+$("shopSelector").addEventListener("change",()=>{
+  state.shopKey=$("shopSelector").value||"";
+  if(state.shopKey)localStorage.setItem("qianniuBotWebShopKey",state.shopKey);
+  state.snapshot=null;state.messages=[];state.lastId=0;state.conversation="";
+  loadSnapshot(true);
+});
+$("loginForm").addEventListener("submit",async event=>{event.preventDefault();$("loginError").textContent="";const token=$("tokenInput").value.trim();try{const result=await api("/api/bot-web/login",{method:"POST",body:JSON.stringify({token})});if($("rememberToken").checked)localStorage.setItem("qianniuBotWebToken",token);else localStorage.removeItem("qianniuBotWebToken");showApp(result.client_name,result.shops)}catch(error){$("loginError").textContent=error.message}});
 $("logoutBtn").onclick=async()=>{try{await api("/api/bot-web/logout",{method:"POST"})}catch{}showLogin()};
 document.querySelectorAll(".bottom-nav button").forEach(button=>button.onclick=()=>switchPage(button.dataset.page));
 function switchPage(page){state.page=page;document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id===`page-${page}`));document.querySelectorAll(".bottom-nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===page));if(page==="messages")renderMessages();if(page==="settings")renderSettings()}
-async function boot(){try{const me=await api("/api/bot-web/me");showApp(me.client_name)}catch{showLogin()}}
+async function boot(){try{const me=await api("/api/bot-web/me");showApp(me.client_name,me.shops)}catch{showLogin()}}
 async function loadSnapshot(initial=false){try{const after=initial?0:state.lastId;const snapshot=await api(`/api/bot-web/snapshot?after_id=${after}`);state.snapshot=snapshot;if(initial){state.messages=snapshot.messages||[]}else if(snapshot.messages?.length){const known=new Set(state.messages.map(x=>x.id));snapshot.messages.forEach(x=>{if(!known.has(x.id))state.messages.push(x)});if(state.messages.length>1200)state.messages=state.messages.slice(-1200)}state.lastId=Math.max(state.lastId,...state.messages.map(x=>Number(x.id)||0),0);renderStatus();renderConversationOptions();if(state.page==="messages")renderMessages();if(state.page==="settings")renderSettings()}catch(error){if(error.message!=="登录已失效")console.warn(error)}}
 function badge(text,kind="gray"){return `<span class="pill ${kind}">${esc(text)}</span>`}
 function renderStatus(){const s=state.snapshot;if(!s)return;const online=!!s.client.online;$("onlineBadge").className=`pill ${online?"good":"bad"}`;$("onlineBadge").textContent=online?"在线":"离线";$("connectionText").textContent=online?`最后同步 ${fmtTime(s.client.last_seen_at)}`:`最后在线 ${fmtTime(s.client.last_seen_at)}`;$("heroStatus").textContent=online?"Windows Bot 运行正常":"Windows Bot 当前离线";$("heroDetail").textContent=online?`${s.client.app_version||"版本未知"} · ${s.status.current_seller||"尚未识别当前客服账号"}`:"请确认 Windows Bot 已启动且统一 API 服务令牌配置正确。";$("heroDot").classList.toggle("online",online);const auto=Boolean(s.status.effective_auto_reply_enabled);const queued=Number(s.status.pending_message_count||0);const uptime=Number(s.status.uptime_seconds||0);$("metrics").innerHTML=[['智能回复',auto?'开启':'暂停',auto?'good':'warn'],['客服账号',(s.client.seller_nicks||[]).length,'gray'],['待同步消息',queued,'gray'],['运行时长',formatDuration(uptime),'gray']].map(x=>`<div class="metric"><span>${esc(x[0])}</span><strong>${esc(x[1])}</strong></div>`).join("");const sellers=s.client.seller_nicks||[];$("sellerCount").textContent=String(sellers.length);$("sellerList").innerHTML=sellers.length?sellers.map(x=>`<span class="chip">${esc(x)}</span>`).join(""):`<span class="muted">暂无在线账号</span>`;const commands=s.commands||[];$("commandList").innerHTML=commands.length?commands.map(commandCard).join(""):`<div class="empty">暂无远程操作</div>`;$("clientInfo").innerHTML=`<dt>客户端</dt><dd>${esc(s.client.name)}</dd><dt>版本</dt><dd>${esc(s.client.app_version||"-")}</dd><dt>当前客服</dt><dd>${esc(s.status.current_seller||"-")}</dd><dt>最后同步</dt><dd>${esc(fmtTime(s.client.last_seen_at))}</dd><dt>服务端时间</dt><dd>${esc(fmtTime(s.server_time))}</dd>`}
