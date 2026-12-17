@@ -137,7 +137,7 @@ def _binding_row(conn, client_id: int, shop_key: str):
         )
         return conn.execute(
             """SELECT shop_key,seller,runtime_client_id,bound_at,updated_at
-               FROM bot_client_shop_binding WHERE client_id=? AND shop_key=?""",
+               FROM bot_client_shop_binding WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
             (client_id, shop_key),
         ).fetchone()
     return None
@@ -540,6 +540,13 @@ def ensure_binding(
                    SET seller=?,updated_at=? WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
                 (next_seller, now, client_id, shop_key),
             )
+            if runtime_client_id != client_id:
+                conn.execute(
+                    """INSERT OR IGNORE INTO bot_client_shop_binding
+                       (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+                       VALUES(?,?,?,?,1,?,?)""",
+                    (runtime_client_id, shop_key, next_seller, runtime_client_id, now, now),
+                )
             rebound = False
 
         _grant_knowledge_v2_tenant_access(conn, runtime_client_id, shop_key)
