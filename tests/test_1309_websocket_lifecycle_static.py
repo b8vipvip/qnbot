@@ -257,3 +257,23 @@ def test_immediate_history_probe_reaps_only_expired_unowned_deadlines():
     assert finalizer.index("NextImmediateProbeAt[shopKey] = DateTime.UtcNow.AddSeconds(3)") < finalizer.index(
         "ImmediateProbeRunning.TryRemove(shopKey, out ignored)"
     )
+
+
+def test_delayed_business_activity_cannot_recreate_closed_session_entry():
+    server = text("src/Bot/ChromeNs/MyWebSocketServer.cs")
+    touch = server.split("private void TouchSessionBusinessActivity", 1)[1].split(
+        "private void ScheduleDuplicateSessionClose", 1
+    )[0]
+    lock = touch.index("lock (_sellerSessionSync)")
+    active = touch.index("_connectedSessions.ContainsKey(session.SessionID)")
+    exact = touch.index("ReferenceEquals(currentSession, session)")
+    save = touch.index("_sessionLastActivityUtc[session.SessionID] =")
+    assert lock < active < exact < save
+    assert "_liveSessions.TryGetValue(session.SessionID, out currentSession)" in touch
+
+    normal = server.split("webSocket.SessionClosed +=", 1)[1]
+    lost_listener = server.split("private void ReleaseStaleSessions", 1)[1]
+    for code, key in ((normal, "session.SessionID"), (lost_listener, "sessionId")):
+        assert code.index("lock (_sellerSessionSync)") < code.index(
+            "_connectedSessions.TryRemove(" + key
+        ) < code.index("_sessionLastActivityUtc.TryRemove(" + key)
