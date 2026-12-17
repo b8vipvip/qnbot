@@ -367,7 +367,9 @@ try {
             # Never terminate an updater merely because handoff is slow. It may be
             # validating or restoring persistent shop data; killing it can leave a
             # partially replaced installation or incomplete ShopKey recovery.
-            $nextNotice = (Get-Date).AddMinutes(5)
+            $softDeadline = (Get-Date).AddSeconds(90)
+            $hardDeadline = (Get-Date).AddMinutes(5)
+            $updaterObserved = $false
             while ($true) {
                 if (Test-SameBotRunning) {
                     Write-WatchdogLog 'auto-update handoff completed; replacement or rollback Bot is running'
@@ -375,15 +377,30 @@ try {
                 }
 
                 $updaters = @(Get-RelatedUpdaterProcesses)
-                if ($updaters.Count -eq 0) {
-                    Write-WatchdogLog 'auto-update handoff updater exited before Bot returned; starting recovery now'
+                if ($updaters.Count -gt 0) {
+                    $updaterObserved = $true
+                    if ((Get-Date) -ge $hardDeadline) {
+                        Write-WatchdogLog ('auto-update still active; preserving updater and persistent data; process count=' + $updaters.Count)
+                        $hardDeadline = (Get-Date).AddMinutes(5)
+                    }
+                    Start-Sleep -Seconds 2
+                    continue
+                }
+
+                if ($updaterObserved) {
+                    Write-WatchdogLog 'auto-update handoff updater disappeared before Bot returned; starting recovery now'
                     if (Restart-Bot 'auto-update updater-exit recovery') { exit 0 }
                     exit 4
                 }
 
-                if ((Get-Date) -ge $nextNotice) {
-                    Write-WatchdogLog ('auto-update still active; preserving updater and persistent data; process count=' + $updaters.Count)
-                    $nextNotice = (Get-Date).AddMinutes(5)
+                if ((Get-Date) -ge $hardDeadline) {
+                    Write-WatchdogLog 'auto-update handoff updater did not appear before Bot returned; starting recovery now'
+                    if (Restart-Bot 'auto-update timeout recovery') { exit 0 }
+                    exit 4
+                }
+                if ((Get-Date) -ge $softDeadline) {
+                    Write-WatchdogLog 'auto-update handoff updater has not appeared; waiting until the hard recovery deadline'
+                    $softDeadline = $hardDeadline
                 }
                 Start-Sleep -Seconds 2
             }
