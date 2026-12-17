@@ -38,6 +38,7 @@ def test_legacy_shop_token_migrates_to_program_store_without_deleting_old_identi
     global_store = read("src/Bot/ShopScope/ProgramTokenStore.cs")
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
     assert "GetLegacyGlobalToken" in connection
+    assert "legacyGlobalToken" in connection
     assert "ProgramTokenStore.TryLoad" in connection
     assert "_tokens.TryLoad" in connection
     assert "ProgramTokenStore.Save(legacyToken)" in connection
