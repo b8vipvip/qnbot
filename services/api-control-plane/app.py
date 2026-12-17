@@ -1370,7 +1370,13 @@ def dashboard_data() -> Dict[str, Any]:
             """
         ).fetchall()
         log_rows = conn.execute("SELECT * FROM request_logs ORDER BY id DESC LIMIT 20").fetchall()
-        client_count = conn.execute("SELECT COUNT(*) c FROM client_tokens WHERE enabled=1").fetchone()["c"]
+        client_count = conn.execute("""
+            SELECT COUNT(*) c FROM client_tokens c
+            WHERE c.enabled=1 AND c.id NOT IN (
+                SELECT runtime_client_id FROM bot_client_shop_binding
+                WHERE runtime_client_id IS NOT NULL AND runtime_client_id<>client_id
+            )
+        """).fetchone()["c"]
     return {
         "providers": providers,
         "recent_tests": [dict(row) for row in test_rows],
