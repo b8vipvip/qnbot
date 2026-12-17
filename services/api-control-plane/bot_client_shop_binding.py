@@ -132,7 +132,7 @@ def _binding_row(conn, client_id: int, shop_key: str):
             (client_id, legacy, client_id, now, now),
         )
         return conn.execute(
-            """SELECT shop_key,seller,bound_at,updated_at
+            """SELECT shop_key,seller,runtime_client_id,bound_at,updated_at
                FROM bot_client_shop_binding WHERE client_id=? AND shop_key=?""",
             (client_id, shop_key),
         ).fetchone()
@@ -487,7 +487,7 @@ def ensure_binding(
             )
             rebound = False
 
-        _grant_knowledge_v2_tenant_access(conn, client_id, shop_key)
+        _grant_knowledge_v2_tenant_access(conn, runtime_client_id if row is None else int(row["runtime_client_id"] or client_id), shop_key)
 
     return {
         "ok": True,
@@ -501,7 +501,11 @@ def ensure_binding(
 
 @router.post(CLAIM_PATH)
 def runtime_claim_shop_binding(data: ShopBindingClaimInput, request: Request) -> Dict[str, Any]:
-    client = core._runtime_client(request)
+    client = core._client_by_token(
+        core._bearer(request), capture_cipher=True, request_path=CLAIM_PATH
+    )
+    if not client:
+        raise HTTPException(status_code=401, detail="客户端令牌无效")
     shop_key = (request.headers.get("x-shop-key") or "").strip()
     return ensure_binding(
         int(client["id"]),
