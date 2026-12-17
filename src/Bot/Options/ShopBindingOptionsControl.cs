@@ -107,7 +107,7 @@ namespace Bot.Options
                     queueCloudSync);
 
                 RefreshTokenStatus(false);
-                _status.Text = "本店设置已保存。Bot 服务端地址由程序统一配置；令牌由“管理令牌”单独管理；本店 Token、知识库、规则、消息状态和云数据继续按 ShopKey 隔离。";
+                _status.Text = "本店设置已保存。服务端地址和客户端令牌统一由托盘【令牌管理】配置；本店 ShopKey、知识库、规则、消息状态和云数据继续独立隔离。";
                 _status.Foreground = Brushes.SeaGreen;
                 Log.Info("店铺绑定设置已保存: shopKey=" + _shop.ShopKey
                     + ", stable=" + _shop.HasStableSellerId
@@ -193,7 +193,7 @@ namespace Bot.Options
         public void NavHelp()
         {
             MessageBox.Show(
-                "同一台 Windows 上的所有店铺共用一个 Bot API Control Plane 地址；该地址由客户端内置配置提供，不需要每家店重复填写。每个店铺仍使用独立 ShopKey 和独立 Bot 客户端令牌，令牌使用 Windows DPAPI CurrentUser 加密。服务端强制一个令牌只绑定一个 ShopKey；如果令牌已被其他店铺使用，客户端会提示是否踢出旧店铺并重新绑定。\n\n“管理令牌”可查看、修改或清除本店令牌；更换已有令牌时可选择保留或重置本地配置与知识库。“导出全店信息/导入全店信息”用于本店配置迁移，导出文件不包含令牌，导入仅允许相同 ShopKey。\n\n“测试 API 连接”会验证网络、Token、ShopKey 和 Control Plane 配置读取；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型，取得 AI 回复后继续使用生产 SendTextWithRetryAsync 发送到当前千牛会话买家，并确认发送结果。测试消息带“Bot链路测试”标记，可在千牛中手动撤回。启用云同步后，Windows 与 Web 端只同步当前 ShopKey 的知识库。",
+                "同一台 Windows 上的所有店铺共用一个 Bot API Control Plane 地址和一个客户端令牌。请在托盘右键 Bot 图标后打开【令牌管理】进行配置；令牌使用 Windows DPAPI CurrentUser 加密。一个客户端令牌可由服务端设置授权多家店铺，默认上限 3 家。每个店铺仍使用独立 ShopKey，消息、知识库、规则、备份和运行状态均独立隔离，不合并任何标识。\n\n“导出全店信息/导入全店信息”用于本店配置迁移，导出文件不包含令牌，导入仅允许相同 ShopKey。\n\n“测试 API 连接”会验证网络、Token、ShopKey 和 Control Plane 配置读取；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型，取得 AI 回复后继续使用生产 SendTextWithRetryAsync 发送到当前千牛会话买家，并确认发送结果。测试消息带“Bot链路测试”标记，可在千牛中手动撤回。启用云同步后，Windows 与 Web 端只同步当前 ShopKey 的知识库。",
                 "店铺绑定帮助",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -428,8 +428,8 @@ namespace Bot.Options
             _syncKnowledge.Click += async (s, e) => await SyncKnowledge_Click();
             buttons.Children.Add(_syncKnowledge);
             _importLegacy = MakeButton("导入旧全局令牌", 132);
+            _importLegacy.Visibility = Visibility.Collapsed;
             _importLegacy.Click += ImportLegacy_Click;
-            buttons.Children.Add(_importLegacy);
             _openFolder = MakeButton("打开本店配置目录", 142);
             _openFolder.Click += OpenFolder_Click;
             buttons.Children.Add(_openFolder);
