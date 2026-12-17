@@ -52,6 +52,7 @@ def init_db() -> None:
                 client_id INTEGER NOT NULL,
                 shop_key TEXT NOT NULL,
                 seller TEXT NOT NULL DEFAULT '',
+                runtime_client_id INTEGER,
                 bound_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY(client_id, shop_key),
@@ -60,6 +61,8 @@ def init_db() -> None:
             """
         )
         binding_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall()}
+        if "runtime_client_id" not in binding_columns:
+            conn.execute("ALTER TABLE bot_client_shop_binding ADD COLUMN runtime_client_id INTEGER")
         primary_key_columns = [
             row["name"] for row in sorted(
                 (row for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall() if row["pk"]),
@@ -73,6 +76,7 @@ def init_db() -> None:
                     client_id INTEGER NOT NULL,
                     shop_key TEXT NOT NULL,
                     seller TEXT NOT NULL DEFAULT '',
+                    runtime_client_id INTEGER,
                     bound_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY(client_id, shop_key),
@@ -82,8 +86,8 @@ def init_db() -> None:
             )
             conn.execute(
                 """INSERT OR IGNORE INTO bot_client_shop_binding_multi
-                   (client_id,shop_key,seller,bound_at,updated_at)
-                   SELECT client_id,shop_key,seller,bound_at,updated_at
+                   (client_id,shop_key,seller,runtime_client_id,bound_at,updated_at)
+                   SELECT client_id,shop_key,seller,client_id,bound_at,updated_at
                    FROM bot_client_shop_binding"""
             )
             conn.execute("DROP TABLE bot_client_shop_binding")
@@ -106,7 +110,7 @@ def _legacy_bound_shop_key(conn, client_id: int) -> str:
 
 def _binding_row(conn, client_id: int, shop_key: str):
     row = conn.execute(
-        """SELECT shop_key,seller,bound_at,updated_at
+        """SELECT shop_key,seller,runtime_client_id,bound_at,updated_at
            FROM bot_client_shop_binding WHERE client_id=? AND shop_key=?""",
         (client_id, shop_key),
     ).fetchone()
@@ -124,8 +128,8 @@ def _binding_row(conn, client_id: int, shop_key: str):
         now = core._now()
         conn.execute(
             """INSERT OR IGNORE INTO bot_client_shop_binding
-               (client_id,shop_key,seller,bound_at,updated_at) VALUES(?,?, '', ?, ?)""",
-            (client_id, legacy, now, now),
+               (client_id,shop_key,seller,runtime_client_id,bound_at,updated_at) VALUES(?,?, '', ?, ?, ?)""",
+            (client_id, legacy, client_id, now, now),
         )
         return conn.execute(
             """SELECT shop_key,seller,bound_at,updated_at
@@ -385,6 +389,36 @@ def _reset_old_shop_server_state(conn, client_id: int) -> None:
     _delete_old_shop_wecom_handoffs(conn, client_id)
 
 
+def _create_shop_runtime_principal(conn, client_id: int, shop_key: str, seller: str) -> int:
+    parent = conn.execute("SELECT name,enabled FROM client_tokens WHERE id=?", (client_id,)).fetchone()
+    if parent is None:
+        raise HTTPException(status_code=401, detail="客户端令牌不存在或已停用")
+    import secrets
+    opaque = secrets.token_urlsafe(48)
+    cursor = conn.execute(
+        """INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at)
+           VALUES(?,?,?,?,?)""",
+        (str(parent["name"]) + " / " + (seller or shop_key)[:80],
+         core._cp.hash_token(opaque), "internal-shop", int(parent["enabled"]), core._now()),
+    )
+    return int(cursor.lastrowid)
+
+
+def resolve_runtime_client_id(client_id: int, shop_key: str) -> int:
+    shop_key = (shop_key or "").strip()
+    if not shop_key:
+        return client_id
+    with _cp.db() as conn:
+        row = conn.execute(
+            """SELECT runtime_client_id FROM bot_client_shop_binding
+               WHERE client_id=? AND shop_key=?""",
+            (client_id, shop_key),
+        ).fetchone()
+    if row is None or not row["runtime_client_id"]:
+        raise HTTPException(status_code=403, detail="该 ShopKey 尚未绑定到当前客户端令牌")
+    return int(row["runtime_client_id"])
+
+
 def ensure_binding(
     client_id: int,
     shop_key: str,
@@ -421,11 +455,12 @@ def ensure_binding(
                         "bound_shop_count": count,
                     },
                 )
+            runtime_client_id = client_id if count == 0 else _create_shop_runtime_principal(conn, client_id, shop_key, seller)
             conn.execute(
                 """INSERT INTO bot_client_shop_binding
-                   (client_id,shop_key,seller,bound_at,updated_at)
-                   VALUES(?,?,?,?,?)""",
-                (client_id, shop_key, seller, now, now),
+                   (client_id,shop_key,seller,runtime_client_id,bound_at,updated_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (client_id, shop_key, seller, runtime_client_id, now, now),
             )
             rebound = False
             seller_identity_corrected = False
