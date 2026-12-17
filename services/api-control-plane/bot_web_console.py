@@ -213,6 +213,11 @@ def _runtime_client(request: Request) -> Dict[str, Any]:
     )
     if not client:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="客户端令牌无效")
+    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    if shop_key:
+        import bot_client_shop_binding as shop_binding
+        client = dict(client)
+        client["id"] = shop_binding.resolve_runtime_client_id(int(client["id"]), shop_key)
     return client
 
 
