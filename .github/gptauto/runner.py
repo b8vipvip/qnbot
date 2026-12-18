@@ -11,6 +11,11 @@ def run_until_wait(task: Task, orchestrator: Orchestrator, *, poll_seconds: int=
     while task.state not in TERMINAL:
         decision=orchestrator.reconcile_once(task)
         task.record("orchestrator: "+decision.reason)
+        if decision.action=="failed":
+            # The repair caller must act before we check CI again. Polling
+            # unchanged failure evidence here spends the entire retry budget
+            # without an intervening repair or new result.
+            break
         if decision.action=="wait":
             polls+=1
             if polls>=max_polls: break
