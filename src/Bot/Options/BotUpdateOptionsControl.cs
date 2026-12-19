@@ -583,7 +583,8 @@ namespace Bot.Options
         {
             try
             {
-                // Version/update preferences belong to the client, not whichever shop is active.\n                if (_standalone != null && _standalone.IsVisible)
+                // Version/update preferences belong to the client, not whichever shop is active.
+                if (_standalone != null && _standalone.IsVisible)
                 {
                     _standalone.Activate();
                     return;
