@@ -45,7 +45,7 @@ def test_start_requires_same_conversation_redeem_code_consent_and_recent_visual_
 
 
 def test_sensitive_phone_and_code_are_memory_only_and_shop_scoped():
-    service = read("src/Bot/ChromeNs/ManualRechargeAssistantService.cs")
+    service = read(ROOT / "src" / "Bot" / "ChromeNs" / "ManualRechargeAssistantService.cs")
     assert "ShopSettingsScope.Current" in service
     assert "ShopControlPlaneConnectionStore" in service
     assert "connection.TryGetToken(out token, out error)" in service
