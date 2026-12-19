@@ -190,8 +190,19 @@ def fast_upstream_call(
         attempt["status_code"] = response.status_code
         if not (200 <= response.status_code < 300):
             attempt["error"] = control_plane.response_error(response)
+            # Invalid credentials cannot be repaired by trying another model or protocol
+            # against the same provider. Stop this provider's route fan-out immediately;
+            # the dispatcher may still try a different configured provider.
+            if response.status_code in (401, 403):
+                attempt["terminal_provider_failure"] = True
+                attempt["terminal_provider_failure_reason"] = (
+                    "provider_authentication_failed" if response.status_code == 401
+                    else "provider_access_forbidden"
+                )
             attempts.append(dict(attempt))
             final = attempt
+            if response.status_code in (401, 403):
+                break
             continue
 
         data = control_plane.safe_json(response)
@@ -362,3 +373,17 @@ def dispatch_chat(
         "vision": vision,
         "routing_profile": profile,
     }
+
+
+def classify_upstream_failure(attempts: Sequence[Dict[str, Any]]) -> Tuple[str, str]:
+    """Return a specific public error when every attempted route failed auth."""
+    provider_attempts = [
+        item for item in attempts
+        if isinstance(item, dict) and item.get("provider_id") is not None
+    ]
+    if provider_attempts and all(item.get("status_code") in (401, 403) for item in provider_attempts):
+        return (
+            "upstream_auth_failed",
+            "AI供应商鉴权失败：请在服务端检查并更新供应商API Key或访问权限。",
+        )
+    return "upstream_exhausted", "所有供应商、模型和请求协议均调用失败"
