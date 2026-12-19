@@ -1790,17 +1790,10 @@ def admin_update_client_shop_limit(
 
 @app.post("/api/admin/clients")
 def admin_create_client(data: ClientInput, _: str = Depends(require_admin)) -> Dict[str, Any]:
-    token = "qnb_" + secrets.token_urlsafe(32)
-    with db() as conn:
-        cursor = conn.execute(
-            """
-            INSERT INTO client_tokens(name, token_hash, token_prefix, enabled, created_at)
-            VALUES(?,?,?,?,?)
-            """,
-            (data.name.strip(), hash_token(token), token[:12], 1, iso_now()),
-        )
-        client_id = int(cursor.lastrowid)
-    return {"id": client_id, "name": data.name.strip(), "token": token, "warning": "令牌只显示这一次，请立即保存到 Bot。"}
+    raise HTTPException(
+        status_code=410,
+        detail="独立客户端令牌已取消。请使用【店铺授权】为每个店铺签发 ShopKey。",
+    )
 
 
 @app.post("/api/admin/clients/{client_id}/toggle")
