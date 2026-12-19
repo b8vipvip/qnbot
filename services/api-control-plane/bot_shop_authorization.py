@@ -105,11 +105,33 @@ def init_db() -> None:
                         FROM bot_client_shop_binding
                         WHERE shop_key=? AND COALESCE(is_runtime_alias,0)=0
                     """, (identity,)).fetchall()
+                    candidate_ids = sorted(int(x["runtime_id"]) for x in candidates)
                     conn.execute("""
                         INSERT OR REPLACE INTO bot_shop_authorization_migration_conflicts
                         (shop_identity_key,candidate_runtime_ids_json,detected_at)
                         VALUES(?,?,?)
-                    """, (identity, json.dumps(sorted(int(x["runtime_id"]) for x in candidates)), core._now()))
+                    """, (identity, json.dumps(candidate_ids), core._now()))
+                    for runtime_id in candidate_ids:
+                        shared = conn.execute("""
+                            SELECT DISTINCT shop_key FROM bot_client_shop_binding
+                            WHERE COALESCE(runtime_client_id,client_id)=?
+                              AND COALESCE(is_runtime_alias,0)=0 AND shop_key<>?
+                        """, (runtime_id, identity)).fetchall()
+                        for other in shared:
+                            other_identity = str(other["shop_key"])
+                            conn.execute("""
+                                INSERT OR REPLACE INTO bot_shop_authorization_migration_conflicts
+                                (shop_identity_key,candidate_runtime_ids_json,detected_at)
+                                VALUES(?,?,?)
+                            """, (other_identity, json.dumps([runtime_id]), core._now()))
+                            conn.execute(
+                                "DELETE FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+                                (other_identity,),
+                            )
+                    conn.execute(
+                        "DELETE FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+                        (identity,),
+                    )
                     continue
                 runtime_id = int(row["runtime_id"])
                 duplicate_principal = conn.execute("""
