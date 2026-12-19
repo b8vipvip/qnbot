@@ -13,6 +13,7 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using Bot.AssistWindow.NotifyIcon.MenuCreator;
 using Bot.Common;
+using Bot.ChromeNs;
 using BotLib;
 using BotLib.Extensions;
 using BotLib.Misc;
@@ -66,6 +67,7 @@ namespace Bot.AssistWindow.NotifyIcon
             notifyIcon.StartBlink(base.FindResource("iconGray") as ImageSource);
 
             await BootStrap.Init();
+            await RefreshBoundSellerMenuAsync();
             UpdateStartupHealthService.ReportReady();
             notifyIcon.StopBlink();
             if (!_exitRequested && IsLoaded)
