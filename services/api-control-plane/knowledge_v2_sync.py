@@ -2071,9 +2071,10 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
             except (TypeError,ValueError):
                 raise HTTPException(status_code=409,detail="无法确认Windows设备在线状态，请刷新设备列表后重试")
         target_client_id=int(device["registered_client_id"] or 0)
-        if not conn.execute("""SELECT 1 FROM bot_client_shop_binding
-            WHERE client_id=? AND shop_key=?""",(target_client_id,shop_key)).fetchone():
-            raise HTTPException(status_code=409,detail="目标设备授权已撤销或已切换店铺")
+        try:
+            _feedback_binding(conn, target_client_id, shop_key)
+        except HTTPException as exc:
+            raise HTTPException(status_code=409, detail="目标设备授权已撤销或已切换店铺") from exc
         client_ids=_tenant_client_ids(conn,tenant_id)
         if not client_ids:
             raise HTTPException(status_code=409,detail="本店没有有效授权客户端")
