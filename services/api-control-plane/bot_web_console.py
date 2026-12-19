@@ -257,6 +257,8 @@ def _runtime_client(request: Request) -> Dict[str, Any]:
     import bot_client_shop_binding as shop_binding
     shop_binding.ensure_binding(int(legacy["id"]), shop_identity, False,
                                 (request.headers.get("x-shop-seller") or "").strip())
+    if getattr(shop_authorization, "_cp", None) is not None:
+        return shop_authorization.sync_legacy_binding(int(legacy["id"]), shop_identity)
     runtime_id = shop_binding.resolve_runtime_client_id(int(legacy["id"]), shop_identity)
     result = dict(legacy)
     result["parent_client_id"] = int(legacy["id"])
