@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+import threading
+import time
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -13,6 +15,8 @@ import bot_web_console as core
 
 router = APIRouter()
 _cp: Any = None
+_REGISTRATION_LOCK = threading.Lock()
+_REGISTRATION_ATTEMPTS: Dict[str, List[float]] = {}
 
 
 class ShopAuthorizationInput(BaseModel):
@@ -217,8 +221,20 @@ def sync_legacy_binding(client_id: int, shop_identity_key: str) -> Dict[str, Any
 
 
 
+def _rate_limit_registration(request: Request) -> None:
+    host = getattr(getattr(request, "client", None), "host", "") or "unknown"
+    now = time.monotonic()
+    with _REGISTRATION_LOCK:
+        attempts = [stamp for stamp in _REGISTRATION_ATTEMPTS.get(host, []) if now - stamp < 600]
+        if len(attempts) >= 20:
+            raise HTTPException(status_code=429, detail="店铺身份登记请求过于频繁，请稍后重试")
+        attempts.append(now)
+        _REGISTRATION_ATTEMPTS[host] = attempts
+
+
 @router.post("/api/runtime/v1/shop-auth/register")
 def runtime_register_shop(request: Request) -> Dict[str, Any]:
+    _rate_limit_registration(request)
     """Register a pending shop identity; this grants no API access until an admin issues a ShopKey."""
     identity = (request.headers.get("x-shop-key") or "").strip()
     seller = (request.headers.get("x-shop-seller") or "").strip()[:160]
