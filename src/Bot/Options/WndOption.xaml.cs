@@ -119,7 +119,7 @@ namespace Bot.Options
 
             AddPage("店铺配置", "本店配置", "管理当前店铺的身份信息、知识库云同步、诊断、数据迁移与备份。",
                 OptionEnum.ShopBinding, shopBinding);
-            AddPage("店铺配置", "商品与店铺策略", "本店商品列表、每7天自动更新和立即获取商品。",
+            AddPage("店铺配置", "店铺策略", "本店商品列表、每7天自动更新和立即获取商品。",
                 OptionEnum.ShopStrategy, shopStrategy);
             if (_featureSettings != null)
             {
