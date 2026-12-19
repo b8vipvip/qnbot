@@ -466,6 +466,13 @@ namespace Bot.Options
         private async void ManageToken_Click(object sender, RoutedEventArgs e)
         {
             if (_shop == null || _connection == null) return;
+            if (!_shop.HasStableSellerId && _allowNicknameFallback.IsChecked != true)
+            {
+                MessageBox.Show(
+                    "当前千牛身份没有稳定 TargetId。请先确认临时按规范化昵称绑定，再登记店铺授权。",
+                    "需要确认店铺身份", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             if (!_connection.HasToken)
             {
                 try
