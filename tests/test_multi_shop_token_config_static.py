@@ -249,7 +249,7 @@ def test_ui_explains_global_client_token_and_independent_shopkey():
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
     assert "客户端服务端地址、客户端令牌、授权店铺列表及版本更新等通用设置" in ui
     assert "独立 ShopKey" in ui
-    assert "知识库、规则、消息状态和云数据继续独立隔离" in ui
+    assert "知识库云同步、规则、消息状态和业务数据均独立隔离" in ui
 
 def test_build_includes_shop_scope_and_botlib_router_sources():
     bot_props = read("src/Bot/Directory.Build.props")
