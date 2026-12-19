@@ -31,7 +31,19 @@ class RuntimeAuthFailureTracker:
         if not token:
             return "missing", 0, "none"
         digest = self._cp.hash_token(token)
+        shop_identity = (request.headers.get("x-shop-key") or "").strip()
         with self._cp.db() as conn:
+            shop = conn.execute(
+                "SELECT runtime_client_id,shop_identity_key,enabled FROM bot_shop_authorizations WHERE shop_key_hash=?",
+                (digest,),
+            ).fetchone()
+            if shop is not None:
+                client_id = int(shop["runtime_client_id"])
+                if not bool(shop["enabled"]):
+                    return "disabled_shop_key", client_id, "shop-" + str(client_id)
+                if str(shop["shop_identity_key"] or "") != shop_identity:
+                    return "shop_scope_mismatch", client_id, "shop-" + str(client_id)
+                return "valid_shop_key_other_401", client_id, "shop-" + str(client_id)
             row = conn.execute(
                 "SELECT id,enabled FROM client_tokens WHERE token_hash=?", (digest,)
             ).fetchone()
