@@ -121,7 +121,7 @@ def test_windows_shop_settings_register_and_verify_shopkey_without_resetting_sho
     assert "RegisterPendingShopAsync(_shop)" in ui
     assert "ClaimAsync(_shop, candidate, false)" in ui
     assert "ShopKey 验证成功并已保存" in ui
-    assert "本地配置、知识库、规则、订单和历史数据全部保留" in ui
+    assert "原有配置、知识库、规则、订单和历史数据全部保留" in ui
     assert "RegisterPendingShopAsync" in binding
     assert "/api/runtime/v1/shop-auth/register" in binding
     assert "/api/runtime/v1/shop-auth/verify" in binding
