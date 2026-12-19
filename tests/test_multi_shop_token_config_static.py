@@ -401,3 +401,18 @@ def test_admin_shop_count_excludes_internal_runtime_alias_bindings():
     admin = read("services/api-control-plane/bot_web_admin.py")
     assert "WHERE b.client_id=c.id AND b.is_runtime_alias=0) AS bound_shop_count" in app
     assert "WHERE b.client_id=c.id AND b.is_runtime_alias=0) AS bound_shop_count" in admin
+
+def test_tray_token_dialog_lists_logged_in_shops_and_supports_safe_bind_unbind():
+    ui = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+    tray = read("src/Bot/AssistWindow/NotifyIcon/WndNotifyIcon.xaml.cs")
+    service = read("src/Bot/ShopScope/ShopBindingManagementService.cs")
+    assert "当前千牛登录店铺" in ui
+    assert "立即绑定" in ui
+    assert "解除绑定" in ui
+    assert "ShopTokenBindingService.ClaimAsync(shop, token.Trim(), false)" in ui
+    assert "ShopBindingManagementService.UnbindAsync(shop, token)" in ui
+    assert "ShopKey、本地数据、云端知识库或店铺配置" in ui
+    assert "RefreshBoundSellerMenuAsync" in tray
+    assert '"bound-shop:" + key' in tray
+    assert "GetBoundShopKeysAsync" in service
+    assert '"/api/runtime/v1/shop-binding/"' in service
