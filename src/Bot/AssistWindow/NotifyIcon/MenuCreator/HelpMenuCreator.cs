@@ -402,6 +402,11 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             (token ?? string.Empty).Trim(),
                             StringComparison.Ordinal))
                             throw new InvalidOperationException("请先点击「保存」保存统一客户端令牌，再执行店铺绑定操作。");
+                        if (!string.Equals(
+                            ShopControlPlaneConnectionStore.NormalizeUrl(address.Text),
+                            ShopControlPlaneConnectionStore.GetLegacyGlobalServerUrl(),
+                            StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException("请先点击「保存」保存统一服务端地址，再执行店铺绑定操作。");
                         if (isBound)
                         {
                             if (MessageBox.Show(owner,
