@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -15,6 +16,7 @@ _cp: Any = None
 
 
 class ShopAuthorizationInput(BaseModel):
+    shop_identity_key: str = Field(min_length=4, max_length=128)
     name: str = Field(min_length=1, max_length=160)
     seller: str = Field(default="", max_length=160)
 
@@ -30,17 +32,18 @@ def install(control_plane: Any) -> None:
 
 
 def init_db() -> None:
-    """Create the ShopKey-only authorization registry and migrate unambiguous legacy bindings.
+    """Create a server-issued ShopKey registry without changing legacy shop identity IDs.
 
-    The existing client_tokens rows remain as internal data principals because historical
-    business tables and knowledge-device foreign keys still reference their integer IDs.
-    They are no longer required as client-facing authentication credentials.
+    Existing deterministic ShopKeys remain internal data-scope IDs only. They are never
+    accepted as authentication secrets. Administrators issue a separate high-entropy
+    ShopKey and bind it one-to-one to an existing internal shop identity.
     """
     with _cp.db() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS bot_shop_authorizations (
                 shop_key_hash TEXT PRIMARY KEY,
                 key_prefix TEXT NOT NULL,
+                shop_identity_key TEXT NOT NULL UNIQUE,
                 runtime_client_id INTEGER NOT NULL UNIQUE,
                 shop_name TEXT NOT NULL,
                 seller TEXT NOT NULL DEFAULT '',
@@ -54,21 +57,28 @@ def init_db() -> None:
             )
         """)
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS bot_shop_authorization_candidates (
+                shop_identity_key TEXT PRIMARY KEY,
+                runtime_client_id INTEGER NOT NULL,
+                shop_name TEXT NOT NULL,
+                seller TEXT NOT NULL DEFAULT '',
+                discovered_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS bot_shop_authorization_migration_conflicts (
-                shop_key_hash TEXT PRIMARY KEY,
-                shop_key_prefix TEXT NOT NULL,
+                shop_identity_key TEXT PRIMARY KEY,
                 candidate_runtime_ids_json TEXT NOT NULL,
                 detected_at TEXT NOT NULL
             )
         """)
-        # A ShopKey is one authorization identity. Only migrate keys with exactly one
-        # active non-alias owner; ambiguous historical ownership is recorded for review.
         exists = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_client_shop_binding'"
         ).fetchone()
         if exists:
             rows = conn.execute("""
-                SELECT shop_key, COUNT(DISTINCT COALESCE(runtime_client_id,client_id)) AS owner_count,
+                SELECT shop_key,
+                       COUNT(DISTINCT COALESCE(runtime_client_id,client_id)) AS owner_count,
                        MIN(COALESCE(runtime_client_id,client_id)) AS runtime_id,
                        MIN(client_id) AS legacy_client_id,
                        MAX(seller) AS seller,
@@ -78,133 +88,154 @@ def init_db() -> None:
                 GROUP BY shop_key
             """).fetchall()
             for row in rows:
-                key = str(row["shop_key"] or "").strip()
-                digest = _shop_key_hash(key)
+                identity = str(row["shop_key"] or "").strip()
                 if int(row["owner_count"] or 0) != 1:
                     candidates = conn.execute("""
                         SELECT DISTINCT COALESCE(runtime_client_id,client_id) AS runtime_id
                         FROM bot_client_shop_binding
                         WHERE shop_key=? AND COALESCE(is_runtime_alias,0)=0
-                    """, (key,)).fetchall()
+                    """, (identity,)).fetchall()
                     conn.execute("""
                         INSERT OR REPLACE INTO bot_shop_authorization_migration_conflicts
-                        (shop_key_hash,shop_key_prefix,candidate_runtime_ids_json,detected_at)
-                        VALUES(?,?,?,?)
-                    """, (digest, key[:12], __import__("json").dumps(
-                        sorted(int(x["runtime_id"]) for x in candidates)), core._now()))
+                        (shop_identity_key,candidate_runtime_ids_json,detected_at)
+                        VALUES(?,?,?)
+                    """, (identity, json.dumps(sorted(int(x["runtime_id"]) for x in candidates)), core._now()))
                     continue
+                runtime_id = int(row["runtime_id"])
                 principal = conn.execute(
-                    "SELECT id,name,enabled FROM client_tokens WHERE id=?",
-                    (int(row["runtime_id"]),),
+                    "SELECT id,name FROM client_tokens WHERE id=?",
+                    (runtime_id,),
                 ).fetchone()
                 if principal is None:
                     continue
                 conn.execute("""
-                    INSERT OR IGNORE INTO bot_shop_authorizations
-                    (shop_key_hash,key_prefix,runtime_client_id,shop_name,seller,enabled,
-                     source,legacy_client_id,created_at,updated_at)
-                    VALUES(?,?,?,?,?,?,'legacy',?,?,?)
+                    INSERT OR IGNORE INTO bot_shop_authorization_candidates
+                    (shop_identity_key,runtime_client_id,shop_name,seller,discovered_at)
+                    VALUES(?,?,?,?,?)
                 """, (
-                    digest, key[:12], int(row["runtime_id"]),
-                    str(principal["name"] or row["seller"] or key)[:160],
-                    str(row["seller"] or "")[:160], int(bool(principal["enabled"])),
-                    int(row["legacy_client_id"]), str(row["updated_at"] or core._now()),
+                    identity, runtime_id,
+                    str(principal["name"] or row["seller"] or identity)[:160],
+                    str(row["seller"] or "")[:160],
                     str(row["updated_at"] or core._now()),
                 ))
         conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_shop_auth_enabled ON bot_shop_authorizations(enabled,updated_at DESC)")
 
 
-
-def sync_legacy_binding(client_id: int, shop_key: str) -> Dict[str, Any]:
-    """Bridge a valid legacy claim into the new ShopKey-only authorization registry."""
-    key = (shop_key or "").strip()
-    digest = _shop_key_hash(key)
-    with _cp.db() as conn:
-        row = conn.execute("""
-            SELECT b.runtime_client_id,b.seller,b.updated_at,c.name,c.enabled
-            FROM bot_client_shop_binding b
-            JOIN client_tokens c ON c.id=COALESCE(b.runtime_client_id,b.client_id)
-            WHERE b.client_id=? AND b.shop_key=? AND COALESCE(b.is_runtime_alias,0)=0
-        """, (int(client_id), key)).fetchone()
-        if row is None:
-            raise HTTPException(status_code=403, detail="该 ShopKey 尚未绑定到有效店铺")
-        runtime_id = int(row["runtime_client_id"] or client_id)
-        existing = conn.execute(
-            "SELECT runtime_client_id,enabled FROM bot_shop_authorizations WHERE shop_key_hash=?",
-            (digest,),
-        ).fetchone()
-        if existing is not None and int(existing["runtime_client_id"]) != runtime_id:
-            raise HTTPException(status_code=409, detail="ShopKey 已归属其他店铺授权，拒绝覆盖")
-        conn.execute("""
-            INSERT OR IGNORE INTO bot_shop_authorizations
-            (shop_key_hash,key_prefix,runtime_client_id,shop_name,seller,enabled,source,
-             legacy_client_id,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,'legacy',?,?,?)
-        """, (
-            digest, key[:12], runtime_id, str(row["name"] or row["seller"] or key)[:160],
-            str(row["seller"] or "")[:160], int(bool(row["enabled"])),
-            int(client_id), str(row["updated_at"] or core._now()),
-            str(row["updated_at"] or core._now()),
-        ))
-    return resolve_shop_key(key)
-
 def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
-    """Resolve a ShopKey directly to its isolated data principal; no client token required."""
+    """Resolve a high-entropy server-issued ShopKey to its internal shop identity."""
     key = (shop_key or "").strip()
     if not key or len(key) > 256:
-        raise HTTPException(status_code=401, detail="缺少或无效的 ShopKey")
+        raise HTTPException(status_code=401, detail="缺少或无效的店铺授权 ShopKey")
     with _cp.db() as conn:
         row = conn.execute("""
-            SELECT a.runtime_client_id,a.shop_name,a.seller,a.enabled,
-                   c.enabled AS principal_enabled,c.is_internal
+            SELECT a.runtime_client_id,a.shop_identity_key,a.shop_name,a.seller,a.enabled,
+                   c.id AS principal_exists
             FROM bot_shop_authorizations a
-            JOIN client_tokens c ON c.id=a.runtime_client_id
+            LEFT JOIN client_tokens c ON c.id=a.runtime_client_id
             WHERE a.shop_key_hash=?
         """, (_shop_key_hash(key),)).fetchone()
     if row is None:
-        raise HTTPException(status_code=403, detail="该 ShopKey 尚未在服务端授权")
-    if not bool(row["enabled"]) or not bool(row["principal_enabled"]):
+        raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
+    if not bool(row["enabled"]):
         raise HTTPException(status_code=403, detail="该店铺授权已停用或撤销")
+    if row["principal_exists"] is None:
+        raise HTTPException(status_code=503, detail="店铺数据主体缺失，已阻止访问")
     return {
         "id": int(row["runtime_client_id"]),
         "name": str(row["shop_name"] or row["seller"] or "shop"),
-        "shop_key": key,
+        "shop_key": str(row["shop_identity_key"]),
         "seller": str(row["seller"] or ""),
         "auth_mode": "shop_key",
     }
 
 
+def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
+    identity = (shop_identity_key or "").strip()
+    if not identity or len(identity) > 128:
+        raise HTTPException(status_code=401, detail="缺少当前店铺身份")
+    with _cp.db() as conn:
+        row = conn.execute("""
+            SELECT runtime_client_id,shop_name,seller,enabled
+            FROM bot_shop_authorizations WHERE shop_identity_key=?
+        """, (identity,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=403, detail="当前店铺尚未完成 ShopKey 授权")
+    if not bool(row["enabled"]):
+        raise HTTPException(status_code=403, detail="当前店铺授权已停用或撤销")
+    return {
+        "id": int(row["runtime_client_id"]),
+        "name": str(row["shop_name"] or row["seller"] or "shop"),
+        "shop_key": identity,
+        "seller": str(row["seller"] or ""),
+        "auth_mode": "shop_key_session",
+    }
+
+
+def sync_legacy_binding(client_id: int, shop_identity_key: str) -> Dict[str, Any]:
+    """Temporary compatibility bridge for old clients; never upgrades an ID into a secret."""
+    identity = (shop_identity_key or "").strip()
+    with _cp.db() as conn:
+        row = conn.execute("""
+            SELECT b.runtime_client_id,b.seller,c.name
+            FROM bot_client_shop_binding b
+            JOIN client_tokens c ON c.id=COALESCE(b.runtime_client_id,b.client_id)
+            WHERE b.client_id=? AND b.shop_key=? AND COALESCE(b.is_runtime_alias,0)=0
+        """, (int(client_id), identity)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=403, detail="该店铺尚未绑定到有效运行身份")
+    return {
+        "id": int(row["runtime_client_id"] or client_id),
+        "name": str(row["name"] or row["seller"] or "legacy shop"),
+        "shop_key": identity,
+        "seller": str(row["seller"] or ""),
+        "auth_mode": "legacy_client_token",
+    }
+
 
 @router.get("/api/runtime/v1/shop-auth/verify")
 def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
-    key = (request.headers.get("x-shop-key") or "").strip()
-    return {"ok": True, "shop": resolve_shop_key(key)}
+    key = core._bearer(request)
+    identity = (request.headers.get("x-shop-key") or "").strip()
+    shop = resolve_shop_key(key)
+    if not identity or identity != shop["shop_key"]:
+        raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
+    return {"ok": True, "shop": {k: v for k, v in shop.items() if k != "id"}}
+
 
 @router.post("/api/admin/shops")
 def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(core.require_admin)) -> Dict[str, Any]:
-    shop_key = "qns_" + secrets.token_urlsafe(32)
+    identity = data.shop_identity_key.strip()
     now = core._now()
     with _cp.db() as conn:
-        # Internal principal IDs preserve compatibility with legacy client_id-scoped
-        # tables. The random hash is never returned and is not used for authentication.
-        opaque = secrets.token_urlsafe(48)
-        cursor = conn.execute("""
-            INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
-            VALUES(?,?,?,?,?,1)
-        """, (data.name.strip(), _cp.hash_token(opaque), "internal-shop", 1, now))
-        runtime_id = int(cursor.lastrowid)
+        candidate = conn.execute("""
+            SELECT runtime_client_id,seller,shop_name
+            FROM bot_shop_authorization_candidates WHERE shop_identity_key=?
+        """, (identity,)).fetchone()
+        if candidate is None:
+            raise HTTPException(status_code=404, detail="没有找到该店铺的历史运行身份，请先让旧客户端完成一次同步或人工核对身份")
+        existing = conn.execute(
+            "SELECT 1 FROM bot_shop_authorizations WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+        if existing:
+            raise HTTPException(status_code=409, detail="该店铺已经拥有 ShopKey 授权，请使用重新生成操作")
+        shop_key = "qns_" + secrets.token_urlsafe(32)
         conn.execute("""
             INSERT INTO bot_shop_authorizations
-            (shop_key_hash,key_prefix,runtime_client_id,shop_name,seller,enabled,source,
-             created_at,updated_at)
-            VALUES(?,?,?,?,?,1,'admin',?,?)
-        """, (_shop_key_hash(shop_key), shop_key[:12], runtime_id, data.name.strip(),
-              data.seller.strip(), now, now))
+            (shop_key_hash,key_prefix,shop_identity_key,runtime_client_id,shop_name,seller,
+             enabled,source,legacy_client_id,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,1,'admin',?,?,?)
+        """, (
+            _shop_key_hash(shop_key), shop_key[:12], identity,
+            int(candidate["runtime_client_id"]), data.name.strip(),
+            (data.seller.strip() or str(candidate["seller"] or ""))[:160],
+            int(candidate["runtime_client_id"]), now, now,
+        ))
     return {
         "ok": True,
-        "shop": {"name": data.name.strip(), "seller": data.seller.strip(), "enabled": True},
+        "shop": {"name": data.name.strip(), "seller": data.seller.strip(), "shop_identity_key": identity},
         "shop_key": shop_key,
-        "warning": "ShopKey 只显示这一次，请立即绑定到对应店铺并妥善保存。"
+        "warning": "ShopKey 只显示这一次。请将其配置到对应 Windows 店铺的 ShopKey 授权设置中。"
     }
 
 
@@ -212,11 +243,28 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(core.requir
 def admin_list_shops(_: str = Depends(core.require_admin)) -> List[Dict[str, Any]]:
     with _cp.db() as conn:
         rows = conn.execute("""
-            SELECT key_prefix,runtime_client_id,shop_name,seller,enabled,source,
-                   created_at,updated_at,revoked_at
-            FROM bot_shop_authorizations ORDER BY created_at DESC
+            SELECT c.shop_identity_key,c.runtime_client_id,c.shop_name,c.seller,c.discovered_at,
+                   a.key_prefix,a.enabled,a.source,a.created_at,a.updated_at,a.revoked_at
+            FROM bot_shop_authorization_candidates c
+            LEFT JOIN bot_shop_authorizations a ON a.shop_identity_key=c.shop_identity_key
+            ORDER BY c.discovered_at DESC
         """).fetchall()
-    return [dict(row) | {"enabled": bool(row["enabled"])} for row in rows]
+        conflicts = conn.execute("""
+            SELECT shop_identity_key,candidate_runtime_ids_json,detected_at
+            FROM bot_shop_authorization_migration_conflicts ORDER BY detected_at DESC
+        """).fetchall()
+    result = [dict(row) | {
+        "authorized": bool(row["key_prefix"]),
+        "enabled": bool(row["enabled"]) if row["enabled"] is not None else False,
+    } for row in rows]
+    result.extend({
+        "shop_identity_key": row["shop_identity_key"],
+        "authorized": False,
+        "migration_conflict": True,
+        "candidate_runtime_ids": json.loads(row["candidate_runtime_ids_json"] or "[]"),
+        "discovered_at": row["detected_at"],
+    } for row in conflicts)
+    return result
 
 
 @router.post("/api/admin/shops/{runtime_client_id}/toggle")
@@ -233,6 +281,4 @@ def admin_toggle_shop(runtime_client_id: int, _: str = Depends(core.require_admi
             UPDATE bot_shop_authorizations SET enabled=?,updated_at=?,revoked_at=?
             WHERE runtime_client_id=?
         """, (enabled, core._now(), None if enabled else core._now(), runtime_client_id))
-        # Keep the internal principal enabled in lockstep, but never delete its data.
-        conn.execute("UPDATE client_tokens SET enabled=? WHERE id=?", (enabled, runtime_client_id))
     return {"ok": True, "enabled": bool(enabled), "data_preserved": True}
