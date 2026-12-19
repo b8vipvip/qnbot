@@ -547,5 +547,9 @@ def test_runtime_unbind_endpoint_revokes_only_selected_shop_and_preserves_runtim
     assert [row["shop_key"] for row in active] == ["shop_a"]
     assert history["runtime_client_id"] == runtime_id
     assert messages == 1
+    with pytest.raises(HTTPException) as blocked:
+        binding.ensure_binding(1, "shop_b", False, "seller-b")
+    assert blocked.value.status_code == 403
+    assert "主动解除绑定" in blocked.value.detail
     assert binding.ensure_binding(1, "shop_b", False, "seller-b", allow_history_rebind=True)["ok"]
     assert binding.resolve_runtime_client_id(1, "shop_b") == runtime_id
