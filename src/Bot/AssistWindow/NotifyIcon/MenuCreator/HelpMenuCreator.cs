@@ -278,10 +278,6 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     {
                         await RefreshShopBindingRowsAsync(shopPanel, dialog, token.Text);
                     };
-                    token.TextChanged += async delegate
-                    {
-                        // Do not query using an unsaved token. Existing saved token remains authoritative.
-                    };
                                         dialog.Controls.Add(hint);
                     dialog.Controls.Add(test);
                     dialog.Controls.Add(reset);
@@ -336,7 +332,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             Exception queryError = null;
             if (shops.Count > 0)
             {
-                try { bound = await ShopBindingManagementService.GetBoundShopKeysAsync(shops.Values.First()); }
+                try { bound = await ShopBindingManagementService.GetBoundShopKeysAsync(shops.Values.First(), token); }
                 catch (Exception ex) { queryError = ex; }
             }
 
@@ -394,7 +390,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                                 "确定解除店铺「" + shop.DisplayName + "」的客户端令牌授权？\n\n只撤销授权，不删除 ShopKey、本地数据、云端知识库或店铺配置。",
                                 "解除店铺绑定", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                                 return;
-                            await ShopBindingManagementService.UnbindAsync(shop);
+                            await ShopBindingManagementService.UnbindAsync(shop, token);
                         }
                         else
                         {
