@@ -469,7 +469,7 @@ def admin_toggle_shop(runtime_client_id: int, _: str = Depends(_admin)) -> Dict[
             raise HTTPException(status_code=404, detail="店铺授权不存在")
         enabled = 0 if bool(row["enabled"]) else 1
         conn.execute("""
-            UPDATE bot_shop_authorizations SET enabled=?,updated_at=?,revoked_at=?
+            UPDATE bot_shop_authorizations SET enabled=?,updated_at=?,revoked_at=?,auth_version=auth_version+1
             WHERE runtime_client_id=?
         """, (enabled, core._now(), None if enabled else core._now(), runtime_client_id))
     return {"ok": True, "enabled": bool(enabled), "data_preserved": True}
