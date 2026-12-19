@@ -215,7 +215,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         address.SelectAll();
                     };
 
-                    save.Click += delegate
+                    save.Click += async delegate
                     {
                         string normalized;
                         string error;
