@@ -109,20 +109,12 @@ def _state(client_id: int) -> Dict[str, Any]:
 
 
 def _require_shop_scope(conn, client_id: int, shop_key: Optional[str]) -> str:
-    shop_key = str(shop_key or "").strip()[:64]
+    shop_key = _clean_text(shop_key, 64)
     if not shop_key:
         raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
-    exists = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_client_shop_binding'"
-    ).fetchone()
-    if exists is None:
-        raise HTTPException(status_code=503, detail="店铺绑定表尚未初始化，店铺规则同步暂不可用")
-    row = conn.execute(
-        "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",
-        (client_id,),
-    ).fetchone()
-    if not row or str(row["shop_key"] or "").strip() != shop_key:
-        raise HTTPException(status_code=403, detail="店铺规则同步令牌未绑定该店铺")
+    bound = bot_web_console._shop_identity_for_runtime_client(conn, client_id)
+    if not bound or bound != shop_key:
+        raise HTTPException(status_code=403, detail="当前 ShopKey 授权主体与请求店铺不匹配")
     return shop_key
 
 
