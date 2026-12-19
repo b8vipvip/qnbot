@@ -297,13 +297,14 @@ def runtime_register_shop(request: Request) -> Dict[str, Any]:
         if conflict:
             raise HTTPException(status_code=409, detail="该店铺历史身份存在归属冲突，需要管理员人工核对")
         authorized = conn.execute(
-            "SELECT enabled FROM bot_shop_authorizations WHERE shop_identity_key=?",
+            "SELECT 1 FROM bot_shop_authorizations WHERE shop_identity_key=?",
             (identity,),
         ).fetchone()
         if authorized:
-            if not bool(authorized["enabled"]):
-                raise HTTPException(status_code=403, detail="该店铺授权已停用，请联系管理员")
-            return {"ok": True, "status": "authorized"}
+            # Do not disclose whether the shop is active or revoked to an
+            # unauthenticated enrollment request.
+            return {"ok": True, "status": "already_registered",
+                    "message": "该店铺身份已登记，请向管理员获取本店 ShopKey。"}
         candidate = conn.execute(
             "SELECT runtime_client_id FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
             (identity,),
