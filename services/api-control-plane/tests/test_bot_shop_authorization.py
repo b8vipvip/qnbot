@@ -161,10 +161,17 @@ def test_ambiguous_legacy_shop_identity_is_quarantined_instead_of_guessing_owner
         assert conn.execute(
             "SELECT COUNT(*) FROM bot_shop_authorization_candidates WHERE shop_identity_key='qn_conflicted12'"
         ).fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT COUNT(*) FROM bot_shop_authorization_candidates WHERE shop_identity_key='qn_deterministic12'"
+        ).fetchone()[0] == 0
         conflict = conn.execute(
             "SELECT candidate_runtime_ids_json FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key='qn_conflicted12'"
         ).fetchone()
+        shared_conflict = conn.execute(
+            "SELECT 1 FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key='qn_deterministic12'"
+        ).fetchone()
     assert conflict is not None
+    assert shared_conflict is not None
 
 
 
