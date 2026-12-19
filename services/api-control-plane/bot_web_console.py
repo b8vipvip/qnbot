@@ -206,56 +206,48 @@ def _client_by_token(
 
 
 def _runtime_client(request: Request) -> Dict[str, Any]:
-    client = _client_by_token(
-        _bearer(request),
-        capture_cipher=True,
-        request_path=request.url.path,
-    )
-    if not client:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="客户端令牌无效")
     shop_key = (request.headers.get("x-shop-key") or "").strip()
-    if shop_key:
-        import bot_client_shop_binding as shop_binding
-        shop_binding.ensure_binding(
-            int(client["id"]),
-            shop_key,
-            False,
-            (request.headers.get("x-shop-seller") or "").strip(),
-        )
-        client = dict(client)
-        client["id"] = shop_binding.resolve_runtime_client_id(int(client["id"]), shop_key)
-    return client
-
-
-def _web_shops(client_id: int) -> List[Dict[str, Any]]:
+    if not shop_key:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少 ShopKey")
+    import bot_shop_authorization as shop_authorization
     try:
-        with _cp.db() as conn:
-            rows = conn.execute(
-                """SELECT shop_key,seller FROM bot_client_shop_binding
-                   WHERE client_id=? AND is_runtime_alias=0 ORDER BY bound_at,shop_key""",
-                (client_id,),
-            ).fetchall()
-        return [{"shop_key": str(row["shop_key"]), "seller": str(row["seller"] or "")} for row in rows]
+        return shop_authorization.resolve_shop_key(shop_key)
+    except HTTPException as auth_error:
+        if auth_error.detail != "该 ShopKey 尚未在服务端授权":
+            raise
+        legacy = _client_by_token(_bearer(request), capture_cipher=True, request_path=request.url.path)
+        if not legacy:
+            raise
+        import bot_client_shop_binding as shop_binding
+        shop_binding.ensure_binding(int(legacy["id"]), shop_key, False,
+                                    (request.headers.get("x-shop-seller") or "").strip())
+        return shop_authorization.sync_legacy_binding(int(legacy["id"]), shop_key)
+
+
+def _web_shops(client_id: int, shop_key: str = "") -> List[Dict[str, Any]]:
+    if not shop_key:
+        return []
+    try:
+        import bot_shop_authorization as shop_authorization
+        client = shop_authorization.resolve_shop_key(shop_key)
+        if int(client["id"]) != int(client_id):
+            return []
+        return [{"shop_key": shop_key, "seller": str(client.get("seller") or "")}]
     except Exception:
         return []
 
 
 def _web_client(request: Request) -> Dict[str, Any]:
-    client_id = int(request.session.get("bot_web_client_id") or 0)
-    if client_id < 1:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先使用 Bot 客户端令牌登录")
-    with _cp.db() as conn:
-        row = conn.execute("SELECT * FROM client_tokens WHERE id=? AND enabled=1", (client_id,)).fetchone()
-    if not row:
-        request.session.pop("bot_web_client_id", None)
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="客户端令牌已停用或删除")
-    client = dict(row)
+    session_client_id = int(request.session.get("bot_web_client_id") or 0)
+    if session_client_id < 1:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先使用店铺 ShopKey 登录")
     shop_key = (request.headers.get("x-shop-key") or "").strip()
-    if shop_key:
-        import bot_client_shop_binding as shop_binding
-        client["parent_client_id"] = client_id
-        client["id"] = shop_binding.resolve_runtime_client_id(client_id, shop_key)
-        client["selected_shop_key"] = shop_key
+    if not shop_key:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少当前店铺 ShopKey")
+    import bot_shop_authorization as shop_authorization
+    client = shop_authorization.resolve_shop_key(shop_key)
+    if int(client["id"]) != session_client_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前 ShopKey 与 Web 登录店铺不一致")
     return client
 
 
@@ -650,10 +642,9 @@ def bot_web_page() -> FileResponse:
 @router.post("/api/bot-web/login")
 def bot_web_login(data: TokenLoginInput, request: Request) -> Dict[str, Any]:
     _rate_limit_login(request)
-    token = data.token.strip()
-    client = _client_by_token(token, capture_cipher=True, request_path=request.url.path)
-    if not client:
-        raise HTTPException(status_code=401, detail="Bot 客户端令牌无效")
+    shop_key = data.token.strip()
+    import bot_shop_authorization as shop_authorization
+    client = shop_authorization.resolve_shop_key(shop_key)
     _clear_login_attempts(request)
     request.session["bot_web_client_id"] = int(client["id"])
     request.session["bot_web_client_name"] = str(client["name"])
@@ -662,7 +653,7 @@ def bot_web_login(data: TokenLoginInput, request: Request) -> Dict[str, Any]:
         "ok": True,
         "client_id": int(client["id"]),
         "client_name": client["name"],
-        "shops": _web_shops(int(client["id"])),
+        "shops": _web_shops(int(client["id"]), shop_key),
     }
 
 
