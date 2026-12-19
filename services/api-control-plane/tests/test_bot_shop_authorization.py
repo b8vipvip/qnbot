@@ -230,3 +230,12 @@ def test_admin_toggle_disables_and_restores_only_shop_authorization(tmp_path):
     assert enabled["enabled"] is True
     assert auth.resolve_shop_key(secret)["id"] == runtime_id
     assert enabled["data_preserved"] is True
+
+
+
+def test_web_console_resolves_runtime_shop_identity_from_authorization_registry(tmp_path):
+    cp = setup(tmp_path)
+    with cp.db() as conn:
+        assert core._shop_identity_for_runtime_client(conn, 1) == "qn_deterministic12"
+        conn.execute("UPDATE bot_shop_authorizations SET enabled=0 WHERE runtime_client_id=1")
+        assert core._shop_identity_for_runtime_client(conn, 1) == ""
