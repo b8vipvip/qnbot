@@ -81,7 +81,7 @@ def test_shop_binding_page_moves_token_management_to_tray_and_keeps_shopkey_data
     sync = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
     connection = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
     tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
-    assert "托盘右键菜单【令牌管理】" in ui
+    assert "托盘右键菜单【客户端设置】" in ui
     assert "本店 Bot 客户端令牌" not in ui
     assert "_manageToken.Visibility = Visibility.Collapsed" in ui
     assert "ProgramTokenStore.Save(token)" in connection
@@ -247,7 +247,7 @@ def test_web_console_selects_shopkey_and_scopes_settings_requests():
 
 def test_ui_explains_global_client_token_and_independent_shopkey():
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
-    assert "客户端令牌由托盘右键菜单【令牌管理】统一配置" in ui
+    assert "客户端服务端地址、客户端令牌、授权店铺列表及版本更新等通用设置" in ui
     assert "独立 ShopKey" in ui
     assert "知识库、规则、消息状态和云数据继续独立隔离" in ui
 
@@ -315,7 +315,7 @@ def test_runtime_connection_status_surfaces_explicit_unauthorized():
 def test_tray_menu_exposes_global_server_and_token_management():
     menu = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
     store = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
-    assert 'CreateItem("令牌管理", OnServerConfigClicked)' in menu
+    assert 'CreateItem("客户端设置", OnServerConfigClicked)' in menu
     assert "GetLegacyGlobalServerUrl()" in menu
     assert "GetProgramClientToken()" in menu
     assert "SaveProgramClientToken(token.Text)" in menu
