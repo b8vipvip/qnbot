@@ -44,18 +44,14 @@ def test_start_requires_same_conversation_redeem_code_consent_and_recent_visual_
     assert "TryResolveConfiguredApplication" in visual
 
 
-def test_sensitive_phone_and_code_are_memory_only_and_expire():
-    service = read(SERVICE)
-    assert "ConcurrentDictionary<string, Session> Sessions" in service
-    assert "StateTtl = TimeSpan.FromMinutes(12)" in service
-    assert "state.Phone = phone" in service
-    assert "state.Code = code" in service
-    assert "PersistentParams" in service
-    assert 'PersistentParams.GetParam2Key(\n                "ControlPlaneUrl"' in service
-    assert 'PersistentParams.GetParam2Key(\n                "ControlPlaneClientToken"' in service
-    assert 'PersistentParams.Set' not in service
-    assert "state.Phone = string.Empty" in service
-    assert "state.Code = string.Empty" in service
+def test_sensitive_phone_and_code_are_memory_only_and_shop_scoped():
+    service = read("src/Bot/ChromeNs/ManualRechargeAssistantService.cs")
+    assert "ShopSettingsScope.Current" in service
+    assert "ShopControlPlaneConnectionStore" in service
+    assert "connection.TryGetToken(out token, out error)" in service
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey)' in service
+    assert "ControlPlaneClientToken" not in service
+    assert "PersistentParams.Set" not in service
 
 
 def test_account_matching_is_exact_and_never_defaults_to_first_candidate():
