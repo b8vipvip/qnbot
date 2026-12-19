@@ -386,9 +386,9 @@ namespace Bot.ShopScope
             var shopKey = (shop.ShopKey ?? string.Empty).Trim();
             if (shopKey.Length == 0)
                 return new ShopTokenBindingClaimResult { Success = false, Error = "当前店铺尚未配置 ShopKey" };
-            if (!string.IsNullOrWhiteSpace(token)
-                && !string.Equals(token.Trim(), shopKey, StringComparison.Ordinal))
-                return new ShopTokenBindingClaimResult { Success = false, Error = "独立客户端令牌已取消，请使用当前店铺 ShopKey" };
+            token = (token ?? string.Empty).Trim();
+            if (token.Length < 32)
+                return new ShopTokenBindingClaimResult { Success = false, Error = "服务端 ShopKey 长度无效" };
 
             var connection = new ShopControlPlaneConnectionStore(shop, Paths);
             var serverUrl = connection.GetServerUrl();
@@ -403,6 +403,7 @@ namespace Bot.ShopScope
                 serverUrl.TrimEnd('/') + "/api/runtime/v1/shop-auth/verify"))
             {
                 http.Timeout = TimeSpan.FromSeconds(15);
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-auth/2.0");
                 request.Headers.TryAddWithoutValidation("X-Shop-Key", shopKey);
