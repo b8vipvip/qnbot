@@ -221,6 +221,8 @@ def _shop_identity_for_runtime_client(conn, client_id: int) -> str:
     legacy_columns = {
         row["name"] for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall()
     }
+    if not legacy_columns:
+        return ""
     if {"runtime_client_id", "is_runtime_alias"}.issubset(legacy_columns):
         legacy = conn.execute(
             """SELECT shop_key FROM bot_client_shop_binding
