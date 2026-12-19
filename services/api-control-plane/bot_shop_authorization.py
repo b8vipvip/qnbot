@@ -268,7 +268,7 @@ def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
     # The shared resolver supports the new server-issued ShopKey and the temporary
     # legacy client-token bridge. A predictable internal shop ID is never a credential.
     identity = (request.headers.get("x-shop-key") or "").strip()
-    shop = core.require_client(request)
+    shop = core._runtime_client(request)
     if not identity or identity != shop["shop_key"]:
         raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
     return {"ok": True, "shop": {k: v for k, v in shop.items() if k != "id"}}
