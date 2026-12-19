@@ -367,6 +367,13 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
         ).fetchone()
         if existing:
             raise HTTPException(status_code=409, detail="该店铺已经拥有 ShopKey 授权，请使用重新生成操作")
+        runtime_id = int(candidate["runtime_client_id"])
+        existing_principal = conn.execute(
+            "SELECT shop_identity_key FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (runtime_id,),
+        ).fetchone()
+        if existing_principal:
+            raise HTTPException(status_code=409, detail="该内部运行主体已分配给其他店铺，禁止重复授权")
         shop_key = "qns_" + secrets.token_urlsafe(32)
         conn.execute("""
             INSERT INTO bot_shop_authorizations
@@ -375,7 +382,7 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
             VALUES(?,?,?,?,?,?,1,'admin',?,?,?)
         """, (
             _shop_key_hash(shop_key), shop_key[:12], identity,
-            int(candidate["runtime_client_id"]), data.name.strip(),
+            runtime_id, data.name.strip(),
             (data.seller.strip() or str(candidate["seller"] or ""))[:160],
             int(candidate["runtime_client_id"]), now, now,
         ))
