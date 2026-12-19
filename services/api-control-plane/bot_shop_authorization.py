@@ -265,9 +265,10 @@ def runtime_register_shop(request: Request) -> Dict[str, Any]:
 
 @router.get("/api/runtime/v1/shop-auth/verify")
 def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
-    key = core._bearer(request)
+    # The shared resolver supports the new server-issued ShopKey and the temporary
+    # legacy client-token bridge. A predictable internal shop ID is never a credential.
     identity = (request.headers.get("x-shop-key") or "").strip()
-    shop = resolve_shop_key(key)
+    shop = core.require_client(request)
     if not identity or identity != shop["shop_key"]:
         raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
     return {"ok": True, "shop": {k: v for k, v in shop.items() if k != "id"}}
