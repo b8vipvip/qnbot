@@ -4,7 +4,7 @@ import hashlib
 import secrets
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import bot_web_console as core
@@ -176,7 +176,7 @@ def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
 
 
 @router.get("/api/runtime/v1/shop-auth/verify")
-def runtime_verify_shop_key(request: __import__("starlette.requests").requests.Request) -> Dict[str, Any]:
+def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
     key = (request.headers.get("x-shop-key") or "").strip()
     return {"ok": True, "shop": resolve_shop_key(key)}
 
