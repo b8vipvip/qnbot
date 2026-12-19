@@ -56,3 +56,10 @@ def test_image_build_uses_isolated_docker_config_without_skipping_gate():
     assert "if: needs.smart-plan.outputs.image_required == 'true'" in build_step
     assert "DOCKER_CONFIG: ${{ runner.temp }}/docker-config-anonymous" in build_step
     assert 'mkdir -p "$DOCKER_CONFIG"' in build_step
+
+
+def test_shopkey_authorization_router_is_included_in_runtime_container_image():
+    dockerfile = text("services/api-control-plane/Dockerfile")
+    copy_line = next(line for line in dockerfile.splitlines() if line.startswith("COPY app.py "))
+    assert "bot_shop_authorization.py" in copy_line
+    assert (ROOT / "services" / "api-control-plane" / "bot_shop_authorization.py").is_file()
