@@ -184,6 +184,8 @@ namespace Bot.Options
                 Margin = new Thickness(0, 0, 0, 12)
             };
             panel.Children.Add(_identity);
+            _manageToken = MakeButton("配置本店 ShopKey", 150);
+            _manageToken.Click += ManageToken_Click;
             var authorizationButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
             authorizationButtons.Children.Add(_manageToken);
             panel.Children.Add(authorizationButtons);
@@ -194,9 +196,6 @@ namespace Bot.Options
             _serverUrl = new TextBlock();
             _fingerprint = new TextBlock();
             _allowNicknameFallback = new CheckBox { IsChecked = false, Content = "我确认当前版本未提供稳定 TargetId，临时按规范化昵称绑定（店铺改名后需要重新处理）" };
-            _manageToken = MakeButton("配置本店 ShopKey", 150);
-            _manageToken.Click += ManageToken_Click;
-
             var diagnosticCard = new Border
             {
                 Background = new SolidColorBrush(Color.FromRgb(248, 250, 252)),
