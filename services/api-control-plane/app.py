@@ -336,6 +336,8 @@ def require_client(request: Request) -> Dict[str, Any]:
             False,
             (request.headers.get("x-shop-seller") or "").strip(),
         )
+        if getattr(shop_authorization, "_cp", None) is not None:
+            return shop_authorization.sync_legacy_binding(int(legacy_client["id"]), shop_identity)
         runtime_id = shop_binding.resolve_runtime_client_id(int(legacy_client["id"]), shop_identity)
         result = dict(legacy_client)
         result["parent_client_id"] = int(legacy_client["id"])
