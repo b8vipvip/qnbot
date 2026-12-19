@@ -467,6 +467,7 @@ def ensure_binding(
     shop_key: str,
     force: bool = False,
     seller: str = "",
+    allow_history_rebind: bool = False,
 ) -> Dict[str, Any]:
     shop_key = (shop_key or "").strip()
     seller = (seller or "").strip()[:160]
@@ -524,6 +525,11 @@ def ensure_binding(
                    WHERE client_id=? AND shop_key=?""",
                 (client_id, shop_key),
             ).fetchone()
+            if history and not allow_history_rebind:
+                raise HTTPException(
+                    status_code=403,
+                    detail="该店铺已被主动解除绑定，请在托盘令牌管理中点击“立即绑定”后重试",
+                )
             prior_owner_id = int(prior["client_id"]) if prior else 0
             if prior:
                 runtime_client_id = int(prior["runtime_client_id"] or prior["client_id"])
@@ -637,6 +643,7 @@ def runtime_claim_shop_binding(data: ShopBindingClaimInput, request: Request) ->
         shop_key,
         bool(data.force),
         data.seller,
+        allow_history_rebind=True,
     )
 
 @router.get("/api/runtime/v1/shop-binding")
