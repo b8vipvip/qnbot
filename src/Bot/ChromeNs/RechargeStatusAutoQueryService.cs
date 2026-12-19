@@ -280,7 +280,7 @@ namespace Bot.ChromeNs
             string failure = string.Empty;
             try
             {
-                result = await QueryServerAsync(seller, buyer, code);
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);\n                if (shop == null) throw new Exception("无法确认充值查询所属店铺");\n                result = await QueryServerAsync(shop, seller, buyer, code);
             }
             catch (Exception ex)
             {
@@ -395,14 +395,14 @@ namespace Bot.ChromeNs
                 && server.IsAuthoritativeShopSession(shopKey, sourceSessionId);
         }
 
-        private static async Task<JObject> QueryServerAsync(string seller, string buyer, string code)
+        private static async Task<JObject> QueryServerAsync(ShopContext shop, string seller, string buyer, string code)
         {
             string serverUrl;
             string token;
-            ReadConnection(out serverUrl, out token);
+            ReadConnection(shop, out serverUrl, out token);
             if (string.IsNullOrWhiteSpace(serverUrl) || string.IsNullOrWhiteSpace(token))
             {
-                throw new Exception("统一API服务地址或客户端令牌未配置");
+                throw new Exception("当前店铺服务端地址或 ShopKey 未配置");
             }
 
             var payload = new JObject
@@ -480,50 +480,60 @@ namespace Bot.ChromeNs
             {
                 try
                 {
-                    string serverUrl;
-                    string token;
-                    ReadConnection(out serverUrl, out token);
-                    if (string.IsNullOrWhiteSpace(serverUrl) || string.IsNullOrWhiteSpace(token))
+                    var profiles = new ShopProfileStore(new ShopScopedPathProvider()).GetAll();
+                    var anyEnabled = false;
+                    var anySuccess = false;
+                    foreach (var profile in profiles)
                     {
-                        _serverEnabled = false;
-                        await Task.Delay(TimeSpan.FromSeconds(15));
-                        continue;
-                    }
-
-                    using (var request = new HttpRequestMessage(
-                        HttpMethod.Get,
-                        serverUrl + "/api/runtime/v1/recharge-query/config"))
-                    {
-                        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                        request.Headers.TryAddWithoutValidation("Accept", "application/json");
-                        using (var response = await Http.SendAsync(request))
+                        if (profile == null) continue;
+                        try
                         {
-                            var body = await response.Content.ReadAsStringAsync();
-                            if (!response.IsSuccessStatusCode)
+                            var shop = profile.ToContext();
+                            string serverUrl, token;
+                            ReadConnection(shop, out serverUrl, out token);
+                            if (string.IsNullOrWhiteSpace(serverUrl) || string.IsNullOrWhiteSpace(token)) continue;
+                            using (var request = new HttpRequestMessage(
+                                HttpMethod.Get,
+                                serverUrl + "/api/runtime/v1/recharge-query/config"))
                             {
-                                throw new Exception("HTTP " + (int)response.StatusCode + " " + Safe(body));
+                                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                                request.Headers.TryAddWithoutValidation("Accept", "application/json");
+                                using (var response = await Http.SendAsync(request))
+                                {
+                                    var body = await response.Content.ReadAsStringAsync();
+                                    if (!response.IsSuccessStatusCode)
+                                        throw new Exception("HTTP " + (int)response.StatusCode + " " + Safe(body));
+                                    var json = JObject.Parse(body);
+                                    anyEnabled = anyEnabled || Convert.ToBoolean(json["enabled"]);
+                                    anySuccess = true;
+                                }
                             }
-                            var json = JObject.Parse(body);
-                            var enabled = Convert.ToBoolean(json["enabled"]);
-                            if (_serverEnabled != enabled || _lastConfigSuccess == DateTime.MinValue)
-                            {
-                                Log.Info("充值结果自动查询服务端开关已更新: enabled=" + enabled);
-                            }
-                            _serverEnabled = enabled;
-                            _lastConfigSuccess = DateTime.Now;
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Info("刷新单店充值查询配置失败: shop=" + profile.ShopKey + ", error=" + Safe(ex.Message));
                         }
                     }
-                    await Task.Delay(TimeSpan.FromMinutes(1));
-                }
-                catch (Exception ex)
-                {
-                    // 短暂网络失败继续保留最近一次成功开关，但超过十分钟后停止接管，
-                    // 避免服务端长期不可达时压住普通AI回复。
-                    if (_lastConfigSuccess == DateTime.MinValue
+                    if (anySuccess)
+                    {
+                        if (_serverEnabled != anyEnabled || _lastConfigSuccess == DateTime.MinValue)
+                            Log.Info("各店铺充值结果自动查询开关已更新: anyEnabled=" + anyEnabled);
+                        _serverEnabled = anyEnabled;
+                        _lastConfigSuccess = DateTime.Now;
+                    }
+                    else if (_lastConfigSuccess == DateTime.MinValue
                         || DateTime.Now - _lastConfigSuccess > TimeSpan.FromMinutes(10))
                     {
                         _serverEnabled = false;
                     }
+                    await Task.Delay(anySuccess ? TimeSpan.FromMinutes(1) : TimeSpan.FromSeconds(30));
+                }
+                catch (Exception ex)
+                {
+                    if (_lastConfigSuccess == DateTime.MinValue
+                        || DateTime.Now - _lastConfigSuccess > TimeSpan.FromMinutes(10))
+                        _serverEnabled = false;
                     Log.ErrorWithMaxCount("刷新充值查询服务端开关失败：" + Safe(ex.Message), 20);
                     await Task.Delay(TimeSpan.FromSeconds(30));
                 }
@@ -550,21 +560,17 @@ namespace Bot.ChromeNs
                 " ").Trim();
         }
 
-        private static void ReadConnection(out string serverUrl, out string token)
+        private static void ReadConnection(ShopContext shop, out string serverUrl, out string token)
         {
-            serverUrl = BotLib.Db.Sqlite.PersistentParams.GetParam2Key(
-                "ControlPlaneUrl",
-                "ai-control-plane",
-                string.Empty);
-            token = BotLib.Db.Sqlite.PersistentParams.GetParam2Key(
-                "ControlPlaneClientToken",
-                "ai-control-plane",
-                string.Empty);
-            serverUrl = (serverUrl ?? string.Empty).Trim().TrimEnd('/');
+            serverUrl = string.Empty;
+            token = string.Empty;
+            if (shop == null) return;
+            var connection = new ShopControlPlaneConnectionStore(shop, new ShopScopedPathProvider());
+            serverUrl = (connection.GetServerUrl() ?? string.Empty).Trim().TrimEnd('/');
             if (serverUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
-            {
                 serverUrl = serverUrl.Substring(0, serverUrl.Length - 3).TrimEnd('/');
-            }
+            string error;
+            if (!connection.TryGetToken(out token, out error)) token = string.Empty;
             token = (token ?? string.Empty).Trim();
         }
 
