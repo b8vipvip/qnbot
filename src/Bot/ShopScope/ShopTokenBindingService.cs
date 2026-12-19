@@ -64,7 +64,7 @@ namespace Bot.ShopScope
             }
             if (!connection.TryGetToken(out token, out error) || string.IsNullOrWhiteSpace(token))
             {
-                error = string.IsNullOrWhiteSpace(error) ? "当前店铺没有可用的客户端令牌" : error;
+                error = string.IsNullOrWhiteSpace(error) ? "当前店铺没有可用的店铺授权 ShopKey" : error;
                 return false;
             }
             token = token.Trim();
@@ -170,10 +170,10 @@ namespace Bot.ShopScope
             if (recovered == null || !recovered.Success || string.IsNullOrWhiteSpace(recovered.Token))
             {
                 var recoveryError = recovered == null ? "同店令牌恢复没有返回结果" : SafeError(recovered.Error, 220);
-                var failure = "HTTP 401：服务端拒绝本店客户端令牌；同店凭据恢复失败。"
+                var failure = "HTTP 401：服务端拒绝本店店铺授权 ShopKey；同店凭据恢复失败。"
                     + (string.IsNullOrWhiteSpace(firstBody) ? string.Empty : " 首次响应：" + SafeError(firstBody, 180))
                     + (string.IsNullOrWhiteSpace(recoveryError) ? string.Empty : " 恢复结果：" + recoveryError)
-                    + "。请检查新服务器的 Bot 客户端令牌记录是否存在且已启用。";
+                    + "。请检查新服务器的 店铺授权 ShopKey记录是否存在且已启用。";
                 ShopTokenBindingService.ReportFailure(expectedShop, failure);
                 throw new UnauthorizedAccessException(failure);
             }
@@ -486,7 +486,7 @@ namespace Bot.ShopScope
                 {
                     var oldShop = string.IsNullOrWhiteSpace(boundShopKey) ? "其他店铺" : boundShopKey;
                     var message =
-                        "当前 Bot 客户端令牌已经绑定到店铺：" + oldShop + "。\n\n"
+                        "当前 店铺授权 ShopKey已经绑定到店铺：" + oldShop + "。\n\n"
                         + "是否踢出旧店铺，并把这个令牌重新绑定到当前店铺："
                         + (shop.DisplayName ?? shop.ShopKey) + "？\n\n"
                         + "为防止跨店数据污染，确认迁移后服务端会清空该令牌旧店铺的运行缓存、消息、云知识和云备份索引；旧店铺将立即失去该令牌的访问权限。";
