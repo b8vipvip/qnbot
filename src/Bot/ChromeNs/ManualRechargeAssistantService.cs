@@ -526,7 +526,7 @@ namespace Bot.ChromeNs
             string token;
             ReadConnection(out serverUrl, out token);
             if (serverUrl.Length == 0 || token.Length == 0)
-                throw new Exception("统一API服务地址或客户端令牌未配置");
+                throw new Exception("当前店铺服务端地址或 ShopKey 未配置");
 
             using (var request = new HttpRequestMessage(method, serverUrl + path))
             {
@@ -561,13 +561,16 @@ namespace Bot.ChromeNs
 
         private static void ReadConnection(out string serverUrl, out string token)
         {
-            serverUrl = PersistentParams.GetParam2Key(
-                "ControlPlaneUrl", "ai-control-plane", string.Empty);
-            token = PersistentParams.GetParam2Key(
-                "ControlPlaneClientToken", "ai-control-plane", string.Empty);
-            serverUrl = (serverUrl ?? string.Empty).Trim().TrimEnd('/');
+            serverUrl = string.Empty;
+            token = string.Empty;
+            var shop = ShopSettingsScope.Current;
+            if (shop == null) return;
+            var connection = new ShopControlPlaneConnectionStore(shop, new ShopScopedPathProvider());
+            serverUrl = (connection.GetServerUrl() ?? string.Empty).Trim().TrimEnd('/');
             if (serverUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
                 serverUrl = serverUrl.Substring(0, serverUrl.Length - 3).TrimEnd('/');
+            string error;
+            if (!connection.TryGetToken(out token, out error)) token = string.Empty;
             token = (token ?? string.Empty).Trim();
         }
 
