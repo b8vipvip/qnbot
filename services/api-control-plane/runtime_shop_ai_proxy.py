@@ -33,7 +33,7 @@ def _safe_shop_key(value: str) -> str:
 async def runtime_shop_chat(shop_key: str, request: Request) -> JSONResponse:
     client = core._runtime_client(request)
     shop_key = _safe_shop_key(shop_key)
-    bot_client_shop_binding.ensure_binding(int(client["id"]), shop_key, False, "")
+    if shop_key != str(client.get("shop_key") or ""):\n        raise HTTPException(status_code=403, detail="请求路径 ShopKey 与授权店铺不匹配")
 
     payload = await request.json()
     messages = payload.get("messages")
