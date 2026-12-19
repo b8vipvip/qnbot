@@ -104,11 +104,7 @@ def _safe(value: Any, limit: int) -> str:
 
 def _binding_shop_key(client_id: int) -> str:
     with _cp.db() as conn:
-        row = conn.execute(
-            "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",
-            (client_id,),
-        ).fetchone()
-    return _safe(row["shop_key"] if row else "", 160)
+        return _safe(core._shop_identity_for_runtime_client(conn, client_id), 160)
 
 
 def _cleanup(client_id: int) -> None:
