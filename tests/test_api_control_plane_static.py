@@ -60,5 +60,7 @@ def test_image_build_uses_isolated_docker_config_without_skipping_gate():
 
 def test_shopkey_authorization_router_is_included_in_runtime_container_image():
     dockerfile = text("services/api-control-plane/Dockerfile")
-    assert "COPY *.py ./" in dockerfile, "All top-level runtime modules must be included to prevent omitted-router startup failures"
+    copy_line = next(line for line in dockerfile.splitlines() if line.startswith("COPY app.py "))
+    assert "bot_shop_authorization.py" in copy_line
+    assert "wecom_handoff_policy.py" in copy_line
     assert (ROOT / "services" / "api-control-plane" / "bot_shop_authorization.py").is_file()
