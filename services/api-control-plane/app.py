@@ -1386,10 +1386,13 @@ def dashboard_data() -> Dict[str, Any]:
             """
         ).fetchall()
         log_rows = conn.execute("SELECT * FROM request_logs ORDER BY id DESC LIMIT 20").fetchall()
-        client_count = conn.execute("""
-            SELECT COUNT(*) c FROM client_tokens c
-            WHERE c.enabled=1 AND COALESCE(c.is_internal,0)=0
-        """).fetchone()["c"]
+        try:
+            client_count = conn.execute("""
+                SELECT COUNT(*) c FROM bot_shop_authorizations
+                WHERE enabled=1
+            """).fetchone()["c"]
+        except sqlite3.OperationalError:
+            client_count = 0
     return {
         "providers": providers,
         "recent_tests": [dict(row) for row in test_rows],
