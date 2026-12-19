@@ -395,7 +395,7 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
 
 
 @router.get("/api/admin/shops")
-def admin_list_shops(_: str = Depends(core.require_admin)) -> List[Dict[str, Any]]:
+def admin_list_shops(_: str = Depends(_admin)) -> List[Dict[str, Any]]:
     with _cp.db() as conn:
         rows = conn.execute("""
             SELECT c.shop_identity_key,c.runtime_client_id,c.shop_name,c.seller,c.discovered_at,
@@ -449,7 +449,7 @@ def admin_rotate_shop_key(runtime_client_id: int, _: str = Depends(_admin)) -> D
 
 
 @router.post("/api/admin/shops/{runtime_client_id}/toggle")
-def admin_toggle_shop(runtime_client_id: int, _: str = Depends(core.require_admin)) -> Dict[str, Any]:
+def admin_toggle_shop(runtime_client_id: int, _: str = Depends(_admin)) -> Dict[str, Any]:
     with _cp.db() as conn:
         row = conn.execute(
             "SELECT enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
