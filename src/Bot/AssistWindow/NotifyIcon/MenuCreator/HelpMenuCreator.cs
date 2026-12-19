@@ -122,7 +122,8 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     {
                         Text = "清除令牌",
                         Location = new Point(206, 470),
-                        Size = new Size(88, 30)
+                        Size = new Size(88, 30),
+                        Visible = false
                     };
                     clearToken.Click += delegate
                     {
@@ -225,24 +226,13 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             return;
                         }
 
-                        if (!string.IsNullOrWhiteSpace(token.Text) && token.Text.Trim().Length < 16)
-                        {
-                            MessageBox.Show(dialog, "客户端令牌长度无效，请检查后重试。", "令牌无效",
-                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                            token.Focus();
-                            return;
-                        }
-
                         try
                         {
                             ShopControlPlaneConnectionStore.SaveProgramServerUrl(normalized);
-                            if (!string.IsNullOrWhiteSpace(token.Text))
-                                ShopControlPlaneConnectionStore.SaveProgramClientToken(token.Text);
-                            Log.Info("托盘客户端设置已更新: server=" + normalized
-                                + ", tokenFingerprint=" + ShopTokenStore.Fingerprint(token.Text));
+                            Log.Info("托盘服务端地址已更新: server=" + normalized);
                             MessageBox.Show(dialog,
-                                "服务端地址和客户端令牌已保存：\n" + normalized
-                                + "\n\n所有店铺共用此令牌，ShopKey 和店铺数据仍独立。正在运行的旧连接可能需要重启客户端后完全切换。",
+                                "服务端地址已保存：\n" + normalized
+                                + "\n\n店铺授权由各店铺 ShopKey 独立完成，不再使用全局客户端令牌。",
                                 "保存成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
                             dialog.DialogResult = DialogResult.OK;
                             try { await WndNotifyIcon.Inst.RefreshBoundSellerMenuAsync(); } catch (Exception refreshError) { Log.Exception(refreshError); }
@@ -257,6 +247,8 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
 
                     dialog.Controls.Add(label);
                     dialog.Controls.Add(address);
+                    tokenLabel.Visible = false;
+                    token.Visible = false;
                     dialog.Controls.Add(tokenLabel);
                     dialog.Controls.Add(token);
                     var shopTitle = new Label
