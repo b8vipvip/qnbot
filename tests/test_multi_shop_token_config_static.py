@@ -44,6 +44,7 @@ def test_shop_authorization_uses_server_issued_random_secret_and_keeps_legacy_id
     assert "bot_shop_authorization_migration_conflicts" in server
     assert "该店铺授权已停用或撤销" in server
     assert "ShopKey 只显示这一次" in server
+    assert "旧 ShopKey 已立即失效" in server
 
 
 def test_legacy_shop_ids_are_migrated_as_candidates_not_accepted_as_credentials():
