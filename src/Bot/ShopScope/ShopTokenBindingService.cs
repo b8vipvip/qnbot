@@ -383,9 +383,12 @@ namespace Bot.ShopScope
             bool force)
         {
             if (shop == null) throw new ArgumentNullException(nameof(shop));
-            token = (token ?? string.Empty).Trim();
-            if (token.Length == 0)
-                return new ShopTokenBindingClaimResult { Success = false, Error = "Bot Token 为空" };
+            var shopKey = (shop.ShopKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0)
+                return new ShopTokenBindingClaimResult { Success = false, Error = "当前店铺尚未配置 ShopKey" };
+            if (!string.IsNullOrWhiteSpace(token)
+                && !string.Equals(token.Trim(), shopKey, StringComparison.Ordinal))
+                return new ShopTokenBindingClaimResult { Success = false, Error = "独立客户端令牌已取消，请使用当前店铺 ShopKey" };
 
             var connection = new ShopControlPlaneConnectionStore(shop, Paths);
             var serverUrl = connection.GetServerUrl();
@@ -396,36 +399,16 @@ namespace Bot.ShopScope
             using (var handler = new HttpClientHandler { UseProxy = true, Proxy = WebRequest.DefaultWebProxy })
             using (var http = new HttpClient(handler))
             using (var request = new HttpRequestMessage(
-                HttpMethod.Post,
-                serverUrl.TrimEnd('/') + "/api/runtime/v1/shop-binding/claim"))
+                HttpMethod.Get,
+                serverUrl.TrimEnd('/') + "/api/runtime/v1/shop-auth/verify"))
             {
                 http.Timeout = TimeSpan.FromSeconds(15);
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
-                request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-binding/1.0");
-                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
-                var payload = new JObject
-                {
-                    ["force"] = force,
-                    ["seller"] = shop.DisplayName ?? string.Empty
-                };
-                request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
-
+                request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-auth/2.0");
+                request.Headers.TryAddWithoutValidation("X-Shop-Key", shopKey);
                 using (var response = await http.SendAsync(request).ConfigureAwait(false))
                 {
                     var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    if (response.StatusCode == HttpStatusCode.Conflict)
-                    {
-                        var bound = ExtractBoundShopKey(body);
-                        ReportConflict(shop, bound, body);
-                        return new ShopTokenBindingClaimResult
-                        {
-                            Success = false,
-                            Conflict = true,
-                            BoundShopKey = bound,
-                            Error = Safe(body, 240)
-                        };
-                    }
                     if (!response.IsSuccessStatusCode)
                     {
                         ReportFailure(shop, "HTTP " + (int)response.StatusCode + " " + Safe(body, 220));
@@ -436,13 +419,12 @@ namespace Bot.ShopScope
                         };
                     }
 
-                    var root = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
                     ReportSuccess(shop);
                     return new ShopTokenBindingClaimResult
                     {
                         Success = true,
-                        Rebound = root.Value<bool?>("rebound") == true,
-                        BoundShopKey = root.Value<string>("shop_key") ?? shop.ShopKey
+                        Rebound = false,
+                        BoundShopKey = shopKey
                     };
                 }
             }
