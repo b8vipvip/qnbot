@@ -452,7 +452,7 @@ def test_knowledge_v2_fails_closed_when_shop_binding_schema_is_missing(tmp_path)
         with pytest.raises(HTTPException) as caught:
             v2sync._feedback_binding(conn, 1, "shop-a")
     assert caught.value.status_code == 503
-    assert "店铺绑定表尚未初始化" in caught.value.detail
+    assert "店铺授权表尚未初始化" in caught.value.detail
 
 
 
@@ -619,3 +619,28 @@ def test_runtime_list_endpoint_returns_only_active_shops_and_configured_limit(tm
     assert result["bound_shop_count"] == 2
     assert result["max_shop_count"] == 5
     assert {shop["shop_key"] for shop in result["shops"]} == {"shop_a", "shop_b"}
+
+
+
+def test_knowledge_v2_feedback_binding_uses_new_shop_authorization_principal(tmp_path):
+    cp = FakeControlPlane(tmp_path / "shop-auth-feedback.db")
+    v2sync._cp = cp
+    with cp.db() as conn:
+        conn.execute("""
+            CREATE TABLE bot_shop_authorizations(
+                runtime_client_id INTEGER PRIMARY KEY,
+                shop_identity_key TEXT NOT NULL UNIQUE,
+                enabled INTEGER NOT NULL DEFAULT 1
+            )
+        """)
+        conn.execute(
+            "INSERT INTO bot_shop_authorizations(runtime_client_id,shop_identity_key,enabled) VALUES(1,'shop-a',1)"
+        )
+        assert v2sync._feedback_binding(conn, 1, "shop-a") == "shop-a"
+        with pytest.raises(HTTPException) as mismatch:
+            v2sync._feedback_binding(conn, 1, "shop-b")
+        assert mismatch.value.status_code == 403
+        conn.execute("UPDATE bot_shop_authorizations SET enabled=0 WHERE runtime_client_id=1")
+        with pytest.raises(HTTPException) as disabled:
+            v2sync._feedback_binding(conn, 1, "shop-a")
+        assert disabled.value.status_code == 403
