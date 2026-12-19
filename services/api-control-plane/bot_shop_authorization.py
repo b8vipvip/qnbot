@@ -5,6 +5,7 @@ import json
 import secrets
 import threading
 import time
+from collections import OrderedDict
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -16,8 +17,12 @@ import bot_web_console as core
 router = APIRouter()
 _cp: Any = None
 _REGISTRATION_LOCK = threading.Lock()
-_REGISTRATION_ATTEMPTS: Dict[str, List[float]] = {}
-_LAST_USED_TOUCH: Dict[str, float] = {}
+_LAST_USED_TOUCH: OrderedDict[str, float] = OrderedDict()
+_LAST_USED_TOUCH_MAX = 4096
+_REGISTRATION_WINDOW_SECONDS = 600
+_REGISTRATION_PER_HOST_LIMIT = 20
+_REGISTRATION_GLOBAL_LIMIT = 500
+_REGISTRATION_PENDING_LIMIT = 5000
 
 
 class ShopAuthorizationInput(BaseModel):
@@ -30,13 +35,13 @@ def _shop_key_hash(shop_key: str) -> str:
     return hashlib.sha256((shop_key or "").strip().encode("utf-8")).hexdigest()
 
 def _touch_last_used(identity: str, column: str, value: str) -> None:
-    # Avoid a database write on every request; one touch per shop per minute is enough.
+    # Bounded process-local write coalescing; cache only after the DB write succeeds.
     now_mono = time.monotonic()
     with _REGISTRATION_LOCK:
         last = _LAST_USED_TOUCH.get(identity, 0.0)
         if now_mono - last < 60:
+            _LAST_USED_TOUCH.move_to_end(identity)
             return
-        _LAST_USED_TOUCH[identity] = now_mono
     if column == "shop_key_hash":
         sql = "UPDATE bot_shop_authorizations SET last_used_at=? WHERE shop_key_hash=?"
     elif column == "shop_identity_key":
@@ -45,6 +50,11 @@ def _touch_last_used(identity: str, column: str, value: str) -> None:
         raise ValueError("unsupported ShopKey last-used key")
     with _cp.db() as conn:
         conn.execute(sql, (core._now(), value))
+    with _REGISTRATION_LOCK:
+        _LAST_USED_TOUCH[identity] = now_mono
+        _LAST_USED_TOUCH.move_to_end(identity)
+        while len(_LAST_USED_TOUCH) > _LAST_USED_TOUCH_MAX:
+            _LAST_USED_TOUCH.popitem(last=False)
 
 
 def install(control_plane: Any) -> None:
@@ -100,6 +110,13 @@ def init_db() -> None:
                 shop_identity_key TEXT PRIMARY KEY,
                 candidate_runtime_ids_json TEXT NOT NULL,
                 detected_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS bot_shop_registration_rate_limits (
+                scope TEXT PRIMARY KEY,
+                window_started REAL NOT NULL,
+                attempts INTEGER NOT NULL
             )
         """)
         exists = conn.execute(
@@ -275,14 +292,38 @@ def sync_legacy_binding(client_id: int, shop_identity_key: str) -> Dict[str, Any
 
 
 def _rate_limit_registration(request: Request) -> None:
+    # Persist both per-source and global windows so multiple app workers share limits.
     host = getattr(getattr(request, "client", None), "host", "") or "unknown"
-    now = time.monotonic()
-    with _REGISTRATION_LOCK:
-        attempts = [stamp for stamp in _REGISTRATION_ATTEMPTS.get(host, []) if now - stamp < 600]
-        if len(attempts) >= 20:
-            raise HTTPException(status_code=429, detail="店铺身份登记请求过于频繁，请稍后重试")
-        attempts.append(now)
-        _REGISTRATION_ATTEMPTS[host] = attempts
+    host_scope = "ip:" + hashlib.sha256(host.encode("utf-8")).hexdigest()
+    now = time.time()
+    with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "DELETE FROM bot_shop_registration_rate_limits WHERE scope LIKE 'ip:%' AND window_started<?",
+            (now - _REGISTRATION_WINDOW_SECONDS,),
+        )
+        scopes = (
+            ("global", _REGISTRATION_GLOBAL_LIMIT),
+            (host_scope, _REGISTRATION_PER_HOST_LIMIT),
+        )
+        for scope, limit in scopes:
+            row = conn.execute(
+                "SELECT window_started,attempts FROM bot_shop_registration_rate_limits WHERE scope=?",
+                (scope,),
+            ).fetchone()
+            if row is None or now - float(row["window_started"]) >= _REGISTRATION_WINDOW_SECONDS:
+                conn.execute(
+                    "INSERT OR REPLACE INTO bot_shop_registration_rate_limits(scope,window_started,attempts) VALUES(?,?,1)",
+                    (scope, now),
+                )
+            else:
+                attempts = int(row["attempts"])
+                if attempts >= limit:
+                    raise HTTPException(status_code=429, detail="店铺身份登记请求过于频繁，请稍后重试")
+                conn.execute(
+                    "UPDATE bot_shop_registration_rate_limits SET attempts=? WHERE scope=?",
+                    (attempts + 1, scope),
+                )
 
 
 @router.post("/api/runtime/v1/shop-auth/register")
@@ -316,6 +357,15 @@ def runtime_register_shop(request: Request) -> Dict[str, Any]:
             (identity,),
         ).fetchone()
         if candidate is None:
+            pending_count = int(conn.execute("""
+                SELECT COUNT(*) FROM bot_shop_authorization_candidates c
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM bot_shop_authorizations a
+                    WHERE a.shop_identity_key=c.shop_identity_key
+                )
+            """).fetchone()[0])
+            if pending_count >= _REGISTRATION_PENDING_LIMIT:
+                raise HTTPException(status_code=503, detail="待审核店铺登记队列已达到安全上限，请联系管理员处理后重试")
             opaque = secrets.token_urlsafe(48)
             cursor = conn.execute("""
                 INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
