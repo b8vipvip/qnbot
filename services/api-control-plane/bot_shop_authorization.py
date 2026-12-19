@@ -174,6 +174,12 @@ def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
     }
 
 
+
+@router.get("/api/runtime/v1/shop-auth/verify")
+def runtime_verify_shop_key(request: __import__("starlette.requests").requests.Request) -> Dict[str, Any]:
+    key = (request.headers.get("x-shop-key") or "").strip()
+    return {"ok": True, "shop": resolve_shop_key(key)}
+
 @router.post("/api/admin/shops")
 def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(core.require_admin)) -> Dict[str, Any]:
     shop_key = "qns_" + secrets.token_urlsafe(32)
