@@ -13,6 +13,8 @@ import bot_web_console as core
 router = APIRouter()
 _cp: Any = None
 CLAIM_PATH = "/api/runtime/v1/shop-binding/claim"
+LIST_PATH = "/api/runtime/v1/shop-binding"
+UNBIND_PREFIX = "/api/runtime/v1/shop-binding/"
 
 
 class ShopBindingClaimInput(BaseModel):
@@ -28,7 +30,7 @@ def install(control_plane: Any) -> None:
     @control_plane.app.middleware("http")
     async def enforce_runtime_shop_binding(request: Request, call_next):
         path = request.url.path
-        if path.startswith("/api/runtime/v1/") and path != CLAIM_PATH:
+        if path.startswith("/api/runtime/v1/") and path not in (CLAIM_PATH, LIST_PATH) and not path.startswith(UNBIND_PREFIX):
             shop_key = (request.headers.get("x-shop-key") or "").strip()
             token = core._bearer(request)
             if shop_key and token:
