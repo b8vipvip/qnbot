@@ -95,19 +95,19 @@ namespace Bot.ShopScope
 
         public string TokenPath
         {
-            get { return ProgramTokenStore.TokenPath; }
+            get { return _tokens.TokenPath; }
         }
 
+        [Obsolete("Client-wide tokens are retired. Configure a ShopKey for each shop.")]
         public static string GetProgramClientToken()
         {
-            string token, error;
-            if (ProgramTokenStore.TryLoad(out token, out error)) return token;
-            return ProgramTokenStore.IsExplicitlyCleared ? string.Empty : GetLegacyGlobalToken();
+            return string.Empty;
         }
 
+        [Obsolete("Client-wide tokens are retired. Configure a ShopKey for each shop.")]
         public static void SaveProgramClientToken(string token)
         {
-            ProgramTokenStore.Save(token);
+            throw new InvalidOperationException("客户端全局令牌已取消，请在对应店铺设置中配置 ShopKey。");
         }
 
         public static void ClearProgramClientToken()
