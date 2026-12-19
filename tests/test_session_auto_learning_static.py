@@ -647,7 +647,7 @@ def test_windows_reusable_and_standalone_builds_use_distinct_concurrency_groups(
     assert "pull_request:" in workflow
     assert "github.workflow" in workflow
     assert 'group: windows-release-build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}' in workflow
-    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in workflow
+    assert "cancel-in-progress: false" in workflow
 
 def test_manual_source_correction_updates_audit_and_visible_history_atomically():
     history = read("src/Bot/ChromeNs/BotConversationHistoryStore.cs")
