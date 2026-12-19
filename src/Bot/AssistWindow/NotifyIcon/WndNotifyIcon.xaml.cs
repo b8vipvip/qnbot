@@ -18,6 +18,8 @@ using BotLib.Extensions;
 using BotLib.Misc;
 using BotLib.Wpf.Extensions;
 using Bot.Common.Windows;
+using Bot.ShopScope;
+using System.Linq;
 using Bot.UpdateNs;
 
 namespace Bot.AssistWindow.NotifyIcon
@@ -27,6 +29,7 @@ namespace Bot.AssistWindow.NotifyIcon
         private const int WM_HOTKEY = 786;
         private static WndNotifyIcon _inst;
         private bool _exitRequested;
+        private readonly HashSet<string> _boundShopMenuTags = new HashSet<string>(StringComparer.Ordinal);
 
         public static WndNotifyIcon Inst
         {
@@ -128,28 +131,69 @@ namespace Bot.AssistWindow.NotifyIcon
 
         public void AddSellerMenuItem(string nick)
         {
-            DispatcherEx.xInvoke(() =>
-            {
-                try
-                {
-                    SellerMenuCreator.Create(notifyIcon, nick);
-                }
-                catch (Exception e)
-                {
-                    Log.Exception(e);
-                }
-            });
+            _ = RefreshBoundSellerMenuAsync();
         }
 
         public void RemoveSellerMenuItem(HashSet<string> removeNicks)
         {
-            if (!removeNicks.xIsNullOrEmpty())
+            _ = RefreshBoundSellerMenuAsync();
+        }
+
+        public async Task RefreshBoundSellerMenuAsync()
+        {
+            try
             {
-                foreach (var nick in removeNicks)
+                var qns = new List<QN>();
+                if (QN.QNSet != null) qns.AddRange(QN.QNSet.Where(x => x != null));
+                if (QN.CurQN != null && !qns.Any(x => ReferenceEquals(x, QN.CurQN))) qns.Add(QN.CurQN);
+
+                var contexts = new List<ShopContext>();
+                foreach (var qn in qns)
                 {
-                    SellerMenuCreator.RemoveMenuItem(notifyIcon, nick);
+                    if (qn.Seller == null) continue;
+                    try
+                    {
+                        var shop = ShopContextLocator.ResolveRuntimeBySeller(qn);
+                        if (shop != null && !contexts.Any(x => string.Equals(x.ShopKey, shop.ShopKey, StringComparison.Ordinal)))
+                            contexts.Add(shop);
+                    }
+                    catch { }
                 }
+
+                if (contexts.Count == 0)
+                {
+                    var profiles = new ShopProfileStore(new ShopScopedPathProvider()).GetAll();
+                    if (profiles.Count > 0) contexts.Add(profiles[0].ToContext());
+                }
+                if (contexts.Count == 0) return;
+
+                var bound = await ShopBindingManagementService.GetBoundShopKeysAsync(contexts[0]).ConfigureAwait(false);
+                var profilesByKey = new ShopProfileStore(new ShopScopedPathProvider()).GetAll()
+                    .Where(x => x != null).ToDictionary(x => x.ShopKey, x => x, StringComparer.Ordinal);
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    foreach (var tag in _boundShopMenuTags.ToList())
+                        notifyIcon.RemoveItem(tag);
+                    _boundShopMenuTags.Clear();
+
+                    foreach (var key in bound.OrderBy(x => x, StringComparer.Ordinal))
+                    {
+                        ShopProfile profile;
+                        if (!profilesByKey.TryGetValue(key, out profile)) continue;
+                        var display = string.IsNullOrWhiteSpace(profile.DisplayName)
+                            ? (string.IsNullOrWhiteSpace(profile.SellerNick) ? key : profile.SellerNick)
+                            : profile.DisplayName;
+                        var tag = "bound-shop:" + key;
+                        notifyIcon.InsertItem(2, notifyIcon.CreateItem(display, null, null, true, tag));
+                        _boundShopMenuTags.Add(tag);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                Log.Info("刷新托盘已绑定店铺列表失败: " + ex.Message);
             }
         }
+
     }
 }
