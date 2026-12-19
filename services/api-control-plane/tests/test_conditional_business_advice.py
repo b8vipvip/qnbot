@@ -303,7 +303,7 @@ def test_http_routes_read_shop_key_from_header(control_plane, advice_api, monkey
     monkeypatch.setattr(
         advice_api.bot_web_console,
         "_runtime_client",
-        staticmethod(lambda request: {"id": int(request.headers.get("x-test-client-id", "11"))}),
+        staticmethod(lambda request: {"id": int(request.headers.get("x-test-client-id", "11")), "shop_key": request.headers.get("x-shop-key", "")}),
     )
     headers = {"X-Shop-Key": shop, "X-Test-Client-Id": "12"}
     base = "/api/runtime/v1/bot-web/conditional-business-advice"
