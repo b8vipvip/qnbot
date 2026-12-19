@@ -345,6 +345,31 @@ def admin_list_shops(_: str = Depends(core.require_admin)) -> List[Dict[str, Any
     return result
 
 
+@router.post("/api/admin/shops/{runtime_client_id}/rotate")
+def admin_rotate_shop_key(runtime_client_id: int, _: str = Depends(_admin)) -> Dict[str, Any]:
+    shop_key = "qns_" + secrets.token_urlsafe(32)
+    now = core._now()
+    with _cp.db() as conn:
+        row = conn.execute(
+            "SELECT shop_identity_key,enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (runtime_client_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="店铺授权不存在")
+        conn.execute("""
+            UPDATE bot_shop_authorizations
+            SET shop_key_hash=?,key_prefix=?,updated_at=?,revoked_at=NULL
+            WHERE runtime_client_id=?
+        """, (_shop_key_hash(shop_key), shop_key[:12], now, runtime_client_id))
+    return {
+        "ok": True,
+        "shop_identity_key": str(row["shop_identity_key"]),
+        "enabled": bool(row["enabled"]),
+        "shop_key": shop_key,
+        "warning": "旧 ShopKey 已立即失效。新 ShopKey 只显示这一次，请更新该店铺所有设备。"
+    }
+
+
 @router.post("/api/admin/shops/{runtime_client_id}/toggle")
 def admin_toggle_shop(runtime_client_id: int, _: str = Depends(core.require_admin)) -> Dict[str, Any]:
     with _cp.db() as conn:
