@@ -101,6 +101,21 @@ def init_db() -> None:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_bot_client_shop_binding_client ON bot_client_shop_binding(client_id, updated_at DESC)"
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS bot_client_shop_binding_history (
+                client_id INTEGER NOT NULL,
+                shop_key TEXT NOT NULL,
+                seller TEXT NOT NULL DEFAULT '',
+                runtime_client_id INTEGER NOT NULL,
+                bound_at TEXT NOT NULL,
+                unbound_at TEXT NOT NULL,
+                PRIMARY KEY(client_id, shop_key),
+                FOREIGN KEY(client_id) REFERENCES client_tokens(id) ON DELETE CASCADE
+            )
+            """
+        )
+
 
 
 def _legacy_bound_shop_key(conn, client_id: int) -> str:
@@ -492,9 +507,18 @@ def ensure_binding(
                    WHERE shop_key=? AND client_id<>? AND is_runtime_alias=0 ORDER BY updated_at DESC LIMIT 1""",
                 (shop_key, client_id),
             ).fetchone()
+            history = None if prior else conn.execute(
+                """SELECT runtime_client_id FROM bot_client_shop_binding_history
+                   WHERE client_id=? AND shop_key=?""",
+                (client_id, shop_key),
+            ).fetchone()
             prior_owner_id = int(prior["client_id"]) if prior else 0
             if prior:
                 runtime_client_id = int(prior["runtime_client_id"] or prior["client_id"])
+            elif history:
+                # Rebinding a shop after an explicit unbind must restore its original
+                # runtime principal so its cloud/local data identity remains unchanged.
+                runtime_client_id = int(history["runtime_client_id"])
             else:
                 runtime_client_id = client_id if count == 0 else _create_shop_runtime_principal(conn, client_id, shop_key, seller)
             seller_identity_corrected = _validate_runtime_seller_identity(
@@ -506,6 +530,11 @@ def ensure_binding(
                    VALUES(?,?,?,?,0,?,?)""",
                 (client_id, shop_key, seller, runtime_client_id, now, now),
             )
+            if history:
+                conn.execute(
+                    "DELETE FROM bot_client_shop_binding_history WHERE client_id=? AND shop_key=?",
+                    (client_id, shop_key),
+                )
             if prior:
                 conn.execute(
                     "DELETE FROM bot_client_shop_binding WHERE client_id=? AND shop_key=? AND is_runtime_alias=0",
@@ -597,3 +626,85 @@ def runtime_claim_shop_binding(data: ShopBindingClaimInput, request: Request) ->
         bool(data.force),
         data.seller,
     )
+
+@router.get("/api/runtime/v1/shop-binding")
+def runtime_list_shop_bindings(request: Request) -> Dict[str, Any]:
+    """List active shop authorizations for the authenticated public client token."""
+    client = core._client_by_token(
+        core._bearer(request), capture_cipher=True,
+        request_path="/api/runtime/v1/shop-binding",
+    )
+    if not client:
+        raise HTTPException(status_code=401, detail="客户端令牌无效")
+    client_id = int(client["id"])
+    with _cp.db() as conn:
+        token = conn.execute(
+            "SELECT max_shop_count FROM client_tokens WHERE id=?", (client_id,)
+        ).fetchone()
+        rows = conn.execute(
+            """SELECT shop_key,seller,bound_at,updated_at
+               FROM bot_client_shop_binding
+               WHERE client_id=? AND is_runtime_alias=0
+               ORDER BY bound_at,shop_key""",
+            (client_id,),
+        ).fetchall()
+    limit = max(1, min(100, int(token["max_shop_count"] or 3))) if token else 3
+    shops = [dict(row) for row in rows]
+    return {
+        "ok": True,
+        "shops": shops,
+        "bound_shop_count": len(shops),
+        "max_shop_count": limit,
+    }
+
+
+@router.delete("/api/runtime/v1/shop-binding/{shop_key}")
+def runtime_unbind_shop(shop_key: str, request: Request) -> Dict[str, Any]:
+    """Revoke one public-token authorization without deleting the shop data principal."""
+    client = core._client_by_token(
+        core._bearer(request), capture_cipher=True,
+        request_path="/api/runtime/v1/shop-binding/unbind",
+    )
+    if not client:
+        raise HTTPException(status_code=401, detail="客户端令牌无效")
+    client_id = int(client["id"])
+    shop_key = (shop_key or "").strip()
+    if not shop_key or len(shop_key) > 128:
+        raise HTTPException(status_code=400, detail="ShopKey 无效")
+    now = core._now()
+    with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """SELECT shop_key,seller,runtime_client_id,bound_at
+               FROM bot_client_shop_binding
+               WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
+            (client_id, shop_key),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="该店铺当前未绑定")
+        runtime_id = int(row["runtime_client_id"] or client_id)
+        conn.execute(
+            """INSERT INTO bot_client_shop_binding_history
+               (client_id,shop_key,seller,runtime_client_id,bound_at,unbound_at)
+               VALUES(?,?,?,?,?,?)
+               ON CONFLICT(client_id,shop_key) DO UPDATE SET
+                 seller=excluded.seller,
+                 runtime_client_id=excluded.runtime_client_id,
+                 bound_at=excluded.bound_at,
+                 unbound_at=excluded.unbound_at""",
+            (client_id, shop_key, str(row["seller"] or ""), runtime_id,
+             str(row["bound_at"] or now), now),
+        )
+        conn.execute(
+            """DELETE FROM bot_client_shop_binding
+               WHERE client_id=? AND shop_key=? AND is_runtime_alias=0""",
+            (client_id, shop_key),
+        )
+    return {
+        "ok": True,
+        "shop_key": shop_key,
+        "unbound": True,
+        "data_preserved": True,
+        "runtime_client_id": runtime_id,
+    }
+
