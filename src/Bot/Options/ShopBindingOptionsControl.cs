@@ -237,7 +237,7 @@ namespace Bot.Options
             // exposed from the per-shop settings surface.
             _serverUrl = new TextBlock();
             _fingerprint = new TextBlock();
-            _allowNicknameFallback = new CheckBox { IsChecked = false };
+            _allowNicknameFallback = new CheckBox { IsChecked = false, Content = "我确认当前版本未提供稳定 TargetId，临时按规范化昵称绑定（店铺改名后需要重新处理）" };
             _manageToken = MakeButton("客户端设置", 120);
             _manageToken.Visibility = Visibility.Collapsed;
 
