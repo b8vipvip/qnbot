@@ -18,7 +18,6 @@ namespace Bot.Options
     {
         private const string ControlPlaneScope = "ai-control-plane";
         private const string ControlPlaneUrlKey = "ControlPlaneUrl";
-        private const string ControlPlaneTokenKey = "ControlPlaneClientToken";
         private const string ControlPlaneTextRouteKey = "ControlPlaneTextRoute";
         private const string ControlPlaneVisionRouteKey = "ControlPlaneVisionRoute";
         private const string ControlPlaneVisionEnabledKey = "ControlPlaneVisionEnabled";
