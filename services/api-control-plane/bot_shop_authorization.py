@@ -76,6 +76,7 @@ def init_db() -> None:
                 shop_name TEXT NOT NULL,
                 seller TEXT NOT NULL DEFAULT '',
                 enabled INTEGER NOT NULL DEFAULT 1,
+                auth_version INTEGER NOT NULL DEFAULT 1,
                 source TEXT NOT NULL DEFAULT 'admin',
                 legacy_client_id INTEGER,
                 created_at TEXT NOT NULL,
@@ -192,6 +193,8 @@ def init_db() -> None:
         auth_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_shop_authorizations)").fetchall()}
         if "last_used_at" not in auth_columns:
             conn.execute("ALTER TABLE bot_shop_authorizations ADD COLUMN last_used_at TEXT")
+        if "auth_version" not in auth_columns:
+            conn.execute("ALTER TABLE bot_shop_authorizations ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_shop_auth_enabled ON bot_shop_authorizations(enabled,updated_at DESC)")
 
 
@@ -221,6 +224,7 @@ def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
         "shop_key": str(row["shop_identity_key"]),
         "seller": str(row["seller"] or ""),
         "auth_mode": "shop_key",
+        "auth_version": int(row["auth_version"] or 1),
     }
 
 
@@ -244,6 +248,7 @@ def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
         "shop_key": identity,
         "seller": str(row["seller"] or ""),
         "auth_mode": "shop_key_session",
+        "auth_version": int(row["auth_version"] or 1),
     }
 
 
@@ -440,7 +445,7 @@ def admin_rotate_shop_key(runtime_client_id: int, _: str = Depends(_admin)) -> D
             raise HTTPException(status_code=404, detail="店铺授权不存在")
         conn.execute("""
             UPDATE bot_shop_authorizations
-            SET shop_key_hash=?,key_prefix=?,updated_at=?,revoked_at=NULL
+            SET shop_key_hash=?,key_prefix=?,updated_at=?,revoked_at=NULL,auth_version=auth_version+1
             WHERE runtime_client_id=?
         """, (_shop_key_hash(shop_key), shop_key[:12], now, runtime_client_id))
     return {
