@@ -278,8 +278,7 @@ namespace Bot.Options
 
         private static string SafeControlPlaneText(string value)
         {
-            value = (value ?? string.Empty).Replace("\r", " ").Replace("
-", " ").Trim();
+            value = (value ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
             while (value.Contains("  ")) value = value.Replace("  ", " ");
             return value.Length <= 500 ? value : value.Substring(0, 500) + "...";
         }
