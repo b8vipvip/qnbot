@@ -57,3 +57,18 @@ def test_each_shop_keeps_independent_shopkey_while_client_token_is_global():
     assert "ProgramTokenStore.Save(token)" in connection
     assert "一个客户端令牌可授权多个店铺" in tray
     assert "令牌管理" in tray
+
+
+
+def test_expired_webview_focus_can_only_fall_back_to_exact_foreground_desk_binding():
+    coordinator = text("src/Bot/ChromeNs/MultiShopRuntimeSessionCoordinator.cs")
+    native = coordinator[
+        coordinator.index("internal static bool ValidateNativeSend"):
+        coordinator.index("internal static void ReassertCurrent")
+    ]
+    assert "DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey)" in native
+    assert "DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey)" in native
+    assert "foregroundDeskProvesSeller" in native
+    assert "if (!HasFreshFocusProofLocked() && !foregroundDeskProvesSeller)" in native
+    assert "_activeTargetId" in native
+    assert "OwnsAuthoritativeSession(qn, shopKey, sessionId)" in native
