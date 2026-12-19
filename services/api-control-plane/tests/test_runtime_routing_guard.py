@@ -314,3 +314,47 @@ def test_realtime_budget_resolver_is_route_scoped(monkeypatch):
                 pass
         else:
             guard._realtime_total_budget_resolver = original_resolver
+
+
+def test_fast_upstream_call_marks_401_as_terminal_for_provider():
+    class UnauthorizedResponse:
+        status_code = 401
+
+    cp = SimpleNamespace(
+        messages_have_image=lambda messages: False,
+        upstream_url_candidates=lambda provider, model, protocol, vision: [
+            "https://example.invalid/v1/chat/completions"
+        ],
+        do_request=lambda *args, **kwargs: {
+            "elapsed": 0.01,
+            "network_success": True,
+            "response": UnauthorizedResponse(),
+        },
+        response_error=lambda response: "Invalid or disabled API key",
+    )
+    result = guard.fast_upstream_call(
+        cp,
+        {"id": 7, "name": "chat2api", "api_key": "redacted"},
+        "main-model",
+        "chat",
+        [{"role": "user", "content": "hi"}],
+        128,
+        0.1,
+        30,
+    )
+    assert result["status_code"] == 401
+    assert result["terminal_provider_failure"] is True
+    assert result["terminal_provider_failure_reason"] == "provider_authentication_failed"
+
+
+def test_authentication_failure_is_classified_without_hiding_attempt_details():
+    kind, message = guard.classify_upstream_failure([
+        {"provider_id": 7, "status_code": 401, "error": "Invalid or disabled API key"},
+        {"provider_id": 8, "status_code": 403, "error": "Forbidden"},
+    ])
+    assert kind == "upstream_auth_failed"
+    assert "API Key" in message
+    assert guard.classify_upstream_failure([
+        {"provider_id": 7, "status_code": 401},
+        {"provider_id": 8, "status_code": 429},
+    ])[0] == "upstream_exhausted"
