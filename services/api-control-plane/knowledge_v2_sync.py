@@ -308,10 +308,21 @@ def _feedback_binding(conn, client_id, requested=None):
     else:
         if not _table_exists(conn, "bot_client_shop_binding"):
             raise HTTPException(status_code=503, detail="店铺授权表尚未初始化，Knowledge V2 暂不可用")
-        row = conn.execute(
-            "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",
-            (int(client_id),),
-        ).fetchone()
+        binding_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall()
+        }
+        if {"runtime_client_id", "is_runtime_alias"}.issubset(binding_columns):
+            row = conn.execute(
+                """SELECT shop_key FROM bot_client_shop_binding
+                   WHERE is_runtime_alias=0 AND (runtime_client_id=? OR client_id=?)
+                   ORDER BY CASE WHEN runtime_client_id=? THEN 0 ELSE 1 END LIMIT 1""",
+                (int(client_id), int(client_id), int(client_id)),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=? LIMIT 1",
+                (int(client_id),),
+            ).fetchone()
         bound = str(row["shop_key"] or "").strip() if row else ""
     if not bound or (requested is not None and requested != bound):
         raise HTTPException(status_code=403, detail="当前授权主体未绑定该店铺")
