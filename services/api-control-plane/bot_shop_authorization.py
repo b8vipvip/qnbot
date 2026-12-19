@@ -169,7 +169,10 @@ def init_db() -> None:
                     str(row["seller"] or "")[:160],
                     str(row["updated_at"] or core._now()),
                 ))
-        auth_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_shop_authorizations)").fetchall()}\n        if "last_used_at" not in auth_columns:\n            conn.execute("ALTER TABLE bot_shop_authorizations ADD COLUMN last_used_at TEXT")\n        conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_shop_auth_enabled ON bot_shop_authorizations(enabled,updated_at DESC)")
+        auth_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_shop_authorizations)").fetchall()}
+        if "last_used_at" not in auth_columns:
+            conn.execute("ALTER TABLE bot_shop_authorizations ADD COLUMN last_used_at TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_shop_auth_enabled ON bot_shop_authorizations(enabled,updated_at DESC)")
 
 
 def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
