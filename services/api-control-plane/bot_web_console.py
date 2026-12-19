@@ -206,33 +206,37 @@ def _client_by_token(
 
 
 def _runtime_client(request: Request) -> Dict[str, Any]:
-    shop_key = (request.headers.get("x-shop-key") or "").strip()
-    if not shop_key:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少 ShopKey")
+    shop_identity = (request.headers.get("x-shop-key") or "").strip()
+    credential = _bearer(request)
+    if not shop_identity or not credential:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少店铺授权凭据")
     import bot_shop_authorization as shop_authorization
     try:
-        return shop_authorization.resolve_shop_key(shop_key)
+        client = shop_authorization.resolve_shop_key(credential)
+        if client["shop_key"] != shop_identity:
+            raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
+        return client
     except HTTPException as auth_error:
-        if auth_error.detail != "该 ShopKey 尚未在服务端授权":
+        if auth_error.detail != "店铺授权 ShopKey 不存在或未授权":
             raise
-        legacy = _client_by_token(_bearer(request), capture_cipher=True, request_path=request.url.path)
+        legacy = _client_by_token(credential, capture_cipher=True, request_path=request.url.path)
         if not legacy:
             raise
         import bot_client_shop_binding as shop_binding
-        shop_binding.ensure_binding(int(legacy["id"]), shop_key, False,
+        shop_binding.ensure_binding(int(legacy["id"]), shop_identity, False,
                                     (request.headers.get("x-shop-seller") or "").strip())
-        return shop_authorization.sync_legacy_binding(int(legacy["id"]), shop_key)
+        return shop_authorization.sync_legacy_binding(int(legacy["id"]), shop_identity)
 
 
-def _web_shops(client_id: int, shop_key: str = "") -> List[Dict[str, Any]]:
-    if not shop_key:
+def _web_shops(client_id: int, shop_identity: str = "") -> List[Dict[str, Any]]:
+    if not shop_identity:
         return []
     try:
         import bot_shop_authorization as shop_authorization
-        client = shop_authorization.resolve_shop_key(shop_key)
+        client = shop_authorization.resolve_shop_identity(shop_identity)
         if int(client["id"]) != int(client_id):
             return []
-        return [{"shop_key": shop_key, "seller": str(client.get("seller") or "")}]
+        return [{"shop_key": shop_identity, "seller": str(client.get("seller") or "")}]
     except Exception:
         return []
 
@@ -241,13 +245,13 @@ def _web_client(request: Request) -> Dict[str, Any]:
     session_client_id = int(request.session.get("bot_web_client_id") or 0)
     if session_client_id < 1:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先使用店铺 ShopKey 登录")
-    shop_key = (request.headers.get("x-shop-key") or "").strip()
-    if not shop_key:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少当前店铺 ShopKey")
+    shop_identity = (request.headers.get("x-shop-key") or "").strip()
+    if not shop_identity:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少当前店铺身份")
     import bot_shop_authorization as shop_authorization
-    client = shop_authorization.resolve_shop_key(shop_key)
+    client = shop_authorization.resolve_shop_identity(shop_identity)
     if int(client["id"]) != session_client_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前 ShopKey 与 Web 登录店铺不一致")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前店铺与 Web 登录授权不一致")
     return client
 
 
