@@ -39,7 +39,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: api-control-plane-${{ github.event.pull_request.number || github.ref }}
+  group: api-control-plane-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 jobs:
