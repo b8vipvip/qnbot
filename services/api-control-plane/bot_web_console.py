@@ -294,6 +294,9 @@ def _web_client(request: Request) -> Dict[str, Any]:
     client = shop_authorization.resolve_shop_identity(shop_identity)
     if int(client["id"]) != session_client_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前店铺与 Web 登录授权不一致")
+    session_version = int(request.session.get("bot_web_auth_version") or 0)
+    if session_version != int(client.get("auth_version") or 1):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="本店 ShopKey 已更新，请使用新 ShopKey 重新登录")
     return client
 
 
@@ -694,6 +697,7 @@ def bot_web_login(data: TokenLoginInput, request: Request) -> Dict[str, Any]:
     _clear_login_attempts(request)
     request.session["bot_web_client_id"] = int(client["id"])
     request.session["bot_web_client_name"] = str(client["name"])
+    request.session["bot_web_auth_version"] = int(client.get("auth_version") or 1)
     _ensure_state(int(client["id"]))
     return {
         "ok": True,
@@ -707,6 +711,7 @@ def bot_web_login(data: TokenLoginInput, request: Request) -> Dict[str, Any]:
 def bot_web_logout(request: Request) -> Dict[str, Any]:
     request.session.pop("bot_web_client_id", None)
     request.session.pop("bot_web_client_name", None)
+    request.session.pop("bot_web_auth_version", None)
     return {"ok": True}
 
 
