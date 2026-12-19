@@ -104,7 +104,7 @@ async function loadClients(){
     const action=c.migration_conflict?"":(c.authorized?'<button onclick="toggleClient('+Number(c.runtime_client_id)+')">'+(c.enabled?"停用授权":"恢复授权")+'</button><button onclick="rotateShopKey('+Number(c.runtime_client_id)+')">重新签发</button>':createButton);
     return '<tr><td><strong>'+esc(c.shop_name||c.seller||'待命名店铺')+'</strong><div class="hint">'+esc(c.seller||'')+'</div></td><td><code>'+esc(c.shop_identity_key)+'</code></td><td>'+cnTime(c.discovered_at)+'</td><td>'+key+'</td><td>'+status+'</td><td><div class="actions">'+action+'</div></td></tr>';
   }).join('');
-  $('clientsTable').innerHTML=rows?'<table><thead><tr><th>店铺名称</th><th>内部身份 ID（数据隔离）</th><th>登记时间（北京时间）</th><th>店铺授权 ShopKey</th><th>状态</th><th>操作</th></tr></thead><tbody>'+rows+'</tbody></table>':'<div class="empty">尚未发现可授权的店铺。请先让旧客户端完成一次店铺身份同步。</div>';
+  $('clientsTable').innerHTML=rows?'<table><thead><tr><th>店铺名称</th><th>内部身份 ID（数据隔离）</th><th>登记时间（北京时间）</th><th>最近使用（北京时间）</th><th>店铺授权 ShopKey</th><th>状态</th><th>操作</th></tr></thead><tbody>'+rows+'</tbody></table>':'<div class="empty">尚未发现可授权的店铺。请先让旧客户端完成一次店铺身份同步。</div>';
 }
 async function createShopAuthorization(identity){
   const shop=state.clients.find(x=>x.shop_identity_key===identity);if(!shop)return;
