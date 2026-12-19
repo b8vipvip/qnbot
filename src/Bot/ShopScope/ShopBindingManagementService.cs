@@ -5,6 +5,7 @@ using BotLib;
 
 namespace Bot.ShopScope
 {
+    // V2: each local shop validates its own server-issued ShopKey; no parent client token.
     /// <summary>
     /// Local view of per-shop authorization. The server no longer exposes a parent
     /// client token with a list of child shops; each profile validates its own ShopKey.
