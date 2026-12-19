@@ -459,8 +459,36 @@ namespace Bot.Options
             }
         }
 
-        private void ManageToken_Click(object sender, RoutedEventArgs e)
+        private async void ManageToken_Click(object sender, RoutedEventArgs e)
         {
+            if (_shop == null || _connection == null) return;
+            if (!_connection.HasToken)
+            {
+                try
+                {
+                    var status = await ShopTokenBindingService.RegisterPendingShopAsync(_shop);
+                    if (string.Equals(status, "authorized", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _status.Text = "服务端已存在本店授权，请粘贴管理员提供的 ShopKey。";
+                    }
+                    else
+                    {
+                        _status.Text = "本店身份已登记，等待服务端管理员签发 ShopKey。请在服务端后台【店铺授权】中生成密钥，再返回这里粘贴。";
+                    }
+                    _status.Foreground = Brushes.DarkOrange;
+                    MessageBox.Show(
+                        _status.Text + "\n\n内部身份 ID：" + _shop.ShopKey,
+                        "店铺授权登记",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("登记本店身份失败：" + ex.Message,
+                        "店铺授权登记失败", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+            }
             OpenTokenManagement(null);
         }
 
