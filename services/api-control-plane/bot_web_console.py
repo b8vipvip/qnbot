@@ -1039,18 +1039,10 @@ def admin_bot_web_create_client(
     data: AdminClientInput,
     _: str = Depends(lambda request: _cp.require_admin(request)),
 ) -> Dict[str, Any]:
-    token = "qnb_" + secrets.token_urlsafe(32)
-    with _cp.db() as conn:
-        cursor = conn.execute(
-            """
-            INSERT INTO client_tokens(name,token_hash,token_prefix,token_cipher,enabled,created_at)
-            VALUES(?,?,?,?,1,?)
-            """,
-            (data.name.strip(), _cp.hash_token(token), token[:12], _cp.encrypt_secret(token), _now()),
-        )
-        client_id = int(cursor.lastrowid)
-    _ensure_state(client_id)
-    return {"id": client_id, "name": data.name.strip(), "token": token}
+    raise HTTPException(
+        status_code=410,
+        detail="独立客户端令牌已取消。请使用【店铺授权】为每个店铺签发 ShopKey。",
+    )
 
 
 @router.get("/api/admin/bot-web/clients/{client_id}/token")
@@ -1058,13 +1050,10 @@ def admin_bot_web_reveal_token(
     client_id: int,
     _: str = Depends(lambda request: _cp.require_admin(request)),
 ) -> Dict[str, Any]:
-    with _cp.db() as conn:
-        row = conn.execute("SELECT token_cipher FROM client_tokens WHERE id=?", (client_id,)).fetchone()
-    if not row:
-        raise HTTPException(status_code=404, detail="客户端不存在")
-    if not row["token_cipher"]:
-        raise HTTPException(status_code=409, detail="旧令牌尚未加密留存；请让新版 Bot 在线同步一次，或重新生成令牌")
-    return {"token": _cp.decrypt_secret(row["token_cipher"])}
+    raise HTTPException(
+        status_code=410,
+        detail="不再提供客户端令牌。请在【店铺授权】中为对应店铺签发 ShopKey。",
+    )
 
 
 @router.post("/api/admin/bot-web/clients/{client_id}/rotate")
@@ -1072,17 +1061,7 @@ def admin_bot_web_rotate_token(
     client_id: int,
     _: str = Depends(lambda request: _cp.require_admin(request)),
 ) -> Dict[str, Any]:
-    token = "qnb_" + secrets.token_urlsafe(32)
-    with _cp.db() as conn:
-        row = conn.execute("SELECT id FROM client_tokens WHERE id=?", (client_id,)).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="客户端不存在")
-        conn.execute(
-            """
-            UPDATE client_tokens
-            SET token_hash=?,token_prefix=?,token_cipher=?,enabled=1,last_used_at=NULL
-            WHERE id=?
-            """,
-            (_cp.hash_token(token), token[:12], _cp.encrypt_secret(token), client_id),
-        )
-    return {"ok": True, "token": token, "warning": "旧令牌已立即失效，请同步更新 Windows Bot。"}
+    raise HTTPException(
+        status_code=410,
+        detail="不再轮换客户端令牌。请在【店铺授权】中为对应店铺重新签发 ShopKey。",
+    )
