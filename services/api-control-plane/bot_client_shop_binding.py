@@ -150,6 +150,16 @@ def _binding_row(conn, client_id: int, shop_key: str):
     if alias:
         return None
 
+    # An explicit unbind tombstone takes precedence over the historical single-shop
+    # compatibility record; otherwise the next runtime request could silently rebind it.
+    history = conn.execute(
+        """SELECT 1 FROM bot_client_shop_binding_history
+           WHERE client_id=? AND shop_key=? LIMIT 1""",
+        (client_id, shop_key),
+    ).fetchone()
+    if history:
+        return None
+
     # One-time compatibility migration from the historical single-shop binding.
     # Never overwrite or remove a binding already created for another ShopKey.
     count = conn.execute(
