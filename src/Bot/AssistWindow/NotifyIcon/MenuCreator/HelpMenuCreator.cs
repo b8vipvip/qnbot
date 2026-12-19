@@ -281,7 +281,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     refreshShops.Click += async delegate
                     {
                         refreshShops.Enabled = false;
-                        try { await RefreshShopBindingRowsAsync(shopPanel, dialog, token.Text); }
+                        try { await RefreshShopBindingRowsAsync(shopPanel, dialog, address, token.Text); }
                         finally { if (!refreshShops.IsDisposed) refreshShops.Enabled = true; }
                     };
                     dialog.Controls.Add(shopTitle);
@@ -289,7 +289,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     dialog.Controls.Add(shopPanel);
                     dialog.Shown += async delegate
                     {
-                        await RefreshShopBindingRowsAsync(shopPanel, dialog, token.Text);
+                        await RefreshShopBindingRowsAsync(shopPanel, dialog, address, token.Text);
                     };
                     dialog.Controls.Add(hint);
                     dialog.Controls.Add(test);
@@ -310,7 +310,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             }
         }
 
-        private static async Task RefreshShopBindingRowsAsync(Panel panel, Form owner, string token)
+        private static async Task RefreshShopBindingRowsAsync(Panel panel, Form owner, TextBox address, string token)
         {
             if (panel == null || panel.IsDisposed) return;
             panel.Controls.Clear();
@@ -434,7 +434,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             if (!result.Success) throw new InvalidOperationException(result.Error);
                         }
                         await WndNotifyIcon.Inst.RefreshBoundSellerMenuAsync();
-                        await RefreshShopBindingRowsAsync(panel, owner, token);
+                        await RefreshShopBindingRowsAsync(panel, owner, address, token);
                     }
                     catch (Exception ex)
                     {
