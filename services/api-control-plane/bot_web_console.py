@@ -242,21 +242,28 @@ def _runtime_client(request: Request) -> Dict[str, Any]:
     if not shop_identity or not credential:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少店铺授权凭据")
     import bot_shop_authorization as shop_authorization
-    try:
-        client = shop_authorization.resolve_shop_key(credential)
-        if client["shop_key"] != shop_identity:
-            raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
-        return client
-    except HTTPException as auth_error:
-        if auth_error.detail != "店铺授权 ShopKey 不存在或未授权":
-            raise
-        legacy = _client_by_token(credential, capture_cipher=True, request_path=request.url.path)
-        if not legacy:
-            raise
-        import bot_client_shop_binding as shop_binding
-        shop_binding.ensure_binding(int(legacy["id"]), shop_identity, False,
-                                    (request.headers.get("x-shop-seller") or "").strip())
-        return shop_authorization.sync_legacy_binding(int(legacy["id"]), shop_identity)
+    if getattr(shop_authorization, "_cp", None) is not None:
+        try:
+            client = shop_authorization.resolve_shop_key(credential)
+            if client["shop_key"] != shop_identity:
+                raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
+            return client
+        except HTTPException as auth_error:
+            if auth_error.detail != "店铺授权 ShopKey 不存在或未授权":
+                raise
+    legacy = _client_by_token(credential, capture_cipher=True, request_path=request.url.path)
+    if not legacy:
+        raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
+    import bot_client_shop_binding as shop_binding
+    shop_binding.ensure_binding(int(legacy["id"]), shop_identity, False,
+                                (request.headers.get("x-shop-seller") or "").strip())
+    runtime_id = shop_binding.resolve_runtime_client_id(int(legacy["id"]), shop_identity)
+    result = dict(legacy)
+    result["parent_client_id"] = int(legacy["id"])
+    result["id"] = int(runtime_id)
+    result["shop_key"] = shop_identity
+    result["auth_mode"] = "legacy_client_token"
+    return result
 
 
 def _web_shops(client_id: int, shop_identity: str = "") -> List[Dict[str, Any]]:
