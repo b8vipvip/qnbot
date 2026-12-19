@@ -109,7 +109,7 @@ namespace Bot.Options
                 RefreshTokenStatus(false);
                 _status.Text = "本店配置已保存。当前 ShopKey 的知识库云同步、规则、消息状态和业务数据均独立隔离。";
                 _status.Foreground = Brushes.SeaGreen;
-                Log.Info("店铺绑定设置已保存: shopKey=" + _shop.ShopKey
+                Log.Info("本店配置已保存: shopKey=" + _shop.ShopKey
                     + ", stable=" + _shop.HasStableSellerId
                     + ", serverUrl=" + _connection.GetServerUrl()
                     + ", tokenFingerprint=" + _connection.TokenFingerprint
@@ -186,14 +186,14 @@ namespace Bot.Options
             _allowNicknameFallback.IsChecked = false;
             _knowledgeCloudSync.IsChecked = _shop != null && KnowledgeV2CloudSyncService.IsEnabledForShop(_shop);
             ResetDiagnostics();
-            _status.Text = "已恢复界面内容；不会删除任何令牌标识、本店数据或云端知识。服务端地址和客户端令牌由托盘【令牌管理】统一配置。";
+            _status.Text = "已恢复本页界面内容；不会删除本店数据、知识库或云端知识。客户端通用设置由托盘【客户端设置】统一管理。";
             _status.Foreground = Brushes.Gray;
         }
 
         public void NavHelp()
         {
             MessageBox.Show(
-                "同一台 Windows 上的所有店铺共用一个 Bot API Control Plane 地址和一个客户端令牌。请在托盘右键 Bot 图标后打开【令牌管理】进行配置；令牌使用 Windows DPAPI CurrentUser 加密。一个客户端令牌可由服务端设置授权多家店铺，默认上限 3 家。每个店铺仍使用独立 ShopKey，消息、知识库、规则、备份和运行状态均独立隔离，不合并任何标识。\n\n“导出全店信息/导入全店信息”用于本店配置迁移，导出文件不包含令牌，导入仅允许相同 ShopKey。\n\n“测试 API 连接”会验证网络、Token、ShopKey 和 Control Plane 配置读取；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型，取得 AI 回复后继续使用生产 SendTextWithRetryAsync 发送到当前千牛会话买家，并确认发送结果。测试消息带“Bot链路测试”标记，可在千牛中手动撤回。启用云同步后，Windows 与 Web 端只同步当前 ShopKey 的知识库。",
+                "同一台 Windows 上的所有店铺共用一个 Bot API Control Plane 地址和一个客户端令牌。请在托盘右键 Bot 图标后打开【客户端设置】进行配置；令牌使用 Windows DPAPI CurrentUser 加密。一个客户端令牌可由服务端设置授权多家店铺，默认上限 3 家。每个店铺仍使用独立 ShopKey，消息、知识库、规则、备份和运行状态均独立隔离，不合并任何标识。\n\n“导出全店信息/导入全店信息”用于本店配置迁移，导出文件不包含令牌，导入仅允许相同 ShopKey。\n\n“测试 API 连接”会验证网络、Token、ShopKey 和 Control Plane 配置读取；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型，取得 AI 回复后继续使用生产 SendTextWithRetryAsync 发送到当前千牛会话买家，并确认发送结果。测试消息带“Bot链路测试”标记，可在千牛中手动撤回。启用云同步后，Windows 与 Web 端只同步当前 ShopKey 的知识库。",
                 "本店配置帮助",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -446,7 +446,7 @@ namespace Bot.Options
             {
                 throw new InvalidOperationException(
                     string.IsNullOrWhiteSpace(error)
-                        ? "尚未配置全局客户端令牌，请先在托盘右键菜单【令牌管理】中配置后再测试。"
+                        ? "尚未配置全局客户端令牌，请先在托盘右键菜单【客户端设置】中配置后再测试。"
                         : "读取全局客户端令牌失败：" + error);
             }
             return token;
@@ -481,7 +481,7 @@ namespace Bot.Options
                 if (string.IsNullOrWhiteSpace(_connection.GetServerUrl()))
                     throw new InvalidOperationException("程序没有配置 Bot 服务端地址。" );
                 if (!_connection.HasToken)
-                    throw new InvalidOperationException("请先在托盘右键菜单【令牌管理】中配置客户端令牌。");
+                    throw new InvalidOperationException("请先在托盘右键菜单【客户端设置】中配置客户端令牌。");
                 _knowledgeCloudSync.IsChecked = true;
                 SaveConnection(false);
 
@@ -793,8 +793,8 @@ namespace Bot.Options
             RefreshDiagnosticButtons();
             if (!updateMessage) return;
             _status.Text = string.IsNullOrWhiteSpace(fingerprint)
-                ? "请在 Windows 托盘右键 Bot 图标，打开“客户端设置”配置服务端地址和客户端令牌。"
-                : "全局客户端令牌已安全保存；所有店铺共用此令牌，ShopKey 与店铺数据仍独立。";
+                ? "请在 Windows 托盘右键 Bot 图标，打开“客户端设置”配置客户端连接信息。"
+                : "客户端连接信息已配置；当前店铺的 ShopKey 与店铺数据保持独立。";
             _status.Foreground = string.IsNullOrWhiteSpace(fingerprint) ? Brushes.Gray : Brushes.SeaGreen;
         }
 
