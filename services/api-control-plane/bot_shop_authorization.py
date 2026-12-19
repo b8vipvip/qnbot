@@ -31,6 +31,12 @@ def install(control_plane: Any) -> None:
     control_plane.app.include_router(router)
 
 
+def _admin(request: Request) -> str:
+    if _cp is None:
+        raise HTTPException(status_code=503, detail="控制面尚未初始化")
+    return _cp.require_admin(request)
+
+
 def init_db() -> None:
     """Create a server-issued ShopKey registry without changing legacy shop identity IDs.
 
@@ -275,7 +281,7 @@ def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
 
 
 @router.post("/api/admin/shops")
-def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(core.require_admin)) -> Dict[str, Any]:
+def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) -> Dict[str, Any]:
     identity = data.shop_identity_key.strip()
     now = core._now()
     with _cp.db() as conn:
