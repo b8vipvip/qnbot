@@ -293,16 +293,28 @@ def _feedback_now_ticks():
     return _UNIX_TICKS + int(time.time() * _TICKS_PER_SECOND)
 
 def _feedback_binding(conn, client_id, requested=None):
-    # The binding table is owned by bot_client_shop_binding and is initialized
-    # by the production bootstrap before tenant-scoped APIs are served. If an
-    # extension is invoked out of order (or a partial restore omitted the table),
-    # fail closed with an actionable service error instead of leaking SQLite SQL.
-    if not _table_exists(conn, "bot_client_shop_binding"):
-        raise HTTPException(status_code=503, detail="店铺绑定表尚未初始化，Knowledge V2 暂不可用")
-    row = conn.execute("SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?", (client_id,)).fetchone()
-    bound = str(row["shop_key"] or "").strip() if row else ""
+    # New ShopKey principals are authorized directly by the one-to-one registry.
+    # Keep the legacy binding lookup only for installations still using old tokens.
+    auth = None
+    if _table_exists(conn, "bot_shop_authorizations"):
+        auth = conn.execute(
+            "SELECT shop_identity_key,enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (int(client_id),),
+        ).fetchone()
+    if auth is not None:
+        bound = str(auth["shop_identity_key"] or "").strip()
+        if not bool(auth["enabled"]):
+            raise HTTPException(status_code=403, detail="当前店铺 ShopKey 已停用")
+    else:
+        if not _table_exists(conn, "bot_client_shop_binding"):
+            raise HTTPException(status_code=503, detail="店铺授权表尚未初始化，Knowledge V2 暂不可用")
+        row = conn.execute(
+            "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",
+            (int(client_id),),
+        ).fetchone()
+        bound = str(row["shop_key"] or "").strip() if row else ""
     if not bound or (requested is not None and requested != bound):
-        raise HTTPException(status_code=403, detail="反馈同步令牌未绑定该店铺")
+        raise HTTPException(status_code=403, detail="当前授权主体未绑定该店铺")
     return bound
 
 def _feedback_digest(conn,tenant_id,shop_key,cutoff):
