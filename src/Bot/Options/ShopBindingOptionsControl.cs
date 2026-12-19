@@ -17,6 +17,7 @@ namespace Bot.Options
         private readonly ShopScopedPathProvider _paths = new ShopScopedPathProvider();
         private ShopContext _shop;
         private ShopControlPlaneConnectionStore _connection;
+        private string _lastCredentialAuthMode = string.Empty;
         private TextBlock _serverUrl;
         private TextBlock _identity;
         private TextBlock _fingerprint;
@@ -129,6 +130,7 @@ namespace Bot.Options
                 .GetAwaiter().GetResult();
             if (result != null && result.Success)
             {
+                _lastCredentialAuthMode = result.AuthMode ?? string.Empty;
                 if (string.Equals(result.AuthMode, "legacy_client_token", StringComparison.OrdinalIgnoreCase))
                 {
                     MessageBox.Show(
@@ -578,11 +580,17 @@ namespace Bot.Options
                 _connection.SaveToken(candidate);
                 ResetDiagnostics();
                 RefreshTokenStatus(false);
-                _status.Text = "本店 ShopKey 已验证并安全保存。原有配置、知识库、规则、订单和历史数据全部保留。";
-                _status.Foreground = Brushes.SeaGreen;
+                var legacyCredential = string.Equals(_lastCredentialAuthMode, "legacy_client_token", StringComparison.OrdinalIgnoreCase);
+                _status.Text = legacyCredential
+                    ? "旧版客户端令牌仍在兼容使用，请尽快替换为服务端独立签发的本店 ShopKey。现有配置和数据全部保留。"
+                    : "本店 ShopKey 已验证并安全保存。原有配置、知识库、规则、订单和历史数据全部保留。";
+                _status.Foreground = legacyCredential ? Brushes.DarkOrange : Brushes.SeaGreen;
                 MessageBox.Show(
-                    "当前店铺 ShopKey 验证成功并已保存。\n\n本地配置、知识库及其他店铺数据均未修改。",
-                    "店铺授权完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                    legacyCredential
+                        ? "旧版客户端令牌已保留用于迁移兼容。请在服务端【店铺授权】中为本店生成新的 qns_ ShopKey，再替换本机凭证。\n\n本地配置和数据均未修改。"
+                        : "当前店铺 ShopKey 验证成功并已保存。\n\n本地配置、知识库及其他店铺数据均未修改。",
+                    legacyCredential ? "旧版凭证兼容中" : "店铺授权完成",
+                    MessageBoxButton.OK, legacyCredential ? MessageBoxImage.Warning : MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
