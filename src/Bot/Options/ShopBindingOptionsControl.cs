@@ -122,6 +122,9 @@ namespace Bot.Options
 
         private bool ValidateTokenBinding(string candidate)
         {
+            if (_shop == null) throw new InvalidOperationException("当前店铺身份无法确认。");
+            if (!_shop.HasStableSellerId && _allowNicknameFallback.IsChecked != true)
+                throw new InvalidOperationException("当前千牛身份没有稳定 TargetId。请先确认“临时按规范化昵称绑定”，窗口已保留，请修正后重试。");
             var result = ShopTokenBindingService.ClaimAsync(_shop, candidate, false)
                 .GetAwaiter().GetResult();
             if (result != null && result.Success) return true;
