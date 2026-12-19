@@ -27,7 +27,7 @@ class FakeControlPlane:
             conn.close()
 
     @staticmethod
-    def _now():
+    def iso_now():
         return "2026-12-19T00:00:00+00:00"
 
     @staticmethod
