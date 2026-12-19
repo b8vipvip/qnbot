@@ -177,13 +177,13 @@ def test_admin_and_runtime_gateway_flow(control_plane, monkeypatch):
 
         registered = client.post(
             "/api/runtime/v1/shop-auth/register",
-            headers={"X-Shop-Key": "shop_test_identity", "X-Shop-Seller": "测试Bot"},
+            headers={"X-Shop-Key": "shop_test_identity", "X-Shop-Seller": "test-bot"},
             json={},
         )
         assert registered.status_code == 200
         issued = client.post(
             "/api/admin/shops",
-            json={"shop_identity_key": "shop_test_identity", "name": "测试Bot", "seller": "测试Bot"},
+            json={"shop_identity_key": "shop_test_identity", "name": "测试Bot", "seller": "test-bot"},
         )
         assert issued.status_code == 200
         token = issued.json()["shop_key"]
