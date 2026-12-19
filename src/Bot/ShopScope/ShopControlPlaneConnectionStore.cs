@@ -67,35 +67,30 @@ namespace Bot.ShopScope
 
         public bool TryGetToken(out string token, out string error)
         {
-            // Compatibility method name: the ShopKey itself is now the sole shop
-            // authorization credential. No program-global client token is consulted.
-            token = (_shop.ShopKey ?? string.Empty).Trim();
-            error = token.Length == 0 ? "当前店铺尚未绑定 ShopKey" : string.Empty;
-            return token.Length > 0;
+            // The per-shop DPAPI slot now stores the server-issued ShopKey. Never
+            // fall back to the old program-global client token or another shop's key.
+            return _tokens.TryLoad(out token, out error);
         }
 
         public void SaveToken(string token)
         {
-            token = (token ?? string.Empty).Trim();
-            if (!string.Equals(token, (_shop.ShopKey ?? string.Empty).Trim(), StringComparison.Ordinal))
-                throw new InvalidOperationException("客户端令牌已取消。请使用服务端分配给当前店铺的 ShopKey。");
+            _tokens.Save(token);
             ShopTokenBindingService.ResetFailure(_shop);
         }
 
         public void ClearToken()
         {
-            // A ShopKey is a shop identity, not an editable client-wide credential.
-            // Clearing it must happen through the explicit shop-unbind workflow.
+            _tokens.Clear();
         }
 
         public bool HasToken
         {
-            get { return !string.IsNullOrWhiteSpace(_shop.ShopKey); }
+            get { return _tokens.Exists; }
         }
 
         public string TokenFingerprint
         {
-            get { return ShopTokenStore.Fingerprint(_shop.ShopKey); }
+            get { return _tokens.GetFingerprint(); }
         }
 
         public string TokenPath
