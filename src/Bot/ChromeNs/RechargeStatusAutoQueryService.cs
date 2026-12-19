@@ -610,8 +610,7 @@ namespace Bot.ChromeNs
 
         private static string Safe(string value)
         {
-            value = Regex.Replace((value ?? string.Empty).Replace("\r", " ").Replace("
-", " ").Trim(), @"\s+", " ");
+            value = Regex.Replace((value ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim(), @"\s+", " ");
             return value.Length <= 300 ? value : value.Substring(0, 300) + "...";
         }
     }
