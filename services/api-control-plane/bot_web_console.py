@@ -670,7 +670,7 @@ def bot_web_me(client: Dict[str, Any] = Depends(_web_client)) -> Dict[str, Any]:
     return {
         "client_id": parent_id,
         "client_name": client["name"],
-        "shops": _web_shops(parent_id),
+        "shops": _web_shops(parent_id, str(client.get("shop_key") or "")),
     }
 
 
