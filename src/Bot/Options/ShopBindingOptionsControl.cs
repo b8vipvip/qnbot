@@ -28,7 +28,6 @@ namespace Bot.Options
         private Button _exportAll;
         private Button _cloudBackup;
         private Button _importAll;
-        private Button _importLegacy;
         private Button _syncKnowledge;
         private Button _openFolder;
         private Button _testApi;
@@ -347,9 +346,6 @@ namespace Bot.Options
             _syncKnowledge = MakeButton("立即同步知识库", 150);
             _syncKnowledge.Click += async (s, e) => await SyncKnowledge_Click();
             buttons.Children.Add(_syncKnowledge);
-            _importLegacy = MakeButton("导入旧全局令牌", 132);
-            _importLegacy.Visibility = Visibility.Collapsed;
-            _importLegacy.Click += ImportLegacy_Click;
             _openFolder = MakeButton("打开本店配置目录", 142);
             _openFolder.Click += OpenFolder_Click;
             buttons.Children.Add(_openFolder);
@@ -749,7 +745,6 @@ namespace Bot.Options
             _exportAll.IsEnabled = enabled;
             _cloudBackup.IsEnabled = enabled && _shop != null && _shop.HasStableSellerId;
             _importAll.IsEnabled = enabled;
-            _importLegacy.IsEnabled = enabled;
             _syncKnowledge.IsEnabled = enabled;
             _openFolder.IsEnabled = enabled;
             _allowNicknameFallback.IsEnabled = enabled;
