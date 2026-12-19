@@ -196,7 +196,7 @@ def _require_shop_scope(conn, client_id: int, shop_key: Optional[str]) -> str:
     shop_key = _clean_text(shop_key, 64)
     if not shop_key:
         raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
-    bound = bot_web_console._shop_identity_for_runtime_client(conn, client_id)
+    bound = _console._shop_identity_for_runtime_client(conn, client_id)
     if not bound or bound != shop_key:
         raise HTTPException(status_code=403, detail="当前 ShopKey 授权主体与请求店铺不匹配")
     return shop_key
