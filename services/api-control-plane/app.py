@@ -304,33 +304,39 @@ def bearer_token(request: Request) -> str:
 
 
 def require_client(request: Request) -> Dict[str, Any]:
-    # ShopKey is the sole shop authorization identity. A Bearer client token is
-    # accepted only as a temporary migration bridge for older installed clients.
-    shop_key = (request.headers.get("x-shop-key") or "").strip()
-    if not shop_key:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少 ShopKey，当前店铺尚未完成授权")
+    # X-Shop-Key remains the stable internal shop-scope ID used by existing data
+    # partitions. The Bearer value is now the server-issued, high-entropy ShopKey.
+    shop_identity = (request.headers.get("x-shop-key") or "").strip()
+    credential = bearer_token(request)
+    if not shop_identity:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少当前店铺身份")
+    if not credential:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少店铺授权 ShopKey")
 
     try:
         import bot_shop_authorization as shop_authorization
         try:
-            return shop_authorization.resolve_shop_key(shop_key)
+            client = shop_authorization.resolve_shop_key(credential)
+            if client["shop_key"] != shop_identity:
+                raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
+            return client
         except HTTPException as auth_error:
-            # Do not let a legacy token reactivate a deliberately disabled/revoked
-            # ShopKey. Only an unknown key may be imported from an existing binding.
-            if auth_error.status_code != 403 or auth_error.detail != "该 ShopKey 尚未在服务端授权":
+            if auth_error.detail != "店铺授权 ShopKey 不存在或未授权":
                 raise
 
-        legacy_client = authenticate_client_token(bearer_token(request))
+        # Temporary bridge for already-installed clients. It preserves service
+        # continuity but never treats the predictable legacy ShopKey as a secret.
+        legacy_client = authenticate_client_token(credential)
         if not legacy_client:
-            raise HTTPException(status_code=403, detail="该 ShopKey 尚未在服务端授权")
+            raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
         import bot_client_shop_binding as shop_binding
         shop_binding.ensure_binding(
             int(legacy_client["id"]),
-            shop_key,
+            shop_identity,
             False,
             (request.headers.get("x-shop-seller") or "").strip(),
         )
-        return shop_authorization.sync_legacy_binding(int(legacy_client["id"]), shop_key)
+        return shop_authorization.sync_legacy_binding(int(legacy_client["id"]), shop_identity)
     except HTTPException:
         raise
     except Exception as exc:
