@@ -107,7 +107,7 @@ namespace Bot.Options
                     queueCloudSync);
 
                 RefreshTokenStatus(false);
-                _status.Text = "本店设置已保存。服务端地址和客户端令牌统一由托盘【令牌管理】配置；本店 ShopKey、知识库、规则、消息状态和云数据继续独立隔离。";
+                _status.Text = "本店配置已保存。当前 ShopKey 的知识库云同步、规则、消息状态和业务数据均独立隔离。";
                 _status.Foreground = Brushes.SeaGreen;
                 Log.Info("店铺绑定设置已保存: shopKey=" + _shop.ShopKey
                     + ", stable=" + _shop.HasStableSellerId
@@ -194,7 +194,7 @@ namespace Bot.Options
         {
             MessageBox.Show(
                 "同一台 Windows 上的所有店铺共用一个 Bot API Control Plane 地址和一个客户端令牌。请在托盘右键 Bot 图标后打开【令牌管理】进行配置；令牌使用 Windows DPAPI CurrentUser 加密。一个客户端令牌可由服务端设置授权多家店铺，默认上限 3 家。每个店铺仍使用独立 ShopKey，消息、知识库、规则、备份和运行状态均独立隔离，不合并任何标识。\n\n“导出全店信息/导入全店信息”用于本店配置迁移，导出文件不包含令牌，导入仅允许相同 ShopKey。\n\n“测试 API 连接”会验证网络、Token、ShopKey 和 Control Plane 配置读取；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型，取得 AI 回复后继续使用生产 SendTextWithRetryAsync 发送到当前千牛会话买家，并确认发送结果。测试消息带“Bot链路测试”标记，可在千牛中手动撤回。启用云同步后，Windows 与 Web 端只同步当前 ShopKey 的知识库。",
-                "店铺绑定帮助",
+                "本店配置帮助",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
         }
@@ -212,14 +212,14 @@ namespace Bot.Options
 
             panel.Children.Add(new TextBlock
             {
-                Text = "店铺身份与云端知识库",
+                Text = "本店基础配置",
                 FontSize = 18,
                 FontWeight = FontWeights.SemiBold,
                 Margin = new Thickness(0, 0, 0, 12)
             });
             panel.Children.Add(new TextBlock
             {
-                Text = "Bot 服务端地址和客户端令牌属于程序级配置，所有店铺共用；每家店仍保留独立 ShopKey、知识库、规则和运行状态。",
+                Text = "这里仅管理当前店铺自己的配置、云端知识同步、诊断和数据迁移。客户端服务端地址、客户端令牌、授权店铺列表及版本更新等通用设置，请在 Windows 托盘右键菜单【客户端设置】中管理。",
                 Foreground = Brushes.DimGray,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 12)
@@ -234,62 +234,14 @@ namespace Bot.Options
             };
             panel.Children.Add(_identity);
 
-            panel.Children.Add(Label("Bot 服务端（程序内置）"));
-            var serverCard = new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(248, 250, 252)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(10),
-                Margin = new Thickness(0, 4, 0, 4)
-            };
-            _serverUrl = new TextBlock
-            {
-                TextWrapping = TextWrapping.Wrap,
-                Foreground = new SolidColorBrush(Color.FromRgb(30, 64, 175)),
-                FontWeight = FontWeights.SemiBold
-            };
-            serverCard.Child = _serverUrl;
-            panel.Children.Add(serverCard);
-            panel.Children.Add(new TextBlock
-            {
-                Text = "服务端地址和客户端令牌统一在托盘右键菜单【令牌管理】中配置；本页不再管理客户端令牌。",
-                FontSize = 11,
-                Foreground = Brushes.Gray,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 12)
-            });
-
-            panel.Children.Add(new TextBlock
-            {
-                Text = "客户端令牌由托盘右键菜单【令牌管理】统一配置；一个客户端令牌可授权多家店铺。当前店铺仍使用独立 ShopKey，店铺数据不会合并。",
-                Foreground = Brushes.DimGray,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 8)
-            });
-            _manageToken = MakeButton("管理令牌", 120);
+            // Retain non-visual compatibility objects for legacy migration code.
+            // Client-wide credentials and nickname-fallback controls are no longer
+            // exposed from the per-shop settings surface.
+            _serverUrl = new TextBlock();
+            _fingerprint = new TextBlock();
+            _allowNicknameFallback = new CheckBox { IsChecked = false };
+            _manageToken = MakeButton("客户端设置", 120);
             _manageToken.Visibility = Visibility.Collapsed;
-            _manageToken.Click += ManageToken_Click;
-
-            _fingerprint = new TextBlock
-            {
-                Foreground = Brushes.SteelBlue,
-                Margin = new Thickness(0, 0, 0, 8)
-            };
-            panel.Children.Add(_fingerprint);
-
-            _allowNicknameFallback = new CheckBox
-            {
-                Content = new TextBlock
-                {
-                    Text = "我确认当前版本未提供稳定 TargetId，临时按规范化昵称绑定（店铺改名后需要重新处理）",
-                    TextWrapping = TextWrapping.Wrap
-                },
-                Foreground = Brushes.DarkOrange,
-                Margin = new Thickness(0, 0, 0, 12)
-            };
-            panel.Children.Add(_allowNicknameFallback);
 
             var diagnosticCard = new Border
             {
@@ -327,7 +279,7 @@ namespace Bot.Options
 
             _diagnosticStatus = new TextBlock
             {
-                Text = "尚未测试。请先在托盘右键菜单【令牌管理】配置全局客户端令牌，再执行诊断。",
+                Text = "尚未测试。请先在托盘右键菜单【客户端设置】配置客户端连接信息，再执行诊断。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.Gray,
                 FontWeight = FontWeights.SemiBold,
@@ -503,7 +455,7 @@ namespace Bot.Options
         private void ResetDiagnostics()
         {
             if (_diagnosticStatus == null || _diagnosticDetails == null) return;
-            _diagnosticStatus.Text = "尚未测试。使用“管理令牌”保存本店令牌后即可执行诊断。";
+            _diagnosticStatus.Text = "尚未测试。请先在托盘【客户端设置】配置客户端连接信息，再执行诊断。";
             _diagnosticStatus.Foreground = Brushes.Gray;
             _diagnosticDetails.Text = "测试结果会显示在这里。";
             RefreshDiagnosticButtons();
@@ -841,7 +793,7 @@ namespace Bot.Options
             RefreshDiagnosticButtons();
             if (!updateMessage) return;
             _status.Text = string.IsNullOrWhiteSpace(fingerprint)
-                ? "请在 Windows 托盘右键 Bot 图标，打开“令牌管理”配置服务端地址和客户端令牌。"
+                ? "请在 Windows 托盘右键 Bot 图标，打开“客户端设置”配置服务端地址和客户端令牌。"
                 : "全局客户端令牌已安全保存；所有店铺共用此令牌，ShopKey 与店铺数据仍独立。";
             _status.Foreground = string.IsNullOrWhiteSpace(fingerprint) ? Brushes.Gray : Brushes.SeaGreen;
         }
