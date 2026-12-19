@@ -673,13 +673,10 @@ def save_client_settings(client_id: int, data: WeComSettingsInput, path: Optiona
     return load_client_settings(client_id,path)
 
 def require_bot_web_client(request: Request) -> Dict[str, Any]:
-    token=request.headers.get("x-bot-token","").strip() or bearer_token(request)
-    if not token:
-        raise HTTPException(status_code=401,detail="客户端令牌无效")
-    with db() as conn:
-        row=conn.execute("SELECT * FROM client_tokens WHERE token_hash=? AND enabled=1",(hashlib.sha256(token.encode("utf-8")).hexdigest(),)).fetchone()
-    if not row: raise HTTPException(status_code=401,detail="客户端令牌无效")
-    return dict(row)
+    # Web Console endpoints must use the same per-shop ShopKey session resolver
+    # as the rest of the Bot Web API. Never accept a legacy client token here.
+    import bot_web_console
+    return bot_web_console._web_client(request)
 
 @router.get("/api/bot-web/wecom/settings")
 def bot_web_get_wecom_settings(client: Dict[str, Any]=Depends(require_bot_web_client)) -> Dict[str, Any]:
