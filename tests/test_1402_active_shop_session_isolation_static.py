@@ -45,7 +45,7 @@ def test_native_send_requires_active_seller_shop_and_session():
 def test_settings_open_against_arbitrated_shop_not_stale_curqn():
     source = text(OPTIONS)
     assert "ActiveShopSessionRegistry.GetActiveSellerNick()" in source
-    assert "设置窗口已锁定本店" in source
+    assert "当前页面仅修改本店配置" in source
     assert "requestedSeller" in source
 
 
@@ -56,7 +56,7 @@ def test_each_shop_keeps_independent_shopkey_while_client_token_is_global():
     assert "独立 ShopKey" in source
     assert "ProgramTokenStore.Save(token)" in connection
     assert "一个客户端令牌可授权多个店铺" in tray
-    assert "令牌管理" in tray
+    assert "客户端设置" in tray
 
 
 
