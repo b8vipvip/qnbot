@@ -30,7 +30,8 @@ permissions:
 concurrency:
   # Called CI and standalone PR builds must not cancel each other.
   group: windows-release-build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Keep the newest PR validation queued/running; never cancel a release build mid-compile.
+  cancel-in-progress: false
 
 jobs:
   test-and-build:

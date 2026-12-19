@@ -304,29 +304,47 @@ def bearer_token(request: Request) -> str:
 
 
 def require_client(request: Request) -> Dict[str, Any]:
-    client = authenticate_client_token(bearer_token(request))
-    if not client:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="客户端令牌无效")
-    shop_key = (request.headers.get("x-shop-key") or "").strip()
-    if shop_key:
-        try:
-            import bot_client_shop_binding as shop_binding
-            # Bind on first authenticated ShopKey use as well as on the explicit
-            # claim/runtime middleware path. This covers /v1 endpoints that do not
-            # pass through the /api/runtime/v1 middleware.
-            shop_binding.ensure_binding(
-                int(client["id"]),
-                shop_key,
-                False,
-                (request.headers.get("x-shop-seller") or "").strip(),
-            )
-            client = dict(client)
-            client["id"] = shop_binding.resolve_runtime_client_id(int(client["id"]), shop_key)
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(status_code=503, detail="店铺授权解析暂不可用") from exc
-    return client
+    # X-Shop-Key is the stable internal shop-scope ID; Bearer is the server-issued
+    # high-entropy ShopKey. Legacy client tokens are accepted only during migration.
+    shop_identity = (request.headers.get("x-shop-key") or "").strip()
+    credential = bearer_token(request)
+    if not shop_identity:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少当前店铺身份")
+    if not credential:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少店铺授权 ShopKey")
+
+    try:
+        import bot_shop_authorization as shop_authorization
+        if getattr(shop_authorization, "_cp", None) is not None:
+            try:
+                client = shop_authorization.resolve_shop_key(credential)
+                if client["shop_key"] != shop_identity:
+                    raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
+                return client
+            except HTTPException as auth_error:
+                if auth_error.detail != "店铺授权 ShopKey 不存在或未授权":
+                    raise
+
+        # Temporary bridge for old installations; this does not create new client tokens.
+        legacy_client = authenticate_client_token(credential)
+        if not legacy_client:
+            raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
+        import bot_client_shop_binding as shop_binding
+        if getattr(shop_authorization, "_cp", None) is not None:
+            # The bridge is read-only: only an existing legacy binding may pass,
+            # and migrated/revoked ShopKey identities are explicitly denied.
+            return shop_authorization.sync_legacy_binding(int(legacy_client["id"]), shop_identity)
+        runtime_id = shop_binding.resolve_runtime_client_id(int(legacy_client["id"]), shop_identity)
+        result = dict(legacy_client)
+        result["parent_client_id"] = int(legacy_client["id"])
+        result["id"] = int(runtime_id)
+        result["shop_key"] = shop_identity
+        result["auth_mode"] = "legacy_client_token"
+        return result
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="店铺授权解析暂不可用") from exc
 
 
 def require_admin(request: Request) -> str:
@@ -1372,10 +1390,13 @@ def dashboard_data() -> Dict[str, Any]:
             """
         ).fetchall()
         log_rows = conn.execute("SELECT * FROM request_logs ORDER BY id DESC LIMIT 20").fetchall()
-        client_count = conn.execute("""
-            SELECT COUNT(*) c FROM client_tokens c
-            WHERE c.enabled=1 AND COALESCE(c.is_internal,0)=0
-        """).fetchone()["c"]
+        try:
+            client_count = conn.execute("""
+                SELECT COUNT(*) c FROM bot_shop_authorizations
+                WHERE enabled=1
+            """).fetchone()["c"]
+        except sqlite3.OperationalError:
+            client_count = 0
     return {
         "providers": providers,
         "recent_tests": [dict(row) for row in test_rows],
@@ -1776,17 +1797,10 @@ def admin_update_client_shop_limit(
 
 @app.post("/api/admin/clients")
 def admin_create_client(data: ClientInput, _: str = Depends(require_admin)) -> Dict[str, Any]:
-    token = "qnb_" + secrets.token_urlsafe(32)
-    with db() as conn:
-        cursor = conn.execute(
-            """
-            INSERT INTO client_tokens(name, token_hash, token_prefix, enabled, created_at)
-            VALUES(?,?,?,?,?)
-            """,
-            (data.name.strip(), hash_token(token), token[:12], 1, iso_now()),
-        )
-        client_id = int(cursor.lastrowid)
-    return {"id": client_id, "name": data.name.strip(), "token": token, "warning": "令牌只显示这一次，请立即保存到 Bot。"}
+    raise HTTPException(
+        status_code=410,
+        detail="独立客户端令牌已取消。请使用【店铺授权】为每个店铺签发 ShopKey。",
+    )
 
 
 @app.post("/api/admin/clients/{client_id}/toggle")
@@ -1802,39 +1816,11 @@ def admin_toggle_client(client_id: int, _: str = Depends(require_admin)) -> Dict
 
 @app.delete("/api/admin/clients/{client_id}")
 def admin_delete_client(client_id: int, _: str = Depends(require_admin)) -> Dict[str, Any]:
-    with db() as conn:
-        bindings = conn.execute(
-            """SELECT runtime_client_id,shop_key FROM bot_client_shop_binding
-               WHERE client_id=? AND is_runtime_alias=0
-                 AND runtime_client_id IS NOT NULL AND runtime_client_id<>client_id""",
-            (client_id,),
-        ).fetchall()
-        for row in bindings:
-            runtime_id = int(row["runtime_client_id"])
-            shop_key = str(row["shop_key"])
-            other_shop_owners = int(conn.execute(
-                """SELECT COUNT(*) FROM bot_client_shop_binding
-                   WHERE runtime_client_id=? AND shop_key=? AND client_id<>? AND is_runtime_alias=0""",
-                (runtime_id, shop_key, client_id),
-            ).fetchone()[0])
-            if other_shop_owners == 0:
-                conn.execute(
-                    "DELETE FROM bot_client_shop_binding WHERE runtime_client_id=? AND shop_key=? AND is_runtime_alias=1",
-                    (runtime_id, shop_key),
-                )
-            other_runtime_refs = int(conn.execute(
-                """SELECT COUNT(*) FROM bot_client_shop_binding
-                   WHERE runtime_client_id=? AND client_id<>? AND is_runtime_alias=0""",
-                (runtime_id, client_id),
-            ).fetchone()[0])
-            principal = conn.execute(
-                "SELECT is_internal FROM client_tokens WHERE id=?",
-                (runtime_id,),
-            ).fetchone()
-            if principal and bool(principal["is_internal"]) and other_runtime_refs == 0:
-                conn.execute("DELETE FROM client_tokens WHERE id=?", (runtime_id,))
-        conn.execute("DELETE FROM client_tokens WHERE id=?", (client_id,))
-    return {"ok": True}
+    raise HTTPException(
+        status_code=410,
+        detail="客户端令牌主体已转为历史数据身份，禁止删除以保护知识库、设备和店铺历史数据。请在【店铺授权】中停用对应 ShopKey。",
+    )
+
 
 @app.get("/api/runtime/v1/config")
 def runtime_config(client: Dict[str, Any] = Depends(require_client)) -> Dict[str, Any]:

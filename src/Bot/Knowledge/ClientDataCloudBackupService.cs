@@ -381,13 +381,13 @@ namespace Bot.Knowledge
                         ["skippedFileCount"] = skipped.Count,
                         ["excluded"] = portableExport
                             ? new JArray(
-                                "本店 Bot 客户端令牌及其他 Token/API Key/Secret/Password/Credential",
+                                "本店 ShopKey及其他 Token/API Key/Secret/Password/Credential",
                                 "DPAPI settings.json（改为逻辑设置导出）",
                                 "profile.json 和全局 shops.json",
                                 "logs/backup/cache 与临时文件",
                                 "params.db、云同步 revision/hash、远程暂停和已处理命令")
                             : new JArray(
-                                "本店 Bot 客户端令牌",
+                                "本店 ShopKey",
                                 "DPAPI settings.json（改为逻辑设置导出）",
                                 "profile.json 和全局 shops.json",
                                 "logs/backup/cache 与临时文件",
@@ -1164,9 +1164,9 @@ namespace Bot.Knowledge
             serverUrl = connection.GetServerUrl();
             string error;
             if (!connection.TryGetToken(out token, out error))
-                throw new Exception(string.IsNullOrWhiteSpace(error) ? "请先配置本店 Bot 客户端令牌。" : error);
+                throw new Exception(string.IsNullOrWhiteSpace(error) ? "请先配置本店 ShopKey。" : error);
             if (string.IsNullOrWhiteSpace(serverUrl)) throw new Exception("请先配置统一 API 服务地址。");
-            if (string.IsNullOrWhiteSpace(token)) throw new Exception("请先配置本店 Bot 客户端令牌。");
+            if (string.IsNullOrWhiteSpace(token)) throw new Exception("请先配置本店 ShopKey。");
         }
 
         internal static void RestartApplication()

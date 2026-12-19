@@ -452,7 +452,7 @@ def test_knowledge_v2_fails_closed_when_shop_binding_schema_is_missing(tmp_path)
         with pytest.raises(HTTPException) as caught:
             v2sync._feedback_binding(conn, 1, "shop-a")
     assert caught.value.status_code == 503
-    assert "店铺绑定表尚未初始化" in caught.value.detail
+    assert "店铺授权表尚未初始化" in caught.value.detail
 
 
 
@@ -619,3 +619,103 @@ def test_runtime_list_endpoint_returns_only_active_shops_and_configured_limit(tm
     assert result["bound_shop_count"] == 2
     assert result["max_shop_count"] == 5
     assert {shop["shop_key"] for shop in result["shops"]} == {"shop_a", "shop_b"}
+
+
+
+def test_knowledge_v2_feedback_binding_uses_new_shop_authorization_principal(tmp_path):
+    cp = FakeControlPlane(tmp_path / "shop-auth-feedback.db")
+    v2sync._cp = cp
+    with cp.db() as conn:
+        conn.execute("""
+            CREATE TABLE bot_shop_authorizations(
+                runtime_client_id INTEGER PRIMARY KEY,
+                shop_identity_key TEXT NOT NULL UNIQUE,
+                enabled INTEGER NOT NULL DEFAULT 1
+            )
+        """)
+        conn.execute(
+            "INSERT INTO bot_shop_authorizations(runtime_client_id,shop_identity_key,enabled) VALUES(1,'shop-a',1)"
+        )
+        assert v2sync._feedback_binding(conn, 1, "shop-a") == "shop-a"
+        with pytest.raises(HTTPException) as mismatch:
+            v2sync._feedback_binding(conn, 1, "shop-b")
+        assert mismatch.value.status_code == 403
+        conn.execute("UPDATE bot_shop_authorizations SET enabled=0 WHERE runtime_client_id=1")
+        with pytest.raises(HTTPException) as disabled:
+            v2sync._feedback_binding(conn, 1, "shop-a")
+        assert disabled.value.status_code == 403
+
+
+def test_legacy_claim_and_unbind_cannot_mutate_shopkey_migrated_identity(tmp_path, monkeypatch):
+    from starlette.requests import Request
+
+    cp = setup_cp(tmp_path)
+    with cp.db() as conn:
+        conn.execute("""
+            CREATE TABLE bot_shop_authorizations(
+                shop_key_hash TEXT PRIMARY KEY,
+                shop_identity_key TEXT NOT NULL UNIQUE,
+                runtime_client_id INTEGER NOT NULL UNIQUE,
+                enabled INTEGER NOT NULL DEFAULT 1
+            )
+        """)
+        conn.execute(
+            "INSERT INTO bot_shop_authorizations(shop_key_hash,shop_identity_key,runtime_client_id,enabled) VALUES('hash','shop_a',1,1)"
+        )
+        conn.execute(
+            "INSERT INTO bot_client_shop_binding(client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at) VALUES(1,'shop_a','seller-a',1,0,?,?)",
+            (cp.iso_now(), cp.iso_now()),
+        )
+    monkeypatch.setattr(core, "_bearer", lambda request: "test-token")
+    monkeypatch.setattr(core, "_client_by_token", lambda *args, **kwargs: {"id": 1, "name": "test"})
+    claim_request = Request({
+        "type": "http", "method": "POST", "path": binding.CLAIM_PATH,
+        "headers": [(b"authorization", b"Bearer test-token"), (b"x-shop-key", b"shop_a")],
+        "scheme": "https", "server": ("localhost", 443), "query_string": b"",
+    })
+    with pytest.raises(HTTPException) as claim_error:
+        binding.runtime_claim_shop_binding(binding.ShopBindingClaimInput(), claim_request)
+    assert claim_error.value.status_code == 403
+
+    unbind_request = Request({
+        "type": "http", "method": "DELETE", "path": "/api/runtime/v1/shop-binding/shop_a",
+        "headers": [(b"authorization", b"Bearer test-token")],
+        "scheme": "https", "server": ("localhost", 443), "query_string": b"",
+    })
+    with pytest.raises(HTTPException) as unbind_error:
+        binding.runtime_unbind_shop("shop_a", unbind_request)
+    assert unbind_error.value.status_code == 403
+    with cp.db() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM bot_client_shop_binding WHERE client_id=1 AND shop_key='shop_a' AND is_runtime_alias=0"
+        ).fetchone()[0]
+    assert row == 1
+
+
+def test_legacy_shop_binding_list_hides_shopkey_migrated_shops(tmp_path, monkeypatch):
+    from starlette.requests import Request
+
+    cp = setup_cp(tmp_path)
+    binding.ensure_binding(1, "shop_a", False, "seller-a")
+    binding.ensure_binding(1, "shop_b", False, "seller-b")
+    with cp.db() as conn:
+        conn.execute("""
+            CREATE TABLE bot_shop_authorizations(
+                shop_key_hash TEXT PRIMARY KEY,
+                shop_identity_key TEXT NOT NULL UNIQUE,
+                runtime_client_id INTEGER NOT NULL UNIQUE,
+                enabled INTEGER NOT NULL DEFAULT 1
+            )
+        """)
+        conn.execute(
+            "INSERT INTO bot_shop_authorizations(shop_key_hash,shop_identity_key,runtime_client_id,enabled) VALUES('hash','shop_b',2,1)"
+        )
+    monkeypatch.setattr(core, "_bearer", lambda request: "test-token")
+    monkeypatch.setattr(core, "_client_by_token", lambda *args, **kwargs: {"id": 1, "name": "test"})
+    request = Request({
+        "type": "http", "method": "GET", "path": "/api/runtime/v1/shop-binding",
+        "headers": [(b"authorization", b"Bearer test-token")],
+        "scheme": "https", "server": ("localhost", 443), "query_string": b"",
+    })
+    result = binding.runtime_list_shop_bindings(request)
+    assert {shop["shop_key"] for shop in result["shops"]} == {"shop_a"}

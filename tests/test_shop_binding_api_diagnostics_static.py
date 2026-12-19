@@ -15,9 +15,11 @@ def test_shop_binding_exposes_api_and_ai_answer_chain_diagnostics():
     assert "RunDiagnosticAsync(false)" in ui
     assert "RunDiagnosticAsync(true)" in ui
     assert "GetSavedTokenForDiagnostics" in ui
-    assert "客户端设置" in ui
-    assert "_manageToken.Visibility = Visibility.Collapsed" in ui
-    assert "_token" not in ui
+    assert "配置本店 ShopKey" in ui
+    assert "_manageToken.Click += ManageToken_Click" in ui
+    assert "RegisterPendingShopAsync(_shop)" in ui
+    assert "ControlPlaneClientToken" not in ui
+    assert "ProgramTokenStore" not in ui
     assert "当前千牛会话真实发送" in ui or "正式千牛发送链路" in ui
     assert "可手动撤回" in ui
     assert "ShopApiDiagnosticsService.TestConnectionAsync" in ui

@@ -30,23 +30,16 @@ def test_single_shop_log_writer_failure_is_retried_without_blocking_other_shops(
     assert "LogReadyMarkers.TryRemove(shop.ShopKey, out ignored);" in writers
 
 
-def test_successful_server_rebind_is_not_reported_as_failed_when_local_cleanup_is_incomplete():
-    service = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
-    cleanup = service.split("internal static bool ClearDuplicateLocalTokenCopies", 1)[1].split(
-        "private static string ExtractBoundShopKey", 1
-    )[0]
-    assert "profiles = Profiles.GetAll();" in cleanup
-    assert "catch (Exception ex)" in cleanup
-    assert "无法确认旧令牌清理" in cleanup
-    assert "cleanupComplete = false;" in cleanup
-    assert "return cleanupComplete;" in cleanup
-    assert "var localCleanupComplete = ClearDuplicateLocalTokenCopies(shop, token);" in service
-
+def test_shopkey_validation_never_resets_or_rebinds_local_shop_data():
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
+    service = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
+    auth = read("services/api-control-plane/bot_shop_authorization.py")
     assert "private bool ValidateTokenBinding(string candidate)" in ui
-    assert "return ShopTokenBindingService.ClearDuplicateLocalTokenCopies(_shop, candidate);" in ui
-    assert "localDuplicateCleanupComplete = ValidateTokenBinding(candidate)" in ui
-    assert "令牌已绑定，需检查本机清理" in ui
+    assert "ShopTokenBindingService.ClaimAsync(_shop, candidate, false)" in ui
+    assert "原有配置未修改" in ui
+    assert "当前千牛身份没有稳定 TargetId" in ui
+    assert "ClearDuplicateLocalTokenCopies" not in ui
+    assert "ShopKey 只显示这一次" in auth
 
 
 def test_shop_identity_cache_keeps_last_known_aliases_for_offline_but_registered_shops():

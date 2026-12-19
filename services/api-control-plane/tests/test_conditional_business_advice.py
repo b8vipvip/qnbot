@@ -39,7 +39,7 @@ def advice_api(control_plane, monkeypatch):
     class Console:
         @staticmethod
         def _runtime_client(request):
-            return {"id": int(request.client_id)}
+            return {"id": int(request.client_id), "shop_key": str(getattr(request, "headers", {}).get("x-shop-key", "") or "")}
 
     class Binding:
         @staticmethod
@@ -53,8 +53,8 @@ def advice_api(control_plane, monkeypatch):
     return module
 
 
-def request_for(client_id):
-    return SimpleNamespace(client_id=client_id)
+def request_for(client_id, shop_key=""):
+    return SimpleNamespace(client_id=client_id, headers={"x-shop-key": shop_key})
 
 
 def claim(module, client_id, shop, buyer="buyer-1", order="order-1", advice="knowledge-1", request_id=None):
@@ -66,7 +66,7 @@ def claim(module, client_id, shop, buyer="buyer-1", order="order-1", advice="kno
             request_id=request_id or ("request-" + str(client_id) + "-000000000"),
             lease_seconds=120,
         ),
-        request_for(client_id),
+        request_for(client_id, shop),
         x_shop_key=shop,
     )
 
@@ -87,7 +87,7 @@ def test_claim_is_global_across_different_client_tokens_for_the_same_shop(advice
             lease_token=first["lease_token"],
             outcome="delivered",
         ),
-        request_for(11),
+        request_for(11, shop),
         x_shop_key=shop,
     )
     assert completed["state"] == "delivered"
@@ -107,7 +107,7 @@ def test_expired_lease_becomes_uncertain_until_operator_reconciles(advice_api, m
     assert blocked["claimed"] is False
     assert blocked["state"] == "uncertain"
 
-    pending = advice_api.runtime_pending(request_for(12), x_shop_key=shop)
+    pending = advice_api.runtime_pending(request_for(12, shop), x_shop_key=shop)
     assert pending["items"][0]["buyer"] == "buyer-1"
     assert pending["items"][0]["order_id"] == "order-1"
     scope_hash = pending["items"][0]["scope_hash"]
@@ -115,7 +115,7 @@ def test_expired_lease_becomes_uncertain_until_operator_reconciles(advice_api, m
 
     resolved = advice_api.runtime_resolve(
         advice_api.ConditionalAdviceResolveInput(scope_hash=scope_hash, confirmed_delivered=False),
-        request_for(12),
+        request_for(12, shop),
         x_shop_key=shop,
     )
     assert resolved["state"] == "released"
@@ -132,7 +132,7 @@ def test_expired_lease_becomes_uncertain_until_operator_reconciles(advice_api, m
                 lease_token=first["lease_token"],
                 outcome="delivered",
             ),
-            request_for(11),
+            request_for(11, shop),
             x_shop_key=shop,
         )
 
@@ -159,7 +159,7 @@ def test_cancelled_before_send_releases_only_the_owned_lease(advice_api):
             lease_token=first["lease_token"],
             outcome="cancelled_before_send",
         ),
-        request_for(11),
+        request_for(11, shop),
         x_shop_key=shop,
     )
     assert released["state"] == "released"
@@ -231,7 +231,7 @@ def test_original_sender_can_renew_expired_lease_but_other_devices_cannot_claim(
             lease_token=first["lease_token"],
             lease_seconds=180,
         ),
-        request_for(11),
+        request_for(11, shop),
         x_shop_key=shop,
     )
     assert renewed["renewed"] is True
@@ -248,7 +248,7 @@ def test_original_sender_can_renew_expired_lease_but_other_devices_cannot_claim(
             lease_token=first["lease_token"],
             outcome="delivered",
         ),
-        request_for(11),
+        request_for(11, shop),
         x_shop_key=shop,
     )
     assert completed["state"] == "delivered"
@@ -262,20 +262,20 @@ def test_manual_resolution_waits_for_expired_lease_grace_period(advice_api, monk
     monkeypatch.setattr(advice_api, "_utc_now", lambda: start + timedelta(minutes=3))
     blocked = claim(advice_api, 12, shop, request_id="request-other-device-000")
     assert blocked["state"] == "uncertain"
-    pending = advice_api.runtime_pending(request_for(12), x_shop_key=shop)
+    pending = advice_api.runtime_pending(request_for(12, shop), x_shop_key=shop)
     scope_hash = pending["items"][0]["scope_hash"]
 
     with pytest.raises(Exception):
         advice_api.runtime_resolve(
             advice_api.ConditionalAdviceResolveInput(scope_hash=scope_hash, confirmed_delivered=False),
-            request_for(12),
+            request_for(12, shop),
             x_shop_key=shop,
         )
 
     monkeypatch.setattr(advice_api, "_utc_now", lambda: start + timedelta(minutes=5, seconds=1))
     resolved = advice_api.runtime_resolve(
         advice_api.ConditionalAdviceResolveInput(scope_hash=scope_hash, confirmed_delivered=False),
-        request_for(12),
+        request_for(12, shop),
         x_shop_key=shop,
     )
     assert resolved["state"] == "released"
@@ -303,7 +303,7 @@ def test_http_routes_read_shop_key_from_header(control_plane, advice_api, monkey
     monkeypatch.setattr(
         advice_api.bot_web_console,
         "_runtime_client",
-        staticmethod(lambda request: {"id": int(request.headers.get("x-test-client-id", "11"))}),
+        staticmethod(lambda request: {"id": int(request.headers.get("x-test-client-id", "11")), "shop_key": request.headers.get("x-shop-key", "")}),
     )
     headers = {"X-Shop-Key": shop, "X-Test-Client-Id": "12"}
     base = "/api/runtime/v1/bot-web/conditional-business-advice"

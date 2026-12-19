@@ -1,0 +1,566 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+import threading
+import time
+from collections import OrderedDict
+from typing import Any, Dict, List
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+import bot_web_console as core
+
+
+router = APIRouter()
+_cp: Any = None
+_REGISTRATION_LOCK = threading.Lock()
+_LAST_USED_TOUCH: OrderedDict[str, float] = OrderedDict()
+_LAST_USED_TOUCH_MAX = 4096
+_REGISTRATION_WINDOW_SECONDS = 600
+_REGISTRATION_PER_HOST_LIMIT = 20
+_REGISTRATION_GLOBAL_LIMIT = 500
+_REGISTRATION_PENDING_LIMIT = 5000
+
+
+class ShopAuthorizationInput(BaseModel):
+    shop_identity_key: str = Field(min_length=4, max_length=128)
+    name: str = Field(min_length=1, max_length=160)
+    seller: str = Field(default="", max_length=160)
+
+
+def _shop_key_hash(shop_key: str) -> str:
+    return hashlib.sha256((shop_key or "").strip().encode("utf-8")).hexdigest()
+
+def _touch_last_used(identity: str, column: str, value: str) -> None:
+    # Bounded process-local write coalescing; cache only after the DB write succeeds.
+    now_mono = time.monotonic()
+    with _REGISTRATION_LOCK:
+        last = _LAST_USED_TOUCH.get(identity)
+        if last is not None and now_mono - last < 60:
+            _LAST_USED_TOUCH.move_to_end(identity)
+            return
+    if column == "shop_key_hash":
+        sql = "UPDATE bot_shop_authorizations SET last_used_at=? WHERE shop_key_hash=?"
+    elif column == "shop_identity_key":
+        sql = "UPDATE bot_shop_authorizations SET last_used_at=? WHERE shop_identity_key=?"
+    else:
+        raise ValueError("unsupported ShopKey last-used key")
+    with _cp.db() as conn:
+        conn.execute(sql, (core._now(), value))
+    with _REGISTRATION_LOCK:
+        _LAST_USED_TOUCH[identity] = now_mono
+        _LAST_USED_TOUCH.move_to_end(identity)
+        while len(_LAST_USED_TOUCH) > _LAST_USED_TOUCH_MAX:
+            _LAST_USED_TOUCH.popitem(last=False)
+
+
+def install(control_plane: Any) -> None:
+    global _cp
+    _cp = control_plane
+    control_plane.app.include_router(router)
+
+
+def _admin(request: Request) -> str:
+    if _cp is None:
+        raise HTTPException(status_code=503, detail="控制面尚未初始化")
+    return _cp.require_admin(request)
+
+
+def init_db() -> None:
+    """Create a server-issued ShopKey registry without changing legacy shop identity IDs.
+
+    Existing deterministic ShopKeys remain internal data-scope IDs only. They are never
+    accepted as authentication secrets. Administrators issue a separate high-entropy
+    ShopKey and bind it one-to-one to an existing internal shop identity.
+    """
+    with _cp.db() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS bot_shop_authorizations (
+                shop_key_hash TEXT PRIMARY KEY,
+                key_prefix TEXT NOT NULL,
+                shop_identity_key TEXT NOT NULL UNIQUE,
+                runtime_client_id INTEGER NOT NULL UNIQUE,
+                shop_name TEXT NOT NULL,
+                seller TEXT NOT NULL DEFAULT '',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                auth_version INTEGER NOT NULL DEFAULT 1,
+                source TEXT NOT NULL DEFAULT 'admin',
+                legacy_client_id INTEGER,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                last_used_at TEXT,
+                revoked_at TEXT,
+                FOREIGN KEY(runtime_client_id) REFERENCES client_tokens(id)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS bot_shop_authorization_candidates (
+                shop_identity_key TEXT PRIMARY KEY,
+                runtime_client_id INTEGER NOT NULL,
+                shop_name TEXT NOT NULL,
+                seller TEXT NOT NULL DEFAULT '',
+                discovered_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS bot_shop_authorization_migration_conflicts (
+                shop_identity_key TEXT PRIMARY KEY,
+                candidate_runtime_ids_json TEXT NOT NULL,
+                detected_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS bot_shop_registration_rate_limits (
+                scope TEXT PRIMARY KEY,
+                window_started REAL NOT NULL,
+                attempts INTEGER NOT NULL
+            )
+        """)
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_client_shop_binding'"
+        ).fetchone()
+        if exists:
+            # Quarantine every identity that shares one runtime principal in a
+            # single pass. Incremental candidate insertion can otherwise miss a
+            # third (or later) identity after an earlier pair was removed.
+            shared_principals = conn.execute("""
+                SELECT COALESCE(runtime_client_id,client_id) AS runtime_id
+                FROM bot_client_shop_binding
+                WHERE COALESCE(is_runtime_alias,0)=0 AND TRIM(shop_key)<>''
+                GROUP BY COALESCE(runtime_client_id,client_id)
+                HAVING COUNT(DISTINCT shop_key)>1
+            """).fetchall()
+            for shared_row in shared_principals:
+                shared_runtime_id = int(shared_row["runtime_id"])
+                identities = conn.execute("""
+                    SELECT DISTINCT shop_key FROM bot_client_shop_binding
+                    WHERE COALESCE(runtime_client_id,client_id)=?
+                      AND COALESCE(is_runtime_alias,0)=0 AND TRIM(shop_key)<>''
+                """, (shared_runtime_id,)).fetchall()
+                for identity_row in identities:
+                    shared_identity = str(identity_row["shop_key"] or "").strip()
+                    conn.execute("""
+                        INSERT OR REPLACE INTO bot_shop_authorization_migration_conflicts
+                        (shop_identity_key,candidate_runtime_ids_json,detected_at)
+                        VALUES(?,?,?)
+                    """, (shared_identity, json.dumps([shared_runtime_id]), core._now()))
+                    conn.execute(
+                        "DELETE FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+                        (shared_identity,),
+                    )
+            rows = conn.execute("""
+                SELECT shop_key,
+                       COUNT(DISTINCT COALESCE(runtime_client_id,client_id)) AS principal_count,
+                       MIN(COALESCE(runtime_client_id,client_id)) AS runtime_id,
+                       MIN(client_id) AS legacy_client_id,
+                       MAX(seller) AS seller,
+                       MAX(updated_at) AS updated_at
+                FROM bot_client_shop_binding
+                WHERE COALESCE(is_runtime_alias,0)=0 AND TRIM(shop_key)<>''
+                GROUP BY shop_key
+            """).fetchall()
+            for row in rows:
+                identity = str(row["shop_key"] or "").strip()
+                if conn.execute("SELECT 1 FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key=?", (identity,)).fetchone():
+                    continue
+                if int(row["principal_count"] or 0) != 1:
+                    candidates = conn.execute("""
+                        SELECT DISTINCT COALESCE(runtime_client_id,client_id) AS runtime_id
+                        FROM bot_client_shop_binding
+                        WHERE shop_key=? AND COALESCE(is_runtime_alias,0)=0
+                    """, (identity,)).fetchall()
+                    candidate_ids = sorted(int(x["runtime_id"]) for x in candidates)
+                    conn.execute("""
+                        INSERT OR REPLACE INTO bot_shop_authorization_migration_conflicts
+                        (shop_identity_key,candidate_runtime_ids_json,detected_at)
+                        VALUES(?,?,?)
+                    """, (identity, json.dumps(candidate_ids), core._now()))
+                    for runtime_id in candidate_ids:
+                        shared = conn.execute("""
+                            SELECT DISTINCT shop_key FROM bot_client_shop_binding
+                            WHERE COALESCE(runtime_client_id,client_id)=?
+                              AND COALESCE(is_runtime_alias,0)=0 AND shop_key<>?
+                        """, (runtime_id, identity)).fetchall()
+                        for other in shared:
+                            other_identity = str(other["shop_key"])
+                            conn.execute("""
+                                INSERT OR REPLACE INTO bot_shop_authorization_migration_conflicts
+                                (shop_identity_key,candidate_runtime_ids_json,detected_at)
+                                VALUES(?,?,?)
+                            """, (other_identity, json.dumps([runtime_id]), core._now()))
+                            conn.execute(
+                                "DELETE FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+                                (other_identity,),
+                            )
+                    conn.execute(
+                        "DELETE FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+                        (identity,),
+                    )
+                    continue
+                runtime_id = int(row["runtime_id"])
+                duplicate_principal = conn.execute("""
+                    SELECT shop_identity_key FROM bot_shop_authorization_candidates
+                    WHERE runtime_client_id=? AND shop_identity_key<>? LIMIT 1
+                """, (runtime_id, identity)).fetchone()
+                if duplicate_principal:
+                    other_identity = str(duplicate_principal["shop_identity_key"])
+                    candidate_ids = json.dumps([runtime_id])
+                    for conflicted_identity in (identity, other_identity):
+                        conn.execute("""
+                            INSERT OR REPLACE INTO bot_shop_authorization_migration_conflicts
+                            (shop_identity_key,candidate_runtime_ids_json,detected_at)
+                            VALUES(?,?,?)
+                        """, (conflicted_identity, candidate_ids, core._now()))
+                        conn.execute(
+                            "DELETE FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+                            (conflicted_identity,),
+                        )
+                    continue
+                principal = conn.execute(
+                    "SELECT id,name FROM client_tokens WHERE id=?",
+                    (runtime_id,),
+                ).fetchone()
+                if principal is None:
+                    continue
+                conn.execute("""
+                    INSERT OR IGNORE INTO bot_shop_authorization_candidates
+                    (shop_identity_key,runtime_client_id,shop_name,seller,discovered_at)
+                    VALUES(?,?,?,?,?)
+                """, (
+                    identity, runtime_id,
+                    str(principal["name"] or row["seller"] or identity)[:160],
+                    str(row["seller"] or "")[:160],
+                    str(row["updated_at"] or core._now()),
+                ))
+        auth_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_shop_authorizations)").fetchall()}
+        if "last_used_at" not in auth_columns:
+            conn.execute("ALTER TABLE bot_shop_authorizations ADD COLUMN last_used_at TEXT")
+        if "auth_version" not in auth_columns:
+            conn.execute("ALTER TABLE bot_shop_authorizations ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_shop_auth_enabled ON bot_shop_authorizations(enabled,updated_at DESC)")
+
+
+def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
+    """Resolve a high-entropy server-issued ShopKey to its internal shop identity."""
+    key = (shop_key or "").strip()
+    if not key or len(key) > 256:
+        raise HTTPException(status_code=401, detail="缺少或无效的店铺授权 ShopKey")
+    with _cp.db() as conn:
+        row = conn.execute("""
+            SELECT a.runtime_client_id,a.shop_identity_key,a.shop_name,a.seller,a.enabled,a.auth_version,
+                   c.id AS principal_exists
+            FROM bot_shop_authorizations a
+            LEFT JOIN client_tokens c ON c.id=a.runtime_client_id
+            WHERE a.shop_key_hash=?
+        """, (_shop_key_hash(key),)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
+    if not bool(row["enabled"]):
+        raise HTTPException(status_code=403, detail="该店铺授权已停用或撤销")
+    _touch_last_used("credential:" + _shop_key_hash(key), "shop_key_hash", _shop_key_hash(key))
+    if row["principal_exists"] is None:
+        raise HTTPException(status_code=503, detail="店铺数据主体缺失，已阻止访问")
+    return {
+        "id": int(row["runtime_client_id"]),
+        "name": str(row["shop_name"] or row["seller"] or "shop"),
+        "shop_key": str(row["shop_identity_key"]),
+        "seller": str(row["seller"] or ""),
+        "auth_mode": "shop_key",
+        "auth_version": int(row["auth_version"] or 1),
+    }
+
+
+def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
+    identity = (shop_identity_key or "").strip()
+    if not identity or len(identity) > 128:
+        raise HTTPException(status_code=401, detail="缺少当前店铺身份")
+    with _cp.db() as conn:
+        row = conn.execute("""
+            SELECT runtime_client_id,shop_name,seller,enabled,auth_version
+            FROM bot_shop_authorizations WHERE shop_identity_key=?
+        """, (identity,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=403, detail="当前店铺尚未完成 ShopKey 授权")
+    if not bool(row["enabled"]):
+        raise HTTPException(status_code=403, detail="当前店铺授权已停用或撤销")
+    _touch_last_used("identity:" + identity, "shop_identity_key", identity)
+    return {
+        "id": int(row["runtime_client_id"]),
+        "name": str(row["shop_name"] or row["seller"] or "shop"),
+        "shop_key": identity,
+        "seller": str(row["seller"] or ""),
+        "auth_mode": "shop_key_session",
+        "auth_version": int(row["auth_version"] or 1),
+    }
+
+
+def sync_legacy_binding(client_id: int, shop_identity_key: str) -> Dict[str, Any]:
+    """Temporary compatibility bridge for a pre-existing binding only.
+
+    A shop that has any ShopKey registry record (enabled or revoked) must never
+    fall back to a legacy client token. The bridge cannot create or claim bindings.
+    """
+    identity = (shop_identity_key or "").strip()
+    with _cp.db() as conn:
+        authorization = conn.execute(
+            "SELECT enabled FROM bot_shop_authorizations WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+        if authorization is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="该店铺已迁移到 ShopKey 授权，旧客户端令牌不能回退访问",
+            )
+        row = conn.execute("""
+            SELECT b.runtime_client_id,b.seller,c.name
+            FROM bot_client_shop_binding b
+            JOIN client_tokens c ON c.id=COALESCE(b.runtime_client_id,b.client_id)
+            WHERE b.client_id=? AND b.shop_key=? AND COALESCE(b.is_runtime_alias,0)=0
+        """, (int(client_id), identity)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=403, detail="该店铺没有预先存在的旧绑定，禁止通过旧令牌自动认领")
+    return {
+        "id": int(row["runtime_client_id"] or client_id),
+        "name": str(row["name"] or row["seller"] or "legacy shop"),
+        "shop_key": identity,
+        "seller": str(row["seller"] or ""),
+        "auth_mode": "legacy_client_token",
+    }
+
+
+
+def _rate_limit_registration(request: Request) -> None:
+    # Persist both per-source and global windows so multiple app workers share limits.
+    host = getattr(getattr(request, "client", None), "host", "") or "unknown"
+    host_scope = "ip:" + hashlib.sha256(host.encode("utf-8")).hexdigest()
+    now = time.time()
+    with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "DELETE FROM bot_shop_registration_rate_limits WHERE scope LIKE 'ip:%' AND window_started<?",
+            (now - _REGISTRATION_WINDOW_SECONDS,),
+        )
+        scopes = (
+            ("global", _REGISTRATION_GLOBAL_LIMIT),
+            (host_scope, _REGISTRATION_PER_HOST_LIMIT),
+        )
+        for scope, limit in scopes:
+            row = conn.execute(
+                "SELECT window_started,attempts FROM bot_shop_registration_rate_limits WHERE scope=?",
+                (scope,),
+            ).fetchone()
+            if row is None or now - float(row["window_started"]) >= _REGISTRATION_WINDOW_SECONDS:
+                conn.execute(
+                    "INSERT OR REPLACE INTO bot_shop_registration_rate_limits(scope,window_started,attempts) VALUES(?,?,1)",
+                    (scope, now),
+                )
+            else:
+                attempts = int(row["attempts"])
+                if attempts >= limit:
+                    raise HTTPException(status_code=429, detail="店铺身份登记请求过于频繁，请稍后重试")
+                conn.execute(
+                    "UPDATE bot_shop_registration_rate_limits SET attempts=? WHERE scope=?",
+                    (attempts + 1, scope),
+                )
+
+
+@router.post("/api/runtime/v1/shop-auth/register")
+def runtime_register_shop(request: Request) -> Dict[str, Any]:
+    """Register a pending shop identity; this grants no API access until an admin issues a ShopKey."""
+    identity = (request.headers.get("x-shop-key") or "").strip()
+    seller = (request.headers.get("x-shop-seller") or "").strip()[:160]
+    if not identity or len(identity) > 128:
+        raise HTTPException(status_code=400, detail="缺少有效的内部店铺身份 ID")
+    _rate_limit_registration(request)
+    now = core._now()
+    with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conflict = conn.execute(
+            "SELECT 1 FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+        if conflict:
+            raise HTTPException(status_code=409, detail="该店铺历史身份存在归属冲突，需要管理员人工核对")
+        authorized = conn.execute(
+            "SELECT 1 FROM bot_shop_authorizations WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+        if authorized:
+            # Do not disclose whether the shop is active or revoked to an
+            # unauthenticated enrollment request.
+            return {"ok": True, "status": "already_registered",
+                    "message": "该店铺身份已登记，请向管理员获取本店 ShopKey。"}
+        candidate = conn.execute(
+            "SELECT runtime_client_id FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+        if candidate is None:
+            pending_count = int(conn.execute("""
+                SELECT COUNT(*) FROM bot_shop_authorization_candidates c
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM bot_shop_authorizations a
+                    WHERE a.shop_identity_key=c.shop_identity_key
+                )
+            """).fetchone()[0])
+            if pending_count >= _REGISTRATION_PENDING_LIMIT:
+                raise HTTPException(status_code=503, detail="待审核店铺登记队列已达到安全上限，请联系管理员处理后重试")
+            opaque = secrets.token_urlsafe(48)
+            cursor = conn.execute("""
+                INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
+                VALUES(?,?,?,?,?,1)
+            """, (
+                (seller or identity)[:160], _cp.hash_token(opaque), "internal-shop", 1, now
+            ))
+            runtime_id = int(cursor.lastrowid)
+            conn.execute("""
+                INSERT INTO bot_shop_authorization_candidates
+                (shop_identity_key,runtime_client_id,shop_name,seller,discovered_at)
+                VALUES(?,?,?,?,?)
+            """, (identity, runtime_id, (seller or identity)[:160], seller, now))
+        else:
+            runtime_id = int(candidate["runtime_client_id"])
+            if seller:
+                conn.execute("""
+                    UPDATE bot_shop_authorization_candidates
+                    SET seller=?,shop_name=CASE WHEN shop_name='' THEN ? ELSE shop_name END
+                    WHERE shop_identity_key=?
+                """, (seller, seller, identity))
+    return {"ok": True, "status": "pending_admin_approval", "message": "店铺身份已登记，等待管理员签发 ShopKey"}
+
+
+@router.get("/api/runtime/v1/shop-auth/verify")
+def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
+    # The shared resolver supports the new server-issued ShopKey and the temporary
+    # legacy client-token bridge. A predictable internal shop ID is never a credential.
+    identity = (request.headers.get("x-shop-key") or "").strip()
+    shop = core._runtime_client(request)
+    if not identity or identity != shop["shop_key"]:
+        raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
+    return {"ok": True, "shop": {k: v for k, v in shop.items() if k != "id"}}
+
+
+@router.post("/api/admin/shops")
+def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) -> Dict[str, Any]:
+    identity = data.shop_identity_key.strip()
+    now = core._now()
+    with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conflict = conn.execute(
+            "SELECT 1 FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+        if conflict:
+            raise HTTPException(status_code=409, detail="该店铺历史身份存在归属冲突，禁止自动签发 ShopKey")
+        candidate = conn.execute("""
+            SELECT runtime_client_id,seller,shop_name
+            FROM bot_shop_authorization_candidates WHERE shop_identity_key=?
+        """, (identity,)).fetchone()
+        if candidate is None:
+            raise HTTPException(status_code=404, detail="没有找到该店铺的历史运行身份，请先让旧客户端完成一次同步或人工核对身份")
+        existing = conn.execute(
+            "SELECT 1 FROM bot_shop_authorizations WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+        if existing:
+            raise HTTPException(status_code=409, detail="该店铺已经拥有 ShopKey 授权，请使用重新生成操作")
+        runtime_id = int(candidate["runtime_client_id"])
+        existing_principal = conn.execute(
+            "SELECT shop_identity_key FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (runtime_id,),
+        ).fetchone()
+        if existing_principal:
+            raise HTTPException(status_code=409, detail="该内部运行主体已分配给其他店铺，禁止重复授权")
+        shop_key = "qns_" + secrets.token_urlsafe(32)
+        conn.execute("""
+            INSERT INTO bot_shop_authorizations
+            (shop_key_hash,key_prefix,shop_identity_key,runtime_client_id,shop_name,seller,
+             enabled,source,legacy_client_id,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,1,'admin',?,?,?)
+        """, (
+            _shop_key_hash(shop_key), shop_key[:12], identity,
+            runtime_id, data.name.strip(),
+            (data.seller.strip() or str(candidate["seller"] or ""))[:160],
+            int(candidate["runtime_client_id"]), now, now,
+        ))
+    return {
+        "ok": True,
+        "shop": {"name": data.name.strip(), "seller": data.seller.strip(), "shop_identity_key": identity},
+        "shop_key": shop_key,
+        "warning": "ShopKey 只显示这一次。请将其配置到对应 Windows 店铺的 ShopKey 授权设置中。"
+    }
+
+
+@router.get("/api/admin/shops")
+def admin_list_shops(_: str = Depends(_admin)) -> List[Dict[str, Any]]:
+    with _cp.db() as conn:
+        rows = conn.execute("""
+            SELECT c.shop_identity_key,c.runtime_client_id,c.shop_name,c.seller,c.discovered_at,
+                   a.key_prefix,a.enabled,a.source,a.created_at,a.updated_at,a.last_used_at,a.revoked_at
+            FROM bot_shop_authorization_candidates c
+            LEFT JOIN bot_shop_authorizations a ON a.shop_identity_key=c.shop_identity_key
+            WHERE NOT EXISTS (SELECT 1 FROM bot_shop_authorization_migration_conflicts x WHERE x.shop_identity_key=c.shop_identity_key)
+            ORDER BY c.discovered_at DESC
+        """).fetchall()
+        conflicts = conn.execute("""
+            SELECT shop_identity_key,candidate_runtime_ids_json,detected_at
+            FROM bot_shop_authorization_migration_conflicts ORDER BY detected_at DESC
+        """).fetchall()
+    result = [dict(row) | {
+        "authorized": bool(row["key_prefix"]),
+        "enabled": bool(row["enabled"]) if row["enabled"] is not None else False,
+    } for row in rows]
+    result.extend({
+        "shop_identity_key": row["shop_identity_key"],
+        "authorized": False,
+        "migration_conflict": True,
+        "candidate_runtime_ids": json.loads(row["candidate_runtime_ids_json"] or "[]"),
+        "discovered_at": row["detected_at"],
+    } for row in conflicts)
+    return result
+
+
+@router.post("/api/admin/shops/{runtime_client_id}/rotate")
+def admin_rotate_shop_key(runtime_client_id: int, _: str = Depends(_admin)) -> Dict[str, Any]:
+    shop_key = "qns_" + secrets.token_urlsafe(32)
+    now = core._now()
+    with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT shop_identity_key,enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (runtime_client_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="店铺授权不存在")
+        conn.execute("""
+            UPDATE bot_shop_authorizations
+            SET shop_key_hash=?,key_prefix=?,updated_at=?,revoked_at=NULL,auth_version=auth_version+1
+            WHERE runtime_client_id=?
+        """, (_shop_key_hash(shop_key), shop_key[:12], now, runtime_client_id))
+    return {
+        "ok": True,
+        "shop_identity_key": str(row["shop_identity_key"]),
+        "enabled": bool(row["enabled"]),
+        "shop_key": shop_key,
+        "warning": "旧 ShopKey 已立即失效。新 ShopKey 只显示这一次，请更新该店铺所有设备。"
+    }
+
+
+@router.post("/api/admin/shops/{runtime_client_id}/toggle")
+def admin_toggle_shop(runtime_client_id: int, _: str = Depends(_admin)) -> Dict[str, Any]:
+    with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (runtime_client_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="店铺授权不存在")
+        enabled = 0 if bool(row["enabled"]) else 1
+        conn.execute("""
+            UPDATE bot_shop_authorizations SET enabled=?,updated_at=?,revoked_at=?,auth_version=auth_version+1
+            WHERE runtime_client_id=?
+        """, (enabled, core._now(), None if enabled else core._now(), runtime_client_id))
+    return {"ok": True, "enabled": bool(enabled), "data_preserved": True}

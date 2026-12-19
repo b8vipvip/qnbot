@@ -49,14 +49,15 @@ def test_settings_open_against_arbitrated_shop_not_stale_curqn():
     assert "requestedSeller" in source
 
 
-def test_each_shop_keeps_independent_shopkey_while_client_token_is_global():
+def test_each_shop_uses_its_own_server_issued_shopkey_without_a_global_client_token():
     source = text(BINDING)
     connection = text(ROOT / "src" / "Bot" / "ShopScope" / "ShopControlPlaneConnectionStore.cs")
     tray = text(ROOT / "src" / "Bot" / "AssistWindow" / "NotifyIcon" / "MenuCreator" / "HelpMenuCreator.cs")
-    assert "独立 ShopKey" in source
-    assert "ProgramTokenStore.Save(token)" in connection
-    assert "一个客户端令牌可授权多个店铺" in tray
-    assert "客户端设置" in tray
+    assert "每个店铺使用服务端独立签发的高强度 ShopKey" in source
+    assert "_tokens.TryLoad" in connection
+    assert "ProgramTokenStore.Save(token)" not in connection
+    assert "服务端连接设置" in tray
+    assert "店铺授权由各店铺 ShopKey 独立完成" in tray
 
 
 

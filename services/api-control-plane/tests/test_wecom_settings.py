@@ -72,3 +72,12 @@ def test_page_and_example_do_not_store_wecom_secrets():
     assert "WECOM_CALLBACK_TOKEN=" not in example
     assert "include_router(wecom_settings.router)" in bootstrap
     assert "apply_to_bridge" in bootstrap
+
+
+def test_bot_web_wecom_auth_uses_shopkey_web_session(monkeypatch):
+    import bot_web_console
+
+    expected = {"id": 123, "shop_key": "qn_shop_123", "auth_mode": "shop_key_session"}
+    request = object()
+    monkeypatch.setattr(bot_web_console, "_web_client", lambda actual: expected if actual is request else None)
+    assert wecom_settings.require_bot_web_client(request) is expected

@@ -63,6 +63,14 @@ class FakeConsole:
     def _is_online(value):
         return bool(value)
 
+    @staticmethod
+    def _shop_identity_for_runtime_client(conn, client_id):
+        row = conn.execute(
+            "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",
+            (int(client_id),),
+        ).fetchone()
+        return str(row["shop_key"] or "") if row else ""
+
 
 def prepare(module, tmp_path: Path):
     cp = FakeControlPlane(tmp_path / "ai-settings.db")

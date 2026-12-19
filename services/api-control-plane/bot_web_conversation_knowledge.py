@@ -342,16 +342,16 @@ def _require_image_shop_scope(client_id: int, shop_key: str, seller: str, conn=N
     if conn is None:
         with core._cp.db() as owned:
             return _require_image_shop_scope(client_id, shop_key, seller, owned)
-    # Callers that also read/write image rows pass their transaction connection,
-    # so a concurrent token rebind cannot slip between scope validation and access.
+    # The ShopKey authorization registry maps the presented stable shop identity
+    # to exactly one runtime data principal. Validate inside the same transaction.
     binding = conn.execute(
-        "SELECT shop_key,seller FROM bot_client_shop_binding WHERE client_id=?",
-        (client_id,),
+        "SELECT shop_identity_key,seller,runtime_client_id,enabled FROM bot_shop_authorizations WHERE shop_identity_key=?",
+        (shop_key,),
     ).fetchone()
-    if not binding or not str(binding["shop_key"] or "").strip():
-        raise HTTPException(status_code=409, detail="Bot客户端尚未绑定权威ShopKey")
-    if str(binding["shop_key"]).strip() != shop_key:
-        raise HTTPException(status_code=409, detail={"code":"shop_scope_mismatch","message":"图片知识请求的ShopKey与当前客户端令牌绑定不一致"})
+    if not binding or not bool(binding["enabled"]):
+        raise HTTPException(status_code=403, detail="当前店铺尚未完成有效 ShopKey 授权")
+    if int(binding["runtime_client_id"]) != int(client_id):
+        raise HTTPException(status_code=403, detail={"code":"shop_scope_mismatch","message":"图片知识请求的店铺身份与授权主体不一致"})
     canonical = str(binding["seller"] or "").strip()
     known = []
     state = conn.execute(
@@ -369,7 +369,7 @@ def _require_image_shop_scope(client_id: int, shop_key: str, seller: str, conn=N
         shop_binding._seller_identity_matches(seller, value) for value in known
     )
     if not matches:
-        raise HTTPException(status_code=409, detail={"code":"seller_scope_mismatch","message":"客服账号不属于当前Bot令牌绑定的店铺"})
+        raise HTTPException(status_code=409, detail={"code":"seller_scope_mismatch","message":"客服账号不属于当前 ShopKey 授权的店铺"})
     return canonical or seller
 
 

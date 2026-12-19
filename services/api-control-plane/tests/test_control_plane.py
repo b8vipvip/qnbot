@@ -19,6 +19,11 @@ def control_plane(tmp_path, monkeypatch):
     sys.modules.pop("app", None)
     module = importlib.import_module("app")
     module.init_db()
+    import bot_web_console
+    bot_web_console.install(module)
+    import bot_shop_authorization
+    bot_shop_authorization.install(module)
+    bot_shop_authorization.init_db()
     yield module
     sys.modules.pop("app", None)
     if str(service_dir) in sys.path:
@@ -170,13 +175,26 @@ def test_admin_and_runtime_gateway_flow(control_plane, monkeypatch):
         )
         assert provider.status_code == 200
 
-        token_response = client.post("/api/admin/clients", json={"name": "测试Bot"})
-        assert token_response.status_code == 200
-        token = token_response.json()["token"]
+        registered = client.post(
+            "/api/runtime/v1/shop-auth/register",
+            headers={"X-Shop-Key": "shop_test_identity", "X-Shop-Seller": "test-bot"},
+            json={},
+        )
+        assert registered.status_code == 200
+        issued = client.post(
+            "/api/admin/shops",
+            json={"shop_identity_key": "shop_test_identity", "name": "测试Bot", "seller": "test-bot"},
+        )
+        assert issued.status_code == 200
+        token = issued.json()["shop_key"]
+        runtime_headers = {
+            "Authorization": "Bearer " + token,
+            "X-Shop-Key": "shop_test_identity",
+        }
 
         runtime_config = client.get(
             "/api/runtime/v1/config",
-            headers={"Authorization": "Bearer " + token},
+            headers=runtime_headers,
         )
         assert runtime_config.status_code == 200
         assert runtime_config.json()["providers"][0]["main_text_model"] == "gpt-5.5"
@@ -198,7 +216,7 @@ def test_admin_and_runtime_gateway_flow(control_plane, monkeypatch):
         )
         chat = client.post(
             "/v1/chat/completions",
-            headers={"Authorization": "Bearer " + token},
+            headers=runtime_headers,
             json={
                 "model": "text-default",
                 "messages": [{"role": "user", "content": "测试"}],

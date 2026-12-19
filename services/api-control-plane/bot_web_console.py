@@ -205,57 +205,97 @@ def _client_by_token(
     return item
 
 
+def _shop_identity_for_runtime_client(conn, client_id: int) -> str:
+    # Prefer the new one-to-one ShopKey registry; keep the old binding lookup
+    # only for runtime principals that have not completed the rolling migration.
+    tables = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_shop_authorizations'"
+    ).fetchone()
+    if tables is not None:
+        row = conn.execute(
+            "SELECT shop_identity_key,enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (int(client_id),),
+        ).fetchone()
+        if row is not None:
+            return str(row["shop_identity_key"] or "").strip() if bool(row["enabled"]) else ""
+    legacy_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall()
+    }
+    if not legacy_columns:
+        return ""
+    if {"runtime_client_id", "is_runtime_alias"}.issubset(legacy_columns):
+        legacy = conn.execute(
+            """SELECT shop_key FROM bot_client_shop_binding
+               WHERE is_runtime_alias=0 AND (runtime_client_id=? OR client_id=?)
+               ORDER BY CASE WHEN runtime_client_id=? THEN 0 ELSE 1 END LIMIT 1""",
+            (int(client_id), int(client_id), int(client_id)),
+        ).fetchone()
+    else:
+        legacy = conn.execute(
+            "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=? LIMIT 1",
+            (int(client_id),),
+        ).fetchone()
+    return str(legacy["shop_key"] or "").strip() if legacy else ""
+
+
 def _runtime_client(request: Request) -> Dict[str, Any]:
-    client = _client_by_token(
-        _bearer(request),
-        capture_cipher=True,
-        request_path=request.url.path,
-    )
-    if not client:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="客户端令牌无效")
-    shop_key = (request.headers.get("x-shop-key") or "").strip()
-    if shop_key:
-        import bot_client_shop_binding as shop_binding
-        shop_binding.ensure_binding(
-            int(client["id"]),
-            shop_key,
-            False,
-            (request.headers.get("x-shop-seller") or "").strip(),
-        )
-        client = dict(client)
-        client["id"] = shop_binding.resolve_runtime_client_id(int(client["id"]), shop_key)
-    return client
+    shop_identity = (request.headers.get("x-shop-key") or "").strip()
+    credential = _bearer(request)
+    if not shop_identity or not credential:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少店铺授权凭据")
+    import bot_shop_authorization as shop_authorization
+    if getattr(shop_authorization, "_cp", None) is not None:
+        try:
+            client = shop_authorization.resolve_shop_key(credential)
+            if client["shop_key"] != shop_identity:
+                raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
+            return client
+        except HTTPException as auth_error:
+            if auth_error.detail != "店铺授权 ShopKey 不存在或未授权":
+                raise
+    legacy = _client_by_token(credential, capture_cipher=True, request_path=request.url.path)
+    if not legacy:
+        raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
+    import bot_client_shop_binding as shop_binding
+    if getattr(shop_authorization, "_cp", None) is not None:
+        # Legacy compatibility is read-only and cannot reclaim migrated identities.
+        return shop_authorization.sync_legacy_binding(int(legacy["id"]), shop_identity)
+    runtime_id = shop_binding.resolve_runtime_client_id(int(legacy["id"]), shop_identity)
+    result = dict(legacy)
+    result["parent_client_id"] = int(legacy["id"])
+    result["id"] = int(runtime_id)
+    result["shop_key"] = shop_identity
+    result["auth_mode"] = "legacy_client_token"
+    return result
 
 
-def _web_shops(client_id: int) -> List[Dict[str, Any]]:
+def _web_shops(client_id: int, shop_identity: str = "") -> List[Dict[str, Any]]:
+    if not shop_identity:
+        return []
     try:
-        with _cp.db() as conn:
-            rows = conn.execute(
-                """SELECT shop_key,seller FROM bot_client_shop_binding
-                   WHERE client_id=? AND is_runtime_alias=0 ORDER BY bound_at,shop_key""",
-                (client_id,),
-            ).fetchall()
-        return [{"shop_key": str(row["shop_key"]), "seller": str(row["seller"] or "")} for row in rows]
+        import bot_shop_authorization as shop_authorization
+        client = shop_authorization.resolve_shop_identity(shop_identity)
+        if int(client["id"]) != int(client_id):
+            return []
+        return [{"shop_key": shop_identity, "seller": str(client.get("seller") or "")}]
     except Exception:
         return []
 
 
 def _web_client(request: Request) -> Dict[str, Any]:
-    client_id = int(request.session.get("bot_web_client_id") or 0)
-    if client_id < 1:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先使用 Bot 客户端令牌登录")
-    with _cp.db() as conn:
-        row = conn.execute("SELECT * FROM client_tokens WHERE id=? AND enabled=1", (client_id,)).fetchone()
-    if not row:
-        request.session.pop("bot_web_client_id", None)
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="客户端令牌已停用或删除")
-    client = dict(row)
-    shop_key = (request.headers.get("x-shop-key") or "").strip()
-    if shop_key:
-        import bot_client_shop_binding as shop_binding
-        client["parent_client_id"] = client_id
-        client["id"] = shop_binding.resolve_runtime_client_id(client_id, shop_key)
-        client["selected_shop_key"] = shop_key
+    session_client_id = int(request.session.get("bot_web_client_id") or 0)
+    if session_client_id < 1:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先使用店铺 ShopKey 登录")
+    shop_identity = (request.headers.get("x-shop-key") or "").strip()
+    if not shop_identity:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少当前店铺身份")
+    import bot_shop_authorization as shop_authorization
+    client = shop_authorization.resolve_shop_identity(shop_identity)
+    if int(client["id"]) != session_client_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前店铺与 Web 登录授权不一致")
+    session_version = int(request.session.get("bot_web_auth_version") or 0)
+    if session_version != int(client.get("auth_version") or 1):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="本店 ShopKey 已更新，请使用新 ShopKey 重新登录")
     return client
 
 
@@ -406,8 +446,8 @@ def _command_rows(client_id: int, shop_key: str = "", device_id: str = "") -> Li
             if kind=="knowledge_v2_operation":
                 if not shop_key or payload.get("shop_key")!=shop_key or not device_id or payload.get("device_id")!=device_id:
                     continue
-                bound=conn.execute("SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",(client_id,)).fetchone()
-                if not bound or bound["shop_key"]!=shop_key:
+                bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
+                if not bound_shop_key or bound_shop_key != shop_key:
                     continue
                 if row["status"]=="cancel_requested":
                     kind="knowledge_v2_operation_cancel"
@@ -650,19 +690,19 @@ def bot_web_page() -> FileResponse:
 @router.post("/api/bot-web/login")
 def bot_web_login(data: TokenLoginInput, request: Request) -> Dict[str, Any]:
     _rate_limit_login(request)
-    token = data.token.strip()
-    client = _client_by_token(token, capture_cipher=True, request_path=request.url.path)
-    if not client:
-        raise HTTPException(status_code=401, detail="Bot 客户端令牌无效")
+    shop_key = data.token.strip()
+    import bot_shop_authorization as shop_authorization
+    client = shop_authorization.resolve_shop_key(shop_key)
     _clear_login_attempts(request)
     request.session["bot_web_client_id"] = int(client["id"])
     request.session["bot_web_client_name"] = str(client["name"])
+    request.session["bot_web_auth_version"] = int(client.get("auth_version") or 1)
     _ensure_state(int(client["id"]))
     return {
         "ok": True,
         "client_id": int(client["id"]),
         "client_name": client["name"],
-        "shops": _web_shops(int(client["id"])),
+        "shops": _web_shops(int(client["id"]), shop_key),
     }
 
 
@@ -670,6 +710,7 @@ def bot_web_login(data: TokenLoginInput, request: Request) -> Dict[str, Any]:
 def bot_web_logout(request: Request) -> Dict[str, Any]:
     request.session.pop("bot_web_client_id", None)
     request.session.pop("bot_web_client_name", None)
+    request.session.pop("bot_web_auth_version", None)
     return {"ok": True}
 
 
@@ -679,7 +720,7 @@ def bot_web_me(client: Dict[str, Any] = Depends(_web_client)) -> Dict[str, Any]:
     return {
         "client_id": parent_id,
         "client_name": client["name"],
-        "shops": _web_shops(parent_id),
+        "shops": _web_shops(parent_id, str(client.get("shop_key") or "")),
     }
 
 
@@ -713,10 +754,26 @@ def bot_web_snapshot(
     status_data = _parse(state_row["status_json"], {}) if state_row else {}
     try:
         with _cp.db() as conn:
-            binding_row = conn.execute(
-                "SELECT shop_key,seller FROM bot_client_shop_binding WHERE client_id=?",
+            auth_row = conn.execute(
+                "SELECT shop_identity_key,seller,enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
                 (client_id,),
             ).fetchone()
+            if auth_row is not None:
+                binding_row = (
+                    {
+                        "shop_key": auth_row["shop_identity_key"],
+                        "seller": auth_row["seller"],
+                    }
+                    if bool(auth_row["enabled"])
+                    else None
+                )
+            else:
+                binding_row = conn.execute(
+                    """SELECT shop_key,seller FROM bot_client_shop_binding
+                       WHERE is_runtime_alias=0 AND (runtime_client_id=? OR client_id=?)
+                       ORDER BY CASE WHEN runtime_client_id=? THEN 0 ELSE 1 END LIMIT 1""",
+                    (client_id, client_id, client_id),
+                ).fetchone()
     except Exception:
         binding_row = None
     if binding_row:
@@ -870,12 +927,9 @@ def runtime_bot_web_sync(
     # check at the data boundary so direct route invocation or a missing header
     # cannot persist another shop's messages under this token.
     with _cp.db() as conn:
-        binding = conn.execute(
-            "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",
-            (client_id,),
-        ).fetchone()
-    if not binding or str(binding["shop_key"] or "").strip() != requested_shop_key:
-        raise HTTPException(status_code=403, detail="客户端令牌未绑定请求中的 ShopKey")
+        bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
+    if not bound_shop_key or bound_shop_key != requested_shop_key:
+        raise HTTPException(status_code=403, detail="当前 ShopKey 授权主体与请求店铺不匹配")
     _ensure_state(client_id)
     status_data = dict(data.status or {})
     current_settings = dict(data.current_settings or {})
@@ -896,8 +950,8 @@ def runtime_bot_web_sync(
     device_id=data.knowledge_device_id
     if len(device_id)==32 and all(c in "0123456789abcdef" for c in device_id):
         with _cp.db() as conn:
-            bound=conn.execute("SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",(client_id,)).fetchone()
-            if bound and bound["shop_key"]==data.shop_key:
+            bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
+            if bound_shop_key and bound_shop_key == data.shop_key:
                 # Keep the legacy per-token row for rolling-upgrade compatibility,
                 # but register the physical device in the ShopKey tenant directory.
                 conn.execute("""INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at)
@@ -985,18 +1039,10 @@ def admin_bot_web_create_client(
     data: AdminClientInput,
     _: str = Depends(lambda request: _cp.require_admin(request)),
 ) -> Dict[str, Any]:
-    token = "qnb_" + secrets.token_urlsafe(32)
-    with _cp.db() as conn:
-        cursor = conn.execute(
-            """
-            INSERT INTO client_tokens(name,token_hash,token_prefix,token_cipher,enabled,created_at)
-            VALUES(?,?,?,?,1,?)
-            """,
-            (data.name.strip(), _cp.hash_token(token), token[:12], _cp.encrypt_secret(token), _now()),
-        )
-        client_id = int(cursor.lastrowid)
-    _ensure_state(client_id)
-    return {"id": client_id, "name": data.name.strip(), "token": token}
+    raise HTTPException(
+        status_code=410,
+        detail="独立客户端令牌已取消。请使用【店铺授权】为每个店铺签发 ShopKey。",
+    )
 
 
 @router.get("/api/admin/bot-web/clients/{client_id}/token")
@@ -1004,13 +1050,10 @@ def admin_bot_web_reveal_token(
     client_id: int,
     _: str = Depends(lambda request: _cp.require_admin(request)),
 ) -> Dict[str, Any]:
-    with _cp.db() as conn:
-        row = conn.execute("SELECT token_cipher FROM client_tokens WHERE id=?", (client_id,)).fetchone()
-    if not row:
-        raise HTTPException(status_code=404, detail="客户端不存在")
-    if not row["token_cipher"]:
-        raise HTTPException(status_code=409, detail="旧令牌尚未加密留存；请让新版 Bot 在线同步一次，或重新生成令牌")
-    return {"token": _cp.decrypt_secret(row["token_cipher"])}
+    raise HTTPException(
+        status_code=410,
+        detail="不再提供客户端令牌。请在【店铺授权】中为对应店铺签发 ShopKey。",
+    )
 
 
 @router.post("/api/admin/bot-web/clients/{client_id}/rotate")
@@ -1018,17 +1061,7 @@ def admin_bot_web_rotate_token(
     client_id: int,
     _: str = Depends(lambda request: _cp.require_admin(request)),
 ) -> Dict[str, Any]:
-    token = "qnb_" + secrets.token_urlsafe(32)
-    with _cp.db() as conn:
-        row = conn.execute("SELECT id FROM client_tokens WHERE id=?", (client_id,)).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="客户端不存在")
-        conn.execute(
-            """
-            UPDATE client_tokens
-            SET token_hash=?,token_prefix=?,token_cipher=?,enabled=1,last_used_at=NULL
-            WHERE id=?
-            """,
-            (_cp.hash_token(token), token[:12], _cp.encrypt_secret(token), client_id),
-        )
-    return {"ok": True, "token": token, "warning": "旧令牌已立即失效，请同步更新 Windows Bot。"}
+    raise HTTPException(
+        status_code=410,
+        detail="不再轮换客户端令牌。请在【店铺授权】中为对应店铺重新签发 ShopKey。",
+    )

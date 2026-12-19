@@ -7,6 +7,7 @@ import uvicorn
 import app as control_plane
 import ai_request_records
 import bot_client_shop_binding
+import bot_shop_authorization
 import bot_update_cache
 import bot_update_prefetch
 import bot_update_progress
@@ -71,6 +72,7 @@ bot_web_ai_model_settings.install(control_plane, bot_web_console)
 bot_web_auto_reply_rules.install(control_plane, bot_web_console)
 bot_web_settings_ack.install(control_plane, bot_web_console)
 bot_client_shop_binding.install(control_plane)
+bot_shop_authorization.install(control_plane)
 conditional_business_advice.install(control_plane)
 bot_web_bot_enabled.install(control_plane)
 bot_web_admin.install(control_plane)
@@ -99,6 +101,7 @@ def initialize_control_plane_extensions() -> None:
     bot_web_auto_reply_rules.init_db()
     bot_web_settings_ack.init_db()
     bot_client_shop_binding.init_db()
+    bot_shop_authorization.init_db()
     bot_web_bot_enabled.init_db()
     bot_web_conversation_knowledge.init_db()
     client_data_backup.init_db()

@@ -1,5 +1,6 @@
 ﻿using Bot.ChromeNs;
 using BotLib;
+using Bot.ShopScope;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
@@ -944,6 +945,15 @@ namespace Bot.Options
                 {
                     http.Timeout = TimeSpan.FromSeconds(endpoint.TimeoutSeconds <= 0 ? 60 : Math.Max(5, endpoint.TimeoutSeconds));
                     http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.ApiKey.Trim());
+                    var activeShop = ShopSettingsScope.Current;
+                    if (activeShop != null)
+                    {
+                        var shopConnection = new ShopControlPlaneConnectionStore(activeShop, new ShopScopedPathProvider());
+                        var controlPlaneUrl = (shopConnection.GetServerUrl() ?? string.Empty).TrimEnd('/');
+                        var endpointUrl = (endpoint.BaseUrl ?? string.Empty).TrimEnd('/');
+                        if (controlPlaneUrl.Length > 0 && endpointUrl.StartsWith(controlPlaneUrl, StringComparison.OrdinalIgnoreCase))
+                            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey);
+                    }
                     http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
                     http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "qianniu-bot-api-tester/9.5.2");
 
