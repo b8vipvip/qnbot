@@ -496,8 +496,20 @@ namespace Bot.ChromeNs
             var seller = (qn.Seller.Nick ?? string.Empty).Trim();
             var shopKey = ShopKey(qn);
             var sessionId = qn.CDP == null ? string.Empty : (qn.CDP.SessionId ?? string.Empty).Trim();
+            var targetId = qn.Seller.TargetId == null ? string.Empty : qn.Seller.TargetId.Trim();
             if (!OwnsAuthoritativeSession(qn, shopKey, sessionId))
             { reason = "CDP会话已失效或不再拥有该店铺"; return false; }
+
+            // document.hasFocus() can become false when the operator moves focus to the
+            // assistant panel, even though the native Qianniu Desk still foregrounds the
+            // exact seller tab. Re-check the native Desk's current ShopKey binding outside
+            // Sync (the Desk registry also reads the active-session registry) to avoid
+            // lock inversion. This is an independent, live native-window proof, not a TTL
+            // extension: it must be the foreground Desk mapped to this exact seller/ShopKey.
+            var desk = DeskSellerBindingRegistry.FindSellerDesk(seller, shopKey);
+            var foregroundDeskProvesSeller = desk != null
+                && DeskSellerBindingRegistry.IsSellerForDesk(desk, seller, shopKey);
+
             lock (Sync)
             {
                 if (_activeSeller.Length == 0) { reason = "尚未确认当前活动店铺"; return false; }
@@ -506,11 +518,14 @@ namespace Bot.ChromeNs
                 if (_activeShopKey.Length == 0 || shopKey.Length == 0
                     || !string.Equals(_activeShopKey, shopKey, StringComparison.Ordinal))
                 { reason = "ShopKey缺失或不一致"; return false; }
-                if (!HasFreshFocusProofLocked())
-                { reason = "最近5秒内没有唯一聚焦WebView证明，已阻止共享千牛窗口发送"; return false; }
+                if (_activeTargetId.Length > 0
+                    && (targetId.Length == 0 || !string.Equals(_activeTargetId, targetId, StringComparison.Ordinal)))
+                { reason = "千牛TargetId不一致或缺失"; return false; }
                 if (_activeSessionId.Length == 0 || sessionId.Length == 0
                     || !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal))
                 { reason = "CDP会话不一致或缺失: activeSession=" + _activeSessionId + ", targetSession=" + sessionId; return false; }
+                if (!HasFreshFocusProofLocked() && !foregroundDeskProvesSeller)
+                { reason = "WebView焦点证明已过期且前台千牛窗口未能证明当前seller/ShopKey绑定，已阻止发送"; return false; }
                 return true;
             }
         }
