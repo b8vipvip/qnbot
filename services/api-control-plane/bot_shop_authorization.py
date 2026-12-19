@@ -270,9 +270,22 @@ def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
 
 
 def sync_legacy_binding(client_id: int, shop_identity_key: str) -> Dict[str, Any]:
-    """Temporary compatibility bridge for old clients; never upgrades an ID into a secret."""
+    """Temporary compatibility bridge for a pre-existing binding only.
+
+    A shop that has any ShopKey registry record (enabled or revoked) must never
+    fall back to a legacy client token. The bridge cannot create or claim bindings.
+    """
     identity = (shop_identity_key or "").strip()
     with _cp.db() as conn:
+        authorization = conn.execute(
+            "SELECT enabled FROM bot_shop_authorizations WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+        if authorization is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="该店铺已迁移到 ShopKey 授权，旧客户端令牌不能回退访问",
+            )
         row = conn.execute("""
             SELECT b.runtime_client_id,b.seller,c.name
             FROM bot_client_shop_binding b
@@ -280,7 +293,7 @@ def sync_legacy_binding(client_id: int, shop_identity_key: str) -> Dict[str, Any
             WHERE b.client_id=? AND b.shop_key=? AND COALESCE(b.is_runtime_alias,0)=0
         """, (int(client_id), identity)).fetchone()
     if row is None:
-        raise HTTPException(status_code=403, detail="该店铺尚未绑定到有效运行身份")
+        raise HTTPException(status_code=403, detail="该店铺没有预先存在的旧绑定，禁止通过旧令牌自动认领")
     return {
         "id": int(row["runtime_client_id"] or client_id),
         "name": str(row["name"] or row["seller"] or "legacy shop"),
