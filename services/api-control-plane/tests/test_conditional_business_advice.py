@@ -53,8 +53,8 @@ def advice_api(control_plane, monkeypatch):
     return module
 
 
-def request_for(client_id):
-    return SimpleNamespace(client_id=client_id, headers={"x-shop-key": ""})
+def request_for(client_id, shop_key=""):
+    return SimpleNamespace(client_id=client_id, headers={"x-shop-key": shop_key})
 
 
 def claim(module, client_id, shop, buyer="buyer-1", order="order-1", advice="knowledge-1", request_id=None):
@@ -66,7 +66,7 @@ def claim(module, client_id, shop, buyer="buyer-1", order="order-1", advice="kno
             request_id=request_id or ("request-" + str(client_id) + "-000000000"),
             lease_seconds=120,
         ),
-        request_for(client_id),
+        request_for(client_id, shop),
         x_shop_key=shop,
     )
 
