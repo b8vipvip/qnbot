@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import sqlite3
+
+import pytest
+from fastapi import HTTPException
+
+import bot_shop_authorization as auth
+import bot_web_console as core
+
+
+class FakeControlPlane:
+    def __init__(self, path):
+        self.path = str(path)
+
+    @contextlib.contextmanager
+    def db(self):
+        conn = sqlite3.connect(self.path)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        try:
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _now():
+        return "2026-12-19T00:00:00+00:00"
+
+    @staticmethod
+    def hash_token(token):
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def setup(tmp_path):
+    cp = FakeControlPlane(tmp_path / "shop-auth.db")
+    auth._cp = cp
+    core._cp = cp
+    with cp.db() as conn:
+        conn.executescript("""
+            CREATE TABLE client_tokens(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                token_prefix TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                is_internal INTEGER NOT NULL DEFAULT 0
+            );
+            INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
+            VALUES('legacy shop','legacy-hash','legacy',1,'2026-12-01',1);
+            CREATE TABLE bot_client_shop_binding(
+                client_id INTEGER NOT NULL,
+                shop_key TEXT NOT NULL,
+                seller TEXT NOT NULL DEFAULT '',
+                runtime_client_id INTEGER,
+                is_runtime_alias INTEGER NOT NULL DEFAULT 0,
+                bound_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(client_id,shop_key)
+            );
+            INSERT INTO bot_client_shop_binding
+            (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+            VALUES(1,'legacy-shop-key','Seller A',1,0,'2026-12-01','2026-12-01');
+        """)
+    auth.init_db()
+    return cp
+
+
+def test_migrates_existing_shopkey_to_single_shop_authorization_without_changing_data_principal(tmp_path):
+    cp = setup(tmp_path)
+    resolved = auth.resolve_shop_key("legacy-shop-key")
+    assert resolved["id"] == 1
+    assert resolved["shop_key"] == "legacy-shop-key"
+    assert resolved["auth_mode"] == "shop_key"
+    with cp.db() as conn:
+        row = conn.execute(
+            "SELECT runtime_client_id,source,enabled FROM bot_shop_authorizations"
+        ).fetchone()
+    assert row["runtime_client_id"] == 1
+    assert row["source"] == "legacy"
+    assert row["enabled"] == 1
+
+
+def test_shopkey_authentication_does_not_require_or_accept_client_token_fallback(tmp_path):
+    setup(tmp_path)
+    with pytest.raises(HTTPException) as missing:
+        auth.resolve_shop_key("")
+    assert missing.value.status_code == 401
+    with pytest.raises(HTTPException) as unknown:
+        auth.resolve_shop_key("not-issued-by-server")
+    assert unknown.value.status_code == 403
+
+
+def test_disabled_shop_authorization_is_rejected_without_deleting_shop_data(tmp_path):
+    cp = setup(tmp_path)
+    with cp.db() as conn:
+        conn.execute("UPDATE bot_shop_authorizations SET enabled=0")
+    with pytest.raises(HTTPException) as caught:
+        auth.resolve_shop_key("legacy-shop-key")
+    assert caught.value.status_code == 403
+    with cp.db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM client_tokens WHERE id=1").fetchone()[0] == 1
+
+
+def test_ambiguous_legacy_shopkey_is_quarantined_instead_of_guessing_owner(tmp_path):
+    cp = setup(tmp_path)
+    with cp.db() as conn:
+        conn.execute("""
+            INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
+            VALUES('other','other-hash','other',1,'2026-12-02',1)
+        """)
+        conn.execute("""
+            INSERT INTO bot_client_shop_binding
+            (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+            VALUES(2,'conflicted-shop-key','Seller B',2,0,'2026-12-02','2026-12-02')
+        """)
+        conn.execute("""
+            INSERT INTO bot_client_shop_binding
+            (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+            VALUES(1,'conflicted-shop-key','Seller A',1,0,'2026-12-01','2026-12-01')
+        """)
+    auth.init_db()
+    with cp.db() as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM bot_shop_authorizations WHERE shop_key_hash=?",
+            (auth._shop_key_hash("conflicted-shop-key"),),
+        ).fetchone()[0] == 0
+        conflict = conn.execute(
+            "SELECT candidate_runtime_ids_json FROM bot_shop_authorization_migration_conflicts WHERE shop_key_hash=?",
+            (auth._shop_key_hash("conflicted-shop-key"),),
+        ).fetchone()
+    assert conflict is not None
