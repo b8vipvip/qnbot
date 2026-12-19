@@ -240,3 +240,27 @@ def test_web_console_resolves_runtime_shop_identity_from_authorization_registry(
         assert core._shop_identity_for_runtime_client(conn, 1) == "qn_deterministic12"
         conn.execute("UPDATE bot_shop_authorizations SET enabled=0 WHERE runtime_client_id=1")
         assert core._shop_identity_for_runtime_client(conn, 1) == ""
+
+
+
+def test_multiple_legacy_devices_sharing_one_runtime_principal_migrate_as_one_shop(tmp_path):
+    cp = setup(tmp_path)
+    with cp.db() as conn:
+        conn.execute(
+            """INSERT INTO bot_client_shop_binding
+               (client_id,shop_key,seller,bound_at,updated_at,runtime_client_id,is_runtime_alias)
+               VALUES(2,'qn_deterministic12','Seller A','2026-12-19','2026-12-19',1,0)"""
+        )
+    auth.init_db()
+    with cp.db() as conn:
+        candidate = conn.execute(
+            "SELECT runtime_client_id FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+            ("qn_deterministic12",),
+        ).fetchone()
+        conflict = conn.execute(
+            "SELECT 1 FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key=?",
+            ("qn_deterministic12",),
+        ).fetchone()
+    assert candidate is not None
+    assert int(candidate["runtime_client_id"]) == 1
+    assert conflict is None
