@@ -296,3 +296,45 @@ def test_rotating_shopkey_invalidates_old_key_and_increments_session_version(tmp
     current = auth.resolve_shop_key(rotated["shop_key"])
     assert current["id"] == runtime_id
     assert current["auth_version"] == old_version + 1
+
+
+def test_registration_rate_limits_are_persistent_and_global_across_source_addresses(tmp_path):
+    cp = setup(tmp_path)
+    for index in range(auth._REGISTRATION_GLOBAL_LIMIT):
+        request = type("Request", (), {
+            "client": type("Client", (), {"host": "198.51.100." + str(index % 250 + 1)})(),
+        })()
+        # Use unique valid hosts to demonstrate that the global bucket is independent
+        # of the per-host bucket.
+        request.client.host = "198.18.%d.%d" % (index // 250, index % 250 + 1)
+        auth._rate_limit_registration(request)
+    request = type("Request", (), {
+        "client": type("Client", (), {"host": "203.0.113.99"})(),
+    })()
+    with pytest.raises(HTTPException) as caught:
+        auth._rate_limit_registration(request)
+    assert caught.value.status_code == 429
+    with cp.db() as conn:
+        assert conn.execute(
+            "SELECT attempts FROM bot_shop_registration_rate_limits WHERE scope='global'"
+        ).fetchone()[0] == auth._REGISTRATION_GLOBAL_LIMIT
+
+
+def test_registration_rate_limit_rejects_one_source_after_configured_window_quota(tmp_path):
+    setup(tmp_path)
+    request = type("Request", (), {
+        "client": type("Client", (), {"host": "192.0.2.77"})(),
+    })()
+    for _ in range(auth._REGISTRATION_PER_HOST_LIMIT):
+        auth._rate_limit_registration(request)
+    with pytest.raises(HTTPException) as caught:
+        auth._rate_limit_registration(request)
+    assert caught.value.status_code == 429
+
+
+def test_last_used_write_coalescing_cache_is_bounded(tmp_path):
+    setup(tmp_path)
+    auth._LAST_USED_TOUCH.clear()
+    for index in range(auth._LAST_USED_TOUCH_MAX + 100):
+        auth._touch_last_used("identity:" + str(index), "shop_identity_key", "missing-" + str(index))
+    assert len(auth._LAST_USED_TOUCH) == auth._LAST_USED_TOUCH_MAX
