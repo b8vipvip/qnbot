@@ -478,9 +478,10 @@ namespace Bot.Options
                 try
                 {
                     var status = await ShopTokenBindingService.RegisterPendingShopAsync(_shop);
-                    if (string.Equals(status, "authorized", StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(status, "authorized", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(status, "already_registered", StringComparison.OrdinalIgnoreCase))
                     {
-                        _status.Text = "服务端已存在本店授权，请粘贴管理员提供的 ShopKey。";
+                        _status.Text = "本店身份已登记。请向管理员获取本店 ShopKey；如密钥丢失，请管理员重新签发。";
                     }
                     else
                     {
