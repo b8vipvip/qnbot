@@ -142,7 +142,7 @@ def test_shop_without_stable_seller_id_requires_explicit_nickname_binding_confir
 def test_tray_settings_only_configure_server_url_and_do_not_offer_global_token():
     tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
     store = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
-    assert 'CreateItem("客户端设置", OnServerConfigClicked)' in tray
+    assert 'CreateItem("服务端连接设置", OnServerConfigClicked)' in tray
     assert 'dialog.Text = "Bot 服务端连接设置"' in tray
     assert "店铺授权由各店铺 ShopKey 独立完成" in tray
     assert "GetProgramClientToken()" not in tray
