@@ -261,7 +261,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     dialog.Controls.Add(token);
                     var shopTitle = new Label
                     {
-                        Text = "当前千牛登录店铺（按 ShopKey 独立授权）：",
+                        Text = "本机已登记店铺（按 ShopKey 独立授权）：",
                         AutoSize = true,
                         Location = new Point(18, 184)
                     };
@@ -325,15 +325,34 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                 Log.Exception(ex);
             }
 
+            // Show every locally registered shop, not only shops that happen to be
+            // logged in right now. This lets the operator manage authorizations for
+            // shops that are temporarily offline or logged out.
             var shops = new Dictionary<string, ShopContext>(StringComparer.Ordinal);
+            try
+            {
+                var profiles = new ShopProfileStore(new ShopScopedPathProvider()).GetAll();
+                foreach (var profile in profiles ?? new List<ShopProfile>())
+                {
+                    if (profile == null || string.IsNullOrWhiteSpace(profile.ShopKey)) continue;
+                    var known = profile.ToContext();
+                    if (!shops.ContainsKey(known.ShopKey)) shops.Add(known.ShopKey, known);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Info("令牌管理读取本机店铺注册表失败: " + ex.Message);
+            }
+
+            // Prefer the live runtime identity when a matching Qianniu session exists.
             foreach (var qn in qns)
             {
                 if (qn.Seller == null) continue;
                 try
                 {
-                    var shop = ShopContextLocator.ResolveRuntimeBySeller(qn);
-                    if (shop != null && !string.IsNullOrWhiteSpace(shop.ShopKey) && !shops.ContainsKey(shop.ShopKey))
-                        shops.Add(shop.ShopKey, shop);
+                    var live = ShopContextLocator.ResolveRuntimeBySeller(qn);
+                    if (live != null && !string.IsNullOrWhiteSpace(live.ShopKey))
+                        shops[live.ShopKey] = live;
                 }
                 catch (Exception ex)
                 {
