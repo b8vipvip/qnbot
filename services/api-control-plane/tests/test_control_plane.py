@@ -19,6 +19,8 @@ def control_plane(tmp_path, monkeypatch):
     sys.modules.pop("app", None)
     module = importlib.import_module("app")
     module.init_db()
+    import bot_web_console
+    bot_web_console.install(module)
     import bot_shop_authorization
     bot_shop_authorization.install(module)
     bot_shop_authorization.init_db()
