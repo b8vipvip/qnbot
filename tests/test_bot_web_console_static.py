@@ -3,6 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICE = ROOT / "services" / "api-control-plane" / "bot_web_console.py"
+CONSOLE = SERVICE
 ADMIN = ROOT / "services" / "api-control-plane" / "bot_web_admin.py"
 BOOTSTRAP = ROOT / "services" / "api-control-plane" / "bootstrap.py"
 DOCKERFILE = ROOT / "services" / "api-control-plane" / "Dockerfile"
