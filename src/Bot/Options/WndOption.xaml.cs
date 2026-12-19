@@ -290,7 +290,7 @@ namespace Bot.Options
                 btnSave.ToolTip = "保存为当前客服的旧全局兼容设置";
                 return;
             }
-            txtShopScope.Text = (_shop.DisplayName ?? Seller) + " · ShopKey：" + _shop.ShopKey + " · 设置窗口已锁定本店";
+            txtShopScope.Text = (_shop.DisplayName ?? Seller) + " · ShopKey：" + _shop.ShopKey + " · 当前页面仅修改本店配置";
             btnSave.ToolTip = "保存到本店独立配置：" + _shop.ShopKey + "。切换千牛客服后请重新打开设置。";
         }
 
