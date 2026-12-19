@@ -58,12 +58,14 @@ async def runtime_shop_chat(shop_key: str, request: Request) -> JSONResponse:
         "/api/runtime/v1/ai-proxy/chat/completions",
     )
     if not dispatched["success"]:
+        import runtime_routing_guard
+        error_type, error_message = runtime_routing_guard.classify_upstream_failure(dispatched["attempts"])
         return JSONResponse(
             status_code=502,
             content={
                 "error": {
-                    "message": "所有供应商、模型和请求协议均调用失败",
-                    "type": "upstream_exhausted",
+                    "message": error_message,
+                    "type": error_type,
                     "attempts": dispatched["attempts"],
                 },
                 "qianniu_shop_key": shop_key,

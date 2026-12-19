@@ -23,9 +23,9 @@ def test_ai_failure_fallback_uses_only_a_preapproved_v2_decision_and_authenticat
     route_pos = server.index('@app.post("/v1/chat/completions")')
     auth_pos = server.index("Depends(require_client)", route_pos)
     dispatch_pos = server.index("dispatch_chat", auth_pos)
-    exhausted_pos = server.index('"type": "upstream_exhausted"', dispatch_pos)
-    assert route_pos < auth_pos < dispatch_pos < exhausted_pos
-    assert "status_code=502" in server[dispatch_pos:exhausted_pos + 400]
+    classified_pos = server.index("classify_upstream_failure", dispatch_pos)
+    assert route_pos < auth_pos < dispatch_pos < classified_pos
+    assert "status_code=502" in server[dispatch_pos:classified_pos + 400]
 
 def test_ai_failure_does_not_lower_the_normal_v2_direct_answer_threshold():
     runtime = read("src/Bot/ChromeNs/KnowledgeEngineV2RuntimeBridge.cs")

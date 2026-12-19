@@ -487,10 +487,12 @@ async def _stream_chat_impl(
                 if isinstance(attempt, dict)
             )
 
+    import runtime_routing_guard
+    error_type, error_message = runtime_routing_guard.classify_upstream_failure(failures)
     error_payload = {
         "error": {
-            "message": "所有可用流式路由均失败",
-            "type": "stream_upstream_exhausted",
+            "message": error_message if error_type == "upstream_auth_failed" else "所有可用流式路由均失败",
+            "type": "stream_" + error_type,
             "attempts": failures,
         }
     }
