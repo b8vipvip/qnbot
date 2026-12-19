@@ -377,6 +377,37 @@ namespace Bot.ShopScope
             }
         }
 
+        public static async Task<string> RegisterPendingShopAsync(ShopContext shop)
+        {
+            if (shop == null) throw new ArgumentNullException(nameof(shop));
+            var connection = new ShopControlPlaneConnectionStore(shop, Paths);
+            var serverUrl = connection.GetServerUrl();
+            if (string.IsNullOrWhiteSpace(serverUrl))
+                throw new InvalidOperationException("Bot 服务端地址为空");
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            using (var handler = new HttpClientHandler { UseProxy = true, Proxy = WebRequest.DefaultWebProxy })
+            using (var http = new HttpClient(handler))
+            using (var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                serverUrl.TrimEnd('/') + "/api/runtime/v1/shop-auth/register"))
+            {
+                http.Timeout = TimeSpan.FromSeconds(15);
+                request.Headers.TryAddWithoutValidation("Accept", "application/json");
+                request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-register/2.0");
+                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                request.Headers.TryAddWithoutValidation("X-Shop-Seller", shop.DisplayName ?? string.Empty);
+                request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
+                using (var response = await http.SendAsync(request).ConfigureAwait(false))
+                {
+                    var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    if (!response.IsSuccessStatusCode)
+                        throw new InvalidOperationException("店铺身份登记失败：HTTP " + (int)response.StatusCode + " " + Safe(body, 220));
+                    var root = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
+                    return root.Value<string>("status") ?? "pending_admin_approval";
+                }
+            }
+        }
+
         public static async Task<ShopTokenBindingClaimResult> ClaimAsync(
             ShopContext shop,
             string token,
