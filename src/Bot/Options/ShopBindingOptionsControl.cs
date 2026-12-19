@@ -127,7 +127,16 @@ namespace Bot.Options
                 throw new InvalidOperationException("当前千牛身份没有稳定 TargetId。请先确认“临时按规范化昵称绑定”，窗口已保留，请修正后重试。");
             var result = ShopTokenBindingService.ClaimAsync(_shop, candidate, false)
                 .GetAwaiter().GetResult();
-            if (result != null && result.Success) return true;
+            if (result != null && result.Success)
+            {
+                if (string.Equals(result.AuthMode, "legacy_client_token", StringComparison.OrdinalIgnoreCase))
+                {
+                    MessageBox.Show(
+                        "当前输入的是旧版客户端令牌，服务端仅在迁移兼容期接受它；它不是新的一店一 ShopKey 授权凭证。请在服务端【店铺授权】中为本店生成 qns_ 开头的新 ShopKey，并替换此凭证。\n\n本次不会删除现有配置或数据。",
+                        "检测到旧版凭证", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                return true;
+            }
             throw new InvalidOperationException(
                 "服务端尚未授权该店铺 ShopKey，未保存凭据：" +
                 (result == null ? "验证无结果" : result.Error));
