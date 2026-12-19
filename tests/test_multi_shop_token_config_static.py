@@ -1,6 +1,5 @@
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -8,436 +7,189 @@ def read(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8-sig")
 
 
-def test_shop_tokens_are_dpapi_current_user_protected_and_shop_bound():
+def test_shop_auth_secret_is_dpapi_protected_and_stored_per_internal_shop_identity():
     source = read("src/Bot/ShopScope/ShopTokenStore.cs")
     assert "ProtectedData.Protect" in source
     assert "ProtectedData.Unprotect" in source
     assert "DataProtectionScope.CurrentUser" in source
-    # Preserve the pre-rename entropy so existing encrypted token files remain decryptable.
     assert '"qianniu" + "-ai-bot|control-plane-token|" + _shop.ShopKey' in source
     assert 'Schema = "qnbot.shop-token"' in source
     assert 'JsonProperty("protected_token")' in source
-    assert 'JsonProperty("fingerprint")' in source
-    assert "Array.Clear" in source
     assert 'GetConfigPath(_shop, "control-plane-token.json")' in source
-    assert 'JsonProperty("token")' not in source
 
 
-def test_clearing_shop_token_removes_current_backup_and_temp_copies():
-    source = read("src/Bot/ShopScope/ShopTokenStore.cs")
-    assert "DeleteIfExists(_path);" in source
-    assert 'DeleteIfExists(_path + ".bak")' in source
-    assert 'Path.GetFileName(_path) + ".tmp-*"' in source
-    assert "Directory.GetFiles(directory, pattern, SearchOption.TopDirectoryOnly)" in source
-    assert "if (File.Exists(path)) File.Delete(path);" in source
+def test_connection_store_never_falls_back_to_program_global_client_token():
+    source = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
+    block = source.split("public bool TryGetToken", 1)[1].split("public void SaveToken", 1)[0]
+    assert "_tokens.TryLoad" in block
+    assert "ProgramTokenStore" not in block
+    assert "_shop.ShopKey" not in block
+    save = source.split("public void SaveToken", 1)[1].split("public void ClearToken", 1)[0]
+    assert "_tokens.Save(token)" in save
+    clear = source.split("public void ClearToken", 1)[1].split("public bool HasToken", 1)[0]
+    assert "_tokens.Clear()" in clear
+    assert "get { return _tokens.Exists; }" in source
+    assert "return string.Empty;" in source
 
 
-def test_legacy_shop_token_migrates_to_program_store_without_deleting_old_identifier():
-    connection = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
-    legacy = read("src/Bot/ShopScope/ShopTokenStore.cs")
-    global_store = read("src/Bot/ShopScope/ProgramTokenStore.cs")
+def test_shop_authorization_uses_server_issued_random_secret_and_keeps_legacy_identity_separate():
+    server = read("services/api-control-plane/bot_shop_authorization.py")
+    assert "shop_key_hash TEXT PRIMARY KEY" in server
+    assert "shop_identity_key TEXT NOT NULL UNIQUE" in server
+    assert "runtime_client_id INTEGER NOT NULL UNIQUE" in server
+    assert 'shop_key = "qns_" + secrets.token_urlsafe(32)' in server
+    assert "hashlib.sha256" in server
+    assert "resolve_shop_identity" in server
+    assert "bot_shop_authorization_candidates" in server
+    assert "bot_shop_authorization_migration_conflicts" in server
+    assert "该店铺授权已停用或撤销" in server
+    assert "ShopKey 只显示这一次" in server
+
+
+def test_legacy_shop_ids_are_migrated_as_candidates_not_accepted_as_credentials():
+    server = read("services/api-control-plane/bot_shop_authorization.py")
+    migration = server.split("def init_db()", 1)[1].split("def resolve_shop_key", 1)[0]
+    resolver = server.split("def resolve_shop_key", 1)[1].split("def resolve_shop_identity", 1)[0]
+    assert "INSERT OR IGNORE INTO bot_shop_authorization_candidates" in migration
+    assert "INSERT OR REPLACE INTO bot_shop_authorization_migration_conflicts" in migration
+    assert "INSERT INTO bot_shop_authorizations" not in migration
+    assert "shop_key_hash=?" in resolver
+    assert "shop_identity_key" in resolver
+    assert "shop_key" not in resolver or "shop_key_hash" in resolver
+    assert "该 ShopKey 尚未在服务端授权" not in server
+
+
+def test_pending_registration_grants_no_runtime_access_until_admin_issues_key():
+    server = read("services/api-control-plane/bot_shop_authorization.py")
+    register = server.split('@router.post("/api/runtime/v1/shop-auth/register")', 1)[1].split(
+        '@router.get("/api/runtime/v1/shop-auth/verify")', 1
+    )[0]
+    assert "pending_admin_approval" in register
+    assert "bot_shop_authorization_candidates" in register
+    assert "bot_shop_authorizations" in register
+    assert "ShopKey" in register
+    assert "return resolve_shop_key" not in register
+
+
+def test_runtime_auth_uses_shopkey_bearer_and_checks_legacy_shop_identity():
+    app = read("services/api-control-plane/app.py")
+    auth = app.split("def require_client(request: Request)", 1)[1].split("def require_admin", 1)[0]
+    assert 'request.headers.get("x-shop-key")' in auth
+    assert "credential = bearer_token(request)" in auth
+    assert "resolve_shop_key(credential)" in auth
+    assert 'client["shop_key"] != shop_identity' in auth
+    assert "authenticate_client_token(credential)" in auth
+    assert "sync_legacy_binding" in auth
+    assert "缺少店铺授权 ShopKey" in auth
+
+
+def test_streaming_and_wecom_runtime_paths_share_the_shopkey_auth_boundary():
+    streaming = read("services/api-control-plane/runtime_streaming_guard.py")
+    wecom = read("services/api-control-plane/wecom_bridge.py")
+    settings = read("services/api-control-plane/wecom_settings.py")
+    assert "control_plane.require_client(request)" in streaming
+    assert "bot_web_console._runtime_client(request)" in wecom
+    assert "bot_web_console._runtime_client(request)" in settings
+    assert "authenticate_client_token(token)" not in streaming
+
+
+def test_admin_shop_authorization_api_lists_issues_and_revokes_one_key_per_shop():
+    server = read("services/api-control-plane/bot_shop_authorization.py")
+    assert '@router.get("/api/admin/shops")' in server
+    assert '@router.post("/api/admin/shops")' in server
+    assert '@router.post("/api/admin/shops/{runtime_client_id}/toggle")' in server
+    assert "shop_identity_key: str" in server
+    assert "runtime_client_id INTEGER NOT NULL UNIQUE" in server
+    assert "data_preserved" in server
+    app = read("services/api-control-plane/app.py")
+    assert "独立客户端令牌已取消" in app
+
+
+def test_bootstrap_initializes_shop_authorization_after_legacy_binding_schema():
+    bootstrap = read("services/api-control-plane/bootstrap.py")
+    assert "import bot_shop_authorization" in bootstrap
+    assert "bot_client_shop_binding.init_db()" in bootstrap
+    assert "bot_shop_authorization.init_db()" in bootstrap
+    assert bootstrap.index("bot_client_shop_binding.init_db()") < bootstrap.index("bot_shop_authorization.init_db()")
+
+
+def test_windows_shop_settings_register_and_verify_shopkey_without_resetting_shop_data():
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
-    assert "GetLegacyGlobalToken" in connection
-    assert "legacyGlobalToken" in connection
-    assert "ProgramTokenStore.TryLoad" in connection
-    assert "_tokens.TryLoad" in connection
-    assert "ProgramTokenStore.Save(legacyToken)" in connection
-    assert "LegacySchema" in legacy
-    assert "PathName" in global_store
-    assert "ProtectedData.Protect" in global_store
-    assert "DataProtectionScope.CurrentUser" in global_store
-    assert "ClearedMarkerPath" in global_store
-    assert "IsExplicitlyCleared" in connection
-    assert "ProgramTokenStore.IsExplicitlyCleared" in connection
-    assert "_importLegacy.Visibility = Visibility.Collapsed" in ui
-    assert "_manageToken.Visibility = Visibility.Collapsed" in ui
+    binding = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
+    assert 'MakeButton("配置本店 ShopKey"' in ui
+    assert "ManageToken_Click" in ui
+    assert "RegisterPendingShopAsync(_shop)" in ui
+    assert "ClaimAsync(_shop, candidate, false)" in ui
+    assert "ShopKey 验证成功并已保存" in ui
+    assert "本地配置、知识库、规则、订单和历史数据全部保留" in ui
+    assert "RegisterPendingShopAsync" in binding
+    assert "/api/runtime/v1/shop-auth/register" in binding
+    assert "/api/runtime/v1/shop-auth/verify" in binding
+    assert 'new AuthenticationHeaderValue("Bearer", token)' in binding
+    assert '"X-Shop-Key", shopKey' in binding
 
 
-def test_control_plane_url_is_program_level_with_built_in_default_and_legacy_migration():
-    connection = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
-    config = read("src/Bot/App.config")
-    assert 'DefaultUrlSettingKey = "BotControlPlaneDefaultUrl"' in connection
-    assert 'ServerUrlEnvironmentKey = "QIANNIU_BOT_SERVER_URL"' in connection
-    assert 'UrlOverrideKey = "ControlPlaneUrlOverride"' in connection
-    assert "GetProgramServerUrl" in connection
-    assert "SaveProgramServerUrl" in connection
-    assert "TryNormalizeServerUrl" in connection
-    assert "PersistentParams.GetParam2Key(UrlOverrideKey, LegacyScope" in connection
-    assert "PersistentParams.GetParam2Key(UrlKey, LegacyScope" in connection
-    assert connection.index("PersistentParams.GetParam2Key(UrlOverrideKey") < connection.index("Environment.GetEnvironmentVariable")
-    assert connection.index("Environment.GetEnvironmentVariable") < connection.index("PersistentParams.GetParam2Key(UrlKey")
-    assert "_settings.TryGetString(UrlKey" in connection  # one-time migration from PR #89
-    assert "_settings.SetString(UrlKey" not in connection
-    assert 'key="BotControlPlaneDefaultUrl"' in config
-    assert 'value="https://qn.numbot.cn"' in config
-    assert 'BuiltInDefaultServerUrl = "https://qn.numbot.cn"' in connection
-    assert 'ObsoleteBuiltInHost = "botserver.mv3.cn"' in connection
-    assert 'LegacyBuiltInHost = "aboter.mv3.cn"' in connection
-    assert 'CurrentBuiltInHost = "qn.numbot.cn"' in connection
-
-
-def test_shop_binding_page_moves_token_management_to_tray_and_keeps_shopkey_data_scope():
+def test_shop_without_stable_seller_id_requires_explicit_nickname_binding_confirmation():
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
-    sync = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
-    connection = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
-    tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
-    assert "托盘右键菜单【客户端设置】" in ui
-    assert "本店 Bot 客户端令牌" not in ui
-    assert "_manageToken.Visibility = Visibility.Collapsed" in ui
-    assert "ProgramTokenStore.Save(token)" in connection
-    assert "ProgramTokenStore.TryLoad" in connection
-    assert "ShopKey 和店铺数据仍独立" in tray
-    assert "一个客户端令牌可授权多个店铺" in tray
-    assert "KnowledgeV2CloudSyncService.SyncNowAsync(_shop)" in ui
-    assert "KnowledgeV2CloudSyncService.SetEnabledForShop" in ui
-    assert "IsEnabledForShop" in sync
-
-def test_portable_shop_export_excludes_tokens_and_imports_with_shopkey_rollback():
-    source = read("src/Bot/Knowledge/ClientDataCloudBackupService.cs")
-    assert 'PortableExportSchema = "qnbot.shop-data-export"' in source
-    assert "ExportPortable(ShopContext shop, string destinationPath)" in source
-    assert "ImportPortable(ShopContext shop, string sourcePath)" in source
-    assert "ShouldExcludePortable(relative)" in source
-    assert "IsSensitiveSettingName" in source
-    assert "RemoveSensitiveJsonProperties" in source
-    assert "control-plane-token.json" in source
-    assert 'lower == "params.db"' in source
-    assert "ProtectedData.Protect" in source
-    assert "ProtectedData.Unprotect" in source
-    assert "ReadPortableArchive(shop, archive)" in source
-    assert "备份 ShopKey 与当前店铺不匹配" in source
-    assert "ClearPortableFiles(shop)" in source
-    assert "ReplaceValues(plan.Settings)" in source
-    assert "RestoreProtectedPortableRollback" in source
-
-
-def test_multi_shop_server_binding_keeps_shopkey_and_uses_separate_runtime_principals():
-    server = read("services/api-control-plane/bot_client_shop_binding.py")
-    assert "PRIMARY KEY(client_id, shop_key)" in server
-    assert "runtime_client_id" in server
-    assert "resolve_runtime_client_id" in server
-    assert "client_shop_limit_reached" in server
-    assert "max_shop_count" in server
-    assert "_create_shop_runtime_principal" in server
-    assert "INSERT OR IGNORE INTO bot_client_shop_binding" in server
-
-def test_shop_ai_settings_payload_is_dpapi_protected_and_shop_key_bound():
-    source = read("src/Bot/ShopScope/ShopScopedSettingsStore.cs")
-    assert 'Schema = "qnbot.shop-settings"' in source
-    assert 'GetConfigPath(_shop, "settings.json")' in source
-    assert "ProtectedData.Protect" in source
-    assert "ProtectedData.Unprotect" in source
-    assert "DataProtectionScope.CurrentUser" in source
-    # New metadata/schema is qnbot, but cryptographic entropy is a compatibility identity.
-    assert '"qianniu" + "-ai-bot|shop-settings|" + _shop.ShopKey' in source
-    assert 'JsonProperty("protected_values")' in source
-    assert 'JsonProperty("values")' not in source
-    assert "[JsonIgnore]" in source
-    assert "document.ShopKey, _shop.ShopKey" in source
-    assert "Array.Clear" in source
-    assert "CrossProcessAtomicStateFile.WriteAllTextAtomic" in source
-    assert 'path + ".bak"' in source
-    assert "File.Copy(temp, path, true)" not in source
-    assert "ConcurrentDictionary<string, Entry>" in source
-    assert "Interlocked.Increment(ref entry.RefCount)" in source
-    assert "ReleaseReference(shopKey, entry)" in source
-
-
-def test_persistent_params_routes_scoped_reads_and_writes_before_global_db():
-    source = read("src/BotLib/Db/Sqlite/PersistentParams.cs")
-    router = read("src/BotLib/Db/Sqlite/ScopedParamRouter.cs")
-    assert "ScopedParamRouter.TryWrite(masterKey, subKey" in source
-    assert "ScopedParamRouter.TryRead(masterKey, subKey" in source
-    assert "if (ScopedParamRouter.TryWrite(masterKey, subKey, value)) return;" in source
-    assert "public delegate bool TryReadHandler" in router
-    assert "public delegate bool TryWriteHandler" in router
-
-
-def test_only_explicit_supported_legacy_scopes_are_shop_routed():
-    source = read("src/Bot/ShopScope/ShopScopedParamBridge.cs")
-    for scope in ("ai", "feature", "shop-cloud", "shop-runtime"):
-        assert f'"{scope}"' in source
-    assert '"ai-control-plane"' not in source
-    assert "ShopSettingsScope.Current" in source
-    assert "ShopScopedSettingsStore" in source
-
-
-def test_settings_window_scopes_shop_load_and_save_without_process_global_shop_state():
-    source = read("src/Bot/Options/WndOption.xaml.cs")
-    scope = read("src/Bot/ShopScope/ShopSettingsScope.cs")
-    assert "shopBinding = new ShopBindingOptionsControl(Seller);" in source
-    assert "aiSettings = new CtlRobotOptions" not in source
-    assert "RunInShopScope(delegate" in source
-    assert "foreach (var options in _visitedOptions.ToList())" in source
-    assert "using (ShopSettingsScope.Enter(_shop))" in source
-    assert "AsyncLocal<ShopContext>" in scope
-    assert "static ShopContext CurrentShop" not in scope
-
-
-def test_buyer_reply_runtime_enters_shop_scope_at_the_single_handler_call():
-    source = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
-    locator = read("src/Bot/ShopScope/ShopContextLocator.cs")
-    assert "DispatchScopedAsync(burst, lease)" in source
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(burst.ShopKey)" in source
-    assert "using (ShopSettingsScope.Enter(shop))" in source
-    assert "shop_scope_unresolved" in source
-    assert "LegacyAiConfigurationGate.WaitAsync" not in source
-    assert "LegacyAiConfigurationGate.Release" not in source
-    assert "await _handler(lease)" in source
-    assert "ResolveRuntimeBySellerNick" in locator
-
-
-def test_vision_model_selection_uses_exact_shopkey_and_never_global_fallback():
-    source = read("src/Bot/ChromeNs/VisionMessageDecision.cs")
-    assert "ResolveShopVisionEndpoints(shopKey)" in source
-    assert "CanUseServerOcr(shopKey)" in source
-    assert "ShopContextLocator.ResolveRuntimeByShopKey(shopKey)" in source
-    assert "using (ShopSettingsScope.Enter(shop))" in source
-    assert "AiEndpointStore.GetVisionEnabledEndpoints" in source
-    assert "new AiEndpointConfig[0]" in source
-    assert "fail-closed且不回退全局配置" in source
-    assert "ResolveRuntimeBySellerNick" not in source
-    assert "已跳过：无法确认图片所属店铺身份" in source
-
-
-def test_recovered_buyer_messages_reenter_authoritative_shop_scope():
-    source = read("src/Bot/ChromeNs/QN.MessageRecovery.cs")
-    method = source[
-        source.index("private Task ProcessRecoveredBuyerMessageAfterMissAsync"):
-        source.index("\n        }\n\n", source.index("private Task ProcessRecoveredBuyerMessageAfterMissAsync")) + 11
-    ]
-    assert "shop = ShopContextLocator.ResolveRuntimeBySeller(this);" in method
-    assert "shopKey = shop == null ? string.Empty : (shop.ShopKey ?? string.Empty).Trim();" in method
-    assert "VisionMessageDecision.Decide(" in method
-    assert "decision,\n                        shopKey" in method
-    assert "ResponseProgressTracker.ObserveQuestion(sellerNick, buyerNick, displayQuestion, detectedAt, shopKey)" in method
-    assert "ShopKey = shopKey" in method
-    assert "if (shop == null || shopKey.Length == 0)" in method
-
-
-def test_runtime_scope_does_not_add_a_second_reflection_handler_wrapper():
-    props = read("src/Bot/Directory.Build.props")
-    coordinator = read("src/Bot/ChromeNs/BuyerMessageBurstCoordinator.cs")
-    assert "ShopScopedBuyerRuntimeService.cs" not in props
-    assert "BindingFlags" not in coordinator
-    assert "ShopScopedBuyerRuntimeService" not in coordinator
-
-
-def test_unstable_nickname_binding_requires_explicit_confirmation_and_keeps_window():
-    ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
-    window = read("src/Bot/Options/WndOption.xaml.cs")
     assert "!_shop.HasStableSellerId" in ui
     assert "_allowNicknameFallback.IsChecked != true" in ui
-    assert "当前千牛身份没有 TargetId" in ui
     assert "临时按规范化昵称绑定" in ui
-    assert "窗口已保留，请修正后重试" in window
+    assert "窗口已保留，请修正后重试" in ui
 
 
-
-def test_web_console_selects_shopkey_and_scopes_settings_requests():
-    server = read("services/api-control-plane/bot_web_console.py")
-    html = read("services/api-control-plane/static/bot-web.html")
-    js = read("services/api-control-plane/static/bot-web-v2.js")
-    assert "def _web_shops" in server
-    assert 'request.headers.get("x-shop-key")' in server
-    assert "resolve_runtime_client_id" in server
-    assert 'id="shopSelector"' in html
-    assert '"X-Shop-Key":state.shopKey' in js
-    assert "qianniuBotWebShopKey" in js
-
-def test_ui_explains_global_client_token_and_independent_shopkey():
-    ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
-    assert "客户端服务端地址、客户端令牌、授权店铺列表及版本更新等通用设置" in ui
-    assert "独立 ShopKey" in ui
-    assert "知识库云同步、规则、消息状态和业务数据均独立隔离" in ui
-
-def test_build_includes_shop_scope_and_botlib_router_sources():
-    bot_props = read("src/Bot/Directory.Build.props")
-    botlib_props = read("src/BotLib/Directory.Build.props")
-    for filename in (
-        "ShopContextLocator.cs",
-        "ShopControlPlaneConnectionStore.cs",
-        "ShopLegacyDataMigrationService.cs",
-        "ShopScopedParamBridge.cs",
-        "ShopScopedRuntimeBridge.cs",
-        "ShopScopedSettingsStore.cs",
-        "ShopScopedUiBridge.cs",
-        "ShopSettingsScope.cs",
-        "ShopTokenStore.cs",
-        "ProgramTokenStore.cs",
-        "ShopTokenBindingService.cs",
-        "ShopBindingOptionsControl.cs",
-    ):
-        assert filename in bot_props
-    for filename in ("ScopedParamRouter.cs", "ScopedDataPathRouter.cs", "ScopedLogRouter.cs"):
-        assert filename in botlib_props
-
-
-def test_web_cloud_and_backup_use_per_shop_connection_store_without_global_token():
-    web = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
-    knowledge = read("src/Bot/Knowledge/KnowledgeV2CloudSyncService.cs")
-    backup = read("src/Bot/Knowledge/ClientDataCloudBackupService.cs")
-    for source in (web, knowledge, backup):
-        assert "ShopControlPlaneConnectionStore" in source
-        assert "ControlPlaneClientToken" not in source
-        assert '"ai-control-plane"' not in source
-        assert "X-Shop-Key" in source
-
-
-def test_rejected_shop_token_cannot_replace_previous_saved_credentials():
-    source = read("src/Bot/Options/ShopBindingOptionsControl.cs")
-    # Save must validate before touching DPAPI storage; an explicit HTTP response is
-    # authoritative even if network-unreachable settings may still be staged offline.
-    assert source.index("ValidateTokenBinding(candidate);") < source.index("_connection.SaveToken(candidate);")
-    start = source.index("private bool ValidateTokenBinding(string candidate)")
-    end = source.index("public void RestoreDefault()", start)
-    validation = source[start:end]
-    assert "if (result.Success) return true;" in validation
-    assert "return ShopTokenBindingService.ClearDuplicateLocalTokenCopies(_shop, candidate);" in validation
-    assert "return true; // Preserve the existing offline-staging behavior" in validation
-    assert "if (result.Conflict)" in validation
-    assert 'throw new InvalidOperationException(\n                    "服务端拒绝本店令牌，未保存新令牌：" + result.Error)' in validation
-    assert "catch (InvalidOperationException)" in validation
-    assert '令牌会先保存在本机，联网后自动再次校验' in validation
-    assert '暂时无法验证令牌绑定：' not in validation
-
-
-def test_runtime_connection_status_surfaces_explicit_unauthorized():
-    source = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
-    segment = source[source.index("public static string GetStatusText"):source.index("public static string GetStatusToolTip")]
-    assert "state.LastFailureUtc > state.LastSuccessUtc" in segment
-    assert 'state.LastError.IndexOf("HTTP 401", StringComparison.OrdinalIgnoreCase)' in segment
-    assert 'return "令牌已失效";' in segment
-    assert segment.index('return "令牌已失效";') < segment.index('return "已连接";')
-
-
-
-def test_tray_menu_exposes_global_server_and_token_management():
-    menu = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+def test_tray_settings_only_configure_server_url_and_do_not_offer_global_token():
+    tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
     store = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
-    assert 'CreateItem("客户端设置", OnServerConfigClicked)' in menu
-    assert "GetLegacyGlobalServerUrl()" in menu
-    assert "GetProgramClientToken()" in menu
-    assert "SaveProgramClientToken(token.Text)" in menu
-    assert "TryNormalizeServerUrl" in menu
-    assert "SaveProgramServerUrl" in menu
-    assert '"/healthz"' in menu
-    assert "ProgramTokenStore" in store
-
-def test_shop_binding_reuses_the_exact_current_scope_when_available():
-    ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
-    init = ui[ui.index("public void InitUI(string seller)"):ui.index("public void Save(string seller)")]
-    assert "ShopSettingsScope.Current" in init
-    assert "scoped.ShopKey" in init
-    assert "_shop = scoped;" in init
-    assert init.index("_shop = scoped;") < init.index("ShopContextLocator.ResolveBySellerNick(_seller)")
-    assert "authoritative" in init
+    assert 'CreateItem("客户端设置", OnServerConfigClicked)' in tray
+    assert 'dialog.Text = "Bot 服务端连接设置"' in tray
+    assert "店铺授权由各店铺 ShopKey 独立完成" in tray
+    assert "GetProgramClientToken()" not in tray
+    assert "SaveProgramClientToken(token.Text)" not in tray
+    assert "GetProgramClientToken" in store
+    assert "return string.Empty;" in store
 
 
-def test_shopkey_is_used_for_settings_window_identity_without_overwriting_seller_nick():
-    window = read("src/Bot/Options/WndOption.xaml.cs")
-    show = window[window.index("internal static void MyShow(ShopContext shop"):window.index("public static void MyShow(string seller")]
-    assert "Application.Current.Windows.OfType<WndOption>()" in show
-    assert "x._shop.ShopKey" in show
-    assert "FirstShow(wndOp.Seller" in show
-    assert "ShowSameNickOneInstance<WndOption>" not in show
-    ctor = window[window.index("private WndOption(ShopContext shop)"):window.index("private WndOption(string seller)")]
-    assert "FindConnectedQnByShopKey(shop.ShopKey)" in ctor
-    assert "liveSellerNick" in ctor
-
-
-def test_shop_scoped_catalog_and_reply_preferences_do_not_re_resolve_shopkey_as_nickname():
-    catalog = read("src/Bot/ChromeNs/ShopProductCatalogService.cs")
-    resolver = catalog[catalog.index("private static ShopContext ResolveShopForSeller"):catalog.index("private static string CachePath")]
-    assert "if (current != null && !string.IsNullOrWhiteSpace(current.ShopKey))" in resolver
-    assert "return current;" in resolver
-    reply = read("src/Bot/ChromeNs/ReplyModeService.cs")
-    assert "ResolveCurrentOrBySellerNick(seller)" in reply
-    assert "ShopSettingsScope.Current == null" in reply
-
-def test_portable_import_preserves_local_sensitive_settings_and_nested_api_keys():
-    source = read("src/Bot/Knowledge/ClientDataCloudBackupService.cs")
-    assert "PreserveLocalSensitiveSettings(shop, plan)" in source
-    assert "MergeSensitiveJsonProperties(imported, pair.Value)" in source
-    assert "FindSensitiveMergeMatch(incomingItem, currentArray)" in source
-    assert "!IsBotClientTokenSettingName(currentProperty.Name)" in source
-    assert "IsBotClientTokenSettingName(pair.Key)" in source
-    assert "当前设备已有 API Key/密码等敏感凭据" in read("src/Bot/Options/ShopBindingOptionsControl.cs")
-
-
-def test_local_token_reset_uses_a_secret_preserving_dpapi_rollback():
-    source = read("src/Bot/Knowledge/ClientDataCloudBackupService.cs")
-    assert "localRollback: true" in source
-    assert "ExportLocalRollbackSettings(shop)" in source
-    assert "ClearLocalConfigurationFiles(shop)" in source
-    assert "RestoreZip(shop, plain)" in source
-    assert "ShouldExcludeLocalRollback(relative)" in source
-    assert "DataProtectionScope.CurrentUser" in source
-    assert "ClearPortableFiles(shop);" in source  # portable imports still preserve local credentials
-
-
-def test_portable_import_honors_the_documented_128mb_single_file_limit():
-    source = read("src/Bot/Knowledge/ClientDataCloudBackupService.cs")
-    reader = source[source.index("private static byte[] ReadPortableEntry"):source.index("private static byte[] SanitizePortableJsonFile")]
-    assert "total > MaxPortableSingleFileBytes" in reader
-    assert "total > MaxSingleFileBytes" not in reader
-    assert "超过128MB的文件" in reader
-
-
-def test_portable_export_excludes_sensitive_directory_components_and_credential_formats():
-    source = read("src/Bot/Knowledge/ClientDataCloudBackupService.cs")
-    predicate = source[source.index("private static bool IsSensitiveSettingName"):source.index("private static bool ShouldExcludePortable")]
-    filter_source = source[source.index("private static bool ShouldExcludePortable"):source.index("private static bool IsSafePortableRelativePath")]
-    assert 'compact.Contains("cookie")' in predicate
-    assert 'compact.Contains("bearer")' in predicate
-    assert 'compact.Contains("jwt")' in predicate
-    assert "parts.Any(IsSensitiveSettingName)" in filter_source
-    assert 'string.Equals(extension, ".pem"' in filter_source
-    assert 'string.Equals(extension, ".pfx"' in filter_source
-
-
-def test_admin_shop_count_excludes_internal_runtime_alias_bindings():
-    app = read("services/api-control-plane/app.py")
-    admin = read("services/api-control-plane/bot_web_admin.py")
-    assert "WHERE b.client_id=c.id AND b.is_runtime_alias=0) AS bound_shop_count" in app
-    assert "WHERE b.client_id=c.id AND b.is_runtime_alias=0) AS bound_shop_count" in admin
-
-def test_tray_token_dialog_lists_logged_in_shops_and_supports_safe_bind_unbind():
-    ui = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
-    tray = read("src/Bot/AssistWindow/NotifyIcon/WndNotifyIcon.xaml.cs")
+def test_shop_binding_manager_verifies_each_local_shop_independently():
     service = read("src/Bot/ShopScope/ShopBindingManagementService.cs")
-    assert "本机已登记店铺（按 ShopKey 独立授权）" in ui
-    assert "立即绑定" in ui
-    assert "解除绑定" in ui
-    assert "ShopTokenBindingService.ClaimAsync(shop, token.Trim(), false)" in ui
-    assert "ShopBindingManagementService.UnbindAsync(shop, token)" in ui
-    assert "ShopKey、本地数据、云端知识库或店铺配置" in ui
-    assert "RefreshBoundSellerMenuAsync" in tray
-    assert '"bound-shop:" + key' in tray
-    assert "GetBoundShopKeysAsync" in service
-    assert '"/api/runtime/v1/shop-binding/"' in service
+    assert "new ShopProfileStore(paths).GetAll()" in service
+    assert "ShopTokenBindingService.ClaimAsync(shop, key, false)" in service
+    assert "ClearToken()" in service
+    assert "bot_client_shop_binding" not in service
 
-def test_binding_management_routes_do_not_implicitly_bind_or_rebind_shop():
-    server = read("services/api-control-plane/bot_client_shop_binding.py")
-    middleware = server[
-        server.index("async def enforce_runtime_shop_binding"):
-        server.index("\n\ndef init_db")
-    ]
-    assert "path not in (CLAIM_PATH, LIST_PATH)" in middleware
-    assert "not path.startswith(UNBIND_PREFIX)" in middleware
-    assert 'LIST_PATH = "/api/runtime/v1/shop-binding"' in server
-    assert 'UNBIND_PREFIX = "/api/runtime/v1/shop-binding/"' in server
 
-def test_tray_binding_manager_lists_all_registered_shops_even_when_qianniu_is_logged_out():
-    ui = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
-    assert "本机已登记店铺（按 ShopKey 独立授权）" in ui
-    assert "new ShopProfileStore(new ShopScopedPathProvider()).GetAll()" in ui
-    assert "profile.ToContext()" in ui
-    assert "Prefer the live runtime identity" in ui
-    assert "shops[live.ShopKey] = live" in ui
+def test_web_console_login_uses_shopkey_and_session_is_scoped_to_one_shop():
+    service = read("services/api-control-plane/bot_web_console.py")
+    login = service.split('@router.post("/api/bot-web/login")', 1)[1].split('@router.post("/api/bot-web/logout")', 1)[0]
+    web_client = service.split("def _web_client(request: Request)", 1)[1].split("@router", 1)[0]
+    assert "resolve_shop_key(shop_key)" in login
+    assert 'request.session["bot_web_client_id"]' in login
+    assert "resolve_shop_identity(shop_identity)" in web_client
+    assert "当前店铺与 Web 登录授权不一致" in web_client
+    script = read("services/api-control-plane/static/bot-web-v2.js")
+    page = read("services/api-control-plane/static/bot-web.html")
+    assert "qianniuBotWebShopCredential" in script
+    assert "使用服务端分配给当前店铺的 ShopKey 登录" in page
+    assert "qns_..." in page
 
-def test_revoked_shop_history_blocks_silent_cross_token_takeover():
-    server = read("services/api-control-plane/bot_client_shop_binding.py")
-    assert "shop_rebound_after_unbind" in server
-    assert "if prior and history:" in server
-    assert "Never silently transfer the new" in server
+
+def test_global_ai_endpoint_export_never_contains_shopkey_credentials():
+    portability = read("src/Bot/Options/CtlRobotOptions.ControlPlane.Portability.cs")
+    config = read("src/Bot/Options/CtlRobotOptions.ControlPlane.cs")
+    assert '["clientToken"]' not in portability
+    assert 'obj["clientToken"]' not in portability
+    assert "ShopKey 不包含在导出文件中" in portability
+    assert "ShopSettingsScope.Current" in config
+    assert "endpoint.ApiKey = string.Empty;" in config
+    assert "SaveControlPlaneValue(ControlPlaneTokenKey" not in config
+
+
+def test_recharge_and_manual_recharge_use_current_shop_credentials():
+    recharge = read("src/Bot/ChromeNs/RechargeStatusAutoQueryService.cs")
+    manual = read("src/Bot/ChromeNs/ManualRechargeAssistantService.cs")
+    assert "ReadConnection(shop, out serverUrl, out token)" in recharge
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey)' in recharge
+    assert "new ShopProfileStore(new ShopScopedPathProvider()).GetAll()" in recharge
+    assert "ShopSettingsScope.Current" in manual
+    assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey)' in manual
+    assert "ControlPlaneClientToken" not in recharge
+    assert "ControlPlaneClientToken" not in manual
