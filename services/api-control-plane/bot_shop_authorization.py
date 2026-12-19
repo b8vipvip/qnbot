@@ -38,8 +38,8 @@ def _touch_last_used(identity: str, column: str, value: str) -> None:
     # Bounded process-local write coalescing; cache only after the DB write succeeds.
     now_mono = time.monotonic()
     with _REGISTRATION_LOCK:
-        last = _LAST_USED_TOUCH.get(identity, 0.0)
-        if now_mono - last < 60:
+        last = _LAST_USED_TOUCH.get(identity)
+        if last is not None and now_mono - last < 60:
             _LAST_USED_TOUCH.move_to_end(identity)
             return
     if column == "shop_key_hash":
