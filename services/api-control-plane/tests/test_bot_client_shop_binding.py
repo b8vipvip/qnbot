@@ -491,7 +491,7 @@ def test_unbind_rebind_restores_original_runtime_principal_and_preserves_shop_da
         conn.execute(
             "DELETE FROM bot_client_shop_binding WHERE client_id=1 AND shop_key='shop_b' AND is_runtime_alias=0"
         )
-    assert binding.ensure_binding(1, "shop_b", False, "seller-b")["ok"]
+    assert binding.ensure_binding(1, "shop_b", False, "seller-b", allow_history_rebind=True)["ok"]
     with cp.db() as conn:
         restored = conn.execute(
             "SELECT runtime_client_id FROM bot_client_shop_binding WHERE client_id=1 AND shop_key='shop_b'"
@@ -547,5 +547,5 @@ def test_runtime_unbind_endpoint_revokes_only_selected_shop_and_preserves_runtim
     assert [row["shop_key"] for row in active] == ["shop_a"]
     assert history["runtime_client_id"] == runtime_id
     assert messages == 1
-    assert binding.ensure_binding(1, "shop_b", False, "seller-b")["ok"]
+    assert binding.ensure_binding(1, "shop_b", False, "seller-b", allow_history_rebind=True)["ok"]
     assert binding.resolve_runtime_client_id(1, "shop_b") == runtime_id
