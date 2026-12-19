@@ -144,7 +144,7 @@ namespace Bot.Options
         public void NavHelp()
         {
             MessageBox.Show(
-                "同一台 Windows 上的所有店铺共用一个 Bot API Control Plane 地址和一个店铺 ShopKey。请在托盘右键 Bot 图标后打开【客户端设置】进行配置；令牌使用 Windows DPAPI CurrentUser 加密。一个客户端令牌可由服务端设置授权多家店铺，默认上限 3 家。每个店铺仍使用独立 ShopKey，消息、知识库、规则、备份和运行状态均独立隔离，不合并任何标识。\n\n“导出全店信息/导入全店信息”用于本店配置迁移，导出文件不包含令牌，导入仅允许相同 ShopKey。\n\n“测试 API 连接”会验证网络、Token、ShopKey 和 Control Plane 配置读取；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型，取得 AI 回复后继续使用生产 SendTextWithRetryAsync 发送到当前千牛会话买家，并确认发送结果。测试消息带“Bot链路测试”标记，可在千牛中手动撤回。启用云同步后，Windows 与 Web 端只同步当前 ShopKey 的知识库。",
+                "同一台 Windows 上的所有店铺共用一个 Bot API Control Plane 地址和一个店铺 ShopKey。请在托盘右键 Bot 图标后打开【客户端设置】进行配置；令牌使用 Windows DPAPI CurrentUser 加密。一个店铺授权 ShopKey可由服务端设置授权多家店铺，默认上限 3 家。每个店铺仍使用独立 ShopKey，消息、知识库、规则、备份和运行状态均独立隔离，不合并任何标识。\n\n“导出全店信息/导入全店信息”用于本店配置迁移，导出文件不包含令牌，导入仅允许相同 ShopKey。\n\n“测试 API 连接”会验证网络、Token、ShopKey 和 Control Plane 配置读取；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型，取得 AI 回复后继续使用生产 SendTextWithRetryAsync 发送到当前千牛会话买家，并确认发送结果。测试消息带“Bot链路测试”标记，可在千牛中手动撤回。启用云同步后，Windows 与 Web 端只同步当前 ShopKey 的知识库。",
                 "本店配置帮助",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -310,7 +310,7 @@ namespace Bot.Options
             });
             transferPanel.Children.Add(new TextBlock
             {
-                Text = "导出本店配置、知识库、规则、策略和本店业务数据；自动排除 Bot 客户端令牌及其他敏感凭据。导入只接受相同 ShopKey 的备份，导入前会生成本机加密回滚包，完成后自动重启。",
+                Text = "导出本店配置、知识库、规则、策略和本店业务数据；自动排除 店铺授权 ShopKey及其他敏感凭据。导入只接受相同 ShopKey 的备份，导入前会生成本机加密回滚包，完成后自动重启。",
                 Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 6, 0, 8)
@@ -399,8 +399,8 @@ namespace Bot.Options
             {
                 throw new InvalidOperationException(
                     string.IsNullOrWhiteSpace(error)
-                        ? "尚未配置全局客户端令牌，请先在托盘右键菜单【客户端设置】中配置后再测试。"
-                        : "读取全局客户端令牌失败：" + error);
+                        ? "尚未配置全局店铺授权 ShopKey，请先在托盘右键菜单【客户端设置】中配置后再测试。"
+                        : "读取全局店铺授权 ShopKey失败：" + error);
             }
             return token;
         }
@@ -597,7 +597,7 @@ namespace Bot.Options
                         + "\n原始数据：" + ClientDataCloudBackupService.FormatBytes(result.DataBytes)
                         + "\n导出文件：" + ClientDataCloudBackupService.FormatBytes(result.ArchiveBytes)
                         + "\n未导出文件：" + result.SkippedCount
-                        + "\n\n已排除客户端令牌及其他敏感凭据。"
+                        + "\n\n已排除店铺授权 ShopKey及其他敏感凭据。"
                         + (result.SkippedCount > 0
                             ? "\n部分文件因大小限制或读取失败未能导出，详细列表位于备份包 manifest.json。"
                             : string.Empty),
@@ -682,8 +682,8 @@ namespace Bot.Options
             _serverUrl.Text = _connection.GetServerUrl();
             var fingerprint = _connection.TokenFingerprint;
             _fingerprint.Text = string.IsNullOrWhiteSpace(fingerprint)
-                ? "状态：尚未配置全局客户端令牌"
-                : "状态：已配置本店 ShopKey｜指纹 " + fingerprint + "（不显示令牌原文）";
+                ? "状态：尚未配置全局店铺授权 ShopKey"
+                : "状态：已配置本店 ShopKey｜指纹 " + fingerprint + "（不显示 ShopKey原文）";
             _manageToken.IsEnabled = true;
             RefreshDiagnosticButtons();
             if (!updateMessage) return;
@@ -832,7 +832,7 @@ namespace Bot.Options
 
             _showToken = new CheckBox
             {
-                Content = "显示令牌",
+                Content = "显示 ShopKey",
                 Margin = new Thickness(0, 0, 0, 8)
             };
             _showToken.Checked += (s, e) =>
@@ -855,7 +855,7 @@ namespace Bot.Options
             {
                 root.Children.Add(new TextBlock
                 {
-                    Text = "当前令牌读取失败：" + readError + "\n可以在下方粘贴新的有效令牌进行替换。",
+                    Text = "当前 ShopKey 读取失败：" + readError + "\n可以在下方粘贴新的有效 ShopKey进行替换。",
                     Foreground = Brushes.DarkOrange,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 0, 0, 10)
@@ -890,7 +890,7 @@ namespace Bot.Options
             };
             var clear = new Button
             {
-                Content = "清除令牌",
+                Content = "清除 ShopKey",
                 Width = 92,
                 Height = 32,
                 Margin = new Thickness(0, 0, 8, 0)
