@@ -51,7 +51,7 @@ def test_runtime_batch_can_be_queried_grouped_and_exported_by_authenticated_admi
             """
         )
 
-    monkeypatch.setattr(bot_web_console, "_runtime_client", lambda request: {"id": 1})
+    monkeypatch.setattr(bot_web_console, "_runtime_client", lambda request: {"id": 1, "shop_key": "shop_test"})
     monkeypatch.setattr(
         bot_client_shop_binding,
         "ensure_binding",
