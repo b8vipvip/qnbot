@@ -48,7 +48,7 @@ def bridge_client(tmp_path, monkeypatch):
     monkeypatch.setattr(wecom_bridge, "WECOM_CALLBACK_AES_KEY", make_aes_key())
     wecom_crypto.install_on_bridge(wecom_bridge)
     import bot_web_console
-    monkeypatch.setattr(bot_web_console, "_runtime_client", lambda request: {"id": 1, "shop_key": "shop_test"})
+    monkeypatch.setattr(bot_web_console, "_runtime_client", lambda request: {"id": 1, "name": "test-bot", "shop_key": "shop_test"})
     monkeypatch.setattr(wecom_bridge, "client_wecom_settings", lambda client_id: {
         "enabled": True, "corp_id": "ww-test-corp", "app_secret": "app-secret",
         "agent_id": "1000002", "to_users": "operator1", "allowed_reply_users": "operator1",
