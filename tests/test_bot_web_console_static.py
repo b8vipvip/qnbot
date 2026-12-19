@@ -343,3 +343,19 @@ def test_shopkey_rotation_invalidates_existing_web_sessions():
     assert 'session_version != int(client.get("auth_version") or 1)' in console
     assert "auth_version=auth_version+1" in authorization
     assert "本店 ShopKey 已更新，请使用新 ShopKey 重新登录" in console
+
+
+def test_legacy_bot_web_admin_token_mutation_routes_are_retired():
+    source = read(SERVICE)
+    create = source[source.index('def admin_bot_web_create_client'):source.index('@router.get("/api/admin/bot-web/clients/{client_id}/token")')]
+    reveal = source[source.index('def admin_bot_web_reveal_token'):source.index('@router.post("/api/admin/bot-web/clients/{client_id}/rotate")')]
+    rotate = source[source.index('def admin_bot_web_rotate_token'):]
+    assert "status_code=410" in create
+    assert "独立客户端令牌已取消" in create
+    assert "status_code=410" in reveal
+    assert "不再提供客户端令牌" in reveal
+    assert "status_code=410" in rotate
+    assert "不再轮换客户端令牌" in rotate
+    assert "INSERT INTO client_tokens" not in create
+    assert "decrypt_secret" not in reveal
+    assert "UPDATE client_tokens" not in rotate
