@@ -202,7 +202,8 @@ namespace Bot.Options
         {
             var serverUrl = RemoveV1Suffix(endpoint.BaseUrl);
             SaveControlPlaneValue(ControlPlaneUrlKey, serverUrl);
-            // Never persist the ShopKey in a global AI endpoint. Runtime requests resolve the current shop credential.\n            endpoint.ApiKey = string.Empty;
+            // Never persist the ShopKey in a global AI endpoint. Runtime requests resolve the current shop credential.
+            endpoint.ApiKey = string.Empty;
             SaveControlPlaneValue(ControlPlaneTextRouteKey, endpoint.TextModel);
             SaveControlPlaneValue(ControlPlaneVisionRouteKey, endpoint.VisionModel);
             SaveControlPlaneValue(ControlPlaneVisionEnabledKey, endpoint.SupportsVision ? "true" : "false");
@@ -236,7 +237,10 @@ namespace Bot.Options
                 }
                 details.Append("健康检查通过");
 
-                var activeShop = ShopSettingsScope.Current;\n                if (activeShop == null) return "失败：未能确认当前店铺身份。";\n                http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.ApiKey);\n                http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey);
+                var activeShop = ShopSettingsScope.Current;
+                if (activeShop == null) return "失败：未能确认当前店铺身份。";
+                http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.ApiKey);
+                http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey);
                 var config = http.GetAsync(serverUrl + "/api/runtime/v1/config").GetAwaiter().GetResult();
                 var configBody = config.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 if (!config.IsSuccessStatusCode)
@@ -280,7 +284,8 @@ namespace Bot.Options
 
         private static string SafeControlPlaneText(string value)
         {
-            value = (value ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+            value = (value ?? string.Empty).Replace("\r", " ").Replace("
+", " ").Trim();
             while (value.Contains("  ")) value = value.Replace("  ", " ");
             return value.Length <= 500 ? value : value.Substring(0, 500) + "...";
         }
