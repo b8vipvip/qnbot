@@ -17,10 +17,9 @@ namespace Bot.Options
             return new JObject
             {
                 ["kind"] = "qianniu-control-plane-config",
-                ["version"] = 2,
+                ["version"] = 3,
                 ["exportedAt"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                 ["serverUrl"] = NormalizeServerUrl(txtControlPlaneUrl.Text),
-                ["clientToken"] = (pwdControlPlaneToken.Password ?? string.Empty).Trim(),
                 ["textRoute"] = (txtControlPlaneTextRoute.Text ?? string.Empty).Trim(),
                 ["visionRoute"] = (txtControlPlaneVisionRoute.Text ?? string.Empty).Trim(),
                 ["visionEnabled"] = chkControlPlaneVision.IsChecked == true,
@@ -39,14 +38,6 @@ namespace Bot.Options
                     txtControlPlaneStatus.Text = error;
                     return;
                 }
-                if (MessageBox.Show(
-                    "导出的 JSON 会包含 Bot 客户端令牌明文。请只保存到可信位置，不要发送给无关人员。是否继续？",
-                    "导出统一 API 配置",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                {
-                    return;
-                }
                 var dlg = new SaveFileDialog
                 {
                     Title = "导出统一 API 服务配置",
@@ -59,7 +50,7 @@ namespace Bot.Options
                     BuildControlPlaneExportJson().ToString(Formatting.Indented),
                     new UTF8Encoding(true));
                 txtControlPlaneStatus.Text = "统一 API 配置已导出：" + dlg.FileName
-                    + "\n注意：文件包含客户端令牌明文。";
+                    + "\nShopKey 不包含在导出文件中，仍由各店铺独立保存。";
                 Log.Info("统一API配置已导出：" + dlg.FileName);
             }
             catch (Exception ex)
@@ -89,7 +80,7 @@ namespace Bot.Options
                 }
 
                 txtControlPlaneUrl.Text = (obj["serverUrl"] ?? obj["url"] ?? string.Empty).ToString();
-                pwdControlPlaneToken.Password = (obj["clientToken"] ?? obj["token"] ?? string.Empty).ToString();
+                // Legacy clientToken/token fields are intentionally ignored. ShopKey remains per-shop DPAPI state.
                 txtControlPlaneTextRoute.Text = (obj["textRoute"] ?? "text-default").ToString();
                 txtControlPlaneVisionRoute.Text = (obj["visionRoute"] ?? "vision-default").ToString();
                 bool visionEnabled;
@@ -103,7 +94,7 @@ namespace Bot.Options
                 var endpoint = BuildControlPlaneEndpoint(out error);
                 if (endpoint == null) throw new Exception(error);
                 SaveControlPlaneConfiguration(endpoint);
-                txtControlPlaneStatus.Text = "统一 API 配置已导入并保存。建议立即点击【测试连接与文本调用】。";
+                txtControlPlaneStatus.Text = "统一 API 配置已导入并保存。店铺 ShopKey 不会从旧配置文件导入，请在本店设置中单独授权。建议立即点击【测试连接与文本调用】。";
                 Log.Info("统一API配置已导入：" + dlg.FileName);
             }
             catch (Exception ex)
