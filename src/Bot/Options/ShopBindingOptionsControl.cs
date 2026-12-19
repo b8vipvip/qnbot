@@ -111,8 +111,6 @@ namespace Bot.Options
                 _status.Foreground = Brushes.SeaGreen;
                 Log.Info("本店配置已保存: shopKey=" + _shop.ShopKey
                     + ", stable=" + _shop.HasStableSellerId
-                    + ", serverUrl=" + _connection.GetServerUrl()
-                    + ", tokenFingerprint=" + _connection.TokenFingerprint
                     + ", knowledgeCloud=" + (_knowledgeCloudSync.IsChecked == true));
             }
             catch (Exception ex)
@@ -263,7 +261,7 @@ namespace Bot.Options
             });
             diagnosticPanel.Children.Add(new TextBlock
             {
-                Text = "使用本店已经保存的 Token 测试。AI 链路测试会真实调用 text-default → Control Plane → 当前供应商/模型/协议，取得 AI 回复后继续通过正式千牛发送链路发送给当前会话买家，并验证发送结果。测试消息带“Bot链路测试”标记，可手动撤回。",
+                Text = "使用客户端设置中的统一连接凭据，并严格以当前店铺 ShopKey 执行诊断。AI 链路测试会真实调用 text-default → Control Plane → 当前供应商/模型/协议，取得 AI 回复后继续通过正式千牛发送链路发送给当前会话买家，并验证发送结果。测试消息带“Bot链路测试”标记，可手动撤回。",
                 Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 6, 0, 8)
@@ -331,7 +329,7 @@ namespace Bot.Options
             cloudPanel.Children.Add(_knowledgeCloudSync);
             cloudPanel.Children.Add(new TextBlock
             {
-                Text = "首次配置本店 Token 后，可点击“立即同步知识库”拉取该店云端知识；后续继续按 revision 自动同步。",
+                Text = "客户端连接配置完成后，可点击“立即同步知识库”拉取当前店铺云端知识；后续继续按 revision 自动同步。",
                 Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
                 TextWrapping = TextWrapping.Wrap
             });
