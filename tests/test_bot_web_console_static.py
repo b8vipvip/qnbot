@@ -332,3 +332,13 @@ def test_bot_web_signature_cache_is_globally_bounded_and_mirror_scan_is_streamed
     assert "state.PendingMessages.ContainsKey(entry.MessageKey)" in signature_cache
     assert "RemoveCapturedMessageSignature(state, entry.MessageKey)" in signature_cache
     assert "captured_message_signature_count" in sync
+
+
+
+def test_shopkey_rotation_invalidates_existing_web_sessions():
+    console = read(CONSOLE)
+    authorization = read(ROOT / "services" / "api-control-plane" / "bot_shop_authorization.py")
+    assert 'request.session["bot_web_auth_version"]' in console
+    assert 'session_version != int(client.get("auth_version") or 1)' in console
+    assert "auth_version=auth_version+1" in authorization
+    assert "本店 ShopKey 已更新，请使用新 ShopKey 重新登录" in console
