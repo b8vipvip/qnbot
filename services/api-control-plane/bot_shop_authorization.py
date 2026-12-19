@@ -107,7 +107,7 @@ def init_db() -> None:
         if exists:
             rows = conn.execute("""
                 SELECT shop_key,
-                       COUNT(DISTINCT COALESCE(runtime_client_id,client_id)) AS owner_count,
+                       COUNT(DISTINCT COALESCE(runtime_client_id,client_id)) AS principal_count,
                        MIN(COALESCE(runtime_client_id,client_id)) AS runtime_id,
                        MIN(client_id) AS legacy_client_id,
                        MAX(seller) AS seller,
