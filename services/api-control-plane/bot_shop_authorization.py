@@ -329,11 +329,11 @@ def _rate_limit_registration(request: Request) -> None:
 @router.post("/api/runtime/v1/shop-auth/register")
 def runtime_register_shop(request: Request) -> Dict[str, Any]:
     """Register a pending shop identity; this grants no API access until an admin issues a ShopKey."""
-    _rate_limit_registration(request)
     identity = (request.headers.get("x-shop-key") or "").strip()
     seller = (request.headers.get("x-shop-seller") or "").strip()[:160]
     if not identity or len(identity) > 128:
         raise HTTPException(status_code=400, detail="缺少有效的内部店铺身份 ID")
+    _rate_limit_registration(request)
     now = core._now()
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
