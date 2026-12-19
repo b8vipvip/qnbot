@@ -148,3 +148,36 @@ def test_offline_product_reply_rules_are_optional_during_settings_initialization
     assert "_orderProductRulesUi = null;" in optional_rules
     assert "Product-specific rules are optional" in optional_rules
     assert "Log.Exception(ex);" in optional_rules
+
+
+def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
+    panel = read("src/Bot/AssistWindow/Widget/RightPanel.xaml.cs")
+    params = read("src/Bot/StartUp/Params.cs")
+
+    resolver = panel.split("private ShopContext ResolvePanelShopContext()", 1)[1].split(
+        "private void RefreshSwitches()", 1
+    )[0]
+    refresh = panel.split("private void RefreshSwitches()", 1)[1].split(
+        "private void rectWiden_MouseLeftButtonDown", 1
+    )[0]
+    auto_toggle = panel.split("private void cboxPanelAuto_Click", 1)[1].split(
+        "\n        }", 1
+    )[0]
+    bot_toggle = panel.split("private void cboxPanelBotEnabled_Click", 1)[1].split(
+        "private void cboxPanelAuto_Click", 1
+    )[0]
+
+    assert "ShopScopedUiBridge.Get(window)" in resolver
+    assert "ActiveShopSessionRegistry.GetActiveShopKey()" in resolver
+    assert "ResolveRuntimeByShopKey(activeShopKey)" in resolver
+    assert "ShopSettingsScope.Enter(shop, false)" in refresh
+    assert "Params.Robot.GetIsAutoReply()" in refresh
+    assert "ShopSettingsScope.Enter(shop, false)" in auto_toggle
+    assert "Params.Robot.SetIsAutoReply(enabled)" in auto_toggle
+    assert "effective = Params.Robot.GetIsAutoReply()" in auto_toggle
+    assert "ShopSettingsScope.Enter(shop, false)" in bot_toggle
+    assert "Params.Robot.CanUseRobot = enabled" in bot_toggle
+    assert "if (ShopScope.ShopSettingsScope.Current == null)" in params
+    assert 'GetParam2Key("IsAutoReply", RuntimeScope, true)' in params
+    assert 'TrySaveParam2Key("IsAutoReply", RuntimeScope, isAutoReply)' in params
+    assert "拒绝修改自动回复开关" in auto_toggle
