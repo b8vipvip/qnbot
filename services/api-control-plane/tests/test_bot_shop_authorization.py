@@ -64,49 +64,82 @@ def setup(tmp_path):
             );
             INSERT INTO bot_client_shop_binding
             (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
-            VALUES(1,'legacy-shop-key','Seller A',1,0,'2026-12-01','2026-12-01');
+            VALUES(1,'qn_deterministic12','Seller A',1,0,'2026-12-01','2026-12-01');
         """)
     auth.init_db()
     return cp
 
 
-def test_migrates_existing_shopkey_to_single_shop_authorization_without_changing_data_principal(tmp_path):
-    cp = setup(tmp_path)
-    resolved = auth.resolve_shop_key("legacy-shop-key")
-    assert resolved["id"] == 1
-    assert resolved["shop_key"] == "legacy-shop-key"
-    assert resolved["auth_mode"] == "shop_key"
+def provision(cp, secret="qns_" + "A" * 48):
     with cp.db() as conn:
-        row = conn.execute(
-            "SELECT runtime_client_id,source,enabled FROM bot_shop_authorizations"
+        conn.execute("""
+            INSERT INTO bot_shop_authorizations
+            (shop_key_hash,key_prefix,shop_identity_key,runtime_client_id,shop_name,seller,
+             enabled,source,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,1,'admin','2026-12-01','2026-12-01')
+        """, (
+            auth._shop_key_hash(secret), secret[:12], "qn_deterministic12",
+            1, "Seller A", "Seller A",
+        ))
+    return secret
+
+
+def test_migrates_legacy_identity_as_candidate_without_treating_it_as_secret(tmp_path):
+    cp = setup(tmp_path)
+    with cp.db() as conn:
+        candidate = conn.execute(
+            "SELECT runtime_client_id,shop_identity_key FROM bot_shop_authorization_candidates"
         ).fetchone()
-    assert row["runtime_client_id"] == 1
-    assert row["source"] == "legacy"
-    assert row["enabled"] == 1
+        auth_count = conn.execute("SELECT COUNT(*) FROM bot_shop_authorizations").fetchone()[0]
+    assert candidate["runtime_client_id"] == 1
+    assert candidate["shop_identity_key"] == "qn_deterministic12"
+    assert auth_count == 0
+    with pytest.raises(HTTPException) as caught:
+        auth.resolve_shop_key("qn_deterministic12")
+    assert caught.value.status_code == 403
 
 
-def test_shopkey_authentication_does_not_require_or_accept_client_token_fallback(tmp_path):
-    setup(tmp_path)
+def test_server_issued_shopkey_resolves_to_legacy_data_identity(tmp_path):
+    cp = setup(tmp_path)
+    secret = provision(cp)
+    resolved = auth.resolve_shop_key(secret)
+    assert resolved["id"] == 1
+    assert resolved["shop_key"] == "qn_deterministic12"
+    assert resolved["auth_mode"] == "shop_key"
+
+
+def test_unknown_and_disabled_shopkeys_are_rejected(tmp_path):
+    cp = setup(tmp_path)
+    secret = provision(cp)
     with pytest.raises(HTTPException) as missing:
         auth.resolve_shop_key("")
     assert missing.value.status_code == 401
     with pytest.raises(HTTPException) as unknown:
         auth.resolve_shop_key("not-issued-by-server")
     assert unknown.value.status_code == 403
-
-
-def test_disabled_shop_authorization_is_rejected_without_deleting_shop_data(tmp_path):
-    cp = setup(tmp_path)
     with cp.db() as conn:
         conn.execute("UPDATE bot_shop_authorizations SET enabled=0")
-    with pytest.raises(HTTPException) as caught:
-        auth.resolve_shop_key("legacy-shop-key")
-    assert caught.value.status_code == 403
+    with pytest.raises(HTTPException) as disabled:
+        auth.resolve_shop_key(secret)
+    assert disabled.value.status_code == 403
+
+
+def test_shopkey_maps_to_one_shop_and_one_runtime_principal(tmp_path):
+    cp = setup(tmp_path)
+    secret = provision(cp)
     with cp.db() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM client_tokens WHERE id=1").fetchone()[0] == 1
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("""
+                INSERT INTO bot_shop_authorizations
+                (shop_key_hash,key_prefix,shop_identity_key,runtime_client_id,shop_name,seller,
+                 enabled,source,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,1,'admin','2026-12-01','2026-12-01')
+            """, (auth._shop_key_hash("qns_" + "B" * 48), "qns_BBBBBBB",
+                  "qn_anotherid12", 1, "Other", "Other"))
+    assert auth.resolve_shop_key(secret)["shop_key"] == "qn_deterministic12"
 
 
-def test_ambiguous_legacy_shopkey_is_quarantined_instead_of_guessing_owner(tmp_path):
+def test_ambiguous_legacy_shop_identity_is_quarantined_instead_of_guessing_owner(tmp_path):
     cp = setup(tmp_path)
     with cp.db() as conn:
         conn.execute("""
@@ -116,21 +149,19 @@ def test_ambiguous_legacy_shopkey_is_quarantined_instead_of_guessing_owner(tmp_p
         conn.execute("""
             INSERT INTO bot_client_shop_binding
             (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
-            VALUES(2,'conflicted-shop-key','Seller B',2,0,'2026-12-02','2026-12-02')
+            VALUES(2,'qn_conflicted12','Seller B',2,0,'2026-12-02','2026-12-02')
         """)
         conn.execute("""
             INSERT INTO bot_client_shop_binding
             (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
-            VALUES(1,'conflicted-shop-key','Seller A',1,0,'2026-12-01','2026-12-01')
+            VALUES(1,'qn_conflicted12','Seller A',1,0,'2026-12-01','2026-12-01')
         """)
     auth.init_db()
     with cp.db() as conn:
         assert conn.execute(
-            "SELECT COUNT(*) FROM bot_shop_authorizations WHERE shop_key_hash=?",
-            (auth._shop_key_hash("conflicted-shop-key"),),
+            "SELECT COUNT(*) FROM bot_shop_authorization_candidates WHERE shop_identity_key='qn_conflicted12'"
         ).fetchone()[0] == 0
         conflict = conn.execute(
-            "SELECT candidate_runtime_ids_json FROM bot_shop_authorization_migration_conflicts WHERE shop_key_hash=?",
-            (auth._shop_key_hash("conflicted-shop-key"),),
+            "SELECT candidate_runtime_ids_json FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key='qn_conflicted12'"
         ).fetchone()
     assert conflict is not None
