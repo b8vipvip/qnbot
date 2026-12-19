@@ -96,7 +96,6 @@ namespace Bot.Options
         {
             ShopBindingOptionsControl shopBinding = null;
             CtlDataManagement dataManagement = null;
-            BotUpdateOptionsControl aboutUpdate = null;
             AutoDeliveryOptionsControl autoDelivery = null;
             ShopStrategyOptionsControl shopStrategy = null;
             RunInShopScope(delegate
@@ -117,12 +116,11 @@ namespace Bot.Options
                 autoDelivery = new AutoDeliveryOptionsControl(Seller);
                 shopStrategy = new ShopStrategyOptionsControl(_shop.ShopKey);
                 dataManagement = new CtlDataManagement();
-                aboutUpdate = new BotUpdateOptionsControl();
             });
 
-            AddPage("店铺与连接", "店铺绑定", "管理当前店铺身份、Bot 服务端地址、独立令牌和云端智能知识中心同步。",
+            AddPage("店铺配置", "本店配置", "管理当前店铺的身份信息、知识库云同步、诊断、数据迁移与备份。",
                 OptionEnum.ShopBinding, shopBinding);
-            AddPage("店铺与连接", "店铺策略", "本店商品列表、每7天自动更新和立即获取商品。",
+            AddPage("店铺配置", "商品与店铺策略", "本店商品列表、每7天自动更新和立即获取商品。",
                 OptionEnum.ShopStrategy, shopStrategy);
             if (_featureSettings != null)
             {
@@ -146,9 +144,7 @@ namespace Bot.Options
                 AddFeaturePage("数据与安全", "商业化合规", "维护上线前的隐私、告知和人工接管清单。",
                     OptionEnum.Compliance, "商业化合规清单");
             }
-            AddPage("系统", "关于与更新", "检查正式版本、查看更新说明和自动更新状态。",
-                OptionEnum.AboutUpdate, aboutUpdate);
-        }
+                    }
 
         private void AddPage(string group, string title, string description, OptionEnum pageType, IOptions control)
         {
@@ -290,7 +286,7 @@ namespace Bot.Options
         {
             if (_shop == null)
             {
-                txtShopScope.Text = Seller + " · 旧全局兼容模式（尚未取得稳定 ShopKey）";
+                txtShopScope.Text = Seller + " · 本店配置（旧身份兼容模式）";
                 btnSave.ToolTip = "保存为当前客服的旧全局兼容设置";
                 return;
             }
