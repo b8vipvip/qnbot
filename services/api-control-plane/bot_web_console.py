@@ -730,10 +730,22 @@ def bot_web_snapshot(
     status_data = _parse(state_row["status_json"], {}) if state_row else {}
     try:
         with _cp.db() as conn:
-            binding_row = conn.execute(
-                "SELECT shop_key,seller FROM bot_client_shop_binding WHERE client_id=?",
+            auth_row = conn.execute(
+                "SELECT shop_identity_key,seller,enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
                 (client_id,),
             ).fetchone()
+            if auth_row is not None and bool(auth_row["enabled"]):
+                binding_row = {
+                    "shop_key": auth_row["shop_identity_key"],
+                    "seller": auth_row["seller"],
+                }
+            else:
+                binding_row = conn.execute(
+                    """SELECT shop_key,seller FROM bot_client_shop_binding
+                       WHERE is_runtime_alias=0 AND (runtime_client_id=? OR client_id=?)
+                       ORDER BY CASE WHEN runtime_client_id=? THEN 0 ELSE 1 END LIMIT 1""",
+                    (client_id, client_id, client_id),
+                ).fetchone()
     except Exception:
         binding_row = None
     if binding_row:
