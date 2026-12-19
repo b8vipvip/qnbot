@@ -37,6 +37,14 @@ def install(control_plane: Any) -> None:
                 client = core._client_by_token(token, capture_cipher=True, request_path=path)
                 if client:
                     try:
+                        # Runtime requests may refresh an existing legacy binding, but
+                        # must never create a new one. Explicit claim remains the only
+                        # path that can add a legacy binding during migration.
+                        import bot_shop_authorization as shop_authorization
+                        if getattr(shop_authorization, "_cp", None) is not None:
+                            shop_authorization.sync_legacy_binding(int(client["id"]), shop_key)
+                        else:
+                            resolve_runtime_client_id(int(client["id"]), shop_key)
                         ensure_binding(int(client["id"]), shop_key, False, "")
                     except HTTPException as exc:
                         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
