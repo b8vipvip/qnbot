@@ -33,10 +33,15 @@ class RuntimeAuthFailureTracker:
         digest = self._cp.hash_token(token)
         shop_identity = (request.headers.get("x-shop-key") or "").strip()
         with self._cp.db() as conn:
-            shop = conn.execute(
-                "SELECT runtime_client_id,shop_identity_key,enabled FROM bot_shop_authorizations WHERE shop_key_hash=?",
-                (digest,),
+            tables = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_shop_authorizations'"
             ).fetchone()
+            shop = None
+            if tables is not None:
+                shop = conn.execute(
+                    "SELECT runtime_client_id,shop_identity_key,enabled FROM bot_shop_authorizations WHERE shop_key_hash=?",
+                    (digest,),
+                ).fetchone()
             if shop is not None:
                 client_id = int(shop["runtime_client_id"])
                 if not bool(shop["enabled"]):
