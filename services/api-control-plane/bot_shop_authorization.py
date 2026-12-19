@@ -349,6 +349,12 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
     identity = data.shop_identity_key.strip()
     now = core._now()
     with _cp.db() as conn:
+        conflict = conn.execute(
+            "SELECT 1 FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+        if conflict:
+            raise HTTPException(status_code=409, detail="该店铺历史身份存在归属冲突，禁止自动签发 ShopKey")
         candidate = conn.execute("""
             SELECT runtime_client_id,seller,shop_name
             FROM bot_shop_authorization_candidates WHERE shop_identity_key=?
