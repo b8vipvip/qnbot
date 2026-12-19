@@ -340,7 +340,7 @@ def test_actual_bot_reply_segments_survive_replay_and_conversation_export(tmp_pa
             "CREATE TABLE client_tokens(id INTEGER PRIMARY KEY, name TEXT NOT NULL);"
             "INSERT INTO client_tokens(id,name) VALUES(1,'actual reply client');"
         )
-    monkeypatch.setattr(bot_web_console, "_runtime_client", lambda request: {"id": 1})
+    monkeypatch.setattr(bot_web_console, "_runtime_client", lambda request: {"id": 1, "shop_key": "shop_test"})
     monkeypatch.setattr(bot_client_shop_binding, "ensure_binding",
                         lambda client_id, shop_key, force, seller: {"ok": True, "shop_key": shop_key})
     message_processing_traces.install(cp)
