@@ -69,7 +69,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     dialog.Text = "Bot 服务端连接设置";
                     dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
                     dialog.StartPosition = FormStartPosition.CenterScreen;
-                    dialog.ClientSize = new Size(500, 520);
+                    dialog.ClientSize = new Size(500, 210);
                     dialog.MaximizeBox = false;
                     dialog.MinimizeBox = false;
                     dialog.ShowInTaskbar = false;
@@ -86,69 +86,17 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         Width = 464,
                         Text = ShopControlPlaneConnectionStore.GetLegacyGlobalServerUrl()
                     };
-                    var tokenLabel = new Label
-                    {
-                        Text = "身份认证：",
-                        AutoSize = true,
-                        Location = new Point(18, 82)
-                    };
-                    var token = new TextBox
-                    {
-                        Location = new Point(18, 108),
-                        Width = 464,
-                        UseSystemPasswordChar = true,
-                        Text = string.Empty
-                    };
                     var hint = new Label
                     {
-                        Text = "客户端不再配置全局令牌。每个店铺必须使用服务端分配的 ShopKey 完成独立授权；同一店铺可在多台设备使用。",
+                        Text = "这里仅配置服务端地址。每个店铺的 ShopKey 需在对应店铺设置中单独绑定；同一店铺可在多台设备使用。",
                         AutoSize = false,
-                        Location = new Point(18, 140),
-                        Size = new Size(464, 38)
+                        Location = new Point(18, 82),
+                        Size = new Size(464, 48)
                     };
-                    var test = new Button
-                    {
-                        Text = "测试连接",
-                        Location = new Point(18, 470),
-                        Size = new Size(88, 30)
-                    };
-                    var reset = new Button
-                    {
-                        Text = "恢复默认",
-                        Location = new Point(112, 470),
-                        Size = new Size(88, 30)
-                    };
-                    var clearToken = new Button
-                    {
-                        Text = "清除令牌",
-                        Location = new Point(206, 470),
-                        Size = new Size(88, 30),
-                        Visible = false
-                    };
-                    clearToken.Click += delegate
-                    {
-                        if (MessageBox.Show(dialog, "确定清除本机全局客户端令牌？现有店铺数据和 ShopKey 不会删除。",
-                            "清除客户端令牌", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
-                            return;
-                        ShopControlPlaneConnectionStore.ClearProgramClientToken();
-                        token.Clear();
-                        MessageBox.Show(dialog, "全局客户端令牌已清除。店铺数据和 ShopKey 保持不变。",
-                            "令牌已清除", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    };
-
-                    var cancel = new Button
-                    {
-                        Text = "取消",
-                        Location = new Point(300, 470),
-                        Size = new Size(80, 30),
-                        DialogResult = DialogResult.Cancel
-                    };
-                    var save = new Button
-                    {
-                        Text = "保存",
-                        Location = new Point(392, 470),
-                        Size = new Size(90, 30)
-                    };
+                    var test = new Button { Text = "测试连接", Location = new Point(18, 160), Size = new Size(88, 30) };
+                    var reset = new Button { Text = "恢复默认", Location = new Point(112, 160), Size = new Size(88, 30) };
+                    var cancel = new Button { Text = "取消", Location = new Point(300, 160), Size = new Size(80, 30), DialogResult = DialogResult.Cancel };
+                    var save = new Button { Text = "保存", Location = new Point(392, 160), Size = new Size(90, 30) };
 
                     test.Click += delegate
                     {
@@ -159,13 +107,9 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             MessageBox.Show(dialog, error, "服务端地址无效", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             return;
                         }
-
                         address.Text = normalized;
-                        var previousCursor = Cursor.Current;
-                        test.Enabled = false;
                         try
                         {
-                            Cursor.Current = Cursors.WaitCursor;
                             var request = (HttpWebRequest)WebRequest.Create(normalized.TrimEnd('/') + "/healthz");
                             request.Method = "GET";
                             request.Timeout = 8000;
@@ -174,48 +118,22 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             request.UserAgent = "QianniuAiBot-ServerConfig";
                             using (var response = (HttpWebResponse)request.GetResponse())
                             {
-                                if (response.StatusCode == HttpStatusCode.OK)
-                                {
-                                    MessageBox.Show(dialog, "服务端健康检查成功。\n" + normalized,
-                                        "连接成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                                }
-                                else
-                                {
-                                    MessageBox.Show(dialog, "服务端已响应，但健康检查返回 HTTP "
-                                        + (int)response.StatusCode + " " + response.StatusDescription,
-                                        "连接检查", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                                }
+                                MessageBox.Show(dialog, "服务端健康检查成功。\n" + normalized,
+                                    "连接成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
                             }
-                        }
-                        catch (WebException ex)
-                        {
-                            var response = ex.Response as HttpWebResponse;
-                            var detail = response == null
-                                ? ex.Message
-                                : "HTTP " + (int)response.StatusCode + " " + response.StatusDescription;
-                            MessageBox.Show(dialog, "无法通过 /healthz 检查服务端：\n" + detail,
-                                "连接失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         }
                         catch (Exception ex)
                         {
-                            Log.Exception(ex);
-                            MessageBox.Show(dialog, "连接检查失败：\n" + ex.Message,
+                            MessageBox.Show(dialog, "无法通过 /healthz 检查服务端：\n" + ex.Message,
                                 "连接失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         }
-                        finally
-                        {
-                            Cursor.Current = previousCursor;
-                            test.Enabled = true;
-                        }
                     };
-
                     reset.Click += delegate
                     {
                         address.Text = ShopControlPlaneConnectionStore.GetBuiltInServerUrl();
                         address.Focus();
                         address.SelectAll();
                     };
-
                     save.Click += async delegate
                     {
                         string normalized;
@@ -225,17 +143,17 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             MessageBox.Show(dialog, error, "服务端地址无效", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             return;
                         }
-
                         try
                         {
                             ShopControlPlaneConnectionStore.SaveProgramServerUrl(normalized);
                             Log.Info("托盘服务端地址已更新: server=" + normalized);
                             MessageBox.Show(dialog,
                                 "服务端地址已保存：\n" + normalized
-                                + "\n\n店铺授权由各店铺 ShopKey 独立完成，不再使用全局客户端令牌。",
+                                    + "\n\n店铺授权由各店铺 ShopKey 独立完成，不再使用全局客户端令牌。",
                                 "保存成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
                             dialog.DialogResult = DialogResult.OK;
-                            try { await WndNotifyIcon.Inst.RefreshBoundSellerMenuAsync(); } catch (Exception refreshError) { Log.Exception(refreshError); }
+                            try { await WndNotifyIcon.Inst.RefreshBoundSellerMenuAsync(); }
+                            catch (Exception refreshError) { Log.Exception(refreshError); }
                         }
                         catch (Exception ex)
                         {
@@ -247,46 +165,9 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
 
                     dialog.Controls.Add(label);
                     dialog.Controls.Add(address);
-                    tokenLabel.Visible = false;
-                    token.Visible = false;
-                    dialog.Controls.Add(tokenLabel);
-                    dialog.Controls.Add(token);
-                    var shopTitle = new Label
-                    {
-                        Text = "本机已登记店铺（按 ShopKey 独立授权）：",
-                        AutoSize = true,
-                        Location = new Point(18, 184)
-                    };
-                    var shopPanel = new Panel
-                    {
-                        Location = new Point(18, 208),
-                        Size = new Size(464, 248),
-                        AutoScroll = true,
-                        BorderStyle = BorderStyle.FixedSingle
-                    };
-                    var refreshShops = new Button
-                    {
-                        Text = "刷新列表",
-                        Location = new Point(392, 180),
-                        Size = new Size(90, 24)
-                    };
-                    refreshShops.Click += async delegate
-                    {
-                        refreshShops.Enabled = false;
-                        try { await RefreshShopBindingRowsAsync(shopPanel, dialog, address, token.Text); }
-                        finally { if (!refreshShops.IsDisposed) refreshShops.Enabled = true; }
-                    };
-                    dialog.Controls.Add(shopTitle);
-                    dialog.Controls.Add(refreshShops);
-                    dialog.Controls.Add(shopPanel);
-                    dialog.Shown += async delegate
-                    {
-                        await RefreshShopBindingRowsAsync(shopPanel, dialog, address, token.Text);
-                    };
                     dialog.Controls.Add(hint);
                     dialog.Controls.Add(test);
                     dialog.Controls.Add(reset);
-                    dialog.Controls.Add(clearToken);
                     dialog.Controls.Add(cancel);
                     dialog.Controls.Add(save);
                     dialog.AcceptButton = save;
@@ -297,8 +178,8 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             catch (Exception ex)
             {
                 Log.Exception(ex);
-                MessageBox.Show("打开服务端配置失败：" + ex.Message,
-                    "QnBot", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("打开服务端连接设置失败：" + ex.Message,
+                    "设置", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
