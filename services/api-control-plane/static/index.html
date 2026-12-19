@@ -26,7 +26,7 @@
       <button class="nav active" data-page="dashboard">总览</button>
       <button class="nav" data-page="providers">供应商与模型</button>
       <button class="nav" data-page="tests">测试中心</button>
-      <button class="nav" data-page="clients">Bot 客户端</button>
+      <button class="nav" data-page="clients">店铺授权</button>
       <button class="nav" data-page="message-traces">消息处理日志</button>
       <button class="nav" data-page="ai-requests">AI请求记录</button>
       <a class="nav" href="/static/wecom.html">企业微信</a>
@@ -50,7 +50,7 @@
     </section>
     <section id="page-providers" class="page"><section class="panel"><div class="panel-head"><div><h2>供应商与模型池</h2><p>上游 ApiKey 加密保存在服务端；Bot 不会收到上游密钥。</p></div><button class="primary" onclick="openProviderDialog()">新增供应商</button></div><div id="providersTable"></div></section></section>
     <section id="page-tests" class="page"><section class="panel"><div class="panel-head"><div><h2>测试记录</h2><p>普通测试只调用设定模型；深度测试可发现模型并验证多种协议和视觉能力。</p></div></div><div id="testsTable"></div></section><section id="testDetail" class="panel hidden"></section></section>
-    <section id="page-clients" class="page"><section class="panel"><div class="panel-head"><div><h2>Bot 客户端令牌</h2><p>每台电脑使用独立令牌。新版 Bot 在线同步后，管理员可复制对应令牌并使用同一令牌登录手机 Web 端。</p></div><button class="primary" onclick="createClient()">新建客户端</button></div><div id="clientsTable"></div></section></section>
+    <section id="page-clients" class="page"><section class="panel"><div class="panel-head"><div><h2>店铺授权管理</h2><p>一个服务端 ShopKey 对应一个店铺，可在多台电脑使用。ShopKey 只显示一次；内部店铺身份 ID 仅用于保留历史数据隔离。</p></div><button class="secondary" onclick="loadClients()">刷新店铺列表</button></div><div id="clientsTable"></div></section></section>
     <section id="page-message-traces" class="page">
       <section class="panel">
         <div class="panel-head"><div><h2>消息处理日志</h2><p>按店铺跟踪“收到买家消息 → 开始获取答案 → AI/知识结果 → 发送确认/失败”，用于快速判断卡在哪一层。</p></div><button class="secondary" onclick="loadMessageTraces()">刷新</button></div>
@@ -123,7 +123,7 @@
         <pre id="serverRuntimeOutput" style="max-height:65vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#111827;color:#e5e7eb;padding:14px;border-radius:8px"></pre>
       </section>
     </section>
-    <section id="page-deploy" class="page"><div class="two-col"><section class="panel"><h2>Bot 连接参数</h2><p class="muted">在 Bot 的“API 服务连接”中填写本控制台地址和客户端令牌。</p><div class="code-card"><code id="runtimeUrl"></code></div><p class="hint">文本路由：<code>text-default</code>　视觉路由：<code>vision-default</code></p><p class="hint">手机 Web 端：<code>/bot/</code>，可使用对应 Bot 客户端令牌登录。</p></section><section class="panel"><h2>安全建议</h2><ul class="clean-list"><li>使用 Caddy/Nginx 和 HTTPS，对外只开放 80/443。</li><li>修改默认管理员密码和 APP_SECRET。</li><li>固定 API_KEY_ENCRYPTION_KEY，迁移服务器时一并备份。</li><li>为每台 Bot 创建独立令牌，停用丢失设备的令牌。</li><li>定期备份 <code>/data/api-control-plane.db</code>。</li></ul></section></div></section>
+    <section id="page-deploy" class="page"><div class="two-col"><section class="panel"><h2>Bot 连接参数</h2><p class="muted">在 Bot 托盘设置中填写服务端地址；每个店铺在本店设置中绑定服务端签发的 ShopKey。</p><div class="code-card"><code id="runtimeUrl"></code></div><p class="hint">文本路由：<code>text-default</code>　视觉路由：<code>vision-default</code></p><p class="hint">手机 Web 端：<code>/bot/</code>，使用对应店铺 ShopKey 登录。</p></section><section class="panel"><h2>安全建议</h2><ul class="clean-list"><li>使用 Caddy/Nginx 和 HTTPS，对外只开放 80/443。</li><li>修改默认管理员密码和 APP_SECRET。</li><li>固定 API_KEY_ENCRYPTION_KEY，迁移服务器时一并备份。</li><li>每个店铺签发独立 ShopKey；设备丢失时停用对应店铺授权。</li><li>定期备份 <code>/data/api-control-plane.db</code>。</li></ul></section></div></section>
   </main>
 </div>
 
