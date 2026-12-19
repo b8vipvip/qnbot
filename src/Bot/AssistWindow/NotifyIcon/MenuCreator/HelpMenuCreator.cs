@@ -365,11 +365,24 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             {
                 panel.Controls.Add(new Label
                 {
-                    Text = "无法读取服务端绑定状态：" + queryError.Message + "。请先保存正确的服务端地址和客户端令牌后重试。",
+                    Text = "服务端绑定状态暂不可用（不会自动更改任何授权）：" + queryError.Message,
                     AutoSize = false,
-                    Location = new Point(10, 8),
-                    Size = new Size(430, 54)
+                    Location = new Point(10, 4),
+                    Size = new Size(430, 42)
                 });
+                var unknownY = 48;
+                foreach (var shop in shops.Values.OrderBy(x => x.DisplayName, StringComparer.Ordinal))
+                {
+                    panel.Controls.Add(new Label
+                    {
+                        Text = (string.IsNullOrWhiteSpace(shop.DisplayName) ? shop.SellerNick : shop.DisplayName)
+                            + "  （绑定状态未知）",
+                        AutoEllipsis = true,
+                        Location = new Point(8, unknownY + 4),
+                        Size = new Size(430, 24)
+                    });
+                    unknownY += 32;
+                }
                 return;
             }
 
