@@ -164,9 +164,9 @@ def _runtime_scope(request: Request, x_shop_key: str) -> tuple[int, str]:
     client = bot_web_console._runtime_client(request)
     client_id = int(client["id"])
     shop_key = _clean(x_shop_key, "X-Shop-Key", 160)
-    # Each client token remains bound to one ShopKey, while multiple client tokens
-    # may legitimately bind to the same ShopKey on separate Windows devices.
-    bot_client_shop_binding.ensure_binding(client_id, shop_key, False, "")
+    # The server-issued ShopKey resolves to one stable internal shop identity.
+    if shop_key != str(client.get("shop_key") or ""):
+        raise HTTPException(status_code=403, detail="X-Shop-Key 与当前授权店铺不匹配")
     return client_id, shop_key
 
 
