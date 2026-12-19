@@ -10,6 +10,7 @@ using BotLib.Wpf.Extensions;
 using Bot.Options;
 using Bot.Knowledge;
 using Bot.AssistWindow.Widget.Robot;
+using Bot.ShopScope;
 
 namespace Bot.AssistWindow.Widget
 {
@@ -359,20 +360,77 @@ namespace Bot.AssistWindow.Widget
             return tab == null ? null : tab.Content as CtlRobot;
         }
 
+        // The attached panel is a per-shop UI. Never read or write the process-wide
+        // IsAutoReply fallback from this surface: message dispatch reads the exact
+        // ShopSettingsScope for the incoming QN identity.
+        private ShopContext ResolvePanelShopContext()
+        {
+            var window = Window.GetWindow(this);
+            var attached = ShopScopedUiBridge.Get(window);
+            if (attached != null) return attached;
+
+            var desk = Wnd == null ? null : Wnd.Desk;
+            if (desk == null) return ShopSettingsScope.Current;
+
+            var seller = (DeskSellerBindingRegistry.GetSeller(desk) ?? string.Empty).Trim();
+            if (seller.Length == 0) return null;
+
+            var activeSeller = (ActiveShopSessionRegistry.GetActiveSellerNick() ?? string.Empty).Trim();
+            var activeShopKey = (ActiveShopSessionRegistry.GetActiveShopKey() ?? string.Empty).Trim();
+            if (activeShopKey.Length == 0
+                || !string.Equals(activeSeller, seller, StringComparison.Ordinal))
+                return null;
+
+            var activeShop = ShopContextLocator.ResolveRuntimeByShopKey(activeShopKey);
+            if (activeShop == null
+                || !string.Equals(activeShop.SellerNick, seller, StringComparison.Ordinal))
+                return null;
+            return activeShop;
+        }
+
         private void RefreshSwitches()
         {
-            if (cboxPanelBotEnabled != null) cboxPanelBotEnabled.IsChecked = Params.Robot.CanUseRobotReal;
+            ShopContext shop = null;
+            bool botEnabled = false;
+            bool autoReplyEnabled = false;
+            try
+            {
+                shop = ResolvePanelShopContext();
+                if (shop != null)
+                {
+                    using (ShopSettingsScope.Enter(shop, false))
+                    {
+                        botEnabled = Params.Robot.CanUseRobotReal;
+                        autoReplyEnabled = Params.Robot.GetIsAutoReply();
+                        var robot = GetRobotControl();
+                        if (robot != null)
+                        {
+                            robot.RefreshSwitchState();
+                            if (menuDataDesk != null) menuDataDesk.IsChecked = robot.IsDataDeskVisible;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.ErrorWithMaxCount("读取当前店铺Bot开关失败，已禁用开关避免写入全局配置: " + ex.GetType().Name, 10);
+                shop = null;
+            }
+
+            if (cboxPanelBotEnabled != null)
+            {
+                cboxPanelBotEnabled.IsChecked = shop == null ? (bool?)null : botEnabled;
+                cboxPanelBotEnabled.IsEnabled = shop != null;
+                cboxPanelBotEnabled.ToolTip = shop == null ? "无法确认当前千牛窗口对应的店铺身份，暂不允许修改Bot开关。" : shop.ShopKey;
+            }
             if (cboxPanelAuto != null)
             {
-                cboxPanelAuto.IsChecked = Params.Robot.GetIsAutoReply();
-                cboxPanelAuto.IsEnabled = Params.Robot.CanUseRobotReal;
-                cboxPanelAuto.Opacity = Params.Robot.CanUseRobotReal ? 1.0 : 0.55;
-            }
-            var robot = GetRobotControl();
-            if (robot != null)
-            {
-                robot.RefreshSwitchState();
-                if (menuDataDesk != null) menuDataDesk.IsChecked = robot.IsDataDeskVisible;
+                cboxPanelAuto.IsChecked = shop == null ? (bool?)null : autoReplyEnabled;
+                cboxPanelAuto.IsEnabled = shop != null && botEnabled;
+                cboxPanelAuto.Opacity = shop != null && botEnabled ? 1.0 : 0.55;
+                cboxPanelAuto.ToolTip = shop == null
+                    ? "无法确认当前千牛窗口对应的店铺身份，暂不允许修改自动回复开关。"
+                    : "当前店铺：" + shop.DisplayName + "（" + shop.ShopKey + "）";
             }
         }
 
@@ -658,16 +716,47 @@ namespace Bot.AssistWindow.Widget
 
         private void cboxPanelBotEnabled_Click(object sender, RoutedEventArgs e)
         {
-            Params.Robot.CanUseRobot = cboxPanelBotEnabled.IsChecked ?? true;
+            var shop = ResolvePanelShopContext();
+            if (shop == null)
+            {
+                RefreshSwitches();
+                Log.ErrorWithMaxCount("拒绝修改Bot总开关：无法确认当前面板的精确ShopKey。", 10);
+                return;
+            }
+
+            bool enabled;
+            using (ShopSettingsScope.Enter(shop, false))
+            {
+                enabled = cboxPanelBotEnabled.IsChecked ?? true;
+                Params.Robot.CanUseRobot = enabled;
+            }
             RefreshSwitches();
-            Log.Info("Bot总开关=" + (Params.Robot.CanUseRobotReal ? "启用" : "停用"));
+            Log.Info("本店Bot总开关=" + (enabled ? "启用" : "停用")
+                + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey));
         }
 
         private void cboxPanelAuto_Click(object sender, RoutedEventArgs e)
         {
-            Params.Robot.SetIsAutoReply(cboxPanelAuto.IsChecked ?? false);
+            var shop = ResolvePanelShopContext();
+            if (shop == null)
+            {
+                RefreshSwitches();
+                Log.ErrorWithMaxCount("拒绝修改自动回复开关：无法确认当前面板的精确ShopKey。", 10);
+                return;
+            }
+
+            bool enabled;
+            bool effective;
+            using (ShopSettingsScope.Enter(shop, false))
+            {
+                enabled = cboxPanelAuto.IsChecked ?? false;
+                Params.Robot.SetIsAutoReply(enabled);
+                effective = Params.Robot.GetIsAutoReply();
+            }
             RefreshSwitches();
-            Log.Info("自动回复=" + ((cboxPanelAuto.IsChecked ?? false) ? "开启" : "关闭"));
+            Log.Info("本店自动回复开关=" + (effective ? "开启" : "关闭")
+                + ", requested=" + enabled
+                + ", shopRef=" + MyWebSocketServer.DiagnosticRef("shop", shop.ShopKey));
         }
     }
 }
