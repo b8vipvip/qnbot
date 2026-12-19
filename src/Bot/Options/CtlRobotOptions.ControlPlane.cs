@@ -49,11 +49,6 @@ namespace Bot.Options
                     storedUrl = RemoveV1Suffix(existing.BaseUrl);
                 }
                 txtControlPlaneUrl.Text = storedUrl;
-                string shopKey, shopKeyError;
-                var activeShop = ShopSettingsScope.Current;
-                var shopConnection = activeShop == null ? null : new ShopControlPlaneConnectionStore(activeShop, new ShopScopedPathProvider());
-                pwdControlPlaneToken.Password = shopConnection != null && shopConnection.TryGetToken(out shopKey, out shopKeyError) ? shopKey : string.Empty;
-                pwdControlPlaneToken.IsEnabled = false;
                 txtControlPlaneTextRoute.Text = ReadControlPlaneValue(ControlPlaneTextRouteKey, existing == null || string.IsNullOrWhiteSpace(existing.TextModel) ? "text-default" : existing.TextModel);
                 txtControlPlaneVisionRoute.Text = ReadControlPlaneValue(ControlPlaneVisionRouteKey, existing == null || string.IsNullOrWhiteSpace(existing.VisionModel) ? "vision-default" : existing.VisionModel);
                 chkControlPlaneVision.IsChecked = string.Equals(
