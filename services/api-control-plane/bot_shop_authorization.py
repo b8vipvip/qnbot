@@ -290,6 +290,7 @@ def runtime_register_shop(request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail="缺少有效的内部店铺身份 ID")
     now = core._now()
     with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         conflict = conn.execute(
             "SELECT 1 FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key=?",
             (identity,),
@@ -350,6 +351,7 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
     identity = data.shop_identity_key.strip()
     now = core._now()
     with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         conflict = conn.execute(
             "SELECT 1 FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key=?",
             (identity,),
@@ -429,6 +431,7 @@ def admin_rotate_shop_key(runtime_client_id: int, _: str = Depends(_admin)) -> D
     shop_key = "qns_" + secrets.token_urlsafe(32)
     now = core._now()
     with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT shop_identity_key,enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
             (runtime_client_id,),
@@ -452,6 +455,7 @@ def admin_rotate_shop_key(runtime_client_id: int, _: str = Depends(_admin)) -> D
 @router.post("/api/admin/shops/{runtime_client_id}/toggle")
 def admin_toggle_shop(runtime_client_id: int, _: str = Depends(_admin)) -> Dict[str, Any]:
     with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
             (runtime_client_id,),
