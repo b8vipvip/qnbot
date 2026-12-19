@@ -553,3 +553,47 @@ def test_runtime_unbind_endpoint_revokes_only_selected_shop_and_preserves_runtim
     assert "主动解除绑定" in blocked.value.detail
     assert binding.ensure_binding(1, "shop_b", False, "seller-b", allow_history_rebind=True)["ok"]
     assert binding.resolve_runtime_client_id(1, "shop_b") == runtime_id
+
+def test_revoked_token_cannot_take_over_shop_after_another_token_rebinds_it(tmp_path):
+    cp = setup_cp(tmp_path)
+    binding.ensure_binding(1, "shop_a", False, "seller-a")
+    original_runtime_id = binding.resolve_runtime_client_id(1, "shop_a")
+    with cp.db() as conn:
+        conn.execute("INSERT INTO bot_messages(client_id) VALUES(?)", (original_runtime_id,))
+
+    with cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """SELECT shop_key,seller,runtime_client_id,bound_at
+               FROM bot_client_shop_binding
+               WHERE client_id=1 AND shop_key='shop_a' AND is_runtime_alias=0"""
+        ).fetchone()
+        conn.execute(
+            """INSERT INTO bot_client_shop_binding_history
+               (client_id,shop_key,seller,runtime_client_id,bound_at,unbound_at)
+               VALUES(?,?,?,?,?,?)""",
+            (1, "shop_a", row["seller"], row["runtime_client_id"], row["bound_at"], cp.iso_now()),
+        )
+        conn.execute(
+            "DELETE FROM bot_client_shop_binding WHERE client_id=1 AND shop_key='shop_a' AND is_runtime_alias=0"
+        )
+
+    binding.ensure_binding(2, "shop_a", False, "seller-a")
+    new_owner_runtime_id = binding.resolve_runtime_client_id(2, "shop_a")
+    assert new_owner_runtime_id != original_runtime_id
+
+    with pytest.raises(HTTPException) as denied:
+        binding.ensure_binding(1, "shop_a", False, "seller-a", allow_history_rebind=True)
+    assert denied.value.status_code == 409
+    assert denied.value.detail["code"] == "shop_rebound_after_unbind"
+
+    with cp.db() as conn:
+        owner = conn.execute(
+            "SELECT client_id,runtime_client_id FROM bot_client_shop_binding WHERE shop_key='shop_a' AND is_runtime_alias=0"
+        ).fetchone()
+        original_messages = conn.execute(
+            "SELECT COUNT(*) FROM bot_messages WHERE client_id=?", (original_runtime_id,)
+        ).fetchone()[0]
+    assert owner["client_id"] == 2
+    assert owner["runtime_client_id"] == new_owner_runtime_id
+    assert original_messages == 1
