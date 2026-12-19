@@ -54,7 +54,8 @@ def test_legacy_about_menu_opens_full_about_and_update_center():
     assert "BotAboutUpdateLauncher.Show();" in menu
     assert "internal static class BotAboutUpdateLauncher" in ui
     assert "OptionEnum.AboutUpdate" in ui
-    assert "WndOption.MyShow" in ui
+    assert "WndOption.MyShow" not in ui
+    assert "new BotUpdateOptionsControl()" in ui
     assert 'Title = "关于与版本更新"' in ui
 
 
