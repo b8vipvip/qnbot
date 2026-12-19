@@ -66,7 +66,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             {
                 using (var dialog = new Form())
                 {
-                    dialog.Text = "Bot 客户端设置";
+                    dialog.Text = "Bot 服务端连接设置";
                     dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
                     dialog.StartPosition = FormStartPosition.CenterScreen;
                     dialog.ClientSize = new Size(500, 520);
@@ -76,7 +76,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
 
                     var label = new Label
                     {
-                        Text = "统一服务端地址：",
+                        Text = "服务端地址：",
                         AutoSize = true,
                         Location = new Point(18, 18)
                     };
@@ -88,7 +88,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     };
                     var tokenLabel = new Label
                     {
-                        Text = "统一客户端令牌（所有店铺共用）：",
+                        Text = "身份认证：",
                         AutoSize = true,
                         Location = new Point(18, 82)
                     };
@@ -97,11 +97,11 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         Location = new Point(18, 108),
                         Width = 464,
                         UseSystemPasswordChar = true,
-                        Text = ShopControlPlaneConnectionStore.GetProgramClientToken()
+                        Text = string.Empty
                     };
                     var hint = new Label
                     {
-                        Text = "一个客户端令牌可授权多个店铺，默认上限 3 家，由服务端 Bot 客户端管理配置。ShopKey 仍然独立，不会合并。",
+                        Text = "客户端不再配置全局令牌。每个店铺必须使用服务端分配的 ShopKey 完成独立授权；同一店铺可在多台设备使用。",
                         AutoSize = false,
                         Location = new Point(18, 140),
                         Size = new Size(464, 38)
