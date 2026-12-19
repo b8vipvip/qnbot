@@ -338,3 +338,19 @@ def test_last_used_write_coalescing_cache_is_bounded(tmp_path):
     for index in range(auth._LAST_USED_TOUCH_MAX + 100):
         auth._touch_last_used("identity:" + str(index), "shop_identity_key", "missing-" + str(index))
     assert len(auth._LAST_USED_TOUCH) == auth._LAST_USED_TOUCH_MAX
+
+
+def test_invalid_shop_identity_does_not_consume_registration_quota(tmp_path):
+    cp = setup(tmp_path)
+    request = type("Request", (), {
+        "headers": {"x-shop-key": "", "x-shop-seller": "Invalid"},
+        "client": type("Client", (), {"host": "192.0.2.88"})(),
+    })()
+    with pytest.raises(HTTPException) as caught:
+        auth.runtime_register_shop(request)
+    assert caught.value.status_code == 400
+    with cp.db() as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) FROM bot_shop_registration_rate_limits"
+        ).fetchone()[0]
+    assert count == 0
