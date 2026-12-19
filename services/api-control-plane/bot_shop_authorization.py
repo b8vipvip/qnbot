@@ -205,7 +205,7 @@ def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
         raise HTTPException(status_code=401, detail="缺少或无效的店铺授权 ShopKey")
     with _cp.db() as conn:
         row = conn.execute("""
-            SELECT a.runtime_client_id,a.shop_identity_key,a.shop_name,a.seller,a.enabled,
+            SELECT a.runtime_client_id,a.shop_identity_key,a.shop_name,a.seller,a.enabled,a.auth_version,
                    c.id AS principal_exists
             FROM bot_shop_authorizations a
             LEFT JOIN client_tokens c ON c.id=a.runtime_client_id
@@ -234,7 +234,7 @@ def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
         raise HTTPException(status_code=401, detail="缺少当前店铺身份")
     with _cp.db() as conn:
         row = conn.execute("""
-            SELECT runtime_client_id,shop_name,seller,enabled
+            SELECT runtime_client_id,shop_name,seller,enabled,auth_version
             FROM bot_shop_authorizations WHERE shop_identity_key=?
         """, (identity,)).fetchone()
     if row is None:
