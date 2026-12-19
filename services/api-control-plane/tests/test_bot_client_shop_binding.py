@@ -465,3 +465,52 @@ def test_v2_revision_fixture_registers_the_shop_binding_before_tenant_sync(tmp_p
     assert row is not None
     assert row["shop_key"] == "shop-a"
     assert row["seller"] == "seller-a"
+
+def test_unbind_rebind_restores_original_runtime_principal_and_preserves_shop_data(tmp_path):
+    cp = setup_cp(tmp_path)
+    binding.ensure_binding(1, "shop_a", False, "seller-a")
+    binding.ensure_binding(1, "shop_b", False, "seller-b")
+    with cp.db() as conn:
+        original = conn.execute(
+            "SELECT runtime_client_id FROM bot_client_shop_binding WHERE client_id=1 AND shop_key='shop_b'"
+        ).fetchone()["runtime_client_id"]
+        conn.execute("INSERT INTO bot_messages(client_id) VALUES(?)", (original,))
+    with cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """SELECT shop_key,seller,runtime_client_id,bound_at
+               FROM bot_client_shop_binding
+               WHERE client_id=1 AND shop_key='shop_b' AND is_runtime_alias=0"""
+        ).fetchone()
+        conn.execute(
+            """INSERT INTO bot_client_shop_binding_history
+               (client_id,shop_key,seller,runtime_client_id,bound_at,unbound_at)
+               VALUES(?,?,?,?,?,?)""",
+            (1, "shop_b", row["seller"], row["runtime_client_id"], row["bound_at"], cp.iso_now()),
+        )
+        conn.execute(
+            "DELETE FROM bot_client_shop_binding WHERE client_id=1 AND shop_key='shop_b' AND is_runtime_alias=0"
+        )
+    assert binding.ensure_binding(1, "shop_b", False, "seller-b")["ok"]
+    with cp.db() as conn:
+        restored = conn.execute(
+            "SELECT runtime_client_id FROM bot_client_shop_binding WHERE client_id=1 AND shop_key='shop_b'"
+        ).fetchone()["runtime_client_id"]
+        history_count = conn.execute(
+            "SELECT COUNT(*) FROM bot_client_shop_binding_history WHERE client_id=1 AND shop_key='shop_b'"
+        ).fetchone()[0]
+        message_count = conn.execute("SELECT COUNT(*) FROM bot_messages WHERE client_id=?", (original,)).fetchone()[0]
+    assert restored == original
+    assert history_count == 0
+    assert message_count == 1
+
+
+def test_unbind_history_table_is_created_and_list_unbind_routes_are_registered(tmp_path):
+    setup_cp(tmp_path)
+    with binding._cp.db() as conn:
+        assert conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_client_shop_binding_history'"
+        ).fetchone() is not None
+    paths = {(route.path, tuple(sorted(route.methods or []))) for route in binding.router.routes}
+    assert ("/api/runtime/v1/shop-binding", ("GET",)) in paths
+    assert ("/api/runtime/v1/shop-binding/{shop_key}", ("DELETE",)) in paths
