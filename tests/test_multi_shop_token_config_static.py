@@ -401,3 +401,43 @@ def test_admin_shop_count_excludes_internal_runtime_alias_bindings():
     admin = read("services/api-control-plane/bot_web_admin.py")
     assert "WHERE b.client_id=c.id AND b.is_runtime_alias=0) AS bound_shop_count" in app
     assert "WHERE b.client_id=c.id AND b.is_runtime_alias=0) AS bound_shop_count" in admin
+
+def test_tray_token_dialog_lists_logged_in_shops_and_supports_safe_bind_unbind():
+    ui = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+    tray = read("src/Bot/AssistWindow/NotifyIcon/WndNotifyIcon.xaml.cs")
+    service = read("src/Bot/ShopScope/ShopBindingManagementService.cs")
+    assert "本机已登记店铺（按 ShopKey 独立授权）" in ui
+    assert "立即绑定" in ui
+    assert "解除绑定" in ui
+    assert "ShopTokenBindingService.ClaimAsync(shop, token.Trim(), false)" in ui
+    assert "ShopBindingManagementService.UnbindAsync(shop, token)" in ui
+    assert "ShopKey、本地数据、云端知识库或店铺配置" in ui
+    assert "RefreshBoundSellerMenuAsync" in tray
+    assert '"bound-shop:" + key' in tray
+    assert "GetBoundShopKeysAsync" in service
+    assert '"/api/runtime/v1/shop-binding/"' in service
+
+def test_binding_management_routes_do_not_implicitly_bind_or_rebind_shop():
+    server = read("services/api-control-plane/bot_client_shop_binding.py")
+    middleware = server[
+        server.index("async def enforce_runtime_shop_binding"):
+        server.index("\n\ndef init_db")
+    ]
+    assert "path not in (CLAIM_PATH, LIST_PATH)" in middleware
+    assert "not path.startswith(UNBIND_PREFIX)" in middleware
+    assert 'LIST_PATH = "/api/runtime/v1/shop-binding"' in server
+    assert 'UNBIND_PREFIX = "/api/runtime/v1/shop-binding/"' in server
+
+def test_tray_binding_manager_lists_all_registered_shops_even_when_qianniu_is_logged_out():
+    ui = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+    assert "本机已登记店铺（按 ShopKey 独立授权）" in ui
+    assert "new ShopProfileStore(new ShopScopedPathProvider()).GetAll()" in ui
+    assert "profile.ToContext()" in ui
+    assert "Prefer the live runtime identity" in ui
+    assert "shops[live.ShopKey] = live" in ui
+
+def test_revoked_shop_history_blocks_silent_cross_token_takeover():
+    server = read("services/api-control-plane/bot_client_shop_binding.py")
+    assert "shop_rebound_after_unbind" in server
+    assert "if prior and history:" in server
+    assert "Never silently transfer the new" in server
