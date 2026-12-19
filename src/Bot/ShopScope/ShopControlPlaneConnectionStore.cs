@@ -67,64 +67,35 @@ namespace Bot.ShopScope
 
         public bool TryGetToken(out string token, out string error)
         {
-            if (ProgramTokenStore.TryLoad(out token, out error)) return true;
-            if (ProgramTokenStore.IsExplicitlyCleared)
-            {
-                token = string.Empty;
-                return false;
-            }
-
-            // Migrate the former program-global SQLite token first, then fall back to
-            // the first valid ShopKey-scoped DPAPI token. Keep all legacy copies intact.
-            var legacyGlobalToken = GetLegacyGlobalToken();
-            if (!string.IsNullOrWhiteSpace(legacyGlobalToken))
-            {
-                ProgramTokenStore.Save(legacyGlobalToken);
-                token = legacyGlobalToken;
-                error = string.Empty;
-                return true;
-            }
-
-            // Compatibility: migrate the first valid historical ShopKey token into the
-            // new program-wide DPAPI store. Keep every legacy file untouched for rollback.
-            string legacyToken;
-            string legacyError;
-            if (_tokens.TryLoad(out legacyToken, out legacyError))
-            {
-                ProgramTokenStore.Save(legacyToken);
-                token = legacyToken;
-                error = string.Empty;
-                return true;
-            }
-            token = string.Empty;
-            if (string.IsNullOrWhiteSpace(error)) error = legacyError;
-            return false;
+            // Compatibility method name: the ShopKey itself is now the sole shop
+            // authorization credential. No program-global client token is consulted.
+            token = (_shop.ShopKey ?? string.Empty).Trim();
+            error = token.Length == 0 ? "当前店铺尚未绑定 ShopKey" : string.Empty;
+            return token.Length > 0;
         }
 
         public void SaveToken(string token)
         {
-            ProgramTokenStore.Save(token);
+            token = (token ?? string.Empty).Trim();
+            if (!string.Equals(token, (_shop.ShopKey ?? string.Empty).Trim(), StringComparison.Ordinal))
+                throw new InvalidOperationException("客户端令牌已取消。请使用服务端分配给当前店铺的 ShopKey。");
             ShopTokenBindingService.ResetFailure(_shop);
         }
 
         public void ClearToken()
         {
-            ProgramTokenStore.Clear();
+            // A ShopKey is a shop identity, not an editable client-wide credential.
+            // Clearing it must happen through the explicit shop-unbind workflow.
         }
 
         public bool HasToken
         {
-            get { return ProgramTokenStore.Exists || (!ProgramTokenStore.IsExplicitlyCleared && _tokens.Exists); }
+            get { return !string.IsNullOrWhiteSpace(_shop.ShopKey); }
         }
 
         public string TokenFingerprint
         {
-            get
-            {
-                var fingerprint = ProgramTokenStore.GetFingerprint();
-                return string.IsNullOrWhiteSpace(fingerprint) && !ProgramTokenStore.IsExplicitlyCleared
-                    ? _tokens.GetFingerprint() : fingerprint;
-            }
+            get { return ShopTokenStore.Fingerprint(_shop.ShopKey); }
         }
 
         public string TokenPath
