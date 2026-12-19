@@ -118,6 +118,8 @@ def init_db() -> None:
             """).fetchall()
             for row in rows:
                 identity = str(row["shop_key"] or "").strip()
+                if conn.execute("SELECT 1 FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key=?", (identity,)).fetchone():
+                    continue
                 if int(row["owner_count"] or 0) != 1:
                     candidates = conn.execute("""
                         SELECT DISTINCT COALESCE(runtime_client_id,client_id) AS runtime_id
