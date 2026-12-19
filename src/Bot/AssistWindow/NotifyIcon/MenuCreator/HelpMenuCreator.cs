@@ -30,7 +30,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("打开日志", OnShowLogClicked));
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("清空日志", OnClearLogClicked));
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateSeparator());
-            helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("令牌管理", OnServerConfigClicked));
+            helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("客户端设置", OnServerConfigClicked));
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateSeparator());
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("关于与版本更新", OnAboutClicked));
         }
@@ -66,7 +66,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             {
                 using (var dialog = new Form())
                 {
-                    dialog.Text = "Bot 令牌管理";
+                    dialog.Text = "Bot 客户端设置";
                     dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
                     dialog.StartPosition = FormStartPosition.CenterScreen;
                     dialog.ClientSize = new Size(500, 520);
@@ -238,7 +238,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             ShopControlPlaneConnectionStore.SaveProgramServerUrl(normalized);
                             if (!string.IsNullOrWhiteSpace(token.Text))
                                 ShopControlPlaneConnectionStore.SaveProgramClientToken(token.Text);
-                            Log.Info("托盘令牌管理配置已更新: server=" + normalized
+                            Log.Info("托盘客户端设置已更新: server=" + normalized
                                 + ", tokenFingerprint=" + ShopTokenStore.Fingerprint(token.Text));
                             MessageBox.Show(dialog,
                                 "服务端地址和客户端令牌已保存：\n" + normalized
@@ -341,7 +341,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             }
             catch (Exception ex)
             {
-                Log.Info("令牌管理读取本机店铺注册表失败: " + ex.Message);
+                Log.Info("客户端设置读取本机店铺注册表失败: " + ex.Message);
             }
 
             // Prefer the live runtime identity when a matching Qianniu session exists.
@@ -356,7 +356,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                 }
                 catch (Exception ex)
                 {
-                    Log.Info("令牌管理跳过无法确认身份的千牛实例: " + ex.Message);
+                    Log.Info("客户端设置跳过无法确认身份的千牛实例: " + ex.Message);
                 }
             }
 

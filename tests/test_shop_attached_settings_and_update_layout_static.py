@@ -56,10 +56,10 @@ def test_shop_binding_page_replaces_ai_service_navigation_and_can_pull_cloud_kno
 
     assert 'AddPage("店铺与连接", "AI 服务"' not in window
     assert "if (showPage == OptionEnum.Robot) showPage = OptionEnum.ShopBinding;" in window
-    assert "Bot 服务端（程序内置）" in binding
+    assert "Bot 服务端（程序内置）" not in binding
     assert "本店 Bot 服务端地址" not in binding
     assert "本店 Bot 客户端令牌" not in binding
-    assert "托盘右键菜单【令牌管理】" in binding
+    assert "托盘右键菜单【客户端设置】" in binding
     assert "导出全店信息" in binding and "导入全店信息" in binding
     assert "立即同步知识库" in binding
     assert "保存令牌并立即同步知识库" not in binding
@@ -112,7 +112,7 @@ def test_settings_optional_feature_failure_cannot_block_shop_binding_page():
     assert "shopBinding = new ShopBindingOptionsControl(Seller);" in build
     assert "_featureSettings = null;" in build
     assert "if (_featureSettings != null)" in build
-    assert "店铺绑定" in build
+    assert "本店配置" in build
 
 def test_shop_product_catalog_uses_the_bound_scope_and_stable_shopkey_outside_ui_scope():
     catalog = read("src/Bot/ChromeNs/ShopProductCatalogService.cs")
@@ -181,3 +181,21 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     assert 'GetParam2Key("IsAutoReply", RuntimeScope, true)' in params
     assert 'TrySaveParam2Key("IsAutoReply", RuntimeScope, isAutoReply)' in params
     assert "拒绝修改自动回复开关" in auto_toggle
+
+
+def test_client_and_shop_settings_are_separated_in_navigation_and_tray():
+    window = read("src/Bot/Options/WndOption.xaml.cs")
+    shop = read("src/Bot/Options/ShopBindingOptionsControl.cs")
+    tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+    update = read("src/Bot/Options/BotUpdateOptionsControl.cs")
+
+    assert 'AddPage("店铺配置", "本店配置"' in window
+    assert 'AddPage("系统", "关于与更新"' not in window
+    assert 'AddPage("店铺与连接", "店铺绑定"' not in window
+    assert "当前页面仅修改本店配置" in window
+    assert "客户端服务端地址、客户端令牌、授权店铺列表及版本更新等通用设置" in shop
+    assert 'CreateItem("客户端设置", OnServerConfigClicked)' in tray
+    assert 'dialog.Text = "Bot 客户端设置"' in tray
+    assert 'CreateItem("关于与版本更新", OnAboutClicked)' in tray
+    assert "WndOption.MyShow(seller, null, OptionEnum.AboutUpdate)" not in update
+    assert "new BotUpdateOptionsControl()" in update

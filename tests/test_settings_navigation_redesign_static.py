@@ -48,10 +48,10 @@ def test_settings_window_uses_sidebar_and_constrained_stretch_content_host():
 def test_navigation_is_grouped_by_user_task_and_ai_service_page_is_removed():
     code = read(SETTINGS_CS)
 
-    for group in ("店铺与连接", "回复与通知", "数据与安全", "系统"):
+    for group in ("店铺配置", "回复与通知", "数据与安全"):
         assert group in code
     for page in (
-        "店铺绑定",
+        "本店配置",
         "智能知识中心",
         "自动回复规则",
         "转人工策略",
@@ -59,7 +59,6 @@ def test_navigation_is_grouped_by_user_task_and_ai_service_page_is_removed():
         "数据管理",
         "日志与调试",
         "商业化合规",
-        "关于与更新",
     ):
         assert page in code
     assert 'AddFeaturePage("回复与通知", "消息通知"' not in code

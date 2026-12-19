@@ -225,8 +225,13 @@ def test_settings_page_and_startup_are_wired():
     targets = read("src/Directory.Build.targets")
     props = read("src/Bot/Directory.Build.props")
     assert "BotUpdateService.Initialize()" in app
-    assert "aboutUpdate = new BotUpdateOptionsControl();" in wnd
-    assert 'AddPage("系统", "关于与更新"' in wnd
+    assert "aboutUpdate = new BotUpdateOptionsControl();" not in wnd
+    assert 'AddPage("系统", "关于与更新"' not in wnd
+    launcher = read("src/Bot/Options/BotUpdateOptionsControl.cs")
+    assert "internal static class BotAboutUpdateLauncher" in launcher
+    assert "new BotUpdateOptionsControl()" in launcher
+    assert "WndOption.MyShow" not in launcher
+    assert 'AddPage("系统", "关于与更新"' not in wnd
     assert "AboutUpdate" in options
     assert "Update\\BotUpdateService.cs" in targets
     assert "Update\\BotUpdate*.Fast.cs" in props

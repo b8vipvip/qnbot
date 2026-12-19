@@ -583,15 +583,7 @@ namespace Bot.Options
         {
             try
             {
-                var seller = QN.CurQN == null || QN.CurQN.Seller == null
-                    ? string.Empty
-                    : (QN.CurQN.Seller.Nick ?? string.Empty).Trim();
-                if (!string.IsNullOrWhiteSpace(seller))
-                {
-                    WndOption.MyShow(seller, null, OptionEnum.AboutUpdate);
-                    return;
-                }
-
+                // Version/update preferences belong to the client, not whichever shop is active.
                 if (_standalone != null && _standalone.IsVisible)
                 {
                     _standalone.Activate();
