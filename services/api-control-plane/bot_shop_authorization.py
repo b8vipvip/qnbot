@@ -17,6 +17,7 @@ router = APIRouter()
 _cp: Any = None
 _REGISTRATION_LOCK = threading.Lock()
 _REGISTRATION_ATTEMPTS: Dict[str, List[float]] = {}
+_LAST_USED_TOUCH: Dict[str, float] = {}
 
 
 class ShopAuthorizationInput(BaseModel):
@@ -27,6 +28,23 @@ class ShopAuthorizationInput(BaseModel):
 
 def _shop_key_hash(shop_key: str) -> str:
     return hashlib.sha256((shop_key or "").strip().encode("utf-8")).hexdigest()
+
+def _touch_last_used(identity: str, column: str, value: str) -> None:
+    # Avoid a database write on every request; one touch per shop per minute is enough.
+    now_mono = time.monotonic()
+    with _REGISTRATION_LOCK:
+        last = _LAST_USED_TOUCH.get(identity, 0.0)
+        if now_mono - last < 60:
+            return
+        _LAST_USED_TOUCH[identity] = now_mono
+    if column == "shop_key_hash":
+        sql = "UPDATE bot_shop_authorizations SET last_used_at=? WHERE shop_key_hash=?"
+    elif column == "shop_identity_key":
+        sql = "UPDATE bot_shop_authorizations SET last_used_at=? WHERE shop_identity_key=?"
+    else:
+        raise ValueError("unsupported ShopKey last-used key")
+    with _cp.db() as conn:
+        conn.execute(sql, (core._now(), value))
 
 
 def install(control_plane: Any) -> None:
@@ -192,8 +210,7 @@ def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
         raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
     if not bool(row["enabled"]):
         raise HTTPException(status_code=403, detail="该店铺授权已停用或撤销")
-    with _cp.db() as conn:
-        conn.execute("UPDATE bot_shop_authorizations SET last_used_at=? WHERE shop_key_hash=?", (core._now(), _shop_key_hash(key)))
+    _touch_last_used("credential:" + _shop_key_hash(key), "shop_key_hash", _shop_key_hash(key))
     if row["principal_exists"] is None:
         raise HTTPException(status_code=503, detail="店铺数据主体缺失，已阻止访问")
     return {
@@ -218,8 +235,7 @@ def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
         raise HTTPException(status_code=403, detail="当前店铺尚未完成 ShopKey 授权")
     if not bool(row["enabled"]):
         raise HTTPException(status_code=403, detail="当前店铺授权已停用或撤销")
-    with _cp.db() as conn:
-        conn.execute("UPDATE bot_shop_authorizations SET last_used_at=? WHERE shop_identity_key=?", (core._now(), identity))
+    _touch_last_used("identity:" + identity, "shop_identity_key", identity)
     return {
         "id": int(row["runtime_client_id"]),
         "name": str(row["shop_name"] or row["seller"] or "shop"),
