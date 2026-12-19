@@ -264,3 +264,16 @@ def test_multiple_legacy_devices_sharing_one_runtime_principal_migrate_as_one_sh
     assert candidate is not None
     assert int(candidate["runtime_client_id"]) == 1
     assert conflict is None
+
+
+
+def test_unauthenticated_registration_does_not_disclose_existing_shop_authorization_state(tmp_path):
+    cp = setup(tmp_path)
+    provision(cp)
+    request = type("Request", (), {
+        "headers": {"x-shop-key": "qn_deterministic12", "x-shop-seller": "Seller A"}
+    })()
+    result = auth.runtime_register_shop(request)
+    assert result["status"] == "already_registered"
+    assert "enabled" not in result
+    assert "runtime_client_id" not in result
