@@ -427,3 +427,11 @@ def test_binding_management_routes_do_not_implicitly_bind_or_rebind_shop():
     assert "not path.startswith(UNBIND_PREFIX)" in middleware
     assert 'LIST_PATH = "/api/runtime/v1/shop-binding"' in server
     assert 'UNBIND_PREFIX = "/api/runtime/v1/shop-binding/"' in server
+
+def test_tray_binding_manager_lists_all_registered_shops_even_when_qianniu_is_logged_out():
+    ui = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+    assert "本机已登记店铺（按 ShopKey 独立授权）" in ui
+    assert "new ShopProfileStore(new ShopScopedPathProvider()).GetAll()" in ui
+    assert "profile.ToContext()" in ui
+    assert "Prefer the live runtime identity" in ui
+    assert "shops[live.ShopKey] = live" in ui
