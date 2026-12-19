@@ -272,7 +272,20 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         AutoScroll = true,
                         BorderStyle = BorderStyle.FixedSingle
                     };
+                    var refreshShops = new Button
+                    {
+                        Text = "刷新列表",
+                        Location = new Point(392, 180),
+                        Size = new Size(90, 24)
+                    };
+                    refreshShops.Click += async delegate
+                    {
+                        refreshShops.Enabled = false;
+                        try { await RefreshShopBindingRowsAsync(shopPanel, dialog, token.Text); }
+                        finally { if (!refreshShops.IsDisposed) refreshShops.Enabled = true; }
+                    };
                     dialog.Controls.Add(shopTitle);
+                    dialog.Controls.Add(refreshShops);
                     dialog.Controls.Add(shopPanel);
                     dialog.Shown += async delegate
                     {
