@@ -282,8 +282,8 @@ def _rate_limit_registration(request: Request) -> None:
 
 @router.post("/api/runtime/v1/shop-auth/register")
 def runtime_register_shop(request: Request) -> Dict[str, Any]:
-    _rate_limit_registration(request)
     """Register a pending shop identity; this grants no API access until an admin issues a ShopKey."""
+    _rate_limit_registration(request)
     identity = (request.headers.get("x-shop-key") or "").strip()
     seller = (request.headers.get("x-shop-seller") or "").strip()[:160]
     if not identity or len(identity) > 128:
