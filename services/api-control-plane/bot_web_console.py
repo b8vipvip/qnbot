@@ -754,11 +754,15 @@ def bot_web_snapshot(
                 "SELECT shop_identity_key,seller,enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
                 (client_id,),
             ).fetchone()
-            if auth_row is not None and bool(auth_row["enabled"]):
-                binding_row = {
-                    "shop_key": auth_row["shop_identity_key"],
-                    "seller": auth_row["seller"],
-                }
+            if auth_row is not None:
+                binding_row = (
+                    {
+                        "shop_key": auth_row["shop_identity_key"],
+                        "seller": auth_row["seller"],
+                    }
+                    if bool(auth_row["enabled"])
+                    else None
+                )
             else:
                 binding_row = conn.execute(
                     """SELECT shop_key,seller FROM bot_client_shop_binding
