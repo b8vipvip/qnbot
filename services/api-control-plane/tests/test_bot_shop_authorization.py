@@ -354,3 +354,27 @@ def test_invalid_shop_identity_does_not_consume_registration_quota(tmp_path):
             "SELECT COUNT(*) FROM bot_shop_registration_rate_limits"
         ).fetchone()[0]
     assert count == 0
+
+
+def test_legacy_bridge_allows_only_preexisting_unmigrated_binding(tmp_path):
+    cp = setup(tmp_path)
+    legacy = auth.sync_legacy_binding(1, "qn_deterministic12")
+    assert legacy["auth_mode"] == "legacy_client_token"
+    assert legacy["id"] == 1
+    with pytest.raises(HTTPException) as caught:
+        auth.sync_legacy_binding(1, "qn_unclaimedshop12")
+    assert caught.value.status_code == 403
+
+
+def test_legacy_bridge_rejects_shopkey_migrated_or_revoked_identity(tmp_path):
+    cp = setup(tmp_path)
+    secret = provision(cp)
+    with cp.db() as conn:
+        conn.execute(
+            "UPDATE bot_shop_authorizations SET enabled=0 WHERE shop_identity_key=?",
+            ("qn_deterministic12",),
+        )
+    with pytest.raises(HTTPException) as caught:
+        auth.sync_legacy_binding(1, "qn_deterministic12")
+    assert caught.value.status_code == 403
+    assert "不能回退访问" in str(caught.value.detail)
