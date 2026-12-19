@@ -96,11 +96,26 @@ async function showTest(id){
 }
 function modelResultCard(m){const attempts=[...(m.all_text_tests||[]),...(m.all_vision_tests||[])];return `<div class="model-result"><h3>${esc(m.model)}</h3><div>${m.text_available?badge("文本可用","good"):badge("文本不可用","bad")}${m.vision_available?badge("视觉可用","good"):badge("视觉未通过","gray")}</div><div class="attempt-list">${attempts.map(a=>`<div class="attempt">${a.success?badge("成功","good"):badge("失败","bad")} ${esc(a.api_type)} · ${esc(a.url)} · ${a.elapsed}s${a.error?`<div class="hint">${esc(a.error)}</div>`:""}</div>`).join("")}</div></div>`}
 async function loadClients(){
-  state.clients=await api("/api/admin/clients");
-  $("clientsTable").innerHTML=state.clients.length?`<table><thead><tr><th>名称</th><th>令牌前缀</th><th>状态</th><th>店铺授权</th><th>已绑定店铺</th><th>创建时间（北京时间）</th><th>最近使用（北京时间）</th><th>操作</th></tr></thead><tbody>${state.clients.map(c=>`<tr><td>${esc(c.name)}</td><td><code>${esc(c.token_prefix)}...</code></td><td>${c.enabled?badge("启用","good"):badge("停用","bad")}</td><td><div class="actions"><input type="number" min="1" max="100" value="${Number(c.max_shop_count||3)}" style="width:72px" onchange="updateClientShopLimit(${c.id},this.value)"><span>${Number(c.bound_shop_count||0)} 已绑定</span></div></td><td>${(c.shops||[]).map(x=>(esc(x.seller||"未命名店铺")+" · "+esc(x.shop_key))).join("、")||"-"}</td><td>${esc(cnTime(c.created_at,""))}</td><td>${esc(cnTime(c.last_used_at,"-"))}</td><td><div class="actions"><button onclick="toggleClient(${c.id})">${c.enabled?"停用":"启用"}</button><button onclick="deleteClient(${c.id})">删除</button></div></td></tr>`).join("")}</tbody></table>`:`<div class="empty">尚未创建 Bot 客户端令牌</div>`;
+  state.clients=await api('/api/admin/shops');
+  const rows=state.clients.map(c=>{
+    const status=c.migration_conflict?badge('身份冲突，需人工核对','bad'):(c.authorized?(c.enabled?badge('已授权','good'):badge('已停用','bad')):badge('待授权','gray'));
+    const key=c.authorized?'<code>'+esc(c.key_prefix)+'...</code>':'<span class="hint">尚未签发</span>';
+    const action=c.migration_conflict?'':(c.authorized?'<button onclick="toggleClient('+Number(c.runtime_client_id)+')">'+(c.enabled?'停用授权':'恢复授权')+'</button>':'<button onclick="createShopAuthorization(\''+esc(c.shop_identity_key)+'\')">生成 ShopKey</button>');
+    return '<tr><td><strong>'+esc(c.shop_name||c.seller||'待命名店铺')+'</strong><div class="hint">'+esc(c.seller||'')+'</div></td><td><code>'+esc(c.shop_identity_key)+'</code></td><td>'+key+'</td><td>'+status+'</td><td><div class="actions">'+action+'</div></td></tr>';
+  }).join('');
+  $('clientsTable').innerHTML=rows?'<table><thead><tr><th>店铺名称</th><th>内部身份 ID（数据隔离）</th><th>店铺授权 ShopKey</th><th>状态</th><th>操作</th></tr></thead><tbody>'+rows+'</tbody></table>':'<div class="empty">尚未发现可授权的店铺。请先让旧客户端完成一次店铺身份同步。</div>';
 }
-async function createClient(){const name=prompt("客户端名称，例如：客服电脑-01");if(!name)return;try{const r=await api("/api/admin/clients",{method:"POST",body:JSON.stringify({name})});await navigator.clipboard?.writeText(r.token);alert(`客户端令牌只显示一次：\n\n${r.token}\n\n已尝试复制到剪贴板，请立即填入 Bot。`);await loadClients();await loadDashboard()}catch(err){toast(err.message)}}
-async function updateClientShopLimit(id,value){const max_shop_count=Number(value);if(!Number.isInteger(max_shop_count)||max_shop_count<1||max_shop_count>100){toast("店铺授权数量必须为 1-100 的整数");await loadClients();return}try{const r=await api(`/api/admin/clients/${id}/shop-limit`,{method:"PATCH",body:JSON.stringify({max_shop_count})});toast(`授权上限已更新：${r.bound_shop_count}/${r.max_shop_count}`);await loadClients()}catch(err){toast(err.message);await loadClients()}}
-async function toggleClient(id){try{await api(`/api/admin/clients/${id}/toggle`,{method:"POST"});await loadClients()}catch(err){toast(err.message)}}
-async function deleteClient(id){if(!confirm("删除此客户端令牌？该 Bot 将立即无法调用。"))return;try{await api(`/api/admin/clients/${id}`,{method:"DELETE"});await loadClients();await loadDashboard()}catch(err){toast(err.message)}}
+async function createShopAuthorization(identity){
+  const shop=state.clients.find(x=>x.shop_identity_key===identity);if(!shop)return;
+  const name=prompt('店铺显示名称',shop.shop_name||shop.seller||'');if(!name)return;
+  const seller=prompt('千牛店铺/客服名称',shop.seller||'')||'';
+  try{
+    const r=await api('/api/admin/shops',{method:'POST',body:JSON.stringify({shop_identity_key:identity,name,seller})});
+    let copied=false;try{await navigator.clipboard.writeText(r.shop_key);copied=true}catch{}
+    alert('服务端 ShopKey（只显示这一次）：\n\n'+r.shop_key+'\n\n'+(copied?'已复制到剪贴板。':'请立即手动复制。')+'\n\n请进入对应 Windows 店铺设置，点击“配置本店 ShopKey”粘贴并验证。');
+    await loadClients();
+  }catch(err){toast(err.message)}
+}
+async function toggleClient(id){try{await api('/api/admin/shops/'+id+'/toggle',{method:'POST'});await loadClients()}catch(err){toast(err.message)}}
+async function createClient(){await loadClients()}
 (async()=>{try{const me=await api("/api/admin/me");showApp(me.username)}catch{showLogin()}})();
