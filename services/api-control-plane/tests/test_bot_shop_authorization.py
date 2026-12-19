@@ -165,3 +165,61 @@ def test_ambiguous_legacy_shop_identity_is_quarantined_instead_of_guessing_owner
             "SELECT candidate_runtime_ids_json FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key='qn_conflicted12'"
         ).fetchone()
     assert conflict is not None
+
+
+
+def test_admin_issues_one_time_shopkey_for_existing_candidate_and_never_stores_plaintext(tmp_path):
+    cp = setup(tmp_path)
+    data = auth.ShopAuthorizationInput(
+        shop_identity_key="qn_deterministic12",
+        name="Seller A",
+        seller="Seller A",
+    )
+    result = auth.admin_create_shop(data, "admin")
+    assert result["shop_key"].startswith("qns_")
+    assert len(result["shop_key"]) >= 40
+    resolved = auth.resolve_shop_key(result["shop_key"])
+    assert resolved["shop_key"] == "qn_deterministic12"
+    with cp.db() as conn:
+        row = conn.execute(
+            "SELECT shop_key_hash,key_prefix FROM bot_shop_authorizations"
+        ).fetchone()
+    assert row["shop_key_hash"] == auth._shop_key_hash(result["shop_key"])
+    assert result["shop_key"] not in row["shop_key_hash"]
+    assert row["key_prefix"] == result["shop_key"][:12]
+
+
+def test_pending_registration_creates_no_authorized_shop_until_admin_approval(tmp_path):
+    cp = setup(tmp_path)
+    request = type("Request", (), {
+        "headers": {"x-shop-key": "qn_newshopid12", "x-shop-seller": "Seller New"}
+    })()
+    result = auth.runtime_register_shop(request)
+    assert result["status"] == "pending_admin_approval"
+    with cp.db() as conn:
+        candidate = conn.execute(
+            "SELECT runtime_client_id FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+            ("qn_newshopid12",),
+        ).fetchone()
+        authorized = conn.execute(
+            "SELECT COUNT(*) FROM bot_shop_authorizations WHERE shop_identity_key=?",
+            ("qn_newshopid12",),
+        ).fetchone()[0]
+    assert candidate is not None
+    assert authorized == 0
+    with pytest.raises(HTTPException):
+        auth.resolve_shop_key("qn_newshopid12")
+
+
+def test_admin_toggle_disables_and_restores_only_shop_authorization(tmp_path):
+    cp = setup(tmp_path)
+    secret = provision(cp)
+    runtime_id = auth.resolve_shop_key(secret)["id"]
+    disabled = auth.admin_toggle_shop(runtime_id, "admin")
+    assert disabled["enabled"] is False
+    with pytest.raises(HTTPException):
+        auth.resolve_shop_key(secret)
+    enabled = auth.admin_toggle_shop(runtime_id, "admin")
+    assert enabled["enabled"] is True
+    assert auth.resolve_shop_key(secret)["id"] == runtime_id
+    assert enabled["data_preserved"] is True
