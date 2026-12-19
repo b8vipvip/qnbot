@@ -205,6 +205,28 @@ def _client_by_token(
     return item
 
 
+def _shop_identity_for_runtime_client(conn, client_id: int) -> str:
+    # Prefer the new one-to-one ShopKey registry; keep the old binding lookup
+    # only for runtime principals that have not completed the rolling migration.
+    tables = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_shop_authorizations'"
+    ).fetchone()
+    if tables is not None:
+        row = conn.execute(
+            "SELECT shop_identity_key,enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (int(client_id),),
+        ).fetchone()
+        if row is not None:
+            return str(row["shop_identity_key"] or "").strip() if bool(row["enabled"]) else ""
+    legacy = conn.execute(
+        """SELECT shop_key FROM bot_client_shop_binding
+           WHERE is_runtime_alias=0 AND (runtime_client_id=? OR client_id=?)
+           ORDER BY CASE WHEN runtime_client_id=? THEN 0 ELSE 1 END LIMIT 1""",
+        (int(client_id), int(client_id), int(client_id)),
+    ).fetchone()
+    return str(legacy["shop_key"] or "").strip() if legacy else ""
+
+
 def _runtime_client(request: Request) -> Dict[str, Any]:
     shop_identity = (request.headers.get("x-shop-key") or "").strip()
     credential = _bearer(request)
@@ -402,8 +424,8 @@ def _command_rows(client_id: int, shop_key: str = "", device_id: str = "") -> Li
             if kind=="knowledge_v2_operation":
                 if not shop_key or payload.get("shop_key")!=shop_key or not device_id or payload.get("device_id")!=device_id:
                     continue
-                bound=conn.execute("SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",(client_id,)).fetchone()
-                if not bound or bound["shop_key"]!=shop_key:
+                bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
+                if not bound_shop_key or bound_shop_key != shop_key:
                     continue
                 if row["status"]=="cancel_requested":
                     kind="knowledge_v2_operation_cancel"
@@ -865,12 +887,9 @@ def runtime_bot_web_sync(
     # check at the data boundary so direct route invocation or a missing header
     # cannot persist another shop's messages under this token.
     with _cp.db() as conn:
-        binding = conn.execute(
-            "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",
-            (client_id,),
-        ).fetchone()
-    if not binding or str(binding["shop_key"] or "").strip() != requested_shop_key:
-        raise HTTPException(status_code=403, detail="客户端令牌未绑定请求中的 ShopKey")
+        bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
+    if not bound_shop_key or bound_shop_key != requested_shop_key:
+        raise HTTPException(status_code=403, detail="当前 ShopKey 授权主体与请求店铺不匹配")
     _ensure_state(client_id)
     status_data = dict(data.status or {})
     current_settings = dict(data.current_settings or {})
@@ -891,8 +910,8 @@ def runtime_bot_web_sync(
     device_id=data.knowledge_device_id
     if len(device_id)==32 and all(c in "0123456789abcdef" for c in device_id):
         with _cp.db() as conn:
-            bound=conn.execute("SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?",(client_id,)).fetchone()
-            if bound and bound["shop_key"]==data.shop_key:
+            bound_shop_key = _shop_identity_for_runtime_client(conn, client_id)
+            if bound_shop_key and bound_shop_key == data.shop_key:
                 # Keep the legacy per-token row for rolling-upgrade compatibility,
                 # but register the physical device in the ShopKey tenant directory.
                 conn.execute("""INSERT INTO bot_knowledge_v2_devices(client_id,shop_key,device_id,last_seen_at)
