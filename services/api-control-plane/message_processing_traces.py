@@ -210,7 +210,8 @@ def runtime_trace_batch(data: TraceBatchInput, request: Request) -> Dict[str, An
     shop_key = _safe(request.headers.get("x-shop-key") or "", 160)
     if not shop_key:
         raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
-    bot_client_shop_binding.ensure_binding(client_id, shop_key, False, "")
+    if shop_key != str(client.get("shop_key") or ""):
+        raise HTTPException(status_code=403, detail="消息追踪请求的 ShopKey 与授权店铺不匹配")
 
     saved = 0
     now = _cp.iso_now()
