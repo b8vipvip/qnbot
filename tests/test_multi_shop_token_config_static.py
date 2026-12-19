@@ -416,3 +416,14 @@ def test_tray_token_dialog_lists_logged_in_shops_and_supports_safe_bind_unbind()
     assert '"bound-shop:" + key' in tray
     assert "GetBoundShopKeysAsync" in service
     assert '"/api/runtime/v1/shop-binding/"' in service
+
+def test_binding_management_routes_do_not_implicitly_bind_or_rebind_shop():
+    server = read("services/api-control-plane/bot_client_shop_binding.py")
+    middleware = server[
+        server.index("async def enforce_runtime_shop_binding"):
+        server.index("\n\ndef init_db")
+    ]
+    assert "path not in (CLAIM_PATH, LIST_PATH)" in middleware
+    assert "not path.startswith(UNBIND_PREFIX)" in middleware
+    assert 'LIST_PATH = "/api/runtime/v1/shop-binding"' in server
+    assert 'UNBIND_PREFIX = "/api/runtime/v1/shop-binding/"' in server
