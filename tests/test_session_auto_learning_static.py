@@ -1203,3 +1203,9 @@ def test_post_analysis_uses_exact_shop_scope_for_configured_bot_suffix():
     assert scope_start < block.index("ParseSuggestions(analysis[\"suggestions\"] as JArray)") < scope_end
     assert "humanSellerTurnCount >= 2" in block
     assert "CountHumanSellerTurns(turns, cards) >= 2" not in block
+
+
+def test_api_control_plane_standalone_and_reusable_ci_lanes_do_not_share_concurrency_group():
+    workflow = (ROOT / ".github" / "workflows" / "api-control-plane-ci.yml").read_text(encoding="utf-8")
+    assert "group: api-control-plane-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}" in workflow
+    assert "cancel-in-progress: false" in workflow
