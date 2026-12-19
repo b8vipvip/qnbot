@@ -597,3 +597,25 @@ def test_revoked_token_cannot_take_over_shop_after_another_token_rebinds_it(tmp_
     assert owner["client_id"] == 2
     assert owner["runtime_client_id"] == new_owner_runtime_id
     assert original_messages == 1
+
+def test_runtime_list_endpoint_returns_only_active_shops_and_configured_limit(tmp_path, monkeypatch):
+    from starlette.requests import Request
+
+    cp = setup_cp(tmp_path)
+    binding.ensure_binding(1, "shop_a", False, "seller-a")
+    binding.ensure_binding(1, "shop_b", False, "seller-b")
+    with cp.db() as conn:
+        conn.execute("UPDATE client_tokens SET max_shop_count=5 WHERE id=1")
+    monkeypatch.setattr(core, "_bearer", lambda request: "test-token")
+    monkeypatch.setattr(core, "_client_by_token", lambda *args, **kwargs: {"id": 1, "name": "test"})
+    request = Request({
+        "type": "http", "method": "GET", "path": "/api/runtime/v1/shop-binding",
+        "headers": [(b"authorization", b"Bearer test-token")],
+        "scheme": "https", "server": ("localhost", 443), "query_string": b"",
+    })
+
+    result = binding.runtime_list_shop_bindings(request)
+    assert result["ok"] is True
+    assert result["bound_shop_count"] == 2
+    assert result["max_shop_count"] == 5
+    assert {shop["shop_key"] for shop in result["shops"]} == {"shop_a", "shop_b"}
