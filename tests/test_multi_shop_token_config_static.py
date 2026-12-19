@@ -406,7 +406,7 @@ def test_tray_token_dialog_lists_logged_in_shops_and_supports_safe_bind_unbind()
     ui = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
     tray = read("src/Bot/AssistWindow/NotifyIcon/WndNotifyIcon.xaml.cs")
     service = read("src/Bot/ShopScope/ShopBindingManagementService.cs")
-    assert "当前千牛登录店铺" in ui
+    assert "本机已登记店铺（按 ShopKey 独立授权）" in ui
     assert "立即绑定" in ui
     assert "解除绑定" in ui
     assert "ShopTokenBindingService.ClaimAsync(shop, token.Trim(), false)" in ui
