@@ -435,3 +435,9 @@ def test_tray_binding_manager_lists_all_registered_shops_even_when_qianniu_is_lo
     assert "profile.ToContext()" in ui
     assert "Prefer the live runtime identity" in ui
     assert "shops[live.ShopKey] = live" in ui
+
+def test_revoked_shop_history_blocks_silent_cross_token_takeover():
+    server = read("services/api-control-plane/bot_client_shop_binding.py")
+    assert "shop_rebound_after_unbind" in server
+    assert "if prior and history:" in server
+    assert "Never silently transfer the new" in server
