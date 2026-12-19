@@ -192,6 +192,59 @@ def sync_legacy_binding(client_id: int, shop_identity_key: str) -> Dict[str, Any
     }
 
 
+
+@router.post("/api/runtime/v1/shop-auth/register")
+def runtime_register_shop(request: Request) -> Dict[str, Any]:
+    """Register a pending shop identity; this grants no API access until an admin issues a ShopKey."""
+    identity = (request.headers.get("x-shop-key") or "").strip()
+    seller = (request.headers.get("x-shop-seller") or "").strip()[:160]
+    if not identity or len(identity) > 128:
+        raise HTTPException(status_code=400, detail="缺少有效的内部店铺身份 ID")
+    now = core._now()
+    with _cp.db() as conn:
+        conflict = conn.execute(
+            "SELECT 1 FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+        if conflict:
+            raise HTTPException(status_code=409, detail="该店铺历史身份存在归属冲突，需要管理员人工核对")
+        authorized = conn.execute(
+            "SELECT enabled FROM bot_shop_authorizations WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+        if authorized:
+            if not bool(authorized["enabled"]):
+                raise HTTPException(status_code=403, detail="该店铺授权已停用，请联系管理员")
+            return {"ok": True, "status": "authorized"}
+        candidate = conn.execute(
+            "SELECT runtime_client_id FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+        if candidate is None:
+            opaque = secrets.token_urlsafe(48)
+            cursor = conn.execute("""
+                INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
+                VALUES(?,?,?,?,?,1)
+            """, (
+                (seller or identity)[:160], _cp.hash_token(opaque), "internal-shop", 1, now
+            ))
+            runtime_id = int(cursor.lastrowid)
+            conn.execute("""
+                INSERT INTO bot_shop_authorization_candidates
+                (shop_identity_key,runtime_client_id,shop_name,seller,discovered_at)
+                VALUES(?,?,?,?,?)
+            """, (identity, runtime_id, (seller or identity)[:160], seller, now))
+        else:
+            runtime_id = int(candidate["runtime_client_id"])
+            if seller:
+                conn.execute("""
+                    UPDATE bot_shop_authorization_candidates
+                    SET seller=?,shop_name=CASE WHEN shop_name='' THEN ? ELSE shop_name END
+                    WHERE shop_identity_key=?
+                """, (seller, seller, identity))
+    return {"ok": True, "status": "pending_admin_approval", "message": "店铺身份已登记，等待管理员签发 ShopKey"}
+
+
 @router.get("/api/runtime/v1/shop-auth/verify")
 def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
     key = core._bearer(request)
