@@ -73,3 +73,29 @@ def test_explicit_budget_increase_does_not_mask_a_workflow_approval():
     result = next_action(task)
     assert result["action"] == "user_action_required"
     assert result["blocked_reason"] == "workflow_approval_required"
+
+
+def test_runner_yields_after_charging_a_single_observed_ci_failure():
+    from gptauto.github import GitHubClient, RunSummary
+    from gptauto.orchestrator import Orchestrator
+    from gptauto.runner import run_until_wait
+
+    class UnchangedCI:
+        classify_run = staticmethod(GitHubClient.classify_run)
+
+        def __init__(self):
+            self.reads = 0
+
+        def latest_run(self, **_filters):
+            self.reads += 1
+            assert self.reads <= 3, "poller failed to yield to its caller"
+            return RunSummary("completed", "failure", 501)
+
+    task = _task()
+    task.metadata["work_branch"] = "fixture"
+    client = UnchangedCI()
+    assert run_until_wait(task, Orchestrator(client), poll_seconds=0) is task
+    assert client.reads == 1
+    assert task.repair_attempts == 1
+    assert task.state == State.EXECUTE
+    assert next_action(task)["action"] == "repair_request"
