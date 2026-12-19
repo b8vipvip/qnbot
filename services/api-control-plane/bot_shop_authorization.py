@@ -62,6 +62,7 @@ def init_db() -> None:
                 legacy_client_id INTEGER,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
+                last_used_at TEXT,
                 revoked_at TEXT,
                 FOREIGN KEY(runtime_client_id) REFERENCES client_tokens(id)
             )
@@ -168,7 +169,7 @@ def init_db() -> None:
                     str(row["seller"] or "")[:160],
                     str(row["updated_at"] or core._now()),
                 ))
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_shop_auth_enabled ON bot_shop_authorizations(enabled,updated_at DESC)")
+        auth_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_shop_authorizations)").fetchall()}\n        if "last_used_at" not in auth_columns:\n            conn.execute("ALTER TABLE bot_shop_authorizations ADD COLUMN last_used_at TEXT")\n        conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_shop_auth_enabled ON bot_shop_authorizations(enabled,updated_at DESC)")
 
 
 def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
@@ -188,6 +189,8 @@ def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
         raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
     if not bool(row["enabled"]):
         raise HTTPException(status_code=403, detail="该店铺授权已停用或撤销")
+    with _cp.db() as conn:
+        conn.execute("UPDATE bot_shop_authorizations SET last_used_at=? WHERE shop_key_hash=?", (core._now(), _shop_key_hash(key)))
     if row["principal_exists"] is None:
         raise HTTPException(status_code=503, detail="店铺数据主体缺失，已阻止访问")
     return {
@@ -212,6 +215,8 @@ def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
         raise HTTPException(status_code=403, detail="当前店铺尚未完成 ShopKey 授权")
     if not bool(row["enabled"]):
         raise HTTPException(status_code=403, detail="当前店铺授权已停用或撤销")
+    with _cp.db() as conn:
+        conn.execute("UPDATE bot_shop_authorizations SET last_used_at=? WHERE shop_identity_key=?", (core._now(), identity))
     return {
         "id": int(row["runtime_client_id"]),
         "name": str(row["shop_name"] or row["seller"] or "shop"),
@@ -360,7 +365,7 @@ def admin_list_shops(_: str = Depends(core.require_admin)) -> List[Dict[str, Any
     with _cp.db() as conn:
         rows = conn.execute("""
             SELECT c.shop_identity_key,c.runtime_client_id,c.shop_name,c.seller,c.discovered_at,
-                   a.key_prefix,a.enabled,a.source,a.created_at,a.updated_at,a.revoked_at
+                   a.key_prefix,a.enabled,a.source,a.created_at,a.updated_at,a.last_used_at,a.revoked_at
             FROM bot_shop_authorization_candidates c
             LEFT JOIN bot_shop_authorizations a ON a.shop_identity_key=c.shop_identity_key
             ORDER BY c.discovered_at DESC
