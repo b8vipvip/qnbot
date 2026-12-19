@@ -395,6 +395,7 @@ def admin_list_shops(_: str = Depends(core.require_admin)) -> List[Dict[str, Any
                    a.key_prefix,a.enabled,a.source,a.created_at,a.updated_at,a.last_used_at,a.revoked_at
             FROM bot_shop_authorization_candidates c
             LEFT JOIN bot_shop_authorizations a ON a.shop_identity_key=c.shop_identity_key
+            WHERE NOT EXISTS (SELECT 1 FROM bot_shop_authorization_migration_conflicts x WHERE x.shop_identity_key=c.shop_identity_key)
             ORDER BY c.discovered_at DESC
         """).fetchall()
         conflicts = conn.execute("""
