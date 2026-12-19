@@ -137,14 +137,14 @@ namespace Bot.Options
             _allowNicknameFallback.IsChecked = false;
             _knowledgeCloudSync.IsChecked = _shop != null && KnowledgeV2CloudSyncService.IsEnabledForShop(_shop);
             ResetDiagnostics();
-            _status.Text = "已恢复本页界面内容；不会删除本店数据、知识库或云端知识。客户端通用设置由托盘【客户端设置】统一管理。";
+            _status.Text = "已恢复本页界面内容；不会删除本店数据、知识库或云端知识。服务端地址由托盘【服务端连接设置】管理，本店 ShopKey 在本页独立管理。";
             _status.Foreground = Brushes.Gray;
         }
 
         public void NavHelp()
         {
             MessageBox.Show(
-                "同一台 Windows 上的所有店铺共用一个 Bot API Control Plane 地址和一个店铺 ShopKey。请在托盘右键 Bot 图标后打开【客户端设置】进行配置；令牌使用 Windows DPAPI CurrentUser 加密。一个店铺授权 ShopKey可由服务端设置授权多家店铺，默认上限 3 家。每个店铺仍使用独立 ShopKey，消息、知识库、规则、备份和运行状态均独立隔离，不合并任何标识。\n\n“导出全店信息/导入全店信息”用于本店配置迁移，导出文件不包含令牌，导入仅允许相同 ShopKey。\n\n“测试 API 连接”会验证网络、Token、ShopKey 和 Control Plane 配置读取；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型，取得 AI 回复后继续使用生产 SendTextWithRetryAsync 发送到当前千牛会话买家，并确认发送结果。测试消息带“Bot链路测试”标记，可在千牛中手动撤回。启用云同步后，Windows 与 Web 端只同步当前 ShopKey 的知识库。",
+                "每个店铺使用服务端独立签发的高强度 ShopKey；一个店铺可以在多台 Windows 设备使用，但不同店铺不能共用授权密钥。服务端地址在托盘【服务端连接设置】中统一配置；本店 ShopKey 在本页的【配置本店 ShopKey】中绑定，并使用 Windows DPAPI CurrentUser 加密保存。没有有效 ShopKey 的店铺不能使用 AI、云知识同步和自动化业务。\n\n服务端后台【店铺授权】先登记并签发 ShopKey，再粘贴到对应店铺。更换或清除本机 ShopKey 不会删除服务端授权、店铺数据、知识库、规则、备份或订单历史。导出全店信息不会包含任何 ShopKey。\n\n“测试 API 连接”会验证当前店铺授权和 Control Plane；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型并验证发送结果。启用云同步后，Windows 与 Web 端只同步当前店铺的数据。",
                 "本店配置帮助",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -232,7 +232,7 @@ namespace Bot.Options
 
             _diagnosticStatus = new TextBlock
             {
-                Text = "尚未测试。请先在托盘右键菜单【客户端设置】配置客户端连接信息，再执行诊断。",
+                Text = "尚未测试。请先配置服务端地址并绑定本店 ShopKey，再执行诊断。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.Gray,
                 FontWeight = FontWeights.SemiBold,
@@ -399,8 +399,8 @@ namespace Bot.Options
             {
                 throw new InvalidOperationException(
                     string.IsNullOrWhiteSpace(error)
-                        ? "尚未配置全局店铺授权 ShopKey，请先在托盘右键菜单【客户端设置】中配置后再测试。"
-                        : "读取全局店铺授权 ShopKey失败：" + error);
+                        ? "尚未配置本店 ShopKey，请点击【配置本店 ShopKey】登记店铺并粘贴服务端签发的密钥。"
+                        : "读取本店 ShopKey 失败：" + error);
             }
             return token;
         }
@@ -408,7 +408,7 @@ namespace Bot.Options
         private void ResetDiagnostics()
         {
             if (_diagnosticStatus == null || _diagnosticDetails == null) return;
-            _diagnosticStatus.Text = "尚未测试。请先在托盘【客户端设置】配置客户端连接信息，再执行诊断。";
+            _diagnosticStatus.Text = "尚未测试。请先配置服务端地址并绑定本店 ShopKey，再执行诊断。";
             _diagnosticStatus.Foreground = Brushes.Gray;
             _diagnosticDetails.Text = "测试结果会显示在这里。";
             RefreshDiagnosticButtons();
