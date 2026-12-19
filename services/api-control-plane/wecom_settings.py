@@ -359,19 +359,10 @@ def bearer_token(request: Request) -> str:
 
 
 def require_runtime_client(request: Request) -> Dict[str, Any]:
-    token = bearer_token(request)
-    if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="客户端令牌无效")
-    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    with db() as conn:
-        row = conn.execute(
-            "SELECT * FROM client_tokens WHERE token_hash=? AND enabled=1",
-            (token_hash,),
-        ).fetchone()
-        if not row:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="客户端令牌无效")
-        conn.execute("UPDATE client_tokens SET last_used_at=? WHERE id=?", (iso_now(), row["id"]))
-    return dict(row)
+    # Reuse the central ShopKey authorization boundary; do not maintain a second
+    # client-token authentication implementation for the WeCom runtime API.
+    import bot_web_console
+    return bot_web_console._runtime_client(request)
 
 
 class WeComSettingsInput(BaseModel):
