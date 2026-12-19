@@ -520,11 +520,23 @@ def ensure_binding(
                    WHERE shop_key=? AND client_id<>? AND is_runtime_alias=0 ORDER BY updated_at DESC LIMIT 1""",
                 (shop_key, client_id),
             ).fetchone()
-            history = None if prior else conn.execute(
+            history = conn.execute(
                 """SELECT runtime_client_id FROM bot_client_shop_binding_history
                    WHERE client_id=? AND shop_key=?""",
                 (client_id, shop_key),
             ).fetchone()
+            if prior and history:
+                # This token explicitly revoked its authorization, and another token
+                # has since claimed the same ShopKey. Never silently transfer the new
+                # owner's active authorization or replace the revoked token's data identity.
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "shop_rebound_after_unbind",
+                        "message": "该店铺已在解除绑定后授权给其他客户端令牌，请先在当前令牌管理中确认归属",
+                        "bound_shop_key": shop_key,
+                    },
+                )
             if history and not allow_history_rebind:
                 raise HTTPException(
                     status_code=403,
