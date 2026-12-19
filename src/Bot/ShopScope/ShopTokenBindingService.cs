@@ -21,6 +21,7 @@ namespace Bot.ShopScope
         public bool Conflict { get; set; }
         public bool Rebound { get; set; }
         public string BoundShopKey { get; set; }
+        public string AuthMode { get; set; }
         public string Error { get; set; }
     }
 
@@ -451,12 +452,17 @@ namespace Bot.ShopScope
                         };
                     }
 
+                    var root = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
+                    var authMode = root["shop"] == null
+                        ? string.Empty
+                        : (root["shop"].Value<string>("auth_mode") ?? string.Empty);
                     ReportSuccess(shop);
                     return new ShopTokenBindingClaimResult
                     {
                         Success = true,
                         Rebound = false,
-                        BoundShopKey = shopKey
+                        BoundShopKey = shopKey,
+                        AuthMode = authMode
                     };
                 }
             }
