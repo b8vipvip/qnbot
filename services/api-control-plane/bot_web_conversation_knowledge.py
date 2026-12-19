@@ -369,7 +369,7 @@ def _require_image_shop_scope(client_id: int, shop_key: str, seller: str, conn=N
         shop_binding._seller_identity_matches(seller, value) for value in known
     )
     if not matches:
-        raise HTTPException(status_code=409, detail={"code":"seller_scope_mismatch","message":"客服账号不属于当前Bot令牌绑定的店铺"})
+        raise HTTPException(status_code=409, detail={"code":"seller_scope_mismatch","message":"客服账号不属于当前 ShopKey 授权的店铺"})
     return canonical or seller
 
 
