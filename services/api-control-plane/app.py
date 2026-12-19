@@ -1812,39 +1812,11 @@ def admin_toggle_client(client_id: int, _: str = Depends(require_admin)) -> Dict
 
 @app.delete("/api/admin/clients/{client_id}")
 def admin_delete_client(client_id: int, _: str = Depends(require_admin)) -> Dict[str, Any]:
-    with db() as conn:
-        bindings = conn.execute(
-            """SELECT runtime_client_id,shop_key FROM bot_client_shop_binding
-               WHERE client_id=? AND is_runtime_alias=0
-                 AND runtime_client_id IS NOT NULL AND runtime_client_id<>client_id""",
-            (client_id,),
-        ).fetchall()
-        for row in bindings:
-            runtime_id = int(row["runtime_client_id"])
-            shop_key = str(row["shop_key"])
-            other_shop_owners = int(conn.execute(
-                """SELECT COUNT(*) FROM bot_client_shop_binding
-                   WHERE runtime_client_id=? AND shop_key=? AND client_id<>? AND is_runtime_alias=0""",
-                (runtime_id, shop_key, client_id),
-            ).fetchone()[0])
-            if other_shop_owners == 0:
-                conn.execute(
-                    "DELETE FROM bot_client_shop_binding WHERE runtime_client_id=? AND shop_key=? AND is_runtime_alias=1",
-                    (runtime_id, shop_key),
-                )
-            other_runtime_refs = int(conn.execute(
-                """SELECT COUNT(*) FROM bot_client_shop_binding
-                   WHERE runtime_client_id=? AND client_id<>? AND is_runtime_alias=0""",
-                (runtime_id, client_id),
-            ).fetchone()[0])
-            principal = conn.execute(
-                "SELECT is_internal FROM client_tokens WHERE id=?",
-                (runtime_id,),
-            ).fetchone()
-            if principal and bool(principal["is_internal"]) and other_runtime_refs == 0:
-                conn.execute("DELETE FROM client_tokens WHERE id=?", (runtime_id,))
-        conn.execute("DELETE FROM client_tokens WHERE id=?", (client_id,))
-    return {"ok": True}
+    raise HTTPException(
+        status_code=410,
+        detail="客户端令牌主体已转为历史数据身份，禁止删除以保护知识库、设备和店铺历史数据。请在【店铺授权】中停用对应 ShopKey。",
+    )
+
 
 @app.get("/api/runtime/v1/config")
 def runtime_config(client: Dict[str, Any] = Depends(require_client)) -> Dict[str, Any]:
