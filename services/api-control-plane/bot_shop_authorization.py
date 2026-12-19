@@ -123,6 +123,34 @@ def init_db() -> None:
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_client_shop_binding'"
         ).fetchone()
         if exists:
+            # Quarantine every identity that shares one runtime principal in a
+            # single pass. Incremental candidate insertion can otherwise miss a
+            # third (or later) identity after an earlier pair was removed.
+            shared_principals = conn.execute("""
+                SELECT COALESCE(runtime_client_id,client_id) AS runtime_id
+                FROM bot_client_shop_binding
+                WHERE COALESCE(is_runtime_alias,0)=0 AND TRIM(shop_key)<>''
+                GROUP BY COALESCE(runtime_client_id,client_id)
+                HAVING COUNT(DISTINCT shop_key)>1
+            """).fetchall()
+            for shared_row in shared_principals:
+                shared_runtime_id = int(shared_row["runtime_id"])
+                identities = conn.execute("""
+                    SELECT DISTINCT shop_key FROM bot_client_shop_binding
+                    WHERE COALESCE(runtime_client_id,client_id)=?
+                      AND COALESCE(is_runtime_alias,0)=0 AND TRIM(shop_key)<>''
+                """, (shared_runtime_id,)).fetchall()
+                for identity_row in identities:
+                    shared_identity = str(identity_row["shop_key"] or "").strip()
+                    conn.execute("""
+                        INSERT OR REPLACE INTO bot_shop_authorization_migration_conflicts
+                        (shop_identity_key,candidate_runtime_ids_json,detected_at)
+                        VALUES(?,?,?)
+                    """, (shared_identity, json.dumps([shared_runtime_id]), core._now()))
+                    conn.execute(
+                        "DELETE FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+                        (shared_identity,),
+                    )
             rows = conn.execute("""
                 SELECT shop_key,
                        COUNT(DISTINCT COALESCE(runtime_client_id,client_id)) AS principal_count,
