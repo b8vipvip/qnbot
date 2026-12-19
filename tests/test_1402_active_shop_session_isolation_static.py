@@ -61,7 +61,7 @@ def test_each_shop_keeps_independent_shopkey_while_client_token_is_global():
 
 
 def test_expired_webview_focus_can_only_fall_back_to_exact_foreground_desk_binding():
-    coordinator = text("src/Bot/ChromeNs/MultiShopRuntimeSessionCoordinator.cs")
+    coordinator = text(COORDINATOR)
     native = coordinator[
         coordinator.index("internal static bool ValidateNativeSend"):
         coordinator.index("internal static void ReassertCurrent")
