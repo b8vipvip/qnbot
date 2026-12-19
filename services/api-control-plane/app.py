@@ -304,8 +304,8 @@ def bearer_token(request: Request) -> str:
 
 
 def require_client(request: Request) -> Dict[str, Any]:
-    # X-Shop-Key remains the stable internal shop-scope ID used by existing data
-    # partitions. The Bearer value is now the server-issued, high-entropy ShopKey.
+    # X-Shop-Key is the stable internal shop-scope ID; Bearer is the server-issued
+    # high-entropy ShopKey. Legacy client tokens are accepted only during migration.
     shop_identity = (request.headers.get("x-shop-key") or "").strip()
     credential = bearer_token(request)
     if not shop_identity:
@@ -315,17 +315,17 @@ def require_client(request: Request) -> Dict[str, Any]:
 
     try:
         import bot_shop_authorization as shop_authorization
-        try:
-            client = shop_authorization.resolve_shop_key(credential)
-            if client["shop_key"] != shop_identity:
-                raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
-            return client
-        except HTTPException as auth_error:
-            if auth_error.detail != "店铺授权 ShopKey 不存在或未授权":
-                raise
+        if getattr(shop_authorization, "_cp", None) is not None:
+            try:
+                client = shop_authorization.resolve_shop_key(credential)
+                if client["shop_key"] != shop_identity:
+                    raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
+                return client
+            except HTTPException as auth_error:
+                if auth_error.detail != "店铺授权 ShopKey 不存在或未授权":
+                    raise
 
-        # Temporary bridge for already-installed clients. It preserves service
-        # continuity but never treats the predictable legacy ShopKey as a secret.
+        # Temporary bridge for old installations; this does not create new client tokens.
         legacy_client = authenticate_client_token(credential)
         if not legacy_client:
             raise HTTPException(status_code=403, detail="店铺授权 ShopKey 不存在或未授权")
@@ -336,7 +336,13 @@ def require_client(request: Request) -> Dict[str, Any]:
             False,
             (request.headers.get("x-shop-seller") or "").strip(),
         )
-        return shop_authorization.sync_legacy_binding(int(legacy_client["id"]), shop_identity)
+        runtime_id = shop_binding.resolve_runtime_client_id(int(legacy_client["id"]), shop_identity)
+        result = dict(legacy_client)
+        result["parent_client_id"] = int(legacy_client["id"])
+        result["id"] = int(runtime_id)
+        result["shop_key"] = shop_identity
+        result["auth_mode"] = "legacy_client_token"
+        return result
     except HTTPException:
         raise
     except Exception as exc:
