@@ -39,7 +39,7 @@ def advice_api(control_plane, monkeypatch):
     class Console:
         @staticmethod
         def _runtime_client(request):
-            return {"id": int(request.client_id)}
+            return {"id": int(request.client_id), "shop_key": str(getattr(request, "headers", {}).get("x-shop-key", "") or "")}
 
     class Binding:
         @staticmethod
@@ -54,7 +54,7 @@ def advice_api(control_plane, monkeypatch):
 
 
 def request_for(client_id):
-    return SimpleNamespace(client_id=client_id)
+    return SimpleNamespace(client_id=client_id, headers={"x-shop-key": ""})
 
 
 def claim(module, client_id, shop, buyer="buyer-1", order="order-1", advice="knowledge-1", request_id=None):
