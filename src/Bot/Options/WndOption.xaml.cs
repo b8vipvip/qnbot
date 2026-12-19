@@ -96,7 +96,6 @@ namespace Bot.Options
         {
             ShopBindingOptionsControl shopBinding = null;
             CtlDataManagement dataManagement = null;
-            BotUpdateOptionsControl aboutUpdate = null;
             AutoDeliveryOptionsControl autoDelivery = null;
             ShopStrategyOptionsControl shopStrategy = null;
             RunInShopScope(delegate
@@ -108,21 +107,19 @@ namespace Bot.Options
                 }
                 catch (Exception ex)
                 {
-                    // Feature-specific UI is optional. Keep the critical Shop Binding
-                    // page available so a stale/offline QN session cannot lock the user
-                    // out of replacing the Bot client token.
+                    // Feature-specific UI is optional. Keep the per-shop configuration
+                    // page available even if an optional feature editor fails to load.
                     _featureSettings = null;
                     Log.Exception(ex);
                 }
                 autoDelivery = new AutoDeliveryOptionsControl(Seller);
                 shopStrategy = new ShopStrategyOptionsControl(_shop.ShopKey);
                 dataManagement = new CtlDataManagement();
-                aboutUpdate = new BotUpdateOptionsControl();
             });
 
-            AddPage("店铺与连接", "店铺绑定", "管理当前店铺身份、Bot 服务端地址、独立令牌和云端智能知识中心同步。",
+            AddPage("店铺配置", "本店配置", "管理当前店铺的身份信息、知识库云同步、诊断、数据迁移与备份。",
                 OptionEnum.ShopBinding, shopBinding);
-            AddPage("店铺与连接", "店铺策略", "本店商品列表、每7天自动更新和立即获取商品。",
+            AddPage("店铺配置", "商品与店铺策略", "本店商品列表、每7天自动更新和立即获取商品。",
                 OptionEnum.ShopStrategy, shopStrategy);
             if (_featureSettings != null)
             {
@@ -146,8 +143,7 @@ namespace Bot.Options
                 AddFeaturePage("数据与安全", "商业化合规", "维护上线前的隐私、告知和人工接管清单。",
                     OptionEnum.Compliance, "商业化合规清单");
             }
-            AddPage("系统", "关于与更新", "检查正式版本、查看更新说明和自动更新状态。",
-                OptionEnum.AboutUpdate, aboutUpdate);
+            }
         }
 
         private void AddPage(string group, string title, string description, OptionEnum pageType, IOptions control)
@@ -290,11 +286,11 @@ namespace Bot.Options
         {
             if (_shop == null)
             {
-                txtShopScope.Text = Seller + " · 旧全局兼容模式（尚未取得稳定 ShopKey）";
+                txtShopScope.Text = Seller + " · 本店配置（旧身份兼容模式）";
                 btnSave.ToolTip = "保存为当前客服的旧全局兼容设置";
                 return;
             }
-            txtShopScope.Text = (_shop.DisplayName ?? Seller) + " · ShopKey：" + _shop.ShopKey + " · 设置窗口已锁定本店";
+            txtShopScope.Text = (_shop.DisplayName ?? Seller) + " · ShopKey：" + _shop.ShopKey + " · 当前页面仅修改本店配置";
             btnSave.ToolTip = "保存到本店独立配置：" + _shop.ShopKey + "。切换千牛客服后请重新打开设置。";
         }
 
