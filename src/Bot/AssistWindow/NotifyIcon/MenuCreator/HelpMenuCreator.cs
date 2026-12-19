@@ -291,7 +291,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     {
                         await RefreshShopBindingRowsAsync(shopPanel, dialog, token.Text);
                     };
-                                        dialog.Controls.Add(hint);
+                    dialog.Controls.Add(hint);
                     dialog.Controls.Add(test);
                     dialog.Controls.Add(reset);
                     dialog.Controls.Add(clearToken);
@@ -397,6 +397,11 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     action.Enabled = false;
                     try
                     {
+                        if (!string.Equals(
+                            ShopControlPlaneConnectionStore.GetProgramClientToken(),
+                            (token ?? string.Empty).Trim(),
+                            StringComparison.Ordinal))
+                            throw new InvalidOperationException("请先点击「保存」保存统一客户端令牌，再执行店铺绑定操作。");
                         if (isBound)
                         {
                             if (MessageBox.Show(owner,
