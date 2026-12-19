@@ -294,7 +294,17 @@ namespace Bot.ChromeNs
         private void TouchSessionBusinessActivity(WebSocketSession session)
         {
             if (session == null || string.IsNullOrWhiteSpace(session.SessionID)) return;
-            _sessionLastActivityUtc[session.SessionID] = DateTime.UtcNow;
+            // A frame that started before disconnect can reach this update after cleanup.
+            // Use the same close lock and require the exact currently registered socket.
+            lock (_sellerSessionSync)
+            {
+                WebSocketSession currentSession;
+                if (!_connectedSessions.ContainsKey(session.SessionID)
+                    || !_liveSessions.TryGetValue(session.SessionID, out currentSession)
+                    || !ReferenceEquals(currentSession, session)) return;
+
+                _sessionLastActivityUtc[session.SessionID] = DateTime.UtcNow;
+            }
         }
 
         private void ScheduleDuplicateSessionClose(string sessionId, string shopKey, string reason)
