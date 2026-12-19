@@ -143,7 +143,6 @@ namespace Bot.Options
                 AddFeaturePage("数据与安全", "商业化合规", "维护上线前的隐私、告知和人工接管清单。",
                     OptionEnum.Compliance, "商业化合规清单");
             }
-            }
         }
 
         private void AddPage(string group, string title, string description, OptionEnum pageType, IOptions control)
