@@ -531,6 +531,9 @@ namespace Bot.ChromeNs
             using (var request = new HttpRequestMessage(method, serverUrl + path))
             {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                var activeShop = ShopSettingsScope.Current;
+                if (activeShop == null) throw new InvalidOperationException("无法确认当前店铺 ShopKey");
+                request.Headers.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey);
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
                 request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-manual-recharge/1.0");
                 if (payload != null)
