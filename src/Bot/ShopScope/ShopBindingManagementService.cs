@@ -12,9 +12,9 @@ namespace Bot.ShopScope
 {
     internal static class ShopBindingManagementService
     {
-        internal static async Task<HashSet<string>> GetBoundShopKeysAsync(ShopContext shop)
+        internal static async Task<HashSet<string>> GetBoundShopKeysAsync(ShopContext shop, string tokenOverride = null)
         {
-            var token = GetToken(shop, out var server);
+            var token = GetToken(shop, out var server, tokenOverride);
             using (var http = CreateClient())
             using (var request = new HttpRequestMessage(HttpMethod.Get,
                 server.TrimEnd('/') + "/api/runtime/v1/shop-binding"))
@@ -38,9 +38,9 @@ namespace Bot.ShopScope
             }
         }
 
-        internal static async Task UnbindAsync(ShopContext shop)
+        internal static async Task UnbindAsync(ShopContext shop, string tokenOverride = null)
         {
-            var token = GetToken(shop, out var server);
+            var token = GetToken(shop, out var server, tokenOverride);
             using (var http = CreateClient())
             using (var request = new HttpRequestMessage(HttpMethod.Delete,
                 server.TrimEnd('/') + "/api/runtime/v1/shop-binding/" + Uri.EscapeDataString(shop.ShopKey)))
@@ -56,11 +56,12 @@ namespace Bot.ShopScope
             }
         }
 
-        private static string GetToken(ShopContext shop, out string server)
+        private static string GetToken(ShopContext shop, out string server, string tokenOverride = null)
         {
             if (shop == null) throw new ArgumentNullException(nameof(shop));
             var store = new ShopControlPlaneConnectionStore(shop, new ShopScopedPathProvider());
             server = store.GetServerUrl();
+            if (!string.IsNullOrWhiteSpace(tokenOverride)) return tokenOverride.Trim();
             string token, error;
             if (!store.TryGetToken(out token, out error) || string.IsNullOrWhiteSpace(token))
                 throw new InvalidOperationException("尚未配置统一客户端令牌：" + (error ?? string.Empty));
