@@ -32,7 +32,7 @@ const titles={
  dashboard:["运行总览","查看上游状态、模型池和最近调用情况。"],
  providers:["供应商与模型","统一管理上游密钥、主备模型、协议能力和定时深测。"],
  tests:["测试中心","复用 test_api_models_v4 的普通测试与深度测试能力。"],
- clients:["Bot 客户端","为每台 Windows Bot 签发独立访问令牌。"],
+ clients:["店铺授权","为每个店铺签发独立 ShopKey，允许同店多设备使用。"],
  deploy:["部署与安全","查看 Bot 连接地址、HTTPS 和备份建议。"]
 };
 function switchPage(page){state.currentPage=page;document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id===`page-${page}`));document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.page===page));$("pageTitle").textContent=titles[page][0];$("pageSubtitle").textContent=titles[page][1];refreshCurrent()}
@@ -44,12 +44,12 @@ async function loadDashboard(){
   $("metricCards").innerHTML=[
     ["启用供应商",d.enabled_provider_count,"统一调度的上游站点"],
     ["健康供应商",d.healthy_provider_count,"最近深测确认可用"],
-    ["Bot 客户端",d.client_count,"当前启用的令牌"],
+    ["已授权店铺",d.client_count,"当前有效的 ShopKey 授权"],
     ["最近测试",d.recent_tests.length,"普通、深度和定时任务"]
   ].map(x=>`<div class="metric"><span>${x[0]}</span><strong>${x[1]}</strong><small>${x[2]}</small></div>`).join("");
   $("dashboardProviders").innerHTML=d.providers.length?d.providers.map(providerCard).join(""):`<div class="empty">尚未配置供应商</div>`;
   $("dashboardTests").innerHTML=d.recent_tests.length?`<table><thead><tr><th>供应商</th><th>模式</th><th>状态</th><th>时间（北京时间）</th></tr></thead><tbody>${d.recent_tests.slice(0,8).map(t=>`<tr><td>${esc(t.provider_name)}</td><td>${esc(t.mode)}</td><td>${badge(t.status,statusKind(t.status))}</td><td>${esc(cnTime(t.finished_at||t.created_at,""))}</td></tr>`).join("")}</tbody></table>`:`<div class="empty">暂无测试记录</div>`;
-  $("requestLogs").innerHTML=d.recent_requests.length?`<table><thead><tr><th>时间（北京时间）</th><th>客户端</th><th>类型</th><th>供应商</th><th>模型</th><th>协议</th><th>耗时</th><th>结果</th></tr></thead><tbody>${d.recent_requests.map(r=>`<tr><td>${esc(cnTime(r.created_at,""))}</td><td>${esc(r.client_name||"-")}</td><td>${esc(r.request_kind)}</td><td>${esc(r.provider_name||"-")}</td><td>${esc(r.resolved_model||"-")}</td><td>${badge(r.protocol||"-","blue")}</td><td>${r.latency_ms}ms</td><td>${r.success?badge("成功","good"):badge("失败","bad")}</td></tr>`).join("")}</tbody></table>`:`<div class="empty">Bot 尚未通过网关发起调用</div>`;
+  $("requestLogs").innerHTML=d.recent_requests.length?`<table><thead><tr><th>时间（北京时间）</th><th>店铺身份</th><th>类型</th><th>供应商</th><th>模型</th><th>协议</th><th>耗时</th><th>结果</th></tr></thead><tbody>${d.recent_requests.map(r=>`<tr><td>${esc(cnTime(r.created_at,""))}</td><td>${esc(r.client_name||"-")}</td><td>${esc(r.request_kind)}</td><td>${esc(r.provider_name||"-")}</td><td>${esc(r.resolved_model||"-")}</td><td>${badge(r.protocol||"-","blue")}</td><td>${r.latency_ms}ms</td><td>${r.success?badge("成功","good"):badge("失败","bad")}</td></tr>`).join("")}</tbody></table>`:`<div class="empty">Bot 尚未通过网关发起调用</div>`;
 }
 function providerCard(p){return `<div class="provider-card"><div class="provider-top"><strong>${esc(p.name)}</strong>${badge(p.last_status,statusKind(p.last_status))}</div><div class="provider-url">${esc(p.base_url)}</div><div class="provider-meta">${badge("主文本："+(p.main_text_model||"未设置"),"blue")}${p.main_vision_model?badge("主视觉："+p.main_vision_model,"blue"):""}${badge("协议："+(p.protocol_order||[]).join(" → "),"gray")}${p.auto_test_enabled?badge(`每 ${p.auto_test_interval_hours} 小时深测`,"good"):badge("未启用定时深测","gray")}</div></div>`}
 async function loadProviders(){
