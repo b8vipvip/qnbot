@@ -30,7 +30,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("打开日志", OnShowLogClicked));
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("清空日志", OnClearLogClicked));
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateSeparator());
-            helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("客户端设置", OnServerConfigClicked));
+            helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("服务端连接设置", OnServerConfigClicked));
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateSeparator());
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("关于与版本更新", OnAboutClicked));
         }
