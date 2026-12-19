@@ -114,6 +114,40 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_bot_shop_auth_enabled ON bot_shop_authorizations(enabled,updated_at DESC)")
 
 
+
+def sync_legacy_binding(client_id: int, shop_key: str) -> Dict[str, Any]:
+    """Bridge a valid legacy claim into the new ShopKey-only authorization registry."""
+    key = (shop_key or "").strip()
+    digest = _shop_key_hash(key)
+    with _cp.db() as conn:
+        row = conn.execute("""
+            SELECT b.runtime_client_id,b.seller,b.updated_at,c.name,c.enabled
+            FROM bot_client_shop_binding b
+            JOIN client_tokens c ON c.id=COALESCE(b.runtime_client_id,b.client_id)
+            WHERE b.client_id=? AND b.shop_key=? AND COALESCE(b.is_runtime_alias,0)=0
+        """, (int(client_id), key)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=403, detail="该 ShopKey 尚未绑定到有效店铺")
+        runtime_id = int(row["runtime_client_id"] or client_id)
+        existing = conn.execute(
+            "SELECT runtime_client_id,enabled FROM bot_shop_authorizations WHERE shop_key_hash=?",
+            (digest,),
+        ).fetchone()
+        if existing is not None and int(existing["runtime_client_id"]) != runtime_id:
+            raise HTTPException(status_code=409, detail="ShopKey 已归属其他店铺授权，拒绝覆盖")
+        conn.execute("""
+            INSERT OR IGNORE INTO bot_shop_authorizations
+            (shop_key_hash,key_prefix,runtime_client_id,shop_name,seller,enabled,source,
+             legacy_client_id,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,'legacy',?,?,?)
+        """, (
+            digest, key[:12], runtime_id, str(row["name"] or row["seller"] or key)[:160],
+            str(row["seller"] or "")[:160], int(bool(row["enabled"])),
+            int(client_id), str(row["updated_at"] or core._now()),
+            str(row["updated_at"] or core._now()),
+        ))
+    return resolve_shop_key(key)
+
 def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
     """Resolve a ShopKey directly to its isolated data principal; no client token required."""
     key = (shop_key or "").strip()
