@@ -99,6 +99,7 @@ def test_admin_shop_authorization_api_lists_issues_and_revokes_one_key_per_shop(
     assert '@router.get("/api/admin/shops")' in server
     assert '@router.post("/api/admin/shops")' in server
     assert '@router.post("/api/admin/shops/{runtime_client_id}/toggle")' in server
+    assert '@router.post("/api/admin/shops/{runtime_client_id}/rotate")' in server
     assert "shop_identity_key: str" in server
     assert "runtime_client_id INTEGER NOT NULL UNIQUE" in server
     assert "data_preserved" in server
