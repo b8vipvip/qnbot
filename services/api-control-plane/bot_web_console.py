@@ -218,12 +218,21 @@ def _shop_identity_for_runtime_client(conn, client_id: int) -> str:
         ).fetchone()
         if row is not None:
             return str(row["shop_identity_key"] or "").strip() if bool(row["enabled"]) else ""
-    legacy = conn.execute(
-        """SELECT shop_key FROM bot_client_shop_binding
-           WHERE is_runtime_alias=0 AND (runtime_client_id=? OR client_id=?)
-           ORDER BY CASE WHEN runtime_client_id=? THEN 0 ELSE 1 END LIMIT 1""",
-        (int(client_id), int(client_id), int(client_id)),
-    ).fetchone()
+    legacy_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall()
+    }
+    if {"runtime_client_id", "is_runtime_alias"}.issubset(legacy_columns):
+        legacy = conn.execute(
+            """SELECT shop_key FROM bot_client_shop_binding
+               WHERE is_runtime_alias=0 AND (runtime_client_id=? OR client_id=?)
+               ORDER BY CASE WHEN runtime_client_id=? THEN 0 ELSE 1 END LIMIT 1""",
+            (int(client_id), int(client_id), int(client_id)),
+        ).fetchone()
+    else:
+        legacy = conn.execute(
+            "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=? LIMIT 1",
+            (int(client_id),),
+        ).fetchone()
     return str(legacy["shop_key"] or "").strip() if legacy else ""
 
 
