@@ -30,10 +30,11 @@ def test_server_packages_and_registers_mobile_console():
     assert "bot_web_admin.py" in dockerfile
 
 
-def test_web_login_is_bound_to_client_token_and_session():
+def test_web_login_is_bound_to_server_issued_shopkey_and_session():
     source = read(SERVICE)
     assert '@router.post("/api/bot-web/login")' in source
-    assert "_client_by_token(token, capture_cipher=True, request_path=request.url.path)" in source
+    assert "resolve_shop_key(shop_key)" in source
+    assert "resolve_shop_identity(shop_identity)" in source
     assert 'request.session["bot_web_client_id"]' in source
     assert '@router.get("/api/bot-web/snapshot")' in source
     assert "Depends(_web_client)" in source
@@ -41,17 +42,16 @@ def test_web_login_is_bound_to_client_token_and_session():
     assert "Depends(_runtime_client)" in source
 
 
-def test_tokens_are_encrypted_for_admin_copy_and_can_be_rotated():
-    service = read(SERVICE)
+def test_client_token_admin_endpoints_are_retired_in_favor_of_shop_authorization():
     admin = read(ADMIN)
-    script = read(ADMIN_SCRIPT)
-    assert "token_cipher" in service
-    assert "_cp.encrypt_secret(token)" in admin
-    assert "_cp.decrypt_secret(row[\"token_cipher\"])" in admin
-    assert '"/api/admin/mobile-bot/clients"' in script
-    assert "copyClientToken" in script
-    assert "rotateClientToken" in script
-    assert "旧令牌会立即失效" in script
+    shop_auth = read(ROOT / "services" / "api-control-plane" / "bot_shop_authorization.py")
+    assert "独立客户端令牌已取消" in admin
+    assert "不再提供客户端令牌" in admin
+    assert "不再轮换客户端令牌" in admin
+    assert '@router.post("/api/admin/shops")' in shop_auth
+    assert '@router.get("/api/admin/shops")' in shop_auth
+    assert "ShopKey 只显示这一次" in shop_auth
+
 
 
 def test_mobile_page_has_status_messages_settings_and_manual_reply():
@@ -133,8 +133,9 @@ def test_admin_console_links_mobile_page_and_copy_extension():
     assert 'href="/bot/"' not in index
     assert "手机 Web 端" in index
     assert "/bot/" in index
-    assert 'src="/static/client-token-copy.js"' in index
-    assert "管理员可复制对应令牌" in index
+    assert "店铺授权管理" in index
+    assert "服务端签发的 ShopKey" in index
+    assert "管理员可复制对应令牌" not in index
 
 
 def test_bot_web_mirror_exports_all_buyers_and_matches_desktop_100_turn_window():
