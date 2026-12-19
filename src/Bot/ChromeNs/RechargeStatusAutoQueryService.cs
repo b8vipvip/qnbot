@@ -280,7 +280,9 @@ namespace Bot.ChromeNs
             string failure = string.Empty;
             try
             {
-                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);\n                if (shop == null) throw new Exception("无法确认充值查询所属店铺");\n                result = await QueryServerAsync(shop, seller, buyer, code);
+                var shop = ShopContextLocator.ResolveRuntimeByShopKey(shopKey);
+                if (shop == null) throw new Exception("无法确认充值查询所属店铺");
+                result = await QueryServerAsync(shop, seller, buyer, code);
             }
             catch (Exception ex)
             {
@@ -607,7 +609,8 @@ namespace Bot.ChromeNs
 
         private static string Safe(string value)
         {
-            value = Regex.Replace((value ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim(), @"\s+", " ");
+            value = Regex.Replace((value ?? string.Empty).Replace("\r", " ").Replace("
+", " ").Trim(), @"\s+", " ");
             return value.Length <= 300 ? value : value.Substring(0, 300) + "...";
         }
     }
