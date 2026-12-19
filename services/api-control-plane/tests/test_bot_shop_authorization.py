@@ -222,13 +222,16 @@ def test_admin_toggle_disables_and_restores_only_shop_authorization(tmp_path):
     cp = setup(tmp_path)
     secret = provision(cp)
     runtime_id = auth.resolve_shop_key(secret)["id"]
+    version_before = auth.resolve_shop_key(secret)["auth_version"]
     disabled = auth.admin_toggle_shop(runtime_id, "admin")
     assert disabled["enabled"] is False
     with pytest.raises(HTTPException):
         auth.resolve_shop_key(secret)
     enabled = auth.admin_toggle_shop(runtime_id, "admin")
     assert enabled["enabled"] is True
-    assert auth.resolve_shop_key(secret)["id"] == runtime_id
+    restored = auth.resolve_shop_key(secret)
+    assert restored["id"] == runtime_id
+    assert restored["auth_version"] == version_before + 2
     assert enabled["data_preserved"] is True
 
 
@@ -277,3 +280,19 @@ def test_unauthenticated_registration_does_not_disclose_existing_shop_authorizat
     assert result["status"] == "already_registered"
     assert "enabled" not in result
     assert "runtime_client_id" not in result
+
+
+
+def test_rotating_shopkey_invalidates_old_key_and_increments_session_version(tmp_path):
+    cp = setup(tmp_path)
+    old_key = provision(cp)
+    runtime_id = auth.resolve_shop_key(old_key)["id"]
+    old_version = auth.resolve_shop_key(old_key)["auth_version"]
+    rotated = auth.admin_rotate_shop_key(runtime_id, "admin")
+    assert rotated["shop_key"] != old_key
+    assert rotated["warning"].startswith("旧 ShopKey 已立即失效")
+    with pytest.raises(HTTPException):
+        auth.resolve_shop_key(old_key)
+    current = auth.resolve_shop_key(rotated["shop_key"])
+    assert current["id"] == runtime_id
+    assert current["auth_version"] == old_version + 1
