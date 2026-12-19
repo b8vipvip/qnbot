@@ -514,3 +514,38 @@ def test_unbind_history_table_is_created_and_list_unbind_routes_are_registered(t
     paths = {(route.path, tuple(sorted(route.methods or []))) for route in binding.router.routes}
     assert ("/api/runtime/v1/shop-binding", ("GET",)) in paths
     assert ("/api/runtime/v1/shop-binding/{shop_key}", ("DELETE",)) in paths
+
+def test_runtime_unbind_endpoint_revokes_only_selected_shop_and_preserves_runtime_data(tmp_path, monkeypatch):
+    from starlette.requests import Request
+
+    cp = setup_cp(tmp_path)
+    binding.ensure_binding(1, "shop_a", False, "seller-a")
+    binding.ensure_binding(1, "shop_b", False, "seller-b")
+    with cp.db() as conn:
+        runtime_id = conn.execute(
+            "SELECT runtime_client_id FROM bot_client_shop_binding WHERE client_id=1 AND shop_key='shop_b'"
+        ).fetchone()["runtime_client_id"]
+        conn.execute("INSERT INTO bot_messages(client_id) VALUES(?)", (runtime_id,))
+    monkeypatch.setattr(core, "_bearer", lambda request: "test-token")
+    monkeypatch.setattr(core, "_client_by_token", lambda *args, **kwargs: {"id": 1, "name": "test"})
+    request = Request({
+        "type": "http", "method": "DELETE", "path": "/api/runtime/v1/shop-binding/shop_b",
+        "headers": [(b"authorization", b"Bearer test-token")],
+        "scheme": "https", "server": ("localhost", 443), "query_string": b"",
+    })
+
+    result = binding.runtime_unbind_shop("shop_b", request)
+    assert result["ok"] and result["unbound"] and result["data_preserved"]
+    with cp.db() as conn:
+        active = conn.execute(
+            "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=1 AND is_runtime_alias=0 ORDER BY shop_key"
+        ).fetchall()
+        history = conn.execute(
+            "SELECT runtime_client_id FROM bot_client_shop_binding_history WHERE client_id=1 AND shop_key='shop_b'"
+        ).fetchone()
+        messages = conn.execute("SELECT COUNT(*) FROM bot_messages WHERE client_id=?", (runtime_id,)).fetchone()[0]
+    assert [row["shop_key"] for row in active] == ["shop_a"]
+    assert history["runtime_client_id"] == runtime_id
+    assert messages == 1
+    assert binding.ensure_binding(1, "shop_b", False, "seller-b")["ok"]
+    assert binding.resolve_runtime_client_id(1, "shop_b") == runtime_id
