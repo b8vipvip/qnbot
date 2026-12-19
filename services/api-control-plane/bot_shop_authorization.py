@@ -102,6 +102,24 @@ def init_db() -> None:
                     """, (identity, json.dumps(sorted(int(x["runtime_id"]) for x in candidates)), core._now()))
                     continue
                 runtime_id = int(row["runtime_id"])
+                duplicate_principal = conn.execute("""
+                    SELECT shop_identity_key FROM bot_shop_authorization_candidates
+                    WHERE runtime_client_id=? AND shop_identity_key<>? LIMIT 1
+                """, (runtime_id, identity)).fetchone()
+                if duplicate_principal:
+                    other_identity = str(duplicate_principal["shop_identity_key"])
+                    candidate_ids = json.dumps([runtime_id])
+                    for conflicted_identity in (identity, other_identity):
+                        conn.execute("""
+                            INSERT OR REPLACE INTO bot_shop_authorization_migration_conflicts
+                            (shop_identity_key,candidate_runtime_ids_json,detected_at)
+                            VALUES(?,?,?)
+                        """, (conflicted_identity, candidate_ids, core._now()))
+                        conn.execute(
+                            "DELETE FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+                            (conflicted_identity,),
+                        )
+                    continue
                 principal = conn.execute(
                     "SELECT id,name FROM client_tokens WHERE id=?",
                     (runtime_id,),
