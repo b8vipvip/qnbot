@@ -481,3 +481,29 @@ def test_concurrent_shopkey_rotation_leaves_exactly_one_credential_active(tmp_pa
         ).fetchone()
     assert row["shop_key_hash"] == auth._shop_key_hash(valid[0])
     assert row["auth_version"] == workers + 1
+
+
+def test_all_identities_sharing_one_runtime_principal_are_quarantined(tmp_path):
+    cp = setup(tmp_path)
+    with cp.db() as conn:
+        conn.executemany("""
+            INSERT INTO bot_client_shop_binding
+            (client_id,shop_key,seller,runtime_client_id,is_runtime_alias,bound_at,updated_at)
+            VALUES(?,?,?,1,0,'2026-12-02','2026-12-02')
+        """, [
+            (2, "qn_shared_shop_b", "Seller B"),
+            (3, "qn_shared_shop_c", "Seller C"),
+        ])
+    auth.init_db()
+    with cp.db() as conn:
+        for identity in ("qn_deterministic12", "qn_shared_shop_b", "qn_shared_shop_c"):
+            assert conn.execute(
+                "SELECT 1 FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+                (identity,),
+            ).fetchone() is None
+            conflict = conn.execute(
+                "SELECT candidate_runtime_ids_json FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key=?",
+                (identity,),
+            ).fetchone()
+            assert conflict is not None
+            assert conflict["candidate_runtime_ids_json"] == "[1]"
