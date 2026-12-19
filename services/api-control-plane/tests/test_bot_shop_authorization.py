@@ -378,3 +378,106 @@ def test_legacy_bridge_rejects_shopkey_migrated_or_revoked_identity(tmp_path):
         auth.sync_legacy_binding(1, "qn_deterministic12")
     assert caught.value.status_code == 403
     assert "不能回退访问" in str(caught.value.detail)
+
+
+def test_concurrent_first_registration_creates_one_candidate_and_one_runtime_principal(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    cp = setup(tmp_path)
+    workers = 8
+    barrier = Barrier(workers)
+
+    def register(index):
+        request = type("Request", (), {
+            "headers": {
+                "x-shop-key": "qn_concurrent_shop_01",
+                "x-shop-seller": "Concurrent Seller",
+            },
+            "client": type("Client", (), {"host": f"198.18.0.{index + 1}"})(),
+        })()
+        barrier.wait(timeout=5)
+        return auth.runtime_register_shop(request)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(register, range(workers)))
+
+    assert all(result["status"] in {"pending_admin_approval", "already_registered"} for result in results)
+    with cp.db() as conn:
+        candidates = conn.execute(
+            "SELECT COUNT(*) FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+            ("qn_concurrent_shop_01",),
+        ).fetchone()[0]
+        principals = conn.execute(
+            "SELECT COUNT(*) FROM client_tokens WHERE name='Concurrent Seller' AND is_internal=1"
+        ).fetchone()[0]
+    assert candidates == 1
+    assert principals == 1
+
+
+def test_concurrent_shopkey_issuance_has_exactly_one_winner(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    cp = setup(tmp_path)
+    workers = 8
+    barrier = Barrier(workers)
+    data = auth.ShopAuthorizationInput(
+        shop_identity_key="qn_deterministic12",
+        name="Seller A",
+        seller="Seller A",
+    )
+
+    def issue(_):
+        barrier.wait(timeout=5)
+        try:
+            return auth.admin_create_shop(data, "admin")
+        except HTTPException as exc:
+            return exc
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(issue, range(workers)))
+
+    successes = [item for item in results if isinstance(item, dict)]
+    failures = [item for item in results if isinstance(item, HTTPException)]
+    assert len(successes) == 1
+    assert len(failures) == workers - 1
+    assert all(item.status_code == 409 for item in failures)
+    assert auth.resolve_shop_key(successes[0]["shop_key"])["shop_key"] == "qn_deterministic12"
+    with cp.db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM bot_shop_authorizations").fetchone()[0] == 1
+
+
+def test_concurrent_shopkey_rotation_leaves_exactly_one_credential_active(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    cp = setup(tmp_path)
+    old_key = provision(cp)
+    runtime_id = auth.resolve_shop_key(old_key)["id"]
+    workers = 6
+    barrier = Barrier(workers)
+
+    def rotate(_):
+        barrier.wait(timeout=5)
+        return auth.admin_rotate_shop_key(runtime_id, "admin")["shop_key"]
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        issued = list(pool.map(rotate, range(workers)))
+
+    assert len(set(issued)) == workers
+    valid = []
+    for key in issued:
+        try:
+            auth.resolve_shop_key(key)
+            valid.append(key)
+        except HTTPException as exc:
+            assert exc.status_code == 403
+    assert len(valid) == 1
+    with cp.db() as conn:
+        row = conn.execute(
+            "SELECT shop_key_hash,auth_version FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (runtime_id,),
+        ).fetchone()
+    assert row["shop_key_hash"] == auth._shop_key_hash(valid[0])
+    assert row["auth_version"] == workers + 1
