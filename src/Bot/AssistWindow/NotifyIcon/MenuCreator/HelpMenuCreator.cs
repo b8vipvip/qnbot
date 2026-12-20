@@ -45,6 +45,8 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             public ShopContext Shop { get; set; }
             public string DisplayName { get; set; }
             public bool Bound { get; set; }
+            public string AuthorizationStatus { get; set; }
+            public string AuthorizationDetail { get; set; }
         }
 
         private static async void OnShopManagementClicked(object sender, EventArgs e)
@@ -82,8 +84,8 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                 }
 
                 var paths = new ShopScopedPathProvider();
-                var bound = await ShopBindingManagementService.GetBoundShopKeysAsync(rows[0].Shop).ConfigureAwait(true);
-                foreach (var row in rows) row.Bound = bound.Contains(row.Shop.ShopKey);
+                var statuses = await ShopBindingManagementService.GetShopAuthorizationStatusesAsync().ConfigureAwait(true);
+                ApplyAuthorizationStatuses(rows, statuses);
 
                 using (var dialog = new Form())
                 using (var grid = new DataGridView())
@@ -95,7 +97,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                 {
                     dialog.Text = "客户端配置 - 店铺管理";
                     dialog.StartPosition = FormStartPosition.CenterScreen;
-                    dialog.ClientSize = new Size(720, 390);
+                    dialog.ClientSize = new Size(980, 430);
                     dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
                     dialog.MaximizeBox = false;
                     dialog.MinimizeBox = false;
@@ -109,7 +111,10 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
                     grid.Columns.Add("shop", "当前千牛店铺");
                     grid.Columns.Add("identity", "店铺内部身份");
-                    grid.Columns.Add("status", "本机授权状态");
+                    grid.Columns.Add("status", "服务端授权状态");
+                    grid.Columns["shop"].FillWeight = 22;
+                    grid.Columns["identity"].FillWeight = 36;
+                    grid.Columns["status"].FillWeight = 42;
                     var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
                     bind.Text = "绑定 / 更新 ShopKey";
                     unbind.Text = "解除本机绑定";
@@ -129,8 +134,14 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         grid.Rows.Clear();
                         foreach (var row in rows)
                         {
-                            var index = grid.Rows.Add(row.DisplayName, row.Shop.ShopKey, row.Bound ? "已绑定" : "未绑定");
+                            var index = grid.Rows.Add(
+                                row.DisplayName,
+                                row.Shop.ShopKey,
+                                string.IsNullOrWhiteSpace(row.AuthorizationStatus)
+                                    ? (row.Bound ? "已授权" : "尚未验证")
+                                    : row.AuthorizationStatus);
                             grid.Rows[index].Tag = row;
+                            grid.Rows[index].Cells["status"].ToolTipText = row.AuthorizationDetail ?? string.Empty;
                         }
                         if (grid.Rows.Count > 0) grid.Rows[0].Selected = true;
                     };
@@ -154,6 +165,8 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             }
                             new ShopControlPlaneConnectionStore(row.Shop, paths).SaveToken(key.Trim());
                             row.Bound = true;
+                            row.AuthorizationStatus = "已授权";
+                            row.AuthorizationDetail = "本店服务端 ShopKey 验证成功。";
                             render();
                             MessageBox.Show(dialog, "当前店铺 ShopKey 验证成功并已使用 DPAPI 安全保存。其他店铺及其数据不受影响。",
                                 "绑定成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -175,6 +188,8 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         {
                             await ShopBindingManagementService.UnbindAsync(row.Shop);
                             row.Bound = false;
+                            row.AuthorizationStatus = "未配置本店 ShopKey";
+                            row.AuthorizationDetail = "本机凭据已清除；服务端授权和店铺数据保持不变。";
                             render();
                             try { await WndNotifyIcon.Inst.RefreshBoundSellerMenuAsync(); } catch { }
                         }
@@ -182,15 +197,21 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     };
                     refresh.Click += async (s, args) =>
                     {
-                        var latest = await ShopBindingManagementService.GetBoundShopKeysAsync(rows[0].Shop);
-                        foreach (var row in rows) row.Bound = latest.Contains(row.Shop.ShopKey);
+                        var latest = await ShopBindingManagementService.GetShopAuthorizationStatusesAsync();
+                        ApplyAuthorizationStatuses(rows, latest);
                         render();
                     };
                     copyIdentity.Click += (s, args) =>
                     {
                         var row = selected();
                         if (row == null || string.IsNullOrWhiteSpace(row.Shop.ShopKey)) return;
-                        try { Clipboard.SetText(row.Shop.ShopKey); MessageBox.Show(dialog, "店铺内部身份 ID 已复制，可用于服务端新增店铺。", "复制成功", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+                        try
+                        {
+                            Clipboard.SetText(row.Shop.ShopKey);
+                            MessageBox.Show(dialog,
+                                "店铺内部身份 ID 已复制。若状态为“服务端未识别该 ShopKey”，请在服务端店铺授权中使用此身份 ID 登记并签发该店铺专属 ShopKey。",
+                                "复制成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        }
                         catch (Exception ex) { MessageBox.Show(dialog, "复制身份 ID 失败：" + ex.Message, "店铺管理", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
                     };
                     close.Click += (s, args) => dialog.Close();
@@ -202,6 +223,34 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             {
                 Log.Exception(ex);
                 MessageBox.Show("打开店铺管理失败：" + ex.Message, "客户端配置", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private static void ApplyAuthorizationStatuses(
+            IList<LocalShopManagementRow> rows,
+            IList<ShopAuthorizationStatus> statuses)
+        {
+            if (rows == null) return;
+            var byShop = (statuses ?? new List<ShopAuthorizationStatus>())
+                .Where(x => x != null && !string.IsNullOrWhiteSpace(x.ShopKey))
+                .GroupBy(x => x.ShopKey, StringComparer.Ordinal)
+                .ToDictionary(x => x.Key, x => x.First(), StringComparer.Ordinal);
+            foreach (var row in rows)
+            {
+                ShopAuthorizationStatus status;
+                if (row == null || row.Shop == null) continue;
+                if (byShop.TryGetValue(row.Shop.ShopKey, out status))
+                {
+                    row.Bound = status.Bound;
+                    row.AuthorizationStatus = status.Status;
+                    row.AuthorizationDetail = status.Detail;
+                }
+                else
+                {
+                    row.Bound = false;
+                    row.AuthorizationStatus = "尚无授权状态";
+                    row.AuthorizationDetail = "本机店铺注册表中没有对应的服务端验证结果。";
+                }
             }
         }
 
