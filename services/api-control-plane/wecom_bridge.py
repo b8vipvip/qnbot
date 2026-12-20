@@ -177,18 +177,9 @@ def bearer_token(request: Request) -> str:
 
 
 def require_client(request: Request) -> Dict[str, Any]:
-    token = bearer_token(request)
-    if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="客户端令牌无效")
-    with db() as conn:
-        row = conn.execute(
-            "SELECT * FROM client_tokens WHERE token_hash=? AND enabled=1",
-            (hash_token(token),),
-        ).fetchone()
-        if not row:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="客户端令牌无效")
-        conn.execute("UPDATE client_tokens SET last_used_at=? WHERE id=?", (iso_now(), row["id"]))
-    return dict(row)
+    # All runtime routes use the same ShopKey-to-shop resolver as the main API.
+    import bot_web_console
+    return bot_web_console._runtime_client(request)
 
 
 def sha1_signature(token: str, timestamp: str, nonce: str, encrypted: str) -> str:

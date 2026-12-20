@@ -124,6 +124,22 @@ namespace Bot.ChromeNs
         {
             if (string.IsNullOrEmpty(msg)) return "未知错误";
             msg = msg.Replace("\r", " ").Replace("\n", " ").Trim();
+
+            // Provider error bodies are untrusted. Never allow a proxy/provider to echo
+            // request credentials into client logs, UI status, or the final error response.
+            msg = System.Text.RegularExpressions.Regex.Replace(
+                msg,
+                @"(?i)\bBearer\s+[A-Za-z0-9._~+/\-]+=*",
+                "Bearer [REDACTED]");
+            msg = System.Text.RegularExpressions.Regex.Replace(
+                msg,
+                @"(?i)([""']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|password|secret|token)[""']?\s*[:=]\s*)[""']?[^""'&,\s}]+[""']?",
+                "$1[REDACTED]");
+            msg = System.Text.RegularExpressions.Regex.Replace(
+                msg,
+                @"\b(?:sk-[A-Za-z0-9_-]{12,}|qns_[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,})\b",
+                "[REDACTED]");
+
             if (msg.Length > 500) msg = msg.Substring(0, 500) + "...";
             return msg;
         }

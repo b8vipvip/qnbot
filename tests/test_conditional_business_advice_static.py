@@ -359,7 +359,7 @@ def test_conditional_advice_server_uses_shopkey_wide_atomic_encrypted_ledger():
     assert "_cp.derive_fernet_key()" in api
     assert "_cp.encrypt_secret(value)" in api
     assert "_cp.decrypt_secret(value)" in api
-    assert "bot_client_shop_binding.ensure_binding" in api
+    assert 'shop_key != str(client.get("shop_key") or "")' in api
     assert "/api/runtime/v1/bot-web/conditional-business-advice/claim" in api
     assert "/api/runtime/v1/bot-web/conditional-business-advice/renew" in api
     assert "/api/runtime/v1/bot-web/conditional-business-advice/complete" in api

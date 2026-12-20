@@ -11,11 +11,12 @@ def test_bot_api_page_only_exposes_control_plane_connection():
     xaml = text("src/Bot/Options/CtlRobotOptions.xaml")
     code = text("src/Bot/Options/CtlRobotOptions.ControlPlane.cs")
     assert "统一 API 服务" in xaml
-    assert "客户端令牌" in xaml
+    assert "店铺授权由各店铺设置中的【配置本店 ShopKey】独立管理" in xaml
+    assert "客户端令牌" not in xaml
     assert "打开 API 管理后台" in xaml
     assert "Visibility=\"Collapsed\"" in xaml
     assert "服务端控制面" in code
-    assert "ControlPlaneClientToken" in code
+    assert "ControlPlaneClientToken" not in code
     assert "AiEndpointStore.SaveEndpoints(new[] { endpoint })" in code
 
 
@@ -55,3 +56,10 @@ def test_image_build_uses_isolated_docker_config_without_skipping_gate():
     assert "if: needs.smart-plan.outputs.image_required == 'true'" in build_step
     assert "DOCKER_CONFIG: ${{ runner.temp }}/docker-config-anonymous" in build_step
     assert 'mkdir -p "$DOCKER_CONFIG"' in build_step
+
+
+def test_shopkey_authorization_router_is_included_in_runtime_container_image():
+    dockerfile = text("services/api-control-plane/Dockerfile")
+    copy_line = next(line for line in dockerfile.splitlines() if line.startswith("COPY app.py "))
+    assert "bot_shop_authorization.py" in copy_line
+    assert (ROOT / "services" / "api-control-plane" / "bot_shop_authorization.py").is_file()

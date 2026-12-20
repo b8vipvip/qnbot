@@ -42,7 +42,7 @@ namespace Bot.ShopScope
         public void Save(string token)
         {
             token = (token ?? string.Empty).Trim();
-            if (token.Length < 16) throw new ArgumentException("Bot 客户端令牌长度无效。", nameof(token));
+            if (token.Length < 16) throw new ArgumentException("服务端 ShopKey 长度无效。", nameof(token));
 
             var plain = Encoding.UTF8.GetBytes(token);
             byte[] protectedBytes = null;
@@ -133,9 +133,9 @@ namespace Bot.ShopScope
                     DataProtectionScope.CurrentUser);
                 token = Encoding.UTF8.GetString(plain).Trim();
                 if (token.Length < 16)
-                    throw new InvalidDataException("解密后的 Bot 客户端令牌无效。");
+                    throw new InvalidDataException("解密后的 店铺授权 ShopKey无效。");
                 if (!string.Equals(document.Fingerprint, Fingerprint(token), StringComparison.Ordinal))
-                    throw new InvalidDataException("Bot 客户端令牌指纹校验失败。");
+                    throw new InvalidDataException("店铺授权 ShopKey指纹校验失败。");
                 return true;
             }
             catch (Exception ex)

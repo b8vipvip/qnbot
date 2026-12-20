@@ -21,6 +21,7 @@ namespace Bot.ShopScope
         public bool Conflict { get; set; }
         public bool Rebound { get; set; }
         public string BoundShopKey { get; set; }
+        public string AuthMode { get; set; }
         public string Error { get; set; }
     }
 
@@ -64,7 +65,7 @@ namespace Bot.ShopScope
             }
             if (!connection.TryGetToken(out token, out error) || string.IsNullOrWhiteSpace(token))
             {
-                error = string.IsNullOrWhiteSpace(error) ? "当前店铺没有可用的客户端令牌" : error;
+                error = string.IsNullOrWhiteSpace(error) ? "当前店铺没有可用的店铺授权 ShopKey" : error;
                 return false;
             }
             token = token.Trim();
@@ -170,10 +171,10 @@ namespace Bot.ShopScope
             if (recovered == null || !recovered.Success || string.IsNullOrWhiteSpace(recovered.Token))
             {
                 var recoveryError = recovered == null ? "同店令牌恢复没有返回结果" : SafeError(recovered.Error, 220);
-                var failure = "HTTP 401：服务端拒绝本店客户端令牌；同店凭据恢复失败。"
+                var failure = "HTTP 401：服务端拒绝本店店铺授权 ShopKey；同店凭据恢复失败。"
                     + (string.IsNullOrWhiteSpace(firstBody) ? string.Empty : " 首次响应：" + SafeError(firstBody, 180))
                     + (string.IsNullOrWhiteSpace(recoveryError) ? string.Empty : " 恢复结果：" + recoveryError)
-                    + "。请检查新服务器的 Bot 客户端令牌记录是否存在且已启用。";
+                    + "。请检查新服务器的 店铺授权 ShopKey记录是否存在且已启用。";
                 ShopTokenBindingService.ReportFailure(expectedShop, failure);
                 throw new UnauthorizedAccessException(failure);
             }
@@ -377,15 +378,49 @@ namespace Bot.ShopScope
             }
         }
 
+        public static async Task<string> RegisterPendingShopAsync(ShopContext shop)
+        {
+            if (shop == null) throw new ArgumentNullException(nameof(shop));
+            var connection = new ShopControlPlaneConnectionStore(shop, Paths);
+            var serverUrl = connection.GetServerUrl();
+            if (string.IsNullOrWhiteSpace(serverUrl))
+                throw new InvalidOperationException("Bot 服务端地址为空");
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            using (var handler = new HttpClientHandler { UseProxy = true, Proxy = WebRequest.DefaultWebProxy })
+            using (var http = new HttpClient(handler))
+            using (var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                serverUrl.TrimEnd('/') + "/api/runtime/v1/shop-auth/register"))
+            {
+                http.Timeout = TimeSpan.FromSeconds(15);
+                request.Headers.TryAddWithoutValidation("Accept", "application/json");
+                request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-register/2.0");
+                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
+                request.Headers.TryAddWithoutValidation("X-Shop-Seller", shop.DisplayName ?? string.Empty);
+                request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
+                using (var response = await http.SendAsync(request).ConfigureAwait(false))
+                {
+                    var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    if (!response.IsSuccessStatusCode)
+                        throw new InvalidOperationException("店铺身份登记失败：HTTP " + (int)response.StatusCode + " " + Safe(body, 220));
+                    var root = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
+                    return root.Value<string>("status") ?? "pending_admin_approval";
+                }
+            }
+        }
+
         public static async Task<ShopTokenBindingClaimResult> ClaimAsync(
             ShopContext shop,
             string token,
             bool force)
         {
             if (shop == null) throw new ArgumentNullException(nameof(shop));
+            var shopKey = (shop.ShopKey ?? string.Empty).Trim();
+            if (shopKey.Length == 0)
+                return new ShopTokenBindingClaimResult { Success = false, Error = "当前店铺尚未配置 ShopKey" };
             token = (token ?? string.Empty).Trim();
-            if (token.Length == 0)
-                return new ShopTokenBindingClaimResult { Success = false, Error = "Bot Token 为空" };
+            if (token.Length < 32)
+                return new ShopTokenBindingClaimResult { Success = false, Error = "服务端 ShopKey 长度无效" };
 
             var connection = new ShopControlPlaneConnectionStore(shop, Paths);
             var serverUrl = connection.GetServerUrl();
@@ -396,36 +431,17 @@ namespace Bot.ShopScope
             using (var handler = new HttpClientHandler { UseProxy = true, Proxy = WebRequest.DefaultWebProxy })
             using (var http = new HttpClient(handler))
             using (var request = new HttpRequestMessage(
-                HttpMethod.Post,
-                serverUrl.TrimEnd('/') + "/api/runtime/v1/shop-binding/claim"))
+                HttpMethod.Get,
+                serverUrl.TrimEnd('/') + "/api/runtime/v1/shop-auth/verify"))
             {
                 http.Timeout = TimeSpan.FromSeconds(15);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 request.Headers.TryAddWithoutValidation("Accept", "application/json");
-                request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-binding/1.0");
-                request.Headers.TryAddWithoutValidation("X-Shop-Key", shop.ShopKey);
-                var payload = new JObject
-                {
-                    ["force"] = force,
-                    ["seller"] = shop.DisplayName ?? string.Empty
-                };
-                request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
-
+                request.Headers.TryAddWithoutValidation("User-Agent", "qianniu-bot-shop-auth/2.0");
+                request.Headers.TryAddWithoutValidation("X-Shop-Key", shopKey);
                 using (var response = await http.SendAsync(request).ConfigureAwait(false))
                 {
                     var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    if (response.StatusCode == HttpStatusCode.Conflict)
-                    {
-                        var bound = ExtractBoundShopKey(body);
-                        ReportConflict(shop, bound, body);
-                        return new ShopTokenBindingClaimResult
-                        {
-                            Success = false,
-                            Conflict = true,
-                            BoundShopKey = bound,
-                            Error = Safe(body, 240)
-                        };
-                    }
                     if (!response.IsSuccessStatusCode)
                     {
                         ReportFailure(shop, "HTTP " + (int)response.StatusCode + " " + Safe(body, 220));
@@ -437,12 +453,16 @@ namespace Bot.ShopScope
                     }
 
                     var root = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
+                    var authMode = root["shop"] == null
+                        ? string.Empty
+                        : (root["shop"].Value<string>("auth_mode") ?? string.Empty);
                     ReportSuccess(shop);
                     return new ShopTokenBindingClaimResult
                     {
                         Success = true,
-                        Rebound = root.Value<bool?>("rebound") == true,
-                        BoundShopKey = root.Value<string>("shop_key") ?? shop.ShopKey
+                        Rebound = false,
+                        BoundShopKey = shopKey,
+                        AuthMode = authMode
                     };
                 }
             }
@@ -472,7 +492,7 @@ namespace Bot.ShopScope
                 {
                     var oldShop = string.IsNullOrWhiteSpace(boundShopKey) ? "其他店铺" : boundShopKey;
                     var message =
-                        "当前 Bot 客户端令牌已经绑定到店铺：" + oldShop + "。\n\n"
+                        "当前 店铺授权 ShopKey已经绑定到店铺：" + oldShop + "。\n\n"
                         + "是否踢出旧店铺，并把这个令牌重新绑定到当前店铺："
                         + (shop.DisplayName ?? shop.ShopKey) + "？\n\n"
                         + "为防止跨店数据污染，确认迁移后服务端会清空该令牌旧店铺的运行缓存、消息、云知识和云备份索引；旧店铺将立即失去该令牌的访问权限。";

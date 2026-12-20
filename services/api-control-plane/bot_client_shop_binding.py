@@ -37,6 +37,14 @@ def install(control_plane: Any) -> None:
                 client = core._client_by_token(token, capture_cipher=True, request_path=path)
                 if client:
                     try:
+                        # Runtime requests may refresh an existing legacy binding, but
+                        # must never create a new one. Explicit claim remains the only
+                        # path that can add a legacy binding during migration.
+                        import bot_shop_authorization as shop_authorization
+                        if getattr(shop_authorization, "_cp", None) is not None:
+                            shop_authorization.sync_legacy_binding(int(client["id"]), shop_key)
+                        else:
+                            resolve_runtime_client_id(int(client["id"]), shop_key)
                         ensure_binding(int(client["id"]), shop_key, False, "")
                     except HTTPException as exc:
                         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
@@ -642,8 +650,47 @@ def ensure_binding(
     }
 
 
+def _reject_shopkey_migrated_identity(shop_key: str) -> None:
+    identity = (shop_key or "").strip()
+    if not identity:
+        raise HTTPException(status_code=400, detail="缺少 X-Shop-Key")
+    with _cp.db() as conn:
+        table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_shop_authorizations'"
+        ).fetchone()
+        if table is None:
+            return
+        migrated = conn.execute(
+            "SELECT 1 FROM bot_shop_authorizations WHERE shop_identity_key=?",
+            (identity,),
+        ).fetchone()
+    if migrated is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="该店铺已进入 ShopKey 授权体系，旧客户端令牌不能再认领、列举或解除该店铺绑定",
+        )
+
+
+def _shopkey_authorization_registry_exists() -> bool:
+    with _cp.db() as conn:
+        return conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_shop_authorizations'"
+        ).fetchone() is not None
+
+
+def _reject_legacy_binding_mutation_in_shopkey_mode() -> None:
+    if _shopkey_authorization_registry_exists():
+        raise HTTPException(
+            status_code=403,
+            detail="旧客户端令牌仅允许读取迁移前已存在的绑定；ShopKey 授权启用后禁止通过旧接口认领或解除店铺绑定",
+        )
+
+
 @router.post(CLAIM_PATH)
 def runtime_claim_shop_binding(data: ShopBindingClaimInput, request: Request) -> Dict[str, Any]:
+    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    _reject_legacy_binding_mutation_in_shopkey_mode()
+    _reject_shopkey_migrated_identity(shop_key)
     client = core._client_by_token(
         core._bearer(request), capture_cipher=True, request_path=CLAIM_PATH
     )
@@ -679,6 +726,17 @@ def runtime_list_shop_bindings(request: Request) -> Dict[str, Any]:
                ORDER BY bound_at,shop_key""",
             (client_id,),
         ).fetchall()
+        auth_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_shop_authorizations'"
+        ).fetchone()
+        if auth_table is not None:
+            rows = [
+                row for row in rows
+                if conn.execute(
+                    "SELECT 1 FROM bot_shop_authorizations WHERE shop_identity_key=?",
+                    (str(row["shop_key"]),),
+                ).fetchone() is None
+            ]
     limit = max(1, min(100, int(token["max_shop_count"] or 3))) if token else 3
     shops = [dict(row) for row in rows]
     return {
@@ -691,7 +749,8 @@ def runtime_list_shop_bindings(request: Request) -> Dict[str, Any]:
 
 @router.delete("/api/runtime/v1/shop-binding/{shop_key}")
 def runtime_unbind_shop(shop_key: str, request: Request) -> Dict[str, Any]:
-    """Revoke one public-token authorization without deleting the shop data principal."""
+    """Legacy mutation is disabled after the ShopKey authorization registry is installed."""
+    _reject_legacy_binding_mutation_in_shopkey_mode()
     client = core._client_by_token(
         core._bearer(request), capture_cipher=True,
         request_path="/api/runtime/v1/shop-binding/unbind",
@@ -702,6 +761,7 @@ def runtime_unbind_shop(shop_key: str, request: Request) -> Dict[str, Any]:
     shop_key = (shop_key or "").strip()
     if not shop_key or len(shop_key) > 128:
         raise HTTPException(status_code=400, detail="ShopKey 无效")
+    _reject_shopkey_migrated_identity(shop_key)
     now = core._now()
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")

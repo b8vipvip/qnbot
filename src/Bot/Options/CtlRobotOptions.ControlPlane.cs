@@ -1,5 +1,6 @@
 ﻿using Bot.ChromeNs;
 using BotLib;
+using Bot.ShopScope;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Diagnostics;
@@ -17,7 +18,6 @@ namespace Bot.Options
     {
         private const string ControlPlaneScope = "ai-control-plane";
         private const string ControlPlaneUrlKey = "ControlPlaneUrl";
-        private const string ControlPlaneTokenKey = "ControlPlaneClientToken";
         private const string ControlPlaneTextRouteKey = "ControlPlaneTextRoute";
         private const string ControlPlaneVisionRouteKey = "ControlPlaneVisionRoute";
         private const string ControlPlaneVisionEnabledKey = "ControlPlaneVisionEnabled";
@@ -48,7 +48,6 @@ namespace Bot.Options
                     storedUrl = RemoveV1Suffix(existing.BaseUrl);
                 }
                 txtControlPlaneUrl.Text = storedUrl;
-                pwdControlPlaneToken.Password = ReadControlPlaneValue(ControlPlaneTokenKey, existing == null ? string.Empty : existing.ApiKey);
                 txtControlPlaneTextRoute.Text = ReadControlPlaneValue(ControlPlaneTextRouteKey, existing == null || string.IsNullOrWhiteSpace(existing.TextModel) ? "text-default" : existing.TextModel);
                 txtControlPlaneVisionRoute.Text = ReadControlPlaneValue(ControlPlaneVisionRouteKey, existing == null || string.IsNullOrWhiteSpace(existing.VisionModel) ? "vision-default" : existing.VisionModel);
                 chkControlPlaneVision.IsChecked = string.Equals(
@@ -58,8 +57,8 @@ namespace Bot.Options
                 txtControlPlaneEmbeddingModel.Text = ReadControlPlaneValue(ControlPlaneEmbeddingModelKey, string.Empty);
                 txtControlPlaneAdminUrl.Text = ReadControlPlaneValue(ControlPlaneAdminUrlKey, storedUrl);
                 txtControlPlaneStatus.Text = string.IsNullOrWhiteSpace(storedUrl)
-                    ? "尚未配置统一 API 服务。请先部署 Ubuntu 服务端，在后台创建供应商和 Bot 客户端令牌。"
-                    : "已载入服务端连接配置。点击【测试连接与文本调用】验证健康检查、令牌和网关调用。";
+                    ? "尚未配置统一 API 服务。请先配置服务端地址，并在当前店铺设置中绑定服务端签发的 ShopKey。"
+                    : "已载入服务端连接配置。当前店铺 ShopKey 由本店设置提供，点击【测试连接与文本调用】验证授权和网关调用。";
             }
             catch (Exception ex)
             {
@@ -104,7 +103,7 @@ namespace Bot.Options
             }
 
             btnTestControlPlane.IsEnabled = false;
-            txtControlPlaneStatus.Text = "正在检查服务端健康状态、客户端令牌、路由配置和真实文本调用...";
+            txtControlPlaneStatus.Text = "正在检查服务端健康状态、本店 ShopKey、路由配置和真实文本调用...";
             try
             {
                 var result = await Task.Run(() => TestControlPlane(endpoint));
@@ -149,7 +148,10 @@ namespace Bot.Options
         {
             error = string.Empty;
             var serverUrl = NormalizeServerUrl(txtControlPlaneUrl.Text);
-            var token = (pwdControlPlaneToken.Password ?? string.Empty).Trim();
+            var activeShop = ShopSettingsScope.Current;
+            string token, tokenError;
+            var connection = activeShop == null ? null : new ShopControlPlaneConnectionStore(activeShop, new ShopScopedPathProvider());
+            if (connection == null || !connection.TryGetToken(out token, out tokenError)) token = string.Empty;
             var textRoute = (txtControlPlaneTextRoute.Text ?? string.Empty).Trim();
             var visionRoute = (txtControlPlaneVisionRoute.Text ?? string.Empty).Trim();
             Uri uri;
@@ -161,7 +163,7 @@ namespace Bot.Options
             }
             if (string.IsNullOrWhiteSpace(token))
             {
-                error = "客户端令牌为空。请在服务端后台的【Bot 客户端】页面创建令牌。";
+                error = "当前店铺尚未配置服务端 ShopKey。请在本店设置中点击【配置本店 ShopKey】。";
                 return null;
             }
             if (string.IsNullOrWhiteSpace(textRoute)) textRoute = "text-default";
@@ -194,7 +196,8 @@ namespace Bot.Options
         {
             var serverUrl = RemoveV1Suffix(endpoint.BaseUrl);
             SaveControlPlaneValue(ControlPlaneUrlKey, serverUrl);
-            SaveControlPlaneValue(ControlPlaneTokenKey, endpoint.ApiKey);
+            // Never persist the ShopKey in a global AI endpoint. Runtime requests resolve the current shop credential.
+            endpoint.ApiKey = string.Empty;
             SaveControlPlaneValue(ControlPlaneTextRouteKey, endpoint.TextModel);
             SaveControlPlaneValue(ControlPlaneVisionRouteKey, endpoint.VisionModel);
             SaveControlPlaneValue(ControlPlaneVisionEnabledKey, endpoint.SupportsVision ? "true" : "false");
@@ -228,22 +231,25 @@ namespace Bot.Options
                 }
                 details.Append("健康检查通过");
 
+                var activeShop = ShopSettingsScope.Current;
+                if (activeShop == null) return "失败：未能确认当前店铺身份。";
                 http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.ApiKey);
+                http.DefaultRequestHeaders.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey);
                 var config = http.GetAsync(serverUrl + "/api/runtime/v1/config").GetAwaiter().GetResult();
                 var configBody = config.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 if (!config.IsSuccessStatusCode)
                 {
-                    return "失败：客户端令牌验证未通过。HTTP " + (int)config.StatusCode + "；" + SafeControlPlaneText(configBody);
+                    return "失败：店铺 ShopKey 验证未通过。HTTP " + (int)config.StatusCode + "；" + SafeControlPlaneText(configBody);
                 }
                 try
                 {
                     var json = JObject.Parse(configBody);
                     var providers = json["providers"] as JArray;
-                    details.Append("；令牌有效；服务端启用供应商 ").Append(providers == null ? 0 : providers.Count).Append(" 个");
+                    details.Append("；店铺授权有效；服务端启用供应商 ").Append(providers == null ? 0 : providers.Count).Append(" 个");
                 }
                 catch
                 {
-                    details.Append("；令牌有效");
+                    details.Append("；店铺授权有效");
                 }
             }
 

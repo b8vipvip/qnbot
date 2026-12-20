@@ -32,11 +32,10 @@ def test_admin_console_formats_server_timestamps_as_china_time():
     assert "cnTime(r.created_at" in source
     assert "cnTime(p.next_test_at" in source
     assert "cnTime(p.last_test_at" in source
-    assert "cnTime(c.created_at" in source
-    assert "cnTime(c.last_used_at" in source
+    assert "cnTime(c.discovered_at" in source
     assert "时间（北京时间）" in source
     assert "开始（北京时间）" in source
-    assert "创建时间（北京时间）" in source
+    assert "登记时间（北京时间）" in source
 
 
 def test_console_cache_busts_timezone_fix():

@@ -17,6 +17,7 @@ namespace Bot.Options
         private readonly ShopScopedPathProvider _paths = new ShopScopedPathProvider();
         private ShopContext _shop;
         private ShopControlPlaneConnectionStore _connection;
+        private string _lastCredentialAuthMode = string.Empty;
         private TextBlock _serverUrl;
         private TextBlock _identity;
         private TextBlock _fingerprint;
@@ -27,7 +28,6 @@ namespace Bot.Options
         private Button _exportAll;
         private Button _cloudBackup;
         private Button _importAll;
-        private Button _importLegacy;
         private Button _syncKnowledge;
         private Button _openFolder;
         private Button _testApi;
@@ -122,59 +122,25 @@ namespace Bot.Options
 
         private bool ValidateTokenBinding(string candidate)
         {
-            try
+            if (_shop == null) throw new InvalidOperationException("当前店铺身份无法确认。");
+            if (!_shop.HasStableSellerId && _allowNicknameFallback.IsChecked != true)
+                throw new InvalidOperationException("当前千牛身份没有稳定 TargetId。请先确认“临时按规范化昵称绑定”，窗口已保留，请修正后重试。");
+            var result = ShopTokenBindingService.ClaimAsync(_shop, candidate, false)
+                .GetAwaiter().GetResult();
+            if (result != null && result.Success)
             {
-                var result = ShopTokenBindingService
-                    .ClaimAsync(_shop, candidate, false)
-                    .GetAwaiter()
-                    .GetResult();
-                if (result.Success) return true;
-
-                if (result.Conflict)
+                _lastCredentialAuthMode = result.AuthMode ?? string.Empty;
+                if (string.Equals(result.AuthMode, "legacy_client_token", StringComparison.OrdinalIgnoreCase))
                 {
-                    var oldShop = string.IsNullOrWhiteSpace(result.BoundShopKey)
-                        ? "其他店铺"
-                        : result.BoundShopKey;
-                    var message =
-                        "这个 Bot 客户端令牌已经绑定到店铺：" + oldShop + "。\n\n"
-                        + "是否踢出旧店铺，并把令牌重新绑定到当前店铺："
-                        + (_shop.DisplayName ?? _shop.ShopKey) + "？\n\n"
-                        + "确认后，服务端会清理该令牌旧店铺的运行缓存、消息、云知识和云备份索引，防止跨店数据串用。";
-                    if (MessageBox.Show(
-                        message,
-                        "Bot 令牌已绑定其他店铺",
-                        MessageBoxButton.YesNo,
-                        MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                    {
-                        throw new InvalidOperationException("已取消令牌重新绑定。" );
-                    }
-
-                    var forced = ShopTokenBindingService
-                        .ClaimAsync(_shop, candidate, true)
-                        .GetAwaiter()
-                        .GetResult();
-                    if (!forced.Success)
-                        throw new InvalidOperationException("令牌重新绑定失败：" + forced.Error);
-
-                    return ShopTokenBindingService.ClearDuplicateLocalTokenCopies(_shop, candidate);
+                    MessageBox.Show(
+                        "当前输入的是旧版客户端令牌，服务端仅在迁移兼容期接受它；它不是新的一店一 ShopKey 授权凭证。请在服务端【店铺授权】中为本店生成 qns_ 开头的新 ShopKey，并替换此凭证。\n\n本次不会删除现有配置或数据。",
+                        "检测到旧版凭证", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
-
-                // A definitive HTTP rejection (especially 401 for a disabled token) is not
-                // a transient network outage. Never overwrite a working shop token with it.
-                // Unreachable/offline requests still follow the existing catch path below.
-                throw new InvalidOperationException(
-                    "服务端拒绝本店令牌，未保存新令牌：" + result.Error);
+                return true;
             }
-            catch (InvalidOperationException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _status.Text = "暂时无法连接服务端验证令牌：" + ex.Message + "。令牌会先保存在本机，联网后自动再次校验。";
-                _status.Foreground = Brushes.DarkOrange;
-                return true; // Preserve the existing offline-staging behavior; no duplicate cleanup was attempted.
-            }
+            throw new InvalidOperationException(
+                "服务端尚未授权该店铺 ShopKey，未保存凭据：" +
+                (result == null ? "验证无结果" : result.Error));
         }
 
         public void RestoreDefault()
@@ -184,14 +150,14 @@ namespace Bot.Options
             _allowNicknameFallback.IsChecked = false;
             _knowledgeCloudSync.IsChecked = _shop != null && KnowledgeV2CloudSyncService.IsEnabledForShop(_shop);
             ResetDiagnostics();
-            _status.Text = "已恢复本页界面内容；不会删除本店数据、知识库或云端知识。客户端通用设置由托盘【客户端设置】统一管理。";
+            _status.Text = "已恢复本页界面内容；不会删除本店数据、知识库或云端知识。服务端地址由托盘【服务端连接设置】管理，本店 ShopKey 在本页独立管理。";
             _status.Foreground = Brushes.Gray;
         }
 
         public void NavHelp()
         {
             MessageBox.Show(
-                "同一台 Windows 上的所有店铺共用一个 Bot API Control Plane 地址和一个客户端令牌。请在托盘右键 Bot 图标后打开【客户端设置】进行配置；令牌使用 Windows DPAPI CurrentUser 加密。一个客户端令牌可由服务端设置授权多家店铺，默认上限 3 家。每个店铺仍使用独立 ShopKey，消息、知识库、规则、备份和运行状态均独立隔离，不合并任何标识。\n\n“导出全店信息/导入全店信息”用于本店配置迁移，导出文件不包含令牌，导入仅允许相同 ShopKey。\n\n“测试 API 连接”会验证网络、Token、ShopKey 和 Control Plane 配置读取；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型，取得 AI 回复后继续使用生产 SendTextWithRetryAsync 发送到当前千牛会话买家，并确认发送结果。测试消息带“Bot链路测试”标记，可在千牛中手动撤回。启用云同步后，Windows 与 Web 端只同步当前 ShopKey 的知识库。",
+                "每个店铺使用服务端独立签发的高强度 ShopKey；一个店铺可以在多台 Windows 设备使用，但不同店铺不能共用授权密钥。服务端地址在托盘【服务端连接设置】中统一配置；本店 ShopKey 在本页的【配置本店 ShopKey】中绑定，并使用 Windows DPAPI CurrentUser 加密保存。没有有效 ShopKey 的店铺不能使用 AI、云知识同步和自动化业务。\n\n服务端后台【店铺授权】先登记并签发 ShopKey，再粘贴到对应店铺。更换或清除本机 ShopKey 不会删除服务端授权、店铺数据、知识库、规则、备份或订单历史。导出全店信息不会包含任何 ShopKey。\n\n“测试 API 连接”会验证当前店铺授权和 Control Plane；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型并验证发送结果。启用云同步后，Windows 与 Web 端只同步当前店铺的数据。",
                 "本店配置帮助",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -217,7 +183,7 @@ namespace Bot.Options
             });
             panel.Children.Add(new TextBlock
             {
-                Text = "这里仅管理当前店铺自己的配置、云端知识同步、诊断和数据迁移。客户端服务端地址、客户端令牌、授权店铺列表及版本更新等通用设置，请在 Windows 托盘右键菜单【客户端设置】中管理。",
+                Text = "这里仅管理当前店铺自己的配置、云端知识同步、诊断和数据迁移。服务端地址在 Windows 托盘【服务端连接设置】中管理；当前店铺的 ShopKey 在这里单独授权。",
                 Foreground = Brushes.DimGray,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 12)
@@ -231,16 +197,19 @@ namespace Bot.Options
                 Margin = new Thickness(0, 0, 0, 12)
             };
             panel.Children.Add(_identity);
+            _manageToken = MakeButton("配置本店 ShopKey", 150);
+            _manageToken.Click += ManageToken_Click;
+            _allowNicknameFallback = new CheckBox { IsChecked = false, Content = "我确认当前千牛身份没有稳定 TargetId，临时按规范化昵称绑定（店铺改名后需要重新处理）", Margin = new Thickness(12, 6, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var authorizationButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+            authorizationButtons.Children.Add(_manageToken);
+            authorizationButtons.Children.Add(_allowNicknameFallback);
+            panel.Children.Add(authorizationButtons);
 
             // Retain non-visual compatibility objects for legacy migration code.
             // Client-wide credentials and nickname-fallback controls are no longer
             // exposed from the per-shop settings surface.
             _serverUrl = new TextBlock();
             _fingerprint = new TextBlock();
-            _allowNicknameFallback = new CheckBox { IsChecked = false, Content = "我确认当前版本未提供稳定 TargetId，临时按规范化昵称绑定（店铺改名后需要重新处理）" };
-            _manageToken = MakeButton("客户端设置", 120);
-            _manageToken.Visibility = Visibility.Collapsed;
-
             var diagnosticCard = new Border
             {
                 Background = new SolidColorBrush(Color.FromRgb(248, 250, 252)),
@@ -277,7 +246,7 @@ namespace Bot.Options
 
             _diagnosticStatus = new TextBlock
             {
-                Text = "尚未测试。请先在托盘右键菜单【客户端设置】配置客户端连接信息，再执行诊断。",
+                Text = "尚未测试。请先配置服务端地址并绑定本店 ShopKey，再执行诊断。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.Gray,
                 FontWeight = FontWeights.SemiBold,
@@ -329,7 +298,7 @@ namespace Bot.Options
             cloudPanel.Children.Add(_knowledgeCloudSync);
             cloudPanel.Children.Add(new TextBlock
             {
-                Text = "客户端连接配置完成后，可点击“立即同步知识库”拉取当前店铺云端知识；后续继续按 revision 自动同步。",
+                Text = "完成本店 ShopKey 授权后，可点击“立即同步知识库”拉取当前店铺云端知识；后续继续按 revision 自动同步。",
                 Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
                 TextWrapping = TextWrapping.Wrap
             });
@@ -355,7 +324,7 @@ namespace Bot.Options
             });
             transferPanel.Children.Add(new TextBlock
             {
-                Text = "导出本店配置、知识库、规则、策略和本店业务数据；自动排除 Bot 客户端令牌及其他敏感凭据。导入只接受相同 ShopKey 的备份，导入前会生成本机加密回滚包，完成后自动重启。",
+                Text = "导出本店配置、知识库、规则、策略和本店业务数据；自动排除 店铺授权 ShopKey及其他敏感凭据。导入只接受相同 ShopKey 的备份，导入前会生成本机加密回滚包，完成后自动重启。",
                 Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 6, 0, 8)
@@ -377,9 +346,6 @@ namespace Bot.Options
             _syncKnowledge = MakeButton("立即同步知识库", 150);
             _syncKnowledge.Click += async (s, e) => await SyncKnowledge_Click();
             buttons.Children.Add(_syncKnowledge);
-            _importLegacy = MakeButton("导入旧全局令牌", 132);
-            _importLegacy.Visibility = Visibility.Collapsed;
-            _importLegacy.Click += ImportLegacy_Click;
             _openFolder = MakeButton("打开本店配置目录", 142);
             _openFolder.Click += OpenFolder_Click;
             buttons.Children.Add(_openFolder);
@@ -444,8 +410,8 @@ namespace Bot.Options
             {
                 throw new InvalidOperationException(
                     string.IsNullOrWhiteSpace(error)
-                        ? "尚未配置全局客户端令牌，请先在托盘右键菜单【客户端设置】中配置后再测试。"
-                        : "读取全局客户端令牌失败：" + error);
+                        ? "尚未配置本店 ShopKey，请点击【配置本店 ShopKey】登记店铺并粘贴服务端签发的密钥。"
+                        : "读取本店 ShopKey 失败：" + error);
             }
             return token;
         }
@@ -453,7 +419,7 @@ namespace Bot.Options
         private void ResetDiagnostics()
         {
             if (_diagnosticStatus == null || _diagnosticDetails == null) return;
-            _diagnosticStatus.Text = "尚未测试。请先在托盘【客户端设置】配置客户端连接信息，再执行诊断。";
+            _diagnosticStatus.Text = "尚未测试。请先配置服务端地址并绑定本店 ShopKey，再执行诊断。";
             _diagnosticStatus.Foreground = Brushes.Gray;
             _diagnosticDetails.Text = "测试结果会显示在这里。";
             RefreshDiagnosticButtons();
@@ -479,7 +445,7 @@ namespace Bot.Options
                 if (string.IsNullOrWhiteSpace(_connection.GetServerUrl()))
                     throw new InvalidOperationException("程序没有配置 Bot 服务端地址。" );
                 if (!_connection.HasToken)
-                    throw new InvalidOperationException("请先在托盘右键菜单【客户端设置】中配置客户端令牌。");
+                    throw new InvalidOperationException("请先在当前店铺设置中配置服务端签发的 ShopKey。");
                 _knowledgeCloudSync.IsChecked = true;
                 SaveConnection(false);
 
@@ -504,8 +470,26 @@ namespace Bot.Options
             }
         }
 
-        private void ManageToken_Click(object sender, RoutedEventArgs e)
+        private async void ManageToken_Click(object sender, RoutedEventArgs e)
         {
+            if (_shop == null || _connection == null) return;
+            if (!_shop.HasStableSellerId && _allowNicknameFallback.IsChecked != true)
+            {
+                MessageBox.Show(
+                    "当前千牛身份没有稳定 TargetId。请先确认临时按规范化昵称绑定，再登记店铺授权。",
+                    "需要确认店铺身份", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (!_connection.HasToken)
+            {
+                _status.Text = "首次授权需要管理员从可信渠道登记本店身份并签发 ShopKey。客户端不会向服务端提交可伪造的身份认领请求。请将下方内部身份 ID 通过可信渠道提供给管理员。";
+                _status.Foreground = Brushes.DarkOrange;
+                MessageBox.Show(
+                    _status.Text + "\n\n内部身份 ID：" + _shop.ShopKey,
+                    "需要管理员登记店铺",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
             OpenTokenManagement(null);
         }
 
@@ -513,15 +497,15 @@ namespace Bot.Options
         {
             if (_shop == null || _connection == null) return;
 
-            string savedToken;
+            string savedKey;
             string readError;
-            var hasReadableToken = _connection.TryGetToken(out savedToken, out readError);
-            var hadTokenFile = _connection.HasToken;
+            var hasReadableKey = _connection.TryGetToken(out savedKey, out readError);
+            var hadKeyFile = _connection.HasToken;
             var dialog = new ShopTokenManagementWindow(
                 _shop.DisplayName,
-                hasReadableToken ? savedToken : string.Empty,
+                hasReadableKey ? savedKey : string.Empty,
                 suggestedToken,
-                hasReadableToken ? string.Empty : readError)
+                hasReadableKey ? string.Empty : readError)
             {
                 Owner = Window.GetWindow(this)
             };
@@ -530,11 +514,10 @@ namespace Bot.Options
 
             if (dialog.ClearRequested)
             {
-                if (!hadTokenFile) return;
+                if (!hadKeyFile) return;
                 if (MessageBox.Show(
-                    "确定清除店铺“" + (_shop.DisplayName ?? _shop.ShopKey)
-                        + "”的 Bot 客户端令牌吗？此操作不会删除本地配置和知识库。",
-                    "清除本店令牌",
+                    "确定清除当前店铺本机保存的 ShopKey 吗？服务端授权和本地业务数据不会被删除。",
+                    "清除本店 ShopKey",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
                 try
@@ -542,135 +525,56 @@ namespace Bot.Options
                     _connection.ClearToken();
                     ResetDiagnostics();
                     RefreshTokenStatus();
-                    _status.Text = "本店令牌已清除；本地配置和知识库均已保留。";
+                    _status.Text = "本机 ShopKey 已清除；服务端授权记录、本地配置和知识库均保留。";
                     _status.Foreground = Brushes.DarkOrange;
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("清除令牌失败：" + ex.Message, "错误",
+                    MessageBox.Show("清除 ShopKey 失败：" + ex.Message, "错误",
                         MessageBoxButton.OK, MessageBoxImage.Error);
                 }
                 return;
             }
 
             var candidate = (dialog.Token ?? string.Empty).Trim();
-            if (candidate.Length < 16)
+            if (candidate.Length < 32)
             {
-                MessageBox.Show("Bot 客户端令牌长度无效，请检查后重试。",
-                    "令牌无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("服务端 ShopKey 长度无效，请检查后重试。",
+                    "ShopKey 无效", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            if (hasReadableToken && string.Equals(candidate, savedToken, StringComparison.Ordinal))
+            if (hasReadableKey && string.Equals(candidate, savedKey, StringComparison.Ordinal))
             {
-                _status.Text = "令牌未发生变化，本地配置和知识库均未修改。";
+                _status.Text = "ShopKey 未发生变化，本地配置和知识库均未修改。";
                 _status.Foreground = Brushes.Gray;
                 return;
             }
-            if (!_shop.HasStableSellerId && _allowNicknameFallback.IsChecked != true)
-            {
-                MessageBox.Show(
-                    "当前千牛身份没有 TargetId（没有稳定 TargetId）。若必须临时使用昵称绑定，请先勾选下方的昵称回退确认。",
-                    "店铺身份确认", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
 
-            var keepLocalConfiguration = true;
-            if (hadTokenFile)
-            {
-                var choice = MessageBox.Show(
-                    "检测到客户端令牌将被更换。\n\n"
-                    + "是否保留本地原配置信息（包括知识库、自动回复规则、策略和本店业务数据）？\n\n"
-                    + "选择“是”：保留全部本地配置和知识库，不执行重置。\n"
-                    + "选择“否”：先生成本机加密回滚包，再重置本店本地配置和知识库。\n"
-                    + "选择“取消”：不修改令牌。",
-                    "更换客户端令牌",
-                    MessageBoxButton.YesNoCancel,
-                    MessageBoxImage.Question,
-                    MessageBoxResult.Yes);
-                if (choice == MessageBoxResult.Cancel) return;
-                keepLocalConfiguration = choice == MessageBoxResult.Yes;
-                if (!keepLocalConfiguration
-                    && MessageBox.Show(
-                        "你选择了不保留原配置。此操作会清空当前店铺的本地配置、知识库、规则、策略和本店业务状态；"
-                            + "其他店铺不受影响。程序会先生成加密回滚包，并在完成后自动重启。\n\n确定继续吗？",
-                        "确认重置本店配置",
-                        MessageBoxButton.YesNo,
-                        MessageBoxImage.Warning,
-                        MessageBoxResult.No) != MessageBoxResult.Yes)
-                    return;
-            }
-
-            string rollbackPath = null;
-            var tokenSaved = false;
             try
             {
-                // Validate/claim the replacement token before any destructive local action.
-                var localDuplicateCleanupComplete = ValidateTokenBinding(candidate);
-                if (!keepLocalConfiguration)
-                    rollbackPath = ClientDataCloudBackupService.ResetLocalConfiguration(_shop);
-
+                // Verify the server-issued key against this exact internal shop identity
+                // before saving it. This operation never resets or moves local shop data.
+                ValidateTokenBinding(candidate);
                 _connection.SaveToken(candidate);
-                tokenSaved = true;
                 ResetDiagnostics();
                 RefreshTokenStatus(false);
-
-                if (!keepLocalConfiguration)
-                {
-                    _knowledgeCloudSync.IsChecked = false;
-                    var cleanupWarning = localDuplicateCleanupComplete
-                        ? string.Empty
-                        : "\n\n注意：服务端已完成重新绑定，但本机旧店铺重复令牌清理未完全完成。";
-                    _status.Text = "新令牌已保存；本店原配置和知识库已重置。回滚包：" + rollbackPath + cleanupWarning;
-                    _status.Foreground = localDuplicateCleanupComplete ? Brushes.DarkOrange : Brushes.IndianRed;
-                    MessageBox.Show(
-                        "本店令牌已更新，本地配置和知识库已重置。\n"
-                            + "加密回滚包：" + rollbackPath + cleanupWarning + "\n\n客户端现在将自动重启。",
-                        "令牌更新完成", MessageBoxButton.OK, MessageBoxImage.Information);
-                    ClientDataCloudBackupService.RestartApplication();
-                    return;
-                }
-
-                _status.Text = localDuplicateCleanupComplete
-                    ? "本店令牌已更新；原有本地配置、知识库、规则和策略均已完整保留。"
-                    : "服务端已完成令牌重新绑定；但本机旧店铺重复令牌清理未完全完成，请检查其他店铺的令牌设置。";
-                _status.Foreground = localDuplicateCleanupComplete ? Brushes.SeaGreen : Brushes.DarkOrange;
-                if (!localDuplicateCleanupComplete)
-                    MessageBox.Show(
-                        "服务端已完成令牌重新绑定，当前店铺可以继续连接。\n"
-                            + "但本机旧店铺重复令牌清理未完全完成，请逐个检查其他店铺的令牌设置。",
-                        "令牌已绑定，需检查本机清理",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
+                var legacyCredential = string.Equals(_lastCredentialAuthMode, "legacy_client_token", StringComparison.OrdinalIgnoreCase);
+                _status.Text = legacyCredential
+                    ? "旧版客户端令牌仍在兼容使用，请尽快替换为服务端独立签发的本店 ShopKey。现有配置和数据全部保留。"
+                    : "本店 ShopKey 已验证并安全保存。原有配置、知识库、规则、订单和历史数据全部保留。";
+                _status.Foreground = legacyCredential ? Brushes.DarkOrange : Brushes.SeaGreen;
+                MessageBox.Show(
+                    legacyCredential
+                        ? "旧版客户端令牌已保留用于迁移兼容。请在服务端【店铺授权】中为本店生成新的 qns_ ShopKey，再替换本机凭证。\n\n本地配置和数据均未修改。"
+                        : "当前店铺 ShopKey 验证成功并已保存。\n\n本地配置、知识库及其他店铺数据均未修改。",
+                    legacyCredential ? "旧版凭证兼容中" : "店铺授权完成",
+                    MessageBoxButton.OK, legacyCredential ? MessageBoxImage.Warning : MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
-                if (!tokenSaved && !string.IsNullOrWhiteSpace(rollbackPath))
-                {
-                    try { ClientDataCloudBackupService.RestorePortableRollback(_shop, rollbackPath); }
-                    catch (Exception rollbackError)
-                    {
-                        MessageBox.Show(
-                            "令牌保存失败：" + ex.Message + "\n\n本地配置自动回滚也失败："
-                                + rollbackError.Message + "\n请保留回滚包：" + rollbackPath,
-                            "令牌更新失败", MessageBoxButton.OK, MessageBoxImage.Error);
-                        return;
-                    }
-                }
-                MessageBox.Show("令牌更新失败，未完成本次修改：" + ex.Message,
-                    "令牌更新失败", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show("ShopKey 验证或保存失败，原有配置未修改：\n" + ex.Message,
+                    "店铺授权失败", MessageBoxButton.OK, MessageBoxImage.Error);
             }
-        }
-
-        private void ImportLegacy_Click(object sender, RoutedEventArgs e)
-        {
-            var legacy = ShopControlPlaneConnectionStore.GetLegacyGlobalToken();
-            if (string.IsNullOrWhiteSpace(legacy))
-            {
-                _status.Text = "旧全局配置中没有可导入的 Bot 客户端令牌。";
-                _status.Foreground = Brushes.DarkOrange;
-                return;
-            }
-            OpenTokenManagement(legacy);
         }
 
         private void ExportAll_Click(object sender, RoutedEventArgs e)
@@ -700,7 +604,7 @@ namespace Bot.Options
                         + "\n原始数据：" + ClientDataCloudBackupService.FormatBytes(result.DataBytes)
                         + "\n导出文件：" + ClientDataCloudBackupService.FormatBytes(result.ArchiveBytes)
                         + "\n未导出文件：" + result.SkippedCount
-                        + "\n\n已排除客户端令牌及其他敏感凭据。"
+                        + "\n\n已排除店铺授权 ShopKey及其他敏感凭据。"
                         + (result.SkippedCount > 0
                             ? "\n部分文件因大小限制或读取失败未能导出，详细列表位于备份包 manifest.json。"
                             : string.Empty),
@@ -785,14 +689,14 @@ namespace Bot.Options
             _serverUrl.Text = _connection.GetServerUrl();
             var fingerprint = _connection.TokenFingerprint;
             _fingerprint.Text = string.IsNullOrWhiteSpace(fingerprint)
-                ? "状态：尚未配置全局客户端令牌"
-                : "状态：已配置全局客户端令牌｜指纹 " + fingerprint + "（不显示令牌原文）";
+                ? "状态：尚未配置全局店铺授权 ShopKey"
+                : "状态：已配置本店 ShopKey｜指纹 " + fingerprint + "（不显示 ShopKey原文）";
             _manageToken.IsEnabled = true;
             RefreshDiagnosticButtons();
             if (!updateMessage) return;
             _status.Text = string.IsNullOrWhiteSpace(fingerprint)
-                ? "请在 Windows 托盘右键 Bot 图标，打开“客户端设置”配置客户端连接信息。"
-                : "客户端连接信息已配置；当前店铺的 ShopKey 与店铺数据保持独立。";
+                ? "请点击“配置本店 ShopKey”，粘贴服务端为当前店铺签发的授权 ShopKey。"
+                : "本店 ShopKey 已配置；其他店铺使用各自独立的授权密钥。";
             _status.Foreground = string.IsNullOrWhiteSpace(fingerprint) ? Brushes.Gray : Brushes.SeaGreen;
         }
 
@@ -823,7 +727,6 @@ namespace Bot.Options
             _exportAll.IsEnabled = enabled;
             _cloudBackup.IsEnabled = enabled && _shop != null && _shop.HasStableSellerId;
             _importAll.IsEnabled = enabled;
-            _importLegacy.IsEnabled = enabled;
             _syncKnowledge.IsEnabled = enabled;
             _openFolder.IsEnabled = enabled;
             _allowNicknameFallback.IsEnabled = enabled;
@@ -886,7 +789,7 @@ namespace Bot.Options
             string suggestedToken,
             string readError)
         {
-            Title = "管理客户端令牌";
+            Title = "管理本店 ShopKey";
             Width = 560;
             Height = 300;
             MinWidth = 520;
@@ -901,7 +804,7 @@ namespace Bot.Options
             Content = root;
             root.Children.Add(new TextBlock
             {
-                Text = "管理客户端令牌",
+                Text = "管理本店 ShopKey",
                 FontSize = 20,
                 FontWeight = FontWeights.Bold,
                 Margin = new Thickness(0, 0, 0, 6)
@@ -909,7 +812,7 @@ namespace Bot.Options
             root.Children.Add(new TextBlock
             {
                 Text = "店铺：" + (string.IsNullOrWhiteSpace(shopName) ? "当前店铺" : shopName)
-                    + "\n令牌仅保存在本机 DPAPI 加密文件中，不会显示在设置主页面或导出文件中。",
+                    + "\nShopKey 仅保存在当前店铺的 DPAPI 加密文件中，不会显示在设置主页面或导出文件中。",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brushes.DimGray,
                 Margin = new Thickness(0, 0, 0, 12)
@@ -935,7 +838,7 @@ namespace Bot.Options
 
             _showToken = new CheckBox
             {
-                Content = "显示令牌",
+                Content = "显示 ShopKey",
                 Margin = new Thickness(0, 0, 0, 8)
             };
             _showToken.Checked += (s, e) =>
@@ -958,7 +861,7 @@ namespace Bot.Options
             {
                 root.Children.Add(new TextBlock
                 {
-                    Text = "当前令牌读取失败：" + readError + "\n可以在下方粘贴新的有效令牌进行替换。",
+                    Text = "当前 ShopKey 读取失败：" + readError + "\n可以在下方粘贴新的有效 ShopKey进行替换。",
                     Foreground = Brushes.DarkOrange,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 0, 0, 10)
@@ -973,7 +876,7 @@ namespace Bot.Options
             };
             var save = new Button
             {
-                Content = "保存令牌",
+                Content = "保存 ShopKey",
                 Width = 100,
                 Height = 32,
                 Margin = new Thickness(0, 0, 8, 0),
@@ -982,9 +885,9 @@ namespace Bot.Options
             save.Click += (s, e) =>
             {
                 var candidate = CurrentToken().Trim();
-                if (candidate.Length < 16)
+                if (candidate.Length < 32)
                 {
-                    MessageBox.Show("Bot 客户端令牌长度无效，请检查后重试。",
+                    MessageBox.Show("Bot ShopKey 长度无效，请检查后重试。",
                         "令牌无效", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
@@ -993,7 +896,7 @@ namespace Bot.Options
             };
             var clear = new Button
             {
-                Content = "清除令牌",
+                Content = "清除 ShopKey",
                 Width = 92,
                 Height = 32,
                 Margin = new Thickness(0, 0, 8, 0)

@@ -12,11 +12,11 @@
   <form id="loginForm" class="login-card">
     <div class="brand">Q</div>
     <h1>千牛 AI Bot</h1>
-    <p>使用对应 Windows Bot 的客户端令牌登录。</p>
-    <label>Bot 客户端令牌
-      <input id="tokenInput" type="password" autocomplete="current-password" placeholder="qnb_..." required>
+    <p>使用服务端分配给当前店铺的 ShopKey 登录。</p>
+    <label>店铺 ShopKey
+      <input id="tokenInput" type="password" autocomplete="current-password" placeholder="qns_..." required>
     </label>
-    <label class="remember"><input id="rememberToken" type="checkbox">在本设备记住令牌</label>
+    <label class="remember"><input id="rememberToken" type="checkbox">在本设备记住 ShopKey</label>
     <button class="primary wide" type="submit">登录 Bot</button>
     <div id="loginError" class="error"></div>
   </form>

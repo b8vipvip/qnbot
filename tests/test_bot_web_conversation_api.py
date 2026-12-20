@@ -20,6 +20,20 @@ API = ROOT / "services" / "api-control-plane"
 class FakeControlPlane:
     def __init__(self, path: Path):
         self.path = path
+        with sqlite3.connect(str(self.path)) as conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS bot_shop_authorizations(
+                    shop_identity_key TEXT PRIMARY KEY,
+                    runtime_client_id INTEGER NOT NULL,
+                    seller TEXT NOT NULL DEFAULT '',
+                    enabled INTEGER NOT NULL DEFAULT 1
+                )
+            """)
+            conn.execute("""
+                INSERT OR IGNORE INTO bot_shop_authorizations
+                (shop_identity_key,runtime_client_id,seller,enabled)
+                VALUES('shop-a',1,'seller-a',1)
+            """)
 
     @contextmanager
     def db(self):

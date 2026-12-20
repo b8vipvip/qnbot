@@ -293,16 +293,39 @@ def _feedback_now_ticks():
     return _UNIX_TICKS + int(time.time() * _TICKS_PER_SECOND)
 
 def _feedback_binding(conn, client_id, requested=None):
-    # The binding table is owned by bot_client_shop_binding and is initialized
-    # by the production bootstrap before tenant-scoped APIs are served. If an
-    # extension is invoked out of order (or a partial restore omitted the table),
-    # fail closed with an actionable service error instead of leaking SQLite SQL.
-    if not _table_exists(conn, "bot_client_shop_binding"):
-        raise HTTPException(status_code=503, detail="店铺绑定表尚未初始化，Knowledge V2 暂不可用")
-    row = conn.execute("SELECT shop_key FROM bot_client_shop_binding WHERE client_id=?", (client_id,)).fetchone()
-    bound = str(row["shop_key"] or "").strip() if row else ""
+    # New ShopKey principals are authorized directly by the one-to-one registry.
+    # Keep the legacy binding lookup only for installations still using old tokens.
+    auth = None
+    if _table_exists(conn, "bot_shop_authorizations"):
+        auth = conn.execute(
+            "SELECT shop_identity_key,enabled FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (int(client_id),),
+        ).fetchone()
+    if auth is not None:
+        bound = str(auth["shop_identity_key"] or "").strip()
+        if not bool(auth["enabled"]):
+            raise HTTPException(status_code=403, detail="当前店铺 ShopKey 已停用")
+    else:
+        if not _table_exists(conn, "bot_client_shop_binding"):
+            raise HTTPException(status_code=503, detail="店铺授权表尚未初始化，Knowledge V2 暂不可用")
+        binding_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(bot_client_shop_binding)").fetchall()
+        }
+        if {"runtime_client_id", "is_runtime_alias"}.issubset(binding_columns):
+            row = conn.execute(
+                """SELECT shop_key FROM bot_client_shop_binding
+                   WHERE is_runtime_alias=0 AND (runtime_client_id=? OR client_id=?)
+                   ORDER BY CASE WHEN runtime_client_id=? THEN 0 ELSE 1 END LIMIT 1""",
+                (int(client_id), int(client_id), int(client_id)),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT shop_key FROM bot_client_shop_binding WHERE client_id=? LIMIT 1",
+                (int(client_id),),
+            ).fetchone()
+        bound = str(row["shop_key"] or "").strip() if row else ""
     if not bound or (requested is not None and requested != bound):
-        raise HTTPException(status_code=403, detail="反馈同步令牌未绑定该店铺")
+        raise HTTPException(status_code=403, detail="当前授权主体未绑定该店铺")
     return bound
 
 def _feedback_digest(conn,tenant_id,shop_key,cutoff):
@@ -2059,9 +2082,10 @@ def web_v2_operation(payload: KnowledgeV2OperationInput,client=Depends(bot_web_c
             except (TypeError,ValueError):
                 raise HTTPException(status_code=409,detail="无法确认Windows设备在线状态，请刷新设备列表后重试")
         target_client_id=int(device["registered_client_id"] or 0)
-        if not conn.execute("""SELECT 1 FROM bot_client_shop_binding
-            WHERE client_id=? AND shop_key=?""",(target_client_id,shop_key)).fetchone():
-            raise HTTPException(status_code=409,detail="目标设备授权已撤销或已切换店铺")
+        try:
+            _feedback_binding(conn, target_client_id, shop_key)
+        except HTTPException as exc:
+            raise HTTPException(status_code=409, detail="目标设备授权已撤销或已切换店铺") from exc
         client_ids=_tenant_client_ids(conn,tenant_id)
         if not client_ids:
             raise HTTPException(status_code=409,detail="本店没有有效授权客户端")

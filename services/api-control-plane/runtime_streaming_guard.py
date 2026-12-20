@@ -8,7 +8,7 @@ import uuid
 from typing import Any, AsyncIterator, Dict, List, Sequence
 
 import httpx
-from fastapi import Request
+from fastapi import Request, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
 import runtime_routing_guard
@@ -97,12 +97,12 @@ def install(control_plane: Any) -> None:
         if not bool(payload.get("stream")):
             return await call_next(request)
 
-        token = control_plane.bearer_token(request)
-        client = control_plane.authenticate_client_token(token)
-        if not client:
+        try:
+            client = control_plane.require_client(request)
+        except HTTPException as exc:
             return JSONResponse(
-                status_code=401,
-                content={"error": {"message": "客户端令牌无效", "type": "authentication_error"}},
+                status_code=exc.status_code,
+                content={"error": {"message": str(exc.detail), "type": "authentication_error"}},
             )
 
         messages = payload.get("messages")
