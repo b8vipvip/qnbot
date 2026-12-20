@@ -26,9 +26,15 @@ _REGISTRATION_PENDING_LIMIT = 5000
 
 
 class ShopAuthorizationInput(BaseModel):
+    # Must be the exact deterministic identity reported by the Windows client.
+    # The server must never invent a different data-scope identity for a real shop.
     shop_identity_key: str = Field(min_length=4, max_length=128)
     name: str = Field(min_length=1, max_length=160)
     seller: str = Field(default="", max_length=160)
+
+
+class ShopAuthorizationRenameInput(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
 
 
 def _shop_key_hash(shop_key: str) -> str:
@@ -532,3 +538,57 @@ def admin_toggle_shop(runtime_client_id: int, _: str = Depends(_admin)) -> Dict[
             WHERE runtime_client_id=?
         """, (enabled, core._now(), None if enabled else core._now(), runtime_client_id))
     return {"ok": True, "enabled": bool(enabled), "data_preserved": True}
+
+@router.patch("/api/admin/shops/{runtime_client_id}")
+def admin_rename_shop(
+    runtime_client_id: int,
+    data: ShopAuthorizationRenameInput,
+    _: str = Depends(_admin),
+) -> Dict[str, Any]:
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="店铺名称不能为空")
+    now = core._now()
+    with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT shop_identity_key FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (runtime_client_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="授权码不存在")
+        identity = str(row["shop_identity_key"])
+        conn.execute(
+            "UPDATE bot_shop_authorizations SET shop_name=?,updated_at=? WHERE runtime_client_id=?",
+            (name[:160], now, runtime_client_id),
+        )
+        conn.execute(
+            "UPDATE bot_shop_authorization_candidates SET shop_name=? WHERE shop_identity_key=?",
+            (name[:160], identity),
+        )
+    return {"ok": True, "name": name[:160]}
+
+
+@router.delete("/api/admin/shops/{runtime_client_id}")
+def admin_delete_shop_authorization(runtime_client_id: int, _: str = Depends(_admin)) -> Dict[str, Any]:
+    # Delete only the credential registry row. Keep the internal principal,
+    # candidate identity, knowledge, orders, messages and all shop data intact.
+    with _cp.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT shop_identity_key FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (runtime_client_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="授权码不存在")
+        conn.execute(
+            "DELETE FROM bot_shop_authorizations WHERE runtime_client_id=?",
+            (runtime_client_id,),
+        )
+    return {
+        "ok": True,
+        "deleted": True,
+        "shop_identity_key": str(row["shop_identity_key"]),
+        "data_preserved": True,
+        "message": "授权码已删除；店铺数据和内部身份保留，可重新签发授权码。",
+    }

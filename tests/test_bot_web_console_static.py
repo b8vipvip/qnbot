@@ -134,7 +134,7 @@ def test_admin_console_links_mobile_page_and_copy_extension():
     assert 'href="/bot/"' not in index
     assert "手机 Web 端" in index
     assert "/bot/" in index
-    assert "店铺授权管理" in index
+    assert "授权码列表" in index
     assert "服务端签发的 ShopKey" in index
     assert "管理员可复制对应令牌" not in index
 

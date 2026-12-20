@@ -529,3 +529,44 @@ def test_all_identities_sharing_one_runtime_principal_are_quarantined(tmp_path):
             ).fetchone()
             assert conflict is not None
             assert conflict["candidate_runtime_ids_json"] == "[1]"
+
+
+def test_admin_can_rename_shop_without_changing_identity_or_credential(tmp_path):
+    cp = setup(tmp_path)
+    secret = provision(cp)
+    runtime_id = auth.resolve_shop_key(secret)["id"]
+    result = auth.admin_rename_shop(runtime_id, auth.ShopAuthorizationRenameInput(name="New Shop Name"), "admin")
+    assert result["name"] == "New Shop Name"
+    assert auth.resolve_shop_key(secret)["shop_key"] == "qn_deterministic12"
+    with cp.db() as conn:
+        row = conn.execute("SELECT shop_name FROM bot_shop_authorizations WHERE runtime_client_id=?", (runtime_id,)).fetchone()
+        candidate = conn.execute("SELECT shop_name FROM bot_shop_authorization_candidates WHERE shop_identity_key='qn_deterministic12'").fetchone()
+    assert row["shop_name"] == "New Shop Name"
+    assert candidate["shop_name"] == "New Shop Name"
+
+
+def test_admin_delete_removes_only_shopkey_authorization_and_preserves_shop_data_principal(tmp_path):
+    cp = setup(tmp_path)
+    secret = provision(cp)
+    runtime_id = auth.resolve_shop_key(secret)["id"]
+    result = auth.admin_delete_shop_authorization(runtime_id, "admin")
+    assert result["deleted"] is True
+    assert result["data_preserved"] is True
+    with pytest.raises(HTTPException):
+        auth.resolve_shop_key(secret)
+    with cp.db() as conn:
+        assert conn.execute("SELECT 1 FROM client_tokens WHERE id=?", (runtime_id,)).fetchone() is not None
+        assert conn.execute("SELECT 1 FROM bot_shop_authorization_candidates WHERE shop_identity_key='qn_deterministic12'").fetchone() is not None
+        assert conn.execute("SELECT 1 FROM bot_shop_authorizations WHERE runtime_client_id=?", (runtime_id,)).fetchone() is None
+
+
+def test_admin_can_create_new_shop_with_exact_client_reported_internal_identity(tmp_path):
+    cp = setup(tmp_path)
+    identity = "qn_clientidentity12"
+    result = auth.admin_create_shop(auth.ShopAuthorizationInput(
+        shop_identity_key=identity, name="Brand New Shop", seller="Seller C"
+    ), "admin")
+    assert result["shop_key"].startswith("qns_")
+    assert result["shop"]["shop_identity_key"] == identity
+    resolved = auth.resolve_shop_key(result["shop_key"])
+    assert resolved["shop_key"] == identity
