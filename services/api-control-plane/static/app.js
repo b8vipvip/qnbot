@@ -101,7 +101,7 @@ async function loadClients(){
     const status=c.migration_conflict?badge('身份冲突，需人工核对','bad'):(c.authorized?(c.enabled?badge('已授权','good'):badge('已停用','bad')):badge('待授权','gray'));
     const key=c.authorized?'<code>'+esc(c.key_prefix)+'...</code>':'<span class="hint">尚未签发</span>';
     const createButton="<button onclick=\"createShopAuthorization(\'"+esc(c.shop_identity_key)+"\')\">生成 ShopKey</button>";
-    const action=c.migration_conflict?"":(c.authorized?'<button onclick="toggleClient('+Number(c.runtime_client_id)+')">'+(c.enabled?"停用":"启用")+'</button><button onclick="renameShop('+Number(c.runtime_client_id)+')">改名</button><button onclick="rotateShopKey('+Number(c.runtime_client_id)+')">重新签发</button><button class="danger" onclick="deleteShopAuthorization('+Number(c.runtime_client_id)+')">删除</button>':createButton);
+    const action=c.migration_conflict?"":(c.authorized?'<button onclick="toggleClient('+Number(c.runtime_client_id)+')">'+(c.enabled?"停用":"启用")+'</button><button onclick="renameShop('+Number(c.runtime_client_id)+')">改名</button><button onclick="rotateShopKey('+Number(c.runtime_client_id)+')">重新签发并复制</button><button class="danger" onclick="deleteShopAuthorization('+Number(c.runtime_client_id)+')">删除</button>':createButton);
     return '<tr><td><strong>'+esc(c.shop_name||c.seller||'待命名店铺')+'</strong><div class="hint">'+esc(c.seller||'')+'</div></td><td><code>'+esc(c.shop_identity_key)+'</code></td><td>'+cnTime(c.discovered_at)+'</td><td>'+cnTime(c.last_used_at)+'</td><td>'+key+'</td><td>'+status+'</td><td><div class="actions">'+action+'</div></td></tr>';
   }).join('');
   $('clientsTable').innerHTML=rows?'<table><thead><tr><th>店铺名称</th><th>内部身份 ID（数据隔离）</th><th>登记时间（北京时间）</th><th>最近使用（北京时间）</th><th>店铺授权 ShopKey</th><th>状态</th><th>操作</th></tr></thead><tbody>'+rows+'</tbody></table>':'<div class="empty">尚未发现可授权的店铺。请先让旧客户端完成一次店铺身份同步。</div>';
@@ -134,7 +134,7 @@ async function createNewShop(){
   try{
     const r=await api('/api/admin/shops',{method:'POST',body:JSON.stringify({name:name.trim(),seller})});
     let copied=false;try{await navigator.clipboard.writeText(r.shop_key);copied=true}catch{}
-    alert('新店铺 ShopKey（只显示这一次）：\\n\\n'+r.shop_key+'\\n\\n'+(copied?'已复制到剪贴板。':'请立即手动复制。'));
+    alert('新店铺 ShopKey（只显示这一次）：\n\n'+r.shop_key+'\n\n'+(copied?'已复制到剪贴板。':'请立即手动复制。'));
     await loadClients();
   }catch(err){toast(err.message)}
 }
