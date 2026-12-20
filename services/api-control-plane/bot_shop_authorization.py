@@ -618,6 +618,15 @@ def admin_shop_identity_audit(
             WHERE c.shop_identity_key=?
             ORDER BY c.discovered_at DESC LIMIT 1
         """, (requested,)).fetchall()
+        if not candidates:
+            candidates = conn.execute("""
+                SELECT a.shop_identity_key,a.runtime_client_id,a.shop_name,a.seller,
+                       a.created_at AS discovered_at,a.enabled,a.key_prefix,a.auth_version,
+                       a.last_used_at,a.revoked_at
+                FROM bot_shop_authorizations a
+                WHERE a.shop_identity_key=?
+                LIMIT 1
+            """, (requested,)).fetchall()
         conflicts = conn.execute("""
             SELECT shop_identity_key,candidate_runtime_ids_json,detected_at
             FROM bot_shop_authorization_migration_conflicts
