@@ -570,3 +570,54 @@ def test_admin_can_create_new_shop_with_exact_client_reported_internal_identity(
     assert result["shop"]["shop_identity_key"] == identity
     resolved = auth.resolve_shop_key(result["shop_key"])
     assert resolved["shop_key"] == identity
+
+
+def test_admin_identity_audit_is_read_only_and_reports_shop_and_runtime_principal_rows(tmp_path):
+    cp = setup(tmp_path)
+    secret = provision(cp)
+    with cp.db() as conn:
+        conn.executescript("""
+            CREATE TABLE bot_audit_shop_rows(
+                id INTEGER PRIMARY KEY, shop_key TEXT NOT NULL, payload TEXT
+            );
+            CREATE TABLE bot_audit_principal_rows(
+                id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, payload TEXT
+            );
+            INSERT INTO bot_audit_shop_rows(shop_key,payload)
+            VALUES('qn_deterministic12','knowledge');
+            INSERT INTO bot_audit_principal_rows(client_id,payload)
+            VALUES(1,'legacy-runtime-state');
+        """)
+    before = cp.db_path.read_bytes()
+    result = auth.admin_shop_identity_audit("qn_deterministic12", "admin")
+    after = cp.db_path.read_bytes()
+    assert result["ok"] is True
+    assert result["read_only"] is True
+    assert result["mutated"] is False
+    assert result["tables_scanned"] >= 2
+    shop = result["shops"][0]
+    assert shop["shop_id"] == "qn_deterministic12"
+    assert shop["authorized"] is True
+    counts = {item["table"]: item for item in shop["data_counts"]}
+    assert counts["bot_audit_shop_rows"]["shop_key_rows"] == 1
+    assert counts["bot_audit_principal_rows"]["client_id_rows"] == 1
+    assert before == after
+    assert secret != shop["shop_id"]
+
+
+def test_admin_identity_audit_reports_conflicts_without_attempting_to_merge(tmp_path):
+    cp = setup(tmp_path)
+    with cp.db() as conn:
+        conn.execute("""
+            INSERT INTO bot_shop_authorization_migration_conflicts
+            (shop_identity_key,candidate_runtime_ids_json,detected_at)
+            VALUES('qn_conflicted123','[1,2]','2026-12-20')
+        """)
+    result = auth.admin_shop_identity_audit("qn_conflicted123", "admin")
+    assert result["shops"] == []
+    assert result["conflicts"] == [{
+        "shop_id": "qn_conflicted123",
+        "candidate_runtime_principal_ids": [1, 2],
+        "detected_at": "2026-12-20",
+    }]
+    assert result["mutated"] is False
