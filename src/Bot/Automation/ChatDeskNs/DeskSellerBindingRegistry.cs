@@ -56,11 +56,26 @@ namespace Bot.Automation.ChatDeskNs
         {
             if (desk == null || !desk.IsAlive || desk.Hwnd == null) return string.Empty;
 
-            string activeSeller;
-            if (ActiveSellerByHwnd.TryGetValue(desk.Hwnd.Handle, out activeSeller))
+            // The focused-WebView coordinator is the authority for the active seller.
+            // Desk registration can happen before that probe completes; in that race the
+            // HWND->active-seller cache is intentionally still empty. Resolve the active
+            // ShopKey against its exact authoritative CDP session on demand instead of
+            // treating an empty cache as an unidentified seller.
+            var activeShopKey = NormalizeSeller(ActiveShopSessionRegistry.GetActiveShopKey());
+            if (activeShopKey.Length > 0)
             {
-                activeSeller = NormalizeSeller(activeSeller);
-                if (activeSeller.Length > 0 && IsAuthenticatedSeller(activeSeller)) return activeSeller;
+                string activeSeller;
+                string resolvedShopKey;
+                return TryGetActiveSessionForDesk(desk, out activeSeller, out resolvedShopKey)
+                    ? activeSeller
+                    : string.Empty;
+            }
+
+            string cachedSeller;
+            if (ActiveSellerByHwnd.TryGetValue(desk.Hwnd.Handle, out cachedSeller))
+            {
+                cachedSeller = NormalizeSeller(cachedSeller);
+                if (cachedSeller.Length > 0 && IsAuthenticatedSeller(cachedSeller)) return cachedSeller;
                 string ignored;
                 ActiveSellerByHwnd.TryRemove(desk.Hwnd.Handle, out ignored);
             }
@@ -76,10 +91,53 @@ namespace Bot.Automation.ChatDeskNs
         internal static string GetShopKey(Desk desk)
         {
             if (desk == null || !desk.IsAlive || desk.Hwnd == null) return string.Empty;
+            var activeShopKey = NormalizeSeller(ActiveShopSessionRegistry.GetActiveShopKey());
+            if (activeShopKey.Length > 0)
+            {
+                string seller;
+                string resolvedShopKey;
+                return TryGetActiveSessionForDesk(desk, out seller, out resolvedShopKey)
+                    ? resolvedShopKey
+                    : string.Empty;
+            }
+
             string shopKey;
             return ActiveShopByHwnd.TryGetValue(desk.Hwnd.Handle, out shopKey)
                 ? NormalizeSeller(shopKey)
                 : string.Empty;
+        }
+
+        private static bool TryGetActiveSessionForDesk(
+            Desk desk, out string seller, out string shopKey)
+        {
+            seller = string.Empty;
+            shopKey = string.Empty;
+            if (desk == null || !desk.IsAlive || desk.Hwnd == null) return false;
+
+            var activeSeller = NormalizeSeller(ActiveShopSessionRegistry.GetActiveSellerNick());
+            var activeShopKey = NormalizeSeller(ActiveShopSessionRegistry.GetActiveShopKey());
+            var sessionId = NormalizeSeller(ActiveShopSessionRegistry.GetActiveSessionId());
+            if (activeSeller.Length == 0 || activeShopKey.Length == 0 || sessionId.Length == 0)
+                return false;
+
+            int mappedHwnd;
+            if (!ShopToHwnd.TryGetValue(activeShopKey, out mappedHwnd)
+                || mappedHwnd != desk.Hwnd.Handle)
+                return false;
+
+            // A seller nickname alone is never enough. Require the exact currently
+            // authoritative CDP session and persisted ShopKey->seller relationship.
+            var qn = ShopContextLocator.FindConnectedQnByShopKey(activeShopKey, sessionId);
+            if (qn == null || qn.Seller == null
+                || !ActiveShopSessionRegistry.IsActive(qn)
+                || !string.Equals(
+                    NormalizeSeller(qn.Seller.Nick), activeSeller, StringComparison.Ordinal)
+                || !IsAuthenticatedShop(activeSeller, activeShopKey))
+                return false;
+
+            seller = activeSeller;
+            shopKey = activeShopKey;
+            return true;
         }
 
         internal static bool IsSellerForDesk(Desk desk, string seller)
@@ -115,6 +173,17 @@ namespace Bot.Automation.ChatDeskNs
                 || shopKey.Length == 0 || !IsAuthenticatedShop(seller, shopKey))
                 return false;
 
+            string activeSeller;
+            string activeShopKey;
+            if (TryGetActiveSessionForDesk(desk, out activeSeller, out activeShopKey))
+                return string.Equals(activeSeller, seller, StringComparison.Ordinal)
+                    && string.Equals(activeShopKey, shopKey, StringComparison.Ordinal);
+
+            // If another ShopKey is currently active, never fall back to a stale HWND
+            // cache belonging to the previously selected seller.
+            if (!string.IsNullOrWhiteSpace(ActiveShopSessionRegistry.GetActiveShopKey()))
+                return false;
+
             var hwnd = desk.Hwnd.Handle;
             lock (Sync)
             {
@@ -122,14 +191,14 @@ namespace Bot.Automation.ChatDeskNs
                 if (!ShopToHwnd.TryGetValue(shopKey, out mappedHwnd) || mappedHwnd != hwnd)
                     return false;
 
-                string activeShopKey;
-                if (!ActiveShopByHwnd.TryGetValue(hwnd, out activeShopKey)
-                    || !string.Equals(NormalizeSeller(activeShopKey), shopKey, StringComparison.Ordinal))
+                string cachedShopKey;
+                if (!ActiveShopByHwnd.TryGetValue(hwnd, out cachedShopKey)
+                    || !string.Equals(NormalizeSeller(cachedShopKey), shopKey, StringComparison.Ordinal))
                     return false;
 
-                string activeSeller;
-                return ActiveSellerByHwnd.TryGetValue(hwnd, out activeSeller)
-                    && string.Equals(NormalizeSeller(activeSeller), seller, StringComparison.Ordinal);
+                string cachedSeller;
+                return ActiveSellerByHwnd.TryGetValue(hwnd, out cachedSeller)
+                    && string.Equals(NormalizeSeller(cachedSeller), seller, StringComparison.Ordinal);
             }
         }
 
