@@ -570,3 +570,44 @@ def test_admin_can_create_new_shop_with_exact_client_reported_internal_identity(
     assert result["shop"]["shop_identity_key"] == identity
     resolved = auth.resolve_shop_key(result["shop_key"])
     assert resolved["shop_key"] == identity
+
+
+def test_shop_id_is_the_only_public_business_identity_and_credentials_are_separate(tmp_path):
+    cp = setup(tmp_path)
+    secret = provision(cp)
+    resolved = auth.resolve_shop_key(secret)
+    assert resolved["shop_id"] == "qn_deterministic12"
+    assert resolved["shop_key"] == resolved["shop_id"]  # compatibility alias only
+    assert secret != resolved["shop_id"]
+    assert "runtime_client_id" not in resolved
+    session = auth.resolve_shop_identity("qn_deterministic12")
+    assert session["shop_id"] == resolved["shop_id"]
+    assert session["shop_key"] == resolved["shop_id"]
+    assert "runtime_client_id" not in session
+
+
+def test_one_canonical_shop_id_has_one_authorization_and_one_runtime_principal(tmp_path):
+    cp = setup(tmp_path)
+    secret = provision(cp)
+    with cp.db() as conn:
+        row = conn.execute(
+            "SELECT shop_identity_key,runtime_client_id FROM bot_shop_authorizations WHERE shop_key_hash=?",
+            (auth._shop_key_hash(secret),),
+        ).fetchone()
+        assert row["shop_identity_key"] == "qn_deterministic12"
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("""
+                INSERT INTO bot_shop_authorizations
+                (shop_key_hash,key_prefix,shop_identity_key,runtime_client_id,shop_name,seller,
+                 enabled,source,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,1,'admin','2026-12-01','2026-12-01')
+            """, (auth._shop_key_hash("qns_" + "C" * 48), "qns_CCCCCCC",
+                  "qn_deterministic12", 99, "Duplicate shop", "Seller A"))
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("""
+                INSERT INTO bot_shop_authorizations
+                (shop_key_hash,key_prefix,shop_identity_key,runtime_client_id,shop_name,seller,
+                 enabled,source,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,1,'admin','2026-12-01','2026-12-01')
+            """, (auth._shop_key_hash("qns_" + "D" * 48), "qns_DDDDDDD",
+                  "qn_otheridentity12", row["runtime_client_id"], "Other shop", "Seller B"))
