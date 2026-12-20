@@ -62,16 +62,16 @@ def test_legacy_shop_ids_are_migrated_as_candidates_not_accepted_as_credentials(
     assert "该 ShopKey 尚未在服务端授权" not in server
 
 
-def test_pending_registration_grants_no_runtime_access_until_admin_issues_key():
+def test_public_registration_fails_closed_and_never_creates_shop_identity():
     server = read("services/api-control-plane/bot_shop_authorization.py")
     register = server.split('@router.post("/api/runtime/v1/shop-auth/register")', 1)[1].split(
         '@router.get("/api/runtime/v1/shop-auth/verify")', 1
     )[0]
-    assert "pending_admin_approval" in register
-    assert "bot_shop_authorization_candidates" in register
-    assert "bot_shop_authorizations" in register
-    assert "ShopKey" in register
-    assert "return resolve_shop_key" not in register
+    assert "status_code=403" in register
+    assert "shop_enrollment_requires_admin_provisioning" in register
+    assert "INSERT INTO bot_shop_authorization_candidates" not in register
+    assert "INSERT INTO client_tokens" not in register
+    assert "pending_admin_approval" not in register
 
 
 def test_runtime_auth_uses_shopkey_bearer_and_checks_legacy_shop_identity():
@@ -117,17 +117,17 @@ def test_bootstrap_initializes_shop_authorization_after_legacy_binding_schema():
     assert bootstrap.index("bot_client_shop_binding.init_db()") < bootstrap.index("bot_shop_authorization.init_db()")
 
 
-def test_windows_shop_settings_register_and_verify_shopkey_without_resetting_shop_data():
+def test_windows_shop_settings_uses_trusted_admin_enrollment_without_public_claim():
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
     binding = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
     assert 'MakeButton("配置本店 ShopKey"' in ui
     assert "ManageToken_Click" in ui
-    assert "RegisterPendingShopAsync(_shop)" in ui
-    assert "ClaimAsync(_shop, candidate, false)" in ui
+    assert "客户端不会向服务端提交可伪造的身份认领请求" in ui
+    assert "需要管理员登记店铺" in ui
+    assert "RegisterPendingShopAsync(_shop)" not in ui
+    assert "ClaimAsync(_shop, candidate, false)" not in ui
     assert "ShopKey 验证成功并已保存" in ui
     assert "原有配置、知识库、规则、订单和历史数据全部保留" in ui
-    assert "RegisterPendingShopAsync" in binding
-    assert "/api/runtime/v1/shop-auth/register" in binding
     assert "/api/runtime/v1/shop-auth/verify" in binding
     assert 'new AuthenticationHeaderValue("Bearer", token)' in binding
     assert '"X-Shop-Key", shopKey' in binding
