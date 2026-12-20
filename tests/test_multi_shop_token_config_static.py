@@ -163,6 +163,7 @@ def test_tray_shop_manager_lists_logged_in_shops_and_verifies_shopkey_before_dpa
     assert "ShopTokenBindingService.ClaimAsync(row.Shop, key.Trim(), false)" in tray
     assert "SaveToken(key.Trim())" in tray
     assert "ShopBindingManagementService.UnbindAsync(row.Shop)" in tray
+    assert "Clipboard.SetText(row.Shop.ShopKey)" in tray
     assert "不会停用服务端授权，也不会删除店铺数据" in tray
 
 
