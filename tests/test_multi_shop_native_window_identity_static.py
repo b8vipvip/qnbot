@@ -73,3 +73,23 @@ def test_attached_bot_ui_accepts_only_its_proven_seller():
     assert "_desk, seller, shopKey)" in robot
     assert "AssistWindow\\WndAssist.MultiShopAttached.cs" in props
     assert "Automation\\ChatDeskNs\\DeskSellerBindingRegistry.cs" in props
+
+
+def test_settings_resolve_active_shopkey_after_desk_registration_race():
+    registry = read("src/Bot/Automation/ChatDeskNs/DeskSellerBindingRegistry.cs")
+
+    assert "TryGetActiveSessionForDesk" in registry
+    assert "ActiveShopSessionRegistry.GetActiveShopKey()" in registry
+    assert "ActiveShopSessionRegistry.GetActiveSessionId()" in registry
+    assert "ShopContextLocator.FindConnectedQnByShopKey(activeShopKey, sessionId)" in registry
+    assert "ActiveShopSessionRegistry.IsActive(qn)" in registry
+    assert "IsAuthenticatedShop(activeSeller, activeShopKey)" in registry
+    assert "if (!string.IsNullOrWhiteSpace(ActiveShopSessionRegistry.GetActiveShopKey()))" in registry
+
+    # The active focused session may be elected after the HWND was first registered.
+    # Read-only settings must resolve that exact session without requiring a second
+    # foreground transition, while stale cached sellers must not override it.
+    get_seller = registry.split("internal static string GetSeller(Desk desk)", 1)[1].split(
+        "internal static string GetShopKey(Desk desk)", 1
+    )[0]
+    assert get_seller.index("TryGetActiveSessionForDesk") < get_seller.index("ActiveSellerByHwnd.TryGetValue")
