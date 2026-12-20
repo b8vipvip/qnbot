@@ -5,36 +5,96 @@ using BotLib;
 
 namespace Bot.ShopScope
 {
+    internal sealed class ShopAuthorizationStatus
+    {
+        public string ShopKey { get; set; }
+        public bool Bound { get; set; }
+        public string Status { get; set; }
+        public string Detail { get; set; }
+    }
+
     // V2: each local shop validates its own server-issued ShopKey; no parent client token.
-    /// <summary>
-    /// Local view of per-shop authorization. The server no longer exposes a parent
-    /// client token with a list of child shops; each profile validates its own ShopKey.
-    /// </summary>
     internal static class ShopBindingManagementService
     {
-        internal static async Task<HashSet<string>> GetBoundShopKeysAsync(ShopContext ignored, string tokenOverride = null)
+        internal static async Task<IList<ShopAuthorizationStatus>> GetShopAuthorizationStatusesAsync()
         {
-            var result = new HashSet<string>(StringComparer.Ordinal);
+            var result = new List<ShopAuthorizationStatus>();
             var paths = new ShopScopedPathProvider();
             var profiles = new ShopProfileStore(paths).GetAll();
             foreach (var profile in profiles)
             {
                 if (profile == null || string.IsNullOrWhiteSpace(profile.ShopKey)) continue;
+                var status = new ShopAuthorizationStatus
+                {
+                    ShopKey = profile.ShopKey,
+                    Bound = false,
+                    Status = "检查失败",
+                    Detail = string.Empty
+                };
                 try
                 {
                     var shop = profile.ToContext();
                     var connection = new ShopControlPlaneConnectionStore(shop, paths);
                     string key, error;
-                    if (!connection.TryGetToken(out key, out error) || string.IsNullOrWhiteSpace(key)) continue;
+                    if (!connection.TryGetToken(out key, out error) || string.IsNullOrWhiteSpace(key))
+                    {
+                        status.Status = connection.HasToken ? "本机令牌不可读" : "未配置本店 ShopKey";
+                        status.Detail = string.IsNullOrWhiteSpace(error)
+                            ? "请在服务端店铺授权中为该店铺签发 ShopKey，再在本机绑定。"
+                            : error;
+                        result.Add(status);
+                        continue;
+                    }
+
                     var verified = await ShopTokenBindingService.ClaimAsync(shop, key, false).ConfigureAwait(false);
-                    if (verified != null && verified.Success) result.Add(shop.ShopKey);
+                    if (verified != null && verified.Success)
+                    {
+                        status.Bound = true;
+                        status.Status = "已授权";
+                        status.Detail = "本店服务端 ShopKey 验证成功。";
+                    }
+                    else
+                    {
+                        status.Detail = verified == null ? "服务端未返回验证结果。" : (verified.Error ?? string.Empty);
+                        status.Status = ClassifyAuthorizationFailure(status.Detail);
+                    }
                 }
                 catch (Exception ex)
                 {
+                    status.Status = "检查异常";
+                    status.Detail = ex.Message;
                     Log.Info("本地店铺 ShopKey 验证失败: shopKey=" + profile.ShopKey + ", error=" + ex.Message);
                 }
+                result.Add(status);
             }
             return result;
+        }
+
+        internal static async Task<HashSet<string>> GetBoundShopKeysAsync(ShopContext ignored, string tokenOverride = null)
+        {
+            var result = new HashSet<string>(StringComparer.Ordinal);
+            var statuses = await GetShopAuthorizationStatusesAsync().ConfigureAwait(false);
+            foreach (var status in statuses)
+                if (status != null && status.Bound && !string.IsNullOrWhiteSpace(status.ShopKey))
+                    result.Add(status.ShopKey);
+            return result;
+        }
+
+        private static string ClassifyAuthorizationFailure(string detail)
+        {
+            if (detail.IndexOf("旧客户端令牌不能回退访问", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "旧令牌已退役，需更新";
+            if (detail.IndexOf("ShopKey 不存在或未授权", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "服务端未识别该 ShopKey";
+            if (detail.IndexOf("ShopKey 与当前店铺身份不匹配", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "ShopKey 与店铺身份不匹配";
+            if (detail.IndexOf("授权已停用或撤销", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "服务端授权已停用";
+            if (detail.IndexOf("HTTP 401", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "本店 ShopKey 无效";
+            if (detail.IndexOf("HTTP 403", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "服务端拒绝授权";
+            return "连接验证失败";
         }
 
         internal static Task UnbindAsync(ShopContext shop, string tokenOverride = null)
