@@ -10,7 +10,7 @@ if (-not (Test-Path -LiteralPath $botExe -PathType Leaf)) {
 $assemblyDirectory = Split-Path -Parent $botExe
 $resolveHandler = [System.ResolveEventHandler]{
     param($sender, $eventArgs)
-    $assemblyName = (New-Object System.Reflection.AssemblyName($eventArgs.Name)).Name + '.dll'
+    $assemblyName = ([System.Reflection.AssemblyName]::new($eventArgs.Name)).Name + '.dll'
     $candidate = Join-Path $assemblyDirectory $assemblyName
     if (Test-Path -LiteralPath $candidate -PathType Leaf) {
         return [System.Reflection.Assembly]::LoadFrom($candidate)
