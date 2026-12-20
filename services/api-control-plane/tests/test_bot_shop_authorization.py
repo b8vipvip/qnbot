@@ -625,6 +625,11 @@ def test_admin_identity_audit_is_read_only_and_reports_shop_and_runtime_principa
             );
             CREATE INDEX ix_bot_audit_shop_rows_shop_key ON bot_audit_shop_rows(shop_key);
             CREATE INDEX ix_bot_audit_principal_rows_client_id ON bot_audit_principal_rows(client_id);
+            CREATE TABLE bot_audit_composite_rows(
+                id INTEGER PRIMARY KEY, payload TEXT, client_id INTEGER NOT NULL
+            );
+            CREATE INDEX ix_bot_audit_composite_payload_client
+                ON bot_audit_composite_rows(payload,client_id);
             INSERT INTO bot_audit_shop_rows(shop_key,payload)
             VALUES('qn_deterministic12','knowledge');
             INSERT INTO bot_audit_principal_rows(client_id,payload)
@@ -643,6 +648,7 @@ def test_admin_identity_audit_is_read_only_and_reports_shop_and_runtime_principa
     counts = {item["table"]: item for item in shop["data_counts"]}
     assert counts["bot_audit_shop_rows"]["shop_key_rows"] == 1
     assert counts["bot_audit_principal_rows"]["client_id_rows"] == 1
+    assert counts["bot_audit_composite_rows"]["count_skipped_unindexed_dimensions"] == ["client_id"]
     assert before == after
     assert secret != shop["shop_id"]
 
