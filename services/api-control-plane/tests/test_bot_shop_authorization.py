@@ -283,10 +283,10 @@ def test_unauthenticated_registration_does_not_disclose_existing_shop_authorizat
     request = type("Request", (), {
         "headers": {"x-shop-key": "qn_deterministic12", "x-shop-seller": "Seller A"}
     })()
-    result = auth.runtime_register_shop(request)
-    assert result["status"] == "already_registered"
-    assert "enabled" not in result
-    assert "runtime_client_id" not in result
+    with pytest.raises(HTTPException) as caught:
+        auth.runtime_register_shop(request)
+    assert caught.value.status_code == 403
+    assert caught.value.detail["code"] == "shop_enrollment_requires_admin_provisioning"
 
 
 
@@ -355,10 +355,10 @@ def test_invalid_shop_identity_does_not_consume_registration_quota(tmp_path):
     })()
     with pytest.raises(HTTPException) as caught:
         auth.runtime_register_shop(request)
-    assert caught.value.status_code == 400
+    assert caught.value.status_code == 403
     with cp.db() as conn:
         count = conn.execute(
-            "SELECT COUNT(*) FROM bot_shop_registration_rate_limits"
+            "SELECT COUNT(*) FROM bot_shop_authorization_candidates"
         ).fetchone()[0]
     assert count == 0
 
@@ -387,7 +387,7 @@ def test_legacy_bridge_rejects_shopkey_migrated_or_revoked_identity(tmp_path):
     assert "不能回退访问" in str(caught.value.detail)
 
 
-def test_concurrent_first_registration_creates_one_candidate_and_one_runtime_principal(tmp_path):
+def test_concurrent_unauthenticated_registration_never_creates_candidates(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
@@ -399,27 +399,29 @@ def test_concurrent_first_registration_creates_one_candidate_and_one_runtime_pri
         request = type("Request", (), {
             "headers": {
                 "x-shop-key": "qn_concurrent_shop_01",
-                "x-shop-seller": "Concurrent Seller",
+                "x-shop-seller": "Spoofed Seller",
             },
             "client": type("Client", (), {"host": f"198.18.0.{index + 1}"})(),
         })()
         barrier.wait(timeout=5)
-        return auth.runtime_register_shop(request)
+        with pytest.raises(HTTPException) as caught:
+            auth.runtime_register_shop(request)
+        return caught.value.status_code
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        results = list(pool.map(register, range(workers)))
+        statuses = list(pool.map(register, range(workers)))
 
-    assert all(result["status"] in {"pending_admin_approval", "already_registered"} for result in results)
+    assert statuses == [403] * workers
     with cp.db() as conn:
         candidates = conn.execute(
             "SELECT COUNT(*) FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
             ("qn_concurrent_shop_01",),
         ).fetchone()[0]
         principals = conn.execute(
-            "SELECT COUNT(*) FROM client_tokens WHERE name='Concurrent Seller' AND is_internal=1"
+            "SELECT COUNT(*) FROM client_tokens WHERE name='Spoofed Seller' AND is_internal=1"
         ).fetchone()[0]
-    assert candidates == 1
-    assert principals == 1
+    assert candidates == 0
+    assert principals == 0
 
 
 def test_concurrent_shopkey_issuance_has_exactly_one_winner(tmp_path):
