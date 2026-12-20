@@ -583,6 +583,8 @@ def test_admin_identity_audit_is_read_only_and_reports_shop_and_runtime_principa
             CREATE TABLE bot_audit_principal_rows(
                 id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, payload TEXT
             );
+            CREATE INDEX ix_bot_audit_shop_rows_shop_key ON bot_audit_shop_rows(shop_key);
+            CREATE INDEX ix_bot_audit_principal_rows_client_id ON bot_audit_principal_rows(client_id);
             INSERT INTO bot_audit_shop_rows(shop_key,payload)
             VALUES('qn_deterministic12','knowledge');
             INSERT INTO bot_audit_principal_rows(client_id,payload)
@@ -621,3 +623,10 @@ def test_admin_identity_audit_reports_conflicts_without_attempting_to_merge(tmp_
         "detected_at": "2026-12-20",
     }]
     assert result["mutated"] is False
+
+
+def test_admin_identity_audit_requires_one_shop_id_to_avoid_unbounded_scans(tmp_path):
+    setup(tmp_path)
+    with pytest.raises(HTTPException) as caught:
+        auth.admin_shop_identity_audit("", "admin")
+    assert caught.value.status_code == 422
