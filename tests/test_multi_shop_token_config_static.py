@@ -120,7 +120,7 @@ def test_bootstrap_initializes_shop_authorization_after_legacy_binding_schema():
 def test_windows_shop_settings_uses_trusted_admin_enrollment_without_public_claim():
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
     binding = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
-    assert 'MakeButton("配置本店 ShopKey"' in ui
+    assert 'MakeButton("管理本店 ShopKey"' in ui
     assert "ManageToken_Click" in ui
     assert "客户端不会向服务端提交可伪造的身份认领请求" in ui
     assert "需要管理员登记店铺" in ui
