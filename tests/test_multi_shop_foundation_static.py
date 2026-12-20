@@ -110,7 +110,9 @@ def test_foundation_remains_credential_free_while_runtime_bridge_owns_storage_sw
 
 def test_shop_context_exposes_one_canonical_shop_id_and_legacy_name_is_same_value():
     source = read("src/Bot/ShopScope/ShopContext.cs")
-    assert "public string ShopId { get { return ShopKey; } }" in source
+    assert "public string ShopId { get; private set; }" in source
+    assert "public string ShopKey { get { return ShopId; } }" in source
+    assert "ShopId = Require(shopKey, nameof(shopKey));" in source
     assert "the exact same value" in source
     assert "must never be treated as an authentication secret" in source
 
