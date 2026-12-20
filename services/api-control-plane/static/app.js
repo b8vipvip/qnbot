@@ -131,8 +131,10 @@ async function deleteShopAuthorization(id){
 async function createNewShop(){
   const name=prompt('新店铺名称');if(!name||!name.trim())return;
   const seller=prompt('千牛店铺/客服名称（可留空）')||'';
+  const identity=prompt('店铺内部身份 ID（请从 Windows 客户端配置 → 店铺管理中复制）');
+  if(!identity||identity.trim().length<4){toast('必须填写客户端当前店铺的准确内部身份 ID，不能由服务端随机生成。');return}
   try{
-    const r=await api('/api/admin/shops',{method:'POST',body:JSON.stringify({name:name.trim(),seller})});
+    const r=await api('/api/admin/shops',{method:'POST',body:JSON.stringify({shop_identity_key:identity.trim(),name:name.trim(),seller})});
     let copied=false;try{await navigator.clipboard.writeText(r.shop_key);copied=true}catch{}
     alert('新店铺 ShopKey（只显示这一次）：\n\n'+r.shop_key+'\n\n'+(copied?'已复制到剪贴板。':'请立即手动复制。'));
     await loadClients();
