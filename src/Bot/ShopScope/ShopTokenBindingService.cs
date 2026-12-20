@@ -281,9 +281,22 @@ namespace Bot.ShopScope
             var state = States.GetOrAdd(shop.ShopKey, _ => new ConnectionState());
             state.LastFailureUtc = DateTime.UtcNow;
             state.LastError = Safe(error, 240);
-            if ((error ?? string.Empty).IndexOf("HTTP 401", StringComparison.OrdinalIgnoreCase) >= 0
-                || (error ?? string.Empty).IndexOf("Unauthorized", StringComparison.OrdinalIgnoreCase) >= 0)
+            // 401 and 403 from the shop-auth boundary are stable credential/authorization
+            // failures, not transient network errors. Back off both so every independent
+            // sync worker does not hammer the same rejected ShopKey on every timer tick.
+            // Saving a verified replacement token or a successful authenticated request
+            // clears this per-ShopKey backoff.
+            if (IsAuthorizationFailure(error))
                 UnauthorizedBackoffUntil[shop.ShopKey] = DateTime.UtcNow.AddMinutes(UnauthorizedBackoffMinutes);
+        }
+
+        private static bool IsAuthorizationFailure(string error)
+        {
+            error = error ?? string.Empty;
+            return error.IndexOf("HTTP 401", StringComparison.OrdinalIgnoreCase) >= 0
+                || error.IndexOf("HTTP 403", StringComparison.OrdinalIgnoreCase) >= 0
+                || error.IndexOf("Unauthorized", StringComparison.OrdinalIgnoreCase) >= 0
+                || error.IndexOf("Forbidden", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         public static bool ShouldAttemptSync(ShopContext shop)
@@ -342,6 +355,9 @@ namespace Bot.ShopScope
                     if (!string.IsNullOrWhiteSpace(state.LastError)
                         && state.LastError.IndexOf("HTTP 401", StringComparison.OrdinalIgnoreCase) >= 0)
                         return "令牌已失效";
+                    if (!string.IsNullOrWhiteSpace(state.LastError)
+                        && state.LastError.IndexOf("HTTP 403", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return "店铺授权未通过";
                     return "连接失败";
                 }
                 if (state.LastSuccessUtc != DateTime.MinValue

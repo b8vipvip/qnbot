@@ -211,3 +211,48 @@ def test_recharge_and_manual_recharge_use_current_shop_credentials():
     assert 'request.Headers.TryAddWithoutValidation("X-Shop-Key", activeShop.ShopKey)' in manual
     assert "ControlPlaneClientToken" not in recharge
     assert "ControlPlaneClientToken" not in manual
+
+
+def test_shop_manager_surfaces_distinct_shopkey_authorization_failures_per_shop():
+    service = read("src/Bot/ShopScope/ShopBindingManagementService.cs")
+    tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+
+    assert "GetShopAuthorizationStatusesAsync" in service
+    assert "旧令牌已退役，需更新" in service
+    assert "服务端未识别该 ShopKey" in service
+    assert "ShopKey 与店铺身份不匹配" in service
+    assert "服务端授权已停用" in service
+    assert "ApplyAuthorizationStatuses(rows, statuses)" in tray
+    assert "row.AuthorizationDetail" in tray
+    assert "服务端授权状态" in tray
+    assert "该店铺专属的新 ShopKey" in tray
+    assert "服务端店铺授权中使用此身份 ID 登记" in tray
+
+
+def test_shop_authorization_status_does_not_fallback_to_other_shop_credentials():
+    service = read("src/Bot/ShopScope/ShopBindingManagementService.cs")
+    assert "new ShopControlPlaneConnectionStore(shop, paths)" in service
+    assert "connection.TryGetToken(out key, out error)" in service
+    assert "ShopTokenBindingService.ClaimAsync(shop, key, false)" in service
+    assert "GetAll()" in service
+    assert "GetProgramClientToken" not in service
+    assert "tokenOverride" in service  # compatibility signature only; never used as a credential
+
+
+def test_stable_shopkey_403_is_backed_off_per_shop_and_visible_in_status():
+    source = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
+    assert "private static bool IsAuthorizationFailure(string error)" in source
+    assert 'IndexOf("HTTP 401"' in source
+    assert 'IndexOf("HTTP 403"' in source
+    assert "if (IsAuthorizationFailure(error))" in source
+    assert "UnauthorizedBackoffUntil[shop.ShopKey]" in source
+    assert 'return "店铺授权未通过";' in source
+    assert "ResetFailure(_shop)" in read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
+
+
+def test_tray_shop_manager_can_open_detailed_per_shop_authorization_error():
+    tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+    assert "grid.CellDoubleClick" in tray
+    assert "本店 ShopKey 授权诊断" in tray
+    assert "row.AuthorizationDetail" in tray
+    assert "原有本机凭据未修改" in tray

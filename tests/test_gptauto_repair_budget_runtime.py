@@ -99,3 +99,11 @@ def test_runner_yields_after_charging_a_single_observed_ci_failure():
     assert task.repair_attempts == 1
     assert task.state == State.EXECUTE
     assert next_action(task)["action"] == "repair_request"
+
+
+def test_bugfix_prefixed_release_word_does_not_trigger_release():
+    from gptauto.observer import release_expected
+
+    assert not release_expected("fix: release notes update")
+    assert not release_expected("docs: publish build log")
+    assert release_expected("publish v1.2.3")
