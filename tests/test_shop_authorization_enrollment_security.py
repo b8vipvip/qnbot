@@ -32,5 +32,6 @@ def test_shop_enrollment_identity_is_not_treated_as_ownership_proof():
     route = source.split('@router.post("/api/runtime/v1/shop-auth/register")', 1)[1].split(
         '@router.get("/api/runtime/v1/shop-auth/verify")', 1
     )[0]
-    assert "X-Shop-Key" in route
-    assert "不作为归属证明" in route
+    assert "shop_enrollment_requires_admin_provisioning" in route
+    assert "X-Shop-Key" not in route
+    assert "shop_identity_key" not in route
