@@ -611,3 +611,68 @@ def test_one_canonical_shop_id_has_one_authorization_and_one_runtime_principal(t
                 VALUES(?,?,?,?,?,?,1,'admin','2026-12-01','2026-12-01')
             """, (auth._shop_key_hash("qns_" + "D" * 48), "qns_DDDDDDD",
                   "qn_otheridentity12", row["runtime_client_id"], "Other shop", "Seller B"))
+
+def test_admin_identity_audit_is_read_only_and_reports_shop_and_runtime_principal_rows(tmp_path):
+    cp = setup(tmp_path)
+    secret = provision(cp)
+    with cp.db() as conn:
+        conn.executescript("""
+            CREATE TABLE bot_audit_shop_rows(
+                id INTEGER PRIMARY KEY, shop_key TEXT NOT NULL, payload TEXT
+            );
+            CREATE TABLE bot_audit_principal_rows(
+                id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, payload TEXT
+            );
+            CREATE INDEX ix_bot_audit_shop_rows_shop_key ON bot_audit_shop_rows(shop_key);
+            CREATE INDEX ix_bot_audit_principal_rows_client_id ON bot_audit_principal_rows(client_id);
+            CREATE TABLE bot_audit_composite_rows(
+                id INTEGER PRIMARY KEY, payload TEXT, client_id INTEGER NOT NULL
+            );
+            CREATE INDEX ix_bot_audit_composite_payload_client
+                ON bot_audit_composite_rows(payload,client_id);
+            INSERT INTO bot_audit_shop_rows(shop_key,payload)
+            VALUES('qn_deterministic12','knowledge');
+            INSERT INTO bot_audit_principal_rows(client_id,payload)
+            VALUES(1,'legacy-runtime-state');
+        """)
+    before = open(cp.path, "rb").read()
+    result = auth.admin_shop_identity_audit("qn_deterministic12", "admin")
+    after = open(cp.path, "rb").read()
+    assert result["ok"] is True
+    assert result["read_only"] is True
+    assert result["mutated"] is False
+    assert result["tables_scanned"] >= 2
+    shop = result["shops"][0]
+    assert shop["shop_id"] == "qn_deterministic12"
+    assert shop["authorized"] is True
+    counts = {item["table"]: item for item in shop["data_counts"]}
+    assert counts["bot_audit_shop_rows"]["shop_key_rows"] == 1
+    assert counts["bot_audit_principal_rows"]["client_id_rows"] == 1
+    assert counts["bot_audit_composite_rows"]["count_skipped_unindexed_dimensions"] == ["client_id"]
+    assert before == after
+    assert secret != shop["shop_id"]
+
+
+def test_admin_identity_audit_reports_conflicts_without_attempting_to_merge(tmp_path):
+    cp = setup(tmp_path)
+    with cp.db() as conn:
+        conn.execute("""
+            INSERT INTO bot_shop_authorization_migration_conflicts
+            (shop_identity_key,candidate_runtime_ids_json,detected_at)
+            VALUES('qn_conflicted123','[1,2]','2026-12-20')
+        """)
+    result = auth.admin_shop_identity_audit("qn_conflicted123", "admin")
+    assert result["shops"] == []
+    assert result["conflicts"] == [{
+        "shop_id": "qn_conflicted123",
+        "candidate_runtime_principal_ids": [1, 2],
+        "detected_at": "2026-12-20",
+    }]
+    assert result["mutated"] is False
+
+
+def test_admin_identity_audit_requires_one_shop_id_to_avoid_unbounded_scans(tmp_path):
+    setup(tmp_path)
+    with pytest.raises(HTTPException) as caught:
+        auth.admin_shop_identity_audit("", "admin")
+    assert caught.value.status_code == 422

@@ -600,3 +600,129 @@ def admin_delete_shop_authorization(runtime_client_id: int, _: str = Depends(_ad
         "data_preserved": True,
         "message": "授权码已删除；店铺数据和内部身份保留，可重新签发授权码。",
     }
+
+@router.get("/api/admin/shops/identity-audit")
+def admin_shop_identity_audit(
+    shop_identity_key: str = "",
+    _: str = Depends(_admin),
+) -> Dict[str, Any]:
+    """Read-only inventory of identity, runtime-principal and shop-scoped rows.
+
+    This endpoint deliberately does not merge identities or mutate tenant data.
+    Counts are diagnostic evidence for a separately reviewed migration.
+    """
+    requested = (shop_identity_key or "").strip()
+    if not requested or len(requested) > 128:
+        raise HTTPException(status_code=422, detail="必须指定有效的 Shop ID，避免全库批量扫描")
+
+    with _cp.db() as conn:
+        candidates = conn.execute("""
+            SELECT c.shop_identity_key,c.runtime_client_id,c.shop_name,c.seller,
+                   c.discovered_at,a.enabled,a.key_prefix,a.auth_version,
+                   a.last_used_at,a.revoked_at
+            FROM bot_shop_authorization_candidates c
+            LEFT JOIN bot_shop_authorizations a ON a.shop_identity_key=c.shop_identity_key
+            WHERE c.shop_identity_key=?
+            ORDER BY c.discovered_at DESC LIMIT 1
+        """, (requested,)).fetchall()
+        if not candidates:
+            candidates = conn.execute("""
+                SELECT a.shop_identity_key,a.runtime_client_id,a.shop_name,a.seller,
+                       a.created_at AS discovered_at,a.enabled,a.key_prefix,a.auth_version,
+                       a.last_used_at,a.revoked_at
+                FROM bot_shop_authorizations a
+                WHERE a.shop_identity_key=?
+                LIMIT 1
+            """, (requested,)).fetchall()
+        conflicts = conn.execute("""
+            SELECT shop_identity_key,candidate_runtime_ids_json,detected_at
+            FROM bot_shop_authorization_migration_conflicts
+            WHERE shop_identity_key=?
+            ORDER BY detected_at DESC LIMIT 1
+        """, (requested,)).fetchall()
+
+        if requested and not candidates and not conflicts:
+            raise HTTPException(status_code=404, detail="未找到该 Shop ID 的身份记录")
+
+        tables = []
+        for table_row in conn.execute("""
+            SELECT name FROM sqlite_master
+            WHERE type='table' AND name LIKE 'bot_%'
+            ORDER BY name LIMIT 300
+        """).fetchall():
+            table = str(table_row["name"])
+            columns = {
+                str(row["name"])
+                for row in conn.execute('PRAGMA table_info("' + table.replace('"', '""') + '")').fetchall()
+            }
+            dimensions = [name for name in ("shop_key", "shop_identity_key", "client_id", "runtime_client_id")
+                          if name in columns]
+            if dimensions:
+                indexed_dimensions = set()
+                for index_row in conn.execute('PRAGMA index_list("' + table.replace('"', '""') + '")').fetchall():
+                    index_name = str(index_row["name"])
+                    index_columns = conn.execute(
+                        'PRAGMA index_info("' + index_name.replace('"', '""') + '")'
+                    ).fetchall()
+                    # Only the left-most index column supports an equality lookup
+                    # without scanning the rest of a composite index.
+                    if index_columns:
+                        indexed_dimensions.add(str(index_columns[0]["name"]))
+                tables.append((table, dimensions, indexed_dimensions))
+        table_inventory = []
+        for row in candidates:
+            identity = str(row["shop_identity_key"] or "")
+            runtime_id = int(row["runtime_client_id"] or 0)
+            counts = []
+            for table, dimensions, indexed_dimensions in tables:
+                item = {"table": table}
+                has_rows = False
+                skipped = []
+                for dimension in dimensions:
+                    value = identity if dimension in ("shop_key", "shop_identity_key") else runtime_id
+                    if not value:
+                        continue
+                    if dimension not in indexed_dimensions:
+                        skipped.append(dimension)
+                        continue
+                    quoted_table = '"' + table.replace('"', '""') + '"'
+                    quoted_column = '"' + dimension.replace('"', '""') + '"'
+                    count = int(conn.execute(
+                        "SELECT COUNT(*) FROM " + quoted_table + " WHERE " + quoted_column + "=?",
+                        (value,),
+                    ).fetchone()[0])
+                    if count:
+                        item[dimension + "_rows"] = count
+                        has_rows = True
+                if skipped:
+                    item["count_skipped_unindexed_dimensions"] = skipped
+                if has_rows or skipped:
+                    counts.append(item)
+            table_inventory.append({
+                "shop_id": identity,
+                "runtime_principal_id": runtime_id,
+                "shop_name": str(row["shop_name"] or ""),
+                "seller": str(row["seller"] or ""),
+                "authorized": bool(row["key_prefix"]),
+                "enabled": bool(row["enabled"]) if row["enabled"] is not None else False,
+                "auth_version": int(row["auth_version"] or 0),
+                "last_used_at": row["last_used_at"],
+                "revoked_at": row["revoked_at"],
+                "discovered_at": row["discovered_at"],
+                "data_counts": counts,
+            })
+
+        return {
+            "ok": True,
+            "read_only": True,
+            "mutated": False,
+            "scope": requested,
+            "shops": table_inventory,
+            "conflicts": [{
+                "shop_id": str(row["shop_identity_key"]),
+                "candidate_runtime_principal_ids": json.loads(row["candidate_runtime_ids_json"] or "[]"),
+                "detected_at": row["detected_at"],
+            } for row in conflicts],
+            "tables_scanned": len(tables),
+            "warning": "Counts are diagnostic only. They do not prove two identities belong to the same store and must not be used to auto-merge data.",
+        }
