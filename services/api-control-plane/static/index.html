@@ -26,7 +26,7 @@
       <button class="nav active" data-page="dashboard">总览</button>
       <button class="nav" data-page="providers">供应商与模型</button>
       <button class="nav" data-page="tests">测试中心</button>
-      <button class="nav" data-page="clients">店铺授权</button>
+      <button class="nav" data-page="clients">授权码列表</button>
       <button class="nav" data-page="message-traces">消息处理日志</button>
       <button class="nav" data-page="ai-requests">AI请求记录</button>
       <a class="nav" href="/static/wecom.html">企业微信</a>
@@ -50,7 +50,7 @@
     </section>
     <section id="page-providers" class="page"><section class="panel"><div class="panel-head"><div><h2>供应商与模型池</h2><p>上游 ApiKey 加密保存在服务端；Bot 不会收到上游密钥。</p></div><button class="primary" onclick="openProviderDialog()">新增供应商</button></div><div id="providersTable"></div></section></section>
     <section id="page-tests" class="page"><section class="panel"><div class="panel-head"><div><h2>测试记录</h2><p>普通测试只调用设定模型；深度测试可发现模型并验证多种协议和视觉能力。</p></div></div><div id="testsTable"></div></section><section id="testDetail" class="panel hidden"></section></section>
-    <section id="page-clients" class="page"><section class="panel"><div class="panel-head"><div><h2>店铺授权管理</h2><p>一个服务端 ShopKey 对应一个店铺，可在多台电脑使用。ShopKey 只显示一次；内部店铺身份 ID 仅用于保留历史数据隔离。</p></div><button class="secondary" onclick="loadClients()">刷新店铺列表</button></div><div id="clientsTable"></div></section></section>
+    <section id="page-clients" class="page"><section class="panel"><div class="panel-head"><div><h2>授权码列表</h2><p>一个 ShopKey 对应一个店铺，可在多台设备使用。明文只在生成或重新签发时显示一次；删除授权码不会删除店铺业务数据。</p></div><div class="actions"><button class="primary" onclick="createNewShop()">新增店铺</button><button class="secondary" onclick="loadClients()">刷新列表</button></div></div><div id="clientsTable"></div></section></section>
     <section id="page-message-traces" class="page">
       <section class="panel">
         <div class="panel-head"><div><h2>消息处理日志</h2><p>按店铺跟踪“收到买家消息 → 开始获取答案 → AI/知识结果 → 发送确认/失败”，用于快速判断卡在哪一层。</p></div><button class="secondary" onclick="loadMessageTraces()">刷新</button></div>
