@@ -21,17 +21,17 @@ _SECONDARY_RELEASE_INTENT_RE = re.compile(
     re.I,
 )
 _RELEASE_WORKFLOW_RE = re.compile(r"(?:^|[\s_-])(?:release|publish)(?:$|[\s_-])", re.I)
-_NON_RELEASE_PREFIX_RE = re.compile(r"^\s*(?:chore|docs|test|ci|build|deps|refactor)(?:\([^)]*\))?\s*:", re.I)
+_NON_RELEASE_PREFIX_RE = re.compile(r"^\s*(?:chore|docs|test|ci|build|deps|refactor|fix|hotfix|bugfix)(?:\([^)]*\))?\s*:", re.I)
 _FAILURES = {"failure", "timed_out", "startup_failure"}
 
 
 def release_expected(*texts):
     values = [str(value or "") for value in texts]
     primary = values[0] if values else ""
-    if _RELEASE_RE.search(primary):
-        return True
     if _NON_RELEASE_PREFIX_RE.search(primary):
         return False
+    if _RELEASE_RE.search(primary):
+        return True
     if _VERSION_RE.search(primary):
         return True
     secondary = "\n".join(values[1:])
