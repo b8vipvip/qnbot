@@ -482,31 +482,13 @@ namespace Bot.Options
             }
             if (!_connection.HasToken)
             {
-                try
-                {
-                    var status = await ShopTokenBindingService.RegisterPendingShopAsync(_shop);
-                    if (string.Equals(status, "authorized", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(status, "already_registered", StringComparison.OrdinalIgnoreCase))
-                    {
-                        _status.Text = "本店身份已登记。请向管理员获取本店 ShopKey；如密钥丢失，请管理员重新签发。";
-                    }
-                    else
-                    {
-                        _status.Text = "本店身份已登记，等待服务端管理员签发 ShopKey。请在服务端后台【店铺授权】中生成密钥，再返回这里粘贴。";
-                    }
-                    _status.Foreground = Brushes.DarkOrange;
-                    MessageBox.Show(
-                        _status.Text + "\n\n内部身份 ID：" + _shop.ShopKey,
-                        "店铺授权登记",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show("登记本店身份失败：" + ex.Message,
-                        "店铺授权登记失败", MessageBoxButton.OK, MessageBoxImage.Error);
-                    return;
-                }
+                _status.Text = "首次授权需要管理员从可信渠道登记本店身份并签发 ShopKey。客户端不会向服务端提交可伪造的身份认领请求。请将下方内部身份 ID 通过可信渠道提供给管理员。";
+                _status.Foreground = Brushes.DarkOrange;
+                MessageBox.Show(
+                    _status.Text + "\n\n内部身份 ID：" + _shop.ShopKey,
+                    "需要管理员登记店铺",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
             }
             OpenTokenManagement(null);
         }
