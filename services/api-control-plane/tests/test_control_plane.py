@@ -175,12 +175,15 @@ def test_admin_and_runtime_gateway_flow(control_plane, monkeypatch):
         )
         assert provider.status_code == 200
 
-        registered = client.post(
+        # First-time shop identity is provisioned only through the authenticated
+        # admin endpoint; public runtime registration must fail closed.
+        rejected = client.post(
             "/api/runtime/v1/shop-auth/register",
             headers={"X-Shop-Key": "shop_test_identity", "X-Shop-Seller": "test-bot"},
             json={},
         )
-        assert registered.status_code == 200
+        assert rejected.status_code == 403
+        assert rejected.json()["detail"]["code"] == "shop_enrollment_requires_admin_provisioning"
         issued = client.post(
             "/api/admin/shops",
             json={"shop_identity_key": "shop_test_identity", "name": "测试Bot", "seller": "test-bot"},
