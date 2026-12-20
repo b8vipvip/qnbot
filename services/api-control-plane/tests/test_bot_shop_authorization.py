@@ -560,10 +560,13 @@ def test_admin_delete_removes_only_shopkey_authorization_and_preserves_shop_data
         assert conn.execute("SELECT 1 FROM bot_shop_authorizations WHERE runtime_client_id=?", (runtime_id,)).fetchone() is None
 
 
-def test_admin_can_create_new_shop_without_client_supplied_internal_identity(tmp_path):
+def test_admin_can_create_new_shop_with_exact_client_reported_internal_identity(tmp_path):
     cp = setup(tmp_path)
-    result = auth.admin_create_shop(auth.ShopAuthorizationInput(name="Brand New Shop", seller="Seller C"), "admin")
+    identity = "qn_clientidentity12"
+    result = auth.admin_create_shop(auth.ShopAuthorizationInput(
+        shop_identity_key=identity, name="Brand New Shop", seller="Seller C"
+    ), "admin")
     assert result["shop_key"].startswith("qns_")
-    assert result["shop"]["shop_identity_key"].startswith("qn_")
+    assert result["shop"]["shop_identity_key"] == identity
     resolved = auth.resolve_shop_key(result["shop_key"])
-    assert resolved["shop_key"] == result["shop"]["shop_identity_key"]
+    assert resolved["shop_key"] == identity
