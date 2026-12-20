@@ -751,7 +751,7 @@ def runtime_list_shop_bindings(request: Request) -> Dict[str, Any]:
 def runtime_unbind_shop(shop_key: str, request: Request) -> Dict[str, Any]:
     """Legacy mutation is disabled after the ShopKey authorization registry is installed."""
     _reject_legacy_binding_mutation_in_shopkey_mode()
-    client = core._client_by_token;
+    client = core._client_by_token(
         core._bearer(request), capture_cipher=True,
         request_path="/api/runtime/v1/shop-binding/unbind",
     )
