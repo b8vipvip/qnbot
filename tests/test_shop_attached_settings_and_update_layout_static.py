@@ -194,7 +194,9 @@ def test_client_and_shop_settings_are_separated_in_navigation_and_tray():
     assert 'AddPage("店铺与连接", "店铺绑定"' not in window
     assert "当前页面仅修改本店配置" in window
     assert "每个店铺使用服务端独立签发的高强度 ShopKey" in shop
-    assert 'CreateItem("服务端连接设置", OnServerConfigClicked)' in tray
+    assert 'CreateItem("服务端配置", OnServerConfigClicked)' in tray
+    assert 'CreateItem("客户端配置")' in tray
+    assert 'CreateItem("店铺管理", OnShopManagementClicked)' in tray
     assert 'dialog.Text = "Bot 服务端连接设置"' in tray
     assert 'CreateItem("关于与版本更新", OnAboutClicked)' in tray
     assert "WndOption.MyShow(seller, null, OptionEnum.AboutUpdate)" not in update
