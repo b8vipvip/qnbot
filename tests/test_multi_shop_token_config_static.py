@@ -148,7 +148,7 @@ def test_tray_client_configuration_is_first_level_and_contains_server_and_shop_m
     assert 'CreateItem("服务端配置", OnServerConfigClicked)' in tray
     assert 'CreateItem("店铺管理", OnShopManagementClicked)' in tray
     assert 'notifyIcon.InsertItem(0, clientConfig)' in tray
-    assert 'dialog.Text = "Bot 服务端连接设置"' in tray
+    assert 'dialog.Text = "Bot 服务端配置"' in tray
     assert "店铺授权由各店铺 ShopKey 独立完成" in tray
     assert "GetProgramClientToken()" not in tray
     assert "SaveProgramClientToken(token.Text)" not in tray
