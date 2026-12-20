@@ -60,3 +60,19 @@ def test_shopkey_rotation_and_toggle_increment_auth_version():
     toggle = source.split('@router.post("/api/admin/shops/{runtime_client_id}/toggle")', 1)[1]
     assert "auth_version=auth_version+1" in rotate
     assert "auth_version=auth_version+1" in toggle
+
+def test_shop_identity_audit_is_scoped_read_only_and_survives_missing_candidate():
+    source = SOURCE.read_text(encoding="utf-8")
+    route = source.split('@router.get("/api/admin/shops/identity-audit")', 1)[1].split(
+        '@router.post("/api/admin/shops', 1
+    )[0]
+    assert 'requested = (shop_identity_key or "").strip()' in route
+    assert "status_code=422" in route
+    assert "status_code=404" in route
+    assert "FROM bot_shop_authorizations a" in route
+    assert "WHERE a.shop_identity_key=?" in route
+    assert '"read_only": True' in route
+    assert '"mutated": False' in route
+    assert "INSERT " not in route
+    assert "UPDATE " not in route
+    assert "DELETE " not in route
