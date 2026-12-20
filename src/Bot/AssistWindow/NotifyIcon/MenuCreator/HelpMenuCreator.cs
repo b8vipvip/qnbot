@@ -257,7 +257,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             {
                 using (var dialog = new Form())
                 {
-                    dialog.Text = "Bot 服务端连接设置";
+                    dialog.Text = "Bot 服务端配置";
                     dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
                     dialog.StartPosition = FormStartPosition.CenterScreen;
                     dialog.ClientSize = new Size(500, 210);
@@ -279,7 +279,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     };
                     var hint = new Label
                     {
-                        Text = "这里仅配置服务端地址。每个店铺的 ShopKey 需在对应店铺设置中单独绑定；同一店铺可在多台设备使用。",
+                        Text = "这里仅配置服务端地址。每个店铺的 ShopKey 在【客户端配置 → 店铺管理】中单独绑定；同一店铺可在多台设备使用。",
                         AutoSize = false,
                         Location = new Point(18, 82),
                         Size = new Size(464, 48)
@@ -369,7 +369,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             catch (Exception ex)
             {
                 Log.Exception(ex);
-                MessageBox.Show("打开服务端连接设置失败：" + ex.Message,
+                MessageBox.Show("打开服务端配置失败：" + ex.Message,
                     "设置", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
