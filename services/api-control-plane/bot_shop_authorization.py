@@ -272,6 +272,9 @@ def resolve_shop_key(shop_key: str) -> Dict[str, Any]:
     return {
         "id": int(row["runtime_client_id"]),
         "name": str(row["shop_name"] or row["seller"] or "shop"),
+        # shop_id is the sole canonical business identity. shop_key remains
+        # a compatibility alias carrying exactly the same value (never a secret).
+        "shop_id": str(row["shop_identity_key"]),
         "shop_key": str(row["shop_identity_key"]),
         "seller": str(row["seller"] or ""),
         "auth_mode": "shop_key",
@@ -296,7 +299,8 @@ def resolve_shop_identity(shop_identity_key: str) -> Dict[str, Any]:
     return {
         "id": int(row["runtime_client_id"]),
         "name": str(row["shop_name"] or row["seller"] or "shop"),
-        "shop_key": identity,
+        "shop_id": identity,
+        "shop_key": identity,  # compatibility alias; same canonical Shop ID
         "seller": str(row["seller"] or ""),
         "auth_mode": "shop_key_session",
         "auth_version": int(row["auth_version"] or 1),
@@ -393,7 +397,11 @@ def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
     shop = core._runtime_client(request)
     if not identity or identity != shop["shop_key"]:
         raise HTTPException(status_code=403, detail="ShopKey 与当前店铺身份不匹配")
-    return {"ok": True, "shop": {k: v for k, v in shop.items() if k != "id"}}
+    # Never expose runtime_client_id as a second shop identity. Both legacy
+    # and current clients receive the same canonical Shop ID.
+    public_shop = {k: v for k, v in shop.items() if k != "id"}
+    public_shop["shop_id"] = public_shop.get("shop_id") or public_shop.get("shop_key", "")
+    return {"ok": True, "shop": public_shop}
 
 
 @router.post("/api/admin/shops")

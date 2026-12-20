@@ -106,3 +106,38 @@ def test_foundation_remains_credential_free_while_runtime_bridge_owns_storage_sw
     assert "LegacyDataRoot" in foundation
     assert "ScopedDataPathRouter.TryResolve" in path_ex
     assert "GetCompatibilityDataRoot" in bridge
+
+
+def test_shop_context_exposes_one_canonical_shop_id_and_legacy_name_is_same_value():
+    source = read("src/Bot/ShopScope/ShopContext.cs")
+    assert "public string ShopId { get; private set; }" in source
+    assert "public string ShopKey { get { return ShopId; } }" in source
+    assert "ShopId = Require(shopKey, nameof(shopKey));" in source
+    assert "the exact same value" in source
+    assert "must never be treated as an authentication secret" in source
+
+
+def test_control_plane_returns_canonical_shop_id_separately_from_access_credential():
+    server = read("services/api-control-plane/bot_shop_authorization.py")
+    resolve_key = server.split("def resolve_shop_key(", 1)[1].split(
+        "def resolve_shop_identity(", 1
+    )[0]
+    resolve_identity = server.split("def resolve_shop_identity(", 1)[1].split(
+        "def sync_legacy_binding(", 1
+    )[0]
+    assert '"shop_id": str(row["shop_identity_key"])' in resolve_key
+    assert '"shop_key": str(row["shop_identity_key"])' in resolve_key
+    assert '"shop_id": identity' in resolve_identity
+    assert '"shop_key": identity' in resolve_identity
+    assert "shop_key_hash TEXT PRIMARY KEY" in server
+    assert "shop_identity_key TEXT NOT NULL UNIQUE" in server
+    assert "runtime_client_id INTEGER NOT NULL UNIQUE" in server
+
+
+def test_canonical_shop_identity_migration_contract_forbids_nickname_based_auto_merge():
+    doc = read("docs/CANONICAL_SHOP_IDENTITY_CONTRACT.md")
+    assert "A shop has exactly one permanent business identity" in doc
+    assert "runtime_client_id" in doc
+    assert "must never be shown to users" in doc
+    assert "never merge on display name/nickname alone" in doc
+    assert "rollback journal" in doc
