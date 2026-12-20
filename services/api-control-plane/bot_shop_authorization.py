@@ -26,9 +26,9 @@ _REGISTRATION_PENDING_LIMIT = 5000
 
 
 class ShopAuthorizationInput(BaseModel):
-    # Empty identity means an administrator is creating a brand-new shop;
-    # the server generates its opaque internal data-scope identity.
-    shop_identity_key: str = Field(default="", max_length=128)
+    # Must be the exact deterministic identity reported by the Windows client.
+    # The server must never invent a different data-scope identity for a real shop.
+    shop_identity_key: str = Field(min_length=4, max_length=128)
     name: str = Field(min_length=1, max_length=160)
     seller: str = Field(default="", max_length=160)
 
@@ -398,7 +398,7 @@ def runtime_verify_shop_key(request: Request) -> Dict[str, Any]:
 
 @router.post("/api/admin/shops")
 def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) -> Dict[str, Any]:
-    identity = data.shop_identity_key.strip() or ("qn_" + secrets.token_urlsafe(12))
+    identity = data.shop_identity_key.strip()
     now = core._now()
     with _cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
