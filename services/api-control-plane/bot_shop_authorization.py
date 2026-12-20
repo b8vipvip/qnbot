@@ -605,8 +605,8 @@ def admin_shop_identity_audit(
     Counts are diagnostic evidence for a separately reviewed migration.
     """
     requested = (shop_identity_key or "").strip()
-    if len(requested) > 128:
-        raise HTTPException(status_code=422, detail="Shop ID 长度无效")
+    if not requested or len(requested) > 128:
+        raise HTTPException(status_code=422, detail="必须指定有效的 Shop ID，避免全库批量扫描")
 
     with _cp.db() as conn:
         candidates = conn.execute("""
@@ -615,15 +615,15 @@ def admin_shop_identity_audit(
                    a.last_used_at,a.revoked_at
             FROM bot_shop_authorization_candidates c
             LEFT JOIN bot_shop_authorizations a ON a.shop_identity_key=c.shop_identity_key
-            WHERE (?='' OR c.shop_identity_key=?)
-            ORDER BY c.discovered_at DESC LIMIT 100
-        """, (requested, requested)).fetchall()
+            WHERE c.shop_identity_key=?
+            ORDER BY c.discovered_at DESC LIMIT 1
+        """, (requested,)).fetchall()
         conflicts = conn.execute("""
             SELECT shop_identity_key,candidate_runtime_ids_json,detected_at
             FROM bot_shop_authorization_migration_conflicts
-            WHERE (?='' OR shop_identity_key=?)
-            ORDER BY detected_at DESC LIMIT 100
-        """, (requested, requested)).fetchall()
+            WHERE shop_identity_key=?
+            ORDER BY detected_at DESC LIMIT 1
+        """, (requested,)).fetchall()
 
         if requested and not candidates and not conflicts:
             raise HTTPException(status_code=404, detail="未找到该 Shop ID 的身份记录")
@@ -642,18 +642,29 @@ def admin_shop_identity_audit(
             dimensions = [name for name in ("shop_key", "shop_identity_key", "client_id", "runtime_client_id")
                           if name in columns]
             if dimensions:
-                tables.append((table, dimensions))
+                indexed_dimensions = set()
+                for index_row in conn.execute('PRAGMA index_list("' + table.replace('"', '""') + '")').fetchall():
+                    index_name = str(index_row["name"])
+                    for index_column in conn.execute(
+                        'PRAGMA index_info("' + index_name.replace('"', '""') + '")'
+                    ).fetchall():
+                        indexed_dimensions.add(str(index_column["name"]))
+                tables.append((table, dimensions, indexed_dimensions))
         table_inventory = []
         for row in candidates:
             identity = str(row["shop_identity_key"] or "")
             runtime_id = int(row["runtime_client_id"] or 0)
             counts = []
-            for table, dimensions in tables:
+            for table, dimensions, indexed_dimensions in tables:
                 item = {"table": table}
                 has_rows = False
+                skipped = []
                 for dimension in dimensions:
                     value = identity if dimension in ("shop_key", "shop_identity_key") else runtime_id
                     if not value:
+                        continue
+                    if dimension not in indexed_dimensions:
+                        skipped.append(dimension)
                         continue
                     quoted_table = '"' + table.replace('"', '""') + '"'
                     quoted_column = '"' + dimension.replace('"', '""') + '"'
@@ -664,7 +675,9 @@ def admin_shop_identity_audit(
                     if count:
                         item[dimension + "_rows"] = count
                         has_rows = True
-                if has_rows:
+                if skipped:
+                    item["count_skipped_unindexed_dimensions"] = skipped
+                if has_rows or skipped:
                     counts.append(item)
             table_inventory.append({
                 "shop_id": identity,
@@ -684,7 +697,7 @@ def admin_shop_identity_audit(
             "ok": True,
             "read_only": True,
             "mutated": False,
-            "scope": requested or "all_registered_candidates",
+            "scope": requested,
             "shops": table_inventory,
             "conflicts": [{
                 "shop_id": str(row["shop_identity_key"]),
