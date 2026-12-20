@@ -18,7 +18,7 @@ namespace Bot.ShopScope
             bool hasStableSellerId,
             string sellerNick = null)
         {
-            ShopKey = Require(shopKey, nameof(shopKey));
+            ShopId = Require(shopKey, nameof(shopKey));
             Platform = Require(platform, nameof(platform)).ToLowerInvariant();
             SellerId = Require(sellerId, nameof(sellerId));
             DisplayName = (displayName ?? string.Empty).Trim();
@@ -29,8 +29,8 @@ namespace Bot.ShopScope
         // ShopId is the single canonical business identity for this shop.
         // ShopKey is retained as a source/binary compatibility alias only; it is
         // the exact same value and must never be treated as an authentication secret.
-        public string ShopId { get { return ShopKey; } }
-        public string ShopKey { get; private set; }
+        public string ShopId { get; private set; }
+        public string ShopKey { get { return ShopId; } }
         public string Platform { get; private set; }
         public string SellerId { get; private set; }
         public string DisplayName { get; private set; }
@@ -40,7 +40,7 @@ namespace Bot.ShopScope
         public bool Equals(ShopContext other)
         {
             return other != null
-                && string.Equals(ShopKey, other.ShopKey, StringComparison.Ordinal)
+                && string.Equals(ShopId, other.ShopId, StringComparison.Ordinal)
                 && string.Equals(Platform, other.Platform, StringComparison.Ordinal)
                 && string.Equals(SellerId, other.SellerId, StringComparison.Ordinal);
         }
@@ -55,7 +55,7 @@ namespace Bot.ShopScope
             unchecked
             {
                 var hash = 17;
-                hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(ShopKey);
+                hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(ShopId);
                 hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(Platform);
                 hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(SellerId);
                 return hash;
@@ -64,7 +64,7 @@ namespace Bot.ShopScope
 
         public override string ToString()
         {
-            return ShopKey + " (" + (HasStableSellerId ? "stable" : "fallback") + ")";
+            return ShopId + " (" + (HasStableSellerId ? "stable" : "fallback") + ")";
         }
 
         private static string Require(string value, string name)
