@@ -33,7 +33,7 @@ Important limitation: the current audit has not proven that TargetId is identica
 - Preserve existing Shop IDs, authorizations, runtime principals, tenant rows, knowledge, messages, rules, orders, and backups.
 - Build a read-only inventory of duplicate candidate IDs with their TargetIds, seller names, authorization records, runtime principal IDs, tenant IDs, and data counts.
 - If two candidate IDs are proven to be the same shop, select one canonical Shop ID and create an audited alias/migration record. Move all data transactionally with row-count/checksum verification and rollback journal before revoking the old credential.
-- If evidence is insufficient, quarantine the conflicting identities and refuse cross-scope requests. Never merge on display name/nickname alone.
+- If evidence is insufficient, quarantine the conflicting identities and refuse cross-scope requests. Never merge on display name/nickname alone; a nickname is not proof that two accounts belong to the same store.
 - Do not delete a runtime principal or shop data when deleting/rotating an access token.
 
 ## Acceptance
