@@ -71,10 +71,11 @@ namespace Bot.Automation.ChatDeskNs
                     : string.Empty;
             }
 
-            if (ActiveSellerByHwnd.TryGetValue(desk.Hwnd.Handle, out activeSeller))
+            string cachedSeller;
+            if (ActiveSellerByHwnd.TryGetValue(desk.Hwnd.Handle, out cachedSeller))
             {
-                activeSeller = NormalizeSeller(activeSeller);
-                if (activeSeller.Length > 0 && IsAuthenticatedSeller(activeSeller)) return activeSeller;
+                cachedSeller = NormalizeSeller(cachedSeller);
+                if (cachedSeller.Length > 0 && IsAuthenticatedSeller(cachedSeller)) return cachedSeller;
                 string ignored;
                 ActiveSellerByHwnd.TryRemove(desk.Hwnd.Handle, out ignored);
             }
