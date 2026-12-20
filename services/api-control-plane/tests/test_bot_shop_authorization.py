@@ -588,9 +588,9 @@ def test_admin_identity_audit_is_read_only_and_reports_shop_and_runtime_principa
             INSERT INTO bot_audit_principal_rows(client_id,payload)
             VALUES(1,'legacy-runtime-state');
         """)
-    before = cp.db_path.read_bytes()
+    before = open(cp.path, "rb").read()
     result = auth.admin_shop_identity_audit("qn_deterministic12", "admin")
-    after = cp.db_path.read_bytes()
+    after = open(cp.path, "rb").read()
     assert result["ok"] is True
     assert result["read_only"] is True
     assert result["mutated"] is False
