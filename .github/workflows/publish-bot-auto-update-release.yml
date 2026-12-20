@@ -234,10 +234,10 @@ jobs:
                   fi
                 done
                 if [[ "$all_required_passed" == "true" ]]; then
-                  echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
-                  echo "superseded=false" >> "$GITHUB_OUTPUT"
+                  # The umbrella CI fallback proves the source SHA passed, but
+                  # must not bypass the newer-master check below.
+                  conclusion="success"
                   echo "Dedicated API workflow was cancelled, but exact-SHA umbrella CI $combined_id passed all required API gates." >> "$GITHUB_STEP_SUMMARY"
-                  exit 0
                 fi
               fi
             fi
