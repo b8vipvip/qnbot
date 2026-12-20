@@ -90,6 +90,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                 using (var bind = new Button())
                 using (var unbind = new Button())
                 using (var refresh = new Button())
+                using (var copyIdentity = new Button())
                 using (var close = new Button())
                 {
                     dialog.Text = "客户端配置 - 店铺管理";
