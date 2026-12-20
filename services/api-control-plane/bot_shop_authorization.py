@@ -655,7 +655,7 @@ def admin_shop_identity_audit(
                 str(row["name"])
                 for row in conn.execute('PRAGMA table_info("' + table.replace('"', '""') + '")').fetchall()
             }
-            dimensions = [name for name in ("shop_key", "shop_identity_key", "client_id", "runtime_client_id")
+            dimensions = [name for name in ("shop_id", "shop_key", "shop_identity_key", "client_id", "runtime_client_id")
                           if name in columns]
             if dimensions:
                 indexed_dimensions = set()
@@ -679,7 +679,7 @@ def admin_shop_identity_audit(
                 has_rows = False
                 skipped = []
                 for dimension in dimensions:
-                    value = identity if dimension in ("shop_key", "shop_identity_key") else runtime_id
+                    value = identity if dimension in ("shop_id", "shop_key", "shop_identity_key") else runtime_id
                     if not value:
                         continue
                     if dimension not in indexed_dimensions:
