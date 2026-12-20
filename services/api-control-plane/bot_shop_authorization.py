@@ -369,66 +369,14 @@ def _rate_limit_registration(request: Request) -> None:
 
 @router.post("/api/runtime/v1/shop-auth/register")
 def runtime_register_shop(request: Request) -> Dict[str, Any]:
-    """Register a pending shop identity; this grants no API access until an admin issues a ShopKey."""
-    identity = (request.headers.get("x-shop-key") or "").strip()
-    seller = (request.headers.get("x-shop-seller") or "").strip()[:160]
-    if not identity or len(identity) > 128:
-        raise HTTPException(status_code=400, detail="缺少有效的内部店铺身份 ID")
-    _rate_limit_registration(request)
-    now = core._now()
-    with _cp.db() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        conflict = conn.execute(
-            "SELECT 1 FROM bot_shop_authorization_migration_conflicts WHERE shop_identity_key=?",
-            (identity,),
-        ).fetchone()
-        if conflict:
-            raise HTTPException(status_code=409, detail="该店铺历史身份存在归属冲突，需要管理员人工核对")
-        authorized = conn.execute(
-            "SELECT 1 FROM bot_shop_authorizations WHERE shop_identity_key=?",
-            (identity,),
-        ).fetchone()
-        if authorized:
-            # Do not disclose whether the shop is active or revoked to an
-            # unauthenticated enrollment request.
-            return {"ok": True, "status": "already_registered",
-                    "message": "该店铺身份已登记，请向管理员获取本店 ShopKey。"}
-        candidate = conn.execute(
-            "SELECT runtime_client_id FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
-            (identity,),
-        ).fetchone()
-        if candidate is None:
-            pending_count = int(conn.execute("""
-                SELECT COUNT(*) FROM bot_shop_authorization_candidates c
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM bot_shop_authorizations a
-                    WHERE a.shop_identity_key=c.shop_identity_key
-                )
-            """).fetchone()[0])
-            if pending_count >= _REGISTRATION_PENDING_LIMIT:
-                raise HTTPException(status_code=503, detail="待审核店铺登记队列已达到安全上限，请联系管理员处理后重试")
-            opaque = secrets.token_urlsafe(48)
-            cursor = conn.execute("""
-                INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
-                VALUES(?,?,?,?,?,1)
-            """, (
-                (seller or identity)[:160], _cp.hash_token(opaque), "internal-shop", 1, now
-            ))
-            runtime_id = int(cursor.lastrowid)
-            conn.execute("""
-                INSERT INTO bot_shop_authorization_candidates
-                (shop_identity_key,runtime_client_id,shop_name,seller,discovered_at)
-                VALUES(?,?,?,?,?)
-            """, (identity, runtime_id, (seller or identity)[:160], seller, now))
-        else:
-            runtime_id = int(candidate["runtime_client_id"])
-            if seller:
-                conn.execute("""
-                    UPDATE bot_shop_authorization_candidates
-                    SET seller=?,shop_name=CASE WHEN shop_name='' THEN ? ELSE shop_name END
-                    WHERE shop_identity_key=?
-                """, (seller, seller, identity))
-    return {"ok": True, "status": "pending_admin_approval", "message": "店铺身份已登记，等待管理员签发 ShopKey"}
+    """Unauthenticated callers cannot claim shop identities; admins provision shops out of band."""
+    raise HTTPException(
+        status_code=403,
+        detail={
+            "code": "shop_enrollment_requires_admin_provisioning",
+            "message": "首次绑定必须由管理员在服务端店铺授权中登记并签发本店 ShopKey；客户端提交的内部身份 ID 不作为归属证明。",
+        },
+    )
 
 
 @router.get("/api/runtime/v1/shop-auth/verify")
@@ -459,7 +407,27 @@ def admin_create_shop(data: ShopAuthorizationInput, _: str = Depends(_admin)) ->
             FROM bot_shop_authorization_candidates WHERE shop_identity_key=?
         """, (identity,)).fetchone()
         if candidate is None:
-            raise HTTPException(status_code=404, detail="没有找到该店铺的历史运行身份，请先让旧客户端完成一次同步或人工核对身份")
+            # Trusted out-of-band provisioning: only an authenticated admin can
+            # create the first runtime principal for a new shop identity.
+            opaque = secrets.token_urlsafe(48)
+            cursor = conn.execute("""
+                INSERT INTO client_tokens(name,token_hash,token_prefix,enabled,created_at,is_internal)
+                VALUES(?,?,?,?,?,1)
+            """, (
+                data.name.strip()[:160], _cp.hash_token(opaque), "internal-shop", 1, now
+            ))
+            runtime_id = int(cursor.lastrowid)
+            conn.execute("""
+                INSERT INTO bot_shop_authorization_candidates
+                (shop_identity_key,runtime_client_id,shop_name,seller,discovered_at)
+                VALUES(?,?,?,?,?)
+            """, (identity, runtime_id, data.name.strip()[:160],
+                  data.seller.strip()[:160], now))
+            candidate = {
+                "runtime_client_id": runtime_id,
+                "seller": data.seller.strip()[:160],
+                "shop_name": data.name.strip()[:160],
+            }
         existing = conn.execute(
             "SELECT 1 FROM bot_shop_authorizations WHERE shop_identity_key=?",
             (identity,),
