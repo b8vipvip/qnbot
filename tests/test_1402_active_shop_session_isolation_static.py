@@ -56,7 +56,8 @@ def test_each_shop_uses_its_own_server_issued_shopkey_without_a_global_client_to
     assert "每个店铺使用服务端独立签发的高强度 ShopKey" in source
     assert "_tokens.TryLoad" in connection
     assert "ProgramTokenStore.Save(token)" not in connection
-    assert "服务端连接设置" in tray
+    assert "客户端配置" in tray
+    assert "服务端配置" in tray
     assert "店铺授权由各店铺 ShopKey 独立完成" in tray
 
 
