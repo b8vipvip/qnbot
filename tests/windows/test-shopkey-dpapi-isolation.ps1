@@ -44,10 +44,20 @@ $legacyRoot = Join-Path $tempRoot 'legacy'
 New-Item -ItemType Directory -Path $userRoot,$legacyRoot -Force | Out-Null
 
 function New-ShopContext([string]$key, [string]$seller) {
-    return $contextCtor.Invoke([object[]]@($key,'qianniu',$seller,$seller,$true,$seller))
+    $ctorArgs = [object[]]::new(6)
+    $ctorArgs[0] = [string]$key
+    $ctorArgs[1] = [string]'qianniu'
+    $ctorArgs[2] = [string]$seller
+    $ctorArgs[3] = [string]$seller
+    $ctorArgs[4] = [bool]$true
+    $ctorArgs[5] = [string]$seller
+    return $contextCtor.Invoke([System.Reflection.BindingFlags]::Default, $null, $ctorArgs, $null)
 }
 function New-TokenStore($shop) {
-    return $storeCtor.Invoke([object[]]@($shop,$paths))
+    $ctorArgs = [object[]]::new(2)
+    $ctorArgs[0] = $shop
+    $ctorArgs[1] = $paths
+    return $storeCtor.Invoke([System.Reflection.BindingFlags]::Default, $null, $ctorArgs, $null)
 }
 function Read-Token($store) {
     $invokeArgs = [object[]]@($null,$null)
@@ -56,7 +66,10 @@ function Read-Token($store) {
 }
 
 try {
-    $paths = $pathCtor.Invoke([object[]]@($userRoot,$legacyRoot))
+    $pathArgs = [object[]]::new(2)
+    $pathArgs[0] = [string]$userRoot
+    $pathArgs[1] = [string]$legacyRoot
+    $paths = $pathCtor.Invoke([System.Reflection.BindingFlags]::Default, $null, $pathArgs, $null)
     $save = $storeType.GetMethod('Save',$flags)
     $tryLoad = $storeType.GetMethod('TryLoad',$flags)
     $tokenPathProperty = $storeType.GetProperty('TokenPath',$flags)
