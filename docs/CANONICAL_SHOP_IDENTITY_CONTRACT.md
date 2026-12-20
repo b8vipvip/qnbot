@@ -1,0 +1,46 @@
+# Canonical Shop Identity Contract
+
+Status: Phase 1 contract; migration and data-plane consolidation remain gated on verified platform identity evidence.
+
+## Non-negotiable rule
+
+A shop has exactly one permanent business identity: **Shop ID**.
+
+- Windows client: `ShopContext.ShopId`.
+- Control Plane: `shop_id`.
+- Existing `ShopKey` / `shop_identity_key` fields are compatibility names for the exact same canonical Shop ID. They must never contain or represent a credential.
+- The server-issued high-entropy `qns_...` value is an access token only. It authenticates a request for one Shop ID; it is not another shop identity.
+- `runtime_client_id` is an internal database implementation key only. It must never be shown to users, sent as a shop identity, used as a data ownership key, or used to choose a shop.
+- `CDP SessionId`, WebSocket session, TargetId wrapper, HWND, QN object reference and `shop#...` diagnostic aliases are connection/runtime metadata, not additional shop identities.
+
+## Canonical identity source
+
+The current verified client source is Qianniu `im.login.GetCurrentLoginID` and its `LocalUser.TargetId`. The client derives the stable legacy Shop ID as a deterministic digest of platform + TargetId. Nickname fallback is explicitly unstable and must not be auto-merged with a stable TargetId identity.
+
+Important limitation: the current audit has not proven that TargetId is identical across all main-account/sub-account and store-level contexts. Until the platform exposes a verified store-level ID, two different TargetIds cannot safely be inferred to belong to the same shop merely because their nickname or display name matches. They must be quarantined for an explicit verified mapping; never merge by nickname.
+
+## Cardinality invariants
+
+1. One canonical Shop ID -> at most one active Shop authorization.
+2. One access-token hash -> exactly one canonical Shop ID.
+3. One runtime principal -> at most one canonical Shop ID (existing unique DB constraint retained).
+4. A runtime/CDP session can attach to only one Shop ID at a time; reconnecting cannot create a new Shop ID.
+5. No runtime request, client token, or nickname may create/claim a new Shop ID.
+6. Shop ID changes are not normal edits. Only an audited migration with a verified platform identity proof may replace a historical ID.
+
+## Migration safety
+
+- Preserve existing Shop IDs, authorizations, runtime principals, tenant rows, knowledge, messages, rules, orders, and backups.
+- Build a read-only inventory of duplicate candidate IDs with their TargetIds, seller names, authorization records, runtime principal IDs, tenant IDs, and data counts.
+- If two candidate IDs are proven to be the same shop, select one canonical Shop ID and create an audited alias/migration record. Move all data transactionally with row-count/checksum verification and rollback journal before revoking the old credential.
+- If evidence is insufficient, quarantine the conflicting identities and refuse cross-scope requests. Never merge on display name/nickname alone.
+- Do not delete a runtime principal or shop data when deleting/rotating an access token.
+
+## Acceptance
+
+- Repeated login, reconnect, WebView replacement, process restart and computer restart preserve the same Shop ID.
+- Multiple windows/sub-accounts for one verified store resolve to that same Shop ID.
+- Two different stores remain isolated even if their nicknames match.
+- Token rotation/revocation never changes Shop ID.
+- The same Shop ID is used by Bot enablement, AI proxy, knowledge, rules, messages, orders, backups, and Web console.
+- No API response exposes runtime_client_id as a second shop identity.
