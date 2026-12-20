@@ -148,6 +148,17 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     Func<LocalShopManagementRow> selected = () =>
                         grid.CurrentRow == null ? null : grid.CurrentRow.Tag as LocalShopManagementRow;
 
+                    grid.CellDoubleClick += (s, args) =>
+                    {
+                        if (args.RowIndex < 0) return;
+                        var row = grid.Rows[args.RowIndex].Tag as LocalShopManagementRow;
+                        if (row == null || string.IsNullOrWhiteSpace(row.AuthorizationDetail)) return;
+                        MessageBox.Show(dialog,
+                            "店铺：" + row.DisplayName + "\\n授权状态：" + row.AuthorizationStatus
+                            + "\\n\\n详细原因：" + row.AuthorizationDetail,
+                            "本店 ShopKey 授权诊断", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    };
+
                     bind.Click += async (s, args) =>
                     {
                         var row = selected();
@@ -159,7 +170,8 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                             var result = await ShopTokenBindingService.ClaimAsync(row.Shop, key.Trim(), false);
                             if (result == null || !result.Success)
                             {
-                                MessageBox.Show(dialog, "ShopKey 验证失败，未保存：\n" + (result == null ? "无验证结果" : result.Error),
+                                MessageBox.Show(dialog, "ShopKey 验证失败，未保存：\\n" + (result == null ? "无验证结果" : result.Error)
+                                    + "\\n\\n请确认该店铺已在服务端“店铺授权”中登记，并使用该店铺专属的新 ShopKey。原有本机凭据未修改。",
                                     "绑定失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                                 return;
                             }
