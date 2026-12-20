@@ -22,3 +22,12 @@ def test_cancelled_api_fallback_still_checks_newer_master_before_publishing():
     assert 'conclusion="success"' in fallback
     assert 'exit 0' not in fallback
     assert 'if check_newer_master_gates; then' in source.split('if [[ "$status" == "completed" ]]; then', 1)[1]
+
+
+def test_manual_release_without_source_sha_uses_validated_rest_build_fields():
+    source = WORKFLOW.read_text(encoding="utf-8")
+    block = source.split('actions/runs?branch=master&status=success&per_page=100', 1)[1].split('run_id="${{ github.event.workflow_run.id }}"', 1)[0]
+    for field in ("id", "run_number", "head_sha"):
+        assert "jq -er '." + field + " | select(" in block
+    for wrong_field in ("databaseId", "headSha", "'.number'"):
+        assert wrong_field not in block
