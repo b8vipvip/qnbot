@@ -122,9 +122,9 @@ jobs:
                 echo "No successful master Windows x64 release build was found." >&2
                 exit 1
               fi
-              run_id="$(jq -r '.databaseId' <<<"$run_json")"
-              run_number="$(jq -r '.number' <<<"$run_json")"
-              head_sha="$(jq -r '.headSha' <<<"$run_json")"
+              run_id="$(jq -er '.id | select(type == "number" and . > 0)' <<<"$run_json")"
+              run_number="$(jq -er '.run_number | select(type == "number" and . > 0)' <<<"$run_json")"
+              head_sha="$(jq -er '.head_sha | select(type == "string" and test("^[0-9a-f]{40}$"))' <<<"$run_json")"
             fi
           else
             run_id="${{ github.event.workflow_run.id }}"
@@ -210,6 +210,37 @@ jobs:
             status="$(jq -r '.status // "missing"' <<<"$row")"
             conclusion="$(jq -r '.conclusion // ""' <<<"$row")"
             echo "Exact-SHA API control plane CI: run=$run_id sha=$SOURCE_SHA status=$status conclusion=$conclusion"
+
+            if [[ "$status" == "completed" && "$conclusion" == "cancelled" ]]; then
+              # The dedicated API workflow can be cancelled by overlapping
+              # automation even when the umbrella CI completed every API gate
+              # successfully for this exact commit. Accept only that exact-SHA
+              # umbrella run, and verify the required API jobs individually.
+              combined_row="$(jq -c --arg source_sha "$SOURCE_SHA" '[.workflow_runs[] | select(.name == "CI" and .head_branch == "master" and .head_sha == $source_sha and .status == "completed" and .conclusion == "success")] | sort_by(.created_at, .id) | reverse | .[0] // {}' <<<"$runs")"
+              combined_id="$(jq -r '.id // ""' <<<"$combined_row")"
+              if [[ -n "$combined_id" ]]; then
+                combined_jobs="$(gh_api_get_retry "repos/$GITHUB_REPOSITORY/actions/runs/$combined_id/jobs?per_page=100")"
+                required_jobs=(
+                  "API control plane / Fast Gate"
+                  "API control plane / Windows Static Gate"
+                  "API control plane / Full Gate / Build Package"
+                )
+                all_required_passed=true
+                for required_job in "${required_jobs[@]}"; do
+                  if ! jq -e --arg name "$required_job" '[.jobs[] | select(.name == $name and .conclusion == "success")] | length > 0' <<<"$combined_jobs" >/dev/null; then
+                    echo "Combined CI $combined_id is missing successful required API gate: $required_job"
+                    all_required_passed=false
+                    break
+                  fi
+                done
+                if [[ "$all_required_passed" == "true" ]]; then
+                  # The umbrella CI fallback proves the source SHA passed, but
+                  # must not bypass the newer-master check below.
+                  conclusion="success"
+                  echo "Dedicated API workflow was cancelled, but exact-SHA umbrella CI $combined_id passed all required API gates." >> "$GITHUB_STEP_SUMMARY"
+                fi
+              fi
+            fi
 
             if [[ "$status" == "completed" ]]; then
               # Always check the current master before publishing an older verified
