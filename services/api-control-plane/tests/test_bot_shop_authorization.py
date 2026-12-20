@@ -196,26 +196,33 @@ def test_admin_issues_one_time_shopkey_for_existing_candidate_and_never_stores_p
     assert row["key_prefix"] == result["shop_key"][:12]
 
 
-def test_pending_registration_creates_no_authorized_shop_until_admin_approval(tmp_path):
+def test_unauthenticated_registration_cannot_preclaim_shop_identity(tmp_path):
     cp = setup(tmp_path)
     request = type("Request", (), {
-        "headers": {"x-shop-key": "qn_newshopid12", "x-shop-seller": "Seller New"}
+        "headers": {"x-shop-key": "qn_newshopid12", "x-shop-seller": "Spoofed Seller"}
     })()
-    result = auth.runtime_register_shop(request)
-    assert result["status"] == "pending_admin_approval"
+    with pytest.raises(HTTPException) as caught:
+        auth.runtime_register_shop(request)
+    assert caught.value.status_code == 403
+    assert caught.value.detail["code"] == "shop_enrollment_requires_admin_provisioning"
     with cp.db() as conn:
-        candidate = conn.execute(
-            "SELECT runtime_client_id FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
+        assert conn.execute(
+            "SELECT COUNT(*) FROM bot_shop_authorization_candidates WHERE shop_identity_key=?",
             ("qn_newshopid12",),
-        ).fetchone()
-        authorized = conn.execute(
-            "SELECT COUNT(*) FROM bot_shop_authorizations WHERE shop_identity_key=?",
-            ("qn_newshopid12",),
-        ).fetchone()[0]
-    assert candidate is not None
-    assert authorized == 0
-    with pytest.raises(HTTPException):
-        auth.resolve_shop_key("qn_newshopid12")
+        ).fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT COUNT(*) FROM client_tokens WHERE name='Spoofed Seller'"
+        ).fetchone()[0] == 0
+
+
+def test_admin_can_provision_new_identity_without_public_preclaim(tmp_path):
+    cp = setup(tmp_path)
+    result = auth.admin_create_shop(auth.ShopAuthorizationInput(
+        shop_identity_key="qn_admincreated12", name="Verified Seller", seller="Verified Seller"
+    ), "admin")
+    resolved = auth.resolve_shop_key(result["shop_key"])
+    assert resolved["shop_key"] == "qn_admincreated12"
+    assert resolved["id"] > 1
 
 
 def test_admin_toggle_disables_and_restores_only_shop_authorization(tmp_path):
