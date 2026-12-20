@@ -347,7 +347,7 @@ def test_last_used_write_coalescing_cache_is_bounded(tmp_path):
     assert len(auth._LAST_USED_TOUCH) == auth._LAST_USED_TOUCH_MAX
 
 
-def test_invalid_shop_identity_does_not_consume_registration_quota(tmp_path):
+def test_public_registration_fails_closed_without_creating_candidate_or_principal(tmp_path):
     cp = setup(tmp_path)
     request = type("Request", (), {
         "headers": {"x-shop-key": "", "x-shop-seller": "Invalid"},
@@ -356,11 +356,16 @@ def test_invalid_shop_identity_does_not_consume_registration_quota(tmp_path):
     with pytest.raises(HTTPException) as caught:
         auth.runtime_register_shop(request)
     assert caught.value.status_code == 403
+    assert caught.value.detail["code"] == "shop_enrollment_requires_admin_provisioning"
     with cp.db() as conn:
         count = conn.execute(
             "SELECT COUNT(*) FROM bot_shop_authorization_candidates"
         ).fetchone()[0]
+        principals = conn.execute(
+            "SELECT COUNT(*) FROM client_tokens WHERE name='Invalid'"
+        ).fetchone()[0]
     assert count == 0
+    assert principals == 0
 
 
 def test_legacy_bridge_allows_only_preexisting_unmigrated_binding(tmp_path):
