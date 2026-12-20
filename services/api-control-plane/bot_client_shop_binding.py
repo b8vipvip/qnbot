@@ -671,9 +671,25 @@ def _reject_shopkey_migrated_identity(shop_key: str) -> None:
         )
 
 
+def _shopkey_authorization_registry_exists() -> bool:
+    with _cp.db() as conn:
+        return conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_shop_authorizations'"
+        ).fetchone() is not None
+
+
+def _reject_legacy_binding_mutation_in_shopkey_mode() -> None:
+    if _shopkey_authorization_registry_exists():
+        raise HTTPException(
+            status_code=403,
+            detail="旧客户端令牌仅允许读取迁移前已存在的绑定；ShopKey 授权启用后禁止通过旧接口认领或解除店铺绑定",
+        )
+
+
 @router.post(CLAIM_PATH)
 def runtime_claim_shop_binding(data: ShopBindingClaimInput, request: Request) -> Dict[str, Any]:
     shop_key = (request.headers.get("x-shop-key") or "").strip()
+    _reject_legacy_binding_mutation_in_shopkey_mode()
     _reject_shopkey_migrated_identity(shop_key)
     client = core._client_by_token(
         core._bearer(request), capture_cipher=True, request_path=CLAIM_PATH
@@ -733,8 +749,9 @@ def runtime_list_shop_bindings(request: Request) -> Dict[str, Any]:
 
 @router.delete("/api/runtime/v1/shop-binding/{shop_key}")
 def runtime_unbind_shop(shop_key: str, request: Request) -> Dict[str, Any]:
-    """Revoke one public-token authorization without deleting the shop data principal."""
-    client = core._client_by_token(
+    """Legacy mutation is disabled after the ShopKey authorization registry is installed."""
+    _reject_legacy_binding_mutation_in_shopkey_mode()
+    client = core._client_by_token;
         core._bearer(request), capture_cipher=True,
         request_path="/api/runtime/v1/shop-binding/unbind",
     )
