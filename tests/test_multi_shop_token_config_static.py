@@ -237,3 +237,22 @@ def test_shop_authorization_status_does_not_fallback_to_other_shop_credentials()
     assert "GetAll()" in service
     assert "GetProgramClientToken" not in service
     assert "tokenOverride" in service  # compatibility signature only; never used as a credential
+
+
+def test_stable_shopkey_403_is_backed_off_per_shop_and_visible_in_status():
+    source = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
+    assert "private static bool IsAuthorizationFailure(string error)" in source
+    assert 'IndexOf("HTTP 401"' in source
+    assert 'IndexOf("HTTP 403"' in source
+    assert "if (IsAuthorizationFailure(error))" in source
+    assert "UnauthorizedBackoffUntil[shop.ShopKey]" in source
+    assert 'return "店铺授权未通过";' in source
+    assert "ResetFailure(_shop)" in read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
+
+
+def test_tray_shop_manager_can_open_detailed_per_shop_authorization_error():
+    tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+    assert "grid.CellDoubleClick" in tray
+    assert "本店 ShopKey 授权诊断" in tray
+    assert "row.AuthorizationDetail" in tray
+    assert "原有本机凭据未修改" in tray
