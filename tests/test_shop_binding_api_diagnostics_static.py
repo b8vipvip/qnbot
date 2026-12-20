@@ -17,7 +17,8 @@ def test_shop_binding_exposes_api_and_ai_answer_chain_diagnostics():
     assert "GetSavedTokenForDiagnostics" in ui
     assert "配置本店 ShopKey" in ui
     assert "_manageToken.Click += ManageToken_Click" in ui
-    assert "RegisterPendingShopAsync(_shop)" in ui
+    assert "客户端不会向服务端提交可伪造的身份认领请求" in ui
+    assert "需要管理员登记店铺" in ui
     assert "ControlPlaneClientToken" not in ui
     assert "ProgramTokenStore" not in ui
     assert "当前千牛会话真实发送" in ui or "正式千牛发送链路" in ui
