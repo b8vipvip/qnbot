@@ -26,6 +26,11 @@ namespace Bot.ShopScope
             HasStableSellerId = hasStableSellerId;
         }
 
+        // ShopId is the single canonical business identity for this shop.
+        // ShopKey is retained as a source/binary compatibility alias only; it is
+        // the exact same value and must never be treated as an authentication secret.
+        public string ShopId { get { return ShopKey; } }
+        [Obsolete("Use ShopId. ShopKey is a compatibility alias for the same canonical identity.")]
         public string ShopKey { get; private set; }
         public string Platform { get; private set; }
         public string SellerId { get; private set; }
