@@ -349,6 +349,22 @@ def test_last_used_write_coalescing_cache_is_bounded(tmp_path):
 
 def test_public_registration_fails_closed_without_creating_candidate_or_principal(tmp_path):
     cp = setup(tmp_path)
+    def enrollment_state():
+        with cp.db() as conn:
+            return (
+                [tuple(row) for row in conn.execute(
+                    "SELECT * FROM bot_shop_authorization_candidates ORDER BY shop_identity_key"
+                )],
+                [tuple(row) for row in conn.execute("SELECT * FROM client_tokens ORDER BY id")],
+                conn.execute("SELECT COUNT(*) FROM bot_shop_authorizations").fetchone()[0],
+            )
+
+    # setup() seeds a legacy binding that init_db() migrates into a candidate.
+    # A denied registration must leave that existing state untouched.
+    initial_state = enrollment_state()
+    assert len(initial_state[0]) == 1
+    assert len(initial_state[1]) == 1
+    assert initial_state[2] == 0
     request = type("Request", (), {
         "headers": {"x-shop-key": "", "x-shop-seller": "Invalid"},
         "client": type("Client", (), {"host": "192.0.2.88"})(),
@@ -357,15 +373,7 @@ def test_public_registration_fails_closed_without_creating_candidate_or_principa
         auth.runtime_register_shop(request)
     assert caught.value.status_code == 403
     assert caught.value.detail["code"] == "shop_enrollment_requires_admin_provisioning"
-    with cp.db() as conn:
-        count = conn.execute(
-            "SELECT COUNT(*) FROM bot_shop_authorization_candidates"
-        ).fetchone()[0]
-        principals = conn.execute(
-            "SELECT COUNT(*) FROM client_tokens WHERE name='Invalid'"
-        ).fetchone()[0]
-    assert count == 0
-    assert principals == 0
+    assert enrollment_state() == initial_state
 
 
 def test_legacy_bridge_allows_only_preexisting_unmigrated_binding(tmp_path):
