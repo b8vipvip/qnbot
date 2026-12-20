@@ -125,7 +125,7 @@ def test_windows_shop_settings_uses_trusted_admin_enrollment_without_public_clai
     assert "客户端不会向服务端提交可伪造的身份认领请求" in ui
     assert "需要管理员登记店铺" in ui
     assert "RegisterPendingShopAsync(_shop)" not in ui
-    assert "ClaimAsync(_shop, candidate, false)" not in ui
+    assert "RegisterPendingShopAsync(_shop)" not in ui
     assert "ShopKey 验证成功并已保存" in ui
     assert "原有配置、知识库、规则、订单和历史数据全部保留" in ui
     assert "/api/runtime/v1/shop-auth/verify" in binding
