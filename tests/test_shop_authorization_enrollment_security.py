@@ -35,3 +35,28 @@ def test_shop_enrollment_identity_is_not_treated_as_ownership_proof():
     assert "shop_enrollment_requires_admin_provisioning" in route
     assert "X-Shop-Key" not in route
     assert "shop_identity_key" not in route
+
+
+def test_web_session_is_bound_to_shopkey_auth_version_and_rejected_after_rotation():
+    console = (ROOT / "services" / "api-control-plane" / "bot_web_console.py").read_text(encoding="utf-8")
+    login = console.split('@router.post("/api/bot-web/login")', 1)[1].split(
+        '@router.post("/api/bot-web/logout")', 1
+    )[0]
+    guard = console.split("def _web_client(request: Request)", 1)[1].split(
+        "def _settings_for", 1
+    )[0]
+    assert 'request.session["bot_web_auth_version"]' in login
+    assert 'request.session.pop("bot_web_auth_version", None)' in console
+    assert 'request.session.get("bot_web_auth_version")' in guard
+    assert 'client.get("auth_version")' in guard
+    assert "本店 ShopKey 已更新，请使用新 ShopKey 重新登录" in guard
+
+
+def test_shopkey_rotation_and_toggle_increment_auth_version():
+    source = SOURCE.read_text(encoding="utf-8")
+    rotate = source.split('@router.post("/api/admin/shops/{runtime_client_id}/rotate")', 1)[1].split(
+        '@router.post("/api/admin/shops/{runtime_client_id}/toggle")', 1
+    )[0]
+    toggle = source.split('@router.post("/api/admin/shops/{runtime_client_id}/toggle")', 1)[1]
+    assert "auth_version=auth_version+1" in rotate
+    assert "auth_version=auth_version+1" in toggle
