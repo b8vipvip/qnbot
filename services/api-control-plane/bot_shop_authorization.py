@@ -661,10 +661,13 @@ def admin_shop_identity_audit(
                 indexed_dimensions = set()
                 for index_row in conn.execute('PRAGMA index_list("' + table.replace('"', '""') + '")').fetchall():
                     index_name = str(index_row["name"])
-                    for index_column in conn.execute(
+                    index_columns = conn.execute(
                         'PRAGMA index_info("' + index_name.replace('"', '""') + '")'
-                    ).fetchall():
-                        indexed_dimensions.add(str(index_column["name"]))
+                    ).fetchall()
+                    # Only the left-most index column supports an equality lookup
+                    # without scanning the rest of a composite index.
+                    if index_columns:
+                        indexed_dimensions.add(str(index_columns[0]["name"]))
                 tables.append((table, dimensions, indexed_dimensions))
         table_inventory = []
         for row in candidates:
