@@ -10,7 +10,7 @@ A shop has exactly one permanent business identity: **Shop ID**.
 - Control Plane: `shop_id`.
 - Existing `ShopKey` / `shop_identity_key` fields are compatibility names for the exact same canonical Shop ID. They must never contain or represent a credential.
 - The server-issued high-entropy `qns_...` value is an access token only. It authenticates a request for one Shop ID; it is not another shop identity.
-- `runtime_client_id` is an internal database implementation key only. It must never be shown to users, sent as a shop identity, used as a data ownership key, or used to choose a shop.
+- `runtime_client_id` is an internal database surrogate/FK only. It must never be shown to users, sent as a shop identity, or used to choose a shop. Existing client-scoped tables may still use it as a compatibility partition today; the data-plane migration must move authoritative ownership to canonical Shop ID without dropping the internal FK prematurely.
 - `CDP SessionId`, WebSocket session, TargetId wrapper, HWND, QN object reference and `shop#...` diagnostic aliases are connection/runtime metadata, not additional shop identities.
 
 ## Canonical identity source
@@ -27,6 +27,10 @@ Important limitation: the current audit has not proven that TargetId is identica
 4. A runtime/CDP session can attach to only one Shop ID at a time; reconnecting cannot create a new Shop ID.
 5. No runtime request, client token, or nickname may create/claim a new Shop ID.
 6. Shop ID changes are not normal edits. Only an audited migration with a verified platform identity proof may replace a historical ID.
+
+## Current data-plane gap
+
+The authorization registry already enforces uniqueness for `shop_identity_key` and `runtime_client_id`, but several legacy APIs and tables still carry `client_id`/`runtime_client_id` as an internal scope or device association. Knowledge V2's tenant key is already the canonical shop identity, while tenant-client/device tables retain internal client IDs as membership metadata. This is transitional: all reads/writes must resolve and verify the canonical Shop ID first; internal IDs may only identify a runtime principal or device association, never establish ownership independently. A later schema migration must inventory every client-scoped table, add canonical Shop ID references where needed, backfill with verified one-to-one mappings, compare row counts/checksums, dual-read/dual-write under a version gate, and only then retire legacy partition columns.
 
 ## Migration safety
 
