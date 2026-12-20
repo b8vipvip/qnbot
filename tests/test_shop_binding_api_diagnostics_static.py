@@ -15,7 +15,7 @@ def test_shop_binding_exposes_api_and_ai_answer_chain_diagnostics():
     assert "RunDiagnosticAsync(false)" in ui
     assert "RunDiagnosticAsync(true)" in ui
     assert "GetSavedTokenForDiagnostics" in ui
-    assert "配置本店 ShopKey" in ui
+    assert "管理本店 ShopKey" in ui
     assert "_manageToken.Click += ManageToken_Click" in ui
     assert "客户端不会向服务端提交可伪造的身份认领请求" in ui
     assert "需要管理员登记店铺" in ui

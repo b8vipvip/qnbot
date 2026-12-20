@@ -150,14 +150,14 @@ namespace Bot.Options
             _allowNicknameFallback.IsChecked = false;
             _knowledgeCloudSync.IsChecked = _shop != null && KnowledgeV2CloudSyncService.IsEnabledForShop(_shop);
             ResetDiagnostics();
-            _status.Text = "已恢复本页界面内容；不会删除本店数据、知识库或云端知识。服务端地址由托盘【服务端连接设置】管理，本店 ShopKey 在本页独立管理。";
+            _status.Text = "已恢复本页界面内容；不会删除本店数据、知识库或云端知识。服务端地址由托盘【客户端配置 → 服务端配置】管理，本店 ShopKey 在【客户端配置 → 店铺管理】中绑定。";
             _status.Foreground = Brushes.Gray;
         }
 
         public void NavHelp()
         {
             MessageBox.Show(
-                "每个店铺使用服务端独立签发的高强度 ShopKey；一个店铺可以在多台 Windows 设备使用，但不同店铺不能共用授权密钥。服务端地址在托盘【服务端连接设置】中统一配置；本店 ShopKey 在本页的【配置本店 ShopKey】中绑定，并使用 Windows DPAPI CurrentUser 加密保存。没有有效 ShopKey 的店铺不能使用 AI、云知识同步和自动化业务。\n\n服务端后台【店铺授权】先登记并签发 ShopKey，再粘贴到对应店铺。更换或清除本机 ShopKey 不会删除服务端授权、店铺数据、知识库、规则、备份或订单历史。导出全店信息不会包含任何 ShopKey。\n\n“测试 API 连接”会验证当前店铺授权和 Control Plane；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型并验证发送结果。启用云同步后，Windows 与 Web 端只同步当前店铺的数据。",
+                "每个店铺使用服务端独立签发的高强度 ShopKey；一个店铺可以在多台 Windows 设备使用，但不同店铺不能共用授权密钥。服务端地址在托盘【客户端配置 → 服务端配置】中统一配置；本店 ShopKey 在本页的【管理本店 ShopKey】中绑定，并使用 Windows DPAPI CurrentUser 加密保存。没有有效 ShopKey 的店铺不能使用 AI、云知识同步和自动化业务。\n\n服务端后台【店铺授权】先登记并签发 ShopKey，再粘贴到对应店铺。更换或清除本机 ShopKey 不会删除服务端授权、店铺数据、知识库、规则、备份或订单历史。导出全店信息不会包含任何 ShopKey。\n\n“测试 API 连接”会验证当前店铺授权和 Control Plane；“测试 AI 回答链路”会走正式 text-default 路由，实际调用当前供应商/模型并验证发送结果。启用云同步后，Windows 与 Web 端只同步当前店铺的数据。",
                 "本店配置帮助",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -183,7 +183,7 @@ namespace Bot.Options
             });
             panel.Children.Add(new TextBlock
             {
-                Text = "这里仅管理当前店铺自己的配置、云端知识同步、诊断和数据迁移。服务端地址在 Windows 托盘【服务端连接设置】中管理；当前店铺的 ShopKey 在这里单独授权。",
+                Text = "这里仅管理当前店铺自己的配置、云端知识同步、诊断和数据迁移。服务端地址在 Windows 托盘【客户端配置 → 服务端配置】中管理；当前店铺的 ShopKey 在【客户端配置 → 店铺管理】中绑定。",
                 Foreground = Brushes.DimGray,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 12)
@@ -197,7 +197,7 @@ namespace Bot.Options
                 Margin = new Thickness(0, 0, 0, 12)
             };
             panel.Children.Add(_identity);
-            _manageToken = MakeButton("配置本店 ShopKey", 150);
+            _manageToken = MakeButton("管理本店 ShopKey", 150);
             _manageToken.Click += ManageToken_Click;
             _allowNicknameFallback = new CheckBox { IsChecked = false, Content = "我确认当前千牛身份没有稳定 TargetId，临时按规范化昵称绑定（店铺改名后需要重新处理）", Margin = new Thickness(12, 6, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             var authorizationButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
@@ -410,7 +410,7 @@ namespace Bot.Options
             {
                 throw new InvalidOperationException(
                     string.IsNullOrWhiteSpace(error)
-                        ? "尚未配置本店 ShopKey，请点击【配置本店 ShopKey】登记店铺并粘贴服务端签发的密钥。"
+                        ? "尚未管理本店 ShopKey，请点击【管理本店 ShopKey】登记店铺并粘贴服务端签发的密钥。"
                         : "读取本店 ShopKey 失败：" + error);
             }
             return token;
@@ -690,12 +690,12 @@ namespace Bot.Options
             var fingerprint = _connection.TokenFingerprint;
             _fingerprint.Text = string.IsNullOrWhiteSpace(fingerprint)
                 ? "状态：尚未配置全局店铺授权 ShopKey"
-                : "状态：已配置本店 ShopKey｜指纹 " + fingerprint + "（不显示 ShopKey原文）";
+                : "状态：已管理本店 ShopKey｜指纹 " + fingerprint + "（不显示 ShopKey原文）";
             _manageToken.IsEnabled = true;
             RefreshDiagnosticButtons();
             if (!updateMessage) return;
             _status.Text = string.IsNullOrWhiteSpace(fingerprint)
-                ? "请点击“配置本店 ShopKey”，粘贴服务端为当前店铺签发的授权 ShopKey。"
+                ? "请点击“管理本店 ShopKey”，粘贴服务端为当前店铺签发的授权 ShopKey。"
                 : "本店 ShopKey 已配置；其他店铺使用各自独立的授权密钥。";
             _status.Foreground = string.IsNullOrWhiteSpace(fingerprint) ? Brushes.Gray : Brushes.SeaGreen;
         }

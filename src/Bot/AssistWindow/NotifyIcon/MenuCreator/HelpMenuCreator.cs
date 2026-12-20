@@ -30,9 +30,210 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("打开日志", OnShowLogClicked));
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("清空日志", OnClearLogClicked));
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateSeparator());
-            helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("服务端连接设置", OnServerConfigClicked));
-            helpRootMenu.DropDownItems.Add(notifyIcon.CreateSeparator());
             helpRootMenu.DropDownItems.Add(notifyIcon.CreateItem("关于与版本更新", OnAboutClicked));
+
+            // Client-wide configuration is a first-level tray menu, not hidden under Help.
+            var clientConfig = notifyIcon.CreateItem("客户端配置");
+            clientConfig.DropDownItems.Add(notifyIcon.CreateItem("服务端配置", OnServerConfigClicked));
+            clientConfig.DropDownItems.Add(notifyIcon.CreateItem("店铺管理", OnShopManagementClicked));
+            notifyIcon.InsertItem(0, clientConfig);
+        }
+
+
+        private sealed class LocalShopManagementRow
+        {
+            public ShopContext Shop { get; set; }
+            public string DisplayName { get; set; }
+            public bool Bound { get; set; }
+        }
+
+        private static async void OnShopManagementClicked(object sender, EventArgs e)
+        {
+            try
+            {
+                var qns = new List<QN>();
+                if (QN.QNSet != null) qns.AddRange(QN.QNSet.Where(x => x != null));
+                if (QN.CurQN != null && !qns.Any(x => ReferenceEquals(x, QN.CurQN))) qns.Add(QN.CurQN);
+
+                var rows = new List<LocalShopManagementRow>();
+                foreach (var qn in qns)
+                {
+                    if (qn.Seller == null) continue;
+                    try
+                    {
+                        var shop = ShopContextLocator.ResolveRuntimeBySeller(qn);
+                        if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)
+                            || rows.Any(x => string.Equals(x.Shop.ShopKey, shop.ShopKey, StringComparison.Ordinal)))
+                            continue;
+                        rows.Add(new LocalShopManagementRow
+                        {
+                            Shop = shop,
+                            DisplayName = string.IsNullOrWhiteSpace(shop.DisplayName) ? qn.Seller.Nick : shop.DisplayName
+                        });
+                    }
+                    catch (Exception ex) { Log.Info("解析当前千牛店铺失败: " + ex.Message); }
+                }
+
+                if (rows.Count == 0)
+                {
+                    MessageBox.Show("当前没有检测到已登录的千牛店铺。请先登录千牛并保持店铺会话在线，再打开客户端配置。",
+                        "店铺管理", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+
+                var paths = new ShopScopedPathProvider();
+                var bound = await ShopBindingManagementService.GetBoundShopKeysAsync(rows[0].Shop).ConfigureAwait(true);
+                foreach (var row in rows) row.Bound = bound.Contains(row.Shop.ShopKey);
+
+                using (var dialog = new Form())
+                using (var grid = new DataGridView())
+                using (var bind = new Button())
+                using (var unbind = new Button())
+                using (var refresh = new Button())
+                using (var copyIdentity = new Button())
+                using (var close = new Button())
+                {
+                    dialog.Text = "客户端配置 - 店铺管理";
+                    dialog.StartPosition = FormStartPosition.CenterScreen;
+                    dialog.ClientSize = new Size(720, 390);
+                    dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+                    dialog.MaximizeBox = false;
+                    dialog.MinimizeBox = false;
+                    grid.Dock = DockStyle.Top;
+                    grid.Height = 300;
+                    grid.ReadOnly = true;
+                    grid.AllowUserToAddRows = false;
+                    grid.AllowUserToDeleteRows = false;
+                    grid.MultiSelect = false;
+                    grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+                    grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+                    grid.Columns.Add("shop", "当前千牛店铺");
+                    grid.Columns.Add("identity", "店铺内部身份");
+                    grid.Columns.Add("status", "本机授权状态");
+                    var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
+                    bind.Text = "绑定 / 更新 ShopKey";
+                    unbind.Text = "解除本机绑定";
+                    refresh.Text = "刷新";
+                    copyIdentity.Text = "复制身份 ID";
+                    close.Text = "关闭";
+                    buttons.Controls.Add(close);
+                    buttons.Controls.Add(refresh);
+                    buttons.Controls.Add(copyIdentity);
+                    buttons.Controls.Add(unbind);
+                    buttons.Controls.Add(bind);
+                    dialog.Controls.Add(grid);
+                    dialog.Controls.Add(buttons);
+
+                    Action render = () =>
+                    {
+                        grid.Rows.Clear();
+                        foreach (var row in rows)
+                        {
+                            var index = grid.Rows.Add(row.DisplayName, row.Shop.ShopKey, row.Bound ? "已绑定" : "未绑定");
+                            grid.Rows[index].Tag = row;
+                        }
+                        if (grid.Rows.Count > 0) grid.Rows[0].Selected = true;
+                    };
+                    Func<LocalShopManagementRow> selected = () =>
+                        grid.CurrentRow == null ? null : grid.CurrentRow.Tag as LocalShopManagementRow;
+
+                    bind.Click += async (s, args) =>
+                    {
+                        var row = selected();
+                        if (row == null) return;
+                        var key = PromptShopKey(dialog, row.DisplayName);
+                        if (string.IsNullOrWhiteSpace(key)) return;
+                        try
+                        {
+                            var result = await ShopTokenBindingService.ClaimAsync(row.Shop, key.Trim(), false);
+                            if (result == null || !result.Success)
+                            {
+                                MessageBox.Show(dialog, "ShopKey 验证失败，未保存：\n" + (result == null ? "无验证结果" : result.Error),
+                                    "绑定失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                return;
+                            }
+                            new ShopControlPlaneConnectionStore(row.Shop, paths).SaveToken(key.Trim());
+                            row.Bound = true;
+                            render();
+                            MessageBox.Show(dialog, "当前店铺 ShopKey 验证成功并已使用 DPAPI 安全保存。其他店铺及其数据不受影响。",
+                                "绑定成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            try { await WndNotifyIcon.Inst.RefreshBoundSellerMenuAsync(); } catch { }
+                        }
+                        catch (Exception ex)
+                        {
+                            MessageBox.Show(dialog, "绑定失败，原有凭据未修改：\n" + ex.Message,
+                                "店铺授权", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        }
+                    };
+                    unbind.Click += async (s, args) =>
+                    {
+                        var row = selected();
+                        if (row == null || !row.Bound) return;
+                        if (MessageBox.Show(dialog, "解除本机该店铺绑定？只清除本机 DPAPI ShopKey，不会停用服务端授权，也不会删除店铺数据。",
+                            "解除绑定", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                        try
+                        {
+                            await ShopBindingManagementService.UnbindAsync(row.Shop);
+                            row.Bound = false;
+                            render();
+                            try { await WndNotifyIcon.Inst.RefreshBoundSellerMenuAsync(); } catch { }
+                        }
+                        catch (Exception ex) { MessageBox.Show(dialog, "解除绑定失败：" + ex.Message, "店铺管理", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+                    };
+                    refresh.Click += async (s, args) =>
+                    {
+                        var latest = await ShopBindingManagementService.GetBoundShopKeysAsync(rows[0].Shop);
+                        foreach (var row in rows) row.Bound = latest.Contains(row.Shop.ShopKey);
+                        render();
+                    };
+                    copyIdentity.Click += (s, args) =>
+                    {
+                        var row = selected();
+                        if (row == null || string.IsNullOrWhiteSpace(row.Shop.ShopKey)) return;
+                        try { Clipboard.SetText(row.Shop.ShopKey); MessageBox.Show(dialog, "店铺内部身份 ID 已复制，可用于服务端新增店铺。", "复制成功", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+                        catch (Exception ex) { MessageBox.Show(dialog, "复制身份 ID 失败：" + ex.Message, "店铺管理", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                    };
+                    close.Click += (s, args) => dialog.Close();
+                    render();
+                    dialog.ShowDialog();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Exception(ex);
+                MessageBox.Show("打开店铺管理失败：" + ex.Message, "客户端配置", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private static string PromptShopKey(IWin32Window owner, string shopName)
+        {
+            using (var dialog = new Form())
+            using (var input = new TextBox())
+            using (var label = new Label())
+            using (var ok = new Button())
+            using (var cancel = new Button())
+            {
+                dialog.Text = "绑定店铺 ShopKey";
+                dialog.StartPosition = FormStartPosition.CenterParent;
+                dialog.ClientSize = new Size(520, 150);
+                dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dialog.MaximizeBox = false;
+                dialog.MinimizeBox = false;
+                label.Text = "店铺：" + shopName + "\n请输入服务端为该店铺签发的 ShopKey：";
+                label.SetBounds(16, 14, 488, 38);
+                input.SetBounds(16, 58, 488, 24);
+                input.UseSystemPasswordChar = true;
+                ok.Text = "验证并绑定";
+                ok.SetBounds(322, 100, 88, 30);
+                cancel.Text = "取消";
+                cancel.SetBounds(416, 100, 88, 30);
+                ok.DialogResult = DialogResult.OK;
+                cancel.DialogResult = DialogResult.Cancel;
+                dialog.Controls.AddRange(new Control[] { label, input, ok, cancel });
+                dialog.AcceptButton = ok;
+                dialog.CancelButton = cancel;
+                return dialog.ShowDialog(owner) == DialogResult.OK ? input.Text : null;
+            }
         }
 
         private static void OnComeNoodles(object sender, EventArgs e)
@@ -66,7 +267,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             {
                 using (var dialog = new Form())
                 {
-                    dialog.Text = "Bot 服务端连接设置";
+                    dialog.Text = "Bot 服务端配置";
                     dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
                     dialog.StartPosition = FormStartPosition.CenterScreen;
                     dialog.ClientSize = new Size(500, 210);
@@ -88,7 +289,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     };
                     var hint = new Label
                     {
-                        Text = "这里仅配置服务端地址。每个店铺的 ShopKey 需在对应店铺设置中单独绑定；同一店铺可在多台设备使用。",
+                        Text = "这里仅配置服务端地址。每个店铺的 ShopKey 在【客户端配置 → 店铺管理】中单独绑定；同一店铺可在多台设备使用。",
                         AutoSize = false,
                         Location = new Point(18, 82),
                         Size = new Size(464, 48)
@@ -178,7 +379,7 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
             catch (Exception ex)
             {
                 Log.Exception(ex);
-                MessageBox.Show("打开服务端连接设置失败：" + ex.Message,
+                MessageBox.Show("打开服务端配置失败：" + ex.Message,
                     "设置", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }

@@ -59,7 +59,8 @@ def test_shop_binding_page_replaces_ai_service_navigation_and_can_pull_cloud_kno
     assert "Bot 服务端（程序内置）" not in binding
     assert "本店 Bot 服务端地址" not in binding
     assert "本店 Bot 客户端令牌" not in binding
-    assert "托盘【服务端连接设置】" in binding
+    assert "客户端配置 → 服务端配置" in binding
+    assert "客户端配置 → 店铺管理" in binding
     assert "导出全店信息" in binding and "导入全店信息" in binding
     assert "立即同步知识库" in binding
     assert "保存令牌并立即同步知识库" not in binding
@@ -194,8 +195,10 @@ def test_client_and_shop_settings_are_separated_in_navigation_and_tray():
     assert 'AddPage("店铺与连接", "店铺绑定"' not in window
     assert "当前页面仅修改本店配置" in window
     assert "每个店铺使用服务端独立签发的高强度 ShopKey" in shop
-    assert 'CreateItem("服务端连接设置", OnServerConfigClicked)' in tray
-    assert 'dialog.Text = "Bot 服务端连接设置"' in tray
+    assert 'CreateItem("服务端配置", OnServerConfigClicked)' in tray
+    assert 'CreateItem("客户端配置")' in tray
+    assert 'CreateItem("店铺管理", OnShopManagementClicked)' in tray
+    assert 'dialog.Text = "Bot 服务端配置"' in tray
     assert 'CreateItem("关于与版本更新", OnAboutClicked)' in tray
     assert "WndOption.MyShow(seller, null, OptionEnum.AboutUpdate)" not in update
     assert "new BotUpdateOptionsControl()" in update

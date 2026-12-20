@@ -120,7 +120,7 @@ def test_bootstrap_initializes_shop_authorization_after_legacy_binding_schema():
 def test_windows_shop_settings_uses_trusted_admin_enrollment_without_public_claim():
     ui = read("src/Bot/Options/ShopBindingOptionsControl.cs")
     binding = read("src/Bot/ShopScope/ShopTokenBindingService.cs")
-    assert 'MakeButton("配置本店 ShopKey"' in ui
+    assert 'MakeButton("管理本店 ShopKey"' in ui
     assert "ManageToken_Click" in ui
     assert "客户端不会向服务端提交可伪造的身份认领请求" in ui
     assert "需要管理员登记店铺" in ui
@@ -141,16 +141,30 @@ def test_shop_without_stable_seller_id_requires_explicit_nickname_binding_confir
     assert "窗口已保留，请修正后重试" in ui
 
 
-def test_tray_settings_only_configure_server_url_and_do_not_offer_global_token():
+def test_tray_client_configuration_is_first_level_and_contains_server_and_shop_management():
     tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
     store = read("src/Bot/ShopScope/ShopControlPlaneConnectionStore.cs")
-    assert 'CreateItem("服务端连接设置", OnServerConfigClicked)' in tray
-    assert 'dialog.Text = "Bot 服务端连接设置"' in tray
+    assert 'CreateItem("客户端配置")' in tray
+    assert 'CreateItem("服务端配置", OnServerConfigClicked)' in tray
+    assert 'CreateItem("店铺管理", OnShopManagementClicked)' in tray
+    assert 'notifyIcon.InsertItem(0, clientConfig)' in tray
+    assert 'dialog.Text = "Bot 服务端配置"' in tray
     assert "店铺授权由各店铺 ShopKey 独立完成" in tray
     assert "GetProgramClientToken()" not in tray
     assert "SaveProgramClientToken(token.Text)" not in tray
     assert "GetProgramClientToken" in store
     assert "return string.Empty;" in store
+
+
+def test_tray_shop_manager_lists_logged_in_shops_and_verifies_shopkey_before_dpapi_save():
+    tray = read("src/Bot/AssistWindow/NotifyIcon/MenuCreator/HelpMenuCreator.cs")
+    assert "QN.QNSet" in tray
+    assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in tray
+    assert "ShopTokenBindingService.ClaimAsync(row.Shop, key.Trim(), false)" in tray
+    assert "SaveToken(key.Trim())" in tray
+    assert "ShopBindingManagementService.UnbindAsync(row.Shop)" in tray
+    assert "Clipboard.SetText(row.Shop.ShopKey)" in tray
+    assert "不会停用服务端授权，也不会删除店铺数据" in tray
 
 
 def test_shop_binding_manager_verifies_each_local_shop_independently():
