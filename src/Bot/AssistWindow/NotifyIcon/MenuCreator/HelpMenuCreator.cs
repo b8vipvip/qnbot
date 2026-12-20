@@ -113,9 +113,11 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                     bind.Text = "绑定 / 更新 ShopKey";
                     unbind.Text = "解除本机绑定";
                     refresh.Text = "刷新";
+                    copyIdentity.Text = "复制身份 ID";
                     close.Text = "关闭";
                     buttons.Controls.Add(close);
                     buttons.Controls.Add(refresh);
+                    buttons.Controls.Add(copyIdentity);
                     buttons.Controls.Add(unbind);
                     buttons.Controls.Add(bind);
                     dialog.Controls.Add(grid);
@@ -182,6 +184,13 @@ namespace Bot.AssistWindow.NotifyIcon.MenuCreator
                         var latest = await ShopBindingManagementService.GetBoundShopKeysAsync(rows[0].Shop);
                         foreach (var row in rows) row.Bound = latest.Contains(row.Shop.ShopKey);
                         render();
+                    };
+                    copyIdentity.Click += (s, args) =>
+                    {
+                        var row = selected();
+                        if (row == null || string.IsNullOrWhiteSpace(row.Shop.ShopKey)) return;
+                        try { Clipboard.SetText(row.Shop.ShopKey); MessageBox.Show(dialog, "店铺内部身份 ID 已复制，可用于服务端新增店铺。", "复制成功", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+                        catch (Exception ex) { MessageBox.Show(dialog, "复制身份 ID 失败：" + ex.Message, "店铺管理", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
                     };
                     close.Click += (s, args) => dialog.Close();
                     render();
