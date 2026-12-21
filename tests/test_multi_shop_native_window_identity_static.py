@@ -93,3 +93,62 @@ def test_settings_resolve_active_shopkey_after_desk_registration_race():
         "internal static string GetShopKey(Desk desk)", 1
     )[0]
     assert get_seller.index("TryGetActiveSessionForDesk") < get_seller.index("ActiveSellerByHwnd.TryGetValue")
+
+
+
+def test_shopkey_probe_exposes_precise_fail_closed_reasons_without_raw_identity_values():
+    coordinator = read("src/Bot/ChromeNs/MultiShopRuntimeSessionCoordinator.cs")
+    probe = coordinator[
+        coordinator.index("private static async Task ProbeActiveShopAsync"):
+        coordinator.index("private static void Subscribe")
+    ]
+
+    for status in (
+        "no_cdp_candidates",
+        "cdp_unavailable",
+        "cdp_session_missing",
+        "empty_probe_result",
+        "seller_identity_missing",
+        "seller_identity_mismatch",
+        "target_id_mismatch",
+        "webview_not_foreground",
+        "multiple_focused_candidates",
+        "no_unique_focused_visible_webview",
+        "activation_rejected",
+        "probe_exception",
+    ):
+        assert status in probe
+
+    assert "RuntimeAcceptanceDiagnosticRef" in probe
+    assert "sellerRef=" in probe
+    assert "sessionRef=" in probe
+    assert "loginIdPresent" in probe
+    assert "loginIdType" in probe
+    assert "conversationIdPresent" in probe
+    assert "documentReadyState" in probe
+    assert "focusedVisibleCount=" in probe
+
+    # Diagnostics may expose presence/state, never raw seller, ShopKey, or CDP session values.
+    assert '", expected=" + expectedSeller' not in probe
+    assert '", actual=" + seller' not in probe
+    assert '", session=" + sessionId' not in probe
+
+
+def test_shopkey_probe_diagnostics_do_not_weaken_foreground_or_identity_gates():
+    coordinator = read("src/Bot/ChromeNs/MultiShopRuntimeSessionCoordinator.cs")
+    probe = coordinator[
+        coordinator.index("private static async Task ProbeActiveShopAsync"):
+        coordinator.index("private static void Subscribe")
+    ]
+    registry = coordinator[
+        coordinator.index("internal static bool ActivateFromFocusedWebView"):
+        coordinator.index("internal static bool ActivateFromVerifiedConversationChange")
+    ]
+
+    assert ".Where(x => x.Visible && x.Focused)" in probe
+    assert "ActivateFromFocusedWebView(" in probe
+    assert "expectedTargetId.Length > 0" in registry
+    assert "targetId.Length == 0" in registry
+    assert "OwnsAuthoritativeSession(qn, sessionId" not in registry
+    assert "document.hasFocus" in coordinator
+    assert "FocusProofMaxAge = TimeSpan.FromSeconds(5)" in coordinator

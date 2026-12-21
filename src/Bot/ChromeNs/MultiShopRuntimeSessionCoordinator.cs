@@ -36,6 +36,9 @@ namespace Bot.ChromeNs
             public string SessionId { get; set; }
             public bool Focused { get; set; }
             public bool Visible { get; set; }
+            public bool LoginIdPresent { get; set; }
+            public bool ConversationIdPresent { get; set; }
+            public string DocumentReadyState { get; set; }
         }
 
         private static readonly ConditionalWeakTable<QN, object> Subscribed = new ConditionalWeakTable<QN, object>();
@@ -156,11 +159,16 @@ namespace Bot.ChromeNs
 
         private static async Task ProbeActiveShopAsync(IList<QN> qns)
         {
-            var tasks = qns.Where(x => x != null && x.CDP != null && !string.IsNullOrWhiteSpace(Seller(x)))
-                .Select(ProbeOneAsync).ToArray();
-            if (tasks.Length == 0) return;
-            var probes = (await Task.WhenAll(tasks).ConfigureAwait(false))
-                .Where(x => x != null && x.Visible && x.Focused).ToList();
+            var eligibleQns = qns.Where(x => x != null && x.CDP != null && !string.IsNullOrWhiteSpace(Seller(x))).ToArray();
+            if (eligibleQns.Length == 0)
+            {
+                Log.ErrorWithMaxCount("活动店铺WebView探测诊断: status=no_cdp_candidates, runtimeQnCount="
+                    + (qns == null ? 0 : qns.Count), 20);
+                return;
+            }
+            var results = await Task.WhenAll(eligibleQns.Select(ProbeOneAsync)).ConfigureAwait(false);
+            var identityMatched = results.Where(x => x != null).ToList();
+            var probes = identityMatched.Where(x => x.Visible && x.Focused).ToList();
 
             if (probes.Count == 1)
             {
@@ -168,11 +176,21 @@ namespace Bot.ChromeNs
                 if (ActiveShopSessionRegistry.ActivateFromFocusedWebView(
                     probe.Qn, probe.SessionId, probe.TargetId, probe.Buyer, "document.hasFocus+visibility"))
                     EnsureQn(probe.Qn, true);
+                else
+                    LogProbeDiagnostic("activation_rejected", probe.Qn, probe.SessionId,
+                        "targetIdPresent=" + (probe.TargetId.Length > 0));
             }
             else if (probes.Count > 1)
             {
-                Log.ErrorWithMaxCount("活动店铺WebView探测出现多个聚焦候选，保持上一次活动店铺避免串店: sellers="
-                    + string.Join(",", probes.Select(x => x.Seller)), 20);
+                Log.ErrorWithMaxCount("活动店铺WebView探测诊断: status=multiple_focused_candidates, "
+                    + "identityMatchedCount=" + identityMatched.Count + ", focusedVisibleCount=" + probes.Count
+                    + "; 保持上一次活动店铺，避免串店。", 20);
+            }
+            else
+            {
+                Log.ErrorWithMaxCount("活动店铺WebView探测诊断: status=no_unique_focused_visible_webview, "
+                    + "eligibleCount=" + eligibleQns.Length + ", identityMatchedCount=" + identityMatched.Count
+                    + ", focusedVisibleCount=0; 具体身份阻断原因见同一时段的 probe status 日志。", 20);
             }
             ActiveShopSessionRegistry.ReassertCurrent("webview-probe-complete");
         }
@@ -184,11 +202,24 @@ namespace Bot.ChromeNs
                 var expectedSeller = Seller(qn);
                 var expectedTargetId = qn.Seller == null ? string.Empty : (qn.Seller.TargetId ?? string.Empty).Trim();
                 var cdp = qn.CDP;
-                if (cdp == null || string.IsNullOrWhiteSpace(cdp.SessionId)) return null;
+                if (cdp == null)
+                {
+                    LogProbeDiagnostic("cdp_unavailable", qn, string.Empty, "identityMatched=false");
+                    return null;
+                }
+                if (string.IsNullOrWhiteSpace(cdp.SessionId))
+                {
+                    LogProbeDiagnostic("cdp_session_missing", qn, string.Empty, "identityMatched=false");
+                    return null;
+                }
                 var sessionId = cdp.SessionId;
-                const string expression = "(function(){try{var l=(window._vs&&window._vs.loginID)?window._vs.loginID:null;var c=(window._vs&&window._vs.conversationID)?window._vs.conversationID:(window._conversationId||null);return {sellerNick:l&&l.nick?String(l.nick):'',targetId:l&&(l.targetId||l.targetid)?String(l.targetId||l.targetid):'',buyerNick:c&&c.nick?String(c.nick):'',focused:!!(document.hasFocus&&document.hasFocus()),hidden:!!document.hidden,visibilityState:String(document.visibilityState||'')};}catch(e){return {error:String(e)}}})()";
+                const string expression = "(function(){try{var l=(window._vs&&window._vs.loginID)?window._vs.loginID:null;var c=(window._vs&&window._vs.conversationID)?window._vs.conversationID:(window._conversationId||null);var nick=l&&l.nick?String(l.nick):'';var tid=l&&(l.targetId||l.targetid)?String(l.targetId||l.targetid):'';return {sellerNick:nick,targetId:tid,buyerNick:c&&c.nick?String(c.nick):'',loginIdPresent:!!l,loginIdType:typeof l,loginNickPresent:!!nick,targetIdPresent:!!tid,conversationIdPresent:!!c,focused:!!(document.hasFocus&&document.hasFocus()),hidden:!!document.hidden,visibilityState:String(document.visibilityState||''),documentReadyState:String(document.readyState||'')};}catch(e){return {errorType:(e&&e.name)?String(e.name):'Error'}}})()";
                 var raw = await cdp.EvaluateExpressionAsync(expression, "ActiveShopWebViewProbe").ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(raw)) return null;
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    LogProbeDiagnostic("empty_probe_result", qn, sessionId, "identityMatched=false");
+                    return null;
+                }
                 var jo = JObject.Parse(raw);
                 var seller = Convert.ToString(jo["sellerNick"] ?? string.Empty).Trim();
                 var targetId = Convert.ToString(jo["targetId"] ?? string.Empty).Trim();
@@ -197,32 +228,61 @@ namespace Bot.ChromeNs
                 var hidden = jo.Value<bool?>("hidden") == true;
                 var visibility = Convert.ToString(jo["visibilityState"] ?? string.Empty).Trim();
                 var visible = !hidden && !string.Equals(visibility, "hidden", StringComparison.OrdinalIgnoreCase);
+                var loginIdPresent = jo.Value<bool?>("loginIdPresent") == true;
+                var conversationIdPresent = jo.Value<bool?>("conversationIdPresent") == true;
+                var readyState = Convert.ToString(jo["documentReadyState"] ?? string.Empty).Trim();
 
+                if (seller.Length == 0)
+                {
+                    LogProbeDiagnostic("seller_identity_missing", qn, sessionId,
+                        "loginIdPresent=" + loginIdPresent + ", loginIdType="
+                        + Convert.ToString(jo["loginIdType"] ?? "unknown") + ", documentReadyState=" + readyState);
+                    return null;
+                }
                 if (!string.Equals(seller, expectedSeller, StringComparison.Ordinal))
                 {
-                    Log.ErrorWithMaxCount("活动店铺探测拒绝：CDP登录seller与QN归属不一致: expected="
-                        + expectedSeller + ", actual=" + seller + ", session=" + sessionId, 20);
+                    LogProbeDiagnostic("seller_identity_mismatch", qn, sessionId,
+                        "expectedSellerRef=" + MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("seller", expectedSeller)
+                        + ", actualSellerRef=" + MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("seller", seller));
                     return null;
                 }
                 if (expectedTargetId.Length > 0
                     && (targetId.Length == 0
                         || !string.Equals(expectedTargetId, targetId, StringComparison.Ordinal)))
                 {
-                    Log.ErrorWithMaxCount("活动店铺探测拒绝：物理CDP未提供匹配的TargetId，不能仅凭相同seller昵称授予活动身份: seller="
-                        + seller + ", sessionRef=" + MyWebSocketServer.DiagnosticRef("session", sessionId), 20);
+                    LogProbeDiagnostic("target_id_mismatch", qn, sessionId,
+                        "expectedTargetPresent=true, actualTargetPresent=" + (targetId.Length > 0));
                     return null;
                 }
+                if (!focused || !visible)
+                    LogProbeDiagnostic("webview_not_foreground", qn, sessionId,
+                        "focused=" + focused + ", visible=" + visible + ", hidden=" + hidden
+                        + ", visibilityState=" + visibility + ", documentReadyState=" + readyState
+                        + ", loginIdPresent=" + loginIdPresent + ", conversationIdPresent=" + conversationIdPresent);
                 return new ActiveShopProbe
                 {
                     Qn = qn, Seller = seller, TargetId = targetId, Buyer = buyer,
-                    SessionId = sessionId, Focused = focused, Visible = visible
+                    SessionId = sessionId, Focused = focused, Visible = visible,
+                    LoginIdPresent = loginIdPresent, ConversationIdPresent = conversationIdPresent,
+                    DocumentReadyState = readyState
                 };
             }
             catch (Exception ex)
             {
-                Log.ErrorWithMaxCount("单店铺WebView探测失败: seller=" + Seller(qn) + ", " + ex.Message, 20);
+                LogProbeDiagnostic("probe_exception", qn,
+                    qn == null || qn.CDP == null ? string.Empty : qn.CDP.SessionId,
+                    "errorType=" + ex.GetType().Name);
                 return null;
             }
+        }
+
+        private static void LogProbeDiagnostic(string status, QN qn, string sessionId, string detail)
+        {
+            var seller = Seller(qn);
+            Log.ErrorWithMaxCount("活动店铺WebView探测诊断: status=" + (status ?? "unknown")
+                + ", sellerRef=" + MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("seller", seller)
+                + ", sessionRef=" + MyWebSocketServer.RuntimeAcceptanceDiagnosticRef("session", sessionId)
+                + ", " + (detail ?? string.Empty), 20);
         }
 
         private static void Subscribe(QN qn)
