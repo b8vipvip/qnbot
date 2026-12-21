@@ -134,9 +134,12 @@ def install(control_plane: Any) -> None:
             template = getattr(endpoint, "path", None) or "/"
             if len(template) > 140:
                 template = template[:140] + "..."
+            response_bytes = result.headers.get("content-length", "unknown")
+            content_type = result.headers.get("content-type", "unknown")
             logging.getLogger("qnbot.runtime").info(
-                "HTTP %s %s status=%s latency_ms=%s", request.method,
-                template, result.status_code, elapsed)
+                "HTTP %s %s status=%s latency_ms=%s response_bytes=%s content_type=%s",
+                request.method, template, result.status_code, elapsed,
+                response_bytes, content_type[:100])
             return result
         except Exception as exc:
             logging.getLogger("qnbot.runtime").error(
