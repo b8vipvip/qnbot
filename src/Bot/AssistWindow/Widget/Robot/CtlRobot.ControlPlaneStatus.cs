@@ -61,7 +61,13 @@ namespace Bot.AssistWindow.Widget.Robot
             if (txtStatusApi == null) return;
             try
             {
-                var shop = ResolveAttachedShop();
+                // Keep the service label and top-level switches on the exact same shop
+                // resolver. The panel may load before the active ShopKey is elected; retry
+                // on this UI-only timer so the checkbox does not remain disabled forever.
+                if (_rightPanel != null) _rightPanel.RefreshSwitches();
+                var shop = _rightPanel != null
+                    ? _rightPanel.ResolvePanelShopContext()
+                    : ResolveAttachedShop();
                 var status = ShopTokenBindingService.GetStatusText(shop);
                 txtStatusApi.Text = "服务端：" + status;
                 txtStatusApi.ToolTip = ShopTokenBindingService.GetStatusToolTip(shop);

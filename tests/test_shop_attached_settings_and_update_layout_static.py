@@ -99,7 +99,8 @@ def test_status_bar_uses_shop_control_plane_status_not_legacy_local_ai_endpoint_
     assert "ShopTokenBindingService.GetStatusText" in status
     assert "ShopScopedUiBridge.Get(Window.GetWindow(this))" in status
     assert "ShopContextLocator.ResolveRuntimeByShopKey(activeShopKey)" in status
-    assert "ShopContextLocator.ResolveRuntimeBySellerNick(seller)" in status
+    assert "_rightPanel.ResolvePanelShopContext()" in status
+    assert "_rightPanel.RefreshSwitches()" in status
     assert "_diagnosticsTimer.Interval = TimeSpan.FromSeconds(5)" in status
     assert "_statsTimer.Interval = TimeSpan.FromSeconds(10)" in status
     assert "AiEndpointStore.GetEnabledEndpoints" in legacy  # old data-desk metric remains compatibility-only
@@ -155,10 +156,10 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     panel = read("src/Bot/AssistWindow/Widget/RightPanel.xaml.cs")
     params = read("src/Bot/StartUp/Params.cs")
 
-    resolver = panel.split("private ShopContext ResolvePanelShopContext()", 1)[1].split(
-        "private void RefreshSwitches()", 1
+    resolver = panel.split("internal ShopContext ResolvePanelShopContext()", 1)[1].split(
+        "internal void RefreshSwitches()", 1
     )[0]
-    refresh = panel.split("private void RefreshSwitches()", 1)[1].split(
+    refresh = panel.split("internal void RefreshSwitches()", 1)[1].split(
         "private void rectWiden_MouseLeftButtonDown", 1
     )[0]
     auto_toggle = panel.split("private void cboxPanelAuto_Click", 1)[1].split(
@@ -172,9 +173,11 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     assert "ActiveShopSessionRegistry.GetActiveShopKey()" in resolver
     assert "ResolveRuntimeByShopKey(activeShopKey)" in resolver
     assert "DeskSellerBindingRegistry.GetShopKey(desk)" in resolver
+    assert "IsMappedToDeskForReadOnlyUi(desk, activeShop)" in resolver
+    assert "activeShopKey.Length > 0" in resolver
     assert "IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey)" in resolver
     assert "ResolveRuntimeByShopKey(boundShopKey)" in resolver
-    assert "Never fall back to a stale HWND mapping" in resolver
+    assert "stale previous tab" in resolver
     assert "ShopSettingsScope.Enter(shop, false)" in refresh
     assert "Params.Robot.GetIsAutoReply()" in refresh
     assert "ShopSettingsScope.Enter(shop, false)" in auto_toggle
@@ -206,3 +209,23 @@ def test_client_and_shop_settings_are_separated_in_navigation_and_tray():
     assert 'CreateItem("关于与版本更新", OnAboutClicked)' in tray
     assert "WndOption.MyShow(seller, null, OptionEnum.AboutUpdate)" not in update
     assert "new BotUpdateOptionsControl()" in update
+
+def test_attached_panel_refreshes_from_authenticated_active_shopkey_during_focus_handoff():
+    registry = read("src/Bot/Automation/ChatDeskNs/DeskSellerBindingRegistry.cs")
+    panel = read("src/Bot/AssistWindow/Widget/RightPanel.xaml.cs")
+    status = read("src/Bot/AssistWindow/Widget/Robot/CtlRobot.ControlPlaneStatus.cs")
+
+    mapped = registry.split(
+        "internal static bool IsMappedToDeskForReadOnlyUi", 1
+    )[1].split("internal static bool IsSellerForDesk", 1)[0]
+    resolver = panel.split("internal ShopContext ResolvePanelShopContext()", 1)[1].split(
+        "internal void RefreshSwitches()", 1
+    )[0]
+
+    assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopKey)" in mapped
+    assert "ShopToHwnd.TryGetValue(shop.ShopKey, out mappedHwnd)" in mapped
+    assert "mappedHwnd == desk.Hwnd.Handle" in mapped
+    assert resolver.index("GetActiveShopKey()") < resolver.index("GetSeller(desk)")
+    assert "IsMappedToDeskForReadOnlyUi(desk, activeShop)" in resolver
+    assert "if (_rightPanel != null) _rightPanel.RefreshSwitches();" in status
+    assert "_rightPanel.ResolvePanelShopContext()" in status
