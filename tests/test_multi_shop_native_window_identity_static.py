@@ -62,7 +62,8 @@ def test_focused_webview_not_background_buyer_switch_owns_shared_desk():
     assert "DeskSellerBindingRegistry.BindResolvedSeller" in scanner
     assert "EnsureVisibleForMultiShopAttachedMode" in scanner
     assert "DeskSellerBindingRegistry.GetSeller(desk)" in settings
-    assert "同一个千牛接待窗口可以承载多个客服账号" in settings
+    assert "尚未能唯一确认对应的店铺身份" in settings
+    assert "稳定 TargetId/ShopKey" in settings
     assert "只允许当前活动客服使用当前可见输入框" in settings
 
 
@@ -152,3 +153,31 @@ def test_shopkey_probe_diagnostics_do_not_weaken_foreground_or_identity_gates():
     assert "OwnsAuthoritativeSession(qn, sessionId" not in registry
     assert "document.hasFocus" in coordinator
     assert "FocusProofMaxAge = TimeSpan.FromSeconds(5)" in coordinator
+
+
+
+def test_native_window_identity_prefers_targetid_and_never_collapses_same_nickname():
+    finder = read("src/Bot/Automation/ChatDeskNs/Automators/QnAccountFinder.cs")
+    target = finder.index("var targetMatches = qns")
+    display = finder.index("var displayMatches = qns")
+    nick = finder.index("var nickMatches = qns")
+    process = finder.index("var processMatches = qns")
+    assert target < display < nick < process
+    assert "ShopContextLocator.ResolveRuntimeBySeller(qn)" in finder
+    assert ".GroupBy(qn => qn.Seller.Nick.Trim()" not in finder
+    assert '"unresolved:" + candidate.Pid + ":" + candidate.Hwnd' in finder
+    assert '"shop:" + candidate.ShopKey' in finder
+
+
+def test_desk_scanner_and_settings_entry_keep_exact_shopkey_end_to_end():
+    qn_window = read("src/Bot/Automation/ChatDeskNs/Automators/QnChatWnd.cs")
+    scanner = read("src/Bot/ControllerNs/DeskScanner.cs")
+    settings = read("src/Bot/AssistWindow/Widget/RightPanel.SettingsEntry.cs")
+    finder = read("src/Bot/Automation/ChatDeskNs/Automators/QnAccountFinder.cs")
+    assert "public readonly string ShopKey" in qn_window
+    assert "new QnChatWnd(" in finder and "candidate.ShopKey" in finder
+    assert '"native-window-shopkey-identity", chatWnd.ShopKey' in scanner
+    assert "DeskSellerBindingRegistry.GetShopKey(desk)" in settings
+    assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey)" in settings
+    assert "QN.FindExistingBySellerNick(seller)" not in settings
+    assert "ActivateFromFocusedWebView(" in settings
