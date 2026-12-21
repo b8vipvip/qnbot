@@ -682,6 +682,37 @@ namespace Bot.ChromeNs
                     ApplyCloudUpsert(shop, seller, data);
             }
 
+            // A server-side no-op acknowledgement clears only the exact local
+            // version that was sent. A concurrent edit remains dirty for the next
+            // cycle; the acknowledgement can never erase newer local work.
+            var acknowledged = response["acknowledged"] as JArray ?? new JArray();
+            if (acknowledged.Count > 0)
+            {
+                lock (Sync)
+                {
+                    foreach (var ack in acknowledged.OfType<JObject>())
+                    {
+                        var id = Clean((string)ack["id"], 80);
+                        var local = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
+                            id, shop.ShopKey, seller).FirstOrDefault();
+                        if (local == null || !local.SyncDirty) continue;
+                        var ackTicks = ParseUtcTicks((string)ack["updated_at"]);
+                        var sameVersion =
+                            string.Equals(local.ImageSha256, (string)ack["image_sha256"], StringComparison.OrdinalIgnoreCase)
+                            && local.UpdatedAtTicks == ackTicks
+                            && string.Equals(local.ImageName ?? string.Empty, (string)ack["image_name"] ?? string.Empty, StringComparison.Ordinal)
+                            && string.Equals(local.OcrText ?? string.Empty, (string)ack["ocr_text"] ?? string.Empty, StringComparison.Ordinal)
+                            && string.Equals(local.HitInfo ?? string.Empty, (string)ack["hit_info"] ?? string.Empty, StringComparison.Ordinal)
+                            && string.Equals(local.Description ?? string.Empty, (string)ack["description"] ?? string.Empty, StringComparison.Ordinal)
+                            && local.Enabled == (ack.Value<bool?>("enabled") ?? true);
+                        if (!sameVersion) continue;
+                        DbHelper.Db.Execute(
+                            "update VisualImageKnowledgeEntry set SyncDirty=0,CloudRevision=? where EntityId=? and ShopKey=? and Seller=? and SyncDirty=1",
+                            ack.Value<long?>("revision") ?? 0L, id, shop.ShopKey, seller);
+                    }
+                }
+            }
+
             var revision = response.Value<long?>("revision") ?? 0;
             lock (Sync)
             {
