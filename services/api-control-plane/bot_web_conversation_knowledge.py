@@ -836,7 +836,7 @@ def runtime_image_knowledge_sync(
                     if tombstone and tombstone_revision >= current_row_revision:
                         conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
                     elif current:
-                        conflicts.append({"kind":"upsert","item":_image_row_payload(current, not client_has_image(current) and not data.prefer_range_download)})
+                        conflicts.append({"kind":"upsert","item":_image_row_payload(current, not client_has_image(current) and not getattr(data, "prefer_range_download", False))})
                     elif tombstone:
                         conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
                     else:
