@@ -177,6 +177,27 @@ async function startClientReleaseUpdate(){
   try{const r=await api("/api/admin/version-update/client/start",{method:"POST"});toast(r.ready?"客户端正式版已缓存，更新通知将由服务端推送":"服务端已开始从 GitHub 断点续传客户端正式版");await loadVersionUpdate()}catch(err){toast(err.message)}
 }
 
+let versionUpdatePollTimer=null;
+function scheduleVersionUpdatePoll(){
+  if(versionUpdatePollTimer)clearTimeout(versionUpdatePollTimer);
+  const snapshot=versionUpdateState.last||{};
+  const update=snapshot.server&&snapshot.server.update||{};
+  const pkg=snapshot.client&&snapshot.client.package||{};
+  const busy=["queued","running"].includes(String(update.state||""))||Boolean(pkg.downloading&&!pkg.ready);
+  const delay=busy?5000:30000;
+  versionUpdatePollTimer=setTimeout(async()=>{
+    if(state.currentPage==="version-update")await loadVersionUpdate();
+    scheduleVersionUpdatePoll();
+  },delay);
+}
+
 const originalRefreshCurrent=refreshCurrent;
-refreshCurrent=async function(){if(state.currentPage==="version-update")return loadVersionUpdate();return originalRefreshCurrent();};
-setInterval(()=>{if(state.currentPage==="version-update")loadVersionUpdate()},1000);
+refreshCurrent=async function(){
+  if(state.currentPage==="version-update"){
+    const result=await loadVersionUpdate();
+    scheduleVersionUpdatePoll();
+    return result;
+  }
+  return originalRefreshCurrent();
+};
+scheduleVersionUpdatePoll();
