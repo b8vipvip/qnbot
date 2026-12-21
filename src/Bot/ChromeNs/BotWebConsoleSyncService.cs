@@ -1190,12 +1190,16 @@ namespace Bot.ChromeNs
         }
 
         private static async Task<string> DownloadImageKnowledgeBlobRangeAsync(
-            ShopWebState state, string serverUrl, string token, HttpClient http, JObject item)
+            ShopWebState state, string serverUrl, string token, HttpClient http, JObject item,
+            string reusableLocalEntityId = null)
         {
             var entityId = (string)item["id"] ?? string.Empty;
             var imageSha = ((string)item["image_sha256"] ?? string.Empty).Trim().ToLowerInvariant();
             if (VisualImageKnowledgeService.HasVerifiedLocalImage(
-                state.Shop.ShopKey, state.Shop.SellerNick, entityId, imageSha))
+                    state.Shop.ShopKey, state.Shop.SellerNick, entityId, imageSha)
+                || (!string.IsNullOrWhiteSpace(reusableLocalEntityId)
+                    && VisualImageKnowledgeService.HasVerifiedLocalImage(
+                        state.Shop.ShopKey, state.Shop.SellerNick, reusableLocalEntityId, imageSha)))
                 return string.Empty;
 
             var tempPath = VisualImageKnowledgeService.GetRangeDownloadTempPath(
@@ -1320,7 +1324,7 @@ namespace Bot.ChromeNs
                 var item = conflict["item"] as JObject;
                 if (item == null || !string.IsNullOrEmpty((string)item["image_base64"])) continue;
                 var temp = await DownloadImageKnowledgeBlobRangeAsync(
-                    state, serverUrl, token, http, item).ConfigureAwait(false);
+                    state, serverUrl, token, http, item, (string)conflict["local_id"]).ConfigureAwait(false);
                 if (!string.IsNullOrEmpty(temp)) stagedFiles.Add(temp);
             }
         }
