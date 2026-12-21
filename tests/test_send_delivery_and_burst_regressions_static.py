@@ -893,7 +893,7 @@ def test_legacy_text_uia_uses_its_original_watchdog_for_both_actions():
     claim = compat.index("SellerNick, buyer, text, shopKey, watchdogId, out captured", scoped)
     assert claim < compat.index("TryClickCachedSendButtonNow(preSendGuard, captureAttempt, cancellationToken, () => legacyAttempt)", claim)
     assert claim < compat.index("TryInvokeCachedSendButtonNow(preSendGuard, captureAttempt, cancellationToken, () => legacyAttempt)", claim)
-    assert "buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, preSendGuard" in native
+    assert "buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, physicalSendGuard" in native
     fence = qnrpa.split("private Func<Action, bool> CreatePhysicalSendFence", 1)[1].split(
         "private bool DispatchPhysicalSend", 1
     )[0]
