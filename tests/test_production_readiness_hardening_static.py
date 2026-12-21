@@ -66,7 +66,7 @@ def test_post_update_recovery_is_version_bound_but_non_destructive():
     assert "QIANNIU_BOT_UPDATE_EXPECTED_VERSION" in health
 
 
-def test_desk_scanner_rejects_login_and_workbench_shells_and_selects_one_desk_per_seller():
+def test_desk_scanner_rejects_login_and_workbench_shells_and_selects_one_desk_per_shop():
     finder = read("src/Bot/Automation/ChatDeskNs/Automators/QnAccountFinder.cs")
 
     assert "IsNonReceptionWorkbenchTitle" in finder
@@ -82,8 +82,13 @@ def test_desk_scanner_rejects_login_and_workbench_shells_and_selects_one_desk_pe
     assert 'title.IndexOf("千牛"' not in candidate
 
     open_windows = finder[finder.index("public virtual IList<QnChatWnd> GetOpenChatWnds"):finder.index("private static int GetReceptionEvidenceScore")]
-    assert ".GroupBy(candidate => candidate.Seller" in open_windows
+    assert ".GroupBy(candidate => candidate.ShopKey.Length > 0" in open_windows
+    assert '? "shop:" + candidate.ShopKey' in open_windows
+    assert ': "seller:" + candidate.Seller' in open_windows
+    assert ".GroupBy(candidate => candidate.Seller" not in open_windows
     assert ".OrderByDescending(candidate => candidate.Score)" in open_windows
+    assert ".ThenBy(candidate => candidate.Pid)" in open_windows
+    assert ".ThenBy(candidate => candidate.Hwnd)" in open_windows
     assert "GetReceptionEvidenceScore" in open_windows
 
 

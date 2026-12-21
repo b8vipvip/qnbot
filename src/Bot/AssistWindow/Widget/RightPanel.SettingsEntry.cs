@@ -61,6 +61,7 @@ namespace Bot.AssistWindow.Widget
                 return;
             }
 
+            // 只允许当前活动客服使用当前可见输入框。
             // Clicking Settings from the Bot panel is explicit user interaction with this visible
             // Desk. Make that seller the authoritative settings scope before WndOption opens, so a
             // stale ActiveShopSessionRegistry value from another customer-service tab can never
