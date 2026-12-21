@@ -93,7 +93,28 @@ namespace Bot.ChromeNs
             Action manualReplyObserver, Func<bool> preSendGuard,
             Action<SendDeliveryWatchdog.CapturedPhysicalSend> recordPhysicalAttempt, CancellationToken cancellationToken)
         {
-            if (!IsPreSendGuardSatisfied(preSendGuard, "原生发送开始")) return false;
+
+            // Compose the existing business/version guard with a last-moment
+            // ShopKey + seller + TargetId + authoritative CDP + buyer check.
+            // This guard is executed by the physical-send fence immediately before
+            // the DOM/HWND/UIA action, not merely before AI generation.
+            Func<bool> physicalSendGuard = () =>
+            {
+                if (preSendGuard != null && !preSendGuard()) return false;
+                if (RuntimeShopCount() <= 1) return true;
+                var currentShopKey = ResolveShopKey();
+                if (!string.Equals(currentShopKey, shopKey, StringComparison.Ordinal))
+                {
+                    Log.Info("多客服物理发送边界拒绝：目标ShopKey已变化，禁止跨店发送。");
+                    return false;
+                }
+                string identityReason;
+                if (ActiveShopSessionRegistry.ValidateNativeSend(_qn, buyer, out identityReason))
+                    return true;
+                Log.Info("多客服物理发送边界拒绝：店铺/会话/买家证据已变化，禁止发送。reason=" + identityReason);
+                return false;
+            };
+            if (!IsPreSendGuardSatisfied(physicalSendGuard, "原生发送开始")) return false;
             if (!await HasExpectedDraftFastAsync(text, 1000).ConfigureAwait(false))
             {
                 if (LastSendWasDeferred) return false;
@@ -122,7 +143,7 @@ namespace Bot.ChromeNs
 
             SendDeliveryWatchdog.CapturedPhysicalSend domAttempt = null;
             var domTriggered = await TryTriggerSendViaCdpDomAsync(
-                buyer, text, shopKey, watchdogId, sourceClient, preSendGuard,
+                buyer, text, shopKey, watchdogId, sourceClient, physicalSendGuard,
                 attempt => { domAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); }, cancellationToken).ConfigureAwait(false);
             if (!domTriggered && (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred)) return false;
             if (domTriggered)
@@ -159,7 +180,7 @@ namespace Bot.ChromeNs
                 ResetSendFailure();
             }
 
-            if (!IsPreSendGuardSatisfied(preSendGuard, "原生发送切换前")) return false;
+            if (!IsPreSendGuardSatisfied(physicalSendGuard, "原生发送切换前")) return false;
 
             if (!await VerifyShopIdentityBeforeSendAsync(shopKey).ConfigureAwait(false))
             {
@@ -172,7 +193,7 @@ namespace Bot.ChromeNs
             SendDeliveryWatchdog.CapturedPhysicalSend hwndAttempt = null;
             var hwndPosted = await RunUiActionAsync(
                 () => TryPostSafeMainSendMouseMessage(
-                    preSendGuard, buyer, text, shopKey, watchdogId, attempt => { hwndAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); },
+                    physicalSendGuard, buyer, text, shopKey, watchdogId, attempt => { hwndAttempt = attempt; recordPhysicalAttempt?.Invoke(attempt); },
                     cancellationToken),
                 "发送按钮HWND安全消息",
                 UiActionTimeoutMs).ConfigureAwait(false);
@@ -203,7 +224,7 @@ namespace Bot.ChromeNs
                 ResetSendFailure();
             }
 
-            if (!IsPreSendGuardSatisfied(preSendGuard, "安全UIA回退前")) return false;
+            if (!IsPreSendGuardSatisfied(physicalSendGuard, "安全UIA回退前")) return false;
 
             if (!await VerifyShopIdentityBeforeSendAsync(shopKey).ConfigureAwait(false))
             {
@@ -215,7 +236,7 @@ namespace Bot.ChromeNs
             if (manualReplyObserver != null) manualReplyObserver();
             SendDeliveryWatchdog.CapturedPhysicalSend uiaAttempt = null;
             var safeUiaInvoked = await RunUiActionAsync(
-                () => TryInvokeCachedSendButtonNow(preSendGuard, currentShopKey =>
+                () => TryInvokeCachedSendButtonNow(physicalSendGuard, currentShopKey =>
                 {
                     SendDeliveryWatchdog.CapturedPhysicalSend captured;
                     if (!string.Equals(currentShopKey, shopKey, StringComparison.Ordinal)
@@ -255,7 +276,7 @@ namespace Bot.ChromeNs
                 ResetSendFailure();
             }
 
-            if (!IsPreSendGuardSatisfied(preSendGuard, "物理/UIA兼容回退前")) return false;
+            if (!IsPreSendGuardSatisfied(physicalSendGuard, "物理/UIA兼容回退前")) return false;
             if (!await VerifyShopIdentityBeforeSendAsync(shopKey).ConfigureAwait(false))
             {
                 SetSendFailure("兼容发送前店铺身份确认", "当前CDP登录身份已变化，已阻止发送回退");
@@ -265,7 +286,7 @@ namespace Bot.ChromeNs
                 return false;
             if (manualReplyObserver != null) manualReplyObserver();
             var uiResult = await TrySendTextViaUiaAsync(
-                buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, preSendGuard, recordPhysicalAttempt, cancellationToken).ConfigureAwait(false);
+                buyer, text, sendStart, shopKey, watchdogId, manualReplyObserver, physicalSendGuard, recordPhysicalAttempt, cancellationToken).ConfigureAwait(false);
             if (uiResult) return true;
             if (LastSendWasCancelled || LastSendWasIndeterminate || LastSendWasDeferred) return false;
             if (await StopIfPlatformSendBlockedAsync(buyer, text, "UIA发送后", shopKey).ConfigureAwait(false)) return false;
