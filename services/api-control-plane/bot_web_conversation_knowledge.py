@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import hmac
 import json
 import mimetypes
 import re
@@ -1181,3 +1182,363 @@ def web_mark_conversation_read(
             (client_id, data.seller.strip(), data.buyer.strip(), message_id, _now()),
         )
     return {"ok": True, "last_read_message_id": message_id}
+
+
+
+# Resumable binary transfer for image knowledge (Issue #698).
+# Upload chunks are stored beside the control-plane SQLite database, not in
+# the database itself. Session rows and chunk receipts are durable.
+_IMAGE_CHUNK_SIZE = 1024 * 1024
+_IMAGE_CHUNK_MAX_BYTES = 1024 * 1024
+_IMAGE_UPLOAD_TTL_SECONDS = 24 * 60 * 60
+
+
+class ImageUploadCreateInput(BaseModel):
+    shop_key: str = Field(min_length=1, max_length=64)
+    seller: str = Field(min_length=1, max_length=160)
+    image_id: str = Field(min_length=1, max_length=80)
+    image_sha256: str = Field(min_length=64, max_length=64)
+    total_bytes: int = Field(gt=0, le=8 * 1024 * 1024)
+    mime_type: str = Field(min_length=1, max_length=80)
+    image_name: str = Field(default="", max_length=180)
+    base_revision: int = Field(default=0, ge=0)
+    ocr_text: str = Field(default="", max_length=12000)
+    hit_info: str = Field(default="", max_length=12016)
+    description: str = Field(default="", max_length=1200)
+    enabled: bool = True
+
+
+def _image_upload_root(conn) -> str:
+    import os
+    from pathlib import Path
+    row = conn.execute("PRAGMA database_list").fetchone()
+    db_path = str(row["file"] or "") if row else ""
+    if not db_path:
+        raise HTTPException(status_code=503, detail="图片上传需要持久化数据库")
+    root = Path(db_path).resolve().parent / "image-knowledge-chunks"
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return str(root)
+
+
+def _ensure_image_upload_schema(conn) -> None:
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS bot_image_upload_sessions(
+            session_id TEXT PRIMARY KEY, client_id INTEGER NOT NULL, shop_key TEXT NOT NULL,
+            seller TEXT NOT NULL, image_id TEXT NOT NULL, image_sha256 TEXT NOT NULL,
+            total_bytes INTEGER NOT NULL, chunk_size INTEGER NOT NULL, mime_type TEXT NOT NULL,
+            metadata_json TEXT NOT NULL, base_revision INTEGER NOT NULL, status TEXT NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            UNIQUE(client_id,shop_key,image_id,image_sha256,total_bytes,status)
+        );
+        CREATE INDEX IF NOT EXISTS idx_bot_image_upload_scope
+        ON bot_image_upload_sessions(client_id,shop_key,status,updated_at);
+        CREATE TABLE IF NOT EXISTS bot_image_upload_chunks(
+            session_id TEXT NOT NULL, chunk_offset INTEGER NOT NULL, chunk_length INTEGER NOT NULL,
+            chunk_sha256 TEXT NOT NULL, PRIMARY KEY(session_id,chunk_offset),
+            FOREIGN KEY(session_id) REFERENCES bot_image_upload_sessions(session_id) ON DELETE CASCADE
+        );
+    """)
+
+
+def _upload_session_or_404(conn, session_id: str, client_id: int, shop_key: str):
+    row = conn.execute(
+        "SELECT * FROM bot_image_upload_sessions WHERE session_id=? AND client_id=? AND shop_key=?",
+        (session_id, client_id, shop_key),
+    ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="上传会话不存在")
+    return row
+
+
+@router.post("/api/runtime/v1/bot-web/image-knowledge/uploads")
+def create_image_upload_session(
+    data: ImageUploadCreateInput, request: Request,
+    client: Dict[str, Any] = Depends(core._runtime_client),
+):
+    client_id = int(client["id"])
+    if (request.headers.get("x-shop-key") or "").strip() != data.shop_key:
+        raise HTTPException(status_code=409, detail="X-Shop-Key 与上传请求不一致")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", data.image_sha256):
+        raise HTTPException(status_code=400, detail="图片SHA-256格式无效")
+    if data.mime_type.lower() not in ("image/png", "image/jpeg", "image/webp", "image/gif"):
+        raise HTTPException(status_code=415, detail="不支持的图片MIME类型")
+    with core._cp.db() as conn:
+        canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller, conn)
+        _ensure_image_upload_schema(conn)
+        now = _now()
+        active = conn.execute(
+            """SELECT * FROM bot_image_upload_sessions WHERE client_id=? AND shop_key=?
+               AND image_id=? AND image_sha256=? AND total_bytes=? AND status IN ('created','receiving')
+               ORDER BY created_at DESC LIMIT 1""",
+            (client_id, data.shop_key, data.image_id, data.image_sha256.lower(), data.total_bytes),
+        ).fetchone()
+        if active:
+            chunks = conn.execute(
+                "SELECT chunk_offset,chunk_length,chunk_sha256 FROM bot_image_upload_chunks WHERE session_id=? ORDER BY chunk_offset",
+                (active["session_id"],),
+            ).fetchall()
+            return {"ok": True, "session_id": active["session_id"], "chunk_size": int(active["chunk_size"]),
+                    "received": [dict(x) for x in chunks], "status": active["status"]}
+        session_id = uuid.uuid4().hex
+        metadata = {"image_name": data.image_name, "ocr_text": data.ocr_text,
+                    "hit_info": data.hit_info, "description": data.description, "enabled": data.enabled}
+        conn.execute(
+            """INSERT INTO bot_image_upload_sessions
+               (session_id,client_id,shop_key,seller,image_id,image_sha256,total_bytes,chunk_size,mime_type,
+                metadata_json,base_revision,status,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,'created',?,?)""",
+            (session_id, client_id, data.shop_key, canonical, data.image_id, data.image_sha256.lower(),
+             data.total_bytes, _IMAGE_CHUNK_SIZE, data.mime_type.lower(), _json(metadata),
+             data.base_revision, now, now),
+        )
+        root = _image_upload_root(conn)
+    import os
+    os.makedirs(os.path.join(root, session_id), mode=0o700, exist_ok=True)
+    return {"ok": True, "session_id": session_id, "chunk_size": _IMAGE_CHUNK_SIZE, "received": [], "status": "created"}
+
+
+@router.put("/api/runtime/v1/bot-web/image-knowledge/uploads/{session_id}")
+async def put_image_upload_chunk(
+    session_id: str, request: Request,
+    client: Dict[str, Any] = Depends(core._runtime_client),
+):
+    import hashlib
+    import os
+    client_id = int(client["id"])
+    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    content_range = request.headers.get("content-range") or ""
+    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", content_range)
+    if not match:
+        raise HTTPException(status_code=400, detail="Content-Range格式无效")
+    start, end, total = map(int, match.groups())
+    body = await request.body()
+    if not body or len(body) > _IMAGE_CHUNK_MAX_BYTES or end - start + 1 != len(body):
+        raise HTTPException(status_code=413, detail="分块长度无效")
+    digest = hashlib.sha256(body).hexdigest()
+    if not hmac.compare_digest(digest, (request.headers.get("x-chunk-sha256") or "").lower()):
+        raise HTTPException(status_code=400, detail="分块SHA-256校验失败")
+    with core._cp.db() as conn:
+        _ensure_image_upload_schema(conn)
+        row = _upload_session_or_404(conn, session_id, client_id, shop_key)
+        _require_image_shop_scope(client_id, shop_key, row["seller"], conn)
+        if row["status"] not in ("created", "receiving") or total != int(row["total_bytes"]):
+            raise HTTPException(status_code=409, detail="上传会话状态或总长度不匹配")
+        chunk_size = int(row["chunk_size"])
+        if start % chunk_size or end >= total or (end + 1 < total and len(body) != chunk_size):
+            raise HTTPException(status_code=416, detail="分块偏移、长度或范围无效")
+        existing = conn.execute(
+            "SELECT chunk_length,chunk_sha256 FROM bot_image_upload_chunks WHERE session_id=? AND chunk_offset=?",
+            (session_id, start),
+        ).fetchone()
+        root = _image_upload_root(conn)
+        path = os.path.join(root, session_id, str(start) + ".chunk")
+        if existing:
+            if int(existing["chunk_length"]) == len(body) and hmac.compare_digest(existing["chunk_sha256"], digest):
+                return {"ok": True, "idempotent": True, "offset": start + len(body)}
+            raise HTTPException(status_code=409, detail="相同偏移的分块内容冲突")
+        overlap = conn.execute(
+            """SELECT 1 FROM bot_image_upload_chunks WHERE session_id=?
+               AND chunk_offset < ? AND chunk_offset + chunk_length > ? LIMIT 1""",
+            (session_id, end + 1, start),
+        ).fetchone()
+        if overlap:
+            raise HTTPException(status_code=409, detail="分块范围重叠")
+        expected_start = conn.execute(
+            "SELECT COALESCE(SUM(chunk_length),0) AS n FROM bot_image_upload_chunks WHERE session_id=?",
+            (session_id,),
+        ).fetchone()["n"]
+        if int(expected_start) != start:
+            raise HTTPException(status_code=409, detail="必须按连续偏移上传，服务端已返回已接收分块")
+        tmp = path + ".tmp"
+        with open(tmp, "wb") as stream:
+            stream.write(body)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+        conn.execute(
+            "INSERT INTO bot_image_upload_chunks(session_id,chunk_offset,chunk_length,chunk_sha256) VALUES(?,?,?,?)",
+            (session_id, start, len(body), digest),
+        )
+        conn.execute(
+            "UPDATE bot_image_upload_sessions SET status='receiving',updated_at=? WHERE session_id=?",
+            (_now(), session_id),
+        )
+    return {"ok": True, "idempotent": False, "offset": end + 1}
+
+
+@router.get("/api/runtime/v1/bot-web/image-knowledge/uploads/{session_id}")
+def get_image_upload_session(
+    session_id: str, request: Request,
+    client: Dict[str, Any] = Depends(core._runtime_client),
+):
+    client_id = int(client["id"])
+    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    with core._cp.db() as conn:
+        _ensure_image_upload_schema(conn)
+        row = _upload_session_or_404(conn, session_id, client_id, shop_key)
+        _require_image_shop_scope(client_id, shop_key, row["seller"], conn)
+        chunks = conn.execute(
+            "SELECT chunk_offset,chunk_length,chunk_sha256 FROM bot_image_upload_chunks WHERE session_id=? ORDER BY chunk_offset",
+            (session_id,),
+        ).fetchall()
+        return {"ok": True, "session_id": session_id, "status": row["status"],
+                "total_bytes": int(row["total_bytes"]), "chunk_size": int(row["chunk_size"]),
+                "received": [dict(x) for x in chunks]}
+
+
+@router.post("/api/runtime/v1/bot-web/image-knowledge/uploads/{session_id}/complete")
+def complete_image_upload_session(
+    session_id: str, request: Request,
+    client: Dict[str, Any] = Depends(core._runtime_client),
+):
+    import hashlib
+    import os
+    client_id = int(client["id"])
+    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
+        _ensure_image_upload_schema(conn)
+        row = _upload_session_or_404(conn, session_id, client_id, shop_key)
+        canonical = _require_image_shop_scope(client_id, shop_key, row["seller"], conn)
+        if row["status"] == "committed":
+            return {"ok": True, "idempotent": True, "revision": int(row["committed_revision"] or 0)}
+        chunks = conn.execute(
+            "SELECT chunk_offset,chunk_length FROM bot_image_upload_chunks WHERE session_id=? ORDER BY chunk_offset",
+            (session_id,),
+        ).fetchall()
+        total = int(row["total_bytes"])
+        offset = 0
+        root = _image_upload_root(conn)
+        session_dir = os.path.join(root, session_id)
+        assembled = os.path.join(root, session_id + ".assembled")
+        digest = hashlib.sha256()
+        with open(assembled + ".tmp", "wb") as output:
+            for chunk in chunks:
+                if int(chunk["chunk_offset"]) != offset:
+                    raise HTTPException(status_code=409, detail="上传分块存在缺口")
+                path = os.path.join(session_dir, str(offset) + ".chunk")
+                with open(path, "rb") as source:
+                    while True:
+                        part = source.read(256 * 1024)
+                        if not part: break
+                        output.write(part); digest.update(part)
+                offset += int(chunk["chunk_length"])
+            output.flush(); os.fsync(output.fileno())
+        if offset != total or not hmac.compare_digest(digest.hexdigest(), row["image_sha256"]):
+            raise HTTPException(status_code=422, detail="图片总长度或SHA-256校验失败")
+        os.replace(assembled + ".tmp", assembled)
+        with open(assembled, "rb") as stream:
+            raw = stream.read()
+        mime = str(row["mime_type"])
+        signature_ok = (
+            (mime == "image/png" and raw.startswith(b"\x89PNG\r\n\x1a\n")) or
+            (mime == "image/jpeg" and raw.startswith(b"\xff\xd8\xff")) or
+            (mime == "image/gif" and raw.startswith((b"GIF87a", b"GIF89a"))) or
+            (mime == "image/webp" and len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP")
+        )
+        if not signature_ok:
+            raise HTTPException(status_code=415, detail="图片MIME与文件签名不匹配")
+        current = conn.execute(
+            "SELECT revision FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
+            (client_id, shop_key, canonical, row["image_id"]),
+        ).fetchone()
+        tomb = conn.execute(
+            "SELECT revision FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
+            (client_id, shop_key, row["image_id"]),
+        ).fetchone()
+        current_revision = max(int(current["revision"] or 0) if current else 0, int(tomb["revision"] or 0) if tomb else 0)
+        if current_revision != int(row["base_revision"]):
+            raise HTTPException(status_code=409, detail="图片知识版本冲突，请先同步云端版本")
+        revision = _next_image_revision(conn, client_id, shop_key)
+        metadata = json.loads(row["metadata_json"])
+        now = _now()
+        conn.execute(
+            """INSERT INTO bot_web_image_knowledge
+               (id,client_id,shop_key,seller,image_name,mime_type,image_sha256,image_bytes,ocr_text,hit_info,description,
+                enabled,revision,updated_by,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET image_name=excluded.image_name,mime_type=excluded.mime_type,
+                image_sha256=excluded.image_sha256,image_bytes=excluded.image_bytes,ocr_text=excluded.ocr_text,
+                hit_info=excluded.hit_info,description=excluded.description,enabled=excluded.enabled,
+                revision=excluded.revision,updated_by=excluded.updated_by,updated_at=excluded.updated_at
+               WHERE bot_web_image_knowledge.client_id=excluded.client_id AND bot_web_image_knowledge.shop_key=excluded.shop_key""",
+            (row["image_id"], client_id, shop_key, canonical, metadata.get("image_name") or "图片-" + row["image_sha256"][:12],
+             mime, row["image_sha256"], raw, metadata.get("ocr_text",""), metadata.get("hit_info",""),
+             metadata.get("description",""), 1 if metadata.get("enabled",True) else 0, revision, "windows", now, now),
+        )
+        conn.execute(
+            "DELETE FROM bot_web_image_knowledge_tombstones WHERE client_id=? AND shop_key=? AND id=?",
+            (client_id, shop_key, row["image_id"]),
+        )
+        conn.execute(
+            "UPDATE bot_image_upload_sessions SET status='committed',committed_revision=?,updated_at=? WHERE session_id=?",
+            (revision, now, session_id),
+        )
+    try:
+        import shutil
+        shutil.rmtree(session_dir, ignore_errors=True)
+        os.remove(assembled)
+    except OSError:
+        pass
+    return {"ok": True, "idempotent": False, "revision": revision, "image_sha256": digest.hexdigest()}
+
+
+@router.delete("/api/runtime/v1/bot-web/image-knowledge/uploads/{session_id}")
+def cancel_image_upload_session(
+    session_id: str, request: Request,
+    client: Dict[str, Any] = Depends(core._runtime_client),
+):
+    import os
+    import shutil
+    client_id = int(client["id"])
+    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    with core._cp.db() as conn:
+        _ensure_image_upload_schema(conn)
+        row = _upload_session_or_404(conn, session_id, client_id, shop_key)
+        _require_image_shop_scope(client_id, shop_key, row["seller"], conn)
+        if row["status"] == "committed":
+            raise HTTPException(status_code=409, detail="已提交的上传会话不能取消")
+        root = _image_upload_root(conn)
+        conn.execute("UPDATE bot_image_upload_sessions SET status='cancelled',updated_at=? WHERE session_id=?", (_now(), session_id))
+    shutil.rmtree(os.path.join(root, session_id), ignore_errors=True)
+    return {"ok": True}
+
+
+@router.get("/api/runtime/v1/bot-web/image-knowledge/{image_id}/content")
+def download_image_knowledge_content(
+    image_id: str, request: Request,
+    client: Dict[str, Any] = Depends(core._runtime_client),
+):
+    from fastapi.responses import Response
+    import hashlib
+    client_id = int(client["id"])
+    shop_key = (request.headers.get("x-shop-key") or "").strip()
+    seller = (request.query_params.get("seller") or "").strip()
+    if not seller:
+        raise HTTPException(status_code=400, detail="seller参数不能为空")
+    with core._cp.db() as conn:
+        canonical = _require_image_shop_scope(client_id, shop_key, seller, conn)
+        row = conn.execute(
+            "SELECT image_bytes,image_sha256,mime_type FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND seller=? AND id=?",
+            (client_id, shop_key, canonical, _safe_image_id(image_id)),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="图片知识不存在")
+        raw = bytes(row["image_bytes"])
+        etag = '"' + str(row["image_sha256"]) + '"'
+    range_header = request.headers.get("range")
+    start, end, status = 0, len(raw)-1, 200
+    if range_header:
+        match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header.strip())
+        if not match or (not match.group(1) and not match.group(2)):
+            raise HTTPException(status_code=416, detail="Range格式无效")
+        if not match.group(1):
+            suffix = int(match.group(2)); start = max(0, len(raw)-suffix)
+        else:
+            start = int(match.group(1)); end = int(match.group(2)) if match.group(2) else len(raw)-1
+        if start >= len(raw) or end < start:
+            return Response(status_code=416, headers={"Content-Range": "bytes */" + str(len(raw))})
+        end = min(end, len(raw)-1); status = 206
+    body = raw[start:end+1]
+    headers = {"Accept-Ranges":"bytes","ETag":etag,"Content-Length":str(len(body))}
+    if status == 206: headers["Content-Range"] = f"bytes {start}-{end}/{len(raw)}"
+    return Response(content=body,status_code=status,media_type=row["mime_type"],headers=headers)
