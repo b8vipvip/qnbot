@@ -764,6 +764,7 @@ def runtime_image_knowledge_sync(
     since_revision = _sync_revision(data.since_revision, "since_revision")
     _validate_image_sync_payload_size(data.upserts)
     conflicts: List[Dict[str, Any]] = []
+    acknowledged: List[Dict[str, Any]] = []
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller, conn)
@@ -793,6 +794,41 @@ def runtime_image_knowledge_sync(
             current_row_revision = int(current["revision"] or 0) if current else 0
             tombstone_revision = int(tombstone["revision"] or 0) if tombstone else 0
             current_revision = max(current_row_revision, tombstone_revision)
+            # A retry of an already committed image must be a true no-op. Without
+            # this guard, a client whose local clock/edit state keeps SyncDirty set
+            # can upload identical bytes every cycle and manufacture a new revision
+            # forever, causing the same multi-megabyte image to be downloaded again.
+            if current and not tombstone:
+                incoming_name = _safe_text(item.get("image_name"), 180) or "图片-" + digest[:12]
+                incoming_ocr = _safe_text(item.get("ocr_text"), 12000)
+                incoming_hit_info = _safe_text(item.get("hit_info"), 12016)
+                incoming_description = _safe_text(item.get("description"), 1200)
+                incoming_enabled = item.get("enabled", True)
+                if not isinstance(incoming_enabled, bool):
+                    raise HTTPException(status_code=400, detail="图片知识enabled必须是布尔值")
+                unchanged = (
+                    str(current["image_sha256"] or "").lower() == digest.lower()
+                    and str(current["image_name"] or "") == incoming_name
+                    and str(current["mime_type"] or "") == mime
+                    and str(current["ocr_text"] or "") == incoming_ocr
+                    and str(current["hit_info"] or "") == incoming_hit_info
+                    and str(current["description"] or "") == incoming_description
+                    and bool(current["enabled"]) == incoming_enabled
+                )
+                if unchanged:
+                    acknowledged.append({
+                        "id": image_id,
+                        "revision": current_revision,
+                        "image_sha256": digest,
+                        "image_name": incoming_name,
+                        "mime_type": mime,
+                        "ocr_text": incoming_ocr,
+                        "hit_info": incoming_hit_info,
+                        "description": incoming_description,
+                        "enabled": incoming_enabled,
+                        "updated_at": _sync_timestamp(item.get("updated_at"), "updated_at", _now()),
+                    })
+                    continue
             if current_revision != base_revision:
                 # Active rows and tombstones should normally be mutually exclusive.
                 # If a restore/old migration left both behind, the highest revision is
@@ -980,6 +1016,7 @@ def runtime_image_knowledge_sync(
         "upserts": upserts,
         "deletes": deletes,
         "conflicts": conflicts,
+        "acknowledged": acknowledged,
     }
 
 
