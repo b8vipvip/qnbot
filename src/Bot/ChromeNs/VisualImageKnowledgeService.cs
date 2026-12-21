@@ -129,6 +129,26 @@ namespace Bot.ChromeNs
             return Path.Combine(root, ".range-" + entityId + "-" + imageSha256.ToLowerInvariant() + ".part");
         }
 
+        public static int CleanupStaleRangeDownloadTemps(string shopKey, string seller)
+        {
+            var shop = ResolveScope(shopKey, seller);
+            var root = GetImageDirectory(shop);
+            if (!Directory.Exists(root)) return 0;
+            var removed = 0;
+            var cutoffUtc = DateTime.UtcNow.AddHours(-24);
+            foreach (var path in Directory.GetFiles(root, ".range-*.part"))
+            {
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(path) >= cutoffUtc) continue;
+                    File.Delete(path);
+                    removed++;
+                }
+                catch { }
+            }
+            return removed;
+        }
+
         public static List<VisualImageKnowledgeEntry> Load(string shopKey, string seller)
         {
             var shop = ResolveScope(shopKey, seller);
