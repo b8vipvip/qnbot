@@ -455,6 +455,81 @@ def test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pag
         assert index is not None
 
 
+def test_runtime_image_sync_replay_of_identical_payload_is_noop_and_acknowledged(tmp_path, monkeypatch):
+    binding = types.ModuleType("bot_client_shop_binding")
+    binding._seller_identity_matches = lambda left, right: left == right
+    monkeypatch.setitem(sys.modules, "bot_client_shop_binding", binding)
+
+    with loaded_modules() as (core, conversations):
+        cp = FakeControlPlane(tmp_path / "image-sync-idempotent-replay.db")
+        core._cp = cp
+        with cp.db() as conn:
+            conn.execute("CREATE TABLE client_tokens(id INTEGER PRIMARY KEY)")
+            conn.execute("INSERT INTO client_tokens(id) VALUES(1)")
+            conn.execute(
+                "CREATE TABLE bot_client_shop_binding(client_id INTEGER PRIMARY KEY,shop_key TEXT,seller TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO bot_client_shop_binding(client_id,shop_key,seller) VALUES(1,'shop-a','seller-a')"
+            )
+            conn.execute(
+                "CREATE TABLE bot_client_state(client_id INTEGER PRIMARY KEY,seller_nicks_json TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO bot_client_state(client_id,seller_nicks_json) VALUES(1,'[\"seller-a\"]')"
+            )
+        conversations.init_db()
+        raw = b"same-image-payload"
+        digest = hashlib.sha256(raw).hexdigest()
+        monkeypatch.setattr(conversations, "_decode_image_payload", lambda *_: (raw, digest, "image/png"))
+        request = types.SimpleNamespace(headers={"x-shop-key": "shop-a"})
+        payload = {
+            "id": "image-replay",
+            "base_revision": 0,
+            "image_base64": "ignored",
+            "mime_type": "image/png",
+            "image_sha256": digest,
+            "image_name": "same.png",
+            "ocr_text": "same ocr",
+            "hit_info": "same hit",
+            "description": "same description",
+            "enabled": True,
+            "updated_at": cp.iso_now(),
+        }
+        first = conversations.runtime_image_knowledge_sync(
+            types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=0, upserts=[payload], deletes=[]),
+            request, client={"id": 1},
+        )
+        assert first["revision"] == 1
+        second = conversations.runtime_image_knowledge_sync(
+            types.SimpleNamespace(shop_key="shop-a", seller="seller-a", since_revision=0, upserts=[payload], deletes=[]),
+            request, client={"id": 1},
+        )
+        assert second["revision"] == 1
+        assert second["current_revision"] == 1
+        assert second["acknowledged"] == [{
+            "id": "image-replay",
+            "revision": 1,
+            "image_sha256": digest,
+            "image_name": "same.png",
+            "mime_type": "image/png",
+            "ocr_text": "same ocr",
+            "hit_info": "same hit",
+            "description": "same description",
+            "enabled": True,
+            "updated_at": payload["updated_at"],
+        }]
+        with cp.db() as conn:
+            count = conn.execute(
+                "SELECT COUNT(*) AS n FROM bot_web_image_knowledge WHERE client_id=1 AND shop_key='shop-a'"
+            ).fetchone()["n"]
+            revision = conn.execute(
+                "SELECT revision FROM bot_web_image_knowledge_sync_state WHERE client_id=1 AND shop_key='shop-a'"
+            ).fetchone()["revision"]
+        assert count == 1
+        assert revision == 1
+
+
 def test_image_sync_and_save_revision_fields_reject_boolean_and_fractional_numbers():
     with loaded_modules() as (_, conversations):
         for invalid in (True, 1.5, -1):
