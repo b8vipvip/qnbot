@@ -311,6 +311,7 @@ class ImageKnowledgeSyncInput(BaseModel):
     since_revision: Any = 0
     upserts: List[Dict[str, Any]] = Field(default_factory=list, max_length=5)
     deletes: List[Dict[str, Any]] = Field(default_factory=list, max_length=50)
+    known_images: List[Dict[str, Any]] = Field(default_factory=list, max_length=10000)
 
 
 class ConversationReadInput(BaseModel):
@@ -763,6 +764,17 @@ def runtime_image_knowledge_sync(
         raise HTTPException(status_code=409, detail="X-Shop-Key 与图片知识同步载荷不一致")
     since_revision = _sync_revision(data.since_revision, "since_revision")
     _validate_image_sync_payload_size(data.upserts)
+    # The client advertises hashes already present on disk. Matching cloud
+    # images can then be acknowledged as metadata-only deltas, avoiding a
+    # Base64 download on every revision replay.
+    known_image_hashes = {
+        (_safe_image_id(item.get("id")), _safe_text(item.get("image_sha256"), 64).lower())
+        for item in (getattr(data, "known_images", None) or [])
+        if isinstance(item, dict) and item.get("id") and item.get("image_sha256")
+    }
+    def client_has_image(row) -> bool:
+        return (str(row["id"]), str(row["image_sha256"] or "").lower()) in known_image_hashes
+
     conflicts: List[Dict[str, Any]] = []
     acknowledged: List[Dict[str, Any]] = []
     with _IMAGE_KNOWLEDGE_LOCK, core._cp.db() as conn:
@@ -837,7 +849,7 @@ def runtime_image_knowledge_sync(
                 if tombstone and tombstone_revision >= current_row_revision:
                     conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
                 elif current:
-                    conflicts.append({"kind":"upsert","item":_image_row_payload(current, True)})
+                    conflicts.append({"kind":"upsert","item":_image_row_payload(current, not client_has_image(current))})
                 elif tombstone:
                     conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
                 else:
@@ -850,14 +862,14 @@ def runtime_image_knowledge_sync(
                         (client_id, data.shop_key, digest, image_id),
                     ).fetchone()
                     if duplicate:
-                        conflicts.append({"kind":"upsert","local_id":image_id,"item":_image_row_payload(duplicate, True)})
+                        conflicts.append({"kind":"upsert","local_id":image_id,"item":_image_row_payload(duplicate, not client_has_image(duplicate))})
                 continue
             duplicate = conn.execute(
                 "SELECT * FROM bot_web_image_knowledge WHERE client_id=? AND shop_key=? AND image_sha256=? AND id<>?",
                 (client_id, data.shop_key, digest, image_id),
             ).fetchone()
             if duplicate:
-                conflicts.append({"kind":"upsert","local_id":image_id,"item":_image_row_payload(duplicate, True)})
+                conflicts.append({"kind":"upsert","local_id":image_id,"item":_image_row_payload(duplicate, not client_has_image(duplicate))})
                 continue
             now = _now()
             revision = _next_image_revision(conn, client_id, data.shop_key)
@@ -912,7 +924,7 @@ def runtime_image_knowledge_sync(
                 if tombstone and tombstone_revision >= current_row_revision:
                     conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
                 elif current:
-                    conflicts.append({"kind":"upsert","item":_image_row_payload(current, True)})
+                    conflicts.append({"kind":"upsert","item":_image_row_payload(current, not client_has_image(current))})
                 elif tombstone:
                     conflicts.append({"kind":"delete","item":_image_tombstone_payload(tombstone)})
                 continue
@@ -987,7 +999,7 @@ def runtime_image_knowledge_sync(
                 ).fetchone()
                 if not row:
                     raise HTTPException(status_code=500, detail="图片知识同步事件已丢失")
-                upserts.append(_image_row_payload(row, True))
+                upserts.append(_image_row_payload(row, not client_has_image(row)))
                 response_bytes += raw_size
             else:
                 row = conn.execute(
