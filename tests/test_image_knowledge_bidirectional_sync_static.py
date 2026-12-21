@@ -749,3 +749,14 @@ def test_image_knowledge_replay_is_idempotent_and_forbidden_sync_is_backed_off()
     assert "ImageKnowledgeForbiddenUntilUtc" in sync
     assert "ImageKnowledgeForbiddenCount" in sync
     assert "HttpStatusCode.Forbidden" in sync
+
+
+def test_image_sync_advertises_local_hashes_and_omits_known_image_blobs():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "known_images: List[Dict[str, Any]]" in api
+    assert "known_image_hashes" in api
+    assert "not client_has_image(row)" in api
+    assert '"known_images"] = knownImages' in service
+    assert "Metadata-only delta" in service
+    assert "expectedSha" in service
