@@ -589,13 +589,26 @@ namespace Bot.ChromeNs
                             + tombstone.EntityId + " " + ex.Message, 5);
                     }
                 }
+                var knownImages = new JArray();
+                foreach (var known in Select("where ShopKey = ? and Seller = ? order by EntityId asc",
+                    shop.ShopKey, seller))
+                {
+                    if (known == null || string.IsNullOrWhiteSpace(known.EntityId)
+                        || string.IsNullOrWhiteSpace(known.ImageSha256)) continue;
+                    knownImages.Add(new JObject
+                    {
+                        ["id"] = known.EntityId,
+                        ["image_sha256"] = known.ImageSha256
+                    });
+                }
                 return new JObject
                 {
                     ["shop_key"] = shop.ShopKey,
                     ["seller"] = seller,
                     ["since_revision"] = state == null ? 0 : state.LastCloudRevision,
                     ["upserts"] = upserts,
-                    ["deletes"] = deletes
+                    ["deletes"] = deletes,
+                    ["known_images"] = knownImages
                 };
             }
         }
@@ -890,14 +903,34 @@ namespace Bot.ChromeNs
         {
             var id = Clean((string)data["id"], 80);
             var base64 = (string)data["image_base64"] ?? string.Empty;
-            if (id.Length == 0 || base64.Length == 0) throw new InvalidOperationException("云端图片知识缺少图片数据。");
+            var expectedSha = Clean((string)data["image_sha256"], 64);
+            if (id.Length == 0 || expectedSha.Length != 64)
+                throw new InvalidOperationException("云端图片知识缺少有效ID或SHA-256。");
             byte[] bytes;
-            try { bytes = Convert.FromBase64String(base64); }
-            catch { throw new InvalidOperationException("云端图片知识Base64无效。"); }
+            if (base64.Length > 0)
+            {
+                try { bytes = Convert.FromBase64String(base64); }
+                catch { throw new InvalidOperationException("云端图片知识Base64无效。"); }
+            }
+            else
+            {
+                // Metadata-only delta: reuse a verified local image when the
+                // server confirms the exact SHA-256 already held by this shop.
+                var reuseId = Clean(duplicateLocalId, 80);
+                if (reuseId.Length == 0) reuseId = id;
+                var localImage = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
+                    reuseId, shop.ShopKey, seller).FirstOrDefault();
+                if (localImage == null
+                    || !string.Equals(localImage.ImageSha256, expectedSha, StringComparison.OrdinalIgnoreCase)
+                    || !IsManagedImagePath(localImage.ImagePath, GetImageDirectory(shop))
+                    || !File.Exists(localImage.ImagePath))
+                    throw new InvalidOperationException("云端省略图片数据，但本店不存在匹配SHA-256的本地原图。");
+                bytes = File.ReadAllBytes(localImage.ImagePath);
+            }
             if (bytes.Length <= 0 || bytes.Length > MaxImageBytes)
                 throw new InvalidOperationException("云端图片知识大小无效。");
             var sha = ComputeSha256(bytes);
-            if (!string.Equals(sha, Clean((string)data["image_sha256"], 64), StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(sha, expectedSha, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("云端图片知识SHA-256校验失败。");
             var mime = VisionImageResolver.DetectMime(bytes);
             if (!string.Equals(mime, Clean((string)data["mime_type"], 40), StringComparison.OrdinalIgnoreCase))
