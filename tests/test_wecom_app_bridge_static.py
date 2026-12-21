@@ -78,3 +78,12 @@ def test_windows_build_includes_bridge_client():
     startup = read("src/Bot/StartUp/BootStrap.cs")
     assert "WeComAppBridgeClient.cs" in targets
     assert "WeComAppBridgeClient.Start();" in startup
+
+
+def test_wecom_bridge_backs_off_shop_scoped_polling_after_forbidden():
+    source = read("src/Bot/ChromeNs/WeComAppBridgeClient.cs")
+    assert "ForbiddenUntilUtc" in source
+    assert "ForbiddenCounts" in source
+    assert "HttpStatusCode.Forbidden" in source
+    assert "Math.Min(1800, 30 * Math.Pow(2, count - 1))" in source
+    assert "shopRef" in source
