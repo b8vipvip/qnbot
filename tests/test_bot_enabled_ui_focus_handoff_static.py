@@ -29,7 +29,7 @@ def test_focus_handoff_resolution_does_not_weaken_native_send_authorization():
     )[0]
     assert "IsMappedToDeskForReadOnlyUi" in resolver
     assert "IsSellerForDesk" not in resolver
-    assert "public static bool IsSellerForDesk" in registry
+    assert "internal static bool IsSellerForDesk" in registry
     send_gate = registry.split("internal static bool IsSellerForDesk(Desk desk, string seller, string shopKey)", 1)[1].split(
         "internal static bool IsBoundToDeskForReadOnlyUi", 1
     )[0]
