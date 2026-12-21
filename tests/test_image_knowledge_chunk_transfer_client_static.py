@@ -54,3 +54,20 @@ def test_windows_client_replays_completion_after_restart_and_keeps_metadata_sync
     assert "metadataUpserts.Add(item)" in sync
     assert "payload[\"upserts\"] = metadataUpserts" in sync
     assert "VisualImageKnowledgeService.ClearUploadSession" in sync
+
+
+def test_windows_client_uses_resumable_range_download_for_cloud_blobs():
+    sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    visual = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert 'payload["prefer_range_download"] = true' in sync
+    assert "DownloadImageKnowledgeBlobRangeAsync" in sync
+    assert "PrepareRangeDownloadedImagesAsync" in sync
+    assert 'request.Headers.Range = new RangeHeaderValue(offset, end)' in sync
+    assert "HttpStatusCode.PartialContent" in sync
+    assert "ContentRange.From != offset" in sync
+    assert "X-Image-SHA256" in sync
+    assert "ComputeImageChunkSha256(File.ReadAllBytes(tempPath))" in sync
+    assert "GetRangeDownloadTempPath" in visual
+    assert "HasVerifiedLocalImage" in visual
+    assert "FileMode.Append" in sync
+    assert "stagedDownloadFiles" in sync
