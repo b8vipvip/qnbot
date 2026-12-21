@@ -1087,7 +1087,7 @@ namespace Bot.ChromeNs
                         if (string.Equals((string)statusJson["state"], "completed", StringComparison.OrdinalIgnoreCase))
                         {
                             using (var complete = await SendImageTransferRequestAsync(
-                                state.Shop, token, http, HttpMethod.Post, root + "/" + Uri.EscapeDataString(session.UploadId) + "/complete",
+                                state, token, http, HttpMethod.Post, root + "/" + Uri.EscapeDataString(session.UploadId) + "/complete",
                                 shopKey, new byte[0], "application/json", null).ConfigureAwait(false))
                             {
                                 var completedBody = await complete.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -1121,7 +1121,7 @@ namespace Bot.ChromeNs
                     ["enabled"] = item.Value<bool?>("enabled") ?? true
                 };
                 using (var response = await SendImageTransferRequestAsync(
-                    state.Shop, token, http, HttpMethod.Post, root, shopKey,
+                    state, token, http, HttpMethod.Post, root, shopKey,
                     Encoding.UTF8.GetBytes(create.ToString(Formatting.None)), "application/json", null).ConfigureAwait(false))
                 {
                     var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -1146,7 +1146,7 @@ namespace Bot.ChromeNs
 
             long nextOffset = 0;
             using (var status = await SendImageTransferRequestAsync(
-                state.Shop, token, http, HttpMethod.Get, root + "/" + Uri.EscapeDataString(session.UploadId),
+                state, token, http, HttpMethod.Get, root + "/" + Uri.EscapeDataString(session.UploadId),
                 shopKey, null, null, null).ConfigureAwait(false))
             {
                 var body = await status.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -1164,7 +1164,7 @@ namespace Bot.ChromeNs
                 Buffer.BlockCopy(imageBytes, (int)nextOffset, chunk, 0, count);
                 var chunkSha = ComputeImageChunkSha256(chunk);
                 using (var response = await SendImageTransferRequestAsync(
-                    state.Shop, token, http, HttpMethod.Put,
+                    state, token, http, HttpMethod.Put,
                     root + "/" + Uri.EscapeDataString(session.UploadId) + "/chunk?offset=" + nextOffset,
                     shopKey, chunk, "application/octet-stream", chunkSha).ConfigureAwait(false))
                 {
@@ -1177,7 +1177,7 @@ namespace Bot.ChromeNs
             }
 
             using (var response = await SendImageTransferRequestAsync(
-                state.Shop, token, http, HttpMethod.Post,
+                state, token, http, HttpMethod.Post,
                 root + "/" + Uri.EscapeDataString(session.UploadId) + "/complete",
                 shopKey, new byte[0], "application/json", null).ConfigureAwait(false))
             {
