@@ -816,7 +816,7 @@ def test_resumable_image_upload_endpoints_are_shop_scoped_and_durable():
     assert "CREATE TABLE IF NOT EXISTS bot_image_upload_chunks" in api
     assert "_upload_session_or_404(conn, session_id, client_id, shop_key)" in api
     assert "_require_image_shop_scope(client_id, shop_key, row[\"seller\"], conn)" in api
-    assert "X-Chunk-SHA256" in api
+    assert "x-chunk-sha256" in api
     assert "Content-Range" in api
     assert "hmac.compare_digest(digest" in api
 
