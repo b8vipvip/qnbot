@@ -805,3 +805,39 @@ def test_image_sync_blob_hash_deduplication_remains_shop_scoped():
     assert "WHERE client_id=? AND shop_key=? AND id=?" in api
     assert "where ImageSha256=? and ShopKey=? and Seller=? limit 1" in service
     assert "ShopKey=? and Seller=?" in service
+
+
+def test_resumable_image_upload_endpoints_are_shop_scoped_and_durable():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    assert '"/api/runtime/v1/bot-web/image-knowledge/uploads"' in api
+    assert '"/api/runtime/v1/bot-web/image-knowledge/uploads/{session_id}"' in api
+    assert '"/api/runtime/v1/bot-web/image-knowledge/uploads/{session_id}/complete"' in api
+    assert "CREATE TABLE IF NOT EXISTS bot_image_upload_sessions" in api
+    assert "CREATE TABLE IF NOT EXISTS bot_image_upload_chunks" in api
+    assert "_upload_session_or_404(conn, session_id, client_id, shop_key)" in api
+    assert "_require_image_shop_scope(client_id, shop_key, row[\"seller\"], conn)" in api
+    assert "X-Chunk-SHA256" in api
+    assert "Content-Range" in api
+    assert "hmac.compare_digest(digest" in api
+
+
+def test_resumable_image_upload_validates_full_blob_before_cas_commit():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    complete = api.split("def complete_image_upload_session(", 1)[1].split(
+        "@router.delete(\"/api/runtime/v1/bot-web/image-knowledge/uploads/{session_id}\")", 1
+    )[0]
+    assert "offset != total" in complete
+    assert "row[\"image_sha256\"]" in complete
+    assert "current_revision != int(row[\"base_revision\"])" in complete
+    assert "status='committed',committed_revision=?" in complete
+    assert "MIME与文件签名不匹配" in complete
+
+
+def test_image_content_download_supports_range_and_etag():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    download = api.split("def download_image_knowledge_content(", 1)[1]
+    assert 'request.headers.get("range")' in download
+    assert '"Accept-Ranges":"bytes"' in download
+    assert '"ETag":etag' in download
+    assert "Content-Range" in download
+    assert "status_code=416" in download
