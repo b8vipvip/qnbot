@@ -711,10 +711,8 @@ namespace Bot.ChromeNs
                         var local = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
                             id, shop.ShopKey, seller).FirstOrDefault();
                         if (local == null || !local.SyncDirty) continue;
-                        var ackTicks = ParseUtcTicks((string)ack["updated_at"]);
                         var sameVersion =
                             string.Equals(local.ImageSha256, (string)ack["image_sha256"], StringComparison.OrdinalIgnoreCase)
-                            && local.UpdatedAtTicks == ackTicks
                             && string.Equals(local.ImageName ?? string.Empty, (string)ack["image_name"] ?? string.Empty, StringComparison.Ordinal)
                             && string.Equals(local.OcrText ?? string.Empty, (string)ack["ocr_text"] ?? string.Empty, StringComparison.Ordinal)
                             && string.Equals(local.HitInfo ?? string.Empty, (string)ack["hit_info"] ?? string.Empty, StringComparison.Ordinal)
