@@ -1266,6 +1266,19 @@ def create_image_upload_session(
         canonical = _require_image_shop_scope(client_id, data.shop_key, data.seller, conn)
         _ensure_image_upload_schema(conn)
         now = _now()
+        # Reap expired sessions and their private chunk files on subsequent upload
+        # activity; this avoids relying on an in-memory timer that is lost on restart.
+        expired = conn.execute(
+            "SELECT session_id FROM bot_image_upload_sessions WHERE status IN ('created','receiving') AND datetime(updated_at)<datetime('now','-1 day')"
+        ).fetchall()
+        root = _image_upload_root(conn)
+        for expired_row in expired:
+            import shutil
+            shutil.rmtree(os.path.join(root, str(expired_row["session_id"])), ignore_errors=True)
+        conn.executemany(
+            "UPDATE bot_image_upload_sessions SET status='expired',updated_at=? WHERE session_id=?",
+            [(now, str(x["session_id"])) for x in expired],
+        )
         active = conn.execute(
             """SELECT * FROM bot_image_upload_sessions WHERE client_id=? AND shop_key=?
                AND image_id=? AND image_sha256=? AND total_bytes=? AND status IN ('created','receiving')
