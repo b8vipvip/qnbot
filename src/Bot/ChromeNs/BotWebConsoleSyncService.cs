@@ -1006,11 +1006,11 @@ namespace Bot.ChromeNs
         }
 
         private static async Task<HttpResponseMessage> SendImageTransferRequestAsync(
-            ShopContext shop, string token, HttpClient http, HttpMethod method, string url,
+            ShopWebState state, string token, HttpClient http, HttpMethod method, string url,
             string shopKey, byte[] body, string contentType, string chunkSha256)
         {
-            return await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
-                shop, token, async requestToken =>
+            var response = await ShopRuntimeCredentialAuthority.SendWithUnauthorizedRecoveryAsync(
+                state.Shop, token, async requestToken =>
                 {
                     using (var request = new HttpRequestMessage(method, url))
                     {
@@ -1027,6 +1027,16 @@ namespace Bot.ChromeNs
                         return await http.SendAsync(request).ConfigureAwait(false);
                     }
                 }).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+            {
+                state.ImageKnowledgeForbiddenCount = Math.Min(12, state.ImageKnowledgeForbiddenCount + 1);
+                var delaySeconds = Math.Min(1800, 30 * Math.Pow(2, state.ImageKnowledgeForbiddenCount - 1));
+                state.ImageKnowledgeForbiddenUntilUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
+                Log.ErrorWithMaxCount("图片知识分块传输收到HTTP 403，已暂停本店自动重试 "
+                    + ((int)delaySeconds) + " 秒；请检查当前客户端令牌与ShopKey授权。shopRef="
+                    + Hash(state.Shop.ShopKey).Substring(0, 12), 5);
+            }
+            return response;
         }
 
         private static async Task UploadImageKnowledgeChunkedAsync(
@@ -1060,7 +1070,7 @@ namespace Bot.ChromeNs
             if (session != null)
             {
                 using (var status = await SendImageTransferRequestAsync(
-                    state.Shop, token, http, HttpMethod.Get, root + "/" + Uri.EscapeDataString(session.UploadId),
+                    state, token, http, HttpMethod.Get, root + "/" + Uri.EscapeDataString(session.UploadId),
                     shopKey, null, null, null).ConfigureAwait(false))
                 {
                     if (status.StatusCode == HttpStatusCode.NotFound || (int)status.StatusCode == 410)
