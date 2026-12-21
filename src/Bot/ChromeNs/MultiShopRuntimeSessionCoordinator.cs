@@ -551,6 +551,14 @@ namespace Bot.ChromeNs
 
         internal static bool ValidateNativeSend(QN qn, out string reason)
         {
+            return ValidateNativeSend(qn, string.Empty, out reason);
+        }
+
+        // Revalidate the conversation that owns the pending reply at the physical
+        // dispatch boundary. A correct seller/session is not enough if QN has already
+        // switched to another buyer while AI generation or UI scheduling was in flight.
+        internal static bool ValidateNativeSend(QN qn, string expectedBuyer, out string reason)
+        {
             reason = string.Empty;
             if (qn == null || qn.Seller == null) { reason = "QN卖家身份为空"; return false; }
             var seller = (qn.Seller.Nick ?? string.Empty).Trim();
@@ -584,6 +592,16 @@ namespace Bot.ChromeNs
                 if (_activeSessionId.Length == 0 || sessionId.Length == 0
                     || !string.Equals(_activeSessionId, sessionId, StringComparison.Ordinal))
                 { reason = "CDP会话不一致或缺失: activeSession=" + _activeSessionId + ", targetSession=" + sessionId; return false; }
+                if (!string.IsNullOrWhiteSpace(expectedBuyer))
+                {
+                    var currentBuyer = qn.Buyer == null ? string.Empty : (qn.Buyer.Nick ?? string.Empty).Trim();
+                    if (currentBuyer.Length == 0
+                        || !BuyerIdentityAliasService.AreEquivalent(seller, currentBuyer, expectedBuyer))
+                    {
+                        reason = "当前买家会话与待发送目标不一致或缺失";
+                        return false;
+                    }
+                }
                 if (!HasFreshFocusProofLocked() && !foregroundDeskProvesSeller)
                 { reason = "WebView焦点证明已过期且前台千牛窗口未能证明当前seller/ShopKey绑定，已阻止发送"; return false; }
                 return true;
