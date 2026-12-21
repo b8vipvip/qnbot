@@ -181,3 +181,5 @@ def test_desk_scanner_and_settings_entry_keep_exact_shopkey_end_to_end():
     assert "ShopContextLocator.FindConnectedQnByShopKey(shopKey)" in settings
     assert "QN.FindExistingBySellerNick(seller)" not in settings
     assert "ActivateFromFocusedWebView(" in settings
+    assert "WndOption.MyShow(shopContext, Wnd)" in settings
+    assert "WndOption.MyShow(seller, Wnd)" not in settings
