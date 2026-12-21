@@ -594,7 +594,17 @@ namespace Bot.ChromeNs
                     shop.ShopKey, seller))
                 {
                     if (known == null || string.IsNullOrWhiteSpace(known.EntityId)
-                        || string.IsNullOrWhiteSpace(known.ImageSha256)) continue;
+                        || string.IsNullOrWhiteSpace(known.ImageSha256)
+                        || !IsManagedImagePath(known.ImagePath, GetImageDirectory(shop))
+                        || !File.Exists(known.ImagePath)) continue;
+                    try
+                    {
+                        var localBytes = File.ReadAllBytes(known.ImagePath);
+                        if (localBytes.Length <= 0 || localBytes.Length > MaxImageBytes
+                            || !string.Equals(ComputeSha256(localBytes), known.ImageSha256, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                    }
+                    catch { continue; }
                     knownImages.Add(new JObject
                     {
                         ["id"] = known.EntityId,
