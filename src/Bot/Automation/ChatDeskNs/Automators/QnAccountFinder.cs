@@ -33,6 +33,7 @@ namespace Bot.Automation.ChatDeskNs.Automators
             public int Hwnd { get; set; }
             public string Title { get; set; }
             public string Seller { get; set; }
+            public string ShopKey { get; set; }
             public int Score { get; set; }
         }
 
@@ -357,12 +358,14 @@ namespace Bot.Automation.ChatDeskNs.Automators
 
                             var seller = ResolveSellerNameForWindow(pid, qnHwnd, nativeTitle);
                             if (string.IsNullOrWhiteSpace(seller)) return;
+                            var shopKey = ResolveShopKeyForWindow(pid, qnHwnd, nativeTitle);
                             candidates.Add(new ReceptionCandidate
                             {
                                 Pid = pid,
                                 Hwnd = qnHwnd,
                                 Title = nativeTitle,
                                 Seller = seller.Trim(),
+                                ShopKey = (shopKey ?? string.Empty).Trim(),
                                 Score = GetReceptionEvidenceScore(nativeTitle, qns)
                             });
                         },
@@ -375,13 +378,20 @@ namespace Bot.Automation.ChatDeskNs.Automators
             }
 
             return candidates
-                .GroupBy(candidate => candidate.Seller, StringComparer.Ordinal)
+                .GroupBy(candidate => candidate.ShopKey.Length > 0
+                    ? "shop:" + candidate.ShopKey
+                    : "seller:" + candidate.Seller,
+                    StringComparer.Ordinal)
                 .Select(group => group
                     .OrderByDescending(candidate => candidate.Score)
                     .ThenBy(candidate => candidate.Pid)
                     .ThenBy(candidate => candidate.Hwnd)
                     .First())
-                .Select(candidate => new QnChatWnd(candidate.Seller, candidate.Hwnd, candidate.Pid))
+                .Select(candidate => new QnChatWnd(
+                    candidate.Seller,
+                    candidate.Hwnd,
+                    candidate.Pid,
+                    candidate.ShopKey))
                 .OrderBy(x => x.Pid)
                 .ThenBy(x => x.Hwnd)
                 .ToList();

@@ -114,6 +114,10 @@ def test_native_desk_window_resolves_exact_shopkey_even_when_seller_nick_is_shar
     assert "Distinct(StringComparer.Ordinal)" in resolver
     assert "ambiguous_title_shopkey" in resolver
     assert "ambiguous_process_shopkey" in resolver
+    assert 'candidate.ShopKey' in finder
+    assert 'ShopKey = (shopKey ?? string.Empty).Trim()' in finder
+    assert '? "shop:"' in finder
+    assert ".GroupBy(candidate => candidate.Seller" not in finder
     assert ".GroupBy(qn => qn.Seller.Nick.Trim()" not in runtime_qns
     assert ".GroupBy(qn => qn.Seller.Nick.Trim()" not in finder
 
