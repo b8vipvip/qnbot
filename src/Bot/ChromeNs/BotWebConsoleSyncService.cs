@@ -103,6 +103,8 @@ namespace Bot.ChromeNs
             public volatile int SyncIntervalSeconds = 3;
             public DateTime NextSyncUtc = DateTime.MinValue;
             public DateTime LastFullConversationMirrorScanUtc = DateTime.MinValue;
+            public DateTime ImageKnowledgeForbiddenUntilUtc = DateTime.MinValue;
+            public int ImageKnowledgeForbiddenCount;
             public int Syncing;
             public bool Loaded;
         }
@@ -999,6 +1001,8 @@ namespace Bot.ChromeNs
             ShopWebState state, string serverUrl, string token)
         {
             if (state == null || state.Shop == null) return;
+            if (state.ImageKnowledgeForbiddenUntilUtc > DateTime.UtcNow)
+                return;
             var payload = VisualImageKnowledgeService.BuildCloudSyncRequest(
                 state.Shop.ShopKey, state.Shop.SellerNick);
             var requestSinceRevision = payload.Value<long?>("since_revision") ?? 0L;
@@ -1030,8 +1034,20 @@ namespace Bot.ChromeNs
                     }))
                 {
                     var body = await response.Content.ReadAsStringAsync();
+                    if (response.StatusCode == HttpStatusCode.Forbidden)
+                    {
+                        state.ImageKnowledgeForbiddenCount = Math.Min(12, state.ImageKnowledgeForbiddenCount + 1);
+                        var delaySeconds = Math.Min(1800, 30 * Math.Pow(2, state.ImageKnowledgeForbiddenCount - 1));
+                        state.ImageKnowledgeForbiddenUntilUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
+                        Log.ErrorWithMaxCount("图片知识同步收到HTTP 403，已暂停本店自动重试 "
+                            + ((int)delaySeconds) + " 秒；请检查当前客户端令牌与ShopKey授权。shopRef="
+                            + Hash(state.Shop.ShopKey).Substring(0, 12), 5);
+                        return;
+                    }
                     if (!response.IsSuccessStatusCode)
                         throw new Exception("HTTP " + (int)response.StatusCode + " " + Safe(body, 300));
+                    state.ImageKnowledgeForbiddenCount = 0;
+                    state.ImageKnowledgeForbiddenUntilUtc = DateTime.MinValue;
                     var syncResponse = JObject.Parse(body);
                     VisualImageKnowledgeService.ApplyCloudSyncResponse(
                         state.Shop.ShopKey, state.Shop.SellerNick, syncResponse);
