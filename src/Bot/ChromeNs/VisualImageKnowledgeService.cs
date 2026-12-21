@@ -49,6 +49,19 @@ namespace Bot.ChromeNs
         public bool IdentityRetiredOnly { get; set; }
     }
 
+    internal sealed class VisualImageKnowledgeUploadSession
+    {
+        [PrimaryKey] public string EntityId { get; set; }
+        public string ShopKey { get; set; }
+        public string Seller { get; set; }
+        public string UploadId { get; set; }
+        public string ImageSha256 { get; set; }
+        public long TotalBytes { get; set; }
+        public long BaseRevision { get; set; }
+        public long SinceRevision { get; set; }
+        public long CreatedAtTicks { get; set; }
+    }
+
     internal sealed class VisualImageKnowledgeSyncState
     {
         [PrimaryKey] public string ShopKey { get; set; }
@@ -1142,7 +1155,49 @@ namespace Bot.ChromeNs
             }
         }
 
-                private static void ReconcilePendingDeletedImageKnowledge(ShopContext shop)
+                internal static VisualImageKnowledgeUploadSession GetUploadSession(string shopKey, string seller, string entityId)
+        {
+            var shop = ResolveScope(shopKey, seller);
+            EnsureSchema();
+            lock (Sync)
+            {
+                return (DbHelper.Db.Select(typeof(VisualImageKnowledgeUploadSession),
+                    "where EntityId = ? and ShopKey = ? and Seller = ? limit 1",
+                    entityId, shop.ShopKey, shop.SellerNick) ?? new List<object>())
+                    .OfType<VisualImageKnowledgeUploadSession>().FirstOrDefault();
+            }
+        }
+
+        internal static void SaveUploadSession(string shopKey, string seller, VisualImageKnowledgeUploadSession session)
+        {
+            var shop = ResolveScope(shopKey, seller);
+            if (session == null || string.IsNullOrWhiteSpace(session.EntityId)
+                || string.IsNullOrWhiteSpace(session.UploadId))
+                throw new ArgumentException("图片上传会话数据无效。", nameof(session));
+            EnsureSchema();
+            lock (Sync)
+            {
+                DbHelper.Db.Execute(
+                    "insert or replace into VisualImageKnowledgeUploadSession(EntityId,ShopKey,Seller,UploadId,ImageSha256,TotalBytes,BaseRevision,SinceRevision,CreatedAtTicks) values(?,?,?,?,?,?,?,?,?)",
+                    session.EntityId, shop.ShopKey, shop.SellerNick, session.UploadId,
+                    session.ImageSha256 ?? string.Empty, session.TotalBytes,
+                    session.BaseRevision, session.SinceRevision, session.CreatedAtTicks);
+            }
+        }
+
+        internal static void ClearUploadSession(string shopKey, string seller, string entityId)
+        {
+            var shop = ResolveScope(shopKey, seller);
+            EnsureSchema();
+            lock (Sync)
+            {
+                DbHelper.Db.Execute(
+                    "delete from VisualImageKnowledgeUploadSession where EntityId=? and ShopKey=? and Seller=?",
+                    entityId, shop.ShopKey, shop.SellerNick);
+            }
+        }
+
+        private static void ReconcilePendingDeletedImageKnowledge(ShopContext shop)
         {
             if (shop == null || string.IsNullOrWhiteSpace(shop.ShopKey)) return;
             var seller = (shop.SellerNick ?? string.Empty).Trim();
@@ -1807,6 +1862,7 @@ public static void ReconcilePendingEvidenceRevocations(string shopKey, string se
                 DbHelper.Db.Execute("update VisualImageKnowledgeSyncTombstone set DependentKnowledgeRevoked=0 where DependentKnowledgeRevoked is null");
                 DbHelper.Db.Execute("update VisualImageKnowledgeSyncTombstone set IdentityRetiredOnly=0 where IdentityRetiredOnly is null");
                 DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeSyncState (ShopKey text primary key not null,Seller text not null,LastCloudRevision integer not null default 0,UpdatedAtTicks integer not null default 0)");
+                DbHelper.Db.Execute("create table if not exists VisualImageKnowledgeUploadSession (EntityId text not null,ShopKey text not null,Seller text not null,UploadId text not null,ImageSha256 text not null,TotalBytes integer not null,BaseRevision integer not null default 0,SinceRevision integer not null default 0,CreatedAtTicks integer not null default 0,primary key(EntityId,ShopKey,Seller))");
                 DbHelper.Db.Execute("create index if not exists IX_VisualImageKnowledge_ShopSeller on VisualImageKnowledgeEntry(ShopKey,Seller,Enabled,UpdatedAtTicks)");
                 DbHelper.Db.Execute("create unique index if not exists UX_VisualImageKnowledge_ShopSellerImage on VisualImageKnowledgeEntry(ShopKey,Seller,ImageSha256)");
                 System.Threading.Volatile.Write(ref _schemaReady, 1);
