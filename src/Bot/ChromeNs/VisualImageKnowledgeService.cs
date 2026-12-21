@@ -589,13 +589,28 @@ namespace Bot.ChromeNs
                             + tombstone.EntityId + " " + ex.Message, 5);
                     }
                 }
+                var knownImages = new JArray();
+                foreach (var known in Select("where ShopKey = ? and Seller = ? order by EntityId asc",
+                    shop.ShopKey, seller))
+                {
+                    if (known == null || string.IsNullOrWhiteSpace(known.EntityId)
+                        || string.IsNullOrWhiteSpace(known.ImageSha256)
+                        || !IsManagedImagePath(known.ImagePath, GetImageDirectory(shop))
+                        || !File.Exists(known.ImagePath)) continue;
+                    knownImages.Add(new JObject
+                    {
+                        ["id"] = known.EntityId,
+                        ["image_sha256"] = known.ImageSha256
+                    });
+                }
                 return new JObject
                 {
                     ["shop_key"] = shop.ShopKey,
                     ["seller"] = seller,
                     ["since_revision"] = state == null ? 0 : state.LastCloudRevision,
                     ["upserts"] = upserts,
-                    ["deletes"] = deletes
+                    ["deletes"] = deletes,
+                    ["known_images"] = knownImages
                 };
             }
         }
@@ -680,6 +695,35 @@ namespace Bot.ChromeNs
                     ApplyCloudDelete(shop, seller, data);
                 else
                     ApplyCloudUpsert(shop, seller, data);
+            }
+
+            // A server-side no-op acknowledgement clears only the exact local
+            // version that was sent. A concurrent edit remains dirty for the next
+            // cycle; the acknowledgement can never erase newer local work.
+            var acknowledged = response["acknowledged"] as JArray ?? new JArray();
+            if (acknowledged.Count > 0)
+            {
+                lock (Sync)
+                {
+                    foreach (var ack in acknowledged.OfType<JObject>())
+                    {
+                        var id = Clean((string)ack["id"], 80);
+                        var local = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
+                            id, shop.ShopKey, seller).FirstOrDefault();
+                        if (local == null || !local.SyncDirty) continue;
+                        var sameVersion =
+                            string.Equals(local.ImageSha256, (string)ack["image_sha256"], StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(local.ImageName ?? string.Empty, (string)ack["image_name"] ?? string.Empty, StringComparison.Ordinal)
+                            && string.Equals(local.OcrText ?? string.Empty, (string)ack["ocr_text"] ?? string.Empty, StringComparison.Ordinal)
+                            && string.Equals(local.HitInfo ?? string.Empty, (string)ack["hit_info"] ?? string.Empty, StringComparison.Ordinal)
+                            && string.Equals(local.Description ?? string.Empty, (string)ack["description"] ?? string.Empty, StringComparison.Ordinal)
+                            && local.Enabled == (ack.Value<bool?>("enabled") ?? true);
+                        if (!sameVersion) continue;
+                        DbHelper.Db.Execute(
+                            "update VisualImageKnowledgeEntry set SyncDirty=0,CloudRevision=? where EntityId=? and ShopKey=? and Seller=? and SyncDirty=1",
+                            ack.Value<long?>("revision") ?? 0L, id, shop.ShopKey, seller);
+                    }
+                }
             }
 
             var revision = response.Value<long?>("revision") ?? 0;
@@ -859,14 +903,39 @@ namespace Bot.ChromeNs
         {
             var id = Clean((string)data["id"], 80);
             var base64 = (string)data["image_base64"] ?? string.Empty;
-            if (id.Length == 0 || base64.Length == 0) throw new InvalidOperationException("云端图片知识缺少图片数据。");
+            var expectedSha = Clean((string)data["image_sha256"], 64);
+            if (id.Length == 0 || expectedSha.Length != 64)
+                throw new InvalidOperationException("云端图片知识缺少有效ID或SHA-256。");
             byte[] bytes;
-            try { bytes = Convert.FromBase64String(base64); }
-            catch { throw new InvalidOperationException("云端图片知识Base64无效。"); }
+            if (base64.Length > 0)
+            {
+                try { bytes = Convert.FromBase64String(base64); }
+                catch { throw new InvalidOperationException("云端图片知识Base64无效。"); }
+            }
+            else
+            {
+                // Metadata-only delta: reuse a verified local image when the
+                // server confirms the exact SHA-256 already held by this shop.
+                var reuseId = Clean(duplicateLocalId, 80);
+                if (reuseId.Length == 0) reuseId = id;
+                var localImage = reuseId.Length > 0
+                    ? Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
+                        reuseId, shop.ShopKey, seller).FirstOrDefault()
+                    : null;
+                if (localImage == null)
+                    localImage = Select("where ImageSha256=? and ShopKey=? and Seller=? limit 1",
+                        expectedSha, shop.ShopKey, seller).FirstOrDefault();
+                if (localImage == null
+                    || !string.Equals(localImage.ImageSha256, expectedSha, StringComparison.OrdinalIgnoreCase)
+                    || !IsManagedImagePath(localImage.ImagePath, GetImageDirectory(shop))
+                    || !File.Exists(localImage.ImagePath))
+                    throw new InvalidOperationException("云端省略图片数据，但本店不存在匹配SHA-256的本地原图。");
+                bytes = File.ReadAllBytes(localImage.ImagePath);
+            }
             if (bytes.Length <= 0 || bytes.Length > MaxImageBytes)
                 throw new InvalidOperationException("云端图片知识大小无效。");
             var sha = ComputeSha256(bytes);
-            if (!string.Equals(sha, Clean((string)data["image_sha256"], 64), StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(sha, expectedSha, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("云端图片知识SHA-256校验失败。");
             var mime = VisionImageResolver.DetectMime(bytes);
             if (!string.Equals(mime, Clean((string)data["mime_type"], 40), StringComparison.OrdinalIgnoreCase))
