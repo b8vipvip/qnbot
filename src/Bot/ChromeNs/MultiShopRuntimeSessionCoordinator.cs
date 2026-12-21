@@ -214,7 +214,7 @@ namespace Bot.ChromeNs
                 }
                 var sessionId = cdp.SessionId;
                 const string expression = "(function(){try{var l=(window._vs&&window._vs.loginID)?window._vs.loginID:null;var c=(window._vs&&window._vs.conversationID)?window._vs.conversationID:(window._conversationId||null);var nick=l&&l.nick?String(l.nick):'';var tid=l&&(l.targetId||l.targetid)?String(l.targetId||l.targetid):'';return {sellerNick:nick,targetId:tid,buyerNick:c&&c.nick?String(c.nick):'',loginIdPresent:!!l,loginIdType:typeof l,loginNickPresent:!!nick,targetIdPresent:!!tid,conversationIdPresent:!!c,focused:!!(document.hasFocus&&document.hasFocus()),hidden:!!document.hidden,visibilityState:String(document.visibilityState||''),documentReadyState:String(document.readyState||'')};}catch(e){return {errorType:(e&&e.name)?String(e.name):'Error'}}})()";
-                var raw = await cdp.EvaluateExpressionAsync(expression, "ActiveShopWebViewProbe").ConfigureAwait(false);
+                var raw = await cdp.EvaluatePhysicalPageIdentityExpressionAsync(expression, "ActiveShopWebViewProbe").ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(raw))
                 {
                     LogProbeDiagnostic("empty_probe_result", qn, sessionId, "identityMatched=false");
