@@ -2,6 +2,7 @@
 using Bot.Common;
 using BotLib;
 using BotLib.Extensions;
+using Bot.ShopScope;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -116,6 +117,66 @@ namespace Bot.Automation.ChatDeskNs.Automators
         /// evidence is only accepted when exactly one authenticated seller matches, because
         /// current Qianniu can host several logged-in sellers in one AliWorkbench process.
         /// </summary>
+        // Resolve a native reception window to one canonical ShopKey. Seller nickname
+        // is display data and may be shared by multiple logged-in accounts; a title that
+        // contains a stable TargetId can still identify the exact shop without guessing.
+        public static string ResolveShopKeyForWindow(
+            int pid,
+            int hwnd,
+            string nativeWindowTitle)
+        {
+            if (IsSystemNotificationTitle(nativeWindowTitle) || IsNonReceptionWorkbenchTitle(nativeWindowTitle))
+                return string.Empty;
+
+            var qns = GetRuntimeQns();
+            var directShopKeys = qns
+                .Where(qn => SellerTokens(qn).Any(token => ContainsIdentity(nativeWindowTitle, token)))
+                .Select(ResolveShopKeyForQn)
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (directShopKeys.Count == 1) return directShopKeys[0];
+            if (directShopKeys.Count > 1)
+            {
+                Log.ErrorWithMaxCount("千牛窗口身份诊断: status=ambiguous_title_shopkey, candidateShopCount="
+                    + directShopKeys.Count + ", hwnd=" + hwnd, 10);
+                return string.Empty;
+            }
+
+            var processShopKeys = qns
+                .Where(qn => HasSellerWindowEvidence(pid, qn))
+                .Select(ResolveShopKeyForQn)
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (processShopKeys.Count == 1) return processShopKeys[0];
+            if (processShopKeys.Count > 1)
+            {
+                Log.ErrorWithMaxCount("千牛窗口身份诊断: status=ambiguous_process_shopkey, candidateShopCount="
+                    + processShopKeys.Count + ", pid=" + pid + ", hwnd=" + hwnd, 10);
+                return string.Empty;
+            }
+
+            var allShopKeys = qns.Select(ResolveShopKeyForQn)
+                .Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            if (allShopKeys.Count == 1 && GetReceptionCandidateCount() == 1)
+                return allShopKeys[0];
+            return string.Empty;
+        }
+
+        private static string ResolveShopKeyForQn(QN qn)
+        {
+            try
+            {
+                var shop = ShopContextLocator.ResolveRuntimeBySeller(qn);
+                return shop == null ? string.Empty : (shop.ShopKey ?? string.Empty).Trim();
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
         public static string ResolveSellerNameForWindow(
             int pid,
             int hwnd,
@@ -166,8 +227,6 @@ namespace Bot.Automation.ChatDeskNs.Automators
                     .Where(qn => qn != null
                         && qn.Seller != null
                         && !string.IsNullOrWhiteSpace(qn.Seller.Nick))
-                    .GroupBy(qn => qn.Seller.Nick.Trim(), StringComparer.Ordinal)
-                    .Select(group => group.First())
                     .ToList();
             }
             catch
@@ -179,8 +238,6 @@ namespace Bot.Automation.ChatDeskNs.Automators
                         .Where(qn => qn != null
                             && qn.Seller != null
                             && !string.IsNullOrWhiteSpace(qn.Seller.Nick))
-                        .GroupBy(qn => qn.Seller.Nick.Trim(), StringComparer.Ordinal)
-                        .Select(group => group.First())
                         .ToList();
                 }
                 catch
