@@ -186,7 +186,7 @@ def test_cloud_image_sync_streams_event_metadata_before_loading_page_blobs():
     assert "SELECT revision,'upsert' AS kind,id FROM bot_web_image_knowledge" in sync
     assert "UNION ALL" in sync
     assert "for event in events:" in sync
-    assert "SELECT length(image_bytes) AS size" in sync
+    assert "length(image_bytes) AS image_size" in sync
     assert "SELECT * FROM bot_web_image_knowledge" in sync
     assert "event_rows" not in sync and "delete_rows" not in sync
     assert "events = conn.execute" in sync
@@ -735,3 +735,37 @@ def test_image_sync_logs_revision_and_payload_sizes_without_sensitive_data():
     assert "Hash(state.Shop.ShopKey).Substring(0, 12)" in sync
     assert "GetLastCloudRevision" in service
     assert "Authorization" not in sync.split("图片知识云同步流量诊断:", 1)[1].split(";", 1)[0]
+
+
+def test_image_knowledge_replay_is_idempotent_and_forbidden_sync_is_backed_off():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    assert "acknowledged: List[Dict[str, Any]]" in api
+    assert "if unchanged:" in api
+    assert '"acknowledged": acknowledged' in api
+    assert 'response["acknowledged"]' in service
+    assert "sameVersion" in service
+    assert "ImageKnowledgeForbiddenUntilUtc" in sync
+    assert "ImageKnowledgeForbiddenCount" in sync
+    assert "HttpStatusCode.Forbidden" in sync
+
+
+def test_image_sync_advertises_local_hashes_and_omits_known_image_blobs():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "known_images: List[Dict[str, Any]]" in api
+    assert "known_image_hashes" in api
+    assert "known_image = client_has_image(row)" in api
+    assert "if not known_image:" in api
+    assert '"known_images"] = knownImages' in service
+    assert "Metadata-only delta" in service
+    assert "expectedSha" in service
+
+
+def test_image_blob_reuse_is_scoped_by_sha256_not_record_id():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "known_image_hashes" in api
+    assert "return str(row[\"image_sha256\"] or \"\").lower() in known_image_hashes" in api
+    assert 'Select("where ImageSha256=? and ShopKey=? and Seller=? limit 1"' in service
