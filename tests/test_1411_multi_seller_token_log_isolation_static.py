@@ -42,7 +42,7 @@ def test_settings_click_promotes_visible_desk_seller_before_opening_window():
     assert "ActiveShopSessionRegistry.ActivateFromFocusedWebView(" in source
     assert '"settings-visible-desk"' in source
     assert 'ReassertCurrent("settings-visible-desk")' in source
-    assert source.index("ActiveShopSessionRegistry.ActivateFromFocusedWebView(") < source.index("WndOption.MyShow(seller, Wnd)")
+    assert source.index("ActiveShopSessionRegistry.ActivateFromFocusedWebView(") < source.index("WndOption.MyShow(shopContext, Wnd)")
 
 
 def test_shop_runtime_logs_are_materialized_and_mirrored_by_live_seller_identity():
