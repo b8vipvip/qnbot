@@ -62,3 +62,11 @@ def test_chunk_sessions_are_expiring_and_cancellable_without_cross_shop_access()
     assert "def _session(" in module
     assert "row[\"seller\"]" in module
     assert "def _shop(" in module
+
+
+def test_range_download_negotiation_omits_base64_for_deltas_and_conflicts():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    assert "prefer_range_download: bool = False" in api
+    assert "_image_row_payload(row, not known_image and not data.prefer_range_download)" in api
+    assert "_image_row_payload(current, not client_has_image(current) and not data.prefer_range_download)" in api
+    assert "_image_row_payload(duplicate, not client_has_image(duplicate) and not data.prefer_range_download)" in api
