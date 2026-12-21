@@ -17,7 +17,9 @@ def test_console_has_version_update_navigation_and_realtime_page():
     assert "同步 GitHub 状态" in html
     assert "/api/admin/version-update/status" in js
     assert "/api/admin/version-update/sync" in js
-    assert "setInterval" in js and "1000" in js
+    assert "setTimeout" in js
+    assert "busy?5000:30000" in js
+    assert "setInterval(()=>{if(state.currentPage===\"version-update\")loadVersionUpdate()},1000)" not in js
 
 
 def test_server_update_is_admin_triggered_through_host_agent():
@@ -71,3 +73,13 @@ def test_offline_host_update_agent_reports_actionable_diagnostics():
     assert "未收到主机更新代理心跳" in api
     assert "agent.status_message" in js
     assert "首次启用服务端网页更新" not in js
+
+
+def test_runtime_access_log_includes_response_bytes_without_sensitive_request_data():
+    middleware = read(SERVICE / "server_runtime_logs.py")
+    assert 'result.headers.get("content-length", "unknown")' in middleware
+    assert 'result.headers.get("content-type", "unknown")' in middleware
+    assert "response_bytes=%s content_type=%s" in middleware
+    assert "request.url.path" in middleware
+    assert "request.headers" not in middleware
+    assert "request.body" not in middleware
