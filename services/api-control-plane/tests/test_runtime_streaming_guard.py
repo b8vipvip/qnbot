@@ -127,3 +127,14 @@ def test_bootstrap_installs_streaming_guard_and_ci_packages_module():
     assert "import runtime_streaming_guard" in bootstrap
     assert "runtime_streaming_guard.install(control_plane)" in bootstrap
     assert "services/api-control-plane/runtime_streaming_guard.py" in workflow
+
+
+
+def test_streaming_auth_failure_blocks_remaining_models_for_same_provider():
+    source = Path(guard.__file__).read_text(encoding="utf-8")
+    assert "blocked_provider_ids = set()" in source
+    assert 'if provider.get("id") in blocked_provider_ids:' in source
+    assert "if response.status_code in (401, 403):" in source
+    assert 'blocked_provider_ids.add(provider["id"])' in source
+    assert '"provider_authentication_failed" if response.status_code == 401' in source
+    assert "Stop trying alternate URLs for this provider too." in source
