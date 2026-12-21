@@ -1,4 +1,5 @@
 using Bot.Automation.ChatDeskNs;
+using BotLib;
 using Bot.Automation.ChatDeskNs.Automators;
 using Bot.ChromeNs;
 using Bot.Options;
