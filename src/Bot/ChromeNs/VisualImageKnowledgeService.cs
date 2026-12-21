@@ -715,6 +715,7 @@ namespace Bot.ChromeNs
                     foreach (var ack in acknowledged.OfType<JObject>())
                     {
                         var id = Clean((string)ack["id"], 80);
+                        var sha = Clean((string)ack["image_sha256"], 64);
                         var local = Select("where EntityId=? and ShopKey=? and Seller=? limit 1",
                             id, shop.ShopKey, seller).FirstOrDefault();
                         if (local == null || !local.SyncDirty) continue;
