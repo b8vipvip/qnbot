@@ -378,15 +378,37 @@ namespace Bot.AssistWindow.Widget
 
             var activeSeller = (ActiveShopSessionRegistry.GetActiveSellerNick() ?? string.Empty).Trim();
             var activeShopKey = (ActiveShopSessionRegistry.GetActiveShopKey() ?? string.Empty).Trim();
-            if (activeShopKey.Length == 0
-                || !string.Equals(activeSeller, seller, StringComparison.Ordinal))
+            if (activeShopKey.Length > 0)
+            {
+                // When a verified foreground session exists, it is authoritative.
+                // Never fall back to a stale HWND mapping for a different active shop.
+                if (!string.Equals(activeSeller, seller, StringComparison.Ordinal))
+                    return null;
+
+                var activeShop = ShopContextLocator.ResolveRuntimeByShopKey(activeShopKey);
+                if (activeShop == null
+                    || !string.Equals(activeShop.SellerNick, seller, StringComparison.Ordinal))
+                    return null;
+                return activeShop;
+            }
+
+            // The attached assistant panel can own keyboard focus while the Qianniu
+            // WebView is hidden or not foreground. That is not an identity failure:
+            // the stable authenticated ShopKey->Desk binding remains valid for reading
+            // and changing this shop's local Bot switches. Sending still uses the
+            // stricter foreground/authoritative-session checks in the runtime path.
+            var boundShopKey = (DeskSellerBindingRegistry.GetShopKey(desk) ?? string.Empty).Trim();
+            if (boundShopKey.Length == 0
+                || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey))
                 return null;
 
-            var activeShop = ShopContextLocator.ResolveRuntimeByShopKey(activeShopKey);
-            if (activeShop == null
-                || !string.Equals(activeShop.SellerNick, seller, StringComparison.Ordinal))
+            var boundShop = ShopContextLocator.ResolveRuntimeByShopKey(boundShopKey);
+            if (boundShop == null
+                || !string.Equals(boundShop.ShopKey, boundShopKey, StringComparison.Ordinal)
+                || !string.Equals(boundShop.SellerNick, seller, StringComparison.Ordinal))
                 return null;
-            return activeShop;
+
+            return boundShop;
         }
 
         private void RefreshSwitches()
