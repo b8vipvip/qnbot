@@ -203,3 +203,43 @@ def test_read_only_settings_mapping_requires_authenticated_exact_shopkey_and_sam
     assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopKey)" in method
     assert "ShopToHwnd.TryGetValue(shop.ShopKey, out mappedHwnd)" in method
     assert "mappedHwnd == desk.Hwnd.Handle" in method
+
+
+def test_active_shop_identity_probe_runs_on_each_qn_physical_cdp_page():
+    cdp = read("src/Bot/ChromeNs/CDPClient.cs")
+    coordinator = read("src/Bot/ChromeNs/MultiShopRuntimeSessionCoordinator.cs")
+    method = cdp.split(
+        "internal Task<string> EvaluatePhysicalPageIdentityExpressionAsync",
+        1,
+    )[1].split("internal Task<string> EvaluateExpressionAsync", 1)[0]
+    probe = coordinator.split(
+        "private static async Task<ActiveShopProbe> ProbeOneAsync",
+        1,
+    )[1].split("private static void LogProbeDiagnostic", 1)[0]
+
+    assert "allowRetiredIdentityRead: true" in method
+    assert "SendExecuteAndWaitAsync(" in method
+    assert "ResolvePreferredRuntimeClient" not in method
+    assert "EvaluatePhysicalPageIdentityExpressionAsync(expression, \"ActiveShopWebViewProbe\")" in probe
+    assert "seller_identity_mismatch" in probe
+    assert "target_id_mismatch" in probe
+    assert "ActivateFromFocusedWebView" not in probe
+
+
+def test_physical_page_identity_probe_is_read_only_and_does_not_weaken_send_gate():
+    cdp = read("src/Bot/ChromeNs/CDPClient.cs")
+    coordinator = read("src/Bot/ChromeNs/MultiShopRuntimeSessionCoordinator.cs")
+    method = cdp.split(
+        "internal Task<string> EvaluatePhysicalPageIdentityExpressionAsync",
+        1,
+    )[1].split("internal Task<string> EvaluateExpressionAsync", 1)[0]
+    validate = coordinator.split(
+        "internal static bool ValidateNativeSend(QN qn, string expectedBuyer, out string reason)",
+        1,
+    )[1].split("internal static void ReassertCurrent", 1)[0]
+
+    assert "EvaluateExpressionAsync" not in method
+    assert "allowRetiredIdentityRead: true" in method
+    assert "OwnsAuthoritativeSession(qn, shopKey, sessionId)" in validate
+    assert "HasFreshFocusProofLocked()" in validate
+    assert "foregroundDeskProvesSeller" in validate
