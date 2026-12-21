@@ -722,3 +722,16 @@ def test_cloud_image_sync_rejects_missing_revision_before_touching_local_state()
     assert upsert.index("if (revision <= 0)") < upsert.index("ReconcileDeletedImageByHash")
     assert delete.index("if (revision <= 0)") < delete.index("lock (Sync)")
     assert "return incoming <= 0 || (current > 0 && current >= incoming);" in service
+
+
+def test_image_sync_logs_revision_and_payload_sizes_without_sensitive_data():
+    sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    assert "requestSinceRevision" in sync
+    assert "requestImageBytesApprox" in sync
+    assert "responseCurrentRevision" in sync
+    assert "responseImageBytesApprox" in sync
+    assert "appliedRevision" in sync
+    assert "Hash(state.Shop.ShopKey).Substring(0, 12)" in sync
+    assert "GetLastCloudRevision" in service
+    assert "Authorization" not in sync.split("图片知识云同步流量诊断:", 1)[1].split(";", 1)[0]
