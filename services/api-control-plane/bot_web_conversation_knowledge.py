@@ -1255,6 +1255,7 @@ def create_image_upload_session(
     data: ImageUploadCreateInput, request: Request,
     client: Dict[str, Any] = Depends(core._runtime_client),
 ):
+    import os
     client_id = int(client["id"])
     if (request.headers.get("x-shop-key") or "").strip() != data.shop_key:
         raise HTTPException(status_code=409, detail="X-Shop-Key 与上传请求不一致")
