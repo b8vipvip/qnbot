@@ -778,7 +778,15 @@ def test_incremental_upload_omits_known_cloud_blob_and_can_request_missing_blob(
     assert '"needs_blob": needs_blob' in api
     assert "pending.CloudImageSha256, digest" in service
     assert 'response["needs_blob"]' in service
-    assert "CloudRevision=0,SyncDirty=1" in service
+    needs_blob = service.split('var needsBlob = response["needs_blob"]', 1)[1].split(
+        "var revision = response.Value<long?>", 1
+    )[0]
+    assert "local.ImageSha256, sha" in needs_blob
+    assert (
+        "set CloudImageSha256='',SyncDirty=1 where EntityId=? and ShopKey=? and Seller=? and SyncDirty=1"
+        in needs_blob
+    )
+    assert "CloudRevision" not in needs_blob
 
 
 def test_cloud_acknowledged_image_hash_is_persisted_for_upload_deduplication():
