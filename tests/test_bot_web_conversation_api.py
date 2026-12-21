@@ -454,6 +454,25 @@ def test_runtime_image_sync_streams_revision_events_and_returns_bounded_blob_pag
             ).fetchone()
         assert index is not None
 
+        with cp.db() as conn:
+            known_images = [
+                {"id": row["id"], "image_sha256": row["image_sha256"]}
+                for row in conn.execute(
+                    "SELECT id,image_sha256 FROM bot_web_image_knowledge WHERE client_id=1 AND shop_key='shop-a'"
+                ).fetchall()
+            ]
+        metadata_only = conversations.runtime_image_knowledge_sync(
+            types.SimpleNamespace(
+                shop_key="shop-a", seller="seller-a", since_revision=0,
+                upserts=[], deletes=[], known_images=known_images,
+            ),
+            request,
+            client={"id": 1},
+        )
+        assert len(metadata_only["upserts"]) == 6
+        assert all("image_base64" not in item for item in metadata_only["upserts"])
+        assert all(item["image_sha256"] for item in metadata_only["upserts"])
+
 
 def test_runtime_image_sync_replay_of_identical_payload_is_noop_and_acknowledged(tmp_path, monkeypatch):
     binding = types.ModuleType("bot_client_shop_binding")
