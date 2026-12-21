@@ -23,9 +23,16 @@
 
 `GET /api/runtime/v1/bot-web/image-knowledge/{image_id}/blob?seller=...` 支持标准 `Range: bytes=start-end` 和 suffix range，返回 206、Content-Range、Accept-Ranges、ETag 与 X-Image-SHA256。省略 Range 时返回完整二进制；无效/越界 Range 返回 416。
 
+## Windows 客户端接入
+
+- 上传：1 MiB 二进制分块，SQLite 持久化 upload_id 与 SHA-256，按服务端 next_offset 续传。
+- 下载：同步请求声明 `prefer_range_download=true`；服务端在增量和冲突响应中省略 Base64，客户端按 1 MiB HTTP Range 请求下载。
+- 下载临时文件写入当前 ShopKey 的图片目录，文件长度作为恢复 offset；客户端重启后从已落盘长度继续请求。
+- 下载完成后核对 Content-Range、响应整图 SHA-256、实际文件 SHA-256，随后注入兼容层 `image_base64` 并复用原子图片应用流程；成功后清理临时文件。
+- 不支持 Range 协商的旧服务端仍按旧 JSON/Base64 响应，保持升级兼容。
+
 ## 约束与未完成项
 
 - 单张图片仍限制为 8 MiB；分块大小 1 MiB。
-- 旧 JSON/Base64 同步接口保持兼容，当前客户端尚未切换到新协议。
-- 本 PR 是服务端传输 API 首阶段；后续必须完成 Windows 客户端持久化 offset、重启恢复、Range 临时文件下载与整图哈希校验。
 - CI 静态测试不能替代真实 Windows 客户端网络中断、客户端重启、服务端重启和双店铺隔离实机验收。
+- 尚需补充真实服务端 Range 下载故障注入测试、重复 Range 请求测试，以及 Windows 实机断点恢复验收。
