@@ -32,6 +32,7 @@ class CreateUploadInput(BaseModel):
     mime_type: str = Field(min_length=1, max_length=40)
     image_name: str = Field(default="", max_length=180)
     base_revision: int = Field(default=0, ge=0)
+    since_revision: int = Field(default=0, ge=0)
     ocr_text: str = Field(default="", max_length=12000)
     hit_info: str = Field(default="", max_length=12016)
     description: str = Field(default="", max_length=1200)
@@ -277,7 +278,7 @@ def complete_upload(
                 (client_id, shop_key, upload_id),
             )
         data = image_api.ImageKnowledgeSyncInput(
-            shop_key=shop_key, seller=row["seller"], since_revision=int(metadata["base_revision"]),
+            shop_key=shop_key, seller=row["seller"], since_revision=int(metadata.get("since_revision", 0)),
             upserts=[{**metadata, "base_revision": int(metadata["base_revision"])}],
             deletes=[], known_images=[],
         )
