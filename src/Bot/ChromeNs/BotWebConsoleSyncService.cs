@@ -1239,8 +1239,8 @@ namespace Bot.ChromeNs
                         throw new Exception("图片知识 Range 下载要求 HTTP 206，实际 HTTP " + (int)response.StatusCode);
                     var contentRange = response.Content.Headers.ContentRange;
                     if (contentRange == null || !string.Equals(contentRange.Unit, "bytes", StringComparison.OrdinalIgnoreCase)
-                        || contentRange.From != offset || !contentRange.Length.HasValue
-                        || contentRange.To < offset)
+                        || contentRange.From != offset || !contentRange.Length.HasValue || !contentRange.To.HasValue
+                        || contentRange.To.Value < offset)
                         throw new InvalidOperationException("图片知识 Range 响应 Content-Range 与请求 offset 不一致。");
                     totalBytes = contentRange.Length.Value;
                     if (totalBytes <= 0 || totalBytes > VisualImageKnowledgeService.MaxImageBytes
@@ -1269,7 +1269,10 @@ namespace Bot.ChromeNs
             }
 
             if (offset != totalBytes || !string.Equals(ComputeImageChunkSha256(File.ReadAllBytes(tempPath)), imageSha, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("图片知识 Range 下载完成后长度或整图 SHA-256 校验失败。");
+            {
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                throw new InvalidOperationException("图片知识 Range 下载完成后长度或整图 SHA-256 校验失败；临时文件已清理，下轮从零重新下载。");
+            }
             item["image_base64"] = Convert.ToBase64String(File.ReadAllBytes(tempPath));
             return tempPath;
         }
