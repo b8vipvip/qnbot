@@ -368,18 +368,15 @@ namespace Bot.AssistWindow.Widget
         {
             var window = Window.GetWindow(this);
             var attached = ShopScopedUiBridge.Get(window);
-            if (attached != null) return attached;
-
             var desk = Wnd == null ? null : Wnd.Desk;
-            if (desk == null) return ShopSettingsScope.Current;
+            if (desk == null) return attached ?? ShopSettingsScope.Current;
 
             var activeShopKey = (ActiveShopSessionRegistry.GetActiveShopKey() ?? string.Empty).Trim();
             if (activeShopKey.Length > 0)
             {
-                // The elected ShopKey is authoritative even during the short focus/CDP
-                // hand-off when DeskSellerBindingRegistry.GetSeller() deliberately returns
-                // empty. Resolve by that exact identity and require its HWND mapping to this
-                // Desk; never infer a shop from a nickname or a stale previous tab.
+                // When an active ShopKey exists it is authoritative. Settings may be
+                // edited during a short WebView focus hand-off, but only through the
+                // same exact ShopKey->Desk mapping; this does not create focus proof.
                 ShopContext activeShop;
                 try { activeShop = ShopContextLocator.ResolveRuntimeByShopKey(activeShopKey); }
                 catch { return null; }
@@ -388,20 +385,32 @@ namespace Bot.AssistWindow.Widget
                     : null;
             }
 
-            var seller = (DeskSellerBindingRegistry.GetSeller(desk) ?? string.Empty).Trim();
-            if (seller.Length == 0) return null;
+            // A window-attached context can belong to a stale previous tab. Only use
+            // it when no active ShopKey is available to establish the current scope.
+            if (attached != null) return attached;
 
-            // No active session is elected. A previously authenticated HWND mapping is
-            // usable only when the registry can prove one unambiguous bound shop.
+            // The native Desk registry keeps the last authenticated ShopKey mapped to
+            // this HWND. During a WebView focus hand-off its seller/title may be empty,
+            // but the stable ShopKey->HWND mapping remains sufficient for local settings
+            // reads and writes. It is NOT used as proof for RPA/automatic message sends.
             var boundShopKey = (DeskSellerBindingRegistry.GetShopKey(desk) ?? string.Empty).Trim();
-            if (boundShopKey.Length == 0
-                || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey))
-                return null;
+            if (boundShopKey.Length == 0) return null;
 
-            var boundShop = ShopContextLocator.ResolveRuntimeByShopKey(boundShopKey);
+            ShopContext boundShop;
+            try { boundShop = ShopContextLocator.ResolveRuntimeByShopKey(boundShopKey); }
+            catch { return null; }
             if (boundShop == null
                 || !string.Equals(boundShop.ShopKey, boundShopKey, StringComparison.Ordinal)
-                || !string.Equals(boundShop.SellerNick, seller, StringComparison.Ordinal))
+                || !DeskSellerBindingRegistry.IsMappedToDeskForReadOnlyUi(desk, boundShop))
+                return null;
+
+            // If a seller value is available, it must agree with the exact profile.
+            // An empty seller during focus hand-off is acceptable only because the
+            // authenticated ShopKey and HWND mapping above were both verified.
+            var seller = (DeskSellerBindingRegistry.GetSeller(desk) ?? string.Empty).Trim();
+            if (seller.Length > 0
+                && (!string.Equals(boundShop.SellerNick, seller, StringComparison.Ordinal)
+                    || !DeskSellerBindingRegistry.IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey)))
                 return null;
 
             return boundShop;

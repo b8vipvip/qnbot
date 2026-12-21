@@ -178,6 +178,9 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     assert "IsBoundToDeskForReadOnlyUi(desk, seller, boundShopKey)" in resolver
     assert "ResolveRuntimeByShopKey(boundShopKey)" in resolver
     assert "stale previous tab" in resolver
+    assert resolver.index("GetActiveShopKey()") < resolver.index(
+        "if (attached != null) return attached;"
+    )
     assert "ShopSettingsScope.Enter(shop, false)" in refresh
     assert "Params.Robot.GetIsAutoReply()" in refresh
     assert "ShopSettingsScope.Enter(shop, false)" in auto_toggle
