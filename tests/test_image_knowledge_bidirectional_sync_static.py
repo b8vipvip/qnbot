@@ -735,3 +735,17 @@ def test_image_sync_logs_revision_and_payload_sizes_without_sensitive_data():
     assert "Hash(state.Shop.ShopKey).Substring(0, 12)" in sync
     assert "GetLastCloudRevision" in service
     assert "Authorization" not in sync.split("图片知识云同步流量诊断:", 1)[1].split(";", 1)[0]
+
+
+def test_image_knowledge_replay_is_idempotent_and_forbidden_sync_is_backed_off():
+    api = read("services/api-control-plane/bot_web_conversation_knowledge.py")
+    service = read("src/Bot/ChromeNs/VisualImageKnowledgeService.cs")
+    sync = read("src/Bot/ChromeNs/BotWebConsoleSyncService.cs")
+    assert "acknowledged: List[Dict[str, Any]]" in api
+    assert "if unchanged:" in api
+    assert '"acknowledged": acknowledged' in api
+    assert 'response["acknowledged"]' in service
+    assert "sameVersion" in service
+    assert "ImageKnowledgeForbiddenUntilUtc" in sync
+    assert "ImageKnowledgeForbiddenCount" in sync
+    assert "HttpStatusCode.Forbidden" in sync
