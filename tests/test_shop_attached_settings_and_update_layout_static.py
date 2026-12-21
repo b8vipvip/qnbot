@@ -159,7 +159,7 @@ def test_attached_bot_auto_reply_toggle_reads_and_writes_exact_shop_scope():
     resolver = panel.split("internal ShopContext ResolvePanelShopContext()", 1)[1].split(
         "internal void RefreshSwitches()", 1
     )[0]
-    refresh = panel.split("private void RefreshSwitches()", 1)[1].split(
+    refresh = panel.split("internal void RefreshSwitches()", 1)[1].split(
         "private void rectWiden_MouseLeftButtonDown", 1
     )[0]
     auto_toggle = panel.split("private void cboxPanelAuto_Click", 1)[1].split(
