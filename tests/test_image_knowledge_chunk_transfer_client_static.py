@@ -70,4 +70,8 @@ def test_windows_client_uses_resumable_range_download_for_cloud_blobs():
     assert "GetRangeDownloadTempPath" in visual
     assert "HasVerifiedLocalImage" in visual
     assert "FileMode.Append" in sync
+    assert "HttpStatusCode.RequestedRangeNotSatisfiable" in sync
+    assert "restartedAfterInvalidOffset" in sync
+    assert "X-Image-SHA256" in sync
+    assert "GetRangeDownloadTempPath" in visual
     assert "stagedDownloadFiles" in sync
