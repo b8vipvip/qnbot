@@ -1227,7 +1227,7 @@ def _ensure_image_upload_schema(conn) -> None:
             seller TEXT NOT NULL, image_id TEXT NOT NULL, image_sha256 TEXT NOT NULL,
             total_bytes INTEGER NOT NULL, chunk_size INTEGER NOT NULL, mime_type TEXT NOT NULL,
             metadata_json TEXT NOT NULL, base_revision INTEGER NOT NULL, status TEXT NOT NULL,
-            created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            committed_revision INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
             UNIQUE(client_id,shop_key,image_id,image_sha256,total_bytes,status)
         );
         CREATE INDEX IF NOT EXISTS idx_bot_image_upload_scope
