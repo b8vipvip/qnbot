@@ -191,3 +191,15 @@ def test_settings_entry_uses_exact_read_only_desk_scope_without_fabricating_focu
     assert "settings-visible-desk" not in settings
     assert "伪造活动 WebView 焦点" in settings
     assert "settings_scope_desk_mapping_missing" in settings
+
+def test_read_only_settings_mapping_requires_authenticated_exact_shopkey_and_same_hwnd():
+    registry = read("src/Bot/Automation/ChatDeskNs/DeskSellerBindingRegistry.cs")
+    method = registry.split(
+        "internal static bool IsMappedToDeskForReadOnlyUi(Desk desk, ShopContext shop)",
+        1,
+    )[1].split("internal static bool IsSellerForDesk", 1)[0]
+    assert "desk == null || !desk.IsAlive || desk.Hwnd == null" in method
+    assert "string.IsNullOrWhiteSpace(shop.ShopKey)" in method
+    assert "IsAuthenticatedShop(shop.SellerNick, shop.ShopKey)" in method
+    assert "ShopToHwnd.TryGetValue(shop.ShopKey, out mappedHwnd)" in method
+    assert "mappedHwnd == desk.Hwnd.Handle" in method
